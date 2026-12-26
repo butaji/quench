@@ -14,7 +14,7 @@
         ((name str int float) got)
         (else (bindings-in (%cdr t) got)))
       got))
-(define (bindings-in ts got) (-> (_ (seq (pair _ _))) (seq (pair _ _))) (if (pair? ts) (bindings-in (%cdr ts) (bindings (%car ts) got)) got))
+(define (bindings-in ts got) (-> (_ (seq (pair _ _))) (seq (pair _ _))) (fold bindings got ts))
 (define (bound-to ns es got) (-> (_ _ (seq (pair _ _))) (seq (pair _ _)))
   (if (pair? ns) (bound-to (%cdr ns) (tl es) (%cons (%cons (%car ns) (literal-at (hd es))) got)) got))
 (define (written-to ts got) (-> (_ (seq (pair _ _))) (seq (pair _ _)))

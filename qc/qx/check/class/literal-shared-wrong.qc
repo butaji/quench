@@ -1,0 +1,5 @@
+(fn (n m)
+  (let ((p (if (%eq n 0) (%cons (quote key) 1) (%cons (quote other) (quote word))))
+        (q (if (%eq m 0) (%cons (quote text) (quote key)) (%cons 2 (quote other)))))
+    (%add (if (%eq? (%car p) (quote key)) (%cdr p) (%byte-len (%cdr p)))
+          (if (%eq? (%cdr q) (quote key)) (%add (%car q) 1) (%car q)))))

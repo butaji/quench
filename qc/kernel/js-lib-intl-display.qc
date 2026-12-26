@@ -1,4 +1,4 @@
-(data (DisplaySlots (class intl-display-names)) (DisplaySlots (locale sym) (style sym) (type sym) (fallback sym) (languageDisplay (or sym nil))))
+(data (DisplaySlots (class intl-display-names dn-slots)) (DisplaySlots (locale sym) (style sym) (type sym) (fallback sym) (languageDisplay (or sym nil))))
 
 (define (install-intl-display r I)
   (let* ((P (%load r (R-DNP)))
@@ -34,7 +34,6 @@
       (intl-get-sym opts "languageDisplay" (quote ("dialect" "standard")) "dialect")
       (quote ())))
 
-(define (dn-slots o) (-> (JSValue) DisplaySlots) (if (cls? o (quote intl-display-names)) o (throw-type (quote incompatible-receiver))))
 (define (dn-resolved this)
   (match (dn-slots this)
     ((DisplaySlots loc style type fallback ld) (dn-resolved-of loc style type fallback ld))))
@@ -77,10 +76,7 @@
   (if (if (%eq? (%byte-len s) 3) (intl-all? s cldr-alpha?) #f) (tupper s) (throw-range (quote invalid-currency-code))))
 (define (dn-calendar s)
   (if (dn-type-seq? (intl-split s)) (tlower s) (throw-range (quote invalid-calendar-code))))
-(define (dn-type-seq? segs)
-  (cond ((%null? segs) #t)
-        ((dn-type-seg? (%car segs)) (dn-type-seq? (%cdr segs)))
-        (else #f)))
+(define (dn-type-seq? segs) (all? dn-type-seg? segs))
 (define (dn-type-seg? t) (if (intl-all? t intl-alnum?) (intl-in-range? (%byte-len t) 3 8) #f))
 (define (dn-field names s)
   (if (tbl-has? names (intl-join (list "dateTimeField" s))) s (throw-range (quote invalid-datetime-field))))

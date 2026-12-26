@@ -1,8 +1,6 @@
 (sig gc-fins (-> () (seq (pair int int))))
 (sig heap-ready! (-> () (seq (pair int int))))
 (sig gc-new-fins (-> () (seq (pair int int))))
-(define (churn n) (if (%eq n 0) 0 (begin (%alloc 4097) (churn (%sub n 1)))))
-(define (reg n) (if (%eq n 0) 0 (begin (heap-finalize! (%cons n n)) (reg (%sub n 1)))))
 (define (sum l) (if (%null? l) 0 (%add (%cdr (%car l)) (sum (%cdr l)))))
 (define (main)
   (begin (reg 50)

@@ -57,9 +57,20 @@ def literal (a b : Nat) : Normal := (round a b 0).getD ⟨0,0⟩
 #guard (round 1 1 1024).isNone
 #guard (round 1 0 0).isNone
 
+/-- Truncation on the positive normal subset, only for signed word results. -/
+def trunc (x : Normal) : Option Int := do
+  guard x.valid
+  let n := x.mant * 2^x.power.toNat / 2^(-x.power).toNat
+  guard (n < 2^63)
+  return n
+
+#guard (literal 7 2).trunc == some 3
+#guard (literal (2^63) 1).trunc == none
+
 end Normal
 
 inductive Val
+  | whole (n : Nat)     -- exact nonnegative integral binary64, including +0
   | normal (x : Normal)
   | int (n : Int)       -- a 64-bit integer
   | bool (b : Bool)
@@ -104,18 +115,33 @@ def truthy : Val → Bool
   | .bool b => b
   | _ => true
 
+/-- A closed computation can use exact binary64 arithmetic while every
+    reached result stays in the safe integer range. No rounding, negative
+    zero or fallback to an unspecified model is admitted here. -/
+def whole (n : Nat) : Option Val := if n < 2^53 then some (.whole n) else none
+
+#guard whole (2^53 - 1) == some (.whole (2^53 - 1))
+#guard whole (2^53) == none
+
 /-- Integer operations stop on anything but integers, as the kernel does. -/
 def apply (M : Model) : Op → List Val → Option Val
   | .add, [.int a, .int b] => some (.int (wrap (a + b)))
   | .sub, [.int a, .int b] => some (.int (wrap (a - b)))
+  | .mul, [.int a, .int b] => some (.int (wrap (a * b)))
   | .and, [.int a, .int b] => some (.int (band a b))
   | .eq, [.int a, .int b] => some (bit (a = b))
   | .le, [.int a, .int b] => some (bit (a ≤ b))
   | .lt, [.int a, .int b] => some (bit (a < b))
-  | .add, _ | .sub, _ | .and, _ | .eq, _ | .le, _ | .lt, _ => none
+  | .add, _ | .sub, _ | .mul, _ | .and, _ | .eq, _ | .le, _ | .lt, _ => none
+  | .fadd, [.whole a, .whole b] => whole (a+b)
+  | .fmul, [.whole a, .whole b] => whole (a*b)
+  | .fsub, [.whole a, .whole b] => if b ≤ a then whole (a-b) else none
+  | .flt, [.whole a, .whole b] => some (bit (a < b))
+  | .i2f, [.int a] => if 0 ≤ a then whole a.toNat else none
   | .fadd, [.normal a, .normal b] => (Normal.add a b).map Val.normal
   | .fmul, [.normal a, .normal b] => (Normal.mul a b).map Val.normal
   | .fdiv, [.normal a, .normal b] => (Normal.div a b).map Val.normal
+  | .f2i, [.normal x] => x.trunc.map Val.int
   | o, as => M.prim o as
 
 def Heap.put (h : Heap) (l : Nat) (i : Int) (v : Val) : Heap :=
@@ -240,18 +266,82 @@ def Meets (M : Model) (rows : List Row) (CR CT : Calls) : Prop :=
 def Opens (M : Model) (T : Prog) (CT : Calls) : Prop :=
   ∀ g bs h r, CT g bs h = some r → (T[g]?.bind fun b => ev M CT b bs h) = some r
 
+/-- Only calls proven to preserve the heap may be permuted. -/
+def Preserves (C : Calls) : Prop :=
+  ∀ f xs h v h' c, C f xs h = some (v,h',c) → h' = h
+
+mutual
+def readOnly : E → Bool
+  | .var _ | .lit _ | .real _ => true
+  | .ite t a b => readOnly t && readOnly a && readOnly b
+  | .lete a b => readOnly a && readOnly b
+  | .op _ xs | .call _ xs => readOnlyArgs xs
+  | _ => false
+def readOnlyArgs : List E → Bool
+  | [] => true
+  | a :: xs => readOnly a && readOnlyArgs xs
+end
+
+mutual
+theorem ev_heap {M C} (p : Preserves C) : ∀ e env h v h' c,
+    readOnly e = true → ev M C e env h = some (v,h',c) → h' = h
+  | .var _, _, _, _, _, _, _, hr => by simp [ev] at hr; grind
+  | .lit _, _, _, _, _, _, _, hr
+  | .real _, _, _, _, _, _, _, hr => by simp [ev] at hr; grind
+  | .load .., _, _, _, _, _, ok, _
+  | .store .., _, _, _, _, _, ok, _
+  | .poll, _, _, _, _, _, ok, _ => by simp [readOnly] at ok
+  | .op o xs, env, h, v, h', c, ok, hr => by
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,rfl,_⟩ := hr
+    exact evs_heap p xs env h _ _ _ ok hx
+  | .call f xs, env, h, v, h', c, ok, hr => by
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    exact (p _ _ _ _ _ _ hy).trans (evs_heap p xs env h _ _ _ ok hx)
+  | .lete a b, env, h, v, h', c, ok, hr => by
+    simp [readOnly] at ok
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    exact (ev_heap p b _ _ _ _ _ ok.2 hy).trans (ev_heap p a env h _ _ _ ok.1 hx)
+  | .ite t a b, env, h, v, h', c, ok, hr => by
+    simp [readOnly] at ok
+    simp [ev, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    refine Eq.trans ?_ (ev_heap p t env h _ _ _ ok.1.1 hx)
+    split at hy
+    · exact ev_heap p a _ _ _ _ _ ok.1.2 hy
+    · exact ev_heap p b _ _ _ _ _ ok.2 hy
+theorem evs_heap {M C} (p : Preserves C) : ∀ es env h vs h' c,
+    readOnlyArgs es = true → evs M C es env h = some (vs,h',c) → h' = h
+  | [], _, _, _, _, _, _, hr => by simp [evs] at hr; grind
+  | a :: xs, env, h, vs, h', c, ok, hr => by
+    simp [readOnlyArgs] at ok
+    simp [evs, Option.bind_eq_some_iff] at hr
+    obtain ⟨_,_,_,hx,_,_,_,hy,_,rfl,_⟩ := hr
+    exact (evs_heap p xs _ _ _ _ _ ok.2 hy).trans (ev_heap p a env h _ _ _ ok.1 hx)
+end
+
+theorem run_heap {M T} (ok : T.all readOnly = true) : ∀ n, Preserves (run M T n)
+  | 0 => by intro f xs h v h' c hr; simp [run] at hr
+  | n+1 => by
+    intro f xs h v h' c hr
+    simp only [run, Option.bind_eq_some_iff] at hr
+    obtain ⟨e, he, hv⟩ := hr
+    exact ev_heap (run_heap ok n) e xs h v h' c (List.all_eq_true.mp ok e (List.mem_of_getElem? he)) hv
+
 /-- When each body meets its row under calls that meet theirs, the programs meet at every depth. The program's
     calls may be opened on the way: that is how a helper the residual has no call of, and the last pass of a
     loop that tests at its other end, are answered. -/
 theorem in_step {R T} (rows : List Row)
-    (step : ∀ M CR CT, Opens M T CT → Meets M rows CR CT →
+    (step : ∀ M CR CT, (Opens M T CT ∧ (T.all readOnly = true → Preserves CT)) → Meets M rows CR CT →
       Meets M rows (fun f as h => R[f]?.bind fun b => ev M CR b as h) (fun f as h => T[f]?.bind fun b => ev M CT b as h)) :
     ∀ row ∈ rows, Jones R T row { once := row.once } := by
   have all (M) : ∀ n, Meets M rows (run M R n) (run M T n) := by
     intro n
     induction n with
     | zero => exact fun _ _ _ _ _ _ _ _ _ h => by simp [run] at h
-    | succ n ih => exact step M _ _ (fun g bs h r hr => run_step n g bs h r hr) ih
+    | succ n ih => exact step M _ _ ⟨fun g bs h r hr => run_step n g bs h r hr, fun ok => run_heap ok n⟩ ih
   intro row hr M as bs h n v h₁ c ha ht
   obtain ⟨w, h₂, c', hw, hans, hc⟩ := all M n row hr as bs h v h₁ c ha ht
   exact ⟨n, w, h₂, c', hw, hans, by simp [Slack.over]; omega⟩
@@ -261,10 +351,23 @@ theorem in_step {R T} (rows : List Row)
 theorem wrap_id {n : Int} (h : -2 ^ 62 ≤ n) (h' : n ≤ 2 ^ 62) : wrap n = n := by
   unfold wrap; rw [Int.bmod_def]; omega
 
+/-- A rotated countdown executes its body before testing the next counter. -/
+structure Down (lo i hi : Int) : Prop where
+  lower : lo ≤ i
+  upper : i ≤ hi
+
+theorem down_step {lo i hi : Int} (h : Down lo i hi) (a : 0 ≤ lo) (b : hi ≤ 2 ^ 61) :
+    wrap (i + -1) = i + -1 ∧ decide (i < lo) = false ∧
+    ((i = lo ∧ decide (i + -1 < lo) = true) ∨ (lo ≤ i + -1 ∧ decide (i + -1 < lo) = false)) := by
+  obtain ⟨_, _⟩ := h
+  simp only [decide_eq_true_eq, decide_eq_false_iff_not]
+  exact ⟨wrap_id (by omega) (by omega), by omega, by omega⟩
+
 theorem next_id {lo i hi : Int} (l : lo ≤ i) (h : i ≤ hi) (a : 0 ≤ lo) (b : hi ≤ 2 ^ 61) : wrap (i + 1) = i + 1 :=
   wrap_id (by omega) (by omega)
 
-theorem last_or_not {i hi : Int} (_ : i ≤ hi) : i ≠ hi ∨ i = hi := by omega
+theorem past_last (i : Int) : ¬ i + 1 ≤ i := by omega
+theorem last_or_not {i hi : Int} (_ : i ≤ hi) : (i ≠ hi ∧ i + 1 ≤ hi) ∨ i = hi := by omega
 
 /-- What rule 2 asks. The program's loop is `w`, on `at_ i s` in pass `i` with `s` carried in; the residual's is
     `f`, on `arg i e s` where `e` is the last pass before the next safepoint. A pass of the residual costs what
@@ -326,8 +429,20 @@ theorem counted {σ : Type} {R T : Prog} {f w : Nat} {lo n : Int}
 
 /-! ## The tactics: one for each rule, the same for every front end -/
 
+theorem sub_one {M : Model} {v : Val} : apply M .sub [v, .int 1] = apply M .add [v, .int (-1)] := by
+  cases v <;> simp [apply]
+  congr 1
+/-- Multiplication by one may wrap a noncanonical input, but a following
+    wrapping addition absorbs that wrap for every integer representative. -/
+theorem add_after_one {M x v} (prod : apply M .mul [x, .int 1] = some v) (s : Val) :
+    apply M .add [s, v] = apply M .add [s, x] := by
+  cases x <;> simp [apply] at prod
+  subst v
+  cases s <;> simp [apply, wrap, Int.add_bmod_bmod]
+
 theorem add_int {M a b} : apply M .add [.int a, .int b] = some (.int (wrap (a + b))) := rfl
 theorem le_int {M a b} : apply M .le [.int a, .int b] = some (bit (a ≤ b)) := rfl
+theorem strict_of_ne {i j : Int} (le : i ≤ j) (ne : i ≠ j) : i < j := by omega
 theorem lt_int {M a b} : apply M .lt [.int a, .int b] = some (bit (a < b)) := rfl
 theorem eq_int {M a b} : apply M .eq [.int a, .int b] = some (bit (a = b)) := rfl
 theorem truthy_bit {p : Prop} [Decidable p] : truthy (bit p) = decide p := by by_cases h : p <;> simp [bit, truthy, h]
@@ -348,7 +463,8 @@ def bounds : TacticM (Array Term) := withMainContext do
   (← getLCtx).foldlM (init := #[]) fun found d => do
     if d.isImplementationDetail then return found
     let ty ← instantiateMVars d.type
-    if (ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3) && ty.getArg! 0 == mkConst ``Int then return found.push (← Term.exprToSyntax d.toExpr) else return found
+    if ty.isAppOfArity ``Eq 3 && ty.getArg! 0 == mkConst ``Bool then return found.push (← Term.exprToSyntax d.toExpr) else
+    if (ty.isAppOfArity ``LT.lt 4 || ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3) && ty.getArg! 0 == mkConst ``Int then return found.push (← Term.exprToSyntax d.toExpr) else return found
 
 /-- Runs the program's side to its end, one goal for each way it can go. A call of a function in the list, one
     the residual has no call of, is opened where it stands. -/
@@ -365,8 +481,8 @@ syntax "run_program " ident ident ident "[" num,* "]" : tactic
 elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
   let known := #[← `(Int.le_refl)] ++ (← bounds)
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some, Option.bind_none,
-    ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, add_int, le_int, lt_int, eq_int, truthy_bit,
-    decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
+    ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int, truthy_bit,
+    past_last, Int.reduceLE, Int.reduceLT, decide_true, decide_false, decide_eq_true_eq, $[$known:term],*] at $h:ident))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     let ty ← instantiateMVars (← getLocalDeclFromUserName h.getId).type
     if let some e := waiting ty fun _ => true then
@@ -375,10 +491,14 @@ elab_rules : tactic | `(tactic| run_program $h $opens $T [$helpers,*]) => do
       if helper then
         evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq, Option.bind_some, Option.bind_none, reduceCtorEq] at $h:ident)))
         unless (← getUnsolvedGoals).isEmpty do
-          evalTactic (← `(tactic| (have hu := $opens _ _ _ _ hq; clear hq; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+          evalTactic (← `(tactic| (have hu := ($opens).1 _ _ _ _ hq; clear hq; open_body hu $T; run_program hu $opens $T [$helpers,*])))
           evalTactic (← `(tactic| all_goals (cases hu; run_program $h $opens $T [$helpers,*])))
-      else if e.getAppFn.isFVar then evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
-      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;> run_program $h $opens $T [$helpers,*])))
+      else if e.getAppFn.isFVar then
+        evalTactic (← `(tactic| (rcases hq : $t with _ | ⟨_, _, _⟩ <;> simp only [hq] at $h:ident <;>
+          (try (have hp := ($opens).2 (by decide) _ _ _ _ _ _ hq; subst hp)) <;>
+          run_program $h $opens $T [$helpers,*])))
+      else evalTactic (← `(tactic| (cases hq : $t <;> simp only [hq] at $h:ident <;>
+        (try simp only [Option.bind_some, add_after_one hq] at $h:ident) <;> run_program $h $opens $T [$helpers,*])))
 
 /-- The arguments of a call fit a row. -/
 macro "row_args" : tactic => do
@@ -396,8 +516,8 @@ elab_rules : tactic | `(tactic| run_residual) => do
       if d.isImplementationDetail || !(← instantiateMVars d.type).isEq then return found else return found.push (← Term.exprToSyntax d.toExpr)
   let found := (← bounds) ++ found
   evalTactic (← `(tactic| try simp only [ev, evs, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some,
-    Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, add_int, le_int, lt_int, eq_int,
-    truthy_bit, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
+    Option.bind_none, ite_true, ite_false, reduceIte, Bool.false_eq_true, reduceCtorEq, Nat.zero_add, Nat.add_zero, sub_one, add_int, le_int, lt_int, eq_int,
+    truthy_bit, past_last, Int.lt_irrefl, decide_true, decide_false, decide_eq_true_eq, $[$found:term],*]))
   unless (← getUnsolvedGoals).isEmpty do withMainContext do
     if let some e := waiting (← instantiateMVars (← getMainTarget)) (·.getAppFn.isFVar) then
       let as ← Term.exprToSyntax (e.getArg! 1)
@@ -418,13 +538,13 @@ elab_rules : tactic | `(tactic| run_residual) => do
         catch _ => saved.restore
       throwError "no row answers {e}"
 
-/-- Ends a way the program can go: the residual goes the same way. Where it has ended before the program has,
-    the program's last call is opened, as often as `n` says. -/
+/-- Try matching the residual directly, then open at most `n` calls.
+    A folded iteration may belong to an argument of the last call. -/
 syntax "in_answer " num ident ident "[" num,* "]" : tactic
 elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
   let saved ← saveState
   try
-    withoutRecover do evalTactic (← `(tactic| (run_residual; refine ⟨_, _, _, rfl, ?_, by omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
+    withoutRecover do evalTactic (← `(tactic| (run_residual; refine ⟨_, _, _, rfl, ?_, by (try dsimp only); omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
   catch failed =>
     if n.getNat == 0 then throw failed
     saved.restore
@@ -432,10 +552,15 @@ elab_rules : tactic | `(tactic| in_answer $n $opens $T [$helpers,*]) => do
       if d.isImplementationDetail then return found
       let some (_, l, _) := (← instantiateMVars d.type).eq? | return found
       if l.getAppFn.isFVar && l.getAppNumArgs == 3 then return found.push (← Term.exprToSyntax d.toExpr) else return found
-    let some last := calls.back? | throw failed
     let less := Syntax.mkNumLit (toString (n.getNat - 1))
-    evalTactic (← `(tactic| (have hu := $opens _ _ _ _ $last; open_body hu $T; run_program hu $opens $T [$helpers,*])))
-    evalTactic (← `(tactic| all_goals (cases hu; in_answer $less $opens $T [$helpers,*])))
+    for call in calls do
+      try
+        withoutRecover do
+          evalTactic (← `(tactic| (have hu := ($opens).1 _ _ _ _ $call; open_body hu $T; run_program hu $opens $T [$helpers,*])))
+          evalTactic (← `(tactic| all_goals (cases hu; in_answer $less $opens $T [$helpers,*])))
+        return
+      catch _ => saved.restore
+    throw failed
 
 end
 
@@ -451,10 +576,15 @@ macro "by_steps" rows:ident R:ident T:ident "[" helpers:num,* "]" : tactic => `(
     intro as bs h v h₁ c ha ht
     repeat (obtain ⟨_, ha⟩ : ∃ _, _ := ha)
     first
+      | (obtain ⟨range, ha, hb⟩ : Down _ _ _ ∧ _ ∧ _ := ha
+         subst ha hb
+         obtain ⟨down, before, step⟩ := down_step range (by decide) (by decide)
+         obtain ⟨lo, hi⟩ := range
+         rcases step with ⟨last, doneTest⟩ | ⟨more, continueTest⟩)
       | (obtain ⟨⟨lo, hi⟩, ha, hb⟩ : ((_ : Int) ≤ _ ∧ (_ : Int) ≤ _) ∧ _ ∧ _ := ha
          subst ha hb
          have up := next_id lo hi (by decide) (by decide)
-         rcases last_or_not hi with ne | last)
+         rcases last_or_not hi with ⟨ne,step⟩ | last)
       | (obtain ⟨ha, hb⟩ := ha; subst ha hb)
   all_goals
     try subst last
@@ -490,12 +620,14 @@ macro "by_counting" R:ident T:ident at_:ident arg:ident ans:ident lo:term:max ne
            intro CR e he hen
            refine ⟨fun ne x hx cx hc => ?_, fun eq ne x hx cx hc => ?_, fun eq en => ?_⟩
            · simp only [$arg:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some] at hc ⊢
+             have strict := strict_of_ne he ne
              run_residual
              simp [apply, bit, truthy, ne, w1, hc]
              try omega
            · subst eq
              simp only [$arg:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some] at hc ⊢
              have w2 : wrap (i + 4096) = i + 4096 := wrap_id (by omega) (by omega)
+             have strict := strict_of_ne hen ne
              run_residual
              exact ⟨4, by omega, by simp [apply, bit, truthy, ne, w1, w2, hc]; try omega⟩
            · subst eq en
@@ -674,27 +806,28 @@ def Body.eval (x : Normal) : Body → Option Normal
       | .mul => Normal.mul u v
       | .div => Normal.div u v
 
-def Body.term : Body → E
-  | .input => .var 1
+def Body.term (slot : Nat) : Body → E
+  | .input => .var slot
   | .lit x => .lit (.normal x)
-  | .bin op a b => .op op.op [a.term, b.term]
+  | .bin op a b => .op op.op [a.term slot, b.term slot]
 
 def args (i : Nat) (x : Normal) : List Val := [.int i, .normal x]
 
-theorem eval_ok (M : Model) (C : Calls) (i : Nat) (x : Normal) (h : Heap)
+theorem eval_ok (M : Model) (C : Calls) (env : List Val) (slot : Nat) (x : Normal) (h : Heap)
+    (input : env[slot]? = some (.normal x))
     (b : Body) (y : Normal) (ok : b.eval x = some y) :
-    ∃ c, ev M C b.term (args i x) h = some (.normal y, h, c) := by
+    ∃ c, ev M C (b.term slot) env h = some (.normal y, h, c) := by
   induction b generalizing y with
   | input =>
       simp [Body.eval] at ok
       subst y
-      exact ⟨0, by simp [Body.term, args, ev]⟩
+      exact ⟨0, by simp [Body.term, input, ev]⟩
   | lit z =>
       simp only [Body.eval] at ok
       split at ok
       · simp only [Option.some.injEq] at ok
         subst y
-        exact ⟨0, by simp [Body.term, args, ev]⟩
+        exact ⟨0, by simp [Body.term, ev]⟩
       · contradiction
   | bin op a b ihA ihB =>
       simp only [Body.eval, Option.bind_eq_bind] at ok
@@ -731,25 +864,27 @@ theorem advance {b : Body} {x y : Normal} {k : Nat} (ok : reaches b y k x = true
     · exact ⟨_, by assumption, ok⟩
     · contradiction
 
-def loop (b : Body) (n : Nat) : Prog :=
+def loop (b : Body) (n : Nat) (out : E := .var 1) : Prog :=
   [.ite (.op .lt [.var 0, .lit (.int n)])
-    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term]) (.var 1)]
+    (.call 0 [.op .add [.var 0, .lit (.int 1)], b.term 1]) out]
 
 theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
     (h : Heap) (v : Val) (h' : Heap) (y : Normal) (fuel i c k : Nat) (x : Normal)
     (hi : i+k ≤ n) (ok : reaches b y k x = true)
-    (hr : run M (loop b n) fuel 0 (args i x) h = some (v,h',c)) :
-    v = .normal y ∧ h' = h := by
+    (out : E) (result : Val)
+    (finish : ∀ (C : Calls) (j : Nat), ∃ cost, ev M C out (args j y) h = some (result,h,cost))
+    (hr : run M (loop b n out) fuel 0 (args i x) h = some (v,h',c)) :
+    v = result ∧ h' = h := by
   induction fuel generalizing i c k x with
   | zero => simp [run] at hr
   | succ fuel ih =>
     by_cases more : i < n
     · have lt : (i : Int) < n := by omega
       obtain ⟨z, step, next⟩ := advance ok
-      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n) fuel) i x h b z step
+      obtain ⟨cost, he⟩ := eval_ok M (run M (loop b n out) fuel) (args i x) 1 x h rfl b z step
       unfold args loop at he
       simp only [run, loop, args, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
-        List.getElem?_cons_succ, Option.bind_some, lt, ite_true, he] at hr
+        Option.bind_some, lt, ite_true, he] at hr
       rw [wrap_id (by omega) (by omega)] at hr
       simp [Option.bind_eq_some_iff] at hr
       obtain ⟨_, _, _, ⟨_, _, c', hr, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
@@ -758,7 +893,9 @@ theorem answer (M : Model) (b : Body) (n : Nat) (bd : n ≤ 2^53)
     · have lt : ¬ (i : Int) < n := by omega
       rw [show k = 0 by omega] at ok
       simp [reaches] at ok
-      simp [run, loop, args, ev, evs, apply, bit, truthy, lt, ok.1] at hr
+      obtain ⟨cost, he⟩ := finish (run M (loop b n out) fuel) i
+      unfold args loop at he
+      simp [run, loop, args, ev, evs, apply, bit, truthy, lt, ok.1, he] at hr
       exact ⟨hr.1.symm, hr.2.1.symm⟩
 
 def row (x : Normal) : Row :=
@@ -770,9 +907,319 @@ theorem folded (b : Body) (n k : Nat) (x y : Normal)
     Jones [.lit (.normal y)] (loop b n) (row x) {} := by
   intro M xs ys h fuel v h' c inputs runT
   obtain ⟨rfl, rfl⟩ := inputs
-  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok runT
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok (.var 1) (.normal y) (fun _ _ => ⟨0, rfl⟩) runT
+  exact ⟨1, .normal y, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
+
+def iterateBody (b : Body) : Nat → Normal → Normal
+  | 0, x => x
+  | k+1, x => iterateBody b k ((b.eval x).getD x)
+
+/-- End the arithmetic proof at the exact binary64 argument of a dynamic
+    call. No assumption about the value of the callee or its result. -/
+def productExit (scale : Normal) : E :=
+  .op .fmul [.lit (.normal scale), .var 1]
+
+theorem product (b : Body) (n k : Nat) (x y scale arg : Normal)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (_hs : scale.valid = true) (ok : reaches b y k x = true)
+    (value : scale.mul y = some arg) :
+    Jones [.lit (.normal arg)] (loop b n (productExit scale)) (row x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have finish : ∀ (C : Calls) (j : Nat), ∃ cost,
+      ev M C (productExit scale) (args j y) h = some (.normal arg,h,cost) := by
+    intro C j
+    exact ⟨1, by simp [productExit, ev, evs, args, apply, value]⟩
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok _ _ finish runT
+  exact ⟨1, .normal arg, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
+
+def scaledExit (scale : Normal) : E :=
+  .op .f2i [productExit scale]
+
+/-- Compare the floating printer argument with the integral result exactly,
+    including the fractional bits discarded by an ordinary truncation. -/
+def scaledRow (x : Normal) : Row :=
+  { row x with ans := fun _ v h w h' => h' = h ∧
+      ∃ (z : Nat) (a : Normal), v = .int z ∧ w = .normal a ∧ a.valid = true ∧
+        a.mant * 2^a.power.toNat = z * 2^(-a.power).toNat }
+
+/-- A tail loop returns through its pure continuation exactly once. Check the
+    rounded product and truncation, including the actual literal at the printer. -/
+theorem scaled (b : Body) (n k : Nat) (x y scale printed : Normal) (z : Nat)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (_hs : scale.valid = true) (ok : reaches b y k x = true)
+    (value : (scale.mul y).bind Normal.trunc = some (Int.ofNat z))
+    (valid : printed.valid = true)
+    (exactValue : printed.mant * 2^printed.power.toNat = z * 2^(-printed.power).toNat) :
+    Jones [.lit (.normal printed)] (loop b n (scaledExit scale)) (scaledRow x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have finish : ∀ (C : Calls) (j : Nat), ∃ cost,
+      ev M C (scaledExit scale) (args j y) h = some (.int z,h,cost) := by
+    obtain ⟨product, hp, hz⟩ := Option.bind_eq_some_iff.mp value
+    intro C j
+    exact ⟨2, by simp [scaledExit, productExit, ev, evs, args, apply, hp, hz]⟩
+  have ha := answer M b n bd h v h' y fuel 0 c k x (by omega) ok _ _ finish runT
+  exact ⟨1, .normal printed, h, 0, rfl,
+    ⟨ha.2.symm, z, printed, ha.1, rfl, valid, exactValue⟩, Nat.zero_le _⟩
+
+
+/-- A countdown carries the value first and tests for fewer than one
+    remaining step. The prefix and fixed point are shared with ascending loops. -/
+def countdown (b : Body) : Prog :=
+  [.ite (.op .lt [.var 1, .lit (.int 1)]) (.var 0)
+    (.call 0 [b.term 0, .op .sub [.var 1, .lit (.int 1)]])]
+
+def remaining (n : Nat) (x : Normal) : List Val := [.normal x, .int n]
+
+theorem downAnswer (M : Model) (b : Body) (h : Heap) (v : Val) (h' : Heap) (y : Normal)
+    (fuel n c k : Nat) (x : Normal) (bd : n ≤ 2^53) (hi : k ≤ n) (ok : reaches b y k x = true)
+    (hr : run M (countdown b) fuel 0 (remaining n x) h = some (v,h',c)) :
+    v = .normal y ∧ h' = h := by
+  induction fuel generalizing n c k x with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    cases n with
+    | zero =>
+      rw [show k = 0 by omega] at ok
+      simp [reaches] at ok
+      simp [run, countdown, remaining, ev, evs, apply, bit, truthy, ok.1] at hr
+      exact ⟨hr.1.symm, hr.2.1.symm⟩
+    | succ n =>
+      obtain ⟨z, step, next⟩ := advance ok
+      obtain ⟨cost, he⟩ := eval_ok M (run M (countdown b) fuel) (remaining (n+1) x) 0 x h rfl b z step
+      unfold remaining countdown at he
+      have lt : ¬ ((n+1 : Nat) : Int) < 1 := by omega
+      simp only [run, countdown, remaining, ev, evs, apply, bit, truthy, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.bind_some, lt, ite_false, he] at hr
+      rw [wrap_id (by omega) (by omega)] at hr
+      simp [Option.bind_eq_some_iff] at hr
+      obtain ⟨_, _, _, ⟨_, _, c', hr, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
+      apply ih n c' (k-1) z (by omega) (by omega) next
+      simpa [remaining, countdown] using hr
+
+def downRow (n : Nat) (x : Normal) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [] ∧ ys = remaining n x }
+
+theorem foldedDown (b : Body) (n k : Nat) (x y : Normal)
+    (bd : n ≤ 2^53) (hi : k ≤ n) (_hx : x.valid = true) (_hy : y.valid = true)
+    (ok : reaches b y k x = true) :
+    Jones [.lit (.normal y)] (countdown b) (downRow n x) {} := by
+  intro M xs ys h fuel v h' c inputs runT
+  obtain ⟨rfl, rfl⟩ := inputs
+  have ha := downAnswer M b h v h' y fuel n c k x bd hi ok runT
   exact ⟨1, .normal y, h, 0, rfl, ⟨ha.1.symm, ha.2.symm⟩, Nat.zero_le _⟩
 
 end Fixed
 
+/-! A closed countdown may inline a cycle of tail calls. After the first
+    positive argument, each decrement immediately tests the next phase's
+    base case. Relate each suffix of the fused expression to that phase.
+    Each jump or inline step costs at most the corresponding source step. -/
+namespace Cycle
+
+def test : E := .op .eq [.var 0, .lit (.int 0)]
+def dec : E := .op .sub [.var 0, .lit (.int 1)]
+def branch (a : Int) (j : Nat) : E := .ite test (.lit (.int a)) (.call j [dec])
+def fused (b : Int) (tail : E) : E := .lete dec (.ite test (.lit (.int b)) tail)
+
+def Valid (T : Prog) (root : E) (rows : List (Nat × E)) : Prop :=
+  ∀ i e, (i,e) ∈ rows → ∃ j a b k next, T[i]? = some (branch a j) ∧
+    T[j]? = some (branch b k) ∧ (j,next) ∈ rows ∧
+    (e = fused b next ∨ (next = root ∧ e = fused b (.call 0 [.var 0])))
+
+theorem simulate {T root rows} (ok : Valid T root rows) (M : Model) (h : Heap)
+    (fuel i n : Nat) (e : E) (xs : List Val) (v : Val) (h' : Heap) (c : Nat)
+    (mem : (i,e) ∈ rows) (bd : n+1 < 2^47)
+    (hr : run M T fuel i [.int (n+1)] h = some (v,h',c)) :
+    ∃ d, ev M (run M [root] fuel) e (.int (n+1) :: xs) h = some (v,h',d) ∧ d ≤ c := by
+  induction fuel generalizing i n e xs c with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    obtain ⟨j,a,b,k,next,ti,tj,member,shape⟩ := ok i e mem
+    have w : wrap n = n := wrap_id (by omega) (by omega)
+    have nz : (n : Int) + 1 ≠ 0 := by omega
+    simp [run, ti, branch, dec, test, ev, evs, apply, bit, truthy, nz, w, Option.bind_eq_some_iff] at hr
+    obtain ⟨_, _, _, ⟨_, _, d, child, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩ := hr
+    cases n with
+    | zero =>
+      cases fuel with
+      | zero => simp [run] at child
+      | succ fuel =>
+        simp [run, tj, branch, test, ev, evs, apply, bit, truthy] at child
+        obtain ⟨rfl, rfl, rfl⟩ := child
+        rcases shape with rfl | ⟨_, rfl⟩ <;>
+          exact ⟨3, by simp [fused, dec, test, ev, evs, apply, bit, truthy, wrap], by decide⟩
+    | succ n =>
+      rw [Int.natCast_succ] at child w
+      obtain ⟨d', step, cost⟩ := ih j n next (.int ((n : Int)+1+1) :: xs) d member (by omega) child
+      have pos : (n : Int) + 1 ≠ 0 := by omega
+      rcases shape with rfl | ⟨rfl, rfl⟩
+      · have more := ev_mono (run_step fuel) _ _ _ _ step
+        refine ⟨1 + (1 + d' + 1), ?_, by omega⟩
+        simp [fused, dec, test, ev, evs, apply, bit, truthy, w, pos, more]
+      · obtain ⟨d'', last, cost'⟩ := ih j n next [] d member (by omega) child
+        refine ⟨1 + (1 + (0 + d'' + 1) + 1), ?_, by omega⟩
+        simp [fused, dec, test, ev, evs, apply, bit, truthy, w, pos, run, last]
+
+def entry (n : Nat) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [.int n] ∧ ys = [.int n] }
+
+theorem rotated {T root rows} (ok : Valid T root rows) (first : (0,root) ∈ rows)
+    (n : Nat) (pos : 0 < n) (bd : n < 2^47) :
+    Jones [root] T (entry n) {} := by
+  intro M xs ys h fuel v h' c inputs hr
+  obtain ⟨rfl,rfl⟩ := inputs
+  cases n with
+  | zero => omega
+  | succ n =>
+    rw [Int.natCast_succ] at hr ⊢
+    obtain ⟨d, step, cost⟩ := simulate ok M h fuel 0 n root [] v h' c first bd hr
+    exact ⟨fuel+1, v, h', d, by simpa [entry, run] using step, ⟨rfl,rfl⟩, by simpa [Slack.over] using cost⟩
+
+end Cycle
+
+/-! Closed arithmetic kernels. The sample only proposes witnesses. Both
+    reductions must hold definitionally for every model and initial heap.
+    Monotonicity makes the reference answer independent of its fuel. -/
+namespace Closed
+def sample (P : Prog) (n : Val) (fuel : Nat) : Val × Nat :=
+  match run ⟨fun _ _ => none, fun _ => .other 0⟩ P fuel 0 [n] (fun _ _ => .other 0) with
+  | some (v, _, c) => (v,c)
+  | none => (.other 0,0)
+
+def entry (r t : Val) : Row :=
+  { f := 0, g := 0, args := fun _ xs ys => xs = [r] ∧ ys = [t] }
+
+theorem checked (R T : Prog) (r t : Val) (fuel : Nat)
+    (ref : ∀ M h, run M T fuel 0 [t] h = some ((sample T t fuel).1,h,(sample T t fuel).2))
+    (res : ∀ M h, run M R fuel 0 [r] h = some ((sample R r fuel).1,h,(sample R r fuel).2))
+    (same : (sample R r fuel).1 = (sample T t fuel).1)
+    (cost : (sample R r fuel).2 ≤ (sample T t fuel).2) :
+    Jones R T (entry r t) {} := by
+  intro M as bs h m v h' c args hr
+  obtain ⟨rfl,rfl⟩ := args
+  have eq := (run_le (Nat.le_max_left m fuel) _ _ _ _ hr).symm.trans
+    (run_le (Nat.le_max_right m fuel) _ _ _ _ (ref M h))
+  simp only [Option.some.injEq, Prod.mk.injEq] at eq
+  obtain ⟨rfl,rfl,rfl⟩ := eq
+  exact ⟨fuel, _, _, _, res M h', ⟨same,rfl⟩, by simpa [Slack.over] using cost⟩
+end Closed
+
+namespace Join
+
+/-- Move the continuation of an inner fold into its terminal branch.
+    The initial accumulator, both tests and each update are arbitrary
+    expressions whose evaluation does not depend on the call table. -/
+structure Fold where
+  outer : E
+  inner : E
+  first : Val
+  seed : E
+  update : E
+
+def Local (e : E) : Prop := ∀ M C D env h, ev M C e env h = ev M D e env h
+
+structure LocalSteps (p : Fold) : Prop where
+  outer : Local p.outer
+  inner : Local p.inner
+  seed : Local p.seed
+  update : Local p.update
+
+def bump (i : Nat) := E.op .add [.var i, .lit (.int 1)]
+def beginRow (p : Fold) := E.call 1 [.lit p.first, .var 0, p.seed]
+def advance (p : Fold) := E.lete p.update (.call 1 [bump 1, .var 2, .var 0])
+
+def direct (p : Fold) : Prog :=
+  [.ite p.outer (.call 0 [bump 0, beginRow p]) (.var 1),
+   .ite p.inner (advance p) (.var 2)]
+def joined (p : Fold) : Prog :=
+  [.ite p.outer (beginRow p) (.var 1),
+   .ite p.inner (advance p) (.call 0 [bump 1, .var 2])]
+
+theorem inner {p : Fold} (loc : LocalSteps p) (M : Model) (i next : Val)
+    (inc : apply M .add [i, .int 1] = some next)
+    (n : Nat) (j s : Val) (h : Heap) (v : Val) (h' : Heap) (cost : Nat)
+    (hr : run M (direct p) n 1 [j,i,s] h = some (v,h',cost))
+    (m : Nat) (w : Val) (h'' : Heap) (c : Nat)
+    (cont : run M (joined p) m 0 [next,v] h' = some (w,h'',c)) :
+    run M (joined p) (m+n) 1 [j,i,s] h = some (w,h'',cost+c+2) := by
+  induction n generalizing j s h cost with
+  | zero => simp [run] at hr
+  | succ n ih =>
+    rw [run] at hr
+    rw [← Nat.add_assoc, run]
+    simp only [show (direct p)[1]? = some (.ite p.inner (advance p) (.var 2)) from rfl,
+      show (joined p)[1]? = some (.ite p.inner (advance p) (.call 0 [bump 1, .var 2])) from rfl,
+      Option.bind_some, ev, List.getElem?_cons_succ, List.getElem?_cons_zero] at hr ⊢
+    rw [loc.inner M _ (run M (direct p) n)]
+    cases ht : ev M (run M (direct p) n) p.inner [j,i,s] h with
+    | none => simp [ht] at hr
+    | some a =>
+      obtain ⟨flag,h₀,c₀⟩ := a
+      by_cases b : truthy flag = true
+      · rcases hu : ev M (run M (direct p) n) p.update [j,i,s] h₀ with _ | ⟨x,h₁,c₁⟩
+        · simp [ht,b,advance,ev,hu] at hr
+        cases hj : apply M .add [j, .int 1] with
+        | none => simp [ht,b,advance,bump,ev,evs,hj] at hr
+        | some j' =>
+          rcases hx : run M (direct p) n 1 [j',i,x] h₁ with _ | ⟨z,h₂,c₂⟩ <;>
+            simp [ht,b,advance,bump,ev,evs,hu,hj,hx] at hr
+          obtain ⟨rfl,rfl,rfl⟩ := hr
+          have u := (loc.update M (run M (joined p) (m+n)) _ _ _).trans hu
+          simp [b, advance, bump, ev, evs, u, hj, ih _ _ _ _ hx]
+          try omega
+      · simp [ht,b] at hr
+        obtain ⟨rfl,rfl,rfl⟩ := hr
+        have cont' := run_le (Nat.le_add_right m n) _ _ _ _ cont
+        simp [b, bump, ev, evs, inc, cont']
+        try omega
+theorem outer {p : Fold} (loc : LocalSteps p) (M : Model)
+    (n : Nat) (i s : Val) (h : Heap) (v : Val) (h' : Heap) (cost : Nat)
+    (hr : run M (direct p) n 0 [i,s] h = some (v,h',cost)) :
+    ∃ m, run M (joined p) m 0 [i,s] h = some (v,h',cost) := by
+  induction n generalizing i s h cost with
+  | zero => simp [run] at hr
+  | succ n ih =>
+    rw [run] at hr
+    simp only [show (direct p)[0]? = some (.ite p.outer (.call 0 [bump 0, beginRow p]) (.var 1)) from rfl,
+      Option.bind_some, ev] at hr
+    have root (m : Nat) : run M (joined p) (m+1) 0 [i,s] h =
+        ev M (run M (joined p) m) (.ite p.outer (beginRow p) (.var 1)) [i,s] h := rfl
+    rcases ht : ev M (run M (direct p) n) p.outer [i,s] h with _ | ⟨flag,h₀,c₀⟩
+    · simp [ht] at hr
+    by_cases b : truthy flag = true
+    · rcases hi : apply M .add [i, .int 1] with _ | next
+      · simp [ht,b,bump,evs,ev,hi] at hr
+      rcases hs : ev M (run M (direct p) n) p.seed [i,s] h₀ with _ | ⟨x,h₁,c₁⟩
+      · simp [ht,b,bump,beginRow,evs,ev,hi,hs] at hr
+      rcases hx : run M (direct p) n 1 [p.first,i,x] h₁ with _ | ⟨z,h₂,c₂⟩
+      · simp [ht,b,bump,beginRow,evs,ev,hi,hs,hx] at hr
+      rcases hy : run M (direct p) n 0 [next,z] h₂ with _ | ⟨w,h₃,c₃⟩ <;>
+        simp [ht,b,bump,beginRow,evs,ev,hi,hs,hx,hy] at hr
+      obtain ⟨rfl,rfl,rfl⟩ := hr
+      obtain ⟨m,cont⟩ := ih _ _ _ _ hy
+      have join := inner loc M i next hi n _ _ _ _ _ _ hx m _ _ _ cont
+      refine ⟨m+n+1, ?_⟩
+      rw [root]
+      have t := (loc.outer M (run M (joined p) (m+n)) _ _ _).trans ht
+      have u := (loc.seed M (run M (joined p) (m+n)) _ _ _).trans hs
+      simp [ev,evs,t,b,beginRow,u,join]
+      try omega
+    · refine ⟨1, ?_⟩
+      rw [root 0]
+      have t := (loc.outer M (run M (joined p) 0) _ _ _).trans ht
+      simpa [ev,t,ht,b] using hr
+
+theorem transfer {p : Fold} (loc : LocalSteps p) {T row}
+    (base : Jones (direct p) T row {}) (entry : row.f = 0)
+    (args : ∀ M xs ys, row.args M xs ys → ∃ i s, xs = [i,s]) :
+    Jones (joined p) T row {} := by
+  intro M xs ys h n v h' cost inputs hr
+  obtain ⟨i,s,rfl⟩ := args M xs ys inputs
+  obtain ⟨fuel,w,h₂,c,hd,ans,le⟩ := base M _ _ _ _ _ _ _ inputs hr
+  rw [entry] at hd ⊢
+  obtain ⟨m,hj⟩ := outer loc M _ _ _ _ _ _ _ hd
+  exact ⟨m,w,h₂,c,hj,ans,le⟩
+end Join
 end Jones

@@ -5,7 +5,9 @@ Writes the certificate of one program: `lean --run proof/Cert.lean RESIDUAL TWIN
 program and the typed program it was made from, finds the function that does the program's work, and prints a
 Lean file that states and proves `Jones` about the two. Nothing here is trusted: a wrong guess is a proof
 that Lean refuses. What is trusted is `term`, which reads QC into `E`, `doubles`, which reads the program over
-JavaScript's numbers, `foldedWord`, which extracts a literal kernel passed to a call, and the semantics in `Jones.lean`.
+JavaScript's numbers, and the semantics in `Jones.lean`. The trusted numeric readers include `countdown`,
+`mixedCounter` and `Exact.integerTwin`. The output readers `foldedWord`, `printedArgument` and `tailOutput`
+select only the arithmetic kernel ending at the value passed to the printer.
 When no function of the residual is the program's, it says what stands in the way and exits with 2.
 -/
 inductive S | atom (s : String) | list (xs : List S) deriving Inhabited, BEq
@@ -110,6 +112,7 @@ partial def term (fns : Fns) (env : List String) : S → Except String T
 
 /-- With its lets put in place, over what the parameters stand for; only for comparing. -/
 partial def T.over (env : List T) : T → T
+  | .op "sub" [v, k] => if k == int 1 then .op "add" [v.over env, int (-1)] else .op "sub" [v.over env, k.over env]
   | .var i => env[i]?.getD (.var (1000 + i))
   | .op o as => .op o (as.map (·.over env))
   | .ite c a b => .ite (c.over env) (a.over env) (b.over env)
@@ -157,7 +160,7 @@ structure Steps where
   rows : Array ((String × String) × List T × List T) := #[]
   slot : Option (T × Int) := none
   met : Array ((String × String) × List T) := #[]
-  last : Array ((String × String) × Nat × Int) := #[]
+  last : Array ((String × String) × Nat × Int × Bool) := #[]
   opened : List String := []
   seen : Nat := 0
 
@@ -178,6 +181,19 @@ def recurs (P : Array (String × T)) (g : String) : Bool := Id.run do
   for _ in P do seen := (seen ++ seen.flatMap calls).eraseDups
   return seen.contains g
 
+/-- Look for a call whose first iteration was specialized away. This
+    guides row discovery only. The certificate uses the original terms. -/
+private def peeledCall (body : T) (g : String) (args : List T) : Option (List T) := do
+  let .ite (.op "le" [i, n]) (.call next xs) _ := body.over args | none
+  guard (next == g && (← int? i) ≤ (← int? n))
+  return xs.map fun
+    | .op "add" [x, y] =>
+      match int? x, int? y, y with
+      | some a, some b, _ => int (a + b)
+      | _, _, .op "mul" [v, k] => if k == int 1 then .op "add" [x, v] else .op "add" [x, y]
+      | _, _, _ => .op "add" [x, y]
+    | x => x
+
 /-- Do the two bodies do the same? Each pair of calls met on the way widens the row of the two functions. -/
 partial def same (P : Array (String × T)) (row : String × String) (r t : T) : StateT Steps Option Unit := do
   let same := same P row
@@ -188,15 +204,56 @@ partial def same (P : Array (String × T)) (row : String × String) (r t : T) : 
     same again (.call g next)
     let .ite _ _ stop' := (← P.toList.lookup g).over next | failure
     same stop stop'
-    if let (.var i, some n) := (i, int? n) then modify fun m => { m with last := m.last.push (row, i, n) }
+    if let (.var i, some n) := (i, int? n) then modify fun m => { m with last := m.last.push (row, i, n, false) }
   | .op o as, .op p bs => if o == p && as.length == bs.length then (as.zip bs).forM fun (a, b) => same a b else failure
-  | .ite c a b, .ite c' a' b' => same c c'; same a a'; same b b'
+  | .ite c a b, .ite c' a' b' => do
+    -- A bottom-tested loop compares the incremented counter.
+    if let (.op "le" [.op "add" [i, k], hi], .op "le" [j, bound], .call g next) := (c, c', a') then
+      if i == j && k == int 1 && hi == bound && g == row.2 then
+        same a a'
+        let .ite _ _ stop := (← P.toList.lookup g).over next | failure
+        same b stop
+        if let (.var i, some n) := (i, int? hi) then modify fun m => { m with last := m.last.push (row, i, n, false) }
+        return
+    -- A rotated countdown compares the next counter instead of the current one.
+    if let (.op "lt" [.op "add" [i, k], lo], .op "lt" [j, bound], .call g next) := (c, c', b') then
+      if i == j && k == int (-1) && lo == bound && g == row.2 then
+        same b b'
+        let .ite _ stop _ := (← P.toList.lookup g).over next | failure
+        same a stop
+        if let (.var i, some n) := (i, int? lo) then modify fun m => { m with last := m.last.push (row, i, n, true) }
+        return
+    same c c'; same a a'; same b b'
+  | .call f as, .ite c a b => do
+    -- A shared call can take its selected argument from either branch.
+    -- Split only the search for rows. Lean checks the original bodies.
+    let some i := as.findIdx? (fun | .ite d _ _ => c == d | _ => false) | failure
+    let .ite _ x y := as[i]! | failure
+    same (.call f (as.set i x)) a
+    same (.call f (as.set i y)) b
   | .call f as, .call g bs => do
+    let mut bs := bs
+    if g != row.2 && as != bs then
+      if let some next := (P.toList.lookup g).bind (fun body => peeledCall body g bs) then
+        if next.length == as.length && next.all as.contains then
+          bs := next
     -- arguments that are calls themselves go in step too, and are one unknown value after that
     let calls (xs : List T) := (List.range xs.length).filter fun k => !(xs[k]!).calls.isEmpty
-    let inner := (calls as).zip (calls bs)
-    if (calls as).length != (calls bs).length then failure
-    let mut as := as; let mut bs := bs
+    let left := calls as
+    let right := calls bs
+    if left.length != right.length then failure
+    -- The calling convention may permute the nested results too.
+    -- Prefer a bijection already established by the enclosing row.
+    let known := (← get).rows.find? (·.1 == (f, g))
+    let perm : Option (List Nat) := do
+      let (_, rs, ts) ← known
+      let js ← left.mapM fun i => do
+        let x ← rs[i]?
+        ts.idxOf? x
+      guard (js.eraseDups.length == right.length && js.all right.contains)
+      return js
+    let inner := left.zip (perm.getD right)
+    let mut as := as
     for (i, j) in inner do
       same as[i]! bs[j]!
       let n := (← get).seen
@@ -257,7 +314,13 @@ def counted (R P : Array (String × T)) (as bs : List S) : Option String := do
   let #[(_, body)] := R | none
   let #[(_, loop)] := P | none
   let vars := (List.range 9).map T.var
-  let .ite (.op "eq" [.var i, .var e]) (.ite (.op "eq" [_, .lit n]) end_ _) (.call _ again) := body.over vars | none
+  -- With i ≤ e ≤ n, an equality test and a reversed strict branch
+  -- give the same three cases. Keep the original tests in the proof.
+  let (i, e, n, end_, again) ← match body.over vars with
+    | .ite (.op "eq" [.var i, .var e]) (.ite (.op "eq" [.var j, .lit n]) end_ _) (.call _ again)
+    | .ite (.op "lt" [.var i, .var e]) (.call _ again) (.ite (.op "lt" [.var j, .lit n]) _ end_) =>
+      if j == e then some (i, e, n, end_, again) else none
+    | _ => none
   guard (again[i]? == some (.op "add" [.var i, int 1]) && again[e]? == some (.var e))
   let steps (k : Nat) := (loop.over vars).calls.all fun c => c.2[k]? == some (.op "add" [.var k, int 1])
   -- the parameter that counts, and those the loop carries, on both sides
@@ -297,7 +360,7 @@ def counted (R P : Array (String × T)) (as bs : List S) : Option String := do
     s!"  ⟨{first}, {strip}, {tuple (pairs.map fun (k, _) => ((bs[k]?).map given).getD "x")}, by decide, by decide, by decide, by decide, rfl, rfl⟩\n"
 
 /-- Rule 1: do `f` and `g` go in step? -/
-def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option String := do
+def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) (theoremName := "optimal") : Option String := do
   let names := ((as ++ bs).filterMap fun | .atom a => if (number? a).isNone then some a else none | _ => none).eraseDups
   let arg : S → T
     | .atom a => (number? a).getD (.var (2000 + (names.idxOf? a).getD 0))
@@ -305,11 +368,12 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
   let all := common ((as ++ bs).map arg) ((as ++ bs).map arg)
   let m ← settle R P { rows := #[((f, g), all.take as.length, all.drop as.length)], met := #[((f, g), as.map arg)] } 20
   -- what a row counts with, and from where to where
-  let counts (key : String × String) (as : List T) : Option (Nat × Int × Int) := do
-    let (_, i, hi) ← m.last.find? (·.1 == key)
+  let counts (key : String × String) (as : List T) : Option (Nat × Int × Int × Bool) := do
+    let (_, i, endAt, down) ← m.last.find? (·.1 == key)
     let k ← as.idxOf? (.var i)
     let first := (m.met.filter (·.1 == key)).filterMap fun c => c.2[k]? >>= int?
-    return (i, ← first.foldl (fun lo n => some (min (lo.getD n) n)) none, hi)
+    let edge ← first.foldl (fun a n => some ((if down then max else min) (a.getD n) n)) none
+    return if down then (i, endAt, edge, true) else (i, edge, endAt, false)
   guard (m.slot.isNone || m.rows.size == 1)
   let isSlot (x : T) := (m.slot.map (·.1)) == some x
   let row : (String × String) × List T × List T → String := fun (key@(f, g), as, bs) =>
@@ -325,7 +389,9 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
       | some (p, i) => s!", ans := fun as v h _ h' => ∃ l, as[{(as.idxOf? p).getD 0}]? = some (.ref l) ∧ h' = h.put l {i} v, once := 1"
       | none => ""
     let (free, within) := match count with
-      | some (_, lo, hi) => ("i : Int" :: free.filter (· != "i"), s!"({lo} ≤ i ∧ i ≤ {hi}) ∧ ")
+      | some (_, lo, hi, down) =>
+        let range := if down then s!"Down {lo} i {hi}" else s!"({lo} ≤ i ∧ i ≤ {hi})"
+        ("i : Int" :: free.filter (· != "i"), range ++ " ∧ ")
       | none => (free, "")
     let ex := String.join (free.map fun x => s!"∃ {x}, ")
     s!"\{ f := {index R f}, g := {index P g}, args := fun M as bs => {ex}{within}as = [{", ".intercalate (as.map shown)}] ∧ bs = [{", ".intercalate (bs.map shown)}]{ans} }"
@@ -334,8 +400,11 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
   let once := if m.slot.isSome then "{ once := 1 }" else "{}"
   some <| prog "R" R (·.text (index R)) ++ prog "T" P (·.text (index P)) ++
     s!"def rows : List Row := [\n  {",\n  ".intercalate (m.rows.toList.map row)}]\n" ++
-    s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T [{", ".intercalate (helpers.map fun g => toString (index P g))}]\n" ++
+    s!"theorem {theoremName} : Jones R T rows[0] {once} := by by_steps rows R T [{", ".intercalate (helpers.map fun g => toString (index P g))}]\n" ++
     s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args M [{", ".intercalate ((as.zip as').map fun (a, p) => if isSlot p then "(.ref l)" else given a)}] [{", ".intercalate (bs.map given)}] := by row_args\n"
+
+private def floatOp (h : String) : Option String :=
+  [("%add", "%fadd"), ("%sub", "%fsub"), ("%mul", "%fmul"), ("%lt", "%flt"), ("%le", "%fle"), ("%eq", "%feq")].lookup h
 
 /-- The typed program read over doubles, the only numbers JavaScript has: every number and every operation on
     numbers becomes the one on doubles. `none` when it uses what doubles do not have. -/
@@ -349,9 +418,8 @@ partial def doubles : S → Option S
     | _ => failure
     return .list [.atom "if", c, ← doubles a, ← doubles b]
   | .list (.atom h :: as) => do
-    let to := [("%add", "%fadd"), ("%sub", "%fsub"), ("%mul", "%fmul"), ("%lt", "%flt"), ("%le", "%fle"), ("%eq", "%feq")]
     let as' ← as.mapM doubles
-    match to.lookup h with
+    match floatOp h with
     | some h => return .list (.atom h :: as')
     | none => guard (!h.startsWith "%" || ["%fadd", "%fsub", "%fmul", "%fdiv", "%flt", "%fle", "%feq"].contains h || h == "%f2i"); return .list (.atom h :: as')
   | .list xs => return .list (← xs.mapM doubles)
@@ -396,15 +464,31 @@ partial def entryBinds (s : S) : List (String × S × S) :=
       | .list [.atom x, e] => (x, e, body) :: entryBinds e
       | _ => []) ++ entryBinds body
   | .list (.list [.atom "fn", _, body] :: _) => entryBinds body
-  | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]] => enter body
+  | .list [.list [.atom "let", .list [.list [.atom "argv", _]], body]]
+  | .list [.list [.atom "let", .list [.list [.atom "argv%k72%", .list [.atom "quote", .list []]]], body]] => enter body
+  | .list [.atom "%store", .atom _, .atom "0",
+      mark@(.list [.atom "%seg-mark", .list [.atom "%seg-ask"], _])]
+  | .list [.atom "%store", .atom _, .atom "0",
+      .list [.atom "js-run-end", .atom _, mark@(.list [.atom "%seg-mark", .list [.atom "%seg-ask"], _])]] => entryBinds mark
   | .list [.atom "%seg-bind", _, .list [.atom "fn", _, body]]
   | .list [.atom "%seg-mark", _, .list [.atom "fn", _, body]] => entryBinds body
   | _ => []
 where
   enter : S → List (String × S × S)
-    | .list [.atom "let", _, body] => enter body
+    | .list [.atom "let", .list bs, body] =>
+      bs.filterMap (fun b => match b with
+        | .list [.atom name, fn@(.list [.atom "fn", _, _])] => some (name, fn, body)
+        | _ => none) ++ enter body
     | .list [.atom "fn", .list [], body] => entryBinds body
     | _ => []
+
+private def entryProbe (name : String) (args : S) : S :=
+  let body := S.list [.atom "let", .list [.list [.atom "x", .atom "1"]], .atom "x"]
+  .list [.list [.atom "let", .list [.list [.atom name, args]], .list [.atom "fn", .list [], body]]]
+
+#guard (entryBinds (entryProbe "argv%k72%" (.list [.atom "quote", .list []]))).length == 1
+#guard (entryBinds (entryProbe "argv%k72%" (.atom "unknown"))).isEmpty
+#guard (entryBinds (entryProbe "other%k72%" (.list [.atom "quote", .list []]))).isEmpty
 
 /-- The arithmetic kernel ends at the argument passed to the dynamic call.
     Both call paths must consume the same read directly. The surrounding
@@ -466,10 +550,30 @@ partial def delivered (accept : String → S → Bool) (env index load : String)
     else calleeLookup e && !(words e).contains env && delivered accept env index load body
   | _ => false
 
+/-- A shared call has one argument and two empty padding slots. Only the
+    argument expression belongs to the arithmetic proof. -/
+private def sharedArg (e : S) : Option S := do
+  let .list [.atom "call-shared", callee, .atom recv, .atom "1", arg,
+      .list [.atom "quote", .list []], .list [.atom "quote", .list []],
+      .list [.atom "quote", .list _]] := e | none
+  match callee with
+  | .list [.atom "js-get", .atom obj, .list [.atom "quote", .atom _]] => guard (obj == recv)
+  | .atom _ => pure ()
+  | _ => none
+  return arg
+
+/-- A read inlined at the call site must still come from the same slot.
+    No other occurrence of the environment may intervene or follow. -/
+private partial def inlineUse (accept : S → S → Bool) (env : String) (read : S) : S → Bool
+  | .list [.atom "let", .list [.list [.atom x, e]], body] =>
+    x != env && match sharedArg e with
+    | some arg => accept read arg && (words e).count env == 1 && !(words body).contains env
+    | none => calleeLookup e && !(words e).contains env && inlineUse accept env read body
+  | _ => false
+
 /-- The residual kernel is now a literal. Identify the single initialized
     lexical slot whose result is read, excluding setup stores and other data. -/
-def foldedLiteral (accept : String → S → Bool) (r : S) : Option String := do
-  let binds := entryBinds r
+def foldedLiteral (accept : String → S → Bool) (binds : List (String × S × S)) (direct : S → S → Bool) : Option String := do
   let [answer] := binds.filterMap (fun (_, e, body) => do
     let .list [.atom store, .atom env, .atom index, .atom word] := e | none
     let load ← [("%slot!", "%slot"), ("%store", "%load")].lookup store
@@ -480,8 +584,9 @@ def foldedLiteral (accept : String → S → Bool) (r : S) : Option String := do
         if x == env && k == index && ["%slot!", "%slot", "%store", "%load"].contains op
         then some (op, rest) else none
       | _ => none
-    guard (access == [(store, [.atom "TDZ"]), (store, [.atom word]), (load, [])])
-    guard (delivered accept env index load body)
+    let writes := [(store, [S.atom "TDZ"]), (store, [.atom word])]
+    guard ((access == writes ++ [(load, [])] && delivered accept env index load body) ||
+      (access == writes && inlineUse direct env (.list [.atom load, .atom env, .atom index]) body))
     return word) | none
   return answer
 
@@ -490,8 +595,63 @@ private def directCall (x : String) (body : S) : Bool :=
   | .list [.atom "let", .list [.list [_, call]], _] => passedWord x call
   | _ => false
 
-def foldedWord (r : S) : Option Nat := do
-  (← foldedLiteral directCall r).toNat?
+/-- A folded number may be passed straight to the runtime's numeric
+    printer. Only its argument belongs to the arithmetic certificate. -/
+private def printedArgument (binds : List (String × S × S)) (integer : Bool) : Option S := do
+  let printer := if integer then "int-tell" else "num-tell"
+  let [(_, .list [.atom "fn", .list [.atom pre, .atom fmt, .atom post, .atom x],
+      .list [.atom "let", .list [.list [_, .list [.atom "quote", .atom "apart"]]], body]], _)] :=
+    binds.filter (·.1 == printer) | none
+  guard (x.endsWith (if integer then "%int" else "%float") && [pre, fmt, post, x].eraseDups.length == 4)
+  -- Require the argument in the conversion on the selected path.
+  let consumed : Bool := match body with
+    | .list [.atom "tell-value", .atom a, .atom b, .list [.atom "if",
+        .list [.atom "%eq?", .atom f, .list [.atom "quote", .atom "%d"]],
+        .list [.atom "tostr", .atom v], _]] => integer && a == pre && b == post && f == fmt && v == x
+    | .list [.atom "tell-value", .atom a, .atom b, .list [.atom "formatted", .atom f, .atom v]] =>
+      !integer && a == pre && b == post && f == fmt && v == x
+    | .list [.atom "let", .list [.list [_, .list [.atom "%sys-out", .atom "1",
+        .list [.atom "%symcat", .atom a, .list [.atom "%symcat",
+          .list [.atom "tostr", .list [.atom "float-out", input]],
+          .atom b]]]]], .atom "0"] =>
+      a == pre && b == post && input == (if integer then .list [.atom "%i2f", .atom x] else .atom x)
+    | _ => false
+  guard consumed
+  let [(_, call, _)] := binds.filter (fun (_, e, _) => match e with
+    | .list (.atom name :: _) => name == printer
+    | _ => false) | none
+  let .list [_, .list [.atom "quote", .atom "\"\""], .list [.atom "quote", .atom how],
+    .list [.atom "quote", .atom "\"\n\""], word] := call | none
+  guard (if integer then how == "%d" else how == "%.14g" || how == "%.17g")
+  return word
+
+private def printedLiteral (binds : List (String × S × S)) (integer : Bool) : Option String := do
+  let .atom word ← printedArgument binds integer | none
+  return word
+
+private def printedWord (binds : List (String × S × S)) : Option Nat := do
+  let word ← printedLiteral binds true
+  let value ← word.toNat?
+  guard (toString value == word && value < 2^53)
+  return value
+
+def foldedWord (r : S) : Option Nat :=
+  let binds := entryBinds r
+  printedWord binds <|> (foldedLiteral directCall binds (· == ·) >>= String.toNat?)
+
+private def printProbe (v : S) (repeatCall : Bool := false) (arg : String := "x%int") : Option Nat := do
+  let src := "(fn (a f b x%int) (let ((_ (quote apart))) (tell-value a b (if (%eq? f (quote %d)) (tostr " ++ arg ++ ") 0))))"
+  let printer ← read src.toUTF8
+  let q (x : String) := S.list [.atom "quote", .atom x]
+  let call := S.list [.atom "int-tell", q "\"\"", q "%d", q "\"\n\"", v]
+  let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
+  foldedWord (bind "int-tell" printer (bind "answer" call (if repeatCall then bind "other" call (.atom "0") else .atom "0")))
+
+#guard printProbe (.atom "42") == some 42
+#guard (printProbe (.atom "42") true).isNone
+#guard (printProbe (.atom "42") false "other").isNone
+#guard (printProbe (.atom "9007199254740993")).isNone
+#guard (printProbe (.list [.atom "quote", .atom "42"])).isNone
 
 private def slotProbe (store load index : String) (overwrite : Bool := false) : Option Nat :=
   let bind (x : String) (e next : S) := S.list [.atom "let", .list [.list [.atom x, e]], next]
@@ -562,26 +722,100 @@ private def scaledProbe (input fallback : String) : S :=
 #guard (decimal "0.0").isNone
 #guard (decimal "1.2.3").isNone
 
-partial def fixedBody : T → Option String
-  | .var 1 => some ".input"
+partial def fixedBody (slot : Nat) : T → Option String
+  | .var i => if i == slot then some ".input" else none
   | .real s => do return s!".lit {← decimal s}"
   | .op op [a,b] => do
     let name ← [("fmul","mul"),("fadd","add"),("fdiv","div")].lookup op
-    return s!".bin .{name} ({← fixedBody a}) ({← fixedBody b})"
+    return s!".bin .{name} ({← fixedBody slot a}) ({← fixedBody slot b})"
   | _ => none
+
+private def scaledInline (scale : String) (read arg : S) : Bool := Id.run do
+  let .list (_ :: .list [.atom "js-get", _, .list [.atom "quote", .atom "floor"]] :: _) := arg | return false
+  let some (.list [.atom "math-rare", .list [.atom "quote", .atom "mul"], .atom k, x]) :=
+    sharedArg arg | return false
+  return x == read && (k == scale || (k.toNat?.isSome && k ++ ".0" == scale))
+
+private def inlineProbe (key : String) (receiver := "o") (arity := "1") : S :=
+  let q := S.list [.atom "quote", .list []]
+  .list [.atom "call-shared", .list [.atom "js-get", .atom "o", .list [.atom "quote", .atom "floor"]],
+    .atom receiver, .atom arity, .list [.atom "math-rare", .list [.atom "quote", .atom "mul"],
+      .atom "2", .list [.atom "%load", .atom "env", .atom key]], q, q, q]
+
+private def checkInline (scale : String) (call : S) : Bool :=
+  let load := S.list [.atom "%load", .atom "env", .atom "1"]
+  scaledInline scale load call
+
+#guard checkInline "2.0" (inlineProbe "1")
+#guard !(checkInline "3.0" (inlineProbe "1"))
+#guard !(checkInline "2.0" (inlineProbe "0"))
+#guard !(checkInline "2.0" (inlineProbe "1" "other"))
+#guard !(checkInline "2.0" (inlineProbe "1" "o" "2"))
+
+/-- The arithmetic kernel ends at the argument to the dynamically resolved
+    math.floor. Follow the entry call, both lookups and the printed result. -/
+private def luaProduct (r : S) : Option String := do
+  let binds := entryBinds r
+  let [(callee, argv)] := binds.filterMap (fun (_, e, _) => match e with
+    | .list [.atom "all-of", .list [.atom "call-desc", .atom f, .list [.atom "quote", .list []], .atom args, _]] => some (f, args)
+    | _ => none) | none
+  guard (argv == "argv" || argv == "argv%k72%")
+  let [(_, .list [.atom "fn", .list [.atom env, a,b,c,d], body], _)] :=
+    binds.filter (·.1 == callee) | none
+  let .list [.atom "let", .list [.list [_, .list [.atom "extra-new", .atom "0",
+      .list [.atom "args-list", a',b',c',d']]]], rest] := body | none
+  guard ([a,b,c,d] == [a',b',c',d'])
+  let .list [.atom "let", .list [.list [.atom printer, lookup]], rest] := rest | none
+  let .list [.atom "let", .list [.list [.atom result, .list [.atom "all-of",
+      .list [.atom "call-once", floor, frame, .list [.atom "%cons", .atom value, .list [.atom "quote", .list []]], site]]]], rest] := rest | none
+  let .list [.atom "let", .list [.list [_, .list [.atom "call-once", .atom output, outer,
+      .atom arg, pos]]], .list [.atom "quote", .list [.atom "results"]]] := rest | none
+  let global := S.list [.atom "%load", .list [.atom "prog"], .atom "21"]
+  let get := fun (base : S) (key : String) (atSite : S) =>
+    S.list [.atom "index-loop", base, .list [.atom "quote", .atom key], atSite, .atom "0"]
+  let .list [_,_,_,wherePrint,_] := lookup | none
+  let .list [_, .list [_,_,_,whereMath,_], _, whereFloor, _] := floor | none
+  guard (lookup == get global "print" wherePrint &&
+    floor == get (get global "math" whereMath) "floor" whereFloor)
+  guard (printer != result && printer == output && arg == result &&
+    frame == .list [.atom "%cons", site, .atom env] && outer == .list [.atom "%cons", pos, .atom env])
+  decimal value
 
 def fixedPoint (r t : S) : Option String := do
   let .list [.atom "let", .list [.list [.atom g, .list [.atom "fn", .list [_, _], _]]], main] := t | none
   let .list [.atom "%f2i", .list [.atom "%fmul", .atom scale,
       .list [.atom called, .atom "0", .atom start]]] := main | none
   guard (g == called && (decimal scale).isSome)
-  let y ← decimal (← foldedLiteral (scaled scale) r)
+  let factor ← decimal scale
   let x ← decimal start
   let P ← closed (gather t ({}, #[])).1 g
   let #[(_, .ite (.op "lt" [.var 0, bound]) (.call f [.op "add" [.var 0, inc], step]) (.var 1))] := P | none
   let n ← int? bound
   guard (f == g && inc == int 1 && n > 0 && n ≤ 2^53)
-  let b ← fixedBody step
+  let b ← fixedBody 1 step
+  if let some arg := luaProduct r then
+    let k := min 8 n
+    return s!"def step : Fixed.Body := {b}\n" ++
+      s!"def T := Fixed.loop step {n} (Fixed.productExit {factor})\ndef R : Prog := [.lit (.normal {arg})]\n" ++
+      s!"def entry := Fixed.row {x}\n" ++
+      "theorem optimal : Jones R T entry {} := by\n" ++
+      s!"  exact Fixed.product step {n} {k} {x} (Fixed.iterateBody step {k} {x}) {factor} {arg} " ++
+      "(by decide) (by decide) (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel)\n" ++
+      s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
+  if let some word := printedLiteral (entryBinds r) false then
+    let [digits, "0"] := word.splitOn "." | none
+    let z ← digits.toNat?
+    guard (toString z == digits && z < 2^53)
+    let printed ← decimal word
+    let k := min 8 n
+    return s!"def step : Fixed.Body := {b}\n" ++
+      s!"def T := Fixed.loop step {n} (Fixed.scaledExit {factor})\ndef R : Prog := [.lit (.normal {printed})]\n" ++
+      s!"def entry := Fixed.scaledRow {x}\n" ++
+      "theorem optimal : Jones R T entry {} := by\n" ++
+      s!"  exact Fixed.scaled step {n} {k} {x} (Fixed.iterateBody step {k} {x}) {factor} {printed} {z} " ++
+      "(by decide) (by decide) (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide)\n" ++
+      s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
+  let y ← decimal (← foldedLiteral (scaled scale) (entryBinds r) (scaledInline scale))
   return s!"def step : Fixed.Body := {b}\n" ++
     s!"def T := Fixed.loop step {n}\ndef R : Prog := [.lit (.normal {y})]\n" ++
     s!"def entry := Fixed.row {x}\n" ++
@@ -589,11 +823,361 @@ def fixedPoint (r t : S) : Option String := do
     s!"  exact Fixed.folded step {n} {min 8 n} {x} {y} (by decide) (by decide) (by decide) (by decide) (by decide +kernel)\n" ++
     s!"theorem starts (M : Model) : entry.args M [] [.int 0, .normal {x}] := ⟨rfl, rfl⟩\n"
 
+private def fixedDown (r t : S) : Option String := do
+  let .list [.atom "let", .list [.list [.atom g, .list [.atom "fn", .list [_, _], _]]], main] := t | none
+  let .list [.atom called, .atom start, .atom rounds] := main | none
+  let n ← rounds.toNat?
+  guard (g == called && toString n == rounds && n ≤ 2^53)
+  let P ← closed (gather t ({}, #[])).1 g
+  let #[(_, .ite (.op "lt" [.var 1, bound]) (.var 0) (.call f [step, .op "sub" [.var 1, dec]]))] := P | none
+  guard (f == g && dec == int 1 && bound == int 1)
+  let b ← fixedBody 0 step
+  let x ← decimal start
+  let y ← decimal (← printedLiteral (entryBinds r) false)
+  return s!"def step : Fixed.Body := {b}\n" ++
+    s!"def T := Fixed.countdown step\ndef R : Prog := [.lit (.normal {y})]\n" ++
+    s!"def entry := Fixed.downRow {n} {x}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Fixed.foldedDown step {n} {min 8 n} {x} {y} (by decide) (by decide) (by decide) (by decide) (by decide +kernel)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [] [.normal {x}, .int {n}] := ⟨rfl, rfl⟩\n"
+
+/-- Exact integer countdown with real-valued leaves. The counter starts
+    at a small nonnegative integer, stops at zero, and can only decrease
+    by one. Each value is exactly representable in either number format. -/
+private def countdown (source : S) : Option S := do
+  let .list [.atom "let", .list defs, entry@(.list [.atom first, .atom n])] := source | none
+  guard ((← n.toNat?) < 2^47)
+  let names ← defs.mapM fun d => do
+    let .list [.atom f, _] := d | none
+    guard ((number? f).isNone && !f.startsWith "%" && !["let", "fn", "if", "quote"].contains f)
+    return f
+  guard (names.contains first && names.eraseDups.length == names.length)
+  let out ← defs.mapM fun d => do
+    let .list [f, .list [.atom "fn", ps@(.list [.atom x]),
+      .list [.atom "if", c@(.list [.atom "%eq", .atom y, .atom "0"]), leaf@(.atom a),
+        step@(.list [.atom g, .list [.atom "%sub", .atom z, .atom "1"]])]]] := d | none
+    guard ((number? x).isNone && x == y && x == z && names.contains g && !names.contains x)
+    guard ((← a.toInt?).natAbs < 2^47 && a != "-0")
+    return S.list [f, .list [.atom "fn", ps, .list [.atom "if", c, ← doubles leaf, step]]]
+  return .list [.atom "let", .list out, entry]
+
+/- A closed JS arithmetic twin can be read at the integer type only if
+    *every* reached operand and result is an exact binary64 integer. No
+    values from the residual participate in this decision. Bound analysis
+    work and fall back to doubles on any unsupported operation. -/
+namespace Exact
+private def fits (x : Int) : Bool := x.natAbs < 2^53
+
+private def numeral (a : String) : Option Int := do
+  let x ← a.toInt?
+  guard (toString x == a && fits x)
+  return x
+
+private def operation (op : String) (x y : Int) : Option Int := do
+  let z ← match op with
+    | "%add" => some (x + y)
+    | "%sub" => some (x - y)
+    | "%mul" => if (x == 0 && y < 0) || (y == 0 && x < 0) then none else some (x * y)
+    | _ => none
+  guard (fits z)
+  return z
+
+private abbrev Check := StateT Nat Option
+private def tick : Check Unit := do
+  let n ← get
+  guard (n > 0)
+  set (n-1)
+
+private partial def eval (defs : Fns) (formals : List String)
+    (depth : Nat) (args : List Int) (expr : S) : Check Int := do
+  guard (depth < 96 && formals.length == args.length)
+  let mut params := formals
+  let mut values := args
+  let mut current := expr
+  repeat
+    tick
+    let value := eval defs params (depth+1) values
+    match current with
+    | .atom a =>
+      if let some k := params.idxOf? a then
+        let some n := values[k]? | failure
+        return n
+      let some n := numeral a | failure
+      return n
+    | .list [.atom "if", .list [.atom cmp, a, b], t, e] =>
+      let x ← value a
+      let y ← value b
+      let test ← match cmp with
+        | "%lt" => pure (decide (x < y))
+        | "%le" => pure (decide (x ≤ y))
+        | "%eq" => pure (x == y)
+        | _ => failure
+      current := if test then t else e
+    | .list (.atom f :: xs) =>
+      if let some fn := defs[f]? then
+        guard (xs.length == fn.params.length)
+        values ← xs.mapM value
+        params := fn.params
+        current := fn.body
+      else
+        let [a,b] := xs | failure
+        let some z := operation f (← value a) (← value b) | failure
+        return z
+    | _ => failure
+  failure
+
+def integerTwin (source : S) : Option S := do
+  let .list [.atom "let", .list bindings, .list (.atom g :: xs)] := source | none
+  let valid (s : String) := !s.startsWith "%" && (number? s).isNone &&
+    !["if","fn","let","quote","#t","#f"].contains s
+  let mut defs : Fns := {}
+  for d in bindings do
+    let .list [.atom f, .list [.atom "fn", .list ps, body]] := d | none
+    guard (valid f && !defs.contains f)
+    let params ← ps.mapM fun | .atom x => some x | _ => none
+    guard (params.eraseDups.length == params.length && params.all valid)
+    defs := defs.insert f ⟨params, body⟩
+  guard (defs.toList.all fun (_,fn) => !fn.params.any defs.contains)
+  let main ← defs[g]?
+  let args ← xs.mapM fun | .atom x => numeral x | _ => none
+  let _ ← (eval defs main.params 0 args main.body).run 400000
+  return source
+
+#guard (operation "%mul" (-1) 0).isNone
+#guard (operation "%add" (2^53 - 1) 1).isNone
+#guard (numeral "-0").isNone
+#guard (operation "%sub" 1 2) == some (-1)
+
+private def accepts (text : String) : Bool :=
+  (read text.toUTF8 >>= integerTwin).isSome
+
+#guard accepts "(let ((f (fn (x) (%add x 1)))) (f 3))"
+#guard !(accepts "(let ((f (fn (x) (%sub (%add x 1) 1)))) (f 9007199254740991))")
+#guard !(accepts "(let ((f (fn (x) (%mul x 0)))) (f -1))")
+#guard !(accepts "(let ((f (fn (x) (g x))) (g (fn (y) (%add y 1)))) (f 9007199254740991))")
+#guard !(accepts "(let ((f (fn (x) (g x))) (g (fn (f) f))) (f 1))")
+#guard !(accepts "(let ((f (fn (x) (%fadd x 1.0)))) (f 3))")
+end Exact
+
+/-- A bounded counter can control recursion at integer type even if the
+    other arguments are doubles. It must never escape into the data. -/
+private partial def downBody (f i : String) (arity : Nat) : S → Option S
+  | .atom a => do
+    guard (a != i && a != f)
+    doubles (.atom a)
+  | .list (.atom h :: xs) => do
+    if h == f then
+      let counter :: rest := xs | none
+      guard (rest.length == arity && (counter == .atom i ||
+        counter == .list [.atom "%sub", .atom i, .atom "1"]))
+      return .list (.atom f :: counter :: (← rest.mapM (downBody f i arity)))
+    let op ← if h == "if" then some h else floatOp h
+    return .list (.atom op :: (← xs.mapM (downBody f i arity)))
+  | _ => none
+
+private def mixedCounter (source : S) : Option S := do
+  let .list [.atom "let", .list [.list [.atom f, .list [.atom "fn", ps@(.list (.atom i :: params)),
+      .list [.atom "if", test@(.list [.atom cmp, .atom x, .atom bound]), yes, no]]]],
+      .list (.atom g :: start@(.atom n) :: args)] := source | none
+  let first ← n.toNat?
+  let valid (a : String) := (number? a).isNone && !a.startsWith "%" &&
+    !["if","let","fn","quote","#t","#f"].contains a
+  let names ← params.mapM fun | .atom a => some a | _ => none
+  guard (f == g && i == x && first < 2^47 && toString first == n &&
+    (f :: i :: names).eraseDups.length == names.length+2 && (f :: i :: names).all valid &&
+    args.length == names.length && !names.isEmpty)
+  guard (args.all fun | .atom a => a.toInt?.isSome && a != "-0" | _ => false)
+  let independent (e : S) := !(words e).contains i && !(words e).contains f
+  let (a,b) ← match cmp with
+    | "%eq" => do
+      guard (bound == "0" && independent yes)
+      pure (← doubles yes, ← downBody f i names.length no)
+    | "%le" => do
+      let .list (.atom again :: step@(.list [.atom "%add", .atom inc, .atom "1"]) :: next) := yes | none
+      let last ← bound.toNat?
+      guard (last + 1 < 2^47 && toString last == bound && f == again && inc == i &&
+        next.length == names.length && (no :: next).all independent)
+      pure (S.list (.atom f :: step :: (← next.mapM doubles)), ← doubles no)
+    | _ => none
+  let fn := S.list [.atom "fn", ps, .list [.atom "if", test, a, b]]
+  return .list [.atom "let", .list [.list [.atom f, fn]], .list (.atom f :: start :: (← args.mapM doubles))]
+
+private def counterOK (text : String) : Bool :=
+  (read text.toUTF8 >>= mixedCounter).isSome
+
+#guard counterOK "(let ((f (fn (n x) (if (%eq n 0) x (f (%sub n 1) x))))) (f 4 0))"
+#guard !(counterOK "(let ((f (fn (n x) (if (%eq n 0) x (f (%sub n 2) x))))) (f 4 0))")
+#guard !(counterOK "(let ((f (fn (n x) (if (%eq n 0) n (f (%sub n 1) x))))) (f 4 0))")
+#guard !(counterOK "(let ((f (fn (n x) (if (%le n 8) (f (%add n 1) n) x)))) (f 4 0))")
+
+private def countdownProbe (n next step leaf : String) : Bool :=
+  let src := s!"(let ((f (fn (x) (if (%eq x 0) {leaf} ({next} (%sub x {step})))))) (f {n}))"
+  (read src.toUTF8 >>= countdown).isSome
+
+#guard countdownProbe "42" "f" "1" "0"
+#guard !(countdownProbe "-1" "f" "1" "0")
+#guard !(countdownProbe "140737488355328" "f" "1" "0")
+#guard !(countdownProbe "42" "other" "1" "0")
+#guard !(countdownProbe "42" "f" "2" "0")
+#guard !(countdownProbe "42" "f" "1" "x")
+
+/-- A bounded decrement and its integer leaves are exact in binary64.
+    Retain the integer twin only when the printed kernel implements the
+    whole rotation. Lean checks every edge, base case and cost. -/
+private def rotated (r source : S) (rf : Fns) : Option String := do
+  guard (countdown source).isSome
+  let .list [_, _, .list [.atom g, .atom input]] := source | none
+  let n ← input.toNat?
+  guard (n > 0 && input == toString n)
+  let .list [.atom f, .atom arg] ← printedArgument (entryBinds r) true | none
+  guard (arg == input && rf[f]?.map (·.params.length) == some 1)
+  let P ← closed (gather source ({}, #[])).1 g
+  let R ← closed rf f
+  let #[(_,root)] := R | none
+  let mut body := root
+  let mut rows := #[]
+  let mut steps := #[]
+  for i in [:P.size] do
+    let j := (i + 1) % P.size
+    let k := (j + 1) % P.size
+    let .ite _ a (.call next _) := P[i]!.2 | none
+    let .ite _ b _ := P[j]!.2 | none
+    guard (next == P[j]!.1)
+    let .lete d (.ite test value tail) := body | none
+    guard (d == .op "sub" [.var 0, int 1] && test == .op "eq" [.var 0, int 0] && value == b)
+    rows := rows.push s!"({i}, {body.text (index R)})"
+    let edge := if j == 0 then "Or.inr ⟨rfl,rfl⟩" else "Or.inl rfl"
+    steps := steps.push (s!"  · exact ⟨{j}, ({← int? a}), ({← int? b}), {k}, phases[{j}].2, " ++
+      s!"rfl, rfl, by simp [phases], {edge}⟩\n")
+    body := tail
+  guard (body == .call f [.var 0])
+  let cases := " | ".intercalate (List.replicate P.size "⟨rfl, rfl⟩")
+  return prog "T" P (·.text (index P)) ++ prog "R" R (·.text (index R)) ++
+    s!"def phases : List (Nat × E) := [{",\n  ".intercalate rows.toList}]\n" ++
+    "theorem valid : Cycle.Valid T R[0] phases := by\n  intro i e h\n" ++
+    "  simp only [phases, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h\n" ++
+    s!"  rcases h with {cases}\n" ++ String.join steps.toList ++
+    s!"def entry := Cycle.entry {n}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Cycle.rotated valid (by simp [phases, R]) {n} (by decide) (by decide)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [.int {n}] [.int {n}] := ⟨rfl, rfl⟩\n"
+
+/-- Keep conversions and floating operations in the term. Only the literal
+    representation changes, and only for exact nonnegative binary64 integers. -/
+private def wholeLiteral (s : String) : Option String := do
+  let [digits,"0"] := s.splitOn "." | none
+  let n ← digits.toNat?
+  guard (digits == toString n && n < 2^53)
+  return s!"(.whole {n})"
+
+#guard (wholeLiteral "0.0").isSome
+#guard (wholeLiteral "-0.0").isNone
+#guard (wholeLiteral "1.5").isNone
+#guard (wholeLiteral "9007199254740993.0").isNone
+
+private partial def exactTerm : T → Option T
+  | .real s => return .lit (← wholeLiteral s)
+  | .var i => some (.var i)
+  | .lit v => some (.lit v)
+  | .op o xs => return .op o (← xs.mapM exactTerm)
+  | .ite c a b => return .ite (← exactTerm c) (← exactTerm a) (← exactTerm b)
+  | .lete a b => return .lete (← exactTerm a) (← exactTerm b)
+  | .call f xs => return .call f (← xs.mapM exactTerm)
+  | _ => none
+
+/-- For small closed integer calls, ask the kernel to reduce both actual
+    programs. Bound proof search to linear recursion with acyclic helpers.
+    The structural heuristics grant no equality or cost assumptions. -/
+private def closedCall (r source : S) (rf : Fns) (P : Array (String × T)) (js : Bool) : Option String := do
+  let .list [.atom "let", _, .list [.atom g, .atom input]] := source | none
+  let n ← input.toNat?
+  guard (n ≤ 64 && input == toString n && P.size ≤ 4 && P[0]?.map (·.1) == some g)
+  let .list [.atom f, .atom arg] ← printedArgument (entryBinds r) (!js) | none
+  let t := if js then s!"(.whole {n})" else s!"(.int {n})"
+  let x ← if arg == input then some s!"(.int {n})"
+    else if js && arg == input ++ ".0" then wholeLiteral arg else none
+  guard (rf[f]?.map (·.params.length) == some 1)
+  guard (((gather source ({}, #[])).1[g]?.map (·.params.length)) == some 1)
+  let R ← closed rf f
+  guard (R.size == 1)
+  for code in [P,R] do
+    let (root, body) ← code[0]?
+    guard ((body.calls.filter (·.1 == root)).length == 1)
+    for (name, t) in code do
+      guard (t.calls.length ≤ 4 && (name == root || !recurs code name))
+  let convert := fun (code : Array (String × T)) =>
+    code.mapM fun (name,body) => do return (name, ← exactTerm body)
+  let R ← convert R
+  let P ← convert P
+  let fuel := n + P.size + R.size + 1
+  return prog "T" P (·.text (index P)) ++ prog "R" R (·.text (index R)) ++
+    "set_option maxRecDepth 8192\nset_option maxHeartbeats 1000000\n" ++
+    s!"def entry := Closed.entry {x} {t}\n" ++
+    "theorem optimal : Jones R T entry {} := by\n" ++
+    s!"  exact Closed.checked R T {x} {t} {fuel} (by intros; rfl) (by intros; rfl) (by decide +kernel) (by decide +kernel)\n" ++
+    s!"theorem starts (M : Model) : entry.args M [{x}] [{t}] := ⟨rfl, rfl⟩\n"
+
+/-- Reconstruct a direct fold only as an intermediate witness. The
+    theorem concludes on the actual two tail-recursive bodies. -/
+private def joinedFold (R P : Array (String × T)) (f g : String) (args bs : List S) : Option String := do
+  let #[(outer, .ite test start@(.call inner [first, .var 0, seed]) (.var 1)),
+        (row, .ite cond step@(.lete update (.call loop [inc, .var 2, .var 0]))
+          (.call ret [bump, .var 2]))] := R | none
+  let .lit init := first | none
+  guard (outer == f && ret == outer && inner == row && loop == row &&
+    inc == .op "add" [.var 1, int 1] && bump == inc && args.length == 2)
+  let D := #[(outer, T.ite test (.call outer [.op "add" [.var 0, int 1], start]) (.var 1)),
+             (row, .ite cond step (.var 2))]
+  let base ← inStep D P f g args bs "directOptimal"
+  let showTerm := fun (t : T) => t.text (index R)
+  return base ++ prog "actual" R showTerm ++
+    s!"def fold : Join.Fold := ⟨{showTerm test}, {showTerm cond}, {init}, {showTerm seed}, {showTerm update}⟩\n" ++
+    "theorem optimal : Jones actual T rows[0] {} := by\n" ++
+    "  have localSteps : Join.LocalSteps fold := by\n" ++
+    "    constructor <;> intro M C D env h <;> simp [fold, ev, evs]\n" ++
+    "  exact Join.transfer localSteps directOptimal rfl (by simp [rows]; grind)\n"
+
+/-- When the terminal arm prints the answer, its arithmetic kernel ends
+    at the printer argument. Keep the test and the entire recursive arm.
+    Require an executed entry call and the same printer as direct output. -/
+private def tailOutput (r : S) (rf : Fns) (P : Array (String × T))
+    (g : String) (bs : List S) : Option String := do
+  let binds := entryBinds r
+  for (_,call,_) in binds do
+    let .list (.atom f :: args) := call | continue
+    let some fn := rf[f]? | continue
+    let [(_, .list [.atom "fn", .list ps, body], _)] := binds.filter (·.1 == f) | continue
+    if body != fn.body || ps != fn.params.map S.atom then continue
+    if args.isEmpty || args.length != fn.params.length || !(args.all fun
+      | .atom a => (number? a).isSome | _ => false) then continue
+    let .list [.atom "if", c, step, .list [.atom "let", .list [.list [_, out]], .atom "0"]] := fn.body | continue
+    let .list (.atom printer :: _) := out | continue
+    if !["int-tell", "num-tell"].contains printer || fn.params.contains printer then continue
+    let some value := printedArgument (("", out, .atom "0") :: binds) (printer == "int-tell") | continue
+    let .atom name := value | continue
+    if !fn.params.contains name || fn.params.eraseDups.length != fn.params.length then continue
+    let kernel := {fn with body := .list [.atom "if", c, step, value]}
+    let some R := closed (rf.insert f kernel) f | continue
+    if let some cert := joinedFold R P f g args bs then return cert
+    if R.size != 1 || R[0]!.2.calls.length != 1 then continue
+    if let some cert := inStep R P f g args bs then return cert
+  none
+
+-- Prefer the ordinary double reader for numeric output. An integer
+-- representation must be justified independently from the source.
+private def jsTwin (r source : S) : Option S := do
+  if let some t := countdown source then return t
+  if let some t := mixedCounter source then return t
+  let binds := entryBinds r
+  if (printedArgument binds false).isNone && (printedLiteral binds true).isNone then
+    if let some t := Exact.integerTwin source then return t
+  doubles source
+
 def main (args : List String) : IO UInt32 := do
   let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let some r := read (← IO.FS.readBinFile residual) | IO.eprintln "invalid residual"; return 2
   let some source := read (← IO.FS.readBinFile twin) | IO.eprintln "invalid twin"; return 2
-  let some t := (if over == ["doubles"] then doubles else some) source
+  let some t := (if over == ["doubles"] then jsTwin r else some) source
     | IO.println "the program does with its numbers what doubles do not have"; return 2
   let tf := (gather t ({}, #[])).1
   let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
@@ -612,7 +1196,14 @@ def main (args : List String) : IO UInt32 := do
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
       return 0
-  if let some cert := progression r source <|> fixedPoint r source then
+  if let some cert := progression r source <|> fixedPoint r source <|> fixedDown r source <|> rotated r source rf <|>
+      tailOutput r rf P g bs <|>
+      (if over.isEmpty then closedCall r source rf P false
+       else if over == ["doubles"] then do
+         let .list [.atom "let", _, .list [.atom g, _]] := source | none
+         let full ← doubles source
+         closedCall r source rf (← closed (gather full ({}, #[])).1 g) true
+       else none) then
     IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n#print axioms starts\n")
     return 0
   IO.println (whyNot rf defs)

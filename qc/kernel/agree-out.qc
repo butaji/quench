@@ -1,6 +1,6 @@
 (data Outs (Outs (seen Tree) (found (seq data))))
 (define (out-names t) (-> (data) Tree) (match (level-binders t (Binders (Bare) 0)) ((Binders names _) names)))
-(define (out-in? r x) (-> (Tree sym) truth) (match (at-name r x) ((Absent) #f) (else #t)))
+(define (out-in? r x) (-> (Tree sym) truth) (not (arm? Absent (at-name r x))))
 (define (out-fns t found) (-> (data (seq data)) (seq data))
   (cond ((not (pair? t)) found) ((%eq? (%car t) (quote quote)) found)
         ((%eq? (%car t) (quote let)) (out-fns (kid t 2) (fold (fn (b in) (out-fns (kid b 1) (if (ag-fn? b) (%cons b in) in))) found (all-kids (kid t 1)))))

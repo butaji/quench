@@ -1,5 +1,5 @@
-(data Bind (Bind (name sym) (readonly int)))
-(data Label (Label (name sym) (line int)))
+(data Bind (Bind (name sym decl-name) (readonly int decl-fixed)))
+(data Label (Label (name sym label-name) (line int label-at)))
 (data Goto (Goto (name sym goto-name) (line int goto-line) (nact int goto-nact)))
 (data Cx (Cx (vararg int cx-vararg?) (line int cx-line) (loop int cx-loop?) (active (seq Bind) cx-active) (nact int cx-nact) (all int cx-all)))
 (define MAX-LOCALS 200) (define MAX-UPVALS 255) (define MAX-REGS 255) (define MAX-C-LEVELS 200)
@@ -24,11 +24,9 @@
   (cond ((%null? ds) (cx-new (cx-vararg? cx) (cx-line cx) (cx-loop? cx) active nact (%add (cx-all cx) (%sub nact (cx-nact cx)))))
         ((%lt nact MAX-LOCALS) (declare-from (%cdr ds) (%cons (%car ds) active) (%add nact 1) cx t))
         (else (ps-error-line t (%symcat "too many local variables (limit is 200) in " (where-text (cx-line cx)))))))
-(define (binds-of ns) (if (%null? ns) (quote ()) (%cons (Bind (%car ns) 0) (binds-of (%cdr ns)))))
-(define (decl-name d) (match d ((Bind n _) n)))
+(define (binds-of ns) (map (fn (n) (Bind n 0)) ns))
 (define (read-only? n active)
-  (if (%null? active) 0
-      (match (%car active) ((Bind m ro) (if (%eq? m n) ro (read-only? n (%cdr active)))))))
+  (found-in (fn (b) (%eq? (decl-name b) n)) decl-fixed active 0))
 (define (assignable n cx t)
   (if (read-only? n (cx-active cx)) (ps-error-line t (%symcat "attempt to assign to const variable " (quoted n))) (Var n)))
 
@@ -94,8 +92,7 @@
 (define STATE "(for state)")
 (define (labels-only? ss) (if (%null? ss) #t (match (%car ss) ((Jump k _ _) (if (%eq? k (quote label)) (labels-only? (%cdr ss)) #f)) (else #f))))
 (define (label-line n labels) (-> (sym (seq Label)) int)
-  (if (%null? labels) 0
-      (match (%car labels) ((Label m l) (if (%eq? m n) l (label-line n (%cdr labels)))))))
+  (found-in (fn (l) (%eq? (label-name l) n)) label-at labels 0))
 (define (new-label n line labels s) (-> (sym int (seq Label) Source) Label)
   (let ((old (label-line n labels)))
     (if old (fail (at-line s line (cat (list "label " (quoted n) " already defined on line " (int-text old))))) (Label n line))))

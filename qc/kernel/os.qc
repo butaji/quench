@@ -619,8 +619,10 @@
          (if (%lt c 0) (os-read-die s i (quote "unclosed string"))
              (if (%eq c 92)
                  (if (%eq d 120) (let ((h (os-hex-in (%symbyte s (%add i 2)))) (l (os-hex-in (%symbyte s (%add i 3))))) (if (if (%lt h 0) 1 (%lt l 0)) (os-read-die s i (quote "bad \\x escape")) (os-read-escaped s (%add i 4) (%cons (%add (%shl h 4) l) got))))
-                     (os-read-escaped s (%add i 2) (%cons (if (%eq d 110) 10 (if (%eq d 116) 9 (if (%eq d 114) 13 (if (%eq d 48) 0 (if (if (%eq d 92) 1 (%eq d 34)) d (os-read-die s i (quote "unknown escape"))))))) got)))
+                     (if (%eq d 10) (os-read-escaped s (os-margin-end s (%add i 2)) got) (os-read-escaped s (%add i 2) (%cons (if (%eq d 110) 10 (if (%eq d 116) 9 (if (%eq d 114) 13 (if (%eq d 48) 0 (if (if (%eq d 92) 1 (%eq d 34)) d (os-read-die s i (quote "unknown escape"))))))) got))))
                  (let ((e (os-string-end s i))) (os-read-escaped s e (%cons (%slice s i e) got)))))))))
+;; A \ at the end of a line: the text goes on after the next line's margin.
+(os-margin-end (fn (s i) (if (%eq (%symbyte s i) 32) (os-margin-end s (%add i 1)) i)))
 (os-hex-in (fn (c) (if (os-digit? c) (%sub c 48) (let ((l (%or c 32))) (if (if (%lt 96 l) (%lt l 103) 0) (%sub l 87) -1)))))
 (os-atom-end (fn (s i) (let ((c (%symbyte s i))) (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1))))))
 (os-atom

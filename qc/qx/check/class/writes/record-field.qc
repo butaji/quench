@@ -1,4 +1,3 @@
 (data Hold (Hold (blk block) (n int)))
 (define (note b v) (match (Hold b 1) ((Hold x _) (%store x 0 v))))
-(define (go b) (note b 5))
-(go (%alloc 1))
+(note (%alloc 1) 5)

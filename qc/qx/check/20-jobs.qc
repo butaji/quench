@@ -52,8 +52,9 @@
 (define (job-in row tier f run)
   (match row
     ((Corpus _ dir lang _ _ _ args chunk _)
-     (cond ((not (%null? chunk)) (%cons dir (app run (app (list (quote -e) chunk (%slice f (%byte-len dir) (%byte-len f))) args))))
-           ((tested? row tier) (app run (%cons f args)))
+     (cond ((not (%null? chunk)) (kept-run dir "." (app run (app (list (quote -e) chunk (%slice f (%byte-len dir) (%byte-len f))) args))))
+           ((tested? row tier) (kept-run "./" dir (app run (%cons f args))))
+           ((%eq? tier (quote bin)) (kept-run "./" dir (job tier lang f args)))
            (else (job tier lang f args))))))
 (define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
 (define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
