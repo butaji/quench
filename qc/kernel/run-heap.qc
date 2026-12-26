@@ -278,7 +278,7 @@
   (let* ((t (%load r RN-DUE)) (is (tab-list t k)) (w (%symcat "*" (at-most-one-place k))))
     (cond
       ((mem? at is) 0)
-      ((%lt DUES-MOST (len is)) (grow! r k at (fact-of r cx v)))
+      ((%lt DUES-MOST (len is)) (grow! r k at (slot-fact r cx k at v)))
       (else
         (begin
           (if (%null? is)
@@ -334,6 +334,10 @@
       (%store ws i v)
       (if (whole-now? v) 0 (begin (emit! r cx (code) (fact-of r cx v)) 0))
       v)))
+(define (self-tok k) (-> (sym) sym) (%symcat "Y" k))
+(define (self-value? k v) (-> (sym RVal) truth) (match v ((Ob x) (%eq? (%load x 0) k)) (else #f)))
+(define (slot-fact r cx k at v) (-> (Run Cx sym sym RVal) RFact)
+  (if (if (%eq? at "4") (self-value? k v) #f) (of-one (self-tok k)) (fact-of r cx v)))
 (define (put! r cx o i v) (-> (Run Cx Obj int RVal) RVal)
   (changes r cx o)
   (let* ((k (%load o 0)) (at (idx i)) (code (fn () (puts-field r o i (lift-now r cx v)))))
@@ -341,7 +345,7 @@
       (gone! r cx (code))
       (begin
         (if (run-same-val? v (Ob o)) 0 (held-now! r v))
-        (if (put-later? r cx o at v) (due! r cx k at v) (grow! r k at (fact-of r cx v)))
+        (if (put-later? r cx o at v) (due! r cx k at v) (grow! r k at (slot-fact r cx k at v)))
         (if (%load cx CX-ONCE) 0 (late! r k at))
         (cond
           ((if (%eq? k STATE-KEY) (%load cx CX-ONCE) (not (is-late? r k at))) (put-known! r cx o i v code))
@@ -407,7 +411,20 @@
       held
       (let ((known (if (%eq? i "*") (quote ()) (ref-held r cx u i))))
         (if (block? known) known (begin (shown! r cx u) (load-unknown! r cx u i t)))))))
-(define (load-unknown! r cx u i t)
+(define (self-only? r k) (-> (Run sym) truth)
+  (begin
+    (told-due! r k)
+    (let ((f (field-known r k "4")))
+      (if (%eq (%car f) 0)
+        (let ((ts (%cdr f))) (if (pair? ts) (if (%null? (%cdr ts)) (%eq? (%car ts) (self-tok k)) #f) #f))
+        #f))))
+(define (self-slot? r cx u i) (-> (Run Cx RVal sym) truth)
+  (if (%eq? i "4")
+    (let ((f (fact-of r cx u)))
+      (if (if (%eq (%car f) 0) (pair? (%cdr f)) #f) (all? (fn (k) (if (one-made? k) (self-only? r k) #f)) (%cdr f)) #f))
+    #f))
+(define (load-unknown! r cx u i t) (changes r cx) (if (self-slot? r cx u i) u (load-facts! r cx u i t)))
+(define (load-facts! r cx u i t)
   (changes r cx)
   (let* ((f (fact-of r cx u))
          (ts (keep block-token? (%cdr f)))
@@ -444,7 +461,7 @@
          (ts (keep (fn (k) (if (block-token? k) (can-hold? r k i) #f)) (%cdr f)))
          (made (not-of-byte ts 115)))
     (begin
-      (each (fn (k) (grow! r k i g)) ts)
+      (each (fn (k) (grow! r k i (if (if (%eq? i "4") (run-same-val? u v) #f) (of-one (self-tok k)) g))) ts)
       (each (fn (k) (late! r k i)) made)
       (wrote! r cx (app (if (any-of? f RK-BLOCK) (list "all") (quote ())) (map (fn (k) (field-of k i)) ts)))
       (begin (ref-told! r cx u i (known-now r cx v)) 0))))

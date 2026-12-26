@@ -244,9 +244,10 @@
   (changes r)
   (rows-joined! r cx "enter." key (if from-here? (left-known r cx) (quote ())) #f))
 (define (known-after r key) (-> (Run sym) (seq (pair sym RVal))) (changes r) (known-at r "after." key))
+(define (known-row-fact r what key x) (-> (Run sym sym sym) RFact) (fact-at (%load r RN-FIELDS) (row-at what key x)))
 (define (known-at r what key) (-> (Run sym sym) (seq (pair sym RVal)))
   (changes r)
   (map-rows
-    (fold (fn (x m) (if (%eq? x "") m (told-more r x (fact-at (%load r RN-FIELDS) (row-at what key x)) m))) (quote ())
+    (fold (fn (x m) (if (%eq? x "") m (told-more r x (unself (known-row-fact r what key x)) m))) (quote ())
       (tab-list (%load r RN-KEPT) (%symcat what key)))
     (quote ())))
