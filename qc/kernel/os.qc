@@ -21,7 +21,7 @@
 (SYS-READLINK (if (%eq TARGET-OS OS-MAC) 473 (if (%eq TARGET-ARCH ARCH-ARM64) 78 267)))
 (SYS-EXEC (if (%eq TARGET-OS OS-MAC) 59 (if (%eq TARGET-ARCH ARCH-ARM64) 221 59)))
 (SYS-OPEN (if (%eq TARGET-OS OS-MAC) 463 (if (%eq TARGET-ARCH ARCH-ARM64) 56 257)))
-(SYS-STAT (if (%eq TARGET-OS OS-MAC) 338 (if (%eq TARGET-ARCH ARCH-ARM64) 79 262)))
+(SYS-FSTAT (if (%eq TARGET-OS OS-MAC) 339 (if (%eq TARGET-ARCH ARCH-ARM64) 80 5)))
 (SYS-UNLINK (if (%eq TARGET-OS OS-MAC) 472 (if (%eq TARGET-ARCH ARCH-ARM64) 35 263)))
 (SYS-RENAME (if (%eq TARGET-OS OS-MAC) 465 (if (%eq TARGET-ARCH ARCH-ARM64) 276 264)))
 (SYS-GETCWD (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) 17 79)))
@@ -139,19 +139,13 @@
     (let ((fd (os-file p TO-READ)))
       (if (%lt fd 0)
         (quote ())
-        (let ((n (os-stat p (if (%eq TARGET-OS OS-MAC) 96 48)))
-              (t (os-rest fd (os.bytes-new (%add n 1))))
+        (let ((n (os-fstat fd (if (%eq TARGET-OS OS-MAC) 96 48)))
+              (t (os-rest fd (os.bytes-new (if (%lt n 0) 4096 (%add n 1)))))
               (c (os-close fd)))
           t)))))
-(os-stat
-  (fn (p at)
-    (let ((b (os.bytes-new 144))
-          (path (os-path p))
-          (r
-            (if (%eq TARGET-OS OS-MAC)
-              (%syscall SYS-STAT (os-text path) (os-text b) 0 0 0)
-              (%syscall SYS-STAT HERE (os-text path) (os-text b) 0 0))))
-      (if (%lt r 0) r (%get64 b at)))))
+(os-fstat
+  (fn (fd at)
+    (let ((b (os.bytes-new 144)) (r (%syscall SYS-FSTAT fd (os-text b) 0 0 0))) (if (%lt r 0) r (%get64 b at)))))
 (os-put
   (fn (fd t at)
     (let ((left (%sub (%byte-len t) at)))
@@ -186,7 +180,7 @@
   (fn (r)
     (let ((n (%sub 0 r)))
       (os.symbytes
-        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os-int-text n) (quote (")")))))))))
+        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os.sys-text@int n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-clock
   (fn ()
@@ -316,8 +310,8 @@
   (fn (no xs)
     (if (%lt no 0)
       (if (%eq no -2) (os-started (%car xs) (%car (%cdr xs))) (if (%eq no -1) (os-c-named (%car xs)) 0))
-      (if (%lt C-FROM no) (os-c no (os-ready xs)) (os-asked no xs)))))
-(os-asked
+      (if (%lt C-FROM no) (os-c no (os-ready xs)) (os.sys-call@os no xs)))))
+(os.sys-call@os
   (fn (no xs)
     (let ((ys (os-ready xs)) (y2 (os-next ys)) (y3 (os-next y2)) (y4 (os-next y3)) (y5 (os-next y4)) (y6 (os-next y5)))
       (if (%null? y6)
@@ -780,7 +774,7 @@
   (fn (n e)
     (if (%eq (%rem n 10) 0)
       (os-sci (%div n 10) (%add e 1))
-      (let ((t (os-int-text n)) (l (%byte-len t)) (p (os-int-text (%add e (%sub l 1)))))
+      (let ((t (os.sys-text@int n)) (l (%byte-len t)) (p (os.sys-text@int (%add e (%sub l 1)))))
         (if (%eq l 1)
           (%symcat t (%symcat (quote "e") p))
           (os.symbytes
@@ -933,7 +927,7 @@
   (fn (x)
     (if (%eq? (%kind x) (quote sym))
       (os-real x)
-      (if (%eq? (%kind x) (quote int)) (os-int-text x) (os-said (os-say x 0 (%cons (quote ()) (quote ()))))))))
+      (if (%eq? (%kind x) (quote int)) (os.sys-text@int x) (os-said (os-say x 0 (%cons (quote ()) (quote ()))))))))
 (os.sys-show (fn (x) (os-said (os-say x 1 (%cons (quote ()) (quote ()))))))
 (os-said
   (fn (w)
@@ -942,7 +936,7 @@
         (quote ()) 0 (quote ())))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
-(os-int-text
+(os.sys-text@int
   (fn (n0)
     (let ((n (%or n0 0))
           (m (if (%lt n 0) n (%sub 0 n)))
@@ -964,7 +958,7 @@
   (fn (x read w)
     (let ((k (%kind x)))
       (if (%eq? k (quote int))
-        (os-and (os-int-text x) w)
+        (os-and (os.sys-text@int x) w)
         (if (%eq? k (quote sym))
           (%cons (os-say-text (os-real x) (if (%ptr? x) read 0) (%car w)) (%cdr w))
           (if (%eq? k (quote list))
@@ -974,7 +968,7 @@
               (if (%eq? k (quote ptr))
                 (if (%eq read 1)
                   (os-say-block x w)
-                  (os-and 62 (os-and (os-int-text (%len x)) (os-and (quote "#<block ") w))))
+                  (os-and 62 (os-and (os.sys-text@int (%len x)) (os-and (quote "#<block ") w))))
                 (os-and (if (%null? x) (quote "()") (if (%eq? k (quote fn)) (quote "#<fn>") (quote "#<object>")))
                   w)))))))))
 (os-say-list
@@ -1173,11 +1167,11 @@
         (if (%eq? (%kind p) (quote list))
           (let ((id (%cdr p)))
             (if (%eq (%car p) 1)
-              (os-labels (%cdr xs) again t n (%cons 35 (%cons (os-int-text (os-tree-at t id)) (%cons 35 got))))
+              (os-labels (%cdr xs) again t n (%cons 35 (%cons (os.sys-text@int (os-tree-at t id)) (%cons 35 got))))
               (if (%lt (os-tree-at again id) 0)
                 (os-labels (%cdr xs) again t n got)
                 (os-labels (%cdr xs) again (os-tree-with t id n) (%add n 1)
-                  (%cons 61 (%cons (os-int-text n) (%cons 35 got)))))))
+                  (%cons 61 (%cons (os.sys-text@int n) (%cons 35 got)))))))
           (os-labels (%cdr xs) again t n (%cons p got)))))))
 ;; A text as data: what is read is (FORM AT . LABELS), with the place after it and the labelled blocks so far. In code
 ;; (MODE 0) a string stands for (quote "s") and nil is a name; under a quote is data (1), under a quasiquote a template
@@ -1198,7 +1192,7 @@
     (os-die
       (os.symbytes
         (%cons (quote "qc read: line ")
-          (%cons (os-int-text (os-line s at 0 1)) (%cons (quote ": ") (%cons why (quote ())))))))))
+          (%cons (os.sys-text@int (os-line s at 0 1)) (%cons (quote ": ") (%cons why (quote ())))))))))
 (os-blank
   (fn (s at)
     (let ((c (%symbyte s at)))
@@ -1397,7 +1391,7 @@
                       (os.symbytes
                         (%cons (quote "cannot apply ")
                           (%cons (os-shortly w)
-                            (%cons (quote " to ") (%cons (os-int-text (%shr code 4)) (quote (" operands")))))))
+                            (%cons (quote " to ") (%cons (os.sys-text@int (%shr code 4)) (quote (" operands")))))))
                       (if (%eq c F-UNBOUND)
                         (os-got (quote "unbound ") w)
                         (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault"))))))))))))))
@@ -1408,7 +1402,7 @@
     (let ((k (%kind w)))
       (if (%eq? k (quote sym))
         (os-real w)
-        (if (%eq? k (quote int)) (os-int-text w) (if (%null? w) (quote "()") (os-real k)))))))
+        (if (%eq? k (quote int)) (os.sys-text@int w) (if (%null? w) (quote "()") (os-real k)))))))
 (os-text-in
   (fn (s) (if (%eq? (%kind s) (quote sym)) (os-real s) (os-die (os-got (quote "expected a symbol, got ") s)))))
 (os-within (fn (i n) (if (%lt i 0) 0 (if (%lt n i) n i))))

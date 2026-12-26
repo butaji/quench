@@ -155,7 +155,7 @@
 (define (told v) (-> (_) never)
   (cond
     ((sym? v) (ended v))
-    ((int? v) (ended (os-int-text v)))
+    ((int? v) (ended (os.sys-text@int v)))
     ((if (%eq? (%kind v) (quote list)) (%eq? (%car v) "error") #f)
      (let ((why (%cdr v))) (quit (if (sym? why) why "it ended with an error"))))
     (else (quit "a program ends with text or a whole number"))))
