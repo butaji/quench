@@ -63,9 +63,11 @@
                    (keep (fn (p) (%lt 0 (names-or bits p 0))) open)))
                (asks (map (fn (p) (names-or bits p 0)) asked)))
           (if (pair? helds)
-            (vr-first (fresh st (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds (%cdr (%cdr u)) t)
+            (vr-first (name-like! st (quote w) (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds
+              (%cdr (%cdr u)) t)
             (if (pair? asked)
-              (vr-made (fresh st (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds (%cdr (%cdr u)) t)
+              (vr-made (name-like! st (quote w) (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds
+                (%cdr (%cdr u)) t)
               (quote ()))))
         (quote ())))
     (quote ())))

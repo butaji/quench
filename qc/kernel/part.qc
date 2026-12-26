@@ -19,7 +19,11 @@
           (not (sn-reads? ls (%cdr b))) leaves)))))
 (define (pt-near? ls d) (if (pair? (names-get ls (%car d))) #t (sn-reads? ls (caddr (cadr d)))))
 (define (pt-worked st t c whole ds new main same leaves)
-  (let* ((new-main (if same (quote ()) (list1 (list (fresh st (quote m)) (lambda-of (quote ()) main)))))
+  (let* ((new-main
+           (if same
+             (quote ())
+             (list1
+               (list (name-new! st (term-type st (lambda-of (quote ()) main)) (quote m)) (lambda-of (quote ()) main)))))
          (all (app new-main new))
          (out
            (app new-main

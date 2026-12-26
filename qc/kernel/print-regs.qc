@@ -59,10 +59,11 @@
 (define HOST-KEEPS 36904)
 (define HOST-SAVED (quote (3 5 12 13 14 15)))
 (define INT-REGS 40943)
-(define FLOAT-REGS (if (arm64?) 3221159936 1073676288))
+(define REG-CAP (if (arm64?) 39 32))
+(define FLOAT-REGS (if (arm64?) 549755748352 1073676288))
 (define REG-ORDER
   (if (arm64?)
-    (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29 31))
+    (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38))
     (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29))))
 (define PRINT-FAR 1000)
 (define (RAISE) (-> () int) 281474976710656)
@@ -441,7 +442,7 @@
            (b (order-at (%load g G-F) (%load v I-LAST))))
       (begin (%store v I-SLOT s) (%store b B-DYING (%cons v (%load b B-DYING))) s))
     (%load v I-SLOT)))
-(define (slot-loc s) (-> (int) int) (%add 32 s))
+(define (slot-loc s) (-> (int) int) (%add REG-CAP s))
 (define (save! g v) (-> (Gx Ins) int)
   (changes g v)
   (if (if (%load v I-SAVED) #t (made-again? g v))
@@ -555,7 +556,7 @@
 (define (enter! g b k) (-> (Gx Blk int) int)
   (changes g b)
   (begin
-    (each-int (fn (r) (begin (%store (%load g G-VAL) r (no-in-g g)) 0)) 0 32)
+    (each-int (fn (r) (begin (%store (%load g G-VAL) r (no-in-g g)) 0)) 0 REG-CAP)
     (if (%eq k 0)
       (begin
         (enter-args! g (%load b B-PARAMS) (arg-regs (%load b B-PARAMS)))
@@ -585,7 +586,7 @@
           (each-live (fn (v far) (begin (%store v I-FAR PRINT-NEVER) (needs-slot! g b v))) g b)
           (each (fn (p) (needs-slot! g b p)) (%load b B-PARAMS))
           (if (if (%eq loop 0) (not (%load b B-COLD)) #f) (homes-stay! g b k warm exit) 0)
-          (%store b B-ENTRY (holds-in g 31 (quote ())))
+          (%store b B-ENTRY (holds-in g (%sub REG-CAP 1) (quote ())))
           (each (fn (p) (home! g p)) (%load b B-PARAMS)))))))
 ;; A home that is still to be read stays in its register when all warm ways bring it in that one; a cold way loads it.
 (define (homes-stay! g b k warm exit) (-> (Gx Blk int (seq (pair Blk PrintEdge)) (seq InReg)) int)

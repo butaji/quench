@@ -259,17 +259,19 @@
   (if (if (pair? e) (%eq? (%car e) (quote %cons)) #f)
     (let ((a (item (%cdr e) 0)) (b (item (%cdr e) 1)))
       (cond
-        ((if (%eq? (%car t) (quote %cdr)) (not (pure-exp? a)) #f) (bound-in (fresh st (quote v)) a b))
+        ((if (%eq? (%car t) (quote %cdr)) (not (pure-exp? a)) #f)
+         (bound-in (name-new! st (term-type st a) (quote v)) a b))
         ((if (%eq? (%car t) (quote %car))
            (if (if (pair? a) (%eq? (%car a) (quote quote)) #t) (not (pure-exp? b)) #f)
            #f)
-         (bound-in (fresh st (quote v)) b a))
+         (bound-in (name-new! st (term-type st b) (quote v)) b a))
         (else (rewrite-rules st t))))
     (rewrite-rules st t)))
 (define (asked-ends st t)
   (let ((r
           (if (if (if-term? (cadr t)) (const? st (caddr t)) #f)
-            (let ((v (fresh st (quote r)))) (leaf-tests st v (op-two (quote %eq?) v (caddr t)) (cadr t)))
+            (let ((v (name-new! st (quote open) (quote r))))
+              (leaf-tests st v (op-two (quote %eq?) v (caddr t)) (cadr t)))
             (quote none))))
     (if (%eq? r (quote none)) (rewrite-rules st t) r)))
 (define (called-now st h as)
@@ -547,14 +549,18 @@
       (lambda-of (cadr e) (spanned known (spans known b) b)))))
 (define (aside? st x) (pair? (names-get (%load st R-ASIDE) x)))
 (define (opens? st ran d)
-  (if (if (small-fn? (cadr d)) #t (aside? st (%car d)))
-    (small-fn? (cadr d))
-    (if (opens-more? st d)
+  (if (aside? st (%car d))
+    #f
+    (if (small-fn? (cadr d))
       #t
-      (if
-        (if (pair? (names-get ran (%car d))) #t (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)))
-        (once-called? st d)
-        #f))))
+      (if (opens-more? st d)
+        #t
+        (if
+          (if (pair? (names-get ran (%car d)))
+            #t
+            (if (fits? (cadr d) (%mul 2 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)))
+          (once-called? st d)
+          #f)))))
 (define (once-called? st d)
   (if (if (fn-term? (cadr d)) (%lt (uses st (%car d)) 3) #f)
     (if (if (fits? (cadr d) (%mul 4 SHARE-SIZE)) #t (%eq (fn-rank (cadr d)) 2)) (not (says-name? (%car d) (cadr d))) #f)
@@ -579,10 +585,13 @@
 (define (simp-alias st v e n b)
   (begin (term-put! st (quote subs) v e) (if (%eq? (%kind e) (quote sym)) (tally! st e (%sub n 1)) 0) (simp st b)))
 (define (simp-fn st v e b n)
-  (let ((once (%eq (if (aside? st v) 0 n) 1)))
+  (let* ((aside (aside? st v)) (once (%eq (if aside 0 n) 1)))
     (begin
-      (if (if once 1 (if (small-fn? e) #t (twice-worked? e (%add n 1)))) (inline-in! st v e once) (allow-fold st v e))
-      (still-used st v e 0 (simp st (if (if once #f (fits? e (%mul 4 SHARE-SIZE))) (calm-opened st v e b) b))))))
+      (if (if once 1 (if aside #f (if (small-fn? e) #t (twice-worked? e (%add n 1)))))
+        (inline-in! st v e once)
+        (allow-fold st v e))
+      (still-used st v e 0
+        (simp st (if (if once #f (if aside #f (fits? e (%mul 4 SHARE-SIZE)))) (calm-opened st v e b) b))))))
 (define (calm-opened st v e b)
   (if (%eq (calm-ends v b) 1)
     (let ((t (calm-filled v (beta-now st (inlinable v e 1) (calm-args v b)) b)))
