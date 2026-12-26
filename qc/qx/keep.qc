@@ -97,8 +97,11 @@
         (ran-one
           (list "sh" "-c"
             (cat
-              (list "(find target/qx-printed target/qx-judged -type f -mmin +" (itos (/ (FN-AGE) 60000))
-                " -delete; find target/qx-expand -type f -mmin +" (itos (/ (EXPAND-AGE) 60000))
+              (list "(find target/qx-image -type f -mmin +" (itos (/ (TRIM-EVERY) 60000))
+                " -name '*.img.[0-9]*.[0-9]*.*' ! -name '*.turn' \\( -name '*.tmp' -o -name '*.tmp.*' -o -name '*.in' \
+                 -o -name '*.out' \\) -delete; find target/qx-printed target/qx-judged -type f -mmin +"
+                (itos (/ (FN-AGE) 60000)) " -delete; find target/qx-expand -type f -mmin +"
+                (itos (/ (EXPAND-AGE) 60000))
                 " -delete; find target/qx-row-memo/ target/qx-hashed target/qx-kept-runs/ " (KEEP-ROOT) " "
                 (keep-dir "count") " -type f ! -name '*.turn' -mmin +" (itos (/ (RUN-AGE) 60000)) " -delete; find "
                 (dir-of (EXE)) "qx-fn -type f -mmin +" (itos (/ (FN-AGE) 60000)) " -delete) >/dev/null 2>&1 &")))
