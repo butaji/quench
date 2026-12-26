@@ -443,19 +443,44 @@
   (let ((all (settled! at ps)))
     (if (%eq least 0)
       (quote ())
-      (let* ((from (cut-labels ps 0 0 0 #f least all (quote ()))) (in (arr (%len at) 0)))
+      (let* ((from (cut-labels ps 0 0 0 #f least all (jumps-over ps (%len at)) (quote ()))) (in (arr (%len at) 0)))
         (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from))))))
-(define (cut-labels ps i here last ended least all got) (-> (Parts int int int truth int int (seq int)) (seq int))
+(define JUMP-COSTS 40)
+;; How many jumps pass over each part: a cut there makes each of them long.
+(define (jumps-over ps labels) (-> (Parts int) Ints64)
+  (let ((n (%len ps)))
+    (let ((lies (arr labels 0)) (over (arr (%add n 1) 0)))
+      (begin
+        (each-int (fn (i) (let ((p (%load ps i))) (if (%eq (%load p 0) PK-LABEL) (%store lies (%load p 1) i) 0))) 0 n)
+        (each-int
+          (fn (i)
+            (let ((p (%load ps i)))
+              (if (%eq (%load p 0) PK-JUMP)
+                (let* ((to (%load lies (%load p 2))) (a (min-int i to)) (b (max-int i to)))
+                  (begin
+                    (%store over (%add a 1) (%add (%load over (%add a 1)) 1))
+                    (if (%lt b n) (%store over (%add b 1) (%sub (%load over (%add b 1)) 1)) 0)))
+                0)))
+          0 n)
+        (each-int (fn (i) (%store over (%add i 1) (%add (%load over i) (%load over (%add i 1))))) 0 n)
+        over))))
+(define (cut-labels ps i here last ended least all over got)
+  (-> (Parts int int int truth int int Ints64 (seq int)) (seq int))
   (if (%lt i (%len ps))
     (let* ((p (%load ps i)) (kind (%load p 0)) (now (%add here (%load p 3))))
       (cond
-        ((if (%eq kind PK-LABEL) (if ended (if (%le least (%sub here last)) (%le least (%sub all here)) #f) #f) #f)
-         (cut-labels ps (%add i 1) here here #f least all (%cons i got)))
-        ((%eq kind PK-LABEL) (cut-labels ps (%add i 1) here last ended least all got))
+        ((if (%eq kind PK-LABEL)
+           (if ended
+             (let ((need (%add least (%mul JUMP-COSTS (%load over i)))))
+               (if (%le need (%sub here last)) (%le need (%sub all here)) #f))
+             #f)
+           #f)
+         (cut-labels ps (%add i 1) here here #f least all over (%cons i got)))
+        ((%eq kind PK-LABEL) (cut-labels ps (%add i 1) here last ended least all over got))
         (else
           (cut-labels ps (%add i 1) now last
             (if (%eq kind PK-END) #t (if (%eq kind PK-JUMP) (if (%eq (%load p 1) ALWAYS) (%lt here now) #f) #f)) least
-            all got))))
+            all over got))))
     (rev got)))
 (define (piece-at from i n) (-> ((seq int) int int) (pair (seq int) int))
   (if (if (pair? from) (%eq (%car from) i) #f) (%cons (%cdr from) (%add n 1)) (%cons from n)))
