@@ -142,11 +142,9 @@
     (let fill ((c 0)) (if (%lt c 256) (begin (%store t c (tfrom (list1 c))) (fill (%add c 1))) t))))
 (define CHARS (chars-new))
 (define (one-char c) (-> (int) sym) (%load CHARS (%and c 255)))
+(define (cut-within? a b c) (-> (sym int int) truth) (if (if (%lt 0 b) (%lt -1 c) #f) (%le c (tlen a)) #f))
 (define (lib-sub this n a b c) (-> ((seq Level) (or int (seq Value)) Value Value Value) Results)
-  (if
-    (if (if (str? a) (int? b) #f)
-      (if (if (%eq? n 3) (int? c) #f) (if (if (%lt 0 b) (%lt -1 c) #f) (%le c (tlen a)) #f) #f)
-      #f)
+  (if (if (if (str? a) (int? b) #f) (if (if (%eq? n 3) (int? c) #f) (cut-within? a b c) #f) #f)
     (if (%eq b c) (one-char (tcode a (%sub b 1))) (if (%le b c) (tsub a (%sub b 1) c) ""))
     (lib-sub-any this n a b c)))
 (define (lib-sub-any this n a b c) (-> ((seq Level) (or int (seq Value)) Value Value Value) Results)
