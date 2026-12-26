@@ -175,7 +175,7 @@
  (type sentargs (seq (pair sym (pair rterm nil))))
  (type fnrows (or nil (pair int (seq (pair sym (pair rterm nil)))) (block (rest fnrows))))
  (type argshape (or int (pair (lits r) (pair argshape nil)) (pair (lits p) (pair argshape (pair argshape nil)))))
- (type shapemap (or nil (pair int (pair int (seq argshape))) (block (rest shapemap))))
+ (type shapemap (or nil (pair int (pair int (seq argshape))) (block (times 4 shapemap))))
  (type livefns (block (rest (or (lits 0) (seq (pair sym rterm))))))
  (takes fns-live rbinds rterm)
  (gives fns-live rbinds)
