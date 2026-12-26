@@ -1,6 +1,6 @@
 (cells NUMS IDS COLS ROWS AVS INITN INFO NAMEOF FREES DSEEN GROUPS NODE WHYS CELLK HOME COPIES TGT SELS LT TOLD LASTED
   FX-SIZE)
-(cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN UNGIVEN CAP AHEAD AHEAD-WALK ROUND SEEN CALM NUMS-SIZE)
+(cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN UNGIVEN CAP AHEAD AHEAD-WALK ROUND SEEN NUMS-SIZE)
 (cells Q COPIED CALLS LOOSE OWN AGAIN IDS-SIZE)
 (cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED TYPED WALKS STAGES DOORS USE-COUNT IDLE FL RVIS
   VIS NS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF
@@ -22,7 +22,7 @@
 (define (cell-at! fx i v) (told! fx (list (quote cell-at) i v)))
 (define (home-at! fx i v) (told! fx (list (quote home-at) i v)))
 (define (copies-at! fx i v) (told! fx (list (quote copies-at) i v)))
-(define (targets-at! fx i v) (begin (int! fx CALM 0) (told! fx (list (quote targets-at) i v))))
+(define (targets-at! fx i v) (told! fx (list (quote targets-at) i v)))
 (define (sel-at! fx i v) (told! fx (list (quote sel-at) i v)))
 (define (widen! fx n) (told! fx (list (quote widen) n)))
 (define (whys! fx v) (told! fx (list (quote whys) v)))

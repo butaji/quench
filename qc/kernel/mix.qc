@@ -2,13 +2,15 @@
   (let ((ids (fn () (%add (%load (%load fx NUMS) NID) 1))))
     (begin
       (drain-all fx root)
-      (stops-again fx (ids) root)
-      (if (settled? fx) (decide fx (ids) root) 0)
-      (if (settled? fx) (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root)) 0)
-      (if (settled? fx) 0 (fixpoint fx root)))))
-;; What grows is told by who calls whom and how: with the same calls, less that stands still never grows more.
-(define (stops-again fx n root)
-  (if (%eq (%load (%load fx NUMS) CALM) 1) 0 (begin (int! fx CALM 1) (grow-stops fx n root))))
+      (grow-stops fx (ids) root)
+      (if
+        (if (settled? fx)
+          (if (decide fx (ids) root)
+            (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (settled? fx))
+            #f)
+          #f)
+        0
+        (fixpoint fx root)))))
 (define (drain-all fx root) (drain-with fx (fn (u) (run-unit fx u root))))
 (define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames (quote ()))))
