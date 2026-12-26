@@ -50,11 +50,13 @@
     0))
 (define (numeral s a b)
   (let* ((neg (%eq (byte s a) 45)) (d (if neg (%add a 1) a)))
-    (cond
-      ((hex-int? s d b) (signed neg (int-in s (%add d 2) b 16 0)))
-      ((if (run-ok? s d b (DIGIT)) (if (dec-fits? s d b 0) 1 (if neg (%eq? (text-in s d b) "9223372036854775808") 0)) 0)
-       (signed neg (int-in s d b 10 0)))
-      (else (%sym2f (text-in s a b))))))
+    (if (hex-int? s d b)
+      (signed neg (int-in s (%add d 2) b 16 0))
+      (let ((n (decimal-in s d b 0)))
+        (cond
+          ((not (%null? n)) (signed neg n))
+          ((if neg (%eq? (text-in s d b) "9223372036854775808") 0) (%sub (%sub 0 MAXINT) 1))
+          (else (%sym2f (text-in s a b))))))))
 (define (atom-value s a b mode)
   (let ((t (text-in s a b)))
     (cond
