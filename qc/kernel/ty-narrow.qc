@@ -72,6 +72,13 @@
          ((%null? up) (any! st))
          (else (path-step! st k s at (type-at! st (%car up) facts))))))))
 (define (path-step! st k s at t) (-> (State sym int int Type) Type)
+  ;; Immutable projections of one parent type share their constraint.
+  ;; A word read observes mutable storage and must keep its own edge.
+  (cond
+    ((%eq s WORD) (path-edge! st k s at t))
+    ((cell? t) (if (%eq s HEAD) (cell-head t) (cell-tail t)))
+    (else (once! st MEMO (%symcat k (%sys-text (id-of t))) (fn (i) (path-edge! st k s at t))))))
+(define (path-edge! st k s at t) (-> (State sym int int Type) Type)
   (let ((v (var! st k)))
     (begin
       (below! st t
@@ -98,11 +105,7 @@
        ((%eq? k (%car f)) (list1 (%cdr f)))
        ((%null? up) (quote ()))
        ((or (pair? root) (%eq s WORD)) (quote ()))
-       (else
-         (let ((r (from-part! st (%car up) f)))
-           (if (pair? r)
-             (list1 (once! st MEMO (%symcat k (%sys-text (id-of (%car r)))) (fn (i) (path-step! st k s at (%car r)))))
-             r)))))))
+       (else (let ((r (from-part! st (%car up) f))) (if (pair? r) (list1 (path-step! st k s at (%car r))) r)))))))
 (define (by-word? p) (-> (Path) truth)
   (match p ((Path _ s _ up root) (if (pair? root) #f (if (%eq s WORD) #t (if (pair? up) (by-word? (%car up)) #f))))))
 (define (own-path! st x t p) (-> (State sym Type Path) Path)

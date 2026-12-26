@@ -304,9 +304,20 @@
     (list (quote fn) (quote ())
       (list (quote let) (quote ((f_0 (fn (:int%1) :int%1)) (f_1 (fn (a) (f_0 a))) (f_2 (fn (b) (f_1 b))))) use))
     expected))
+(define (repeated-field-law name last expected) (-> (sym data (seq sym)) Law)
+  (let ((tests
+          (map
+            (fn (i)
+              (list (quote if) (list (quote %eq?) (quote (%car (%cdr x))) (list (quote quote) (%symcat "k" (itos i)))) 1
+                0))
+            (range 0 1500))))
+    (places-law name (list (quote fn) (quote (x)) (%cons (quote begin) (app tests (list last)))) expected)))
 (define (contract-laws) (-> () (seq Law))
   (app
-    (list (forwarded-scalar-law (quote forwarded-result) (quote (%add (f_2 7) 1)) (quote ()))
+    (list (repeated-field-law (quote shared-projection) 0 (quote ()))
+      (repeated-field-law (quote shared-projection-wrong) (quote (%add (quote bad) 1))
+        (quote ("(%add 0)" "(quote bad)")))
+      (forwarded-scalar-law (quote forwarded-result) (quote (%add (f_2 7) 1)) (quote ()))
       (forwarded-scalar-law (quote forwarded-wrong-result) (quote (%symbyte (f_2 7) 0))
         (quote ("(kinds 1)" "(kinds 4)")))
       (forwarded-scalar-law (quote forwarded-wrong-input) (quote (f_2 (quote bad))) (quote ("(quote bad)" "(kinds 1)")))
