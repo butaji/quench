@@ -190,8 +190,21 @@
          (tops (rd-grown s again)))
     (if (if (%null? loops) (%null? tops) #f) (%cons 0 s) (%cons 1 (rd-next st s (%car w) loops tops)))))
 (define (rd-next st s fs loops tops)
-  (let ((now (if (%null? loops) (sn-facts s) (rd-next-by s loops (sn-facts (sn-exact-in st (rd-shut loops) s fs))))))
+  (let ((now
+          (if (%null? loops)
+            (sn-facts s)
+            (rd-next-by s loops (sn-facts (sn-exact-in st (rd-shut loops) s (rd-saying s loops fs)))))))
     (rd-again st s fs (rd-topped now tops))))
+;; What a loop is entered with is said only where its name is.
+(define (rd-saying s loops fs) (-> (snst (seq rdloop) names) names)
+  (let ((m (names-set (heads loops)))) (keep (fn (f) (rd-says? m (rd-body s f))) fs)))
+(define (rd-says? m t) (-> (nameset rterm) truth)
+  (cond
+    ((sym? t) (pair? (names-get m t)))
+    ((not (pair? t)) #f)
+    ((%eq? (%car t) (quote quote)) #f)
+    ((rd-says? m (%car t)) #t)
+    (else (rd-says? m (%cdr t)))))
 (define (rd-next-by s loops entry)
   (fold (fn (l m) (rd-played s entry l m)) (rd-all-bounded (sn-facts s) entry loops) loops))
 (define (rd-again st s fs now)
