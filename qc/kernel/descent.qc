@@ -420,24 +420,16 @@
     ((%null? qs) #f)
     ((if (is-name? x (%car as)) (wants? fx (%car qs) l) #f) #t)
     (else (wanted-in? fx x (%cdr as) (%cdr qs) l))))
-(define (drop-unwanted fx c)
-  (if (%eq (residual? fx c) 1)
-    (each
-      (fn (p)
-        (each (fn (x) (if (part-known? fx x) (if (wants? fx x (cadr p)) 0 (to-dyn fx x)) 0))
-          (%car (%load (%load fx INFO) (cadr p)))))
-      (%load (%load fx TGT) c))
-    0))
+(define (each-target fx cs go)
+  (begin
+    (int! fx RWALK (%add (%load (%load fx NUMS) RWALK) 1))
+    (each (fn (c) (each (fn (p) (once fx (cadr p) go)) (%load (%load fx TGT) c))) cs)))
+(define (drop-unwanted fx l)
+  (each (fn (x) (if (part-known? fx x) (if (wants? fx x l) 0 (to-dyn fx x)) 0)) (%car (%load (%load fx INFO) l))))
 (define (gives-parts? fx l)
   (let ((a (rd fx (%load (%load fx AVS) A1) l))) (if (dyn? a) #f (if (%null? (cadr a)) (not (%null? (caddr a))) #t))))
-(define (keep-apart fx c)
-  (if (bit? fx c DCALL)
-    0
-    (each
-      (fn (p)
-        (let ((l (cadr p)))
-          (if (if (leaves-here? fx l) #t (if (%eq (grows? fx l) 1) (gives-parts? fx l) #f)) (to-dyn fx l) 0)))
-      (%load (%load fx TGT) c))))
+(define (keep-apart fx l)
+  (if (if (leaves-here? fx l) #t (if (%eq (grows? fx l) 1) (gives-parts? fx l) #f)) (to-dyn fx l) 0))
 (define (to-originals fx)
   (each
     (fn (c)
@@ -530,12 +522,12 @@
           (begin
             (made-at-top fx n)
             (each (fn (c) (loop-args fx c)) cs)
-            (each (fn (c) (keep-apart fx c)) (%load (%load fx IDS) CALLS)))
+            (each-target fx (keep (fn (c) (not (bit? fx c DCALL))) (%load (%load fx IDS) CALLS)) (fn (l) (keep-apart fx l))))
           0)
         (each (fn (c) (decide-memo fx c)) cs)
         (each (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) gs)
         (share-walks fx n)
-        (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0)
+        (if (ungiven? fx) (each-target fx (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)) (fn (l) (drop-unwanted fx l))) 0)
         (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
         ;; A local drain can empty both queues while invalidating the
         ;; growth analysis. Only a quiet full round certifies convergence.
