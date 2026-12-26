@@ -243,13 +243,12 @@
     r
     (list (quote %cons) (quote (quote quote)) (list (quote %cons) r (quote (quote ()))))))
 (define (run-image img data) (-> (str data) data) (run-image-with img (data-in data)))
+(define (image-result path answer) (-> (sym ImageOutput) data)
+  (match answer
+    ((QuotedOutput value) value)
+    ((MalformedOutput) (fail (%symcat "expected one quoted result from " path)))))
 (define (image-answer! path) (-> (sym) data)
-  (let ((answer (read-image-output (read-text path))))
-    (begin
-      (remove-file path)
-      (match answer
-        ((QuotedOutput value) value)
-        ((MalformedOutput) (fail (%symcat "expected one quoted result from " path)))))))
+  (let ((answer (read-image-output (read-text path)))) (begin (remove-file path) (image-result path answer))))
 (define (run-image-with img write!) (image-answer! (run-io img write! (cat (list (io-of img) ".out")))))
 (define (run-heard img)
   (let ((out (cat (list (io-of img) ".out"))))
