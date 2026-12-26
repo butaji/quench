@@ -1,4 +1,4 @@
-(define VARIANTS-MOST 4)
+(define VARIANTS-MOST 12)
 (define KEPT-MOST 256)
 (define SPLITS-MOST 8)
 (define INT-OR-FLOAT 3)
