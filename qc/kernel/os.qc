@@ -291,7 +291,7 @@
           (quote "")))
       (let ((b (%blank 4096))
             (n (%syscall SYS-READLINK HERE (os-text (quote "/proc/self/exe\x00")) (os-text b) 4095 0)))
-        (if (%lt n 1) (quote "/proc/self/exe") (%slice b 0 n))))))
+        (if (if (%lt n 8) 1 (%eq? (%slice b 0 7) (quote "/memfd:"))) (quote "/proc/self/exe") (%slice b 0 n))))))
 (os-cwd
   (fn ()
     (let ((b (%blank 4096)))
@@ -396,7 +396,6 @@
 ;; as the system starts it, on a stack of its own
 ;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then
 ;; the loader goes on in kq_c_back, and any library opens by dlopen.
-(C-FROM 4095)
 (C-ROOM 16777216)
 (C-TOP 8388608)
 (C-DYNAMIC 256)

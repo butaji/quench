@@ -1100,6 +1100,17 @@
     (quote ())))
 (define (printer-image) (-> () str)
   (mixed-image "printer" (lowerer-program (text-leaf (%symcat (by!) "by.qc")) (FIRST-ROOM)) (quote ())))
+(define (run-whole-image) (-> () str) (mixed-image "run" (applying (program-of "run") (quote data)) (quote ())))
+(define (alone-text) (-> () str)
+  (let ((term (ex (in-roots (FILES (quote alone))) (quote ()))))
+    (memo (EXPANDED) (cat (list "alone." (itos (recipe-key term)) ".qc"))
+      (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
+(define (whole-text lang) (-> (sym) str)
+  (let ((under (own-prelude)) (runtime (runtime-mixed lang)))
+    (memo (EXPANDED) (cat (list (%sys-text lang) "-layers." (itos (hashes (list under runtime) 7)) ".qc"))
+      (fn (tmp path)
+        (let ((t (read-text runtime)))
+          (keep-text! tmp (cat (list "(let " (read-text under) " 0) " (%slice t (%find t "(" 0) (%byte-len t))))))))))
 (define (aot-parts)
   (app
     (app
@@ -1109,7 +1120,8 @@
           (list "aot-parts-node" (%symcat (main-image "node") ".parts")))
         (quote ()))
       (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
-        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe))))
+        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-run" (run-whole-image))
+        (list "aot-whole-lua" (whole-text (quote lua))) (list "aot-alone" (alone-text))))
     (concat
       (map
         (fn (l)
@@ -1118,6 +1130,7 @@
             (list (%symcat "aot-texts-" (%sys-text l)) (linked-texts (main-image (%sys-text l))))
             (list (%symcat "aot-parts-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".parts"))))
         (quote (lua js))))))
+(define (show-run in out) (keep-text! out (%sys-show (image-apply "run" (program-of "run") (one-in (read-text in))))))
 (define (SHIPPED)
   (list (%cons "start" shipped-starter) (%cons "ready" ready-exe) (%cons "cut" cut-exe) (%cons "aot" aot-image)
     (%cons "printer" printer-image)))
@@ -1128,6 +1141,7 @@
   (cond
     ((%null? ws) (show-program ws))
     ((%eq? (%car ws) "zero") (show-zero))
+    ((%eq? (%car ws) "run") (show-run (text-in ws 1) (text-in ws 2)))
     ((%eq? (%car ws) "read") (read-whole (%cdr ws)))
     ((%eq? (%car ws) "copies") (show-copies))
     ((%eq? (%car ws) "sealed") (show-sealed (texts-in (%cdr ws))))
@@ -1343,6 +1357,8 @@
 (define (prog-term r entries) (-> (Term Term) Term)
   (let ((ex (list (quote %qx-ex) (files-apart (prog-sources r)) entries (prog-flag? r (quote checked)))))
     (if (prog-flag? r (quote layout)) (list (quote let) (layout-fns) ex) ex)))
+(define (alone-tool) (-> () Term)
+  (list (quote fn) (quote (d)) (list (list (ex (in-roots (FILES (quote alone))) (quote ())) (quote (fn (u) 0))))))
 (define (program-of name) (-> (str) Term)
   (let ((r (prog-row name)))
     (cond
@@ -1354,6 +1370,7 @@
     ((mix)
      (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote mix))) (quote (mix)))))
        (quote (fn (x) (mix x (quote ()))))))
+    ((alone) (alone-tool))
     ((agree)
      (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call)))))
        (quote (fn (x) (mix x)))))

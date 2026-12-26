@@ -8,8 +8,10 @@
   (cond
     ((sym? d) (if (if (%eq? d #t) #t (%eq? d #f)) (Lit d) (Name d)))
     ((head-is? d (quote quote)) (Lit (kid d 1)))
+    ((says-bytes? d) (Lit (%symbytes (int-list (kid (kid d 1) 1)))))
     ((pair? d) (form-of-term (%car d) d op?))
     (else (Lit d))))
+(define (says-bytes? d) (-> (Term) truth) (if (head-is? d (quote %symbytes)) (head-is? (kid d 1) (quote quote)) #f))
 (define (form-of-term h d op?) (-> (Term Term (-> (sym) bool)) Expr)
   (let ((sub (fn (i) (expr-of (kid d i) op?))))
     (cond

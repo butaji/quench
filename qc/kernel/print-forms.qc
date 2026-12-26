@@ -292,8 +292,6 @@
         ((uextend) (if (op-is? (i-a v) (quote icmp)) #t (if (op-is? (i-a v) (quote fcmp)) #t #f)))
         (else #f)))
     0))
-(define (count-in x xs n) (-> (Ins (seq Ins) int) int)
-  (if (pair? xs) (count-in x (%cdr xs) (if (%eq? x (%car xs)) (%add n 1) n)) n))
 (define (thread! f left) (-> (Fn int) int)
   (changes f)
   (if (%eq left 0)

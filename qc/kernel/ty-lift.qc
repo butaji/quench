@@ -6,7 +6,7 @@
 (define (times-in xs) (-> ((seq sym)) (Tab Term int))
   (let ((t (tab-new (len xs))))
     (begin (each (fn (x) (%store t (hash-slot t x) (tab-with t x (%add 1 (count-at t x))))) xs) t)))
-(define (count-at t x) (-> ((Tab Term int) sym) int) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) 0)))
+(define (count-at t x) (-> ((Tab Term int) sym) int) (hm-or t x 0))
 (define (let-names e acc) (-> (Expr (seq sym)) (seq sym))
   (match e
     ((Name _) acc)

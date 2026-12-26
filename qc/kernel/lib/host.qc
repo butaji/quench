@@ -23,6 +23,10 @@
   (if (%eq MACHINE MAC)
     (%sys-call SYS-CHMOD (list (c-text path) 493))
     (%sys-call SYS-FCHMODAT (list HERE (c-text path) 493))))
+(define (new-folder bases name) (-> ((seq sym) sym) sym)
+  (if (%null? bases)
+    ""
+    (let ((dir (%symcat (%car bases) name))) (if (%lt (new-dir dir 448) 0) (new-folder (%cdr bases) name) dir))))
 (define (dir-above path i) (-> (sym int) sym)
   (cond ((%lt i 1) "") ((%eq (%symbyte path i) 47) (%slice path 0 i)) (else (dir-above path (%sub i 1)))))
 (define (remove-file path) (-> (sym) bool) (if (%eq (%sys-call SYS-UNLINKAT (list HERE (c-text path) 0)) 0) #t #f))
