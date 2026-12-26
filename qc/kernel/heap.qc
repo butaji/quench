@@ -1249,7 +1249,13 @@
 ;; Of an image that will be packed, S-MOVED tells first where to note the next object that is hashed.
 (heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
 (heap-pace! (fn (k) (gc-set S-PACE (%shl k PACE-SHIFT))))
-(heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
+(heap-budget!
+  (fn (bytes)
+    (let ((set (gc-set S-FLOOR bytes))
+          (look (gc-set S-LOOK 0))
+          (from (gc-st S-FRONTIER))
+          (wide (if (%lt LARGE-FROM bytes) (%madvise from (%sub (gc-st S-HEAP-HI) from) ADVISE-LARGE) 0)))
+      (gc-set S-BUDGET bytes))))
 (heap-small! (fn () (if (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) (heap-budget! (%mul 8 BLOCK-BYTES)) 0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until
