@@ -408,7 +408,8 @@
           (rel
             (if all
               (gc-release base fr (gc-line base)
-                (if (%lt floor MIN-BUDGET) (if (%lt own 1048576) (gc-smaller sb 131072) sb) sb) base)
+                (if (%lt floor MIN-BUDGET) (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144)) sb)
+                base)
               0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))
@@ -1268,7 +1269,7 @@
           (back (gc-repaid was))
           (rel
             (if (%lt (gc-st S-FLOOR) MIN-BUDGET)
-              (if (%lt (gc-own-live) 1048576) (if (%lt 131072 (%sub (gc-given-out) given)) (heap-full!) 0) 0)
+              (if (%lt (gc-larger 131072 (%shr (gc-own-live) 2)) (%sub (gc-given-out) given)) (heap-full!) 0)
               0))
           (on (if (%ptr? h) (heap-on-ready! h) 0)))
       r)))

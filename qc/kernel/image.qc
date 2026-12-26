@@ -284,9 +284,9 @@
        (begin
          (%store s STILL-PAIRS (tab-new (max-int 4096 (%shr n 4))))
          (taken! s (K-BLOCK) (len data))
-         (each (fn (x) (if (pair? x) (still-table! s x) 0)) data)
          (let ((dtab (tab-new (max-int 16 (len data)))) (lits (kid low 5)))
            (begin (if (pair? data) (data-index! dtab data 0) 0) (if (pair? lits) (still-hot! s dtab at lits) 0)))
+         (each (fn (x) (if (pair? x) (still-table! s x) 0)) data)
          (each (fn (x) (if (pair? x) (still-leaves! s x 0) 0)) data)
          (literals-in! s table 0 data)
          (entries-in! s table code (kid low 1))
