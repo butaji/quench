@@ -233,4 +233,4 @@
             ((%eq (%and m RK-ALL) RK-ALL) "")
             (else (%symcat "%is" (%sys-show (said-bits m)))))))
     (%symcat (%slice x 0 1) (%symcat mark (%slice x 1 (%byte-len x))))))
-(define (said-bits m) (-> (int) int) (if (%eq (%and m RK-NO) 0) m (%or 128 (%sub m RK-NO))))
+(define (said-bits m) (-> (int) int) (if (%eq (%and m (%or RK-YES RK-NO)) 0) m (%or RK-TEXT (%and m (%sub RK-YES 1)))))

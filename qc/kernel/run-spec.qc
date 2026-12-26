@@ -62,9 +62,16 @@
 (define (differs-from x y) (-> (RVal RVal) (pair truth RVal))
   (match y
     ((Atom d) (%cons (if (if (int? d) #t (flt? d)) (not (run-same-val? x y)) #f) y))
+    ((Pr _ d _ _) (%cons (match x ((Pr _ _ _ _) (grown-from? x d NESTS)) (else #f)) y))
     ((Fun l env self _ _) (%cons (any? (fn (e) (closes-over? l (%cdr e) NESTS)) (held-by l env self)) y))
     (else (%cons #f y))))
 (define NESTS 3)
+(define (grown-from? x d n) (-> (RVal RVal int) truth)
+  (if (same-list? x d) #t (match d ((Pr _ e _ _) (if (%eq n 0) #f (grown-from? x e (%sub n 1)))) (else #f))))
+(define (same-list? x y) (-> (RVal RVal) truth)
+  (match x
+    ((Pr a d _ _) (match y ((Pr b e _ _) (if (run-same-val? a b) (same-list? d e) #f)) (else #f)))
+    (else (run-same-val? x y))))
 (define (closes-over? l v n) (-> (Lam RVal int) truth)
   (match v
     ((Fun l2 env self _ _)

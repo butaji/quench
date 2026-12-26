@@ -42,7 +42,7 @@
       (lua-inputs (parsed (lua-parser-fn (no-shebang src) file (quote script)))))))
 (define (own name) (let ((t (%sys-own name))) (if (%null? t) (fail (%symcat "this quench holds no " name)) t)))
 (define (runtime-of home) (own (if (%eq? home "node") "first.**" (%symcat "first." home))))
-(define (temp-bases) (let ((d (%sys-env "TMPDIR"))) (if (%null? d) (quote ("/dev/shm" "/tmp")) (list d))))
+(define (temp-bases) (let ((d (%sys-env "TMPDIR"))) (list "/dev/shm" (if (%null? d) "/tmp" d))))
 (define (ran argv) (why-not (ran-one argv (HANG-MS))))
 (define (why-not r) (if (%eq? (status-of r) 0) "" (cat (list "failed: " (out-of r) (err-of r)))))
 (define (ran-together jobs) (first-error (map (fn (r) (fn () (why-not r))) (ran-each jobs (HANG-MS)))))

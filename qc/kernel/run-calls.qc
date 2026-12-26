@@ -179,7 +179,7 @@
          (spent (%add 1 (hm-or t "spent." 0)))
          (_ (tab-set t "spent." spent)))
     (if (if inner (runs-on? (if (%lt first deep) (marked1? t seen) #f) deep spent times) #f)
-      (begin (mark1! (%load r RN-LOOPS) key) (changed! r) (%store r RN-AGAIN #t) (Gone))
+      (begin (mark1! (%load r RN-LOOPS) key) (changed! r) (spec-now r cx f vs))
       (begin
         (if inner 0 (begin (tab-set t kd deep) (tab-set t ka life)))
         (tab-set t kn (%add times 1))
