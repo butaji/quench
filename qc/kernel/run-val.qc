@@ -43,7 +43,7 @@
           (let ((k (%symcat "c" (skeleton r (quote ()) (quote ()) v)))) (begin (if (pair? (tab-get (%load r RN-CLOSED) k)) 0 (tab-set (%load r RN-CLOSED) k v)) k))
           (open-key r l v)))
     (else "")))
-(define HELD-MOST 12)
+(define HELD-MOST 256)
 (define (open-key r l v) (-> (Run Lam RVal) sym) (changes r)
   (let* ((k (%symcat "cN" (%load l 4))) (hs (Holes (quote ()) 0)) (w (among! r k (%symcat "&" (%sys-show (id-of-text r (parts-text r (quote ()) hs v)))) HELD-MOST)))
     (%symcat k w)))
