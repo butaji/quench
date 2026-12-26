@@ -192,10 +192,12 @@
     ((Shift x b) (app (untyped-name st f x) (untyped-in st f b)))
     (else (quote ()))))
 (define (untyped-name st f x) (-> (State sym sym) (seq sym))
-  (let ((e (if (%eq? x (quote _)) (quote ()) (tab-get (types-in st BINDERS) (%symcat f (%symcat "." x))))))
+  (let ((e (if (unused-name? x) (quote ()) (tab-get (types-in st BINDERS) (%symcat f (%symcat "." x))))))
     (if (if (pair? e) (says-any? (%cdr e) 6) #f)
       (list1 (%symcat "((untyped 0) " (%symcat f (%symcat " " (%symcat x ")")))))
       (quote ()))))
+(define (unused-name? x) (-> (sym) truth)
+  (if (%eq (%symbyte x 0) 95) (if (%eq (%byte-len x) 1) #t (%eq (%symbyte x 1) 37)) #f))
 (define (says-any? t n) (-> (Type int) truth)
   (if (%eq n 0)
     #f
