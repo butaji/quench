@@ -21,8 +21,8 @@
  (rooted printer qc/kernel/roots.qc)
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/shebang.qc qc/kernel/lib/names.qc
-   qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/qx/js-names.qc
-   qc/qx/aot-main.qc)
+   qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc
+   qc/qx/js-names.qc qc/qx/aot-main.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc qc/kernel/maps.qc
    qc/kernel/term.qc qc/kernel/words.qc)
  (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc
@@ -62,7 +62,8 @@
    qc/kernel/syntax/climb.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-decor.qc qc/kernel/syntax/js-module.qc
    qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc qc/kernel/syntax/ts-tree.qc
    qc/kernel/syntax/ts-type.qc qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc qc/kernel/syntax/ts-notes.qc
-   qc/kernel/syntax/ts-types.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-lean.qc)
+   qc/kernel/syntax/ts-types.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc
+   qc/kernel/js-lean.qc)
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
