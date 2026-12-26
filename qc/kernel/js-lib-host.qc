@@ -166,7 +166,7 @@
 (define (host-promise p) (-> (JSValue) JSValue)
   (if (cls? p (quote promise)) (match p ((Promise state v _ handled _) (mkarray (list state v handled)))) (quote ())))
 (define (host-entry f) (-> (JSValue) JSValue)
-  (let ((run (fn (x) (begin (js-call f (quote ()) (quote ())) 0))))
+  (let ((run (fn (_) (begin (js-call f (quote ()) (quote ())) 0))))
     (mkarray
       (list (%add CODE-BASE (%and (%word (%add CODE-BASE 4)) 4294967295)) (%addr run)
         (mkobj NULL (quote external) run)))))

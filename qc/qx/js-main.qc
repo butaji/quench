@@ -15,7 +15,8 @@
               (%symcat "Uncaught SyntaxError: " (%symcat file (%symcat ": " (%sys-text (%cdr tree))))))
             (js-started (ready-run start) policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
-  (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
+  (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (if (%null? policy) policy (hot-heat policy)) parse
+    tree file goal))
 (define (on-trial? tree) (-> (ParseOut) truth) (match tree ((ParseOk _ said _) (%lt 0 (%and said 2))) (else #f)))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
@@ -25,9 +26,10 @@
          (if (%lt 0 (%and said 2)) (Trial (%sys-clock) 0 (quote ()) defer-host-name?) (quote ())))
        tree))
     (else tree)))
+(define READ-ONCE 409600)
 (define (js-packed ready policy parse engine argv)
   (let* ((file (if (pair? argv) (%car argv) "-")) (src (if (%eq (%symbyte file 0) 45) (quote ()) (%sys-read file))))
-    (if (if (%null? src) #t (node-told?))
+    (if (if (%null? src) #t (if (%lt READ-ONCE (%byte-len src)) #t (node-told?)))
       ASKS-NODE
       (let* ((as (if (module-file? file) (quote module) (quote script)))
              (first (parse src file (Again (Unaided as))))

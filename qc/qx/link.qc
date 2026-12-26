@@ -8,7 +8,9 @@
                 ((apart) (spec-lined code-apart (proven-ann (nth in 1)) (list (list (quote ann) (%car (nth in 2))))))
                 ((spec) (spec-lined finish (proven-ann (nth in 1)) (spec-givens (nth in 2))))
                 ((begun) (spec-begun (proven-ann (nth in 1)) (spec-givens (nth in 2))))
-                ((typed) (spec-typed (cadr (nth in 1)))) ((last) (lined (spec-last (cadr (nth in 1)))))
+                ((typed-in) (spec-typed-in (nth in 1) (nth in 2) (cadr (nth in 3))))
+                ((last-in) (spec-last-in (nth in 1) (cadr (nth in 2))))
+                ((joined) (lined (spec-joined (cadr (nth in 1)) (map cadr (%cdr in)))))
                 ((spec-whole) (spec-lined finish-whole (proven-ann (nth in 1)) (spec-givens (nth in 2))))
                 ((reversed) (spec-reversed (proven-ann (nth in 1)) (spec-givens (nth in 2))))
                 ((spec-given) (spec-lined finish (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
@@ -142,10 +144,11 @@
               (kid
                 (kid
                   (datum-of
-                    (kept "-whole" by
-                      (fn (tmp path)
-                        (unfailed
-                          (run-io img (fn (in) (wrote? in (cat (list "(spec " (read-text made) " ())")))) tmp)))))
+                    (compiler-stages img (made-key img) (quote last)
+                      (kept "-begun" by
+                        (fn (tmp path)
+                          (unfailed
+                            (run-io img (fn (in) (wrote? in (cat (list "(begun " (read-text made) " ())")))) tmp))))))
                   1)
                 1))))))))
 (define (analyser-image) (apply-image "analyser" (analyser) (quote code)))
@@ -185,14 +188,36 @@
                (let ((ann (ann-in as (checked-facts as file))))
                  (made-by-text img (list "(begun " (read-text qc) " ((ann " (%sys-show ann) " syntax)))") tmp))))))
     (compiler-stages img key stage begun)))
+(define COMPILER-GROUPS 4)
 (define (compiler-stages img key stage begun) (-> (str int (lits begun typed last) str) str)
-  (let ((step
-          (fn (name half)
-            (memo (EXPANDED) (kept-name (%symcat "compiler-" name) (list (file-hash half) key))
-              (fn (tmp path) (made-by-text img (list "(" name " " (read-text half) ")") tmp))))))
-    (if (%eq? stage (quote begun))
-      begun
-      (let ((typed (step "typed" begun))) (if (%eq? stage (quote typed)) typed (step "last" typed))))))
+  (if (%eq? stage (quote begun))
+    begun
+    (let ((typed (made-each img (map (fn (g) (typed-row key begun g)) (range 0 COMPILER-GROUPS)))))
+      (if (%eq? stage (quote typed))
+        (text-nth typed 0)
+        (let ((last (made-each img (map-pair (fn (g t) (last-row key g t)) (range 0 COMPILER-GROUPS) typed))))
+          (text-nth (made-each img (list1 (joined-row key last))) 0))))))
+(define (typed-row key begun g) (-> (int str int) (pair str (seq str)))
+  (%cons (in-expanded (kept-name (cat (list "compiler-typed-" (itos g))) (list (file-hash begun) key)))
+    (list "(typed-in " (itos g) " " (itos COMPILER-GROUPS) " " (read-text begun) ")")))
+(define (last-row key g t) (-> (int int str) (pair str (seq str)))
+  (%cons (in-expanded (kept-name "compiler-last-in" (list (file-hash t) key)))
+    (list "(last-in " (itos g) " " (read-text t) ")")))
+(define (joined-row key last) (-> (int (seq str)) (pair str (seq str)))
+  (%cons (in-expanded (kept-name "compiler-joined" (list (hashes last 7) key)))
+    (%cons "(joined" (app (concat-map (fn (f) (list " " (read-text f))) last) (list1 ")")))))
+(define (made-each img rows) (-> (str (seq (pair str (seq str)))) (seq str))
+  (let* ((due (keep (fn (r) (not (< 0 (changed-at (%car r))))) rows))
+         (outs (map (fn (r) (cat (list (%car r) "." (itos (%sys-clock)) "." (process-number) ".tmp"))) due)))
+    (begin
+      (if (pair? due)
+        (begin
+          (make-dir (EXPANDED))
+          (runs-io img
+            (map-pair (fn (r out) (let ((parts (%cdr r))) (Run (fn (in) (wrote? in (cat parts))) out))) due outs))
+          (each-pair (fn (r out) (begin (publish! (unfailed out) (%car r)) 0)) due outs))
+        0)
+      (map (fn (r) (%car r)) rows))))
 (define (compiler lang) (-> (sym) str) (compiler-alone (cat (list "compiler-" (%sys-text lang))) (made-compiler lang)))
 (define (compiler-alone name made) (-> (str str) str)
   (memo (EXPANDED) (kept-name name (list (file-hash made)))
@@ -549,13 +574,15 @@
     (list (quote let)
       (quote ((at (fn (i) (%add (%state) (%shl i 3)))) (st (fn (i) (%word (%add (%state) (%shl i 3)))))))
       (list (quote let)
-        (quote ((floor (%poke (at (S-FLOOR)) 1099511627776))
+        (quote ((quiet (%poke (at (S-QUIET)) 1))
+                (floor (%poke (at (S-FLOOR)) 1099511627776))
                 (most (%poke (at (S-BUDGET)) 1099511627776))
                 (look (%poke (at (S-LOOK)) 1099511627776))))
         (list (quote let) (list (list (quote r) (list run)))
           (quote (let ((asked (%sub (st (S-SPENT)) (%sub (st (S-LIMIT)) (st (S-CURSOR))))) (runs (st (S-GCS))))
                    (let
-                     ((all (%poke (at (S-MINORS)) 0))
+                     ((on (%poke (at (S-QUIET)) 0))
+                      (all (%poke (at (S-MINORS)) 0))
                       (due (%poke (at (S-BUDGET)) 0))
                       (soon (%poke (at (S-LOOK)) 0))
                       (full (let ((end (%poke (at (S-CURSOR)) (%peek (at (S-LIMIT)))))) 0)))
@@ -657,9 +684,15 @@
 (define (image-from-unit lang name source)
   (unit-image-on (%sys-text (if (%eq? lang (quote guest)) (guest-host) lang)) lang name source))
 (define (unit-image-on host lang name source)
-  (let ((whole-name (cat (list (%sys-text lang) name))))
-    (let ((plan (link-plan source (image-links (main-image host)))))
-      (image-in whole-name (shipped-under (quote ()) (plan-term plan)) (plan-world plan)))))
+  (let* ((main (main-image host))
+         (whole-name (cat (list (%sys-text lang) name)))
+         (kind (cat (list whole-name " " (link-kind source) " " main))))
+    (images-again kind lang
+      (fn ()
+        (let ((plan (link-plan source (image-links main))))
+          (list (image-in whole-name (shipped-under (quote ()) (plan-term plan)) (plan-world plan))))))))
+(define (link-kind source) (-> (LinkSource) str)
+  (match source ((OfMix _ _) "of-mix") ((OfRuntime _ _) "of-runtime") ((Unproved why _) why)))
 (define (unit-source lang around lowered) (-> (sym (-> (data) data) (-> (data) data)) LinkSource)
   (Unproved "quench's run-time compiler holds the annotation of its interpreter"
     (fn (links) (unit-plan lang around lowered links))))

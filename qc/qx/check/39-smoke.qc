@@ -60,6 +60,10 @@
     (smoke (quote js-hot-function-compiled) r (quote "js hot function ok") (quote out))
     (smoke (quote js-hot-loop-compiled) r (quote "js loops hand over ok") (quote out))
     (smoke (quote js-hot-method-compiled) r (quote "js hot method ok") (quote out))
+    (smoke (quote js-for-of-frames) r
+      (quote "1,2,3\nReferenceError Cannot access 'y' before initialization\n4\n2\nclosed\nclosed\nx1\n35 \
+              33\na1\nb2\n1\nundefined\n3\n7\n1 2 2\nx y\na.ñ.\np")
+      (quote out))
     (smoke (quote js-iterate) r (quote "js iterate ok\njs iterate ok") (quote out))
     (smoke (quote js-shaped-json) r (quote "js shaped json ok\njs shaped json ok") (quote out))
     (smoke (quote js-loop-kinds) r (quote "js hot loop ok") (quote out))

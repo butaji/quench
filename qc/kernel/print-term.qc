@@ -355,7 +355,7 @@
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
 ;; A mark says that its way is rare: it costs nothing, and what it holds is the last thing done when the mark is.
-(define (rare-mark? f) (-> (Expr) truth) (match f ((Name x) (case x ((kind-other way-other) #t) (else #f))) (else #f)))
+(define (rare-mark? f) (-> (Expr) truth) (match f ((Name x) (case x ((kind-other) #t) (else #f))) (else #f)))
 ;; A function that is called by its name holds nothing: its caller gives it no closure, and a closure that nobody asks
 ;; for isn't made.
 (define (self-given cx f d) (-> (PCx Expr (or sym (lits 0))) (or sym int))

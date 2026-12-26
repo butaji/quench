@@ -70,8 +70,8 @@
 (define (name-tokens st t names i acc)
   (cond
     ((const-of st t) (%cons (%cons (quote K) t) acc))
-    ((unit? t names) (fail (list (quote unit-as-value) t)))
     (i (%cons (%cons (quote B) (%cdr i)) (said-token t (typed-token (type-base t) acc))))
+    ((unit? t names) (fail (list (quote unit-as-value) t)))
     (else (%cons t acc))))
 (define (typed-token base acc) (if (%eq? base (quote h)) acc (%cons base acc)))
 (define (said-token x acc) (if (%eq (%car (sn-named x)) 255) acc (%cons (said-mark x) acc)))
