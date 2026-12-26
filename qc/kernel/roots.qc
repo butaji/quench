@@ -1524,7 +1524,7 @@
               (let ((t (read-in! cx imports body n)))
                 (begin
                   (if (%eq? harm (quote nameless))
-                    (print-known! cx t (ints-of (Lit 0) (fn (_) NO-ROW) (fn (_) SN-ANY) (marked (quote ()))))
+                    (print-known! cx t t (ints-of (Lit 0) (fn (_) NO-ROW) (fn (_) SN-ANY) (marked (quote ()))))
                     (print-init! cx t (if (num-at cx OPEN) (open-fns cx body t) (marked (quote ())))))
                   (fobjs-in-order! cx)
                   (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) (lsort (names-at cx GORDER) sym-less?))
