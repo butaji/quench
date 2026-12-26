@@ -4,7 +4,7 @@
   (Port (other (or JSObject nil) port-other) (due (seq JSValue) port-due) (wait (or Wait nil) port-wait)))
 (define (install-web r g) (-> (Realm JSObject) JSObject)
   (begin
-    (def-data g "global" g 7)
+    (def-asked g "global" g 7)
     (def-builtins-in r g
       (list
         (bi1 "queueMicrotask" 1 this-any arg-any
@@ -32,7 +32,7 @@
           (mkobj p (quote textdecoder) (quote ()))
           (throw-type (quote unsupported-encoding)))))
     (install-ports r g)
-    (def-data g "crypto" (crypto-made r) 5)
+    (def-asked g "crypto" (crypto-made r) 5)
     g))
 (define (made-class r g name rows make)
   (-> (Realm JSObject sym (seq Builtin) (-> (JSObject (seq JSValue)) JSObject)) JSObject)
