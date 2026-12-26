@@ -1114,11 +1114,13 @@
   (mixed-image "printer" (lowerer-program (text-leaf (%symcat (by!) "by.qc")) (FIRST-ROOM)) (quote ())))
 (define (run-whole-image) (-> () str) (mixed-image "run" (applying (program-of "run") (quote data)) (quote ())))
 (define (whole-text lang) (-> (sym) str)
-  (let ((under (own-prelude)) (runtime (runtime-mixed lang)))
-    (memo (EXPANDED) (cat (list (%sys-text lang) "-layers." (itos (hashes (list under runtime) 7)) ".qc"))
+  (let* ((under (own-prelude)) (runtime (runtime-mixed lang)) (made (read-text runtime)))
+    (memo (EXPANDED) (cat (list (%sys-text lang) "-layers." (itos (hashes (list under runtime) 9)) ".qc"))
       (fn (tmp path)
-        (let ((t (read-text runtime)))
-          (keep-text! tmp (cat (list "(let " (read-text under) " 0) " (%slice t (%find t "(" 0) (%byte-len t))))))))))
+        (keep-text! tmp
+          (cat
+            (list "(let " (read-text under) " 0) "
+              (%sys-show (kid (one-in (%slice made (%find made "(" 0) (%byte-len made))) 1)))))))))
 (define (aot-parts)
   (app
     (app
