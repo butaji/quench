@@ -74,40 +74,31 @@
     (cat
       (list (small-u 12 4) (small-u sz 4) (small-u 24 4) (small-u 2 4) (small-u 88866816 4) (small-u 65536 4) raw
         (%bytes-new pad)))))
-(define (macho-dlsym-call reg delta) (-> (int int) str)
-  (cat
-    (list (arm64-mov64 0 -2) (arm64-u32 (arm64-adr 1 delta)) (arm64-u32 3594453760) (arm64-u32 (%or 2852127712 reg)))))
 (define (macho-mmap-call addr size prot) (-> (int int int) str)
   (cat
     (list (arm64-mov64 0 addr) (arm64-mov64 1 size) (arm64-mov64 2 prot) (arm64-mov64 3 4114) (arm64-mov64 4 -1)
-      (arm64-mov64 5 0) (arm64-u32 3594453792))))
+      (arm64-mov64 5 0) (arm64-u32 3531610288) (arm64-u32 3556773889))))
 (define (macho-copy-loop src-reg n) (-> (int int) str)
   (cat
     (list (arm64-u32 (%or 2852127721 (%shl src-reg 16))) (arm64-u32 2852127722) (arm64-mov64 11 n)
       (arm64-u32 2831234348) (arm64-u32 2827040076) (arm64-u32 4043325803) (arm64-u32 1426063276))))
 (define (macho-main entry-off page text-vm code parts st st-paged data-vm main)
   (-> (int int int int int int int int int) str)
-  (let* ((pre
-           (cat
-             (list (arm64-u32 2470476800) (arm64-u32 3506471935) (arm64-u32 2835351520) (arm64-u32 4177529826)
-               (arm64-u32 2432697332) (arm64-u32 2852324342) (arm64-u32 (arm64-adr 21 (- 0 (+ entry-off 24))))
-               (arm64-mov64 23 text-vm) (arm64-u32 2333410039) (arm64-u32 (%or 4181721848 (%shl S-C 10))))))
-         (body
-           (cat
-             (list (arm64-u32 4181721792) (arm64-u32 2432712704) (arm64-mov64 1 0) (arm64-mov64 2 0)
-               (arm64-u32 3594453824) (arm64-u32 2852127734) (arm64-mov64 0 code) (arm64-mov64 1 parts)
-               (arm64-mov64 2 5) (arm64-mov64 3 18) (arm64-u32 2853569508) (arm64-mov64 5 (* 2 page))
-               (arm64-u32 3594453792) (arm64-u32 2853569504) (arm64-u32 3594453856) (macho-mmap-call st data-vm 3)
-               (macho-copy-loop 23 st-paged) (arm64-mov64 19 st) (arm64-u32 (%or 4177527412 (%shl S-SPARE 10)))
-               (arm64-mov64 16 main) (arm64-u32 3594453504) (arm64-u32 3558866944))))
-         (s1 (%symcat "mmap" (%symbytes (quote (0)))))
-         (s2 (%symcat "open" (%symbytes (quote (0)))))
-         (s3 (%symcat "close" (%symbytes (quote (0)))))
-         (p0 (%byte-len pre))
-         (strs (+ (+ p0 84) (%byte-len body))))
-    (cat
-      (list pre (macho-dlsym-call 25 (- strs (+ p0 16))) (macho-dlsym-call 26 (- (+ strs (%byte-len s1)) (+ p0 44)))
-        (macho-dlsym-call 27 (- (+ strs (+ (%byte-len s1) (%byte-len s2))) (+ p0 72))) body s1 s2 s3))))
+  (let ((pre
+          (cat
+            (list (arm64-u32 2470476800) (arm64-u32 3506471935) (arm64-u32 2835351520) (arm64-u32 4177529826)
+              (arm64-u32 2432697332) (arm64-u32 2852324342) (arm64-u32 (arm64-adr 21 (- 0 (+ entry-off 24))))
+              (arm64-mov64 23 text-vm) (arm64-u32 2333410039))))
+        (body
+          (cat
+            (list (arm64-u32 4181721792) (arm64-u32 2432712704) (arm64-mov64 1 0) (arm64-mov64 2 0)
+              (arm64-u32 3531604144) (arm64-u32 3556773889) (arm64-u32 2852127734) (arm64-mov64 0 code)
+              (arm64-mov64 1 parts) (arm64-mov64 2 5) (arm64-mov64 3 18) (arm64-u32 2853569508)
+              (arm64-mov64 5 (* 2 page)) (arm64-u32 3531610288) (arm64-u32 3556773889) (arm64-u32 2853569504)
+              (arm64-u32 3531604176) (arm64-u32 3556773889) (macho-mmap-call st data-vm 3) (macho-copy-loop 23 st-paged)
+              (arm64-mov64 19 st) (arm64-u32 (%or 4177527412 (%shl S-SPARE 10))) (arm64-mov64 16 main)
+              (arm64-u32 3594453504) (arm64-u32 3558866944)))))
+    (cat (list pre body))))
 (define (macho-commands text-vm st-paged linkedit-vm le-vmsize linkedit-off le-fsize bind entry-off sig-off sig-size)
   (-> (int int int int int int str int int int) str)
   (cat

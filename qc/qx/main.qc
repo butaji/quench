@@ -708,7 +708,14 @@
 (define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
-      (let* ((ways (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
+      (let* ((empty (%symcat tmp ".empty"))
+             (train? (pair? training))
+             (_ (if train? (wrote? empty "") 0))
+             (ways
+               (if train?
+                 (app (list (list empty) (list "--no-jit" empty))
+                   (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
+                 (quote ())))
              (outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len ways))))
              (shown (%symcat tmp ".ready"))
              (prelude (one-in (read-text (own-prelude))))
@@ -720,7 +727,7 @@
                      (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
                        outs))))))
         (begin
-          (each remove-file (%cons shown outs))
+          (each remove-file (%cons shown (if train? (%cons empty outs) outs)))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
