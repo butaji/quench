@@ -11,7 +11,9 @@
     (let ((code (spec table (unit-facts names unit) level)))
       (if (head-is? code (quote refused))
         (quote ())
-        (entered lower (list (quote world) (%cons (quote proven) (app helpers (rows-in links code (quote ())))) code)
+        (entered lower
+          (list (quote world)
+            (%cons (quote proven) (app helpers (%cdr (rows-in links code (%cons (quote ()) (quote ())))))) code)
           next (code-at) (next))))))
 ;; A value without a kind is a fault of ours: the program stops and says which, it doesn't go on without the code.
 (define (entered lower program next code at)
@@ -34,9 +36,8 @@
 (define (unit-arity-error why) (begin (%sys-out 2 why) (%exit 1)))
 (define (row-name r i) (text-or-empty (nth r i)))
 (define (row-fn? r) (%eq? (nth r 1) (quote fn)))
-(define (row-in? r rows) (-> ((seq data) (seq (seq data))) bool)
-  (if (%null? rows) #f (if (%eq? (row-name r 0) (row-name (%car rows) 0)) #t (row-in? r (%cdr rows)))))
-(define (rows-in links t got) (-> ((NameMap (seq (seq data))) data (seq (seq data))) (seq (seq data)))
+(define (rows-in links t got)
+  (-> ((NameMap (seq (seq data))) data (pair (NameMap bool) (seq (seq data)))) (pair (NameMap bool) (seq (seq data))))
   (cond
     ((pair? t) (if (%eq? (%car t) (quote quote)) got (rows-in links (%car t) (rows-in links (%cdr t) got))))
     ((sym? t)
@@ -44,8 +45,13 @@
        (let ((ops (stack-ops t (quote ()))))
          (if (pair? ops) (fold (fn (x more) (row-named links x more)) got ops) got))))
     (else got)))
-(define (row-named links x got) (-> ((NameMap (seq (seq data))) sym (seq (seq data))) (seq (seq data)))
+(define (row-named links x got)
+  (-> ((NameMap (seq (seq data))) sym (pair (NameMap bool) (seq (seq data)))) (pair (NameMap bool) (seq (seq data))))
   (fold
     (fn (r more)
-      (cond ((row-in? r more) more) ((row-fn? r) (rows-in links (nth r 5) (%cons r more))) (else (%cons r more))))
+      (let ((name (row-name r 0)))
+        (if (nm-get (%car more) name #f)
+          more
+          (let ((with (%cons (nm-put (%car more) name #t) (%cons r (%cdr more)))))
+            (if (row-fn? r) (rows-in links (nth r 5) with) with)))))
     got (nm-or-nil links x)))
