@@ -647,6 +647,11 @@
           (keep-text! (%symcat path MIX-MARK) "")
           (if (copied? raw path (LINK-ENDS)) 0 (fail (%symcat "cannot write " path))))))))
 (define (LINK-ENDS) (-> () (seq str)) (list ".map" ".links" ".parts"))
+(define (ends-in world) (-> (data) (seq str))
+  (cond
+    ((runtime-world? world) (%cons "" (LINK-ENDS)))
+    ((pair? world) (list "" ".map" ".parts"))
+    (else (list "" ".map"))))
 (define (raw-image lang later world) (-> (sym bool sym) str)
   (runtime-image (raw-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
     (called-names lang) world (training-of lang)))
@@ -750,13 +755,7 @@
              (under (if ships (term-at recipe 1) (quote ())))
              (inner (realize (if ships (term-at recipe 2) recipe)))
              (term (if (%null? under) inner (list (quote let) under inner)))
-             (ends
-               (app
-                 (cond
-                   ((runtime-world? world) (%cons "" (LINK-ENDS)))
-                   ((pair? world) (list "" ".map" ".parts"))
-                   (else (list "" ".map")))
-                 (if ships (list MIX-MARK) (quote ()))))
+             (ends (app (ends-in world) (if ships (list MIX-MARK) (quote ()))))
              (key
                (mixed
                  (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc" "qc/qx/parts.qc")))
