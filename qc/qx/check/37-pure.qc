@@ -697,6 +697,10 @@
             ())"))
     (projection-examples maker
       (list (list "op-kind" (probe add "()") (quote (residual 42 ())))
+        (list "known-zero" (probe "(dop %mul ((k 0) (k 3)))" "()") (quote (residual 0 ())))
+        (list "known-negative" (probe "(dop %sub ((k 0) (k 3)))" "()") (quote (residual -3 ())))
+        (list "keep-wrong-int" (probe "(dop %add ((k abc) (k 3)))" "()") (quote (residual (%add (quote abc) 3) ())))
+        (list "keep-zero-divisor" (probe "(dop %div ((k 3) (k 0)))" "()") (quote (residual (%div 3 0) ())))
         (list "equality-kind" (probe "(dop %kind ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual (quote int) ())))
         (list "equality-null" (probe "(dop %null? ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual 0 ())))
         (list "equality-effect" (probe "(dop %kind ((dop %eq? ((dcall (v 2) ((v 1))) (k 7)))))" "()")
@@ -972,6 +976,9 @@
 (define (static-op-laws img) (-> (sym) (seq Law))
   (let* ((cases
            (quote ((fold-int-tree (%add 3 (%shl 1 4)) (k 19))
+                   (fold-symbol-byte (%symbyte (quote abc) 1) (k 98))
+                   (fold-byte-index (%symbyte (quote abc) (%sub 2 2)) (k 97))
+                   (keep-wrong-byte (%symbyte 7 0) (sop %symbyte ((k 7) (k 0))))
                    (keep-static-pair (%cons 1 2) (sop %cons ((k 1) (k 2))))
                    (keep-partial-op (%div 10 0) (sop %div ((k 10) (k 0)))))))
          (jobs (map (fn (c) (on-image img (name-in c) (list (quote bta) (kid c 1) (quote ())))) cases)))
