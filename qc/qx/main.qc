@@ -779,7 +779,9 @@
                (app (if (runtime-world? world) (list "" ".map" ".links" ".parts") (list "" ".map"))
                  (if ships (list MIX-MARK) (quote ()))))
              (key
-               (mixed (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc"))) (made-key (%symcat by "by.img")))
+               (mixed
+                 (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc" "qc/qx/parts.qc")))
+                   (made-key (%symcat by "by.img")))
                  (recipe-key (list term world host?))))
              (same (keep-read "image" key)))
         (begin
