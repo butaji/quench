@@ -28,7 +28,7 @@
 (define NAMES-MOST 24)
 (define (few-enough m ts) (-> (int (seq sym)) RFact) (if (%lt NAMES-MOST (len ts)) (list1 (fold (fn (t k) (%or k (one-kind t))) m ts)) (%cons m ts)))
 (define (added xs ys) (-> ((seq sym) (seq sym)) (seq sym)) (fold (fn (t got) (if (mem? t got) got (%cons t got))) xs ys))
-(define PLACE-MOST 3)
+(define PLACE-MOST 8)
 (define LISTS-MOST 24)
 (define (wide-place t) (-> (sym) sym) (%symcat "w" (place-of-one t)))
 (define (one-made? t) (-> (sym) truth) (case (first-byte t) ((111 115) #t) (else #f)))
