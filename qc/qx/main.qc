@@ -1489,22 +1489,23 @@
          (all (app fs guest))
          (records
            (record-types (app (in-roots (quote ("qc/kernel/shape.qc" "qc/kernel/heap.qc" "qc/kernel/os.qc"))) fs)))
-         (sizes
-           (tbl-of
-             (concat-map (fn (f) (map (fn (r) (%cons (kid r 0) (kid r 1))) (all-kids (kid (file-facts f) 4)))) all))))
+         (cells (concat-map (fn (f) (map (fn (r) (%cons (kid r 0) (kid r 1))) (all-kids (kid (file-facts f) 4)))) all))
+         (widths (tbl-of cells))
+         (sizes (fn (n) (tbl-get widths n n)))
+         (system-sizes (fn (n) (if (%eq? n (quote MAP-WAYS)) MAP-WAYS (sizes n)))))
     (%cons file
       (%cons
-        (sized
-          (with-data file (app (data-rows-in (data-files (parsed-as lang) file)) (map scope (data-rows-in guest)))
-            (app (forms-in "qc/shapes.qc") (stage-groups)))
-          sizes)
+        (with-data file
+          (sized-rows (app (data-rows-in (data-files (parsed-as lang) file)) (map scope (data-rows-in guest))) sizes)
+          (sized-rows (app (forms-in "qc/shapes.qc") (stage-groups)) system-sizes))
         (%cons (with-heap term)
-          (%cons (sized (app (border-facts lang fs linked records) (app records (map scope gr))) sizes)
+          (%cons (sized-rows (app (border-facts lang fs linked records) (app records (map scope gr))) sizes)
             (%cons want more)))))))
+(define (sized-rows rows sizes) (map (fn (r) (sized r sizes)) rows))
 (define (sized t sizes)
   (if (pair? t)
     (if (head-is? t (quote times))
-      (list (quote times) (tbl-get sizes (kid t 1) (kid t 1)) (sized (kid t 2) sizes))
+      (list (quote times) (sizes (kid t 1)) (sized (kid t 2) sizes))
       (%cons (sized (%car t) sizes) (sized (%cdr t) sizes)))
     t))
 (define (cell-rows d) (-> (data) (seq data))

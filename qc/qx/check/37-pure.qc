@@ -263,6 +263,13 @@
     (places-law name
       (list (quote fn) (quote ()) (list (quote let) (list (list (quote make) make)) (quote (%load (make 4 1) 3))))
       expected)))
+(define (map-slot-law name index expected)
+  (-> (sym (or int (pair (lits %shl) (pair int (pair int nil)))) (seq sym)) Law)
+  (let* ((read (list (quote %slot) (quote :shapemap%1) index))
+         (probe (list (quote if) (quote (%eq? (%kind :shapemap%1) (quote ptr))) read (quote (quote ()))))
+         (f (list (quote fn) (quote (:shapemap%1)) probe)))
+    (places-law name (list (quote fn) (quote (x)) (list (quote let) (list (list (quote f) f)) (quote (f x))))
+      expected)))
 (define (contract-laws) (-> () (seq Law))
   (app
     (list
@@ -290,18 +297,10 @@
       (places-law (quote sized-maker-other)
         (quote (fn () (let ((make (fn (n v) (let ((b (%alloc v))) b)))) (%load (make 4 1) 3))))
         (quote ("(%load 0)" "(word 3)")))
-      (places-law (quote shapemap-last)
-        (quote (fn (x)
-                 (let
-                   ((f (fn (:shapemap%1) (if (%eq? (%kind :shapemap%1) (quote ptr)) (%slot :shapemap%1 3) (quote ())))))
-                   (f x))))
-        (quote ()))
-      (places-law (quote shapemap-outside)
-        (quote (fn (x)
-                 (let
-                   ((f (fn (:shapemap%1) (if (%eq? (%kind :shapemap%1) (quote ptr)) (%slot :shapemap%1 4) (quote ())))))
-                   (f x))))
-        (quote ("(%load 0)" "(word 4)")))
+      (map-slot-law (quote shapemap-last) (%sub MAP-WAYS 1) (quote ()))
+      (map-slot-law (quote shapemap-outside) MAP-WAYS (list "(%load 0)" (%sys-show (list (quote word) MAP-WAYS))))
+      (map-slot-law (quote shapemap-shift) (list (quote %shl) 1 MAP-BITS)
+        (list "(%load 0)" (%sys-show (list (quote word) MAP-WAYS))))
       (places-law (quote stated-data-boundary)
         (quote (fn () (let ((f (fn (:data%k72%k4%1) (%symbyte :data%k72%k4%1 0)))) (f (quote abc)))))
         (quote ("(%symbyte 0)" "(kinds 4)")))
@@ -958,11 +957,22 @@
             (nested-callee "(let () (if (if (%lt q 0) r 0) (x 4) (if (%lt q 0) (y 4) 3)))"
               (if (%lt q 0) (if r (x 4) (y 4)) 3))))
     "()"))
+(define (static-op-laws img) (-> (sym) (seq Law))
+  (let* ((cases
+           (quote ((fold-int-tree (%add 3 (%shl 1 4)) (k 19))
+                   (keep-static-pair (%cons 1 2) (sop %cons ((k 1) (k 2))))
+                   (keep-partial-op (%div 10 0) (sop %div ((k 10) (k 0)))))))
+         (jobs (map (fn (c) (on-image img (name-in c) (list (quote bta) (kid c 1) (quote ())))) cases)))
+    (map
+      (fn (p)
+        (let ((c (%car p)) (got (kid (read-data (%cdr p)) 0)))
+          (Law (name-in c) (if (same-data? got (kid c 2)) #t (%sys-show got)))))
+      (zip cases (projection-jobs jobs)))))
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
   (concat
-    (list (series-laws) (list1 (job-deadline-law)) (release-laws) (chain-laws) (key-contracts) (kind-laws maker)
-      (pin-laws maker) (free-row-laws maker) (binding-laws maker) (top-cell-laws maker) (operand-laws maker)
-      (entry-laws maker)
+    (list (static-op-laws img) (series-laws) (list1 (job-deadline-law)) (release-laws) (chain-laws) (key-contracts)
+      (kind-laws maker) (pin-laws maker) (free-row-laws maker) (binding-laws maker) (top-cell-laws maker)
+      (operand-laws maker) (entry-laws maker)
       (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (mix-error unknown-maker-request)))) "()")
       (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker)
       (early-branch-laws maker))))
