@@ -496,7 +496,7 @@
 (define (alone-text) (-> () str)
   (let ((term (ex (in-roots (FILES (quote alone))) (quote ())))) (memo (EXPANDED) (cat (list "alone." (itos (recipe-key term)) ".qc")) (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
 (define (whole-text lang) (-> (str) str)
-  (let ((term (main-mixed-recipe lang)))
+  (let ((term (mixed-recipe lang (main-recipe lang) (called-names (lang-of (cat (list "x." lang)))))))
     (memo (EXPANDED) (cat (list lang "-whole." (itos (mixed (recipe-key term) (fingerprint))) ".qc")) (fn (tmp path) (begin (image-input! tmp (realize term) (quote closed)) 0)))))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "read") (read-whole (%cdr ws))) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "sealed") (show-sealed)) ((%eq? (%car ws) "loose") (show-loose)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
