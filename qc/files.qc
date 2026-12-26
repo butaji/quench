@@ -39,8 +39,8 @@
    qc/kernel/set-in.qc qc/kernel/tied.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc
    qc/kernel/quoted.qc qc/kernel/told.qc qc/kernel/exact.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/usual.qc
    qc/kernel/versions.qc qc/kernel/trails.qc qc/kernel/sums.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/apart.qc
-   qc/kernel/finish-steps.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc qc/kernel/sink.qc qc/kernel/frames.qc
-   qc/kernel/alike.qc qc/kernel/rules.qc)
+   qc/kernel/finish-steps.qc qc/kernel/near.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc qc/kernel/sink.qc
+   qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)
  (specializer specialization qc/kernel/unwatched-lifts.qc)
  (mix specialization qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc
    qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/lasting.qc
