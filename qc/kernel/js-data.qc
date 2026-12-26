@@ -87,7 +87,8 @@
     (asked (or (NameMap bool) nil) world-asked) (openers (seq (pair sym (-> (Realm) JSObject))) world-openers)
     (bigs (-> (sym BigInt BigInt) BigInt) world-bigs) (guest (-> (Guest) JSValue) world-guest)
     (big-text (-> (BigInt int) sym) world-big-text) (big-with (-> (BigInt JSValue) (or int nil)) world-big-with)
-    (typed (-> ((class typed) int) JSValue) world-typed) (shown (-> (JSValue) sym) world-shown)))
+    (typed (-> ((class typed) int) JSValue) world-typed) (shown (-> (JSValue) sym) world-shown)
+    (ticks (seq (-> () JSValue))) (tick-due (seq (-> () JSValue)))))
 (data (Link state) (Link (live bool)))
 (data Act
   (Act (callee JSObject act-callee) (count (or int (seq JSValue))) (a JSValue) (b JSValue) (c JSValue)

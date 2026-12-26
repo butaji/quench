@@ -19,11 +19,10 @@
   (let* ((at (tmp "border-wrong"))
          (out (tmp "border-said"))
          (_ (%sys-write at BORDER-WRONG))
-         (img (line-one (out-of (ran-one (list (qx) "show" "maker" "x.lua") (HANG-MS)))))
+         (img (text-before "\n" (out-of (ran-one (list (qx) "show" "maker" "x.lua") (HANG-MS)))))
          (r (ran-one (list (starter) img at out) (HANG-MS)))
          (said (text-or-empty (%sys-read out))))
     (Law (quote group-border-broken-refused)
       (if (has-text? "border-broken" said)
         #t
         (%symcat "accepted, and said: " (shorten (cat (list said (err-of r)))))))))
-(define (line-one t) (-> (str) str) (let ((k (%find t "\n" 0))) (if (%lt k 0) t (%slice t 0 k))))

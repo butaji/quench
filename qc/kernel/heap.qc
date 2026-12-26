@@ -420,7 +420,7 @@
           (rel
             (if all
               (gc-release base fr (gc-line base)
-                (if (%lt own 262144) (gc-larger sb (%shl YOUNG-ROOM 1)) (gc-larger sb SMALL-ROOM)) base)
+                (if (%lt own 262144) (gc-larger sb YOUNG-ROOM) (gc-larger sb SMALL-ROOM)) base)
               0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))

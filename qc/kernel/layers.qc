@@ -91,5 +91,6 @@
          (e
            (reset
              (list (quote made)
-               (packed-again (finished-whole (run-whole (run-names kept whole) rules whole) kept) alone)))))
+               (packed-again (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept)
+                 alone)))))
     (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))

@@ -98,6 +98,7 @@
            (m (if (%eq? o x) #f (new o)))
            (_ (if m (mark1! seen o) 0))
            (_ (if (if (%eq? o x) #f (pair? (tab-get (%load w 1) o))) (mark1! (%load w 3) o) 0))
+           (_ (each (fn (y) (if (pair? (tab-get (%load w 1) y)) (mark1! (%load w 3) y) 0)) (closer-body x)))
            (a (if n (heads-in (tab-list by x) (%cdr xs)) (%cdr xs))))
       (reached-from! w by seen (if m (heads-in (tab-list by o) a) a)))))
 (define (roots-of w rows main kept)

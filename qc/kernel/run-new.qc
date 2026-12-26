@@ -29,7 +29,7 @@
   (if (%eq? i "new")
     0
     (begin
-      (grow! r k i (fact-of r cx v))
+      (grow! r k i (if (if (%eq? i "4") (run-same-val? u v) #f) (of-one (self-tok k)) (fact-of r cx v)))
       (mark1! (%load r RN-TOUCHED) (field-of k i))
       (if (%eq? i ONE-OF) (begin (ref-learned! r cx u v) 0) 0))))
 (define (new-names cx) (-> (Cx) (seq (pair sym RVal)))

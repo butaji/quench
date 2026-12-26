@@ -1,7 +1,7 @@
 (data Drawn (AllSaid (text sym))
   (InBraces (base sym) (open sym) (close sym) (spread bool) (keys (seq JSKey))
     (fill (-> (int (seq JSObject)) (seq sym)))))
-(define (look-new colors) (-> (bool) Lens) (Lens colors 2 #f #t 80 3 0 (quote ())))
+(define (look-new colors) (-> (bool) Lens) (Lens LOOK-MOST colors 2 #f #t 80 3 0 (quote ())))
 (define (looked v colors) (-> (JSValue bool) sym) (look-value (look-new colors) v 0 0 (quote ())))
 (define (uncaught-look v) (-> (JSValue) sym) (looked v #f))
 (define (look-value l v n in seen) (-> (Lens JSValue int int (seq JSObject)) sym)
@@ -52,13 +52,14 @@
       (def-data o (quote compact) (look-tight l) 7)
       (list left o (native "inspect" 2 (fn (this args nt) (JSText (looked-by (first args) (nth args 1)))))))))
 (define (looked-by v opts) (-> (JSValue JSValue) sym)
-  (look-value (if (obj? opts) (look-given opts) (look-new #f)) v 0 0 (quote ())))
-(define (look-given o) (-> (JSObject) Lens)
-  (Lens (bool (truthy? (js-get o (quote colors))))
+  (look-value (if (obj? opts) (look-given opts #f #t) (look-new #f)) v 0 0 (quote ())))
+(define (look-given o colors custom) (-> (JSObject bool bool) Lens)
+  (Lens (let ((m (js-get o (quote maxArrayLength)))) (if (%eq? m NULL) LOOK-ALL (look-number m LOOK-MOST)))
+    (dflt-truthy? (js-get o (quote colors)) colors)
     (let ((d (js-get o (quote depth)))) (if (%eq? d NULL) LOOK-ALL (look-number d 2)))
-    (bool (truthy? (js-get o (quote showHidden))))
-    (let ((c (js-get o (quote customInspect)))) (if (%null? c) #t (bool (truthy? c))))
+    (bool (truthy? (js-get o (quote showHidden)))) (dflt-truthy? (js-get o (quote customInspect)) custom)
     (look-number (js-get o (quote breakLength)) 80) (look-number (js-get o (quote compact)) 3) 0 (quote ())))
+(define (dflt-truthy? v d) (-> (JSValue bool) bool) (if (%null? v) d (bool (truthy? v))))
 (define (look-number v none) (-> (JSValue int) int) (if (int? v) v (if (flt? v) LOOK-ALL none)))
 (define (look-known l v n in seen) (-> (Lens JSObject int int (seq JSObject)) sym)
   (if (mem? v seen)
@@ -124,8 +125,9 @@
           (tjoin
             (list "Object <"
               (if (%null? pm)
-                (look-value (Lens (look-colors l) -1 (look-hidden l) #f (look-wide l) (look-tight l) 0 (quote ())) p 0 0
-                  (quote ()))
+                (look-value
+                  (Lens (look-most l) (look-colors l) -1 (look-hidden l) #f (look-wide l) (look-tight l) 0 (quote ())) p
+                  0 0 (quote ()))
                 pm)
               ">")
             ""))))))
@@ -172,11 +174,11 @@
     ((array)
      (let ((ks (look-shown l (names-of v) v)) (size (%load v 5)))
        (sized-body (if (if (%null? m) #f (if (%eq? m "Array") (%eq? t "") #f)) "" (sized-prefix m t "Array" size)) "["
-         "]" ks size (fn (on seen) (array-parts l v 0 LOOK-MOST on in seen)))))
+         "]" ks size (fn (on seen) (array-parts l v 0 (look-most l) on in seen)))))
     ((typed)
      (let ((size (array-size v)) (kind (to-string (js-get v SYM-TOSTRINGTAG))))
        (sized-body (sized-prefix m t kind size) "[" "]" (look-shown l (names-of v) v) size
-         (fn (on seen) (array-parts l v 0 LOOK-MOST on in seen)))))
+         (fn (on seen) (array-parts l v 0 (look-most l) on in seen)))))
     ((map set mapiter setiter weakmap weakset promise) (held-body l v m t n in))
     ((function) (plain-body (function-text l v m t) (look-keys l v) (fn (s) (in-special l s))))
     (else (if (if (%null? m) #f (%eq? m "Object")) (object-body l v m t) (look-rare l v m t n in)))))

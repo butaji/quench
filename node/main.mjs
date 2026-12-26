@@ -161,12 +161,13 @@ N.run = () => {
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
 const { FIXED } = await import('./base.mjs'), made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
+let lateMade;
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => lazy((k) => { missing.add(n + '.' + k); }, o);
 // Files that make a binding together each add their own names to it.
 const join = (n, [o = {}, ...more]) => { for (const m of more) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(m))) { if (Object.hasOwn(o, k)) throw new Error(`${n}.${k} is made twice`); Object.defineProperty(o, k, d); } return o; };
-N.binding = (n) => { if (!made[n]) { if (!make[n]) missing.add(n); made[n] = open(n, join(n, (make[n] ?? []).map((g) => g(N)))); } return made[n]; };
+N.binding = (n) => lateMade?.[n] ?? made[n] ?? ((lateMade ??= made)[n] = (make[n] || missing.add(n), open(n, join(n, (make[n] ?? []).map((g) => g(N))))));
 // Bootstrap, in the order of node's src/node_realm.cc.
 const lazySymbols = (make = Symbol) => lazy((k, o) => o[k] = make(k));
 // V8's private symbols show nowhere: what one holds is kept beside the object.
@@ -246,9 +247,9 @@ const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P
 N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
-for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+for (const m of ['fs', 'util', 'stream', 'os', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/process/promises']) N.require(m);
 // Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
-if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^(internal\/(http2|quic|tls|crypto|webstreams|test_runner|debugger|inspector|sqlite|repl|worker|deps)\/|(http2|tls|https|crypto|repl|sqlite|dgram|cluster|zlib|wasi|v8|worker_threads|_tls_)(?:\/|$))/.test(id)) compile(id);
+if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^(internal\/(http|quic|tls|crypto|webstreams|test_runner|debugger|inspector|sqlite|repl|worker|deps|child_process|readline|dgram|net|socket|fs\/streams|modules\/esm)\/|(http|http2|tls|https|crypto|repl|sqlite|dgram|cluster|zlib|wasi|v8|worker_threads|child_process|readline|net|_tls_|_http_)(?:\/|$))/.test(id)) compile(id);
 if (!dev) for (const m of FIXED) H.module('node:' + m);
 if (process.moduleLoadList.includes('NativeModule internal/worker')) throw new Error('The image holds which thread it is.');
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
@@ -279,6 +280,8 @@ const HOOK = '__quench_main';
 /** Runs the program the arguments name, or APP: the wrapped main file of a program compiled ahead of time, which gets all arguments (as in Node's single executables). */
 N.main = (app) => {
   late = {};
+  lateMade = {};
+  N.loading = [];
   delete globalThis[HOOK];
   const list = (f) => N.dec(N.slurp('/proc/self/' + f, N.page())).split('\0').slice(0, -1), has = (f) => N.sys('access', f, C.X_OK) === 0;
   const ptrAt = (p) => Number(new DataView(N.mem(p, 8).buffer).getBigUint64(0, true));

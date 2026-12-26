@@ -6,7 +6,8 @@
 ;; CUTS are the places where nothing falls through: there the linker may lay the rest elsewhere, and each jump across
 ;; one
 ;; is a long one that the linker fills.
-(data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (cuts (seq int))))
+(data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (cuts (seq int)) (turn Turn)))
+(data Turn (Turn (from int) (span int)))
 (cells PK-CODE PK-JUMP PK-LABEL PK-END PK-FAR)
 (define (end-part) (-> () Piece) (Piece PK-END 0 0 0))
 (define (label-part l) (-> (int) Piece) (Piece PK-LABEL l 0 0))
@@ -22,7 +23,7 @@
     (print-joined g f (parts-made! g f) least)))
 (define (gx-of f state calm) (-> (Fn int (Tab (or int sym) int)) Gx)
   (let ((g
-          (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
+          (Gx f (arr REG-CAP (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
             (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f))
             (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm
             (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
@@ -101,7 +102,7 @@
       (let ((end (forms-code! g b body (Stops))))
         (begin
           (%store b B-UPTO (here-at g))
-          (%store b B-EXIT (holds-in g 31 (quote ())))
+          (%store b B-EXIT (holds-in g (%sub REG-CAP 1) (quote ())))
           (each (fn (h) (let ((v (%load h 0))) (begin (%store v I-NEXT (quote ())) (%store v I-REG NO-REG))))
             (%load b B-EXIT))
           (homes-passed! g b)
@@ -441,7 +442,16 @@
       (let ((c
               (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (quote ())
                 (quote ()) (%load f F-NAME) (cut-places ps 0 0 from))))
-        (Code (%load c 0) (%load c 1) (app (%load c 2) (rev (%cdr split))) (%load c 3) (%load c 4))))))
+        (Code (%load c 0) (%load c 1) (app (%load c 2) (rev (%cdr split))) (%load c 3) (%load c 4)
+          (tight-turn at ps 0 0))))))
+(define (tight-turn at ps i here) (-> (Ints64 Parts int int) Turn)
+  (if (%lt i (%len ps))
+    (let* ((p (%load ps i)) (now (%add here (%load p 3))) (t (tight-turn at ps (%add i 1) now)))
+      (if (%eq (%load p 0) PK-JUMP) (tighter-turn t (%load at (%load p 2)) now) t))
+    (Turn 0 0)))
+(define (tighter-turn t from end) (-> (Turn int int) Turn)
+  (match t
+    ((Turn _ n) (if (if (%lt from end) (if (%eq n 0) #t (%lt (%sub end from) n)) #f) (Turn from (%sub end from)) t))))
 (define (relocs-in rs i to by got) (-> (Relocs int int int (seq Reloc)) (seq Reloc))
   (if (%lt i (%len rs))
     (let ((r (%load rs i)))
@@ -486,4 +496,4 @@
           (begin
             (emit-jump! bytes here a n (%sub (%load at b) now))
             (joined-from g ps at bytes (%add i 1) now rs us relocs runs name cuts)))))
-    (Code name bytes (rev relocs) (rev runs) cuts)))
+    (Code name bytes (rev relocs) (rev runs) cuts (Turn 0 0))))

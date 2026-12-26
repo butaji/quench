@@ -234,11 +234,11 @@
     (else 1)))
 (define (plain-float? v) (%feq (%fsub v v) 0.0))
 (define (float-name st v)
-  (if (%eq? (%kind v) (quote float)) (if (plain-float? v) 1 (named-const st (list (quote %bitsf) (%fbits v)) v)) 1))
+  (if (%eq? (%kind v) (quote float)) (if (plain-float? v) 1 (named-const st (op-one (quote %bitsf) (%fbits v)) v)) 1))
 (define (quote-name st v n) (if (%lt BIG-CONST n) (named-const st (constant v) v) n))
 (define (pair-name st v a d)
   (if (if (%eq? (%kind a) (quote sym)) 1 (if (%eq? (%kind d) (quote sym)) 1 (dotted? (%cdr v))))
-    (named-const st (list (quote %cons) (const-term a (%car v)) (const-term d (%cdr v))) v)
+    (named-const st (op-two (quote %cons) (const-term a (%car v)) (const-term d (%cdr v))) v)
     (quote-name st v (%add a d))))
 (define (dotted? d) (if (%null? d) 0 (if (pair? d) 0 1)))
 (define (named-const st key v)
@@ -251,7 +251,7 @@
             (ask! st (list (quote const-keys) (memo-put h key n (quote ()) (%load st R-CONST-KEYS))))
             (ask! st
               (list (quote const) n
-                (%cons v (if (sym? key) (list (quote %symbytes) (constant (codes-from key 0))) key))))
+                (%cons v (if (sym? key) (op-one (quote %symbytes) (constant (codes-from key 0))) key))))
             n))))))
 (define (pin-fields xs) (if (pair? xs) xs (fail (quote invalid-pin))))
 (define (pin-end xs) (if (%null? xs) 0 (fail (quote invalid-pin))))
@@ -270,7 +270,7 @@
     (begin
       (if (%eq? (%car c) (quote k)) (pin-end (%cdr held)) (fail (quote invalid-pin)))
       (case (%car op)
-        ((%cons) (begin (pin-end (%cdr ys)) (list (quote %cons) (pin-part (%car xs)) (pin-part (%car ys)))))
+        ((%cons) (begin (pin-end (%cdr ys)) (op-two (quote %cons) (pin-part (%car xs)) (pin-part (%car ys)))))
         ((%rec)
          (let ((zs (pin-fields (%cdr ys))))
            (begin
@@ -650,7 +650,7 @@
   (let* ((h (hkey-by ab 0 31 1000000007)) (hit (memo-get h ab (%load st R-PAIRS))))
     (if hit
       (caddr hit)
-      (let ((n (cadr (emit st (list (quote %cons) (%car ab) (%cdr ab))))))
+      (let ((n (cadr (emit st (op-two (quote %cons) (%car ab) (%cdr ab))))))
         (begin (pairs! st (memo-put h ab n (quote ()) (%load st R-PAIRS))) n)))))
 (define (pairs! st m) (if (%eq? (%load st R-PAIRS) m) 0 (ask! st (list (quote pairs) m))))
 (define (named st x) (if (const? st x) (lift-const st (cval st x)) x))
@@ -699,7 +699,7 @@
 (define (made-record st v lt)
   (let* ((n (cadr v))
          (vs (lift-fields st (caddr v) n lt))
-         (b (cadr (emit-as st (%symcat (%cdr (%cdr (%cdr v))) (quote %)) (list (quote %alloc) n)))))
+         (b (cadr (emit-as st (%symcat (%cdr (%cdr (%cdr v))) (quote %)) (op-one (quote %alloc) n)))))
     (begin (stored-in st b vs 0) b)))
 (define (lift-fields st v n lt)
   (if (%eq n 0)
@@ -707,7 +707,7 @@
     (let ((x (named st (lift-part st (sop-sel st (quote %car) v) lt))))
       (%cons x (lift-fields st (sop-sel st (quote %cdr) v) (%sub n 1) lt)))))
 (define (stored-in st b vs i)
-  (if (%null? vs) 0 (begin (emit st (list (quote %store) b i (%car vs))) (stored-in st b (%cdr vs) (%add i 1)))))
+  (if (%null? vs) 0 (begin (emit st (op-three (quote %store) b i (%car vs))) (stored-in st b (%cdr vs) (%add i 1)))))
 (define (emit-call st h vs lt) (unknown (call-named st h vs lt) (result-kind st h)))
 (define (result-kind st h) (-> (sxb rterm) sym)
   (let ((told (if (sym? h) (tab-get (%load st R-CALL-KINDS) h) 0)))
