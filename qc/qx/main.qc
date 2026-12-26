@@ -670,6 +670,8 @@
 (define (words-watched?) (-> () truth)
   (if (host-target?) (match (elf-target) ((TargetTuple arch os _ _) (if (%eq arch 0) (%eq os OS-LINUX) #f))) #f))
 (define (main-image lang) (-> (str) str)
+  (if (%eq? lang "node") (main-image-made lang) (images-again "main" lang (fn () (list (main-image-made lang))))))
+(define (main-image-made lang) (-> (str) str)
   (let* ((node (%eq? lang "node"))
          (as (parsed-as (lang-of (%symcat "x." lang))))
          (raw (raw-image as #f (if (%null? (untyped-parts (%symcat "x." (%sys-text as)))) (quote typed) (quote open)))))
