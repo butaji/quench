@@ -14,12 +14,24 @@
 (define (ref-shape r cx u) (-> (Run Cx RVal) (or nil RVal)) (changes r)
   (match u
     ((Un x _ _ _ _) (let ((e (names-get (%load cx CX-FLOW) (field-of x ONE-OF)))) (if (pair? e) (only-one (known-now r cx (%cdr e))) (quote ())))) (else (quote ()))))
+(define (ref-held r cx u) (-> (Run Cx RVal) (or nil RVal)) (changes r)
+  (match u
+    ((Un x _ _ _ _)
+      (let ((e (names-get (%load cx CX-FLOW) (field-of x ONE-OF))))
+        (if (pair? e) (let ((v (known-now r cx (%cdr e)))) (match v ((Ob _) v) (else (if (unseen? v) (quote ()) (if (in-sight? r cx v) v (quote ())))))) (quote ()))))
+    (else (quote ()))))
+(define (same-shape! cx u v) (-> (Cx RVal RVal) RVal) (changes cx)
+  (match u
+    ((Un x _ _ _ _)
+      (let ((e (names-get (%load cx CX-FLOW) (field-of x ONE-OF))))
+        (match v ((Un y _ _ _ _) (begin (if (pair? e) (begin (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (field-of y ONE-OF) (%cdr e))) 0) 0) v)) (else v))))
+    (else v)))
 (define (ref-shapes r cx u f) (-> (Run Cx RVal RFact) RFact) (changes r)
   (match u
     ((Un x _ _ _ _) (let ((e (names-get (%load cx CX-FLOW) (field-of x ONE-OF)))) (if (pair? e) (fact-meet f (fact-of r cx (%cdr e))) f))) (else f)))
 (define (ref-learned! r cx u v) (-> (Run Cx RVal RVal) RVal) (changes r cx)
   (match u
-    ((Un x _ _ _ _) (begin (if (if (run-made-here? (fact-of r cx u)) (match v ((Ob _) #t) ((Un _ _ _ _ _) (shape-set? (fact-of r cx v))) (else #f)) #f) (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (field-of x ONE-OF) v)) 0) v))
+    ((Un x _ _ _ _) (begin (if (if (run-made-here? (fact-only (fact-of r cx u) RK-BLOCK)) (match v ((Ob _) #t) ((Un _ _ _ _ _) (shape-set? (fact-of r cx v))) (else #f)) #f) (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (field-of x ONE-OF) v)) 0) v))
     (else v)))
 (define (hole-row j) (-> (int) sym) (%symcat "?" (%symcat (%sys-show j) ".0")))
 (define (hole-value by h) (-> (ValTab1 RVal) RVal) (match h ((Un x _ _ _ _) (let ((e (tab-get by x))) (if (pair? e) (%cdr e) h))) (else h)))

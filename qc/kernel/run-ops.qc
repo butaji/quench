@@ -156,7 +156,7 @@
       (else (let* ((f (fact-of r cx x)) (g (if (any-of? f RK-BLOCK) (list1 RK-ALL) (fold (fn (t got) (fact-join-now got (field-fact r t "*"))) (fact-of r cx z) (keep block-token? (%cdr f)))))) (grown-of! r cx vs s g))))))
 (define (grown-of! r cx vs s f) (-> (Run Cx (seq RVal) sym RFact) RVal) (changes r cx) (begin (grow! r s "*" f) (emit! r cx (op-code r cx (quote %grown) vs) (of-one s))))
 (define (does-as-block r cx x vs) (-> (Run Cx RVal (seq RVal)) RVal) (changes r cx)
-  (match x ((Ob _) x) (else (let* ((f (fact-of r cx x)) (b (fact-only f RK-BLOCK))) (cond ((nothing? b) (gone! r cx (op-code r cx (quote %as-block) vs))) ((same-fact? f b) x) (else (asks! r cx (quote %as-block) vs b (Quiet) (Quiet))))))))
+  (match x ((Ob _) x) (else (let* ((f (fact-of r cx x)) (b (fact-only f RK-BLOCK))) (cond ((nothing? b) (gone! r cx (op-code r cx (quote %as-block) vs))) ((same-fact? f b) x) (else (same-shape! cx x (asks! r cx (quote %as-block) vs b (Quiet) (Quiet)))))))))
 (define (under-seg c h xs) (-> (Cx sym (seq RVal)) Cx) (changes c) (if (%eq? h (quote %seg-bind)) (begin (%store c CX-SEG xs) c) c))
 (define SEG-FACT "seg.0")
 (define (own-seg r cx h vs) (-> (Run Cx sym (seq RVal)) RVal) (changes r cx)

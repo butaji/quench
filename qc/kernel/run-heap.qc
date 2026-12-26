@@ -164,7 +164,7 @@
 (define (load-some! r cx u i t) (-> (Run Cx RVal sym data) RVal) (changes r cx)
   (let ((held (new-field r cx u i)))
     (if (block? held) held
-        (let ((known (if (%eq? i ONE-OF) (ref-shape r cx u) (quote ())))) (if (block? known) known (begin (shown! r cx u) (load-unknown! r cx u i t)))))))
+        (let ((known (if (%eq? i ONE-OF) (ref-held r cx u) (quote ())))) (if (block? known) known (begin (shown! r cx u) (load-unknown! r cx u i t)))))))
 (define (load-unknown! r cx u i t) (-> (Run Cx RVal sym data) RVal) (changes r cx)
   (let* ((f (fact-of r cx u)) (ts (keep block-token? (%cdr f))) (open (any-of? f RK-BLOCK)) (_ (if open (looked! r "any" i) 0))
          (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (let ((f (field-fact r k i))) (if (nothing? f) (if (%eq? i "*") f (zero-fact r k i)) f))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
