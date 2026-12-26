@@ -12,28 +12,33 @@ enum N { K(W), L(usize), C(usize), Fail(W), Fn(usize, Box<[N]>), If(Box<[N; 3]>)
 enum Quick { Car, Cdr, Null, Same, Lt, Le, Eq, Add, Sub, No }
 
 struct Code { params: usize, slots: usize, body: N }
-struct Scope { names: Vec<W>, caps: Vec<W>, slots: usize }
+struct Scope { names: Vec<(W, Option<usize>)>, caps: Vec<(W, Option<usize>)>, slots: usize }
 
-struct Comp<'m> { mem: &'m Mem, codes: Vec<Code>, scopes: Vec<Scope> }
+struct Comp<'m> { mem: &'m Mem, codes: Vec<Code>, scopes: Vec<Scope>, fn_names: Vec<String> }
 
 /// It reads QC forms straight from words: a name is one word per text, so a variable is found by its word.
 impl Comp<'_> {
-    fn var(&mut self, d: usize, x: W) -> Option<N> {
+    fn var(&mut self, d: usize, x: W) -> Option<(N, Option<usize>)> {
         let s = &self.scopes[d];
-        if let Some(i) = s.names.iter().rposition(|n| *n == x) { return Some(N::L(i)) }
-        if let Some(i) = s.caps.iter().position(|n| *n == x) { return Some(N::C(i)) }
-        self.var(d.checked_sub(1)?, x)?;
+        if let Some(i) = s.names.iter().rposition(|n| n.0 == x) { return Some((N::L(i), s.names[i].1)) }
+        if let Some(i) = s.caps.iter().position(|n| n.0 == x) { return Some((N::C(i), s.caps[i].1)) }
+        let (_, arity) = self.var(d.checked_sub(1)?, x)?;
         let s = &mut self.scopes[d];
-        s.caps.push(x);
-        Some(N::C(s.caps.len() - 1))
+        s.caps.push((x, arity));
+        Some((N::C(s.caps.len() - 1), arity))
+    }
+
+    fn fn_arity(&self, e: W) -> Option<usize> {
+        let (t, W::NIL) = items_to(e) else { return None };
+        (t.len() == 3 && name(t[0]) == Some("fn")).then(|| items_to(t[1])).and_then(|(ps, tl)| (tl == W::NIL).then_some(ps.len()))
     }
 
     fn func(&mut self, ps: &[W], body: W) -> Result<N, String> {
-        self.scopes.push(Scope { names: ps.to_vec(), caps: Vec::new(), slots: ps.len() });
+        self.scopes.push(Scope { names: ps.iter().map(|&p| (p, None)).collect(), caps: Vec::new(), slots: ps.len() });
         let body = self.term(body)?;
         let s = self.scopes.pop().expect("a scope per function");
         self.codes.push(Code { params: ps.len(), slots: s.slots, body });
-        let caps = s.caps.iter().map(|&x| self.var(self.scopes.len() - 1, x).expect("a capture is bound outside")).collect();
+        let caps = s.caps.iter().map(|&(x, _)| self.var(self.scopes.len() - 1, x).expect("a capture is bound outside").0).collect();
         Ok(N::Fn(self.codes.len() - 1, caps))
     }
 
@@ -44,7 +49,7 @@ impl Comp<'_> {
     fn fun(&self, x: &str, body: W) -> W { self.form(&[self.sym("fn"), self.form(&[self.sym(x)]), body]) }
 
     fn term(&mut self, v: W) -> Result<N, String> {
-        if self.mem.is(v, K_STR) { return Ok(self.var(self.scopes.len() - 1, v).unwrap_or(N::Fail(v))) }
+        if self.mem.is(v, K_STR) { return Ok(self.var(self.scopes.len() - 1, v).map_or(N::Fail(v), |(n, _)| n)) }
         if !self.mem.is(v, K_PAIR) { return Ok(N::K(v)) }
         let (form, tail) = items_to(v);
         if tail != W::NIL { return Err("a form is a proper list".into()) }
@@ -63,7 +68,12 @@ impl Comp<'_> {
                 Ok(N::Op(i, quick, self.terms(args)?))
             }
             (Some("shift"), _) => Ok(N::Fail(form[0])),
-            _ => Ok(N::App(self.terms(&form)?)),
+            _ => {
+                let compiled = self.terms(&form)?;
+                if let Some((_, Some(want))) = self.mem.is(form[0], K_STR).then(|| self.var(self.scopes.len() - 1, form[0])).flatten()
+                    && want != form.len() - 1 { return Err(format!("{}{} takes {want} arguments, got {}", self.fn_names.iter().rev().find(|n| !n.is_empty()).map_or_else(String::new, |n| format!("in {n}: ")), show(form[0]), form.len() - 1)) }
+                Ok(N::App(compiled))
+            }
         }
     }
 
@@ -74,20 +84,16 @@ impl Comp<'_> {
             (b, W::NIL) if b.len() == 2 && self.mem.is(b[0], K_STR) => Ok((b[0], b[1])),
             _ => Err(format!("malformed let binding {}", show(p))),
         }).collect::<Result<Vec<_>, String>>()?.into_iter().unzip();
-        let first = self.scopes.last().map_or(0, |s| s.names.len());
+        let arities: Vec<_> = es.iter().map(|&e| self.fn_arity(e)).collect();
+        let (first, end) = (self.scopes.last().map_or(0, |s| s.names.len()), self.scopes.last().map_or(0, |s| s.names.len()) + xs.len());
         let s = self.scopes.last_mut().expect("a scope");
-        s.names.extend(&xs);
+        s.names.extend(xs.iter().copied().zip(arities.iter().copied()));
         s.slots = s.slots.max(s.names.len());
-        let inits = self.terms(&es)?;
-        let mut patches = Vec::new();
-        for (i, e) in inits.iter().enumerate() {
-            if let N::Fn(_, caps) = e {
-                patches.extend(caps.iter().enumerate().filter_map(|(j, c)| match c { N::L(s) if (first..first + xs.len()).contains(s) => Some((i, j, *s)), _ => None }));
-            }
-        }
+        let inits: Box<[N]> = xs.iter().zip(&es).zip(&arities).map(|((&x, &e), &a)| { if a.is_some() { self.fn_names.push(show(x)) } let r = self.term(e); if a.is_some() { self.fn_names.pop(); } r }).collect::<Result<Vec<_>, _>>()?.into();
+        let patches = inits.iter().enumerate().flat_map(|(i, e)| match e { N::Fn(_, caps) => caps.iter().enumerate().filter_map(move |(j, c)| match c { N::L(s) if (first..end).contains(s) => Some((i, j, *s)), _ => None }).collect(), _ => vec![] }).collect();
         let body = self.term(body)?;
         self.scopes.last_mut().expect("a scope").names.truncate(first);
-        Ok(N::Let(first, inits, patches.into(), Box::new(body)))
+        Ok(N::Let(first, inits, patches, Box::new(body)))
     }
 }
 
@@ -219,7 +225,7 @@ impl Walk<'_> {
 }
 
 pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
-    let mut c = Comp { mem: &mem, codes: Vec::new(), scopes: vec![Scope { names: Vec::new(), caps: Vec::new(), slots: 0 }] };
+    let mut c = Comp { mem: &mem, codes: Vec::new(), scopes: vec![Scope { names: Vec::new(), caps: Vec::new(), slots: 0 }], fn_names: Vec::new() };
     // The name of the operand a program ignores: no text can speak of it.
     let N::Fn(k, _) = c.func(&[mem.static_str(b" ")], form)? else { unreachable!("a program is a function") };
     let w = Walk { codes: c.codes, mem: &mem, err: RefCell::new(None), passed: Cell::new(0) };
