@@ -35,7 +35,7 @@
     (begin
       (fobjs-in-order! cx)
       (let ((syms (syms-placed! cx (quote ()))))
-        (laid-low cx (app (unit-code cx (list (start-fn cx inits) (apply1 cx)) st) ms) syms (quote ()) give)))))
+        (laid-low cx (app (unit-code cx (list (start-fn cx inits) (apply1 cx)) st) ms) syms (quote ()) #f give)))))
 (define (parts-in! cx shared seen ps k) (-> (PCx (Tab (or int sym) int) (Tab sym int) (seq PartIn) int) (seq Compiled))
   (fills cx seen)
   (if (pair? ps)

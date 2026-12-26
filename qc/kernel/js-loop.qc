@@ -68,7 +68,7 @@
     (begin
       (sys-poll b n ms)
       (each (fn (f) (if (wait-live? (%car f)) (begin ((%load (%car f) 4) (%cdr f)) (drain w)) 0))
-        (lsort (loop-fired ts b 0 (ag-now)) (fn (a c) (%lt (wait-due (%car a)) (wait-due (%car c))))))
+        (in-places (map (fn (f) (%cons (wait-due (%car f)) f)) (loop-fired ts b 0 (ag-now)))))
       (if (at-timed? w) (ag-round w) (ag-tick w)))))
 (define (install-timers r g) (-> (Realm JSObject) JSObject)
   (let ((P (plain-object-in r)))

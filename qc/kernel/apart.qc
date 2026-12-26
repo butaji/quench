@@ -6,7 +6,7 @@
          (named
            (ap-named
              (ap-named
-               (ap-named (ap-named (quote ()) (quote f%k) (map (fn (d) (%car d)) ds) 0) (quote i_k) (ap-sort st big #t)
+               (ap-named (ap-named (quote ()) (quote f%s) (map (fn (d) (%car d)) ds) 0) (quote i_k) (ap-sort st big #t)
                  0)
                (quote c_k) (ap-sort st big #f) 0)
              (quote c_s) (map (fn (b) (%car b)) bs) 0)))
