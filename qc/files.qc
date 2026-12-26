@@ -30,7 +30,7 @@
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/kernel/lib/asked.qc qc/kernel/activator.qc qc/qx/program.qc
    qc/qx/shebang.qc qc/kernel/lib/names.qc qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc
    qc/kernel/js-home.qc qc/kernel/js-home-scope.qc qc/qx/js-names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc
-   qc/qx/lua-names.qc qc/qx/aot-held.qc qc/qx/aot-main.qc)
+   qc/qx/lua-names.qc qc/kernel/elf.qc qc/qx/aot-held.qc qc/qx/aot-main.qc)
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/activator.qc qc/kernel/fail.qc qc/kernel/words.qc)
@@ -84,11 +84,11 @@
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (alone qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/alone.qc)
- (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
- (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/cut-index.qc
-   qc/kernel/cut.qc qc/kernel/cut-main.qc)
- (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/cut-index.qc
-   qc/kernel/cut.qc qc/kernel/seen.qc qc/kernel/seen-main.qc)
+ (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
+ (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
+   qc/kernel/cut-main.qc)
+ (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
+   qc/kernel/seen.qc qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
    qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
    qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc

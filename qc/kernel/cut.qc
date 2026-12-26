@@ -368,6 +368,7 @@
            (state-set! base S-GLOBALS-LO (%add table 8))
            (state-set! base S-GLOBALS-HI slots)
            (state-set! base S-STATICS end)
+           (state-set! base S-CODE (paged top))
            (state-set! base S-RESULT 0)
            (words-moved! c (%add base (%shl S-REFILL 3)) (%add base (%shl STATE-WORDS 3)) (%add base (%shl S-REFILL 3)))
            (heap-moved! c heap (place-of base S-BITS))
