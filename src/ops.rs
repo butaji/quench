@@ -28,25 +28,9 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%lt", |m, a| Ok(W::bool(int(m, a[0])? < int(m, a[1])?))),
     ("%le", |m, a| Ok(W::bool(int(m, a[0])? <= int(m, a[1])?))),
     ("%eq", |m, a| Ok(W::bool(int(m, a[0])? == int(m, a[1])?))),
-    ("%alloc", |m, a| {
-        let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
-        let b = m.alloc(K_BLOCK, n)?;
-        for i in 1..=n { mem::set(b, i, W::ZERO) } Ok(b)
-    }),
-    ("%copy", |m, a| {
-        let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
-        let n = mem::size_of(a[0]);
-        let b = m.alloc(k, n)?;
-        for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) }
-        Ok(b)
-    }),
-    ("%grown", |m, a| {
-        let k = { block(m, a[0])?; mem::size_of(a[0]) };
-        let n = usize::try_from(int(m, a[1])?).map_err(|_| "negative block size")?;
-        let b = m.alloc(K_BLOCK, n)?;
-        for i in 1..=n { mem::set(b, i, if i <= k { mem::get(a[0], i) } else { a[2] }) }
-        Ok(b)
-    }),
+    ("%alloc", |m, a| { let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?; let b = m.alloc(K_BLOCK, n)?; for i in 1..=n { mem::set(b, i, W::ZERO) } Ok(b) }),
+    ("%copy", |m, a| { let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) }; let n = mem::size_of(a[0]); let b = m.alloc(k, n)?; for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) } Ok(b) }),
+    ("%grown", |m, a| { let (k, n) = ({ block(m, a[0])?; mem::size_of(a[0]) }, usize::try_from(int(m, a[1])?).map_err(|_| "negative block size")?); let b = m.alloc(K_BLOCK, n)?; for i in 1..=n { mem::set(b, i, if i <= k { mem::get(a[0], i) } else { a[2] }) } Ok(b) }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
     ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
     ("%len", |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
@@ -77,6 +61,9 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%sys-read", |m, a| std::fs::read(crate::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_text(b))),
     ("%sys-write", |m, a| std::fs::write(crate::sys::arg(a, 0), crate::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_text(e.to_string().into_bytes()), |()| Ok(W::ZERO))),
+    ("%sys-out", |m, a| { use std::io::Write; let b = crate::sys::bytes(m, a[1]); let _ = if int(m, a[0])? == 2 { std::io::stderr().write_all(&b) } else { std::io::stdout().write_all(&b) }; Ok(W::ZERO) }),
+    ("%sys-env", |m, a| { use std::os::unix::ffi::OsStrExt; std::env::var_os(std::ffi::OsStr::from_bytes(sym(m, a[0])?)).map_or(Ok(W::NIL), |v| m.alloc_text(v.as_os_str().as_bytes().to_vec())) }),
+    ("%exit", |m, a| { let _ = std::io::Write::flush(&mut std::io::stdout()); std::process::exit(int(m, a[0])? as i32) }),
     ("%sys-clock", |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))),
     ("%sys-args", crate::sys::args),
     ("%sys-call", crate::sys::call),
