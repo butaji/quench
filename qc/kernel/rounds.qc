@@ -188,13 +188,20 @@
          (s (sn-with s0 (rd-summed s0 (%car w) (names-set again) by)))
          (loops (rd-loops s again by))
          (tops (rd-grown s again)))
-    (if (if (%null? loops) (%null? tops) #f) (%cons 0 s) (%cons 1 (rd-next st s (%car w) loops tops)))))
-(define (rd-next st s fs loops tops)
-  (let ((now
-          (if (%null? loops)
-            (sn-facts s)
-            (rd-next-by s loops (sn-facts (sn-exact-in st (rd-shut loops) s (rd-saying s loops fs)))))))
-    (rd-again st s fs (rd-topped now tops))))
+    (if (if (%null? loops) (%null? tops) #f) (%cons 0 s) (rd-next st s (%car w) loops tops))))
+(define (rd-next st s fs loops tops) (-> (snlook snst names (seq rdloop) (seq rdtop)) (pair int snst))
+  (let* ((facts (sn-facts s))
+         (now
+           (rd-topped
+             (if (%null? loops)
+               facts
+               (rd-next-by s loops (sn-facts (sn-exact-in st (rd-shut loops) s (rd-saying s loops fs)))))
+             tops)))
+    (if (rd-nothing-new? facts now (app (heads tops) (concat-map (fn (l) (sn-params s (%car l))) loops)))
+      (%cons 0 s)
+      (%cons 1 (rd-again st s fs now)))))
+(define (rd-nothing-new? was now xs) (-> (snfacts snfacts names) truth)
+  (all? (fn (x) (fact-same? (names-or was x SN-ANY) (names-or now x SN-ANY))) xs))
 ;; What a loop is entered with is said only where its name is.
 (define (rd-saying s loops fs) (-> (snst (seq rdloop) names) names)
   (let ((m (names-set (heads loops)))) (keep (fn (f) (rd-says? m (rd-body s f))) fs)))
