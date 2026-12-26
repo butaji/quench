@@ -1,6 +1,6 @@
 (data (Reader (class readline this-reader))
   (Reader (tail sym) (part sym) (prompt sym rl-prompt) (old sym) (asks (or JSObject nil)) (paused bool rl-paused)
-    (closed bool rl-closed) (cut-at int) (gap int) (shows bool) (flow Flow)))
+    (closed bool rl-closed) (cut-at int) (gap int rl-gap) (shows bool rl-shows) (flow Flow) (ed (or Editor nil) rl-ed)))
 (data (Flow state)
   (Flow (part sym) (wait (or Wait nil)) (takes (-> ((or sym nil)) int)) (on bool) (held (seq sym)) (size int)
     (busy bool) (ended bool) (piped bool)))
@@ -34,17 +34,16 @@
          (asked (js-get o "terminal"))
          (gap (js-get o "crlfDelay"))
          (prompt (js-get o "prompt")))
-    (if (if (%null? asked) (if shows (tty? 1) #f) (truthy? asked))
-      (editor-made r o)
-      (let* ((at (self-cell))
-             (self (fn () (match at ((SelfCell s _) (if (%null? s) P s)))))
-             (flow (flow-new (fn (s) (reader-takes (self) s))))
-             (rl
-               (Reader P EMPTY EMPTY (if (%null? prompt) "> " (to-string prompt)) EMPTY (quote ()) #f #f NEVER
-                 (if (nullish? gap) LEAST-GAP (max-int LEAST-GAP (to-int32 gap))) (bool shows) flow)))
-        (begin (%store at 0 rl) (flow-on! flow #t) rl)))))
+    (let* ((ed (if (if (nullish? asked) (if shows (tty? 1) #f) (truthy? asked)) (ed-new r o) (quote ())))
+           (at (self-cell))
+           (self (fn () (match at ((SelfCell s _) (if (%null? s) P s)))))
+           (flow (flow-new (fn (s) (if (%null? ed) (reader-takes (self) s) (ed-takes (this-reader (self)) ed s)))))
+           (rl
+             (Reader P EMPTY EMPTY (if (%null? prompt) "> " (to-string prompt)) EMPTY (quote ()) #f #f NEVER
+               (if (nullish? gap) LEAST-GAP (max-int LEAST-GAP (to-int32 gap))) (bool shows) flow ed)))
+      (begin (%store at 0 rl) (if (%null? ed) 0 (ed-started rl ed)) (flow-on! flow #t) rl))))
 (define (reader-rows) (-> () (seq Builtin))
-  (list (bi0 "prompt" 0 this-reader (fn (o) (begin (reader-prompts o) (quote ()))))
+  (list (bi1 "prompt" 1 this-reader arg-any (fn (o keeps) (begin (reader-prompts o (truthy? keeps)) (quote ()))))
     (bi1 "setPrompt" 1 this-reader arg-str (fn (o s) (begin (reader-prompt! o s) (quote ()))))
     (bi0 "getPrompt" 0 this-reader (fn (o) (rl-prompt o)))
     (bi3 "question" 3 this-reader arg-str arg-any arg-any
@@ -59,39 +58,46 @@
   (begin (put-field! Reader asks d f) (put-field! Reader old d old) 0))
 (define (reader-tail! d s) (-> (Reader sym) int) (changes d) (begin (put-field! Reader tail d s) 0))
 (define (reader-cut! d ms) (-> (Reader int) int) (changes d) (begin (put-field! Reader cut-at d ms) 0))
-(define (reader-prompts o) (-> ((class readline)) int)
+(define (reader-prompts o keeps) (-> ((class readline) truth) int)
   (begin
     (if (rl-paused o) (reader-paused! o #f) 0)
-    (match o ((Reader _ _ prompt _ _ _ _ _ _ shows _) (if shows (begin (%sys-out 1 prompt) 0) 0)))))
+    (match o
+      ((Reader _ _ prompt _ _ _ _ _ _ shows _ ed)
+       (if (%null? ed) (if shows (begin (%sys-out 1 prompt) 0) 0) (ed-prompts o ed keeps))))))
 (define (reader-paused! o on) (-> ((class readline) bool) int)
   (begin
     (reader-pause! o on)
-    (match o ((Reader _ _ _ _ _ _ _ _ _ _ flow) (flow-on! flow (not on))))
+    (match o ((Reader _ _ _ _ _ _ _ _ _ _ flow _) (flow-on! flow (not on))))
     (event-emit o (if on (quote pause) (quote resume)) (quote ()))
     0))
 (define (reader-pause! d on) (-> (Reader bool) int) (changes d) (begin (put-field! Reader paused d on) 0))
 (define (reader-shut! d) (-> (Reader) int) (changes d) (begin (put-field! Reader closed d #t) 0))
 (define (reader-asks o s f) (-> ((class readline) sym JSObject) int)
   (match o
-    ((Reader _ _ prompt _ asks _ closed _ _ _ _)
+    ((Reader _ _ prompt _ asks _ closed _ _ _ _ _)
      (cond
        (closed (js-throw (coded-error (cur-realm) "ERR_USE_AFTER_CLOSE" "readline was closed")))
-       ((not (%null? asks)) (reader-prompts o))
-       (else (begin (reader-asks! o f prompt) (reader-prompt! o s) (reader-prompts o)))))))
+       ((not (%null? asks)) (reader-prompts o #f))
+       (else (begin (reader-asks! o f prompt) (reader-prompt! o s) (reader-prompts o #f)))))))
 (define (reader-close o) (-> ((class readline)) int)
   (if (rl-closed o)
     0
-    (begin (if (rl-paused o) 0 (reader-paused! o #t)) (reader-shut! o) (event-emit o (quote close) (quote ())) 0)))
+    (begin
+      (if (rl-paused o) 0 (reader-paused! o #t))
+      (if (%null? (rl-ed o)) 0 (tty-raw! #f))
+      (reader-shut! o)
+      (event-emit o (quote close) (quote ()))
+      0)))
 (define (reader-line o s) (-> ((class readline) sym) int)
   (match o
-    ((Reader _ _ _ old asks _ _ _ _ _ _)
+    ((Reader _ _ _ old asks _ _ _ _ _ _ _)
      (if (%null? asks)
        (begin (event-emit o (quote line) (list1 s)) 0)
        (begin (reader-asks! o (quote ()) EMPTY) (reader-prompt! o old) (js-call asks (quote ()) (list1 s)) 0)))))
 (define (reader-takes v s) (-> (JSObject (or sym nil)) int)
   (let* ((o (this-reader v)))
     (match o
-      ((Reader tail _ _ _ _ _ closed cut gap _ _)
+      ((Reader tail _ _ _ _ _ closed cut gap _ _ _)
        (cond
          (closed 0)
          ((%null? s)
@@ -187,33 +193,6 @@
         ((%lt back (cond ((%lt c 224) 2) ((%lt c 240) 3) (else 4))) (%sub size back))
         (else size)))))
 (define (tty? fd) (-> (int) bool) (bool (%eq (on-linux CALL-TTY (list fd TTY-GET (%bytes-new 64))) 0)))
-(define (editor-made r o) (-> (Realm JSObject) JSObject)
-  (let* ((src (data-text "node/line.js"))
-         (f (if (%null? src) (throw-error (%load r (R-ERRP)) "this build has no line editor") (common-value src))))
-    (to-object (js-call f (quote ()) (list (def-builtins-in r (plain-object-in r) (editor-rows)) o)))))
-(define (common-value src) (-> (sym) JSValue)
-  (indirect-eval-value src (eval-at (quote script) (realm-sc (realm-mark (cur-realm))))))
-(define (editor-rows) (-> () (seq Builtin))
-  (list (bi1 "text" 1 this-any arg-str (fn (t id) (let ((s (data-text id))) (if (%null? s) (quote ()) (utf8-text s)))))
-    (bi1 "write" 1 this-any arg-str (fn (t s) (begin (%sys-out 1 s) #t)))
-    (bi1 "tty" 1 this-any arg-int32 (fn (t fd) (tty? fd)))
-    (bi1 "raw" 1 this-any arg-any (fn (t on) (begin (tty-raw! (truthy? on)) (quote ()))))
-    (bi0 "size" 0 this-any
-      (fn (t)
-        (let* ((b (%bytes-new 8))
-               (r (on-linux CALL-TTY (list 1 TTY-SIZE b)))
-               (at (fn (i) (%add (%symbyte b i) (%mul 256 (%symbyte b (%add i 1)))))))
-          (if (%lt r 0) (quote ()) (mkarray (list (at 2) (at 0)))))))
-    (bi1 "input" 1 this-any arg-any
-      (fn (t f)
-        (let ((flow (flow-new (fn (s) (begin (js-call f (quote ()) (list1 (if (%null? s) (quote ()) s))) 0)))))
-          (JSRef
-            (native-in (cur-realm) "flow" 1
-              (fn (this args nt) (begin (flow-on! flow (bool (truthy? (first args)))) (quote ()))))))))
-    (bi2 "signal" 2 this-any arg-int32 arg-any
-      (fn (t n f) (begin (signal-heard n (fn () (begin (js-call f (quote ()) (quote ())) 0))) (quote ()))))
-    (bi1 "kill" 1 this-any arg-int32
-      (fn (t n) (begin (on-linux CALL-KILL (list (on-linux CALL-PID (quote ())) n)) (quote ()))))))
 (define (tty-raw! on) (-> (truth) int)
   (let* ((w (cur-world)) (had (assoc-name "tty" (%load w (W-BUILT-INS)))) (b (%bytes-new TTY-BYTES)))
     (cond

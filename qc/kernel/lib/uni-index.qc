@@ -1,5 +1,5 @@
 (define (uni-line text kind name end) (-> (sym sym sym sym) int)
-  (let* ((key (tjoin (list "\n" kind ":" name end) EMPTY)) (at (%find text key 0)))
+  (let* ((key (%symcat (%symcat (%symcat "\n" kind) (%symcat ":" name)) end)) (at (%find text key 0)))
     (if (%lt at 0) at (%add at (%byte-len key)))))
 (define (uni-rest text at) (-> (sym int) sym) (%slice text at (%find text "\n" at)))
 (define (uni-set-block kind name) (-> (sym sym) (block (rest int)))
