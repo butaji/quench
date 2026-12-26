@@ -2,7 +2,7 @@
  (type names (seq sym))
  (type ahbound (pair int (pair rterm int)))
  (type ahlow (-> (rterm) (or nil int)))
- (type AhLoop (block sym sym sym rterm sym nameset names ahlow names names))
+ (type AhLoop (block sym sym sym rterm sym nameset nameset ahlow names names))
  (type rbind (pair sym (pair rterm nil)))
  (type rbinds (seq rbind))
  (type lonest (pair (seq sym) (pair int rbinds)))

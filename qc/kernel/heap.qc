@@ -412,7 +412,9 @@
             (if all
               (gc-release base fr (gc-line base)
                 (if (if (%lt floor MIN-BUDGET) (%le (gc-st S-GCS) 16) #f)
-                  (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144))
+                  (if (%lt own 524288)
+                    (gc-smaller sb BLOCK-BYTES)
+                    (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144)))
                   sb)
                 base)
               0))
