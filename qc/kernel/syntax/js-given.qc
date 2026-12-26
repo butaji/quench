@@ -1,7 +1,3 @@
-;; A literal of plain data, as JSON writes it, stays text: the reader of JSON makes its value. The end of such a value
-;; is
-;; found here, doubled, and odd once something is in it that no pattern of an assignment may hold; 0 is no such value.
-;; A key that JSON and JavaScript treat differently, __proto__, and one with an escape end the search.
 (define GIVEN-LEAST 1024)
 (define GIVEN-DEEP 64)
 (define (given-end s p deep) (-> (Source int int) int)

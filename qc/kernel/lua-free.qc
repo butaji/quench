@@ -18,7 +18,7 @@
 (define (free-loaded c acc) (-> (Chunk (seq (pair sym bool))) (seq (pair sym bool)))
   (match c ((Chunk b _ _ _) (free-stmts (stmts-in b) (quote ()) acc)) (else acc)))
 (define (opens-names? n) (-> (sym) truth)
-  (case n ((_G _ENV load loadfile dofile require package debug getmetatable) #t) (else #f)))
+  (case n ((_G _ENV load loadfile loadstring dofile require package debug getmetatable) #t) (else #f)))
 (define (closed-names? body) (-> (Block) truth)
   (not (any? (fn (f) (if (%cdr f) #t (opens-names? (%car f)))) (free-names (quote ()) body))))
 (define (free-each f xs bound acc) (if (%null? xs) acc (free-each f (%cdr xs) bound (f (%car xs) bound acc))))
