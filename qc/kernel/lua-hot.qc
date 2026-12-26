@@ -185,8 +185,7 @@
              (calls-seen look read (called-names t (quote ()))
                (mould-seen (look-heat look) notes sc
                  (seen-of look notes (known-uses ks (site-uses t (quote ()))) t))))))
-    (unit-with t es (itself-known t es seen ks) fr
-      (pinned fr (kept-slots t es (tbl-set-of (assigned t (quote ())))) (kinds fr)) seen sc)))
+    (unit-with t es (itself-known t es seen ks) fr (kinds fr) seen sc)))
 (define (mould-note heat line name sh at) (-> (Heat int sym Shape Cache) SiteFact)
   (changes heat)
   (list (quote seen) line name (block-held heat sh) (shape-slot sh name) (quote ()) (quote ()) (quote float-kept)

@@ -16,18 +16,6 @@
       ((Bound n at)
        (let ((more (slots-in (%cdr es) names))) (if (if (%le 0 at) (tbl-has? names n) #f) (%cons at more) more)))
       (else (slots-in (%cdr es) names)))))
-(define (pinned ats written ws) (-> ((seq int) (seq int) (seq (or sym nil))) (seq (or sym nil)))
-  (if (if (%null? ats) #t (%null? written))
-    ws
-    (map2 (fn (at w) (if (mem? at (%cdr written)) (quote ()) w)) (%cdr ats) ws)))
-(define (assigned t acc) (-> (_ (seq sym)) (seq sym))
-  (if (pair? t)
-    (fold assigned
-      (if (%eq? (%car t) (quote assign))
-        (fold (fn (x acc) (if (%eq? (hd x) (quote name)) (name-after (tl x) acc) acc)) acc (hd (tl t)))
-        acc)
-      (%cdr t))
-    acc))
 (define (moved ats from to) (-> ((seq int) Frame Frame) int)
   (changes to)
   (if (%null? ats) 0 (begin (env-put to (%car ats) (env-get from (%car ats))) (moved (%cdr ats) from to))))
