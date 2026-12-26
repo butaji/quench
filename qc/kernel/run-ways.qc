@@ -211,7 +211,7 @@
   (if (%load s 5) (%load s 7) (known-after r (%load s 1))))
 (define (left-by r cx s) (-> (Run Cx Spec) (seq (pair sym RVal)))
   (changes r cx)
-  (let ((ks (tab-list (%load r RN-WRITES) (%load s 1))))
+  (let ((ks (writes-of r (%load s 1))))
     (begin
       (wrote! r cx ks)
       (keep (fn (p) (if (hole-key? (%car p)) #f (if (mem? "all" ks) #t (hidden-by? (%car p) ks)))) (left-rows r s)))))
