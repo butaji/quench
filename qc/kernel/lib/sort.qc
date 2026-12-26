@@ -34,4 +34,6 @@
                    (if (less (%load c mid) (%load c (%sub mid 1))) (merge (vpart c lo mid) lo lo mid lo mid hi) 0)))))))
     (begin (halves lo hi) c)))
 (define (span-lt a b) (%lt (%car a) (%car b)))
+(define (in-places ps) (begin (quote apart) (map (fn (p) (%cdr p)) (lsort ps span-lt))))
+(define (ints-up ks) (in-places (map (fn (k) (%cons k k)) ks)))
 (define (lsort xs less) (let ((n (len xs))) (list-back (vsort (block-from xs) 0 n less) (%sub n 1) (quote ()))))

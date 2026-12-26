@@ -35,5 +35,5 @@
   (let ((names (world-asked (cur-world)))) (if (%null? names) #t (if (sym? k) (nm-has? names k) #t))))
 (define (def-asked o k f fl) (-> (JSObject JSKey JSValue int) int) (if (asked? k) (begin (def-data o k f fl) 0) 0))
 (define (for-asked ks go) (-> ((seq sym) (-> () _)) int) (if (any? asked? ks) (begin (go) 0) 0))
-(define (left-out this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (throw-type (quote left-out)))
-(define (parse-left-out src path goal) (-> (sym sym Goal) ParseOut) (throw-type (quote left-out)))
+(define (left-out this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (throw-type E-LEFT-OUT))
+(define (parse-left-out src path goal) (-> (sym sym Goal) ParseOut) (throw-type E-LEFT-OUT))

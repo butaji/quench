@@ -14,7 +14,7 @@
 (define (event-on o name f once) (-> (JSObject JSKey JSValue bool) JSObject)
   (if (callable? f)
     (let ((ev (events-of o))) (heard-put! ev (app (heard-rows ev) (list1 (Heard name f once))) o))
-    (throw-type (quote not-callable))))
+    (throw-type E-NOT-CALLABLE)))
 (define (drop-heard hs name f) (-> ((seq Heard) JSKey JSValue) (seq Heard))
   (if (%null? hs)
     hs

@@ -5,7 +5,7 @@
 (define (make-arrayiter-next state) (-> ((-> (JSValue) ArrState)) JSObject)
   (native (quote next) 0 (fn (this args nt) (arr-iter-step (state this)))))
 (define (arr-state v) (-> (JSValue) ArrState)
-  (%load (if (cls? v (quote arrayiter)) v (throw-type (quote incompatible-receiver))) 3))
+  (%load (if (cls? v (quote arrayiter)) v (throw-type E-INCOMPATIBLE-RECEIVER)) 3))
 (define (arr-iter-step st) (-> (ArrState) JSObject) (step-result (arr-iter-next st)))
 (define (arr-iter-next st) (-> (ArrState) JSValue)
   (match st ((ArrState a i kind) (if (%null? a) DONE (arr-iter-at st a i kind)))))
@@ -173,7 +173,7 @@
          (reads? (if (%null? names) #t (any? (fn (k) (nm-has? names k)) READS-CODE)))
          (run
            (RunRec r r (world-new names) (JSProgram NO-ROWS (if reads? parse parse-left-out) EMPTY (tbl-new 0))
-             (fn () (throw-type (quote cannot-block))))))
+             (fn () (throw-type E-CANNOT-BLOCK)))))
     (match (%seg-bind run (fn (u) (begin (mkglobals (cur-world)) (Ended (quote ())))))
       ((Ended _) run)
       (else (unbuilt)))))
@@ -299,8 +299,8 @@
          (checked
            (if (not (%null? initial))
              (cond
-               ((any? global-constant? globals) (throw-type (quote global-declare)))
-               ((any? (fn (d) (global-constant? (sc-name d))) lex) (throw-syntax (quote global-lex-declare)))
+               ((any? global-constant? globals) (throw-type E-GLOBAL-DECLARE))
+               ((any? (fn (d) (global-constant? (sc-name d))) lex) (throw-syntax E-GLOBAL-LEX-DECLARE))
                (else 0))
              (begin
                (global-fn-check globals r)
@@ -334,9 +334,9 @@
   (if (%null? ns)
     0
     (begin
-      (if (tbl-has? (realm-lex rm) (%car ns)) (throw-syntax (quote global-lex-declare)) 0)
+      (if (tbl-has? (realm-lex rm) (%car ns)) (throw-syntax E-GLOBAL-LEX-DECLARE) 0)
       (if (if (%null? (gopd (realm-g rm) (%car ns))) (not (is-extensible (realm-g rm))) #f)
-        (throw-type (quote global-declare))
+        (throw-type E-GLOBAL-DECLARE)
         0)
       (global-var-check (%cdr ns) rm))))
 (define (declare-vars ns rm fns indexed) (-> ((seq sym) Realm (NameMap bool) (NameMap Fixed)) (seq Entry))
@@ -363,13 +363,13 @@
          e))
       ((%null? e)
        (let ((fresh (new-entry n (quote ()) flags))) (begin (entry-seq! g fresh) (dict-set-at d i n fresh) fresh)))
-      (else (throw-type (quote global-declare))))))
+      (else (throw-type E-GLOBAL-DECLARE)))))
 (define (make-htmldda) (mkfn (quote htmldda) (fn (this args nt) NULL) (quote IsHTMLDDA) 0))
 (define (global-lex-check ns rm) (-> ((seq Bind) Realm) int)
   (if (%null? ns)
     0
     (begin
-      (if (script-lex-clash? (sc-name (%car ns)) rm) (throw-syntax (quote global-lex-declare)) 0)
+      (if (script-lex-clash? (sc-name (%car ns)) rm) (throw-syntax E-GLOBAL-LEX-DECLARE) 0)
       (global-lex-check (%cdr ns) rm))))
 (define (script-lex-clash? n rm) (-> (sym Realm) Truth)
   (if (tbl-has? (realm-lex rm) n) #t (let ((e (gopd (realm-g rm) n))) (if (%null? e) #f (not (has-flag? e 4))))))

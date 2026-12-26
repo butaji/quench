@@ -101,10 +101,10 @@
     0
     (let ((i (to-integer v)))
       (if (flt? i)
-        (if (%feq i 0.0) 0 (throw-range (quote out-of-range)))
+        (if (%feq i 0.0) 0 (throw-range E-OUT-OF-RANGE))
         (if (%lt i 0)
           (throw-range (%symcat "Invalid typed array length: " (to-string i)))
-          (if (%lt SAFE-MAX i) (throw-range (quote out-of-range)) i))))))
+          (if (%lt SAFE-MAX i) (throw-range E-OUT-OF-RANGE) i))))))
 (define (ty-int-arg v) (-> (JSValue) int)
   (let ((i (to-integer v))) (if (flt? i) (if (%flt i 0.0) (%sub 0 SAFE-MAX) (if (%flt 0.0 i) SAFE-MAX 0)) i)))
 (define (ty-rel v n dflt) (-> (JSValue int int) int)

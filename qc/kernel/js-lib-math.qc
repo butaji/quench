@@ -85,13 +85,12 @@
   (changes st)
   (let ((s (%add (%mul (%load st 0) RNG-MUL) RNG-INC)))
     (begin (%store st 0 s) (%fdiv (%i2f (%and (%shr s RNG-SHIFT) SAFE-MAX)) F2-53))))
-(define (sum-items v)
-  (if (if (obj? v) #t (str? v)) (sum-read (get-iterator v) (quote ())) (throw-type (quote not-iterable))))
+(define (sum-items v) (if (if (obj? v) #t (str? v)) (sum-read (get-iterator v) (quote ())) (throw-type E-NOT-ITERABLE)))
 (define (sum-read rec acc)
   (let ((v (iter-step rec #f)))
     (if (%eq? v DONE)
       acc
-      (if (num? v) (sum-read rec (%cons v acc)) (begin (iter-close-quiet rec #f) (throw-type (quote not-number)))))))
+      (if (num? v) (sum-read rec (%cons v acc)) (begin (iter-close-quiet rec #f) (throw-type E-NOT-NUMBER))))))
 (define (exact-sum xs)
   (cond
     ((any? fnan? xs) NOTNUM)

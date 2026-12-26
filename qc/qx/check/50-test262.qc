@@ -300,6 +300,7 @@
     ((jones-qc) (check-laws (jones-qc)))
     ((jones-lua) (check-laws (jones-lua)))
     ((jones-js) (check-laws (jones-js)))
+    ((jones-proof) (check-laws (jones-proof)))
     ((growth-laws) (check-laws (growth-laws)))
     ((mix-cases) (check-laws (mix-case-run)))
     ((awfy-p1) (check-laws (awfy-p1-laws)))
@@ -307,9 +308,7 @@
     ((copies) (check-laws (copies-laws)))
     ((checker-cost) (check-laws (checker-cost-laws)))
     ((aot) (check-laws (aot-laws)))
-    ((smoke-programs)
-     (check-laws
-       (list (smoke (quote smoke-programs) (run-one (SMOKE-PROGRAMS)) (quote "smoke programs end well") (quote out)))))
+    ((smoke-programs) (check-laws (smoke-program-laws (run-one (SMOKE-PROGRAMS)))))
     ((facts) (check-laws (facts-laws)))
     ((parser-p1-laws) (check-laws (residual-laws (residual-groups-for w))))
     ((at-once) (check-laws (at-once-laws)))
@@ -327,6 +326,7 @@
     ((slow-laws) (check-laws (slow-laws)))
     ((ts-laws) (check-laws (ts-laws)))
     ((cache-versions) (check-laws (cache-versions)))
+    ((cache-answers) (check-laws (answer-laws (run-all (answer-jobs)))))
     ((cache-laws) (check-laws (cache-laws)))
     ((push-red)
      (check-laws
@@ -375,7 +375,8 @@
 (define (push-row? w) (-> (sym) bool) (any? (fn (l) (match l ((Row name _ _) (%eq? name w)))) (ROWS)))
 (define (law-word? w)
   (case w
-    ((mix-laws projection-laws pure-core cache-versions jones-laws jones-qc jones-js jones-group shape-group ts-laws)
+    ((mix-laws projection-laws pure-core cache-versions cache-answers jones-laws jones-qc jones-js jones-proof
+       jones-group shape-group ts-laws)
      #t)
     (else (if (push-row? w) #t (pair? (residual-groups-for w))))))
 (define (till-law ws) (-> ((seq sym)) (seq sym))

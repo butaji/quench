@@ -230,16 +230,10 @@
     ((Job _ _ img _ _)
      (keep-path "answer" (mixed (made-key img) (mixed (made-key (RUNNER)) (%hash (read-text (cat (list io ".in"))))))))
     ((Spawn _ _) "")))
-(define (answered? j io at) (-> (Job sym sym) bool)
-  (match j
-    ((Job _ _ _ _ _)
-     (let ((was (%sys-read at)))
-       (if (%null? was) #f (begin (remove-file (cat (list io ".in"))) (wrote? (cat (list io ".out")) was)))))
-    ((Spawn _ _) #f)))
-(data Asked (Asked (job Job) (io sym) (answer sym)))
-(define (asked-now js ios) (-> ((seq Job) (seq sym)) (seq Asked))
-  (keep (fn (a) (match a ((Asked j io at) (not (answered? j io at)))))
-    (map-pair (fn (j io) (Asked j io (answer-of j io))) js ios)))
+(data Asked (Asked (job Job) (io sym) (answer sym) (saved (or sym nil))))
+(define (ask-job j io) (-> (Job sym) Asked)
+  (let* ((at (answer-of j io)) (saved (if (arm? Spawn j) (quote ()) (%sys-read at))))
+    (begin (if (%null? saved) 0 (remove-file (cat (list io ".in")))) (Asked j io at saved))))
 (define (jobs-go! js ios)
   (begin
     (each-pair
@@ -248,12 +242,15 @@
           ((Job _ _ _ write! _) (if (write! (cat (list io ".in"))) 0 (fail (cat (list "cannot write " io ".in")))))
           ((Spawn _ _) 0)))
       js ios)
-    (let ((due (asked-now js ios)))
-      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) (HANG-MS)) due))
-    (each-pair job-done! js ios)))
+    (let* ((requests (map-pair ask-job js ios))
+           (due (keep (fn (a) (match a ((Asked _ _ _ saved) (%null? saved)))) requests)))
+      (begin
+        (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _ _) (job-argv j io)))) due) (HANG-MS)) due)
+        (each job-done! requests)
+        0))))
 (define (job-ran! r a)
   (match a
-    ((Asked j io at)
+    ((Asked j io at _)
      (match j
        ((Job _ _ img _ _)
         (let ((asked (read-text (cat (list io ".in")))))
@@ -269,7 +266,13 @@
                   0))
               (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))))))
        ((Spawn l _) (if (= (status-of r) 0) 0 (fail (cat (list l ": " (out-of r) (err-of r))))))))))
-(define (job-done! j io) (match j ((Job _ _ _ _ done) (done (image-answer! (cat (list io ".out"))))) ((Spawn _ _) 0)))
+(define (job-done! a) (-> (Asked) int)
+  (match a
+    ((Asked j io at saved)
+     (match j
+       ((Job _ _ _ _ done)
+        (done (if (%null? saved) (image-answer! (cat (list io ".out"))) (image-result at (read-image-output saved)))))
+       ((Spawn _ _) 0)))))
 (define (memo-done! path write!)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
     (begin
@@ -1015,11 +1018,16 @@
         (drop row 1)))
     rows))
 (define (own-prelude) (-> () str) (own-prelude-for (elf-target)))
-(define (own-prelude-for t) (-> (TargetTuple) str)
+(define (own-prelude-for t) (-> (TargetTuple) str) (own-prelude-that 1 t))
+(define (own-prelude-that collects t) (-> (int TargetTuple) str)
   (let* ((forms (fn (names) (concat-map (fn (n) (forms-in (cat (list "qc/kernel/" n ".qc")))) names)))
          (made
            (mixed-recipe "prelude"
-             (list (quote let) (app (layout-forms-for t) (forms (list "heap" "os")))
+             (list (quote let)
+               (app
+                 (map (fn (b) (if (%eq? (kid b 0) (quote COLLECTS)) (list (quote COLLECTS) collects) b))
+                   (layout-forms-for t))
+                 (forms (list "heap" "os")))
                (list (quote let) (forms (list "shape")) (quote (fn () 0))))
              (prelude-own)))
          (from (text-in made 1)))
@@ -1438,9 +1446,9 @@
          (term
            (kid (one-in (cat (%cons "(" (%cons (cat (spliced (%sys-show (realize r)) 0 (quote ()))) (list ")"))))) 0))
          (lang (if (program-of file) (quote qc) (source-kind file)))
-         (asked
-           (fn (t kept)
-             (image-apply "checker" (checker-tool) (typed-input file r t lang #f (quote places) (list kept)))))
+         (img (checker-image))
+         (request (typed-request file r lang #f (quote places)))
+         (asked (fn (t kept) (mixed-or-fail (asked-of img (request t (list kept))))))
          (before (kid (asked term (quote ())) 1))
          (bad
            (keep
@@ -1523,6 +1531,8 @@
     ((sig changes fills takes) (%cons (kid r 0) (%cons (guest-name (kid r 1)) (guest-type names (kids-from r 2)))))
     (else (guest-type names r))))
 (define (typed-input file recipe term lang linked want more) (-> (str data data sym bool sym data) data)
+  ((typed-request file recipe lang linked want) term more))
+(define (typed-request file recipe lang linked want) (-> (str data sym bool sym) (-> (data data) data))
   (let* ((fs (sources-in recipe))
          (g (if linked (front-part lang (quote guest)) (quote ())))
          (guest (if (%null? g) (quote ()) (guest-files (text-or-empty (kid g 1)))))
@@ -1537,15 +1547,13 @@
          (cells (concat-map (fn (f) (map (fn (r) (%cons (kid r 0) (kid r 1))) (all-kids (kid (file-facts f) 4)))) all))
          (widths (tbl-of cells))
          (sizes (fn (n) (tbl-get widths n n)))
-         (system-sizes (fn (n) (if (%eq? n (quote MAP-WAYS)) MAP-WAYS (sizes n)))))
-    (%cons file
-      (%cons
-        (with-data file
-          (sized-rows (app (data-rows-in (data-files (parsed-as lang) file)) (map scope (data-rows-in guest))) sizes)
-          (sized-rows (app (forms-in "qc/shapes.qc") (stage-groups)) system-sizes))
-        (%cons (with-heap term)
-          (%cons (sized-rows (app (border-facts lang fs linked records) (app records (map scope gr))) sizes)
-            (%cons want more)))))))
+         (system-sizes (fn (n) (if (%eq? n (quote MAP-WAYS)) MAP-WAYS (sizes n))))
+         (shape
+           (with-data file
+             (sized-rows (app (data-rows-in (data-files (parsed-as lang) file)) (map scope (data-rows-in guest))) sizes)
+             (sized-rows (app (forms-in "qc/shapes.qc") (stage-groups)) system-sizes)))
+         (facts (sized-rows (app (border-facts lang fs linked records) (app records (map scope gr))) sizes)))
+    (fn (term more) (%cons file (%cons shape (%cons (with-heap term) (%cons facts (%cons want more))))))))
 (define (sized-rows rows sizes) (map (fn (r) (sized r sizes)) rows))
 (define (sized t sizes)
   (if (pair? t)

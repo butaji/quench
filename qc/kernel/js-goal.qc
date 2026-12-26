@@ -10,7 +10,7 @@
 (data Past (Past (cx int) (at int)) (Trusted (goal Goal)) (Unaided (as sym)) (Serving (as sym)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)) (Again (past Past)))
 (define ASKS-NODE ".node")
-(define (defer-host-name? n) (-> (sym) truth)
+(define (defer-host-name? n) (-> (sym) bool)
   (case n
     ((Crypto CryptoKey SubtleCrypto Navigator Performance PerformanceEntry PerformanceMark PerformanceMeasure
        PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming fetch Request Response Headers

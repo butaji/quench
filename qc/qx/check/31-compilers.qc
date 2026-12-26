@@ -1,31 +1,31 @@
 (data Subject
-  (Subject (img sym) (maker sym) (spec sym) (js-in sym) (lua-in sym) (spec-ann sym) (lua-ann sym) (js-ann sym)
-    (lua-comp sym) (js-comp sym)))
-(data Small (Small (grows sym) (power sym) (p1 sym) (ann sym) (reversed sym) (lua-p1 sym) (js-p1 sym)))
-(data Large (Large (cogen sym) (lua-part sym) (js-part sym) (self-part sym) (p2 sym) (p2-reversed sym)))
-(data Half (Half (cogen-img sym) (lua-run sym) (js-run sym) (powers (seq sym))))
-(data Made (Made (self sym) (lua sym) (js sym) (small sym) (target sym)))
+  (Subject (img sym) (maker sym) (spec sym) (js-in sym) (lua-in sym) (spec-ann sym) (lua-ann sym) (js-ann sym)))
+(data Small (Small (grows sym) (power sym) (p1 sym) (ann sym) (reversed sym) (lua-p1 sym) (js-p1 sym) (cogen sym)))
+(data Large (Large (cogen-img sym) (lua-part sym) (self-part sym) (p2 sym) (p2-reversed sym) (powers (seq sym))))
+(data Half (Half (lua-run sym) (js-run sym)))
+(data Made (Made (lua-comp sym) (js-comp sym) (js-part sym) (self sym) (lua sym) (js sym) (small sym) (target sym)))
 (define (paren xs) (%symcat "(" (%symcat (cat (map (fn (x) (%symcat (text-or-empty x) " ")) xs)) ")")))
 (define (projection-write path t) (-> (sym sym) sym)
   (if (wrote? path t) path (die (%symcat "cannot write projection file " path))))
 (define (written name t) (projection-write (tmp name) t))
 (define (text-job img name data) (kept-job img (written name data)))
-(define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) "kept" (starter) img f))
+(define (job-base f) (-> (sym) sym) (%symcat "target/qx-kept-jobs/" (base-name f)))
+(define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) (job-base f) (starter) img f))
 (define (KEPT-SH) (-> () sym)
   (cat
     (list (HELD-SH) (SH-SHA 256)
-      "; n=target/qx-kept-jobs/${3##*/}; k=$($H256 < \"$1\" && $H256 < \"$2\" && $H256 < \"$3\") || exit 1; if [ \
-       \"$(cat \"$n.key\" 2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && { [ -z \"$4\" ] || cp \"$n.made\" \"$4\"; \
-       }; then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p target/qx-kept-jobs && rm -f \"$n.key\" || exit \
-       1; (held \"$@\") > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ] && { [ -z \"$4\" ] || cp \"$4\" \"$n.made\"; \
-       }; then printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s")))
+      "; n=$0; k=$($H256 < \"$1\" && $H256 < \"$2\" && $H256 < \"$3\") || exit 1; if [ \"$(cat \"$n.key\" \
+       2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && [ -f \"$n.out\" ] && { [ -z \"$4\" ] || [ -s \"$4\" ]; }; \
+       then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p \"${n%/*}\" && rm -f \"$n.key\" || exit 1; if [ -n \
+       \"$4\" ]; then : > \"$4\" || exit 1; fi; (held \"$@\") > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ]; then \
+       printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s")))
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (apart-input ann) (-> (sym) sym) (paren (list (paren (list "ann" ann)) "apart")))
 (define (specialized how ann givens) (paren (list how ann givens)))
-(define (maker-job maker name asked) (app (text-job maker name asked) (list (projection-write (made-file name) ""))))
+(define (maker-job maker name asked) (app (text-job maker name asked) (list (made-file name))))
 (define (spec-job maker name how ann givens) (maker-job maker name (specialized how ann givens)))
 (define (part-job maker name spec-ann ann) (spec-job maker name "apart" spec-ann (paren (list ann))))
-(define (made-file name) (%symcat (tmp name) (quote .out)))
+(define (made-file name) (%symcat (job-base (tmp name)) (quote .made)))
 (define (made name o)
   (if (%eq? o "0")
     (let ((out (text-or-empty (%sys-read (made-file name)))))
@@ -70,14 +70,16 @@
     (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
 (define (language-facts o) (%sys-show (kid (read-data (facts-text o)) 0)))
 (define (checked-batch? rs n) (-> ((seq Ran) int) bool) (if (< 0 n) (if (= (len rs) n) (all? ran? rs) #f) #f))
-(define (projection-jobs jobs) (-> ((seq (seq (or sym int)))) (seq sym))
-  (let ((rs (run-all jobs)))
-    (if (checked-batch? rs (len jobs))
-      (map out-of rs)
-      (begin
-        (say (list "incomplete or failed projection jobs: " (len rs) " of " (len jobs) " results"))
-        (each (fn (r) (if (ran? r) 0 (begin (say (list (outcome r) " " (err-of r))) 0))) rs)
-        (%exit 1)))))
+(define (batch-outs n rs) (-> (int (seq Ran)) (seq sym))
+  (if (checked-batch? rs n)
+    (map out-of rs)
+    (begin
+      (say (list "incomplete or failed projection jobs: " (len rs) " of " n " results"))
+      (each (fn (r) (if (ran? r) 0 (begin (say (list (outcome r) " " (err-of r))) 0))) rs)
+      (%exit 1))))
+(define (projection-jobs jobs) (-> ((seq (seq (or sym int)))) (seq sym)) (batch-outs (len jobs) (run-all jobs)))
+(define (start-projection jobs) (-> ((seq (seq (or sym int)))) (pair (pair int int) (seq Going))) (spawn-start jobs))
+(define (finish-projection n h) (-> (int (pair (pair int int) (seq Going))) (seq sym)) (batch-outs n (await-jobs h)))
 (define (laws-subject)
   (let ((t
           (projection-jobs
@@ -89,14 +91,13 @@
               (job (quote free) (quote js) (JS-PROGRAM) (quote ()))
               (job (quote free) (quote lua) (quote tests/coroutine-init.lua) (quote ()))
               (facts-job (quote qc/kernel/spec.qc)) (list (qx) (quote show) (quote maker) (quote x.lua))
-              (facts-job (quote x.lua)) (facts-job (quote x.js)) (compiler-job (quote x.lua))
-              (compiler-job (quote x.js))))))
+              (facts-job (quote x.lua)) (facts-job (quote x.js))))))
     (Subject (image-of (text-nth t 0)) (image-of (text-nth t 5)) (text-nth t 1) (main-of (text-nth t 2))
       (main-of (text-nth t 3)) (facts-text (text-nth t 4)) (language-facts (text-nth t 6))
-      (language-facts (text-nth t 7)) (image-of (text-nth t 8)) (image-of (text-nth t 9)))))
+      (language-facts (text-nth t 7)))))
 (define (laws-small s)
   (match s
-    ((Subject img maker _ js-in lua-in _ lua-ann js-ann _ _)
+    ((Subject img maker _ js-in lua-in spec-ann lua-ann js-ann)
      (let ((t
              (projection-jobs
                (list (spec-job maker (quote comp-p1-js) "spec-whole" js-ann js-in)
@@ -105,58 +106,55 @@
                  (on-image img (quote off-power) (list (quote mix) (POWER) (quote ((n 5)))))
                  (on-image img (quote off-p1) (%cons (quote lined) (prog-parts)))
                  (on-image img (quote off-ann) (list (quote bta) (EVAL-ON-PROG) (quote (prog))))
-                 (on-image img (quote off-p1r) (%cons (quote reversed) (prog-parts)))))))
+                 (on-image img (quote off-p1r) (%cons (quote reversed) (prog-parts)))
+                 (spec-job maker (quote comp-cogen-text) "spec" spec-ann (ann-input spec-ann))))))
        (Small (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6)
-         (made (quote comp-p1-lua) (text-nth t 1)) (made (quote comp-p1-js) (text-nth t 0)))))))
+         (made (quote comp-p1-lua) (text-nth t 1)) (made (quote comp-p1-js) (text-nth t 0))
+         (made (quote comp-cogen-text) (text-nth t 7)))))))
 (define (laws-large s m)
   (match s
-    ((Subject _ maker _ _ _ spec-ann lua-ann js-ann _ _)
+    ((Subject _ maker _ _ _ spec-ann lua-ann _)
      (match m
-       ((Small _ _ _ ann _ _ _)
+       ((Small _ power p1 ann _ _ _ cogen)
         (let ((t
                 (projection-jobs
-                  (list (part-job maker (quote comp-part-js) spec-ann js-ann)
-                    (part-job maker (quote comp-part-lua) spec-ann lua-ann)
-                    (spec-job maker (quote comp-cogen-text) "spec" spec-ann (ann-input spec-ann))
-                    (spec-job maker (quote off-p2) "spec" spec-ann (ann-input ann))
+                  (list (cogen-job cogen) (spec-job maker (quote off-p2) "spec" spec-ann (ann-input ann))
                     (spec-job maker (quote off-p2r) "reversed" spec-ann (ann-input ann))
-                    (part-job maker (quote comp-part-self) spec-ann spec-ann)))))
-          (Large (made (quote comp-cogen-text) (text-nth t 2)) (made (quote comp-part-lua) (text-nth t 1))
-            (made (quote comp-part-js) (text-nth t 0)) (made (quote comp-part-self) (text-nth t 5))
-            (made (quote off-p2) (text-nth t 3)) (made (quote off-p2r) (text-nth t 4)))))))))
-(define (laws-half s m l)
+                    (part-job maker (quote comp-part-lua) spec-ann lua-ann)
+                    (part-job maker (quote comp-part-self) spec-ann spec-ann)
+                    (run-term (quote off-power-3) (list (quote let) (quote ((x 3))) (one-in power)))
+                    (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 1)))
+                    (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 1)))))))
+          (Large (image-of (text-nth t 0)) (made (quote comp-part-lua) (text-nth t 3))
+            (made (quote comp-part-self) (text-nth t 4)) (made (quote off-p2) (text-nth t 1))
+            (made (quote off-p2r) (text-nth t 2)) (drop t 5))))))))
+(define (laws-made s m l cs)
   (match s
-    ((Subject _ _ _ js-in lua-in _ _ _ lua-comp js-comp)
+    ((Subject _ maker _ _ _ spec-ann lua-ann js-ann)
      (match m
-       ((Small _ power p1 _ _ _ _)
+       ((Small _ _ _ ann _ _ _ _)
         (match l
-          ((Large cogen _ _ _ _ _)
-           (let ((t
-                   (projection-jobs
-                     (list (cogen-job cogen) (maker-job lua-comp (quote comp-lua) lua-in)
-                       (maker-job js-comp (quote comp-js) js-in)
-                       (run-term (quote off-power-3) (list (quote let) (quote ((x 3))) (one-in power)))
-                       (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 1)))
-                       (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 1)))))))
-             (Half (image-of (text-nth t 0)) (main-of (made (quote comp-lua) (text-nth t 1)))
-               (main-of (made (quote comp-js) (text-nth t 2))) (drop t 3))))))))))
-(define (laws-made s m l h)
+          ((Large cogen _ _ p2 _ _)
+           (let* ((t
+                    (projection-jobs
+                      (list (part-job maker (quote comp-part-js) spec-ann js-ann)
+                        (text-job cogen (quote comp-made-js) (apart-input js-ann))
+                        (text-job cogen (quote comp-made-lua) (apart-input lua-ann))
+                        (text-job cogen (quote comp-made-self) (apart-input spec-ann))
+                        (text-job cogen (quote off-made) (ann-input ann))
+                        (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT)))))))
+                  (c (finish-projection 2 cs)))
+             (Made (image-of (text-nth c 0)) (image-of (text-nth c 1)) (made (quote comp-part-js) (text-nth t 0))
+               (text-nth t 3) (text-nth t 2) (text-nth t 1) (text-nth t 4) (text-nth t 5))))))))))
+(define (laws-half s d)
   (match s
-    ((Subject _ _ _ _ _ spec-ann lua-ann js-ann _ _)
-     (match m
-       ((Small _ _ _ ann _ _ _)
-        (match l
-          ((Large _ _ _ _ p2 _)
-           (match h
-             ((Half cogen _ _ _)
-              (let ((t
-                      (projection-jobs
-                        (list (text-job cogen (quote comp-made-js) (apart-input js-ann))
-                          (text-job cogen (quote comp-made-lua) (apart-input lua-ann))
-                          (text-job cogen (quote comp-made-self) (apart-input spec-ann))
-                          (text-job cogen (quote off-made) (ann-input ann))
-                          (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT))))))))
-                (Made (text-nth t 2) (text-nth t 1) (text-nth t 0) (text-nth t 3) (text-nth t 4))))))))))))
+    ((Subject _ _ _ js-in lua-in _ _ _)
+     (match d
+       ((Made lua-comp js-comp _ _ _ _ _ _)
+        (let ((t
+                (projection-jobs
+                  (list (maker-job lua-comp (quote comp-lua) lua-in) (maker-job js-comp (quote comp-js) js-in)))))
+          (Half (main-of (made (quote comp-lua) (text-nth t 0))) (main-of (made (quote comp-js) (text-nth t 1))))))))))
 (define (target-of name made comp in ran) (-> (sym sym sym sym sym) sym)
   (if (%eq? made comp) ran (text-nth (projection-jobs (list (compiled-by name made in))) 0)))
 (define (compiler-laws)
@@ -167,15 +165,20 @@
          cleaned-laws"))
     (compiler-laws-in)))
 (define (compiler-laws-in)
-  (let* ((s (laws-subject)) (m (laws-small s)) (l (laws-large s m)) (h (laws-half s m l)) (d (laws-made s m l h)))
+  (let* ((s (laws-subject))
+         (cs (start-projection (list (compiler-job (quote x.lua)) (compiler-job (quote x.js)))))
+         (m (laws-small s))
+         (l (laws-large s m))
+         (d (laws-made s m l cs))
+         (h (laws-half s d)))
     (match s
-      ((Subject _ _ _ js-in lua-in _ _ _ _ _)
+      ((Subject _ _ _ js-in lua-in _ _ _)
        (match l
-         ((Large _ lua-part js-part _ p2 _)
+         ((Large cogen lua-part _ p2 _ _)
           (match h
-            ((Half cogen lua-run js-run _)
+            ((Half lua-run js-run)
              (match d
-               ((Made _ lua-made js-made small-made target)
+               ((Made _ _ js-part _ lua-made js-made small-made target)
                 (let* ((rs
                          (list (target-of (quote comp-js-self) js-made js-part js-in js-run)
                            (target-of (quote comp-lua-self) lua-made lua-part lua-in lua-run)
@@ -184,7 +187,7 @@
                   (begin (drop-images (list cogen)) (app laws (generated-target-laws m rs))))))))))))))
 (define (cleaned-laws)
   (match (laws-subject)
-    ((Subject _ maker _ _ _ spec-ann lua-ann js-ann _ _)
+    ((Subject _ maker _ _ _ spec-ann lua-ann js-ann)
      (let* ((t
               (projection-jobs
                 (list (made-compiler-job "js") (made-compiler-job "lua")
@@ -205,21 +208,21 @@
            (Law (quote cogen-p3-cleaned) (same-term (quote cogen:) (text-nth g 2) cogen))))))))
 (define (generated-target-laws m rs)
   (match m
-    ((Small _ _ p1 _ _ lua-p1 js-p1)
+    ((Small _ _ p1 _ _ lua-p1 js-p1 _)
      (list (Law (quote js-p3-target) (same-term (quote target:) (text-nth rs 0) js-p1))
        (Law (quote lua-p3-target) (same-term (quote target:) (text-nth rs 1) lua-p1))
        (Law (quote mix-p3-target) (same-term (quote target:) (text-nth rs 2) p1))))))
 (define (compiler-verdicts s m l h d)
   (match s
-    ((Subject _ _ spec _ _ spec-ann _ _ _ _)
+    ((Subject _ _ spec _ _ spec-ann _ _)
      (match m
-       ((Small grows power p1 _ p1-reversed lua-p1 js-p1)
+       ((Small grows power p1 _ p1-reversed lua-p1 js-p1 cogen)
         (match l
-          ((Large cogen lua-part js-part self-part p2 p2-reversed)
+          ((Large _ lua-part self-part p2 p2-reversed powers)
            (match h
-             ((Half _ lua-run js-run powers)
+             ((Half lua-run js-run)
               (match d
-                ((Made self-made lua-made js-made small-made target)
+                ((Made _ _ js-part self-made lua-made js-made small-made target)
                  (list (Law (quote mix-power) (power-verdict (one-in power) (text-nth powers 0)))
                    (Law (quote mix-p1) (p1-verdict (kid (read-data p1) 1) (text-nth powers 1) (text-nth powers 2)))
                    (Law (quote mix-p2) (same-term (quote target:) target p1))
@@ -301,6 +304,22 @@
   (quote ((world ((one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args)))))
           (world (proven (one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args))))))))
 (define (tests-index? unit) (-> (sym) bool) (bool (<= 0 (%find unit "kq.fault4" 0))))
+(define (image-parts-law name world open) (-> (sym data bool) Law)
+  (let* ((path (tree-tmp (%symcat name (process-number))))
+         (input (%symcat path ".in"))
+         (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
+         (_ (each remove-file files))
+         (_
+           (projection-write input
+             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (x) x))) (fn (arg) (id arg))))))))
+         (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
+         (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
+    (begin
+      (each remove-file files)
+      (Law name
+        (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open open))))
+          #t
+          (cat (list "image, map, links and parts: " (%sys-show present) " " (shorten (outcome r)))))))))
 (define (helper-laws)
   (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all
@@ -310,7 +329,7 @@
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list
+    (list (image-parts-law (quote closed-image) (quote ()) #f) (image-parts-law (quote open-image) (quote typed) #t)
       (Law (quote linked-index)
         (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)
