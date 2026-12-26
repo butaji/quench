@@ -319,8 +319,6 @@
 (define (rd-own-put s h gs m)
   (let ((calls (rd-calls-of (names-set gs) (rd-body s h) (quote ()) (quote ()))))
     (fold (fn (g m) (names-put m (if (%eq? g h) g (rd-by g h)) (found-at calls g))) m gs)))
-;; Whose calls each body is asked for: a loop's own, and those of the loops it takes turns with, both ways. A body is
-;; walked once.
 (define (rd-sought fs by)
   (fold (fn (f m) (fold (fn (g m) (rd-seek (rd-seek m f g) g f)) (rd-seek m f f) (found-at by f)))
     (%cons (quote ()) (quote ())) fs))
