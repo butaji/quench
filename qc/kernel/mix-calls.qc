@@ -19,6 +19,7 @@
   (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
+    ((copies-rows) (copies-rows a (map (fn (r) (%cons (kid r 0) (all-kids (kids-from r 1)))) (all-kids b))))
     ((lined) (let ((rows (call-givens b))) (spec-lined finish (bta a (heads rows)) rows)))
     ((reversed) (let ((rows (call-givens b))) (spec-reversed (bta a (heads rows)) rows)))
     ((watched) (mix-watched a (call-givens b)))
@@ -37,6 +38,17 @@
      (map (fn (p) (agreed (spec-context 0 agreed (quote ())) (term-read (kid p 1)) (term-read (kid p 2))))
        (all-kids a)))
     (else (%cons (quote refused) (quote "no such call of mix")))))
+(define (copies-rows a rows) (-> ((pair Term Term) (seq (pair Term (seq Term)))) rterm)
+  (let ((ann (analyzed-rows 0 a (quote ()) (quote ()) rows)))
+    (%car
+      (spec-owned (cadddr ann) unwatched (ann-kinds ann)
+        (fn (st)
+          (begin
+            (rows-in! st (ann-rows ann))
+            (list
+              (constant
+                (map (fn (d) (map (fn (p) (row-mask (name-type st p))) (cadr d)))
+                  (%car (spec-drained st ann (quote ()) 0)))))))))))
 (define (whole-mixed a names)
   (Mixed
     (all-bound
