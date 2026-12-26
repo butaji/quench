@@ -131,6 +131,9 @@
        #t
        (let ((st (rn-stack cx x)) (t (counts-in cx PRINT-WHOLE)))
          (if (%null? st) #f (let ((n (tab-get t (%car st)))) (if n (%lt 0 (%cdr n)) #f))))))
+    ((Op o _) (int-op? o))
+    ((Lit _) (int-lit? e))
+    ((If _ a o) (if (whole-told? cx a) (whole-told? cx o) #f))
     (else #f)))
 (define (rename-told cx c e) (-> (PCx Expr Expr) Expr)
   (fills cx)
@@ -148,6 +151,7 @@
      (if (if (%eq? op (quote %kindeq)) (word-lit? (nth-expr es 1) (quote int)) #f)
        (match (nth-expr es 0) ((Name x) x) (else (quote ())))
        (quote ())))
+    ((If a b o) (if (never? o) (whole-tested (if (%null? (whole-tested a)) b a)) (quote ())))
     (else (quote ()))))
 (define (body-called e any) (-> (Expr sym) sym)
   (match e ((Lit n) (if (int? n) (if (%lt n 0) any (if (%lt n C-FROM) "os.sys-call@os" any)) any)) (else any)))
