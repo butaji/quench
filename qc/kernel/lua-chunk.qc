@@ -128,10 +128,7 @@
       (%load got 0))))
 (define (program-ready parse)
   (let ((st (program-new parse)))
-    (begin
-      (in-program st (LuaSession NO-FACTS 0)
-        (fn () (begin (fill-globals! st) (heap-budget! (%mul 16 BLOCK-BYTES)) (quote ()))))
-      st)))
+    (begin (in-program st (LuaSession NO-FACTS 0) (fn () (begin (fill-globals! st) (quote ())))) st)))
 (define (stopped why) (begin (heap-on-ready! fin-drain!) (raise why)))
 (define (whole-chunk tree name live fx args) (-> (Chunk sym LuaSession LuaFacts (seq sym)) (-> () nil))
   (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
