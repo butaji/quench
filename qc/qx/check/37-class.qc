@@ -17,6 +17,8 @@
     (CkAlone (quote pair-alternatives/pair-alternatives.qc))
     (CkAloneWrong (quote pair-alternatives/pair-alternatives-wrong.qc)
       "a pair selected by its tail accepted the wrong head type")
+    (CkAlone (quote shared-fields.qc))
+    (CkAloneWrong (quote shared-fields-wrong.qc) "a reused pair hid a conflicting tail requirement")
     (CkAlone (quote project-pair.qc))
     (CkAloneWrong (quote project-head-wrong.qc) "a projected head lost its symbol type")
     (CkAloneWrong (quote project-tail-wrong.qc) "a projected tail lost its symbol type")
