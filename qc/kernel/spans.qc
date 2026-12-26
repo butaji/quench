@@ -53,7 +53,7 @@
           s
           (sn-with s
             (if (%null? (sn-old s))
-              (sn-widened (sn-facts s) x now (sn-landed (sn-lands s) was now (sn-wide was now)))
+              (sn-widened (sn-facts s) x now (sn-landed (names-or (sn-lands s) x (quote ())) was now (sn-wide was now)))
               (names-put (sn-facts s) x
                 (if (pair? (names-get (sn-defs s) x)) now (sn-in now (names-or (sn-old s) x SN-ANY)))))))))))
 (define SN-MARKS 256)
@@ -66,10 +66,28 @@
   (if (if (%lt now (%add was was)) (mem? was marks) #f) (%add was was) now))
 (define (sn-landing marks from best) (-> ((seq int) int int) int)
   (fold (fn (c top) (if (%le from c) (min-int c top) top)) best marks))
+(define (sn-lands-in st ps t m) (-> (snlook names rterm namemarks) namemarks)
+  (let ((marks (sn-marks st t (quote ()))))
+    (sn-lands-under st t (if (%null? marks) m (sn-land-names t marks (sn-land-all ps marks m))))))
+(define (sn-land-all xs marks m) (-> (names (seq int) namemarks) namemarks)
+  (fold (fn (x m) (names-put m x marks)) m xs))
+(define (sn-land-names t marks m) (-> (rterm (seq int) namemarks) namemarks)
+  (cond
+    ((not (pair? t)) m)
+    ((case (%car t) ((quote fn) #t) (else #f)) m)
+    (else
+      (fold-term (fn (x m) (sn-land-names x marks m))
+        (if (%eq? (%car t) (quote let)) (sn-land-all (heads (cadr t)) marks m) m) t))))
+(define (sn-lands-under st t m) (-> (snlook rterm namemarks) namemarks)
+  (cond
+    ((not (pair? t)) m)
+    ((%eq? (%car t) (quote quote)) m)
+    ((%eq? (%car t) (quote fn)) (sn-lands-in st (cadr t) (caddr t) m))
+    (else (fold-term (fn (x m) (sn-lands-under st x m)) m t))))
 (define (sn-marks st t got) (-> (snlook rterm (seq int)) (seq int))
   (cond
     ((not (pair? t)) got)
-    ((%eq? (%car t) (quote quote)) got)
+    ((case (%car t) ((quote fn) #t) (else #f)) got)
     ((case (%car t) ((%eq %rem) #t) (else #f))
      (fold (fn (x acc) (if (pair? x) (sn-marks st x acc) (sn-mark-at (if (int? x) x (sn-mark-of (st x))) acc))) got
        (rd-args t)))
@@ -897,7 +915,7 @@
   (sn-settled st
     (sn-later
       (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ()) (sn-main-put (quote ()) t) (quote ()) SN-MAIN
-        (list SN-MAIN) SN-DONE (sn-marks st t (quote ())) (quote ()))
+        (list SN-MAIN) SN-DONE (sn-lands-in st (quote ()) t (quote ())) (quote ()))
       SN-MAIN)))
 (define (sn-main-put defs t) (names-put defs SN-MAIN (list (quote ()) (quote ()) t)))
 (define (sn-with-main s t) (-> (snst rterm) snst)

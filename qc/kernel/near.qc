@@ -18,9 +18,9 @@
       ((%lt (len (sn-live s)) (%mul NEAR-PART (len begun))) (quote ()))
       ((if (%null? ended) (if (%null? begun) (not main) #f) #f) (sn-base (sn-facts s) (sn-with-main s t)))
       (else
-        (let ((now (sn-settled st (sn-unsaid s ended begun (if main (%cdr a) 0) (if main (%cdr b) 0) t))))
+        (let ((now (sn-settled st (sn-unsaid st s ended begun (if main (%cdr a) 0) (if main (%cdr b) 0) t))))
           (sn-base (sn-facts (if (sn-guessed? now) (spans-narrowed st now) now)) now))))))
-(define (sn-unsaid s ended begun main0 main1 t) (-> (snst allfns allfns rterm rterm rterm) snst)
+(define (sn-unsaid st s ended begun main0 main1 t) (-> (snlook snst allfns allfns rterm rterm rterm) snst)
   (let* ((few (sn-few s ended begun))
          (kept (names-set (map (fn (d) (%car d)) begun)))
          (facts
@@ -32,7 +32,8 @@
     (fold (fn (f s) (fold (fn (g s) (if (there g) (sn-later s g) s)) s (names-or (sn-asks s) f (quote ()))))
       (sn-later
         (sn-state facts (quote ()) (sn-main-put (defs-but (sn-defs s) ended main0) t) (sn-asks s) SN-MAIN
-          (keep there (sn-live s)) SN-DONE (sn-lands s) (quote ()))
+          (keep there (sn-live s)) SN-DONE
+          (sn-lands-under st main1 (fold (fn (d m) (sn-lands-under st (cadr d) m)) (sn-lands s) begun)) (quote ()))
         SN-MAIN)
       few)))
 (define (sn-few s ended begun) (-> (snst allfns allfns) names)

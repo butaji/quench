@@ -84,7 +84,7 @@
     (map (fn (l) (cat (list "x." (%sys-text (%car l)))))
       (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (%eq? (parsed-as (%car l)) (%car l)))) (LANGS)))
     (app
-      (quote ("specializer" "mix" "agree" "printer" "mix-print" "rooted" "checker" "slow" "surface" "driver" "aot"
+      (quote ("specializer" "mix" "agree" "printer" "print-mixed" "rooted" "checker" "slow" "surface" "driver" "aot"
                "check" "prof"))
       (app (parser-names) (quote ("js-joiner" "prelude" "start" "ready" "seen" "cut" "first" "jones" "c" "proven"))))))
 (define (read-whole fs) (-> ((seq str)) int)
