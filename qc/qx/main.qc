@@ -125,7 +125,7 @@
 (define (turn! path how) (-> (str int) int) (lock-file (%symcat path ".turn") how))
 (define (end-turn! turn) (if (%lt 0 turn) (os-call OS-CLOSE (list turn)) 0))
 (define STARTED (%sys-clock))
-(define (step-name file) (up-to "." file))
+(define (step-name file) (text-before "." file))
 (define (timed-step label thunk)
   (let ((t0 (%sys-clock)))
     (begin
@@ -1235,6 +1235,7 @@
     ((prelude) (one-in (%sys-parse (prelude-text))))
     ((start) (ex (START-FILES) (quote ())))
     ((ready) (ex (in-roots (FILES (quote ready))) (quote ())))
+    ((seen) (ex (in-roots (FILES (quote seen))) (quote ())))
     ((cut) (ex (in-roots (FILES (quote cut))) (quote ())))
     ((jones) (jones-tool (quote (fn (x) (jones-of x)))))
     ((asked) (asked-tool))
@@ -1258,7 +1259,8 @@
   (let ((tool (program-of file)))
     (if tool
       (cond
-        ((has-text? (cat (list " " file " ")) " check driver first aot prelude start ready cut js-joiner specializer ")
+        ((has-text? (cat (list " " file " "))
+           " check driver first aot prelude start ready seen cut js-joiner specializer ")
          tool)
         ((%eq? file "js-parser") (parsing tool (quote (%car p))))
         ((ends? "-parser" file) (parsing tool (quote p)))

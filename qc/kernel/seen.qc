@@ -66,5 +66,5 @@
     (if (%lt fd 0)
       (quit (%symcat run (%symcat ": " (os-error fd))))
       (let ((from (part fd 0 88)))
-        (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) (%cdr (%cdr args))
+        (mapped (os-file "/proc/self/exe" TO-READ) (Span fd 0 (size-of fd) 0) (rest-of (rest-of args))
           (fn (w apply) (seen-in out from own (fn () (said w apply)))))))))

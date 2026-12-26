@@ -62,4 +62,4 @@
    INT TERM; \"$@\"; exit $?; }; done; sleep 0.05; done; }\n")
 (define (placed-run argv) (-> ((seq sym)) (seq sym))
   (app (list "sh" "-c" (%symcat (HELD-SH) "held \"$@\"") "held") argv))
-(define (up-to mark s) (let ((at (%find s mark 0))) (if (< at 0) s (%slice s 0 at))))
+(define (text-before mark s) (-> (str str) str) (let ((at (%find s mark 0))) (if (< at 0) s (%slice s 0 at))))
