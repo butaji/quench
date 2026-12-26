@@ -106,7 +106,7 @@
       ((if (%eq k HELD-PART) (said? v KIND-WORD) #f) (fail (kindless f v (quote a-name-holds-an-address))))
       (else (begin (%store v I-KIND k) 0)))))
 (define (gives? v) (-> (Ins) truth) (case (i-op v) ((store fill brif jump ret tail trap prefetch) #f) (else #t)))
-(define (kindless f v why) (-> (Fn Ins sym) (seq data))
+(define (kindless f v why) (-> (Fn Ins sym) (seq Term))
   (list (quote no-kind) (quote machine-code) (%load f F-NAME) why (i-op v) (%load v I-NAME) (i-imm v) (op-text (i-a v))
     (op-text (i-b v))))
 (define (op-text v) (-> (Ins) sym) (if (none? v) (quote -) (i-op v)))

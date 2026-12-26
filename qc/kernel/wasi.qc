@@ -61,7 +61,7 @@
             ((122) 19)
             (else W-IO)))))
     0))
-(define (mac-c-call name args) (-> (sym (seq data)) int)
+(define (mac-c-call name args) (-> (sym (seq Term)) int)
   (let ((f (%sys-call -1 (list name)))) (if (%lt 0 f) (%sys-call f args) -78)))
 (define OUTSIDE -76)
 (define ZERO-BYTE (%symbytes (quote (0))))
@@ -203,12 +203,12 @@
 (define (put-8 m at v) (-> (Mem int int) int) (begin (write-8 (%load m 0) (place m at 8) v) 0))
 (define (gave-4 m at r) (-> (Mem int int) int) (if (%lt r 0) (wasi-errno r) (put-4 m at r)))
 (define (gave-8 m at r) (-> (Mem int int) int) (if (%lt r 0) (wasi-errno r) (put-8 m at r)))
-(define (spans-in m at n) (-> (Mem int int) (seq data))
+(define (spans-in m at n) (-> (Mem int int) (seq Term))
   (if (%eq n 0)
     (quote ())
     (let* ((t (%load m 0)) (p (place m at 8)) (from (read-4 t p)) (size (read-4 t (%add p 4))))
       (%cons (%cons t (place m from size)) (%cons size (spans-in m (%add at 8) (%sub n 1)))))))
-(define (vectored m f no at n rest out) (-> (Mem GuestFd int int int (seq data) int) int)
+(define (vectored m f no at n rest out) (-> (Mem GuestFd int int int (seq Term) int) int)
   (if (%lt 1024 (uw n))
     W-INVAL
     (begin

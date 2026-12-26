@@ -1,18 +1,18 @@
 ;; Why an operation is still in a result of mix. The language is no input: a residual term is judged by its own facts
 ;; alone.
 (data Reason (Input) (Range) (Effect (ender sym)) (Leaves (into sym)) (Stays (why sym)) (Without (lost sym)))
-(data Left (Left (kind sym left-kind) (why Reason left-why) (place data left-place)))
+(data Left (Left (kind sym left-kind) (why Reason left-why) (place Term left-place)))
 ;; ENDED is the empty name while the answer to ASKED still holds, else the operation that ended it.
 ;; A singleton holds the exact scalar or its closed expression. Symbols name aliases and answers.
 (data Fact
-  (Fact (id int fact-id) (asked data fact-asked) (answer (or sym nil (pair data nil)) fact-answer)
+  (Fact (id int fact-id) (asked Term fact-asked) (answer (or sym nil (pair Term nil)) fact-answer)
     (ended sym fact-ended)))
 ;; The facts known on a path, by the key of what was asked: a tree in which paths share every part that is the same.
 (data FactTree (NoFacts) (FactsAt (key int) (all (seq Fact))) (Ways (even FactTree) (odd FactTree)))
 (data OnPath (Here (facts FactTree) (alive bool)))
 (data ReturnPath (PendingReturn) (OpaqueReturn) (ScalarReturn) (ReturnSlot (index int) (arity int)))
 (data (Judged state)
-  (Judged (params (seq sym)) (body data) (entry OnPath) (again bool) (waits bool) (left (seq Left))
+  (Judged (params (seq sym)) (body Term) (entry OnPath) (again bool) (waits bool) (left (seq Left))
     (returned ReturnPath)))
 (data Program
   (Fns (funs (Tab (or int sym) Judged) program-funs) (births (Tab (or int sym) sym) program-births)
@@ -167,8 +167,8 @@
 (define (silent? h) (-> (sym) truth)
   (case h ((%addr %ptr? %small? %kindeq %fbits %bitsf %f32 %clock %symbyte %pause %find %f2sym %sym2f) #t) (else #f)))
 ;; A write ends the answers read from the slot it writes; whatever may write anywhere ends all that were read.
-(define (ended r by hit) (-> (OnPath sym (-> (data) truth)) OnPath) (ended-with r by hit #f))
-(define (ended-with r by hit alias) (-> (OnPath sym (-> (data) truth) truth) OnPath)
+(define (ended r by hit) (-> (OnPath sym (-> (Term) truth)) OnPath) (ended-with r by hit #f))
+(define (ended-with r by hit alias) (-> (OnPath sym (-> (Term) truth) truth) OnPath)
   (match r
     ((Here fs live)
      (Here
@@ -345,7 +345,7 @@
 (define (left-in w) (-> (Walked) (seq Left)) (match w ((Walked _ _ ls) ls)))
 (define (then a f) (-> (Walked (-> (OnPath) Walked)) Walked)
   (match (f (either-way a)) ((Walked y n ls) (Walked y n (app (left-in a) ls)))))
-(define (walk-all p r ds) (-> (Program OnPath (seq data)) Walked)
+(define (walk-all p r ds) (-> (Program OnPath (seq Term)) Walked)
   (if (%null? ds) (walked r (quote ())) (then (walk p r (%car ds)) (fn (s) (walk-all p s (%cdr ds))))))
 (define (one kind why d) (list1 (Left kind why d)))
 (define (walk p r d) (-> (Program OnPath Term) Walked)
@@ -360,7 +360,7 @@
       (else (then (walk-all p r (all-kids (if (sym? h) (kids-from d 1) d))) (fn (s) (operated p r s d)))))))
 ;; The head is evaluated before the arguments. A later argument may write
 ;; the slot, but cannot change the function already taken from it.
-(define (computed-callee p before h) (-> (Program OnPath (pair data data)) Reason)
+(define (computed-callee p before h) (-> (Program OnPath (pair Term Term)) Reason)
   (let ((fs (facts-of before)))
     (if (and (reads-slot? (kid h 0)) (int? (kid h 2)) (%eq? (word-source fs (kid h 1)) (quote param)))
       (let ((old (fact-at fs (question p fs h))))
@@ -448,7 +448,7 @@
     ((or (%null? ps) (not (sym? x))) (OpaqueReturn))
     ((%eq? (%car ps) x) (if (mem? x (%cdr ps)) (OpaqueReturn) (ReturnSlot i (%add i (len ps)))))
     (else (return-slot (%cdr ps) x (%add i 1)))))
-(define (returned-term f args) (-> (Judged (seq data)) (seq data))
+(define (returned-term f args) (-> (Judged (seq Term)) (seq Term))
   (match f
     ((Judged ps body _ _ _ _ result)
      (match result
@@ -478,7 +478,7 @@
           ((%eq? (word-source (facts-of r) h) (quote param)) (Input))
           (else (Without (quote call))))
         d))))
-(define (told-to f as fs) (-> (Judged (seq data) FactTree) Reason)
+(define (told-to f as fs) (-> (Judged (seq Term) FactTree) Reason)
   (changes f)
   (match f
     ((Judged ps _ old again _ _ _)
@@ -503,16 +503,16 @@
 (define (starts-as? s c) (-> (sym int) truth) (if (%lt 0 (%byte-len s)) (%eq (%symbyte s 0) c) #f))
 ;; What the caller knows about its arguments, said about the parameters. An answer about a name the callee can't see
 ;; stays behind.
-(define (passed names args fs) (-> ((seq sym) (seq data) FactTree) FactTree)
+(define (passed names args fs) (-> ((seq sym) (seq Term) FactTree) FactTree)
   (let* ((as (map (fn (a) (source-name fs a)) args)) (base (passed-facts names as fs)))
     (passed-values names as names as base)))
-(define (passed-facts names as fs) (-> ((seq sym) (seq data) FactTree) FactTree)
+(define (passed-facts names as fs) (-> ((seq sym) (seq Term) FactTree) FactTree)
   (fold-facts
     (fn (f got)
       (let* ((asked (fact-asked f)) (q (if (%eq? (kid asked 0) 1) (quote ()) (as-params names as asked))))
         (if (%null? q) got (with-fact (Fact (fact-key q) q (fact-answer f) (fact-ended f)) got 0))))
     (NoFacts) fs))
-(define (passed-values ps as names args got) (-> ((seq sym) (seq data) (seq sym) (seq data) FactTree) FactTree)
+(define (passed-values ps as names args got) (-> ((seq sym) (seq Term) (seq sym) (seq Term) FactTree) FactTree)
   (cond
     ((%null? ps) got)
     ((%null? as) got)
@@ -532,7 +532,7 @@
         (quote ())
         (let ((more (params-form ps as v (%cdr xs)))) (if (%null? more) (quote ()) (%cons h more)))))
     (list1 h)))
-(define (param-of ps as x) (-> ((seq data) (seq data) sym) data)
+(define (param-of ps as x) (-> ((seq Term) (seq Term) sym) Term)
   (cond
     ((%null? ps) (quote ()))
     ((%null? as) (quote ()))
@@ -574,7 +574,7 @@
          (s (learned r q (quote yes))))
     (Walked (if (literal-kind-test? key) (learned s (list (quote kind-of) (kid (kid key 1) 1)) (quote yes)) s)
       (learned r q (quote no)) (one (quote test) (reason-of (program-births p) r c q) c))))
-(define (walk-let p r bs body) (-> (Program OnPath (seq data) Term) Walked)
+(define (walk-let p r bs body) (-> (Program OnPath (seq Term) Term) Walked)
   (if (%null? bs)
     (walk p r body)
     (let* ((x (binder-name (kid (%car bs) 0))) (e (kid (%car bs) 1)))
@@ -797,7 +797,7 @@
     ((sym? x) (let ((b (tab-get births x))) (if (pair? b) (not (%eq? (%cdr b) (quote fn))) #f)))
     (else (not (shut-data? x)))))
 (define (effect-op? h) (-> (sym) truth) (or (%eq? h (quote shift)) (case (op-acts h) ((acts runs) #t) (else #f))))
-(define (acting-in rows seen) (-> ((seq data) (Tab sym bool)) (Tab sym bool))
+(define (acting-in rows seen) (-> ((seq Term) (Tab sym bool)) (Tab sym bool))
   (fills seen)
   (let ((new
           (keep (fn (b) (if (pair? (tab-get seen (text-or-empty (kid b 0)))) #f (acts-in? seen (kid (kid b 1) 2))))
@@ -812,10 +812,10 @@
      (let ((h (text-or-empty (kid d 0))))
        (or (effect-op? h) (pair? (tab-get seen h)) (any? (fn (x) (acts-in? seen x)) (all-kids (kids-from d 1))))))
     (else (any? (fn (x) (acts-in? seen x)) (all-kids d)))))
-(define (reason-counts ls) (-> ((seq Left)) data)
+(define (reason-counts ls) (-> ((seq Left)) Term)
   (let* ((keys (map left-key ls)) (counts (times-in keys))) (map (fn (k) (list k (count-at counts k))) (uniq keys))))
 (define (left-key l) (-> (Left) sym) (%symcat (left-kind l) (%symcat "-" (reason-name (left-why l)))))
 (define (lost-at r) (-> (Reason) sym) (arm Without r (quote "")))
 (define (unexplained? l) (-> (Left) truth) (arm? Without (left-why l)))
-(define (reasonless ls) (-> ((seq Left)) data)
+(define (reasonless ls) (-> ((seq Left)) Term)
   (map (fn (l) (list (left-kind l) (lost-at (left-why l)) (left-place l))) (keep unexplained? ls)))

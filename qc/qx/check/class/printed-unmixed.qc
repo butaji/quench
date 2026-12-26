@@ -1,4 +1,4 @@
-(data Mixed (Mixed (term data)))
-(define (printed program) (-> (Mixed) data) (match program ((Mixed t) t)))
-(define (program) (-> () data) (quote (let ((x 1)) x)))
+(data Mixed (Mixed (term Term)))
+(define (printed program) (-> (Mixed) Term) (match program ((Mixed t) t)))
+(define (program) (-> () Term) (quote (let ((x 1)) x)))
 (printed (program))

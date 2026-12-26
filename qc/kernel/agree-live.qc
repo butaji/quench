@@ -22,7 +22,7 @@
   (match r ((Bare) 0) ((Leaf _ xs) (len xs)) ((Two-ways a b) (%add (live-size a) (live-size b)))))
 (define (live-asked t on fs r)
   (cond ((sym? t) (if on (live-mark t r) r)) ((not (pair? t)) r) (else (live-asked-form t on fs r))))
-(define (live-asked-form t on fs r) (-> ((pair data data) truth Tree Tree) Tree)
+(define (live-asked-form t on fs r) (-> ((pair Term Term) truth Tree Tree) Tree)
   (cond
     ((%eq? (%car t) (quote quote)) r)
     ((%eq? (%car t) (quote let))
@@ -63,7 +63,7 @@
     ((Mate _) r)
     (else
       (if (if on #f (if (live-lost? t fs r) #t (plain-still? t))) r (fold (fn (x in) (live-asked x #t fs in)) r t)))))
-(define (live-kept t fs r) (-> (Term Tree Tree) data)
+(define (live-kept t fs r) (-> (Term Tree Tree) Term)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
@@ -72,7 +72,7 @@
        (if (%null? ps) body (list3 (quote let) ps body))))
     ((%eq? (%car t) (quote fn)) (list3 (quote fn) (kid t 1) (live-kept (kid t 2) fs r)))
     (else (let ((u (map (fn (x) (live-kept x fs r)) t))) (%cons (kid u 0) (live-args (kid u 0) (ag-rest u) fs r))))))
-(define (live-kept-in b fs r) (-> (Term Tree Tree) (seq data))
+(define (live-kept-in b fs r) (-> (Term Tree Tree) (seq Term))
   (let* ((x (ag-bound b)) (e (kid b 1)))
     (match (if (ag-fn? b) (at-name fs x) (Absent))
       ((Own ps)
@@ -119,7 +119,7 @@
           ((Own ps) (if (%eq (len ps) (len (%cdr t))) (fold live-fix s (zip ps (%cdr t))) s))
           (else s))
         t))))
-(define (live-fix p s) (-> ((pair data data) Tree) Tree)
+(define (live-fix p s) (-> ((pair Term Term) Tree) Tree)
   (let ((x (name-or-none (%car p))) (a (%cdr p)))
     (if (%eq? x a)
       s

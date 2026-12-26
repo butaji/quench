@@ -294,7 +294,7 @@
        #f)
      (late-tail slot (kid a 2) (kid b 2)))
     (else (match slot ((LateSlot x _ _ _) (if (late-free? x a) (late-proof? (Sides a b)) #f))))))
-(data Knot (Knot (cell sym) (name sym) (lams (seq data)) (term data)))
+(data Knot (Knot (cell sym) (name sym) (lams (seq Term)) (term Term)))
 (define (late-tied? both) (-> (Sides) truth)
   (let ((c (knot-cell both)))
     (if (%eq? c (quote gone))
@@ -317,7 +317,7 @@
        (let ((x (ag-bound (kid (kid b 1) 0))))
          (if (if (ag-fn? (kid (kid b 1) 0)) (late-free? x a) #f) x (knot-new (Sides a (kid b 2)))))
        (quote gone)))))
-(define (knot-put k) (-> (Knot) data)
+(define (knot-put k) (-> (Knot) Term)
   (match k
     ((Knot c x _ t)
      (cond
@@ -325,7 +325,7 @@
        ((quoted? t) t)
        ((if (late-op? t (quote %load)) (if (%eq? (kid t 1) c) (%eq (ag-place t 2) 0) #f) #f) x)
        (else (map (fn (u) (knot-put (Knot c x (quote ()) u))) t))))))
-(define (knot-tied k) (-> (Knot) data)
+(define (knot-tied k) (-> (Knot) Term)
   (match k
     ((Knot c x lams a)
      (if (ag-exact? a (quote let) 3)
@@ -343,9 +343,9 @@
            ((not (names-apart? (%cons (list2 x x) lams) (map (fn (p) (kid p 1)) ps))) (quote ()))
            (else (list3 (quote let) (kid a 1) (knot-tied (Knot c x lams (kid a 2)))))))
        (quote ())))))
-(define (names-apart? fs both) (-> ((seq data) (seq data)) truth)
+(define (names-apart? fs both) (-> ((seq Term) (seq Term)) truth)
   (let ((t (fold (fn (b in) (put-name in (ag-bound b) (Unset))) (Bare) fs))) (names-unsaid? t both)))
-(define (names-unsaid? t xs) (-> (Tree (seq data)) truth)
+(define (names-unsaid? t xs) (-> (Tree (seq Term)) truth)
   (all?
     (fn (x)
       (if (sym? x) (arm? Absent (at-name t x)) (if (pair? x) (if (quoted? x) #t (names-unsaid? t (all-kids x))) #t)))

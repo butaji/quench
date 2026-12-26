@@ -47,10 +47,14 @@
     (else #f)))
 (define (tree-names tree) (-> (Tree) sym)
   (if (all? says-names? (kids-at tree 1))
-    (%symbytes (concat-map (fn (n) (list n " ")) (nm-names (words-of-tree tree (quote ())) (quote ()))))
+    (%symbytes
+      (concat-map (fn (n) (list n " "))
+        (app (if (shows-values? (kid tree 1)) (quote ("%inspect")) (quote ()))
+          (nm-names (words-of-tree tree (quote ())) (quote ())))))
     "*"))
 (define (words-of-tree t got) (-> (Tree (NameMap bool)) (NameMap bool))
   (cond
+    ((if (sym? t) (%le 0 (%find t "%j" 0)) #f) (nm-add (nm-add got "JSON") "stringify"))
     ((sym? t) (if (name-like? t (%byte-len t)) (nm-add got t) got))
     ((not (pair? t)) got)
     ((%eq? (%car t) (quote extent)) got)

@@ -16,7 +16,7 @@
                  (lower program st at code ranks)))))
     (mixed-printer lower)))
 (define (told-spec spec) (around-mixed "told-spec" (TELLING) spec))
-(define (TELLING) (-> () data)
+(define (TELLING) (-> () Term)
   (list (quote let)
     (list
       (quote (fact
@@ -57,7 +57,7 @@
 (define (code-base s) (le-word s 40))
 (define (page-end n) (-> (int) int) (* PAGE-SIZE (/ (+ n (- PAGE-SIZE 1)) PAGE-SIZE)))
 (data Told
-  (Told (at int told-at) (code int told-code) (key str told-key) (program data told-program) (from data told-from)))
+  (Told (at int told-at) (code int told-code) (key str told-key) (program Term told-program) (from Term told-from)))
 (define (units-told dir) (-> (str) (seq Told))
   (last-told
     (msort (fn (a b) (< (told-at a) (told-at b)))
@@ -68,7 +68,7 @@
       (int-in (one-in (read-text (cat (list dir "/code." (%slice f (+ dot 1) (%byte-len f))))))) (%slice f 5 dot)
       (shown-in (cat (list dir "/" f)))
       (kid (shown-in (cat (list dir "/from." (%slice f (+ dot 1) (%byte-len f))))) 1))))
-(define (shown-in path) (-> (str) data) (one-in (cat (list "(quote " (read-text path) ")"))))
+(define (shown-in path) (-> (str) Term) (one-in (cat (list "(quote " (read-text path) ")"))))
 (define (last-told us) (-> ((seq Told)) (seq Told))
   (if (%null? us)
     us
@@ -176,7 +176,7 @@
     (if (%eq? (word-first ts) "--paced")
       (rounds-of (paced-run (lang-of (text-in ts 1))) (drop ts 1))
       (rounds-of (list (telling-quench (lang-of (text-in ts 0)))) ts))))
-(define (rounds-of exe ws) (-> ((seq str) (seq str)) data)
+(define (rounds-of exe ws) (-> ((seq str) (seq str)) Term)
   (let* ((f (text-in ws 0))
          (lang (lang-of f))
          (main (main-image (%sys-text lang)))

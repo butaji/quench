@@ -3,7 +3,7 @@
 ;; that was not mixed is not of this type, so it doesn't get to the printer (qx show sealed). Between the two it can
 ;; stand
 ;; in a file: its text under a seal of that text, and what doesn't fit its seal is no mix's result.
-(data Mixed (Mixed (term data)))
+(data Mixed (Mixed (term Term)))
 (define (mixed-text m) (-> (Mixed) str)
   (match m ((Mixed t) (let ((s (%sys-show t))) (%symcat (seal-of s) (%symcat " " s))))))
 (define (seal-of s) (-> (str) str) (%sys-show (%hash s)))

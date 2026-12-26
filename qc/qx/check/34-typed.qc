@@ -1,7 +1,7 @@
-(data TCase (TCase (name sym) (sample data) (code data)))
-(data TTag (TTag (name sym) (code data)))
-(data TRun (TRun (name sym) (code data) (sample data) (ev data) (prog data)))
-(data TRow (TRow (name sym) (code data) (sample data) (out sym)))
+(data TCase (TCase (name sym) (sample Term) (code Term)))
+(data TTag (TTag (name sym) (code Term)))
+(data TRun (TRun (name sym) (code Term) (sample Term) (ev Term) (prog Term)))
+(data TRow (TRow (name sym) (code Term) (sample Term) (out sym)))
 (define (demanded t)
   (if (%eq? (kid t 0) (quote pair))
     (cond
@@ -9,7 +9,7 @@
       ((%eq? (kid t 2) (quote %cdr)) (quote (pair %cdr)))
       (else t))
     t))
-(data PlaceSource (LocalGiven) (LocalHeld) (ExactSource (form data)) (BadSource))
+(data PlaceSource (LocalGiven) (LocalHeld) (ExactSource (form Term)) (BadSource))
 (define (place-source x)
   (let* ((source (kid x 2)) (name (kid source 1)) (owner (kid x 3)))
     (if (%eq? (%kind owner) (quote sym))
@@ -72,7 +72,7 @@
     ((not (pair? (%car ts))) #f)
     ((all? valid-place? (map identity (%car ts))) (typed-evidence? (- n 1) (%cdr ts)))
     (else #f)))
-(define (typed-report n r) (-> (int Ran) data)
+(define (typed-report n r) (-> (int Ran) Term)
   (if (ran? r)
     (let* ((forms (read-data (cat (list "(" (out-of r) ")")))) (ts (kid forms 0)))
       (if (%null? (kids-from forms 1)) (if (typed-evidence? (* 2 n) ts) ts (quote ())) (quote ())))
@@ -308,7 +308,7 @@
     ((TRow _ code _ out)
      (list (quote let) (list (list (quote p) code) (list (quote r) (list (quote fn) (quote (x)) (one-in out))))
        (quote (if (%eq (p 0) (r 0)) (if (%eq (p 3) (r 3)) (%eq (p 9) (r 9)) 0) 0))))))
-(define (p1-types made) (-> ((seq (pair data sym))) (seq Law))
+(define (p1-types made) (-> ((seq (pair Term sym))) (seq Law))
   (types-lost
     (map
       (fn (p)

@@ -400,7 +400,7 @@
                   (if (%lt 0 n) (let ((x (f a b (%sub n 1)))) (%cons (%cons x a) (%cons (%store b 1 x) n)))
                     (%cons n n)))))
              (f (%sys-args) (%alloc 3) 9)))))
-(define (ONE-WAY) (-> () data)
+(define (ONE-WAY) (-> () Term)
   (quote (world typed
            (let
              ((f
@@ -431,7 +431,7 @@
     (fn (f)
       (let ((name (%sys-text (helper-name f)))) (if (%eq? (%find name "kq." 0) 0) (not (%eq? name "kq.main")) #f)))
     (all-kids unit)))
-(define (helpers-same fs seen) (-> ((seq data) (seq data)) (or bool sym))
+(define (helpers-same fs seen) (-> ((seq Term) (seq Term)) (or bool sym))
   (if (%null? fs)
     (if (< (len seen) 5) (cat (list "only " (itos (len seen)) " helpers were printed")) #t)
     (let ((was (keep (fn (s) (%eq? (helper-name s) (helper-name (%car fs)))) seen)))

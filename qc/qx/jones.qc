@@ -6,7 +6,7 @@
          (open (keep (fn (f) (not (pair? (tab-get told (kid f 0))))) fs)))
     (app (map (fn (w) (%cons (quote fills) w)) (writers-closed open (concat-map told-writer open)))
       (app (told-types (kid in 1) fs) said))))
-(define (told-names said) (-> ((seq data)) (Tab sym int))
+(define (told-names said) (-> ((seq Term)) (Tab sym int))
   (let ((t (tab-new (%mul 2 (len said)))))
     (begin (each (fn (r) (case (kid r 0) ((fills changes) (tab-set t (text-or-empty (kid r 1)) 1)) (else 0))) said) t)))
 (define (told-types groups fs)
@@ -77,7 +77,7 @@
          (or (%eq? t (quote data)) (and (head-is? u (quote or)) (mem? (quote atom) (all-kids (kids-from u 1))))))
        (quote sym))
       (else t))))
-(define (UNTOLD) (-> () data) (%symcat "_" ""))
+(define (UNTOLD) (-> () Term) (%symcat "_" ""))
 (define (told-type p)
   (if (if (sym? p) (case (%symbyte p 0) ((38 58) #t) (else #f)) #f)
     (let ((k (%find p (quote %) 1))) (if (%lt 1 k) (%slice p 1 k) (UNTOLD)))
@@ -105,7 +105,7 @@
 (define (writer f ps) (if (%null? ps) (quote ()) (list1 (%cons (kid f 0) ps))))
 ;; Each (function, parameter) has one node. A write flows from a formal
 ;; back to every caller parameter passed in that position.
-(data (WriteSlots bare) (WriteSlots (entries (Tab Term (seq (pair data int))))))
+(data (WriteSlots bare) (WriteSlots (entries (Tab Term (seq (pair Term int))))))
 (define (formal-params f) (all-kids (kid (kid f 1) 1)))
 (define (write-slots! slots f start)
   (fills slots)
@@ -132,7 +132,7 @@
         0)
       (each (fn (x) (write-calls defs back caller x)) (all-kids t)))
     0))
-(define (writers-closed fs ws) (-> ((seq data) (seq data)) (seq data))
+(define (writers-closed fs ws) (-> ((seq Term) (seq Term)) (seq Term))
   (if (%null? ws)
     ws
     (let* ((slots (tab-new (len fs)))
