@@ -29,7 +29,8 @@
              (goal (if module? (quote module) as))
              (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
         (cond
-          ((not (failed-tree? tree)) (js-started ready policy parse engine tree file goal))
+          ((not (failed-tree? tree))
+           (begin (world-spoke! (run-world ready) #f) (js-started ready policy parse engine tree file goal)))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else
             (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file
@@ -52,7 +53,7 @@
         (if (starts? "." from) (list (path-joined path from)) (quote ()))))
     items))
 (define (says-node? src) (-> (sym) truth)
-  (any? (fn (w) (%le 0 (%find src w 0))) (quote ("require(" "module.exports" "import(" "process.exit" "process.on"))))
+  (any? (fn (w) (%le 0 (%find src w 0))) (quote ("import(" "process.exit" "process.on"))))
 (define (node-told?) (-> () truth) (row-tells? (text-or-empty (%sys-read "/proc/self/environ")) 0))
 (define (row-tells? all at) (-> (sym int) truth)
   (if (%lt at (%byte-len all))

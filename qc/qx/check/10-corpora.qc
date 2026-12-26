@@ -1,6 +1,6 @@
 (define AWFY-DIR (quote target/awfy/))
 (define (bundled!) (-> () int)
-  (let ((r (ran-one (quote ("bench/awfy/bundle")) 60000)))
+  (let ((r (ran-one (quote ("bench/awfy/bundle")) (HANG-MS))))
     (if (= (status-of r) 0)
       0
       (begin (%sys-out 2 (cat (list (quote "bench/awfy/bundle failed: ") (err-of r)))) (%exit 1)))))
