@@ -412,7 +412,9 @@
             (if all
               (gc-release base fr (gc-line base)
                 (if (if (%lt floor MIN-BUDGET) (%le (gc-st S-GCS) 16) #f)
-                  (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144))
+                  (if (%lt own 524288)
+                    (gc-smaller sb BLOCK-BYTES)
+                    (if (%lt own 1048576) (gc-smaller sb 131072) (gc-smaller sb 262144)))
                   sb)
                 base)
               0))
@@ -1032,7 +1034,9 @@
           (h (%poke e2 (%or K-BLOCK (%shl (%shr size 3) HDR-SIZE-SHIFT))))
           (i (pack-copy pairs (%add e2 8) size))
           (mv (if (%lt 0 size) (gc-set-at S-MOVED e2) (gc-set S-MOVED 0)))
-          (end (gc-up (%add (%add e2 8) size) BLOCK-BYTES))
+          (last (%add (%add e2 8) size))
+          (end (gc-up last BLOCK-BYTES))
+          (t (pack-tail last end))
           (y (gc-zero end fr))
           (z (gc-zero (gc-st S-LINES) (gc-line fr))))
       (let ((s1 (gc-set-at S-CURSOR end))
@@ -1041,6 +1045,7 @@
             (s4 (gc-set S-BIG end))
             (s5 (gc-set S-FRONTIER end)))
         (gc-set-at S-LOG (%add m 8))))))
+(pack-tail (fn (p end) (if (%lt p end) (let ((x (gc-raw p 0))) (pack-tail (%add p 8) end)) 0)))
 (pack-copy (fn (p q n) (if (%lt 0 n) (let ((x (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
 (pack-one
   (fn (a to d)
@@ -1256,7 +1261,11 @@
           (from (gc-st S-FRONTIER))
           (wide (if (%lt LARGE-FROM bytes) (%madvise from (%sub (gc-st S-HEAP-HI) from) ADVISE-LARGE) 0)))
       (gc-set S-BUDGET bytes))))
-(heap-small! (fn () (if (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) (heap-budget! (%mul 8 BLOCK-BYTES)) 0)))
+(heap-small!
+  (fn ()
+    (if (if (%eq (gc-st S-QUIET) 0) (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) #f)
+      (heap-budget! (%mul 8 BLOCK-BYTES))
+      0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until
 ;; the step is over.

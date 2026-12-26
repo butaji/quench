@@ -89,7 +89,7 @@
 (define (load-job lang) (-> (sym) (seq sym))
   (let ((img (cat (list (tmp (%symcat "wrong-step-" lang)) ".img")))
         (runtime (require-image "r" (%symcat "image x." lang))))
-    (list "sh" "-c"
+    (scratch-job img
       (cat
         (list runtime (require-image "p" (%symcat "p1-image " (SUM-IN lang))) (quench-on "\"$r\"" "\"$p\"")
           " >/dev/null || exit 2; cp \"$p\" " img
@@ -98,7 +98,7 @@
           img " bs=1 seek=56 conv=notrunc 2>/dev/null || exit 2; " (quench-on "\"$r\"" img))))))
 (define (foreign-job name lang other) (-> (sym sym sym) (seq sym))
   (let ((img (cat (list (tmp name) ".img"))))
-    (list "sh" "-c"
+    (scratch-job img
       (cat
         (list (require-image "r" (%symcat "image x." lang)) (require-image "u" (%symcat "units x." other))
           "cat \"$r\" \"$u\" > " img " || exit 2; " (quench-on img (%symcat "qc/qx/check/hot/step." lang)))))))
@@ -179,7 +179,7 @@
         ((%null? bad) #t)
         (else (cat bad))))))
 (define (checked-state file) (-> (sym) StepStatus)
-  (let ((r (run-one (list (qx) (quote show) (quote jones-detail) file))))
+  (let* ((r (run-one (list (qx) (quote show) (quote jones-detail) file))) (_ (remove-file file)))
     (detail-state (if (ran? r) (read-data (paren (list (out-of r)))) (quote ())))))
 (define (detail-state forms) (-> (data) StepStatus)
   (let* ((row (kid forms 0)) (places (kid row 1)) (report (report-in (list (kid row 0)))))
@@ -244,11 +244,10 @@
     (if (verified-step? checked) (reproduces "pure-self" cogen (early-ann ann) cogen) checked)))
 (define (steps-of r rows ann out cogen) (-> (Runtime sym sym (seq sym) CheckedOutput) (seq Law))
   (let* ((n (runtime-name r))
-         (got (fn (what i) (made (%symcat what n) (text-nth out i))))
-         (first (got "pure-p1-" 0))
+         (first (text-nth out 0))
          (p1 (projection-state nodes-in (fn () rows) first))
          (evidence (if (verified-step? p1) (p1-evidence r first) (OpenStep "missing pure P1")))
-         (compiler (if (linked-runtime? r) (facts-text (text-nth out 1)) (got "pure-p2-" 1)))
+         (compiler (if (linked-runtime? r) (facts-text (text-nth out 1)) (text-nth out 1)))
          (checked (compiler-state (%symcat "pure-compiler-" n) ann compiler))
          (p2
            (reproduced-by (%symcat "pure-compiled-" n) (verified-output compiler checked) rows
@@ -560,7 +559,7 @@
   (let ((outs (projection-jobs (map (fn (c) (spec-job maker (name-in c) how (text-or-empty (kid c 1)) inputs)) rows))))
     (map
       (fn (p)
-        (let* ((c (%car p)) (n (name-in c)) (out (made n (%cdr p))))
+        (let* ((c (%car p)) (n (name-in c)) (out (%cdr p)))
           (Law n (if (same-data? (read-data (cat (list "(" out ")"))) (list (kid c 2))) #t (shorten out)))))
       (zip rows outs))))
 (define (binding-laws maker) (-> (sym) (seq Law))
@@ -859,7 +858,7 @@
                (label (%symcat "spec-" n))
                (expected (%sys-show (list (quote refused) (kid (%car p) 2)))))
           (list (Law (%symcat "mix-" n) (same-or "input rejection " (text-nth (%cdr p) 0) expected))
-            (Law label (same-or "input rejection " (made label (text-nth (%cdr p) 1)) expected)))))
+            (Law label (same-or "input rejection " (text-nth (%cdr p) 1) expected)))))
       (zip (all-kids cases) outs))))
 (define (pair-origin-laws maker) (-> (sym) (seq Law))
   (let* ((ann (fn (t) (cat (list "(" t " (-1 () (k 0) () () 0 0 0 0) ((1 src 1)) 0 () () ())"))))
@@ -876,7 +875,7 @@
                bad)))
          (answer (quote (residual (quote (1 2)) ())))
          (field (ann "(sop %car ((sop %cdr ((v 1)))))")))
-    (app (map (fn (p) (let ((n (name-in (%car p)))) (refused-syntax n (made n (%cdr p))))) (zip bad outs))
+    (app (map (fn (p) (refused-syntax (name-in (%car p)) (%cdr p))) (zip bad outs))
       (app
         (projection-examples maker
           (list (list "data-head" (ann "(sop %car ((sop %cons ((k (1 2)) (v 1)))))") answer)
@@ -897,8 +896,8 @@
            (projection-jobs
              (list (spec-job maker "dead-escape" "spec-given" ann "((src (alive x) syntax))")
                (spec-job maker "live-escape" "spec-given" ann "((src (dead x) syntax))"))))
-         (good (made "dead-escape" (text-nth outs 0)))
-         (bad (made "live-escape" (text-nth outs 1))))
+         (good (text-nth outs 0))
+         (bad (text-nth outs 1)))
     (list
       (Law (quote eliminated-escape)
         (if (if (residual-output? good #t) (same-data? (read-data good) (quote (residual 42 ()))) #f)
@@ -1105,7 +1104,7 @@
              (%cons (spec-job maker "pure-p3" "spec" spec-ann (early-ann spec-ann))
                (app (map probe-job probes) (concat jobs)))))
          (ran (map outcome results))
-         (cogen (made "pure-p3" (text-nth ran 0)))
+         (cogen (text-nth ran 0))
          (p3 (verified-output cogen (self-applied cogen spec-ann)))
          (steps (in-groups (drop ran (+ 1 keys)) (+ 2 (len (WRONGS))))))
     (if (not (= (len ran) (+ (+ 1 keys) (* (len rs) (+ 2 (len (WRONGS)))))))

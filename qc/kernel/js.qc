@@ -6,7 +6,12 @@
 (define (entry-put-code e v run) (-> (Entry JSValue JSFn) JSValue) (changes e) (begin (%store e 5 run) (%store e 1 v)))
 (define (entry-put-pair e p) (-> (Entry (or Getset nil)) (or Getset nil)) (changes e) (%store e 4 p))
 (define (shape-at s k) (-> (Shape JSKey) Shape)
-  (if (int? k) ROOT (if (%lt (%load s 0) SH-WIDE) (shape-walk s k (%hash k)) (shape-wide s k (%hash k)))))
+  (cond
+    ((int? k) ROOT)
+    ((%lt (%load s 0) SH-WIDE) (if (pair? k) (shape-marked s k) (shape-walk s k (%hash k))))
+    (else (shape-wide s k (%hash k)))))
+(define (shape-marked s k) (-> (Shape JSKey) Shape)
+  (let ((p (%load s 4))) (if (%eq (%addr p) (%addr s)) s (if (same? (%load s 1) k) s (shape-marked p k)))))
 (define (shape-at-hashed s k h) (-> (Shape JSKey int) Shape)
   (if (%lt (%load s 0) SH-WIDE) (shape-walk s k h) (shape-wide s k h)))
 (define (shape-holds? s k h) (-> (Shape JSKey int) truth)

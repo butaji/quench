@@ -1,4 +1,5 @@
 (define TRAP 5)
+(define FAULT 11)
 (define TRAP-BYTE 204)
 (define TRAP-INSN 3558866944)
 (define TRAP-FLAGS 1275068420)
@@ -149,13 +150,118 @@
           ((%lt child 0) (quit "cannot fork"))
           ((%eq child 0) (go))
           (else (begin (waited-for child KILLED-BY) (met-told out code n at end aims))))))))
+(define NOTE-CODE
+  (quote (273058636 1287752013 66192683 994836480 258821 1299608320 3242836617 3511225578 352537826 1008 1220577612
+           1208215745 64621963 256376832 108134827 46612838 1097203712 2169045759 4293918945 2168547071 1929635898
+           93014041 964 3305999688 1275068419 1220611209 61998591 2323709952 176 256 3201272140 4096 954 702464 84869120
+           9158595 3887595520 251658240 2149519109 0 11575937 4278124544 2336817151 225029 3229960192 4282918260
+           92883144 864 1628278088 1207959555 3200334987 4096 179884593 251658240 3285183237 4202255 4024 1711607552
+           8658703 0 152906572 1275068419 50994491 1366491136 1381390160 1222150476 1208215745 50216331 256376832
+           2169046955 4293918947 898320639 740 1222519116 65153 91619329 16777406 3750317056 3242001224 3120562178 3
+           2744 84889856 1600019033 1718010712 2216628014 0 2035456 2425393296 2425393296 2425393296 2425393296
+           2425393296 2425393296 234390416 4286777973 2200990731 729023999 3908798793 4294967136 3908274505 4294967128
+           3906177353 4294967120 3906177357 4294967112 3905128781 4294967104 834864399 2425406400)))
+(define NOTE-TRAP 160)
+(define NOTE-BACK 224)
+(define NOTE-SYS 352)
+(define NOTE-DATA 1024)
+(define SYS-MOVES 25)
+(define SYS-ENDS 12780815)
+(define NOTES-BEFORE 134217728)
+(define (sys-end-in p end) (-> (int int) int)
+  (cond
+    ((%le end p) (quit "the image has no call of the system"))
+    ((%eq (%and (%word p) 16777215) SYS-ENDS) p)
+    (else (sys-end-in (%add p 1) end))))
+(define (code-opened! code n) (-> (int int) int)
+  (let ((copy (blank-at n)))
+    (begin
+      (words-same! code (%add code n) copy)
+      (os-map-file code (paged n) ALL-RIGHTS SHARED-HERE -1 0)
+      (words-same! copy (%add copy n) code))))
+(define (sig-to! sig page at) (-> (int int int) int)
+  (let ((act (%bytes-new 32)))
+    (begin
+      (%put64 act 0 (%add page at))
+      (%put64 act 8 TRAP-FLAGS)
+      (%put64 act 16 (%add page NOTE-BACK))
+      (%syscall SYS-SIGACTION sig (os-text act) 0 8 0))))
+(define (sys-noted! code n page) (-> (int int int) int)
+  (let* ((end (sys-end-in code (%add code n))) (from (%sub end SYS-MOVES)))
+    (begin
+      (bytes-same! from end (%add page NOTE-SYS))
+      (%write 1 from 233)
+      (%write 4 (%add from 1) (%and (%sub (%add page NOTE-SYS) (%add from 5)) OS-LOW)))))
+(define (words-noted! code n lo size bits) (-> (int int int int int) int)
+  (let* ((page (os-map (%sub code (%mul 16 PAGES)) PAGES 3)) (data (%add page NOTE-DATA)))
+    (begin
+      (words-to! page NOTE-CODE)
+      (%write 8 data lo)
+      (%write 8 (%add data 8) size)
+      (%write 8 (%add data 16) bits)
+      (%write 8 (%add data 24) (blank-at (%shr size 11)))
+      (os-guard page PAGES ALL-RIGHTS)
+      (code-opened! code n)
+      (sys-noted! code n page)
+      (sig-to! FAULT page 0)
+      (sig-to! TRAP page NOTE-TRAP)
+      (os-guard lo size 0))))
+(define (used-size from) (-> (sym) int) (%shl (%shr (%add (%get64 from HEAD-HEAP) 511) 9) 3))
+(define (used-in out from go) (-> (sym sym (-> () never)) never)
+  (let* ((lo (%add (%get64 from HEAD-STATICS-AT) (%mul 2 PART-GAP)))
+         (size (%get64 from HEAD-HEAP))
+         (len (used-size from))
+         (bits (os-map-file (%sub (%get64 from HEAD-CODE-AT) NOTES-BEFORE) (paged (%add len 64)) 3 SHARED-HERE -1 0))
+         (child (fork-now)))
+    (cond
+      ((%lt child 0) (quit "cannot fork"))
+      ((%eq child 0)
+       (begin (words-noted! (%get64 from HEAD-CODE-AT) (%get64 from HEAD-CODE) lo (paged size) bits) (go)))
+      (else
+        (begin
+          (waited-for child KILLED-BY)
+          (let ((fd (os-file out TO-WRITE))) (begin (write-at fd bits len 0) (%exit 0))))))))
+(define MERGED "merged")
+(define (least-put! at len k n w) (-> (int int int int int) int)
+  (if (%eq k 0)
+    0
+    (let ((here (%add at (%mul (%sub n k) len))))
+      (begin
+        (%write 4 here
+          (%or (%read 4 here) (if (%eq k 1) w (%and w (%read 4 (%add at (%mul (%sub n (%sub k 1)) len)))))))
+        (least-put! at len (%sub k 1) n w)))))
+(define (run-merged! p end at len n) (-> (int int int int int) int)
+  (if (%lt p end)
+    (let ((w (%read 4 p)))
+      (begin (if (%eq w 0) 0 (least-put! at len n n w)) (run-merged! (%add p 4) end (%add at 4) len n)))
+    0))
+(define (runs-merged! runs at len n) (-> ((seq sym) int int int) int)
+  (if (%null? runs)
+    0
+    (let ((from (os-text (whole-file (%car runs)))))
+      (begin (run-merged! from (%add from len) at len n) (runs-merged! (%cdr runs) at len n)))))
+(define (last-again! at len n) (-> (int int int) int)
+  (if (%lt n PACK-TIERS)
+    (begin
+      (words-same! (%add at (%mul (%sub n 1) len)) (%add at (%mul n len)) (%add at (%mul n len)))
+      (last-again! at len (%add n 1)))
+    0))
+(define (runs-merged out runs) (-> (sym (seq sym)) never)
+  (let* ((size (%byte-len (whole-file (word-at runs 0))))
+         (n (len runs))
+         (at (blank-at (%mul PACK-TIERS size)))
+         (fd (os-file out TO-WRITE)))
+    (begin (runs-merged! runs at size n) (last-again! at size n) (write-at fd at (%mul PACK-TIERS size) 0) (%exit 0))))
+(define HEAP-ONLY "heap")
 (define (seen-asked args) (-> ((seq sym)) int)
-  (let* ((run (word-at args 0)) (own (whole-file (word-at args 1))) (out (word-at args 2)) (fd (os-file run TO-READ)))
+  (let* ((run (word-at args 0)) (own (word-at args 1)) (out (word-at args 2)) (fd (os-file run TO-READ)))
     (if (%lt fd 0)
       (quit (%symcat run (%symcat ": " (os-error fd))))
       (let ((from (part fd 0 88)))
-        (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) (rest-of (rest-of args))
-          (fn (w apply) (seen-in out from own (fn () (said w apply)))))))))
+        (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) (rest-of (rest-of args)) nothing-first
+          (fn (w apply)
+            (let ((go (fn () (said w apply))))
+              (if (%eq? own HEAP-ONLY) (used-in out from go) (seen-in out from (whole-file own) go)))))))))
 (define RUNS-END "--")
 (define ANY-END 65535)
 (define (one-run args) (-> ((seq sym)) (seq sym))
