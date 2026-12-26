@@ -157,7 +157,7 @@
       (zip ns rs))))
 (define (SHARED) (-> () (seq sym))
   (app (FILES (quote agree))
-    (list "qc/kernel/hot.qc" "qc/kernel/qs.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
+    (list "qc/kernel/hot.qc" "qc/kernel/print.qc" "qc/qx/program.qc" "qc/qx/linked.qc" "qc/qx/link.qc")))
 (define (names-a-runtime? t n) (-> (data sym) bool)
   (cond
     ((pair? t) (any? (fn (e) (names-a-runtime? e n)) (all-kids t)))

@@ -170,7 +170,7 @@
             (list
               (changed-job "echo '(define (unbound-law-probe n) (each-int-gone n))' >> $T/qc/kernel/grow.qc"
                 "show alone mix")
-              (changed-job "sed -i 's/(hm-or stands x NO-ROW)/NO-ROW/' $T/qc/kernel/qs-unit.qc" "show alone printer")
+              (changed-job "sed -i 's/(hm-or stands x NO-ROW)/NO-ROW/' $T/qc/kernel/print-unit.qc" "show alone printer")
               (changed-job "sed -i 's/(all-kids (kid facts 2))/(quote ())/' $T/qc/qx/c-print.qc"
                 "show c qc/qx/check/jones/02-fib.qc"))
             (HANG-MS))))

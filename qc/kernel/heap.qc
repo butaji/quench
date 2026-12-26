@@ -506,7 +506,7 @@
           (gc-old-marks (%add p 16) end lo e)))
       0)))
 ;; The stack is its own list of roots: behind each call that may collect lies the map of the caller's frame, as an
-;; instruction that does nothing (qs-held.qc).
+;; instruction that does nothing (print-held.qc).
 ;; SP is where a frame lies, and the word below it is where its call goes on. S is the segment it lies in, or 0. A frame
 ;; without a map is a fault of the printer.
 (MAP-CODE 169)

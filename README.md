@@ -63,14 +63,14 @@ It is a test of a sample, not a proof. Arrays, tables, objects and strings that 
 
 ## Two programs
 
-- **`qx`** is the developer tool: QC goes through `mix` and QS, our own machine code printer, to the `quench` binary. No Cargo and no tests in that path.
+- **`qx`** is the developer tool: QC goes through `mix` and the printer, which writes the machine code, to the `quench` binary. No Cargo and no tests in that path.
 - **`quench`** is the runtime that QX packages. It has two modes: the default and `--no-jit`. JavaScript and TypeScript run with Node's API and npm packages in both. Release builds currently fail because the linked compiler retains its interpreter annotation. Use `qx build-dev` for local testing.
 
 ## Rules
 
 - **Less is more.** Of two designs that do one job, the one with fewer concepts and lines wins.
-- **Rust is small.** It holds the seed, the VM core and QS, the machine code printer. QC never generates Rust.
-- **Shared, not copied.** One `mix`, one analysis engine, one machine code printer (QS), one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
+- **Rust is small.** It holds the seed and the VM core. QC never generates Rust.
+- **Shared, not copied.** One `mix`, one analysis engine, one machine code printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
 - **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
 - **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.qc).
@@ -122,7 +122,7 @@ target/quench-dev app.wasm sum 1 2               # an exported function and its 
 target/quench-dev --dir=data::/ --env=LANG app.wasm in.txt   # a WASI program (it exports _start): its folders, variables and arguments
 target/quench-dev aot app.lua app                 # one standalone binary; needs only quench, not this repository
 target/quench-dev aot app.ts app                  # .js, .mjs, .ts, .mts; the modules it imports are linked into the one program
-target/quench-dev aot app.js app                  # the specializer on the closed program, then the same QS printer; a program that asks for more of Node than fs, http and env gets the whole Node API
+target/quench-dev aot app.js app                  # the specializer on the closed program, then the same printer; a program that asks for more of Node than fs, http and env gets the whole Node API
 target/quench-dev --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
@@ -163,7 +163,7 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 | [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the core every language shares (`lang.qc`, `frame.qc`, `bytes.qc`), JS and Lua objects (`objects.qc`), the languages, grammars in `syntax/` |
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
 | [`node/`](node) | What Node's C++ gives to its JavaScript, in plain JS over one system call: files, sockets, processes, parsers, codecs, hashes. `facts.mjs` reads every number, name and option from Node's sources and the system's headers |
-| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), QS (machine code) |
+| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls) |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
 | [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy` from the are-we-fast-yet submodule and `scale.patch`), primitives, the JetStream harness, TypeScript against its erased JS |
 | [`docs/`](docs) | quench.run, served from `docs/` on `v2-merged`. Each branch edits its own |
