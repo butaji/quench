@@ -3,9 +3,7 @@
   (itos
     (hashes
       (app (PRINTER-FILES)
-        (app (START-FILES)
-          (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc")
-            (in-root "qc/kernel/elf.qc"))))
+        (app (START-FILES) (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc"))))
       7)))
 (define (LOWERER) (%seg-ask))
 (define (by-key) (-> () str)

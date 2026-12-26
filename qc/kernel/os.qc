@@ -180,7 +180,6 @@
   (fn ()
     (let ((b (os.bytes-new 16)) (r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0)))
       (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))
-(os.sys-lib (fn (f name) f))
 (os.sys-env
   (fn (x)
     (let ((all (os.sys-read (quote "/proc/self/environ"))))
