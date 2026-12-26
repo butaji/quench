@@ -55,3 +55,29 @@ console.error(new Error('to err').message, { a: 1 }); console.warn([1]); console
 const { existsSync, readFileSync } = require('fs'); console.log(existsSync('.'), existsSync('js-homes.txt'), existsSync('no such file')); console.log(readFileSync('js-homes.txt', 'utf8').length > 9)
 console.log(require('fs').readFileSync('js-homes.txt', 'latin1').length > 9, require('fs').readFileSync('js-homes.txt', 'utf8').length > 9)
 const http = require('http'); const s = http.createServer(() => {}); s.listen(0, () => { try { s.listen(0) } catch (e) { console.log(e.name, e.code, e.message) } s.close() })
+console.group("x");console.log(1);console.groupEnd();
+console.group("a");console.log("l1\nl2");console.group();console.log({a:1,b:[1,2]});console.groupEnd();console.log("back");console.groupEnd();console.log("top");
+console.groupCollapsed("c");console.log(2);console.group("d");console.error("err in group");console.warn("warn in group");console.groupEnd();console.groupEnd();
+console.table([{a:1},{a:2}]);
+console.table([[1,2],[3,4,5]]);
+console.table([1,"two",{x:3}]);
+console.table({r1:{a:1,b:"x"},r2:{b:2}});
+console.table([{a:1,b:2,c:3}],["a","c"]);
+console.table(new Map([["k1",1],["k2",{z:1}]]));
+console.table(new Set([1,"s",[2]]));
+console.table("not an object");
+console.table([]);
+console.dir({a:{b:{c:{d:1}}}},{depth:0});
+console.dir({a:{b:{c:{d:1}}}});
+console.dir("str");
+console.group("g");console.count("in");console.table([{q:1}]);console.groupEnd();
+console.assert(false,"boom %s",3);console.assert(true,"no");
+console.log("%s is %d","n",42,{o:1});
+console.info("info");console.debug("debug");
+console.group("A");console.table([{k:"v"}]);console.dir([1,2]);console.groupEnd();
+console.table([{a:[1,2,3,4,5]}]);
+console.table([{a:{x:1,y:{z:2}}}]);
+console.count("a");console.count("a");console.count("b");console.countReset("a");console.count("a");console.log("done");
+console.table([{"long key":"a long value here",b:"x"}]);
+console.groupEnd();console.log("unmatched group end ok");
+console.group();console.group();console.log("deep");console.groupEnd();console.groupEnd();console.log("out");

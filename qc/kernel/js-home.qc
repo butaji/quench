@@ -190,7 +190,13 @@
            (Sure (nm-fill vars (nm-names own (quote ()))) (outer fns)
              (fold (fn (r b) (match r ((HomeRow n h _) (if (%eq? h (quote value)) b (nm-add b n))))) (outer bad) rows)
              makes json-bad flats)))))))
-(define (console-key? k) (-> (sym) truth) (case k ((log info debug error warn assert) #t) (else #f)))
+(define (console-key? k) (-> (sym) truth)
+  (case k
+    ((log info debug error warn assert dir table group groupCollapsed groupEnd count countReset time timeEnd timeLog
+       trace)
+     #t)
+    (else #f)))
+(define (dumps? k) (-> (sym) truth) (case k ((dir table) #t) (else #f)))
 (define (asks-node? t s) (-> (Tree Sure) truth) (%lt 0 (asks-in t s (quote ()) 0)))
 (define (asks-in-more t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
   (case (node-tag t)
@@ -408,7 +414,10 @@
       ((Prop) (if (%eq? (word-said (kid t 1)) (quote cause)) #t (any-part? (fn (e) (shows-in? e s)) t)))
       ((Call)
        (if (%eq? (named-by (kid (kid t 1) 1)) (quote console))
-         (if (logs-plain? (if (%eq? (home-key (kid t 1)) (quote assert)) (parts-after (kid t 2) 1) (kid t 2)) s)
+         (if
+           (if (dumps? (home-key (kid t 1)))
+             #f
+             (logs-plain? (if (%eq? (home-key (kid t 1)) (quote assert)) (parts-after (kid t 2) 1) (kid t 2)) s))
            (any-part? (fn (e) (shows-in? e s)) (kid t 2))
            #t)
          (any-part? (fn (e) (shows-in? e s)) t)))
