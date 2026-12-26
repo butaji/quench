@@ -63,12 +63,18 @@
       (if (%lt top (caddr wide)) (sn-atomed (list (%car wide) (cadr wide) top) (sn-atoms wide)) wide))
     wide))
 (define (sn-leapt marks was now) (-> ((seq int) int int) int)
-  (if (if (%lt now (%add was was)) (mem? was marks) #f) (%add was was) now))
+  (if
+    (if (%lt now (%add was was))
+      (if (mem? was marks) (if (if (%eq now (%add was 1)) (mem? now marks) #f) (mem? (%sub was 1) marks) #t) #f)
+      #f)
+    (%add was was)
+    now))
 (define (sn-landing marks from best) (-> ((seq int) int int) int)
   (fold (fn (c top) (if (%le from c) (min-int c top) top)) best marks))
+(define (sn-lands-body st ps t marks m) (-> (snlook names rterm (seq int) namemarks) namemarks)
+  (sn-lands-under st t (if (%null? marks) m (sn-land-names t marks (sn-land-all ps marks m)))))
 (define (sn-lands-in st ps t m) (-> (snlook names rterm namemarks) namemarks)
-  (let ((marks (sn-marks st t (quote ()))))
-    (sn-lands-under st t (if (%null? marks) m (sn-land-names t marks (sn-land-all ps marks m))))))
+  (sn-lands-body st ps t (sn-marks st t (quote ())) m))
 (define (sn-land-all xs marks m) (-> (names (seq int) namemarks) namemarks)
   (fold (fn (x m) (names-put m x marks)) m xs))
 (define (sn-land-names t marks m) (-> (rterm (seq int) namemarks) namemarks)
@@ -78,10 +84,54 @@
     (else
       (fold-term (fn (x m) (sn-land-names x marks m))
         (if (%eq? (%car t) (quote let)) (sn-land-all (heads (cadr t)) marks m) m) t))))
+(define (sn-fn-count bs n) (-> (rbinds int) int)
+  (if (%null? bs) n (sn-fn-count (%cdr bs) (if (fn-term? (cadr (%car bs))) (%add n 1) n))))
+(define (sn-merge-marks xs acc) (-> ((seq int) (seq int)) (seq int))
+  (fold (fn (v a) (if (if (mem? v a) #t (%lt SN-MARKS (len a))) a (%cons v a))) acc xs))
+(define (sn-direct-calls fns t got) (-> (rdfns rterm names) names)
+  (cond
+    ((sym? t) (if (if (pair? (names-get fns t)) (not (mem? t got)) #f) (%cons t got) got))
+    ((not (pair? t)) got)
+    ((case (%car t) ((quote fn) #t) (else #f)) got)
+    (else (fold-term (fn (x acc) (sn-direct-calls fns x acc)) got t))))
+(define (sn-mutual-marks f body marked own) (-> (sym rterm rdfns namemarks) (seq int))
+  (fold
+    (fn (g acc)
+      (let ((e (names-get marked g)))
+        (if (if (pair? e) (says-name? f (caddr (%cdr e))) #f) (sn-merge-marks (names-or own g (quote ())) acc) acc)))
+    (quote ()) (sn-direct-calls marked body (quote ()))))
+(define (sn-lands-let st bs body m) (-> (snlook rbinds rterm namemarks) namemarks)
+  (if (%lt (sn-fn-count bs 0) 2)
+    (sn-lands-under st body (fold (fn (b acc) (sn-lands-under st (cadr b) acc)) m bs))
+    (let* ((own
+             (fold
+               (fn (b acc)
+                 (let ((v (cadr b))) (if (fn-term? v) (names-put acc (%car b) (sn-marks st (caddr v) (quote ()))) acc)))
+               (quote ()) bs))
+           (marked
+             (fold
+               (fn (b acc)
+                 (let ((v (cadr b)))
+                   (if (if (fn-term? v) (pair? (names-or own (%car b) (quote ()))) #f) (names-put acc (%car b) v) acc)))
+               (quote ()) bs)))
+      (sn-lands-under st body
+        (fold
+          (fn (b acc)
+            (let ((v (cadr b)))
+              (if (fn-term? v)
+                (let* ((mine (names-or own (%car b) (quote ())))
+                       (ms
+                         (if (pair? mine)
+                           mine
+                           (if (%null? marked) mine (sn-mutual-marks (%car b) (caddr v) marked own)))))
+                  (sn-lands-body st (cadr v) (caddr v) ms acc))
+                (sn-lands-under st v acc))))
+          m bs)))))
 (define (sn-lands-under st t m) (-> (snlook rterm namemarks) namemarks)
   (cond
     ((not (pair? t)) m)
     ((%eq? (%car t) (quote quote)) m)
+    ((%eq? (%car t) (quote let)) (sn-lands-let st (cadr t) (caddr t) m))
     ((%eq? (%car t) (quote fn)) (sn-lands-in st (cadr t) (caddr t) m))
     (else (fold-term (fn (x m) (sn-lands-under st x m)) m t))))
 (define (sn-marks st t got) (-> (snlook rterm (seq int)) (seq int))

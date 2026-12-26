@@ -1,6 +1,6 @@
 (shape-node
   (fn (k slot fl n h)
-    (let ((s (%alloc 12)))
+    (let ((s (%alloc 13)))
       (let ((a (%store s 0 n))
             (b (%store s 1 k))
             (c (%store s 2 slot))
@@ -12,7 +12,8 @@
             (j (%store s 8 h))
             (l (%store s 9 (quote ())))
             (r (%store s 10 (quote ())))
-            (w (%store s SH-TWINS (quote ()))))
+            (w (%store s SH-TWINS (quote ())))
+            (x (%store s SH-META (quote ()))))
         s))))
 (shape-top (fn (n from) (shape-node 0 -1 from n (%hash 0))))
 (ROOT (shape-top 0 0))

@@ -168,6 +168,8 @@
 (define (ends? s x) (let ((n (%byte-len s)) (m (%byte-len x))) (if (%lt m n) #f (same-from? s x 0 (%sub m n) n))))
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (bool c) (if c #t #f))
+(define (bool-val? v) (if (%eq? v #t) #t (%eq? v #f)))
+(define (count-in x xs n) (if (pair? xs) (count-in x (%cdr xs) (if (%eq? x (%car xs)) (%add n 1) n)) n))
 (define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
 (define (digits-int s i acc) (-> (sym int int) int)
   (let ((c (%symbyte s i)))

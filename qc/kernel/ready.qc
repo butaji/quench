@@ -1,5 +1,4 @@
 (data Part (Part (at int) (size int)))
-(define (place-of base i) (-> (int int) int) (%and (%word (%add base (%shl i 3))) 281474976710655))
 (define (write-at fd at n off) (-> (int int int int) int)
   (if (%eq n 0)
     0
@@ -40,6 +39,39 @@
               (Part (place-of base S-LINES) lines))
             0)
           (%exit 0))))))
+(define (last-word at i) (-> (int int) int)
+  (cond ((%lt i 0) 0) ((%eq (%word (%add at i)) 0) (last-word at (%sub i 8))) (else (%add i 8))))
+(define (kept-alone out from at) (-> (sym sym int) never)
+  (let* ((code (%get64 from HEAD-CODE-AT))
+         (base (%get64 from HEAD-STATICS-AT))
+         (codes (%and (%word code) OS-LOW))
+         (lo (%add base (%mul 2 PART-GAP))))
+    (begin
+      (settled base)
+      (let* ((st (%sub (place-of base S-STATICS) base))
+             (heap (%sub (place-of base S-FRONTIER) lo))
+             (lines (%shr heap LINE-SHIFT))
+             (head (%bytes-new PAGES))
+             (used (last-word lo (%sub heap 8)))
+             (marked (last-word (place-of base S-LINES) (%sub lines 8)))
+             (f2 (%add PAGES (paged codes)))
+             (f3 (%add f2 (paged st)))
+             (f4 (%add f3 (paged used)))
+             (fd (os-file out TO-WRITE)))
+        (begin
+          (if (%lt fd 0) (quit (%symcat out (%symcat ": " (os-error fd)))) 0)
+          (elf-part! head 0 5 0 (%sub code PAGES) (%add PAGES codes) (%add PAGES codes))
+          (elf-part! head 1 6 f2 base st (paged st))
+          (elf-part! head 2 6 f3 lo used (%add heap BLOCK-BYTES))
+          (elf-part! head 3 6 f4 (place-of base S-LINES) marked (%add (paged lines) PAGES))
+          (elf-head! head 4 (%sub code PAGES) base (%add code (%and (%word (%add code 4)) OS-LOW)) at)
+          (write-at fd (os-text head) PAGES 0)
+          (write-at fd code codes PAGES)
+          (write-at fd base st f2)
+          (write-at fd lo used f3)
+          (write-at fd (place-of base S-LINES) marked f4)
+          (%syscall SYS-TRUNCATE fd (%add f4 marked) 0 0 0)
+          (%exit 0))))))
 (define (kept-again out from at) (-> (sym sym int) never)
   (if
     (%eq (paged (%sub (place-of (%get64 from HEAD-STATICS-AT) S-STATICS) (%get64 from HEAD-STATICS-AT)))
@@ -51,8 +83,12 @@
 (define (kept-ready) (-> () int)
   (begin
     (more-room)
-    (let ((args (rest-of (given-args)))) (if (first-is? args "as") (kept-as (rest-of args)) (kept-of args)))))
-(define (kept-as args) (-> ((seq sym)) int)
+    (let ((args (rest-of (given-args))))
+      (cond
+        ((first-is? args "as") (kept-as (rest-of args) kept-in))
+        ((first-is? args "alone") (kept-as (%cons "ready.img" (rest-of args)) kept-alone))
+        (else (kept-of args))))))
+(define (kept-as args keep) (-> ((seq sym) (-> (sym sym int) never)) int)
   (let* ((files (rest-of args)) (outs (rest-of files)))
     (cond
       ((%null? args) (quit READY-USAGE))
@@ -60,7 +96,7 @@
       ((%null? outs) (quit READY-USAGE))
       (else
         (kept-by (%car files) (%cons (%car args) (quote ())) (%cdr outs)
-          (fn (from w apply) (kept-in (%car outs) from (%addr w))))))))
+          (fn (from w apply) (keep (%car outs) from (%addr w))))))))
 (define (kept-of args) (-> ((seq sym)) int)
   (let ((rest (rest-of args)))
     (cond
@@ -74,7 +110,7 @@
           (fn (from w apply)
             (let ((v (value-of w apply)))
               (if (%eq? (%kind v) (quote fn)) (kept-again (%car rest) from (%addr v)) (told v)))))))))
-(define READY-USAGE "usage: ready [as WORD] IMAGE OUT [USED]")
+(define READY-USAGE "usage: ready [as WORD|alone] IMAGE OUT [USED]")
 (define (read-at fd at n off) (-> (int int int int) int)
   (if (%eq n 0)
     0

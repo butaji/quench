@@ -1293,7 +1293,7 @@
     0 (order-len f)))
 (define (unbox-floats! vs f) (-> (Vs Fn) int)
   (changes vs f)
-  (let ((init (ub-cands f)))
+  (let ((init (begin (walk! f) (preds! f) (ub-cands f))))
     (if (%null? init)
       0
       (let ((cands (begin (ub-scan! f init) (ub-fix init))))
