@@ -538,7 +538,8 @@
  (gives hole-base sym)
  (takes mode-base binding-mode sym)
  (gives mode-base sym)
- (type pending (pair sym (pair int (pair (seq sym) (pair (-> (names) rterm) (pair int (pair captures nil)))))))
+ (type pending
+   (pair sym (pair int (pair (seq sym) (pair (-> (names) rterm) (pair int (pair captures (pair (seq trow) nil))))))))
  (type blocks (block (rest (or (lits 0) (block (rest (or int val)))))))
  (type tallycell (block sym int (or (lits 0) tallycell)))
  (type tallies (block (rest (or (lits 0) tallycell))))
