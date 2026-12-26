@@ -82,6 +82,7 @@
 ;; item: no such write changes a record.
 (define (FIELD) (quote (trusted cells field)))
 (define (ITEM) (quote (trusted cells item)))
+(define (place-of of) (-> (sym) data) (case of ((field) (FIELD)) ((item) (ITEM)) (else (CELLS))))
 (define (BYTES) (quote (trusted bytes)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) GIVES-ANY))
 (define (sig-with mask n) (-> (int int) data)
@@ -460,10 +461,10 @@
 (define (load-of kind p off) (list (quote load) kind (TRUSTED) p off))
 (define (cell-load cx kind p off) (-> (PCx int (or sym int) int) (or sym int))
   (fills cx)
-  (cell-read cx kind (CELLS) p off))
-(define (cell-read cx kind of p off) (-> (PCx int data (or sym int) int) (or sym int))
+  (cell-read cx kind (quote cells) p off))
+(define (cell-read cx kind of p off) (-> (PCx int sym (or sym int) int) (or sym int))
   (fills cx)
-  (vl cx (list (quote load) kind of p off)))
+  (vl cx (list (quote load) kind (place-of of) p off)))
 (define (state-kind i) (-> (int) int)
   (cond
     ((%eq i (S-RESULT)) KIND-ANY)

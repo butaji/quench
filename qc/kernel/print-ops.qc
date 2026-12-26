@@ -101,9 +101,11 @@
   (fills cx)
   (match (block-slot cx b i proven)
     ((SlotAt a off n)
-     (let ((v (cell-read cx (num-at cx READS-KIND) (if (if proven (int? n) #f) (cells-of cx (FIELD)) (CELLS)) a off)))
+     (let ((v
+             (cell-read cx (num-at cx READS-KIND) (if (if proven (int? n) #f) (cells-of cx (quote field)) (quote cells))
+               a off)))
        (begin (fact! cx FETCHED v 1) v)))))
-(define (cells-of cx of) (-> (PCx data) data) (if (%eq (num-at cx KINDED) 1) of (CELLS)))
+(define (cells-of cx of) (-> (PCx sym) sym) (if (%eq (num-at cx KINDED) 1) of (quote cells)))
 (define (slot-store cx b i w proven)
   (fills cx)
   (let* ((apart (if (raw? cx w) (not (no-pointer? cx w)) #f))
@@ -120,7 +122,8 @@
                (emit! cx (list (quote store) (written-cells cx n) v a off))
                (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
            v))))))
-(define (written-cells cx n) (-> (PCx (or sym int)) data) (if (int? n) (CELLS) (cells-of cx (ITEM))))
+(define (written-cells cx n) (-> (PCx (or sym int)) data)
+  (place-of (if (int? n) (quote cells) (cells-of cx (quote item)))))
 ;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector.
 ;; Both ways write the same whole cell, and say so.
 (define (int-store cx o a off n i) (-> (PCx (or sym int) (or sym int) int (or sym int) (or sym int)) int)
