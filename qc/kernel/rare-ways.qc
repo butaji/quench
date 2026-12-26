@@ -192,4 +192,8 @@
 (define (rw-rare-tail? t)
   (if (says-name? (quote arith-rare) t)
     #t
-    (if (says-name? (quote float-slow) t) #t (if (says-name? (quote cmp-rare) t) #t (says-name? (quote lib-sqrt) t)))))
+    (if (says-name? (quote float-slow) t)
+      #t
+      (if (says-name? (quote cmp-rare) t)
+        #t
+        (if (says-name? (quote lib-sqrt) t) #t (says-name? (quote sqrt-slow) t))))))

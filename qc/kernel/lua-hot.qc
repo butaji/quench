@@ -135,7 +135,8 @@
                        (seen
                          (globals-seen in (mentioned f (quote ()))
                            (calls-seen in (env-reader (inner-scope sc) env) (called-names f (quote ()))
-                             (seen-of in (%load sites 0) (site-uses f (quote ())) f))))
+                             (mould-seen heat (%load sites 0) sc
+                               (seen-of in (%load sites 0) (site-uses f (quote ())) f)))))
                        (short (room-short? heat)))
                   (begin
                     (room-again! heat was)
@@ -562,6 +563,8 @@
     (let ((k (record-key (kid (%car fs) 1)))) (if (sym? k) (%cons k (field-names (%cdr fs))) (quote ())))
     (quote ())))
 (define (both-nums? n a b) (-> ((or int (seq Value)) Value Value) truth) (if (%eq? n 2) (if (num? a) (num? b) #f) #f))
+(define (sqrt-slow this n a b c) (-> ((seq Level) (or int (seq Value)) Value Value Value) Results)
+  (begin (quote apart) (lib-sqrt this n a b c)))
 (define (num-sqrt a) (-> ((or int float)) float) (if (flt? a) (%fsqrt a) (%fsqrt (%i2f a))))
 (define (setmetatable-routine seen) (-> ((seq SiteFact)) Routine)
   (if (%null? seen)
@@ -576,7 +579,7 @@
        (if (truthy? a)
          (case n ((1) a) ((2) (several (list2 a b))) (else (lib-assert this n a b c)))
          (lib-assert this n a b c))))
-    ((sqrt) (fn (env this n a b c) (if (num? a) (num-sqrt a) (lib-sqrt this n a b c))))
+    ((sqrt) (fn (env this n a b c) (if (num? a) (num-sqrt a) (sqrt-slow this n a b c))))
     ((sub) (fn (env this n a b c) (if (char-in? a b c) (one-char (tcode a (%sub b 1))) (lib-sub this n a b c))))
     ((byte)
      (fn (env this n a b c) (if (if (%eq? n 2) (char-in? a b b) #f) (tcode a (%sub b 1)) (lib-byte this n a b c))))
