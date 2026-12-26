@@ -30,9 +30,9 @@
       (cadr rest-of))))
 (define (const-back st rows n) (-> (sxb constkeys sym) data)
   (let ((c (const-of st n)) (r (names-get rows n)))
-    (cond ((pair? c) (%car c)) ((pair? r) (const-made-back st n (%cdr r) (const-said st rows (%cdr r)))) (else n))))
-(define (const-made-back st n key v) (-> (sxb sym rterm data) data)
-  (let* ((k (if (head-is? key (quote %symbytes)) v key)) (h (hkey-by k 0 31 1000000007)))
+    (cond ((pair? c) (%car c)) ((pair? r) (const-made-back st rows n (%cdr r))) (else n))))
+(define (const-made-back st rows n key) (-> (sxb constkeys sym rterm) data)
+  (let* ((v (const-said st rows key)) (k (if (head-is? key (quote %symbytes)) v key)) (h (hkey-by k 0 31 1000000007)))
     (begin
       (ask! st (list (quote const) n (%cons v key)))
       (ask! st (list (quote const-keys) (memo-put h k n (quote ()) (%load st R-CONST-KEYS))))
