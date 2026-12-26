@@ -203,7 +203,7 @@
       (if (%null? orig) (shape-loosen! t) (begin (obj-shape-put t orig) 0)))))
 (define (sh-demote! t v) (-> (LuaTable Value) int)
   (changes t)
-  (let ((sh (%load t T-SHAPE))) (if (if (flagged? sh SH-FLOAT) (not (flt? v)) #f) (sh-demote-slow! t sh) 0)))
+  (if (flt? v) 0 (let ((sh (%load t T-SHAPE))) (if (flagged? sh SH-FLOAT) (sh-demote-slow! t sh) 0))))
 (define (lua-set-own t k v) (-> (LuaTable Value Value) Value) (begin (sh-demote! t v) (set-own t k v)))
 (define (slot-write t i v) (-> (LuaTable int Value) Value) (begin (sh-demote! t v) (slot-put (%load t T-SLOTS) i v)))
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
