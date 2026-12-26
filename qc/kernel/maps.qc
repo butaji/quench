@@ -1,6 +1,4 @@
 (define (map-get m i start) (map-find m i i start))
-(define MAP-BITS 4)
-(define MAP-WAYS 16)
 (define (map-way k) (%and k (%sub MAP-WAYS 1)))
 (define (map-find m i k start) (-> (_ int int _) _)
   (cond
