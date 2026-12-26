@@ -16,6 +16,7 @@
          (main (not (equal? (%cdr a) (%cdr b)))))
     (cond
       ((%lt (len (sn-live s)) (%mul NEAR-PART (len begun))) (quote ()))
+      ((if main (pair? (loops-in (%cdr a))) #f) (quote ()))
       ((if (%null? ended) (if (%null? begun) (not main) #f) #f) (sn-base (sn-facts s) (sn-with-main s t)))
       (else
         (let ((now (sn-settled st (sn-unsaid st s ended begun (if main (%cdr a) 0) (if main (%cdr b) 0) t))))
