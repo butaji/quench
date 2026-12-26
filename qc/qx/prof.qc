@@ -215,12 +215,11 @@
     (let loop ((i 0) (acc (quote ())))
       (let ((e (%find t (nl) i)))
         (if (< e 0) acc
-            (let* ((s (skip-sp t i)) (c (%find t ":" s)) (a (if (if (< c 0) #f (< c e)) (hex t s c 0) -1)))
+            (let* ((s (past-char t i 32)) (c (%find t ":" s)) (a (if (if (< c 0) #f (< c e)) (hex t s c 0) -1)))
               (loop (+ e 1) (if (if (< a 0) #f (< 0 (hits hot a))) (%cons (%cons a (fault-key (name-at a m "?") (op-of m a) (asm-of (%slice t i e)))) acc) acc))))))))
 (define (op-of m a)
   (let* ((n (int-in (%car m))) (at (%car (%cdr m))))
     (if (if (< 0 n) (< a (int-in (load-at at 0))) #t) "body" (%sys-text (%load (%car (%cdr (%cdr (%cdr m)))) (below at a 0 n))))))
-(define (skip-sp t i) (if (= (%symbyte t i) 32) (skip-sp t (+ i 1)) i))
 (define (fault-sums m places hot each-rows) (map (fn (r) (faults-in (fault-triples m places hot r))) each-rows))
 (define (fault-triples m places hot r)
   (let ((keys (fault-table m places hot)))

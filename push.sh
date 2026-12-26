@@ -48,7 +48,7 @@ join_limits() {
        ($1 in from) && $2==from[$1] && ($1 in ours) && ours[$1]+0 <= most[$1]+0 { $2=ours[$1] }
        ($1 in ours) || !($1 in base) { row[++m]=$1 " " $2; seen[$1] }
        END { for (i=1;i<=n;i++) if (!(o[i] in base) && !(o[i] in seen)) row[++m]=o[i] " " ours[o[i]]
-             printf "("; for (i=1;i<=m;i++) printf "%s(%s)", (i>1?" ":""), row[i]; print ")" }' \
+             printf "("; for (i=1;i<=m;i++) printf "%s(%s)", (i>1?"\n ":""), row[i]; print ")" }' \
     <(allowed_rows) <(git show "$(git merge-base "$1" "$TESTED"):${WRITTEN[0]}" | rows) <(git show "$1:${WRITTEN[0]}" | rows) <(tip_limits) > "${WRITTEN[0]}"
 }
 # The type file is a list of groups of forms: a form that one side deleted goes, one that a side added stays.
@@ -85,6 +85,26 @@ merge_shapes() {
        END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
   cp "$d/merged" "$SHAPES"
 }
+# Once the tip is printed (qx lint fix), a branch from before that is printed too, and so is the commit that both come from: a line that
+# only changed its place is no conflict then. The printed commit has no history; it is only what the two sides are compared with.
+is_printed() { git show "$1:${WRITTEN[0]}" | grep -q '(lint-printed-form 0)'; }
+printed_base() {
+  local d; d=$(mktemp -d)
+  git archive "$1" qc bench | tar x -C "$d"
+  (cd "$d" && find qc bench -name '*.qc' -printf "$d/%p\n") | xargs ./target/release/qx lint fix > /dev/null || return 1
+  export GIT_INDEX_FILE="$d/index"
+  git read-tree "$1"; (cd "$d" && find qc bench -name '*.qc') | while read -r f; do echo "100644 $(git hash-object -w "$d/$f")	$f"; done | git update-index --index-info
+  git write-tree; unset GIT_INDEX_FILE; rm -rf "$d"
+}
+merge_printed() {
+  local from; from=$(printed_base "$(git merge-base HEAD "$1")") || return 1
+  ./target/release/qx lint fix || return 1
+  git diff --quiet -- qc bench || git commit -q -m "Printed by qx lint fix" -- qc bench
+  local rc=0; git merge-recursive "$from" -- HEAD "$1" || rc=$?
+  git rev-parse "$1" > "$(git rev-parse --git-path MERGE_HEAD)"; echo "Merge the printed tip" > "$(git rev-parse --git-path MERGE_MSG)"
+  [ $rc = 0 ] && git commit -q --no-edit
+}
+join() { if is_printed "$1" && ! is_printed "$(git merge-base HEAD "$1")"; then merge_printed "$1"; else git merge -q --no-edit "$1"; fi; }
 
 merge_tip() {
   git fetch -q origin "$B"
@@ -92,7 +112,7 @@ merge_tip() {
   local ours; ours=$(git rev-parse HEAD)
   git merge-base --is-ancestor "$TESTED" "$ours" && return 0
   # Two files take edits from every push on few long lines, so their conflicts are settled entry by entry.
-  if ! git merge -q --no-edit "$TESTED"; then
+  if ! join "$TESTED"; then
     [ -z "$(git diff --name-only --diff-filter=U | grep -vxF -e "${WRITTEN[0]}" -e "$SHAPES")" ] && merge_shapes || {
       git merge --abort || true
       echo "push: merge conflict, nothing pushed. Merge origin/$B by hand, commit, and start push.sh again."

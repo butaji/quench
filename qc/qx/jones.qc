@@ -116,4 +116,4 @@
 (define (checked-jones x) (-> (data) data)
   (let ((cost (jones-of x)))
     (if (%eq? (kid cost 0) (quote unbound)) cost
-        (list cost (len (all-kids (reasonless (reasons-of (kid x 2)))))))))
+        (list cost (fold (fn (l n) (if (unexplained? l) (%add n 1) n)) 0 (reasons-of (kid x 2)))))))
