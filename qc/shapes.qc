@@ -3084,7 +3084,7 @@
      (block
        (rest (or (lits 0) (seq (pair sym (pair rterm (pair (block (rest (or (lits 0) (seq (pair sym inl))))) nil)))))))
      (block (rest (or (lits 0) (seq (pair sym (pair rlam (pair int (pair inl nil)))))))) int nameset snst lastfacts
-     namerowmap rowtrie))
+     (block (rest (or (lits 0) (seq (pair sym trow))))) rowtrie))
  (type vcell (block val int))
  (type env (seq (pair int vcell)))
  (gives val-cell vcell)

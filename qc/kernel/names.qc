@@ -13,7 +13,7 @@
       (quote open))
     r))
 (define (name-type st x) (-> (sxb sym) trow)
-  (let ((e (names-get (%load st R-NAMES) x))) (if (pair? e) (%cdr e) (in-row (%load st R-IN) (%hash x) x))))
+  (let ((e (tab-get (%load st R-NAMES) x))) (if (pair? e) (%cdr e) (in-row (%load st R-IN) (%hash x) x))))
 (define (in-row t h x) (-> (rowtrie int (or sym int)) trow)
   (if (%eq? (%car t) (quote leaf))
     (leaf-row x (%cdr t))
