@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see AGENTS.md).
-# Nothing here lasts longer than 60 seconds. Before the push: join the tip, build, types and purity of all sources, nothing written twice,
+# Nothing here lasts longer than 60 seconds. Before the push: the programs of tests/ on your commit, join the tip, build, types and purity of all sources, nothing written twice,
 # QC in its one printed form (qx lint), limits only go down. After the push: one round of the other rows on the pushed tree, those checked longest ago first. A row that is not
 # done when the round ends goes on in the next one from the results it has kept; bash push.sh round starts one by hand.
 set -euo pipefail
@@ -187,6 +187,24 @@ before_push() {
   [ $rc != 124 ] || { echo "push: stopped at the gate deadline, nothing pushed. Start push.sh again: it goes on from what is kept"; exit 1; }
   [ $rc = 0 ] || { grep -hE 'FAIL|error|refused|:[0-9]+:| [1-9][0-9]* untyped' target/push-zero.log target/push-copies.log 2>/dev/null | head -20 || true; echo "push: nothing pushed; the whole output is in target/push-zero.log and target/push-copies.log"; exit 1; }
 }
+# Wrong results stop a push: every program of tests/ that judges itself runs, with and without the JIT, on the binary of your own commit.
+# That is before the join: with the tip in it, each push of somebody else would ask for another binary. A join that was made here from a
+# commit that passed counts as passed. Only what a change reaches runs again (tests/results.sh).
+RESULTS_OF=target/push-results-of
+passed_results() { git rev-parse HEAD >> "$RESULTS_OF"; }
+right_results() {
+  local rc=0 from
+  grep -qxF "$(git rev-parse HEAD)" "$RESULTS_OF" 2>/dev/null && return 0
+  within_gate git fetch -q origin "$B"; from=$(git merge-base HEAD "origin/$B")
+  if ! git diff --quiet "$from" HEAD -- src Cargo.toml Cargo.lock 'tests/*.lua' 'tests/*.js' tests/results.sh qc ':!qc/qx/check' ":!${WRITTEN[0]}"; then
+    within_gate cargo build --release --quiet || rc=$?
+    [ $rc != 0 ] || within_gate ./target/release/qx build-dev > target/push-build.log 2>&1 || { rc=$?; [ $rc = 124 ] || tail -n 5 target/push-build.log; }
+    [ $rc != 0 ] || within_gate sh tests/results.sh || rc=$?
+  fi
+  [ $rc != 124 ] || { echo "push: stopped at the gate deadline in the result tests, nothing pushed. Start push.sh again: it goes on from what is kept"; exit 1; }
+  [ $rc = 0 ] || { echo "push: a program of tests/ gives a wrong result, or the binary does not build; nothing pushed"; exit 1; }
+  passed_results
+}
 # One round on the tree of the last push. A count that it measured lower goes out while the tip is still this tree.
 round() {
   local rc=0
@@ -204,9 +222,9 @@ round() {
 if [ "${1:-}" = round ]; then round "${@:2}"; exit; fi
 # QC goes out in its printed form, whatever form it was written in.
 print_own() { within_gate ./target/release/qx lint fix; git diff --quiet -- qc bench || git commit -q -m "Printed by qx lint fix" -- qc bench; }
-print_own
+print_own; right_results
 for _ in 1 2 3; do
-  merge_tip; limits_shrink; before_push
+  merge_tip; passed_results; limits_shrink; before_push
   if within_gate git push -q origin "HEAD:$B" 2>/dev/null; then echo "push: done $(git rev-parse --short HEAD)"; round || echo "push: PUSHED; the rows named above are red on $B"; exit 0; fi
   if (( SECONDS >= GATE_END )); then
     echo "push: deadline reached during publication. Check the remote tip before retrying."; exit 1
