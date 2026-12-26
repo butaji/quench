@@ -49,7 +49,7 @@
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     ((%eq? (%car t) (quote let))
-     (list (quote let) (%cons (cl-bind st new g (%car (cadr t))) (map (fn (b) (cl-bind st new g b)) (%cdr (cadr t))))
+     (let-made (%cons (cl-bind st new g (%car (cadr t))) (map (fn (b) (cl-bind st new g b)) (%cdr (cadr t))))
        (cl-in st new g (caddr t))))
     (else
       (let ((t2 (map-term (fn (x) x) (fn (x) (cl-in st new g x)) t)) (h (%car t)))
@@ -80,17 +80,14 @@
 (define (cl-exit f t)
   (let ((l (lone-let t)))
     (cond
-      ((pair? l) (list (quote let) (cadr l) (cl-exit f (kp-body l))))
+      ((pair? l) (let-made (cadr l) (cl-exit f (kp-body l))))
       ((if-term? t) (if (pair? (rd-calls f (caddr t))) (cadddr t) (caddr t)))
       (else t))))
 (define (cl-shell f t)
   (let ((l (lone-let t)))
     (cond
-      ((pair? l) (list (quote let) (cadr l) (cl-shell f (kp-body l))))
-      ((if-term? t)
-       (if (pair? (rd-calls f (caddr t)))
-         (list (quote if) (cadr t) (caddr t) 0)
-         (list (quote if) (cadr t) 0 (cadddr t))))
+      ((pair? l) (let-made (cadr l) (cl-shell f (kp-body l))))
+      ((if-term? t) (if (pair? (rd-calls f (caddr t))) (test-of (cadr t) (caddr t) 0) (test-of (cadr t) 0 (cadddr t))))
       (else t))))
 (define (cl-lin m e n)
   (cond

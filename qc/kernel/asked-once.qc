@@ -13,8 +13,7 @@
           (ao-said env
             (ao-roomy env (let ((after (kn-after env t))) (map-term (fn (x) x) (fn (x) (in after x)) t)))))))))
 (define (ao-said env t) (-> (snfacts rterm) rterm) (if (kn-read? t) (sn-from (kn-of env t) t) t))
-(define (ao-fn known s env t)
-  (kept-let t (list (quote fn) (cadr t) (ao-walk known s (vr-params s (cadr t) env) (caddr t)))))
+(define (ao-fn known s env t) (kept-let t (lambda-of (cadr t) (ao-walk known s (vr-params s (cadr t) env) (caddr t)))))
 (define (ao-let known s env d bs done b)
   (let* ((x (%car d))
          (e0 (cadr d))
@@ -26,7 +25,7 @@
     (cond
       ((pair? bs) (ao-let known s env2 (%car bs) (%cdr bs) (%cons (list x e) done) b))
       ((if (sym? e) (%null? done) #f) (ao-walk known s env (subst b (list1 (%cons x e)))))
-      (else (list (quote let) (rev-onto done (list (list x e))) (ao-walk known s env2 b))))))
+      (else (let-made (rev-onto done (list (list x e))) (ao-walk known s env2 b))))))
 (define (ao-if known s env after t)
   (let* ((c (cadr t))
          (ways (%car (sn-test known s env c)))
@@ -37,8 +36,7 @@
       ((yes) (ao-walk known s (yes) (caddr t)))
       (else
         (kept-let t
-          (list (quote if) (ao-walk known s env c) (ao-walk known s (yes) (caddr t))
-            (ao-walk known s (no) (cadddr t))))))))
+          (test-of (ao-walk known s env c) (ao-walk known s (yes) (caddr t)) (ao-walk known s (no) (cadddr t))))))))
 (define (ao-shaped env c)
   (fold (fn (e m) (let ((x (ao-shape-of e))) (if (sym? x) (names-put m (ao-shape-key env x) SN-BIT) m))) env
     (sd-trues c (quote ()))))

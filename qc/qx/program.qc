@@ -61,7 +61,6 @@
     ((not (pair? t)) (if (%eq? t (quote argv)) ARGV-KIND t))
     ((%eq? (%car t) (quote quote)) t)
     (else (%cons (argv-named (%car t)) (argv-named (%cdr t))))))
-(define (quoted x) (list (quote quote) x))
 (define (started-later t)
   (if (if (head-is? t (quote let)) (plain-binds? (kid t 1)) #f)
     (list (quote let) (kid t 1) (started-later (kid t 2)))

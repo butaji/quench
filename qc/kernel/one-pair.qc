@@ -40,8 +40,7 @@
           (map
             (fn (d)
               (if (%eq? (%car d) f)
-                (list f
-                  (list (quote fn) ps (fold (fn (m x) (bound-in (%car m) (%cdr m) x)) (call-of in (app ps more)) made)))
+                (list f (lambda-of ps (fold (fn (m x) (bound-in (%car m) (%cdr m) x)) (call-of in (app ps more)) made)))
                 d))
             bs)))
       t)))

@@ -75,9 +75,8 @@
   (if (pair? r)
     (let ((h (%car r)))
       (cond
-        ((%eq? h (quote quote)) (list (quote quote) (part r 1)))
-        ((%eq? h (quote if))
-         (list (quote if) (build st (part r 1) bs) (build st (part r 2) bs) (build st (part r 3) bs)))
+        ((%eq? h (quote quote)) (constant (part r 1)))
+        ((%eq? h (quote if)) (test-of (build st (part r 1) bs) (build st (part r 2) bs) (build st (part r 3) bs)))
         ((%eq? h (quote @inverse)) (fold-call st (quote %fdiv) (list 1.0 (bound (part r 1) bs))))
         ((%eq? h (quote @branch))
          (if (truthy-k (cval st (bound (part r 1) bs))) (bound (part r 2) bs) (bound (part r 3) bs)))

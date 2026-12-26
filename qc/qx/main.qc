@@ -558,7 +558,7 @@
     (realize
       (with-parsers lang
         (%cons (meaning lang (kid w 0))
-          (app (map quoted data) (if (%null? (kid w 1)) (quote ()) (list (quoted asked)))))))))
+          (app (map constant data) (if (%null? (kid w 1)) (quote ()) (list (constant asked)))))))))
 (define (bordered lang)
   (let* ((run (main-run lang))
          (rows (all-kids (front-part lang (quote parts))))
@@ -596,7 +596,7 @@
     (ex-raw (in-roots (FILES (quote agree)))
       (list (list (quote fn) (quote (x)) (list root (quote (%car x)) (quote (call-givens (%car (%cdr x))))))))
     (quote data)))
-(define (mix-run root data) (mixed-or-fail (run-image (mix-image root) data)))
+(define (mix-run root data) (run-image (mix-image root) data))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-file lang) (cat (list "qc/qx/" lang "-main.qc")))
 (define (main-run lang)
@@ -605,7 +605,7 @@
       (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang)))))
     (quote ())))
 (define (main-term lang) (-> (sym) Term)
-  (list (quote let) (list (list (quote FORMS) (quoted (form-rows lang)))) (with-parsers lang (main-run lang))))
+  (list (quote let) (list (list (quote FORMS) (constant (form-rows lang)))) (with-parsers lang (main-run lang))))
 (define (form-rows g)
   (concat-map (fn (r) (if (%eq? (kid r 0) g) (kids-from r 1) (quote ())))
     (all-kids (one-in (read-text (in-root "qc/forms.qc"))))))
@@ -631,9 +631,7 @@
     (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
       (fn (tmp path)
         (keep-text! tmp
-          (%sys-show
-            (mixed-or-fail
-              (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names)))))))))
+          (%sys-show (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names))))))))
 (define (lowered-image lang) (raw-image lang #t (quote typed)))
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
 (define (runtime-mixed lang) (-> (sym) str)
@@ -964,7 +962,7 @@
         ((at-once) (list (at-once-image lang) (tight-image lang)))
         ((uncollected)
          (list (uncollected-image lang "" (AT-ONCE lang))
-           (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))
+           (uncollected-image lang "-no-jit" (RUN-PACED lang (constant (quote ()))))))
         ((warmed) (list (asked-units-image lang) (warmed-image lang)))
         (else (quote ()))))))
 (define (image-steps runs langs fronts) (-> ((seq sym) (seq sym) (seq Job)) (seq Job))
@@ -1538,7 +1536,7 @@
          (lang (if (program-of file) (quote qc) (source-kind file)))
          (img (checker-image))
          (request (typed-request file r lang #f (quote places)))
-         (asked (fn (t kept) (mixed-or-fail (asked-of img (request t (list kept))))))
+         (asked (fn (t kept) (asked-of img (request t (list kept)))))
          (before (kid (asked term (quote ())) 1))
          (bad
            (keep
