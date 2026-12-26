@@ -9,11 +9,11 @@
     (ShowWord (quote p1-image) (quote qc/qx/check/prof/loop.js))))
 (define (show-job w) (match w ((ShowWord k f) (list (qx) (quote show) k f))))
 (define (AOT-SMOKE) (-> () sym)
-  " && target/release/qx build-dev aot && T=$(mktemp -d) && for l in lua js ts; do target/quench-aot aot tests/aot.$l \
-   $T/$l && (cd $T && ./$l x.lua 'two words'); done; target/quench-aot aot tests/aot-global.js $T/global && $T/global; \
-   target/quench-aot aot tests/aot-console.js $T/console && [ \"$($T/console 2>/dev/null)\" = \"$(target/quench-dev \
-   tests/aot-console.js 2>/dev/null)\" ] && echo aot console ok; W=0; N=0; while IFS= read -r L; do printf %s \"$L\" > \
-   $T/log.js; target/quench-aot aot $T/log.js $T/log && [ \"$($T/log 2>&1)\" = \"$(NODE_OPTIONS=--no-deprecation \
+  " && T=$(mktemp -d) && for l in lua js ts; do target/quench-aot aot tests/aot.$l $T/$l && (cd $T && ./$l x.lua 'two \
+   words'); done; target/quench-aot aot tests/aot-global.js $T/global && $T/global; target/quench-aot aot \
+   tests/aot-console.js $T/console && [ \"$($T/console 2>/dev/null)\" = \"$(target/quench-dev tests/aot-console.js \
+   2>/dev/null)\" ] && echo aot console ok; W=0; N=0; while IFS= read -r L; do printf %s \"$L\" > $T/log.js; \
+   target/quench-aot aot $T/log.js $T/log && [ \"$($T/log 2>&1)\" = \"$(NODE_OPTIONS=--no-deprecation \
    target/quench-dev $T/log.js 2>&1)\" ] || W=1; [ $(wc -c < $T/log | tr -d ' ') -lt 20000000 ] && N=$((N+1)); done < \
    tests/aot-logs.txt; echo aot logs $W $N; target/quench-aot aot tests/aot-node.js $T/node && (cd $T && printf \
    'one\nquit\n' | ./node --version x; echo aot node exit $?); rm -r $T")
@@ -149,8 +149,9 @@
       (list "sh" "-c"
         (cat
           (list (qx)
-            " build-dev && sh tests/js-packages.sh && sh tests/js-other-folder.sh && sh tests/js-homes.sh && python3 \
-             tests/js-home.py && python3 tests/js-readline.py"
+            " build-dev && target/release/qx build-dev aot && sh tests/js-packages.sh && sh tests/js-other-folder.sh \
+             && sh tests/js-homes.sh && python3 tests/js-home.py target/quench-aot && python3 tests/js-readline.py \
+             target/quench-aot"
             (AOT-SMOKE)))))))
 (define (smoke name r needle at) (-> (sym Ran sym sym) Law)
   (Law name

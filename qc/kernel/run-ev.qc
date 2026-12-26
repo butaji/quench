@@ -83,8 +83,8 @@
         (begin
           (wrote! r cx (list "all"))
           (%store cx CX-FLOW (quote ()))
-          (emit! r cx (list (quote shift) x (%car z)) (list1 RK-ALL)))
-        (gone! r cx (list (quote shift) x (%car z)))))))
+          (emit! r cx (shift-of x (%car z)) (list1 RK-ALL)))
+        (gone! r cx (shift-of x (%car z)))))))
 (define (gives-back r c v) (-> (Run Cx RVal) RFact) (changes r) (if (gone? v) NEVER-HERE (fact-of r c v)))
 (define (comes-back r c v) (-> (Run Cx RVal) RFact)
   (changes r)
@@ -95,7 +95,7 @@
 (define (ev-reset r cx env e) (-> (Run Cx RunEnv Code) RVal)
   (changes r cx)
   (let* ((_ (all-shown! r cx)) (c (cx-new r (%load cx CX-ONCE) cx #t)) (z (within r c (fn () (ev r c env e #f)))))
-    (begin (%store cx CX-FLOW (quote ())) (emit! r cx (list (quote reset) (%car z)) (back-of r c (%cdr z))))))
+    (begin (%store cx CX-FLOW (quote ())) (emit! r cx (reset-of (%car z)) (back-of r c (%cdr z))))))
 (define (told-in r c t) (-> (Run Cx Tells) int)
   (changes c)
   (match t ((Facts1 rows) (begin (each (fn (p) (told-one! r c (%car p) (%cdr p))) rows) 0)) (else 0)))
@@ -299,8 +299,8 @@
         (match j
           ((Pr a d _ _) (%cons a (args-back r cx (%cdr xs) (%cdr same) (%cdr fs) d n)))
           (else
-            (let* ((a (known-now r cx (emit! r cx (list (quote %car) (lift-now r cx j)) (%car fs))))
-                   (d (emit! r cx (list (quote %cdr) (lift-now r cx j)) (list1 RK-LIST))))
+            (let* ((a (known-now r cx (emit! r cx (op-one (quote %car) (lift-now r cx j)) (%car fs))))
+                   (d (emit! r cx (op-one (quote %cdr) (lift-now r cx j)) (list1 RK-LIST))))
               (%cons a (args-back r cx (%cdr xs) (%cdr same) (%cdr fs) d n)))))))
     (quote ())))
 (define (arm-term1 r a value?) (-> (Run Arm truth) Term)
@@ -317,7 +317,7 @@
   (changes r cx)
   (let* ((a (arm-emptied a0 void))
          (b (arm-emptied b0 void))
-         (code (fn (value?) (list (quote if) t (arm-term1 r a value?) (arm-term1 r b value?)))))
+         (code (fn (value?) (test-of t (arm-term1 r a value?) (arm-term1 r b value?)))))
     (cond
       ((not (arm-live? a)) (if (arm-live? b) (only-way r cx b code) (gone! r cx (code #t))))
       ((arm-live? b) (met-ways r cx cv a b code))

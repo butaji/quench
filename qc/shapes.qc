@@ -2130,8 +2130,6 @@
  (type sdkinds (seq (pair sym Term)))
  (type sdfacts (pair int (pair slotkeys (pair sdkinds (pair sdnews nil)))))
  (type sdwork (block sxb sym sym names sym sdfacts slotkeys bool sdfacts sdpairs names sdrooms sdheld slotkeys int))
- (takes sd-facts int slotkeys sdkinds sdnews)
- (gives sd-facts sdfacts)
  (takes sd-mode sdfacts)
  (takes sd-seen sdfacts)
  (takes sd-kinds sdfacts)

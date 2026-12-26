@@ -85,8 +85,7 @@
          (if (tk? u (quote <eof>))
            (fail "nothing after a quote prefix")
            (let ((r (form u (under mode head)))) (%cons (list2 head (%car r)) (%cdr r))))))
-      ((tk? t (quote <string>))
-       (let ((s (tword t))) (%cons (if (%eq? mode (quote code)) (list2 (quote quote) s) s) (next-tok t))))
+      ((tk? t (quote <string>)) (let ((s (tword t))) (%cons (if (%eq? mode (quote code)) (constant s) s) (next-tok t))))
       (else (%cons (atom-value (tsrc t) (tstart t) (tend t) mode) (next-tok t))))))
 (define (items t outer mode acc first)
   (cond

@@ -340,7 +340,7 @@
       (read-out b 0 n))))
 (define (read-out b i n) (if (%lt i n) (%cons (%load b i) (read-out b (%add i 1) n)) (quote ())))
 (define (literal-of e) (if (pair? e) (part e 1) e))
-(define (cons-all xs) (if (%null? xs) (quote (quote ())) (list (quote %cons) (%car xs) (cons-all (%cdr xs)))))
+(define (cons-all xs) (if (%null? xs) (quote (quote ())) (op-two (quote %cons) (%car xs) (cons-all (%cdr xs)))))
 (define (pins-in t)
   (cond
     ((not (pair? t)) (quote ()))
@@ -357,7 +357,7 @@
 (define (call-of-literals? e) (if (pair? e) (if (op-head? (%car e)) #f (literals? (%cdr e))) #f))
 (define (literals? as) (if (pair? as) (if (literal? (%car as)) (literals? (%cdr as)) #f) #t))
 (define (with-args ps as t)
-  (if (tag? t (quote %cons)) (list (quote %cons) (arg-for ps as (part t 1)) (arg-for ps as (part t 2))) t))
+  (if (tag? t (quote %cons)) (op-two (quote %cons) (arg-for ps as (part t 1)) (arg-for ps as (part t 2))) t))
 (define (arg-for ps as t)
   (if (if (pair? ps) (pair? as) #f) (if (%eq? (%car ps) t) (%car as) (arg-for (%cdr ps) (%cdr as) t)) t))
 (define (pin? e) (if (tag? e (quote %rec)) (tag? (part e 2) (quote quote)) (pin-pair? e)))

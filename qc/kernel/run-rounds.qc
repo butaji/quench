@@ -170,8 +170,8 @@
              (keep (fn (x) (if (marked1? used x) #t (marked1? (%load w 2) x)))
                (map (fn (b) (name-or-none (kid b 0))) (%load w 0))))))
     (named-with r
-      (list (quote let) (app (keep (fn (b) (marked1? held (name-or-none (kid b 0)))) (%load w 0)) rows)
-        (list (quote fn) (quote ()) code)))))
+      (let-made (app (keep (fn (b) (marked1? held (name-or-none (kid b 0)))) (%load w 0)) rows)
+        (lambda-of (quote ()) code)))))
 (define (waits! late b) (-> (MarkTab (pair sym (pair Term nil))) truth)
   (fills late)
   (if (any? (fn (x) (marked1? late x)) (names-of-term (cadr b) (quote ())))
@@ -198,7 +198,7 @@
           (begin
             (mark1! done k)
             (blocks-out! r cx done
-              (if (%eq? k STATE-KEY) news (%cons (list (%load o 1) (list (quote %alloc) (%len ws))) news))
+              (if (%eq? k STATE-KEY) news (%cons (list (%load o 1) (op-one (quote %alloc) (%len ws))) news))
               (words-out r cx o k ws 0 sets))))))))
 (define (words-out r cx o k ws i sets)
   (-> (Run Cx Obj sym (block (rest RVal)) int (seq (pair sym (pair Term nil)))) (seq (pair sym (pair Term nil))))

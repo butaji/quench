@@ -99,7 +99,7 @@
                  out (one-name (kid b 0)))
                out))
            same bs)
-         same)))
+         (nested-group bs k))))
     (else (map (fn (a) (inward at a)) (all-kids t)))))
 (define (drawn-in f go t)
   (cond

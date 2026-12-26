@@ -12,9 +12,9 @@
   (let ((w (stated-by x)))
     (cond
       ((if (%eq? w "") #t (int? e)) e)
-      ((%eq? w "%int") (list (quote %said-int) e))
-      ((%eq? w "%float") (list (quote %said-float) e))
-      ((%eq (%find w "%below" 0) 0) (list (quote %said-below) e (sn-number w 6 0)))
+      ((%eq? w "%int") (op-one (quote %said-int) e))
+      ((%eq? w "%float") (op-one (quote %said-float) e))
+      ((%eq (%find w "%below" 0) 0) (op-two (quote %said-below) e (sn-number w 6 0)))
       (else e))))
 (define (stated-in t)
   (if (pair? t)
@@ -413,18 +413,19 @@
     t
     (knots-over (%cdr ks)
       (bound-in (knot-box (%car ks)) (quote (%alloc 1))
-        (let-made (list (list (%symcat (%car ks) "-untied") (list (quote %store) (knot-box (%car ks)) 0 0))) t)))))
+        (let-made (list (list (%symcat (%car ks) "-untied") (op-three (quote %store) (knot-box (%car ks)) 0 0))) t)))))
 (define (tied-binds ks bs) (-> (names rbinds) rbinds)
   (if (%null? bs)
     bs
     (let* ((b (%car bs)) (x (%car b)) (fn? (fn-term? (cadr b))) (row (list x (boxed-in ks (cadr b)))))
       (if (if fn? #f (mem? x ks))
-        (%cons row (%cons (list (%symcat x "-tied") (list (quote %store) (knot-box x) 0 x)) (tied-binds ks (%cdr bs))))
+        (%cons row
+          (%cons (list (%symcat x "-tied") (op-three (quote %store) (knot-box x) 0 x)) (tied-binds ks (%cdr bs))))
         (%cons row (tied-binds ks (%cdr bs)))))))
 (define (boxed-in ks t) (-> (names rterm) rterm)
   (cond
     ((%null? ks) t)
-    ((sym? t) (if (mem? t ks) (list (quote %load) (knot-box t) 0) t))
+    ((sym? t) (if (mem? t ks) (op-two (quote %load) (knot-box t) 0) t))
     ((not (pair? t)) t)
     (else
       (let ((left
@@ -448,7 +449,7 @@
     bs
     (let* ((b (%car bs)) (x (%car b)) (more (shown-binds used (%cdr bs))))
       (%cons b
-        (if (pair? (names-get used x)) (%cons (list (quote _) (list (quote %exported) (constant x) x)) more) more)))))
+        (if (pair? (names-get used x)) (%cons (list (quote _) (op-two (quote %exported) (constant x) x)) more) more)))))
 (define (top-word? x) (-> (sym) truth) (%lt 0 (%find x "%" 1)))
 (define (ends-of t) (-> (rterm) nametops)
   (fold
@@ -492,7 +493,8 @@
      (%cons (lambda-of (cadr (%car t)) (exports-under (caddr (%car t)) asked (asked-of asked (cadr (%car t)) ns)))
        (%cdr t)))
     (else
-      (fold (fn (n t) (if (%eq? n (quote _)) t (bound-in (quote _) (list (quote %exported) (constant n) n) t))) t ns))))
+      (fold (fn (n t) (if (%eq? n (quote _)) t (bound-in (quote _) (op-two (quote %exported) (constant n) n) t))) t
+        ns))))
 (define (exported e) (-> (rterm) (or nil (pair sym rterm)))
   (if (tag? e (quote %exported))
     (let ((as (op-args e))) (%cons (name-in-term (body-in (item as 0))) (item as 1)))
