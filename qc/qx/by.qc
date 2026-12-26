@@ -34,36 +34,23 @@
          (expand (if host? (at "expand.img") (%symcat host "expand.img")))
          (program (fn (text name) (begin (expanded-by! host expand text (at name)) (text-leaf (at name)))))
          (made
-           (fn (tool out term world text-of)
-             (printed-by! (list (%symcat old "by.quench") tool) out term world text-of (quote ())))))
+           (fn (tool out term world text-of host-pre?)
+             (printed-by! (list (%symcat host "by.quench") tool) out term world text-of (quote ()) host-pre?))))
     (begin
       (make-dir now)
-      (if host? (made (%symcat host "by.img") expand (expander-program) (quote ()) (old-text host)) 0)
+      (if host? (made (%symcat host "by.img") expand (expander-program) (quote ()) (old-text host) #t) 0)
       (let ((lowerer
               (lowerer-program (program (lowerer-forms-for (files-apart (LOWERER-FILES)) t) "by.qc") (HEAP-ROOM)))
             (start (program (start-forms) "start.qc")))
         (begin
-          (made (%symcat host "by.img") (at "next.img") lowerer (quote ()) (old-text host))
-          (if host?
-            (begin
-              (made (at "next.img") (at "start.img") start (quote start) tree-text)
-              (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text)
-              (executable! (at "by.quench") (elf-of-on t (read-text (at "start.img")))))
-            (begin
-              (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text)
-              (starter-made-on! t host host now start tree-text)))
+          (made (%symcat host "by.img") (at "next.img") lowerer (quote ()) (old-text host) #t)
+          (made (at "next.img") (at "start.img") start (quote start) tree-text #f)
+          (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text #f)
+          (executable! (at "by.quench") (elf-of-on t (read-text (at "start.img"))))
           (each (fn (end) (remove-file (at (%symcat "next.img" end)))) (list "" ".map" ".parts"))
           (if (rename-file (%slice now 0 (- (%byte-len now) 1)) (%slice dir 0 (- (%byte-len dir) 1)))
             0
             (fail (%symcat "cannot write " dir))))))))
-(define (starter-made-on! t runner printer into start text-of) (-> (TargetTuple str str str data (-> (str) str)) int)
-  (let ((img (%symcat into "start.img")) (exe (%symcat into "next.quench")))
-    (begin
-      (printed-by! (list (%symcat runner "by.quench") (%symcat printer "by.img")) img start (quote start) text-of
-        (quote ()))
-      (executable! exe (elf-of-on t (read-text img)))
-      (rename-file exe (%symcat into "by.quench"))
-      0)))
 (define (executable! path text) (-> (str str) int) (begin (%sys-write path text) (may-run path) 0))
 (define (LOWERER-FILES) (-> () (seq str)) (in-roots (FILES (quote printer))))
 (define (layout-forms-for t) (-> (TargetTuple) (seq data))
@@ -98,10 +85,11 @@
       (ran-well! (app (list (%symcat runner "by.quench") (%symcat printer "by.img") in out) more))
       (remove-file in)
       0)))
-(define (printed-by! tool out program world text-of more) (-> ((seq str) str data data (-> (str) str) (seq str)) int)
+(define (printed-by! tool out program world text-of more host-pre?)
+  (-> ((seq str) str data data (-> (str) str) (seq str) truth) int)
   (let ((in (%symcat out ".in")))
     (begin
-      (image-input-on! in program world text-of #f)
+      (image-input-on! in program world text-of host-pre?)
       (ran-well! (app tool (app (list in out) more)))
       (remove-file in)
       0)))
