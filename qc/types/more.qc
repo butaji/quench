@@ -19,7 +19,7 @@
 (define (enum-number e out) (-> (Expr (seq TMem)) (or nil int))
   (let ((x (enum-known e out))) (if (%null? x) (quote ()) (match x ((Num n) (if (int? n) (if (if (< -1073741824 n) (< n 1073741824) #f) n (quote ())) (quote ()))) (else (quote ()))))))
 (define (enum-before n out) (-> (sym (seq TMem)) (or nil Expr))
-  (if (pair? out) (match (%car out) ((TMem _ m t _ _) (if (%eq? m n) (if (%null? t) (quote ()) (match t ((TLit e) e) (else (quote ())))) (enum-before n (%cdr out))))) (quote ())))
+  (if (pair? out) (match (%car out) ((TMem _ m t _ _) (if (%eq? m n) (if (%null? t) (quote ()) (arm TLit t (quote ()))) (enum-before n (%cdr out))))) (quote ())))
 
 (define (st-mapped env key over as of ro opt) (-> (SEnv sym Ty (or nil Ty) Ty int int) ST)
   (let* ((from (match over ((TOp op x) (if (%eq? op (quote keyof)) (match (st-open (env-g env) (st-ty env x)) ((SObj ms _) ms) (else (quote ()))) (quote ()))) (else (quote ()))))
@@ -114,7 +114,7 @@
                (app (param-binds env p (SPar n (if (%eq opt 1) t (way-type env p t)) (if (defaulted? p) 0 opt) 0)) (way-binds env (%cdr ps) (if (pair? pars) (%cdr pars) (quote ())))))))))
       (quote ())))
 (define (rest-target? p) (-> (Target) truth) (match p ((Rest _) #t) ((Annot q _ _) (rest-target? q)) (else #f)))
-(define (defaulted? p) (-> (Target) truth) (match p ((DefaultPat _ _) #t) (else #f)))
+(define (defaulted? p) (-> (Target) truth) (arm? DefaultPat p))
 (define (way-type env p t) (-> (SEnv Target ST) ST)
   (match p ((DefaultPat _ v) (uni (list (without (env-g env) t (quote (undefined))) (widened (st-of env v (quote ())))))) (else t)))
 
@@ -123,7 +123,7 @@
 (define (one-sided? env t) (-> (SEnv ST) truth)
   (match t
     ((SVar _ _) #t)
-    ((SRef n _) (if (key-form? t) #f (match (decl-type (env-g env) n) ((TInter ts) (if (any? plain-stated? ts) (any? (fn (p) (match p ((SVar _ _) #t) (else #f))) (parts (env-g env) t)) #f)) (else #f))))
+    ((SRef n _) (if (key-form? t) #f (match (decl-type (env-g env) n) ((TInter ts) (if (any? plain-stated? ts) (any? (fn (p) (arm? SVar p)) (parts (env-g env) t)) #f)) (else #f))))
     ((SUni ts) (any? (fn (x) (one-sided? env x)) ts))
     (else #f)))
 (define (pred-gives as) (-> (int) ST) (if (%eq as 1) ST-VOID ST-BOOL))
@@ -236,8 +236,8 @@
       (let ((t (tried (fn () (st-call-as env f on args want given))))) (if (%null? t) (st-call-as env f on args (quote ()) given) t))))
 (define (fact-same env a b) (-> (SEnv Expr Expr) SEnv)
   (match a ((Chain x) (if (any? nullish? (parts (env-g env) (typed-as env b))) env (chain-some env x))) (else env)))
-(define (number-key? e) (-> (Expr) truth) (match e ((Num _) #t) (else #f)))
-(define (private-name? e) (-> (Expr) truth) (match e ((PrivStr _) #t) (else #f)))
+(define (number-key? e) (-> (Expr) truth) (arm? Num e))
+(define (private-name? e) (-> (Expr) truth) (arm? PrivStr e))
 (define (asks-param? env vars seen ty) (-> (SEnv (NameMap bool) (NameMap bool) data) truth)
   (if (pair? ty)
       (if (if (%eq? (%car ty) (quote TName)) (pair? (kid ty 2)) #f)

@@ -62,7 +62,7 @@
         ((%null? fs) (celled-next ps fs cells body))
         (else (let* ((want (flat-reach fs (flat-words (kid (%car ps) 1) (Bare)))) (now (keep (fn (b) (flat-has? want b)) fs)))
                 (if (%null? now) (celled-next ps fs cells body)
-                    (let* ((new (keep (fn (b) (if (flat-has? want b) (match (at-name cells (ag-bound b)) ((Absent) #t) (else #f)) #f)) ps))
+                    (let* ((new (keep (fn (b) (if (flat-has? want b) (arm? Absent (at-name cells (ag-bound b))) #f)) ps))
                            (all (fold (fn (b in) (put-name in (ag-bound b) (Late 0 (quote ()) (list3 (quote %load) (late-cell b) 0)))) cells new)))
                       (fold celled-made
                         (list3 (quote let) (map (fn (b) (list2 (ag-bound b) (late-celled (kid b 1) all))) now)
@@ -218,4 +218,4 @@
         (quote ())))))
 (define (names-apart? fs both) (-> ((seq data) (seq data)) truth) (let ((t (fold (fn (b in) (put-name in (ag-bound b) (Unset))) (Bare) fs))) (names-unsaid? t both)))
 (define (names-unsaid? t xs) (-> (Tree (seq data)) truth)
-  (all? (fn (x) (if (sym? x) (match (at-name t x) ((Absent) #t) (else #f)) (if (pair? x) (if (quoted? x) #t (names-unsaid? t (all-kids x))) #t))) xs))
+  (all? (fn (x) (if (sym? x) (arm? Absent (at-name t x)) (if (pair? x) (if (quoted? x) #t (names-unsaid? t (all-kids x))) #t))) xs))

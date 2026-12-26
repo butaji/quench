@@ -54,7 +54,7 @@
 (define (told-params ps as t) (-> (Term Term Term) Term)
   (if (pair? t) (%cons (told-params ps as (%car t)) (told-params ps as (%cdr t))) (told-param ps as t)))
 (define (told-param ps as x) (-> (Term Term Term) Term) (if (pair? ps) (if (%eq? (%car ps) x) (kid as 0) (told-param (%cdr ps) (kids-from as 1) x)) x))
-(define (terms! st ts) (-> (State Term) (seq Type)) (if (pair? ts) (let ((a (type-of-term! st (%car ts)))) (%cons a (terms! st (%cdr ts)))) (quote ())))
+(define (terms! st ts) (-> (State Term) (seq Type)) (map (fn (t) (type-of-term! st t)) ts))
 (define (data-named d) (-> (Term) sym) (let ((n (kid d 1))) (named (if (pair? n) (if (pair? (%car n)) (kid (%car n) 0) (%car n)) n))))
 (define (layout-of d) (-> (Term) sym) (let ((n (kid d 1))) (if (pair? n) (let ((l (kid n 1))) (if (pair? l) (named (%car l)) (named l))) (quote block))))
 (define (ctor-named c) (-> (Term) sym) (let ((h (kid c 0))) (named (if (pair? h) (%car h) h))))

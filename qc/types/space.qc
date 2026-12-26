@@ -43,7 +43,7 @@
     ((VarDecl _ ds _) (all? (fn (d) (match d ((Declarator _ v) (if (%null? v) #t (quiet-but? n v))))) ds))
     ((ClassDecl c) (if (%eq? n "") #t (match c ((Class _ _ _ ms _ _) (not (any? (fn (m) (match m ((MemberDef kind _ v st _ _) (if (%eq st 0) #f (if (str-is? kind (quote field)) (not (%null? v)) #f))) (else #f))) ms))) (else #f))))
     ((TsSpace _ made) (all? (fn (x) (quiet-stmt? n x)) (space-body made)))
-    ((ExprStmt e _) (match e ((Str _ _) #t) (else #f)))
+    ((ExprStmt e _) (arm? Str e))
     ((Import _ _ _ _ _) #t) ((ExportFrom _ _) #t) ((ExportAll _ _) #t) ((FuncDecl _ _ _ _ _ _ _ _) #t) ((TsDecl _ _ _ _) #t) ((Empty) #t) (else #f)))
 (define (early-names ss) (-> ((seq Stmt)) (seq sym))
   (match (fold (fn (s got) (match got ((SoFar past names)

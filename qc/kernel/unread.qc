@@ -12,7 +12,7 @@
          (reads (un-read cx seed ROOT-ID t)))
     (un-drop cx (un-live reads) t)))
 (define (un-unit? cx f) (and (tab-get (%load cx SN-FNS) f) (not (tab-get (%load cx SN-ESC) f))))
-(define (un-params cx f) (let ((e (tab-get (%load cx SN-FNS) f))) (if (pair? e) (%cdr e) (quote ()))))
+(define (un-params cx f) (hm-or (%load cx SN-FNS) f (quote ())))
 (define (un-call? cx t) (if (sym? (%car t)) (un-unit? cx (%car t)) #f))
 (define (un-pure? e)
   (cond ((not (pair? e)) #t) ((%eq? (%car e) (quote quote)) #t) ((%eq? (%car e) (quote fn)) #f) ((%eq? (%car e) (quote let)) (if (all? (fn (b) (un-pure? (cadr b))) (cadr e)) (un-pure? (caddr e)) #f)) ((%eq? (%car e) (quote shift)) #f)

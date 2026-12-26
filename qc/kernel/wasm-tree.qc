@@ -40,5 +40,5 @@
 (data (WBody list) ((WBody = body) (size int) (outs WTypes) (at int) (locals WTypes) (last (or nil WExpr)) (rest stmts (seq WStmt))))
 (data (Unit list) ((FuncUnit = func) (params int) (body WBody)) ((PartUnit = part) (size int) (types WTypes) (labels WTypes) (rest stmts (seq WStmt))))
 (data (WTree list) ((WProgram = program) (text sym) (rest units (seq Unit))) ((WBroken = error) (rest why sym)))
-(define (zeros-of z) (match z ((WTypes ts) ts)))
-(define (arm-of a) (match a ((WArm ss) ss)))
+(define (zeros-of z) (arm WTypes z))
+(define (arm-of a) (arm WArm a))

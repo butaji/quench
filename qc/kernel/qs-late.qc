@@ -59,7 +59,7 @@
     ((Let bs b) (if (any? (fn (c) (names-number? (bind-value c))) bs) #t (names-number? b)))
     ((Op op es) (if (%eq? op (quote %kindeq)) (match (nth-expr es 1) ((Lit v) (match v ((Word-of k) (case k ((int float) #t) (else #f))) (else #f))) (else #f)) #f))
     (else #f)))
-(define (lit? e) (-> (Expr) truth) (match e ((Lit _) #t) (else #f)))
+(define (lit? e) (-> (Expr) truth) (arm? Lit e))
 (define (known-in e) (-> (Expr) Expr)
   (match e
     ((If c a o) (match (known-in c) ((Lit v) (known-in (if (false-lit? v) o a))) (else (If (known-in c) (known-in a) (known-in o)))))

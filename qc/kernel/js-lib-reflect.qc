@@ -197,7 +197,6 @@
             (if (has-own? set k)
                 (begin (obj-delete set k) (px-sweep t (%cdr tkeys) set ext (%sub n 1)))
                 (throw-type (quote proxy-invariant)))))))
-(define (px-ready p run) (-> (PxPair JSFn) JSFn) (changes p) (%store p 2 run))
 (define (px-code p) (-> (PxPair) JSFn) (fn (this n a b c nt) (px-apply p this (args-list n a b c))))
 (define (px-apply p this args) (-> (PxPair JSValue (seq JSValue)) JSValue)
   (let* ((t (px-target p)) (trap (px-trap p (quote apply))))

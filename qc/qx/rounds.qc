@@ -74,5 +74,5 @@
          (cg (cat (list "/tmp/qx-prof." (STAMP) ".0.cg"))) (done (profiled! cg (app exe (%cons (whole-path f) (drop ws 1)))))
          (told (units-told (%symcat cg ".d"))) (_ (unplace (list cg))) (run (%cons main (told-images (image-links main) told))) (all (%symcat (text-in run (- (len-from run 0) 1)) ".all")))
     (begin (%sys-write (cat (list all ".map")) (cat (map (fn (i) (read-text (cat (list i ".map")))) (%cons main (%cons units (drop run 1))))))
-           (image-apply "prof-report" (PROF-PROGRAM) (list "rounds" f all cg run (map (fn (u) (unit-said u (read-text f))) told) (%sys-text lang) (code-base (read-text units))))
+           (files-apply "prof-report" (PROF-PROGRAM) (list "rounds" f all cg run (map (fn (u) (unit-said u (read-text f))) told) (%sys-text lang) (code-base (read-text units))))
            (each (fn (u) (say (list (unit-said u (read-text f)) (nl) (lost-said (told-from u))))) told) 0)))

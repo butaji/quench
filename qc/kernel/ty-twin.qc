@@ -82,6 +82,6 @@
                       (else 0))))))))
       (begin (each (fn (t) (go #f t)) ends) (%load seen 0)))))
 (define (alike? x y) (-> (Type Type) truth)
-  (match x ((Const _ v) (match y ((Const _ w) (same-lit? v w)) ((But _ ns) (takes-lit? y v)) (else (kinds-meet? x y))))
+  (match x ((Const _ v) (match y ((Const _ w) (%eq? v w)) ((But _ ns) (takes-lit? y v)) (else (kinds-meet? x y))))
            (else (match y ((Const _ v) (match x ((But _ _) (takes-lit? x v)) (else (kinds-meet? x y)))) (else (kinds-meet? x y))))))
 (define (kinds-meet? x y) (not (%eq (%and (mask-of x) (mask-of y)) 0)))
