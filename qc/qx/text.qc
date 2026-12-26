@@ -28,7 +28,7 @@
   (if (%eq? (%byte-len needle) 0) #t (if (< -1 (%find (text-or-empty hay) needle 0)) #t #f)))
 (define (manifest-rows path) (-> (str) (seq data))
   (let ((s (%sys-read path))) (if (%null? s) (die (%symcat path ": cannot read")) (all-kids (one-in s)))))
-(define (files-in rows g) (uniq (group-files rows g)))
+(define (files-in rows) (-> ((seq data)) (-> (sym) (seq sym))) (fn (g) (uniq (group-files rows g))))
 (define (group-files rows g)
   (let ((own (keep (fn (r) (%eq? (kid r 0) g)) rows)))
     (if (%null? own)

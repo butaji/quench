@@ -1635,7 +1635,7 @@
           ((lint) (cmd-lint r))
           ((renew) (language-kept! (BY-LAST)))
           (else (fail (cat (list "unknown command " c ": qx build|check|lint|run|prof|show")))))))))
-(define (FILES g) (files-in FILE-GROUPS g))
+(define FILES (files-in FILE-GROUPS))
 (define (DRIVER) (in-roots (FILES (quote driver))))
 (define (driven?) (-> () bool) (ends? "/driver.img" (arg-head ARGS)))
 (if (driven?)
