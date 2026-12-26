@@ -101,12 +101,7 @@
              (tops (concat-map (fn (t) (%car (top-fns t (quote ())))) ts))
              (rest (keep (fn (d) (not (%eq? (%car d) GROUP-MAIN))) tops))
              (main (pt-body tops GROUP-MAIN (quote ()))))
-        (begin
-          (ask! st (list (quote names-from) most))
-          (borders-kept rest)
-          (last-named st (joined-proven st (let-over rest main))))))))
-(define (joined-proven st t) (-> (sxb rterm) rterm)
-  (begin (facts-kept st (facts-now st (fn (e) (known-const st e)) t)) t))
+        (begin (ask! st (list (quote names-from) most)) (borders-kept rest) (last-named st (let-over rest main)))))))
 (define (borders-kept ds) (-> (allfns) int)
   (let ((arity (fold (fn (d m) (names-put m (%car d) (len (cadr (cadr d))))) (quote ()) ds)))
     (begin (each (fn (d) (calls-fit arity (%car d) (caddr (cadr d)))) ds) 0)))

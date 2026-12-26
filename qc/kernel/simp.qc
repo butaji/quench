@@ -546,7 +546,7 @@
     e
     (let* ((known (fn (x) (known-const st x)))
            (b (once-named st (split-body known (cadr e) (split-values known (caddr e))))))
-      (lambda-of (cadr e) (spanned known (spans known b) b)))))
+      (lambda-of (cadr e) (still-named st b (spanned known (spans known b) b))))))
 (define (aside? st x) (pair? (names-get (%load st R-ASIDE) x)))
 (define (opens? st ran d)
   (if (aside? st (%car d))
