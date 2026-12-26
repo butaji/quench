@@ -265,7 +265,7 @@
                     (question-kept! at (STARTER) img asked))
                   0))
               (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))))))
-       ((Spawn _ _) 0)))))
+       ((Spawn l _) (if (= (status-of r) 0) 0 (fail (cat (list l ": " (out-of r) (err-of r))))))))))
 (define (job-done! j io) (match j ((Job _ _ _ _ done) (done (image-answer! (cat (list io ".out"))))) ((Spawn _ _) 0)))
 (define (memo-done! path write!)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
