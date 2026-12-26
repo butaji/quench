@@ -123,7 +123,7 @@
   (concat-map
     (fn (k)
       (let ((e (tab-get binders k)))
-        (if (pair? e) (list1 (TypedRow (name-or-none k) (type-row! tr (%cdr e)))) (quote ()))))
+        (if (pair? e) (list1 (TypedRow (name-or-none k) (type-row! tr (%cdr e)) (mask-of (%cdr e)))) (quote ()))))
     (tab-keys binders)))
 (define (asked-vars globals xs) (-> ((Tab Term Scheme) (seq sym)) (seq Term))
   (concat-map
