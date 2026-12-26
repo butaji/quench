@@ -3,6 +3,8 @@
 ;; read, and on which of them never collect. Its form names the rest of the program only by symbol, so those names are
 ;; numbered in the
 ;; order they come: a program that gave them other names, or another program, finds the same function.
+;; A piece of a kept function that may lie apart has this many bytes at least.
+(define PIECE-LEAST 448)
 (define (names-after x) (-> (sym) int) (case x ((%sym word-in) 1) ((call func_addr return_call) 2) ((at) 3) (else 0)))
 ;; What stands in the file of a function: how long its first part is, a hash over all the rest, the first part, and the
 ;; code.
@@ -12,7 +14,7 @@
 (cells ROW-FORM ROW-READ ROW-CALLS ROW-TO ROW-WAS ROW-CODE ROW-BUILT ROW-MAKE)
 (data Was
   (Was (g int) (info int) (places int) (passed (seq data)) (to (seq data)) (calls (seq data)) (relocs (seq data))
-    (runs (seq data)) (lets (seq data)) (ops (seq data))))
+    (runs (seq data)) (cuts (seq data)) (lets (seq data)) (ops (seq data))))
 (define (direct-in f) (-> (Fn) (seq sym))
   (rev
     (fold-int
@@ -26,7 +28,7 @@
       (let ((int-of (fn (i) (int-in-term (kid h i)))) (all-of (fn (i) (all-kids (kid h i)))))
         (%cons
           (Was (int-of 0) (int-of 1) (int-of 2) (all-of 3) (all-of 4) (all-of 5) (all-of 6) (all-of 7) (all-of 8)
-            (all-of 9))
+            (all-of 9) (all-of 10))
           code)))))
 (define (row-of dir k all make) (-> (sym FormKey (Tab (or int sym) int) (-> () Built)) Row)
   (let ((e (was-read dir k)))
@@ -37,7 +39,7 @@
 (define (row-found k was code make) (-> (FormKey Was sym (-> () Built)) Row)
   (let ((ns (names-in-order k)) (name (%load k FK-OWN)))
     (match was
-      ((Was _ _ places passed to calls _ _ _ _)
+      ((Was _ _ places passed to calls _ _ _ _ _)
        (Row k
          (PrintRead name places
            (map (fn (p) (Passed (int-in-term (kid p 0)) (name-again ns (kid p 1)) (int-in-term (kid p 2)))) passed))
@@ -62,12 +64,12 @@
              (b (if (pair? had) (%car had) ((%load r ROW-MAKE))))
              (g (%load b 0))
              (z (if (less-handed! names g reads) (sweep! g) 0))
-             (c (Compiled (compiled g state calm) (%load b 1) (%load b 2))))
+             (c (Compiled (compiled g state calm PIECE-LEAST) (%load b 1) (%load b 2))))
         (begin (row-kept! dir r info c) c)))))
 (define (row-again r was) (-> (Row Was) Compiled)
   (let ((ns (names-in-order (%load r ROW-FORM))))
     (match was
-      ((Was _ _ _ _ _ _ relocs runs lets ops)
+      ((Was _ _ _ _ _ _ relocs runs cuts lets ops)
        (Compiled
          (Code (%load (%load r ROW-FORM) FK-OWN) (%load r ROW-CODE)
            (map
@@ -75,13 +77,13 @@
                (Reloc (int-in-term (kid x 0)) (if (%eq (int-in-term (kid x 1)) 1) #t #f) (name-again ns (kid x 2))
                  (int-in-term (kid x 3))))
              relocs)
-           (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs))
+           (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs) (map int-in-term cuts))
          (named-again ns lets) (named-again ns ops))))))
 (define (row-kept! dir r info c) (-> (sym Row int Compiled) int)
   (let ((k (%load r ROW-FORM)) (code (%load c 0)))
     (row-saved! dir r info
       (list (map (fn (x) (list (%load x 0) (if (%load x 1) 1 0) (keyed-name k (%load x 2)) (%load x 3))) (%load code 2))
-        (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (keyed-names k (%load c 1))
+        (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (%load code 4) (keyed-names k (%load c 1))
         (keyed-names k (%load c 2)))
       (%load code 1))))
 (define (row-saved! dir r info more code) (-> (sym Row int (seq data) sym) int)
