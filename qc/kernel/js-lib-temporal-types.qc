@@ -1,5 +1,4 @@
 (data DayTime (DayTime (day int) (ns int)))
-(data Ymd (Ymd (y int) (m int) (d int md-day-of)))
 (data CalSpan (CalSpan (years int) (months int) (days int)))
 (data Era (Era (name sym) (year int)))
 (data Step (Step (years int) (months int) (weeks int) (days int)))

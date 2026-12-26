@@ -91,12 +91,7 @@
       (os-map-file code (paged n) (if (%eq TARGET-OS OS-MAC) 3 ALL-RIGHTS) SHARED-HERE -1 0)
       (words-same! copy (%add copy n) code)
       (let ((page (trap-page! code copy))) (begin (trap-sig! page) page)))))
-(define (fork-now) (-> () int)
-  (if (%eq TARGET-OS OS-MAC)
-    (let ((f (os-c-named (quote "fork")))) (if (%lt 0 f) (os-c f (quote ())) -38))
-    (if (%eq TARGET-ARCH ARCH-ARM64) (%syscall 220 17 0 0 0 0) (%syscall SYS-FORK 0 0 0 0 0))))
-(define (wait-for child ended) (-> (int sym) int)
-  (%syscall (if (%eq TARGET-OS OS-MAC) 7 (if (%eq TARGET-ARCH ARCH-ARM64) 260 61)) child (os-text ended) 0 0 0))
+(define (wait-for child ended) (-> (int sym) int) (%syscall SYS-WAIT4 child (os-text ended) 0 0 0))
 (define (waited-for child wrong) (-> (int int) int)
   (let ((ended (%bytes-new 8)))
     (begin
@@ -145,7 +140,7 @@
         (fn (p _ sites k) (begin (trap-set! (%add code p)) (aims (fn (to) (trap-set! (%add code to))) p sites k))) at
         end 0)
       (trap-ready! code n page)
-      (let ((child (fork-now)))
+      (let ((child (os-fork)))
         (cond
           ((%lt child 0) (quit "cannot fork"))
           ((%eq child 0) (go))
@@ -295,7 +290,7 @@
          (size (%get64 from HEAD-HEAP))
          (len (used-size from))
          (bits (os-map-file (%sub (%get64 from HEAD-CODE-AT) NOTES-BEFORE) (paged (%add len 64)) 3 SHARED-HERE -1 0))
-         (child (fork-now)))
+         (child (os-fork)))
     (cond
       ((%lt child 0) (quit "cannot fork"))
       ((%eq child 0)
@@ -357,5 +352,5 @@
 (define (seen-each args) (-> ((seq sym)) int)
   (if (%null? args)
     (%exit 0)
-    (let ((child (fork-now)))
+    (let ((child (os-fork)))
       (if (%eq child 0) (seen-asked (one-run args)) (begin (waited-for child ANY-END) (seen-each (runs-after args)))))))

@@ -54,7 +54,8 @@
 (define (dtf-cn-year-name o f)
   (cldr-text-or
     (cldr-at (dtf-cal o)
-      (list "cyclicNameSets" "years" "format" "abbreviated" (to-string (%add 1 (dtf-fmod (%sub (dtf-f-year f) 4) 60)))))
+      (list "cyclicNameSets" "years" "format" "abbreviated"
+        (to-string (%add 1 (cal-floor-mod (%sub (dtf-f-year f) 4) 60)))))
     ""))
 (define (dtf-ns-parts o ps) (-> (DtfSlots (seq DtfPart)) (seq DtfPart))
   (let ((ns (dtf-s-numberingSystem o))) (map (fn (p) (dtf-ns-part ns p)) ps)))

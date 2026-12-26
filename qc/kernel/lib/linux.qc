@@ -6,4 +6,4 @@
 (define ON-MAC (%eq MACHINE MAC))
 (define ON-ARM64 (%eq TARGET-ARCH ARCH-ARM64))
 (define (on-linux no args) (-> (int (seq Term)) int) (if ON-MAC -38 (%sys-call no args)))
-(define (host-close fd) (-> (int) int) (%sys-call (if ON-MAC 6 (if ON-ARM 57 3)) (list fd)))
+(define (host-close fd) (-> (int) int) (%sys-call SYS-CLOSE (list fd)))
