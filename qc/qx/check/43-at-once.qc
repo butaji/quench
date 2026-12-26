@@ -45,7 +45,7 @@
 (define (at-once-run lang which) (-> (sym int) (seq sym)) (at-once-as (quote qx-at-once-) lang which))
 (define (at-once-as name lang which) (-> (sym sym int) (seq sym)) (linked-as (quote at-once) name lang which))
 (define (linked-as step name lang which) (-> (sym sym sym int) (seq sym))
-  (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) step (%symcat "x." lang)))))))
+  (let* ((made (split-lines (bytes (out-of (run-one (language-job step lang))))))
          (runtime (cat (list (dir-of (qx)) name lang which ".img"))))
     (begin
       (%sys-write runtime
