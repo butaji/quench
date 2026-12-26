@@ -136,15 +136,21 @@
     ((arm64?) (if (if (%eq cc ALWAYS) #t (if (%le -1048580 far) (%le far 1048568) #f)) 4 8))
     ((fits-8? far) 2)
     (else (if (%eq cc ALWAYS) 5 6))))
+;; B.cond and CBZ/CBNZ share the signed 19-bit word displacement.
+(define (a64-split cc disp) (-> (int int) int)
+  (%or (%shl (%and (%shr disp 2) 524287) 5)
+    (if (%lt cc 64)
+      (%or 1409286144 cc)
+      (%or (if (%lt cc 128) 872415232 3019898880) (%or (%shl (%and cc 1) 24) (%and (%shr cc 1) 31))))))
 (define (emit-jump! bytes here cc n far) (-> (sym int int int int) int)
   (if (arm64?)
     (let ((disp (%add far n)))
       (cond
         ((%eq cc ALWAYS) (put-word! bytes here (%or 335544320 (%and (%shr disp 2) 67108863)) 4))
-        ((%eq n 4) (put-word! bytes here (%or 1409286144 (%or (%shl (%and (%shr disp 2) 524287) 5) cc)) 4))
+        ((%eq n 4) (put-word! bytes here (a64-split cc disp) 4))
         (else
           (begin
-            (put-word! bytes here (%or 1409286144 (%or (%shl 2 5) (%xor cc 1))) 4)
+            (put-word! bytes here (a64-split (%xor cc 1) 8) 4)
             (put-word! bytes (%add here 4) (%or 335544320 (%and (%shr (%sub disp 4) 2) 67108863)) 4)))))
     (cond
       ((%eq n 2)
