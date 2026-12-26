@@ -646,7 +646,7 @@
 (define (kept-answer s v) (-> (Shape Value) Cache)
   (changes prog)
   (let ((c (cache-at 0))) (begin (%store c 0 s) (%store c 6 v) (method-held! c) c)))
-(define (others-met heat c line name) (-> (Heat Cache int sym) (seq SiteFact)) (quote ()))
+(define (others-met look c line name) (-> (Look Cache int sym) (seq UnitPart)) (quote ()))
 (define (steps-met heat c line) (-> (Heat Cache int) (seq Hop))
   (let ((up (%load c 3)))
     (if (%lt line PUT-LINE)

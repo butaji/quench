@@ -308,9 +308,7 @@
     ((copies) (check-laws (copies-laws)))
     ((checker-cost) (check-laws (checker-cost-laws)))
     ((aot) (check-laws (aot-laws)))
-    ((smoke-programs)
-     (check-laws
-       (list (smoke (quote smoke-programs) (run-one (SMOKE-PROGRAMS)) (quote "smoke programs end well") (quote out)))))
+    ((smoke-programs) (check-laws (smoke-program-laws (run-one (SMOKE-PROGRAMS)))))
     ((facts) (check-laws (facts-laws)))
     ((parser-p1-laws) (check-laws (residual-laws (residual-groups-for w))))
     ((at-once) (check-laws (at-once-laws)))
