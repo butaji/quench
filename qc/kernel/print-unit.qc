@@ -51,7 +51,7 @@
     (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
 (define (print-init! cx t open) (-> (PCx Expr (Tab (or int sym) int)) int)
   (fills cx)
-  (print-known! cx t (known-ints t open (fn (x) (imported? cx x)) (%shr (%len (%load cx GTAB)) 2))))
+  (print-known! cx t (known-ints t open (fn (x) (imported? cx x)) (%mul 4 (%len (%load cx GTAB))))))
 (define (print-known! cx t facts) (-> (PCx Expr Ints) int)
   (fills cx)
   (begin
