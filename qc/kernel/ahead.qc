@@ -31,7 +31,7 @@
                  (fn (c)
                    (%cons (%car c)
                      (map (fn (a) (let ((s (if (sym? a) (assoc-name a sums) 0))) (if (pair? s) (%cdr s) a))) (%cdr c))))
-                 (rd-calls f b (quote ()) (quote ()))))
+                 (rd-calls f b)))
              (stays (keep (fn (p) (ah-stays? p (cadr e) calls)) (cadr e)))
              (ints (keep (fn (p) (pair? (names-get lows p))) stays))
              (sized (names-set (ah-sized b (quote ())))))
