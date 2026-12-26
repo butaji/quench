@@ -1,5 +1,5 @@
 (define VARIANTS-MOST 4)
-(define KEPT-MOST 24)
+(define KEPT-MOST 256)
 (define SPLITS-MOST 8)
 (define INT-OR-FLOAT 3)
 (data Opened (Opened (args (seq RVal)) (given (seq (pair sym RVal)))))
@@ -32,7 +32,7 @@
 (define (assoc-way at n ws) (-> (sym int (seq Way)) (or nil (seq RVal)))
   (if (pair? ws) (let ((w (way-of (%car ws)))) (if (if (%eq? (%car w) at) (%eq (len (%cdr w)) n) #f) (%cdr w) (assoc-way at n (%cdr ws)))) (quote ())))
 (define (differs-from x y) (-> (RVal RVal) (pair truth RVal))
-  (match y ((Atom d) (%cons (if (if (int? d) #t (if (flt? d) #t (if (sym? d) (not (truth? d)) #f))) (not (same-val? x y)) #f) y)) ((Fun l env self _ _) (%cons (any? (fn (e) (closes-over? l (%cdr e) NESTS)) (held-by l env self)) y)) (else (%cons #f y))))
+  (match y ((Atom d) (%cons (if (if (int? d) #t (flt? d)) (not (same-val? x y)) #f) y)) ((Fun l env self _ _) (%cons (any? (fn (e) (closes-over? l (%cdr e) NESTS)) (held-by l env self)) y)) (else (%cons #f y))))
 (define NESTS 3)
 (define (closes-over? l v n) (-> (Lam RVal int) truth)
   (match v
