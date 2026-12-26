@@ -294,7 +294,9 @@
               ((Found fs ks whole _)
                (Found fs (%cons (Kept (quote %types) k (quote ()) (quote ()) (quote ()) (quote ()) 0) ks) whole
                  (quote ())))))
-          (begin (check-lets! st program) (Found (texts) (quote ()) (quote ()) (quote ()))))
+          (begin
+            (check-lets! st program)
+            (Found (app (untyped-names st bs (main-of program)) (texts)) (quote ()) (quote ()) (quote ()))))
         ((Found fs ks whole _)
          (Found fs ks whole
            (if (and rows? (%null? fs)) (typed-table st (%eq? (kid input 4) (quote typed))) (quote ()))))))))
