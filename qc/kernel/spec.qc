@@ -285,8 +285,6 @@
 (define (raw v) (case (%car v) ((S E) (%car (%cdr v))) (else (fail (list (quote not-static) (%car v))))))
 (define (arity-end ids vs) (-> (list vals) int)
   (if (%null? ids) (if (%null? vs) 0 (fail (quote extra-argument))) (fail (quote missing-argument))))
-(define (arity-met ids vs) (-> (ints vals) int)
-  (if (if (%null? ids) 1 (%null? vs)) (arity-end ids vs) (arity-met (%cdr ids) (%cdr vs))))
 (define (bind ids vs env)
   (if (if (%null? ids) 1 (%null? vs))
     (begin (arity-end ids vs) env)
@@ -1111,11 +1109,9 @@
 (define (plain-arg? a)
   (begin (quote apart) (case (%car a) ((R) #t) ((S) (if (fits? (raw a) PLAIN-SIZE) #t #f)) (else #f))))
 (define (vcall st f e as2 lt)
-  (begin
-    (arity-met (e-pids e) as2)
-    (varied st f e as2 (line-for f e as2) (e-gives e)
-      (fn (args cells)
-        (lifted-term st (fn () (sp-body st (e-body e) (app (held (e-pids e) args) (held (e-fvs e) cells)) lt)) lt)))))
+  (varied st f e as2 (line-for f e as2) (e-gives e)
+    (fn (args cells)
+      (lifted-term st (fn () (sp-body st (e-body e) (app (held (e-pids e) args) (held (e-fvs e) cells)) lt)) lt))))
 (define (varied st f e as2 line gives body)
   (begin
     (quote apart)
