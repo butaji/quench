@@ -2003,10 +2003,13 @@
         (%add (os-paged (%get64 h HEAD-CODE))
           (%add (os-paged (%get64 h HEAD-STATICS))
             (%add (os-paged (%get64 h HEAD-HEAP)) (os-paged (%get64 h HEAD-LINES)))))))))
+;; A pack holds an image once: where the same one belongs again stands a page that says where it is.
+(PACK-REFER 5928223477391377233)
+(os-referred (fn (fd at) (let ((h (os-part-of fd at 16))) (if (%eq (%get64 h 0) PACK-REFER) (%get64 h 8) at))))
 (os-next-in
   (fn (rest p)
     (let ((at (%load rest 1)) (next (if (%eq (%byte-len p) 0) at (%add at (os-size-at (%load rest 0) at)))))
-      (if (%lt next (%load rest 3)) next -1))))
+      (if (%lt next (%load rest 3)) (os-referred (%load rest 0) next) -1))))
 ;; A program that was linked to the running image: the file at P, or the image that follows the running one (no name) or
 ;; follows that (+), or nil when none does. Its key is the running one's, with 1 more for a program and 2 for a
 ;; compiler.

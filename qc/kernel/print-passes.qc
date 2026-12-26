@@ -437,7 +437,12 @@
 (define (reach-back? cx x ys) (-> (PCx sym (seq sym)) truth)
   (if (%null? ys)
     #f
-    (if (match (tiny-of cx (%car ys)) ((Small h _) (uses-name? x h)) (else #f)) #t (reach-back? cx x (%cdr ys)))))
+    (if
+      (match (tiny-of cx (%car ys)) ((Small h _) (if (uses-name? x h) (not (goes-into? cx x (%car ys))) #f)) (else #f))
+      #t
+      (reach-back? cx x (%cdr ys)))))
+(define (goes-into? cx x y) (-> (PCx sym sym) truth) (%lt (small-size cx x) (small-size cx y)))
+(define (small-size cx x) (-> (PCx sym) int) (match (tiny-of cx x) ((Small _ n) n) (else FEW-COST)))
 (define (print-asks-only? cx e d) (-> (PCx Expr int) truth)
   (match e
     ((Name _) #t)

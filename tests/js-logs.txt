@@ -55,3 +55,55 @@ console.error(new Error('to err').message, { a: 1 }); console.warn([1]); console
 const { existsSync, readFileSync } = require('fs'); console.log(existsSync('.'), existsSync('js-homes.txt'), existsSync('no such file')); console.log(readFileSync('js-homes.txt', 'utf8').length > 9)
 console.log(require('fs').readFileSync('js-homes.txt', 'latin1').length > 9, require('fs').readFileSync('js-homes.txt', 'utf8').length > 9)
 const http = require('http'); const s = http.createServer(() => {}); s.listen(0, () => { try { s.listen(0) } catch (e) { console.log(e.name, e.code, e.message) } s.close() })
+console.group("x");console.log(1);console.groupEnd();
+console.group("a");console.log("l1\nl2");console.group();console.log({a:1,b:[1,2]});console.groupEnd();console.log("back");console.groupEnd();console.log("top");
+console.groupCollapsed("c");console.log(2);console.group("d");console.error("err in group");console.warn("warn in group");console.groupEnd();console.groupEnd();
+console.table([{a:1},{a:2}]);
+console.table([[1,2],[3,4,5]]);
+console.table([1,"two",{x:3}]);
+console.table({r1:{a:1,b:"x"},r2:{b:2}});
+console.table([{a:1,b:2,c:3}],["a","c"]);
+console.table(new Map([["k1",1],["k2",{z:1}]]));
+console.table(new Set([1,"s",[2]]));
+console.table("not an object");
+console.table([]);
+console.dir({a:{b:{c:{d:1}}}},{depth:0});
+console.dir({a:{b:{c:{d:1}}}});
+console.dir("str");
+console.group("g");console.count("in");console.table([{q:1}]);console.groupEnd();
+console.assert(false,"boom %s",3);console.assert(true,"no");
+console.log("%s is %d","n",42,{o:1});
+console.info("info");console.debug("debug");
+console.group("A");console.table([{k:"v"}]);console.dir([1,2]);console.groupEnd();
+console.table([{a:[1,2,3,4,5]}]);
+console.table([{a:{x:1,y:{z:2}}}]);
+console.count("a");console.count("a");console.count("b");console.countReset("a");console.count("a");console.log("done");
+console.table([{"long key":"a long value here",b:"x"}]);
+console.groupEnd();console.log("unmatched group end ok");
+console.group();console.group();console.log("deep");console.groupEnd();console.groupEnd();console.log("out");
+console.log(process.platform, process.arch, typeof process.pid, process.pid > 0)
+console.log(typeof process.cwd(), process.cwd().length > 0, process.cwd() === require('path').resolve('.'))
+console.log(process.env.HOME === undefined ? 'none' : 'set', process.env.NO_SUCH_VARIABLE_QX)
+console.log(process.argv.length, process.argv[3], process.argv.length > 3 ? 'more' : 'less')
+process.exitCode = 3; console.log(process.exitCode)
+console.log(process.exitCode); process.exitCode = 0; console.log(process.exitCode)
+console.log('a'); process.exit(4); console.log('b')
+try { console.log('t'); process.exit(5) } finally { console.log('f') }
+process.exitCode = 2; console.log(process.exitCode, typeof process.exit, typeof process.nextTick)
+console.log(typeof process.hrtime(), process.hrtime().length, typeof process.hrtime.bigint(), typeof process.hrtime.bigint() === 'bigint')
+console.log(typeof process.uptime(), process.uptime() >= 0)
+process.stderr.write('err line\n'); console.log('ok')
+process.stdout.write('plain ' + 42 + '\n'); process.stdout.write('x'); console.log()
+console.log(process.stdout.isTTY, process.stdout.columns, process.stderr.isTTY)
+process.nextTick(() => console.log('tick')); Promise.resolve().then(() => console.log('micro')); console.log('sync')
+process.nextTick((a, b) => console.log('args', a, b), 1, 2); console.log('first')
+Promise.resolve().then(() => console.log('p1')); process.nextTick(() => { console.log('t1'); process.nextTick(() => console.log('t2')); Promise.resolve().then(() => console.log('p2')) }); process.nextTick(() => console.log('t3')); console.log('sync')
+Promise.resolve().then(() => { process.nextTick(() => console.log('tick')); }).then(() => console.log('p2')); Promise.resolve().then(() => console.log('p1'))
+setTimeout(() => console.log('timeout'), 0); process.nextTick(() => console.log('tick')); console.log('sync')
+console.log(performance.now() >= 0, typeof performance.now())
+console.log(process.uptime() < 100, typeof process.memoryUsage().rss)
+console.log(process.platform === 'linux' || process.platform === 'darwin', process.version.startsWith('v'))
+const t = process.hrtime(); console.log(t[0] >= 0 && t[1] >= 0 && t[1] < 1e9)
+process.stdout.write(String(process.exitCode) + '\n'); process.exitCode = 7
+console.log(process.argv[0] === process.argv[0], process.argv[1] !== undefined)
+process.exitCode = 1; console.log('before throw'); throw new Error('boom')

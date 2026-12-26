@@ -1484,7 +1484,7 @@
         (Sound way ways found)))))
 (define (sound-again ns was) (-> (NamesMet Was) Sound)
   (match was
-    ((Was _ _ _ _ _ _ way ways _ _ _)
+    ((Was _ _ _ _ _ _ way ways _ _ _ _)
      (Sound (int-in-term (kid way 0)) (map (fn (w) (%cons (name-again ns (kid w 0)) (int-in-term (kid w 1)))) ways)
        (quote ())))))
 (define (ways-out f) (-> (Fn) (seq (pair sym int)))
