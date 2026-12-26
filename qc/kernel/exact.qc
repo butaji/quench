@@ -104,7 +104,7 @@
   (cond ((not (pair? t)) 0)
         (else (case (%car t)
                 ((quote) 0) ((let) (fold (fn (b c) (%add c (ex-bind-cost (%car b) (cadr b)))) (ex-cost (caddr t)) (cadr t)))
-                ((%flt %fle %feq) (ex-costs t #t)) ((%f2i) (%add (if (ex-floated? (kid t 1)) 0 2) (ex-costs t #t)))
+                ((%f2i) (%add (if (ex-floated? (kid t 1)) 0 2) (ex-costs t #t)))
                 ((%i2f) (%add 2 (ex-costs t #f))) ((%fadd %fsub %fmul) (%add 1 (ex-costs t #f))) ((%ffloor %frem) (%add 4 (ex-costs t #f))) (else (ex-costs t #f))))))
 (define (ex-costs t free) (-> (rterm truth) int) (if (pair? t) (fold-term (fn (x c) (%add c (%sub (ex-cost x) (if free (if (ex-floated? x) 2 0) 0)))) 0 t) 0))
 (define (ex-floated? t) (-> (rterm) truth) (if (pair? t) (%eq? (%car t) (quote %i2f)) #f))

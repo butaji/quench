@@ -97,7 +97,7 @@
            (match tree
              ((Error m) (lua-raise m))
              ((Chunk _ name _ _)
-              (let* ((whole (if (%null? (heat-of fx)) (lua-script tree) (quote ()))) (run (if (%null? whole) (whole-chunk tree name live fx args) (num-script-run whole))))
+              (let* ((cold (%null? (heat-of fx))) (whole (if cold (lua-script tree) (quote ()))) (run (if (%null? whole) (whole-chunk (if cold (closed-start tree) tree) name live fx args) (num-script-run whole))))
                      (begin (run)
                             (fin-all!)
                             (quote ()))))))))
