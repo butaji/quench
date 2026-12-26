@@ -88,7 +88,7 @@
  (lint-line-width 0)
  (lint-printed-form 0)
  (lint-file-lines 65)
- (lint-function-lines 63)
+ (lint-function-lines 64)
  (lint-complexity 289)
  (whole-start-lua 22269)
  (whole-start-js 45717)

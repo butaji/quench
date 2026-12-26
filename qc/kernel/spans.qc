@@ -170,6 +170,7 @@
       ""
       (case (%symbyte x (%add k 1))
         ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (%slice x k (if (%lt e 0) (%byte-len x) e))))
+        ((107) (let ((e (percent-from x (%add k 1)))) (if (%lt (%add k 2) e) (%slice x k e) "")))
         (else "")))))
 (define (percent-from x i) (-> (sym int) int)
   (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
@@ -180,6 +181,7 @@
     ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
     ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1)))
     ((%eq (%find w "%is" 0) 0) (sn-kinds-said (sn-number w 3 0)))
+    ((%eq (%find w "%k" 0) 0) (sn-kinds-said (sn-number w 2 0)))
     (else SN-ANY)))
 (define (sn-stated-kind f)
   (case (%car f)
