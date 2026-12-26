@@ -154,4 +154,4 @@
     ((If a b o) (if (never? o) (whole-tested (if (%null? (whole-tested a)) b a)) (quote ())))
     (else (quote ()))))
 (define (body-called e any) (-> (Expr sym) sym)
-  (match e ((Lit n) (if (int? n) (if (%lt n 0) any (if (%lt n C-FROM) "os.sys-call@os" any)) any)) (else any)))
+  (match e ((Lit n) (if (int? n) (if (%lt n 0) any (if (%lt n (C-FROM)) "os.sys-call@os" any)) any)) (else any)))

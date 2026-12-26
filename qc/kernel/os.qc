@@ -346,7 +346,6 @@
 ;; as the system starts it, on a stack of its own
 ;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then
 ;; the loader goes on in kq_c_back, and any library opens by dlopen.
-(C-FROM 4095)
 (C-ROOM 16777216)
 (C-TOP 8388608)
 (C-DYNAMIC 256)
