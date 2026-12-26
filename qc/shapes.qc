@@ -520,6 +520,7 @@
  (gives ap-in rterm)
  (takes take-inputs sxb inputs division)
  (type ratoms (seq ratom))
+ (type rowmap (or nil (pair int trow) (block (rest rowmap))))
  (type memomap (or nil (pair int (seq (pair int (pair Term (pair sym valcells))))) (block (rest memomap))))
  (gives memo-put memomap)
  (type bindmap (seq (pair sym rterm)))
