@@ -114,7 +114,7 @@
 (define (each-run heat jobs) (-> (Heat (seq Job)) int) (changes heat)
   (if (%null? jobs) 0 (match (%car jobs) ((Job way unit done) (let ((_ (done (unit-made heat way unit)))) (each-run heat (%cdr jobs)))))))
 (define COPIES-MOST 2)
-(define COPY-ROOM 16777216)
+(define COPY-ROOM 4194304)
 (define CODE-ROOM 1048576)
 (define STATIC-ROOM 262144)
 (define (COPIES) (-> () int)
