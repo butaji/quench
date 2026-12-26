@@ -205,7 +205,7 @@
     (else #f)))
 (define (calls-known r cx f l vs last) (-> (Run Cx RVal Lam (seq RVal) truth) RVal) (changes r cx)
   (let* ((at (%load l 4)) (n (%load l 3)) (whole (all? whole-now? vs)) (cold (marked1? (%load r RN-LATE) (%symcat "cold." at))) (top (top-fn-now? r f)) (loops (marked1? (%load r RN-LOOPS) at)) (st (%load cx CX-STACK)))
-    (cond ((if top (if cold #f (if (few-steps? l vs) (%le (times-in at st 0) STEPS-MOST) #f)) #f) (unfolds r cx f l vs last))
+    (cond ((ruled? r "opens" at) (unfolds r cx f l vs last)) ((if top (if cold #f (if (few-steps? l vs) (%le (times-in at st 0) STEPS-MOST) #f)) #f) (unfolds r cx f l vs last))
           ((if top (if (%lt n UNFOLDS-MOST) (if (pair? vs) (if (mem? at st) #f (if loops #f (if cold #f (if (%lt (%load cx CX-TRIES) 3) (quiet-fn? r at) #f)))) #f) #f) #f) (tries r cx f l vs))
           ((%load cx CX-ONCE) (calls-once r cx f l vs last (Site (if top #t #f) whole (if cold #t #f) (loop-key l vs))))
           ((if (%lt n UNFOLDS-MOST) (if (pair? vs) (if top (if cold #f (if whole (if (quiet-fn? r at) (goes-further? r cx at vs (times-in at st 0)) #f) #f)) #f) #f) #f) (unfolds r cx f l vs last))
