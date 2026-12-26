@@ -18,4 +18,3 @@
 (define (tab-set t x v) (fills t) (let ((b (hash-slot t x))) (begin (%store t b (rows-with (rows-at t b) x v)) 0)))
 (define (tab-put! t x v) (fills t) (begin (tab-set t x v) v))
 (define (tab-lose t x) (fills t) (let ((b (hash-slot t x))) (begin (%store t b (tab-drop x (rows-at t b))) 0)))
-(define (mark-of t x none) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) none)))

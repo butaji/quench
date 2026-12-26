@@ -53,7 +53,7 @@
              (fn (t) (if (one-made? t) (counted! n (if (made-early? t) (%symcat "a" (wide-place t)) (wide-place t))) 0))
              ts))
          (many
-           (keep (fn (w) (if (%lt PLACE-MOST (mark-of n w 0)) #t (%lt EARLY-MOST (mark-of n (%symcat "a" w) 0))))
+           (keep (fn (w) (if (%lt PLACE-MOST (hm-or n w 0)) #t (%lt EARLY-MOST (hm-or n (%symcat "a" w) 0))))
              (once-each (map wide-place (keep one-made? ts)))))
          (wide (added (of-byte ts 119) many)))
     (if (%null? wide)
@@ -64,7 +64,7 @@
             (fn (t) (case (first-byte t) ((111 115) (not (pair? (tab-get in (wide-place t))))) ((119) #f) (else #t)))
             ts)
           wide)))))
-(define (counted! t x) (-> (MarkTab sym) int) (fills t) (begin (tab-set t x (%add 1 (mark-of t x 0))) 0))
+(define (counted! t x) (-> (MarkTab sym) int) (fills t) (begin (tab-set t x (%add 1 (hm-or t x 0))) 0))
 (define (marks-of xs) (-> ((seq sym)) MarkTab)
   (let ((t (tab-new (len xs)))) (begin (each (fn (x) (tab-set t x 1)) xs) t)))
 (define (once-each xs) (-> ((seq sym)) (seq sym))

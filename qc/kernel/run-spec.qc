@@ -73,7 +73,6 @@
        (if (%eq n 0) #f (any? (fn (e) (closes-over? l (%cdr e) (%sub n 1))) (held-by l2 env self)))))
     ((Pr a d _ _) (if (%eq n 0) #f (if (closes-over? l a (%sub n 1)) #t (closes-over? l d (%sub n 1)))))
     (else #f)))
-(define (truth? d) (-> (data) truth) (if (%eq? d #t) #t (%eq? d #f)))
 (define (opened r cx f os) (-> (Run Cx RVal (seq (pair truth RVal))) Opened)
   (changes r cx)
   (let* ((at
@@ -181,7 +180,7 @@
   (%symbytes (concat-map (fn (v) (list "|" (skeleton r cx hs v))) vs)))
 (define (plain-name x) (-> (sym) sym)
   (let ((k (%find x "%" 0)) (j (%find x "/" 0))) (%slice x 0 (cond ((%lt 0 k) k) ((%lt 0 j) j) (else (%byte-len x))))))
-(define (told-names us) (-> ((seq RVal)) (seq sym)) (map (fn (u) (match u ((Un x _ _ _ _) x) (else ""))) us))
+(define (told-names us) (-> ((seq RVal)) (seq sym)) (map un-name us))
 (define (variant-counted! r at) (-> (Run sym) int)
   (changes r)
   (let* ((t (%load r RN-VARIANTS)) (count (tab-get t at)))

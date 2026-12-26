@@ -130,7 +130,6 @@
 (define (jsym? v)
   (if (%eq? (%kind v) (quote list)) (if (%eq? (%car v) (quote symbol)) #t (%eq? (%car v) (quote shared))) #f))
 (define (nullish? v) (-> (JSValue) Truth) (if (%null? v) #t (%eq? v NULL)))
-(define (bool-val? v) (if (%eq? v #t) #t (%eq? v #f)))
 (define (cls? v c) (-> (JSValue (class-name)) Truth) (if (obj? v) (%eq? (%load v 2) c) #f))
 (define (obj-data o) (%load o 3))
 (define (js-fn? v) (if (obj? v) (%eq? (%load v 2) (quote function)) #f))

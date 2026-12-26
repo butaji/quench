@@ -52,7 +52,7 @@
 (define (plain-result k f) (-> (Tree sym) Ends) (plain-at k (plain-result-key f)))
 (define (plain-value t k) (-> (data Tree) Ends)
   (cond ((sym? t) (plain-at k t)) ((not (pair? t)) (Only t)) (else (plain-form t (kid t 0) k))))
-(define (plain-word? v) (-> (data) truth) (case (%kind v) ((int sym nil) #t) (else #f)))
+(define (plain-word? v) (case (%kind v) ((int sym nil) #t) (else #f)))
 (define (plain-form t h k) (-> (data data Tree) Ends)
   (let ((at (fn (i) (plain-value (kid t i) k))))
     (cond

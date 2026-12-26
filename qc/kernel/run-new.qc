@@ -16,7 +16,7 @@
 (define (shown! r cx u) (-> (Run Cx RVal) int)
   (changes r cx)
   (let ((m (new-row r cx u))) (if (block? m) (match u ((Un x _ _ _ _) (name-shown! r cx u x (site-in m))) (else 0)) 0)))
-(define (site-in m) (-> (RVal) sym) (match m ((Un _ f _ _ _) (%car (%cdr f))) (else "")))
+(define (site-in m) (-> (RVal) sym) (match m ((Un _ f _ _ _) (word-first (%cdr f))) (else "")))
 (define (name-shown! r cx u x k) (-> (Run Cx RVal sym sym) int)
   (changes r cx)
   (let* ((rows (map-rows (%load cx CX-FLOW) (quote ()))) (own (keep (fn (p) (row-of? x (%car p))) rows)))

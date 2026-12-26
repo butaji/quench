@@ -54,10 +54,10 @@
 (define (place! ps base) (-> (Places sym) sym)
   (changes ps)
   (let ((n (%load ps 0))) (begin (%store ps 0 (%add n 1)) (%symcat base (%sys-show n)))))
-(define (code-of ps t) (-> (Places data) Code)
+(define (code-of ps t)
   (changes ps)
   (cond
-    ((truth? t) (Plain (Atom t)))
+    ((bool-val? t) (Plain (Atom t)))
     ((sym? t) (Named (name-or-none t)))
     ((not (pair? t)) (Plain (Atom t)))
     (else
@@ -79,7 +79,7 @@
   (if (if (pair? es) (pair? (%cdr es)) #f)
     (let ((e (code-of ps (%car es)))) (Bound (list (Bind1 (quote _) e)) (steps-of ps (%cdr es))))
     (code-of ps (if (pair? es) (%car es) 0))))
-(define (one-name h) (-> (data) data) (case h ((%at %slot) (quote %load)) ((%at! %slot!) (quote %store)) (else h)))
+(define (one-name h) (case h ((%at %slot) (quote %load)) ((%at! %slot!) (quote %store)) (else h)))
 (define (machine-op? h) (-> (sym) truth) (if (%eq (%symbyte h 0) 37) (pair? (op-row h)) #f))
 (define (lam-of-now ps xs body at) (-> (Places (seq sym) Code sym) Lam)
   (changes ps)
@@ -87,5 +87,4 @@
     (Lam xs body needs (code-size body) (if (%eq? at "") (%symcat (if (pair? xs) (%car xs) "f") (place! ps "/")) at))))
 (define (own-new) (-> () Own) (Own (quote ()) 0 -1 "" 0))
 (define (pr a d at) (-> (RVal RVal sym) RVal) (Pr a d at (own-new)))
-(define (quoted-val d at) (-> (data sym) RVal)
-  (if (pair? d) (pr (quoted-val (%car d) at) (quoted-val (%cdr d) at) at) (Atom d)))
+(define (quoted-val d at) (if (pair? d) (pr (quoted-val (%car d) at) (quoted-val (%cdr d) at) at) (Atom d)))
