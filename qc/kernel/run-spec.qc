@@ -59,7 +59,7 @@
   (match v
     ((Ob o) (among! r q (%load o 0) KEPT-MOST)) ((Atom d) (among! r q (%symcat "=" (skeleton r cx (quote ()) v)) (if (if (int? d) #t (flt? d)) 1 KEPT-MOST)))
     ((Un _ _ _ _ _) (let* ((f (fact-of r cx v)) (ts (%cdr f)))
-      (cond ((only-int? f) "whole") ((if (pair? ts) (if (%null? (%cdr ts)) (%eq (first-byte (%car ts)) 115) #f) #f) (among! r (%symcat q "s") (%car ts) KEPT-MOST)) (else (begin (among! r q "open" KEPT-MOST) "")))))
+      (cond ((only-int? f) "whole") ((if (pair? ts) (if (%null? (%cdr ts)) (case (first-byte (%car ts)) ((115 99 112) #t) (else #f)) #f) #f) (among! r (%symcat q "s") (%car ts) KEPT-MOST)) (else (begin (among! r q "open" KEPT-MOST) "")))))
     ((Fun l _ _ _ _) (%symcat "fn" (among! r (%symcat q "f") (%load l 4) KEPT-MOST))) (else (begin (among! r q "open" KEPT-MOST) ""))))
 (define (among! r q w most) (-> (Run sym sym int) sym) (changes r)
   (let* ((t (%load r RN-KEPT)) (ws (tab-list t q)) (now (if (mem? w ws) ws (if (%lt most (len ws)) ws (%cons w ws))))) (begin (if (%eq? now ws) 0 (tab-set t q now)) (if (if (%le (len now) most) (mem? w now) #f) w ""))))
