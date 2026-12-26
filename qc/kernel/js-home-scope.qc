@@ -160,6 +160,7 @@
         ((nm-has? sh tn) 0)
         ((%eq? tn (quote navigator)) 0)
         ((%eq? tn (quote globalThis)) 0)
+        ((if (bound? tn s) #f (if (%eq? tn (quote eval)) #t (%eq? tn (quote Function)))) 0)
         ((defer-host-name? tn) (if (%eq mode 2) 1 2))
         (else (asks-parts t s sh mode))))))
 (define (asks-guarded test live dead s sh mode) (-> (Tree Tree Tree Sure (NameMap bool) int) int)
