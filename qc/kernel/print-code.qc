@@ -758,9 +758,9 @@
     (cond
       ((if (op-is? v (quote band)) (within? k 0 4294967295) #f) (two-band! g v k))
       ((if (op-is? v (quote iadd)) (if (konst? (i-b v)) (%eq k (%sub 0 (RAISE))) #f) #f)
-       (let* ((a (get-reg! g (i-a v))) (z (done! g v)))
+       (let ((a (get-reg! g (i-a v))))
          (if (arm64?)
-           (a64-rrr g 3405774848 (a64-reg (give! g v a)) (a64-reg a) (a64-reg R-UP))
+           (begin (done! g v) (a64-rrr g 3405774848 (a64-reg (give! g v a)) (a64-reg a) (a64-reg R-UP)))
            (alu-reg! g 5 (in-place! g v a) R-UP))))
       (else
         (let* ((y (second! g v (i-b v))) (a (get-reg! g (i-a v))) (z (done! g v)))
