@@ -397,6 +397,6 @@
       (def-builtins S (sp-static-rows))
       (def-data P SYM-ITER (native "[Symbol.iterator]" 0 (fn (this args nt) (sp-iterate-in SIP this))) 5)
       (def-builtins P (map sp-html-row sp-html-table))
-      (def-data P (quote trimLeft) (js-get P (quote trimStart)) 5)
-      (def-data P (quote trimRight) (js-get P (quote trimEnd)) 5)
+      (def-asked P (quote trimLeft) (js-get P (quote trimStart)) 5)
+      (def-asked P (quote trimRight) (js-get P (quote trimEnd)) 5)
       S)))

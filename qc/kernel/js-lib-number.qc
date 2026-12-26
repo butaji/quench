@@ -12,8 +12,8 @@
       (def-builtins (%load (cur-realm) (R-NUMP)) (number-proto-rows))
       (def-builtins N (number-static-rows))
       (def-consts N (number-consts))
-      (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)
-      (def-data N (quote parseInt) (js-get g (quote parseInt)) 5)
+      (def-asked N (quote parseFloat) (js-get g (quote parseFloat)) 5)
+      (def-asked N (quote parseInt) (js-get g (quote parseInt)) 5)
       N)))
 (define (number-ctor args nt)
   (let ((n
