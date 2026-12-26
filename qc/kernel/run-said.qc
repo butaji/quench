@@ -7,11 +7,6 @@
       ((not (marked1? (%load r RN-UNDER) CUT-NOW)) 0)
       ((marked1? t k) 0)
       (else (begin (mark1! t k) (if (marked1? t (field-of "asked" x)) (changed! r) 0))))))
-(define (said-of! r v) (-> (Run RVal) RVal)
-  (changes r)
-  (match v
-    ((Atom d) (begin (if (sym? d) (if (truth? d) 0 (run-said! r d)) 0) v))
-    (else v)))
 (define (said-in! r d) (-> (Run data) int)
   (changes r)
   (cond
@@ -29,3 +24,18 @@
        ((said? r d) #t)
        (else (begin (mark1! (%load r RN-LATE) (field-of "asked" d)) #f))))
     (else #t)))
+(define (run-word-slot what k i) (-> (sym sym int) sym) (%symcat what (%symcat "." (%symcat k (field-of "" (idx i))))))
+(define (slot-told! r what o i x) (-> (Run sym RVal RVal sym) RVal)
+  (changes r)
+  (begin
+    (match o
+      ((Ob o)
+       (match i
+         ((Atom n) (if (int? n) (begin (tab-set (%load r RN-CONSTS) (run-word-slot what (%load o 0) n) (list x)) 0) 0))
+         (else 0)))
+      (else 0))
+    (Atom 0)))
+(define (weak-word? r k i) (-> (Run sym int) truth) (pair? (tab-list (%load r RN-CONSTS) (run-word-slot "weak" k i))))
+(define (left-read! r k i) (-> (Run sym int) int)
+  (changes r)
+  (begin (each (fn (x) (if (truth? x) 0 (run-said! r x))) (tab-list (%load r RN-CONSTS) (run-word-slot "left" k i))) 0))

@@ -46,8 +46,12 @@
       (need%u%put
         (fn (r%k% at%k% i%k%)
           (if (%null? (%load r%k% 0))
-            (if (said%u%name (%load at%k% i%k%)) 0 (%store at%k% i%k% (quote "")))
-            (if (named%u%need (%load r%k% 0) (%load r%k% 4)) 0 (%store at%k% i%k% (%load r%k% 3))))))
+            (weak%u%word at%k% i%k% 0)
+            (if (named%u%need (%load r%k% 0) (%load r%k% 4))
+              0
+              (let ((_ (%store at%k% i%k% (%load r%k% 3)))) (left%u%out at%k% i%k% (%load r%k% 0)))))))
+      (weak%u%word (fn (at%k% i%k% k%k%) 0))
+      (left%u%out (fn (at%k% i%k% k%k%) 0))
       (needs%u%met
         (fn (rs%k%)
           (if (%null? rs%k%)
@@ -73,7 +77,7 @@
   (quote
     ((ahead shape-add) (whole shape-put) (hints key-cache cache-from cache-at) (always cache-full?) (misses slot-cache)
       (inner heap-inner!) (fills cache-miss) (empties gc-fins) (feeds heap-finalize!) (keeps heap-packed heap-held)
-      (says said%u%name) (cuts needs%u%met))))
+      (says said%u%name) (weakens weak%u%word) (leaves left%u%out) (cuts needs%u%met))))
 (define (made-whole d) (-> (data) _)
   (let* ((whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3)))) (kept (run-kept-names RUN-RULES))
          (e (reset (list (quote made) (packed-again (finished-whole (run-whole (run-names kept whole) RUN-RULES whole) kept))))))

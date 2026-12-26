@@ -53,7 +53,7 @@
               (begin (mark1! done k) (blocks-out! r cx done (if (%eq? k STATE-KEY) news (%cons (list (%load o 1) (list (quote %alloc) (%len ws))) news)) (words-out r cx o k ws 0 sets))))))))
 (define (words-out r cx o k ws i sets) (-> (Run Cx Obj sym (block (rest RVal)) int (seq (pair sym (pair data nil)))) (seq (pair sym (pair data nil)))) (changes r cx)
   (if (%lt i (%len ws))
-      (let* ((v (%load ws i)) (t (if (whole-now? v) (if (looked-at? r k (idx i)) (lift-now r cx v) (match v ((Atom _) (lift-now r cx v)) (else (quote (quote ()))))) 0)))
+      (let* ((v (%load ws i)) (t (if (whole-now? v) (if (looked-at? r k (idx i)) (if (weak-word? r k i) (lift-text r cx v) (lift-now r cx v)) (match v ((Atom _) (lift-now r cx v)) (else (quote (quote ()))))) 0)))
         (words-out r cx o k ws (%add i 1) (if (%eq? t 0) sets (%cons (list (%symcat "set%u%" (%sys-show (tick! r))) (puts-field r o i t)) sets))))
       sets))
 (define (named-with r t) (-> (Run data) data) (named-in-now (%load r RN-FACTS) t))
