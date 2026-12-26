@@ -1503,7 +1503,7 @@
           ((show) (cmd-show r))
           ((types) (cmd-types r))
           ((lint) (cmd-lint r))
-          ((renew) 0)
+          ((renew) (language-kept! (BY-LAST)))
           (else (fail (cat (list "unknown command " c ": qx build|check|lint|run|prof|show|types")))))))))
 (define (FILES g) (files-in (%sys-read (in-root "qc/files.qc")) g))
 (define (DRIVER) (in-roots (FILES (quote driver))))
