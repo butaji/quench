@@ -36,7 +36,12 @@
       (cond ((top? (cell-tail u)) (%cons (%cons (part-in! st l x) (cell-head u)) more))
             ((top? (cell-head u)) (%cons (%cons (part-in! st l y) (cell-tail u)) more))
             (else (link-step! st l u more))))
-    (else (link-step! st l u more))))
+    ;; A Given marker and a pair target have no variable bounds to link.
+    ;; Propagate ownership to both fields. Keep region wrappers on their
+    ;; usual path by matching the original source, not its contents.
+    (else (match l
+      ((Given _ x top slots) (met-given! st l x top slots u more))
+      (else (link-step! st l u more))))))
 (define (part-in! st l t) (-> (State Type Type) Type)
   (match l ((In _ r _) (in! st r t)) (else t)))
 (define (link-step! st l u more) (-> (State Type Type Pairs) Pairs)

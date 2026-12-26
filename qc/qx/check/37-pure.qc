@@ -184,6 +184,7 @@
          (tag-choice-law (quote a) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
          (tag-choice-law (quote b) (quote ("(call 0)" "(quote wrong)" "(kinds 1)")))
          (tag-choice-law (quote c) (quote ()))
+         (write-law (quote writes-through-tail-head) (quote (fn (x) (let ((f_1 (fn (:vals%1) (%store (%car (%cdr :vals%1)) 0 7)))) (f_1 x)))) "(given f_1.:vals%1)")
          (write-law (quote writes-pair-head) (quote (fn (x) (let ((f_1 (fn (:unitparts%1 :int%2) (%store (%car :unitparts%1) :int%2 7)))) (f_1 x 0)))) "(given f_1.:unitparts%1)")
          (write-law (quote writes-pair-tail) (quote (fn (x) (let ((f_1 (fn (:unitparts%1 :int%2) (%store (%cdr :unitparts%1) :int%2 (%load (%cdr :unitparts%1) :int%2))))) (f_1 x 0)))) "(given f_1.:unitparts%1)"))
     (map (fn (c)
