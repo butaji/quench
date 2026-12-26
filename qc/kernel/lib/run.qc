@@ -90,7 +90,7 @@
   (if (%null? got)
     (list (%cons at r))
     (if (%lt (%car (%car got)) at) (%cons (%cons at r) got) (%cons (%car got) (ran-put at r (%cdr got))))))
-(define (HANG-MS) (-> () int) 60000)
+(define (HANG-MS) (-> () int) 600000)
 (define (job-limit ms) (-> (int) int) (if (%lt ms (HANG-MS)) ms (HANG-MS)))
 (define (ran-each jobs ms) (-> ((seq (seq (or sym int))) int) (seq Ran))
   (let* ((none (os-open "/dev/null" (OsNo 0 0 0) 0))
