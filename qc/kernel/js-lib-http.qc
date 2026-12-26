@@ -1,7 +1,10 @@
 (data (Incoming (class httprequest this-request))
   (Incoming (body sym incoming-body) (texts bool incoming-texts) (flows bool incoming-flows)
-    (asleep bool incoming-asleep) (over bool incoming-over)))
-(data Kit (Kit (realm Realm) (server JSObject) (request JSObject) (reply JSObject) (socket JSObject) (chunk JSObject)))
+    (asleep bool incoming-asleep) (over bool incoming-over) (came bool incoming-came)
+    (waits (or (class promise) nil) incoming-waits)))
+(data Kit
+  (Kit (realm Realm) (server JSObject) (request JSObject) (reply JSObject) (socket JSObject)
+    (chunk JSObject kit-chunk)))
 (define (filled o t vs) (-> (JSObject JSObject (seq JSValue)) JSObject)
   (begin (obj-slots-put o (slots-list vs)) (obj-shape-put o (%load t T-SHAPE)) o))
 (define (template proto names) (-> (JSObject (seq sym)) JSObject)
@@ -78,12 +81,7 @@
          ((%null? q) 0)
          ((%eq? what (quote drain))
           (if blocked (begin (reply-blocked! rp #f) (event-soon r rp (quote drain) (quote ()))) 0))
-         (else
-           (begin
-             (reply-stage! rp REPLY-LOST)
-             (def-data q "destroyed" #t 7)
-             (event-soon r q (quote close) (quote ()))
-             (event-soon r rp (quote close) (quote ())))))))))
+         (else (begin (reply-stage! rp REPLY-LOST) (request-lost r q) (event-soon r rp (quote close) (quote ())))))))))
 (define (reply-blocked! rp on) (-> (Reply bool) int) (changes rp) (begin (put-field! Reply blocked rp on) 0))
 (define (reply-stage! rp n) (-> (Reply int) int) (changes rp) (begin (put-field! Reply stage rp n) 0))
 (define SYS-ERRORS
@@ -155,29 +153,44 @@
   (match kit
     ((Kit r _ request reply socket _)
      (match ask
-       ((Ask method target version fs body whole _)
+       ((Ask method target version fs body _)
         (let* ((wire (socket-of socket c))
+               (o (Incoming (%load request 1) EMPTY #f #f #f #f #f (quote ())))
                (q
-                 (filled (Incoming (%load request 1) body #f #f #f (not whole)) request
+                 (filled o request
                    (list method target version (%sub (%symbyte version 0) 48) (%sub (%symbyte version 2) 48)
                      (headers-object r fs)
-                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) whole #f wire)))
+                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #f #f wire)))
                (rp (Reply (%load reply 1) c ask (quote ()) REPLY-NEW #f #f q)))
           (begin
             (filled rp reply (list 200 (quote ()) q #t wire))
             (put-field! Conn reply c rp)
+            (match body
+              ((BodyCame _) (request-came r kit o body))
+              (else (begin (put-field! Conn feeds c (fn (body) (request-came r kit o body))) 0)))
             (event-emit server (quote request) (list q rp))
-            (if whole 0 (exchange-cut r server c rp)))))))))
-(define (exchange-cut r server c rp) (-> (Realm JSObject Conn Reply) int)
-  (changes c)
-  (cond
-    ((%eq (reply-stage rp) REPLY-NEW)
-     (begin
-       (put-field! Conn reply c (quote ()))
-       (conn-refused (cur-world) c 400)
-       (http-hears r server (quote lost) rp)))
-    ((%lt (reply-stage rp) REPLY-ENDED) (conn-close (cur-world) c))
-    (else 0)))
+            0)))))))
+(define (request-lost r o) (-> (Realm JSObject) int)
+  (if (if (cls? o (quote httprequest)) (incoming-over o) #t)
+    0
+    (begin (def-data o "destroyed" #t 7) (over! o #t) (event-soon r o (quote close) (quote ())))))
+(define (request-came r kit o body) (-> (Realm Kit (class httprequest) AskBody) int)
+  (changes o)
+  (let ((p (incoming-waits o)))
+    (begin
+      (put-field! Incoming came o #t)
+      (put-field! Incoming waits o (quote ()))
+      (match body
+        ((BodyCame s)
+         (begin
+           (put-field! Incoming body o s)
+           (def-data o "complete" #t 7)
+           (if (incoming-flows o) (pm-enqueue r (fn () (request-step r (kit-chunk kit) o))) 0)
+           (if (%null? p) 0 (request-gives r (kit-chunk kit) o p))))
+        (else
+          (begin
+            (request-lost r o)
+            (if (%null? p) 0 (pm-settle p (quote rejected) (coded-error r "ECONNRESET" "aborted")))))))))
 (define (socket-of t c) (-> (JSObject Conn) JSObject)
   (changes c)
   (match c
@@ -267,6 +280,7 @@
   (if (incoming-texts d) (utf8-text s) (bytes-object r CP s)))
 (define (request-step r CP o) (-> (Realm JSObject (class httprequest)) int)
   (cond
+    ((not (incoming-came o)) 0)
     ((incoming-asleep o) (flows! o #f))
     ((%lt 0 (tlen (incoming-body o)))
      (begin
@@ -274,11 +288,20 @@
        (pm-enqueue r (fn () (request-step r CP o)))))
     (else (begin (over! o #t) (event-emit o (quote end) (quote ())) (event-soon r o (quote close) (quote ()))))))
 (define (request-chunks r CP o) (-> (Realm JSObject (class httprequest)) JSObject)
+  (changes o)
+  (def-builtins-in r (plain-object-in r)
+    (list
+      (bi0 "next" 0 this-any
+        (fn (t)
+          (let ((p (pm-in r)))
+            (begin
+              (if (if (incoming-came o) #t (incoming-over o)) (request-gives r CP o p) (put-field! Incoming waits o p))
+              p)))))))
+(define (request-gives r CP o p) (-> (Realm JSObject (class httprequest) (class promise)) int)
   (let ((s (incoming-take! o)))
     (begin
       (over! o #t)
-      (mkobj (%load r (R-ASYNCFROMSYNCP)) (quote afsync)
-        (get-iterator (mkarray-in r (if (%lt 0 (tlen s)) (list1 (request-chunk r CP o s)) (quote ()))))))))
+      (pm-resolve p (if (%lt 0 (tlen s)) (iter-result (request-chunk r CP o s) #f) (iter-result (quote ()) #t))))))
 (define (request-rows r CP) (-> (Realm JSObject) (seq Builtin))
   (app (event-rows (fn (o name) (if (%eq? name (quote data)) (request-flows r CP o) 0)))
     (list
@@ -339,7 +362,7 @@
   (match rp
     ((Reply c ask rows _ _ _ _)
      (match ask
-       ((Ask method _ version _ _ _ _)
+       ((Ask method _ version _ _ _)
         (let* ((status (status-in (js-get rp "statusCode")))
                (said (js-get rp "statusMessage"))
                (fs (concat-map row-fields rows))
@@ -387,8 +410,7 @@
   (match rp
     ((Reply _ ask _ _ _ _ _)
      (match ask
-       ((Ask method _ _ _ _ _ _)
-        (if (%eq? method "HEAD") #f (not (bodiless? (status-in (js-get rp "statusCode"))))))))))
+       ((Ask method _ _ _ _ _) (if (%eq? method "HEAD") #f (not (bodiless? (status-in (js-get rp "statusCode"))))))))))
 (define (reply-part rp s) (-> (Reply sym) sym)
   (cond ((not (reply-body? rp)) EMPTY) ((reply-chunked rp) (chunk-text s)) (else s)))
 (define (reply-write r o v coding) (-> (Realm (class httpresponse) JSValue JSValue) bool)

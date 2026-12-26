@@ -52,16 +52,17 @@
    qc/kernel/agree.qc qc/kernel/whole-made.qc qc/kernel/same-work.qc qc/kernel/mixed.qc qc/kernel/mix-calls.qc)
  (objects qc/kernel/lib/dec-text.qc qc/kernel/lib/flood.qc qc/kernel/lib/weak.qc qc/kernel/objects.qc)
  (lua objects qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/lua-data.qc qc/kernel/lua-frame.qc qc/kernel/frame.qc
-   qc/kernel/lua-num.qc qc/kernel/number.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/lua.qc
-   qc/kernel/lua-chunk.qc qc/kernel/lua-known.qc qc/kernel/lua-const.qc qc/kernel/lua-number.qc qc/kernel/learned.qc
-   qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-stmt.qc qc/kernel/lua-body.qc
-   qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc qc/kernel/lua-locals.qc
-   qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc qc/kernel/lua-require.qc
-   qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc qc/kernel/lua-needs.qc)
+   qc/kernel/lua-num.qc qc/kernel/number.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/lua-chunk-id.qc
+   qc/kernel/lua.qc qc/kernel/lua-chunk.qc qc/kernel/lua-known.qc qc/kernel/lua-const.qc qc/kernel/lua-number.qc
+   qc/kernel/learned.qc qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-stmt.qc
+   qc/kernel/lua-body.qc qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc
+   qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc
+   qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc
+   qc/kernel/lua-needs.qc)
  (qc-parser qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
- (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc
-   qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc
-   qc/kernel/syntax/climb.qc)
+ (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc
+   qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc
+   qc/kernel/syntax/lua.qc qc/kernel/syntax/climb.qc)
  (js-parser qc/kernel/lib/dec-text.qc qc/kernel/lib/list.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc
    qc/kernel/lib/num-text.qc qc/kernel/float-text.qc qc/kernel/lib/utf.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc
    qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/js-space.qc qc/kernel/js-facts.qc qc/kernel/js-package.qc
