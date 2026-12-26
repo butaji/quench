@@ -304,7 +304,7 @@
   (quote ((world ((one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args)))))
           (world (proven (one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args))))))))
 (define (tests-index? unit) (-> (sym) bool) (bool (<= 0 (%find unit "kq.fault4" 0))))
-(define (image-parts-law name world open) (-> (sym data bool) Law)
+(define (image-parts-law name world open linked) (-> (sym data bool bool) Law)
   (let* ((path (tree-tmp (%symcat name (process-number))))
          (input (%symcat path ".in"))
          (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
@@ -317,7 +317,7 @@
     (begin
       (each remove-file files)
       (Law name
-        (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open open))))
+        (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open linked))))
           #t
           (cat (list "image, map, links and parts: " (%sys-show present) " " (shorten (outcome r)))))))))
 (define (helper-laws)
@@ -329,7 +329,8 @@
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list (image-parts-law (quote closed-image) (quote ()) #f) (image-parts-law (quote open-image) (quote typed) #t)
+    (list (image-parts-law (quote closed-image) (quote ()) #f #f) (image-parts-law (quote open-image) (quote typed) #t #t)
+      (image-parts-law (quote linked-image) (quote (proven (one const 1 one))) #f #t)
       (Law (quote linked-index)
         (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)

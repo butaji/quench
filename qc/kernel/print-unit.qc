@@ -217,7 +217,7 @@
                         (map (fn (r) (export-row where r)) (%cons (quote (kq.apply1 helper kq.apply1)) out))
                         (quote ()))
                       (if ranked? (line-map base (%load l 1)) "") (literals (%load l 1) where)
-                      (if (if ranked? exports? 0) (part-sites (%load l 1)) ""))))))))))))
+                      (if (if ranked? (if exports? #t (pair? imports)) #f) (part-sites (%load l 1)) ""))))))))))))
 (define (base-of x) (-> (sym) sym)
   (let ((j (last-mark x)))
     (if (if (%lt j 0) #f (if (lower-at? x (%add j 1)) (digits-from? x (%add j 2)) #f)) (base-of (%slice x 0 j)) x)))
