@@ -17,7 +17,6 @@
             (11 11 * / // %)
             (14 13 ^)
             (0 0 ... . # { } [ ] = : ::)))))
-(define (lua-src text chunk) (src-of text chunk 0))
 (define (tline t) (tmore t))
 (define (first-tok s) (blank s 0 1 0 1))
 (define (nx t) (blank (tsrc t) (tend t) (tline t) (tend t) (tline t)))
