@@ -141,7 +141,7 @@
   (cond ((not (pair? t)) acc) ((%eq? (%car t) (quote quote)) acc)
         (else (fold (fn (x in) (hd-touched x of? op in)) (if (late-block? t) (if (late-op? t op) (if (of? (kid t 1)) (%cons (ag-place t 2) acc) acc) acc) acc) t))))
 (define (hd-named? t old new) (-> (data Tree Tree) truth) (cond ((sym? t) (if (plain-asked-late? new t) (plain-asked-late? old t) #t)) ((pair? t) (if (hd-named? (%car t) old new) (hd-named? (%cdr t) old new) #f)) (else #t)))
-(define (plain-asked-late? names x) (-> (Tree sym) truth) (match (at-name names x) ((Late _ _ _) #t) (else #f)))
+(define (plain-asked-late? names x) (-> (Tree sym) truth) (arm? Late (at-name names x)))
 (define (hd-most ks) (-> ((seq int)) int) (fold (fn (k m) (max-int k m)) 0 ks))
 (define (hd-seeded? t f at k) (-> (data sym int int) truth)
   (let ((go (fn (x) (hd-seeded? x f at k))))

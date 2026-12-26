@@ -57,7 +57,7 @@
 (define (at-add-waiter world buf byte wake dl) (-> (World (or (class arraybuffer) (class sharedarraybuffer)) int (-> (JSValue) int) (or int nil)) Waiter)
   (let ((w (Waiter buf byte wake dl)))
     (begin (ag-set-waiters! world (%cons w (world-waiters world))) w)))
-(define (at-flag-value c) (-> (Cell) (or JSValue nil)) (match c ((Cell v) v)))
+(define (at-flag-value c) (-> (Cell) (or JSValue nil)) (arm Cell c))
 (define (at-block r buf byte dl) (-> (Realm (or (class arraybuffer) (class sharedarraybuffer)) int (or int nil)) JSValue)
   (if (ag-current? r)
       (ag-park (fn (wake) (begin (at-add-waiter (cur-world) buf byte wake dl) 0)))

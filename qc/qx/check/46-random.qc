@@ -110,7 +110,7 @@
 (define (SHORT) 700)
 (define (LONG) 10000)
 (define (ALONE) 40000)
-(define (BUILD) 900000)
+(define (BUILD) (HANG-MS))
 (define (hunted g seed n until) (-> (Grammar int int int) (seq (pair int Bad)))
   (if (if (< n 1) #t (< until (%sys-clock))) (begin (say (list "programs left: " (max-int 0 n) (nl))) (quote ()))
       (let* ((k (min-int n (TRIES))) (ts (map (fn (i) (grown g (quote program) (GROW-DEPTH (grammar-lang g)) (+ seed i))) (range 0 k))))

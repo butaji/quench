@@ -15,6 +15,8 @@
       (let ((h (%car x)))
         (cond ((type-head? h) (quote ()))
               ((%eq? h (quote match)) (app (sealed-breaches f (kid x 1) homes types) (concat-map (fn (c) (app (sealed-breach-at f (kid (kid c 0) 0) homes types) (sealed-breaches f (kids-from c 1) homes types))) (all-kids (kids-from x 2)))))
+              ((%eq? h (quote arm)) (app (sealed-breach-at f (kid x 1) homes types) (concat-map (fn (k) (sealed-breaches f k homes types)) (all-kids (kids-from x 2)))))
+              ((%eq? h (quote arm?)) (app (sealed-breach-at f (kid x 1) homes types) (sealed-breaches f (kid x 2) homes types)))
               (else (app (sealed-breach-at f h homes types) (concat-map (fn (k) (sealed-breaches f k homes types)) (all-kids (if (sym? h) (%cdr x) x)))))))
       (quote ())))
 (define (sealed-breach-at f h homes types)

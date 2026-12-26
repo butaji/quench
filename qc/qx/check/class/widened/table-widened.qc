@@ -1,0 +1,7 @@
+(data (Any2 bare) (InAny2 (words (block (rest (or int sym))))))
+(sig put2 (-> (Any2) int))
+(sig use (-> (Ints) int))
+(define (use t) (begin (put2 t) (%add 1 (%load t 0))))
+(sig make (-> () Ints))
+(define (make) (let ((t (%alloc 2))) (begin (%store t 0 1) (%store t 1 1) t)))
+(use (make))

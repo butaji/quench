@@ -24,7 +24,7 @@
             (each (fn (b) (if (%eq? (base-name (bind-name b)) top) (made-at! cx tops name (nth-fun (list (bind-body b)) no)) 0)) (top-binds u))
             0))))
 (define (made-at! cx tops name f) (-> (PCx (Tab (or int sym) int) sym (seq Expr)) int) (fills cx)
-  (if (pair? f) (begin (made! cx name (Made (free-p (%car f) (fn (x) (if (%eq (mark-of tops x 0) 1) 0 1))) (%car f))) 0) 0))
+  (if (pair? f) (begin (made! cx name (Made (free-p (%car f) (fn (x) (if (%eq (hm-or tops x 0) 1) 0 1))) (%car f))) 0) 0))
 (define (form-name r) (-> (FormRow) sym) (match r ((FormRow _ name _ _) name)))
 (define (made-name x k) (-> (sym int) sym) (%symcat x (%symcat (quote .) (dec k))))
 (define (code-name x) (-> (sym) sym) (%symcat (quote form/) x))

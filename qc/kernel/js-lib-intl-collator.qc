@@ -1,6 +1,5 @@
 (data CollatorOrder (CollatorOrder (umlaut bool) (after sym) (extra sym) (sensitivity sym) (igp bool) (numeric bool) (upper bool)))
-(data (CollatorSlots (class intl-collator)) (CollatorSlots (locale sym) (order CollatorOrder slots-order) (usage sym) (collation (or sym nil)) (numeric bool) (caseFirst (or sym nil)) (bound JSObject)))
-(define (collator-slots o) (-> (JSObject) CollatorSlots) (if (cls? o (quote intl-collator)) o (throw-type (quote incompatible-receiver))))
+(data (CollatorSlots (class intl-collator collator-slots)) (CollatorSlots (locale sym) (order CollatorOrder slots-order) (usage sym) (collation (or sym nil)) (numeric bool) (caseFirst (or sym nil)) (bound JSObject)))
 (define (collator-order o) (-> (JSObject) CollatorOrder) (slots-order (collator-slots o)))
 (define (install-intl-collator r I) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-COLP)))

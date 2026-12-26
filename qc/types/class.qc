@@ -5,9 +5,9 @@
      (if (if (%null? name) #f (pair? ms))
          (match (said-of (%car ms))
            ((STaken tps head _)
-            (let ((ts (if (%null? head) (quote ()) (match head ((TInter ts) ts) (else (quote ()))))))
+            (let ((ts (if (%null? head) (quote ()) (arm TInter head (quote ())))))
               (SClass (word-text name) super ctor (map (fn (m) (iterating env m)) (%cdr ms)) tps
-                (concat-map (fn (t) (match t ((TName _ args) args) (else (quote ())))) ts) (concat-map (fn (t) (match t ((TInter says) says) (else (quote ())))) ts)))))
+                (concat-map (fn (t) (match t ((TName _ args) args) (else (quote ())))) ts) (concat-map (fn (t) (arm TInter t (quote ()))) ts)))))
          (st-refuse env "a class without a name is not checked yet")))
     (else (st-refuse env "this is no class"))))
 (define (ITERATOR) "[Symbol.iterator]")
@@ -99,7 +99,7 @@
   (match t ((SRef n _) (case n ((Map Set) (SObj (nm-put (library-mems g t) (HELD-NAME) (SMem (HELD-NAME) t 0 (READONLY))) (quote ()))) (else t))) (else t)))
 (define (library-mems g t) (-> (Gl ST) (NameMap SMem))
   (match t
-    ((SRef q args) (fold (fn (p ms) (mems-with (library-mems g p) (mems-in ms))) (mems-stated (decl-env g q args) (concat-map (fn (t) (match t ((TObj ms) ms) (else (quote ())))) (joined-types (decl-type g q)))) (parents-of g t)))
+    ((SRef q args) (fold (fn (p ms) (mems-with (library-mems g p) (mems-in ms))) (mems-stated (decl-env g q args) (concat-map (fn (t) (arm TObj t (quote ()))) (joined-types (decl-type g q)))) (parents-of g t)))
     (else (quote ()))))
 (define (member-stated env c m) (-> (SEnv SClass MemberDef) (seq TMem))
   (match m

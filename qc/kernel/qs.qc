@@ -111,8 +111,10 @@
         (begin (shared-asked! cx name code (len as)) (emit! cx (app (list (quote return_call) (sig-shared code (len as)) name) as))))))
 (define (fault-body cx code) (-> (PCx int) (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym))) (fills cx)
   (fn (ps a b c)
-    (begin (if (%eq code (F-INDEX)) (if (pair? ps) (int-of cx a) 0) 0)
-           (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) code)) (if (%null? ps) (k! (NIL-WORD)) (if (raw? cx a) (bx cx a) a))) (quote (loud))) (k! 0))))
+    ;; The bounds comparison consumes the decoded index. Undo its tag XOR only on failure.
+    (let ((w (if (if (%eq code (F-INDEX)) (pair? ps) #f)
+                 (let ((original (small-index cx a))) (begin (int-of cx original) original)) a)))
+      (begin (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) code)) (if (%null? ps) (k! (NIL-WORD)) (if (raw? cx w) (bx cx w) w))) (quote (loud))) (k! 0)))))
 (define (unbound cx a) (fills cx)
   (begin (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) (F-UNBOUND))) (static cx a)) (quote (loud)))
          (k! (NIL-WORD))))
@@ -319,7 +321,7 @@
 
 (define (env-get cx x) (tab-get (%load cx ENV) x))
 (define (env-put! cx x v) (-> (PCx sym EnvVal) int) (fills cx) (env! cx x v))
-(define (env-word v) (match v ((EnvWord w) w) (else (fail (quote frame-of-unbound-word)))))
+(define (env-word v) (arm EnvWord v (fail (quote frame-of-unbound-word))))
 (define (env-raw? cx v) (match v ((EnvWord w) (raw? cx w)) (else 0)))
 (define (name-word! cx x v) (-> (PCx sym (or sym int)) int) (fills cx)
   (let ((l (name-level cx x))) (begin (env-put! cx x (EnvWord v)) (if (sym? v) (emit! cx (list2 (cond ((raw? cx v) (quote raw-name)) ((points-at? l) (quote word-name)) (else (quote number-name))) v)) 0) (word-has! cx v l))))

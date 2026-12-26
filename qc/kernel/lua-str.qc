@@ -162,7 +162,7 @@
 (define (pat-special? p k)
   (let ((c (tcode p k))) (cond ((< c 0) #f) ((special? c) #t) (else (pat-special? p (+ k 1))))))
 (define (cap-value s v) (cond ((int? v) (+ v 1)) ((pair? v) (tsub s (%car v) (%cdr v))) (else (quote ()))))
-(define (cap-values s raw) (if (%null? raw) raw (%cons (cap-value s (%car raw)) (cap-values s (%cdr raw)))))
+(define (cap-values s raw) (map (fn (r) (cap-value s r)) raw))
 (define (match-values s a e raw) (if (%null? raw) (list1 (tsub s a e)) (cap-values s raw)))
 (define (find-aux xs find? fname this)
   (let* ((s (want-text xs 0 fname this)) (p (want-text xs 1 fname this)) (len (tlen s))

@@ -1,0 +1,6 @@
+(data (Meter state) (Meter (size int)))
+(define M (Meter 42))
+(define (size) (%load M 0))
+(define (pick x) (-> ((block int)) (or int (block int))) (if (%eq (size) 0) (size) x))
+(define (run) (let ((v (pick (%alloc 1)))) (if (%eq? (%kind v) (quote block)) (%store v 0 7) 0)))
+(run)
