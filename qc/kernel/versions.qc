@@ -407,9 +407,9 @@
   (let* ((ways (%car (sn-test known s env (cadr t))))
          (yes (vr-under after (%car ways)))
          (no (vr-under after (%cdr ways))))
-    (cond
-      ((%null? (%car ways)) (in no (cadddr t)))
-      ((%null? (%cdr ways)) (in yes (caddr t)))
+    (case (sn-answer ways (cadr t) (fn () (in env (cadr t))))
+      ((no) (in no (cadddr t)))
+      ((yes) (in yes (caddr t)))
       (else (list (quote if) (in env (cadr t)) (in yes (caddr t)) (in no (cadddr t)))))))
 (define (vr-mixed? known s env e)
   (if (%lt 1 (kp-ends e))
@@ -465,9 +465,9 @@
      (let* ((after (kn-after env (cadr e)))
             (w (%car (sn-test known s env (cadr e))))
             (end (fn (way t) (vr-parted known s in (vr-under after way) t x rest))))
-       (cond
-         ((%null? (%car w)) (end (%cdr w) (cadddr e)))
-         ((%null? (%cdr w)) (end (%car w) (caddr e)))
+       (case (sn-answer w (cadr e) (fn () (in env (cadr e))))
+         ((no) (end (%cdr w) (cadddr e)))
+         ((yes) (end (%car w) (caddr e)))
          (else (list (quote if) (in env (cadr e)) (end (%car w) (caddr e)) (end (%cdr w) (cadddr e)))))))
     (else
       (let ((l (lone-let e)))

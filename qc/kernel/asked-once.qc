@@ -30,9 +30,9 @@
          (ways (%car (sn-test known s env c)))
          (yes (fn () (ao-shaped (vr-under after (%car ways)) c)))
          (no (fn () (vr-under after (%cdr ways)))))
-    (cond
-      ((%null? (%car ways)) (ao-walk known s (no) (cadddr t)))
-      ((%null? (%cdr ways)) (ao-walk known s (yes) (caddr t)))
+    (case (sn-answer ways c (fn () (ao-walk known s env c)))
+      ((no) (ao-walk known s (no) (cadddr t)))
+      ((yes) (ao-walk known s (yes) (caddr t)))
       (else
         (kept-let t
           (list (quote if) (ao-walk known s env c) (ao-walk known s (yes) (caddr t))
