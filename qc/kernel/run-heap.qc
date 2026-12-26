@@ -144,7 +144,7 @@
 (define (load! r cx o i) (-> (Run Cx Obj int) RVal) (changes r cx)
   (let* ((k (%load o 0)) (at (idx i)) (key (field-of k at)))
     (if (not (fits-now? o i)) (gone! r cx (reads-field r o i))
-        (let ((v (%load (%load o 2) i)) (code (fn () (begin (cut-read! r k at) (looked! r k at) (let ((f (if (%eq? at ONE-OF) (shapes-now r cx k) (field-fact r k at)))) (loaded! r cx k at key (known-now r cx (emit! r cx (reads-field r o i) (if (nothing? f) (list1 RK-INT) f)))))))))
+        (let ((v (%load (%load o 2) i)) (code (fn () (begin (cut-read! r k at) (looked! r k at) (let* ((e (names-get (%load cx CX-FLOW) key)) (f (if (pair? e) (fact-of r cx (%cdr e)) (field-fact r k at)))) (loaded! r cx k at key (known-now r cx (emit! r cx (reads-field r o i) (if (nothing? f) (list1 RK-INT) f)))))))))
           (if (not (is-late? r k at))
               (if (if (whole-now? v) #t (in-sight? r cx v)) (begin (if (if (%load cx CX-ONCE) (%lt 0 (%load cx CX-DEEP)) #t) (seen-now! r k at) 0) v) (let ((e (names-get (%load cx CX-FLOW) key))) (if (if (pair? e) (in-sight? r cx (%cdr e)) #f) (%cdr e) (begin (seen-now! r k at) (missed! r o i (code))))))
               (if (if (%load cx CX-ONCE) (if (%eq? k STATE-KEY) #t (not (touched? r k at))) #f) v
