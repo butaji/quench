@@ -680,7 +680,7 @@
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint) order prelude
+                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint tree-text) order prelude
                    (printed-dir! (by!)) raw))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -1504,6 +1504,7 @@
           ((show) (cmd-show r))
           ((types) (cmd-types r))
           ((lint) (cmd-lint r))
+          ((renew) 0)
           (else (fail (cat (list "unknown command " c ": qx build|check|lint|run|prof|show|types")))))))))
 (define (FILES g) (files-in (%sys-read (in-root "qc/files.qc")) g))
 (define (DRIVER) (in-roots (FILES (quote driver))))
