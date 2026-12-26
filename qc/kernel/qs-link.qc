@@ -146,10 +146,9 @@
   (let* ((insn (a64-get32 blob site)) (far (%sub to pc))
          (to2 (if (%eq (%and (%shr insn 26) 31) 5)
                   (if (if (%eq (%and far 3) 0) (a64-fits-26? (%shr far 2)) #f) to
-                      (if (%eq (%load r 3) 0) (place-named vtab (%load r 2)) (%add (sub-base pc site) (veneer-for vlist to))))
+                      (if (%eq (%load r 3) 0) (place-named vtab (%load r 2)) (%add (%sub pc site) (veneer-for vlist to))))
                   to)))
     (a64-patch-reloc! blob site pc to2 (%sub to2 pc) (%load r 2))))
-(define (sub-base pc site) (-> (int int) int) (%sub pc site))
 (define (poured! blob where base vtab vlist p) (-> (sym (Tab sym int) int (Tab sym int) (seq (pair int int)) Placed) int)
   (let* ((c (%load p 0)) (bytes (%load c 1)) (at (%load p 1)))
     (begin (move-bytes! bytes 0 blob at (%byte-len bytes))

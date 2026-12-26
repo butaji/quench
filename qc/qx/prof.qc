@@ -190,7 +190,6 @@
     (cond ((not (< t2 0)) (%slice l (+ t2 1) (%byte-len l)))
           ((not (< t1 0)) (%slice l (+ t1 1) (%byte-len l)))
           (else l))))
-(define (mem-int? x xs) (if (%null? xs) #f (if (= x (%car xs)) #t (mem-int? x (%cdr xs)))))
 (define (cg-rows names own calls i k acc)
   (if (< i k)
       (cg-rows names own calls (+ i 1) k (if (< 0 (+ (hits own i) (hits calls i))) (%cons (list (tbl-get names i "") (hits own i) (hits calls i)) acc) acc))

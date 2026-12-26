@@ -56,10 +56,9 @@
 (define (lines-in t got) (-> (data (seq int)) (seq int))
   (cond ((not (pair? t)) got) ((if (sym? (%car t)) (int? (%cdr t)) #f) (%cons (int-in (%cdr t)) got)) (else (lines-in (%cdr t) (lines-in (%car t) got)))))
 (define (SETTLED) (-> () sym) "mkdir -p $0.d; cd $0.d; valgrind --tool=callgrind --instr-atstart=no --collect-jumps=yes --dump-instr=yes --dump-line=no --callgrind-out-file=$0.%p $@ & p=$!; ran() { if [ -r /proc/$p/stat ]; then set -- $(cat /proc/$p/stat); echo $((${14:-0})); else ps -o cputime= -p $p 2>/dev/null | awk -F: '{ if (NF == 3) print int(($1*3600 + $2*60 + $3)*100); else if (NF == 2) print int(($1*60 + $2)*100); else print 0 }'; fi; }; from=0; was=0; while kill -0 $p && [ $(ran) -lt 5000 ] && [ $(($(ran)-from)) -lt $((from > 200 ? from : 200)) ]; do sleep 0.1; now=$(ls | wc -l); if [ $now = 0 ] || [ $now != $was ]; then from=$(ran); fi; was=$now; done; callgrind_control -i on $p; from=$(ran); while kill -0 $p && [ $(($(ran)-from)) -lt 100 ]; do sleep 0.1; done; kill $p; wait $p; mv $0.$p $0; rm -f $0.[0-9]*; exit 0")
-(define (rounds-has? tool) (-> (sym) bool) (if (= 0 (status-of (ran-one (list "sh" "-c" "command -v \"$1\" >/dev/null 2>&1" "has" tool) 5000))) #t #f))
 (define (counted cg) (-> (str) int) (let* ((t (%sys-read cg)) (s (if (%null? t) "" (%sys-text t))) (j (%find s "summary: " 0))) (if (< j 0) 0 (dec s (+ j 9) 0))))
 (define (profiled! cg argv) (-> (str (seq sym)) int)
-  (if (if (rounds-has? "valgrind") (rounds-has? "callgrind_control") #f)
+  (if (if (host-has? "valgrind") (host-has? "callgrind_control") #f)
       (begin (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) 60000)
              (if (< 0 (counted cg)) 0
                  (let* ((_ (unplace (list cg))) (r (first-ran (callgrind-from 60 from-start (list cg) (list argv) (quote ())))))

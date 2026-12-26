@@ -385,7 +385,6 @@
 (define (lower-ahead lang)
   (if (< 0 (changed-at (cat (list (IMAGES) "/" (main-image-file lang (quote typed)))))) (quote ())
       (list (shown-ahead "lowered" lang))))
-(define (node-files) (map (fn (n) (in-root (%symcat "node/" n))) (folder-names (in-root "node"))))
 (define (target-mac?) (-> () truth) (match (elf-target) ((TargetTuple _ os _ _) (%eq os OS-MAC))))
 (define (target-page) (-> () int) (match (elf-target) ((TargetTuple _ _ page _) page)))
 (define (has-node?) (-> () truth) (if (target-mac?) #f (pair? (folder-names (in-root "tests/node/lib")))))

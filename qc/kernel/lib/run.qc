@@ -56,3 +56,5 @@
           ((JobRuns) (runs-seen none jobs ms at room (%cdr on) (%cons g still) got some))))))
 (define (first-ran rs) (-> ((seq Ran)) Ran) (if (pair? rs) (%car rs) (Ran -2 0 "" "" 0)))
 (define (ran-one job ms) (-> ((seq (or sym int)) int) Ran) (first-ran (ran-each (list job) ms)))
+(define (host-has? tool) (-> (sym) bool)
+  (if (= 0 (status-of (ran-one (list "sh" "-c" "command -v \"$1\" >/dev/null 2>&1" "has" tool) 5000))) #t #f))
