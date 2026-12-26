@@ -1,4 +1,4 @@
-(data Mixed (Mixed (term Term)))
-(define (printed program) (-> (Mixed) Term) (match program ((Mixed t) t)))
-(define (program) (-> () Term) (quote (let ((x 1)) x)))
+(data Mixed (Mixed (term (seq sym))))
+(define (printed program) (-> (Mixed) (seq sym)) (match program ((Mixed t) t)))
+(define (program) (-> () (seq sym)) (quote (let x x)))
 (printed (program))

@@ -340,7 +340,7 @@
     ((Fun _ _) (closure cx e))
     ((Let bs body) (if (branching? e) (merged cx e (join-kind cx e)) (begin (lets cx bs body) (value cx body))))
     ((If _ _ _) (merged cx e (join-kind cx e)))
-    ((Do es) (call-printed cx (Name (quote begin)) es))
+    ((Do _) (fail (quote not-after-rename)))
     ((Apply f es)
      (if (rare-mark? f) (begin (emit! cx (quote (rare))) (value cx (nth-expr es 0))) (call-printed cx f es)))
     ((Op o es)
@@ -509,6 +509,7 @@
               ((%eq? x UNSAID) 0)
               ((const-term? e) (global! cx x (ConstGlobal (lit-of e))))
               ((pair-term? e) (global-slot-of! cx x PLACED (datum-of e)))
+              ((%le 0 (still-size cx e)) (still-block! cx x (still-size cx e)))
               (else
                 (begin
                   (global-slot-of! cx x (if (cons-term? e) 1 0) (quote ()))
@@ -517,12 +518,32 @@
       (map (fn (b) (main-fn! cx (bind-name b) (bind-value b))) fns)
       (map
         (fn (b)
-          (if (if (const-term? (bind-value b)) #t (pair-term? (bind-value b)))
+          (if (placed-ahead? cx (bind-value b))
             0
             (let* ((x (bind-name b)) (v (under-let cx x (fn () (value cx (bind-value b))))))
               (if (%eq? x UNSAID) 0 (begin (bind! cx x v) (global-store! cx x))))))
         vals)
       0)))
+(define STILL-MOST 1024)
+(define (still-size cx e) (-> (PCx Expr) int)
+  (match e
+    ((Op o es) (if (%eq? o (quote %alloc)) (let ((n (slot-lit cx (nth-expr es 0)))) (if (%le n STILL-MOST) n -1)) -1))
+    (else -1)))
+(define (placed-ahead? cx e) (-> (PCx Expr) truth)
+  (cond ((const-term? e) #t) ((pair-term? e) #t) (else (%le 0 (still-size cx e)))))
+(define (still-block! cx x n) (-> (PCx sym int) int)
+  (fills cx)
+  (let ((at (begin (global-slot! cx (STILL-MARK)) (global-slot! cx (still-head n)))))
+    (begin
+      (each-int (fn (i) (global-slot! cx 0)) 0 n)
+      (names! cx GNAMES (%cons x (names-at cx GNAMES)))
+      (global! cx x (BlockGlobal at n))
+      0)))
+(define (still-head n) (-> (int) int) (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))
+(define (still-word cx x n) (-> (PCx sym int) (or sym int))
+  (fills cx)
+  (let ((w (vl cx (list (quote iadd) (gref x) (tag-word (TAG-PTR))))))
+    (begin (obj-fact! cx w (%cons (K-BLOCK) w)) (fact! cx HDRS w (still-head n)) (fact! cx YOUNG w STILL-THERE) w)))
 (define (cons-term? e) (-> (Expr) truth) (match e ((Op o _) (%eq? o (quote %cons))) (else (pair-term? e))))
 (define PLACED 2)
 (define (pair-term? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote pair)))
@@ -584,6 +605,7 @@
   (match g
     ((FnGlobal f) (static-closure cx f))
     ((ConstGlobal v) (lit-val cx v))
+    ((BlockGlobal _ n) (still-word cx x n))
     ((SlotGlobal _ p)
      (let ((v (print-loaded cx x (fn () (if (%eq p PLACED) (word-in cx (gref x)) (load-of KIND-KEPT (gref x) 0))))))
        (begin (if (%eq p 0) 0 (word! cx PCONSTS v 1)) v)))))

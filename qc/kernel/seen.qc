@@ -36,8 +36,8 @@
     0
     (let ((site (num-of at)))
       (begin
-        (if (%eq (%and site 3) 0)
-          (let* ((from (%add p (%shr site 2))) (to (%add (%add from 4) (far-of (%add code from)))))
+        (if (%eq (%and site 31) 0)
+          (let* ((from (%add p (%shr site 5))) (to (%add (%add from 4) (far-of (%add code from)))))
             (if (if (%lt -1 to) (%lt to size) #f) (go to) 0))
           0)
         (each-aim go code size p (num-end at) (%sub n 1))))))

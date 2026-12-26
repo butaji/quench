@@ -10,7 +10,7 @@
       (hm-set (%load r UR-IDS) x c)
       (%store r UR-NEXT (%add c 1))
       c)))
-(define (un-id r x) (let ((c (tab-get (%load r UR-IDS) x))) (if (pair? c) (%cdr c) -1)))
+(define (un-id r x) (hm-or (%load r UR-IDS) x -1))
 (define (reads! r by c)
   (fills r)
   (if (%eq by c)

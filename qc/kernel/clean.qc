@@ -1359,13 +1359,14 @@
             ((not (sym? (%car v))) SN-ANY)
             ((op-head? (%car v)) (sn-made (%car v) (quote ())))
             (else (names-or (sn-facts p) (%car v) SN-ANY))))))))
+(define (as-named f x) (let ((both (sn-meet f (sn-named x)))) (if (%eq (%car both) 0) f both)))
 (define (bound-as b s)
   (let* ((x (%car b)) (p (%cdr (%cdr s))) (e (names-get (sn-facts p) x)))
     (cond
       ((fn-term? (cadr b)) (renamed-as x SN-A-FN s))
       ((pair? e) (renamed-as x (%cdr e) s))
       (else
-        (let ((f (made-fact p (cadr b))))
+        (let ((f (as-named (made-fact p (cadr b)) x)))
           (renamed-as x f (%cons (%car s) (%cons (%car (%cdr s)) (sn-with p (names-put (sn-facts p) x f))))))))))
 (define (kind-base x f)
   (if (marked-name? x)

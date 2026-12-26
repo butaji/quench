@@ -75,14 +75,16 @@
            (map
              (fn (x)
                (Reloc (int-in-term (kid x 0)) (if (%eq (int-in-term (kid x 1)) 1) #t #f) (name-again ns (kid x 2))
-                 (int-in-term (kid x 3))))
+                 (int-in-term (kid x 3)) (int-in-term (kid x 4))))
              relocs)
            (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs) (map int-in-term cuts))
          (named-again ns lets) (named-again ns ops))))))
 (define (row-kept! store r info c) (-> (Store Row int Compiled) int)
   (let ((k (%load r ROW-FORM)) (code (%load c 0)))
     (row-saved! store r info
-      (list (map (fn (x) (list (%load x 0) (if (%load x 1) 1 0) (keyed-name k (%load x 2)) (%load x 3))) (%load code 2))
+      (list
+        (map (fn (x) (list (%load x 0) (if (%load x 1) 1 0) (keyed-name k (%load x 2)) (%load x 3) (%load x 4)))
+          (%load code 2))
         (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (%load code 4) (keyed-names k (%load c 1))
         (keyed-names k (%load c 2)))
       (%load code 1))))
