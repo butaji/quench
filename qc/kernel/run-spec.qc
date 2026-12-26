@@ -233,7 +233,7 @@
       (spec-gives! r c s v)
       (%store s 3 (fact-at (%load r RN-GIVES) key))
       (%store s 5 #t)
-      (%store s 7 (app (left-known r c) (refs-left r c (told-names us) 0)))
+      (%store s 7 (app (left-known r c) (refs-left r c (app (told-names us) (list1 (un-name v))) 0)))
       (told-after! r c key (%load s 7))
       (%store s 8 (read-from c v (told-names us)))
       (%store s 6 (pure-term? (%car z)))
@@ -289,6 +289,6 @@
              (v (emit! r cx (%cons (%load s 0) ts) (%load s 3))))
         (begin
           (now-known! cx (left-by r cx s))
-          (refs-back! r cx (left-rows r s) vs)
+          (refs-back! r cx (left-rows r s) (app vs (list1 v)))
           (if done (reads-back! r cx (%load s 8) vs v) 0)
           (if (nothing? (%load s 3)) (Gone) (if (if done (block? k) #f) k (known-now r cx v))))))))

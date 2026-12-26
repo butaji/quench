@@ -125,7 +125,7 @@
     (%store r RN-WRITES (tab-new 1024))
     (%store r RN-PASSED (tab-new 1024))
     r))
-(define SETTLES 1)
+(define SETTLES 0)
 (define (asked-ahead r) (-> (Run) int)
   (%add (len (%load r RN-WANTS)) (%add (len (%load r RN-LAYOUTS)) (len (%load r RN-ROOMS)))))
 (define (ready-anew was r) (-> ((or nil Run) Run) Run)

@@ -27,6 +27,7 @@
       (%store t T-SHAPE ROOT)
       (%store t T-META (quote ()))
       (%store t T-ARRAY NO-ITEMS)
+      (%store t T-N 0)
       (%store t T-SLOTS NO-SLOTS)
       t)))
 (define (mktable) (-> () LuaTable) (table0))
