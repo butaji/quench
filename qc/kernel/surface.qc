@@ -852,7 +852,9 @@
       (keep-syms
         (fn (xs)
           (if (pair? xs)
-            (if (if (sym? (%car xs)) (not (%eq? (%car xs) (quote _))) 0) (%cons (%car xs) (keep-syms (%cdr xs))) (keep-syms (%cdr xs)))
+            (if (if (sym? (%car xs)) (not (%eq? (%car xs) (quote _))) 0)
+              (%cons (%car xs) (keep-syms (%cdr xs)))
+              (keep-syms (%cdr xs)))
             (quote ()))))
       (uq-scope
         (fn (h xs one body twice r)
