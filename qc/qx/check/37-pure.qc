@@ -274,6 +274,18 @@
                  (let ((f (fn (:data%k4%1) (%cons :data%k4%1 x))))
                    (%cons (f (quote ok)) (let ((f (fn (:int%2) (%cons :int%2 x)))) (f 3))))))
         (quote ()))
+      (places-law (quote shapemap-last)
+        (quote (fn (x)
+                 (let
+                   ((f (fn (:shapemap%1) (if (%eq? (%kind :shapemap%1) (quote ptr)) (%slot :shapemap%1 3) (quote ())))))
+                   (f x))))
+        (quote ()))
+      (places-law (quote shapemap-outside)
+        (quote (fn (x)
+                 (let
+                   ((f (fn (:shapemap%1) (if (%eq? (%kind :shapemap%1) (quote ptr)) (%slot :shapemap%1 4) (quote ())))))
+                   (f x))))
+        (quote ("(%load 0)" "(word 4)")))
       (places-law (quote stated-data-boundary)
         (quote (fn () (let ((f (fn (:data%k72%k4%1) (%symbyte :data%k72%k4%1 0)))) (f (quote abc)))))
         (quote ("(%symbyte 0)" "(kinds 4)")))
