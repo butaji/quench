@@ -64,7 +64,7 @@
       (app (left-finding res (residual-texts prog))
         (app (frame-finding ss ps)
           (app (kind-finding ss ps) (app (call-finding prog res) (cost-findings prog res))))))))
-(define (p1-cases-a) (-> () data)
+(define (p1-cases-a) (-> () Term)
   (quote ((01-fact 10 3628800 (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x))))
           (02-fib 15 610
             (let ((fib (fn (n) (if (%lt n 2) n (%add (fib (%sub n 1)) (fib (%sub n 2))))))) (fn (x) (fib x))))
@@ -87,7 +87,7 @@
                (look (fn (k t) (if (%eq k (%car (%car t))) (%car (%cdr (%car t))) (look k (%cdr t))))))
               (fn (x) (%add x (look 3 table))))
             (%add x 6)))))
-(define (p1-cases-b) (-> () data)
+(define (p1-cases-b) (-> () Term)
   (quote ((08-number-reader "-0x1F" -31
             (let
               ((digit? (fn (c) (if (%le 48 c) (%le c 57) 0)))
@@ -134,7 +134,7 @@
           (11-closure-list 3 12
             (let ((mk (fn (i n acc) (if (%lt i n) (mk (%add i 1) n (%cons (fn (y) (%add y i)) acc)) acc))))
               (fn (n) ((%car (mk 0 n (quote ()))) 10)))))))
-(define (ends-cases) (-> () data)
+(define (ends-cases) (-> () Term)
   (quote ((names-by-recursion (() (1 2 3) ((a b) (let (c d)) (e)) ((1 2) (3 4 5)))
             (fn (d)
               (let
@@ -361,7 +361,7 @@
             (app (if (%null? budget) (quote ()) (cost-findings budget res))
               (if (%eq? value want) (quote ()) (list (%cons (quote value) (cat (list value (quote " not ") want)))))))))
       (shorten o))))
-(define (mix-cases-1) (-> () data)
+(define (mix-cases-1) (-> () Term)
   (quote ((closure-env (1 2 3)
             (let
               ((mk (fn (n) (let ((i (%add n 1))) (fn (env) (%load env i)))))
@@ -405,7 +405,7 @@
               (list (a x) (b x) (c x) (d x))))
           (dead-effect (1 2 3)
             (let ((f (fn (b) (begin (%store b 0 7) prog)))) (let ((u (%add (%car (f x)) 1))) (%load x 0))) %store))))
-(define (mix-cases-2) (-> () data)
+(define (mix-cases-2) (-> () Term)
   (quote ((same-function (7)
             (let
               ((end (fn (e) (%car prog)))
@@ -446,7 +446,7 @@
                (power (fn (y n) (if (%eq n 0) 1 (%mul y (power y (%sub n 1)))))))
               (power x (%add 3 (final (%cons (%cons x x) prog)))))
             gone %eq))))
-(define (mix-cases-3) (-> () data)
+(define (mix-cases-3) (-> () Term)
   (quote ((stable-kind 0
             (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #f)) 1
               (if (%eq? (%kind x) (quote ptr)) 2 3))
@@ -563,7 +563,7 @@
               (low (%add x (%car prog))))
             %car)
           (not-a-number (0.0) (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ()))) %bitsf))))
-(define (right-rewrites) (-> () data)
+(define (right-rewrites) (-> () Term)
   (quote ((knot-of-one-cell
             (let ((c (%alloc 1)))
               (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1))))))
@@ -729,7 +729,7 @@
             (let ((go (fn (n v) (if (%eq n 0) v (go (%sub n 1) (%add 1 v)))))) (go x 0)))
           (loaded-once (let ((a (%load b 0))) (%cons a (%load b 0))) (let ((a (%load b 0))) (%cons a a)))
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
-(define (part-rewrites) (-> () data)
+(define (part-rewrites) (-> () Term)
   (quote ((made-room (let ((b (%alloc 2))) (let ((w (%slot! b 1 x))) (f b)))
             (let ((b (%alloc 2))) (let ((w (%store b 1 x))) (f b))))
           (read-inside (let ((a (%load x 0))) (let ((b (g a))) (h b b))) (let ((b (g (%load x 0)))) (h b b)))
@@ -778,7 +778,7 @@
             (let ((h (fn (m) (f m)))) (let ((f (fn (n) (g n)))) (h x))))
           (name-twice (let ((a (g x))) (let ((b (let ((a (h x))) a))) (k a b)))
             (let ((a (g x))) (let ((b (let ((a (h x))) a))) (k b b)))))))
-(define (wrong-rewrites-1) (-> () data)
+(define (wrong-rewrites-1) (-> () Term)
   (quote ((counted-other-start (let ((f (fn (h x y) (if (%feq h 0.0) x (f (%fsub h 1.0) y x))))) (f 20001.0 a b))
             (let ((w (fn (h x y) (if (%eq h 0) x (let ((m (%add h -1))) (if (%eq m 0) y (w (%add m -1) x y)))))))
               (w 20002 a b)))

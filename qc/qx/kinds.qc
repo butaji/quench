@@ -51,7 +51,7 @@
     (let ((m (if (%lt i 0) j (if (%lt j 0) i (min-int i j))))) (if (%lt m 0) k (if (%lt k 0) m (min-int m k))))))
 (define (tail-at x a) (-> (sym sym) int) (%find x a 0))
 (define (unit-asks t) (let ((asked (asked-of t))) (%cons (rounds-of t (kids-from asked 1)) asked)))
-(define (rounds-of t asks) (-> (Term (seq data)) data)
+(define (rounds-of t asks) (-> (Term (seq Term)) Term)
   (let ((env (fold (fn (a got) (nm-put got (name-or-none (kid a 2)) a)) (bound-in t (quote ())) asks)))
     (nm-rows (fn (e) (list2 (%car e) (%cdr e)))
       (fold

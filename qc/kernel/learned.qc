@@ -191,6 +191,6 @@
 (define (shape-from sh) (-> (Shape) Shape)
   (let ((from (%load (shape-root sh) SH-FROM)))
     (if (%null? from) sh (if (%eq (shape-count from) (shape-count sh)) from sh))))
-(data Look (Look (heat Heat look-heat) (tree data look-tree) (source sym) (left int) (path (seq int))))
+(data Look (Look (heat Heat look-heat) (tree Term look-tree) (source sym) (left int) (path (seq int))))
 (define (callee-in h) (-> ((or nil SiteFact)) (or nil Callee))
   (if (%null? h) (quote ()) (match h ((SiteFact _ _ _ _ _ c _ _ _) c))))

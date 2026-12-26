@@ -933,7 +933,7 @@
          (term (begin (%store issues 0 (quote ())) (spec-with check ann division)))
          (errors (%load issues 0)))
     (if (%null? errors) term (list (quote refused) (quote unverified-cleanup) errors))))
-(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left data) (right data) (inner Focus)))
+(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left Term) (right Term) (inner Focus)))
 (define (ag-alloc-let? t) (if (head-is? t (quote let)) (head-is? (kid (kid (kid t 1) 0) 1) (quote %alloc)) #f))
 (define (ag-focus f both expr?) (-> (sym Sides truth) Focus)
   (match both
@@ -974,7 +974,7 @@
     ((if (%eq? (%car e) f) #t (if (%eq? (%car e) (quote if)) #t (ag-pure? (%car e))))
      (all? (fn (x) (ag-scalar-body? f x)) (ag-rest e)))
     (else #f)))
-(define (ag-without ps p xs) (-> ((seq sym) sym (seq data)) (seq data))
+(define (ag-without ps p xs) (-> ((seq sym) sym (seq Term)) (seq Term))
   (map (fn (q) (%cdr q)) (keep (fn (q) (not (%eq? (%car q) p))) (zip ps xs))))
 (define (ag-final-site? f ps p slot owner a b)
   (cond
@@ -1087,7 +1087,7 @@
     ((%eq (len (all-kids t)) (if (%eq? op (quote %load)) 3 4)) (ag-place t 2))
     (else -1)))
 (define (ag-exact? e h n) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
-(data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test data excluded-test)))
+(data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test Term excluded-test)))
 (define (ag-kind-test? c x)
   (cond
     ((not (ag-exact? c (quote %eq?) 3)) #f)

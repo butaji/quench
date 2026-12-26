@@ -133,7 +133,7 @@
 (data (Cache bare) (CacheOf (v Site)))
 (data (Value bare) (ValueOf (v JSValue)))
 (data (Frame bare) (FrameOf (v Env)))
-(data (CalleeCode bare) (CalleeCodeOf (parts (seq data))))
+(data (CalleeCode bare) (CalleeCodeOf (parts (seq Term))))
 (data Written
   (Written (text Sentinel written-text) (sites Sites written-sites) (kind sym) (home sym) (name (or sym nil))
     (types Types) (sc Scope) (alone Truth) (fields (or nil (-> (Env) JSValue)))))

@@ -55,11 +55,11 @@
        (joins-lost-all (args-of t) d at bad)))
     ((%eq? (%car t) (quote fn)) (joins-lost (kid t 2) #t (new-place at) at bad))
     (else (joins-lost-all (all-kids (kids-from t 1)) d at bad))))
-(define (joins-lost-all ts d at bad) (-> ((seq data) int (Tab (or int sym) int) (Tab (or int sym) int)) int)
+(define (joins-lost-all ts d at bad) (-> ((seq Term) int (Tab (or int sym) int) (Tab (or int sym) int)) int)
   (fills at bad)
   (if (%null? ts) 0 (let ((n (joins-lost (%car ts) #f d at bad))) (%add n (joins-lost-all (%cdr ts) d at bad)))))
 (define (joins-lost-binds bs lone d at bad)
-  (-> ((seq data) truth int (Tab (or int sym) int) (Tab (or int sym) int)) int)
+  (-> ((seq Term) truth int (Tab (or int sym) int) (Tab (or int sym) int)) int)
   (fills at bad)
   (if (%null? bs)
     0

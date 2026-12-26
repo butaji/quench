@@ -621,7 +621,7 @@
   (fills st)
   (case r
     ((field seg any) (any! st))
-    ((data) (type-of-term! st (quote (seq data))))
+    ((data) (type-of-term! st (quote (seq Term))))
     ((float) (kinds! st FLOAT-KIND))
     ((from-int) (kinds! st NEAR))
     ((left) (kinds! st (if (near-lit? (lit-in st (second args) env)) (%add NEAR NO-NUMBER) FLOAT-KIND)))
