@@ -7,7 +7,7 @@
     ((not (pair? t)) acc)
     ((%eq? (%car t) (quote quote)) acc)
     ((%eq? (%car t) (quote let))
-     (rd-calls-of fs (caddr t) (%cons (%cons (quote let) (%cons (cadr t) (quote ()))) path)
+     (rd-calls-of fs (caddr t) (%cons (op-one (quote let) (cadr t)) path)
        (fold (fn (b got) (rd-calls-of fs (cadr b) path got)) acc (cadr t))))
     ((%eq? (%car t) (quote if))
      (rd-calls-of fs (cadddr t) (rd-under (quote else) (cadr t) path)

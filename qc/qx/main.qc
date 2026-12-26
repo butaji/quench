@@ -1047,7 +1047,7 @@
      (concat-map (fn (f) (map (fn (n) (%symcat n "")) (defined-in (texts-in (list f))))) (all-kids (term-at r 1))))
     ((head-is? r (quote %qx-form)) (list (text-in r 1)))
     ((if (head-is? r (quote fn)) (not (holds-mixed? (term-at r 2))) #f)
-     (list (%sys-show (list (quote fn) (term-at r 1)))))
+     (list (%symcat "fn " (%sys-show (term-at r 1)))))
     (else (app (unmixed (%car r)) (unmixed-each (%cdr r))))))
 (define (unmixed-each rs) (if (pair? rs) (app (unmixed (%car rs)) (unmixed-each (%cdr rs))) (quote ())))
 (define (holds-mixed? r)

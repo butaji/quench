@@ -285,7 +285,7 @@
       (if (%null? env)
         (quote ())
         (let ((arm (case (to-lit-truth env (cadr b)) ((true) (caddr b)) ((false) (cadddr b)) (else (quote ())))))
-          (if (to-small-exit? f arm) (%cons #t arm) (quote ())))))
+          (if (if (to-small-exit? f arm) (pair? (rd-calls f b)) #f) (%cons #t arm) (quote ())))))
     (quote ())))
 (define (to-call st fs g t)
   (if (pair? t)
