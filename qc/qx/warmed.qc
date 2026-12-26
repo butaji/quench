@@ -1,5 +1,5 @@
 (define (COMPILED-AFTER lang every calls) (-> (sym int int) Term)
-  (RUN-PACED lang (quoted (list (quote policy) every calls))))
+  (RUN-PACED lang (constant (list (quote policy) every calls))))
 (define (RUN-PACED lang policy)
   (let ((paced (fn (a) (if (%eq? (kid (kid a 1) 0) (quote policy)) policy a))))
     (list (quote fn) (quote ())

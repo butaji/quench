@@ -558,7 +558,7 @@
     (realize
       (with-parsers lang
         (%cons (meaning lang (kid w 0))
-          (app (map quoted data) (if (%null? (kid w 1)) (quote ()) (list (quoted asked)))))))))
+          (app (map constant data) (if (%null? (kid w 1)) (quote ()) (list (constant asked)))))))))
 (define (bordered lang)
   (let* ((run (main-run lang))
          (rows (all-kids (front-part lang (quote parts))))
@@ -605,7 +605,7 @@
       (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang)))))
     (quote ())))
 (define (main-term lang) (-> (sym) Term)
-  (list (quote let) (list (list (quote FORMS) (quoted (form-rows lang)))) (with-parsers lang (main-run lang))))
+  (list (quote let) (list (list (quote FORMS) (constant (form-rows lang)))) (with-parsers lang (main-run lang))))
 (define (form-rows g)
   (concat-map (fn (r) (if (%eq? (kid r 0) g) (kids-from r 1) (quote ())))
     (all-kids (one-in (read-text (in-root "qc/forms.qc"))))))
@@ -962,7 +962,7 @@
         ((at-once) (list (at-once-image lang) (tight-image lang)))
         ((uncollected)
          (list (uncollected-image lang "" (AT-ONCE lang))
-           (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))
+           (uncollected-image lang "-no-jit" (RUN-PACED lang (constant (quote ()))))))
         ((warmed) (list (asked-units-image lang) (warmed-image lang)))
         (else (quote ()))))))
 (define (image-steps runs langs fronts) (-> ((seq sym) (seq sym) (seq Job)) (seq Job))
