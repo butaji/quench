@@ -64,6 +64,10 @@
 (define (tree-text n) (-> (str) str) (read-text (in-root (%symcat "qc/kernel/" (qc-name n)))))
 (define (old-text dir) (-> (str) (-> (str) str))
   (fn (n) (let ((t (%sys-read (%symcat dir (qc-name n))))) (if (%null? t) (tree-text n) t))))
+(define (language-kept! dir) (-> (str) int)
+  (begin
+    (each (fn (n) (keep-text! (%symcat dir (qc-name n)) (tree-text n))) (LANGUAGE))
+    (keep-text! (%symcat dir "rows.qc") (language-text))))
 (define (language-text) (-> () str) (%symcat (tree-text "ops") (tree-text "layout")))
 (define (printed-dir! dir) (-> (str) str)
   (let ((d (in-root (cat (list "target/qx-printed/" (itos (hashes (list (%symcat dir "by.img")) 7)))))))
@@ -128,8 +132,7 @@
     (begin
       (placed (EXPANDER) "expand.img")
       (placed img "driver.img")
-      (each (fn (n) (keep-text! (%symcat dir (qc-name n)) (tree-text n))) (LANGUAGE))
-      (keep-text! (%symcat dir "rows.qc") (language-text))
+      (language-kept! dir)
       (%sys-write (%symcat dir "driver.key") (LOWERER))
       (ran-one
         (list "sh" "-c" "rm -rf \"$1.old\"; [ -L \"$1\" ] || mv \"$1\" \"$1.old\" 2>/dev/null; ln -sfn \"$0\" \"$1\""
