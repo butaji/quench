@@ -365,6 +365,17 @@
                 (writes-a-field wrong
                   (fn (:sxb%9)
                     (let ((f_1 (fn (v%1 v%2 :int%5) (%store v%1 :int%5 v%2)))) (f_1 (%load :sxb%9 3) 7 0))))))))))
+(define (linked-evidence-law) (-> () Law)
+  (Law (quote projection-linked-evidence)
+    (let ((accepts (fn (r) (verified-step? (linked-evidence r (quote (x)))))))
+      (if
+        (and (accepts (Ran 0 0 "((x) ((0 0 1 0) 0))" "" 0)) (not (accepts (Ran 1 0 "((x) ((0 0 1 0) 0))" "" 0)))
+          (not
+            (any? (fn (s) (accepts (Ran 0 0 s "" 0)))
+              (list "((y) ((0 0 1 0) 0))" "((x) ((0 0 1 0) 1))" "((x))" "((x) ())" "((x) ((0 0 1 0) 0) extra)"
+                "((x) ((0 0 1 0) 0)) extra"))))
+        #t
+        "linked evidence accepted a different, incomplete or unverified target"))))
 (define (chain-laws) (-> () (seq Law))
   (let* ((yes (VerifiedStep))
          (open (OpenStep "missing evidence"))
@@ -375,17 +386,7 @@
          (compiler "(residual (quote (residual 42 ())) ())")
          (code (verified-output compiler yes))
          (target "(residual 42 ())"))
-    (list
-      (Law (quote projection-linked-evidence)
-        (let ((accepts (fn (r) (verified-step? (linked-evidence r (quote (x)))))))
-          (if
-            (and (accepts (Ran 0 0 "((x) ((0 0 1 0) 0))" "" 0)) (not (accepts (Ran 1 0 "((x) ((0 0 1 0) 0))" "" 0)))
-              (not
-                (any? (fn (s) (accepts (Ran 0 0 s "" 0)))
-                  (list "((y) ((0 0 1 0) 0))" "((x) ((0 0 1 0) 1))" "((x))" "((x) ())" "((x) ((0 0 1 0) 0) extra)"
-                    "((x) ((0 0 1 0) 0)) extra"))))
-            #t
-            "linked evidence accepted a different, incomplete or unverified target")))
+    (list (linked-evidence-law)
       (Law (quote projection-whole-report)
         (if
           (all?
