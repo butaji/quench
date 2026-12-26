@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A program that only reads lines runs on the small runtime (qc/kernel/js-lib-readline.qc), any other on Node's library. Both must answer the same bytes, from a pipe and at a terminal.
 usage: python3 tests/js-readline.py [QUENCH]"""
-import fcntl, os, pty, select, signal, struct, subprocess, sys, tempfile, termios, time
+import fcntl, multiprocessing, os, pty, select, signal, struct, subprocess, sys, tempfile, termios, time
 
 QUENCH = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'target/quench-dev')
 RL = 'const readline = require("node:readline"); const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: "> ", completer: (l) => { const all = ["help", "history", "echo"], hits = all.filter((c) => c.startsWith(l)); return [hits.length ? hits : all, l]; }, historySize: 9 });\n'
@@ -66,18 +66,23 @@ def typed(command, keys):
     if done == 0: os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); status = 'still runs'
     os.close(side); os.close(fd); return status, out, mode
 
-bad = 0
+def differs(job):
+    """One session, the program alone and on Node's library: what it says when they differ."""
+    name, how, given, alone, node = job
+    a, b = how(alone, given), how(node, given)
+    return None if a == b else (name, given[:40], a, 'not', b)
+
+bad, jobs = 0, []
 with tempfile.TemporaryDirectory() as folder:
     os.chdir(folder)
     for name, small, text in PROGRAMS:
         with open(name + '.js', 'w') as f: f.write(text + '\n')
-        subprocess.run([QUENCH, 'aot', name + '.js', name], check=True); alone, node = [os.path.abspath(name)], [QUENCH, name + '.js']
+        subprocess.run([QUENCH, 'aot', name + '.js', name], check=True); both = [os.path.abspath(name)], [QUENCH, name + '.js']
         if (os.path.getsize(name) < 20000000) != small: bad += 1; print(f'{name}: {"not " if small else ""}on the small runtime')
-        for data in PIPED:
-            a, b = piped(alone, data), piped(node, data)
-            if a != b: bad += 1; print(name, data[:40], a, 'not', b)
-        for keys in KEYS.get(name, []):
-            a, b = typed(alone, keys), typed(node, keys)
-            if a != b: bad += 1; print(name, keys, a, 'not', b)
+        jobs += [(name, piped, data, *both) for data in PIPED] + [(name, typed, keys, *both) for keys in KEYS.get(name, [])]
+    # A session at the terminal mostly waits for its program to fall asleep, so many go side by side.
+    with multiprocessing.Pool(16) as pool:
+        for said in pool.imap(differs, jobs, 1):
+            if said: bad += 1; print(*said)
 print('js readline ok' if bad == 0 else f'js readline: {bad} differ')
 sys.exit(bad != 0)

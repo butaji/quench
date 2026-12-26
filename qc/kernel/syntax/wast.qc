@@ -102,7 +102,7 @@
     (else #f)))
 (define (wast-parse text name goal) (-> (sym sym sym) WScript)
   (let* ((s (src-of text name 0))
-         (ops (op-table WAT-OPS (quote ())))
+         (ops WAT-TABLE)
          (r
            (parse-run
              (fn ()

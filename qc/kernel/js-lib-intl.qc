@@ -193,7 +193,7 @@
           (bi1 (quote supportedValuesOf) 1 this-any arg-str intl-values-fn)))
       (install-intl-services r I)
       I)))
-(define (install-intl-services r I) (install-intl-legacy r I (mksym "IntlLegacyConstructedSymbol")))
+(define (install-intl-services r I) (install-intl-legacy r I (%copy (mksym "IntlLegacyConstructedSymbol"))))
 (define (install-intl-legacy r I F)
   (begin
     (install-intl-locale r I)
