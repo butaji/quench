@@ -45,6 +45,10 @@
      (cond
        ((top? (cell-tail u)) (%cons (%cons (part-in! st l x) (cell-head u)) more))
        ((top? (cell-head u)) (%cons (%cons (part-in! st l y) (cell-tail u)) more))
+       ;; Two variable destinations record both field edges themselves.
+       ;; A bare pair has no region to propagate or outer bound to keep.
+       ((and (cell? l) (arm? Var (cell-head u)) (arm? Var (cell-tail u)))
+        (met-cell! st l u (cell-head u) (cell-tail u) more))
        (else (link-step! st l u more))))
     ;; A Given marker and a pair target have no variable bounds to link.
     ;; Propagate ownership to both fields. Keep region wrappers on their
