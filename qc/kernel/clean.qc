@@ -413,7 +413,11 @@
               (typed-next st (placed-on st t n) n))
             n)))
     (let ((w (slots-told st (tails-same (ways-apart st c)) 8)))
-      (if (%eq? w c) c (clean st (handed st (slots-read st (asked-on st (fn (e) (known-const st e)) w 0))) 8)))))
+      (if (%eq? w c)
+        c
+        (if (%lt 0 (%load st R-LEVEL))
+          (typed-again st w n)
+          (clean st (handed st (slots-read st (asked-on st (fn (e) (known-const st e)) w 0))) 8))))))
 (define (other-mark? t) (head-is? t (quote kind-other)))
 (define (tails-same t) (-> (rterm) rterm)
   (cond

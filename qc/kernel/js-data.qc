@@ -1,5 +1,4 @@
 (data (SelfCell state) (SelfCell (self (or JSObject nil)) (hot (or JSFn nil))))
-(data (EnvCell state) (EnvCell (env (or Env nil))))
 (data (Truth bare) (Truth (v (or int bool))))
 (sig bool (-> (Truth) bool))
 (data (ShapeKey bare) (ShapeKey (v JSKey)))
