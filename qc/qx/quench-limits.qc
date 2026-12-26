@@ -63,7 +63,7 @@
  (facts-asked-qc 0)
  (facts-kinds-qc 0)
  (facts-tests-qc 2)
- (untyped-parameters 867)
+ (untyped-parameters 864)
  (hot-units-run-whole 166663395)
  (hot-units-run-asked 31039176)
  (hot-units-run-kept 1153336)
