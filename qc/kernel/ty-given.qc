@@ -55,7 +55,8 @@
   (cond ((%null? (blocks-in! st p)) p) ((written-by? st f x) (in! st (var! st REGION) p)) (else (marked-as! st x p))))
 (define (marked-as! st x p) (-> (State sym Type) Type)
   (fills st)
-  (let ((v (var! st x))) (begin (below! st p v) (below! st (given! st (given-as st x) #t) v) v)))
+  (let ((v (var! st x)) (g (given-as st x)))
+    (begin (keep-tab! st GIVEN-AS g p) (below! st p v) (below! st (given! st g #t) v) v)))
 (define (judge-input! st x p) (-> (State sym Type) int)
   (fills st)
   (use! st (given! st (given-as st x) #t) p (quote given) 0 (Name x)))
@@ -165,7 +166,7 @@
   (fills st)
   (let ((in (if (whole-block? top slots) l (given! st x #t))))
     (match u
-      ((Read _ at to) (if (mem? at slots) more (Todo in to more)))
+      ((Read _ at to) (if (mem? at slots) more (begin (keep-tab! st GIVEN-READS (id-of to) to) (Todo in to more))))
       ((Wrote _ _ _ _) (if top (wrong! st l u more) more))
       ((Wipes _) (if top (wrong! st l u more) more))
       ((Inward _) (if (if top (unproven? x) #f) (wrong! st l u more) more))

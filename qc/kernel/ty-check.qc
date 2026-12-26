@@ -320,7 +320,7 @@
 (define (whole-table st) (-> (State) (seq Term))
   (fills st)
   (let* ((counts (%load st S-COUNTS))
-         (tr (type-rows-new (%load counts C-NEXT)))
+         (tr (type-rows-new (%load counts C-NEXT) (types-in st GIVEN-AS) (types-in st GIVEN-READS)))
          (globals (%load counts C-GLOBALS))
          (xs (map term-name (tab-keys (%load st S-FNS))))
          (g (generic-ids! tr globals xs))
