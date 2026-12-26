@@ -789,9 +789,9 @@
             (list (quote let) (list (list (quote v) (ex files (quote ()))))
               (list (quote begin)
                 (list (quote if) (quote (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f))
-                  (quote (begin (%sys-out 2 (%symcat "qx: " (%symcat (%sys-text (%cdr v)) "\n"))) (%exit 1)))
+                  (quote (let ((said (%sys-out 2 (%symcat "qx: " (%symcat (%sys-text (%cdr v)) "\n"))))) (%exit 1)))
                   (list (quote if) (if (%eq? done 0) (quote (%eq? v 0)) #t) done
-                    (quote (begin (%sys-out 2 (%symcat "qx: " (%symcat (%sys-text v) "\n"))) (%exit 1)))))
+                    (quote (let ((said (%sys-out 2 (%symcat "qx: " (%symcat (%sys-text v) "\n"))))) (%exit 1)))))
                 (quote (%exit 0))))))
         (%cons (EXE) args)))))
 (define (exec! argv) (-> ((seq str)) never)

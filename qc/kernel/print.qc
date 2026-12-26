@@ -167,9 +167,11 @@
           (list (k! (%add (tag-word (TAG-INT)) code)) (if (%null? ps) (k! (NIL-WORD)) (if (raw? cx w) (bx cx w) w)))
           (quote (loud)))
         (k! 0)))))
+(define IN-PART 2)
 (define (unbound cx a)
   (fills cx)
   (begin
+    (if (%eq (num-at cx OPEN) IN-PART) (fail (list (quote unbound) a)) 0)
     (far-in cx (FAR-FAULT) (list (k! (%add (tag-word (TAG-INT)) (F-UNBOUND))) (print-static cx a)) (quote (loud)))
     (k! (NIL-WORD))))
 (define (KIND-MASK) 127)

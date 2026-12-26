@@ -239,7 +239,7 @@
     (list
       (list (quote w)
         (list (quote %sys-write) (quote (%car (%cdr (%cdr a)))) (list (quote %sys-show) (shown-made out r)))))
-    (list (quote if) (quote (%eq? w 0)) end (quote (begin (%sys-out 2 w) (%exit 1))))))
+    (list (quote if) (quote (%eq? w 0)) end (quote (let ((said (%sys-out 2 w))) (%exit 1))))))
 (define (shown-made out r)
   (if (not (%eq? out (quote data)))
     r
