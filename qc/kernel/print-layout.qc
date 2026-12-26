@@ -275,9 +275,7 @@
       (maps-sized! g way needs frame (len saves))
       (g-num! g GN-LABEL (%load f F-COUNT))
       (let* ((start (piece! g (fn () (start-code! g way needs chain (frame-of (order-at f 0)) frame saves))))
-             (turn
-               (app (early-last f (keep (fn (k) (not (%load (order-at f k) B-COLD))) ks) (quote ()))
-                 (keep (fn (k) (%load (order-at f k) B-COLD)) ks)))
+             (turn (app (early-last f (usual-way! f) (quote ())) (keep (fn (k) (%load (order-at f k) B-COLD)) ks)))
              (leave! (fn (b end) (piece! g (fn () (leave-code! g way needs chain (frame-of b) frame saves end)))))
              (parts (blocks-laid! g f ends turn frame leave! (list1 start) (quote ()))))
         (begin
@@ -381,7 +379,7 @@
          (rest (list2 (jump-part ALWAYS (%load (edge-to (edge-at b on)) B-N)) (way-code! g b (edge-at b on) frame))))
     (cond
       ((%eq (%load w 3) 0) (Laid (app rest (branched! g cc t base)) late))
-      ((%load (edge-to (edge-at b jump)) B-COLD)
+      ((%lt (%load b B-AT) (%load (edge-to (edge-at b jump)) B-AT))
        (let* ((stub (new-label! g)) (now (branched! g cc stub base)))
          (Laid (app rest now) (%cons (jump-part ALWAYS t) (%cons w (%cons (label-part stub) late))))))
       (else
