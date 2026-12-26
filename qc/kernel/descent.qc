@@ -480,7 +480,8 @@
           0)))
     0 n))
 ;; One call that starts over makes others start over. That is followed to its end here, where it costs one look at the
-;; calls in a loop, and not a round of everything; the round after it looks at all again.
+;; calls in a loop, and not a round of everything. It knows only the loops there were before, so it says 1 when it did
+;; anything: then the fixpoint owes a round that looks at all again.
 (define (followed-out fx n root cs at)
   (if (settled? fx)
     0
@@ -491,7 +492,8 @@
           (each (fn (c) (decide-memo fx c)) cs)
           (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
           (followed-out fx n root cs at))
-        0))))
+        0)
+      1)))
 (define (by-group fx n cs)
   (let ((at (arr n (quote ()))))
     (begin (each (fn (c) (let ((g (group-of fx (enclosing fx c)))) (%store at g (%cons c (%load at g))))) cs) at)))

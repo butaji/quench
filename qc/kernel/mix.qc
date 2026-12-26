@@ -3,9 +3,10 @@
     (begin
       (drain-all fx root)
       (stops-again fx (ids) root)
-      (if (settled? fx) (decide fx (ids) root) 0)
-      (if (settled? fx) (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root)) 0)
-      (if (settled? fx) 0 (fixpoint fx root)))))
+      (let ((still? (if (settled? fx) (if (%eq (decide fx (ids) root) 0) (settled? fx) #f) #f)))
+        (begin
+          (if still? (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root)) 0)
+          (if (if still? (settled? fx) #f) 0 (fixpoint fx root)))))))
 ;; What grows is told by who calls whom and how: with the same calls, less that stands still never grows more.
 (define (stops-again fx n root)
   (if (%eq (%load (%load fx NUMS) CALM) 1) 0 (begin (int! fx CALM 1) (grow-stops fx n root))))
