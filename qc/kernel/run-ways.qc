@@ -52,7 +52,7 @@
       (let ((k (%load (%car os) 0))) (if (if (is-late? r k ONE-OF) (if (%null? (way-told r cx (%car os))) (few-ways? r (shapes-now r cx k)) #f) #f) (%car os) (way-in r cx (%cdr os))))
       (quote ())))
 (define (ways-call r cx f vs o) (-> (Run Cx RVal (seq RVal) Obj) RVal) (changes r cx)
-  (let* ((k (%load o 0)) (g (shapes-now r cx k)) (_ (%sys-out 2 (%symbytes (list "T " k " " (fact-text g) " " (ways-text (left-known r cx)) "\n")))) (_ (looked! r k ONE-OF)) (x (emit! r cx (reads-field r o 0) g)))
+  (let* ((k (%load o 0)) (g (shapes-now r cx k)) (_ (looked! r k ONE-OF)) (x (emit! r cx (reads-field r o 0) g)))
     (match x ((Un n _ _ _ _) (ways-from r cx f vs (field-of k ONE-OF) n (%cdr g))) (else (Gone)))))
 (define (ways-from r cx f vs at n ts) (-> (Run Cx RVal (seq RVal) sym sym (seq sym)) RVal) (changes r cx)
   (let* ((e (tab-get (%load r RN-OBJS) (if (pair? ts) (%car ts) ""))) (here (fn (c) (way-gone r c f vs at (if (pair? e) (Ob (%cdr e)) (Gone))))))
