@@ -60,7 +60,7 @@
   (match c
     ((Bound bs e) (if (any? (fn (b) (match b ((Bind1 _ x) (calls-itself? at x)))) bs) #t (calls-itself? at e)))
     ((Asks a b d) (if (calls-itself? at b) #t (calls-itself? at d)))
-    ((Calls f es) (match f ((Named x) (%eq? x at)) (else #f)))
+    ((Calls f es _) (match f ((Named x) (%eq? x at)) (else #f)))
     (else #f)))
 (define (steps-out? cx l vs) (-> (Cx Lam (seq RVal)) truth)
   (if (few-steps? l vs) (%le (count-in (%load l 4) (%load cx CX-STACK) 0) STEPS-MOST) #f))
@@ -249,4 +249,4 @@
     ((Shifts _ _) #f)
     ((Resets _) #f)
     ((Does h es _) (if (quiet-does? h) (all-quiet? r es) #f))
-    ((Calls f es) (match f ((Named x) (if (quiet-named? r x) (all-quiet? r es) #f)) (else #f)))))
+    ((Calls f es _) (match f ((Named x) (if (quiet-named? r x) (all-quiet? r es) #f)) (else #f)))))

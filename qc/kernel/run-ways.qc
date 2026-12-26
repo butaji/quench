@@ -25,7 +25,7 @@
     ((Shifts _ e) (asks-in? r e))
     ((Resets e) (asks-in? r e))
     ((Does h es _) (if (loads-first? h es) #t (any-asks? r es)))
-    ((Calls f es) (if (asker? r f) #t (any-asks? r es)))
+    ((Calls f es _) (if (asker? r f) #t (any-asks? r es)))
     (else #f)))
 (define (few-ways? r f) (-> (Run RFact) truth)
   (if (%eq (%car f) 0)
