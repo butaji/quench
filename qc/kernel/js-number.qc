@@ -778,7 +778,7 @@
                      (if (if (flt? fx) (if (flt? fy) (flt? fz) #f) #f)
                        (out (num-entry k prog fx fy fz))
                        (fallback ((general3 (top-get env at)) x y z))))))))))
-    (Raw (make (num-out k sc) (fn (x) x)) (make (fn (x) x) soften) #t)))
+    (Raw (make (num-out k sc) (fn (x) x)) (make (fn (x) x) soften) #t (quote ()))))
 (define (top-here? sc) (-> (Scope) truth)
   (if (%null? sc)
     #f

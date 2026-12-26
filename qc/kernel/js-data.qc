@@ -13,7 +13,9 @@
   ((Short = short) (rest none int)) ((Done = done) (rest none int)) ((Accessor = accessor) (rest pair Getset))
   ((Noted = live) (rest name sym)) ((Excerpt = source) (rest part Part)))
 (data (JSKey bare) (KeyName (v sym)) (KeyIndex (v int)) (KeyMark (v (or JSSymbol PrivKey))))
-(data (JSObject (made mkobj object-in object-of-one object-of-two object-of-three mkarray-full) (head obj-head!))
+(data
+  (JSObject (made mkobj object-with object-in object-of-one object-of-two object-of-three mkarray-full)
+    (head obj-head!))
   (JSObject (shape Shape) (proto (or JSObject Sentinel nil) _ obj-proto-put) (cls (class-name))
     (data Inside _ obj-data-put) (slots Slots) (len int _ obj-len-put) (flags int _ obj-flags-put)
     (rest inner JSValue)))
