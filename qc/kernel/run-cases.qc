@@ -127,7 +127,7 @@
   (match v
     ((Un x _ _ _ _)
      (let ((e (tab-get (%load r RN-SOURCES) x)))
-       (if (pair? e) (%cdr e) (source-row r (map-rows (%load cx CX-FLOW) (quote ())) x))))
+       (if (pair? e) (%cdr e) (source-row r (names-pairs (%load cx CX-FLOW) (quote ())) x))))
     (else (quote ()))))
 (define (source-row r rows x) (-> (Run (seq (pair sym RVal)) sym) (or nil Source))
   (if (pair? rows)

@@ -363,7 +363,7 @@
           (each
             (fn (p)
               (if (un-of? (%cdr p) x) (begin (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (%car p) now)) 0) 0))
-            (map-rows (%load cx CX-FLOW) (quote ())))
+            (names-pairs (%load cx CX-FLOW) (quote ())))
           0))
        (else 0)))
     (else 0)))

@@ -210,11 +210,7 @@
         (if (if (gone-with? r (%car row) ks) (not (new-owned? m (%car row))) #f)
           now
           (names-put now (%car row) (%cdr row))))
-      (quote ()) (map-rows m (quote ())))))
-(define (map-rows m got) (-> (ValMap (seq (pair sym RVal))) (seq (pair sym RVal)))
-  (cond ((%null? m) got) ((pair? m) (app (%cdr m) got)) (else (ways-rows m 0 got))))
-(define (ways-rows m i got) (-> (ValMap int (seq (pair sym RVal))) (seq (pair sym RVal)))
-  (if (%lt i MAP-WAYS) (map-rows (map-part m i) (ways-rows m (%add i 1) got)) got))
+      (quote ()) (names-pairs m (quote ())))))
 (define (key-dot x) (-> (sym) int) (dot-from x (%find x "." 0)))
 (define (dot-from x d) (-> (sym int) int) (let ((e (%find x "." (%add d 1)))) (if (%le 0 e) (dot-from x e) d)))
 (define (hidden-by? at ks) (-> (sym (seq sym)) truth)

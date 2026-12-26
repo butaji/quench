@@ -87,7 +87,7 @@
               ((if (run-same-val? (%cdr e) (%cdr row)) (not (unseen? (%cdr row))) #f)
                (names-put m (%car row) (%cdr row)))
               (else (told-more r (%car row) (fact-join-now (fact-of r ca (%cdr row)) (fact-of r cb (%cdr e))) m)))))
-        (quote ()) (map-rows x (quote ()))))))
+        (quote ()) (names-pairs x (quote ()))))))
 (define (way-at r cx f vs) (-> (Run Cx RVal (seq RVal)) (or nil Obj))
   (changes r)
   (match f
@@ -141,7 +141,7 @@
   (changes r c)
   (begin
     (each (fn (p) (if (if (ref-key? (%car p)) (un-of? (%cdr p) x) #f) (owner-told! r c (%car p) f) 0))
-      (map-rows (%load c CX-FLOW) (quote ())))
+      (names-pairs (%load c CX-FLOW) (quote ())))
     0))
 (define (un-of? v x) (-> (RVal sym) truth) (match v ((Un y _ _ _ _) (%eq? x y)) (else #f)))
 (define (owner-told! r c key f) (-> (Run Cx sym RFact) int)
@@ -165,7 +165,7 @@
   (begin
     (each
       (fn (p) (if (if (ref-key? (%car p)) (%eq? (%slice (%car p) 0 (key-dot (%car p))) o) #f) (part-told! r c p f) 0))
-      (map-rows (%load c CX-FLOW) (quote ())))
+      (names-pairs (%load c CX-FLOW) (quote ())))
     0))
 (define (part-told! r c p f) (-> (Run Cx (pair sym RVal) RFact) int)
   (changes r c)
@@ -197,13 +197,13 @@
       rows)))
 (define (left-known r c) (-> (Run Cx) (seq (pair sym RVal)))
   (changes r)
-  (map-rows
+  (names-pairs
     (fold
       (fn (p m)
         (if (if (ref-key? (%car p)) #f (stays-known? (%cdr p)))
           (names-put m (%car p) (%cdr p))
           (if (ref-key? (%car p)) m (told-more r (%car p) (fact-of r c (%cdr p)) m))))
-      (quote ()) (map-rows (%load c CX-FLOW) (quote ())))
+      (quote ()) (names-pairs (%load c CX-FLOW) (quote ())))
     (quote ())))
 (define (stays-known? v) (-> (RVal) truth) (match v ((Pr _ _ _ _) #f) ((At _ _) #f) (else (whole-now? v))))
 (define (left-rows r s) (-> (Run Spec) (seq (pair sym RVal)))
@@ -246,7 +246,7 @@
 (define (known-after r key) (-> (Run sym) (seq (pair sym RVal))) (changes r) (known-at r "after." key))
 (define (known-at r what key) (-> (Run sym sym) (seq (pair sym RVal)))
   (changes r)
-  (map-rows
+  (names-pairs
     (fold (fn (x m) (if (%eq? x "") m (told-more r x (fact-at (%load r RN-FIELDS) (row-at what key x)) m))) (quote ())
       (tab-list (%load r RN-KEPT) (%symcat what key)))
     (quote ())))
