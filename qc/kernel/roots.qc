@@ -493,7 +493,7 @@
         ((mems) (a64-mem-sub-on! j insn))
         ((fp) (a64-fp-on! j insn))
         (else (unknown! j (list1 insn)))))))
-(define (a64-imm12 insn) (-> (int) int)
+(define (a64-imm12-of insn) (-> (int) int)
   (let ((k (%and (%shr insn 10) 4095))) (if (%eq (%and (%shr insn 22) 1) 1) (%shl k 12) k)))
 (define (a64-sp-add! j sub rd imm) (-> (Jx int int int) int)
   (changes j)
@@ -504,7 +504,7 @@
   (let* ((sf (%shr insn 31))
          (sub (%and (%shr insn 30) 1))
          (s (%and (%shr insn 29) 1))
-         (imm (a64-imm12 insn))
+         (imm (a64-imm12-of insn))
          (rn (%and (%shr insn 5) 31))
          (rd (%and insn 31)))
     (cond
