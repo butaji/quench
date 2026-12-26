@@ -159,10 +159,19 @@
     ((member-of? o (quote process) (quote hrtime)) (if (%eq? kn (quote bigint)) 0 2))
     ((mem? kn (lean-names (quote process))) 0)
     (else 2)))
+(define (common-member? on kn s sh) (-> (sym sym Sure (NameMap bool)) truth)
+  (if (if (nm-has? sh on) #f (not (%eq? kn (quote none))))
+    (case on
+      ((exports) #t)
+      ((module) (case kn ((exports id filename loaded) #t) (else #f)))
+      ((process) (if (bound? (quote process) s) #f (%eq? kn (quote argv))))
+      (else #f))
+    #f))
 (define (asks-member t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
   (let ((o (kid t 1)) (k (kid t 2)) (on (named-by (kid t 1))) (kn (home-key t)))
     (cond
       ((mem? kn (lean-names (required o))) (if (%eq? kn (quote readFileSync)) 2 0))
+      ((if (%eq mode 3) (common-member? on kn s sh) #f) 0)
       ((process-key? o on s sh) (process-key o kn))
       ((nm-has? sh on) (asks-member-tail t o k kn s sh mode))
       (else (asks-named-member t o k on kn s sh mode)))))
@@ -170,6 +179,7 @@
   (let ((n (named-by t)))
     (cond
       ((nm-has? sh n) 0)
+      ((if (%eq mode 3) (case n ((__filename __dirname) #t) (else #f)) #f) 0)
       ((%eq? n (quote console)) 2)
       ((hard-host-name? n) (if (%eq? n (quote readFileSync)) (if (bound? "%served" s) 0 2) 2))
       ((defer-host-name? n) (if (%eq mode 2) 1 2))
