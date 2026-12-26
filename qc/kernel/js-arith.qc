@@ -104,7 +104,6 @@
   (per-bit-op op (fn (o) (fn (a b) (bit-op o a b)))))
 (define (bits-of-ints op) (-> (sym) (or nil (-> (JSValue JSValue) JSValue)))
   (per-bit-op op (fn (o) (fn (a b) (int32-bits o (int32-in a) (int32-in b))))))
-(define (bit-op? op) (-> (sym) truth) (not (%null? (bit-fn op))))
 (define (int32-bits op x y) (-> (sym int int) int)
   (case op
     ((&) (wrap32 (%and x y)))
