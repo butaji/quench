@@ -1251,7 +1251,11 @@
           (from (gc-st S-FRONTIER))
           (wide (if (%lt LARGE-FROM bytes) (%madvise from (%sub (gc-st S-HEAP-HI) from) ADVISE-LARGE) 0)))
       (gc-set S-BUDGET bytes))))
-(heap-small! (fn () (if (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) (heap-budget! (%mul 8 BLOCK-BYTES)) 0)))
+(heap-small!
+  (fn ()
+    (if (if (%eq (gc-st S-QUIET) 0) (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) #f)
+      (heap-budget! (%mul 8 BLOCK-BYTES))
+      0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until
 ;; the step is over.
