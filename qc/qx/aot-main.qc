@@ -96,7 +96,7 @@
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (written to (cat (list "(typed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
+     (written to (cat (list "(closed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
 (define (cut-made home lang keeps out at)
   (first-error
     (list (fn () (written (at "texts") (own (%symcat "aot-texts-" home))))

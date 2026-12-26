@@ -1,0 +1,192 @@
+(data Tails
+  (Tails (tops (Tab sym Expr)) (goes (Tab sym (seq sym))) (lost (Tab sym int)) (rank (Tab sym int))
+    (boss (Tab sym sym))))
+(define NO-BOSS (quote ""))
+(define (tails-nested e open n) (-> (Expr (Tab (or int sym) int) int) Expr)
+  (let* ((t (Tails (tab-new n) (tab-new n) (tab-new n) (tab-new n) (tab-new n))) (xs (tail-tops! t e (quote ()))))
+    (begin
+      (each (fn (x) (if (%eq (hm-or open x 0) 1) (tail-lose! t x) 0)) xs)
+      (tail-goes! t e)
+      (tails-put t (tail-under t (tail-bosses! t xs n) n) e))))
+(define (tail-tops! t e got) (-> (Tails Expr (seq sym)) (seq sym))
+  (changes t)
+  (match t
+    ((Tails tops _ _ _ _)
+     (match e
+       ((Let bs b)
+        (tail-tops! t b
+          (fold
+            (fn (c xs)
+              (match (bind-value c)
+                ((Fun _ _) (begin (tab-set tops (bind-name c) (bind-value c)) (%cons (bind-name c) xs)))
+                (else xs)))
+            got bs)))
+       (else got)))))
+(define (tail-goes! t e) (-> (Tails Expr) int)
+  (changes t)
+  (match t
+    ((Tails _ goes _ _ _)
+     (match e
+       ((Let bs b)
+        (begin
+          (each
+            (fn (c)
+              (match (bind-value c)
+                ((Fun _ f) (tab-set goes (bind-name c) (tail-calls-in t #t f (quote ()))))
+                (else (tail-calls-in t #f (bind-value c) (quote ())))))
+            bs)
+          (tail-goes! t b)))
+       (else (begin (tail-calls-in t #f e (quote ())) 0))))))
+(define (tail-lose! t x) (-> (Tails sym) int)
+  (changes t)
+  (match t ((Tails tops _ lost _ _) (if (pair? (tab-get tops x)) (begin (tab-set lost x 1) 0) 0))))
+(define (tail-lost? t x) (-> (Tails sym) truth) (match t ((Tails _ _ lost _ _) (%eq (hm-or lost x 0) 1))))
+(define (tail-calls-in t last e acc) (-> (Tails truth Expr (seq sym)) (seq sym))
+  (changes t)
+  (match e
+    ((Name x) (begin (tail-lose! t x) acc))
+    ((Lit _) acc)
+    ((Fun _ b) (tail-calls-in t #f b acc))
+    ((Let bs b)
+     (tail-calls-in t last b
+       (fold
+         (fn (c got)
+           (match (bind-value c)
+             ((Fun _ f) (tail-calls-in t (if last (join-name? (bind-name c)) #f) f got))
+             (else (tail-calls-in t #f (bind-value c) got))))
+         acc bs)))
+    ((If c a o) (tail-calls-in t last o (tail-calls-in t last a (tail-calls-in t #f c acc))))
+    ((Op _ es) (fold (fn (x got) (tail-calls-in t #f x got)) acc es))
+    ((Apply f es)
+     (if (rare-mark? f)
+       (fold (fn (x got) (tail-calls-in t last x got)) acc es)
+       (tail-call-of t last f (len es) (fold (fn (x got) (tail-calls-in t #f x got)) acc es))))
+    ((Do _) (fail (quote not-after-rename)))
+    ((Reset _) (fail (quote not-after-rename)))
+    ((Shift _ _) (fail (quote not-after-rename)))))
+(define (tail-call-of t last f n acc) (-> (Tails truth Expr int (seq sym)) (seq sym))
+  (changes t)
+  (match f
+    ((Name g) (if (if last (%eq (tail-takes t g) n) #f) (%cons g acc) (begin (tail-lose! t g) acc)))
+    (else (tail-calls-in t #f f acc))))
+(define (tail-takes t g) (-> (Tails sym) int)
+  (match t
+    ((Tails tops _ _ _ _)
+     (let ((d (tab-get tops g))) (if (pair? d) (match (%cdr d) ((Fun ps _) (len ps)) (else -1)) -1)))))
+(define (tail-order t xs n) (-> (Tails (seq sym) int) (seq sym))
+  (let ((seen (tab-new n))) (fold (fn (x got) (if (tail-lost? t x) (tail-after t seen x got) got)) (quote ()) xs)))
+(define (tail-after t seen x got) (-> (Tails (Tab sym int) sym (seq sym)) (seq sym))
+  (fills seen)
+  (if (%eq (hm-or seen x 0) 1)
+    got
+    (begin
+      (tab-set seen x 1)
+      (match t ((Tails _ goes _ _ _) (%cons x (fold (fn (y acc) (tail-after t seen y acc)) got (tab-list goes x))))))))
+(define (tail-bosses! t xs n) (-> (Tails (seq sym) int) (seq sym))
+  (changes t)
+  (let ((order (tail-order t xs n)))
+    (begin
+      (tail-ranked! t order 1)
+      (tail-rounds! t order (tail-callers t order n))
+      (if (any? (fn (x) (tail-tangled? t x)) order) (tail-bosses! t xs n) order))))
+(define (tail-ranked! t xs k) (-> (Tails (seq sym) int) int)
+  (changes t)
+  (match t
+    ((Tails _ _ _ rank boss)
+     (if (pair? xs)
+       (begin
+         (tab-set rank (%car xs) k)
+         (if (tail-lost? t (%car xs)) (tab-set boss (%car xs) NO-BOSS) (tab-lose boss (%car xs)))
+         (tail-ranked! t (%cdr xs) (%add k 1)))
+       0))))
+(define (tail-callers t order n) (-> (Tails (seq sym) int) (Tab sym (seq sym)))
+  (match t
+    ((Tails _ goes _ _ _)
+     (let ((from (tab-new n)))
+       (begin
+         (each (fn (x) (each (fn (y) (tab-set from y (%cons x (tab-list from y)))) (tab-list goes x))) order)
+         from)))))
+(define (tail-rounds! t order from) (-> (Tails (seq sym) (Tab sym (seq sym))) int)
+  (changes t)
+  (if (fold (fn (x more) (if (tail-moved! t x (tab-list from x)) #t more)) #f order) (tail-rounds! t order from) 0))
+(define (tail-moved! t x from) (-> (Tails sym (seq sym)) truth)
+  (changes t)
+  (match t
+    ((Tails _ _ _ _ boss)
+     (if (tail-lost? t x)
+       #f
+       (let ((known (keep (fn (y) (pair? (tab-get boss y))) from)) (had (tab-get boss x)))
+         (if (pair? known)
+           (let ((b (fold (fn (y got) (tail-meet t y got)) (%car known) (%cdr known))))
+             (if (if (pair? had) (%eq? (%cdr had) b) #f) #f (begin (tab-set boss x b) #t)))
+           #f))))))
+(define (tail-rank t x) (-> (Tails sym) int) (match t ((Tails _ _ _ rank _) (hm-or rank x 0))))
+(define (tail-boss t x) (-> (Tails sym) sym) (match t ((Tails _ _ _ _ boss) (hm-or boss x NO-BOSS))))
+(define (tail-meet t a b) (-> (Tails sym sym) sym)
+  (cond
+    ((%eq? a b) a)
+    ((%lt (tail-rank t a) (tail-rank t b)) (tail-meet t a (tail-boss t b)))
+    (else (tail-meet t (tail-boss t a) b))))
+(define (tail-tangled? t x) (-> (Tails sym) truth)
+  (changes t)
+  (match t
+    ((Tails _ goes _ _ _)
+     (fold (fn (y any) (if (if (tail-lost? t y) #t (tail-over? t y x)) any (begin (tail-lose! t y) #t))) #f
+       (tab-list goes x)))))
+(define (tail-over? t y x) (-> (Tails sym sym) truth)
+  (cond
+    ((%lt (tail-rank t x) (tail-rank t y)) #t)
+    ((%eq? x y) #t)
+    ((%eq? x NO-BOSS) #f)
+    (else (tail-held? t y (tail-boss t x)))))
+(define (tail-held? t y x) (-> (Tails sym sym) truth)
+  (cond ((%eq? x y) #t) ((%eq? x NO-BOSS) #f) (else (tail-held? t y (tail-boss t x)))))
+(define (tail-under t order n) (-> (Tails (seq sym) int) (Tab sym (seq sym)))
+  (let ((under (tab-new n)))
+    (begin
+      (each (fn (x) (let ((b (tail-boss t x))) (if (%eq? b NO-BOSS) 0 (tab-set under b (%cons x (tab-list under b))))))
+        order)
+      under)))
+(define (tails-put t under e) (-> (Tails (Tab sym (seq sym)) Expr) Expr)
+  (match e
+    ((Let bs b)
+     (let ((kept
+             (concat-map
+               (fn (c)
+                 (match (bind-value c)
+                   ((Fun _ _)
+                    (if (%eq? (tail-boss t (bind-name c)) NO-BOSS)
+                      (list (Bind (bind-name c) (tail-full t under (bind-name c))))
+                      (quote ())))
+                   (else (list c))))
+               bs))
+           (rest (tails-put t under b)))
+       (if (%null? kept) rest (Let kept rest))))
+    (else e)))
+(define (tail-full t under x) (-> (Tails (Tab sym (seq sym)) sym) Expr)
+  (match t
+    ((Tails tops _ _ _ _)
+     (match (tab-at tops x)
+       ((Fun ps b)
+        (Fun ps
+          (fold (fn (y got) (Let (list (Bind (tail-name y) (tail-full t under y))) got)) (tail-said t b)
+            (rev (tab-list under x)))))
+       (else (fail (quote not-a-function)))))))
+(define (tail-name x) (-> (sym) sym) (%symcat x "%j0"))
+(define (tail-said t e) (-> (Tails Expr) Expr)
+  (match e
+    ((Let bs b)
+     (Let
+       (map
+         (fn (c)
+           (match (bind-value c)
+             ((Fun ps f) (if (join-name? (bind-name c)) (Bind (bind-name c) (Fun ps (tail-said t f))) c))
+             (else c)))
+         bs)
+       (tail-said t b)))
+    ((If c a o) (If c (tail-said t a) (tail-said t o)))
+    ((Apply f es)
+     (if (rare-mark? f)
+       (Apply f (map (fn (x) (tail-said t x)) es))
+       (match f ((Name g) (if (%eq? (tail-boss t g) NO-BOSS) e (Apply (Name (tail-name g)) es))) (else e))))
+    (else e)))
