@@ -32,17 +32,23 @@ fn main() {
 fn started() -> Result<(), String> {
     let (exe, root) = (std::env::current_exe().map_err(|e| e.to_string())?, root()?);
     let by = exe.with_file_name("qx-by");
-    if std::fs::read_to_string(by.join("rows.qc")).ok().as_deref() != Some(ops::ROWS) {
+    kernel::set_root(&root);
+    let rows = source("qc/kernel/ops.qc")? + &source("qc/kernel/layout.qc")?;
+    let tool = || { let mut c = Command::new(by.join("by.quench")); c.arg(by.join("driver.img")).arg(&exe).arg(&root); c };
+    let older = || std::fs::read_to_string(by.join("rows.qc")).ok().as_deref() != Some(&rows);
+    // The tools of the last language make the new ones; the seed makes them where there are none, or where the last ones can't.
+    if older() { let _ = tool().arg("renew").status(); }
+    if older() {
+        if rows != [ops::ROWS, mem::LAYOUT].concat() { return Err("qc/kernel/ops.qc or layout.qc changed: run cargo build --release first".into()) }
         let (exe, root, by) = (exe.to_string_lossy().into_owned(), root.clone(), by.clone());
         let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || seeded(&exe, &root, &by)).map_err(|e| e.to_string())?;
         run.join().unwrap_or_else(|_| Err("the seed panicked".into()))?
     }
-    Err(Command::new(by.join("by.quench")).arg(by.join("driver.img")).arg(exe).arg(root).args(std::env::args_os().skip(1)).exec().to_string())
+    Err(tool().args(std::env::args_os().skip(1)).exec().to_string())
 }
 
 fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
-    eprintln!("qx: this tree's tools are older than its language and operations, so the seed makes them again. This takes about a minute and a half and happens only once.");
-    kernel::set_root(root);
+    eprintln!("qx: no tools here can make this tree's tools, so the seed makes them. This takes about a minute and a half and happens only once.");
     let made = by.with_file_name(format!("qx-by.seed.{}", std::process::id()));
     std::fs::create_dir_all(&made).map_err(|e| e.to_string())?;
     let at = |name: &str| made.join(name).to_string_lossy().into_owned();
@@ -59,7 +65,7 @@ fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
     walk(&lowerer, vec!["by".into(), at("by.in"), at("by.img")])?;
     walk(&lowerer, vec!["by".into(), at("start.in"), at("start.img")])?;
     step("tools")?;
-    std::fs::write(at("rows.qc"), ops::ROWS).map_err(|e| e.to_string())?;
+    std::fs::write(at("rows.qc"), [ops::ROWS, mem::LAYOUT].concat()).map_err(|e| e.to_string())?;
     let _ = std::fs::rename(by, by.with_file_name(format!("qx-by.old.{}", std::process::id())));
     std::fs::rename(&made, by).or_else(|e| if by.exists() { Ok(()) } else { Err(e.to_string()) })
 }
@@ -69,7 +75,6 @@ fn first() -> Result<String, String> {
     let mut files = kernel::files("driver")?;
     files.push("qc/qx/first.qc".into());
     let texts = files.iter().map(|f| source(f)).collect::<Result<Vec<_>, String>>()?;
-    once_named(&texts)?;
     let m = kernel::Mem::new();
     let forms = files.iter().zip(&texts).map(|(f, t)| read(&m, t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
     expanded(&format!("({})", forms.into_iter().map(write).collect::<Vec<_>>().join(" ")))
@@ -79,12 +84,5 @@ fn text_of(src: &[u8]) -> Result<String, String> { let m = kernel::Mem::new(); O
 
 /// The program the walked expander gives for FORMS.
 fn expanded(forms: &str) -> Result<String, String> { run_source(format!("({} (quote {forms}))", source(SURFACE)?).as_bytes(), write) }
-
-/// The driver gives every other program's units scopes of their own; nothing gives them to the driver while the seed walks it, so there a name stands once.
-fn once_named(texts: &[String]) -> Result<(), String> {
-    let mut seen = std::collections::HashSet::new();
-    let mut names = texts.iter().flat_map(|t| t.lines()).filter_map(|l| l.strip_prefix("(define ")?.trim_start_matches('(').split([' ', ')']).next());
-    names.try_for_each(|n| if seen.insert(n) { Ok(()) } else { Err(format!("the driver defines {n} twice")) })
-}
 
 fn done(said: String) -> Result<(), String> { if said == "0" { Ok(()) } else { Err(said) } }
