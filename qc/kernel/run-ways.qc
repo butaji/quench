@@ -39,3 +39,6 @@
   (fold (fn (o got) (let* ((at (field-of (%load o 0) ONE-OF)) (e (way-told cx (%load o 0)))) (if (if (block? e) (not (any? (fn (p) (%eq? (%car p) at)) got)) #f) (%cons (%cons at e) got) got))) (quote ()) (objs-in r cx as NESTS)))
 (define (ways-text rows) (-> ((seq (pair sym RVal))) sym)
   (%symbytes (concat-map (fn (p) (list "!" (%car p) "=" (match (%cdr p) ((Ob o) (%load o 0)) (else "")))) rows)))
+(define (left-known m) (-> (ValMap) (seq (pair sym RVal))) (keep (fn (p) (match (%cdr p) ((Ob _) #t) (else #f))) (map-rows m (quote ()))))
+(define (now-known! cx rows) (-> (Cx (seq (pair sym RVal))) int) (changes cx)
+  (begin (each (fn (p) (%store cx CX-FLOW (names-put (%load cx CX-FLOW) (%car p) (%cdr p)))) rows) 0))

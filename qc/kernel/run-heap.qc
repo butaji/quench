@@ -48,7 +48,7 @@
     ((Fun l env _ _ _)
       (let* ((k (fn-key r v)) (n (len (%load l 0))) (fs (passed-to r k n)))
         (cond ((if (%null? env) (held-fn? r (%load l 4)) #f) (%load l 4)) ((if (%lt 0 n) (%null? fs) (%eq? (passed-none? r k) #f)) (idle-fn n))
-              (else (match (spec-of! r cx v (hole-args r cx fs 0)) ((Spec x key _ _ _ _ _) (begin (gives! r k (fact-at (%load r RN-GIVES) key)) (writes! r k (tab-list (%load r RN-WRITES) key)) x)))))))
+              (else (match (spec-of! r cx v (hole-args r cx fs 0)) ((Spec x key _ _ _ _ _ _) (begin (gives! r k (fact-at (%load r RN-GIVES) key)) (writes! r k (tab-list (%load r RN-WRITES) key)) x)))))))
     (else (quote (quote ())))))
 (define (passed-none? r k) (-> (Run sym) truth) (if (pair? (tab-get (%load r RN-PASSED) (call-key k 0))) #t (pair? (tab-get (%load r RN-PASSED) (call-key "c*" 0)))))
 (define (hole-args r cx fs i) (-> (Run Cx (seq RFact) int) (seq RVal)) (if (pair? fs) (%cons (Un (%symcat "arg" (%sys-show i)) (%car fs) (Quiet) (Quiet) -1) (hole-args r cx (%cdr fs) (%add i 1))) (quote ())))

@@ -18,7 +18,7 @@
 (data (ObjsTab bare) (ObjsRows (words (block (rest (or (lits 0) (seq (pair sym Obj))))))))
 (data (ValTab1 bare) (ValRows (words (block (rest (or (lits 0) (seq (pair sym RVal))))))))
 (data (SpecTab bare) (SpecRows (words (block (rest (or (lits 0) (seq (pair sym Spec))))))))
-(data (Spec state) (Spec (name sym) (key sym) (params (seq sym)) (gives RFact) (const (or nil RVal)) (done (or bool int)) (quiet (or bool int))))
+(data (Spec state) (Spec (name sym) (key sym) (params (seq sym)) (gives RFact) (const (or nil RVal)) (done (or bool int)) (quiet (or bool int)) (after (seq (pair sym RVal)))))
 
 (define (code-size c) (-> (Code) int)
   (match c
