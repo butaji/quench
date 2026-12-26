@@ -920,12 +920,24 @@
   (concat
     (list (list (shown-ahead "maker" (quote qc))) (analysis-job (quote qc) (facts-file (quote qc)))
       (concat-map compiler-steps (quote (js lua))))))
+(define (unit-tools) (-> () (seq Job))
+  (map (fn (step) (shown-after step (quote qc) (list "mixers-qc"))) (quote ("unit-specializer" "unit-printer"))))
+(define (unit-images step lang) (-> (sym sym) (seq str))
+  (let* ((lower (raw-ahead "image" (parsed-as lang)))
+         (_ (if (pair? lower) (jobs-run! (app (unit-tools) lower)) 0))
+         (unit (unit-compiler-image lang)))
+    (%cons unit
+      (case step
+        ((at-once) (list (at-once-image lang) (tight-image lang)))
+        ((uncollected)
+         (list (uncollected-image lang "" (AT-ONCE lang))
+           (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))
+        ((warmed) (list (asked-units-image lang) (warmed-image lang)))
+        (else (quote ()))))))
 (define (image-steps runs langs fronts) (-> ((seq sym) (seq sym) (seq Job)) (seq Job))
   (let* ((own (keep units? runs)) (due? (fn (l) (if (pair? fronts) #t (pair? (mix-ahead l))))))
     (concat
-      (list (concat-map runtime-steps (keep due? runs))
-        (map (fn (step) (shown-after step (quote qc) (list "mixers-qc")))
-          (if (pair? own) (quote ("unit-specializer" "unit-printer")) (quote ())))
+      (list (concat-map runtime-steps (keep due? runs)) (if (pair? own) (unit-tools) (quote ()))
         (concat-map unit-steps own)
         (map (fn (l) (shown-after "images" l (list (ahead-name "lowered" (parsed-as l))))) langs)))))
 (data BuildPart (BuildPart (extensions sym) (name sym) (source LinkSource)))
@@ -1256,23 +1268,7 @@
       ((main-term) (show-data (bared (realize (main-recipe lang)))))
       ((unit-specializer) (say (list (text-in (unit-specializer) 1))))
       ((unit-printer) (say (list (text-in (mixed-printer (UNIT-PRINTER)) 1))))
-      ((units) (say (list (images-again step lang (fn () (list1 (unit-compiler-image lang)))))))
-      ((at-once)
-       (say
-         (list
-           (images-again step lang (fn () (list (unit-compiler-image lang) (at-once-image lang) (tight-image lang)))))))
-      ((uncollected)
-       (say
-         (list
-           (images-again step lang
-             (fn ()
-               (list (unit-compiler-image lang) (uncollected-image lang "" (AT-ONCE lang))
-                 (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))))))
-      ((warmed)
-       (say
-         (list
-           (images-again step lang
-             (fn () (list (unit-compiler-image lang) (asked-units-image lang) (warmed-image lang)))))))
+      ((units at-once uncollected warmed) (say (list (images-again step lang (fn () (unit-images step lang))))))
       ((lowered) (say (list (lowered-image lang))))
       ((unit-table) (say (list (unit-table lang))))
       ((native) (say (list (native-image lang pre file args))))
