@@ -76,6 +76,6 @@ packs = {
 assert not any('"' in l for ls in packs.values() for l in ls)
 out = "".join(f'(define (UCD-{k.upper()}) "' + "\\n".join(l.replace("\\", "\\\\") for l in ls) + '")\n' for k, ls in packs.items())
 path = "qc/kernel/lib/ucd-pack.qc"
-def flat(s): return re.sub(r"\s+", " ", re.sub(r"\\\n *", "", s)).strip()  # `qx lint fix` folds long texts
+def flat(s): return re.sub(r"\s+", " ", re.sub(r"\\\n *", "", s).replace("\\x20", " ")).strip()  # `qx lint fix` folds long texts
 if "--check" in sys.argv: sys.exit(0 if flat(open(path).read()) == flat(out) else f"{path} is not what tests/ucd-pack.py writes")
 open(path, "w").write(out); print({k: sum(map(len, ls)) + len(ls) for k, ls in packs.items()})
