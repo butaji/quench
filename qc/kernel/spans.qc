@@ -170,6 +170,7 @@
       ""
       (case (%symbyte x (%add k 1))
         ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (%slice x k (if (%lt e 0) (%byte-len x) e))))
+        ((107) (let ((e (percent-from x (%add k 1)))) (if (%lt (%add k 2) e) (%slice x k e) "")))
         (else "")))))
 (define (percent-from x i) (-> (sym int) int)
   (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
@@ -180,6 +181,7 @@
     ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
     ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1)))
     ((%eq (%find w "%is" 0) 0) (sn-kinds-said (sn-number w 3 0)))
+    ((%eq (%find w "%k" 0) 0) (sn-kinds-said (sn-number w 2 0)))
     (else SN-ANY)))
 (define (sn-stated-kind f)
   (case (%car f)
@@ -247,6 +249,17 @@
   (case h
     ((if %load %slot %len same? held-at? has-shape? as-obj %addr %word) #t)
     (else (if (sym? h) (inert-op? h) #f))))
+(define (kn-still? t) (-> (rterm) truth)
+  (cond
+    ((not (pair? t)) #t)
+    ((case (%car t) ((quote fn) #t) (else #f)) #t)
+    ((%eq? (%car t) (quote let)) (if (all? (fn (b) (kn-still? (cadr b))) (cadr t)) (kn-still? (caddr t)) #f))
+    ((case (%car t) ((%div %rem) (calm-by? (%cdr t))) (else (kn-calm? (%car t)))) (all? kn-still? (rd-args t)))
+    (else #f)))
+(define (sn-answer ways t walked) (-> (snways rterm (-> () rterm)) (lits yes no open))
+  (if (if (%null? (%car ways)) #t (%null? (%cdr ways)))
+    (if (if (kn-still? t) #t (kn-still? (walked))) (if (%null? (%car ways)) (quote no) (quote yes)) (quote open))
+    (quote open)))
 (define (kn-ended env e)
   (cond
     ((not (pair? e)) env)
@@ -925,7 +938,7 @@
 (define (sn-guessed? s) (pair? (names-get (sn-facts s) SN-GUESSED)))
 (define (spans-exact st s)
   (if (sn-guessed? s)
-    (sn-exact st s (sn-live s))
+    (sn-exact st s (rev (sn-live s)))
     (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))))
 (define (spans-narrowed st s) (rounds-told st (spans-exact st s) (sn-live s) (sn-guessed? s)))
 (define (sn-settled st s)

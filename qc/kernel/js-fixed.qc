@@ -82,7 +82,7 @@
 (define (lean-here sc) (-> (Scope) (or LeanTarget nil)) (if (%null? sc) (quote ()) (arm LeanAt (%car sc) (quote ()))))
 (define (fixed-fns ss sc callers run) (-> ((seq Tree) Scope Tree UseFixed) Said)
   (if (if (%eq? callers 0) (jit-off? sc) #f)
-    (let* ((once (once-decls ss)) (scope (numbers-sc ss once sc)))
+    (let* ((once (once-decls ss)) (scope (laid-sc ss (numbers-sc ss once sc))))
       (fixed-from once scope (numbers-of scope) 0 0 0 0 (quote ()) run))
     (run sc (quote ()) NO-ROWS)))
 (define (once-decls ss) (-> ((seq Tree)) (seq Tree))

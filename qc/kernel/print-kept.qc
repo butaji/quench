@@ -3,56 +3,9 @@
 ;; read, and on which of them never collect. Its form names the rest of the program only by symbol, so those names are
 ;; numbered in the
 ;; order they come: a program that gave them other names, or another program, finds the same function.
-(cells FK-SEEN FK-NAMES FK-COUNT FK-H FK-G FK-OWN)
-(data (FormKey state) (FormKey (seen (Tab (or int sym) int)) (names (seq sym)) (count int) (h int) (g int) (own sym)))
-(define KEY-ROOM 140737488355327)
-(define (key-in! k n) (-> (FormKey int) int)
-  (changes k)
-  (let ((low (%and n KEY-ROOM)))
-    (begin
-      (%store k FK-H (%rem (%add (%mul (%load k FK-H) 31) low) KEY-ROOM))
-      (%store k FK-G (%rem (%add (%mul (%load k FK-G) 37) low) 140737488355213))
-      0)))
-(define (key-word! k n) (-> (FormKey int) int) (changes k) (begin (key-in! k n) (key-in! k (%and (%shr n 47) 131071))))
-(define (key-name! k all x) (-> (FormKey (Tab (or int sym) int) sym) int)
-  (changes k)
-  (if (%eq (hm-or all x 0) 0)
-    (begin (key-in! k 5) (key-in! k (%hash x)))
-    (let ((at (hm-or (%load k FK-SEEN) x -1)))
-      (begin
-        (key-in! k 6)
-        (if (%lt at 0)
-          (let ((n (%load k FK-COUNT)))
-            (begin
-              (tab-put! (%load k FK-SEEN) x n)
-              (%store k FK-NAMES (%cons x (%load k FK-NAMES)))
-              (%store k FK-COUNT (%add n 1))
-              (key-in! k n)))
-          (key-in! k at))))))
-;; A form is read pair by pair. DUE says how far the next name is, in bits: the first is the item met now, the second
-;; the one after it.
-(define (key-term! k all x due) (-> (FormKey (Tab (or int sym) int) data int) int)
-  (changes k)
-  (cond
-    ((pair? x)
-     (let ((sym-first (sym? (%car x))))
-       (begin
-         (key-in! k 1)
-         (key-term! k all (%car x) (if sym-first (%and due 1) 0))
-         (key-term! k all (%cdr x) (%or (%shr due 1) (if sym-first (names-after (name-in-term (%car x))) 0))))))
-    ((%null? x) (key-in! k 2))
-    (else
-      (case (%kind x)
-        ((sym)
-         (let ((s (name-in-term x)))
-           (if (%eq (%and due 1) 1) (key-name! k all s) (begin (key-in! k 5) (key-in! k (%hash s))))))
-        ((int) (begin (key-in! k 3) (key-word! k (int-in-term x))))
-        (else (begin (key-in! k 4) (key-word! k (%fbits x))))))))
+;; A piece of a kept function that may lie apart has this many bytes at least.
+(define PIECE-LEAST 448)
 (define (names-after x) (-> (sym) int) (case x ((%sym word-in) 1) ((call func_addr return_call) 2) ((at) 3) (else 0)))
-(define (key-of-form all own parts state) (-> ((Tab (or int sym) int) sym (seq data) int) FormKey)
-  (let ((k (FormKey (tab-new 32) (quote ()) 0 state 11 own)))
-    (begin (key-name! k all own) (each (fn (x) (key-term! k all x 0)) parts) k)))
-(define (numeral n) (-> (int) sym) (%sys-show n))
 ;; What stands in the file of a function: how long its first part is, a hash over all the rest, the first part, and the
 ;; code.
 (data Row
@@ -61,17 +14,7 @@
 (cells ROW-FORM ROW-READ ROW-CALLS ROW-TO ROW-WAS ROW-CODE ROW-BUILT ROW-MAKE)
 (data Was
   (Was (g int) (info int) (places int) (passed (seq data)) (to (seq data)) (calls (seq data)) (relocs (seq data))
-    (runs (seq data)) (lets (seq data)) (ops (seq data))))
-(define (key-path dir k) (-> (sym FormKey) sym) (%symcat dir (%symcat "/" (numeral (%load k FK-H)))))
-(define (names-in-order k) (-> (FormKey) NamesMet) (InNamesMet (block-from (rev (%load k FK-NAMES)))))
-(data (NamesMet bare) (InNamesMet (words (block (rest sym)))))
-(define (keyed-name k x) (-> (FormKey sym) data) (let ((n (hm-or (%load k FK-SEEN) x -1))) (if (%lt n 0) x n)))
-(define (name-again ns d) (-> (NamesMet data) sym)
-  (if (sym? d)
-    (name-in-term d)
-    (let ((n (int-in-term d))) (if (%lt n (%len ns)) (%load ns n) (fail (quote no-such-name))))))
-(define (keyed-names k xs) (-> (FormKey (seq sym)) (seq data)) (map (fn (x) (keyed-name k x)) xs))
-(define (named-again ns ds) (-> (NamesMet (seq data)) (seq sym)) (map (fn (x) (name-again ns x)) ds))
+    (runs (seq data)) (cuts (seq data)) (lets (seq data)) (ops (seq data))))
 (define (direct-in f) (-> (Fn) (seq sym))
   (rev
     (fold-int
@@ -79,23 +22,16 @@
         (fold (fn (v xs) (let ((x (to-name v))) (if (if (no-name? x) #t (mem? x xs)) xs (%cons x xs)))) xs
           (%load (order-at f n) B-BODY)))
       (quote ()) 0 (order-len f))))
-(define (whole-text s) (-> (sym) (seq (pair Was sym)))
-  (let* ((a (%find s " " 0)) (b (if (%lt a 0) -1 (%find s " " (%add a 1)))))
-    (if (%lt b 0)
-      (quote ())
-      (let* ((n (digits-int s 0 0)) (sum (digits-int s (%add a 1) 0)) (rest (%slice s (%add b 1) (%byte-len s))))
-        (if (if (%eq (%hash rest) sum) (%le n (%byte-len rest)) #f)
-          (let* ((h (kid (%sys-parse (%slice rest 0 n)) 0))
-                 (int-of (fn (i) (int-in-term (kid h i))))
-                 (all-of (fn (i) (all-kids (kid h i)))))
-            (list1
-              (%cons
-                (Was (int-of 0) (int-of 1) (int-of 2) (all-of 3) (all-of 4) (all-of 5) (all-of 6) (all-of 7) (all-of 8)
-                  (all-of 9))
-                (%slice rest n (%byte-len rest)))))
-          (quote ()))))))
-(define (row-of dir k all make) (-> (sym FormKey (Tab (or int sym) int) (-> () Built)) Row)
-  (let* ((t (%sys-read (key-path dir k))) (e (if (sym? t) (whole-text (name-in-term t)) (quote ()))))
+(define (was-read store k) (-> (Store FormKey) (seq (pair Was sym)))
+  (kept-read store k
+    (fn (h code)
+      (let ((int-of (fn (i) (int-in-term (kid h i)))) (all-of (fn (i) (all-kids (kid h i)))))
+        (%cons
+          (Was (int-of 0) (int-of 1) (int-of 2) (all-of 3) (all-of 4) (all-of 5) (all-of 6) (all-of 7) (all-of 8)
+            (all-of 9) (all-of 10))
+          code)))))
+(define (row-of store k all make) (-> (Store FormKey (Tab (or int sym) int) (-> () Built)) Row)
+  (let ((e (was-read store k)))
     (if (if (pair? e) (%eq (%load (%car (%car e)) 0) (%load k FK-G)) #f)
       (row-found k (%car (%car e)) (%cdr (%car e)) make)
       (let* ((b (make)) (g (%load b 0)))
@@ -103,7 +39,7 @@
 (define (row-found k was code make) (-> (FormKey Was sym (-> () Built)) Row)
   (let ((ns (names-in-order k)) (name (%load k FK-OWN)))
     (match was
-      ((Was _ _ places passed to calls _ _ _ _)
+      ((Was _ _ places passed to calls _ _ _ _ _)
        (Row k
          (PrintRead name places
            (map (fn (p) (Passed (int-in-term (kid p 0)) (name-again ns (kid p 1)) (int-in-term (kid p 2)))) passed))
@@ -119,8 +55,8 @@
         (%load r ROW-TO))
       (each (fn (x) (key-in! k (if (calm-at? calm x) 3 4))) (%load (%load r ROW-CALLS) 1))
       (%load k FK-H))))
-(define (row-code dir r state names reads calm)
-  (-> (sym Row int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) Compiled)
+(define (row-code store r state names reads calm)
+  (-> (Store Row int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) Compiled)
   (let ((info (row-info r names reads calm)) (was (%load r ROW-WAS)))
     (if (if (pair? was) (%eq (%load (%car was) 1) info) #f)
       (row-again r (%car was))
@@ -128,12 +64,12 @@
              (b (if (pair? had) (%car had) ((%load r ROW-MAKE))))
              (g (%load b 0))
              (z (if (less-handed! names g reads) (sweep! g) 0))
-             (c (Compiled (compiled g state calm) (%load b 1) (%load b 2))))
-        (begin (row-kept! dir r info c) c)))))
+             (c (Compiled (compiled g state calm PIECE-LEAST) (%load b 1) (%load b 2))))
+        (begin (row-kept! store r info c) c)))))
 (define (row-again r was) (-> (Row Was) Compiled)
   (let ((ns (names-in-order (%load r ROW-FORM))))
     (match was
-      ((Was _ _ _ _ _ _ relocs runs lets ops)
+      ((Was _ _ _ _ _ _ relocs runs cuts lets ops)
        (Compiled
          (Code (%load (%load r ROW-FORM) FK-OWN) (%load r ROW-CODE)
            (map
@@ -141,16 +77,16 @@
                (Reloc (int-in-term (kid x 0)) (if (%eq (int-in-term (kid x 1)) 1) #t #f) (name-again ns (kid x 2))
                  (int-in-term (kid x 3))))
              relocs)
-           (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs))
+           (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs) (map int-in-term cuts))
          (named-again ns lets) (named-again ns ops))))))
-(define (row-kept! dir r info c) (-> (sym Row int Compiled) int)
+(define (row-kept! store r info c) (-> (Store Row int Compiled) int)
   (let ((k (%load r ROW-FORM)) (code (%load c 0)))
-    (row-saved! dir r info
+    (row-saved! store r info
       (list (map (fn (x) (list (%load x 0) (if (%load x 1) 1 0) (keyed-name k (%load x 2)) (%load x 3))) (%load code 2))
-        (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (keyed-names k (%load c 1))
+        (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (%load code 4) (keyed-names k (%load c 1))
         (keyed-names k (%load c 2)))
       (%load code 1))))
-(define (row-saved! dir r info more code) (-> (sym Row int (seq data) sym) int)
+(define (row-saved! store r info more code) (-> (Store Row int (seq data) sym) int)
   (let* ((k (%load r ROW-FORM))
          (rd (%load r ROW-READ))
          (head
@@ -159,20 +95,16 @@
                (list (%load k FK-G) info (%load rd 1)
                  (map (fn (p) (list (%load p 0) (keyed-name k (%load p 1)) (%load p 2))) (%load rd 2))
                  (keyed-names k (%load r ROW-TO)) (keyed-names k (%load (%load r ROW-CALLS) 1)))
-               more)))
-         (rest (%symcat head code)))
-    (begin
-      (%sys-write (key-path dir k)
-        (%symcat (numeral (%byte-len head)) (%symcat " " (%symcat (numeral (%hash rest)) (%symcat " " rest)))))
-      0)))
-(define (unit-code-kept dir names cx fs state) (-> (sym (seq sym) PCx (seq data) int) (seq Compiled))
-  (let* ((rs (rows-met dir names cx fs state)) (at (rows-named rs)) (reads (rows-reads at rs)) (calm (rows-calm rs)))
-    (rows-code dir rs state at reads calm)))
-(define (rows-met dir names cx fs state) (-> (sym (seq sym) PCx (seq data) int) (seq Row))
+               more))))
+    (kept-write! store k head code)))
+(define (unit-code-kept store names cx fs state) (-> (Store (seq sym) PCx (seq data) int) (seq Compiled))
+  (let* ((rs (rows-met store names cx fs state)) (at (rows-named rs)) (reads (rows-reads at rs)) (calm (rows-calm rs)))
+    (rows-code store rs state at reads calm)))
+(define (rows-met store names cx fs state) (-> (Store (seq sym) PCx (seq data) int) (seq Row))
   (let ((all (marked names)))
     (map
       (fn (f)
-        (row-of dir (key-of-form all (name-in-term (kid f 1)) (all-kids (kids-from f 2)) state) all
+        (row-of store (key-of-form all names-after (name-in-term (kid f 1)) (all-kids (kids-from f 2)) state) all
           (fn () (simplified cx f state))))
       fs)))
 (define (row-name-of r) (-> (Row) sym) (%load (%load r ROW-READ) 0))
@@ -184,14 +116,17 @@
 (define (rows-calm rs) (-> ((seq Row)) (Tab (or int sym) int))
   (let ((calm (calm-start (map row-name-of rs))))
     (begin (calm-rounds! calm (map (fn (r) (%load r ROW-CALLS)) rs)) calm)))
-(define (rows-code dir rs state names reads calm)
-  (-> (sym (seq Row) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Compiled))
+(define (rows-code-acc store rs state names reads calm acc)
+  (-> (Store (seq Row) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int) (seq Compiled)) (seq Compiled))
   (if (pair? rs)
-    (let ((c (row-code dir (%car rs) state names reads calm)))
-      (%cons c (rows-code dir (%cdr rs) state names reads calm)))
-    (quote ())))
+    (rows-code-acc store (%cdr rs) state names reads calm (%cons (row-code store (%car rs) state names reads calm) acc))
+    (rev acc)))
+(define (rows-code store rs state names reads calm)
+  (-> (Store (seq Row) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Compiled))
+  (rows-code-acc store rs state names reads calm (quote ())))
 (define (code-kept-in dir) (-> (sym) (-> (PCx (seq data) (seq data)) (seq Compiled)))
-  (fn (cx fs syms) (unit-code-kept dir (names-around fs syms) cx fs (num-at cx STATE))))
+  (let ((store (store-in dir)))
+    (fn (cx fs syms) (unit-code-kept store (names-around fs syms) cx fs (num-at cx STATE)))))
 (define (names-around fs syms) (-> ((seq data) (seq data)) (seq sym))
   (keep (fn (x) (not (own-helper? x)))
     (app (map (fn (f) (name-in-term (kid f 1))) fs) (map (fn (s) (name-in-term (kid s 0))) syms))))

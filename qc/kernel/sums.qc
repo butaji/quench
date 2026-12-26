@@ -34,8 +34,8 @@
       (else (quote ())))))
 (define (cl-sides f m c a b yes no)
   (cond
-    ((pair? a) (if (if (%null? b) (%null? (rd-own f no)) #f) (list (%car a) c 1 (%cdr a)) (quote ())))
-    ((pair? b) (if (%null? (rd-own f yes)) (list (%car b) c 0 (%cdr b)) (quote ())))
+    ((pair? a) (if (if (%null? b) (%null? (rd-calls f no)) #f) (list (%car a) c 1 (%cdr a)) (quote ())))
+    ((pair? b) (if (%null? (rd-calls f yes)) (list (%car b) c 0 (%cdr b)) (quote ())))
     (else (quote ()))))
 (define (cl-go f m t)
   (let ((l (lone-let t)))
@@ -81,14 +81,16 @@
   (let ((l (lone-let t)))
     (cond
       ((pair? l) (list (quote let) (cadr l) (cl-exit f (kp-body l))))
-      ((if-term? t) (if (pair? (rd-own f (caddr t))) (cadddr t) (caddr t)))
+      ((if-term? t) (if (pair? (rd-calls f (caddr t))) (cadddr t) (caddr t)))
       (else t))))
 (define (cl-shell f t)
   (let ((l (lone-let t)))
     (cond
       ((pair? l) (list (quote let) (cadr l) (cl-shell f (kp-body l))))
       ((if-term? t)
-       (if (pair? (rd-own f (caddr t))) (list (quote if) (cadr t) (caddr t) 0) (list (quote if) (cadr t) 0 (cadddr t))))
+       (if (pair? (rd-calls f (caddr t)))
+         (list (quote if) (cadr t) (caddr t) 0)
+         (list (quote if) (cadr t) 0 (cadddr t))))
       (else t))))
 (define (cl-lin m e n)
   (cond

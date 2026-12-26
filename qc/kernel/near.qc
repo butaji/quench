@@ -15,11 +15,13 @@
          (begun (tops-but (%car b) (pt-table (%car a))))
          (main (not (equal? (%cdr a) (%cdr b)))))
     (cond
-      ((%lt (len (sn-live s)) (%mul NEAR-PART (len begun))) (quote ()))
+      ((near-whole? (%car b) begun main (%cdr a)) (quote ()))
       ((if (%null? ended) (if (%null? begun) (not main) #f) #f) (sn-base (sn-facts s) (sn-with-main s t)))
       (else
         (let ((now (sn-settled st (sn-unsaid st s ended begun (if main (%cdr a) 0) (if main (%cdr b) 0) t))))
           (sn-base (sn-facts (if (sn-guessed? now) (spans-narrowed st now) now)) now))))))
+(define (near-whole? now begun main main0) (-> (allfns allfns truth rterm) truth)
+  (or (%lt (len now) (%mul NEAR-PART (len begun))) (and main (pair? (loops-in main0)))))
 (define (sn-unsaid st s ended begun main0 main1 t) (-> (snlook snst allfns allfns rterm rterm rterm) snst)
   (let* ((few (sn-few s ended begun))
          (kept (names-set (map (fn (d) (%car d)) begun)))

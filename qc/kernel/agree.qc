@@ -851,7 +851,6 @@
        ((if (level-safe? b) (level-safe? a) #f) (apart-plain st both))
        (else (apart st both))))))
 (define SIZE-MOST 200000)
-(define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
 (define (ag-gave-up? why) (-> (sym) truth)
   (case why ((too-large too-long opened-too-often many-shapes kind-of-a-word) #t) (else #f)))
 (define (ag-say what why) (-> (sym sym) int)

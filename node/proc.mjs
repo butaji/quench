@@ -221,6 +221,19 @@ export default {
       // Blocks signal sig, and reads it from a signalfd when it arrives.
       start(sig) {
         if (!(sig > 0 && sig < 65)) return -N.C.EINVAL;
+        if (N.MAC) {
+          const set = new Uint32Array([1 << (sig - 1)]);
+          sys('rt_sigprocmask', N.C.SIG_BLOCK, set, 0, 4);
+          const fd = N.c('kqueue');
+          if (fd < 0) { sys('rt_sigprocmask', N.C.SIG_UNBLOCK, set, 0, 4); return -N.C.EMFILE; }
+          sys('fcntl', fd, 2, 1);
+          const ev = new Uint8Array(32), dv = new DataView(ev.buffer), ts0 = new Uint8Array(16);
+          dv.setBigUint64(0, BigInt(sig), true); dv.setInt16(8, -6, true); dv.setUint16(10, 1, true);
+          if (N.c('kevent', fd, ev, 1, 0, 0, 0) < 0) { sys('close', fd); sys('rt_sigprocmask', N.C.SIG_UNBLOCK, set, 0, 4); return -N.C.EINVAL; }
+          this.fd = fd; this.set = set;
+          N.watch(fd, 1, () => { while (N.c('kevent', fd, 0, 0, ev, 1, ts0) > 0) this.onsignal(sig); }, this);
+          return 0;
+        }
         const set = new BigUint64Array([1n << BigInt(sig - 1)]);
         sys('rt_sigprocmask', N.C.SIG_BLOCK, set, 0, 8);
         const fd = sys('signalfd4', -1, set, 8, N.C.O_NONBLOCK | N.C.O_CLOEXEC);
@@ -231,7 +244,7 @@ export default {
         return 0;
       }
       close(cb) {
-        if (this.fd !== undefined) { N.watch(this.fd, 0); sys('close', this.fd); sys('rt_sigprocmask', N.C.SIG_UNBLOCK, this.set, 0, 8); this.fd = undefined; }
+        if (this.fd !== undefined) { N.watch(this.fd, 0); sys('close', this.fd); sys('rt_sigprocmask', N.C.SIG_UNBLOCK, this.set, 0, N.MAC ? 4 : 8); this.fd = undefined; }
         if (cb) N.loop.closing.push(cb);
       }
       ref() { this.refed = true; } unref() { this.refed = false; } hasRef() { return this.refed !== false; } getAsyncId() { return 0; }

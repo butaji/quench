@@ -277,7 +277,7 @@
         (fn (p)
           (begin
             (%store (%load fx NAMEOF) (%car p) (%cdr p))
-            (if (%eq? (%cdr p) (quote line))
+            (if (case (%cdr p) ((line line%int) #t) (else #f))
               (%store (%load (%load fx COLS) LINED) (%car p) 1)
               (if (type-named? (%cdr p)) (%store (%load (%load fx COLS) TYPED) (%car p) (%car p)) 0))))
         (st-names st))

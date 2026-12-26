@@ -25,7 +25,24 @@ const macSys = {
   rt_sigprocmask: (how, set, old) => { const r = N.c('sigprocmask', how, set, old); return r < 0 ? errno() : r; },
   tgkill: (pid, tid, sig) => N.sys('kill', pid, sig),
   utimensat: (fd, p, ts, f) => { const r = N.c('utimensat', fd, p, ts, f); return r < 0 ? errno() : r; },
-  ioctl: (fd, req, arg) => H.call(SYS.ioctl ??= K.constant('SYS_ioctl'), fd, req === C.TCGETS ? 0x40487413 : req === C.TCSETS ? 0x80487414 : req === C.TIOCGWINSZ ? 0x40087468 : req, arg),
+  ioctl: (fd, req, arg) => H.call(SYS.ioctl ??= K.constant('SYS_ioctl'), fd, req, arg),
+  pidfd_open: (pid) => {
+    const kq = N.c('kqueue');
+    if (kq < 0) return errno();
+    N.sys('fcntl', kq, 2, 1);
+    const ev = new Uint8Array(32), dv = new DataView(ev.buffer);
+    dv.setBigUint64(0, BigInt(pid), true);
+    dv.setInt16(8, -5, true);
+    dv.setUint16(10, 0x0011, true);
+    dv.setUint32(12, 0x80000000, true);
+    if (N.c('kevent', kq, ev, 1, 0, 0, 0) < 0) {
+      const e = errno();
+      N.sys('close', kq);
+      if (e === -3) { const p = new Int32Array(2); N.sys('pipe2', p, C.O_CLOEXEC); N.sys('close', p[1]); return p[0]; }
+      return e;
+    }
+    return kq;
+  },
 };
 let bootSys;
 N.sys = (name, a, b, c, d, e, f) => { if (bootSys) return bootSys(name); if (MAC && macSys[name]) return macSys[name](a, b, c, d, e, f); const n = SYS[name] ??= MAC ? K.constant('SYS_' + name) : K.constant('__NR_' + name); return d === undefined && e === undefined ? H.call(n, a, b, c) : H.call(n, a, b, c, d, e, f); };
@@ -52,7 +69,7 @@ N.part = (b, a, z) => a === 0 && z === b.length ? b : b.subarray(a, z);
 /** The bytes of any view or buffer, never a Buffer, whose slice() shares memory; many byte arrays as one. */
 N.u8 = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
 /** The two ends of a unix stream socket, for a pipe that goes both ways; and FD, made non-blocking or, when not ON, blocking. */
-N.pair = () => { const p = new Int32Array(2); N.sys('socketpair', 1, 1 | C.O_CLOEXEC, 0, p); return p; };
+N.pair = () => { const p = new Int32Array(2); if (MAC) { N.sys('socketpair', 1, 1, 0, p); N.sys('fcntl', p[0], 2, 1); N.sys('fcntl', p[1], 2, 1); } else N.sys('socketpair', 1, 1 | C.O_CLOEXEC, 0, p); return p; };
 N.nonblock = (fd, on = true) => { const f = N.sys('fcntl', fd, C.F_GETFL, 0); N.sys('fcntl', fd, C.F_SETFL, on ? f | C.O_NONBLOCK : f & ~C.O_NONBLOCK); return fd; };
 N.join = (parts) => { const r = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { r.set(p, o); o += p.length; } return r; };
 /** All that is left to read in FD, or -errno: once B is full, the room for the rest is taken at once. What is decoded at once is read into the one N.page(). */

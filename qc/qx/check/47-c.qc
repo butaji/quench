@@ -199,7 +199,6 @@
                  (if (%eq? txt "") (run-one (list (qx) (quote show) (quote c) f)) (Ran 0 0 txt "" 0))))
              fs)))
     (map2 (fn (f r) (Law (%symcat "c-whole-" f) (c-whole-verdict r))) (WHOLE) rs)))
-(define (c-generated-laws) (-> () (seq Law)) (map (fn (lang) (layer-law (quote c-generated) lang)) (quote (lua js))))
 (define (c-laws) (-> () (seq Law))
   (begin
     (run-within

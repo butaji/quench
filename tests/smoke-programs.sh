@@ -6,13 +6,14 @@ t() { ok timeout 60 target/quench-dev "$@"; }
 same() { n=$1; shift; target/quench-dev "$@" --experimental-transform-types "tests/$n.ts" | ok cmp - "tests/$n.expected" || { bad=1; types=1; }; }
 t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua
-t tests/lua-loop-recursion.lua
+t tests/lua-hot-loop-recursion.lua
 t tests/lua-array-holes.lua
 for m in "" --no-jit; do t $m tests/lua-shape-insert.lua; done
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
-for f in loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
+for m in "" --no-jit; do t $m tests/lua-gc-segments.lua; done
+for f in hot-loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
 t --no-jit tests/lua-$f.lua
 done
 t tests/lua-hot-address.lua
@@ -28,6 +29,8 @@ t $m tests/js-frame-starts.js
 done
 t tests/js-global-read.js
 t tests/js-hot-class.js
+for m in '' --no-jit; do t $m tests/js-for-of-frames.js; done
+for m in '' --no-jit; do t $m tests/js-layouts.js; done
 t tests/js-iterate.js
 t --no-jit tests/js-iterate.js
 t tests/js-loop-kinds.js
@@ -77,5 +80,6 @@ done
 [ $types = 0 ] && echo types keep every answer
 for m in '' --no-jit; do t $m tests/js-shaped-json.js
 done
+if command -v strace > /dev/null; then ok sh tests/no-disk.sh target/quench-dev; fi
 [ $bad = 0 ] && echo smoke programs end well
 exit 0

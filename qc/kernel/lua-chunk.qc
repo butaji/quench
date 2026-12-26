@@ -56,6 +56,7 @@
     ((Func ps va body start end acts text) (cx-func (names-in ps) va body start end acts text sc))
     ((Index o k line) (cx-index o k line sc))
     ((Paren x) (cx x sc))
+    ((Loaded c) (cx-loaded c sc))
     ((Call f as line) (cx-call f (exprs-in as) line sc (one-by sc)))
     ((Method o n as line) (cx-method o n (exprs-in as) line sc (one-by sc)))
     ((Un op x line)
@@ -69,6 +70,18 @@
        ((and) (cx-and (cx a sc) (cx b sc)))
        ((or) (cx-or (cx a sc) (cx b sc)))
        (else (cx-binop op a b before line sc (binop-of op)))))))
+(define (cx-loaded c sc) (-> (Chunk Scope) Code)
+  (match c
+    ((Error m) (fn (env) (lua-raise m)))
+    ((Chunk body name lines text)
+     (match (scope-root sc)
+       ((ChunkRoot fx strs _ _ _ _ moulds)
+        (let* ((own (facts-with fx 0 (stripped? sc) (%car text)))
+               (root
+                 (ChunkRoot own (chunk-strs-for body strs) (%cons name (%car text)) (quote ()) (quote ()) (quote ())
+                   moulds))
+               (in (Scope (list1 (Border)) root (quote ()) 0)))
+          (func-maker (quote ()) (fn-routine in (quote ()) #t body 0) (quote ()) #t body 0 0 lines text in in)))))))
 (define (nth-or xs i d) (or-else (nth xs i) d))
 (define (no-value fname this) (-> (sym (seq Level)) never)
   (lua-raise
@@ -110,7 +123,10 @@
 (define (lua-cold st source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons (quote ()) "")) source args))
 (define (lua-warm st heat source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons heat "")) source args))
 (define (lua-start st fx source args) (-> (LuaProgram LuaFacts (-> () Chunk Answer) (seq sym)) Ending)
-  (program-over st (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args))))))
+  (begin
+    (on-overflow (fn (u) (stopped "stack overflow")))
+    (program-over st
+      (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args)))))))
 (define (program-over st end) (-> (LuaProgram Ending) Ending)
   (begin
     (quote apart)
@@ -136,7 +152,6 @@
 (define (lua-main live fx source args)
   (changes live prog)
   (begin
-    (on-overflow (fn (u) (stopped "stack overflow")))
     (on-nomem (fn (u) (stopped "not enough memory")))
     (heap-on-probe! mem-probe)
     (heap-on-ready! fin-drain!)
