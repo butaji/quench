@@ -373,7 +373,7 @@
     (else names)))
 (define (ts-asked body names) (-> ((seq Stmt) (seq sym)) (NameMap bool))
   (match (fold ts-look (Sought (nm-set-of names) (len names) (quote ())) (rev body)) ((Sought _ _ found) found)))
-(define (ts-look e s) (-> (data Sought) Sought)
+(define (ts-look e s) (-> (Term Sought) Sought)
   (match s
     ((Sought names left found)
      (if (if (pair? e) (%eq left 0) #t)
@@ -382,7 +382,7 @@
          ((Ident ExpSpec) (ts-look-word (ts-word-of (%cdr e)) s))
          ((str Str Num extent Import ExportFrom) s)
          (else (ts-look (%cdr e) (ts-look (%car e) s))))))))
-(define (ts-word-of es) (-> (data) sym) (let ((w (if (pair? es) (%car es) ""))) (if (%eq? (%kind w) (quote sym)) w "")))
+(define (ts-word-of es) (-> (Term) sym) (let ((w (if (pair? es) (%car es) ""))) (if (%eq? (%kind w) (quote sym)) w "")))
 (define (ts-look-word n s) (-> (sym Sought) Sought)
   (match s
     ((Sought names left found)

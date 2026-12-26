@@ -32,7 +32,7 @@
         0))))
 (define (TIMES) (quote target/qx-check.times))
 (define (key j) (%sys-show (drop j 2)))
-(define (key-read d) (-> (data) str) (text-or-empty (if (head-is? d (quote quote)) (kid d 1) d)))
+(define (key-read d) (text-or-empty (if (head-is? d (quote quote)) (kid d 1) d)))
 (define (last-times)
   (let ((t (%sys-read (TIMES))))
     (if (%null? t) (quote ()) (map (fn (r) (%cons (key-read (kid r 0)) (int-in (kid r 1)))) (one-in t)))))

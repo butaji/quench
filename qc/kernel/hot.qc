@@ -37,7 +37,6 @@
 (define (row-name r i) (text-or-empty (nth r i)))
 (define (row-fn? r) (%eq? (nth r 1) (quote fn)))
 (define (rows-in links t got)
-  (-> ((NameMap (seq (seq data))) data (pair (NameMap bool) (seq (seq data)))) (pair (NameMap bool) (seq (seq data))))
   (cond
     ((pair? t) (if (%eq? (%car t) (quote quote)) got (rows-in links (%car t) (rows-in links (%cdr t) got))))
     ((sym? t)

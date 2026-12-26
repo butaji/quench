@@ -454,9 +454,8 @@
                 (%load c 2)))))
         ps)
       (%slice (%load o 0) 0 (%load o 2)))))
-(define (code-place where base c) (-> ((Tab sym int) int data) data)
-  (list (kid c 0) (%sub (place-named where (name-in-term (kid c 1))) base)))
-(define (export-row where r) (-> ((Tab sym int) data) data)
+(define (code-place where base c) (list (kid c 0) (%sub (place-named where (name-in-term (kid c 1))) base)))
+(define (export-row where r)
   (if (%eq? (kid r 1) (quote const))
     r
     (let* ((label (name-in-term (kid r 2)))

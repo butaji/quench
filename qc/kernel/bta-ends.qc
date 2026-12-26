@@ -363,7 +363,7 @@
   (if (if (pair? ps) (pair? as) #f) (if (%eq? (%car ps) t) (%car as) (arg-for (%cdr ps) (%cdr as) t)) t))
 (define (pin? e) (if (tag? e (quote %rec)) (tag? (part e 2) (quote quote)) (pin-pair? e)))
 (define (pin-pair? e) (if (tag? e (quote %cons)) (if (literal? (part e 1)) (literal? (part e 2)) #f) #f))
-(define (cut-top t) (-> (data) data)
+(define (cut-top t)
   (cond
     ((tag? t (quote let))
      (list (quote let) (keep-fns (map (fn (b) (list (%car b) (with-records (cadr b)))) (let-binds (part t 1))))

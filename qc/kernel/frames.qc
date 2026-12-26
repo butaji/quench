@@ -367,13 +367,13 @@
   (if (if (%eq? a b) #t (equal? a b))
     #t
     (if (same-form? a b) (let ((n (names-room st a))) (names-pair? st (hm-new n) (hm-new n) a b)) #f)))
-(define (same-form? a b) (-> (_ _) truth)
+(define (same-form? a b)
   (cond
     ((%eq? a b) #t)
     ((pair? a) (if (pair? b) (if (same-form? (%car a) (%car b)) (same-form? (%cdr a) (%cdr b)) #f) #f))
     ((sym? a) (sym? b))
     (else (equal? a b))))
-(define (names-pair? st m w a b) (-> (sxb _ _ _ _) truth)
+(define (names-pair? st m w a b)
   (fills m w)
   (cond
     ((pair? a)
@@ -390,7 +390,7 @@
          ((pair? (tab-get w b)) #f)
          (else (begin (hm-put m a b) (hm-put w b a) #t)))))
     (else (%eq? a b))))
-(define (own-name? st x) (-> (sxb _) truth) (if (op-head? x) #f (not (const? st x))))
+(define (own-name? st x) (if (op-head? x) #f (not (const? st x))))
 (define (frames-over st t)
   (if (if (pair? t) (if (%eq? (%car t) (quote let)) (not (pair? (lone-let t))) #f) #f)
     (let ((bs (cadr t)) (one (fn (b) (bind-framed st b))))

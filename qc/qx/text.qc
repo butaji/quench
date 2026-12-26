@@ -44,7 +44,7 @@
 (define (ROOMY) (list (quote room) (list (quote heap-budget!) (FIRST-ROOM))))
 (define (FIRST-ROOM) 33554432)
 (define (text-in d i) (%sys-text (kid d i)))
-(define (leaves t) (-> (data) int) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
+(define (leaves t) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
 (define (hexs n)
   (let ((k (int-in n)))

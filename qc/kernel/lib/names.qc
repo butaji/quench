@@ -45,8 +45,8 @@
     (quote ())
     (let* ((k (%car xs)) (h (%hash k)))
       (if (%null? (nm-at seen h k)) (%cons k (uniq-go (%cdr xs) (nm-set seen h k #t))) (uniq-go (%cdr xs) seen)))))
-(define (text-key d) (-> (data) int) (part-key d 1469598103))
-(define (part-key d h) (-> (data int) int)
+(define (text-key d) (part-key d 1469598103))
+(define (part-key d h)
   (cond
     ((%null? d) (key-on h 3))
     ((%eq? (%kind d) (quote list)) (part-key (%cdr d) (part-key (%car d) (key-on h 7))))
