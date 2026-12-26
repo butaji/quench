@@ -63,19 +63,20 @@
    qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc
    qc/kernel/lua-needs.qc)
  (qc-parser qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
- (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc
-   qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc
-   qc/kernel/syntax/lua-born.qc qc/kernel/syntax/lua.qc qc/kernel/syntax/climb.qc)
- (js-parser qc/kernel/lib/dec-text.qc qc/kernel/lib/list.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc
-   qc/kernel/lib/num-text.qc qc/kernel/float-text.qc qc/kernel/lib/utf.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc
-   qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/js-space.qc qc/kernel/js-facts.qc qc/kernel/js-package.qc
-   qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/syntax/js-given.qc qc/kernel/lib/rx-tree.qc
-   qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc
-   qc/kernel/syntax/jsx.qc qc/kernel/syntax/climb.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-decor.qc
-   qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc
-   qc/kernel/syntax/ts-tree.qc qc/kernel/syntax/ts-type.qc qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc
-   qc/kernel/syntax/ts-notes.qc qc/kernel/syntax/ts-types.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc
-   qc/kernel/js-home-scope.qc qc/kernel/js-lean.qc)
+ (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/bits.qc qc/kernel/lib/hex-real.qc qc/kernel/lib/names.qc
+   qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc
+   qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua-born.qc qc/kernel/syntax/lua.qc
+   qc/kernel/syntax/climb.qc)
+ (js-parser qc/kernel/lib/dec-text.qc qc/kernel/lib/list.qc qc/kernel/lib/big.qc qc/kernel/lib/hex-real.qc
+   qc/kernel/lib/bits.qc qc/kernel/lib/num-text.qc qc/kernel/float-text.qc qc/kernel/lib/utf.qc qc/kernel/lib/f64.qc
+   qc/kernel/lib/names.qc qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/js-space.qc qc/kernel/js-facts.qc
+   qc/kernel/js-package.qc qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/syntax/js-given.qc
+   qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc
+   qc/kernel/syntax/js-expr.qc qc/kernel/syntax/jsx.qc qc/kernel/syntax/climb.qc qc/kernel/syntax/js-class.qc
+   qc/kernel/syntax/js-decor.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc
+   qc/kernel/syntax/js-early-expr.qc qc/kernel/syntax/ts-tree.qc qc/kernel/syntax/ts-type.qc
+   qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc qc/kernel/syntax/ts-notes.qc qc/kernel/syntax/ts-types.qc
+   qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc qc/kernel/js-lean.qc)
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
@@ -89,21 +90,21 @@
    qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
  (js qc/kernel/needs.qc qc/kernel/wasm-host.qc js-lib qc/kernel/number.qc qc/kernel/js.qc qc/kernel/js-realm.qc
    qc/kernel/js-asked.qc qc/kernel/learned.qc)
- (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc
-   qc/kernel/lib/utf.qc qc/kernel/wast-tree.qc qc/kernel/syntax/core.qc qc/kernel/syntax/wat.qc
+ (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/big.qc qc/kernel/lib/hex-real.qc
+   qc/kernel/lib/bits.qc qc/kernel/lib/utf.qc qc/kernel/wast-tree.qc qc/kernel/syntax/core.qc qc/kernel/syntax/wat.qc
    qc/kernel/syntax/wat-ops.qc qc/kernel/syntax/wat-num.qc qc/kernel/syntax/wat-code.qc qc/kernel/syntax/wat-module.qc
    qc/kernel/syntax/wast.qc)
  (wasm-decoder qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/f64.qc qc/kernel/lib/bits.qc
    qc/kernel/lib/utf.qc qc/kernel/wasm-tree.qc qc/kernel/wasm-type.qc qc/kernel/wasm-data.qc qc/kernel/wasm-num.qc
    qc/kernel/wasm-read.qc qc/kernel/wasm-valid.qc qc/kernel/wasm-code.qc qc/kernel/wasm-module.qc
    qc/kernel/wasm-program.qc)
- (wasm qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/f64.qc qc/kernel/lib/big.qc qc/kernel/lib/num-text.qc
-   qc/kernel/lib/warm.qc qc/kernel/lib/bits.qc qc/kernel/lib/utf.qc qc/kernel/lib/dec-text.qc qc/kernel/float-text.qc
-   qc/kernel/wast-tree.qc qc/kernel/wasm-tree.qc qc/kernel/wasm-type.qc qc/kernel/wasm-data.qc qc/kernel/frame.qc
-   qc/kernel/wasm-num.qc qc/kernel/wasm-read.qc qc/kernel/wasm-valid.qc qc/kernel/wasm-code.qc qc/kernel/wasm-module.qc
-   qc/kernel/lib/text-move.qc qc/kernel/wasm-mem.qc qc/kernel/wasm-ops.qc qc/kernel/wasm-simd.qc qc/kernel/wasm-run.qc
-   qc/kernel/wasm-inst.qc qc/kernel/wasm-script.qc qc/kernel/wasm-host.qc qc/kernel/wasm-engine.qc
-   qc/kernel/wasm-program.qc qc/kernel/lib/linux.qc qc/kernel/wasi.qc qc/kernel/wasm-wasi.qc)
+ (wasm qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/f64.qc qc/kernel/lib/big.qc qc/kernel/lib/hex-real.qc
+   qc/kernel/lib/num-text.qc qc/kernel/lib/warm.qc qc/kernel/lib/bits.qc qc/kernel/lib/utf.qc qc/kernel/lib/dec-text.qc
+   qc/kernel/float-text.qc qc/kernel/wast-tree.qc qc/kernel/wasm-tree.qc qc/kernel/wasm-type.qc qc/kernel/wasm-data.qc
+   qc/kernel/frame.qc qc/kernel/wasm-num.qc qc/kernel/wasm-read.qc qc/kernel/wasm-valid.qc qc/kernel/wasm-code.qc
+   qc/kernel/wasm-module.qc qc/kernel/lib/text-move.qc qc/kernel/wasm-mem.qc qc/kernel/wasm-ops.qc
+   qc/kernel/wasm-simd.qc qc/kernel/wasm-run.qc qc/kernel/wasm-inst.qc qc/kernel/wasm-script.qc qc/kernel/wasm-host.qc
+   qc/kernel/wasm-engine.qc qc/kernel/wasm-program.qc qc/kernel/lib/linux.qc qc/kernel/wasi.qc qc/kernel/wasm-wasi.qc)
  (jones type-rules core qc/qx/text.qc qc/qx/work.qc qc/kernel/reason.qc qc/qx/jones.qc)
  (c-printer qc/kernel/fail.qc qc/kernel/lib/list.qc qc/qx/text.qc qc/kernel/read.qc qc/kernel/lib/names.qc
    qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/c-print.qc)
