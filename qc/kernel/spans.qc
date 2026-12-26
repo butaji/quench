@@ -249,6 +249,17 @@
   (case h
     ((if %load %slot %len same? held-at? has-shape? as-obj %addr %word) #t)
     (else (if (sym? h) (inert-op? h) #f))))
+(define (kn-still? t) (-> (rterm) truth)
+  (cond
+    ((not (pair? t)) #t)
+    ((case (%car t) ((quote fn) #t) (else #f)) #t)
+    ((%eq? (%car t) (quote let)) (if (all? (fn (b) (kn-still? (cadr b))) (cadr t)) (kn-still? (caddr t)) #f))
+    ((case (%car t) ((%div %rem) (calm-by? (%cdr t))) (else (kn-calm? (%car t)))) (all? kn-still? (rd-args t)))
+    (else #f)))
+(define (sn-answer ways t walked) (-> (snways rterm (-> () rterm)) (lits yes no open))
+  (if (if (%null? (%car ways)) #t (%null? (%cdr ways)))
+    (if (if (kn-still? t) #t (kn-still? (walked))) (if (%null? (%car ways)) (quote no) (quote yes)) (quote open))
+    (quote open)))
 (define (kn-ended env e)
   (cond
     ((not (pair? e)) env)
