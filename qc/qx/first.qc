@@ -1,6 +1,6 @@
 (define (first-door name) (-> (str) str)
   (case name
-    (("by" "start" "expand" "driver") name)
+    ((by start expand driver) name)
     (else (fail (cat (list "only by, start, expand and driver are made without mix, not " name))))))
 (define (first-file dir name end) (-> (str str str) str) (cat (list dir (first-door name) end)))
 (define (first-texts dir) (-> (str) int)
