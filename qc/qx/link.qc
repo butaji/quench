@@ -273,7 +273,7 @@
       (let ((img (made-compiler-image host? name made by))) (begin (kept-if-room! path img) img)))))
 (define (made-compiler-image host? name made by) (-> (truth str str sym) str)
   (image-in-on (if host? (by-host!) (by!)) host? name
-    (shipped
+    (shipped-on host?
       (applying
         (beneath (in-pieces (outlined (whole-consts (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1))))
           (fn (t) (list (quote let) (list (list (quote clean-up) (clean-up by))) (list (quote fn) (quote (svals)) t))))
