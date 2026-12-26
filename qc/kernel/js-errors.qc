@@ -5,7 +5,7 @@
 (define E-UNSUPPORTED-ENCODING "Only the utf8 encoding is supported.")
 (define E-NOT-CHUNK "A chunk must be a string or a typed array.")
 (define E-BAD-HEADER "Invalid character in a header name or value.")
-(define E-ALREADY-LISTENING "The server is already listening.")
+(define E-ALREADY-LISTENING "Listen method has been called more than once without closing.")
 (define E-NOT-CALLABLE "Value is not a function.")
 (define E-NOT-CONSTRUCTOR "Value is not a constructor.")
 (define E-NOT-OBJECT "Value is not an object.")
