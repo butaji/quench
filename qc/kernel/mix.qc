@@ -1,10 +1,16 @@
 (define (ids-now fx) (%add (%load (%load fx NUMS) NID) 1))
-(define (fixpoint fx root)
+(define (fixpoint fx root) (fixed-from fx root 0))
+;; Only what has new copies can grow without end: that is looked for when there are some, and once more at the end.
+(define (fixed-from fx root looked)
   (let ((run (fn (u) (run-unit fx u root))))
     (begin
       (drain-with fx run)
-      (grow-stops fx (ids-now fx) root)
-      (if (if (settled? fx) (all-decided? fx root run) #f) 0 (fixpoint fx root)))))
+      (let* ((n (ids-now fx)) (new (not (%eq n looked))))
+        (begin
+          (if new (grow-stops fx n root) 0)
+          (if (if (settled? fx) (all-decided? fx root run) #f)
+            (if new 0 (begin (grow-stops fx n root) (if (settled? fx) 0 (fixed-from fx root 0))))
+            (fixed-from fx root n)))))))
 ;; One decision makes the next one possible, call by call: those are taken here, before all is weighed again.
 (define (all-decided? fx root run)
   (let ((cs (decide fx (ids-now fx))))
