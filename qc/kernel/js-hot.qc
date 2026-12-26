@@ -153,7 +153,7 @@
     (%store cb 1 hot)
     (match cb ((SelfCell f _) (if (%null? f) 0 (begin (fn-run-put f run) (name-refreshed f (find f (quote name)))))))
     run))
-(define (at-once ask) (-> ((-> () (seq UnitPart))) (seq UnitPart)) (ask))
+(define (ask-now ask) (-> ((-> () (seq UnitPart))) (seq UnitPart)) (ask))
 (define (called-once! w go) (-> (Warm (-> (JSValue JSValue JSValue) int)) int) 0)
 (define (turned-once! p go) (-> (Spot (-> (Env) int)) int) 0)
 (define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int) (fills w) (begin (%store w 0 (tried w (%load w 0) tick)) 0))

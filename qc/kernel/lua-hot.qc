@@ -40,7 +40,7 @@
   (fills w)
   (fn (env this n a b c) ((ticked heat w a b c) env this n a b c)))
 (define (grew-hot!) (-> () int) 0)
-(define (at-once ask) (-> ((-> () (seq UnitPart))) (seq UnitPart)) (quote ()))
+(define (ask-now ask) (-> ((-> () (seq UnitPart))) (seq UnitPart)) (quote ()))
 (define (called-once! w go) (-> (Warm (-> (Value Value Value) int)) int)
   (fills w)
   (let ((run (%load w 0)))

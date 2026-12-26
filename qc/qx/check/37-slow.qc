@@ -50,6 +50,6 @@
        (cat (list (quote "want ") rule (quote ", got ") (shorten (if (ran? r) (out-of r) (outcome r)))))))))
 (define (slow-job c) (list (qx) (quote show) (quote value) (%symcat (quote qc/kernel/slow-tests/) (slow-file c))))
 (define (slow-laws)
-  (let* ((a (kind-refused)) (b (clash-refused)) (cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
-    (app (list a b)
+  (let* ((a (kind-refused)) (b (clash-refused)) (c (border-refused)) (cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
+    (app (list a b c)
       (map (fn (p) (Law (%symcat (quote slow-) (slow-file (%car p))) (slow-verdict (%car p) (%cdr p)))) (zip cs rs)))))
