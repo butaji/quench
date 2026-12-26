@@ -599,7 +599,10 @@
 (define (br-in t f e)
   (let* ((ps (cadr e)) (body (caddr e)) (r (if (if-term? body) (if (%eq (len ps) 3) (br-fast f ps body) 0) 0)))
     (if (pair? r)
-      (if (if (says-name? f (caddr t)) (if (br-entries? f (%car r) (caddr t)) (%null? (named-twice t)) #f) #f)
+      (if
+        (if (says-name? f (caddr t))
+          (if (br-entries? f (%car r) (caddr t)) (%null? (named-twice t (table-room t))) #f)
+          #f)
         (let* ((fs (map (fn (q) (if (%eq? (%car q) f) (list f (cadr r)) q)) (cadr t))) (live (fns-live fs (caddr t))))
           (if (all? (fn (q) (if (%eq? (%car q) f) #t (not (says-name? f (cadr q))))) live)
             (if (pair? live) (list (quote let) live (caddr t)) t)
