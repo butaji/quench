@@ -697,6 +697,10 @@
             ())"))
     (projection-examples maker
       (list (list "op-kind" (probe add "()") (quote (residual 42 ())))
+        (list "known-head" (probe "(dop %car ((k (3 . 4))))" "()") (quote (residual 3 ())))
+        (list "known-tail" (probe "(dop %cdr ((k (3 . 4))))" "()") (quote (residual 4 ())))
+        (list "keep-empty-head" (probe "(dop %car ((k ())))" "()") (quote (residual (%car (quote ())) ())))
+        (list "keep-unknown-tail" (probe "(dop %cdr ((v 1)))" "()") (quote (residual (%cdr x) ())))
         (list "known-zero" (probe "(dop %mul ((k 0) (k 3)))" "()") (quote (residual 0 ())))
         (list "known-negative" (probe "(dop %sub ((k 0) (k 3)))" "()") (quote (residual -3 ())))
         (list "keep-wrong-int" (probe "(dop %add ((k abc) (k 3)))" "()") (quote (residual (%add (quote abc) 3) ())))
