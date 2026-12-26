@@ -22,7 +22,7 @@
     (print-joined g f (parts-made! g f) least)))
 (define (gx-of f state calm) (-> (Fn int (Tab (or int sym) int)) Gx)
   (let ((g
-          (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
+          (Gx f (arr REG-CAP (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
             (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f))
             (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm
             (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
@@ -101,7 +101,7 @@
       (let ((end (forms-code! g b body (Stops))))
         (begin
           (%store b B-UPTO (here-at g))
-          (%store b B-EXIT (holds-in g 31 (quote ())))
+          (%store b B-EXIT (holds-in g (%sub REG-CAP 1) (quote ())))
           (each (fn (h) (let ((v (%load h 0))) (begin (%store v I-NEXT (quote ())) (%store v I-REG NO-REG))))
             (%load b B-EXIT))
           (homes-passed! g b)
