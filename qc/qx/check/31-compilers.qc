@@ -304,6 +304,22 @@
   (quote ((world ((one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args)))))
           (world (proven (one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args))))))))
 (define (tests-index? unit) (-> (sym) bool) (bool (<= 0 (%find unit "kq.fault4" 0))))
+(define (image-parts-law name world open) (-> (sym data bool) Law)
+  (let* ((path (tree-tmp (%symcat name (process-number))))
+         (input (%symcat path ".in"))
+         (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
+         (_ (each remove-file files))
+         (_
+           (projection-write input
+             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (x) x))) (fn (arg) (id arg))))))))
+         (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
+         (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
+    (begin
+      (each remove-file files)
+      (Law name
+        (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open open))))
+          #t
+          (cat (list "image, map, links and parts: " (%sys-show present) " " (shorten (outcome r)))))))))
 (define (helper-laws)
   (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all
@@ -313,7 +329,7 @@
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list
+    (list (image-parts-law (quote closed-image) (quote ()) #f) (image-parts-law (quote open-image) (quote typed) #t)
       (Law (quote linked-index)
         (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)
