@@ -51,7 +51,7 @@
       f)))
 (define (module-required path) (-> (sym) JSValue)
   (let* ((rec (mod-load (cur-world) path)) (p (mod-eval rec (quote ()))))
-    (if (%null? p) (%load rec 2) (throw-type (quote deferred-evaluating)))))
+    (if (%null? p) (%load rec 2) (throw-type E-DEFERRED-EVALUATING))))
 (define (mod-common w path) (-> (World sym) ModRec)
   (let ((rec (mod-block w path (mod-namespace) (quote ()))))
     (begin

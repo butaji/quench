@@ -100,7 +100,7 @@
                (t (wait-new w NEVER 0 (%add (ag-now) ms) (fn (got) (timer-fire w slot f xs ms again))))
                (o (mkobj P (quote timeout) t)))
           (begin (ag-cell-set! slot o) o))
-        (throw-type (quote not-callable))))))
+        (throw-type E-NOT-CALLABLE)))))
 (define (timer-fire w slot f xs ms again) (-> (World Cell JSValue (seq JSValue) int bool) int)
   (let ((o (%load slot 0)))
     (begin

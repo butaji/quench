@@ -58,7 +58,7 @@
 (define (soft-minus v) (-> (JSValue) JSValue) (let ((n (num-neg (to-numeric v)))) (if (flt? n) n (soften n))))
 (define (number-operand v) (-> (JSValue) float) (if (flt? v) v (if (int? v) (%i2f v) (coerced-operand v))))
 (define (coerced-operand v) (-> (JSValue) float)
-  (begin (quote apart) (let ((n (numeric-of v))) (if (big? n) (throw-type (quote bigint-mix)) (tofloat n)))))
+  (begin (quote apart) (let ((n (numeric-of v))) (if (big? n) (throw-type E-BIGINT-MIX) (tofloat n)))))
 (define (cx-demand op lhs rhs h r part) (-> (sym Tree Tree Raw Raw (-> (Env) JSValue)) (-> (Env) JSValue))
   (let ((run (case op ((-) sub-floats) ((*) mul-floats) ((/) div-floats) (else (quote ())))))
     (if (if (%null? run) #f (if (%eq? (tag lhs) (quote Num)) #t (%eq? (tag rhs) (quote Num))))

@@ -120,7 +120,7 @@
   (make-error (%load (cur-realm) (R-RANGEERRP)) "Maximum call stack size exceeded"))
 (define (wasm-api) (-> () WasmApi)
   (let ((o (js-get (%load (cur-realm) (R-ERRP)) WASM-API)))
-    (if (cls? o (quote wasmapi)) (%load o 3) (throw-type (quote unsupported)))))
+    (if (cls? o (quote wasmapi)) (%load o 3) (throw-type E-UNSUPPORTED))))
 (define (trapped-here why) (-> (sym) JSValue)
   (JSRef (if (%eq? why STACK-FULL) (overflow-error) (trap-error (wasm-api) why))))
 (define (exception-here x) (-> (Guest) JSValue) (exception-for (wasm-api) x))
@@ -403,7 +403,7 @@
            (throw-error (%load (cur-realm) (R-RANGEERRP)) "the exception has no such argument")))))
     (wasm-type-error "the exception has another tag")))
 (define (new-only nt proto) (-> ((or JSObject nil) JSObject) JSObject)
-  (if (%null? nt) (throw-type (quote needs-new)) (proto-from nt proto)))
+  (if (%null? nt) (throw-type E-NEEDS-NEW) (proto-from nt proto)))
 (define (wasm-error-ctor r g E name) (-> (Realm JSObject JSValue sym) JSObject)
   (let* ((p (object-from (%load r (R-ERRP))))
          (f

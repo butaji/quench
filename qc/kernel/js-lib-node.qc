@@ -1,6 +1,6 @@
 (define (built-in-module r spec) (-> (Realm sym) JSObject)
   (let ((open (assoc-name (built-in-name spec) (world-openers (cur-world)))))
-    (if open ((%cdr open) r) (throw-type (quote left-out)))))
+    (if open ((%cdr open) r) (throw-type E-LEFT-OUT))))
 (define (openers) (-> () (seq (pair sym (-> (Realm) JSObject))))
   (keep (fn (e) (asked? (%car e)))
     (list (%cons "http" http-here) (%cons "fs" fs-here) (%cons "path" path-here) (%cons "crypto" crypto-here)
@@ -91,7 +91,7 @@
       ((%null? s) (file-failed r path))
       ((nullish? coding) (bytes-object r (kind-proto r (kind-named (quote Uint8))) s))
       ((utf8-name? (sp-lower (to-string coding))) (utf8-text s))
-      (else (throw-type (quote unsupported-encoding))))))
+      (else (throw-type E-UNSUPPORTED-ENCODING)))))
 (define (env-made r) (-> (Realm) JSObject)
   (let ((env (plain-object-in r)))
     (begin
