@@ -1,4 +1,4 @@
-((mix specializer proven agree slow printer rooted types)
+((mix specializer proven agree slow printer rooted)
  (type names (seq sym))
  (type ahbound (pair int (pair rterm int)))
  (type ahlow (-> (rterm) (or nil int)))
@@ -199,7 +199,7 @@
  (takes sn-state-of snfacts snfacts sndefs snasks sym names (pair names snwaits) (seq int) snown snsame)
  (gives sn-same snsame)
  (takes sn-minding snst snsame))
-((printer rooted types)
+((printer rooted)
  (type term
    (or atom (pair (lits quote) (pair data nil)) (pair (lits fn) (pair names (pair term nil)))
      (pair (lits let) (pair binds (pair term nil))) (pair (lits if) (pair term (pair term (pair term nil))))
