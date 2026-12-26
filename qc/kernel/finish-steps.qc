@@ -7,7 +7,7 @@
           (spec-rounds st (fn (st ds main) (put-by st (quote begun) (ann-kinds ann) (finish-shaped st ds main))) ann
             svals 0))))))
 (define (put-by st step kinds t) (-> (sxb sym kindrows rterm) (pair rterm rnames))
-  (let ((bad (rows-misfit st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0))
+  (let ((bad (rows-fit! st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0))
   (list
     (constant
       (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t
