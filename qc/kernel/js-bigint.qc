@@ -266,12 +266,11 @@
     ((flt? v) (big-rel-float b v))
     ((big? v) (jbig-cmp b v))
     (else (quote ()))))
-(define (big-operand v) (cond ((big? v) v) ((str? v) (big-of-text v)) (else (to-numeric v))))
+(define (big-against b v) (-> (BigInt JSValue) (or int nil)) (big-rel b (big-operand v)))
+(define (big-operand v) (cond ((big? v) v) ((str? v) (big-of-text (flat v))) (else (to-numeric v))))
 (define (big-eq-other b v)
-  (let ((c
-          (big-rel b
-            (cond ((str? v) (big-of-text (flat v))) ((bool-val? v) (if v 1 0)) ((num? v) v) (else (quote ()))))))
-    (if (%null? c) #f (%eq? c 0))))
+  (let ((w (cond ((str? v) (flat v)) ((bool-val? v) (if v 1 0)) (else v))))
+    (if (if (str? w) #t (num? w)) (%eq? ((world-big-with (cur-world)) b w) 0) #f)))
 (define (install-bigint r g)
   (let* ((P (%load r (R-BIGINTP))) (f (native-ctor (quote BigInt) 1 (fn (this args nt) (bigint-call args nt)))))
     (begin

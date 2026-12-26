@@ -570,7 +570,7 @@
 ;; in the one the segment was entered from. A segment that waits ends here.
 (gc-frames-up
   (fn (sp s up ms lo fr lines e)
-    (if (if (%eq s 0) (%lt 0 sp) (if (%lt sp s) (%lt (%sub s (seg-of s SEG-SIZE)) sp) 0))
+    (if (if (%eq s 0) (%lt 0 sp) (if (%le sp (seg-limit s)) (%lt (%add (seg-stack s) SEG-PAGE) sp) 0))
       (gc-frames sp s up ms lo fr lines e)
       (if (if (%eq s 0) 1 (%eq up 0))
         0

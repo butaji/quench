@@ -20,7 +20,7 @@
           (if (%null? args)
             0
             (let ((p (to-primitive (arg args 0) (quote number))))
-              (if (big? p) (str-num (big-to-radix p 10)) (to-number p))))))
+              (if (big? p) (str-num ((world-big-text (cur-world)) p 10)) (to-number p))))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from-slot nt (R-NUMP))) o)))))
 (define (number-proto-rows)
   (list (bi1 "toString" 1 this-number arg-opt-int num-radix-text) (bi1 "toFixed" 1 this-number arg-int to-fixed-text)
@@ -95,7 +95,7 @@
 (define (digit-parts ax f) (-> (float (or int nil)) (pair (seq int) int))
   (cond
     ((%feq ax 0.0) (%cons (repeat-onto (if (%null? f) 1 (+ f 1)) 0 (quote ())) 0))
-    ((%null? f) (let ((sh (float-shortest ax))) (%cons (%car sh) (- (%cdr sh) 1))))
+    ((%null? f) (let ((d (shortest-digits ax))) (%cons (code-vals (%car d)) (%cdr d))))
     (else (round-parts ax f))))
 (define (digit-count f lo hi msg)
   (let ((g (if (flt? f) (if (%feq f 0.0) 0 f) f)))

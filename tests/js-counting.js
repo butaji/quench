@@ -1,3 +1,4 @@
+// script: its top functions are the global object's.
 // Functions that take numbers, give a number and call only each other run as raw workers; nothing outside may tell.
 function check(ok, what) { if (!ok) throw new Error("counting functions: " + what); }
 function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
