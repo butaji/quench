@@ -43,7 +43,7 @@
          (else
            (let ((g (definition st x)))
              (if (pair? g)
-               (if (fn? (%car g)) (quote ()) (index-in st (%car g) (quote ()) (%sub fuel 1)))
+               (if (fun? (%car g)) (quote ()) (index-in st (%car g) (quote ()) (%sub fuel 1)))
                (quote ())))))))
     ((Op op es)
      (if (and (%eq? op (quote %shl)) (%lt 0 fuel) (%eq (len es) 2))
@@ -57,7 +57,7 @@
     (else (quote ()))))
 (define (body-of st f) (-> (State Expr) (seq Expr))
   (match f
-    ((Name x) (let ((g (definition st x))) (if (pair? g) (if (fn? (%car g)) g (quote ())) (quote ()))))
+    ((Name x) (let ((g (definition st x))) (if (pair? g) (if (fun? (%car g)) g (quote ())) (quote ()))))
     (else (quote ()))))
 (define (definition st x) (-> (State sym) (seq Expr))
   (let ((g (tab-get (%load st S-FNS) x)))
