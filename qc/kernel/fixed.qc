@@ -231,7 +231,7 @@
       (if (fx-once? x b k)
         (if (fx-passes? s b f) #f (if (pair? (fx-at (%load x FX-LOADS) b k)) (fx-closed? s top b f) #f))
         #f)
-      (let ((g (name-like! st (quote f) b)))
+      (let ((g (name-new! st (term-type st f) (quote f))))
         (%cons (names-put (%car got) b (%cons (%cons k (%cons g (len (cadr f)))) (names-or (%car got) b (quote ()))))
           (%cons (list g b f) (%cdr got))))
       got)
