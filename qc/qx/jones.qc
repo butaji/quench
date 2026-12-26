@@ -170,7 +170,7 @@
             (list1 (%cons (text-or-empty s) row))
             (quote ()))))
       (match (found-whole (kid x 1) (quote ()) #f told-writes) ((Found fs _ _ _) fs)))))
-(define (own-places x) (-> (data) Term) (fault-places (residual-faults x)))
+(define (own-places x) (-> (data) Term) (heads (residual-faults x)))
 (define (jones-of x) (-> (data) data) (jones-cost-of x (residual-faults x)))
 (define (jones-cost-of x rows) (-> (data (seq (pair sym data))) data)
   (let* ((in (kid x 1))
@@ -203,6 +203,4 @@
   (let* ((rows (residual-faults x)) (cost (jones-cost-of x rows)))
     (if (%eq? (kid cost 0) (quote unbound))
       cost
-      (list (list cost (fold (fn (l n) (if (unexplained? l) (%add n 1) n)) 0 (reasons-of (kid x 2))))
-        (fault-places rows)))))
-(define (fault-places rows) (-> ((seq (pair sym data))) Term) (map (fn (p) (%car p)) rows))
+      (list (list cost (fold (fn (l n) (if (unexplained? l) (%add n 1) n)) 0 (reasons-of (kid x 2)))) (heads rows)))))
