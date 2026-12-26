@@ -39,7 +39,9 @@
 (define (let-over bs t) (if (pair? bs) (list (quote let) bs t) t))
 (define (finish-apart t)
   (%car
-    (spec-owned 0 unwatched (quote ()) (fn (st) (if (%null? (let ((u (let-over (cadr t) (caddr t)))) (named-twice u (table-room u))))
+    (spec-owned 0 unwatched (quote ())
+      (fn (st)
+        (if (%null? (let ((u (let-over (cadr t) (caddr t)))) (named-twice u (table-room u))))
           (finish st (ap-taken st (cadr t) 0) (ap-in st (caddr t)))
           (fail (quote duplicate-residual-binder)))))))
 (define (ap-taken st bs i)

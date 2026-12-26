@@ -1578,7 +1578,10 @@
          (inp
            (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
              (if (program-of file) (quote places) (quote typed))
-             (list (if (if (%null? was) #t (not (program-of file))) (quote ()) (kid (one-in (cat (list "(quote " was ")"))) 1))))))
+             (list
+               (if (if (%null? was) #t (not (program-of file)))
+                 (quote ())
+                 (kid (one-in (cat (list "(quote " was ")"))) 1))))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
         (begin

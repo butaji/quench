@@ -677,7 +677,8 @@
   (let ((r (external-analysis term (heads division))))
     (cval-in
       (%car
-        (spec-owned (cadddr (%cdr r)) unwatched (ann-kinds (%cdr r)) (fn (st)
+        (spec-owned (cadddr (%cdr r)) unwatched (ann-kinds (%cdr r))
+          (fn (st)
             (begin
               (spec-rounds st finish (%cdr r) division 0)
               (%cons

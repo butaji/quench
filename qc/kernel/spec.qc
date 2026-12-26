@@ -122,9 +122,7 @@
 (define (row-at x es) (-> (sym namerows) data)
   (if (pair? es) (if (%eq? (%car (%car es)) x) (%cdr (%car es)) (row-at x (%cdr es))) (quote ())))
 (define (row-in t h x) (-> (rowtrie int sym) data)
-  (if (%eq? (%car t) (quote leaf))
-    (row-at x (%cdr t))
-    (row-in (if (%eq (%and h 1) 0) (%car t) (%cdr t)) (%shr h 1) x)))
+  (if (%eq? (%car t) (quote leaf)) (row-at x (%cdr t)) (row-in (if (%eq (%and h 1) 0) (%car t) (%cdr t)) (%shr h 1) x)))
 (define (ctor-name? x) (case (%symbyte x 0) ((33 61 64) #t) (else #f)))
 (define (marked-name? x) (case (%symbyte x 0) ((33 38 58 61 64) #t) (else #f)))
 (define (ctor-prefix x base)
@@ -1405,7 +1403,8 @@
 (define (lined r) (list (quote residual) (%car r) (lines-of (%car r) (%cdr r))))
 (define (spec-by natives pins level ann svals)
   (%car
-    (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st)
+    (spec-owned (cadddr ann) unwatched (ann-kinds ann)
+      (fn (st)
         (begin
           (ask! st (list (quote natives) natives))
           (ask! st (list (quote level) (if (%lt 0 level) 1 -1)))
