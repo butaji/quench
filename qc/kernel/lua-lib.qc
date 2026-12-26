@@ -108,7 +108,9 @@
   (let* ((t (if (block? a) a (want-table (args-list n a b c) 0 "setmetatable" this)))
          (mt (if (block? b) b (want-meta (args-list n a b c) this))))
     (begin
-      (if (%null? (meta-of t (quote __metatable))) 0 (lua-raise (quote "cannot change a protected metatable")))
+      (if (%null? (%load t T-META))
+        0
+        (if (%null? (meta-of t (quote __metatable))) 0 (lua-raise (quote "cannot change a protected metatable"))))
       (set-meta! t mt)
       t)))
 (define (lib-error xs this) (-> ((seq Value) (seq Level)) (seq Value))
