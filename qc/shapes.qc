@@ -3750,6 +3750,7 @@
  (takes made-fact snst rterm)
  (gives made-fact snfact))
 ((mix specializer proven agree slow printer rooted)
+ (type namemarks (or nil (pair int (seq (pair sym (seq int)))) (block (rest namemarks))))
  (type nameset (or nil (pair int (seq (pair sym int))) (block (rest nameset))))
  (takes names-set names)
  (gives names-set nameset)
