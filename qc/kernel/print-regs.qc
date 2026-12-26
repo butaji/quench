@@ -670,7 +670,12 @@
 (define (latest-held g r far best) (-> (Gx int int int) int)
   (if (%lt r 16)
     (let ((v (value-at g r)))
-      (if (if (none? v) #f (if (homed? v) #f (if (%lt far (%load v I-FAR)) (%lt (%load v I-FAR) PRINT-NEVER) #f)))
+      (if
+        (if (none? v)
+          #f
+          (if (homed? v)
+            #f
+            (if (%load v I-SAVED) (if (%lt far (%load v I-FAR)) (%lt (%load v I-FAR) PRINT-NEVER) #f) #f)))
         (latest-held g (%add r 1) (%load v I-FAR) r)
         (latest-held g (%add r 1) far best)))
     best))

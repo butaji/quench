@@ -513,7 +513,7 @@
     (group-units fx n)
     (new-lists! fx EQS n)
     (new-lists! fx RESETS n)
-    (if (ungiven? fx) (begin (new-ints! fx WANTS n) (new-ints! fx LEAVES n) (new-ints! fx GROWS n)) 0)
+    (if (ungiven? fx) (begin (new-ints! fx WANTS n) (new-ints! fx LEAVES n)) 0)
     (let* ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS))) (at (by-group fx n cs)))
       (begin
         (threads fx cs)
