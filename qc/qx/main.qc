@@ -662,16 +662,17 @@
     (list (quote let)
       (app (layout-fns)
         (list (list (quote image-written) (ex-raw (in-roots (FILES (quote printer))) (quote (image-written))))))
-      (quote (fn (x)
-               (let ((m (mix (%car x))) (k (%cdr x)))
-                 (let ((p (%car (%cdr (%cdr (%cdr k))))) (at (%cdr (%cdr (%cdr (%cdr k))))))
-                   (if (if (%eq? (%kind m) (quote list)) (%eq? (%car m) (quote mix-error)) #f) m
-                     (image-written
-                       (%cons (%car k)
-                         (%cons (%car (%cdr k))
-                           (%cons (%car (%cdr (%cdr k)))
-                             (%cons (%cons (quote let) (%cons p (%cons m (quote ())))) (quote ())))))
-                       (%car at) (%car (%cdr at)))))))))))
+      (list (quote fn) (quote (x))
+        (list (quote let) (list (ROOMY))
+          (quote (let ((m (mix (%car x))) (k (%cdr x)))
+                   (let ((p (%car (%cdr (%cdr (%cdr k))))) (at (%cdr (%cdr (%cdr (%cdr k))))))
+                     (if (if (%eq? (%kind m) (quote list)) (%eq? (%car m) (quote mix-error)) #f) m
+                       (image-written
+                         (%cons (%car k)
+                           (%cons (%car (%cdr k))
+                             (%cons (%car (%cdr (%cdr k)))
+                               (%cons (%cons (quote let) (%cons p (%cons m (quote ())))) (quote ())))))
+                         (%car at) (%car (%cdr at))))))))))))
 (define (runtime-image file recipe names world) (-> (str data (seq sym) sym) str)
   (memo (IMAGES) file
     (fn (tmp path)
