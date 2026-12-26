@@ -39,7 +39,7 @@
 (define (key-cell c p) (-> (Cut int) int)
   (let ((k (heap-word p)))
     (case (%kind k)
-      ((fn) (%add (fn-row c (cell-of c (%addr (heap-word (%add (%addr k) 8))))) FN-NEW))
+      ((fn) (%add (fn-row c (cell-of c (ref-at (%add (%addr k) 8)))) FN-NEW))
       ((sym)
        (if (%eq? k #f)
          NEVER
@@ -59,11 +59,11 @@
     (begin
       (put! (%add at 8) (key-cell c (%add n 8)))
       (put! (%add at 16) (%add n 32))
-      (put! (%add at ROW-PART) (%addr (heap-word (%add n 16))))
+      (put! (%add at ROW-PART) (ref-at (%add n 16)))
       (%add at ROW-SIZE))
     (word-row! c n at)))
 (define (word-row! c n at) (-> (Cut int int) int)
-  (let* ((field (%add (%addr (heap-word (%add n 16))) (%shl (%add (%read 4 (%add n 24)) 1) 3))))
+  (let* ((field (%add (ref-at (%add n 16)) (%shl (%add (%read 4 (%add n 24)) 1) 3))))
     (match c
       ((Cut _ _ _ _ _ _ _ heap heap-end bits _ _ _)
        (if (if (%le heap field) (%lt field heap-end) #f)
@@ -74,12 +74,12 @@
              (put! (%add at 8) (key-cell c (%add n 8)))
              (put! (%add at 16) (%add n 32))
              (put! (%add at ROW-ALSO) (also-cell c (%add n 40)))
-             (put! (%add at ROW-OWNER) (%addr (heap-word (%add n 16))))
+             (put! (%add at ROW-OWNER) (ref-at (%add n 16)))
              (%add at ROW-SIZE)))
          at)))))
 (define (next-at p) (-> (int) int) (let ((x (heap-word (%add p 16)))) (if (%null? x) 0 (%addr x))))
 (define (needs-in! c p at) (-> (Cut int int) int)
-  (if (%eq p 0) at (needs-in! c (next-at p) (need-row! c (%addr (heap-word (%add p 8))) at))))
+  (if (%eq p 0) at (needs-in! c (next-at p) (need-row! c (ref-at (%add p 8)) at))))
 (define (gone-seen c top p end) (-> (Cut int int int) int)
   (if (%lt p end) (gone-seen c (seen! c top (%word (%add p 16))) (%add p ROW-SIZE) end) top))
 (define (met? cell) (-> (int) truth) (if (%le cell NEVER) #f (if (%eq (%word cell) 0) #f #t)))
@@ -106,7 +106,7 @@
     (begin
       (if (if (%eq (%word p) 0) #t (%eq (%word (%add p 8)) NAMED-ONLY))
         0
-        (begin (%poke (%word p) (heap-word (%word (%add p 16)))) 0))
+        (begin (%move (%word p) (%word (%add p 16)) 8) 0))
       (gone-put! (%add p ROW-SIZE) end))
     0))
 (define (words-seen c t p e) (-> (Cut int int int) int) (if (%lt p e) (words-seen c (seen! c t p) (%add p 8) e) t))
