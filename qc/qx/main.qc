@@ -1050,8 +1050,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|as\
-         ked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
+         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|jones-resi\
+         dual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds FILE \
+         [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1163,7 +1164,7 @@
          (show-data
            (image-apply "typed" (jones-tool (quote kept-in))
              (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms)))))
-      ((jones jones-places jones-checked) (show-data (p1-jones step lang file args)))
+      ((jones jones-places jones-checked jones-residual) (show-data (p1-jones step lang file args)))
       ((c c-work)
        (out
          (text-or-empty (c-printed (quote compiler) lang file args (if (%eq? step "c") (quote plain) (quote work))))))
@@ -1372,15 +1373,18 @@
          (places? (%eq? step (quote jones-places)))
          (request
            (if qc? (list (quote qc) in body) (list (if places? (quote ()) (file-tree lang file)) in (%cdr parts)))))
-    (cond
-      (places? (image-apply step (jones-tool (quote own-places)) request))
-      (else
-        (let ((cost
-                (image-apply step
-                  (jones-tool (if (%eq? step (quote jones-checked)) (quote checked-jones) (quote jones-of))) request)))
-          (if (head-is? cost (quote unbound))
-            (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1))))
-            cost))))))
+    (case step
+      ((jones-places) (image-apply step (jones-tool (quote own-places)) request))
+      ((jones-residual)
+       (if qc?
+         (fail "jones-residual requires a linked runtime")
+         (list (%cdr parts) (jones-measured (quote jones-checked) request))))
+      (else (jones-measured step request)))))
+(define (jones-measured step request) (-> (sym data) data)
+  (let ((cost
+          (image-apply step (jones-tool (if (%eq? step (quote jones-checked)) (quote checked-jones) (quote jones-of)))
+            request)))
+    (if (head-is? cost (quote unbound)) (fail (%symcat "unbound residual operand " (%sys-show (kid cost 1)))) cost)))
 (define (residual-of lang file args)
   (if (%eq? lang (quote qc))
     (mix-run (quote mix) (list (bared (file-term! lang #f file args)) (quote ())))
