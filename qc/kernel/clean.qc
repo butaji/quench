@@ -380,7 +380,9 @@
 (define (loops-shut st t)
   (let ((t2 (loops-summed st t))) (if (%eq? t2 t) t (whole-again st (watched st t (once-named st t2))))))
 (define LOOP-TURNS 3)
-(define (loops-ready st t) (let ((t2 (loops-turned st (opened-turns st t) LOOP-TURNS))) (if (same-code? st t2 t) t t2)))
+(define (loops-ready st t)
+  (let* ((o (opened-turns st t)) (c (if (%eq? o t) t (whole-again st o))) (t2 (loops-turned st c LOOP-TURNS)))
+    (if (same-code? st t2 t) t t2)))
 (define (loops-turned st t n)
   (if (%eq n 0)
     t
