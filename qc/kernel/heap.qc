@@ -417,7 +417,11 @@
                 (if (%eq alone 0) (gc-smaller (gc-larger kept (%mul 2 (young-limit))) rest) rest))))
           (start (gc-larger (gc-st S-START) lo))
           (base (gc-up start BLOCK-BYTES))
-          (rel (if all (gc-release base fr (gc-line base) (gc-larger sb SMALL-ROOM) base) 0))
+          (rel
+            (if all
+              (gc-release base fr (gc-line base)
+                (if (%lt own 262144) (gc-larger sb YOUNG-ROOM) (gc-larger sb SMALL-ROOM)) base)
+              0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))
           (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW)))
@@ -437,7 +441,7 @@
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
 ;; nothing stays small.
 (YOUNG-ROOM 262144)
-(young-limit (fn () (if (%lt 32 (gc-st S-GCS)) 524288 YOUNG-ROOM)))
+(young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-st S-KEPT)) #f) 524288 YOUNG-ROOM)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))

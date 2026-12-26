@@ -13,17 +13,16 @@
     (Law name (if (%lt (%find said why 0) 0) (%symcat "accepted, and said: " (shorten said)) #t))))
 (define BORDER-WRONG
   (cat
-    (list "(joined (quote (half () 100 () (let ((f (fn (x) x))) (%cons f (quote ())))))"
-      " (quote (half () 100 () (let ((g (fn () (f 1 2))) (m%group (fn () (g)))) (%cons m%group (quote ()))))))")))
+    (list "(joined (quote (half () 100 () (let ((f (fn (x) x))) (%cons f (quote ()))) ()))"
+      " (quote (half () 100 () (let ((g (fn () (f 1 2))) (m%group (fn () (g)))) (%cons m%group (quote ()))) ())))")))
 (define (border-refused) (-> () Law)
   (let* ((at (tmp "border-wrong"))
          (out (tmp "border-said"))
          (_ (%sys-write at BORDER-WRONG))
-         (img (line-one (out-of (ran-one (list (qx) "show" "maker" "x.lua") (HANG-MS)))))
+         (img (text-before "\n" (out-of (ran-one (list (qx) "show" "maker" "x.lua") (HANG-MS)))))
          (r (ran-one (list (starter) img at out) (HANG-MS)))
          (said (text-or-empty (%sys-read out))))
     (Law (quote group-border-broken-refused)
       (if (has-text? "border-broken" said)
         #t
         (%symcat "accepted, and said: " (shorten (cat (list said (err-of r)))))))))
-(define (line-one t) (-> (str) str) (let ((k (%find t "\n" 0))) (if (%lt k 0) t (%slice t 0 k))))

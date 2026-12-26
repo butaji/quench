@@ -37,13 +37,13 @@
  (specialization core qc/kernel/lib/f64.qc qc/kernel/with-number.qc qc/kernel/host.qc qc/kernel/spec.qc
    qc/kernel/names.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unexit.qc
    qc/kernel/unexit-inner.qc qc/kernel/fixed.qc qc/kernel/handed.qc qc/kernel/ahead.qc qc/kernel/one-pair.qc
-   qc/kernel/lent.qc qc/kernel/unread.qc qc/kernel/stale.qc qc/kernel/unasked.qc qc/kernel/steady.qc
-   qc/kernel/quiet-rounds.qc qc/kernel/asked-once.qc qc/kernel/gates.qc qc/kernel/rare-ways.qc qc/kernel/wholes.qc
-   qc/kernel/opened.qc qc/kernel/set-in.qc qc/kernel/tied.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc
-   qc/kernel/played.qc qc/kernel/quoted.qc qc/kernel/told.qc qc/kernel/exact.qc qc/kernel/paths.qc qc/kernel/carry.qc
-   qc/kernel/usual.qc qc/kernel/versions.qc qc/kernel/trails.qc qc/kernel/sums.qc qc/kernel/clean.qc qc/kernel/simp.qc
-   qc/kernel/apart.qc qc/kernel/finish-steps.qc qc/kernel/near.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc
-   qc/kernel/sink.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)
+   qc/kernel/lent.qc qc/kernel/unread.qc qc/kernel/seen-reads.qc qc/kernel/stale.qc qc/kernel/unasked.qc
+   qc/kernel/steady.qc qc/kernel/quiet-rounds.qc qc/kernel/asked-once.qc qc/kernel/gates.qc qc/kernel/rare-ways.qc
+   qc/kernel/wholes.qc qc/kernel/opened.qc qc/kernel/set-in.qc qc/kernel/tied.qc qc/kernel/fact.qc qc/kernel/spans.qc
+   qc/kernel/rounds.qc qc/kernel/played.qc qc/kernel/quoted.qc qc/kernel/told.qc qc/kernel/exact.qc qc/kernel/paths.qc
+   qc/kernel/carry.qc qc/kernel/usual.qc qc/kernel/versions.qc qc/kernel/trails.qc qc/kernel/sums.qc qc/kernel/clean.qc
+   qc/kernel/simp.qc qc/kernel/apart.qc qc/kernel/finish-steps.qc qc/kernel/near.qc qc/kernel/part.qc qc/kernel/kin.qc
+   qc/kernel/known.qc qc/kernel/sink.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)
  (specializer specialization qc/kernel/unwatched-lifts.qc)
  (mix specialization qc/kernel/lib/sort.qc qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc
    qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc
@@ -51,7 +51,7 @@
  (run mix qc/kernel/tab.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc qc/kernel/run-said.qc
    qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc qc/kernel/run-ways.qc
    qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc qc/kernel/run-ops.qc
-   qc/kernel/run-rounds.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
+   qc/kernel/run-rounds.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
  (rules core qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/ops.qc qc/kernel/slow.qc qc/kernel/safe.qc)
  (agree mix qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc
    qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-late.qc qc/kernel/agree-out.qc

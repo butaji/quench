@@ -125,9 +125,13 @@
 (define (of-navigator? t) (-> (Tree) truth) (of-named? t (quote navigator)))
 (define (from-second? k) (-> (Tree) truth)
   (if (%eq? (node-tag k) (quote Num)) (let ((n (kid k 1))) (if (int? n) (%lt 1 n) #f)) #f))
+(define (argv-known? k kn) (-> (Tree sym) truth)
+  (if (%eq? kn (quote length))
+    #t
+    (if (%eq? (node-tag k) (quote Num)) (let ((n (kid k 1))) (if (int? n) (%lt -1 n) #f)) #f)))
 (define (asks-member-tail t o k kn s sh mode) (-> (Tree Tree Tree sym Sure (NameMap bool) int) int)
   (cond
-    ((member-of? o (quote process) (quote argv)) (if (from-second? k) 0 2))
+    ((member-of? o (quote process) (quote argv)) (if (argv-known? k kn) 0 2))
     ((member-of? o (quote process) (quote env)) (asks-in k s sh mode))
     (else (case kn ((captureStackTrace stackTraceLimit prepareStackTrace) 2) (else (asks-parts t s sh mode))))))
 (define (asks-named-member t o k on kn s sh mode) (-> (Tree Tree Tree sym sym Sure (NameMap bool) int) int)
@@ -137,10 +141,29 @@
     ((Buffer) (if (%eq mode 2) (max-int 1 (asks-in k s sh mode)) 2))
     ((globalThis) (asks-global-key k kn s sh mode))
     (else (asks-member-tail t o k kn s sh mode))))
+(define (process-key? o on s sh) (-> (Tree sym Sure (NameMap bool)) truth)
+  (if (if (nm-has? sh (quote process)) #t (bound? (quote process) s))
+    #f
+    (if (%eq? on (quote process))
+      #t
+      (if (member-of? o (quote process) (quote stdout))
+        #t
+        (if (member-of? o (quote process) (quote stderr))
+          #t
+          (if (member-of? o (quote process) (quote versions)) #t (member-of? o (quote process) (quote hrtime))))))))
+(define (process-key o kn) (-> (Tree sym) int)
+  (cond
+    ((if (member-of? o (quote process) (quote stdout)) #t (member-of? o (quote process) (quote stderr)))
+     (case kn ((isTTY columns) 0) (else 2)))
+    ((member-of? o (quote process) (quote versions)) (if (%eq? kn (quote node)) 0 2))
+    ((member-of? o (quote process) (quote hrtime)) (if (%eq? kn (quote bigint)) 0 2))
+    ((mem? kn (lean-names (quote process))) 0)
+    (else 2)))
 (define (asks-member t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
   (let ((o (kid t 1)) (k (kid t 2)) (on (named-by (kid t 1))) (kn (home-key t)))
     (cond
-      ((mem? kn (lean-names (required o))) 0)
+      ((mem? kn (lean-names (required o))) (if (%eq? kn (quote readFileSync)) 2 0))
+      ((process-key? o on s sh) (process-key o kn))
       ((nm-has? sh on) (asks-member-tail t o k kn s sh mode))
       (else (asks-named-member t o k on kn s sh mode)))))
 (define (asks-ident t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
@@ -160,6 +183,7 @@
         ((nm-has? sh tn) 0)
         ((%eq? tn (quote navigator)) 0)
         ((%eq? tn (quote globalThis)) 0)
+        ((if (bound? tn s) #f (if (%eq? tn (quote eval)) #t (%eq? tn (quote Function)))) 0)
         ((defer-host-name? tn) (if (%eq mode 2) 1 2))
         (else (asks-parts t s sh mode))))))
 (define (asks-guarded test live dead s sh mode) (-> (Tree Tree Tree Sure (NameMap bool) int) int)
@@ -199,9 +223,12 @@
           2
           (let ((c (asks-in (kid t 3) s sh2 mode)))
             (if (%eq c 2) 2 (max-int (max-int (max-int a b) c) (asks-in (kid t 4) s sh mode)))))))))
+(define (int-num? v) (-> (Tree) truth) (if (%eq? (node-tag v) (quote Num)) (int? (kid v 1)) #f))
+(define (exit-assign? t) (-> (Tree) truth) (if (%eq? (word-said (kid t 1)) (quote =)) (int-num? (kid t 3)) #f))
 (define (asks-assign t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
   (let ((lhs (kid t 2)))
     (cond
+      ((member-of? lhs (quote process) (quote exitCode)) (if (exit-assign? t) 0 2))
       ((if (of-process? lhs) #t (of-navigator? lhs)) 2)
       ((if (member-of? lhs (quote console) (quote assert)) (not (nm-has? sh (quote console))) #f)
        (asks-in (kid t 3) s sh mode))

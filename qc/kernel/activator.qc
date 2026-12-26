@@ -1,4 +1,5 @@
 (define (let-made bs b) (list (quote let) bs b))
+(define (let-noted bs b tops) (list (quote let) bs b tops))
 (define (bound-in x e b) (let-made (list1 (list x e)) b))
 (define (lambda-of ps b) (list (quote fn) ps b))
 (define (test-of c a o) (list (quote if) c a o))
@@ -19,6 +20,7 @@
       ((shift let quote fn if) (fail (%symcat "not a call: " f)))
       (else (%cons f as)))
     (%cons f as)))
+(define (op-none o) (list o))
 (define (op-one o a) (list o a))
 (define (op-two o a b) (list o a b))
 (define (op-three o a b c) (list o a b c))

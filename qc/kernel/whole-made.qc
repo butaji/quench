@@ -198,7 +198,7 @@
     (let ((x (shared-make many (rev (makes e #t (quote ()))) e t)))
       (if (%null? x)
         (bound-in n (made-first st many e) (made-first st many t))
-        (let ((k (made-key x)) (v (fresh st (quote v))))
+        (let ((k (made-key x)) (v (name-new! st (term-type st x) (quote v))))
           (first-let st many v x (bound-in n (make-named k x v e) (make-named k x v t))))))))
 (define (given-away t m) (-> (rterm nameset) nameset)
   (cond
@@ -260,7 +260,7 @@
   (let ((xs (carried-makes tops (bound-names t (fold (fn (p m) (names-put m p 1)) (quote ()) ps)) t (quote ()))))
     (if (%null? xs)
       (lambda-of ps t)
-      (let ((bs (map (fn (x) (list (fresh st (quote v)) x)) xs)))
+      (let ((bs (map (fn (x) (list (name-new! st (term-type st x) (quote v)) x)) xs)))
         (fold (fn (b t) (let-made (list1 b) t)) (lambda-of ps (made-named bs t)) bs)))))
 (define (leading-names t m) (-> (rterm nameset) nameset)
   (if (tag? t (quote let)) (leading-names (caddr t) (fold (fn (b m) (names-put m (%car b) 1)) m (cadr t))) m))

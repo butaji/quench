@@ -300,9 +300,9 @@
         #f)
       (let* ((hi2 (op-two (quote %add) hi-p 4096))
              (as2 (%cons (op-two (quote %add) i-p 1) (%cons hi2 (%cdr (%cdr as)))))
-             (p (fresh st (quote p))))
+             (p (name-new! st (term-type st (op-none (quote %pause))) (quote p))))
         (test-of c
-          (bound-in p (list (quote %pause))
+          (bound-in p (op-none (quote %pause))
             (test-of (op-two (quote %le) hi2 sz-arg) (call-of fast (app as2 (list arr))) (call-of slow as2)))
           (go el)))
       (test-of (go c) (go th) (go el)))))
