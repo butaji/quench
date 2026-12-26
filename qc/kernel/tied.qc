@@ -40,7 +40,7 @@
       (tie-made-here? c (caddr t)))
     #f))
 (define (tie-here st c f fns body) (-> (sxb sym rlam rbinds rterm) rterm)
-  (let* ((x (fresh st (quote r))) (put (fn (u) (tie-put c x u))))
+  (let* ((x (name-new! st (term-type st f) (quote r))) (put (fn (u) (tie-put c x u))))
     (let-made (%cons (list x (put f)) (map (fn (b) (list (%car b) (put (cadr b)))) fns)) (put body))))
 (define (entered st t) (-> (sxb rterm) rterm)
   (let ((e (nb-main t))) (if (if (fn-term? e) (tie-entries? t) #f) (enter-in st (tr-names e) t) t)))
@@ -62,7 +62,7 @@
     t))
 (define (tie-heads? f) (-> (rterm) truth) (if (fn-term? f) (not (%eq? (tie-inner (caddr f)) (caddr f))) #f))
 (define (tie-entry st b bs body) (-> (sxb rbind rbinds rterm) rterm)
-  (let ((x (%car b)) (f (cadr b)) (w (fresh st (quote r))))
+  (let ((x (%car b)) (f (cadr b)) (w (name-like! st (quote r) (%car b))))
     (if (fn-term? f)
       (let* ((ps (app (cadr f) (tie-held (caddr f)))) (e (lambda-of (cadr f) (tie-tests (applied w ps) (caddr f)))))
         (once-named st

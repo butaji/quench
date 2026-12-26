@@ -3079,7 +3079,7 @@
      (block
        (rest (or (lits 0) (seq (pair sym (pair rterm (pair (block (rest (or (lits 0) (seq (pair sym inl))))) nil)))))))
      (block (rest (or (lits 0) (seq (pair sym (pair rlam (pair int (pair inl nil)))))))) int nameset snst lastfacts
-     namerowmap rowtrie int))
+     namerowmap rowtrie))
  (type vcell (block val int))
  (type env (seq (pair int vcell)))
  (gives val-cell vcell)
@@ -3223,10 +3223,10 @@
  (gives un-args int)
  (type sask
    (or (pair (lits ungiven) (pair shapemap nil)) (pair (lits aside) (pair sym nil)) (pair (lits rest) (pair sym nil))
-     (pair (lits pins) (pair pins nil)) (pair (lits tick) nil) (pair (lits bare) nil)
-     (pair (lits name-row) (pair sym (pair sym nil))) (pair (lits rows-in) (pair rowtrie nil))
-     (pair (lits names-from) (pair int nil)) (pair (lits level) (pair int nil)) (pair (lits natives) (pair natives nil))
-     (pair (lits pairs) (pair memomap nil)) (pair (lits here) (pair namekinds nil)) (pair (lits said) (pair tfact nil))
+     (pair (lits pins) (pair pins nil)) (pair (lits tick) nil) (pair (lits name-row) (pair sym (pair sym nil)))
+     (pair (lits rows-in) (pair rowtrie nil)) (pair (lits names-from) (pair int nil)) (pair (lits level) (pair int nil))
+     (pair (lits natives) (pair natives nil)) (pair (lits pairs) (pair memomap nil))
+     (pair (lits here) (pair namekinds nil)) (pair (lits said) (pair tfact nil))
      (pair (lits buf) (pair (seq rbind) nil)) (pair (lits unit) (pair sym (pair int (pair captures nil))))
      (pair (lits line) (pair int nil)) (pair (lits captures) (pair captures nil)) (pair (lits defs) (pair hdefs nil))
      (pair (lits pending) (pair (seq pending) nil)) (pair (lits drained) nil) (pair (lits lifts) (pair list nil))
