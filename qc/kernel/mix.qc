@@ -3,13 +3,8 @@
     (begin
       (drain-all fx root)
       (grow-stops fx (ids) root)
-      (if
-        (if (settled? fx)
-          (if (decide fx (ids) root)
-            (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (settled? fx))
-            #f)
-          #f)
-        0
+      (if (and (settled? fx) (decide fx (ids) root))
+        (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (if (settled? fx) 0 (fixpoint fx root)))
         (fixpoint fx root)))))
 (define (drain-all fx root) (drain-with fx (fn (u) (run-unit fx u root))))
 (define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))

@@ -51,9 +51,9 @@
      (cond
        ((top? (cell-tail u)) (%cons (%cons (part-in! st l x) (cell-head u)) more))
        ((top? (cell-head u)) (%cons (%cons (part-in! st l y) (cell-tail u)) more))
-       ;; Two variable destinations record both field edges themselves.
-       ;; A bare pair has no region to propagate or outer bound to keep.
-       ((and (cell? l) (arm? Var (cell-head u)) (arm? Var (cell-tail u)))
+       ;; A bare pair contributes only its two field constraints. Keep
+       ;; the outer edge at forks so shared subtrees are expanded once.
+       ((and (cell? l) (not (and (cell? (cell-head u)) (cell? (cell-tail u)))))
         (met-cell! st l u (cell-head u) (cell-tail u) more))
        (else (link-step! st l u more))))
     ;; A Given marker and a pair target have no variable bounds to link.
@@ -248,7 +248,7 @@
       (words-fit! st l (%cdr us) (%add i 1) (%cons (%cons w (%car us)) (%cons (%cons (%car us) w) more))))))
 (define (met-cell! st l u a b more) (-> (State Type Type Type Type Pairs) Pairs)
   (match l
-    ((Cell _ x y) (%cons (%cons x a) (%cons (%cons y b) more)))
+    ((Cell _ x y) (queue-pair st x a (queue-pair st y b more)))
     ((Open _ m) (if (%eq m 8) (%cons (%cons (any! st) a) (%cons (%cons (any! st) b) more)) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (define (met-arrow! st l u qs s b more) (-> (State Type Type (seq Type) Type Type Pairs) Pairs)
