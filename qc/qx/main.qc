@@ -894,6 +894,7 @@
          (js (has "js"))
          (part (fn (ends name) (BuildPart ends name (build-source mode name))))
          (langs (keep (fn (l) (if (mem? (%car l) (quote (js node qc))) #f (has (%sys-text (%car l))))) (LANGS)))
+         (_ (jobs-run! (concat-map front-jobs (app (if js (quote (js)) (quote ())) (map (fn (l) (%car l)) langs)))))
          (parts
            (app (map (fn (l) (part (spaced (%cdr l)) (%sys-text (%car l)))) langs)
              (if js
