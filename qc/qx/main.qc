@@ -510,7 +510,6 @@
 (define (mix-wrote? path) (-> (str) truth) (has-text? "-mixed." (base-of path)))
 (define (defined-in files) (-> ((seq str)) (seq str))
   (concat-map (fn (f) (concat-map (fn (l) (if (starts? "(define (" l) (list (%slice l 9 (word-end l 9))) (quote ()))) (lines-of (read-text f)))) files))
-(define (word-end l i) (-> (str int) int) (if (< i (%byte-len l)) (if (case (%symbyte l i) ((32 41) #t) (else #f)) i (word-end l (+ i 1))) i))
 (define (all-from-mix! rows) (-> ((seq (seq sym))) int)
   (each (fn (row) (each (fn (p) (if (if (ends? ".img" p) #t (ends? ".exe" p)) (if (< 0 (changed-at (%symcat p MIX-MARK))) 0 (fail (cat (list (base-of p) " holds functions that did not come out of mix, so it can't go into Quench")))) 0)) (drop row 1))) rows))
 (define (own-prelude) (-> () str)
