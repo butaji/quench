@@ -48,18 +48,20 @@
 (define (pending-literal st l u to x test acc) (-> (State Type Type Type Type Test Pairs) Pairs)
   ;; A projection proves a fact about the component. Only the original
   ;; value can flow to the consumer, including its untested sibling.
-  (if (literal-comparison? x test)
-      (if (bottom? (literal-fact! st x test)) acc (queue-pair st l to acc))
-      (queue-pair st l u acc)))
-(define (literal-comparison? l t) (-> (Type Test) truth)
-  (match l ((Const _ _) (match t ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f))) (else #f)))
+  ;; A singleton either survives a test unchanged or cannot pass it.
+  (match x
+    ((Const _ _) (if (bottom? (literal-fact! st x test)) acc (queue-pair st l to acc)))
+    (else (queue-pair st l u acc))))
 (define (literal-fact! st l t) (-> (State Type Test) Type)
   ;; Both IDs are immutable in this checker run. Different consumers of
   ;; the same test share its result, never their destination variables.
   (let* ((key (id-key (id-of l) (test-id t)))
          (hit (tab-get (types-in st LITERAL-FACTS) key)))
     (if (pair? hit) (%cdr hit)
-        (keep-type LITERAL-FACTS key (if (pair? (passed! st l t)) l (never! st))))))
+        (let ((ok (match t
+                    ((AnyOf _ ts) (any? (fn (sub) (pair? (passed! st l sub))) ts))
+                    (else (pair? (passed! st l t))))))
+          (keep-type LITERAL-FACTS key (if ok l (never! st)))))))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Tested _ t to)
