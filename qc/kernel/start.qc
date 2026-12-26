@@ -86,7 +86,7 @@
 (define (power-in n p) (-> (int int) int) (if (%le p n) p (power-in n (%shr p 1))))
 (define (reserved at n) (-> (int int) int)
   (let ((p (os-map at n 3))) (if (%eq p at) p (quit "cannot reserve its memory"))))
-(define (state-set! base i v) (-> (int int _) int) (begin (%poke (%add base (%shl i 3)) v) 0))
+(define (state-set! base i v) (begin (%poke (%add base (%shl i 3)) v) 0))
 (define (no-segments base i) (-> (int int) int)
   (if (%lt i S-SPARE) (begin (state-set! base i 0) (no-segments base (%add i 1))) 0))
 (define (paged n) (-> (int) int) (os-paged n))

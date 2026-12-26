@@ -1,4 +1,4 @@
-(define (bta-staged term snames asks locals tops) (-> (data syms syms data data) (pair annp _))
+(define (bta-staged term snames asks locals tops)
   (let* ((cut (cut-top term))
          (run (facts-with COPY-ROOM cut))
          (made (analyzed-run 1 cut snames (quote ()) run))

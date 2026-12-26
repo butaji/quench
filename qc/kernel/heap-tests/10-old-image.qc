@@ -1,8 +1,8 @@
 (define (logged! w)
   (let* ((l (gc-st S-LOG)) (p (%poke l (%addr w))) (m (%write 1 (%add (%addr w) HDR-MARK-BYTE) 0)))
     (gc-set-at S-LOG (%add l 8))))
-(define (total xs n) (-> (_ int) int) (if (%eq? (%kind xs) (quote list)) (total (%cdr xs) (%add n (num (%car xs)))) n))
-(define (num x) (-> (_) int) (if (%eq? (%kind x) (quote int)) x 0))
+(define (total xs n) (if (%eq? (%kind xs) (quote list)) (total (%cdr xs) (%add n (num (%car xs)))) n))
+(define (num x) (if (%eq? (%kind x) (quote int)) x 0))
 (define (weak-of k)
   (let ((w (%alloc 5)))
     (begin

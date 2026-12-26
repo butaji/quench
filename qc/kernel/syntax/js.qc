@@ -162,7 +162,7 @@
 (define (script-made body types script? callers floats) (Script (typed-body body types script? floats) callers types))
 (define (looks-back? src) (-> (sym) truth) (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))))
 (define (callers-seen back body) (if back (callers-in body) 0))
-(define (callers-in es) (-> (data) int) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
+(define (callers-in es) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)
   (cond
     ((not (pair? e)) #f)

@@ -55,7 +55,7 @@
         (round-law lang "tests" (if none -1 (most tests)))))))
 (define (total ns) (-> ((seq int)) int) (fold (fn (n got) (+ n got)) 0 ns))
 (define (most ns) (-> ((seq int)) int) (fold (fn (n got) (if (< got n) n got)) 0 ns))
-(define (round-costs units) (-> ((seq data)) (seq int))
+(define (round-costs units) (-> ((seq Term)) (seq int))
   (concat-map (fn (u) (map (fn (e) (int-or-0 (kid e 1))) (all-kids (kid u 0)))) units))
 (define (round-law lang what n) (let ((name (cat (list "facts-" what "-" lang)))) (Law name (shrink-verdict name n))))
 (define (asked-law lang units n)

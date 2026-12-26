@@ -1,3 +1,4 @@
+// script
 // splice and unshift move whole runs of an array. Holes, setters on the prototype, frozen parts and array-likes keep their own rules.
 const show = a => { let s = a.length + ":"; for (let i = 0; i < a.length; i++) s += (i in a ? String(a[i]) : "_") + ","; return s; };
 for (const n of [0, 1, 5, 40]) for (const st of [0, 1, 3, 39, -2]) for (const dc of [0, 1, 4]) for (const ins of [0, 1, 3, 9]) {

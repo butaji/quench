@@ -115,8 +115,7 @@
        (truth-lit (%null? v))
        (match (nth-expr es 1) ((Lit w) (if (truth-lit? v) (if (truth-lit? w) (truth-lit (%eq? v w)) e) e)) (else e))))
     (else e)))
-(define (truth-lit? v) (-> (data) truth)
-  (match v ((Word-of x) (if (%eq? x (quote #t)) #t (%eq? x (quote #f)))) (else #f)))
+(define (truth-lit? v) (match v ((Word-of x) (if (%eq? x (quote #t)) #t (%eq? x (quote #f)))) (else #f)))
 (define (truth-lit t) (if t (Lit (quote #t)) (Lit (quote #f))))
 (define (late-size e) (-> (Expr) int)
   (match e
