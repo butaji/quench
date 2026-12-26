@@ -88,6 +88,8 @@
         (same-row st x (%cdr ps) (%cdr args) g))
       g)
     g))
+(define (form-type st h args) (-> (sxb sym Term) trow)
+  (case h ((quote) (const-type (kid args 0))) ((let) (term-type st (kid args 1))) (else (term-type st (kid args 2)))))
 (define (const-type x) (-> (Term) trow)
   (cond
     ((int? x) (kind-row (quote int)))
@@ -100,10 +102,7 @@
 (define (call-type st h args) (-> (sxb Term Term) trow)
   (cond
     ((not (sym? h)) (quote open))
-    ((%eq? h (quote quote)) (if (pair? args) (const-type (%car args)) (quote open)))
-    ((%eq? h (quote let))
-     (if (pair? args) (if (pair? (%cdr args)) (term-type st (cadr args)) (quote open)) (quote open)))
-    ((case h ((%store %slot!) #t) (else #f)) (term-type st (kid args 2)))
+    ((case h ((quote let %store %slot!) #t) (else #f)) (form-type st h args))
     ((%eq? h (quote %car)) (part-type st "#car#" args))
     ((%eq? h (quote %cdr)) (part-type st "#cdr#" args))
     ((case h ((%load %slot) #t) (else #f)) (slot-type st args))
