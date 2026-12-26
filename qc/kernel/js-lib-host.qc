@@ -162,7 +162,16 @@
 (define (host-stream r fd) (-> (Realm int) JSObject)
   (let ((S (plain-object-in r)))
     (begin
-      (def-fn S "write" 1 (fn (this n a b c nt) (begin (host-out fd (to-string a)) #t)))
+      (def-fn S "write" 1
+        (fn (this n a b c nt)
+          (cond
+            ((str? a) (begin (host-out fd (to-string a)) #t))
+            ((cls? a (quote typed))
+             (begin (host-out fd (utf8-read (ty-bytes a) (ty-off a) (%add (ty-off a) (ty-len a)))) #t))
+            (else
+              (js-throw
+                (error-coded (make-error (%load r (R-TYPEERRP)) "The \"chunk\" argument must be of type string")
+                  "ERR_INVALID_ARG_TYPE"))))))
       (if (asked? (quote isTTY))
         (begin
           (def-accessor S (quote isTTY)
@@ -188,10 +197,15 @@
   (let ((code (if (pair? args) (host-int (first args)) (exit-code-of P))))
     (begin (spec-flush! (cur-world)) (%exit code))))
 (define (monotonic-ns) (-> () int) (%f2i (%fmul (%clock) 1000000000.0)))
-(define (hrtime-pair) (-> () JSValue)
-  (let ((ns (monotonic-ns))) (mkarray (list (%div ns 1000000000) (%rem ns 1000000000)))))
+(define (hrtime-pair since) (-> (JSValue) JSValue)
+  (let ((ns (monotonic-ns)))
+    (if (obj? since)
+      (let* ((ds (%sub (%div ns 1000000000) (host-int (js-get since "0"))))
+             (dn (%sub (%rem ns 1000000000) (host-int (js-get since "1")))))
+        (if (%lt dn 0) (mkarray (list (%sub ds 1) (%add dn 1000000000))) (mkarray (list ds dn))))
+      (mkarray (list (%div ns 1000000000) (%rem ns 1000000000))))))
 (define (host-hrtime r) (-> (Realm) JSObject)
-  (let ((h (native-fn-in r (quote hrtime) 0 (fn (this n a b c nt) (hrtime-pair)))))
+  (let ((h (native-fn-in r (quote hrtime) 0 (fn (this n a b c nt) (hrtime-pair a)))))
     (begin (def-fn h "bigint" 0 (fn (this n a b c nt) (jbig-of-int (monotonic-ns)))) h)))
 (define (host-argv) (-> () JSObject) (mkarray (argv-with-script (host-words))))
 (define (argv-with-script ws) (-> ((seq sym)) (seq sym))
