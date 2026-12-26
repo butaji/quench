@@ -68,7 +68,7 @@
 (define (top-at tops x) (tbl-get tops x (AtTop 0 0 0 "")))
 (define (part-init home last) (-> (int int) sym) (if (= home last) (quote kq.main) (%symcat "kq.main%-" (itos home))))
 (data Meets (Meets (share Share) (imports (seq sym)) (copies (seq sym))))
-(define (copied-in-parts? v) (case (if (pair? v) (%car v) 0) ((%cons) #f) (else (not (sym? v)))))
+(define (copied-in-parts? v) (case (if (pair? v) (%car v) (%kind v)) ((quote int float) #t) (else #f)))
 (define (part-meets tops p)
   (match p
     ((Share home bs tail)
