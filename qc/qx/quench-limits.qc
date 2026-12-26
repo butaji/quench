@@ -26,6 +26,7 @@
  (jones-lua-work 21)
  (jones-lua-tests 0)
  (written-twice 0)
+ (programs-past-mix 26)
  (hand-numbered-cells 0)
  (jones-js-start-empty 1670)
  (jones-lua-start-empty 1696)
