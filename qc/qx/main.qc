@@ -666,12 +666,16 @@
 (define (print-mixed-image) (-> () str) (apply-image "print-mixed" (program-of "print-mixed") (quote data)))
 (define (mixer-image) (-> () str) (apply-image "main-mixer" (program-of "agree") (quote data)))
 (define (mixed-file name recipe names) (-> (str data (seq sym)) str)
-  (memo (EXPANDED) (cat (list name "-whole." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
+  (memo (EXPANDED)
+    (cat
+      (list name "-whole."
+        (itos (recipe-key (list recipe names (on-target (quote (TARGET-ARCH TARGET-OS))) (made-key (mixer-image)))))
+        ".qc"))
     (fn (tmp path)
       (if
         (%eq?
           (image-apply "main-mixer" (program-of "agree")
-            (list "whole-in-file" (bared (realize recipe)) (%cons tmp names)))
+            (list "whole-in-file" (on-target (bared (realize recipe))) (%cons tmp names)))
           0)
         0
         (fail (%symcat "cannot write " tmp))))))
@@ -1180,29 +1184,24 @@
            (image-apply "typed" (jones-tool (quote kept-in))
              (if (%eq? (kid terms 0) (quote quote)) (kid terms 1) terms)))))
       ((jones jones-places jones-checked jones-detail jones-residual) (show-data (p1-jones step lang file args)))
-      ((c c-work)
-       (out
-         (text-or-empty (c-printed (quote compiler) lang file args (if (%eq? step "c") (quote plain) (quote work))))))
-      ((c-works c-plain-many c-direct-many c-generated-many)
-       (let ((layer
-               (case step
-                 ((c-direct-many) (quote direct))
-                 ((c-generated-many) (quote generated))
-                 (else (quote compiler))))
-             (end
-               (case step
-                 ((c-works) "-made.c")
-                 ((c-direct-many) "-c-direct.c")
-                 ((c-generated-many) "-c-generated.c")
-                 (else "-c.c")))
-             (mode (if (%eq? step "c-works") (quote work) (quote plain))))
-         (each (fn (f) (%sys-write (cat (list f end)) (text-or-empty (c-printed layer lang f (quote ()) mode))))
-           (%cons file words))))
-      ((c-direct c-generated)
-       (out
-         (text-or-empty
-           (c-printed (if (%eq? step "c-direct") (quote direct) (quote generated)) lang file args (quote plain)))))
-      ((c-work-direct) (out (text-or-empty (c-printed (quote direct) lang file args (quote work)))))
+      ((c c-work c-direct c-generated c-work-direct c-works c-plain-many c-direct-many c-generated-many)
+       (let* ((layer
+                (case step
+                  ((c-direct c-work-direct c-direct-many) (quote direct))
+                  ((c-generated c-generated-many) (quote generated))
+                  (else (quote compiler))))
+              (mode (case step ((c-work c-work-direct c-works) (quote work)) (else (quote plain))))
+              (end
+                (case step
+                  ((c-works) "-made.c")
+                  ((c-plain-many) "-c.c")
+                  ((c-direct-many) "-c-direct.c")
+                  ((c-generated-many) "-c-generated.c")
+                  (else "")))
+              (print-one (c-printing layer lang (if (%eq? end "") args (quote ())) mode)))
+         (if (%eq? end "")
+           (out (print-one file))
+           (each (fn (f) (%sys-write (cat (list f end)) (print-one f))) (%cons file words)))))
       ((reasons)
        (each (fn (part) (each (fn (row) (say (list (%sys-show row) (nl)))) (all-kids part)))
          (all-kids (reasons-for lang file args))))
@@ -1372,6 +1371,24 @@
        (else b)))))
 (define (layout-forms) (-> () (seq data))
   (let ((t (target-tuple))) (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
+(define (on-target t) (-> (data) data)
+  (let ((at (tbl-new 0)))
+    (begin
+      (each (fn (b) (target-put! at b))
+        (app (keep (fn (b) (target-name? (let-name b))) (layout-forms-for (elf-target))) (forms-in "qc/kernel/os.qc")))
+      (names-changed at t))))
+(define (target-name? x) (-> (sym) truth) (any? (fn (s) (starts? s x)) (quote ("TARGET-" "ARCH-" "OS-"))))
+(define (target-put! at b)
+  (fills at)
+  (let ((v (known-int at (kid b 1)))) (if (%null? v) 0 (begin (tbl-put! at (kid b 0) v) 0))))
+(define (known-int at t) (-> (_ data) (or int nil))
+  (cond
+    ((int? t) t)
+    ((sym? t) (tbl-get at t (quote ())))
+    ((if (head-is? t (quote if)) (head-is? (kid t 1) (quote %eq)) #f)
+     (let ((a (known-int at (kid (kid t 1) 1))) (b (known-int at (kid (kid t 1) 2))))
+       (if (if (%null? a) #t (%null? b)) (quote ()) (known-int at (kid t (if (%eq a b) 2 3))))))
+    (else (quote ()))))
 (define (layout-text) (-> () sym)
   (let ((e (%sys-env "QX_TARGET")))
     (if (if (%null? e) #t (%eq? e ""))
@@ -1386,22 +1403,29 @@
     (if (%eq? lang (quote qc)) (bared (file-term! lang #f file args)) (residual-term (compiled lang file)))))
 (define (c-tool) (ex-raw (in-roots (FILES (quote c-printer))) (quote (c-of))))
 (define (EMPTY-OF lang) (in-root (cat (list "qc/qx/check/c/empty." (%sys-text lang)))))
-(define (residual-by layer file args) (bared (%cdr (parts-by layer file args))))
-(define (c-printed layer lang file args how)
-  (let ((in
-          (if (%eq? lang (quote qc))
-            (list (bared (file-term! lang #f file args)) (quote ()) how)
-            (list (residual-by layer file args) (residual-by layer (EMPTY-OF lang) (quote ())) how))))
-    (image-apply "c" (c-tool) (app in (list (image-apply "proven" (proven-tool) (kid in 0)))))))
+(define (c-printing layer lang args how)
+  (-> ((lits compiler direct generated) sym data (lits work plain)) (-> (str) str))
+  (let ((print-term
+          (fn (term empty)
+            (text-or-empty
+              (image-apply "c" (c-tool) (list term empty how (image-apply "proven" (proven-tool) term)))))))
+    (if (%eq? lang (quote qc))
+      (fn (file) (print-term (bared (file-term! lang #f file args)) (quote ())))
+      (let* ((img (layer-image layer lang))
+             (body
+               (fn (file)
+                 (let ((as (lang-of file)))
+                   (bared
+                     (residual-term
+                       (compiled-source (if (%eq? as lang) img (layer-image layer as)) (source-of as file)))))))
+             (empty (body (EMPTY-OF lang))))
+        (fn (file) (print-term (body file) empty))))))
 (define (proven-tool)
   (ex-raw (app (in-roots (FILES (quote specializer))) (in-roots (list "qc/qx/proven.qc"))) (quote (proven-in))))
 (define (p1-jones step lang file args)
   (let* ((qc? (%eq? lang (quote qc)))
          (tree (if qc? (quote ()) (file-tree lang file)))
-         (parts
-           (if qc?
-             (%cons (file-term! lang #f file args) (quote ()))
-             (source-parts (quote compiler) (Source lang tree file) args)))
+         (parts (if qc? (%cons (file-term! lang #f file args) (quote ())) (source-parts (Source lang tree file) args)))
          (body (bared (%car parts)))
          (in (typed-input file (typed-recipe file) body lang (not qc?) (quote places) (quote ())))
          (places? (%eq? step (quote jones-places)))

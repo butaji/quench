@@ -161,7 +161,7 @@
     ((%eq? (%car e) f) (call-of f (map (fn (x) (proj-rew kept x)) (%cdr e))))
     ((%eq? (%car e) (quote %cons)) (proj-body f (%cdr path) kept (if (%eq (%car path) 1) (cadr e) (caddr e))))
     (else (proj-rew kept e))))
-(define (un-unit? cx f) (and (tab-get (%load cx SN-FNS) f) (not (tab-get (%load cx SN-ESC) f))))
+(define (un-unit? cx f) (and (tab-get (%load cx SN-FNS) f) (not (ls-esc? cx f))))
 (define (un-params cx f) (hm-or (%load cx SN-FNS) f (quote ())))
 (define (un-call? cx t) (if (sym? (%car t)) (un-unit? cx (%car t)) #f))
 (define (un-pure? e)

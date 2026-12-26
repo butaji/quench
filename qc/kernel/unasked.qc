@@ -14,7 +14,7 @@
     ((quoted? t) m)
     (else (begin (ua-times m (%car t)) (ua-times m (%cdr t))))))
 (define (ua-twice? x row) (if (%null? row) #f (if (%eq? (%car row) x) (mem? x (%cdr row)) (ua-twice? x (%cdr row)))))
-(define (ua-unit? s f) (if (tab-get (%load s SN-FNS) f) (if (tab-get (%load s SN-ESC) f) #f #t) #f))
+(define (ua-unit? s f) (if (tab-get (%load s SN-FNS) f) (if (ls-esc? s f) #f #t) #f))
 (define (ua-idle? s m f) (if (ua-unit? s f) (%eq (names-or m f 0) 0) #f))
 (define (ua-calls s n by es t)
   (cond
