@@ -185,7 +185,8 @@
 (os-error
   (fn (r)
     (let ((n (%sub 0 r)))
-      (os.symbytes (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (%sys-text n) (quote (")")))))))))
+      (os.symbytes
+        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os-int-text n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-clock
   (fn ()
@@ -1660,7 +1661,7 @@
     (let ((p (os-map 0 SEG-BYTES 3)))
       (if (%lt 0 p)
         (let ((a (os-shut p SEG-PAGE))) (%add p (%sub SEG-BYTES 16)))
-        (if (%eq again 0)
+        (if (if (%eq COLLECTS 0) #f (%eq again 0))
           (let ((a (gc-set S-MINORS 0))
                 (b (gc-set S-SPENT (gc-st S-BUDGET)))
                 (c (heap-refill SEG-TOUCH))

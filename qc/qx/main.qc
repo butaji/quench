@@ -1018,11 +1018,16 @@
         (drop row 1)))
     rows))
 (define (own-prelude) (-> () str) (own-prelude-for (elf-target)))
-(define (own-prelude-for t) (-> (TargetTuple) str)
+(define (own-prelude-for t) (-> (TargetTuple) str) (own-prelude-that 1 t))
+(define (own-prelude-that collects t) (-> (int TargetTuple) str)
   (let* ((forms (fn (names) (concat-map (fn (n) (forms-in (cat (list "qc/kernel/" n ".qc")))) names)))
          (made
            (mixed-recipe "prelude"
-             (list (quote let) (app (layout-forms-for t) (forms (list "heap" "os")))
+             (list (quote let)
+               (app
+                 (map (fn (b) (if (%eq? (kid b 0) (quote COLLECTS)) (list (quote COLLECTS) collects) b))
+                   (layout-forms-for t))
+                 (forms (list "heap" "os")))
                (list (quote let) (forms (list "shape")) (quote (fn () 0))))
              (prelude-own)))
          (from (text-in made 1)))
