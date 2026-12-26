@@ -28,7 +28,7 @@
              (number "historySize" MOST-PAST) (bool (truthy? (opt "removeHistoryDuplicates")))
              (cond ((nullish? f) (quote ())) ((callable? f) (to-object f)) (else (throw-type (quote not-callable)))) #t
              #f (number "escapeCodeTimeout" ESCAPE-WAIT) (quote ()) (quote ()) (max-int 1 (number "tabSize" 8))
-             (bool (%eq? (js-get (built-in-module r "env") "TERM") "dumb")) #f #f 0)))
+             (bool (%eq? (js-get (env-here r) "TERM") "dumb")) #f #f 0)))
     (begin (ed-measured e) e)))
 (define (ed-measured e) (-> (Editor) bool)
   (changes e)

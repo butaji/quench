@@ -26,7 +26,7 @@
 (define (seg-construct nt locales opts)
   (if (%null? nt)
     (throw-type (quote constructor-requires-new))
-    (let* ((proto (proto-from-slot nt (R-SEGP)))
+    (let* ((proto (proto-by nt segmenter-proto))
            (tags (intl-canon-list locales))
            (ops (intl-strict-options opts))
            (matcher (intl-matcher ops))

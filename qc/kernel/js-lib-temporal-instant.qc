@@ -10,11 +10,11 @@
       (def-data P SYM-TOSTRINGTAG (temporal-tag (quote Instant)) 4)
       D)))
 (define (inst-proto-object proto ns) (Instant proto (inst-in-range ns)))
-(define (inst-object r ns) (-> (Realm Sb) JSObject) (inst-proto-object (%load r (R-INSTP)) ns))
+(define (inst-object r ns) (-> (Realm Sb) JSObject) (inst-proto-object (instant-proto r) ns))
 (define (inst-construct args nt)
   (if (%null? nt)
     (throw-type (quote ctor-requires-new))
-    (inst-proto-object (proto-from-slot nt (R-INSTP)) (big->sb (to-big (arg args 0))))))
+    (inst-proto-object (proto-by nt instant-proto) (big->sb (to-big (arg args 0))))))
 (define (inst-getters P)
   (begin
     (inst-getter P (quote epochMilliseconds) (fn (t) (sb-int (inst-ms-floor (inst-ns t)))))
