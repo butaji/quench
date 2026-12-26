@@ -328,6 +328,7 @@
     ((slow-laws) (check-laws (slow-laws)))
     ((ts-laws) (check-laws (ts-laws)))
     ((cache-versions) (check-laws (cache-versions)))
+    ((cache-answers) (check-laws (answer-laws (run-all (answer-jobs)))))
     ((cache-laws) (check-laws (cache-laws)))
     ((push-red)
      (check-laws
@@ -376,8 +377,8 @@
 (define (push-row? w) (-> (sym) bool) (any? (fn (l) (match l ((Row name _ _) (%eq? name w)))) (ROWS)))
 (define (law-word? w)
   (case w
-    ((mix-laws projection-laws pure-core cache-versions jones-laws jones-qc jones-js jones-proof jones-group shape-group
-       ts-laws)
+    ((mix-laws projection-laws pure-core cache-versions cache-answers jones-laws jones-qc jones-js jones-proof
+       jones-group shape-group ts-laws)
      #t)
     (else (if (push-row? w) #t (pair? (residual-groups-for w))))))
 (define (till-law ws) (-> ((seq sym)) (seq sym))
