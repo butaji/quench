@@ -69,7 +69,7 @@
   (if (tk? t COMMA)
     (let ((r (assign-expr cx (nx t)))) (expr-more cx (%cdr r) (%cons (%car r) xs)))
     (%cons (Seq (rev xs)) t)))
-(define (assign-op? x) (case x ((= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=) 1) (else 0)))
+(define (assign-op? x) (if (%null? (set-op x)) (case x ((&&= ||= ??=) 1) (else 0)) 1))
 (define (assign-expr cx t) (-> (int Token) (pair Expr Token))
   (if (if (ts-in? cx) (ts-arrow-ahead? t) 0) (ts-assign cx t) (js-assign cx t)))
 (define (js-assign cx t) (-> (int Token) (pair Expr Token))
