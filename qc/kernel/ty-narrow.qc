@@ -43,8 +43,13 @@
          (else
            (let ((g (definition st x)))
              (if (pair? g)
-               (if (fn? (%car g)) (quote ()) (index-in st (%car g) (quote ()) (%sub fuel 1)))
+               (if (fun? (%car g)) (quote ()) (index-in st (%car g) (quote ()) (%sub fuel 1)))
                (quote ())))))))
+    ((Op op es)
+     (if (and (%eq? op (quote %shl)) (%lt 0 fuel) (%eq (len es) 2))
+       (let* ((n (%sub fuel 1)) (a (index-in st (first-of es) env n)) (b (index-in st (second es) env n)))
+         (if (and (pair? a) (pair? b)) (list1 (%shl (%car a) (%car b))) (quote ())))
+       (quote ())))
     ((Apply f es)
      (if (if (%null? es) (%lt 0 fuel) #f)
        (let ((d (body-of st f))) (if (pair? d) (index-in st (body-of-fn (%car d)) (quote ()) (%sub fuel 1)) (quote ())))
@@ -52,7 +57,7 @@
     (else (quote ()))))
 (define (body-of st f) (-> (State Expr) (seq Expr))
   (match f
-    ((Name x) (let ((g (definition st x))) (if (pair? g) (if (fn? (%car g)) g (quote ())) (quote ()))))
+    ((Name x) (let ((g (definition st x))) (if (pair? g) (if (fun? (%car g)) g (quote ())) (quote ()))))
     (else (quote ()))))
 (define (definition st x) (-> (State sym) (seq Expr))
   (let ((g (tab-get (%load st S-FNS) x)))

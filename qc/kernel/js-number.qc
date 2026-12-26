@@ -194,7 +194,7 @@
 (define (log-calls ts n) (-> ((seq Tree) int) int) (under-nodes (fn (e m) (if (log-call? e) (%add m 1) m)) ts #t n))
 (define (has-percent? e) (-> (Tree) truth)
   (case (tag e)
-    ((Str) (%le 0 (%find (name-of (kid e 1)) "%" 0)))
+    ((Str) (mem? 37 (codes-from (name-of (kid e 1)) 0)))
     ((Template) (any? has-percent? (kids-at e 1)))
     ((BinaryChain) (has-percent? (unchained e)))
     ((Binary) (if (has-percent? (kid e 2)) #t (has-percent? (kid e 3))))

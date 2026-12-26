@@ -190,7 +190,7 @@
           ((%eq? (%car r) (quote kept)) (split st (keep-block cells (cadr r)) bs gone late))
           ((%eq? (%car r) (quote late)) (split st cells bs gone #t))
           ((%eq? (%car r) (quote whole)) (cadr r))
-          ((%eq? (%car r) (quote mix-error)) (fail (cadr r)))
+          ((%eq? (%car r) (quote refused)) (fail (cadr r)))
           (else (fail (quote no-term))))))))
 (define (split-all st cells bs late)
   (let ((cx (list (final-stores st cells bs 1 (quote ())) (positions bs 0 (quote ())) late st)))

@@ -190,7 +190,7 @@
          (%seg-bind (RunRec r p w program engine) (fn (u) (begin (%store got 0 (js-run-in w body)) (Ended (quote ())))))
          (%load got 0))))))
 (define (js-overflow!) (-> () int)
-  (begin (heap-pace! 1) (on-overflow (fn (u) (rethrow (%cons (GuestTrap STACK-FULL) (quote ()))))) 0))
+  (begin (heap-small!) (heap-pace! 1) (on-overflow (fn (u) (rethrow (%cons (GuestTrap STACK-FULL) (quote ()))))) 0))
 (define (js-run-in w body) (-> (World (-> () (or JSObject nil))) Said)
   (js-run-end w
     (%seg-mark (%seg-ask)

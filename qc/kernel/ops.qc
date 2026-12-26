@@ -131,8 +131,10 @@
 (define (op-tree rows) (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) r)) (quote ()) rows))
 (define OP-ROWS (op-tree (all-kids OPS)))
 (define (op-row h) (-> (_) data) (nm-get OP-ROWS h (quote ())))
-(define OP-SIZES (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) (kid r 1))) (quote ()) (all-kids OPS)))
 (define (op-acts h) (kid (op-row h) 4))
+(define TOTAL-INT-PAIRS
+  (nm-set-of (ops-where (fn (r) (and (%eq? (kid r 4) (quote total)) (same-data? (kid r 2) (quote (int int))))) OPS)))
+(define (total-int-pair? h) (nm-has? TOTAL-INT-PAIRS h))
 (define INERT-OPS (nm-set-of (ops-where (fn (r) (case (kid r 4) ((total quiet) #t) (else #f))) OPS)))
 (define (inert-op? h) (nm-has? INERT-OPS h))
 (define (untouching-op? h) (if (sym? h) (case h ((if same? %div %rem) #t) (else (inert-op? h))) #f))

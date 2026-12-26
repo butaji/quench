@@ -110,6 +110,7 @@
       (def-fn O "write" 1 (fn (this n a b c nt) (begin (host-out 1 (to-string a)) #t)))
       (def-data P (quote stdout) O 7)
       (def-data P (quote platform) (if ON-MAC "darwin" "linux") 7)
+      (def-data P (quote arch) (if ON-ARM64 "arm64" "x64") 7)
       (def-accessor P (quote env) (native-fn (quote env) 0 (fn (this n a b c nt) (env-here r))) (quote ()) 6)
       (def-accessor P (quote argv) (native-fn (quote argv) 0 (fn (this n a b c nt) (host-argv))) (quote ()) 6)
       P)))
@@ -290,8 +291,14 @@
     ((if (%lt (%add p i) to) (within? (%symbyte b (%add p i)) lo hi) #f) (utf8-tail b p to (%add i 1) n 128 191))
     (else (%sub 0 i))))
 (define (not-booted why) (begin (%sys-out 2 (%symcat why "\n")) (%exit 1)))
+(define (parsing run parse) (-> (RunRec (-> (sym sym Goal) ParseOut)) RunRec)
+  (match run
+    ((RunRec r p w program engine)
+     (match program ((JSProgram rows _ file lex) (RunRec r p w (JSProgram rows parse file lex) engine))))))
 (define (node-booted bare engine parse) (-> (RunRec (-> () Engine) (-> (sym sym Goal) ParseOut)) RunRec)
-  (let* ((ready (engine-in bare engine)) (path "node/main.mjs") (tree (parse (data-read path) path (quote module))))
+  (let* ((ready (engine-in (parsing bare parse) engine))
+         (path "node/main.mjs")
+         (tree (parse (data-read path) path (quote module))))
     (match tree
       ((ParseErr why) (not-booted (parse-said path why)))
       (else

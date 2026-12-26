@@ -16,7 +16,7 @@
       (%cons (stated-raises st x)
         (list3 (row-named (%load st S-GIVES) (own-key x)) (row-named (%load st S-FILLS) x)
           (row-named (%load st S-CHANGES) x))))))
-(define (big? e) (-> (Expr) truth) (if (fn? e) (%lt (size-most (body-of-fn e) 60) 1) #f))
+(define (big? e) (-> (Expr) truth) (if (fun? e) (%lt (size-most (body-of-fn e) 60) 1) #f))
 (define (def-texts bs) (-> ((seq Bind)) (Tab Term int))
   (let ((t (tab-new (len bs))))
     (begin
@@ -24,7 +24,7 @@
       t)))
 (define (texts-now texts xs) (-> ((Tab Term int) (seq sym)) int)
   (text-key (map (fn (x) (%cons x (count-at texts x))) xs)))
-(define (all-free e) (-> (Expr) (seq sym)) (free-names (fn (x) x) e (quote ()) (quote ())))
+(define (all-free e) (-> (Expr) (seq sym)) (expr-free (fn (x) x) e (quote ()) (quote ())))
 (cells OPEN CLOSED CLOSED-BIG)
 (define (closed-names st bs) (-> (State (seq Bind)) (Tab Term int))
   (let ((t (tab-new (len bs))))
@@ -228,7 +228,7 @@
 (define (types-key rows by-name bs) (-> ((seq Term) (Tab Term Term) (seq Bind)) int)
   (let ((all
           (list3 TYPES-OF-THE-CHECKER (word-readers bs)
-            (keep (fn (r) (case (named (kid r 0)) ((type sig takes gives fills changes) #f) (else #t))) rows))))
+            (keep (fn (r) (case (term-name (kid r 0)) ((type sig takes gives fills changes) #f) (else #t))) rows))))
     (text-key (list2 all (types-told by-name (tab-new 1024) all)))))
 (define (word-readers bs) (-> ((seq Bind)) Term)
   (concat-map
@@ -246,7 +246,7 @@
   (let ((ks
           (map
             (fn (r)
-              (Kept (named (kid r 0)) (int-or-0 (kid r 1)) (term-names (kid r 2)) (term-names (kid r 3))
+              (Kept (term-name (kid r 0)) (int-or-0 (kid r 1)) (term-names (kid r 2)) (term-names (kid r 3))
                 (term-names (kid r 4)) (term-names (kid r 5)) (int-or-0 (kid r 6))))
             (all-kids t))))
     (if (pair? ks) (if (%eq (%load (%car ks) 1) k) (%cdr ks) (quote ())) ks)))
