@@ -23,7 +23,7 @@
     (let* ((state (row-state d r)) (told (row-told state r)) (file (%symcat (ROUND-DIR) w)))
       (begin (if (%eq? state "passed") (passed! k) 0)
              (if (= (status-of r) 125) 0 (if (wrote? file (cat (list (state-since state (text-or-empty (%sys-read file)) at) "\n" told))) 0 0))
-             (say (list "row " w " " state " " (itos (ms-of r)) " ms\n" told))
+             (if (= (status-of r) 125) 0 (say (list "row " w " " state " " (itos (ms-of r)) " ms\n" told)))
              (%cons state w))))))
 (define (round-ends ends state) (-> ((seq (pair sym sym)) sym) (seq sym)) (map (fn (p) (%cdr p)) (keep (fn (p) (%eq? (%car p) state)) ends)))
 (define (round-main ws) (-> ((seq sym)) int)
