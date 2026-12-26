@@ -45,10 +45,8 @@
 (define (REMADE) ".remade")
 (define (REMADE-ROOM) 1000000)
 (define (REMADE-MOST) 12)
-(define (question-kept! at starter img asked) (-> (str str str str) int)
-  (if (< (REMADE-ROOM) (%byte-len asked))
-    0
-    (kept-if-room! (%symcat at (REMADE)) (cat (list starter (nl) img (nl) asked)))))
+(define (question-kept! at starter img asked) (-> (str str str (or sym nil)) int)
+  (if (%null? asked) 0 (kept-if-room! (%symcat at (REMADE)) (cat (list starter (nl) img (nl) asked)))))
 (define (remade-alike? at) (-> (str) data)
   (let* ((q (text-or-empty (%sys-read (%symcat at (REMADE)))))
          (was (text-or-empty (%sys-read at)))

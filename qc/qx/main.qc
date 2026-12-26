@@ -43,7 +43,7 @@
       (begin
         (if checked? (begin (prelude-ok!) (each no-comment! files) (each names-apart! files)) 0)
         (if (if checked? (%eq? x (%sys-show (CHECKER))) #t) 0 (checker-ok!))
-        (pass-jobs files (list (if checked? (slow-pass key files exp env) (bound-pass key files exp env))))))))
+        (pass-jobs files checked? key exp env)))))
 (define (text-recipe r)
   (cond
     ((head-is? r (quote %qx-ex))
@@ -168,36 +168,20 @@
 (define (EXPANDED) (in-root "target/qx-expand"))
 (define (PRELUDE) (quote ("qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/kernel/heap.qc" "qc/kernel/os.qc")))
 (define (CHECKED) (in-root (cat (list "target/qx-slow/" (itos (%hash (LOWERER)))))))
-(data Pass (Pass (label sym) (path sym) (name sym) (rules (seq sym)) (entry data) (write (-> (sym) bool))))
-(define (slow-pass key files exp env)
-  (Pass "slow-check"
-    (cat
-      (list (CHECKED) "/" key "-"
-        (itos (mixed (hashes (in-roots (app (FILES (quote rules)) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok"))
-    "slow-check" (FILES (quote rules)) (quote (slow-check))
-    (fn (in) (wrote? in (cat (list "(fn " (%sys-show (app env (prelude-own))) " " (read-text exp) ")"))))))
-(define (bound-pass key files exp env)
-  (Pass "unbound-check"
-    (cat
-      (list (CHECKED) "/" key "-"
-        (itos (mixed (hashes (in-roots (app (FILES (quote rules)) (PRELUDE))) 7) (%hash (%sys-show env)))) ".bound"))
-    "unbound-check" (FILES (quote rules)) (quote (unbound-only))
-    (fn (in) (wrote? in (cat (list "(fn " (%sys-show (app env (prelude-own))) " " (read-text exp) ")"))))))
-(define (pass-jobs files ps) (-> ((seq str) (seq Pass)) (seq Job))
-  (concat
-    (map
-      (fn (p)
-        (match p
-          ((Pass l path n rules entry write!)
-           (if (< 0 (changed-at path))
-             (quote ())
-             (list
-               (Job l path (apply-image n (ex-raw (in-roots rules) entry) (quote data)) write!
-                 (fn (found)
-                   (memo-done! path
-                     (fn (tmp) (if (%null? found) (keep-text! tmp "ok") (fail (refusal found files))))))))))))
-      ps)))
-(data Job (Job (label sym) (job-file sym) (img sym) (write (-> (sym) bool)) (done (-> (data) int)))
+(define (pass-jobs files checked? key exp env) (-> ((seq str) bool str str (seq sym)) (seq Job))
+  (let* ((rules (FILES (quote rules)))
+         (stamp (mixed (hashes (in-roots (app rules (PRELUDE))) 7) (%hash (%sys-show env))))
+         (path (cat (list (CHECKED) "/" key "-" (itos stamp) (if checked? ".ok" ".bound")))))
+    (if (< 0 (changed-at path))
+      (quote ())
+      (let ((name (if checked? "slow-check" "unbound-check"))
+            (entry (if checked? (quote (slow-check)) (quote (unbound-only)))))
+        (list
+          (Job name path (apply-image name (ex-raw (in-roots rules) entry) (quote data))
+            (fn () (cat (list "(fn " (%sys-show (app env (prelude-own))) " " (read-text exp) ")")))
+            (fn (found)
+              (memo-done! path (fn (tmp) (if (%null? found) (keep-text! tmp "ok") (fail (refusal found files))))))))))))
+(data Job (Job (label sym) (job-file sym) (img sym) (question (-> () sym)) (done (-> (data) int)))
   (Spawn (label sym) (argv (seq sym))))
 (define (jobs-run! js) (-> ((seq Job)) int)
   (if (any? (fn (j) (arm? Spawn j)) js) (jobs-now! (keep job-due? js)) (jobs-in-turn! js)))
@@ -223,56 +207,47 @@
 (define (job-ios js i)
   (if (pair? js) (%cons (cat (list (io-of (job-img (%car js))) "." (itos i))) (job-ios (%cdr js) (+ i 1))) (quote ())))
 (define (job-img j) (match j ((Job _ _ img _ _) img) ((Spawn l _) (in-root (cat (list "target/qx-image/" l))))))
-(define (job-argv j io)
-  (match j ((Job _ _ img _ _) (list (RUNNER) img (cat (list io ".in")) (cat (list io ".out")))) ((Spawn _ argv) argv)))
-(define (answer-of j io) (-> (Job sym) sym)
-  (match j
-    ((Job _ _ img _ _)
-     (keep-path "answer" (mixed (made-key img) (mixed (made-key (RUNNER)) (%hash (read-text (cat (list io ".in"))))))))
-    ((Spawn _ _) "")))
-(data Asked (Asked (job Job) (io sym) (answer sym) (saved (or sym nil))))
+(data Asked (Asked (pending (seq JobDue)) (finish (-> () int))))
+(data JobDue (AnswerDue (img sym) (io sym) (at sym) (asked (or sym nil))) (SpawnDue (label sym) (argv (seq sym))))
 (define (ask-job j io) (-> (Job sym) Asked)
-  (let* ((at (answer-of j io)) (saved (if (arm? Spawn j) (quote ()) (%sys-read at))))
-    (begin (if (%null? saved) 0 (remove-file (cat (list io ".in")))) (Asked j io at saved))))
+  (match j
+    ((Spawn l argv) (Asked (list (SpawnDue l argv)) (fn () 0)))
+    ((Job _ _ img question done)
+     (let* ((asked (question))
+            (at (keep-path "answer" (mixed (made-key img) (mixed (made-key (RUNNER)) (%hash asked)))))
+            (saved (%sys-read at)))
+       (if (%null? saved)
+         (begin
+           (keep-text! (%symcat io ".in") asked)
+           (Asked (list (AnswerDue img io at (if (< (REMADE-ROOM) (%byte-len asked)) (quote ()) asked)))
+             (fn () (done (image-answer! (%symcat io ".out"))))))
+         (Asked (quote ()) (fn () (done (image-result at (read-image-output saved))))))))))
+(define (job-argv a)
+  (match a
+    ((AnswerDue img io _ _) (list (RUNNER) img (%symcat io ".in") (%symcat io ".out")))
+    ((SpawnDue _ argv) argv)))
 (define (jobs-go! js ios)
-  (begin
-    (each-pair
-      (fn (j io)
-        (match j
-          ((Job _ _ _ write! _) (if (write! (cat (list io ".in"))) 0 (fail (cat (list "cannot write " io ".in")))))
-          ((Spawn _ _) 0)))
-      js ios)
-    (let* ((requests (map-pair ask-job js ios))
-           (due (keep (fn (a) (match a ((Asked _ _ _ saved) (%null? saved)))) requests)))
-      (begin
-        (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _ _) (job-argv j io)))) due) (HANG-MS)) due)
-        (each job-done! requests)
-        0))))
+  (let* ((requests (map-pair ask-job js ios))
+         (due (concat-map (fn (a) (match a ((Asked pending _) pending))) requests)))
+    (begin
+      (each-pair job-ran! (ran-each (map job-argv due) (HANG-MS)) due)
+      (each (fn (a) (match a ((Asked _ finish) (finish)))) requests)
+      0)))
 (define (job-ran! r a)
   (match a
-    ((Asked j io at _)
-     (match j
-       ((Job _ _ img _ _)
-        (let ((asked (read-text (cat (list io ".in")))))
-          (begin
-            (remove-file (cat (list io ".in")))
-            (if (= (status-of r) 0)
-              (begin
-                (%sys-out 2 (err-of r))
-                (if (= 0 (%byte-len (err-of r)))
-                  (begin
-                    (memo-done! at (fn (tmp) (keep-text! tmp (read-text (cat (list io ".out"))))))
-                    (question-kept! at (STARTER) img asked))
-                  0))
-              (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))))))
-       ((Spawn l _) (if (= (status-of r) 0) 0 (fail (cat (list l ": " (out-of r) (err-of r))))))))))
-(define (job-done! a) (-> (Asked) int)
-  (match a
-    ((Asked j io at saved)
-     (match j
-       ((Job _ _ _ _ done)
-        (done (if (%null? saved) (image-answer! (cat (list io ".out"))) (image-result at (read-image-output saved)))))
-       ((Spawn _ _) 0)))))
+    ((AnswerDue img io at asked)
+     (begin
+       (remove-file (%symcat io ".in"))
+       (if (= (status-of r) 0)
+         (begin
+           (%sys-out 2 (err-of r))
+           (if (= 0 (%byte-len (err-of r)))
+             (begin
+               (memo-done! at (fn (tmp) (keep-text! tmp (read-text (%symcat io ".out")))))
+               (question-kept! at (STARTER) img asked))
+             0))
+         (fail (cat (list (base-of img) ": " (out-of r) (err-of r)))))))
+    ((SpawnDue l _) (if (= (status-of r) 0) 0 (fail (cat (list l ": " (out-of r) (err-of r))))))))
 (define (memo-done! path write!)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
     (begin
@@ -1487,7 +1462,7 @@
            (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
              (if (program-of file) (quote places) (quote typed))
              (list (if (%null? was) (quote ()) (kid (one-in (cat (list "(quote " was ")"))) 1))))))
-    (Job (cat (list "types of " (base-of file))) path (checker-image) (data-in inp)
+    (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
         (begin
           (if (%null? (kid found 1)) 0 (memo-done! own (fn (tmp) (keep-text! tmp (%sys-show (kid found 1))))))
