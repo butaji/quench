@@ -199,7 +199,16 @@
   (if (run-time? fx p)
     #f
     (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p)))))
-(define (decide-memo fx c) (if (returns? fx c) (set-bit fx c MEMO) (decide-turn fx c)))
+(define (decide-memo fx c) (if (if (returns? fx c) #t (turns-forever? fx c)) (set-bit fx c MEMO) (decide-turn fx c)))
+(define (turns-forever? fx c)
+  (if (if (ungiven? fx) (not (bit? fx c CTX)) #f)
+    (all?
+      (fn (p)
+        (if (%eq (cadr p) (enclosing fx c))
+          (same-again? fx (%car (%load (%load fx INFO) (cadr p))) (cadddr (%load (%load fx NODE) c)) #t)
+          #f))
+      (%load (%load fx TGT) c))
+    #f))
 (define (decide-turn fx c)
   (if (if (bit? fx c CTX) (if (bit? fx c MEMO) 0 1) 0)
     (if (descends? fx c)

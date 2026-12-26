@@ -390,7 +390,11 @@
     (unknotted t)))
 (define (untied t) (-> (rnode) rterm)
   (if (tag? t (quote let))
-    (let ((ks (knots (cadr t) (cadr t)))) (if (%null? ks) t (tied-late ks (cadr t) (caddr t))))
+    (let* ((xs (heads (cadr t)))
+           (outer? (fn (b) (if (sym? (cadr b)) (not (mem? (cadr b) xs)) #f)))
+           (bs (keep (fn (b) (not (outer? b))) (cadr t)))
+           (ks (knots bs bs)))
+      (let-over (keep outer? (cadr t)) (if (%null? ks) (let-over bs (caddr t)) (tied-late ks bs (caddr t)))))
     t))
 (define (knots bs all) (-> (rbinds rbinds) names)
   (cond

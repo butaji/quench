@@ -88,9 +88,11 @@
               (joined (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order"))))
                 "\" \"")
               "\") ")
-            (app (if (pair? world) whole (under-prelude whole)) (list ")")))))
+            (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude whole)) (list ")")))))
       0
       (fail (%symcat "cannot write " in)))))
+(define (own-under? program) (-> (data) truth)
+  (if (head-is? program (quote let)) (head-is? (kid program 1) (quote %qx-text)) #f))
 (define (under-prelude whole) (-> ((seq str)) (seq str))
   (let ((src (fn (n) (read-text (in-root (cat (list "qc/kernel/" n ".qc")))))))
     (app (list "(let (" (src "layout") (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")

@@ -3,7 +3,7 @@
 GOAL: Build Quench from fractal, typed blocks that can be fully trusted. Facts travel with values: never lost, never guarded, never checked twice.
 
 ## Terms
-- QC (QuenchCode): typed, pure, functional Lisp dialect. The language everything is defined in.
+- QC (QuenchCode): statically typed, pure, functional Lisp dialect. The language everything is defined in.
 - QX = P3: optimizes SYSTEM programs. Runs the Futamura blocks (meta-optimizers, meta-specializers), produces fusions, supersets, kernels, stencils. Builds the Quench binary and controls everything in it.
 - Quench = P1-P2: optimizes USER programs at runtime.
 - QS: memory management. Responsible for its full cycle and efficiency.
