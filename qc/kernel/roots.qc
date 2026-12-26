@@ -1419,10 +1419,13 @@
 ;; first one.
 (define (unit-judged cx fs state harm x) (-> (PCx (seq Term) int sym sym) (seq Term))
   (let* ((all (block-from (map (fn (f) (%load (simplified cx f state) 0)) fs)))
-         (z (spare! all))
          (names (unit-named all))
          (ks (range 0 (%len all)))
-         (calm (calm-fns (map (fn (k) (roots-fn-of all k)) ks)))
+         (calm (calm-start (quote ())))
+         (z
+           (begin
+             (group-reads! names (arr (%len all) -1) (map (fn (k) (%cons k (roots-fn-of all k))) ks))
+             (group-calm! calm (map (fn (k) (roots-fn-of all k)) ks))))
          (told (concat-map (fn (f) (told-late (all-kids f))) fs))
          (noted (concat-map (fn (f) (notes-judged cx (all-kids f) state calm harm x)) fs))
          (ways (concat-map (fn (k) (ways-agree names all (roots-fn-of all k))) ks)))

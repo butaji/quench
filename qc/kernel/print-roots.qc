@@ -118,9 +118,6 @@
 (data (Unit bare) (InUnit (words (block (rest Fn)))))
 (define (unit-named fs) (-> (Unit) (Tab (or int sym) int))
   (let ((t (tab-new (%len fs)))) (begin (each-int (fn (k) (tab-set t (%load (%load fs k) F-NAME) k)) 0 (%len fs)) t)))
-(define (spare! fs) (-> (Unit) int)
-  (let* ((names (unit-named fs)) (reads (read-sets names (map-int (fn (k) (read-of names (%load fs k))) 0 (%len fs)))))
-    (each-int (fn (k) (if (less-handed! names (%load fs k) reads) (sweep! (%load fs k)) 0)) 0 (%len fs))))
 ;; What a function reads of what it is given, and what it only hands on, says all that others need to know of it.
 (define (read-of known f) (-> ((Tab (or int sym) int) Fn) PrintRead)
   (let* ((own (PrintOwn 0)) (passed (operands-read! known f own))) (PrintRead (%load f F-NAME) (%load own 0) passed)))
