@@ -108,6 +108,22 @@
     (cat
       (list pre (macho-dlsym-call 25 (- strs (+ p0 16))) (macho-dlsym-call 26 (- (+ strs (%byte-len s1)) (+ p0 44)))
         (macho-dlsym-call 27 (- (+ strs (+ (%byte-len s1) (%byte-len s2))) (+ p0 72))) body s1 s2 s3))))
+(define (macho-commands text-vm st-paged linkedit-vm le-vmsize linkedit-off le-fsize bind entry-off sig-off sig-size)
+  (-> (int int int int int int str int int int) str)
+  (cat
+    (list (macho-seg "__PAGEZERO" 0 4294967296 0 0 0 0) (macho-seg "__TEXT" 4294967296 text-vm 0 text-vm 5 5)
+      (macho-seg "__DATA" (+ 4294967296 text-vm) st-paged text-vm st-paged 3 3)
+      (macho-seg "__LINKEDIT" linkedit-vm le-vmsize linkedit-off le-fsize 1 1)
+      (cat
+        (list (small-u 2147483682 4) (small-u 48 4) (small-u 0 4) (small-u 0 4) (small-u linkedit-off 4)
+          (small-u (%byte-len bind) 4) (%bytes-new 24)))
+      (cat
+        (list (small-u 2 4) (small-u 24 4) (small-u linkedit-off 4) (small-u 0 4) (small-u linkedit-off 4)
+          (small-u 0 4)))
+      (cat (list (small-u 11 4) (small-u 80 4) (%bytes-new 72))) (macho-str-cmd 14 "/usr/lib/dyld")
+      (macho-dylib-cmd "/usr/lib/libSystem.B.dylib")
+      (cat (list (small-u 2147483688 4) (small-u 24 4) (pack-u64 entry-off) (pack-u64 0)))
+      (cat (list (small-u 29 4) (small-u 16 4) (small-u sig-off 4) (small-u sig-size 4))))))
 (define (macho-of s page shift) (-> (str int int) str)
   (let* ((code (code-base s))
          (codes (le-word s 16))
@@ -134,20 +150,8 @@
          (le-vmsize (target-paged le-fsize page))
          (stub (macho-main entry-off page text-vm code parts st st-paged data-vm main))
          (lcs
-           (cat
-             (list (macho-seg "__PAGEZERO" 0 4294967296 0 0 0 0) (macho-seg "__TEXT" 4294967296 text-vm 0 text-vm 5 5)
-               (macho-seg "__DATA" (+ 4294967296 text-vm) st-paged text-vm st-paged 3 3)
-               (macho-seg "__LINKEDIT" linkedit-vm le-vmsize linkedit-off le-fsize 1 1)
-               (cat
-                 (list (small-u 2147483682 4) (small-u 48 4) (small-u 0 4) (small-u 0 4) (small-u linkedit-off 4)
-                   (small-u (%byte-len bind) 4) (%bytes-new 24)))
-               (cat
-                 (list (small-u 2 4) (small-u 24 4) (small-u linkedit-off 4) (small-u 0 4) (small-u linkedit-off 4)
-                   (small-u 0 4)))
-               (cat (list (small-u 11 4) (small-u 80 4) (%bytes-new 72))) (macho-str-cmd 14 "/usr/lib/dyld")
-               (macho-dylib-cmd "/usr/lib/libSystem.B.dylib")
-               (cat (list (small-u 2147483688 4) (small-u 24 4) (pack-u64 entry-off) (pack-u64 0)))
-               (cat (list (small-u 29 4) (small-u 16 4) (small-u sig-off 4) (small-u sig-size 4))))))
+           (macho-commands text-vm st-paged linkedit-vm le-vmsize linkedit-off le-fsize bind entry-off sig-off
+             sig-size))
          (hdr
            (cat
              (list (small-u 4277009103 4) (small-u 16777228 4) (small-u 0 4) (small-u 2 4) (small-u 11 4)

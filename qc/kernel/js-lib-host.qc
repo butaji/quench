@@ -164,19 +164,17 @@
   (if (%null? exts)
     (quote ())
     (let ((f (real-file (%symcat p (to-string (%car exts)))))) (if (%null? f) (first-real p (%cdr exts)) f))))
+(define (fd-path! fd room) (-> (int sym) int)
+  (if ON-MAC
+    (if (%lt (%sys-call 92 (list fd 50 room)) 0) -1 (let ((e (%find room NUL 0))) (if (%lt e 0) 1024 e)))
+    (%sys-call SYS-READLINK (list HERE (%symcat (%symcat "/proc/self/fd/" (to-string fd)) NUL) room 1024))))
 (define (real-file p) (-> (sym) (or sym nil))
   (let* ((flags (if ON-MAC TO-READ OPEN-PATH)) (fd (%sys-call SYS-OPEN (list HERE (%symcat p NUL) flags 0))))
     (if (%lt fd 0)
       (quote ())
       (let* ((room (%bytes-new 1024))
              (inner (%sys-call SYS-OPEN (list fd (%symcat "." NUL) flags 0)))
-             (n
-               (if (%lt inner 0)
-                 (if ON-MAC
-                   (if (%lt (%sys-call 92 (list fd 50 room)) 0) -1 (let ((e (%find room NUL 0))) (if (%lt e 0) 1024 e)))
-                   (%sys-call SYS-READLINK
-                     (list HERE (%symcat (%symcat "/proc/self/fd/" (to-string fd)) NUL) room 1024)))
-                 -1)))
+             (n (if (%lt inner 0) (fd-path! fd room) -1)))
         (begin
           (host-close fd)
           (if (%lt inner 0) 0 (host-close inner))
