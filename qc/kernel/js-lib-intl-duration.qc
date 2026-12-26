@@ -58,7 +58,7 @@
 (define (df-ctor this args nt)
   (if (%null? nt)
     (throw-type (quote constructor-requires-new))
-    (df-construct (proto-from-slot nt (R-DURFP)) (arg args 0) (arg args 1))))
+    (df-construct (proto-by nt duration-format-proto) (arg args 0) (arg args 1))))
 (define (df-construct proto locales opts) (df-init proto (intl-canon-list locales) (intl-strict-options opts)))
 (define (df-init proto req opts)
   (begin

@@ -15,7 +15,8 @@
    (guest wasm-engine-fn wasm (heat) (engine-new (hot-of heat))) (given js-tree js-path)
    (run
      (fn (js-tree js-path)
-       (js-script-by js-start js-parser-fn js-tree js-path (fn () js-tree) (realm-sc (quote primary))))
+       (js-script-by js-start (run-parse (run-program js-start)) js-tree js-path (fn () js-tree)
+         (realm-sc (quote primary))))
      (js-start js-parser-fn js-regex-parse))
    (whole
      (fn (js-tree js-path)

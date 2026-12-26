@@ -146,7 +146,61 @@
 (define (ee-fexpr name params body gen async m cx) (ee-fn-core name params body gen async 0 m 0 cx (if m 1 0) 0))
 (define (ee-arrow params body expr async cx)
   (ee-fn-core (quote ()) params body 0 async 1 0 expr cx (ee-super-prop cx) (ee-super-call cx)))
+(define (wait-cx base back waits home?) (-> (int truth truth truth) int)
+  (cx-bits (cx-bits base (if back (%or (CAN-WAIT) (SEES-CALLERS)) (CAN-WAIT)) waits) (FOR-HOME) home?))
+(define (checked-body-in src goal flag waits back home?) (-> (sym Goal int truth truth truth) (seq Stmt))
+  (let ((body (whole-body src goal flag waits back home?))) (begin (early-check body goal) body)))
+(define (unaided-parsed src name as) (-> (sym sym sym) Script)
+  (reset (script-of src (Named as) (goal-flag (Named as) name) #f #t)))
 (define WAIT-LEAST 128)
+(define (later-sym w) (-> (Tree) sym)
+  (if (pair? w)
+    (if (%eq? (%car w) (quote str))
+      (let ((r (%cdr w))) (if (pair? r) (if (sym? (%car r)) (%car r) (quote none)) (quote none)))
+      (quote none))
+    (if (sym? w) w (quote none))))
+(define (later-prop-tracks? e) (-> (Tree) truth)
+  (if (if (%eq? (kid e 3) 1) (later-keep? (kid e 1)) #f)
+    #t
+    (if (later-target-tracks? (kid e 2)) #t (later-keep? (kid e 4)))))
+(define (later-target-tag? h e) (-> (sym Tree) truth)
+  (case h
+    ((str Ident) (tracked-builtin? (later-sym (kid e 1))))
+    ((Annot Noted Rest PropParam) (later-target-tracks? (kid e 1)))
+    ((DefaultPat DefaultTarget) (if (later-target-tracks? (kid e 1)) #t (later-keep? (kid e 2))))
+    ((PropPat PropTarget) (later-prop-tracks? e))
+    ((ArrPat ArrTarget ObjPat ObjTarget)
+     (if (any? later-target-tracks? (or-none (kid e 1))) #t (later-target-tracks? (kid e 2))))
+    ((VarDecl) (any? later-target-tracks? (or-none (kid e 2))))
+    ((Declarator) (if (later-target-tracks? (kid e 1)) #t (later-keep? (kid e 2))))
+    (else (later-keep? e))))
+(define (later-target-tracks? e) (-> (Tree) truth)
+  (if (pair? e) (let ((h (%car e))) (if (sym? h) (later-target-tag? h e) (any? later-target-tracks? e))) #f))
+(define (later-fn-tracks? name ps body) (-> (Tree Tree Tree) truth)
+  (if (tracked-builtin? (later-sym name))
+    #t
+    (if (any? later-target-tracks? (or-none ps)) #t (any? later-keep? (or-none body)))))
+(define (later-keep-more? h e in) (-> (sym Tree (seq Tree)) truth)
+  (case h
+    ((FuncDecl FuncExpr) (later-fn-tracks? (kid e 1) (kid e 2) (kid e 3)))
+    ((Arrow) (if (any? later-target-tracks? (or-none (kid e 1))) #t (any? later-keep? (or-none (kid e 2)))))
+    ((Class) (if (tracked-builtin? (later-sym (kid e 1))) #t (if (pair? in) (any? later-keep? (%cdr in)) #f)))
+    ((Try)
+     (if (later-keep? (kid e 1))
+       #t
+       (if (later-target-tracks? (kid e 2)) #t (if (later-keep? (kid e 3)) #t (later-keep? (kid e 4))))))
+    ((ForIn ForOf) (if (later-target-tracks? (kid e 1)) #t (if (later-keep? (kid e 2)) #t (later-keep? (kid e 3)))))
+    (else (any? later-keep? in))))
+(define (later-keep-tag? h e in) (-> (sym Tree (seq Tree)) truth)
+  (case h
+    ((str Str extent Later) #f)
+    ((Ident) (later-keep-name? (later-sym (kid e 1))))
+    ((Assign) (if (later-target-tracks? (kid e 2)) #t (later-keep? (kid e 3))))
+    ((Update) (later-target-tracks? (kid e 3)))
+    ((Declarator) (if (later-target-tracks? (kid e 1)) #t (later-keep? (kid e 2))))
+    (else (later-keep-more? h e in))))
+(define (later-keep? e) (-> (Tree) truth)
+  (if (pair? e) (let ((h (%car e))) (if (sym? h) (later-keep-tag? h e (%cdr e)) (any? later-keep? e))) #f))
 (define (waiting cx at end body name params gen async arrow method)
   (-> (int int Token (seq Stmt) (or nil Word) (seq Target) int int int int) (seq Stmt))
   (if
@@ -155,16 +209,20 @@
       #f)
     (let ((facts (cx-bits (nodes-facts body) OF-STRICT (ee-use-strict? body))))
       (if
-        (%lt 0
-          (%and (if (ee-simple? params) facts (%or facts (nodes-facts params)))
-            (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))
+        (if
+          (%lt 0
+            (%and (if (ee-simple? params) facts (%or facts (nodes-facts params)))
+              (%or OF-EVAL (%or OF-CLASS (if arrow (%or OF-ARGUMENTS OF-HOME) 0)))))
+          #t
+          (if (%and cx (FOR-HOME)) (if (any? later-target-tracks? params) #t (any? later-keep? body)) #f))
         body
         (begin
           (ee-fn-core name params body gen async arrow method 0
             (Early (strict-in? cx) 1 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (module? cx) 1 0) (quote ()))
             (if method 1 0) 0)
           (list
-            (Later (src-text (tsrc end)) (cx-bits (cx-off cx (SEES-CALLERS)) (AS-SCRIPT) (script-src? (tsrc end))) at
+            (Later (src-text (tsrc end))
+              (cx-bits (cx-off cx (%or (SEES-CALLERS) (FOR-HOME))) (AS-SCRIPT) (script-src? (tsrc end))) at
               (if (%and cx (SEES-CALLERS)) (if (%eq? (callers-in body) 1) (%or facts OF-CALLERS) facts) facts)
               (nm-names (used-in body (quote ())) (quote ())))))))
     body))

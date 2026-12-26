@@ -54,7 +54,7 @@
 (define (loc-construct this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)
   (if (%null? nt)
     (throw-type (quote constructor-requires-new))
-    (loc-build (proto-from-slot nt (R-LOCP)) (loc-raw-tag (arg args 0)) (intl-options (arg args 1)))))
+    (loc-build (proto-by nt locale-proto) (loc-raw-tag (arg args 0)) (intl-options (arg args 1)))))
 (define (loc-raw-tag v) (-> (JSValue) sym)
   (cond
     ((cls? v (quote intl-locale)) (loc-to-string v))

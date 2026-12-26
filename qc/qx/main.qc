@@ -680,7 +680,7 @@
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint) order prelude
+                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint tree-text) order prelude
                    (printed-dir! (by!)) raw))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -817,8 +817,7 @@
     (concat
       (map (fn (l) (globbed-at (split-on (joined (words-of l) "") 47 0 0 (quote ()))))
         (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "tests/data-files"))))))))
-(define (lib? f) (if (starts? "tests/node/" f) (not (line-editor? f)) #f))
-(define (line-editor? f) (if (starts? "tests/node/lib/internal/readline/" f) #t (%eq? f "tests/node/lib/readline.js")))
+(define (lib? f) (starts? "tests/node/" f))
 (define (own-there) (keep (fn (f) (< 0 (changed-at (in-root f)))) (own-files)))
 (define (archive-files name) (keep (if (%eq? name "lib") lib? (fn (f) (not (lib? f)))) (own-there)))
 (define (own-archive name) (-> (str) str)
@@ -1504,6 +1503,7 @@
           ((show) (cmd-show r))
           ((types) (cmd-types r))
           ((lint) (cmd-lint r))
+          ((renew) (language-kept! (BY-LAST)))
           (else (fail (cat (list "unknown command " c ": qx build|check|lint|run|prof|show|types")))))))))
 (define (FILES g) (files-in (%sys-read (in-root "qc/files.qc")) g))
 (define (DRIVER) (in-roots (FILES (quote driver))))
