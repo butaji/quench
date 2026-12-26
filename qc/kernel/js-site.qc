@@ -597,8 +597,7 @@
         ((Infinity NaN) (fn (ov kv) (js-get ov k)))
         (else
           (cond
-            ((%eq at 0)
-             (let ((g (laid-reader t sc (fn (v) (get c v k)) (fn (v) (get-rare c v k))))) (fn (ov kv) (g ov))))
+            ((%eq at 0) (fn (ov kv) (get c ov k)))
             ((%null? h) (apart at k))
             (else (let ((seen (get-seen h at k))) (fn (ov kv) (seen ov))))))))))
 (define (put-met? h) (-> (Tree) truth)
@@ -618,9 +617,7 @@
         ((Infinity NaN) (fn (ov kv x) (js-put ov k x strict)))
         (else
           (cond
-            ((%eq at 0)
-             (let ((p (laid-writer t sc (fn (v x) (js-put-at c v k x strict)) (fn (v x) (put-rare c v k x strict)))))
-               (fn (ov kv x) (p ov x))))
+            ((%eq at 0) (fn (ov kv x) (js-put-at c ov k x strict)))
             ((put-met? h) (let ((put (put-way h (put-ways (kids-at h 8) at k strict)))) (fn (ov kv x) (put ov x))))
             ((if (%eq? (kid h 7) (quote grown)) (not (%null? (new-hop h))) #f) (put-added h at k strict))
             ((%eq? (kid h 7) (quote grown)) (fn (ov kv x) (put-grown c ov k x strict)))

@@ -49,7 +49,7 @@
        ((Apply h es) (match h ((Name f) (calls-all es (Quiet (%cons f xs)))) (else (Loud))))
        ((Op op es) (if (quiet-op? op) (calls-all es c) (Loud)))
        (else (Loud))))))
-(define (quiet-op? h) (-> (data) truth)
+(define (quiet-op? h)
   (case h
     ((%add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %eq? %kindeq %null? %ptr? %small? %flt %fle %feq
        %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i %len %byte-len %symbyte %byte-set %get32 %get64 %put32 %put64

@@ -350,12 +350,6 @@
     (if (%eq? (%kind e) (quote sym)) (if (const-of st e) 1 0) 1)))
 (define (known-const st e) (if (const? st e) (list (cval st e)) (quote ())))
 (define (cval st e) (cond ((pair? e) (item e 1)) ((sym? e) (let ((c (const-of st e))) (if c (%car c) e))) (else e)))
-(define (folds? h)
-  (case h
-    ((%eq %lt %le %add %sub %and %mul %shr %shl %or %xor %div %rem %symbyte %symcat %symbytes %byte-len %i2f %f2i %fadd
-       %fsub %fmul %fdiv %flt %fle %feq %frem %ffloor %fpow)
-     1)
-    (else 0)))
 (define (heap-kind? k) (case k ((list nil) 1) (else 0)))
 (define (fold-op st h vs)
   (let ((a (arg vs 0)))
@@ -363,7 +357,7 @@
       ((%eq? h (quote %null?)) (if (%null? a) 1 0))
       ((%eq? h (quote %kind)) (lift-const st (%kind a)))
       ((%eq? h (quote %eq?)) (fold-eq a (arg vs 1)))
-      ((folds? h) (fold-arith st h vs))
+      ((host-folds? h) (fold-arith st h vs))
       (else (quote no-value)))))
 (define (fold-eq a b) (if (heap-kind? (%kind a)) (if (heap-kind? (%kind b)) (quote no-value) 0) (if (%eq? a b) 1 0)))
 (define (fold-arith st h vs)

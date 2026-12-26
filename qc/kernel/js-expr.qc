@@ -298,10 +298,7 @@
       (else
         (let ((at (placed-at t)) (h (read-fact t)))
           (cond
-            ((%eq at 0)
-             (let* ((c (member-site t sc k))
-                    (g (laid-reader t sc (fn (v) (js-get-at c v k)) (fn (v) (get-rare c v k)))))
-               (fn (env) (g (o env)))))
+            ((%eq at 0) (let ((c (member-site t sc k))) (fn (env) (js-get-at c (o env) k))))
             ((%null? h) (fn (env) (get-apart at (o env) k)))
             (else (let ((seen (get-seen h at k))) (fn (env) (seen (o env)))))))))))
 (define (coercible v) (if (nullish? v) (throw-type E-NULLISH-ACCESS) v))

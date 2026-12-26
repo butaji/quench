@@ -243,7 +243,7 @@
           (quote "")))
       (let ((b (%blank 4096))
             (n (%syscall SYS-READLINK HERE (os-text (quote "/proc/self/exe\x00")) (os-text b) 4095 0)))
-        (if (%lt n 1) (quote "/proc/self/exe") (%slice b 0 n))))))
+        (if (if (%lt n 8) 1 (%eq? (%slice b 0 7) (quote "/memfd:"))) (quote "/proc/self/exe") (%slice b 0 n))))))
 (os-cwd
   (fn ()
     (let ((b (%blank 4096)))
@@ -348,7 +348,6 @@
 ;; as the system starts it, on a stack of its own
 ;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then
 ;; the loader goes on in kq_c_back, and any library opens by dlopen.
-(C-FROM 4095)
 (C-ROOM 16777216)
 (C-TOP 8388608)
 (C-DYNAMIC 256)
@@ -1441,7 +1440,7 @@
     (let ((t (gc-at S-MOVED)) (at (gc-st S-MOVED)))
       (if (%eq at 0)
         a
-        (if (%ptr? (heap-word t))
+        (if (%ptr? (%peek t))
           (if (%lt a (gc-st S-BITS)) (os-first-place a (%add at 8) (%shr (gc-size (%word at)) 4)) a)
           (let ((was (%add (gc-st S-MARKS) PACK-WAS))
                 (i (os-old-place a (%add (gc-st S-MARKS) PACK-HASHED) 0 (%word (%sub was 8)))))
@@ -1597,7 +1596,7 @@
           (i (gc-set-at S-ASKED up)))
       (if (%eq (seg-of s SEG-WAITS) 1)
         (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (empty (gc-set S-GIVEN 0)))
-          (if (%ptr? to) (to (seg-held s)) 0))
+          (if (%ptr? to) (to (%peek (%add s SEG-HELD))) 0))
         (let ((n (seg-to s SEG-NEXT (gc-st S-SEG-FREE)))
               (m (gc-set S-SEG-FREE s))
               (p (gc-set S-SPENT (gc-larger 0 (%sub (gc-st S-SPENT) SEG-TOUCH)))))
@@ -1677,11 +1676,7 @@
               (os-die (quote "cannot map a stack segment")))))))))
 (seg-hook (fn () (%peek (gc-at S-OVERFLOW))))
 (seg-given (fn () (%peek (gc-at S-GIVEN))))
-(seg-held (fn (s) (%peek (%add s SEG-HELD))))
-(seg-types
-  (quote ((sig seg-hook (-> () (or float (-> (nil) _))))
-          (sig seg-given (-> () (or float (-> (_) _))))
-          (sig seg-held (-> (int) HeapWord)))))
+(seg-types (quote ((sig seg-hook (-> () (or float (-> (nil) _)))) (sig seg-given (-> () (or float (-> (_) _)))))))
 (os-map
   (fn (at n how)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
@@ -1771,7 +1766,7 @@
     (if (%eq m 0)
       0
       (if (%lt (seg-of m (%shl TRY-SP 3)) (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)))
-        (let ((_ (%move s (%add m (%shl TRY-OLD 3)) 8)) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up)))
+        (let ((_ (%poke s (%peek (%add m (%shl TRY-OLD 3))))) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up)))
           (seg-try-in s up))
         m))))
 ;; What only the calls that overflowed held is garbage now: a full collection is due, and the next room asked for runs
@@ -1818,8 +1813,7 @@
 (os-rest-in (fn () (%peek (gc-at S-REST))))
 (os-header (fn () (%peek (gc-at S-HEADER))))
 (os-kept-types
-  (quote ((sig os.sys-args (-> () (seq sym)))
-          (sig os-rest-in (-> () (or nil (block int int int int))))
+  (quote ((sig os-rest-in (-> () (or nil (block int int int int))))
           (sig os-header (-> () sym))
           (sig os-text-at (-> (int) sym))
           (sig os-table (-> () (or nil (block (rest (or (lits 0) sym (pair sym (seq sym))))))))
@@ -1852,7 +1846,7 @@
                   (d (%poke (%add at 16) (os-literal (%cdr x)))))
               (%block-at K-PAIR at))
             (if (%eq kind K-INT64)
-              (let ((at (os-set-down x)) (_ (%move (%add at 8) (%add (%addr x) 8) 8))) (%block-at K-INT64 at))
+              (let ((at (os-set-down x)) (_ (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (%block-at K-INT64 at))
               (os-die (quote "a literal is no data"))))))
       x)))
 ;; The program's own text, whose place stands before a copy of it that the program shares.
@@ -1896,7 +1890,7 @@
   (fn (xs code)
     (if (%null? xs)
       0
-      (let ((r (%car xs)) (_ (%move (%add code (%car r)) (%sub (%cdr r) 2) 8))) (os-words-in (%cdr xs) code)))))
+      (let ((r (%car xs)) (_ (%poke (%add code (%car r)) (%peek (%sub (%cdr r) 2))))) (os-words-in (%cdr xs) code)))))
 (os-map-file
   (fn (at n how flags fd from)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from)))

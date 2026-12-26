@@ -299,7 +299,7 @@
       (over (fn (d out) (match d ((FnAt _ ps _) (if (%eq (len-from ps 0) (wide-of (args-of t))) (%cons d out) out))))
         acc (fn-of w f)))
     (quote ()) (callee-of t)))
-(define (only-reads? h) (-> (data) truth)
+(define (only-reads? h)
   (case h
     ((%load %at %slot %len %kind %kindeq %null? %ptr? %small? %eq? %symbyte %byte-len %byte-set %get32 %get64 %put32
        %put64 %slice %symcat %copy)

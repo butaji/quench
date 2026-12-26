@@ -340,7 +340,7 @@
     ((Fun _ _) (closure cx e))
     ((Let bs body) (if (branching? e) (merged cx e (join-kind cx e)) (begin (lets cx bs body) (value cx body))))
     ((If _ _ _) (merged cx e (join-kind cx e)))
-    ((Do es) (call-printed cx (Name (quote begin)) es))
+    ((Do _) (fail (quote not-after-rename)))
     ((Apply f es)
      (if (rare-mark? f) (begin (emit! cx (quote (rare))) (value cx (nth-expr es 0))) (call-printed cx f es)))
     ((Op o es)

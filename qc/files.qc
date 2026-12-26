@@ -34,9 +34,9 @@
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/fail.qc qc/kernel/words.qc)
- (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc
-   qc/kernel/slots.qc qc/kernel/unexit.qc qc/kernel/unexit-inner.qc qc/kernel/fixed.qc qc/kernel/handed.qc
-   qc/kernel/ahead.qc qc/kernel/one-pair.qc qc/kernel/lent.qc qc/kernel/unread.qc qc/kernel/stale.qc
+ (specialization core qc/kernel/with-number.qc qc/kernel/host.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc
+   qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unexit.qc qc/kernel/unexit-inner.qc qc/kernel/fixed.qc
+   qc/kernel/handed.qc qc/kernel/ahead.qc qc/kernel/one-pair.qc qc/kernel/lent.qc qc/kernel/unread.qc qc/kernel/stale.qc
    qc/kernel/unasked.qc qc/kernel/steady.qc qc/kernel/quiet-rounds.qc qc/kernel/asked-once.qc qc/kernel/gates.qc
    qc/kernel/rare-ways.qc qc/kernel/wholes.qc qc/kernel/opened.qc qc/kernel/set-in.qc qc/kernel/tied.qc
    qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc qc/kernel/quoted.qc qc/kernel/told.qc
@@ -48,6 +48,10 @@
  (mix specialization qc/kernel/lib/sort.qc qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc
    qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc
    qc/kernel/lasting.qc qc/kernel/mix.qc qc/kernel/staged.qc)
+ (run mix qc/kernel/tab.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc qc/kernel/run-said.qc
+   qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc qc/kernel/run-ways.qc
+   qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc qc/kernel/run-ops.qc
+   qc/kernel/run-rounds.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
  (rules core qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/ops.qc qc/kernel/slow.qc qc/kernel/safe.qc)
  (agree mix qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc
    qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-late.qc qc/kernel/agree-out.qc
@@ -78,11 +82,12 @@
    qc/kernel/js-home-scope.qc qc/kernel/js-lean.qc)
  (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
- (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
- (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
+ (alone qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/alone.qc)
+ (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
+ (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
    qc/kernel/cut-main.qc)
- (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
-   qc/kernel/seen.qc qc/kernel/seen-main.qc)
+ (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/elf.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/seen.qc
+   qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
    qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
    qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc

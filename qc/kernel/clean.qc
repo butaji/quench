@@ -692,7 +692,7 @@
     (kinds-named (fold (fn (b k) (if (%eq (%and m (%car b)) 0) k (%or k (%cdr b)))) 0 CHECKED-BITS))))
 (define OP-KINDS (fold (fn (r t) (nm-put t (%car r) (made-kind r))) (quote ()) OPS))
 (define KIND-MASK-ALL (fold (fn (b m) (%or m (%car b))) 0 CHECKED-BITS))
-(define (kind-row? r) (-> (data) truth)
+(define (kind-row? r)
   (if (pair? r) (if (sym? (%car r)) (if (pair? (%cdr r)) (if (int? (cadr r)) (%null? (%cdr (%cdr r))) #f) #f) #f) #f))
 (define (runtime-kinds rows) (kinds-held (hm-new (if (%null? rows) 1 1024)) (map kinds-told rows)))
 (define (kinds-told r)

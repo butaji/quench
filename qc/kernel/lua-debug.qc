@@ -329,7 +329,7 @@
       (one-at 'setmetatable dbg-setmetatable) (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue)
       (one 'upvalueid dbg-upvalueid) (row-at 'upvaluejoin dbg-upvaluejoin) (one-at 'setuservalue dbg-setuservalue)
       (row 'getuservalue dbg-getuservalue) (one 'getregistry dbg-getregistry))))
-(define (dbg-cap f i) (if (%lt i (c-ncaps f)) (heap-word (%add (%addr f) (%mul 8 (%add CLO-CAPS i)))) (quote ())))
+(define (dbg-cap f i) (if (%lt i (c-ncaps f)) (%peek (%add (%addr f) (%mul 8 (%add CLO-CAPS i)))) (quote ())))
 (define (fn-reg! made info env) (-> (Value FnInfo (or nil Frame)) Value)
   (let ((f (%load (box made) 0))) (begin (tset (%load (prog) S-FNS) f (%cons LUA-INFO (%cons info env))) f)))
 (define (fn-entry f) (raw-get (%load (prog) S-FNS) f))

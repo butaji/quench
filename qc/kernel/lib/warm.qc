@@ -490,12 +490,14 @@
       (begin
         (area-is top 0 (if name p 0))
         (area-is at 0 (%and h HDR-LOW-MASK))
-        (%move (%add at 8) (%add p 8) (%sub end (%add at 8)))
+        (words-down (%add p 8) (%add at 8) end)
         (area-is a A-TOP end)
         (area-is a A-SEEN (%add (area-at a A-SEEN) 1))
         (area-is row 8 (%or (%shl (area-at a A-GEN) 28) (%sub at a)))
         (rows-by-need a)
         at))))
+(define (words-down from to end) (-> (int int int) int)
+  (if (%lt to end) (begin (%poke to (%peek from)) (words-down (%add from 8) (%add to 8) end)) 0))
 (define (worker-heard w) (-> (Worker) truth)
   (changes w)
   (cond
