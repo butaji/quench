@@ -49,7 +49,7 @@
   (changes g)
   (begin (%store g G-RUNS (%cons (Run (here-at g) loc) (%load g G-RUNS))) 0))
 ;; A block that only jumps on passes the wishes of where it jumps to.
-(define (hint-way! e on?) (-> (PrintEdge truth) int)
+(define (hint-way! e depth) (-> (PrintEdge int) int)
   (let ((to (edge-to e)))
     (if (pair? (%load to B-ENTRY))
       (each
@@ -58,7 +58,7 @@
             (hint! (if (%lt n 0) v (arg-at (edge-args e) n)) (%load h 1))))
         (%load to B-ENTRY))
       (begin
-        (if on? (each (fn (e2) (hint-way! e2 #f)) (%load to B-SUCC)) 0)
+        (if (%lt 0 depth) (each (fn (e2) (hint-way! e2 (%sub depth 1))) (%load to B-SUCC)) 0)
         (hint-params! (%load to B-PARAMS) (edge-args e))))))
 (define (hint-params! ps xs) (-> ((seq Ins) (seq Ins)) int)
   (if (if (pair? ps) (pair? xs) #f)
@@ -85,7 +85,7 @@
           (let ((n (%load v I-NEXT)))
             (if (if (pair? n) (%le (%car n) (%add len d)) #f) 0 (%store v I-NEXT (list1 (%add len d)))))))
       (homes-next! g b (list1 (%add len PRINT-FAR)))
-      (each (fn (e) (hint-way! e #t)) (%load b B-SUCC))
+      (each (fn (e) (hint-way! e 4)) (%load b B-SUCC))
       (uses-listed! g body len)
       (run-from! g 0)
       (entered-here! g)
@@ -446,7 +446,8 @@
   (if (%lt i (%len rs))
     (let ((r (%load rs i)))
       (if (%lt (%load r 0) to)
-        (relocs-in rs (%add i 1) to by (%cons (Reloc (%add (%load r 0) by) (%load r 1) (%load r 2) (%load r 3) (%load r 4)) got))
+        (relocs-in rs (%add i 1) to by
+          (%cons (Reloc (%add (%load r 0) by) (%load r 1) (%load r 2) (%load r 3) (%load r 4)) got))
         got))
     got))
 (define (run-added at loc got) (-> (int int (seq Run)) (seq Run))

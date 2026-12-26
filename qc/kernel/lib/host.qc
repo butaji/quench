@@ -1,5 +1,5 @@
 (data OsNo (OsNo (x64 int) (arm int) (mac int)))
-(define (os-call no args) (-> (OsNo (seq data)) int)
+(define (os-call no args) (-> (OsNo (seq Term)) int)
   (match no ((OsNo x64 arm mac) (%sys-call (if (%eq MACHINE MAC) mac (if (%eq MACHINE ARM) arm x64)) args))))
 (define OS-CLOSE (OsNo 3 57 6))
 (define (c-text s) (-> (sym) sym) (%symbytes (list s 0)))

@@ -240,7 +240,7 @@
            (i (match v ((Un x _ _ _ _) (hole-named (told-names us) x 0)) (else NO-HOLE)))
            (now (if (pair? e) (if (%eq (%cdr e) i) i NO-HOLE) i)))
       (if (if (pair? e) (%eq (%cdr e) now) #f) 0 (begin (tab-set t q now) (changed! r))))))
-(define (spec-done! r c s us z) (-> (Run Cx Spec (seq RVal) (pair data RVal)) Spec)
+(define (spec-done! r c s us z) (-> (Run Cx Spec (seq RVal) (pair Term RVal)) Spec)
   (changes r s)
   (let ((key (%load s 1)) (v (%cdr z)))
     (begin

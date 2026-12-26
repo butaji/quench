@@ -22,8 +22,7 @@
 (define (with-default m) (-> (JSObject) JSObject)
   (let ((o (object-from m)))
     (begin (each (fn (k) (def-data o k (js-get m k) 7)) (own-keys m)) (def-data o "default" m 7) o)))
-(define (coded-error r code text) (-> (Realm sym sym) JSObject)
-  (let ((e (make-error (%load r (R-ERRP)) text))) (begin (def-data e "code" code 7) e)))
+(define (coded-error r code text) (-> (Realm sym sym) JSObject) (error-coded (make-error (%load r (R-ERRP)) text) code))
 (define (fs-made r) (-> (Realm) JSObject)
   (def-builtins-in r (plain-object-in r)
     (list
@@ -48,7 +47,7 @@
               (make-error (%load r (R-TYPEERRP))
                 (%symcat "The \"path\" argument must be of type string or an instance of Buffer or URL. Received "
                   (received v)))))
-        (begin (def-data e "code" "ERR_INVALID_ARG_TYPE" 7) (js-throw e))))))
+        (js-throw (error-coded e "ERR_INVALID_ARG_TYPE"))))))
 (define (received v) (-> (JSValue) sym)
   (cond
     ((nullish? v) (to-string v))

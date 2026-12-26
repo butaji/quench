@@ -13,7 +13,9 @@
       ((Does h es at) (let ((vs (ev-each r cx env es))) (if (%eq? vs #f) (Gone) (does r cx h vs at))))
       ((Calls f es at)
        (let ((v (ev r cx env f #f)))
-         (if (gone? v) v (let ((vs (ev-each r cx env es))) (if (%eq? vs #f) (Gone) (calls-from r cx v vs last at)))))))))
+         (if (gone? v)
+           v
+           (let ((vs (ev-each r cx env es))) (if (%eq? vs #f) (Gone) (calls-from r cx v vs last at)))))))))
 (define (calls-from r cx v vs last at) (-> (Run Cx RVal (seq RVal) truth sym) RVal)
   (changes r cx)
   (let ((path (%load cx CX-PATH)))
@@ -301,7 +303,7 @@
                    (d (emit! r cx (list (quote %cdr) (lift-now r cx j)) (list1 RK-LIST))))
               (%cons a (args-back r cx (%cdr xs) (%cdr same) (%cdr fs) d n)))))))
     (quote ())))
-(define (arm-term1 r a value?) (-> (Run Arm truth) data)
+(define (arm-term1 r a value?) (-> (Run Arm truth) Term)
   (changes r)
   (match a
     ((Arm c v)
@@ -320,10 +322,10 @@
       ((not (arm-live? a)) (if (arm-live? b) (only-way r cx b code) (gone! r cx (code #t))))
       ((arm-live? b) (met-ways r cx cv a b code))
       (else (only-way r cx a code)))))
-(define (keeps-way r cx v code) (-> (Run Cx RVal (-> (truth) data)) RVal)
+(define (keeps-way r cx v code) (-> (Run Cx RVal (-> (truth) Term)) RVal)
   (changes r cx)
   (let ((e (code #f))) (begin (if (pure-term? e) 0 (begin (emit! r cx e (list1 RK-ALL)) 0)) v)))
-(define (only-way r cx a code) (-> (Run Cx Arm (-> (truth) data)) RVal)
+(define (only-way r cx a code) (-> (Run Cx Arm (-> (truth) Term)) RVal)
   (changes r cx)
   (match a
     ((Arm c one)
@@ -335,7 +337,7 @@
            (keeps-way r cx one code)
            (let ((v (emit-telling! r cx (code #t) f (Quiet) (Quiet))))
              (begin (renamed! cx one v) (settled-case r cx (known-now r cx v))))))))))
-(define (met-ways r cx cv a b code) (-> (Run Cx RVal Arm Arm (-> (truth) data)) RVal)
+(define (met-ways r cx cv a b code) (-> (Run Cx RVal Arm Arm (-> (truth) Term)) RVal)
   (changes r cx)
   (match a
     ((Arm ca va)

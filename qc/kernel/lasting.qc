@@ -72,7 +72,7 @@
     ((dif) (list (quote dif) (lg-term fx g (cadr t)) (lg-term fx g (caddr t)) (lg-term fx g (cadddr t))))
     ((sif) (list (quote sif) (lg-term fx g (cadr t)) (lg-term fx g (caddr t)) (lg-term fx g (cadddr t))))
     ((reset code made left) (list (%car t) (lg-term fx g (cadr t))))
-    ((shift) (list (quote shift) (lg-id fx g (cadr t)) (lg-term fx g (caddr t))))
+    ((shift) (shift-of (lg-id fx g (cadr t)) (lg-term fx g (caddr t))))
     ((dop sop) (list (%car t) (cadr t) (lg-terms fx g (caddr t))))
     ((alloc) (list (quote alloc) (cadr t) (lg-terms fx g (caddr t))))
     ((dcall) (list (quote dcall) (lg-term fx g (cadr t)) (lg-terms fx g (caddr t))))

@@ -1,8 +1,8 @@
 (define (logged! w)
   (let* ((l (gc-st S-LOG)) (p (%poke l (%addr w))) (m (%write 1 (%add (%addr w) HDR-MARK-BYTE) 0)))
     (gc-set-at S-LOG (%add l 8))))
-(define (total xs n) (-> (_ int) int) (if (%eq? (%kind xs) (quote list)) (total (%cdr xs) (%add n (num (%car xs)))) n))
-(define (num x) (-> (_) int) (if (%eq? (%kind x) (quote int)) x 0))
+(define (total xs n) (if (%eq? (%kind xs) (quote list)) (total (%cdr xs) (%add n (num (%car xs)))) n))
+(define (num x) (if (%eq? (%kind x) (quote int)) x 0))
 (define (weak-of k)
   (let ((w (%alloc 5)))
     (begin
@@ -32,12 +32,12 @@
             (begin
               (churn 1200)
               (let ((first (total (%load old 0) 0))
-                    (held (%eq? (%peek (%add (%addr w) 32)) k))
-                    (value (total (%peek (%add (%addr w) 40)) 0)))
+                    (held (%eq? (heap-word (%add (%addr w) 32)) k))
+                    (value (total (heap-word (%add (%addr w) 40)) 0)))
                 (begin
                   (young! old w)
                   (churn 1200)
                   (list (%lt (%addr old) lo) (%lt 1 (%sub (gc-st S-GCS) s0)) first held value (total (%load old 0) 0)
-                    (total (%load old 70000) 0) (%eq? (%peek (%add (%addr w) 16)) key) (total kept 0)
+                    (total (%load old 70000) 0) (%eq? (heap-word (%add (%addr w) 16)) key) (total kept 0)
                     (%lt (gc-st S-LIVE) 4000000)))))))))))
 (main)

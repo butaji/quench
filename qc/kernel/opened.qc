@@ -21,14 +21,12 @@
     ((%eq? (%car t) (quote quote)) t)
     ((if-term? t)
      (kept-let t
-       (list (quote if) (ow-in st ds m (cadr t)) (ow-in st ds (kp-when st m (cadr t) 1) (caddr t))
+       (test-of (ow-in st ds m (cadr t)) (ow-in st ds (kp-when st m (cadr t) 1) (caddr t))
          (ow-in st ds (kp-when st m (cadr t) 0) (cadddr t)))))
     ((pair? (lone-let t))
      (let ((l (lone-let t)))
        (if (pair? l)
-         (kept-let t
-           (list (quote let) (list (list (kp-name l) (ow-in st ds m (kp-value l))))
-             (ow-in st ds (kp-with st m l) (kp-body l))))
+         (kept-let t (bound-in (kp-name l) (ow-in st ds m (kp-value l)) (ow-in st ds (kp-with st m l) (kp-body l))))
          t)))
     (else (ow-call st ds m (map-term (fn (x) x) (fn (x) (ow-in st ds m x)) t)))))
 (define (ow-call st ds m t)

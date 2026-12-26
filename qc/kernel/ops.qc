@@ -121,8 +121,7 @@
           (%exit 1 (int) never acts none os))))
 (define LIFTS (quote ((%lift 1 () same total none) (%runs 1 () same total none))))
 (define (plain-slot h) (case h ((%slot) (quote %load)) ((%slot!) (quote %store)) (else h)))
-(define (ops-where ok? rows) (-> ((-> (data) truth) data) (seq sym))
-  (map (fn (r) (name-or-none (kid r 0))) (keep ok? (all-kids rows))))
+(define (ops-where ok? rows) (map (fn (r) (name-or-none (kid r 0))) (keep ok? (all-kids rows))))
 (define (ops-making rows) (ops-where (fn (r) (not (%eq? (kid r 5) (quote none)))) rows))
 (define (ops-that rows act) (ops-where (fn (r) (%eq? (kid r 4) act)) rows))
 (define (total-on rows kind)
@@ -130,7 +129,7 @@
 (define (ops-giving rows kinds) (ops-where (fn (r) (mem? (kid r 3) kinds)) rows))
 (define (op-tree rows) (fold (fn (r m) (nm-put m (name-or-none (kid r 0)) r)) (quote ()) rows))
 (define OP-ROWS (op-tree (all-kids OPS)))
-(define (op-row h) (-> (_) data) (nm-get OP-ROWS h (quote ())))
+(define (op-row h) (nm-get OP-ROWS h (quote ())))
 (define (op-acts h) (kid (op-row h) 4))
 (define TOTAL-INT-PAIRS
   (nm-set-of (ops-where (fn (r) (and (%eq? (kid r 4) (quote total)) (same-data? (kid r 2) (quote (int int))))) OPS)))

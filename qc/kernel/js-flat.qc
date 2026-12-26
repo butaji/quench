@@ -1,6 +1,6 @@
 (define (word-or-empty t i) (-> (Tree int) sym) (let ((w (word-said (kid t i)))) (if (%eq? w (quote none)) "" w)))
 (define (surely-text? t) (-> (Tree) bool)
-  (if (sure-str? t (Sure (quote ()) (quote ()) (quote ()) #f (quote ()) (quote ()) #f)) #t #f))
+  (if (sure-str? t (Sure (quote ()) (quote ()) (quote ()) #f #f (quote ()))) #t #f))
 (data FlatGiven (FlatGiven (name sym given-name) (value Tree given-value)))
 (define OBJECT (quote (This)))
 (define NOTHING (quote (Null)))

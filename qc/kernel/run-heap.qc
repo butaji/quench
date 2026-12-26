@@ -1,4 +1,4 @@
-(define (quoted-of v) (-> (RVal) (or nil (pair data nil)))
+(define (quoted-of v) (-> (RVal) (or nil (pair Term nil)))
   (match v
     ((Atom d) (if (flt? d) (quote ()) (list d)))
     ((Pr a d _ _)
@@ -27,7 +27,7 @@
       0
       (begin (mark1! (%load r RN-UNDER) (%load o 0)) (%store r RN-LIVE (%cons o (%load r RN-LIVE)))))
     (%load o 1)))
-(define (lift-now r cx v) (-> (Run Cx RVal) data)
+(define (lift-now r cx v) (-> (Run Cx RVal) Term)
   (changes r cx)
   (match v
     ((Atom d) (literal r d))
@@ -41,7 +41,7 @@
        (if (pair? q) (list (quote quote) (%car q)) (if (whole-now? v) (list-row! r cx v own) (list-here! r cx v own)))))
     ((Fun _ _ _ _ _) (if (whole-now? v) (fn-shared! r cx v) (fn-here! r cx v)))
     (else (quote (quote ())))))
-(define (list-row! r cx v own) (-> (Run Cx RVal Own) data)
+(define (list-row! r cx v own) (-> (Run Cx RVal Own) Term)
   (changes r cx own)
   (match v
     ((Pr a d _ _)
@@ -51,7 +51,7 @@
          (let* ((x (%symcat "l%u%" (%sys-show (tick! r)))) (ta (lift-now r cx a)) (td (lift-now r cx d)))
            (begin (tab-set (%load r RN-CONSTS) k (list x)) (end-row! r x (list (quote %cons) ta td)) x)))))
     (else (quote (quote ())))))
-(define (list-here! r cx v own) (-> (Run Cx RVal Own) data)
+(define (list-here! r cx v own) (-> (Run Cx RVal Own) Term)
   (changes r cx own)
   (match v
     ((Pr a d _ _)
@@ -61,7 +61,7 @@
          (let* ((ta (lift-now r cx a)) (td (lift-now r cx d)))
            (let ((x (un-name (emit! r cx (list (quote %cons) ta td) (fact-of r cx v))))) (begin (%store own 0 x) x))))))
     (else (quote (quote ())))))
-(define (lift-int r cx v) (-> (Run Cx RVal) data)
+(define (lift-int r cx v) (-> (Run Cx RVal) Term)
   (changes r cx)
   (match v
     ((Un x f _ _ _) (if (if (only-int? f) #f (only-int? (fact-of r cx v))) (list (quote %said-int) x) x))
@@ -87,8 +87,8 @@
   (changes r)
   (let* ((t (%load r RN-GIVES)) (was (fact-at t k)) (now (fact-join-now was f)))
     (if (same-fact? was now) 0 (begin (tab-set t k now) (changed! r)))))
-(define (idle-fn n) (-> (int) data) (list (quote fn) (map (fn (i) (%symcat "x" (%sys-show i))) (range 0 n)) 0))
-(define (fn-shared! r cx v) (-> (Run Cx RVal) data)
+(define (idle-fn n) (-> (int) Term) (list (quote fn) (map (fn (i) (%symcat "x" (%sys-show i))) (range 0 n)) 0))
+(define (fn-shared! r cx v) (-> (Run Cx RVal) Term)
   (changes r cx)
   (let ((one (%symcat "one." (fn-key r v))))
     (if (marked1? (%load r RN-WIDE) one)
@@ -102,7 +102,7 @@
                 (end-row! r x (list (quote %cons) (fn-named! r cx v) (quote (quote ()))))
                 x)))))
       (fn-named! r cx v))))
-(define (fn-named! r cx v) (-> (Run Cx RVal) data)
+(define (fn-named! r cx v) (-> (Run Cx RVal) Term)
   (changes r cx)
   (match v
     ((Fun l env _ _ _)
@@ -124,7 +124,7 @@
   (if (pair? fs)
     (%cons (Un (%symcat "arg" (%sys-show i)) (%car fs) (Quiet) (Quiet) -1) (hole-args r cx (%cdr fs) (%add i 1)))
     (quote ())))
-(define (fn-here! r cx v) (-> (Run Cx RVal) data)
+(define (fn-here! r cx v) (-> (Run Cx RVal) Term)
   (changes r cx v)
   (match v
     ((Fun l env _ _ own)
@@ -159,7 +159,7 @@
     (quote ())))
 (define (un-name v) (-> (RVal) sym) (match v ((Un x _ _ _ _) x) (else "")))
 (define (gone? v) (-> (RVal) truth) (match v ((Gone) #t) (else #f)))
-(define (within r c work) (-> (Run Cx (-> () RVal)) (pair data RVal))
+(define (within r c work) (-> (Run Cx (-> () RVal)) (pair Term RVal))
   (changes r c)
   (let ((v (work)))
     (if (gone? v)
@@ -239,8 +239,8 @@
     (let ((e (tab-get (%load r RN-TOPS) (quote S-SHAPES))))
       (if (pair? e) (match (%cdr e) ((Atom n) (if (int? n) (%eq i (%shl n 3)) #f)) (else #f)) #f))
     #f))
-(define (state-at i) (-> (int) data) (list (quote %add) (list (quote %state)) (%shl i 3)))
-(define (reads-field r o i) (-> (Run Obj int) data)
+(define (state-at i) (-> (int) Term) (list (quote %add) (list (quote %state)) (%shl i 3)))
+(define (reads-field r o i) (-> (Run Obj int) Term)
   (changes r)
   (if (%eq? (%load o 0) STATE-KEY) (list (quote %word) (state-at i)) (list (quote %load) (live! r o) i)))
 (define (puts-field r o i t)
@@ -325,7 +325,7 @@
     #f))
 (define (put-unseen? r cx o at v) (-> (Run Cx Obj sym RVal) truth)
   (if (if (here-once? cx o) (whole-now? v) #f) (if (unheld? r o) #t (not (watched? r (%load o 0) at))) #f))
-(define (put-known! r cx o i v code) (-> (Run Cx Obj int RVal (-> () data)) RVal)
+(define (put-known! r cx o i v code) (-> (Run Cx Obj int RVal (-> () Term)) RVal)
   (changes r cx o)
   (let* ((k (%load o 0)) (ws (%load o 2)) (at (idx i)))
     (begin
@@ -439,7 +439,10 @@
       (else (fits-now? (%cdr e) (int-of i))))))
 (define (store-some! r cx u i v) (-> (Run Cx RVal sym RVal) int)
   (changes r cx)
-  (let* ((f (fact-of r cx u)) (g (fact-of r cx v)) (ts (keep (fn (k) (if (block-token? k) (can-hold? r k i) #f)) (%cdr f))) (made (not-of-byte ts 115)))
+  (let* ((f (fact-of r cx u))
+         (g (fact-of r cx v))
+         (ts (keep (fn (k) (if (block-token? k) (can-hold? r k i) #f)) (%cdr f)))
+         (made (not-of-byte ts 115)))
     (begin
       (each (fn (k) (grow! r k i g)) ts)
       (each (fn (k) (late! r k i)) made)

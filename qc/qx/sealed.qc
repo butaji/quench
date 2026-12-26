@@ -8,19 +8,19 @@
 (data SealBreach (SealBreach (file str) (ctor sym) (opens bool) (of Sealed)))
 (define (sealed-sources) (-> () (seq str))
   (keep (fn (f) (if (has-text? "/check/" f) #f (not (has-text? "-tests/" f)))) (qc-files "qc")))
-(define (sealed-type f d) (-> (str data) (seq Sealed))
+(define (sealed-type f d)
   (if (head-is? d (quote data))
     (let ((t (name-or-none (data-name d))))
       (keep (fn (r) (match r ((Sealed type home _ _) (if (%eq? type t) (%eq? home f) #f)))) (SEALED)))
     (quote ())))
-(define (sealed-rows f forms) (-> (str data) (seq Seal))
+(define (sealed-rows f forms)
   (concat-map
     (fn (d)
       (concat-map (fn (of) (map (fn (c) (Seal (name-or-none (kid c 0)) of)) (keep pair? (all-kids (kids-from d 2)))))
         (sealed-type f d)))
     (all-kids forms)))
-(define (type-head? h) (-> (data) truth) (case h ((quote data -> sig type takes gives) #t) (else #f)))
-(define (sealed-breaches f x seals) (-> (str data (seq Seal)) (seq SealBreach))
+(define (type-head? h) (case h ((quote data -> sig type takes gives) #t) (else #f)))
+(define (sealed-breaches f x seals)
   (let ((each-in (fn (xs) (concat-map (fn (k) (sealed-breaches f k seals)) (all-kids xs)))))
     (cond
       ((not (pair? x)) (quote ()))
@@ -33,7 +33,7 @@
        (app (sealed-breach-at f (kid x 1) #t seals) (each-in (kids-from x 2))))
       ((sym? (%car x)) (app (sealed-breach-at f (%car x) #f seals) (each-in (%cdr x))))
       (else (each-in x)))))
-(define (sealed-breach-at f h opens seals) (-> (str data bool (seq Seal)) (seq SealBreach))
+(define (sealed-breach-at f h opens seals)
   (concat-map
     (fn (s)
       (match s

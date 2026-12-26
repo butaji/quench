@@ -687,7 +687,7 @@
 (define (qc-in d pre) (map (fn (f) (%symcat pre f)) (keep (fn (f) (ends? ".qc" f)) (texts-in (folder-names d)))))
 (define (bare-name nm) (-> (sym) sym)
   (let* ((s (%slice nm 3 (%byte-len nm))) (p (%find s "/" 0))) (if (< p 0) s (%slice s 0 p))))
-(define (step-cost file-of f) (-> ((-> (str) str) data) StepCost)
+(define (step-cost file-of f)
   (let* ((k (%sys-text (kid f 0)))
          (nm (%sys-text (kid f 1)))
          (ir (int-in (kid f 2)))

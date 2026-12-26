@@ -7,7 +7,7 @@
 ;; name.
 (data FormRow (FormRow (top sym) (name sym) (no int) (kids (seq HeldRow))))
 (data HeldRow (HeldRow (name sym) (row FormRow)))
-(define (row-in r) (-> (data) FormRow)
+(define (row-in r)
   (let ((top (name-in-term (kid r 0))) (no (int-in-term (kid r 1))))
     (FormRow top (made-name top no) no
       (map (fn (k) (HeldRow (name-in-term (kid k 0)) (row-in (kid k 1)))) (kids-from r 2)))))

@@ -24,7 +24,7 @@
     ((tk? t SEMI) (stmts cx d (nx t) acc))
     ((tk? t (quote return)) (let ((r (return-stmt cx d (nx t) (tline t)))) (block-of (%cons (%car r) acc) (%cdr r))))
     ((tk? t (quote local)) (local-stmt cx d (deeper d t) (nx t) (tline t) acc))
-    (else (let ((r (stmt cx (deeper d t) t (tline t)))) (stmts cx d (%cdr r) (%cons (%car r) acc))))))
+    (else (let ((r (stmt cx (deeper d t) t (tline t)))) (stmts cx d (%cdr r) (born-onto (%car r) acc t))))))
 (define (stmt cx d t line) (-> (Cx int Token int) (pair Stmt Token))
   (case (tkind t)
     ((for) (for-stmt (cx-looping cx) d (nx t) line))
@@ -203,7 +203,7 @@
   (let ((as (call-args cx d t (tline t)))) (suffixes cx d line (called cx e (%car as) t) (%cdr as))))
 (define (called cx e as t) (-> (Cx Expr Exprs Token) Expr)
   (let ((plain (Call e as (tline t))))
-    (if (if (%eq (src-flag (tsrc t)) 0) #t (any? (fn (b) (%eq? (decl-name b) (quote load))) (cx-active cx)))
+    (if (if (%eq (%and (src-flag (tsrc t)) 1) 0) #t (any? (fn (b) (%eq? (decl-name b) (quote load))) (cx-active cx)))
       plain
       (let ((s (const-loaded plain)))
         (if (%null? s)
@@ -275,10 +275,11 @@
      (let ((t1 (nx t)) (ns (%cons (tword t) acc))) (if (tk? t1 COMMA) (params-more (nx t1) ns) (Params (rev ns) 0 t1))))
     (else (ps-error t "<name> or '...' expected"))))
 (define (lua-parse src chunk goal) (-> (sym sym sym) Chunk)
-  (let ((t (parsed-as src chunk 0)))
+  (let* ((said (if (as-said? src goal) AS-SAID 0)) (t (parsed-as src chunk said)))
     (if (%lt (%find src "load" 0) 0)
       t
-      (let ((u (parsed-as src chunk 1))) (match u ((Chunk body _ _ _) (if (closed-names? body) u t)) (else t))))))
+      (let ((u (parsed-as src chunk (%add 1 said))))
+        (match u ((Chunk body _ _ _) (if (closed-names? body) u t)) (else t))))))
 (define (parsed-as src chunk loads) (-> (sym sym int) Chunk)
   (parse-run
     (fn ()

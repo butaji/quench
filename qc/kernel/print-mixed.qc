@@ -1,4 +1,4 @@
-(define (print-mixed trained ask) (-> ((-> ((seq sym) (seq (seq sym)) (seq sym)) (seq int)) data) data)
+(define (print-mixed trained ask)
   (let ((outs (names-in (kid ask 7))))
     (mixed-image!
       (Placing (kid ask 1) (int-part ask 2) (name-in-term (kid ask 4)) (name-in-term (kid ask 5))

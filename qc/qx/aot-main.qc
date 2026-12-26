@@ -29,7 +29,7 @@
   (Given home (%symcat "aot-whole-" home) (kept-as (%eq? home "js")) (if (%eq? home "js") (tree-names tree) "*")
     (if (%eq? home "node") (asked-in tree (quote ())) (quote ()))
     (list (list (quote js-tree) tree (quote syntax)) (list (quote js-path) file))))
-(data Given (Given (home sym) (whole sym) (keeps sym) (names sym) (asks (seq sym)) (rows (seq data))))
+(data Given (Given (home sym) (whole sym) (keeps sym) (names sym) (asks (seq sym)) (rows (seq Term))))
 (define (kept-as named?) (-> (truth) sym) (if named? "named" "whole"))
 (define (lua-inputs tree) (-> (Chunk) Given)
   (let ((says (fn (asks?) (match tree ((Chunk body _ _ _) (asks? body)) (else #f)))))
