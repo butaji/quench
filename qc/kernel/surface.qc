@@ -749,8 +749,18 @@
             vs
             (%cons
               (l2 (field-name t (hd vs) (hd fs))
-                (if (rest? (hd fs)) (slot-of c i) (l3 (quote %load) m (slot-of c (%add i (head-size c))))))
+                (if (rest? (hd fs))
+                  (slot-of c i)
+                  (told-read t (hd fs) (l3 (quote %load) m (slot-of c (%add i (head-size c)))))))
               (block-fields t m c (tl vs) (tl fs) (%add i 1))))))
+      (told-read
+        (fn (t f e)
+          (let ((n (below-of t (field-type f))))
+            (if (%lt 0 n)
+              (l3 (quote %said-below) e n)
+              (if (%eq? (field-type f) (quote int))
+                (l2 (quote %said-int) e)
+                (if (%eq? (field-type f) (quote float)) (l2 (quote %said-float) e) e))))))
       (list-fields
         (fn (t vs fs at)
           (if (%null? vs)
