@@ -16,7 +16,7 @@
 (define (linked-world step term links away) (-> ((lits 1 2) data data int) data)
   (let ((at (fn (i) (let ((n (kid links i))) (if (int? n) n (fail "missing numeric runtime link field"))))))
     (if (exact-fields? links 5)
-      (list (rows-used (all-kids (kid links 0)) (tbl-set-of (names-in term (quote ()))) 0) (+ (at 1) away)
+      (list (rows-used (all-kids (kid links 0)) (tbl-set-of (names-said term (quote ()))) 0) (+ (at 1) away)
         (+ (at 2) away) (+ (at 3) step) (kid links 4))
       (fail "malformed runtime link table"))))
 (define (p1-entry argv r) (-> (data Residual) data) (started-later (with-argv argv (residual-term r))))
@@ -44,9 +44,9 @@
     ((head-is? v (quote fn)) #t)
     ((head-is? v (quote %cons)) (if (plain-value? (kid v 1)) (plain-value? (kid v 2)) #f))
     (else #f)))
-(data Names (NoName) (NameIn (hash int) (name sym) (local bool) (low Names) (high Names)))
-(data Closed (Closed (moved (seq data)) (left data) (names Names)))
-(define (name-put ns h x on) (-> (Names int sym bool) Names)
+(data HeldNames (NoName) (NameIn (hash int) (name sym) (local bool) (low HeldNames) (high HeldNames)))
+(data Closed (Closed (moved (seq data)) (left data) (names HeldNames)))
+(define (name-put ns h x on) (-> (HeldNames int sym bool) HeldNames)
   (match ns
     ((NoName) (NameIn h x on ns ns))
     ((NameIn h2 y was low high)
@@ -54,7 +54,7 @@
        ((%eq? x y) (NameIn h x on low high))
        ((< h h2) (NameIn h2 y was (name-put low h x on) high))
        (else (NameIn h2 y was low (name-put high h x on)))))))
-(define (name-state ns h x miss) (-> (Names int sym sym) (or sym bool))
+(define (name-state ns h x miss) (-> (HeldNames int sym sym) (or sym bool))
   (match ns
     ((NoName) miss)
     ((NameIn h2 y on low high)
@@ -117,13 +117,13 @@
     ((%eq? (%car t) (quote quote)) #f)
     ((names-local? (%car t) ns) #t)
     (else (names-local? (%cdr t) ns))))
-(define (names-in t acc)
+(define (names-said t acc)
   (cond
     ((%eq? (%kind t) (quote sym)) (stack-ops t (%cons t acc)))
     ((not (%eq? (%kind t) (quote list))) acc)
     ((%null? t) acc)
     ((%eq? (%car t) (quote quote)) acc)
-    (else (names-in (%cdr t) (names-in (%car t) acc)))))
+    (else (names-said (%cdr t) (names-said (%car t) acc)))))
 (define (row-used? used)
   (fn (r)
     (cond
@@ -136,4 +136,4 @@
   (let ((rs (keep (row-used? used) rows)))
     (if (= (len-from rs 0) n)
       rs
-      (rows-used rows (tbl-set-of (names-in (map inlined-in rs) (tbl-keys used))) (len-from rs 0)))))
+      (rows-used rows (tbl-set-of (names-said (map inlined-in rs) (tbl-keys used))) (len-from rs 0)))))

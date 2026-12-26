@@ -59,6 +59,7 @@
       ((%null? ts) 0)
       ((residual? fx c) 0)
       ((bit? fx c DCALL) 0)
+      ((%eq (%load (%load fx NUMS) EXTERN) 0) (if (all? (fn (p) (set-aside? fx (cadr p))) ts) (set-bit fx c SHARE) 0))
       (else
         (let ((external (in-extern? fx (enclosing fx c))))
           (if (if (all? (fn (p) (set-aside? fx (cadr p))) ts) #t (all? (fn (p) (keep-target? fx p external)) ts))
