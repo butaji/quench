@@ -391,7 +391,10 @@
           (more (gc-larger 0 (%sub own kept)))
           (room (gc-full-room kept))
           (rest (%sub room more))
-          (floor (gc-st S-FLOOR))
+          (floor
+            (if (if (%lt (gc-st S-FLOOR) MIN-BUDGET) (%le 2 (gc-st S-GCS)) #f)
+              (gc-set S-FLOOR MIN-BUDGET)
+              (gc-st S-FLOOR)))
           (alone
             (if all
               (gc-older own)
@@ -399,7 +402,7 @@
                 rest more)))
           (sb
             (gc-set S-BUDGET
-              (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger (%shr kept 1) YOUNG-ROOM) rest) rest))))
+              (gc-larger floor (if (%eq alone 0) (gc-smaller (gc-larger kept (%mul 4 YOUNG-ROOM)) rest) rest))))
           (start (gc-larger (gc-st S-START) lo))
           (base (gc-up start BLOCK-BYTES))
           (rel
@@ -420,7 +423,7 @@
           (sw (gc-set S-SLIT (gc-loose (%sub (gc-st S-FRONTIER) lo)))))
       (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS)))))
         (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
-(DULL-MOST 16)
+(DULL-MOST 2)
 ;; The most that a program gets for what little it keeps, eight times that at the pace of Lua, and the most that two
 ;; young collections lie apart while a
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
@@ -460,7 +463,7 @@
         0)
       (let ((x (gc-set S-DULL 0)))
         (if
-          (if (%lt (gc-larger kept OLD-GROWN) more)
+          (if (%lt (gc-larger (%mul 2 kept) OLD-GROWN) more)
             #t
             (if (%lt rest GROW-BYTES)
               #t
@@ -595,7 +598,7 @@
 ;; heap that
 ;; fits in the processor's cache has nothing to wait for: there S-RING-AT is below zero and gc-trace-near judges each
 ;; word at once.
-(RING-FROM 16777216)
+(RING-FROM 67108864)
 (RING 16)
 ;; A small number that isn't negative grows in its word as it stands: the kind above it stays.
 (gc-more! (fn (at n) (%write 8 at (%add (%read 8 at) n))))
@@ -663,6 +666,7 @@
       (if (%lt base top)
         (let ((t (%sub top 8)) (a (%word t))) (gc-trace-far (%add a 8) (%add a (gc-size-at a)) t base lo fr lines e))
         top))))
+(gc-mark-woke (fn (a h top lo lines e) (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) top lo lines e)))
 (gc-trace-near
   (fn (p last top base lo fr lines e)
     (if (%le p last)
@@ -681,11 +685,11 @@
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
                         (lp (%add (%state) (%shl S-LIVE 3)))
-                        (lv (gc-more! lp (%add n 8)))
-                        (t (%poke top a)))
-                    (gc-trace-near next last (%add top 8) base lo fr lines e))
-                  (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
-                    (gc-trace-near next last t base lo fr lines e))))))
+                        (lv (gc-more! lp (%add n 8))))
+                    (if (if (%lt last next) (%lt 0 n) #f)
+                      (gc-trace-near (%add a 8) (%add a n) top base lo fr lines e)
+                      (let ((t (%poke top a))) (gc-trace-near next last (%add top 8) base lo fr lines e))))
+                  (let ((t (gc-mark-woke a h top lo lines e))) (gc-trace-near next last t base lo fr lines e))))))
           (gc-trace-near next last top base lo fr lines e)))
       (if (%lt base top)
         (let ((t (%sub top 8)) (a (%word t))) (gc-trace-near (%add a 8) (%add a (gc-size-at a)) t base lo fr lines e))
@@ -1314,7 +1318,7 @@
       (%sub (gc-st S-LIVE) held))))
 (heap-boot
   (let ((b (gc-set S-FLOOR MIN-BUDGET))
-        (k (gc-set S-PACE (%shl 2 PACE-SHIFT)))
+        (k (gc-set S-PACE (%shl 3 PACE-SHIFT)))
         (n (%poke (gc-at S-FIN-NEW) (quote ())))
         (r (%poke (gc-at S-FIN-READY) (quote ()))))
     (%poke (gc-at S-REFILL) heap-refill)))
