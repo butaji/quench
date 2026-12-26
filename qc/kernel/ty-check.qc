@@ -30,20 +30,19 @@
 (define (new-group!) (-> () int) (shift k (Group k)))
 (data Member (Member (name sym) (body Expr) (type Type)))
 (define (check-group! base bs) (-> (State (seq Bind)) int)
-  (let ((before (%load (%load base S-COUNTS) C-FAULTS)))
-    (let ((fns (all? (fn (b) (fn? (bind-value b))) bs)))
-      (let ((g (new-group!)) (twins (twins-of base)))
-        (let ((st (in-group base (if fns g 0))))
-          (let ((ms (map (fn (b) (match b ((Bind n e) (Member n e (first-type! st n e))))) bs)))
-            (begin
-              (each (fn (m) (check-one! st m)) ms)
-              (if fns
-                (begin
-                  (twins-judged! st (map (fn (m) (match m ((Member _ _ t) t))) ms) twins)
-                  (general! st ms before)
-                  (each (fn (m) (match m ((Member n e t) (begin (new-group!) (judge-params! (for-fn st n) n e t)))))
-                    ms))
-                0))))))))
+  (let* ((fns (all? (fn (b) (fn? (bind-value b))) bs))
+         (g (new-group!))
+         (twins (twins-of base))
+         (st (in-group base (if fns g 0)))
+         (ms (map (fn (b) (match b ((Bind n e) (Member n e (first-type! st n e))))) bs)))
+    (begin
+      (each (fn (m) (check-one! st m)) ms)
+      (if fns
+        (begin
+          (twins-judged! st (map (fn (m) (match m ((Member _ _ t) t))) ms) twins)
+          (general! st ms)
+          (each (fn (m) (match m ((Member n e t) (begin (new-group!) (judge-params! (for-fn st n) n e t))))) ms))
+        0))))
 (define (first-type! st n e) (-> (State sym Expr) Type)
   (let ((g (if (closed? st n e) (tab-get (%load (%load st S-COUNTS) C-GLOBALS) n) 0)))
     (if (pair? g)
@@ -71,11 +70,11 @@
             t
             (type-of-expr! st e (quote ()) (quote ())))))
     (begin (at-place! st (quote value) 0 (Name n)) (below! st u t))))
-(define (general! st ms before) (-> (State (seq Member) (seq Fault)) int)
+(define (general! st ms) (-> (State (seq Member)) int)
   (let ((ss (if (over-budget? st) (quote ()) (schemes! st ms))))
     (if (%eq (len ss) (len ms))
       (each (fn (p) (match (%car p) ((Member n e _) (if (closed? st n e) 0 (keep-scheme! st n (%cdr p)))))) (zip ms ss))
-      (begin (shift k (Forget before k)) (each (fn (m) (opaque! st m (len ms))) ms)))))
+      (let ((size (len ms))) (each (fn (m) (opaque! st m size)) ms)))))
 (define (schemes! st ms) (-> (State (seq Member)) (seq Scheme))
   (if (%null? ms)
     (quote ())

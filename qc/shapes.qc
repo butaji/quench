@@ -5,7 +5,7 @@
  (type AhLoop (block sym sym sym rterm sym nameset names ahlow names names))
  (type rbind (pair sym (pair rterm nil)))
  (type rbinds (seq rbind))
- (type lonest (pair (seq sym) (pair int rbinds)))
+ (type lonest (pair (pair nameset names) (pair int rbinds)))
  (type rterms (seq rterm))
  (type aliases (or (lits 0) namesyms2))
  (type field-read (or nil (pair (lits %car %cdr) (pair sym nil))))

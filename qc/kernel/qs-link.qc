@@ -84,8 +84,7 @@
 (define (once-ranked by i) (-> ((Tab int (seq Compiled)) int) (seq Compiled))
   (fills by)
   (let ((e (tab-get by i))) (if (pair? e) (let ((m (%cdr e))) (begin (tab-set by i (quote ())) m)) (quote ()))))
-;; The unit's main runs once, before all else: it lies behind all else, and a program that is kept with what main made
-;; leaves it out.
+;; The unit's main runs once, before all else: it lies behind all else.
 (define (main-last ms) (-> ((seq Compiled)) (seq Compiled)) (app (keep (fn (m) (not (main? m))) ms) (keep main? ms)))
 (define (main? m) (-> (Compiled) truth) (%eq? (compiled-name m) (quote main)))
 (define (aligned n) (-> (int) int) (%and (%add n 3) -4))
@@ -128,7 +127,7 @@
 (define (linked-unit ms syms base ranks) (-> ((seq Compiled) (seq data) int (seq int)) Linked)
   (let* ((where (tab-new (%add (len ms) (%add (len syms) 16))))
          (from (%add STUB (%mul STUB (len SHIMS))))
-         (ps (placed-from (main-last (in-rank (app ms (printed-for ms)) ranks)) from)))
+         (ps (placed-from (main-last (in-rank (main-last (app ms (printed-for ms))) ranks)) from)))
     (begin
       (each (fn (s) (begin (tab-set where (name-in-term (kid s 0)) (int-in-term (kid s 1))) 0)) syms)
       (shims-at where SHIMS (%add base STUB))

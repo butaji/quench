@@ -91,5 +91,7 @@
       (cond
         ((not (= (job-limit 3600000) 60000)) "job ceiling is not one minute")
         ((not (= (job-limit 20) 20)) "short deadline changed")
+        ((not (= (own-limit (list "sleep" "1")) 60000)) "a job that works got more than one minute")
+        ((not (< 60000 (own-limit (list "env" "QX_INNER=1" "qx")))) "a program that waits for its jobs lost their time")
         ((and (= (status-of r) -1) (not (< (ms-of r) 20))) #t)
         (else "sleep escaped the requested wall deadline")))))

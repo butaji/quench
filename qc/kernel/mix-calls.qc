@@ -25,19 +25,9 @@
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (texts-in b)))
     ((bta-extern) (bta-extern a (texts-in b)))
-    ((whole)
-     (all-bound
-       (firsts-out
-         (fresh-named
-           (ends-in-callees 3
-             (one-of-each
-               (one-fns
-                 (unsent
-                   (exports-out
-                     (whole-mix
-                       (spine-unknotted
-                         (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0)
-                           (texts-in b)))))))))))))
+    ((whole) (whole-named (whole-made-of a (texts-in b))))
+    ((whole-made) (whole-made-of a (texts-in b)))
+    ((whole-named) (whole-named (term-read a)))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
@@ -48,6 +38,11 @@
      (map (fn (p) (agreed (spec-context 0 agreed (quote ())) (term-read (kid p 1)) (term-read (kid p 2))))
        (all-kids a)))
     (else (%cons (quote mix-error) (quote "no such call of mix")))))
+(define (whole-made-of a asked) (-> ((pair data data) names) rterm)
+  (whole-mix (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) asked))))
+(define (whole-named t) (-> (rterm) rterm)
+  (all-bound
+    (firsts-out (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (short-stated t))))))))))
 (define (whole-mix a) (-> (rterm) rterm)
   (let* ((run (analyzed WHOLE-PROGRAM (datum a) (quote ()) (quote ())))
          (ann (%cdr run))
@@ -64,11 +59,12 @@
                      (held-words (tidy (%cdr r)))))
                  (e (results st (%car h) (%cdr h)))
                  (d (if (not (twins? (%car e))) e (share-same st (%car e) (%cdr e)))))
-            (short-stated st
+            (%cons
               (with-consts st
                 (set-apart st
                   (whole-made st
-                    (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8)))))))))))))
+                    (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8))))))
+              (quote ()))))))))
 (define (set-apart st t) (-> (sxb rterm) rterm)
   (if (tag? t (quote let))
     (list (quote let)

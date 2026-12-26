@@ -2,8 +2,8 @@
 (define (below! st l u) (-> (State Type Type) int) (run! st (list1 (%cons l u))))
 (define (run! st work) (-> (State (seq (pair Type Type))) int)
   (cond
-    ((%null? work) 0)
     ((over-budget? st) (needs-type! st 0))
+    ((%null? work) 0)
     (else
       (let ((c (%car work))) (run! st (step! st (region-root st (%car c)) (region-root st (%cdr c)) (%cdr work)))))))
 (define (needs-type! st size) (-> (State int) int)
@@ -73,21 +73,24 @@
   ;; value can flow to the consumer, including its untested sibling.
   ;; A singleton either survives a test unchanged or cannot pass it.
   (match x
-    ((Const _ _) (if (bottom? (literal-fact! st x test)) acc (queue-pair st l to acc)))
+    ((Const _ _) (if (%null? (observed! st x test)) acc (queue-pair st l to acc)))
     (else (queue-pair st l u acc))))
-(define (literal-fact! st l t) (-> (State Type Test) Type)
-  ;; Both IDs are immutable in this checker run. Different consumers of
-  ;; the same test share its result, never their destination variables.
-  (let* ((key (id-key (id-of l) (test-id t))) (hit (tab-get (types-in st LITERAL-FACTS) key)))
-    (if (pair? hit)
-      (%cdr hit)
-      (let ((ok
-              (match t ((AnyOf _ ts) (any? (fn (sub) (pair? (passed! st l sub))) ts)) (else (pair? (passed! st l t))))))
-        (keep-type LITERAL-FACTS key (if ok l (never! st)))))))
+;; Cache the alternatives, including an empty result, never their destinations.
+;; Only literals and scalar tests of declared unions take this path. A
+;; projection through a variable may add constraints and stays in the solver.
+(define (observed! st l t) (-> (State Type Test) (seq Type))
+  (let* ((key (id-key (id-of l) (test-id t))) (hit (tab-get (%load (%load st S-COUNTS) C-PASSES) key)))
+    (if (pair? hit) (%cdr hit) (let ((ts (passed! st l t))) (begin (shift k (KeepPass key ts k)) ts)))))
+(define (scalar-test? t) (-> (Test) truth) (match t ((IsKind _ _) #t) ((IsLit _ _) #t) ((NotLit _ _) #t) (else #f)))
+(define (pending-union st l name u t to acc) (-> (State Type sym Type Test Type Pairs) Pairs)
+  (if (and (arm? Var to) (not (%eq? name (quote part))) (scalar-test? t))
+    (fold (fn (v more) (queue-pair st v to more)) acc (observed! st l t))
+    (queue-pair st l u acc)))
 (define (pending st l u acc) (-> (State Type Type Pairs) Pairs)
   (match u
     ((Tested _ t to)
      (match l
+       ((Union _ name _) (pending-union st l name u t to acc))
        ((Given _ x _ _) (fold (fn (v more) (queue-pair st v to more)) acc (given-passed! st l x t)))
        (else
          (match t
@@ -179,8 +182,8 @@
       ((Open _ m) (fits! (if known (%eq (%and m 8) 0) #t) st l u more))
       (else more))))
 (define (static? st t) (-> (State Type) truth) (pair? (tab-get (types-in st STATICS) (id-of t))))
-(define (still-static! st from to) (-> (State Type Type) Type)
-  (if (static? st from) (keep-type STATICS (id-of to) to) to))
+(define (derived-cell! st from a b) (-> (State Type Type Type) Type)
+  (if (static? st from) (let ((to (cell! st a b))) (keep-type STATICS (id-of to) to)) (constructed! st a b)))
 (define (runs! st known) (-> (State bool) Type)
   (once! st GIVENS (if known (quote " lifts") (quote " runs")) (fn (i) (Runs i known))))
 (define (wrong! st l u more) (-> (State Type Type Pairs) Pairs) (begin (report-fault! st l u) more))

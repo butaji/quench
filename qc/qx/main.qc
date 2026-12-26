@@ -246,7 +246,7 @@
           ((Spawn _ _) 0)))
       js ios)
     (let ((due (asked-now js ios)))
-      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) (HANG-MS)) due))
+      (each-pair job-ran! (ran-by (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) own-limit) due))
     (each-pair job-done! js ios)))
 (define (job-ran! r a)
   (match a
@@ -619,11 +619,12 @@
 (define (guest-host? lang) (-> (sym) truth) (%eq? (%sys-text (parsed-as lang)) (%sys-text (guest-host))))
 (define (named-in-part file acc) (-> (str (seq sym)) (seq sym))
   (names-in (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
-(define (mixed-recipe name recipe names)
+(define (mixed-recipe name recipe names) (mixed-by "whole" name recipe names))
+(define (mixed-by how name recipe names)
   (text-leaf
     (memo (EXPANDED)
       (cat
-        (list name "-mixed."
+        (list name "-" how "-mixed."
           (itos
             (recipe-key (list recipe names (made-key (apply-image "main-mixer" (program-of "agree") (quote data))))))
           ".qc"))
@@ -631,7 +632,7 @@
         (keep-text! tmp
           (%sys-show
             (mixed-or-fail
-              (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names)))))))))
+              (image-apply "main-mixer" (program-of "agree") (list how (bared (realize recipe)) names)))))))))
 (define (lowered-image lang) (main-image-as lang #t (quote typed)))
 (define (lower-ahead lang)
   (if (< 0 (changed-at (cat (list (IMAGES) "/" (main-image-file lang (quote typed))))))
@@ -701,8 +702,8 @@
              (ready (list (ready-exe) raw tmp))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint tree-text) prelude
-                   (printed-dir! (by!)) raw ready
+                 (list (list "whole-named" (mixed-by "whole-made" "runtime" recipe names) (quote ())) world
+                   (fingerprint tree-text) prelude (printed-dir! (by!)) raw ready
                    (map-pair (fn (f out) (list (seen-exe) tmp (%symcat raw ".parts") out f)) training outs) outs))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -982,7 +983,7 @@
     (list (list "aot-links-node" (%symcat (main-image "node") ".links"))
       (list "aot-parts-node" (%symcat (main-image "node") ".parts")) (list "aot" (aot-image))
       (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter)) (list "aot-keep" (ready-exe))
-      (list "aot-cut" (cut-exe)) (list "aot-whole-lua" (whole-text "lua")) (list "aot-alone" (alone-text)))
+      (list "aot-cut" (cut-exe)))
     (concat
       (map
         (fn (l)
@@ -990,14 +991,6 @@
             (list (%symcat "aot-links-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links"))
             (list (%symcat "aot-parts-" (%sys-text l)) (%symcat (main-image (%sys-text l)) ".parts"))))
         (quote (lua js))))))
-(define (alone-text) (-> () str)
-  (let ((term (ex (in-roots (FILES (quote alone))) (quote ()))))
-    (memo (EXPANDED) (cat (list "alone." (itos (recipe-key term)) ".qc"))
-      (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
-(define (whole-text lang) (-> (str) str)
-  (let ((term (mixed-recipe lang (main-recipe lang) (called-names (lang-of (cat (list "x." lang)))))))
-    (memo (EXPANDED) (cat (list lang "-whole." (itos (mixed (recipe-key term) (fingerprint tree-text))) ".qc"))
-      (fn (tmp path) (begin (image-input! tmp (realize term) (quote closed) tree-text) 0)))))
 (define (cmd-show ws)
   (cond
     ((%null? ws) (show-program ws))
@@ -1230,8 +1223,6 @@
     ((prelude) (one-in (%sys-parse (prelude-text))))
     ((start) (ex (START-FILES) (quote ())))
     ((ready) (ex (in-roots (FILES (quote ready))) (quote ())))
-    ((alone)
-     (list (quote fn) (quote (d)) (list (list (ex (in-roots (FILES (quote alone))) (quote ())) (quote (fn (u) 0))))))
     ((cut) (ex (in-roots (FILES (quote cut))) (quote ())))
     ((jones) (jones-tool (quote (fn (x) (jones-of x)))))
     ((asked) (asked-tool))

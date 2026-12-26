@@ -322,9 +322,7 @@
               (case op
                 ((%poke)
                  (begin (word-fits! st e (state-word st (first-of es) env) (%car more)) (row-type! st e op ts es env)))
-                ;; Share only the immutable type of a constructed pair within this group.
-                ;; Ordered component IDs retain ownership and distinguish fresh variables.
-                ((%cons) (let ((b (%car more))) (once! st CONS-TYPES (pair-key t b) (fn (i) (Cell i t b)))))
+                ((%cons) (constructed! st t (%car more)))
                 ((%seg-mark)
                  (let ((a (raised! st)) (r (var! st (quote marked))))
                    (begin
