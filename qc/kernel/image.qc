@@ -211,9 +211,8 @@
                  (%sys-show (list rows (paged-end (%add code n)) (paged-end (%add base used)) key (texts-made s 0))))
                (sym-part low 6)))))))))
 (define IMAGE-MAGIC 4059512740342811473)
-;; A program the printer takes. There are two ways to one, and both are here: mix's result, and image-file! for what is
-;; not
-;; mixed yet: the tools and what lies under a program (qx show unmixed names them). Nothing new goes that second way.
+;; A program the printer takes. There are two ways to one, and both are here: mix's result, and image-file! for what
+;; isn't mixed yet: qx's tools and what lies under a program. Nothing new goes that second way.
 (data Printable (Printable (term data)))
 (define (mixed-image! in under program dir out) (-> (data data Mixed sym sym) data)
   (match program ((Mixed t) (image-written in (Printable (list (quote let) under t)) dir out))))

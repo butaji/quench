@@ -56,8 +56,11 @@
 (define (job-gave g status peak) (-> (Going int int) Ran)
   (match g
     ((Going _ _ since until out err)
-     (let ((now (%sys-clock)))
-       (Ran (if (%lt until now) -1 status) (%sub now since) (fd-text out) (fd-text err) peak)))))
+     (let* ((now (%sys-clock)) (late (%lt until now)) (ms (%sub now since)))
+       (Ran (if late -1 status) ms (fd-text out)
+         (%symbytes (list (fd-text err) (if late (why-stopped ms) (if (%lt status 0) "a signal ended it" ""))))
+         peak)))))
+(define (why-stopped ms) (-> (int) str) (%symbytes (list "stopped after " (%sys-text ms) " ms, no job may run longer")))
 (define (job-seen g) (-> (Going) JobSeen)
   (match g
     ((Going _ pid _ until out err)
