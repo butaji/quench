@@ -16,11 +16,13 @@
             (js-started (ready-run start) policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
+(define (on-trial? tree) (-> (ParseOut) truth) (match tree ((ParseOk _ said _) (%lt 0 (%and said 2))) (else #f)))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
     ((ParseOk _ said _)
      (begin
-       (world-spec! (run-world ready) (if (%lt 0 (%and said 2)) (Trial 0 (quote ()) defer-host-name?) (quote ())))
+       (world-spec! (run-world ready)
+         (if (%lt 0 (%and said 2)) (Trial (%sys-clock) 0 (quote ()) defer-host-name?) (quote ())))
        tree))
     (else tree)))
 (define (js-packed ready policy parse engine argv)
@@ -36,6 +38,7 @@
              (goal (if module? (quote module) as))
              (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
         (cond
+          ((if (%null? policy) (on-trial? tree) #f) ASKS-NODE)
           ((not (failed-tree? tree)) (js-started ready policy parse engine (packed-tree ready tree) file goal))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else

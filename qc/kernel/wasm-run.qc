@@ -449,6 +449,7 @@
       (take-slots o env (%add at (width (%car ts))) (%add i 1) (%cdr ts)))))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
 (define (other-loop heat cold unit) (-> (Heat DoneRun Looked) DoneRun) cold)
+(define (grew-hot!) (-> () int) 0)
 (define (called-once! w go) (-> (Warm (-> (WVal WVal WVal) int)) int) 0)
 (define (turned-once! p go) (-> (Spot (-> (Frame) int)) int) 0)
 (define (sampled heat w)
