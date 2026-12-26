@@ -946,7 +946,11 @@
 (define (keyed-cells f)
   (let* ((r (f (quote (() 0 () 0 () () 0 ())))) (ks (%cdr r)) (more (%cdr (%cdr (%cdr ks)))))
     (%cons (%car r) (%cons (cadr (%cdr more)) (%cons (cadr more) (%car ks))))))
-(define (fresh-all st modes) (map (fn (m) (name-new! st (quote open) (mode-base m (quote p)))) modes))
+(define (fresh-all st ids modes)
+  (if (if (pair? modes) (pair? ids) #f)
+    (%cons (name-new! st (id-row st (%car ids)) (mode-base (%car modes) (quote p)))
+      (fresh-all st (%cdr ids) (%cdr modes)))
+    (quote ())))
 (define (mode-base m base) (cond ((sym? m) m) ((%eq? m 5) (quote &%)) (else base)))
 (define (names-hole? m) (if (sym? m) #t (%eq? m 5)))
 (define (named-hole base a named)
@@ -959,7 +963,7 @@
 (define (lift-fn st f e lt)
   (lifted-fn st f (e-gives e)
     (fn (cells plain)
-      (let* ((qs (fresh-all st (e-pdyn e))) (env (held (e-fvs e) cells)))
+      (let* ((qs (fresh-all st (e-pids e) (e-pdyn e))) (env (held (e-fvs e) cells)))
         (lambda-of qs
           (lifted-term st
             (fn ()

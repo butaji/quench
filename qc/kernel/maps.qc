@@ -84,5 +84,7 @@
     (else
       (let* ((w (map-way k)) (c (%load m w)) (c2 (names-drop-in c x h (%shr k MAP-BITS))))
         (if (%eq? c c2) m (put-at m w c2))))))
+(define (names-pairs m acc) (cond ((%null? m) acc) ((pair? m) (app (%cdr m) acc)) (else (ways-pairs m 0 acc))))
+(define (ways-pairs m i acc) (if (%lt i MAP-WAYS) (names-pairs (map-part m i) (ways-pairs m (%add i 1) acc)) acc))
 (define (names-set xs) (fold (fn (x m) (names-put m x 1)) (quote ()) xs))
 (define (reads-slot? h) (case h ((%load %slot) #t) (else #f)))
