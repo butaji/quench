@@ -216,8 +216,7 @@
 ;; walked again.
 (define (rd-every w) (-> (rdweb) names) (%car w))
 (define (rd-turning w) (-> (rdweb) names) (cadr w))
-(define (rd-said-in w) (-> (rdweb) rdby) (%cdr (%cdr w)))
-(define (rd-sayers w x) (-> (rdweb sym) names) (found-at (rd-said-in w) x))
+(define (rd-sayers w x) (-> (rdweb sym) names) (found-at (cddr w) x))
 (define (rd-web s fs) (-> (snst names) rdby)
   (let ((own (names-set fs)))
     (fold (fn (f m) (rd-says own f (rd-body s f) (fold (fn (p m2) (rd-said f p m2)) m (sn-params s f)))) (quote ())
