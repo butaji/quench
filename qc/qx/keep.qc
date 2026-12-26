@@ -25,7 +25,7 @@
       was
       (let ((made (cat (between (make) (nl))))) (begin (kept-if-room! path made) made)))))
 (define (built-again o named make) (-> (str (seq str) (-> () int)) int)
-  (let* ((key (tree-stamp (in-root "tests/node/lib") (sources-key named)))
+  (let* ((key (tree-stamp (in-root "node") (tree-stamp (in-root "tests/node/lib") (sources-key named))))
          (mark (fn () (cat (list (itos key) " " (itos (changed-at o))))))
          (path (%symcat o ".of")))
     (if (if (< 0 (changed-at o)) (%eq? (text-or-empty (%sys-read path)) (mark)) #f)

@@ -88,6 +88,7 @@
       (def-fn O "write" 1 (fn (this n a b c nt) (begin (world-spoke! (cur-world) #t) (%sys-out 1 (to-string a)) #t)))
       (def-data P (quote stdout) O 7)
       (def-data P (quote platform) (if ON-MAC "darwin" "linux") 7)
+      (def-data P (quote arch) (if ON-ARM64 "arm64" "x64") 7)
       (def-accessor P (quote env) (native-fn (quote env) 0 (fn (this n a b c nt) (env-here r))) (quote ()) 6)
       (def-accessor P (quote argv) (native-fn (quote argv) 0 (fn (this n a b c nt) (host-argv))) (quote ()) 6)
       P)))
