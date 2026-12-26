@@ -74,10 +74,10 @@
                     (row-put! tr id (list2 (quote var) n) 0)))))))))))
 (define (generic-row! tr v i id n) (-> (TypeRows Type int sym sym) sym)
   (fills tr)
-  (let* ((lows (map (fn (l) (typed-as! tr l #t)) (leaves-of tr v #t i))) (m (rows-mask tr lows #f)))
+  (let ((lows (map (fn (l) (typed-as! tr l #t)) (leaves-of tr v #t i))))
     (begin
-      (row-put! tr id (list2 (quote all) n) m)
-      (tab-set (%load tr 6) id (%cons m (%cons (quote all) (%cons n lows))))
+      (row-put! tr id (list2 (quote all) n) EVERY-KIND)
+      (tab-set (%load tr 6) id (%cons EVERY-KIND (%cons (quote all) (%cons n lows))))
       id)))
 (define (settled-row! tr i id form) (-> (TypeRows int sym Term) sym)
   (fills tr)
