@@ -20,10 +20,6 @@
       (else
         (let ((now (sn-settled st (sn-unsaid s ended begun (if main (%cdr a) 0) (if main (%cdr b) 0) t))))
           (sn-base (sn-facts (if (sn-guessed? now) (spans-narrowed st now) now)) now))))))
-(define (sn-with-main s t) (-> (snst rterm) snst)
-  (sn-state (sn-facts s) (sn-old s) (sn-main-put (sn-defs s) t) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)
-    (sn-lands s) (sn-own s)))
-(define (tops-but ds was) (-> (allfns rdfns) allfns) (keep (fn (d) (not (pt-same? was d))) ds))
 (define (sn-unsaid s ended begun main0 main1 t) (-> (snst allfns allfns rterm rterm rterm) snst)
   (let* ((few (sn-few s ended begun))
          (kept (names-set (map (fn (d) (%car d)) begun)))
@@ -41,8 +37,8 @@
       few)))
 (define (sn-few s ended begun) (-> (snst allfns allfns) names)
   (let ((said
-          (fold (fn (d m) (fns-said (sn-defs s) (cadr d) m)) (names-set (map (fn (d) (%car d)) begun))
-            (app ended begun))))
+          (fold (fn (d m) (fns-said (fn (x) (pair? (names-get (sn-defs s) x))) (cadr d) m))
+            (names-set (map (fn (d) (%car d)) begun)) (app ended begun))))
     (keep (fn (f) (if (pair? (names-get said f)) (few-callers? s f) #f)) (sn-live s))))
 (define (defs-but defs ds main) (-> (sndefs allfns rterm) sndefs)
   (fold (fn (d m) (names-gone m (%car d)))
@@ -59,9 +55,3 @@
     (else (fold-term lets-gone m t))))
 (define (few-callers? s f) (-> (snst sym) truth)
   (let ((by (names-or (sn-asks s) f (quote ())))) (if (pair? by) (not (longer? by FEW-CALLERS)) #f)))
-(define (fns-said defs t m) (-> (sndefs rterm nameset) nameset)
-  (cond
-    ((sym? t) (if (pair? (names-get defs t)) (names-put m t 1) m))
-    ((not (pair? t)) m)
-    ((%eq? (%car t) (quote quote)) m)
-    (else (fold-term (fn (x m) (fns-said defs x m)) m t))))

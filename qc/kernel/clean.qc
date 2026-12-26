@@ -520,7 +520,7 @@
 (define (placed m x) (let ((e (if (sym? x) (names-get m x) 0))) (if (pair? e) (if (%lt (caddr e) 2) (cadr e) x) x)))
 (define (results st ds main)
   (begin
-    (ask! st (list (quote shapes) ds main (names-room st (%cons ds main))))
+    (ask! st (list (quote shapes) ds main (table-room (%cons ds main))))
     (each (fn (d) (tally! st (caddr d) 1)) ds)
     (tally! st main 1)
     (new-kin st)

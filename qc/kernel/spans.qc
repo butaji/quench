@@ -900,12 +900,10 @@
         (list SN-MAIN) SN-DONE (sn-marks st t (quote ())) (quote ()))
       SN-MAIN)))
 (define (sn-main-put defs t) (names-put defs SN-MAIN (list (quote ()) (quote ()) t)))
-(define (spans-widened st s t)
-  (sn-settled st
-    (sn-later
-      (sn-state (sn-facts s) (sn-old s) (sn-main-put (sn-defs s) t) (sn-asks s) SN-MAIN (sn-live s) (sn-todo s)
-        (sn-lands s) (sn-own s))
-      SN-MAIN)))
+(define (sn-with-main s t) (-> (snst rterm) snst)
+  (sn-state (sn-facts s) (sn-old s) (sn-main-put (sn-defs s) t) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)
+    (sn-lands s) (sn-own s)))
+(define (spans-widened st s t) (sn-settled st (sn-later (sn-with-main s t) SN-MAIN)))
 (define (sn-guessed? s) (pair? (names-get (sn-facts s) SN-GUESSED)))
 (define (spans-exact st s)
   (if (sn-guessed? s)
@@ -959,3 +957,9 @@
 (define (sn-steady st s rs n) (-> (snlook snst (seq (pair sym snfact)) int) snst)
   (let* ((now (sn-put-back s rs)) (next (sn-gave (sn-facts (sn-exact st now (map (fn (r) (%car r)) rs))) rs)))
     (cond ((sn-even? rs next) now) ((%eq n 0) s) (else (sn-steady st s next (%sub n 1))))))
+(define (fns-said there? t m) (-> ((-> (sym) truth) rterm nameset) nameset)
+  (cond
+    ((sym? t) (if (there? t) (names-put m t 1) m))
+    ((not (pair? t)) m)
+    ((%eq? (%car t) (quote quote)) m)
+    (else (fold-term (fn (x m) (fns-said there? x m)) m t))))
