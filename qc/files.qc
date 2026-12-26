@@ -28,7 +28,7 @@
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/shebang.qc qc/kernel/lib/names.qc
    qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc
-   qc/qx/js-names.qc qc/qx/aot-main.qc)
+   qc/qx/js-names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/qx/lua-names.qc qc/qx/aot-main.qc)
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/fail.qc qc/kernel/words.qc)
@@ -57,7 +57,7 @@
    qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-stmt.qc qc/kernel/lua-body.qc
    qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc qc/kernel/lua-locals.qc
    qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc qc/kernel/lua-require.qc
-   qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc)
+   qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc qc/kernel/lua-needs.qc)
  (qc-parser qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc
    qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc
@@ -82,7 +82,8 @@
    qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
    qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc
    qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
- (js qc/kernel/wasm-host.qc js-lib qc/kernel/number.qc qc/kernel/js.qc qc/kernel/js-realm.qc qc/kernel/learned.qc)
+ (js qc/kernel/needs.qc qc/kernel/wasm-host.qc js-lib qc/kernel/number.qc qc/kernel/js.qc qc/kernel/js-realm.qc
+   qc/kernel/learned.qc)
  (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc
    qc/kernel/lib/utf.qc qc/kernel/wast-tree.qc qc/kernel/syntax/core.qc qc/kernel/syntax/wat.qc
    qc/kernel/syntax/wat-ops.qc qc/kernel/syntax/wat-num.qc qc/kernel/syntax/wat-code.qc qc/kernel/syntax/wat-module.qc

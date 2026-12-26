@@ -112,7 +112,8 @@
 (data (RunSaid state) (RunSaid (said Said)))
 (define (thrown-text v) (-> (JSValue) sym) (attempt (fn () (to-string v)) (fn (t) t) (fn (why) (quote unprintable))))
 (define (types-of t) (-> (ParseOut) Types) (match t ((ParseOk _ _ types) types) (else (NoTypes))))
-(define (callers-of t) (-> (ParseOut) int) (match t ((ParseOk _ callers _) callers) (else 0)))
+(define (said-of t) (-> (ParseOut) int) (match t ((ParseOk _ said _) said) (else 0)))
+(define (callers-of t) (-> (ParseOut) int) (%and (said-of t) 1))
 (define (js-run-p ready heat parse tree path goal)
   (-> (RunRec (or Heat nil) (-> (sym sym Goal) ParseOut) ParseOut sym Goal) Said)
   (if (%null? heat)
@@ -151,10 +152,7 @@
          (cap (tbl-capacity (len lex)))
          (slots (if (%null? lex) (%load (run-lex (run-program ready)) 1) (tbl-body cap)))
          (table (if (%null? lex) (run-lex (run-program ready)) (tbl-with-body slots))))
-    (let ((whole
-            (if (if (%eq? callers 0) (not (pair? (world-spec (run-world ready)))) #f)
-              (num-script body top)
-              (quote ()))))
+    (let ((whole (if (%eq? (said-of parsed) 0) (num-script body top) (quote ()))))
       (if (not (%null? whole))
         (js-run-with ready (JSProgram NO-ROWS (callers-parse callers parse) path table) (num-script-run whole))
         (fixed-fns body top callers

@@ -96,6 +96,10 @@ pub const OPS: &[(&str, OpFn)] = &[
         if adv == const { layout("ADVISE-GIVE") } && unsafe { libc::madvise(p, n, libc::MADV_FREE) } != 0 { unsafe { libc::madvise(p, n, libc::MADV_DONTNEED); } }
         Ok(W::ZERO)
     }),
+    ("%said-int", |_, a| Ok(a[0])),
+    ("%said-any", |_, a| Ok(a[0])),
+    ("%said-float", |_, a| Ok(a[0])),
+    ("%said-below", |_, a| Ok(a[0])),
 ];
 /// The rows of all ops.
 pub const ROWS: &str = include_str!("../qc/kernel/ops.qc");

@@ -1,4 +1,5 @@
-(define (keep-dir kind) (in-root (cat (list "target/qx-keep/" kind "/"))))
+(define (KEEP-ROOT) (-> () str) "target/qx-keep/")
+(define (keep-dir kind) (in-root (cat (list (KEEP-ROOT) kind "/"))))
 (define (keep-key text reads world) (mixed (mixed (mixed (%hash text) (%hash (%sys-show reads))) world) DRIVER-KEY))
 (define (keep-path kind key) (cat (list (keep-dir kind) (itos key))))
 (define (keep-read kind key) (%sys-read (keep-path kind key)))
@@ -98,10 +99,9 @@
             (cat
               (list "(find target/qx-printed target/qx-judged -type f -mmin +" (itos (/ (FN-AGE) 60000))
                 " -delete; find target/qx-expand -type f -mmin +" (itos (/ (EXPAND-AGE) 60000))
-                " -delete; find target/qx-row-memo/ target/qx-hashed target/qx-kept-runs/ " (keep-dir "lower") " "
-                (keep-dir "answer") " " (keep-dir "image") " " (keep-dir "count") " -type f -mmin +"
-                (itos (/ (RUN-AGE) 60000)) " -delete; find " (dir-of (EXE)) "qx-fn -type f -mmin +"
-                (itos (/ (FN-AGE) 60000)) " -delete) >/dev/null 2>&1 &")))
+                " -delete; find target/qx-row-memo/ target/qx-hashed target/qx-kept-runs/ " (KEEP-ROOT) " "
+                (keep-dir "count") " -type f ! -name '*.turn' -mmin +" (itos (/ (RUN-AGE) 60000)) " -delete; find "
+                (dir-of (EXE)) "qx-fn -type f -mmin +" (itos (/ (FN-AGE) 60000)) " -delete) >/dev/null 2>&1 &")))
           10000)))))
 (define (img-base n) (let ((i (%find n ".img" 0))) (if (< i 0) n (%sys-text (%slice n 0 (+ i 4))))))
 (define (img-kind n) (let ((i (%find n "." 0))) (if (< i 0) n (%sys-text (%slice n 0 i)))))
