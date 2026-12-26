@@ -1,7 +1,7 @@
 (data (Shape (made shape-node))
   (Shape (count int) (key ShapeKey) (slot int) (flags int) (parent Shape) (next (or Shape nil)) (dict (or Dict nil))
     (side (or ShapeSide nil)) (hash int) (lo (or Shape nil)) (hi (or Shape nil))
-    (twins (seq (pair (or ShapeKey Shape) Shape)))))
+    (twins (seq (pair (or ShapeKey Shape) Shape))) (meta (or ShapeKey nil))))
 (data (WeakBody (made wt-blank)) (WeakBody (mode int) (rest items (or WeakItem nil))))
 (data (WeakTab state) (WeakTab (body WeakBody wt-body) (used int)))
 (data (Dict (made new-dict))

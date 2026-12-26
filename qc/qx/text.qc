@@ -48,8 +48,7 @@
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
 (define (hexs n)
   (let ((k (int-in n)))
-    (if (< k 16) (text (list (hex-digit k))) (%symcat (hexs (/ k 16)) (text (list (hex-digit (%rem k 16))))))))
-(define (hex-digit d) (if (< d 10) (+ 48 d) (+ 87 d)))
+    (if (< k 16) (text (list (digit-char k))) (%symcat (hexs (/ k 16)) (text (list (digit-char (%rem k 16))))))))
 (define (keep-text! file text) (if (wrote? file text) 0 (die (%symcat "cannot write " file))))
 (define (HELD-SH) (-> () sym)
   "held() { [ -s \"$3\" ] && s=$(wc -c < \"$3\" | tr -d ' ') || s=0; w=0; [ \"$s\" -gt 1000000 ] && w=1; [ \"$s\" -gt \

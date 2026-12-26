@@ -80,14 +80,13 @@
     ls
     (%cons head
       (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
+(define (zero-names) (-> () (seq sym))
+  (map (fn (r) (text-or-empty (kid r 0))) (keep (fn (r) (not (prog-flag? r (quote nozero)))) (program-rows))))
 (define (ZERO-PROGRAMS)
   (app
     (map (fn (l) (cat (list "x." (%sys-text (%car l)))))
       (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (%eq? (parsed-as (%car l)) (%car l)))) (LANGS)))
-    (app
-      (quote ("specializer" "mix" "agree" "printer" "print-mixed" "rooted" "checker" "slow" "surface" "driver" "aot"
-               "check" "prof"))
-      (app (parser-names) (quote ("js-joiner" "prelude" "start" "ready" "seen" "cut" "first" "jones" "c" "proven"))))))
+    (app (zero-names) (parser-names))))
 (define (read-whole fs) (-> ((seq str)) int)
   (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)

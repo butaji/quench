@@ -118,7 +118,7 @@
     t))
 (define (body-for cx op es) (-> (PCx sym (seq Expr)) sym)
   (case op
-    ((%sys-text) (if (whole-told? cx (nth-expr es 0)) "os.sys-text@int" (body-name op)))
+    ((%sys-text) (if (whole-told? cx (nth-expr es 0)) TEXT-OF-INT (body-name op)))
     ((%sys-call) (body-called (nth-expr es 0) (body-name op)))
     (else (body-name op))))
 (define (whole-told? cx e) (-> (PCx Expr) truth)
@@ -151,4 +151,4 @@
     ((If a b o) (if (never? o) (whole-tested (if (%null? (whole-tested a)) b a)) (quote ())))
     (else (quote ()))))
 (define (body-called e any) (-> (Expr sym) sym)
-  (match e ((Lit n) (if (int? n) (if (%lt n 0) any (if (%lt n C-FROM) "os.sys-call@os" any)) any)) (else any)))
+  (match e ((Lit n) (if (int? n) (if (%lt n 0) any (if (%lt n (C-FROM)) CALL-OF-OS any)) any)) (else any)))

@@ -1,4 +1,5 @@
-(data Global (FnGlobal (name sym)) (SlotGlobal (at int) (pair int)) (ConstGlobal (value Term)))
+(data Global (FnGlobal (name sym)) (SlotGlobal (at int) (pair int)) (BlockGlobal (at int) (size int))
+  (ConstGlobal (value Term)))
 (data Job (Job (name sym) (body Expr) (caps (seq sym))))
 (data SharedJob (SharedJob (name sym) (code int) (n int)))
 (data PrintMade (PrintMade (caps (seq sym)) (made Expr)))
