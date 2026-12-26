@@ -18,8 +18,7 @@
                   (ran
                     (asked
                       (fn (policy args)
-                        (node-main (engine-in js-start (fn () (wasm-engine-fn (heat-by policy "+")))) js-parser-fn
-                          (if (%null? policy) policy (hot-heat policy))))))
+                        (node-main (engine-in js-start (fn () (wasm-engine-fn (quote ())))) js-parser-fn (quote ())))))
                   (cut-ready q no-needs))))
             (run-linked p)))))
     (heap-held)))

@@ -122,7 +122,7 @@
     (if (call-form? v) (call-kills (%load v I-NAME)) 0)))
 (define (call-kills name) (-> (sym) int)
   (case name
-    ((kq.unbox kq.int) 0)
+    ((kq.unbox kq.int) (if (arm64?) KILLS-STATE 0))
     ((kq.eq kq.eq-float kq.eq-rest kq.same-long) KILLS-STATE)
     ((kq.box kq.word kq.old) (%or KILLS-BYTES (%or KILLS-STATE KILLS-HEADS)))
     (else KILLS-ALL)))

@@ -92,7 +92,7 @@ is_printed() { git show "$1:${WRITTEN[0]}" | grep -q '(lint-printed-form 0)'; }
 printed_base() {
   local d; d=$(mktemp -d)
   git archive "$1" qc bench | tar x -C "$d"
-  (cd "$d" && find qc bench -name '*.qc' -printf "$d/%p\n") | xargs ./target/release/qx lint fix > /dev/null || return 1
+  (cd "$d" && find qc bench -name '*.qc') | sed "s|^|$d/|" | xargs ./target/release/qx lint fix > /dev/null || return 1
   export GIT_INDEX_FILE="$d/index"
   git read-tree "$1"; (cd "$d" && find qc bench -name '*.qc') | while read -r f; do echo "100644 $(git hash-object -w "$d/$f")	$f"; done | git update-index --index-info
   git write-tree; unset GIT_INDEX_FILE; rm -rf "$d"
