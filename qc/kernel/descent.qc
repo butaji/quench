@@ -480,7 +480,9 @@
           0)))
     0 n))
 ;; One call that starts over makes others start over. That is followed to its end here, where it costs one look at the
-;; calls in a loop, and not a round of everything; the round after it looks at all again.
+;; calls in a loop, and not a round of everything. The answer of decide is whether it left all as it was: if not, what
+;; grows is
+;; asked again.
 (define (followed-out fx n root cs at)
   (if (settled? fx)
     0

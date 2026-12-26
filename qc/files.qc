@@ -1,8 +1,9 @@
-((driver qc/kernel/js-goal.qc qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/names.qc qc/kernel/lib/linux.qc
-   qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/qx/lz-pack.qc qc/qx/text.qc qc/qx/valgrind.qc
-   qc/qx/residual.qc qc/qx/program.qc qc/qx/keep.qc qc/qx/guard.qc qc/qx/copies.qc qc/qx/lint-print.qc qc/qx/lint.qc
-   qc/qx/sealed.qc qc/qx/outline.qc qc/qx/link.qc qc/qx/fronts-pure.qc qc/qx/data.qc qc/qx/prof-cmd.qc qc/qx/warmed.qc
-   qc/qx/rounds.qc qc/qx/elf.qc qc/qx/by.qc qc/qx/scopes.qc qc/qx/basics.qc qc/qx/main.qc)
+((driver qc/kernel/map-width.qc qc/kernel/js-goal.qc qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/names.qc
+   qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/qx/lz-pack.qc
+   qc/qx/text.qc qc/qx/valgrind.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/keep.qc qc/qx/guard.qc qc/qx/copies.qc
+   qc/qx/lint-print.qc qc/qx/lint.qc qc/qx/sealed.qc qc/qx/outline.qc qc/qx/link.qc qc/qx/fronts-pure.qc qc/qx/data.qc
+   qc/qx/prof-cmd.qc qc/qx/warmed.qc qc/qx/rounds.qc qc/qx/elf.qc qc/qx/by.qc qc/qx/scopes.qc qc/qx/basics.qc
+   qc/qx/main.qc)
  (checker qc/kernel/fail.qc type-rules)
  (type-rules qc/kernel/lib/list.qc qc/kernel/rings.qc qc/kernel/lib/int-set.qc qc/kernel/lib/names.qc qc/kernel/tab.qc
    qc/kernel/ops.qc qc/kernel/expr.qc qc/kernel/ty.qc qc/kernel/ty-own.qc qc/kernel/ty-given.qc qc/kernel/ty-judge.qc
@@ -10,23 +11,24 @@
    qc/kernel/ty-twin.qc qc/kernel/ty-walk.qc qc/kernel/ty-lift.qc qc/kernel/ty-keep.qc qc/kernel/ty-rows.qc
    qc/kernel/ty-check.qc)
  (printer qc/kernel/fail.qc qc/kernel/read.qc qc/kernel/with-number.qc qc/kernel/lib/bits.qc qc/kernel/lib/names.qc
-   qc/kernel/unsigned.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/print-types.qc qc/kernel/lib/list.qc
-   qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/rings.qc
-   qc/kernel/ints.qc qc/kernel/lib/sort.qc qc/kernel/expr.qc qc/kernel/print-join.qc qc/kernel/print.qc
-   qc/kernel/print-state.qc qc/kernel/print-passes.qc qc/kernel/print-hoist.qc qc/kernel/print-ready.qc
-   qc/kernel/print-late.qc qc/kernel/print-pairs.qc qc/kernel/move.qc qc/kernel/print-ops.qc qc/kernel/print-forms.qc
-   qc/kernel/print-values.qc qc/kernel/print-roots.qc qc/kernel/print-sink.qc qc/kernel/print-fill.qc
-   qc/kernel/print-regs.qc qc/kernel/print-homes.qc qc/kernel/print-held.qc qc/kernel/print-code.qc
-   qc/kernel/print-layout.qc qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/print-kept.qc
-   qc/kernel/print-term.qc qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/mixed.qc qc/kernel/image.qc)
+   qc/kernel/unsigned.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/print-types.qc qc/kernel/lib/list.qc maps
+   qc/kernel/term.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/rings.qc qc/kernel/ints.qc
+   qc/kernel/lib/sort.qc qc/kernel/expr.qc qc/kernel/print-join.qc qc/kernel/print.qc qc/kernel/print-state.qc
+   qc/kernel/print-passes.qc qc/kernel/print-hoist.qc qc/kernel/print-ready.qc qc/kernel/print-late.qc
+   qc/kernel/print-pairs.qc qc/kernel/move.qc qc/kernel/print-ops.qc qc/kernel/print-forms.qc qc/kernel/print-values.qc
+   qc/kernel/print-roots.qc qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc
+   qc/kernel/print-homes.qc qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc
+   qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/print-kept.qc qc/kernel/print-term.qc
+   qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/mixed.qc qc/kernel/image.qc)
  (mix-print agree printer qc/kernel/mix-print.qc)
  (rooted printer qc/kernel/roots.qc)
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/shebang.qc qc/kernel/lib/names.qc
    qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc
    qc/qx/js-names.qc qc/qx/aot-main.qc)
- (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc qc/kernel/maps.qc
-   qc/kernel/term.qc qc/kernel/fail.qc qc/kernel/words.qc)
+ (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
+ (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
+   qc/kernel/fail.qc qc/kernel/words.qc)
  (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc
    qc/kernel/slots.qc qc/kernel/fixed.qc qc/kernel/handed.qc qc/kernel/ahead.qc qc/kernel/one-pair.qc qc/kernel/lent.qc
    qc/kernel/unread.qc qc/kernel/stale.qc qc/kernel/unasked.qc qc/kernel/steady.qc qc/kernel/quiet-rounds.qc
@@ -93,7 +95,7 @@
  (jones type-rules core qc/qx/text.qc qc/qx/work.qc qc/kernel/reason.qc qc/qx/jones.qc)
  (c-printer qc/kernel/fail.qc qc/kernel/lib/list.qc qc/qx/text.qc qc/kernel/read.qc qc/kernel/lib/names.qc
    qc/kernel/tab.qc qc/kernel/ops.qc qc/qx/c-print.qc)
- (asked qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/kernel/maps.qc qc/qx/asked.qc qc/qx/kinds.qc)
- (check qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
-   qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/valgrind.qc qc/qx/residual.qc
-   qc/qx/work.qc))
+ (asked qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/ops.qc maps qc/qx/asked.qc qc/qx/kinds.qc)
+ (check qc/kernel/map-width.qc qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc
+   qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/valgrind.qc
+   qc/qx/residual.qc qc/qx/work.qc))
