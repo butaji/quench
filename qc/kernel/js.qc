@@ -210,6 +210,15 @@
 (define (make-error proto msg) (-> (JSObject (or sym nil)) JSObject)
   (let ((o (mkobj proto (quote error) (quote ()))))
     (if (%null? msg) o (begin (def-data o (quote message) (to-string msg) 5) o))))
+(define (error-coded o code) (-> (JSObject sym) JSObject)
+  (changes o)
+  (begin (def-data o "code" code 7) (%store o 3 code) o))
+(define (error-head e) (-> (JSObject) sym)
+  (let ((said (error-text e)) (code (if (cls? e (quote error)) (obj-data e) (quote ()))) (name (js-get e "name")))
+    (if (if (%null? code) #t (not (str? name)))
+      said
+      (let ((n (to-string name)))
+        (if (starts? n said) (tjoin (list n " [" code "]" (%slice said (%byte-len n) (%byte-len said))) EMPTY) said)))))
 (define (to-primitive v hint) (-> (JSValue (or sym nil)) JSValue)
   (if (obj? v)
     (let ((ex (obj-get v SYM-TOPRIM v)))
@@ -686,7 +695,7 @@
   (let ((p (%load o 1))) (if (block? p) (obj-get p k recv) (quote ()))))
 (define (entry-get e recv) (-> (Entry JSValue) JSValue)
   (let ((p (%load e 4))) (if (%null? p) (%load e 1) (call-getter p recv))))
-(define (js-put v k x strict) (-> (JSValue JSKey JSValue _) JSValue)
+(define (js-put v k x strict)
   (begin
     (if
       (if (obj? v)

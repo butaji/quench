@@ -3,9 +3,9 @@
 (cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN UNGIVEN CAP AHEAD AHEAD-WALK ROUND SEEN CALM NUMS-SIZE)
 (cells Q COPIED CALLS LOOSE OWN AGAIN IDS-SIZE)
 (cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED TYPED WALKS STAGES DOORS USE-COUNT IDLE FL RVIS
-  VIS NS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF
+  VIS NS BNS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF
   WORLD RN RNS TOPS BY-NAME WHOLE COLS-SIZE)
-(cells DEPS EQS RESETS EDGES LEANS MEMBERS LEADS ROWS-SIZE)
+(cells DEPS EQS RESETS EDGES REV LEANS MEMBERS LEADS ROWS-SIZE)
 (cells A1 A2 AVS-SIZE)
 (define (told! fx r) ((%load fx TOLD) r))
 (define (int! fx f v) (told! fx (list (quote int) f v)))
@@ -44,6 +44,7 @@
       (%store t MEMBERS (arr 0 (quote ())))
       (%store t LEADS (arr 0 (quote ())))
       (%store t EDGES (arr m (quote ())))
+      (%store t REV (arr m (quote ())))
       (%store t LEANS (arr 0 (quote ())))
       t)))
 (define (id-lists)
@@ -143,7 +144,7 @@
 (define (st-lines st) (caddr st))
 (define (st-encls st) (cadddr st))
 (define (st-names st) (nth4 st))
-(define (st-inits st) (nth4 (%cdr st)))
+(define (st-inits st) (nth5 st))
 (define (st-infos st) (nth4 (%cdr (%cdr st))))
 (define (st-groups st) (nth7 st))
 (define (st-pack nid frees lines encls names inits infos groups) (list nid frees lines encls names inits infos groups))

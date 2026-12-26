@@ -134,8 +134,7 @@
 (define (ex-look w e) (-> (exwork rterm) (or nil (pair _ nil))) ((cadr w) e))
 (define (ex-params w h) (-> (exwork rterm) names) (if (sym? h) (names-or (caddr w) h (quote ())) (quote ())))
 (define (ex-given? w h) (-> (exwork rterm) truth) (ex-fn? (caddr w) h))
-(define (ex-named w e) (-> (exwork rterm) rterm)
-  (let ((x (fresh-like (%car w) (quote v) (quote v)))) (list (quote let) (list (list x e)) x)))
+(define (ex-named w e) (-> (exwork rterm) rterm) (let ((x (fresh-like (%car w) (quote v) (quote v)))) (bound-in x e x)))
 (define (ex-int w e) (-> (exwork rterm) rterm)
   (let ((c (ex-look w e)))
     (cond
@@ -149,9 +148,9 @@
         (case (%car e)
           ((%ffloor) (ex-int w (kid e 1)))
           ((%i2f) (ex-named w (fold (fn (x _) (ex-told w x)) 0 (rd-args e))))
-          ((if) (list (quote if) (ex-told w (cadr e)) (ex-int w (caddr e)) (ex-int w (cadddr e))))
+          ((if) (test-of (ex-told w (cadr e)) (ex-int w (caddr e)) (ex-int w (cadddr e))))
           ((let)
-           (list (quote let) (%cons (ex-bind w (%car (cadr e))) (map (fn (b) (ex-bind w b)) (%cdr (cadr e))))
+           (let-made (%cons (ex-bind w (%car (cadr e))) (map (fn (b) (ex-bind w b)) (%cdr (cadr e))))
              (ex-int w (caddr e))))
           (else
             (ex-named w
@@ -162,9 +161,9 @@
 (define (ex-ends? h) (-> (rterm) truth) (case h ((float-least float-most) #t) (else #f)))
 (define (ex-end w h a b) (-> (exwork rterm rterm rterm) rterm)
   (let ((x (fresh-like (%car w) (quote v) (quote v))) (y (fresh-like (%car w) (quote v) (quote v))))
-    (list (quote let) (list (list x a))
-      (list (quote let) (list (list y b))
-        (list (quote if) (if (%eq? h (quote float-least)) (list (quote %lt) x y) (list (quote %lt) y x)) x y)))))
+    (bound-in x a
+      (let-made (list (list y b))
+        (test-of (if (%eq? h (quote float-least)) (list (quote %lt) x y) (list (quote %lt) y x)) x y)))))
 (define (ex-here w e) (-> (exwork rterm) rterm) (if (sym? e) (ex-named w e) (ex-arg w e)))
 (define (ex-arg w e) (-> (exwork rterm) rterm) (if (if (pair? e) (rd-call? (%car e)) #f) (ex-named w e) e))
 (define (ex-call w t) (-> (exwork rterm) rterm)
@@ -178,7 +177,7 @@
 (define (ex-as w x e) (-> (exwork sym rterm) rterm)
   (cond
     ((not (ex-ints? w x)) (ex-told w e))
-    ((fn-term? e) (list (quote fn) (cadr e) (ex-int w (caddr e))))
+    ((fn-term? e) (lambda-of (cadr e) (ex-int w (caddr e))))
     (else (ex-int w e))))
 (define (ex-tells? w t) (-> (exwork rterm) truth)
   (if (pair? t)
@@ -197,9 +196,9 @@
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote let))
      (kept-let t
-       (list (quote let) (%cons (ex-bind w (%car (cadr t))) (map (fn (b) (ex-bind w b)) (%cdr (cadr t))))
+       (let-made (%cons (ex-bind w (%car (cadr t))) (map (fn (b) (ex-bind w b)) (%cdr (cadr t))))
          (ex-told w (caddr t)))))
-    ((%eq? (%car t) (quote fn)) (kept-let t (list (quote fn) (cadr t) (ex-told w (caddr t)))))
+    ((%eq? (%car t) (quote fn)) (kept-let t (lambda-of (cadr t) (ex-told w (caddr t)))))
     ((if (ex-ends? (%car t)) (if (any? (fn (x) (ex-ints? w x)) (ex-leaves t)) (ex-whole? (cadr w) (cadddr w) t) #f) #f)
      (list (quote %i2f) (ex-int w t)))
     ((rd-call? (%car t)) (if (ex-ints? w (%car t)) (list (quote %i2f) (ex-call w t)) (ex-call w t)))
@@ -226,7 +225,7 @@
     #f))
 (define (ex-rest w t) (-> (exwork rnode) rterm)
   (cond
-    ((ex-beyond? w t) (list (quote quote) (ex-beyond-answer t)))
+    ((ex-beyond? w t) (constant (ex-beyond-answer t)))
     ((if (tag? t (quote %f2i)) (ex-counted? w (kid t 1)) #f) (ex-int w (kid t 1)))
     (else (ex-inside w t))))
 (define (ex-inside w t) (-> (exwork rnode) rterm) (map-term (fn (x) x) (fn (x) (ex-told w x)) t))
@@ -251,7 +250,7 @@
   (if (if (pair? t) (%eq? (%car t) (quote let)) #f)
     (let ((bs (keep (fn (b) (if (fn-term? (cadr b)) (ex-says? on (cadr b)) #t)) (cadr t)))
           (more (ex-near on (caddr t))))
-      (if (%null? bs) more (list (quote let) bs more)))
+      (if (%null? bs) more (let-made bs more)))
     t))
 (define (ex-says? on t) (-> (exmarks rterm) truth)
   (cond

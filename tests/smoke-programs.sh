@@ -30,6 +30,7 @@ done
 t tests/js-global-read.js
 t tests/js-hot-class.js
 for m in '' --no-jit; do t $m tests/js-for-of-frames.js; done
+for m in '' --no-jit; do t $m tests/js-layouts.js; done
 t tests/js-iterate.js
 t --no-jit tests/js-iterate.js
 t tests/js-loop-kinds.js

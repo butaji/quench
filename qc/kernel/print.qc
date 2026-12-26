@@ -65,13 +65,13 @@
   (fills cx)
   (if (pair? xs) (if (pair? nxs) (begin (rn-push! cx (%car xs) (%car nxs)) (rn-pushes! cx (%cdr xs) (%cdr nxs))) 0) 0))
 ;; A kind stands alone, or before the least and the most of the number.
-(define (kind-stated k) (-> (data) int) (int-in-term (if (pair? k) (kid k 0) k)))
+(define (kind-stated k) (int-in-term (if (pair? k) (kid k 0) k)))
 (define (int-in-term d) (if (%eq? (%kind d) (quote int)) d (fail (list (quote not-a-number) d))))
-(define (const-in d) (-> (data) data) (if (pair? d) (kid d 1) d))
-(define (start! cx label params cold) (-> (PCx sym (seq data) int) int)
+(define (const-in d) (if (pair? d) (kid d 1) d))
+(define (start! cx label params cold) (-> (PCx sym (seq Term) int) int)
   (fills cx)
   (begin (close! cx) (code! cx PRINT-CUR (quote ())) (opens! cx label params cold)))
-(define (opens! cx label params cold) (-> (PCx sym (seq data) int) int)
+(define (opens! cx label params cold) (-> (PCx sym (seq Term) int) int)
   (fills cx)
   (begin (name! cx CUR-LABEL label) (code! cx CUR-PARAMS params) (num! cx CUR-COLD cold)))
 (define (label! cx base) (-> (PCx sym) sym) (fills cx) (print-fresh cx base))
@@ -82,13 +82,13 @@
 ;; item: no such write changes a record.
 (define (FIELD) (quote (trusted cells field)))
 (define (ITEM) (quote (trusted cells item)))
-(define (place-of of) (-> (sym) data) (case of ((field) (FIELD)) ((item) (ITEM)) (else (CELLS))))
+(define (place-of of) (-> (sym) Term) (case of ((field) (FIELD)) ((item) (ITEM)) (else (CELLS))))
 (define (BYTES) (quote (trusted bytes)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) GIVES-ANY))
-(define (sig-with mask n) (-> (int int) data)
+(define (sig-with mask n) (-> (int int) Term)
   (if (%eq mask 0) (sig-of n) (list (quote tail) (sig-params mask n) (gives-of (%and mask 3)))))
-(define (sig-giving kind mask n) (-> (int int int) data) (list (quote tail) (sig-params mask n) (list1 kind)))
-(define (sig-params mask n) (-> (int int) data)
+(define (sig-giving kind mask n) (-> (int int int) Term) (list (quote tail) (sig-params mask n) (list1 kind)))
+(define (sig-params mask n) (-> (int int) Term)
   (if (%eq mask 0)
     (i64s (%add n 1))
     (%cons (quote i64) (map (fn (k) (if (%eq k RAW-FLOAT) (quote f64) (quote i64))) (raw-flags mask n)))))
@@ -207,7 +207,9 @@
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int) (begin (yes) (no)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int)
-  (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
+  (let ((e (tab-get (words-in cx YOUNG) p)))
+    (if e (if (%eq? (%cdr e) STILL-THERE) 1 (%eq? (%cdr e) (num-at cx GC-TURN))) 0)))
+(define STILL-THERE -1)
 (define (no-pointer? cx w)
   (cond
     ((int? w) #t)
@@ -448,10 +450,10 @@
 (define (state-word cx i) (fills cx) (memory cx (state-kind i) (list (quote %stt)) (%mul 8 i)))
 ;; Every value says what it is where it is made: what is read from memory and what a call gives, which no operation
 ;; tells.
-(define (born cx kind xs) (-> (PCx int (seq data)) (or sym int))
+(define (born cx kind xs) (-> (PCx int (seq Term)) (or sym int))
   (fills cx)
   (let ((v (vl cx xs))) (begin (emit! cx (list (quote is) v kind)) v)))
-(define (memory cx kind p off) (-> (PCx int (or sym int (seq data)) int) (or sym int))
+(define (memory cx kind p off) (-> (PCx int (or sym int (seq Term)) int) (or sym int))
   (fills cx)
   (vl cx (load-of kind p off)))
 ;; What a load gives stands in the load itself, as its type.
@@ -508,7 +510,7 @@
   (begin (emit! cx (list (quote store) (TRUSTED) h r 0)) (fact! cx HDRS r h) (young! cx r)))
 ;; The three blocks before the one an object is given to: where the room is there, where it is asked for, and where that
 ;; is tested.
-(define (room-widened bs all) (-> ((seq data) int) (seq data))
+(define (room-widened bs all) (-> ((seq Term) int) (seq Term))
   (let* ((there (kid bs 0)) (next (kid (kid there 3) 2)))
     (%cons there
       (%cons
@@ -647,7 +649,7 @@
 ;; and loads nothing.
 ;; 1 on the place says that the word is an address of an image, which is four bytes; 3 says that it is any word: a unit
 ;; of a running program names texts that lie on its heap.
-(define (word-in cx ref) (-> (PCx (seq data)) (seq data))
+(define (word-in cx ref) (-> (PCx (seq Term)) (seq Term))
   (list (quote word-in) (kid ref 1) (%add (int-in-term (kid ref 2)) (if (%eq (num-at cx KINDED) 1) 3 1))))
 (define (print-static cx d)
   (fills cx)
@@ -685,21 +687,24 @@
     (list (quote iadd) (blk-ref (name-at cx CUR-TOP) (%add (%mul 8 (code-slot cx name)) (tag-word (TAG-PTR)))) 0)))
 (define (static-closure cx name) (-> (PCx sym) (or sym int)) (fills cx) (vl cx (closure-form cx name)))
 (define (tab-base cx g) (tab-at (counts-in cx GBASE) g))
-(define (print-resolve cx v) (-> (PCx data) data)
+(define (print-resolve cx v)
   (cond
     ((not (pair? v)) v)
     ((head? v (quote %slot)) (%add (tab-base cx (name-in-term (kid v 1))) (int-in-term (kid v 2))))
     ((head? v (quote %fidx)) (%add (num-at cx NSYMS) (%mul 2 (fobj-index cx (name-in-term (kid v 1))))))
     ((head? v (quote %stt)) (num-at cx STATE))
     (else (resolve-items cx v))))
-(define (resolve-items cx xs) (-> (PCx data) data)
+(define (resolve-items cx xs)
   (if (pair? xs)
     (let ((a (print-resolve cx (%car xs))) (d (resolve-items cx (%cdr xs))))
       (if (if (%eq? a (%car xs)) (%eq? d (%cdr xs)) 0) xs (%cons a d)))
     xs))
 (define (fobj-index cx name) (tab-at (counts-in cx FOBJ) name))
 (define (global-index cx name)
-  (match (tab-at (%load cx GTAB) name) ((SlotGlobal i _) i) (else (fail (list (quote not-a-slot) name)))))
+  (match (tab-at (%load cx GTAB) name)
+    ((SlotGlobal i _) i)
+    ((BlockGlobal i _) i)
+    (else (fail (list (quote not-a-slot) name)))))
 (define (block-size n) (if (%lt n 4) 4 (let ((p (pow2-ge n 1))) (let ((q (%shr (%mul 3 p) 2))) (if (%lt q n) p q)))))
 ;; A unit that others join later leaves its groups room to grow; one that is whole takes just the words it has.
 (define (group-room cx g) (fills cx) (let ((n (group-count cx g))) (if (num-at cx OPEN) (block-size n) n)))

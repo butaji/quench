@@ -70,8 +70,7 @@
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
     ((show)
-     (if
-       (has-text? (cat (list " " (text-in ws 0) " ")) " zero read alone sources copies loose reach lowered unit-table ")
+     (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero read alone sources copies reach lowered unit-table ")
        (quote ())
        (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
@@ -124,7 +123,7 @@
                   " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
 (define (program-sources w) (-> (str) (seq str))
   (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
-(define (recipe-files r) (-> (data) (seq str))
+(define (recipe-files r)
   (cond
     ((head-is? r (quote %qx-ex)) (texts-in (term-at r 1)))
     ((head-is? r (quote %qx-form)) (list (text-in r 1)))

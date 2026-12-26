@@ -25,18 +25,18 @@
 (define (hard-host-name? n) (-> (sym) truth)
   (case n
     ((console process require module exports readFileSync setImmediate clearImmediate __filename __dirname performance
-       global crypto MessageChannel WebAssembly navigator)
+       global globalThis eval Function crypto MessageChannel WebAssembly navigator)
      #t)
     (else #f)))
 (define (standard-name? n) (-> (sym) truth)
   (case n
-    ((eval print globalThis encodeURI encodeURIComponent decodeURI decodeURIComponent escape unescape parseInt
-       parseFloat isNaN isFinite Boolean Object Function Error EvalError RangeError ReferenceError SyntaxError TypeError
-       URIError AggregateError Array String Number Math Date Promise Map Set WeakMap WeakSet WeakRef
-       FinalizationRegistry Symbol Iterator SuppressedError DisposableStack AsyncDisposableStack Reflect Proxy Intl
-       ArrayBuffer SharedArrayBuffer Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array
-       Uint32Array Float32Array Float64Array BigInt64Array BigUint64Array Float16Array DataView Atomics $262 JSON RegExp
-       Temporal ShadowRealm console performance process BigInt)
+    ((eval globalThis encodeURI encodeURIComponent decodeURI decodeURIComponent escape unescape parseInt parseFloat
+       isNaN isFinite Boolean Object Function Error EvalError RangeError ReferenceError SyntaxError TypeError URIError
+       AggregateError Array String Number Math Date Promise Map Set WeakMap WeakSet WeakRef FinalizationRegistry Symbol
+       Iterator SuppressedError DisposableStack AsyncDisposableStack Reflect Proxy Intl ArrayBuffer SharedArrayBuffer
+       Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array
+       BigInt64Array BigUint64Array Float16Array DataView Atomics $262 JSON RegExp Temporal ShadowRealm console
+       performance process BigInt)
      #t)
     (else #f)))
 (define (extra-global? n) (-> (sym) truth)
@@ -46,7 +46,6 @@
     (else #f)))
 (define (known-global? n) (-> (sym) truth)
   (if (standard-name? n) #t (if (host-name? n) #t (if (shell-name? n) #t (extra-global? n)))))
-(define (wrapper-name? n) (-> (sym) truth) (case n ((module exports require __filename __dirname) #t) (else #f)))
 (define (tracked-builtin? n) (-> (sym) truth)
   (case n
     ((JSON Math String Number parseInt parseFloat print console performance module exports require __filename __dirname)
@@ -54,9 +53,8 @@
     (else #f)))
 (define (shell-name? n) (-> (sym) truth)
   (case n ((load loadString read readFile readbuffer printErr runString $262) #t) (else #f)))
-(define (host-name? n) (-> (sym) truth) (if (hard-host-name? n) #t (defer-host-name? n)))
-(define (later-keep-name? n) (-> (sym) truth)
-  (if (host-name? n) #t (if (shell-name? n) #t (case n ((eval Function globalThis) #t) (else #f)))))
+(define (host-name? n) (-> (sym) bool) (if (hard-host-name? n) #t (defer-host-name? n)))
+(define (later-keep-name? n) (-> (sym) truth) (if (host-name? n) #t (shell-name? n)))
 (define (error-ctor? n) (-> (sym) truth)
   (case n ((Error TypeError RangeError ReferenceError SyntaxError URIError EvalError AggregateError) #t) (else #f)))
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums (NameMap bool)) (rows (NameMap bool)))

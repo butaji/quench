@@ -9,20 +9,14 @@
       (let ((c (%car work))) (run! st (step! st (region-root st (%car c)) (region-root st (%cdr c)) (%cdr work)))))))
 (define (needs-type! st size) (-> (State int) int)
   (fills st)
-  (let ((c (%load st S-COUNTS)) (n (%load st S-FN)))
-    (if (told-size? (%load c C-FAULTS) n)
-      0
-      (begin
-        (match (%load c C-PLACE)
-          ((Place owner _ _ expr)
-           (if (if (%eq size 0) (%eq? owner n) #f)
-             (at-place! st (quote needs-type) (%load c C-STEPS) expr)
-             (at-place! st (quote needs-type) size (Name n)))))
-        (report-fault! st (any! st) (never! st))))))
-(define (told-size? fs n) (-> ((seq Fault) sym) truth)
-  (if (pair? fs)
-    (match (%car fs) ((Fault p _ _) (match p ((Place f op _ _) (if (%eq? op (quote needs-type)) (%eq? f n) #f)))))
-    #f))
+  (match (%load (%load st S-COUNTS) C-PLACE)
+    ((Place owner op at expr)
+     (begin
+       (cond
+         ((%lt 0 size) (at-place! st (quote needs-type) size (Name (%load st S-FN))))
+         ((%eq? op (quote needs-type)) 0)
+         (else (at-place! st (quote needs-type) at expr)))
+       (report-fault! st (any! st) (never! st))))))
 (define (step! st l u more) (-> (State Type Type Pairs) Pairs)
   (fills st)
   (cond

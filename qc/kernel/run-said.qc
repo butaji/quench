@@ -35,7 +35,7 @@
 (define (name-asked! r x) (-> (Run sym) truth)
   (changes r)
   (if (said? r x) #t (begin (mark1! (%load r RN-LATE) (field-of "asked" x)) #f)))
-(define (word-out r cx k at v) (-> (Run Cx sym sym RVal) data)
+(define (word-out r cx k at v) (-> (Run Cx sym sym RVal) Term)
   (changes r cx)
   (let ((c (cut-of r k at)))
     (cond

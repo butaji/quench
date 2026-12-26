@@ -68,5 +68,8 @@
 (define E-CANNOT-BLOCK "This agent cannot be suspended.")
 (define E-LENGTH-MISMATCH "Lengths do not match.")
 (define E-ACCESSOR-MIXED "Descriptor cannot have both a value and an accessor.")
+(define E-REJECTED
+  "This error originated either by throwing inside of an async function without a catch block, or by rejecting a \
+   promise which was not handled with .catch(). The promise rejected with the reason \"")
 (define E-CIRCULAR-STRUCTURE "Converting circular structure to JSON")
 (define E-SAME-TARGET-HELD "Target and held value must differ.")

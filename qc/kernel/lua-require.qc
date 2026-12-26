@@ -56,7 +56,7 @@
 (define (pkg-wrong key what) (-> (sym sym) never)
   (lua-error (tcat (quote "'package.") (tcat key (tcat "' must be a " what)))))
 (define (file-loader file text)
-  (let ((t (chunk-tree ((%load (prog) S-PARSE) (file-chunk text) file (quote script)))))
+  (let ((t (chunk-tree ((%load (prog) S-PARSE) (file-chunk text) file (goal-now)))))
     (match t ((Error m) (lua-raise m)) (else (chunk-fn t (%symcat "@" file) (quote ()))))))
 (define (preload-searcher xs this) (-> ((seq Value) (seq Level)) (seq Value))
   (let* ((name (want-str xs 0 "require" this)) (f (index (pkg-table (quote preload)) name)))

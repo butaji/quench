@@ -300,7 +300,7 @@
   (quote ((world ((one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args)))))
           (world (proven (one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args))))))))
 (define (tests-index? unit) (-> (sym) bool) (bool (<= 0 (%find unit "kq.fault4" 0))))
-(define (image-parts-law name world open linked) (-> (sym data bool bool) Law)
+(define (image-parts-law name world open linked)
   (let* ((path (tree-tmp (%symcat name (process-number))))
          (input (%symcat path ".in"))
          (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
@@ -400,7 +400,7 @@
                   (if (%lt 0 n) (let ((x (f a b (%sub n 1)))) (%cons (%cons x a) (%cons (%store b 1 x) n)))
                     (%cons n n)))))
              (f (%sys-args) (%alloc 3) 9)))))
-(define (ONE-WAY) (-> () data)
+(define (ONE-WAY) (-> () Term)
   (quote (world typed
            (let
              ((f
@@ -425,13 +425,13 @@
       (else (has-text? "(loud f " said)))
     #t
     (shorten said)))
-(define (helper-name f) (-> (data) data) (kid f 1))
-(define (helpers-in unit) (-> (data) (seq data))
+(define (helper-name f) (kid f 1))
+(define (helpers-in unit)
   (keep
     (fn (f)
       (let ((name (%sys-text (helper-name f)))) (if (%eq? (%find name "kq." 0) 0) (not (%eq? name "kq.main")) #f)))
     (all-kids unit)))
-(define (helpers-same fs seen) (-> ((seq data) (seq data)) (or bool sym))
+(define (helpers-same fs seen) (-> ((seq Term) (seq Term)) (or bool sym))
   (if (%null? fs)
     (if (< (len seen) 5) (cat (list "only " (itos (len seen)) " helpers were printed")) #t)
     (let ((was (keep (fn (s) (%eq? (helper-name s) (helper-name (%car fs)))) seen)))
