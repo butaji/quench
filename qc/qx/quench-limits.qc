@@ -91,5 +91,5 @@
  (lint-function-lines 67)
  (lint-complexity 290)
  (whole-start-lua 22269)
- (whole-start-js 47656)
- (whole-start-mjs 57186))
+ (whole-start-js 45717)
+ (whole-start-mjs 55153))

@@ -522,7 +522,8 @@
     ((not (pair? t)) t)
     ((head-is? t (quote quote)) t)
     (else (%cons (renamed names (%car t)) (all-kids (renamed names (%cdr t)))))))
-(define (guest-meaning lang entry) (ex (app (front-files lang) (list (in-root "qc/qx/linked.qc"))) (list entry)))
+(define (guest-files lang) (-> (sym) (seq sym)) (app (front-files lang) (list (in-root "qc/qx/linked.qc"))))
+(define (guest-meaning lang entry) (ex (guest-files lang) (list entry)))
 (define (with-guests lang run) (-> (sym data) data)
   (let ((g (front-part lang (quote guest))))
     (if (%null? g)
@@ -1523,15 +1524,13 @@
 (define (typed-input file recipe term lang linked want more) (-> (str data data sym bool sym data) data)
   (let* ((fs (sources-in recipe))
          (g (if linked (front-part lang (quote guest)) (quote ())))
-         (known (tbl-set-of (app fs (border-files lang))))
-         (guest
-           (if (%null? g) (quote ()) (keep (fn (f) (not (tbl-has? known f))) (front-files (text-or-empty (kid g 1))))))
+         (guest (if (%null? g) (quote ()) (guest-files (text-or-empty (kid g 1)))))
          (gr (record-types guest))
          (ns
            (tbl-set-of
              (concat-map (fn (d) (%cons (data-name d) (map ctor-id (all-kids (kids-from d 2))))) (keep data-form? gr))))
          (scope (fn (r) (guest-row ns r)))
-         (all (app fs guest))
+         (all (uniq (app fs guest)))
          (records
            (record-types (app (in-roots (quote ("qc/kernel/shape.qc" "qc/kernel/heap.qc" "qc/kernel/os.qc"))) fs)))
          (cells (concat-map (fn (f) (map (fn (r) (%cons (kid r 0) (kid r 1))) (all-kids (kid (file-facts f) 4)))) all))

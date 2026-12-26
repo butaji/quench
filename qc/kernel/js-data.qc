@@ -126,7 +126,6 @@
 (data (Turn bare) (TurnOf (run (-> (Env) Completion))))
 (data (Control bare) (ControlOf (v (or nil Env))))
 (data (Parsed bare) (ParsedOf (body (seq Tree))))
-(data (Asked bare) (AskedOf (run (-> (Heat JSValue JSValue JSValue) (seq UnitPart)))))
 (data (Cache bare) (CacheOf (v Site)))
 (data (Value bare) (ValueOf (v JSValue)))
 (data (Frame bare) (FrameOf (v Env)))
