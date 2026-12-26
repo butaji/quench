@@ -1446,9 +1446,9 @@
          (term
            (kid (one-in (cat (%cons "(" (%cons (cat (spliced (%sys-show (realize r)) 0 (quote ()))) (list ")"))))) 0))
          (lang (if (program-of file) (quote qc) (source-kind file)))
-         (asked
-           (fn (t kept)
-             (image-apply "checker" (checker-tool) (typed-input file r t lang #f (quote places) (list kept)))))
+         (img (checker-image))
+         (request (typed-request file r lang #f (quote places)))
+         (asked (fn (t kept) (mixed-or-fail (asked-of img (request t (list kept))))))
          (before (kid (asked term (quote ())) 1))
          (bad
            (keep
@@ -1531,6 +1531,8 @@
     ((sig changes fills takes) (%cons (kid r 0) (%cons (guest-name (kid r 1)) (guest-type names (kids-from r 2)))))
     (else (guest-type names r))))
 (define (typed-input file recipe term lang linked want more) (-> (str data data sym bool sym data) data)
+  ((typed-request file recipe lang linked want) term more))
+(define (typed-request file recipe lang linked want) (-> (str data sym bool sym) (-> (data data) data))
   (let* ((fs (sources-in recipe))
          (g (if linked (front-part lang (quote guest)) (quote ())))
          (guest (if (%null? g) (quote ()) (guest-files (text-or-empty (kid g 1)))))
@@ -1545,15 +1547,13 @@
          (cells (concat-map (fn (f) (map (fn (r) (%cons (kid r 0) (kid r 1))) (all-kids (kid (file-facts f) 4)))) all))
          (widths (tbl-of cells))
          (sizes (fn (n) (tbl-get widths n n)))
-         (system-sizes (fn (n) (if (%eq? n (quote MAP-WAYS)) MAP-WAYS (sizes n)))))
-    (%cons file
-      (%cons
-        (with-data file
-          (sized-rows (app (data-rows-in (data-files (parsed-as lang) file)) (map scope (data-rows-in guest))) sizes)
-          (sized-rows (app (forms-in "qc/shapes.qc") (stage-groups)) system-sizes))
-        (%cons (with-heap term)
-          (%cons (sized-rows (app (border-facts lang fs linked records) (app records (map scope gr))) sizes)
-            (%cons want more)))))))
+         (system-sizes (fn (n) (if (%eq? n (quote MAP-WAYS)) MAP-WAYS (sizes n))))
+         (shape
+           (with-data file
+             (sized-rows (app (data-rows-in (data-files (parsed-as lang) file)) (map scope (data-rows-in guest))) sizes)
+             (sized-rows (app (forms-in "qc/shapes.qc") (stage-groups)) system-sizes)))
+         (facts (sized-rows (app (border-facts lang fs linked records) (app records (map scope gr))) sizes)))
+    (fn (term more) (%cons file (%cons shape (%cons (with-heap term) (%cons facts (%cons want more))))))))
 (define (sized-rows rows sizes) (map (fn (r) (sized r sizes)) rows))
 (define (sized t sizes)
   (if (pair? t)
