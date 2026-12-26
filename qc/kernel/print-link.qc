@@ -264,8 +264,8 @@
 (define (turn-placed at turn) (-> (int Turn) int)
   (match turn
     ((Turn from n)
-     (let ((in (%and (%add at from) (%sub LINE 1))))
-       (if (if (%le n LINE) (%lt LINE (%add in n)) #f) (%add at (%and (%add (%sub LINE in) 3) -4)) at)))))
+     (let ((in (%and (%add at from) (%sub LINE 1))) (a (if (arm64?) 7 3)))
+       (if (if (%le n LINE) (%lt LINE (%add in n)) #f) (%add at (%and (%add (%sub LINE in) a) (%sub -1 a))) at)))))
 (define (placed-from often ms at) (-> ((Tab (or int sym) int) (seq Compiled) int) (seq Placed))
   (if (pair? ms)
     (let* ((m (%car ms))

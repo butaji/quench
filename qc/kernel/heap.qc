@@ -411,13 +411,18 @@
               (gc-older own)
               (gc-younger minors (gc-larger 0 (%sub (gc-st S-LIVE) was)) (gc-st S-SPENT) kept (gc-larger floor room)
                 rest more)))
+          (self-own (gc-larger 0 (%sub own (gc-st S-STEPS))))
           (sb
             (gc-set S-BUDGET
-              (gc-larger (if (%lt own 524288) floor (if (%lt floor SMALL-ROOM) (gc-set S-FLOOR SMALL-ROOM) floor))
+              (gc-larger (if (%lt self-own 524288) floor (if (%lt floor SMALL-ROOM) (gc-set S-FLOOR SMALL-ROOM) floor))
                 (if (%eq alone 0) (gc-smaller (gc-larger kept (%mul 2 (young-limit))) rest) rest))))
           (start (gc-larger (gc-st S-START) lo))
           (base (gc-up start BLOCK-BYTES))
-          (rel (if all (gc-release base fr (gc-line base) (gc-larger sb SMALL-ROOM) base) 0))
+          (rel
+            (if all
+              (gc-release base fr (gc-line base)
+                (if (%lt self-own 262144) (gc-larger sb YOUNG-ROOM) (gc-larger sb SMALL-ROOM)) base)
+              0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))
           (made (%add (gc-st S-STEPS) (gc-st S-STEP-NEW)))
