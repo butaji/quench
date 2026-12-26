@@ -885,7 +885,23 @@
 (define (memo-get h key table) (memo-find h key (quote ()) (map-get table h (quote ()))))
 (define (memo-put h key g cells table)
   (map-put table h (%cons (%cons h (%cons key (%cons g cells))) (map-get table h (quote ())))))
-(define (variant st hs named made line gives body-of)
+(define (skelv-row st i k told) (-> (sxb int skelv rowmap) rowmap)
+  (if (%eq? (%car k) (quote H)) (map-put told (cadr k) (id-row st i)) told))
+(define (args-rows st ids ks told) (-> (sxb ints (seq skelv) rowmap) rowmap)
+  (if (pair? ids)
+    (if (pair? ks) (args-rows st (%cdr ids) (%cdr ks) (skelv-row st (%car ids) (%car ks) told)) told)
+    told))
+(define (cells-rows st env ks told) (-> (sxb env skelcells rowmap) rowmap)
+  (if (pair? env)
+    (if (pair? ks)
+      (let ((k (%car ks)))
+        (cells-rows st (%cdr env) (%cdr ks)
+          (if (%eq? (%car k) (quote C)) (skelv-row st (%car (%car env)) (%cdr k) told) told)))
+      told)
+    told))
+(define (sites-rows told i n) (-> (rowmap int int) (seq trow))
+  (if (%lt i n) (%cons (map-get told i (quote open)) (sites-rows told (%add i 1) n)) (quote ())))
+(define (variant st hs named made told line gives body-of)
   (begin
     (quote apart)
     (let* ((sites (rev (%car hs)))
@@ -897,15 +913,19 @@
           (emit st (call-of (caddr hit) sites))
           (let ((g (key-name (if (sym? gives) gives (quote f)) key h)))
             (begin
-              (row-named! st g (id-row st (cadr made)))
+              (row-named! st g (made-row (%car made) (id-row st (cadr made))))
               (ask! st (list (quote memo) (memo-put h key g (%cdr (%cdr hs)) (%load st R-MEMO))))
               (ask! st
                 (list (quote pending)
                   (%cons
                     (list g h bases body-of (if (%eq line 0) (%load st R-LINE) line) (rev (cadr hs))
-                      (map (fn (s) (term-type st s)) sites))
+                      (sites-rows told 0 (len sites)))
                     (%load st R-PENDING))))
               (emit st (call-of g sites)))))))))
+(define (made-row how r) (-> (sym trow) trow)
+  (if (if (%eq? how (quote L)) (pair? r) #f)
+    (%cons (quote maker) (%cons (kind-bit (quote fn)) (%cons r (quote ()))))
+    r))
 (define (hole-base s named)
   (if (sym? s) (let ((e (names-get named s))) (if (pair? e) (%cdr e) (type-base s))) (quote h)))
 (define (type-base x) (-> (sym) sym)
@@ -981,7 +1001,8 @@
     (quote apart)
     (let* ((kx (keyed-cells (fn (ks) (skel-cells st ks (caddr f))))) (sks (%car kx)))
       (cadr
-        (variant st (%cdr kx) (quote ()) (list (quote L) (cadr f) sks) (made-line f) gives
+        (variant st (%cdr kx) (quote ()) (list (quote L) (cadr f) sks) (cells-rows st (caddr f) sks (quote ()))
+          (made-line f) gives
           (fn (names)
             (let ((ns (named-parts names (%cdr (%cdr (%cdr kx))))))
               (body (held-cells st sks ns) (%null? (cadr kx))))))))))
@@ -1083,7 +1104,8 @@
                    (let ((b (skel-cells st (%cdr (%cdr a)) (caddr f))))
                      (%cons (%cons (cadr a) (%cons (%car a) (%car b))) (%cdr b)))))))
            (sks (%cdr (%car kx))))
-      (variant st (%cdr kx) (%car (%car kx)) (list (quote M) (%car e) sks) line gives
+      (variant st (%cdr kx) (%car (%car kx)) (list (quote M) (%car e) sks)
+        (cells-rows st (caddr f) (%cdr sks) (args-rows st (e-pids e) (%car sks) (quote ()))) line gives
         (fn (names)
           (let ((ns (named-parts names (%cdr (%cdr (%cdr kx))))))
             (let ((vs (map (fn (k) (val-cell (rebuild st k ns))) (%car sks))))

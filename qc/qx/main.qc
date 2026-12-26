@@ -638,8 +638,10 @@
           (%sys-show (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names))))))))
 (define (lowered-image lang) (raw-image lang #t (quote typed)))
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
+(define (names-open file) (-> (str) str)
+  (let* ((s (read-text file)) (from (+ (%find s "(" 0) 1))) (%slice s from (%find s " " from))))
 (define (runtime-mixed lang) (-> (sym) str)
-  (mixed-file (cat (list (%sys-text lang) "-raw")) (later-recipe (main-recipe lang)) (called-names lang)))
+  (mixed-file (cat (list (%sys-text lang) "-raw")) (later-recipe (main-recipe lang)) (called-names lang) lang))
 (define (lower-ahead lang) (raw-ahead "lowered" lang))
 (define (raw-ahead step lang) (-> (str sym) (seq Job))
   (if (< 0 (changed-at (cat (list (IMAGES) "/" (raw-image-file lang (quote typed))))))
@@ -701,7 +703,7 @@
     ((pair? world) (list "" ".map" ".parts"))
     (else (list "" ".map"))))
 (define (raw-image lang later world) (-> (sym bool sym) str)
-  (runtime-image (raw-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
+  (runtime-image lang (raw-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
     (called-names lang) world (training-of lang)))
 (define (raw-image-file lang world) (-> (sym sym) str)
   (cat
@@ -713,18 +715,22 @@
       ".img")))
 (define (print-mixed-image) (-> () str) (apply-image "print-mixed" (program-of "print-mixed") (quote data)))
 (define (mixer-image) (-> () str) (apply-image "main-mixer" (program-of "agree") (quote data)))
-(define (mixed-file name recipe names)
+(define (whole-asked tmp recipe names lang)
+  (let* ((rows (runtime-rows lang))
+         (own
+           (own-locals (on-target (bared (realize recipe))) (all-kids (kid rows 0)) (typed-rows (parser-group lang)))))
+    (list "whole-in-file" (%car own) (list tmp names (app (%cdr own) (pairs-of (all-kids (kid rows 1))))))))
+(define (mixed-file name recipe names lang)
   (memo (EXPANDED)
     (cat
       (list name "-whole."
-        (itos (recipe-key (list recipe names (on-target (quote (TARGET-ARCH TARGET-OS))) (made-key (mixer-image)))))
+        (itos
+          (recipe-key
+            (list recipe names (typed-path (%symcat "x." lang)) (typed-path (parser-group lang))
+              (on-target (quote (TARGET-ARCH TARGET-OS))) (made-key (mixer-image)))))
         ".qc"))
     (fn (tmp path)
-      (if
-        (%eq?
-          (image-apply "main-mixer" (program-of "agree")
-            (list "whole-in-file" (on-target (bared (realize recipe))) (%cons tmp names)))
-          0)
+      (if (%eq? (image-apply "main-mixer" (program-of "agree") (whole-asked tmp recipe names lang)) 0)
         0
         (fail (%symcat "cannot write " tmp))))))
 (define (training-of lang) (-> (sym) (seq str))
@@ -742,7 +748,7 @@
   (if (%null? runs)
     runs
     (%cons (%cons (seen-exe) (concat (take runs SEEN-AT-ONCE))) (seen-jobs (drop runs SEEN-AT-ONCE)))))
-(define (runtime-image file recipe names world training)
+(define (runtime-image lang file recipe names world training)
   (memo (IMAGES) file
     (fn (tmp path)
       (let* ((empty (%symcat tmp ".empty"))
@@ -758,7 +764,7 @@
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (print-mixed-image)
-                 (list (mixed-file (step-name file) recipe names) world (fingerprint-for #f tree-text) prelude
+                 (list (mixed-file (step-name file) recipe names lang) world (fingerprint-for #f tree-text) prelude
                    (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
                    (seen-jobs
                      (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
@@ -942,8 +948,8 @@
 (define (runtime-steps lang) (-> (sym) (seq Job))
   (list
     (shown-after "runtime-mixed" lang
-      (list "mixers-qc" (ahead-name "analysis" lang) (ahead-name "table" lang)
-        (ahead-name "table" (guest-host-of lang))))
+      (list "mixers-qc" (ahead-name "analysis" lang) (ahead-name "table" lang) (ahead-name "table" (guest-host-of lang))
+        (types-step lang)))
     (shown-after "lowered" lang (list (ahead-name "runtime-mixed" lang)))))
 (define (unit-steps lang) (-> (sym) (seq Job))
   (list (shown-after "units" lang (list (ahead-name "lowered" lang) "unit-specializer-qc" "unit-printer-qc"))))
@@ -1161,9 +1167,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|jones-deta\
-         il|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|k\
-         inds FILE [ARGS...]"))))
+         iler|typed-compiler|made-compiler|open-names|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked\
+         |jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|nat\
+         ive|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1262,6 +1268,7 @@
       ((typed-compiler) (say (list (typed-compiler lang))))
       ((runtime-mixed) (say (list (runtime-mixed lang))))
       ((made-compiler) (say (list (made-compiler lang))))
+      ((open-names) (say (list "open names: " (names-open (runtime-mixed lang)))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))
       ((p1-value) (exec! (%cons (STARTER) (linked-image lang file args))))

@@ -26,8 +26,14 @@
       (def-data held path m 7)
       (attempt (fn () (common-run r m path)) (fn (v) (begin (js-put m "loaded" #t #f) m))
         (fn (why) (begin (js-delete held path #f) (js-throw (unmarked why))))))))
+(define (common-kind path) (-> (sym) (lits module common json))
+  (cond
+    ((%eq? (file-end path 5) ".json") (quote json))
+    ((%eq? (file-end path 4) ".mjs") (quote module))
+    ((if (js-end? path) (%eq? (kind-stated file-now path 0) (quote module)) #f) (quote module))
+    (else (quote common))))
 (define (common-run r m path) (-> (Realm JSObject sym) JSValue)
-  (case (module-kind file-now path)
+  (case (common-kind path)
     ((json) (js-put m "exports" (json-parse-in r (text-read path) (quote ())) #f))
     ((module) (js-put m "exports" (module-required path) #f))
     (else

@@ -88,4 +88,5 @@
       (each (fn (b) (out (breach-text b))) bs)
       (each (fn (b) (out (call-breach-text b))) cs)
       (out (cat (list "sealed: " (itos (+ (len bs) (len cs))) (nl))))
+      (out (cat (list "programs past mix: " (itos (len (program-rows))) (nl))))
       0)))
