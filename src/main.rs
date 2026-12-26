@@ -55,7 +55,7 @@ fn bin_target(b: &[u8; 20]) -> Option<&'static str> {
 }
 
 fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
-    eprintln!("qx: no tools here can make this tree's tools, so the seed makes them. This takes about a minute and a half and happens only once.");
+    eprintln!("qx: no tools here can make this tree's tools, so the seed makes them.");
     let made = by.with_file_name(format!("qx-by.seed.{}", std::process::id()));
     std::fs::create_dir_all(&made).map_err(|e| e.to_string())?;
     let at = |name: &str| made.join(name).to_string_lossy().into_owned();
