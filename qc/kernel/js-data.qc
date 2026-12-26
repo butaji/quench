@@ -35,7 +35,7 @@
 (class realmref Realm)
 (class function JSFn)
 (class proxy PxPair)
-(class error nil)
+(class error (or sym nil))
 (class evalvars nil)
 (class rawjson nil)
 (class arguments nil)
@@ -85,7 +85,7 @@
     (asked (or (NameMap bool) nil) world-asked) (openers (seq (pair sym (-> (Realm) JSObject))) world-openers)
     (bigs (-> (sym BigInt BigInt) BigInt) world-bigs) (guest (-> (Guest) JSValue) world-guest)
     (big-text (-> (BigInt int) sym) world-big-text) (big-with (-> (BigInt JSValue) (or int nil)) world-big-with)
-    (typed (-> ((class typed) int) JSValue) world-typed)))
+    (typed (-> ((class typed) int) JSValue) world-typed) (shown (-> (JSValue) sym) world-shown)))
 (data (Link state) (Link (live bool)))
 (data Act
   (Act (callee JSObject act-callee) (count (or int (seq JSValue))) (a JSValue) (b JSValue) (c JSValue)
