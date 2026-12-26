@@ -42,7 +42,7 @@
 (define (cr-now at b) (names-or at (%car b) b))
 (define (cr-tried st w n bs at)
   (if (%eq (fold (fn (b u) (%add u (%sub (occ (cr-fn w) b) (cr-calls w (cadr b))))) 0 bs) 1)
-    (let ((now (map (fn (k) (fresh st (quote s))) (nth4 w))))
+    (let ((now (map (fn (k) (name-new! st (quote open) (quote s))) (nth4 w))))
       (fold (fn (b at) (names-put at (%car b) (cr-bind st w n now b))) at bs))
     at))
 (define (said-in names bs)
@@ -178,12 +178,13 @@
     ((not (cr-clear? w t)) CR-BAD)
     ((%null? (cr-outs w)) t)
     (else
-      (let* ((r (fresh st (quote r))) (more (ls-packed now (cr-outs w))))
+      (let* ((r (name-new! st (term-type st t) (quote r))) (more (ls-packed now (cr-outs w))))
         (bound-in r t (if (%eq (cr-way w) CR-ASKED) (list (quote %cons) r more) more))))))
 (define (cr-stored st w ks now t)
   (if (pair? ks)
-    (bound-in (fresh st (quote r)) (list (quote %store) (cadr w) (%car ks) (ls-now (nth4 w) now (%car ks)))
-      (cr-stored st w (%cdr ks) now t))
+    (bound-in
+      (name-new! st (term-type st (list (quote %store) (cadr w) (%car ks) (ls-now (nth4 w) now (%car ks)))) (quote r))
+      (list (quote %store) (cadr w) (%car ks) (ls-now (nth4 w) now (%car ks))) (cr-stored st w (%cdr ks) now t))
     t))
 (define (cr-let st w now l)
   (let ((e (kp-value l)) (x (kp-name l)) (small (fits? (kp-body l) CR-SIZE)))
@@ -200,7 +201,7 @@
     (small (cr-split st w now l (quote ()) e))
     (else (cr-shared st w now l (%symcat x "%j") (%symcat x "%c")))))
 (define (cr-shared st w now l hot cold)
-  (let ((x (kp-name l)) (in (map (fn (k) (fresh st (quote s))) now)))
+  (let ((x (kp-name l)) (in (map (fn (k) (name-new! st (term-type st k) (quote s))) now)))
     (bound-in hot (lambda-of (%cons x in) (cr-go st w in (kp-body l)))
       (let-made (list (list cold (lambda-of (list x) (kp-body l))))
         (cr-split st w now l (list hot cold) (kp-value l))))))
@@ -233,7 +234,9 @@
         (if (%lt k 0)
           0
           (let ((v (cr-chosen st w now k e)))
-            (if (%eq? v CR-BAD) 0 (let ((s (fresh st (quote s)))) (%cons (list s v) (ls-set (nth4 w) now k s))))))))))
+            (if (%eq? v CR-BAD)
+              0
+              (let ((s (name-new! st (term-type st v) (quote s)))) (%cons (list s v) (ls-set (nth4 w) now k s))))))))))
 (define (cr-puts p t acc) (-> (sym rterm rterms) rterms)
   (cond
     ((not (pair? t)) acc)
@@ -247,7 +250,8 @@
 (define (cr-chosen st w now k t)
   (cond
     ((cr-quiet? w t)
-     (let ((kept (ls-now (nth4 w) now k))) (if (pair? t) (bound-in (fresh st (quote r)) (cr-use w now t) kept) kept)))
+     (let ((kept (ls-now (nth4 w) now k)))
+       (if (pair? t) (bound-in (name-new! st (term-type st (cr-use w now t)) (quote r)) (cr-use w now t) kept) kept)))
     ((cr-kept w t) (if (cr-quiet? w (cadddr t)) (cr-use w now (cadddr t)) CR-BAD))
     ((if-term? t)
      (if (cr-quiet? w (cadr t))
@@ -262,7 +266,7 @@
 (define (cr-both-chosen c a b) (cond ((%eq? a CR-BAD) a) ((%eq? b CR-BAD) b) (else (test-of c a b))))
 (define (cr-both w now go e) (if (if-term? e) (test-of (cr-use w now (cadr e)) (go (caddr e)) (go (cadddr e))) e))
 (define (cr-hot st w now l joins e)
-  (let ((x (if (pair? joins) (fresh st (quote r)) (kp-name l))))
+  (let ((x (if (pair? joins) (name-new! st (term-type st (cr-use w now (cr-put-in w e))) (quote r)) (kp-name l))))
     (let ((now2 (cr-after w now e x)))
       (bound-in x (cr-use w now (cr-put-in w e))
         (if (pair? joins) (call-of (%car joins) (%cons x now2)) (cr-go st w now2 (kp-body l)))))))
@@ -286,7 +290,7 @@
 (define (cr-lambda st w n now e)
   (if (fn-term? e) (lambda-of (app (cadr e) now) (cr-all st w n now (cr-go st w now (caddr e)))) e))
 (define (cr-dropped st w e)
-  (let* ((now (map (fn (k) (fresh st (quote s))) (nth4 w))) (b (cr-go st w now (caddr e))))
+  (let* ((now (map (fn (k) (name-new! st (quote open) (quote s))) (nth4 w))) (b (cr-go st w now (caddr e))))
     (if (not (says-name? CR-BAD b)) (%cons w (lambda-of (ls-put (cr-at w) now (cadr e)) (once-named st b))) 0)))
 (define (cr-moved st m own t)
   (cond
@@ -305,7 +309,14 @@
       (list (%car b) (cr-moved st m (%car b) (%cdr (%cdr d))))
       (list (%car b) (cr-moved st m own (cadr b))))))
 (define (cr-called st w as)
-  (let ((b (nth as (cr-at w))) (r (fresh st (quote r))) (outs (cr-outs w)))
+  (let ((b (nth as (cr-at w)))
+        (r
+          (name-new! st
+            (term-type st
+              (call-of (cr-fn w)
+                (ls-put (cr-at w) (map (fn (k) (list (quote %load) (nth as (cr-at w)) k)) (nth4 w)) as)))
+            (quote r)))
+        (outs (cr-outs w)))
     (let ((call (call-of (cr-fn w) (ls-put (cr-at w) (map (fn (k) (list (quote %load) b k)) (nth4 w)) as))))
       (if (pair? outs)
         (bound-in r call
@@ -315,7 +326,11 @@
         call))))
 (define (cr-put-back st b ks from last)
   (if (pair? ks)
-    (let ((x (fresh st (quote r))) (one (%null? (%cdr ks))))
+    (let ((x
+            (name-new! st
+              (term-type st (list (quote %store) b (%car ks) (if (%null? (%cdr ks)) from (list (quote %car) from))))
+              (quote r)))
+          (one (%null? (%cdr ks))))
       (bound-in x (list (quote %store) b (%car ks) (if one from (list (quote %car) from)))
         (if one last (cr-put-back st b (%cdr ks) (list (quote %cdr) from) last))))
     last))

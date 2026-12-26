@@ -104,7 +104,7 @@
          (body (known-put st names main)))
     (if (pair? bs) (let-made bs body) body)))
 (define (lam-lifted st ps)
-  (let ((x (fresh st (quote r))))
+  (let ((x (name-new! st (quote open) (quote r))))
     (begin (if (pair? ps) (count-put! st (quote varkin) x (kin-in st (%load st R-LAMKIN) (%car ps))) 0) x)))
 (define (applied-at-once t)
   (let ((makers (makers-in t (quote ()))))
@@ -183,7 +183,7 @@
     (if (if-term? t)
       (let ((e (%car es)))
         (if (makes-on-way? e (cadddr t))
-          (let ((r (fresh st (quote r))))
+          (let ((r (name-new! st (term-type st e) (quote r))))
             (bound-in r e
               (made-before st (test-of (cadr t) (made-as e r (caddr t)) (made-as e r (cadddr t))) (%cdr es))))
           (made-before st t (%cdr es))))
