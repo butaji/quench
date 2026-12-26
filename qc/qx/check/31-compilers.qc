@@ -311,7 +311,7 @@
          (_ (each remove-file files))
          (_
            (projection-write input
-             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (x) x))) (fn (arg) (id arg))))))))
+             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (v%k%1) v%k%1))) (fn (v%k%2) (id v%k%2))))))))
          (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
          (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
     (begin
@@ -329,8 +329,9 @@
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list (image-parts-law (quote closed-image) (quote ()) #f #f) (image-parts-law (quote open-image) (quote typed) #t #t)
-      (image-parts-law (quote linked-image) (quote (proven (one const 1 one))) #f #t)
+    (list (image-parts-law (quote closed-image) (quote ()) #f #f)
+      (image-parts-law (quote open-image) (quote typed) #t #t)
+      (image-parts-law (quote linked-image) (quote ((proven (one const 1 one)) 1347821568 2148683776 1 ())) #f #t)
       (Law (quote linked-index)
         (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)
