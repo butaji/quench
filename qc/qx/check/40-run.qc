@@ -108,14 +108,7 @@
                     (map (fn (l) (arrow-tail (drop l 3)))
                       (keep (fn (l) (not (prefix? (bytes " T ") l))) (split-lines (bytes (out-of st)))))
                     (split-lines (bytes (out-of df))))))))
-        (if
-          (any?
-            (fn (p)
-              (under? (quote (qc/qx/check/ qc/qx/main.qc qc/qx/basics.qc qc/qx/prof-cmd.qc src/ Cargo.toml Cargo.lock))
-                p))
-            ps)
-          (quote all)
-          ps))
+        (if (any? (fn (p) (under? (KEY-READS) p)) ps) (quote all) ps))
       (quote all))))
 (define (MEMO-DIR) (quote target/qx-row-memo/))
 (define (REACH-DIR) (quote target/qx-row-reach/))

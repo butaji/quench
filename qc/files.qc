@@ -111,4 +111,13 @@
  (asked qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/ops.qc maps qc/qx/asked.qc qc/qx/kinds.qc)
  (check qc/kernel/map-width.qc qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc
    qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/kernel/lib/names.qc qc/kernel/ops.qc qc/qx/text.qc qc/qx/valgrind.qc
-   qc/qx/residual.qc qc/qx/work.qc))
+   qc/qx/residual.qc qc/qx/work.qc)
+ (programs (specializer specializer () (spec-lined) direct) (mix () () () special) (agree () () () special)
+   (printer () () () special) (print-mixed () () () special) (rooted rooted () (roots-of) layout)
+   (slow rules () (slow-check)) (checker checker () (checked-types) layout) (surface () () () special)
+   (driver driver () () checked direct) (aot () () () special direct) (check () () () special direct)
+   (prof () () () special) (first driver (qc/qx/first.qc) () checked direct) (start start () () checked direct)
+   (ready ready () () checked direct) (seen seen () () checked direct) (cut cut () () checked direct)
+   (jones jones () ((fn (x) (jones-of x))) layout) (asked asked () (unit-asks) layout nozero) (c c-printer () (c-of))
+   (proven specializer (qc/qx/proven.qc) (proven-in)) (js-joiner () () () special direct)
+   (prelude () () () special direct)))
