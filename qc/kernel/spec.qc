@@ -913,7 +913,7 @@
           (emit st (call-of (caddr hit) sites))
           (let ((g (key-name (if (sym? gives) gives (quote f)) key h)))
             (begin
-              (row-named! st g (id-row st (cadr made)))
+              (row-named! st g (made-row (%car made) (id-row st (cadr made))))
               (ask! st (list (quote memo) (memo-put h key g (%cdr (%cdr hs)) (%load st R-MEMO))))
               (ask! st
                 (list (quote pending)
@@ -922,6 +922,8 @@
                       (sites-rows told 0 (len sites)))
                     (%load st R-PENDING))))
               (emit st (call-of g sites)))))))))
+(define (made-row how r) (-> (sym trow) trow)
+  (if (if (%eq? how (quote L)) (pair? r) #f) (%cons (quote fn) (%cons (kind-bit (quote fn)) (%cons r (quote ())))) r))
 (define (hole-base s named)
   (if (sym? s) (let ((e (names-get named s))) (if (pair? e) (%cdr e) (type-base s))) (quote h)))
 (define (type-base x) (-> (sym) sym)
