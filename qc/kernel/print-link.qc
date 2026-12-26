@@ -175,7 +175,8 @@
         (let ((disp (%mul 8 (%add (FAR-OVERFLOW) 1)))) (if a64 (a64-patch-state! t 44 disp) (put-word! t 25 disp 4)))
         0)
       (Compiled
-        (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) (if a64 0 -4))) (%load p 3)) (quote ()) (quote ()))
+        (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) (if a64 0 -4) 0)) (%load p 3)) (quote ())
+          (quote ()))
         (quote ()) (quote ())))))
 (define (printed-for ms) (-> ((seq Compiled)) (seq Compiled))
   (let ((asked (marked (concat-map (fn (m) (map (fn (r) (%load r 2)) (%load (%load m 0) 2))) ms))))
@@ -450,7 +451,10 @@
               (say-num! o (%byte-len (%load c 1)))
               (say-num! o (len (%load c 2)))
               (each
-                (fn (r) (say-num! o (%add (%mul 4 (%load r 0)) (if (%load r 1) (if (bare-place? (%load r 3)) 2 1) 0))))
+                (fn (r)
+                  (say-num! o
+                    (%add (%mul 32 (%load r 0))
+                      (%add (%mul 4 (%load r 4)) (if (%load r 1) (if (bare-place? (%load r 3)) 2 1) 0)))))
                 (%load c 2)))))
         ps)
       (%slice (%load o 0) 0 (%load o 2)))))

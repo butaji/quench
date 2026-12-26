@@ -76,7 +76,7 @@
           ((%lt fd 0) (file-error r 2 "ENOENT" "no such file or directory" "open" path))
           (else
             (begin
-              (os-call OS-CLOSE (list fd))
+              (%sys-call SYS-CLOSE (list fd))
               (file-error r 21 "EISDIR" "illegal operation on a directory" "read" (quote ())))))))))
 (define (fd-bytes fd) (-> (int) sym) (fd-parts fd (%bytes-new 65536) (quote ())))
 (define (fd-parts fd b got) (-> (int sym (seq sym)) sym)

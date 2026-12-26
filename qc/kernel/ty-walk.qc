@@ -263,7 +263,7 @@
        (cond
          ((any? (fn (p) (arm? Viewed p)) ps) (indirect-type! st e ft qs b))
          ((%eq (len ps) (len qs))
-          (begin (at-place! st (quote call) 0 e) (run! st (crossed qs ps (list1 (%cons a b)))) out))
+          (begin (at-place! st (quote call) 0 e) (run! st (crossed qs ps (Todo a b (quote ())))) out))
          (else (begin (use! st ft (Arrow (fresh! st) qs out b) (quote call) 0 e) out))))
       (else (indirect-type! st e ft qs b)))))
 (define (indirect-type! st e ft qs b) (-> (State Expr Type (seq Type) Type) Type)

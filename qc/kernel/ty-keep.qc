@@ -173,13 +173,14 @@
          (tally-forget! c (quote ()))
          (if (pair? bs) (check-ring! st bs) (check-main! st (main-of (%load st S-PROGRAM))))
          (Kept x k
-           (app (untyped-names st bs (if (pair? bs) (Lit 0) (main-of (%load st S-PROGRAM))))
+           (app (if (pair? bs) (untyped-names st bs) (untyped-in st (quote main) (main-of (%load st S-PROGRAM))))
              (map fault-text (rev (%load c C-FAULTS))))
            (%load c C-LOWERED) (%load c C-UPPED) (%load c C-READS) (texts-now texts (%load c C-READS))))))))
-(define (untyped-names st bs main) (-> (State (seq Bind) Expr) (seq sym))
+(define (untyped-names st bs) (-> (State (seq Bind)) (seq sym))
   (fills st)
-  (app (concat-map (fn (b) (untyped-in st (bind-name b) (typed-reader st (bind-name b) (bind-value b)))) bs)
-    (untyped-in st (quote main) main)))
+  (begin
+    (tally-walk! (%load st S-COUNTS))
+    (concat-map (fn (b) (untyped-in st (bind-name b) (typed-reader st (bind-name b) (bind-value b)))) bs)))
 (define (typed-reader st f e) (-> (State sym Expr) Expr)
   (fills st)
   (match e
@@ -235,7 +236,7 @@
       (else #f))))
 (define (holds-any? st t) (-> (State Type) truth)
   (fills st)
-  (if (pair? (tab-get (types-in st WALKED) (id-of t))) #f (begin (keep-tab! st WALKED (id-of t) t) (part-any? st t))))
+  (let ((c (%load st S-COUNTS))) (if (tally-seen! c (%load c C-WALK) t) #f (part-any? st t))))
 (define (part-any? st t) (-> (State Type) truth)
   (fills st)
   (let ((in? (fn (x) (holds-any? st x))))

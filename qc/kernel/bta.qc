@@ -178,13 +178,7 @@
         (let ((a (rd fx (%load (%load fx AVS) A1) x))) (if (dyn? a) 0 (if (%null? (cadr a)) 0 1)))
         0)
       0)))
-(define (static-op? h)
-  (case h
-    ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-       %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %fsqrt %i2f %f2i %said-int %said-float %said-below %fbits %sbits
-       %single %f2sym %sym2f %symcat %symbytes %symbyte %hash)
-     1)
-    (else 0)))
+(define (static-op? h) (case h ((%cons %rec %car %cdr %null? %kind %eq?) 1) (else (if (host-folds? h) 1 0))))
 (define (ae fx t ctx)
   (let ((h (%car t)))
     (cond

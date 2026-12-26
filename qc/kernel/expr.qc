@@ -8,16 +8,17 @@
   (cond
     ((sym? d) (if (if (%eq? d #t) #t (%eq? d #f)) (Lit d) (Name d)))
     ((head-is? d (quote quote)) (Lit (kid d 1)))
+    ((says-bytes? d) (Lit (%symbytes (int-list (kid (kid d 1) 1)))))
     ((pair? d) (form-of-term (%car d) d op?))
     (else (Lit d))))
+(define (says-bytes? d) (-> (Term) truth) (if (head-is? d (quote %symbytes)) (head-is? (kid d 1) (quote quote)) #f))
 (define (form-of-term h d op?) (-> (Term Term (-> (sym) bool)) Expr)
-  (let ((sub (fn (i) (expr-of (kid d i) op?))))
-    (cond
-      ((%eq? h (quote fn)) (Fun (term-names (kid d 1)) (sub 2)))
-      ((%eq? h (quote let)) (Let (expr-binds (kid d 1) op?) (sub 2)))
-      ((%eq? h (quote if)) (If (sub 1) (sub 2) (sub 3)))
-      ((%eq? h (quote begin)) (Do (exprs-in (kids-from d 1) op?)))
-      (else (call-of-term h d op?)))))
+  (cond
+    ((%eq? h (quote fn)) (Fun (term-names (kid d 1)) (expr-of (kid d 2) op?)))
+    ((%eq? h (quote let)) (Let (expr-binds (kid d 1) op?) (expr-of (kid d 2) op?)))
+    ((%eq? h (quote if)) (If (expr-of (kid d 1) op?) (expr-of (kid d 2) op?) (expr-of (kid d 3) op?)))
+    ((%eq? h (quote begin)) (Do (exprs-in (kids-from d 1) op?)))
+    (else (call-of-term h d op?))))
 (define (call-of-term h d op?) (-> (Term Term (-> (sym) bool)) Expr)
   (cond
     ((%eq? h (quote reset)) (Reset (expr-of (kid d 1) op?)))
@@ -53,7 +54,7 @@
   (if (pair? es) (%cons (short (%car es) (%sub d 1)) (short-all (%cdr es) d)) es))
 (define (expr-free of e bound acc) (-> ((-> (sym) (or sym nil)) Expr (seq sym) (seq sym)) (seq sym))
   (match e
-    ((Name x) (if (mem? x bound) acc (let ((n (of x))) (if (%null? n) acc (if (mem? n acc) acc (%cons n acc))))))
+    ((Name x) (let ((n (of x))) (if (%null? n) acc (if (mem? x bound) acc (if (mem? n acc) acc (%cons n acc))))))
     ((Lit _) acc)
     ((Fun ps b) (expr-free of b (app ps bound) acc))
     ((Shift k b) (expr-free of b (%cons k bound) acc))
