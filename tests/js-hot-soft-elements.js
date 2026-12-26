@@ -21,4 +21,4 @@ try { pick(null, 0); } catch (e) { out.push(e instanceof TypeError); }
 const want = "349.75|32.5|4.5|NaN|NaN|7|186.5|5.5|NaN|[3,6,9]|[1.5,3]|[1,true,\"b\",4,2.5,true]|true|true|number|7|true|true|seven|c|two|3|8|9|true";
 const got = out.join("|");
 if (got !== want) throw new Error(got);
-console.log("js-soft-elements ok");
+console.log("js-hot-soft-elements ok");

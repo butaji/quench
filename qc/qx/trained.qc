@@ -1,4 +1,4 @@
-(define TRAINED-MS 60000)
+(define TRAINED-MS 20000)
 (define (trained ready jobs outs) (-> ((seq sym) (seq (seq sym)) (seq sym)) (seq int))
   (begin (all-worked (list ready)) (all-worked jobs) (by-use (map fns-entered outs))))
 (define (all-worked jobs) (-> ((seq (seq sym))) int) (worked jobs (ran-each jobs TRAINED-MS)))
