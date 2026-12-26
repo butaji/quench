@@ -144,10 +144,11 @@
               (kid
                 (kid
                   (datum-of
-                    (kept "-whole" by
-                      (fn (tmp path)
-                        (unfailed
-                          (run-io img (fn (in) (wrote? in (cat (list "(spec " (read-text made) " ())")))) tmp)))))
+                    (compiler-stages img (made-key img) (quote last)
+                      (kept "-begun" by
+                        (fn (tmp path)
+                          (unfailed
+                            (run-io img (fn (in) (wrote? in (cat (list "(begun " (read-text made) " ())")))) tmp))))))
                   1)
                 1))))))))
 (define (analyser-image) (apply-image "analyser" (analyser) (quote code)))
