@@ -79,7 +79,7 @@
     ((%eq? (%car a) (quote if))
      (let ((p (decided st v t (caddr a)))) (if (%eq? p (decided st v t (cadddr a))) p (quote none))))
     (else (quote none))))
-(define (opaque st x) (if (atom? x) x (fresh st (quote r))))
+(define (opaque st x) (if (atom? x) x (name-new! st (term-type st x) (quote r))))
 (define (verdict st r) (if (const? st r) (if (truthy-k (cval st r)) (quote yes) (quote no)) (quote none)))
 (define (told st v t a)
   (cond
@@ -125,7 +125,7 @@
     ((not first?) (if (pure-exp? a) (part-of-pair st (quote %cdr) (op-two (quote %cons) a b)) (after st a b)))
     ((pure-exp? b) (part-of-pair st (quote %car) (op-two (quote %cons) a b)))
     ((const? st a) (after st b a))
-    (else (let ((v (fresh st (quote r)))) (bound-in v a (after st b v))))))
+    (else (let ((v (name-new! st (term-type st a) (quote r)))) (bound-in v a (after st b v))))))
 (define (part-of-pair st h e)
   (rewrite-rules st (if (%eq? h (quote %car)) (op-one (quote %car) e) (op-one (quote %cdr) e))))
 (define (first-use? x t)

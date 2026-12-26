@@ -134,7 +134,9 @@
     ((quoted? t) acc)
     ((if (writes-slot? (%car t)) (qr-field? still (nth t 1) (nth t 2)) #f)
      (let ((k (qr-key (nth t 1) (nth t 2))))
-       (if (pair? (qr-row k acc)) acc (app acc (list (list k (fresh st (quote s)) (nth t 1) (nth t 2)))))))
+       (if (pair? (qr-row k acc))
+         acc
+         (app acc (list (list k (name-new! st (term-type st (nth t 3)) (quote s)) (nth t 1) (nth t 2)))))))
     (else (fold-term (fn (a got) (qr-puts st still a got)) acc t))))
 (define (qr-field? still b i)
   (if (int? i)
@@ -193,8 +195,10 @@
 (define (qr-met-at w t) (changes w) (let ((r (qr-put-of w t))) (if (pair? r) (qr-met w r) QR-LEFT)))
 (define (qr-stored w vs rest)
   (let ((st (%load w QR-ST)))
-    (fold2 (fn (r v t) (bound-in (fresh st (quote z)) (op-three (quote %slot!) (nth r 2) (nth r 3) v) t)) rest
-      (%load w QR-PUTS) vs)))
+    (fold2
+      (fn (r v t)
+        (bound-in (name-new! st (term-type st v) (quote z)) (op-three (quote %slot!) (nth r 2) (nth r 3) v) t))
+      rest (%load w QR-PUTS) vs)))
 (define (qr-done w v)
   (cond
     ((%null? v) v)
@@ -217,7 +221,7 @@
 (define (qr-held w k x b) (changes w) (begin (%store w QR-NOW (names-put (%load w QR-NOW) k x)) b))
 (define (qr-under b t)
   (if (%null? t) t (if (pair? b) (if (pair? (%cdr b)) (bound-in (name-or-none (%car b)) (cadr b) t) t) t)))
-(define (qr-name w k) (fresh (%load w QR-ST) k))
+(define (qr-name w k) (name-new! (%load w QR-ST) (quote open) k))
 (define (qr-kept v x b) (if (%null? b) b (bound-in v x b)))
 (define (qr-either w c a o) (if (if (%null? a) (%null? o) #f) QR-LEFT (test-of c (qr-or-leave w a) (qr-or-leave w o))))
 (define (qr-if-of c a o) (test-of c a o))

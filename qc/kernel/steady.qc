@@ -240,7 +240,7 @@
       (let ((val (cadddr s)))
         (if (sd-atom? val)
           (bound-in v s (sd-walk w (sd-with (sd-put f (sd-own-store (%load w SD-X) s) val) SD-DIRTY) rest))
-          (let ((y (fresh (%load w SD-ST) (quote w))))
+          (let ((y (name-new! (%load w SD-ST) (term-type (%load w SD-ST) val) (quote w))))
             (sd-walk w f (bound-in y val (bound-in v (list (%car s) (cadr s) (caddr s) y) rest))))))
       (bound-in v e (sd-walk w (sd-worn f) rest)))))
 (define (sd-store-of e) (if (pair? e) (if (writes-slot? (%car e)) e 0) 0))
@@ -292,7 +292,7 @@
       ((not (pair? s)) (if-apart (%load w SD-ST) v e rest))
       (else
         (let* ((a (cadr s))
-               (b (if (sym? a) a (fresh st (quote b))))
+               (b (if (sym? a) a (name-new! st (term-type st a) (quote b))))
                (t
                  (bound-in v (list (%car s) b (caddr s) (cadddr s))
                    (test-of (op-two (quote %eq?) b (%load w SD-X)) (subst rest (renames st rest)) rest))))
@@ -382,7 +382,7 @@
 (define (sd-counted w f as ints named back)
   (changes w)
   (if (pair? ints)
-    (let ((y (fresh (%load w SD-ST) (quote n))))
+    (let ((y (name-new! (%load w SD-ST) (term-type (%load w SD-ST) (sd-entry w f (%car ints))) (quote n))))
       (bound-in y (sd-entry w f (%car ints))
         (test-of (op-two (quote %eq?) (op-one (quote %kind) y) (quote (quote int)))
           (sd-counted w f as (%cdr ints) (names-put named (%car ints) y) back) back)))
@@ -659,10 +659,11 @@
     (keep (fn (i) (pair? (names-get hurt (%sys-text i)))) bases)))
 (define (sd-copied st over me lam x known ok bases risks)
   (let* ((body (caddr lam))
-         (it (fresh st (quote f)))
+         (it (name-like! st (quote f) me))
          (want
            (list 0 (sd-seen known) (sd-kinds known)
-             (map (fn (r) (if (sd-nil? (%cdr r)) r (%cons (%car r) (fresh st (quote s))))) (sd-reads known))))
+             (map (fn (r) (if (sd-nil? (%cdr r)) r (%cons (%car r) (name-new! st (term-type st (%cdr r)) (quote s)))))
+               (sd-reads known))))
          (now (map (fn (r) (name-or-none (%cdr r))) (sd-live want)))
          (params (app (cadr lam) now))
          (fresh-now (names-set now))
@@ -701,7 +702,7 @@
     (if (if (says-name? it inside) (%lt (sd-count x -1 inside 0) (sd-count x -1 body 0)) #f)
       (let* ((copy (sd-renamed st params inside))
              (more (sd-bind st (sd-over over params (if (fn? copy) (cadr copy) (quote ()))) it copy))
-             (gate (fresh st (quote g)))
+             (gate (name-like! st (quote g) me))
              (ps (cadr lam))
              (in
                (sd-entered
@@ -730,7 +731,7 @@
     (cond
       ((pair? l) (let-made (cadr l) (bound-in x (caddr l) rest)))
       ((pair? i)
-       (let ((y (fresh st (quote r))))
+       (let ((y (name-new! st (term-type st (cadddr i)) (quote r))))
          (test-of (cadr i) (bound-in x (caddr i) rest)
            (bound-in y (cadddr i) (subst rest (%cons (%cons x y) (renames st rest)))))))
       (else (bound-in x e rest)))))
