@@ -29,7 +29,7 @@
                (fn (b) (if (out-in? out (ag-bound b)) (quote ()) (list1 (list2 (ag-bound b) (out-rest (kid b 1) out)))))
                (all-kids (kid t 1))))
            (body (out-rest (kid t 2) out)))
-       (if (%null? ps) body (list3 (quote let) ps body))))
+       (if (%null? ps) body (let-made ps body))))
     (else (map (fn (x) (out-rest x out)) t))))
 (define (out-found t out s)
   (cond
@@ -51,4 +51,4 @@
              (Bare) fs))
          (body (out-rest t names)))
     (match (out-found body out (Outs (Bare) (quote ())))
-      ((Outs _ found) (if (%null? found) body (list3 (quote let) (rev found) body))))))
+      ((Outs _ found) (if (%null? found) body (let-made (rev found) body))))))

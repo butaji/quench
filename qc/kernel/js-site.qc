@@ -655,7 +655,7 @@
        (if (shaped? fo (HeldAt (int-part h 3)))
          (let ((p (%load (%load fo T-SLOTS) (int-part h 4))) (po (%block-at AN-OBJECT (new-proto h))))
            (if (at? (%addr p) (HeldAt (new-proto h)))
-             (let* ((o (object-in po (new-room h))) (r (run o n x y z fo))) (if (obj? r) r o))
+             (let* ((o (object-with po (new-room h))) (r (run o n x y z fo))) (if (obj? r) r o))
              (new-once by f n x y z)))
          (new-once by f n x y z))))
     (else (new-once by f n x y z))))

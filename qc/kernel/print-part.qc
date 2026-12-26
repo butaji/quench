@@ -13,7 +13,7 @@
 (define (part-text cx shared ms) (-> (PCx (seq sym) (seq Compiled)) sym)
   (let ((head
           (%sys-show
-            (list (quote quote)
+            (constant
               (list (rev (code-at cx SYMS)) (map (fn (x) (list x (global-index cx x))) (names-at cx GNAMES))
                 (names-at cx FNAMES) (keep (fn (c) (head? (kid c 0) (quote %slot))) (code-at cx CODES))
                 (map (fn (g) (list g (group-count cx g) (group-words cx g))) (names-at cx GORDER)) (map part-row ms)

@@ -2,6 +2,7 @@
 (define (caddr x) (%car (%cdr (%cdr x))))
 (define (cadddr x) (%car (%cdr (%cdr (%cdr x)))))
 (define (nth4 x) (cadddr (%cdr x)))
+(define (nth5 x) (nth4 (%cdr x)))
 (define (nth7 x) (nth4 (%cdr (%cdr (%cdr x)))))
 (define (out s) (%sys-out 1 s))
 (define (load-at b i) (%load b i))

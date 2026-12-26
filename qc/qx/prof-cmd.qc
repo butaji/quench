@@ -64,7 +64,7 @@
 (define (source-parts source args)
   (let* ((lang (source-lang source))
          (made (compiled-source (compiler-image lang) source))
-         (run (list (quote let) (p1-bindings lang) (list (p1-entry (quoted args) made)))))
+         (run (list (quote let) (p1-bindings lang) (list (p1-entry (constant args) made)))))
     (%cons (realize (with-parsers lang (list (quote let) (kid (bared (interpreter lang)) 1) run)))
       (residual-term made))))
 (define (STAMP)

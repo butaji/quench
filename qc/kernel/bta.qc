@@ -710,7 +710,7 @@
             (begin
               (spec-rounds st finish (%cdr r) division 0)
               (%cons
-                (list (quote quote)
+                (constant
                   (datum (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))))
                 (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
