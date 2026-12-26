@@ -293,8 +293,13 @@
       (each
         (fn (c)
           (if (bit? fx c MEMO)
-            (each (fn (p) (if (if (%eq (cadr p) (enclosing fx c)) #t (returns? fx c)) (%store at (cadr p) 1) 0))
-              (%load (%load fx TGT) c))
+            (let ((e (enclosing fx c)) (ts (%load (%load fx TGT) c)))
+              (if (pair? ts)
+                (let ((ret (if (all? (fn (p) (%eq (cadr p) e)) ts) #t (returns? fx c))))
+                  (if ret
+                    (each (fn (p) (%store at (cadr p) 1)) ts)
+                    (each (fn (p) (if (%eq (cadr p) e) (%store at (cadr p) 1) 0)) ts)))
+                0))
             0))
         (%load (%load fx IDS) CALLS))
       at)))
@@ -310,8 +315,11 @@
   (let* ((at (loop-heads fx n))
          (ds (keep (fn (c) (if (entry? fx c) 1 (first-round? fx at c))) (%load (%load fx IDS) CALLS))))
     (begin
-      (each (fn (c) (count-door fx c)) ds)
-      (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)))
+      (if (ungiven? fx)
+        0
+        (begin
+          (each (fn (c) (count-door fx c)) ds)
+          (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)))))
       (each (fn (c) (share fx c)) ds))))
 (define (loop-args fx c)
   (let ((g (group-of fx (home-unit fx c))))

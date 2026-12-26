@@ -623,10 +623,10 @@
         (run (list (RUN-PACED lang (quote ())) (front-part lang (quote run)))))
     (words-in
       (kept-datum "called" (list (map base-of files) run)
-        (fn () (tbl-keys (tbl-set-of (fold (fn (f got) (named-in-part f got)) (names-in run (quote ())) files))))))))
+        (fn () (tbl-keys (tbl-set-of (fold (fn (f got) (named-in-part f got)) (names-said run (quote ())) files))))))))
 (define (guest-host? lang) (-> (sym) truth) (%eq? (%sys-text (parsed-as lang)) (%sys-text (guest-host))))
 (define (named-in-part file acc) (-> (str (seq sym)) (seq sym))
-  (names-in (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
+  (names-said (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
 (define (mixed-recipe name recipe names)
   (text-leaf
     (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
