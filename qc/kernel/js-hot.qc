@@ -798,6 +798,9 @@
 (define (record-key k) (quote ()))
 (define (with-layouts heat t) (-> (Heat (or Tree nil)) (or Tree nil))
   (changes heat)
+  (cond ((not (pair? t)) t) ((pair? (%car t)) (each-with-layouts heat t)) (else (node-with-layouts heat t))))
+(define (node-with-layouts heat t) (-> (Heat (or Tree nil)) (or Tree nil))
+  (changes heat)
   (if (not (pair? t))
     t
     (case (%car t)

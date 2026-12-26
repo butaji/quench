@@ -129,15 +129,11 @@
     ((%eq (%car g) 2) SN-FLOAT)
     ((if (%eq (%car g) SN-BLOCK) (%eq (caddr g) 0) #t) (sn-of-kinds f (%car g)))
     (else (list SN-BLOCK (if (%eq (%car f) SN-BLOCK) (cadr f) 0) (caddr g)))))
-(define (sn-kind-bit v)
-  (cond
-    ((%null? v) SN-NIL)
-    ((%eq? v (quote fn)) SN-FN)
-    (else
-      (case v
-        ((int) 1)
-        ((float) 2)
-        ((sym) SN-SYM)
-        ((list) SN-LIST)
-        ((ptr) SN-BLOCK)
-        (else (if (%eq? v "nil") SN-NIL 128))))))
+(define KIND-NAMES (list (quote int) (quote float) (quote sym) (quote list) (quote ptr) (quote fn) "nil"))
+(define KIND-MASK-ALL 15485)
+(define FLOAT-MASK 15360)
+(define (kind-bits m) (-> (int) int) (%or (%and m 125) (if (%eq (%and m FLOAT-MASK) 0) 0 2)))
+(define (kind-bit k) (bit-in KIND-NAMES k 1))
+(define (bit-in ks k b) (if (pair? ks) (if (%eq? (%car ks) k) b (bit-in (%cdr ks) k (%add b b))) 0))
+(define (bit-name ks m b) (if (pair? ks) (if (%eq m b) (%car ks) (bit-name (%cdr ks) m (%add b b))) (quote none)))
+(define (sn-kind-bit v) (if (%null? v) SN-NIL (let ((b (kind-bit v))) (if (%eq b 0) 128 b))))
