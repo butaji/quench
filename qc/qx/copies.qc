@@ -1,16 +1,17 @@
 (data Def
-  (Def (file str def-file) (name str) (key str def-key) (size int def-size) (holes (seq str) def-holes)
+  (Def (file str def-file) (name str) (key str def-key) (size int def-size) (shape str def-shape)
     (uses (seq data) def-uses)))
 (define (COPY-SIZE) 5)
 (define (NEAR-SIZE) 16)
 (define (show-copies)
-  (let* ((all (concat (map defs-of (qc-files "qc"))))
+  (let* ((fs (qc-files "qc"))
+         (all (concat (map defs-of fs)))
          (ds (keep (fn (d) (< (- (COPY-SIZE) 1) (def-size d))) all))
          (used (names-used all))
-         (first-of (near-firsts ds))
          (gone (keep (fn (d) (if (%eq? (def-name d) "") #f (not (tbl-has? used (def-name d))))) all))
          (first (tbl-of (rev-onto (map (fn (d) (%cons (def-key d) (def-label d))) ds) (quote ()))))
-         (cs (keep (fn (d) (not (%eq? (def-label d) (text-or-empty (tbl-get first (def-key d) ""))))) ds)))
+         (cs (keep (fn (d) (not (%eq? (def-label d) (text-or-empty (tbl-get first (def-key d) ""))))) ds))
+         (ns (near-copies ds cs)))
     (begin
       (each
         (fn (d)
@@ -21,20 +22,12 @@
         cs)
       (let ((pf (per-file cs def-file)))
         (each (fn (f) (out (cat (list f " " (itos (int-in (tbl-get pf f 0))) " copies" (nl)))))
-          (keep (fn (f) (tbl-has? pf f)) (qc-files "qc"))))
-      (let ((ns (near-copies ds cs first-of)))
-        (begin
-          (each
-            (fn (d)
-              (out
-                (cat
-                  (list (def-file d) ": " (def-name d) " differs in one name or constant from " (near-of d first-of)
-                    " (" (itos (def-size d)) " nodes)" (nl)))))
-            ns)
-          (out
-            (cat
-              (list (itos (len ns)) " definitions of " (itos (NEAR-SIZE))
-                " nodes or more differ from another one in one name or constant" (nl))))))
+          (keep (fn (f) (tbl-has? pf f)) fs)))
+      (each show-near ns)
+      (out
+        (cat
+          (list (itos (len ns)) " definitions of " (itos (NEAR-SIZE))
+            " nodes or more differ from another one in one name or constant" (nl))))
       (each (fn (d) (out (cat (list (def-file d) ": " (def-name d) " is called nowhere" (nl))))) gone)
       (out
         (cat (list (itos (len gone)) " definitions are called nowhere (no QC form names them, no Rust string)" (nl))))
@@ -42,7 +35,7 @@
         (cat
           (list (itos (len cs)) " definitions are copies of another one (same body after renaming, " (itos (COPY-SIZE))
             " nodes or more)" (nl))))
-      (out (cat (list "copies: " (itos (+ (len cs) (+ (len gone) (len (near-copies ds cs first-of))))) (nl))))
+      (out (cat (list "copies: " (itos (+ (len cs) (+ (len gone) (len ns)))) (nl))))
       0)))
 (define (LOOSE) (-> () (seq sym)) (quote (data any _)))
 (define (loose-in ts) (-> (data) int) (len (keep (fn (t) (mem? t (LOOSE))) (all-kids ts))))
@@ -81,10 +74,8 @@
              (b (tbl-set-of (app (all-kids (kids-from head 1)) (binders body)))))
         (let ((c (%cons (len (kids-from head 1)) (canon body b (first-seen b (atoms-of body (quote ()))) name))))
           (let ((frees (keep free-atom? (atoms-of c (quote ())))))
-            (list
-              (Def f (%sys-text name) (%sys-show c) (leaves body) (holed (%sys-show (shape-of c)) (quote ()) frees)
-                frees)))))
-      (if (%eq? (kid x 0) (quote sig)) (quote ()) (list (Def f "" "" 0 (quote ()) (atoms-of x (quote ()))))))))
+            (list (Def f (%sys-text name) (%sys-show c) (leaves body) (%sys-show (shape-of c)) frees)))))
+      (if (%eq? (kid x 0) (quote sig)) (quote ()) (list (Def f "" "" 0 "" (atoms-of x (quote ()))))))))
 (define (atoms-of x acc) (-> (data (seq data)) (seq data))
   (if (%eq? (%kind x) (quote list)) (atoms-in (rev-items x (quote ())) acc) (%cons x acc)))
 (define (atoms-in xs acc) (-> ((seq data) (seq data)) (seq data)) (fold atoms-of acc xs))
@@ -114,9 +105,12 @@
   (if (%eq? (%kind p) (quote list))
     (concat (map pat-syms (%cdr p)))
     (if (%eq? (%kind p) (quote sym)) (list p) (quote ()))))
-(define (near-of d first-of) (-> (Def (-> (str) str)) str)
-  (let ((hs (keep (fn (h) (not (%eq? (def-label d) (first-of h)))) (def-holes d))))
-    (if (pair? hs) (first-of (%car hs)) "")))
+(define (show-near row)
+  (let ((d (%car row)))
+    (out
+      (cat
+        (list (def-file d) ": " (def-name d) " differs in one name or constant from " (%cdr row) " ("
+          (itos (def-size d)) " nodes)" (nl))))))
 (define (free-atom? a) (-> (data) bool)
   (if (%eq? (%kind a) (quote sym))
     (let ((t (%sys-text a)))
@@ -134,19 +128,30 @@
           (ran-one (list "sh" "-c" "cat $(find src -name '*.rs') | grep -oE '\"[^\" ]+\"' | tr -d '\"' | sort -u")
             30000)))
     (if (= (status-of r) 0) (lines-of (out-of r)) (fail "qx show copies: could not read the names in src/"))))
-(define (near-firsts ds) (-> ((seq Def)) (-> (str) str))
-  (let ((t
-          (tbl-of
-            (fold (fn (d acc) (rev-onto (map (fn (h) (%cons h (def-label d))) (def-holes d)) acc)) (quote ()) ds))))
-    (fn (h) (text-or-empty (tbl-get t h "")))))
-(define (near-copies ds cs first-of) (-> ((seq Def) (seq Def) (-> (str) str)) (seq Def))
-  (let ((exact (tbl-set-of (map def-label cs))))
-    (keep
-      (fn (d)
-        (if (if (tbl-has? exact (def-label d)) #t (< (def-size d) (NEAR-SIZE)))
-          #f
-          (any? (fn (h) (not (%eq? (def-label d) (first-of h)))) (def-holes d))))
-      ds)))
+(define (near-candidates ds) (-> ((seq Def)) (seq (pair Def (seq str))))
+  (let ((counts (per-file ds def-shape)))
+    (map (fn (d) (%cons d (holed (def-shape d) (quote ()) (def-uses d))))
+      (keep (fn (d) (< 1 (int-in (tbl-get counts (def-shape d) 0)))) ds))))
+(define (near-copies ds cs) (-> ((seq Def) (seq Def)) (seq (pair Def str)))
+  (let* ((exact (tbl-set-of (map def-label cs)))
+         (rows (near-candidates ds))
+         (first
+           (tbl-of
+             (fold
+               (fn (row acc)
+                 (let ((label (def-label (%car row)))) (rev-onto (map (fn (h) (%cons h label)) (%cdr row)) acc)))
+               (quote ()) rows))))
+    (concat-map
+      (fn (row)
+        (let* ((d (%car row)) (label (def-label d)))
+          (if (or (< (def-size d) (NEAR-SIZE)) (tbl-has? exact label))
+            (quote ())
+            (let scan ((hs (%cdr row)))
+              (if (%null? hs)
+                (quote ())
+                (let ((name (text-or-empty (tbl-get first (%car hs) ""))))
+                  (if (%eq? name label) (scan (%cdr hs)) (list (%cons d name)))))))))
+      rows)))
 (define (show-reach ws)
   (if (pair? ws)
     (let ((defs (tbl-of (concat (map (fn (f) (named-forms (forms-in f))) (program-sources (%car ws)))))))

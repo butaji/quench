@@ -230,16 +230,10 @@
     ((Job _ _ img _ _)
      (keep-path "answer" (mixed (made-key img) (mixed (made-key (RUNNER)) (%hash (read-text (cat (list io ".in"))))))))
     ((Spawn _ _) "")))
-(define (answered? j io at) (-> (Job sym sym) bool)
-  (match j
-    ((Job _ _ _ _ _)
-     (let ((was (%sys-read at)))
-       (if (%null? was) #f (begin (remove-file (cat (list io ".in"))) (wrote? (cat (list io ".out")) was)))))
-    ((Spawn _ _) #f)))
-(data Asked (Asked (job Job) (io sym) (answer sym)))
-(define (asked-now js ios) (-> ((seq Job) (seq sym)) (seq Asked))
-  (keep (fn (a) (match a ((Asked j io at) (not (answered? j io at)))))
-    (map-pair (fn (j io) (Asked j io (answer-of j io))) js ios)))
+(data Asked (Asked (job Job) (io sym) (answer sym) (saved (or sym nil))))
+(define (ask-job j io) (-> (Job sym) Asked)
+  (let* ((at (answer-of j io)) (saved (if (arm? Spawn j) (quote ()) (%sys-read at))))
+    (begin (if (%null? saved) 0 (remove-file (cat (list io ".in")))) (Asked j io at saved))))
 (define (jobs-go! js ios)
   (begin
     (each-pair
@@ -248,12 +242,15 @@
           ((Job _ _ _ write! _) (if (write! (cat (list io ".in"))) 0 (fail (cat (list "cannot write " io ".in")))))
           ((Spawn _ _) 0)))
       js ios)
-    (let ((due (asked-now js ios)))
-      (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _) (job-argv j io)))) due) (HANG-MS)) due))
-    (each-pair job-done! js ios)))
+    (let* ((requests (map-pair ask-job js ios))
+           (due (keep (fn (a) (match a ((Asked _ _ _ saved) (%null? saved)))) requests)))
+      (begin
+        (each-pair job-ran! (ran-each (map (fn (a) (match a ((Asked j io _ _) (job-argv j io)))) due) (HANG-MS)) due)
+        (each job-done! requests)
+        0))))
 (define (job-ran! r a)
   (match a
-    ((Asked j io at)
+    ((Asked j io at _)
      (match j
        ((Job _ _ img _ _)
         (let ((asked (read-text (cat (list io ".in")))))
@@ -269,7 +266,13 @@
                   0))
               (fail (cat (list (base-of img) ": " (out-of r) (err-of r))))))))
        ((Spawn l _) (if (= (status-of r) 0) 0 (fail (cat (list l ": " (out-of r) (err-of r))))))))))
-(define (job-done! j io) (match j ((Job _ _ _ _ done) (done (image-answer! (cat (list io ".out"))))) ((Spawn _ _) 0)))
+(define (job-done! a) (-> (Asked) int)
+  (match a
+    ((Asked j io at saved)
+     (match j
+       ((Job _ _ _ _ done)
+        (done (if (%null? saved) (image-answer! (cat (list io ".out"))) (image-result at (read-image-output saved)))))
+       ((Spawn _ _) 0)))))
 (define (memo-done! path write!)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
     (begin

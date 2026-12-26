@@ -12,7 +12,7 @@
       (%store cx ENV (tab-new 1))
       (%store cx TINY (tab-new (%shr n 2)))
       (%store cx HOT (tab-new (%shr n 2)))
-      (%store cx MADE (tab-new 64))
+      (%store cx MADE (tab-new 512))
       (%store cx PRINT-GROUPS (tab-new (%shr n 2)))
       (%store cx GTAB (tab-new (%shr n 2)))
       (%store cx GFN (tab-new (%shr n 2)))
