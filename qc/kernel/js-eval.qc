@@ -102,8 +102,10 @@
   (changes table slots)
   (let ((mask (%sub cap 1)))
     (fn (env)
-      (%store table 0
-        (install-lex lex env (fn (n v i) (begin (tbl-insert! slots (%cons n v) tbl-id-hash mask (%eq i 0)) 0)))))))
+      (begin
+        (link-cut (cur-world))
+        (%store table 0
+          (install-lex lex env (fn (n v i) (begin (tbl-insert! slots (%cons n v) tbl-id-hash mask (%eq i 0)) 0))))))))
 (define (install-lex lex env put) (-> ((seq Bind) Env (-> (sym GlobalLex int) int)) int)
   (let go ((todo lex) (i 0))
     (if (%null? todo)
