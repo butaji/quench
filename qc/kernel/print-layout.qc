@@ -440,8 +440,10 @@
          (split (split-relocs raw-rs (%load f F-NAME) words (%add words (%mul 8 (len pool))) (quote ()) (quote ()))))
     (begin
       (fold (fn (k to) (begin (put-word! bytes to k 8) (%add to 8))) words pool)
-      (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (%cdr split)
-        (quote ()) (%load f F-NAME) (cut-places ps 0 0 from)))))
+      (let ((c
+              (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (quote ())
+                (quote ()) (%load f F-NAME) (cut-places ps 0 0 from))))
+        (Code (%load c 0) (%load c 1) (app (%load c 2) (rev (%cdr split))) (%load c 3) (%load c 4))))))
 (define (relocs-in rs i to by got) (-> (Relocs int int int (seq Reloc)) (seq Reloc))
   (if (%lt i (%len rs))
     (let ((r (%load rs i)))

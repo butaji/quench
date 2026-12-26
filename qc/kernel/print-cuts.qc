@@ -86,7 +86,7 @@
 (define (cut-pieces ms) (-> ((seq Compiled)) (seq Compiled))
   (let ((cut (map cut-in-two ms))) (app (map cut-first cut) (concat-map cut-rest cut))))
 (define (cut-in-two m) (-> (Compiled) (pair Compiled (seq Compiled)))
-  (let* ((c (%load m 0)) (cuts (%load c 4)))
+  (let* ((c (%load m 0)) (cuts (if (arm64?) (keep (fn (x) (%eq (%and x 7) 0)) (%load c 4)) (%load c 4))))
     (if (%null? cuts)
       (%cons m (quote ()))
       (let* ((all (%cons 0 cuts))
