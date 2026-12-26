@@ -1,4 +1,3 @@
-;; Only what has new copies can grow without end: that is looked for when there are some, and once more at the end.
 (define (fixpoint fx root) (fixed-from fx root 0))
 (define (fixed-from fx root looked)
   (begin
@@ -57,7 +56,6 @@
     ((lams) (%store fx LT (cadr r)))
     ((lasted) (%store fx LASTED (cadr r)))
     (else (fail (quote no-such-request)))))
-;; A column that is cleared for the next round stays where it is.
 (define (all-again b n v)
   (fills b)
   (if (%lt (%len b) n) (arr n v) (begin (each-int (fn (i) (%store b i v)) 0 (%len b)) b)))

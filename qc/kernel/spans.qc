@@ -66,7 +66,6 @@
   (if (if (%lt now (%add was was)) (mem? was marks) #f) (%add was was) now))
 (define (sn-landing marks from best) (-> ((seq int) int int) int)
   (fold (fn (c top) (if (%le from c) (min-int c top) top)) best marks))
-;; A growing number lands on a constant that the function it is a name of tests for: no other can stop it.
 (define (sn-lands-in st ps t m) (-> (snlook names rterm namemarks) namemarks)
   (let ((marks (sn-marks st t (quote ()))))
     (sn-lands-under st t (if (%null? marks) m (sn-land-names t marks (sn-land-all ps marks m))))))
