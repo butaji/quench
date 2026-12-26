@@ -244,7 +244,7 @@
     ((%eq? v #t) (quote true))
     ((%eq? v #f) (quote false))
     ((jsym? v) (throw-type E-SYMBOL-CONVERT))
-    ((big? v) (big-to-radix v 10))
+    ((big? v) ((world-big-text (cur-world)) v 10))
     (else (to-string (to-primitive v (quote string))))))
 (define (number-text n) (if (int? n) (int-text n) (num-str n)))
 (define (tostr v) (to-string v))
