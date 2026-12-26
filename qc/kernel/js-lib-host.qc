@@ -127,7 +127,6 @@
 (define (host-binary s) (-> (sym) JSValue)
   (js-construct (js-get (%load (cur-realm) (R-GLOBAL)) (quote Uint8Array)) (list1 (buffer-of s)) (quote ())))
 (define NODE-VERSION "v24.24.0")
-(define SYS-GETPID (if ON-MAC 20 (if ON-ARM 172 39)))
 (define (host-process r) (-> (Realm) JSObject)
   (let ((P (plain-object-in r)))
     (begin
