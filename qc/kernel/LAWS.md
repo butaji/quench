@@ -21,6 +21,8 @@ The numbers are written once, at the top of `qc/qx/lint.qc` and `qc/qx/lint-prin
 - complexity: 10 (`COMPLEXITY`), which is 1 plus every question a function asks: each `if`, `when`, `unless` and `while`, each clause of
   a `cond`, each further part of an `and` or `or`. A `case` or a `match` is one question, however many answers it has: the type
   checker proves that no answer is missing, and one arm can be read without the others.
+- code made by hand: 0. A `(list (quote let) ...)`, `(%cons (quote %add) ...)` or any other form whose head is a keyword or an
+  operation is made by the functions of `qc/kernel/activator.qc`, so code has one maker. Checks may write such forms, as input.
 
 Lines are counted on the printed form. A text that is too long goes on in the next line after a `\`; the margin there is not part of it.
 Split a file or a function where one idea ends and the next begins, never at the number.
@@ -134,6 +136,8 @@ By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `m
 `join-text` 2 (quadratic). Each goes with its fast replacement in the same commit.
 
 ## Equal versions are one version
+
+When comparing versions, `tops-moved` visits top-level bindings and skips shared blocks by identity. It records removed and added bindings so later passes can revisit only affected code.
 
 The analysis can make two versions of a function that differ in nothing but their number. `merged.qc` joins them under the number of the first. Numbers come from what a function is (`lasting.qc`), so a change elsewhere leaves them alone. The recipe for a whole program says for each function number what its parameters are made of (`param-shapes`), so there two versions with the same code can still differ, and numbers have to stay: that recipe is not joined.
 

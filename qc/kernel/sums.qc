@@ -34,8 +34,8 @@
       (else (quote ())))))
 (define (cl-sides f m c a b yes no)
   (cond
-    ((pair? a) (if (if (%null? b) (%null? (rd-own f no)) #f) (list (%car a) c 1 (%cdr a)) (quote ())))
-    ((pair? b) (if (%null? (rd-own f yes)) (list (%car b) c 0 (%cdr b)) (quote ())))
+    ((pair? a) (if (if (%null? b) (%null? (rd-calls f no)) #f) (list (%car a) c 1 (%cdr a)) (quote ())))
+    ((pair? b) (if (%null? (rd-calls f yes)) (list (%car b) c 0 (%cdr b)) (quote ())))
     (else (quote ()))))
 (define (cl-go f m t)
   (let ((l (lone-let t)))
@@ -49,7 +49,7 @@
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     ((%eq? (%car t) (quote let))
-     (list (quote let) (%cons (cl-bind st new g (%car (cadr t))) (map (fn (b) (cl-bind st new g b)) (%cdr (cadr t))))
+     (let-made (%cons (cl-bind st new g (%car (cadr t))) (map (fn (b) (cl-bind st new g b)) (%cdr (cadr t))))
        (cl-in st new g (caddr t))))
     (else
       (let ((t2 (map-term (fn (x) x) (fn (x) (cl-in st new g x)) t)) (h (%car t)))
@@ -80,15 +80,14 @@
 (define (cl-exit f t)
   (let ((l (lone-let t)))
     (cond
-      ((pair? l) (list (quote let) (cadr l) (cl-exit f (kp-body l))))
-      ((if-term? t) (if (pair? (rd-own f (caddr t))) (cadddr t) (caddr t)))
+      ((pair? l) (let-made (cadr l) (cl-exit f (kp-body l))))
+      ((if-term? t) (if (pair? (rd-calls f (caddr t))) (cadddr t) (caddr t)))
       (else t))))
 (define (cl-shell f t)
   (let ((l (lone-let t)))
     (cond
-      ((pair? l) (list (quote let) (cadr l) (cl-shell f (kp-body l))))
-      ((if-term? t)
-       (if (pair? (rd-own f (caddr t))) (list (quote if) (cadr t) (caddr t) 0) (list (quote if) (cadr t) 0 (cadddr t))))
+      ((pair? l) (let-made (cadr l) (cl-shell f (kp-body l))))
+      ((if-term? t) (if (pair? (rd-calls f (caddr t))) (test-of (cadr t) (caddr t) 0) (test-of (cadr t) 0 (cadddr t))))
       (else t))))
 (define (cl-lin m e n)
   (cond
@@ -189,9 +188,9 @@
   (fold
     (fn (r e)
       (let ((y (names-or names (%car r) (%car r))) (k (%mul n (%cdr r))))
-        (cl-add e (if (%eq k 1) y (list (quote %mul) k y)))))
+        (cl-add e (if (%eq k 1) y (op-two (quote %mul) k y)))))
     (cl-add x c) others))
-(define (cl-add a b) (cond ((%eq? b 0) a) ((%eq? a 0) b) (else (list (quote %add) a b))))
+(define (cl-add a b) (cond ((%eq? b 0) a) ((%eq? a 0) b) (else (op-two (quote %add) a b))))
 (define (cl-free ps rows as m)
   (map
     (fn (p)

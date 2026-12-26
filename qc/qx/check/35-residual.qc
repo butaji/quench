@@ -1,5 +1,5 @@
 (data Parser (Parser (name sym parser-name) (files (seq sym)) (tail sym) (inputs (seq sym) parser-inputs)))
-(define (binders v) (-> (data) (seq data))
+(define (binders v)
   (let ((h (kid v 0)))
     (cond
       ((%eq? h (quote quote)) (quote ()))
@@ -7,11 +7,11 @@
       ((%eq? h (quote fn)) (app (all-kids (kid v 1)) (binders-in (kids-from v 2))))
       (else (binders-in v)))))
 (define (binders-in vs) (concat-map binders vs))
-(define (fn-binders v) (-> (data) (seq data))
+(define (fn-binders v)
   (let ((h (kid v 0)) (deep (fn () (concat-map fn-binders v))))
     (cond ((%eq? h (quote quote)) (quote ())) ((%eq? h (quote let)) (app (bound-fns (kid v 1)) (deep))) (else (deep)))))
 (define (bound-fns bs) (map (fn (b) (kid b 0)) (keep (fn (b) (%eq? (kid (kid b 1) 0) (quote fn))) (all-kids bs))))
-(define (call-of-call v) (-> (data) data)
+(define (call-of-call v)
   (let ((h (kid v 0)))
     (cond
       ((%eq? h (quote quote)) (quote ()))
@@ -23,9 +23,8 @@
 (define (or-call found more) (if (%null? found) (call-in (all-kids more)) found))
 (define (call-in vs)
   (if (%null? vs) (quote ()) (let ((r (call-of-call (%car vs)))) (if (%null? r) (call-in (%cdr vs)) r))))
-(define (quoted v) (-> (data) (seq data))
-  (if (%eq? (kid v 0) (quote quote)) (all-kids (kids-from v 1)) (concat-map quoted v)))
-(define (pieces v) (-> (data) (seq sym))
+(define (quoted v) (if (%eq? (kid v 0) (quote quote)) (all-kids (kids-from v 1)) (concat-map quoted v)))
+(define (pieces v)
   (if (if (%eq? (%kind v) (quote list)) (%null? v) #t) (quote ()) (%cons (%sys-show v) (concat-map pieces v))))
 (define (residual-texts prog)
   (let ((data (nm-set-of (concat-map pieces (quoted prog)))))
@@ -59,13 +58,13 @@
     ((ResidualCost w t)
      (match (residual-cost res)
        ((ResidualCost rw rt) (app (more-finding (quote work) w rw) (more-finding (quote tests) t rt)))))))
-(define (findings interp prog res) (-> (data data data) (seq (pair sym sym)))
+(define (findings interp prog res)
   (let* ((ss (syms res)) (ps (syms prog)) (own (app (binders prog) ps)))
     (app (name-finding (interp-names interp ss own))
       (app (left-finding res (residual-texts prog))
         (app (frame-finding ss ps)
           (app (kind-finding ss ps) (app (call-finding prog res) (cost-findings prog res))))))))
-(define (p1-cases-a) (-> () data)
+(define (p1-cases-a) (-> () Term)
   (quote ((01-fact 10 3628800 (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x))))
           (02-fib 15 610
             (let ((fib (fn (n) (if (%lt n 2) n (%add (fib (%sub n 1)) (fib (%sub n 2))))))) (fn (x) (fib x))))
@@ -88,7 +87,7 @@
                (look (fn (k t) (if (%eq k (%car (%car t))) (%car (%cdr (%car t))) (look k (%cdr t))))))
               (fn (x) (%add x (look 3 table))))
             (%add x 6)))))
-(define (p1-cases-b) (-> () data)
+(define (p1-cases-b) (-> () Term)
   (quote ((08-number-reader "-0x1F" -31
             (let
               ((digit? (fn (c) (if (%le 48 c) (%le c 57) 0)))
@@ -135,7 +134,7 @@
           (11-closure-list 3 12
             (let ((mk (fn (i n acc) (if (%lt i n) (mk (%add i 1) n (%cons (fn (y) (%add y i)) acc)) acc))))
               (fn (n) ((%car (mk 0 n (quote ()))) 10)))))))
-(define (ends-cases) (-> () data)
+(define (ends-cases) (-> () Term)
   (quote ((names-by-recursion (() (1 2 3) ((a b) (let (c d)) (e)) ((1 2) (3 4 5)))
             (fn (d)
               (let
@@ -317,7 +316,7 @@
       (told
         (app (findings (EVAL) prog r)
           (value-finding (parser-name p) (parser-inputs p) prog (list (quote fn) (quote (x)) r)))))))
-(define (value-finding name inputs prog res) (-> (sym data data data) (seq (pair sym sym)))
+(define (value-finding name inputs prog res)
   (let* ((one (fn (suffix t) (run-term (%symcat name suffix) (with-map (shown-on t inputs)))))
          (rs (run-all (list (one (quote -prog) prog) (one (quote -res) res))))
          (result (same-print (ran-nth rs 0) (ran-nth rs 1))))
@@ -362,7 +361,7 @@
             (app (if (%null? budget) (quote ()) (cost-findings budget res))
               (if (%eq? value want) (quote ()) (list (%cons (quote value) (cat (list value (quote " not ") want)))))))))
       (shorten o))))
-(define (mix-cases-1) (-> () data)
+(define (mix-cases-1) (-> () Term)
   (quote ((closure-env (1 2 3)
             (let
               ((mk (fn (n) (let ((i (%add n 1))) (fn (env) (%load env i)))))
@@ -406,7 +405,7 @@
               (list (a x) (b x) (c x) (d x))))
           (dead-effect (1 2 3)
             (let ((f (fn (b) (begin (%store b 0 7) prog)))) (let ((u (%add (%car (f x)) 1))) (%load x 0))) %store))))
-(define (mix-cases-2) (-> () data)
+(define (mix-cases-2) (-> () Term)
   (quote ((same-function (7)
             (let
               ((end (fn (e) (%car prog)))
@@ -447,7 +446,7 @@
                (power (fn (y n) (if (%eq n 0) 1 (%mul y (power y (%sub n 1)))))))
               (power x (%add 3 (final (%cons (%cons x x) prog)))))
             gone %eq))))
-(define (mix-cases-3) (-> () data)
+(define (mix-cases-3) (-> () Term)
   (quote ((stable-kind 0
             (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #f)) 1
               (if (%eq? (%kind x) (quote ptr)) 2 3))
@@ -564,7 +563,7 @@
               (low (%add x (%car prog))))
             %car)
           (not-a-number (0.0) (%cons x (%cons (%fdiv (%car prog) (%car prog)) (quote ()))) %bitsf))))
-(define (right-rewrites) (-> () data)
+(define (right-rewrites) (-> () Term)
   (quote ((knot-of-one-cell
             (let ((c (%alloc 1)))
               (let ((g (fn (n) (if (%lt n 1) x ((%load c 0) (%sub n 1))))))
@@ -730,7 +729,7 @@
             (let ((go (fn (n v) (if (%eq n 0) v (go (%sub n 1) (%add 1 v)))))) (go x 0)))
           (loaded-once (let ((a (%load b 0))) (%cons a (%load b 0))) (let ((a (%load b 0))) (%cons a a)))
           (word-stored (let ((_ (%store b 0 x))) (f (%load b 0))) (let ((_ (%store b 0 x))) (f x))))))
-(define (part-rewrites) (-> () data)
+(define (part-rewrites) (-> () Term)
   (quote ((made-room (let ((b (%alloc 2))) (let ((w (%slot! b 1 x))) (f b)))
             (let ((b (%alloc 2))) (let ((w (%store b 1 x))) (f b))))
           (read-inside (let ((a (%load x 0))) (let ((b (g a))) (h b b))) (let ((b (g (%load x 0)))) (h b b)))
@@ -779,7 +778,7 @@
             (let ((h (fn (m) (f m)))) (let ((f (fn (n) (g n)))) (h x))))
           (name-twice (let ((a (g x))) (let ((b (let ((a (h x))) a))) (k a b)))
             (let ((a (g x))) (let ((b (let ((a (h x))) a))) (k b b)))))))
-(define (wrong-rewrites-1) (-> () data)
+(define (wrong-rewrites-1) (-> () Term)
   (quote ((counted-other-start (let ((f (fn (h x y) (if (%feq h 0.0) x (f (%fsub h 1.0) y x))))) (f 20001.0 a b))
             (let ((w (fn (h x y) (if (%eq h 0) x (let ((m (%add h -1))) (if (%eq m 0) y (w (%add m -1) x y)))))))
               (w 20002 a b)))
@@ -1452,15 +1451,26 @@
       (Law (quote agree-final) (same-or "exit store " (text-nth outs 6) "(1 0 1 0 0 0 0 1 0 0)"))
       (Law (quote agree-right) (agree-verdict (quote " refused: ") right rs #t))
       (Law (quote agree-wrong) (agree-verdict (quote " confirmed: ") wrong (kids-from rs (len (all-kids right))) #f)))))
-(define (agree-verdict what cases rs right?) (-> (sym data data bool) (or bool sym))
+(define (agree-verdict what cases rs right?)
   (let ((bad (keep (fn (p) (%eq? (%null? (%cdr p)) (if right? 0 1))) (zip (map name-in cases) (all-kids rs)))))
     (if (%null? bad) #t (cat (%cons (itos (len bad)) (%cons what (map (fn (p) (%symcat (%car p) (sp))) bad)))))))
 (define (extern-law img name term expected)
   (let ((got (outcome (run-one (on-image img name (list (quote mix-extern) term (quote ())))))))
     (Law name (same-or "residual " got expected))))
+(define (lined-store-law img)
+  (let* ((name (quote mix-typed-source-line))
+         (request
+           (quote (lined
+                    ((let ((at (fn (line%int x) (let ((z (%store x 0 line%int))) (%store x 1 line%int)))))
+                       (fn (tree argv) (at tree argv)))
+                     tree
+                     argv)
+                    ((tree 8)))))
+         (got (outcome (run-one (on-image img name request)))))
+    (Law name (same-or "residual " got "(residual (let ((v%k%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k%1 8)))"))))
 (define (mix-case-laws img)
   (app
-    (list
+    (list (lined-store-law img)
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
         "(let ((v%k%1 (%slot! x 3 11))) (use 8 11 11))")
@@ -1470,6 +1480,11 @@
       (extern-law img (quote mix-sunk-write)
         (quote ((fn (x y) (let ((c (%alloc 1))) (if x (let ((a (%store c 0 (%store y 0 9)))) a) c))) x y))
         "(if x (let ((v%k%1 (%store y 0 9))) 9) (%alloc 1))")
+      (extern-law img (quote mix-segment-read)
+        (quote ((let ((current (fn () (%load (%seg-ask) 0))))
+                  (fn (x) (%cons (current) (%seg-bind x (fn (u) (current))))))
+                x))
+        "(%cons (%load (%seg-ask) 0) (%seg-bind x (fn (v%k%1) (%load (%seg-ask) 0))))")
       (extern-law img (quote mix-fresh)
         (quote ((let
                   ((fresh (fn () (let ((c (%alloc 2))) (let ((a (%store c 0 7)) (b (%store c 1 8))) c))))
@@ -1523,7 +1538,7 @@
 (define (mix-case-verdict c o)
   (if (prefix? (bytes (quote error:)) (bytes o)) o (case-verdict (read-data o) (kids-from c 3))))
 (define (mentioned? s t) (if (%eq? s t) #t (any? identity (map (fn (x) (mentioned? s x)) t))))
-(define (case-verdict v keep) (-> (data data) (or bool sym))
+(define (case-verdict v keep)
   (let* ((want (kid keep 0)) (res (kid v 0)) (lifts (kid (kid v 1) 3)) (calls (call-of-call res)))
     (cond
       ((not (if (%eq? want (quote lifts)) (if (pair? res) (same-data? (kid lifts 0) (kid keep 1)) #f) (%null? lifts)))

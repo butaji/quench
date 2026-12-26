@@ -9,23 +9,23 @@
 (define PART-CALLS 2000)
 (define PART-OPENS 400)
 (define PART-END "the end")
-(define (ag-large? t) (-> (data) truth) (%lt PART-MOST (cells-to t 0 PART-MOST)))
-(data Bound-in (Bound-in (names (seq sym)) (exprs (seq data))))
+(define (ag-large? t) (%lt PART-MOST (cells-to t 0 PART-MOST)))
+(data Bound-in (Bound-in (names (seq sym)) (exprs (seq Term))))
 (data Chain (Chain (links (seq Bound-in))))
 (data Two-lines (Two-lines (before (seq Bound-in)) (after (seq Bound-in))))
 (data (Tally state) (Tally (tries int) (names int) (plain Tree)))
-(data PartNotes (PartNotes (spent (-> () int)) (name (-> () sym)) (plain (-> () Tree)) (keep (-> (sym data) int))))
+(data PartNotes (PartNotes (spent (-> () int)) (name (-> () sym)) (plain (-> () Tree)) (keep (-> (sym Term) int))))
 (data PartCx
-  (PartCx (why (-> (data data) (seq sym))) (notes PartNotes) (common (seq data)) (gone (seq data)) (new (seq data))
+  (PartCx (why (-> (Term Term) (seq sym))) (notes PartNotes) (common (seq Term)) (gone (seq Term)) (new (seq Term))
     (bound Tree)))
 (data Places (Places (made Tree) (used Tree)))
 (data Window
   (Window (before (seq Bound-in)) (after (seq Bound-in)) (bs (seq Bound-in)) (as (seq Bound-in)) (i int) (j int)))
 (data Around (Around (odd Tree) (rooms Tree)))
 (data Until (Until (own int) (other int)))
-(data On-chain (On-chain (done (seq Bound-in)) (end data)))
+(data On-chain (On-chain (done (seq Bound-in)) (end Term)))
 (data On-links (On-links (done (seq Bound-in)) (put Tree)))
-(data Nested (Nested (done (seq Bound-in)) (own Tree) (args (seq data))))
+(data Nested (Nested (done (seq Bound-in)) (own Tree) (args (seq Term))))
 (data Frees (Frees (seen Tree) (found (seq sym))))
 (define (first-name xs) (-> ((seq sym)) sym) (if (%null? xs) "" (%car xs)))
 (define (last-link ks) (-> ((seq Bound-in)) Bound-in)
@@ -59,11 +59,11 @@
        #f))))
 ;; A function that takes another number of values than before is not one function on both sides: each side opens its
 ;; own.
-(define (same-door? others f) (-> (Tree data) truth)
+(define (same-door? others f)
   (match (at-name others (ag-bound f))
     ((Late _ _ g) (%eq (len (all-kids (kid g 1))) (len (all-kids (kid (kid f 1) 1)))))
     (else #f)))
-(define (fns-by-name fs) (-> ((seq data)) Tree)
+(define (fns-by-name fs) (-> ((seq Term)) Tree)
   (fold (fn (g in) (put-name in (ag-bound g) (Late 0 (quote ()) (kid g 1)))) (Bare) fs))
 (define (part-notes most) (-> (int) PartNotes)
   (let ((c (Tally most 0 (Bare))))
@@ -72,19 +72,19 @@
       (fn (x t) (begin (%store c 2 (put-name (%load c 2) x (Late 0 (quote ()) t))) 0)))))
 (define (parts-spent? notes) (-> (PartNotes) truth) (match notes ((PartNotes spent _ _ _) (%eq (spent) 1))))
 (define (parts-plain notes) (-> (PartNotes) Tree) (match notes ((PartNotes _ _ plain _) (plain))))
-(define (part-named notes t still) (-> (PartNotes data truth) sym)
+(define (part-named notes t still)
   (match notes ((PartNotes _ name _ keep-as) (let ((x (name))) (begin (if still (keep-as x t) 0) x)))))
-(define (binders-of t r) (-> (data Tree) Tree) (match (level-binders t (Binders r 0)) ((Binders names _) names)))
+(define (binders-of t r) (match (level-binders t (Binders r 0)) ((Binders names _) names)))
 (define (without-fn p f) (-> (PartCx sym) PartCx)
   (match p
     ((PartCx why notes common gone new bound)
      (PartCx why notes (keep (fn (b) (not (%eq? (ag-bound b) f))) common) gone new bound))))
 (define (part-same? p both) (-> (PartCx Sides) truth)
   (match both ((Sides b a) (match (parted p (Around (Bare) (Bare)) both) ((Sides b2 a2) (ag-equal? b2 a2))))))
-(define (chained t) (-> (data) Chain)
+(define (chained t)
   (match (chain-on t (quote ()))
     ((On-chain done end) (Chain (rev-onto done (list1 (Bound-in (list1 PART-END) (list1 end))))))))
-(define (chain-on t done) (-> (data (seq Bound-in)) On-chain)
+(define (chain-on t done)
   (cond
     ((not (head-is? t (quote let))) (On-chain done t))
     ((if (ag-one-let? t) (not (ag-fn? (ag-binding t))) #f)
@@ -115,7 +115,7 @@
          (else (Nested done own (quote ()))))
        ((Nested done2 own2 got) (On-links (%cons (if (%null? got) k (Bound-in xs (list1 (rev got)))) done2) own2))))))
 (define (worked-args test? ds es mb done own got)
-  (-> (truth (seq data) (seq data) Tree (seq Bound-in) Tree (seq data)) Nested)
+  (-> (truth (seq Term) (seq Term) Tree (seq Bound-in) Tree (seq Term)) Nested)
   (if (if (%null? es) #t (%null? ds))
     (Nested done own got)
     (let ((d (%car ds)) (e (%car es)))
@@ -135,17 +135,17 @@
      (if (if (if (pair? d) (pair? e) #f) (if (sym? (%car e)) (%eq? (%car d) (%car e)) #f) #f)
        (case (%car e) ((let fn shift reset quote) #f) (else (%eq (len (all-kids d)) (len (all-kids e)))))
        #f))))
-(define (chain-term ks) (-> ((seq Bound-in)) data)
+(define (chain-term ks) (-> ((seq Bound-in)) Term)
   (if (%null? ks)
     ks
     (match (%car ks)
       ((Bound-in xs es)
        (if (%null? (%cdr ks))
          (kid es 0)
-         (list3 (quote let) (map (fn (p) (list2 (%car p) (%cdr p))) (zip xs es)) (chain-term (%cdr ks))))))))
+         (let-made (map (fn (p) (list2 (%car p) (%cdr p))) (zip xs es)) (chain-term (%cdr ks))))))))
 (define (links-fns? k) (-> (Bound-in) truth)
   (match k ((Bound-in xs es) (if (%eq? (first-name xs) PART-END) #f (all? (fn (e) (head-is? e (quote fn))) es)))))
-(define (chain-fns ks) (-> ((seq Bound-in)) (seq data))
+(define (chain-fns ks) (-> ((seq Bound-in)) (seq Term))
   (if (if (%null? ks) #f (links-fns? (%car ks)))
     (match (%car ks)
       ((Bound-in xs es) (app (map (fn (p) (list2 (%car p) (%cdr p))) (zip xs es)) (chain-fns (%cdr ks)))))
@@ -173,14 +173,13 @@
           #f)
         (match (parted-all p near (all-kids b) (all-kids a)) ((Sides x y) (settled p near (Sides x y)))))
        (else (settled p near both))))))
-(define (part-binds? t) (-> (data) truth) (if (head-is? t (quote fn)) #t (head-is? t (quote shift))))
-(define (parted-all p near bs as) (-> (PartCx Around (seq data) (seq data)) Sides)
+(define (part-binds? t) (if (head-is? t (quote fn)) #t (head-is? t (quote shift))))
+(define (parted-all p near bs as) (-> (PartCx Around (seq Term) (seq Term)) Sides)
   (if (if (%null? bs) #t (%null? as))
     (Sides bs as)
     (match (parted p near (Sides (%car bs) (%car as)))
       ((Sides x y) (match (parted-all p near (%cdr bs) (%cdr as)) ((Sides xs ys) (Sides (%cons x xs) (%cons y ys))))))))
-(define (part-put-back p near b) (-> (PartCx Around data) Sides)
-  (match near ((Around odd _) (let ((h (part-hidden p odd b))) (Sides h h)))))
+(define (part-put-back p near b) (match near ((Around odd _) (let ((h (part-hidden p odd b))) (Sides h h)))))
 (define (settled p near both) (-> (PartCx Around Sides) Sides)
   (match both
     ((Sides b a)
@@ -206,7 +205,7 @@
        ((PartCx why notes _ _ _ _)
         (if (parts-spent? notes) #f (match (part-opened p both) ((Sides x y) (%null? (why x y))))))))))
 ;; A hidden part that only reads and tests comes back as it was: it may say of a value what the proof needs.
-(define (part-shown shown t) (-> (Tree data) data)
+(define (part-shown shown t)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
@@ -214,7 +213,7 @@
       (match (if (sym? (%car t)) (at-name shown (%car t)) (Absent))
         ((Late _ _ e) (part-shown shown e))
         (else (map (fn (x) (part-shown shown x)) t))))))
-(define (says-any? r t so) (-> (Tree data truth) truth)
+(define (says-any? r t so)
   (cond
     (so so)
     ((sym? t) (out-in? r t))
@@ -222,7 +221,7 @@
     ((%eq? (%car t) (quote quote)) #f)
     (else (fold (fn (x in) (says-any? r x in)) #f t))))
 ;; A part as a call of an unknown function of the names it takes from the program around it.
-(define (part-hidden p odd t) (-> (PartCx Tree data) data)
+(define (part-hidden p odd t)
   (cond
     ((not (pair? t)) t)
     ((quoted? t) t)
@@ -234,9 +233,9 @@
         ((PartCx _ notes _ _ _ bound)
          (%cons (part-named notes t (if (%lt (cells-to t 0 PART-PLAIN) PART-PLAIN) (plain-still? t) #f))
            (part-free-names t bound)))))))
-(define (part-free-names t bound) (-> (data Tree) (seq sym))
+(define (part-free-names t bound)
   (let ((own (binders-of t (Bare)))) (match (free-in t bound own (Frees (Bare) (quote ()))) ((Frees _ xs) xs))))
-(define (free-in t bound own s) (-> (data Tree Tree Frees) Frees)
+(define (free-in t bound own s)
   (cond
     ((sym? t)
      (match s
@@ -263,9 +262,8 @@
                       #f))
                   common)))
           (Sides (part-with (app fs (fns-reached gone b)) b) (part-with (app fs (fns-reached new a)) a))))))))
-(define (part-with fs t) (-> ((seq data) data) data) (if (%null? fs) t (list3 (quote let) fs t)))
-(define (fns-reached fs t) (-> ((seq data) data) (seq data))
-  (if (any? (fn (f) (says-name? (ag-bound f) t)) fs) fs (quote ())))
+(define (part-with fs t) (if (%null? fs) t (let-made fs t)))
+(define (fns-reached fs t) (if (any? (fn (f) (says-name? (ag-bound f) t)) fs) fs (quote ())))
 (define (part-chain p near bs0 as0) (-> (PartCx Around (seq Bound-in) (seq Bound-in)) Sides)
   (let* ((bs (unvalued bs0 (places-made as0 (Bare))))
          (as (unvalued as0 (places-made bs0 (Bare))))
@@ -311,7 +309,7 @@
        (if (if (%null? xs) #t (%null? (%cdr xs)))
          both
          (if (ag-equal? (each-changed p near xs both) a) (part-put-back p near b) both))))))
-(define (each-changed p near xs both) (-> (PartCx Around (seq sym) Sides) data)
+(define (each-changed p near xs both) (-> (PartCx Around (seq sym) Sides) Term)
   (match both
     ((Sides b a)
      (if (%null? xs)
@@ -324,7 +322,7 @@
              (match (parted p near (Sides b m))
                ((Sides x y) (if (ag-equal? x y) (each-changed p near (%cdr xs) (Sides m a)) b))))))))))
 ;; B with the places that say X as they are in A.
-(define (block-changed x both) (-> (sym Sides) data)
+(define (block-changed x both) (-> (sym Sides) Term)
   (match both
     ((Sides b a)
      (cond
@@ -381,7 +379,7 @@
   (if (%null? ks)
     r
     (match (%car ks) ((Bound-in _ es) (places-used (%cdr ks) (%add i 1) (fold (fn (e in) (place-uses e i in)) r es))))))
-(define (place-uses t i r) (-> (data int Tree) Tree)
+(define (place-uses t i r)
   (cond
     ((sym? t) (put-name r t (Late i (quote ()) 0)))
     ((not (pair? t)) r)
@@ -431,7 +429,7 @@
   (match
     (fold (fn (k in) (match k ((Bound-in _ es) (fold (fn (e s) (twice-in e #f s)) in es)))) (Places (Bare) (Bare)) ks)
     ((Places _ twice) twice)))
-(define (twice-in t inside s) (-> (data truth Places) Places)
+(define (twice-in t inside s)
   (cond
     ((sym? t)
      (match s
@@ -469,7 +467,7 @@
                     (put-name put x (Late 0 (quote ()) g))))))
               (else (links-on p next (%cdr bs) ma (%cons (%car bs) done) put))))))))))
 ;; A block has the room it was made with, and the room that an access at a known place has shown.
-(define (rooms-after rooms x e) (-> (Tree sym data) Tree)
+(define (rooms-after rooms x e)
   (let ((b (kid e 1)) (at (ag-place e 2)))
     (cond
       ((ag-exact? e (quote %alloc) 2) (if (%eq? (%kind b) (quote int)) (put-name rooms x (Sort (quote ptr) b)) rooms))
@@ -477,8 +475,8 @@
       ((not (sym? b)) rooms)
       ((%lt at (rooms-of rooms b)) rooms)
       (else (put-name rooms b (Sort (quote ptr) (%add at 1)))))))
-(define (rooms-of rooms x) (-> (Tree data) int) (if (sym? x) (match (at-name rooms x) ((Sort _ n) n) (else 0)) 0))
-(define (rooms-access? e) (-> (data) truth)
+(define (rooms-of rooms x) (if (sym? x) (match (at-name rooms x) ((Sort _ n) n) (else 0)) 0))
+(define (rooms-access? e)
   (if (if (pair? e) (sym? (%car e)) #f) (case (plain-slot (%car e)) ((%load %store) #t) (else #f)) #f))
 (define (rooms-same? near both) (-> (Around Sides) truth)
   (match both

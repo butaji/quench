@@ -1,6 +1,7 @@
+(define (around-mixed name with inner) (list (mixed-recipe name with (quote ())) inner))
 (define (told-unit lower)
-  (list
-    (list (quote fn) (quote (lower))
+  (around-mixed "told-unit"
+    (lambda-of (quote (lower))
       (quote (fn (program st at code ranks)
                (let
                  ((from (%sys-write (%symcat (quote from.) (%sys-show at)) (%sys-read (quote from))))
@@ -11,12 +12,13 @@
                     (%sys-write
                       (%symcat (%symcat (quote unit.) (%sys-show (%hash (%sys-show program))))
                         (%symcat (quote .) (%sys-show at)))
-                      (%sys-show (lower program st at code (quote (none)))))))
+                      (%sys-show (lower program st at code (quote (0)))))))
                  (lower program st at code ranks)))))
-    lower))
-(define (told-spec spec) (-> (data) data)
-  (list (quote let)
-    (list (list (quote spec-of) spec)
+    (mixed-printer lower)))
+(define (told-spec spec) (around-mixed "told-spec" (TELLING) spec))
+(define (TELLING) (-> () Term)
+  (let-made
+    (list
       (quote (fact
                (fn (fs x)
                  (if (%null? fs) fs (if (%eq? (%car (%car fs)) x) (%car (%cdr (%car fs))) (fact (%cdr fs) x))))))
@@ -24,19 +26,20 @@
                (fn (ts got)
                  (if (%eq? (%kind ts) (quote list))
                    (text-of (%cdr ts) (if (%eq? (%kind (%car ts)) (quote sym)) (%car ts) got)) got)))))
-    (quote (fn (places nth pins)
-             (let ((spec (spec-of places nth pins)))
-               (fn (table facts level)
-                 (let ((loop (%eq? (fact facts (quote kind)) (quote loop))))
-                   (let ((code (spec table facts level)))
-                     (let
-                       ((out
-                          (%sys-write (quote from)
-                            (%sys-show
-                              (%cons (fact facts (quote name))
-                                (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ()))
-                                  (%cons code (quote ()))))))))
-                       code)))))))))
+    (quote (fn (spec-of)
+             (fn (places nth pins)
+               (let ((spec (spec-of places nth pins)))
+                 (fn (table facts level)
+                   (let ((loop (%eq? (fact facts (quote kind)) (quote loop))))
+                     (let ((code (spec table facts level)))
+                       (let
+                         ((out
+                            (%sys-write (quote from)
+                              (%sys-show
+                                (%cons (fact facts (quote name))
+                                  (%cons (if loop (text-of (fact facts (quote body)) (quote ())) (quote ()))
+                                    (%cons code (quote ()))))))))
+                         code))))))))))
 (define (telling-quench lang) (-> (sym) str)
   (let* ((main (main-image (%sys-text lang)))
          (units (unit-image lang "-told-units" told-spec told-unit))
@@ -54,7 +57,7 @@
 (define (code-base s) (le-word s 40))
 (define (page-end n) (-> (int) int) (* PAGE-SIZE (/ (+ n (- PAGE-SIZE 1)) PAGE-SIZE)))
 (data Told
-  (Told (at int told-at) (code int told-code) (key str told-key) (program data told-program) (from data told-from)))
+  (Told (at int told-at) (code int told-code) (key str told-key) (program Term told-program) (from Term told-from)))
 (define (units-told dir) (-> (str) (seq Told))
   (last-told
     (msort (fn (a b) (< (told-at a) (told-at b)))
@@ -65,15 +68,15 @@
       (int-in (one-in (read-text (cat (list dir "/code." (%slice f (+ dot 1) (%byte-len f))))))) (%slice f 5 dot)
       (shown-in (cat (list dir "/" f)))
       (kid (shown-in (cat (list dir "/from." (%slice f (+ dot 1) (%byte-len f))))) 1))))
-(define (shown-in path) (-> (str) data) (one-in (cat (list "(quote " (read-text path) ")"))))
+(define (shown-in path) (-> (str) Term) (one-in (cat (list "(quote " (read-text path) ")"))))
 (define (last-told us) (-> ((seq Told)) (seq Told))
   (if (%null? us)
     us
     (if (any? (fn (u) (%eq? (told-key u) (told-key (%car us)))) (%cdr us))
       (last-told (%cdr us))
       (%cons (%car us) (last-told (%cdr us))))))
-(define (told-image unit world) (-> (data data) str) (image-in "round" (list (quote lowered) unit) world))
-(define (told-images links us) (-> (data (seq Told)) (seq str))
+(define (told-image unit world) (image-in "round" (list (quote lowered) unit) world))
+(define (told-images links us) (-> (Term (seq Told)) (seq str))
   (if (%null? us)
     (quote ())
     (match (%car us)
@@ -100,7 +103,7 @@
           ("join" "lost where two branches meet")
           ("given" "known to every caller")
           ("edge" "known before the loop, asked in each round"))))
-(define (lost-said from) (-> (data) str)
+(define (lost-said from)
   (let* ((r (asked-in (kid from 2))) (lost (kids-from r 1)))
     (cat
       (%cons
@@ -130,7 +133,7 @@
     (let ((said (placed-said source (%car parts)))) (if (%eq? said "") (first-place source (%cdr parts)) said))))
 (define (source-line s end) (-> (str int) int)
   (let loop ((i 0) (n 1)) (let ((e (%find s (nl) i))) (if (if (< e 0) #t (not (< e end))) n (loop (+ e 1) (+ n 1))))))
-(define (lines-in t got) (-> (data (seq int)) (seq int))
+(define (lines-in t got)
   (cond
     ((not (pair? t)) got)
     ((if (sym? (%car t)) (int? (%cdr t)) #f) (%cons (int-in (%cdr t)) got))
@@ -173,7 +176,7 @@
     (if (%eq? (word-first ts) "--paced")
       (rounds-of (paced-run (lang-of (text-in ts 1))) (drop ts 1))
       (rounds-of (list (telling-quench (lang-of (text-in ts 0)))) ts))))
-(define (rounds-of exe ws) (-> ((seq str) (seq str)) data)
+(define (rounds-of exe ws) (-> ((seq str) (seq str)) Term)
   (let* ((f (text-in ws 0))
          (lang (lang-of f))
          (main (main-image (%sys-text lang)))

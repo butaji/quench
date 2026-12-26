@@ -16,7 +16,7 @@
       (def-data g (quote Temporal) T 5)
       g)))
 (define (temporal-tag name) (-> (sym) sym) (%symcat (quote Temporal.) name))
-(define (incompatible) (-> () never) (throw-type (quote incompatible-receiver)))
+(define (incompatible) (-> () never) (throw-type E-INCOMPATIBLE-RECEIVER))
 (define (int-abs n) (-> (int) int) (if (< n 0) (- 0 n) n))
 (define (num-negated n) (-> (Num) Num) (match n ((IntNum v) (IntNum (- 0 v))) ((FloNum f) (FloNum (fneg f)))))
 (define (num-abs n) (-> (Num) Num) (match n ((IntNum v) (IntNum (int-abs v))) ((FloNum f) (FloNum (fabs f)))))

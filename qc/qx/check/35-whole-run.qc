@@ -1,4 +1,4 @@
-(define (whole-value-cases) (-> () data)
+(define (whole-value-cases) (-> () Term)
   (quote ((value-in-its-own-functions (0 5 101) ()
             (let
               ((kept
@@ -51,8 +51,7 @@
                 (%add (%symbyte (%symbytes (%cons 94 (%cons 200 (quote ())))) d)
                   (%symbyte (%symcat (quote x) (%symbytes (%cons 200 (quote ())))) d))))
             ended 0 0))))
-(define (mark-count m t) (-> (data data) int)
-  (cond ((%eq? t m) 1) ((pair? t) (+ (mark-count m (%car t)) (mark-count m (%cdr t)))) (else 0)))
+(define (mark-count m t) (cond ((%eq? t m) 1) ((pair? t) (+ (mark-count m (%car t)) (mark-count m (%cdr t)))) (else 0)))
 (define (whole-laws img) (-> (sym) (seq Law))
   (let ((cs (app (all-kids (whole-cases)) (all-kids (whole-value-cases)))))
     (map (fn (co) (Law (%symcat (quote "whole ") (name-in (%car co))) (whole-verdict (%car co) (%cdr co))))
@@ -60,7 +59,7 @@
         (run-jobs
           (map (fn (c) (on-image img (%symcat (quote res-whole-) (name-in c)) (list (quote whole) (kid c 3) (kid c 2))))
             cs))))))
-(define (whole-verdict c o) (-> (data sym) (or bool sym))
+(define (whole-verdict c o)
   (if (term-text? o)
     (let* ((made (one-in o)) (n (mark-count (kid c 4) made)))
       (told

@@ -67,12 +67,10 @@
     (concat
       (list
         (law (quote shortest-round-trip)
-          (let ((rt (fn (x) (let* ((s (num-text-js x)) (v (text->float s 0 (tlen s)))) (if (%null? v) #f (%feq v x))))))
+          (let ((rt (fn (x) (let* ((s (%f2sym x)) (v (text->float s 0 (tlen s)))) (if (%null? v) #f (%feq v x))))))
             (and (for-all xs rt) (for-all (map fneg xs) rt))))
         (law (quote shortest-edges)
-          (and (= 0 (%cdr (float-shortest 0.1))) (= 1 (lw-from (%car (float-shortest 1e23))))
-            (= 24 (%cdr (float-shortest 1e23))) (= 5 (lw-from (%car (float-shortest 5e-324))))
-            (= -323 (%cdr (float-shortest 5e-324)))))
+          (and (%eq? (%f2sym 0.1) "1e-1") (%eq? (%f2sym 1e23) "1e23") (%eq? (%f2sym 5e-324) "5e-324")))
         (law (quote float-digits-count)
           (for-all (upto 20)
             (fn (i)

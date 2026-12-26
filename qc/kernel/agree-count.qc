@@ -53,7 +53,7 @@
     ((Counter f g at p _ way)
      (if (pair? on)
        (let ((u (map-term (fn (x) x) (fn (x) (ac-loop c x)) on)))
-         (if (%eq? (%car u) f) (applied g (ct-put (rd-args u) at (list (quote %add) p (%f2i way)))) u))
+         (if (%eq? (%car u) f) (applied g (ct-put (rd-args u) at (op-two (quote %add) p (%f2i way)))) u))
        on))))
 (define (ct-ints c lam) (-> (Counter rterm) rterm)
   (match c
@@ -61,8 +61,7 @@
     ((Counter _ _ _ p end _)
      (if (fn-term? lam)
        (let ((as (rd-args (caddr lam))))
-         (list (quote fn) (cadr lam)
-           (list (quote if) (list (quote %eq) p (%f2i end)) (kid as 1) (ac-loop c (kid as 2)))))
+         (lambda-of (cadr lam) (test-of (op-two (quote %eq) p (%f2i end)) (kid as 1) (ac-loop c (kid as 2)))))
        lam))))
 (define (ac-in c t) (-> (Counter rterm) rterm)
   (if (pair? t) (ct-node c (map-term (fn (x) x) (fn (x) (ac-in c x)) t)) t))

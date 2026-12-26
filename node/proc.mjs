@@ -76,7 +76,7 @@ const launch = (N, o, src) => {
   if (n === 4) { sys('wait4', pid, 0, 0, 0); return b[0]; }
   return pid;
 };
-const rss = (N) => +rd(N, '/proc/self/statm').split(' ')[1] * 4096;
+const rss = (N) => { if (N.MAC) { const b = new BigInt64Array(18); N.sys('getrusage', 0, b); return Number(b[4]); } return +rd(N, '/proc/self/statm').split(' ')[1] * 4096; };
 
 export default {
   process_methods(N) {
@@ -89,7 +89,7 @@ export default {
         const env = new Proxy(N.env, { set(t, k, v) { t[text(k)] = text(v); return true; }, defineProperty(t, k, d) { if (!('value' in d) || !d.configurable || !d.writable || !d.enumerable) throw N.fault('ERR_INVALID_OBJECT_DEFINE_PROPERTY', "'process.env' only accepts a configurable, writable, and enumerable data descriptor"); t[text(k)] = text(d.value); return true; } });
         const now = { argv: [...N.argv], execArgv: N.execArgv, env, pid: sys('getpid'), ppid: sys('getppid'), execPath: N.execPath };
         if (p.arch) { for (const k in now) p[k] = now[k]; return; }
-        for (const [k, v] of Object.entries({ version: 'v' + N.K.versions.node, versions: { ...N.K.versions }, arch: 'x64', platform: 'linux', release: ((u) => ({ name: 'node', lts: N.K.lts, sourceUrl: u + '.tar.gz', headersUrl: u + '-headers.tar.gz' }))(`https://nodejs.org/download/release/v${N.K.versions.node}/node-v${N.K.versions.node}`), title: 'node', debugPort: N.K.options['--inspect-port'].value.port, features: p.features ?? {}, ...now })) Object.defineProperty(p, k, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+        for (const [k, v] of Object.entries({ version: 'v' + N.K.versions.node, versions: { ...N.K.versions }, arch: N.ARCH, platform: N.MAC ? 'darwin' : 'linux', release: ((u) => ({ name: 'node', lts: N.K.lts, sourceUrl: u + '.tar.gz', headersUrl: u + '-headers.tar.gz' }))(`https://nodejs.org/download/release/v${N.K.versions.node}/node-v${N.K.versions.node}`), title: 'node', debugPort: N.K.options['--inspect-port'].value.port, features: p.features ?? {}, ...now })) Object.defineProperty(p, k, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
         Object.defineProperty(p, N.privateSymbols.exit_info_private_symbol, { __proto__: null, value: new Int32Array(3), enumerable: false });
       },
       hrtimeBuffer: u, setEmitWarningSync() {},
@@ -116,8 +116,8 @@ export default {
     const { sys } = N;
     const cpuLines = () => rd(N, '/proc/stat').split('\n').filter((l) => /^cpu\d/.test(l));
     return {
-      getOSInformation() { const b = new Uint8Array(390); N.sys('uname', b); const s = (i) => { let e = i * 65; while (b[e]) e++; return N.dec(b, i * 65, e); }; return [s(0), s(3), s(2), s(4)]; },
-      getHostname() { const b = new Uint8Array(390); N.sys('uname', b); let e = 65; while (b[e]) e++; return N.dec(b, 65, e); },
+      getOSInformation() { const w = N.MAC ? 256 : 65, b = new Uint8Array(w * 6); N.MAC ? N.c('uname', b) : N.sys('uname', b); const s = (i) => { let e = i * w; while (b[e]) e++; return N.dec(b, i * w, e); }; return [s(0), s(3), s(2), s(4)]; },
+      getHostname() { const w = N.MAC ? 256 : 65, b = new Uint8Array(w * 6); N.MAC ? N.c('uname', b) : N.sys('uname', b); let e = w; while (b[e]) e++; return N.dec(b, w, e); },
       isBigEndian: false, getHomeDirectory: () => N.process.env.HOME || '/',
       getAvailableParallelism: () => cpuLines().length,
       // Per CPU: model, MHz, then user, nice, sys, idle, irq in ms (/proc/stat counts USER_HZ = 100 ticks a second).
@@ -221,6 +221,19 @@ export default {
       // Blocks signal sig, and reads it from a signalfd when it arrives.
       start(sig) {
         if (!(sig > 0 && sig < 65)) return -N.C.EINVAL;
+        if (N.MAC) {
+          const set = new Uint32Array([1 << (sig - 1)]);
+          sys('rt_sigprocmask', N.C.SIG_BLOCK, set, 0, 4);
+          const fd = N.c('kqueue');
+          if (fd < 0) { sys('rt_sigprocmask', N.C.SIG_UNBLOCK, set, 0, 4); return -N.C.EMFILE; }
+          sys('fcntl', fd, 2, 1);
+          const ev = new Uint8Array(32), dv = new DataView(ev.buffer), ts0 = new Uint8Array(16);
+          dv.setBigUint64(0, BigInt(sig), true); dv.setInt16(8, -6, true); dv.setUint16(10, 1, true);
+          if (N.c('kevent', fd, ev, 1, 0, 0, 0) < 0) { sys('close', fd); sys('rt_sigprocmask', N.C.SIG_UNBLOCK, set, 0, 4); return -N.C.EINVAL; }
+          this.fd = fd; this.set = set;
+          N.watch(fd, 1, () => { while (N.c('kevent', fd, 0, 0, ev, 1, ts0) > 0) this.onsignal(sig); }, this);
+          return 0;
+        }
         const set = new BigUint64Array([1n << BigInt(sig - 1)]);
         sys('rt_sigprocmask', N.C.SIG_BLOCK, set, 0, 8);
         const fd = sys('signalfd4', -1, set, 8, N.C.O_NONBLOCK | N.C.O_CLOEXEC);
@@ -231,7 +244,7 @@ export default {
         return 0;
       }
       close(cb) {
-        if (this.fd !== undefined) { N.watch(this.fd, 0); sys('close', this.fd); sys('rt_sigprocmask', N.C.SIG_UNBLOCK, this.set, 0, 8); this.fd = undefined; }
+        if (this.fd !== undefined) { N.watch(this.fd, 0); sys('close', this.fd); sys('rt_sigprocmask', N.C.SIG_UNBLOCK, this.set, 0, N.MAC ? 4 : 8); this.fd = undefined; }
         if (cb) N.loop.closing.push(cb);
       }
       ref() { this.refed = true; } unref() { this.refed = false; } hasRef() { return this.refed !== false; } getAsyncId() { return 0; }

@@ -8,12 +8,21 @@
 (sig uni-spans-block (-> (sym) (block (rest int))))
 (define uni-spans-block
   (remember (fn (path) (let ((i (tfind path ":" 0))) (uni-spans (tsub path 0 i) (tsub path (+ i 1) (tlen path)))))))
+(define (steps-block s) (-> (sym) (block (rest int))) (block-from (unpacked s 0 0 0 (quote ()))))
+(define (own-steps name) (-> (sym) sym)
+  (cond
+    ((%eq? name "Cased") (UCD-CASED))
+    ((%eq? name "Case_Ignorable") (UCD-IGNORABLE))
+    ((%eq? name "Soft_Dotted") (UCD-SOFT-DOTTED))
+    (else "")))
+(sig uni-own (-> (sym) (block (rest int))))
+(define uni-own (remember (fn (name) (steps-block (own-steps name)))))
 (define (uni-spans kind name) (-> (sym sym) (block (rest int)))
   (let ((at (uni-line (UCD-PROPS) kind name " ")))
     (cond
-      ((%le 0 at) (block-from (unpacked (uni-rest (UCD-PROPS) at) 0 0 0 (quote ()))))
+      ((%le 0 at) (steps-block (uni-rest (UCD-PROPS) at)))
       ((%eq? kind (quote scx)) (uni-spans (quote sc) name))
-      (else (block-from (quote ()))))))
+      (else (if (%eq? kind (quote bin)) (steps-block (own-steps name)) (block-from (quote ())))))))
 (define (unpacked s i step at acc) (-> (sym int int int (seq int)) (seq int))
   (if (%lt i (%byte-len s))
     (let ((c (%symbyte s i)))
@@ -104,12 +113,8 @@
     (else #f)))
 (define (uni-canon-pairs mode) (-> (int) (seq (pair int int))) (if (%eq mode 2) (ucd-fold-pairs) (uni-upper-pairs)))
 (define (uni-upper-pairs)
-  (fold (fn (r acc) (uni-upper-pair (%car r) (%cdr r) acc)) (quote ())
-    (ucd-uppers (- (%byte-len (UCD-CASE)) CASE-WIDTH) (quote ()))))
-(define (uni-upper-pair c us acc) (-> (int (seq int) (seq (pair int int))) (seq (pair int int)))
-  (if (if (%null? us) #t (not (%null? (%cdr us))))
-    acc
-    (let ((u (%car us))) (if (if (< 65535 c) #t (if (< u 128) (<= 128 c) #f)) acc (%cons (%cons c u) acc)))))
+  (keep (fn (p) (if (< 65535 (%car p)) #f (if (< (%cdr p) 128) (< (%car p) 128) #t)))
+    (ucd-uppers-from 0 (pack-code (UCD-UPPER) 0) (quote ()))))
 (sig uni-canon-map (-> (int) CodeTable))
 (define uni-canon-map
   (remember (fn (mode) (fold (fn (x t) (tbl-put! t (%car x) (%cdr x))) (tbl-new 2048) (uni-canon-pairs mode)))))

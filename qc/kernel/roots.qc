@@ -36,7 +36,7 @@
 (data Ahead (Ahead (at int) (state Ints64)))
 (data (Jx state)
   (Jx (g Gx) (f Fn) (said Ints64) (nums Ints64) (now Ints64) (seen Ints64) (states States) (forms Forms)
-    (ahead (seq Ahead)) (found (seq data)) (room int)))
+    (ahead (seq Ahead)) (found (seq Term)) (room int)))
 (define (jn j k) (-> (Jx int) int) (%load (%load j J-NUMS) k))
 (define (jn! j k n) (-> (Jx int int) int) (changes j) (begin (%store (%load j J-NUMS) k n) 0))
 (define (now-on j l) (-> (Jx int) int) (%load (%load j J-NOW) l))
@@ -355,24 +355,38 @@
         (a64-place-on! j rn rm disp)
         (let ((r (if (if (not is-fp) is-wide #f) (a64-log rt) -1)))
           (if is-load (a64-mem-load! j is-wide is-fp rt r) (a64-mem-store! j is-wide is-fp rt r)))))))
-(define (call-args! j v map) (-> (Jx Ins truth) int)
+(define (call-args! j v map place) (-> (Jx Ins truth int) int)
   (changes j)
   (let ((calm (%load (%load j J-G) G-CALM)))
     (begin
       (if (call-form? v) 0 (unknown! j (list1 (quote call-of-no-form))))
-      (args-read-on! j v)
+      (if (%lt place 0) (args-read-on! j v) (begin (read-on! j place) 0))
       (if (if (collects? calm v) (if map (%eq (hm-or calm (%load (%load j J-F) F-NAME) 0) 1) #t) #f)
         (roots-fault! j (quote loud) 0)
         0))))
-(define (call-regs! j v) (-> (Jx Ins) int)
+(define (call-regs! j v place) (-> (Jx Ins int) int)
   (changes j)
   (let ((way (%load v I-WAY)))
     (begin
       (each-int (fn (r) (if (case r ((4 13 14) #t) (else (in-set? (kept-set way) r))) 0 (now-on! j r (on ON-NONE 0)))) 0
         32)
-      (if (%eq way 1)
-        0
-        (begin (now-on! j RAX (if (said-number? j v) (on ON-SAFE 0) (new-on! j))) (safe-to! j FLOAT-ARG))))))
+      (cond
+        ((%le 0 place) (now-on! j place (answer-on! j v)))
+        ((%eq way 1) 0)
+        (else (begin (now-on! j RAX (answer-on! j v)) (safe-to! j FLOAT-ARG)))))))
+(define (answer-on! j v) (-> (Jx Ins) int) (changes j) (if (said-number? j v) (on ON-SAFE 0) (new-on! j)))
+;; A helper that works in the register of its value is called by a name that says which register that is.
+(define (place-reg j v) (-> (Jx Ins) int)
+  (if (in-place? v)
+    (place-told (%load v I-NAME) (called-near (%load (%load j J-G) G-RELOCS) (%sub (jn j JN-AT) 4)) 0)
+    -1))
+(define (place-told name at r) (-> (sym sym int) int)
+  (cond ((%eq r 16) (fail (quote no-place))) ((%eq? (place-entry name r) at) r) (else (place-told name at (%add r 1)))))
+(define (called-near rs at) (-> ((seq Reloc) int) sym)
+  (cond
+    ((%null? rs) (fail (quote no-place)))
+    ((%eq (%load (%car rs) 0) at) (%load (%car rs) 2))
+    (else (called-near (%cdr rs) at))))
 (define (a64-call-map? j b-at b-insn) (-> (Jx int int) truth)
   (if (%eq (%and (%shr b-insn 26) 63) 5)
     (if (%eq (jn j JN-MAP-OK) 1)
@@ -383,7 +397,7 @@
   (changes j)
   (let* ((v (form-now j)) (b-at (jn j JN-AT)) (b-insn (a64-read32 j b-at)) (map (a64-call-map? j b-at b-insn)))
     (begin
-      (call-args! j v map)
+      (call-args! j v map -1)
       (if map
         (begin
           (jn! j JN-AT (%add b-at 4))
@@ -392,7 +406,7 @@
         0)
       (jn! j JN-MAP-OK 0)
       (each-int (fn (k) (jn! j k (on ON-NONE 0))) JN-SCR0 (%add JN-SCR5 1))
-      (call-regs! j v))))
+      (call-regs! j v -1))))
 (data A64Rule (A64Rule (shift int) (mask int) (val int) (kind sym)))
 (define A64-OPS
   (list (A64Rule 26 63 5 (quote b)) (A64Rule 26 63 37 (quote bl)) (A64Rule 24 255 84 (quote bcc))
@@ -693,7 +707,7 @@
 (define (shifted! j) (-> (Jx) int)
   (changes j)
   (let ((w (operand-on! j 0)))
-    (if (%eq (jn j JN-MEM) AT-REG) (made-on! j (jn j JN-BASE) (shifted-on w)) (unknown! j (list1 (quote shift))))))
+    (if (%eq (jn j JN-MEM) AT-REG) (made-on! j (jn j JN-BASE) (shifted-on w)) (unknown! j (quote (shift))))))
 (define (group-on! j) (-> (Jx) int)
   (changes j)
   (begin
@@ -760,8 +774,10 @@
     0))
 (define (called-on! j) (-> (Jx) int)
   (changes j)
-  (let* ((v (form-now j)) (map (%eq (%symbyte (%load (%load j J-G) G-BYTES) (jn j JN-AT)) MAP-CODE)))
-    (begin (call-args! j v map) (if map (mapped-on! j) 0) (call-regs! j v))))
+  (let* ((v (form-now j))
+         (map (%eq (%symbyte (%load (%load j J-G) G-BYTES) (jn j JN-AT)) MAP-CODE))
+         (place (place-reg j v)))
+    (begin (call-args! j v map place) (if map (mapped-on! j) 0) (call-regs! j v place))))
 (define (mapped-on! j) (-> (Jx) int)
   (changes j)
   (let* ((z (byte-on! j))
@@ -974,6 +990,7 @@
        0
        (begin (copied-on! j (%load p 1) (%load p 2)) (jn! j JN-AT (%load p 1)) (code-on! j (%load p 2)))))
     ((1) (if (%eq (jn j JN-LIVE) 0) 0 (begin (into! j (%load p 2)) (if (%eq (%load p 1) ALWAYS) (jn! j JN-LIVE 0) 0))))
+    ((3) 0)
     (else
       (let ((l (%load p 1)))
         (begin
@@ -1052,7 +1069,7 @@
     (else (list1 (FormAt (%load (order-at f (%sub k 1)) B-UPTO) (no-ins f))))))
 (define (rest-runs rs) (-> ((seq Run)) (seq Run)) (if (pair? rs) (%cdr rs) (fail (quote forms-without-a-place))))
 (define (first-run rs) (-> ((seq Run)) Run) (if (pair? rs) (%car rs) (fail (quote forms-without-a-place))))
-(define (judged g f said ps) (-> (Gx Fn Ints64 Parts) (seq data))
+(define (judged g f said ps) (-> (Gx Fn Ints64 Parts) (seq Term))
   (changes g f)
   (let* ((room (%add 60 (g-num g GN-SLOTS)))
          (none (arr 0 0))
@@ -1063,7 +1080,7 @@
     (begin (jn! j JN-FORM -1) (rounds-on! j ps 1) (jn! j JN-SAYS 1) (sweep-on! j ps) (rev (%load j J-FOUND)))))
 ;; (told) That a value is no pointer is said where the value is made. Said elsewhere it is true of one way only, so what
 ;; the value is on the others must be said as well.
-(define (told-late f) (-> ((seq data)) (seq data))
+(define (told-late f) (-> ((seq Term)) (seq Term))
   (let ((said (tab-new 64)))
     (begin
       (each (fn (b) (told-home! said (marked (homes-of-block (all-kids b))) (all-kids (kids-from b 3))))
@@ -1081,18 +1098,18 @@
                 (quote ())))
             (all-kids (kids-from b 3))))
         (items-from f 3)))))
-(define (number-said? i) (-> ((seq data)) truth)
+(define (number-said? i) (-> ((seq Term)) truth)
   (if (head? i (quote number-name))
     #t
     (if (head? i (quote is))
       (if (sym? (kid i 1)) (not (%eq (%and (int-in-term (kid i 2)) (%or KIND-NUMBER KIND-KEPT)) 0)) #f)
       #f)))
-(define (word-said? i) (-> ((seq data)) truth)
+(define (word-said? i) (-> ((seq Term)) truth)
   (if (head? i (quote word-name))
     #t
     (if (head? i (quote is)) (if (sym? (kid i 1)) (not (%eq (%and (int-in-term (kid i 2)) KIND-FOLLOW) 0)) #f) #f)))
 (define (tells? k) (-> (int) truth) (not (%eq (%and k (%or KIND-FOLLOW (%or KIND-NUMBER KIND-KEPT))) 0)))
-(define (told-given! said b) (-> ((Tab (or int sym) int) (seq data)) int)
+(define (told-given! said b) (-> ((Tab (or int sym) int) (seq Term)) int)
   (fills said)
   (each
     (fn (i)
@@ -1101,15 +1118,15 @@
           (all-kids (kid b 2)) (all-kids (kids-from i 1)))
         0))
     (all-kids (kids-from b 3))))
-(define (typed-load? i) (-> ((seq data)) truth)
+(define (typed-load? i) (-> ((seq Term)) truth)
   (if (head? i (quote =)) (if (%eq? (kid i 2) (quote load)) (%eq? (%kind (kid i 3)) (quote int)) #f) #f))
-(define (tagged-form? i) (-> ((seq data)) truth)
+(define (tagged-form? i) (-> ((seq Term)) truth)
   (if (head? i (quote =)) (if (%eq? (kid i 2) (quote bor)) (%eq? (kid i 4) (%shl -1 48)) #f) #f))
-(define (homes-of-block b) (-> ((seq data)) (seq sym))
+(define (homes-of-block b) (-> ((seq Term)) (seq sym))
   (app (map (fn (p) (name-in-term (if (pair? p) (kid p 0) p))) (all-kids (kid b 2)))
     (concat-map (fn (i) (if (head? i (quote =)) (list1 (name-in-term (kid i 1))) (quote ())))
       (all-kids (kids-from b 3)))))
-(define (told-home! said home is) (-> ((Tab (or int sym) int) (Tab (or int sym) int) (seq data)) int)
+(define (told-home! said home is) (-> ((Tab (or int sym) int) (Tab (or int sym) int) (seq Term)) int)
   (fills said)
   (each
     (fn (i)
@@ -1121,7 +1138,7 @@
         (else 0)))
     is))
 ;; Every function of a unit. A function is entered the way each call of it says.
-(define (ways-agree names fs f) (-> ((Tab (or int sym) int) Unit Fn) (seq data))
+(define (ways-agree names fs f) (-> ((Tab (or int sym) int) Unit Fn) (seq Term))
   (concat-map
     (fn (k)
       (concat-map
@@ -1168,7 +1185,7 @@
 (define (at-state? v state w) (-> (Ins int int) truth)
   (if (konst? (i-a v)) (%eq (%add (i-imm (i-a v)) (i-imm v)) (%add state (%mul 8 w))) #f))
 (define (call-named? v name) (-> (Ins sym) truth) (if (op-is? v (quote call)) (%eq? (%load v I-NAME) name) #f))
-(define (makes-room? v) (-> (Ins) truth) (call-named? v (quote kq.refill)))
+(define (makes-room? v) (-> (Ins) truth) (if (call-named? v (quote kq.refill)) #t (call-named? v (quote kq.room))))
 (define (word? v) (-> (Ins) truth)
   (case (i-op v)
     ((const sym word func icmp fcmp uextend iadd isub band ishl sshr ushr imul) #f)
@@ -1235,7 +1252,7 @@
   (if (if (op-is? h (quote load)) (%eq (%load h I-SIZE) 4) #f)
     (if (%eq (i-imm h) (HDR-HIGH)) (konst-is? k (HDR-YOUNG)) #f)
     #f))
-(define (over-way n b e state way) (-> (Notes Blk Edge int int) Notes)
+(define (over-way n b e state way) (-> (Notes Blk PrintEdge int int) Notes)
   (match n
     ((Notes fresh owed at new)
      (let ((last (last-ins (%load b B-BODY))))
@@ -1283,7 +1300,7 @@
       #f (range 0 (order-len f)))
     (notes-round! t f state calm)
     0))
-(define (unnoted f state calm) (-> (Fn int (Tab (or int sym) int)) (seq data))
+(define (unnoted f state calm) (-> (Fn int (Tab (or int sym) int)) (seq Term))
   (let ((t
           (InNotes
             (block-from
@@ -1301,7 +1318,7 @@
                     (%cons (%car old) (quote ())) (%load (order-at f k) B-BODY))))
               (quote ()))))
         (range 0 (order-len f))))))
-(define (unpaid f n v calm) (-> (Fn Notes Ins (Tab (or int sym) int)) (seq data))
+(define (unpaid f n v calm) (-> (Fn Notes Ins (Tab (or int sym) int)) (seq Term))
   (if (if (pair? (%load n 1)) (if (collects? calm v) #t (roots-leaves? v)) #f)
     (list1
       (list (quote unnoted) (%load f F-NAME) (i-op v) (%load v I-NAME) (map (fn (o) (i-op (%load o 0))) (%load n 1))))
@@ -1390,7 +1407,7 @@
   (changes g f)
   (let* ((ps (parts-made! g f)) (z (if (%eq? (%load f F-NAME) x) (harm-code! g harm) 0))) ps))
 ;; Of all values that are made, how many are of a kind that only the run can tell.
-(define (kinds-counted fs) (-> ((seq Fn)) (seq data))
+(define (kinds-counted fs) (-> ((seq Fn)) (seq Term))
   (let ((vs
           (concat-map
             (fn (f)
@@ -1400,7 +1417,7 @@
     (list (quote kinds) (len (keep (fn (v) (said? v KIND-ANY)) vs)) (len vs))))
 ;; The functions of a large program are most of what is held, so each is let go once it is judged: its place takes the
 ;; first one.
-(define (unit-judged cx fs state harm x) (-> (PCx (seq data) int sym sym) (seq data))
+(define (unit-judged cx fs state harm x) (-> (PCx (seq Term) int sym sym) (seq Term))
   (let* ((all (block-from (map (fn (f) (%load (simplified cx f state) 0)) fs)))
          (z (spare! all))
          (names (unit-named all))
@@ -1420,11 +1437,12 @@
             (rev ks)))))))
 ;; A function that was found right is right again while its form and what it hangs on are the same, so only the others
 ;; are judged. How it is entered is asked of all.
-(data Sound (Sound (way int) (ways (seq (pair sym int))) (found (seq data))))
-(define (unit-judged-kept dir cx fs syms state) (-> (sym PCx (seq data) (seq data) int) (seq data))
-  (let* ((rs (rows-met dir (names-around fs syms) cx fs state))
+(data Sound (Sound (way int) (ways (seq (pair sym int))) (found (seq Term))))
+(define (unit-judged-kept dir cx fs syms state) (-> (sym PCx (seq Term) (seq Term) int) (seq Term))
+  (let* ((store (store-in dir))
+         (rs (rows-met store (names-around fs syms) cx fs state))
          (names (rows-named rs))
-         (ss (rows-judged dir rs cx fs state names (rows-reads names rs) (rows-calm rs)))
+         (ss (rows-judged store rs cx fs state names (rows-reads names rs) (rows-calm rs)))
          (at (block-from ss)))
     (app (concat-map (fn (s) (%load s 2)) ss)
       (concat-map
@@ -1435,14 +1453,14 @@
 (define (way-taken? names at w) (-> ((Tab (or int sym) int) (block (rest Sound)) (pair sym int)) truth)
   (let ((to (hm-or names (%car w) -1)))
     (if (%lt to 0) #t (if (%lt to (%len at)) (%eq (%load (%load at to) 0) (%cdr w)) #f))))
-(define (rows-judged dir rs cx fs state names reads calm)
-  (-> (sym (seq Row) PCx (seq data) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Sound))
+(define (rows-judged store rs cx fs state names reads calm)
+  (-> (Store (seq Row) PCx (seq Term) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Sound))
   (if (if (pair? rs) (pair? fs) #f)
-    (let ((s (row-judged dir (%car rs) cx (all-kids (%car fs)) state names reads calm)))
-      (%cons s (rows-judged dir (%cdr rs) cx (%cdr fs) state names reads calm)))
+    (let ((s (row-judged store (%car rs) cx (all-kids (%car fs)) state names reads calm)))
+      (%cons s (rows-judged store (%cdr rs) cx (%cdr fs) state names reads calm)))
     (quote ())))
-(define (row-judged dir r cx f state names reads calm)
-  (-> (sym Row PCx (seq data) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) Sound)
+(define (row-judged store r cx f state names reads calm)
+  (-> (Store Row PCx (seq Term) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) Sound)
   (let ((info (row-info r names reads calm)) (was (%load r ROW-WAS)))
     (if (if (pair? was) (%eq (%load (%car was) 1) info) #f)
       (sound-again (names-in-order (%load r ROW-FORM)) (%car was))
@@ -1459,14 +1477,14 @@
              (y
                (if (pair? found)
                  0
-                 (row-saved! dir r info
+                 (row-saved! store r info
                    (list (list1 way) (map (fn (w) (list (keyed-name (%load r ROW-FORM) (%car w)) (%cdr w))) ways)
-                     (quote ()) (quote ()))
+                     (quote ()) (quote ()) (quote ()))
                    ""))))
         (Sound way ways found)))))
 (define (sound-again ns was) (-> (NamesMet Was) Sound)
   (match was
-    ((Was _ _ _ _ _ _ way ways _ _)
+    ((Was _ _ _ _ _ _ way ways _ _ _ _)
      (Sound (int-in-term (kid way 0)) (map (fn (w) (%cons (name-again ns (kid w 0)) (int-in-term (kid w 1)))) ways)
        (quote ())))))
 (define (ways-out f) (-> (Fn) (seq (pair sym int)))
@@ -1477,10 +1495,10 @@
           (%load (order-at f k) B-BODY)))
       (quote ()) 0 (order-len f))))
 (define (roots-fn-of all k) (-> (Unit int) Fn) (if (%lt k (%len all)) (%load all k) (fail (quote no-such-function))))
-(define (notes-judged cx f state calm harm x) (-> (PCx (seq data) int (Tab (or int sym) int) sym sym) (seq data))
+(define (notes-judged cx f state calm harm x) (-> (PCx (seq Term) int (Tab (or int sym) int) sym sym) (seq Term))
   (let* ((b (%load (prepared cx f) 0)) (o (walk! b)) (y (forgotten! b harm x)))
     (if (%eq? (%load b F-NAME) (quote kq.old)) (quote ()) (unnoted b state calm))))
-(define (code-judged f state calm harm x) (-> (Fn int (Tab (or int sym) int) sym sym) (seq data))
+(define (code-judged f state calm harm x) (-> (Fn int (Tab (or int sym) int) sym sym) (seq Term))
   (changes f)
   (let* ((s (sinks! f))
          (said (said-in f))
@@ -1488,7 +1506,7 @@
          (y (harm-kinds! f harm x))
          (g (gx-of f state calm)))
     (judged g f said (harmed-parts! g f harm x))))
-(define (roots-in in) (-> ((seq data)) data)
+(define (roots-in in) (-> ((seq Term)) Term)
   (if (head? in (quote harmed))
     (roots-found (all-kids (kid in 3)) (name-in-term (kid in 1)) (name-in-term (kid in 2)))
     (if (head? in (quote counted))
@@ -1496,13 +1514,13 @@
       (if (head? in (quote kept))
         (roots-found (all-kids (kid in 2)) (quote kept) (name-in-term (kid in 1)))
         (roots-found in (quote none) (quote none))))))
-(define (roots-found term harm x) (-> ((seq data) sym sym) data)
+(define (roots-found term harm x) (-> ((seq Term) sym sym) Term)
   (in-world term
     (fn (imports open typed body)
       (let* ((n (printer-room imports body)) (cx (printer-context 8 8 (quote kq.main) open typed 4096 n)))
         (ended
           (reset
-            (Done
+            (list (quote printed)
               (let ((t (read-in! cx imports body n)))
                 (begin
                   (if (%eq? harm (quote nameless))

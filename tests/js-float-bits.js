@@ -1,3 +1,4 @@
+// script
 // Typed arrays keep the bits of every number, and fractions become whole numbers as the standard says.
 const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer), f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 const bits = b => { u64[0] = b; return f64[0]; };

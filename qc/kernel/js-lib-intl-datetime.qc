@@ -81,7 +81,7 @@
       (else (%div (dtf-zone-secs z (cal-floor-div ms 1000)) 60)))))
 (define (dtf-this F this P) (-> (JSKey JSValue JSObject) JSObject) (intl-unwrap F this P (quote intl-datetimeformat)))
 (define (dtf-construct P args nt) (-> (JSObject (seq JSValue) (or JSObject nil)) JSObject)
-  (mkobj (if (%null? nt) P (proto-from-slot nt (R-DTFP))) (quote intl-datetimeformat)
+  (mkobj (if (%null? nt) P (proto-by nt date-format-proto)) (quote intl-datetimeformat)
     (dtf-resolve (arg args 0) (arg args 1) (quote any) (quote date) (quote ()))))
 (define (dtf-resolve locales opts req dflt zone) (-> (JSValue JSValue sym sym (or sym nil)) DtfSlots)
   (let* ((tags (intl-canon-list locales)) (ops (intl-options opts)))
@@ -118,7 +118,7 @@
 (define (dtf-zone s own)
   (cond
     ((%null? s) (if (%null? own) "UTC" own))
-    ((not (%null? own)) (throw-type (quote invalid-option)))
+    ((not (%null? own)) (throw-type E-INVALID-OPTION))
     ((dtf-offset-text? s) (dtf-offset-canon s))
     (else (let ((z (tz-canon s))) (if (%null? z) (throw-range (quote invalid-time-zone)) z)))))
 (define (dtf-offset-text? s) (let ((c (tcode s 0))) (if (%eq? c 43) #t (%eq? c 45))))

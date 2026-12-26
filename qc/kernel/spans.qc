@@ -59,15 +59,22 @@
 (define SN-MARKS 256)
 (define (sn-landed marks was now wide) (-> ((seq int) snfact snfact snfact) snfact)
   (if (if (pair? marks) (if (may-be? was 1) (if (%lt (caddr was) (caddr now)) (%lt (caddr now) (caddr wide)) #f) #f) #f)
-    (let ((top (sn-landing marks (caddr now) (caddr wide))))
+    (let ((top (sn-landing marks (sn-leapt marks (caddr was) (caddr now)) (caddr wide))))
       (if (%lt top (caddr wide)) (sn-atomed (list (%car wide) (cadr wide) top) (sn-atoms wide)) wide))
     wide))
+(define (sn-leapt marks was now) (-> ((seq int) int int) int)
+  (if
+    (if (%lt now (%add was was))
+      (if (mem? was marks) (if (if (%eq now (%add was 1)) (mem? now marks) #f) (mem? (%sub was 1) marks) #t) #f)
+      #f)
+    (%add was was)
+    now))
 (define (sn-landing marks from best) (-> ((seq int) int int) int)
   (fold (fn (c top) (if (%le from c) (min-int c top) top)) best marks))
-;; A growing number lands on a constant that the function it is a name of tests for: no other can stop it.
+(define (sn-lands-body st ps t marks m) (-> (snlook names rterm (seq int) namemarks) namemarks)
+  (sn-lands-under st t (if (%null? marks) m (sn-land-names t marks (sn-land-all ps marks m)))))
 (define (sn-lands-in st ps t m) (-> (snlook names rterm namemarks) namemarks)
-  (let ((marks (sn-marks st t (quote ()))))
-    (sn-lands-under st t (if (%null? marks) m (sn-land-names t marks (sn-land-all ps marks m))))))
+  (sn-lands-body st ps t (sn-marks st t (quote ())) m))
 (define (sn-land-all xs marks m) (-> (names (seq int) namemarks) namemarks)
   (fold (fn (x m) (names-put m x marks)) m xs))
 (define (sn-land-names t marks m) (-> (rterm (seq int) namemarks) namemarks)
@@ -77,10 +84,54 @@
     (else
       (fold-term (fn (x m) (sn-land-names x marks m))
         (if (%eq? (%car t) (quote let)) (sn-land-all (heads (cadr t)) marks m) m) t))))
+(define (sn-fn-count bs n) (-> (rbinds int) int)
+  (if (%null? bs) n (sn-fn-count (%cdr bs) (if (fn-term? (cadr (%car bs))) (%add n 1) n))))
+(define (sn-merge-marks xs acc) (-> ((seq int) (seq int)) (seq int))
+  (fold (fn (v a) (if (if (mem? v a) #t (%lt SN-MARKS (len a))) a (%cons v a))) acc xs))
+(define (sn-direct-calls fns t got) (-> (rdfns rterm names) names)
+  (cond
+    ((sym? t) (if (if (pair? (names-get fns t)) (not (mem? t got)) #f) (%cons t got) got))
+    ((not (pair? t)) got)
+    ((case (%car t) ((quote fn) #t) (else #f)) got)
+    (else (fold-term (fn (x acc) (sn-direct-calls fns x acc)) got t))))
+(define (sn-mutual-marks f body marked own) (-> (sym rterm rdfns namemarks) (seq int))
+  (fold
+    (fn (g acc)
+      (let ((e (names-get marked g)))
+        (if (if (pair? e) (says-name? f (caddr (%cdr e))) #f) (sn-merge-marks (names-or own g (quote ())) acc) acc)))
+    (quote ()) (sn-direct-calls marked body (quote ()))))
+(define (sn-lands-let st bs body m) (-> (snlook rbinds rterm namemarks) namemarks)
+  (if (%lt (sn-fn-count bs 0) 2)
+    (sn-lands-under st body (fold (fn (b acc) (sn-lands-under st (cadr b) acc)) m bs))
+    (let* ((own
+             (fold
+               (fn (b acc)
+                 (let ((v (cadr b))) (if (fn-term? v) (names-put acc (%car b) (sn-marks st (caddr v) (quote ()))) acc)))
+               (quote ()) bs))
+           (marked
+             (fold
+               (fn (b acc)
+                 (let ((v (cadr b)))
+                   (if (if (fn-term? v) (pair? (names-or own (%car b) (quote ()))) #f) (names-put acc (%car b) v) acc)))
+               (quote ()) bs)))
+      (sn-lands-under st body
+        (fold
+          (fn (b acc)
+            (let ((v (cadr b)))
+              (if (fn-term? v)
+                (let* ((mine (names-or own (%car b) (quote ())))
+                       (ms
+                         (if (pair? mine)
+                           mine
+                           (if (%null? marked) mine (sn-mutual-marks (%car b) (caddr v) marked own)))))
+                  (sn-lands-body st (cadr v) (caddr v) ms acc))
+                (sn-lands-under st v acc))))
+          m bs)))))
 (define (sn-lands-under st t m) (-> (snlook rterm namemarks) namemarks)
   (cond
     ((not (pair? t)) m)
     ((%eq? (%car t) (quote quote)) m)
+    ((%eq? (%car t) (quote let)) (sn-lands-let st (cadr t) (caddr t) m))
     ((%eq? (%car t) (quote fn)) (sn-lands-in st (cadr t) (caddr t) m))
     (else (fold-term (fn (x m) (sn-lands-under st x m)) m t))))
 (define (sn-marks st t got) (-> (snlook rterm (seq int)) (seq int))
@@ -136,7 +187,7 @@
     ((%eq? (%car t) (quote quote)) #f)
     (else (fold-term (fn (x yes) (if yes #t (sn-reads? xs x))) #f t))))
 (define (sn-own-name? x) (case (%symbyte x 0) ((37 40 61 63) #f) (else #t)))
-(define (sn-listed? a b) (-> (_ _) truth)
+(define (sn-listed? a b)
   (cond
     ((%eq? a b) #t)
     ((pair? a) (if (pair? b) (if (sn-listed? (%car a) (%car b)) (sn-listed? (%cdr a) (%cdr b)) #f) #f))
@@ -169,6 +220,7 @@
       ""
       (case (%symbyte x (%add k 1))
         ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (%slice x k (if (%lt e 0) (%byte-len x) e))))
+        ((107) (let ((e (percent-from x (%add k 1)))) (if (%lt (%add k 2) e) (%slice x k e) "")))
         (else "")))))
 (define (percent-from x i) (-> (sym int) int)
   (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
@@ -179,6 +231,7 @@
     ((%eq (%find w "%below" 0) 0) (sn-int 0 (%sub (sn-number w 6 0) 1)))
     ((%eq (%find w "%of" 0) 0) (list SN-BLOCK 0 (%sub (sn-number w 3 0) 1)))
     ((%eq (%find w "%is" 0) 0) (sn-kinds-said (sn-number w 3 0)))
+    ((%eq (%find w "%k" 0) 0) (sn-kinds-said (sn-number w 2 0)))
     (else SN-ANY)))
 (define (sn-stated-kind f)
   (case (%car f)
@@ -246,6 +299,17 @@
   (case h
     ((if %load %slot %len same? held-at? has-shape? as-obj %addr %word) #t)
     (else (if (sym? h) (inert-op? h) #f))))
+(define (kn-still? t) (-> (rterm) truth)
+  (cond
+    ((not (pair? t)) #t)
+    ((case (%car t) ((quote fn) #t) (else #f)) #t)
+    ((%eq? (%car t) (quote let)) (if (all? (fn (b) (kn-still? (cadr b))) (cadr t)) (kn-still? (caddr t)) #f))
+    ((case (%car t) ((%div %rem) (calm-by? (%cdr t))) (else (kn-calm? (%car t)))) (all? kn-still? (rd-args t)))
+    (else #f)))
+(define (sn-answer ways t walked) (-> (snways rterm (-> () rterm)) (lits yes no open))
+  (if (if (%null? (%car ways)) #t (%null? (%cdr ways)))
+    (if (if (kn-still? t) #t (kn-still? (walked))) (if (%null? (%car ways)) (quote no) (quote yes)) (quote open))
+    (quote open)))
 (define (kn-ended env e)
   (cond
     ((not (pair? e)) env)
@@ -385,7 +449,7 @@
     (quote ())))
 (define (kn-there env e) (-> (snfacts rterm) names)
   (if (if (pair? e) (if (reads-slot? (%car e)) (kn-part? e) #f) #f)
-    (list1 (%symcat "!" (kn-text env (list (quote %null?) e))))
+    (list1 (%symcat "!" (kn-text env (op-one (quote %null?) e))))
     (kn-when env e)))
 (define (sd-no? t) (if (if (pair? t) (%eq? (%car t) (quote quote)) #f) (%eq? (cadr t) (quote #f)) #f))
 (define (sd-both? c) (if (if-term? c) (sd-no? (cadddr c)) #f))
@@ -527,7 +591,7 @@
       (first (list (sn-int-test h x (sn-near-int v (%eq? h (quote %flt))))))
       (else (list (sn-int-test h (sn-near-int v (%eq? h (quote %fle))) x))))))
 (define (sn-int-test h a b) (-> (rterm rterm rterm) rterm)
-  (case h ((%flt) (list (quote %lt) a b)) ((%fle) (list (quote %le) a b)) (else (list (quote %eq) a b))))
+  (case h ((%flt) (op-two (quote %lt) a b)) ((%fle) (op-two (quote %le) a b)) (else (op-two (quote %eq) a b))))
 (define (sn-cut env t)
   (cond
     ((if (pair? t) (%eq? (%car t) (quote %f2i)) #f)
@@ -629,7 +693,7 @@
   (if (pair? as)
     (let ((r (sn-walk st s env (%car as)))) (sn-args st (%cdr r) env (%cdr as) (%cons (%car r) got)))
     (%cons (rev got) s)))
-(define (given-fact gives) (-> (data) snfact)
+(define (given-fact gives)
   (case gives
     ((bit) SN-BIT)
     ((size) SN-SIZE)
@@ -774,10 +838,9 @@
       ((%eq? (%car t) (quote %null?))
        (let ((a (kid (%cdr t) 0)))
          (if (if-term? a)
-           (sn-test st s env
-             (list (quote if) (cadr a) (list (quote %null?) (caddr a)) (list (quote %null?) (cadddr a))))
+           (sn-test st s env (test-of (cadr a) (op-one (quote %null?) (caddr a)) (op-one (quote %null?) (cadddr a))))
            (sn-null st s env a))))
-      ((%eq? (%car t) (quote %kindeq)) (sn-kinds st s env (list (quote %kind) (kid (%cdr t) 0)) (kid (%cdr t) 1) t))
+      ((%eq? (%car t) (quote %kindeq)) (sn-kinds st s env (op-one (quote %kind) (kid (%cdr t) 0)) (kid (%cdr t) 1) t))
       ((pair? n) (sn-test st s env (%car n)))
       ((%eq? (%car t) (quote %ptr?)) (sn-pointer (sn-walk st s env (kid (%cdr t) 0)) (kid (%cdr t) 0)))
       ((%eq? (%car t) (quote %small?)) (sn-in-word (sn-walk st s env (kid (%cdr t) 0)) (kid (%cdr t) 0)))
@@ -909,40 +972,38 @@
 (define (sn-top? f) (%eq (caddr f) SN-FAR))
 (define (sn-low? f) (%eq (cadr f) (%sub 0 SN-FAR)))
 (define SN-MAIN (quote %main))
-(define (spans st t)
-  (let ((s
-          (sn-settled st (%cons SN-MAIN (sn-order t (quote ())))
-            (sn-later
-              (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ())
-                (names-put (quote ()) SN-MAIN (list (quote ()) (quote ()) t)) (quote ()) SN-MAIN (list SN-MAIN) SN-DONE
-                (sn-lands-in st (quote ()) t (quote ())) (quote ()))
-              SN-MAIN))))
-    (if (pair? (names-get (sn-facts s) SN-GUESSED))
-      (rounds-told st (sn-exact st s (sn-live s)) (sn-live s) #t)
-      (rounds-told st
-        (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))
-        (sn-live s) #f))))
-;; Every function of T, the ones that call before the ones they call: a function is defined before what uses it.
-(define (sn-order t got) (-> (rterm names) names)
+(define (spans st t) (spans-narrowed st (spans-settled st t)))
+(define (spans-settled st t)
+  (sn-settled st
+    (sn-later
+      (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ()) (sn-main-put (quote ()) t) (quote ()) SN-MAIN
+        (list SN-MAIN) SN-DONE (sn-lands-in st (quote ()) t (quote ())) (quote ()))
+      SN-MAIN)))
+(define (sn-main-put defs t) (names-put defs SN-MAIN (list (quote ()) (quote ()) t)))
+(define (sn-with-main s t) (-> (snst rterm) snst)
+  (sn-state (sn-facts s) (sn-old s) (sn-main-put (sn-defs s) t) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)
+    (sn-lands s) (sn-own s)))
+(define (spans-widened st s t) (sn-settled st (sn-later (sn-with-main s t) SN-MAIN)))
+(define (sn-guessed? s) (pair? (names-get (sn-facts s) SN-GUESSED)))
+(define (spans-exact st s)
+  (if (sn-guessed? s)
+    (sn-exact st s (rev (sn-live s)))
+    (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))))
+(define (spans-narrowed st s) (rounds-told st (spans-exact st s) (sn-live s) (sn-guessed? s)))
+(define (sn-settled st s)
+  (let ((fs (sn-waiting (%car (sn-todo s)) (%cdr (sn-todo s)) (quote ()))))
+    (if (%null? fs)
+      s
+      (sn-settled st
+        (sn-round st
+          (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s) SN-DONE (sn-lands s)
+            (sn-own s))
+          fs (quote ()))))))
+(define (sn-round st s fs seen)
   (cond
-    ((not (pair? t)) got)
-    ((%eq? (%car t) (quote quote)) got)
-    ((%eq? (%car t) (quote let))
-     (sn-order (caddr t)
-       (fold (fn (b got) (let ((in (sn-order (cadr b) got))) (if (fn-term? (cadr b)) (%cons (%car b) in) in))) got
-         (cadr t))))
-    (else (fold-term (fn (x got) (sn-order x got)) got t))))
-(define (sn-settled st order s) (-> (snlook names snst) snst)
-  (if (%null? (%car (sn-todo s))) s (sn-settled st order (sn-round st s order))))
-(define (sn-round st s fs) (-> (snlook snst names) snst)
-  (cond
-    ((%null? fs) (sn-swept s))
-    ((sn-waits? (sn-todo s) (%car fs)) (sn-round st (sn-run st s (%car fs)) (%cdr fs)))
-    (else (sn-round st s (%cdr fs)))))
-(define (sn-swept s) (-> (snst) snst)
-  (let ((left (sn-waiting (%car (sn-todo s)) (%cdr (sn-todo s)) (quote ()))))
-    (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) (sn-by s) (sn-live s)
-      (fold (fn (f todo) (sn-put todo f)) SN-DONE left) (sn-lands s) (sn-own s))))
+    ((%null? fs) s)
+    ((pair? (names-get seen (%car fs))) (sn-round st s (%cdr fs) seen))
+    (else (sn-round st (sn-run st s (%car fs)) (%cdr fs) (names-put seen (%car fs) 1)))))
 (define (sn-run st s f) (let ((e (names-get (sn-defs s) f))) (if (pair? e) (sn-ran st s f (%cdr e)) s)))
 (define (sn-ran st s f d)
   (let ((r
@@ -976,3 +1037,9 @@
 (define (sn-steady st s rs n) (-> (snlook snst (seq (pair sym snfact)) int) snst)
   (let* ((now (sn-put-back s rs)) (next (sn-gave (sn-facts (sn-exact st now (map (fn (r) (%car r)) rs))) rs)))
     (cond ((sn-even? rs next) now) ((%eq n 0) s) (else (sn-steady st s next (%sub n 1))))))
+(define (fns-said there? t m) (-> ((-> (sym) truth) rterm nameset) nameset)
+  (cond
+    ((sym? t) (if (there? t) (names-put m t 1) m))
+    ((not (pair? t)) m)
+    ((%eq? (%car t) (quote quote)) m)
+    (else (fold-term (fn (x m) (fns-said there? x m)) m t))))

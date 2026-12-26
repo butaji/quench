@@ -1,3 +1,4 @@
+// script
 // Math.pow and ** are one operation: the same bits for every pair, and exact for whole numbers.
 let apart = 0;
 for (let i = 1; i < 1200; i++) {

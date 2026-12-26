@@ -6,6 +6,7 @@
       (begin
         (if (%eq b LIFTED) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
         (int-at! fx FL id new)
+        (if (%eq b SHARE) 0 (int! fx CALM 0))
         (enq fx (%load (%load (%load fx COLS) ENCL) id))
         (if (%eq b LIFTED) (enq fx id) (if (%eq b NL) (enq fx id) 0))
         1))))
@@ -37,6 +38,7 @@
   (cond
     ((%null? xs) ys)
     ((%null? ys) xs)
+    ((%eq? xs ys) xs)
     ((%eq (%car xs) (%car ys)) (%cons (%car xs) (merge (%cdr xs) (%cdr ys))))
     ((%lt (%car xs) (%car ys)) (%cons (%car xs) (merge (%cdr xs) ys)))
     (else (%cons (%car ys) (merge xs (%cdr ys))))))
@@ -75,10 +77,51 @@
       (else
         (let ((new (join fx old a)))
           (begin
-            (if (dyn? new) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
+            (if (dyn? new) (begin (int! fx CALM 0) (int-at! fx WHY id (%load (%load fx NUMS) CUR))) 0)
             (av-at! fx f id new)
             (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) DEPS) id))
             new))))))
+(define (both-ns? fx id)
+  (let ((cols (%load fx COLS))) (if (%eq (%load (%load cols NS) id) 1) (%eq (%load (%load cols BNS) id) 1) #f)))
+(define (upd-site fx f s a)
+  (let* ((old (%load (if (%eq f A1) (%load (%load fx AVS) A1) (%load (%load fx AVS) A2)) s)) (new (upd fx f s a)))
+    (begin (if (%eq? old new) 0 (note-rev! fx s old new)) new)))
+(define (note-rev! fx id old new)
+  (cond
+    ((both-ns? fx id) 0)
+    ((dyn? new) (begin (mark-ns! fx id) (mark-bns! fx id)))
+    (else
+      (begin
+        (if (if (%null? (cadr old)) (not (%null? (cadr new))) #f) (mark-ns! fx id) 0)
+        (each (fn (c) (add-rev! fx id c)) (added-sites (caddr new) (caddr old)))))))
+(define (subscribe-cur fx id)
+  (let ((u (%load (%load fx NUMS) CUR)) (us (%load (%load (%load fx ROWS) DEPS) id)))
+    (if (if (%null? us) #f (%eq (%car us) u)) 0 (subscribe fx id u))))
+(define (mark-col! fx f col stack)
+  (if (%null? stack)
+    0
+    (let ((s (%car stack)) (rest (%cdr stack)))
+      (if (%eq (%load col s) 1)
+        (mark-col! fx f col rest)
+        (begin
+          (int-at! fx f s 1)
+          (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) DEPS) s))
+          (mark-col! fx f col (rev-onto (%load (%load (%load fx ROWS) REV) s) rest)))))))
+(define (mark-ns! fx s) (mark-col! fx NS (%load (%load fx COLS) NS) (list s)))
+(define (mark-bns! fx s) (mark-col! fx BNS (%load (%load fx COLS) BNS) (list s)))
+(define (added-sites new old)
+  (cond
+    ((%null? new) (quote ()))
+    ((%null? old) new)
+    ((%eq (%car new) (%car old)) (added-sites (%cdr new) (%cdr old)))
+    ((%lt (%car new) (%car old)) (%cons (%car new) (added-sites (%cdr new) old)))
+    (else (added-sites new (%cdr old)))))
+(define (add-rev! fx parent child)
+  (let ((rows (%load fx ROWS)) (cols (%load fx COLS)))
+    (begin
+      (ints-at! fx REV child (%cons parent (%load (%load rows REV) child)))
+      (if (%eq (%load (%load cols NS) child) 1) (mark-ns! fx parent) 0)
+      (if (%eq (%load (%load cols BNS) child) 1) (mark-bns! fx parent) 0))))
 (define (to-dyn fx id) (upd fx A1 id DYN))
 (define (unbounded? fx id)
   (if (%eq (%load (%load (%load fx COLS) ENCL) id) 0)
@@ -136,12 +179,7 @@
         0)
       0)))
 (define (static-op? h)
-  (case h
-    ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-       %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %said-int %said-float %said-below %fbits %sbits %single
-       %f2sym %sym2f %symcat %symbytes %symbyte %hash)
-     1)
-    (else 0)))
+  (case h ((%cons %rec %car %cdr %null? %kind %eq?) 1) ((%get32 %byte-len) 0) (else (if (host-folds? h) 1 0))))
 (define (ae fx t ctx)
   (let ((h (%car t)))
     (cond
@@ -271,15 +309,15 @@
   (if (if (bit? fx s FORCED) (if (ungiven? fx) (if (bit? fx s MANY) (not (bit? fx s SPINE)) #f) #f) #f)
     (if (%eq (statics-now? fx as) 1) (ae-pair fx s as) (dop fx s as))
     (ae-pair fx s as)))
-(define (statics-now? fx as) (begin (int! fx WALK (%add (%load (%load fx NUMS) WALK) 1)) (statics? fx as)))
+(define (statics-now? fx as) (statics? fx as))
 (define (ae-pair fx s as)
-  (let ((a (upd fx A1 s (item as 0))) (b (upd fx A2 s (item as 1))))
+  (let ((a (upd-site fx A1 s (item as 0))) (b (upd-site fx A2 s (item as 1))))
     (begin
       (if (bit? fx s FORCED) (begin (force fx a) (force fx b)) 0)
       (if (bit? fx s MANY) (begin (many! fx a) (many! fx b)) 0)
       (list 0 (quote ()) (list s) (min-int (av-fs (item as 0)) (av-fs (item as 1)))))))
 (define (ae-rec fx s fields)
-  (let ((a (upd fx A1 s fields)))
+  (let ((a (upd-site fx A1 s fields)))
     (begin
       (set-bit fx s REC)
       (if (ungiven? fx) (spine! fx a) 0)
@@ -306,32 +344,19 @@
 (define (ae-flat fx h s as)
   (cond
     ((case h ((%null? %kind %eq?) 1) (else 0)) DAT)
-    ((if (%eq? h (quote %symbytes))
-       (begin (int! fx WALK (%add (%load (%load fx NUMS) WALK) 1)) (%eq (statics? fx as) 0))
-       0)
-     (dop fx s as))
+    ((if (%eq? h (quote %symbytes)) (%eq (statics? fx as) 0) 0) (dop fx s as))
     ((case h ((%lt %le %eq %flt %fle %feq %symbyte) 1) (else 0)) DAT)
     ((%eq? h (quote %rem)) (num-of (av-fs (item as 1))))
     ((case h ((%and %or %xor %shr %div) 1) (else 0)) (num-of (min-int (av-fs (item as 0)) (av-fs (item as 1)))))
     (else NUM)))
 (define (num-of bounded) (if (%eq bounded 1) DAT NUM))
-(define (statics? fx as)
-  (if (%null? as)
+(define (static-av? fx a) (if (dyn? a) 0 (if (%null? (cadr a)) (sites-static? fx (caddr a)) 0)))
+(define (statics? fx as) (if (%null? as) 1 (if (static-av? fx (%car as)) (statics? fx (%cdr as)) 0)))
+(define (sites-static? fx ss) (all-zero? fx (%load (%load fx COLS) NS) ss))
+(define (all-zero? fx col ss)
+  (if (%null? ss)
     1
-    (let ((a (%car as)))
-      (if (if (dyn? a) 1 (if (%null? (cadr a)) 0 1)) 0 (if (sites-static? fx (caddr a)) (statics? fx (%cdr as)) 0)))))
-(define (sites-static? fx ss)
-  (cond
-    ((%null? ss) 1)
-    ((%eq (%load (%load (%load fx COLS) NS) (%car ss)) 1) 0)
-    ((%eq (%load (%load (%load fx COLS) VIS) (%car ss)) (%load (%load fx NUMS) WALK)) (sites-static? fx (%cdr ss)))
-    (else
-      (let ((x (%car ss)))
-        (begin
-          (int-at! fx VIS x (%load (%load fx NUMS) WALK))
-          (if (statics? fx (list (rd fx (%load (%load fx AVS) A1) x) (rd fx (%load (%load fx AVS) A2) x)))
-            (sites-static? fx (%cdr ss))
-            (begin (int-at! fx NS x 1) 0)))))))
+    (let ((x (%car ss))) (if (%eq (%load col x) 1) 0 (begin (subscribe-cur fx x) (all-zero? fx col (%cdr ss)))))))
 (define (ae-sel fx a arr)
   (let ((d (if (%eq (%car a) 1) (list 1 (quote ()) (quote ()) (av-fs a)) BOT)))
     (fold (fn (x acc) (join fx acc (rd fx arr x))) d (caddr a))))
@@ -357,16 +382,40 @@
   (cond
     ((%null? xs) (if (%null? old) acc 0))
     ((if (%null? old) #f (%lt (%car old) (%car xs))) 0)
+    ((if (if (%null? old) #f (%eq (%car old) (%car xs))) (%le (%load (%load (%load fx COLS) SINCE) (%car xs)) since) #f)
+     (sel-more fx arr since (%cdr old) (%cdr xs) acc dynamic))
+    (dynamic 0)
+    (else
+      (begin
+        (int! fx WALK (%add (%load (%load fx NUMS) WALK) 1))
+        (unseen-sites fx (caddr acc) (quote ()))
+        (sel-rest fx arr since old xs acc (quote ()) BOT)))))
+(define (unseen-sites fx ss got)
+  (cond
+    ((%null? ss) got)
+    ((%eq (%load (%load (%load fx COLS) VIS) (%car ss)) (%load (%load fx NUMS) WALK)) (unseen-sites fx (%cdr ss) got))
+    (else
+      (begin
+        (int-at! fx VIS (%car ss) (%load (%load fx NUMS) WALK))
+        (unseen-sites fx (%cdr ss) (%cons (%car ss) got))))))
+(define (sel-rest fx arr since old xs acc sites more)
+  (cond
+    ((%null? xs)
+     (if (%null? old) (join fx acc (list (%car more) (cadr more) (lsort sites (fn (a b) (%lt a b))) (cadddr more))) 0))
+    ((if (%null? old) #f (%lt (%car old) (%car xs))) 0)
     (else
       (let ((same (if (%null? old) #f (%eq (%car old) (%car xs)))))
         (if (if same (%le (%load (%load (%load fx COLS) SINCE) (%car xs)) since) #f)
-          (sel-more fx arr since (%cdr old) (%cdr xs) acc dynamic)
-          (if dynamic
-            0
-            (let ((new (rd fx arr (%car xs))))
-              (if (dyn? new)
-                0
-                (sel-more fx arr since (if same (%cdr old) old) (%cdr xs) (join fx acc new) dynamic)))))))))
+          (sel-rest fx arr since (%cdr old) (%cdr xs) acc sites more)
+          (let ((new (rd fx arr (%car xs))))
+            (if (dyn? new)
+              0
+              (sel-rest fx arr since (if same (%cdr old) old) (%cdr xs) acc (unseen-sites fx (caddr new) sites)
+                (join-siteless fx more new)))))))))
+(define (join-siteless fx more new)
+  (if (if (%null? (cadr new)) (if (%le (%car new) (%car more)) (%le (cadddr more) (cadddr new)) #f) #f)
+    more
+    (join fx more (list (%car new) (cadr new) (quote ()) (cadddr new)))))
 (define (ae-call fx c f as ctx nodes)
   (cond
     ((if (dyn? f) (begin (if (set-bit fx c DCALL) (note-why fx c f as) 0) 1) (bit? fx c DCALL))
@@ -607,7 +656,7 @@
   (case (cadr t)
     ((%alloc)
      (let ((l (enclosing fx (caddr t)))) (if (extern-top? fx l) (not (%null? (%car (%load (%load fx INFO) l)))) 1)))
-    ((%load %store %len %bitsf %f32) 1)
+    ((%load %store %len %bitsf %f32 %seg-ask) 1)
     (else (static-op? (cadr t)))))
 (define (plain-all? fx ts) (all? (fn (t) (plain? fx t)) ts))
 (define (bound-fn? fx x) (let ((l (fn-bound fx x))) (if (%eq? l 0) 0 (extern-top? fx l))))
@@ -656,7 +705,7 @@
             (begin
               (spec-rounds st finish (%cdr r) division 0)
               (%cons
-                (list (quote quote)
+                (constant
                   (datum (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))))
                 (quote ())))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
@@ -698,7 +747,9 @@
       1
       (if (%eq ctx 1) 1 (if (nonlinear? fx (%load (%load fx NUMS) CUR)) 1 (dyn? (rd fx (%load (%load fx AVS) A1) s)))))
     (begin (if (bit? fx s BLK) (upd fx A1 s DYN) 0) (ae-op fx (quote %alloc) s (list n)))
-    (begin (if (set-bit fx s BLK) (begin (int-at! fx NS s 1) (upd fx A1 s DAT)) 0) (list 1 (quote ()) (list s) 1))))
+    (begin
+      (if (set-bit fx s BLK) (begin (mark-ns! fx s) (mark-bns! fx s) (upd fx A1 s DAT)) 0)
+      (list 1 (quote ()) (list s) 1))))
 (define (alloc1? e)
   (if (%eq? (%car e) (quote O))
     (if (%eq? (cadr e) (quote %alloc)) (if (%eq (len (cadddr e)) 1) (known-int? (item (cadddr e) 0) 1) 0) 0)
@@ -795,16 +846,16 @@
 (define (pick-body fx c l as)
   (let ((e (%load (%load (%load fx COLS) ENCL) c)) (g (site-key fx c as)))
     (cond
-      ((%eq (per-site? fx l) 0) (body-for fx l g as))
+      ((if (ungiven? fx) #t (%eq (per-site? fx l) 0)) (body-for fx l g as))
       ((if (%eq? e l) #t (%eq? (%load (%load (%load fx COLS) COPY-OF) e) l)) e)
       ((carries? as) (site-copy fx c l g))
       (else (body-for fx l g as)))))
 (define (site-copy fx c l g)
   (let* ((k (%cons l g))
-         (hit (assoc-sig k (%load (%load fx COPIES) c)))
+         (hit (copy-id k (%load (%load fx COPIES) c)))
          (round (if hit 0 (same-round fx (%load (%load (%load fx COLS) ENCL) c) l (first-site fx c)))))
     (cond
-      (hit (%cdr hit))
+      (hit hit)
       ((%lt 0 round) round)
       ((room? fx l) (let ((l2 (new-copy fx c l k g))) (begin (int-at! fx MADE-AT l2 c) l2)))
       (else (begin (int! fx FULL 1) (dyn-copy fx l (ones g)))))))
@@ -870,17 +921,7 @@
         (else 0)))
     0))
 (define (av-static? fx a) (if (dyn? a) 0 (all-sites-static? fx (caddr a))))
-(define (all-sites-static? fx ss) (all-one? (fn (s) (site-static? fx s)) ss))
-(define (site-static? fx s)
-  (if (%eq (%load (%load (%load fx COLS) DSTAMP) s) (%load (%load fx NUMS) VISIT))
-    1
-    (begin
-      (int-at! fx DSTAMP s (%load (%load fx NUMS) VISIT))
-      (if (bit? fx s BLK)
-        0
-        (if (%eq (av-static? fx (rd fx (%load (%load fx AVS) A1) s)) 1)
-          (av-static? fx (rd fx (%load (%load fx AVS) A2) s))
-          0)))))
+(define (all-sites-static? fx ss) (all-zero? fx (%load (%load fx COLS) BNS) ss))
 (define (world-of fx x)
   (if (%eq x 0)
     0
@@ -916,9 +957,9 @@
 (define (body-for fx l g as)
   (if (equal? g (home-sig fx l as))
     l
-    (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))
+    (let ((hit (copy-id g (%load (%load fx COPIES) l))))
       (cond
-        (hit (%cdr hit))
+        (hit hit)
         ((if (if (%eq (per-site? fx l) 1) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES))
            (%eq (room? fx l) 1)
            #f)
@@ -955,11 +996,12 @@
 (define (dyn-copy fx l d)
   (if (equal? d (%load (%load fx HOME) l))
     l
-    (let ((hit (assoc-sig d (%load (%load fx COPIES) l))))
+    (let ((hit (copy-id d (%load (%load fx COPIES) l))))
       (if hit
-        (%cdr hit)
+        hit
         (let ((l2 (copy-lam fx l))) (begin (copies-at! fx l (%cons (%cons d l2) (%load (%load fx COPIES) l))) l2))))))
-(define (assoc-sig g al) (assoc-by equal? g al))
+(define (copy-id g rows)
+  (cond ((%null? rows) 0) ((equal? (%car (%car rows)) g) (%cdr (%car rows))) (else (copy-id g (%cdr rows)))))
 (define (rn fx id)
   (if (%eq (%load (%load (%load fx COLS) RNS) id) (%load (%load fx NUMS) RSTAMP))
     (%load (%load (%load fx COLS) RN) id)
@@ -984,6 +1026,7 @@
             (info-at! fx l2 (list ids b (caddr info)))
             (int-at! fx ENCL l2 (%load (%load (%load fx COLS) ENCL) l))
             (ints! fx COPIED (%cons l2 (%load (%load fx IDS) COPIED)))
+            (int! fx CALM 0)
             (enq fx l2)
             l2))))))
 (define (rn-in fx encl) (fn (id) (let ((i (rn-new fx id))) (begin (int-at! fx ENCL i encl) i))))

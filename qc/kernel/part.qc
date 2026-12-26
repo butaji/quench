@@ -4,15 +4,14 @@
          (b (top-fns c2 (quote ())))
          (ds (rev (%car b)))
          (was (pt-table (%car a)))
-         (new (keep (fn (d) (not (pt-same? was d))) ds))
+         (new (tops-but ds was))
          (r (pt-worked st t c2 (fn (x) (typed-from st x n)) ds new (%cdr b) (equal? (%cdr a) (%cdr b)) (quote ()))))
     (if (%eq? r t) t (pt-opened st r n was (top-fns r (quote ()))))))
 (define (part-by st t c whole)
   (let* ((a (top-fns t (quote ()))) (b (top-fns c (quote ()))) (ds (rev (%car b))) (was (pt-table (%car a))))
-    (pt-worked st t c whole ds (keep (fn (d) (not (pt-same? was d))) ds) (%cdr b) (equal? (%cdr a) (%cdr b))
-      (quote ()))))
+    (pt-worked st t c whole ds (tops-but ds was) (%cdr b) (equal? (%cdr a) (%cdr b)) (quote ()))))
 (define (pt-opened st t n was b)
-  (let* ((ds (rev (%car b))) (leaves (pt-leaves t (keep (fn (d) (not (pt-same? was d))) (%car b)))))
+  (let* ((ds (rev (%car b))) (leaves (pt-leaves t (tops-but (%car b) was))))
     (if (%null? leaves)
       t
       (let ((ls (names-set (map (fn (d) (%car d)) leaves))))
@@ -20,7 +19,11 @@
           (not (sn-reads? ls (%cdr b))) leaves)))))
 (define (pt-near? ls d) (if (pair? (names-get ls (%car d))) #t (sn-reads? ls (caddr (cadr d)))))
 (define (pt-worked st t c whole ds new main same leaves)
-  (let* ((new-main (if same (quote ()) (list1 (list (fresh st (quote m)) (list (quote fn) (quote ()) main)))))
+  (let* ((new-main
+           (if same
+             (quote ())
+             (list1
+               (list (name-new! st (term-type st (lambda-of (quote ()) main)) (quote m)) (lambda-of (quote ()) main)))))
          (all (app new-main new))
          (out
            (app new-main
@@ -80,8 +83,9 @@
         (%cons bs t))
       (%cons bs t))
     (%cons bs t)))
+(define (tops-but ds was) (-> (allfns rdfns) allfns) (keep (fn (d) (not (pt-same? was d))) ds))
 (define (pt-same? was d) (let ((e (names-get was (%car d)))) (if (pair? e) (equal? (%cdr e) (cadr d)) #f)))
-(define (pt-refs ds) (if (pair? ds) (list (quote %cons) (%car (%car ds)) (pt-refs (%cdr ds))) (quote (quote ()))))
+(define (pt-refs ds) (if (pair? ds) (op-two (quote %cons) (%car (%car ds)) (pt-refs (%cdr ds))) (quote (quote ()))))
 (define (pt-made ds refs bs)
   (if (pair? ds)
     (let ((d (%car ds)) (l (pt-cell refs)))
@@ -93,6 +97,6 @@
     (cond
       ((fn-term? e) (%cons (list x e) more))
       ((%eq? e x) more)
-      (else (let ((ps (cadr (cadr d)))) (%cons (list x (list (quote fn) ps (applied e ps))) more))))))
+      (else (let ((ps (cadr (cadr d)))) (%cons (list x (lambda-of ps (applied e ps))) more))))))
 (define (pt-body ds x none)
   (let ((b (keep (fn (d) (%eq? (%car d) x)) ds))) (if (pair? b) (caddr (cadr (%car b))) none)))

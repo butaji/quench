@@ -61,9 +61,13 @@
     #t
     (if (%eq (%car a) (%car b))
       (if (%eq (cadr a) (cadr b))
-        (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (%eq? (sn-atoms a) (sn-atoms b)) #t) #f)
+        (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (same-ones? (sn-atoms a) (sn-atoms b)) #t) #f)
         #f)
       #f)))
+(define (atoms-within? xs ys) (-> ((seq sym) (seq sym)) truth)
+  (let ((names (nm-set-of ys))) (all? (fn (x) (nm-has? names x)) xs)))
+(define (same-ones? as bs) (-> ((seq sym) (seq sym)) truth)
+  (or (%eq? as bs) (same-atoms? as bs) (and (atoms-within? as bs) (atoms-within? bs as))))
 (define (sn-rung n)
   (cond
     ((%le n 65535) 65535)
@@ -73,7 +77,10 @@
     ((%eq n SN-AGED) SN-AGED)
     (else SN-FAR)))
 (define (sn-rung-down n)
-  (if (%le 0 n) 0 (let ((r (sn-rung (%sub -1 n)))) (if (%eq r SN-FAR) (%sub 0 SN-FAR) (%sub -1 r)))))
+  (cond
+    ((%le 1 n) 1)
+    ((%eq n 0) 0)
+    (else (let ((r (sn-rung (%sub -1 n)))) (if (%eq r SN-FAR) (%sub 0 SN-FAR) (%sub -1 r))))))
 (define (sn-wide was now)
   (if (may-be? was 1)
     (sn-atomed

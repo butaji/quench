@@ -19,7 +19,7 @@
 (define (zt-round ns digits mode) (inst-in-range (inst-round-ns ns (sb-of (digits-step digits)) mode)))
 (define (zt-date-time local digits)
   (match (day-split local)
-    ((DayTime day ns) (%symcat (ymd-text (ymd-of-day day)) (%symcat (quote T) (time-text ns digits))))))
+    ((DayTime day ns) (%symcat (ymd-text (cal-civil-from-days day)) (%symcat (quote T) (time-text ns digits))))))
 (define (zt-tz-bracket zone m) (%symcat ZT-LB (%symcat (if (%eq? m (quote critical)) "!" EMPTY) (%symcat zone ZT-RB))))
 (define (zt-zdt-render z st sfx)
   (match z

@@ -1,0 +1,40 @@
+// A long literal of plain data keeps its text and is read when it runs: the value is what the tree gave.
+// The text around it, patterns, __proto__ and odd spellings keep their meaning.
+const same = (a, b, what) => { if (a !== b) throw new Error(what + ': ' + String(a).slice(0, 80) + ' is not ' + String(b).slice(0, 80)); };
+const fails = (text, what) => { try { new Function(text); } catch (e) { same(e.name, 'SyntaxError', what); return; } throw new Error(what + ' was taken'); };
+const long = Array.from({ length: 300 }, (_, i) => i).join(',');
+const run = (text) => new Function('return ' + text)();
+const rows = '[' + Array.from({ length: 60 }, (_, i) => `{"id":${i},"name":"n\\u00e9\\n${i}","at":[${i}.5,-${i},1e${i % 9},-0],"on":true,"off":false,"none":null,"in":{},"no":[ ]}`).join(' ,\n') + ']';
+same(JSON.stringify(run(rows)), JSON.stringify(JSON.parse(rows)), 'rows');
+same(Object.is(run(rows)[3].at[3], -0), true, 'minus zero');
+same(run(rows)[7].name, 'né\n7', 'text');
+const make = new Function('return ' + rows);
+same(make() === make(), false, 'a new value each time');
+same(make()[0].in === make()[0].in, false, 'new parts each time');
+same(run(`[${long}].length + 1`), 301, 'after it');
+same(run(`{"a":[${long}]}.a[5]`), 5, 'a member');
+same(run(`(() => { let t = 0; for (const x of [${long}]) t += x; return t; })()`), 44850, 'in a loop');
+same(Object.getPrototypeOf(run(`{"__proto__":null,"a":[${long}]}`)), null, '__proto__');
+same(Object.getPrototypeOf(run(`{"\\u005f_proto__":null,"a":[${long}]}`)), null, '__proto__ by an escape');
+same(Object.keys(run(`{"b":1,"2":[${long}],"1":0,"b":3}`)).join(), '1,2,b', 'order');
+same(run(`{"b":1,"2":[${long}],"b":3}`).b, 3, 'the last one wins');
+same(run(`[${long},]`).length, 300, 'a last comma');
+same(run(`[${long},,1]`).length, 302, 'a hole');
+same(run(`[/* note */${long}]`).length, 300, 'a comment');
+same(run(`[${long},0x10,1_000]`)[300], 16, 'other numbers');
+same(run(`[${long},10n]`)[300], 10n, 'a large number');
+const open = '[' + '[],'.repeat(400) + '[]]';
+new Function('x', open + ' = x');
+new Function('x', 'for (' + open + ' of x);');
+new Function('(' + open + ') => 1');
+fails(`[${long}] = x`, 'numbers as a pattern');
+fails(`({"a":[${long}]} = x)`, 'an object as a pattern');
+fails(`([${long}]) => 1`, 'numbers as parameters');
+fails(`return [${long}`, 'no end');
+fails(`return [${long},01e]`, 'a bad number');
+fails(`return {"a":[${long}] "b":1}`, 'no comma');
+let deep = '1'; for (let i = 0; i < 500; i++) deep = `[${deep},"${i}"]`;
+let d = run(deep), n = 0; while (Array.isArray(d)) { d = d[0]; n++; } same(n, 500, 'deep');
+function hot(i) { return DATA[i % 3].at[1]; }
+const DATA = run(rows); let t = 0; for (let i = 0; i < 200000; i++) t += hot(i); same(t, -199999, 'used by compiled code');
+const made = new Function('i', `const d = [${long}]; return d[i] + d.length;`); t = 0; for (let i = 0; i < 20000; i++) t += made(i % 300); same(t, 20000 * 300 + 66 * 44850 + 199 * 100, 'made by compiled code');

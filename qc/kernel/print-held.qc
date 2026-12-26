@@ -106,7 +106,7 @@
       ((if (%eq k HELD-PART) (said? v KIND-WORD) #f) (fail (kindless f v (quote a-name-holds-an-address))))
       (else (begin (%store v I-KIND k) 0)))))
 (define (gives? v) (-> (Ins) truth) (case (i-op v) ((store fill brif jump ret tail trap prefetch) #f) (else #t)))
-(define (kindless f v why) (-> (Fn Ins sym) (seq data))
+(define (kindless f v why) (-> (Fn Ins sym) (seq Term))
   (list (quote no-kind) (quote machine-code) (%load f F-NAME) why (i-op v) (%load v I-NAME) (i-imm v) (op-text (i-a v))
     (op-text (i-b v))))
 (define (op-text v) (-> (Ins) sym) (if (none? v) (quote -) (i-op v)))
@@ -137,11 +137,11 @@
     (quote ()) 0 (order-len f)))
 ;; A call out of KNOWN collects whatever the others say, so whether such a function is calm needs no list. Its code
 ;; does: each call in it is made for what the other one is.
-(define (calls-of known f) (-> ((Tab (or int sym) int) Fn) CallsTo)
+(define (print-calls-of known f) (-> ((Tab (or int sym) int) Fn) CallsTo)
   (CallsTo (%load f F-NAME) (if (loud-in? known f) (quote (kq.given)) (calls-met f))))
 (define (calm-fns fs) (-> ((seq Fn)) (Tab (or int sym) int))
   (let ((calm (calm-start (map (fn (f) (%load f F-NAME)) fs))))
-    (begin (calm-rounds! calm (map (fn (f) (calls-of calm f)) fs)) calm)))
+    (begin (calm-rounds! calm (map (fn (f) (print-calls-of calm f)) fs)) calm)))
 (define (calm-rounds! calm cs) (-> ((Tab (or int sym) int) (seq CallsTo)) int)
   (fills calm)
   (if

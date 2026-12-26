@@ -105,9 +105,7 @@
 (define (undump-parts s name bs bn envarg)
   (let* ((strip (dump-marked? s DUMP-STRIPPED))
          (body (%slice s bs (%add bs bn)))
-         (t
-           (chunk-tree
-             ((%load (prog) S-PARSE) body (if strip STRIP-SHORT (%symbytes (load-name body name))) (quote script)))))
+         (t (chunk-tree ((%load (prog) S-PARSE) body (if strip STRIP-SHORT (load-name body name)) (goal-now)))))
     (match t
       ((Error m) (list2 (quote ()) m))
       (else

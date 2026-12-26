@@ -25,26 +25,28 @@
      (list (quote sh) (quote -c)
        (cat
          (list
-           (quote "R=$(pwd); T=$(mktemp -d); cp -r qc $T/ && mkdir -p $T/target && ln -s $R/target/qx-image \
-                   $T/target/qx-image && mkdir -p $R/target/qx-keep && ln -s $R/target/qx-keep $T/target/qx-keep && ln \
-                   -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow $T/target/qx-slow && mkdir \
-                   $T/target/qx-typed && { cp $R/target/qx-typed/*.kept $T/target/qx-typed/ 2>/dev/null || :; } && cd \
-                   $T && ")
-           cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx)
-           (quote " run p.lua; s=$?; cd $R; rm -rf $T; exit $s")))))))
-(define (p1-job k)
-  (list (quote sh) (quote -c)
-    (cat
-      (list (quote "T=$(mktemp -d); printf 'local s=0 for i=1,") k (quote " do s=s+i end print(s)\\n' > $T/p.lua && ")
-        (qx) (quote " prof p1 $T/p.lua 2>&1 | grep '^total' | head -1; rm -rf $T")))))
-(define (p1-distinct)
-  (let ((rs (run-all (list (p1-job (quote 1000)) (p1-job (quote 10))))))
-    (let ((a (out-of (ran-nth rs 0))) (b (out-of (ran-nth rs 1))))
-      (Law (quote cache-p1-per-program)
-        (if (if (%eq? a b) #t (= 0 (%byte-len (text-or-empty a))))
-          (cat
-            (list (quote "two programs that differ in one constant ran the same P1 image: ") (shorten (%sys-show a))))
-          #t)))))
+           (quote "R=$(pwd); T=$(mktemp -d) || exit 1; trap 'rm -rf $T' EXIT; cp -r qc $T/ && ln -s $R/tests $T/tests \
+                   && mkdir -p $T/target && ln -s $R/target/qx-image $T/target/qx-image && mkdir -p $R/target/qx-keep \
+                   $R/target/qx-printed && ln -s $R/target/qx-printed $T/target/qx-printed && ln -s $R/target/qx-keep \
+                   $T/target/qx-keep && ln -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow \
+                   $T/target/qx-slow && mkdir $T/target/qx-typed && { set -- \"$R\"/target/qx-typed/*.kept; [ ! -f \
+                   \"$1\" ] || ln \"$@\" \"$T/target/qx-typed/\" 2>/dev/null || cp \"$@\" \"$T/target/qx-typed/\" || \
+                   exit 1; } && cd $T && ")
+           cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx) (quote " run p.lua")))))))
+(define (p1-distinct) (-> () Law)
+  (let* ((file (cat (list (tree-tmp "cache-p1-") (process-number) ".lua")))
+         (run
+           (fn (k)
+             (begin
+               (projection-write file (cat (list "local s=0 for i=1," k " do s=s+i end print(s)\n")))
+               (outcome (run-one (list (qx) "show" "p1-value" file))))))
+         (a (run "1000"))
+         (b (run "10"))
+         (_ (remove-file file)))
+    (Law (quote cache-p1-per-program)
+      (if (and (%eq? a "500500\n") (%eq? b "55\n"))
+        #t
+        (cat (list "P1 sums after changing the loop bound: " (shorten a) " and " (shorten b)))))))
 (define (swapped-job)
   (list (quote sh) (quote -c)
     (cat
@@ -58,21 +60,29 @@
       (if (has-text? "2" (text-or-empty (out-of r)))
         #t
         (cat (list "programs that compute a - b and b - a share a P1 image: " (shorten (%sys-show (out-of r)))))))))
+(define (cache-versions) (-> () (seq Law))
+  (let* ((cmd
+           "set -e; for x in 10 11 10; do echo \"(%add $x 21)\" > \"$1\"; touch -r \"$2\" \"$1\"; \"$3\" show value \
+            \"$1\"; done")
+         (said (outcome (run-one (list "sh" "-c" cmd "versions" (tmp "cache-edit") (written "cache-time" "0") (qx))))))
+    (list (Law (quote cache-restored-mtime) (if (%eq? said "313231") #t (shorten (%sys-show said)))))))
 (define (cache-laws)
-  (%cons (p1-ordered)
-    (%cons (p1-distinct) (%cons (keep-follows-tool) (%cons (kept-remade) (%cons (kept-types) (cache-laws-edits)))))))
-(define (kept-types) (-> () Law)
-  (let ((said (text-or-empty (outcome (run-one (list (qx) "show" "kept-types" "mix"))))))
-    (Law (quote kept-types)
-      (if (has-text? "3 edits, the same" said)
-        #t
-        (%symcat "types after an edit, with kept results: " (shorten said))))))
-(define (kept-remade) (-> () Law)
-  (let ((said (text-or-empty (outcome (run-one (list (qx) "show" "kept-remade" "answers"))))))
-    (Law (quote kept-remade)
-      (if (has-text? "the same all" said)
-        #t
-        (%symcat "a kept answer made again gives other bytes, or none could be made again: " (shorten said))))))
+  (let* ((versions (cache-versions))
+         (pending (spawn-start (answer-jobs)))
+         (keys (list (p1-ordered) (p1-distinct) (keep-follows-tool)))
+         (answers (answer-laws (await-jobs pending))))
+    (concat (list versions keys answers (cache-laws-edits)))))
+(define (answer-jobs) (-> () (seq (seq sym)))
+  (list (list (qx) "show" "kept-remade" "answers") (list (qx) "show" "kept-types" "mix")))
+(define (answer-check name r expected msg) (-> (sym Ran sym sym) Law)
+  (Law name
+    (if (and (ran? r) (%eq? (out-of r) (%symcat expected (nl))))
+      #t
+      (%symcat msg (shorten (text-or-empty (outcome r)))))))
+(define (answer-laws rs) (-> ((seq Ran)) (seq Law))
+  (list (answer-check (quote kept-remade) (ran-nth rs 0) "the same all" "kept answers compared with fresh answers: ")
+    (answer-check (quote kept-types) (ran-nth rs 1) "3 edits, the same as with nothing kept" "types after edits: ")))
+(define (driver-key root) (-> (str) int) (driver-key-from root (manifest-rows (cat (list root "/qc/files.qc")))))
 (define (keep-follows-tool)
   (let* ((t (tmp "keep-tool"))
          (q (cat (list t "/qc")))

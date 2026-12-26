@@ -1,12 +1,12 @@
 (define UNKNOWN (quote %unknown))
 (define (code-apart st ds main)
-  (let* ((body (ap-out st (let-over (map (fn (d) (list (%car d) (list (quote fn) (cadr d) (caddr d)))) ds) main)))
+  (let* ((body (ap-out st (let-over (map (fn (d) (list (%car d) (lambda-of (cadr d) (caddr d)))) ds) main)))
          (big (rev (%cdr (ap-consts st body (%cons (quote ()) (quote ()))))))
          (bs (ap-binds (with-consts st (call-of (quote list) big))))
          (named
            (ap-named
              (ap-named
-               (ap-named (ap-named (quote ()) (quote f%k) (map (fn (d) (%car d)) ds) 0) (quote i_k) (ap-sort st big #t)
+               (ap-named (ap-named (quote ()) (quote f%s) (map (fn (d) (%car d)) ds) 0) (quote i_k) (ap-sort st big #t)
                  0)
                (quote c_k) (ap-sort st big #f) 0)
              (quote c_s) (map (fn (b) (%car b)) bs) 0)))
@@ -36,12 +36,12 @@
     (ap-named (if (pair? (names-get m (%car xs))) m (names-put m (%car xs) (%symcat base (num->sym i)))) base (%cdr xs)
       (%add i 1))
     m))
-(define (let-over bs t) (if (pair? bs) (list (quote let) bs t) t))
+(define (let-over bs t) (if (pair? bs) (let-made bs t) t))
 (define (finish-apart t)
   (%car
     (spec-owned 0 unwatched (quote ())
       (fn (st)
-        (if (%null? (named-twice (let-over (cadr t) (caddr t))))
+        (if (%null? (let ((u (let-over (cadr t) (caddr t)))) (named-twice u (table-room u))))
           (finish st (ap-taken st (cadr t) 0) (ap-in st (caddr t)))
           (fail (quote duplicate-residual-binder)))))))
 (define (ap-taken st bs i)

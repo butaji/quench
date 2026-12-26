@@ -129,7 +129,9 @@
         0
         (let* ((top (pair? (found-at (%load h HD-TOPS) g)))
                (cs (if top (quote ()) (keep (fn (c) (not (%eq? c g))) (hf-holds h l)))))
-          (begin (%store w HD-LIFT (names-put (%load w HD-LIFT) g (%cons (if top g (fresh st (quote f))) cs))) 0)))
+          (begin
+            (%store w HD-LIFT (names-put (%load w HD-LIFT) g (%cons (if top g (name-like! st (quote f) g)) cs)))
+            0)))
       0)))
 (define (hf-own? h g l) (-> (HdSeen sym rlam) truth) (hf-only? h (hm-new 8) g (len (cadr l)) (caddr l)))
 (define (hf-holds h l) (-> (HdSeen rlam) names)
@@ -165,15 +167,15 @@
   (fills w)
   (let ((g (names-or (%load w HD-LIFT) (%car b) (quote ()))) (l (found-at (%load h HD-LAMS) (%car b))))
     (if (if (pair? g) (if (pair? l) (not (%eq? (%car g) (%car b))) #f) #f)
-      (let ((ps (map (fn (p) (fresh st p)) (cadr l))) (cs (map (fn (c) (%cons c (fresh st c))) (%cdr g))))
+      (let ((ps (map (fn (p) (name-like! st p p)) (cadr l))) (cs (map (fn (c) (%cons c (name-like! st c c))) (%cdr g))))
         (begin
           (%store w HD-DEFS
             (%cons
               (list (%car g)
-                (list (quote fn) (app (map (fn (c) (%cdr c)) cs) (cadr l))
+                (lambda-of (app (map (fn (c) (%cdr c)) cs) (cadr l))
                   (subst (hf-calls st h w (%car b) (%car g) (%cdr g) (caddr l)) cs)))
               (%load w HD-DEFS)))
-          (list (quote fn) ps (call-of (%car g) (app (%cdr g) ps)))))
+          (lambda-of ps (call-of (%car g) (app (%cdr g) ps)))))
       (hf-in st h w (hf-here h here (%car b)) (cadr b)))))
 (define (hf-call st h w t i) (-> (sxb HdSeen HdWork rwalk int) rterm)
   (fills w)
@@ -192,20 +194,19 @@
     (let ((had (names-or (%load w HD-MADE) key (quote ()))))
       (if (sym? had)
         had
-        (let ((n (fresh st f)))
+        (let ((n (name-like! st f f)))
           (begin
             (%store w HD-MADE (names-put (%load w HD-MADE) key n))
             (%store w HD-DEFS
               (%cons
                 (list n
-                  (hf-made st h w i g (map (fn (x) (fresh st x)) cs) (map (fn (x) (fresh st x)) (cadr l))
+                  (hf-made st h w i g (map (fn (x) (name-like! st x x)) cs) (map (fn (x) (name-like! st x x)) (cadr l))
                     (renames st (caddr l)) l))
                 (%load w HD-DEFS)))
             n))))))
 (define (hf-made st h w i g hs ps rs l) (-> (sxb HdSeen HdWork int sym names names (seq (pair sym sym)) rlam) rlam)
   (fills w)
-  (list (quote fn) (hf-instead ps i hs)
-    (hf-calls st h w (item ps i) g hs (subst (caddr l) (app (zip (cadr l) ps) rs)))))
+  (lambda-of (hf-instead ps i hs) (hf-calls st h w (item ps i) g hs (subst (caddr l) (app (zip (cadr l) ps) rs)))))
 (define (hf-calls st h w p g hs t) (-> (sxb HdSeen HdWork sym sym names rterm) rterm)
   (fills w)
   (cond

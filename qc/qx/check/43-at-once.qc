@@ -9,8 +9,10 @@
        \"$($H256 < \"$t\")\" ]; then touch -c \"$store$key\" 2>/dev/null; cat \"$t\"; exit 0; fi\n\"$@\" > \"$t\"; \
        status=$?; cat \"$t\"; new=$store$key.$$\n[ $status != 0 ] || { mkdir -p \"$store\" && { $H256 < \"$t\" && cat \
        \"$t\"; } > \"$new\" && mv \"$new\" \"$store$key\"; } 2>/dev/null || rm -f \"$new\" 2>/dev/null; exit $status")))
+(define (kept-prefix reads) (-> (sym) (seq sym))
+  (list "sh" "-c" (KEPT-RUN-SH) (KEPT-RUN-SH) (%symcat (dir-of (qx)) "../qx-kept-runs/") reads))
 (define (kept-run at reads run) (-> (sym sym (seq (or sym int))) (seq (or sym int)))
-  (%cons at (app (list "sh" "-c" (KEPT-RUN-SH) (KEPT-RUN-SH) (%symcat (dir-of (qx)) "../qx-kept-runs/") reads) run)))
+  (%cons at (app (kept-prefix reads) run)))
 (define (KEPT-TEST-SH) (-> () sym)
   "d=$(mktemp -d /tmp/qx.kept.XXXXXX); mkdir $d/in; echo 1 > $d/in/x; echo a > $d/file; : > $d/runs\nprintf \
    '#!/bin/sh\\necho r >> %s/runs; cat \"$1\"; ! grep -q bad \"$1\"\\n' $d > $d/tool; chmod +x $d/tool\nk() { \
@@ -45,7 +47,9 @@
 (define (at-once-run lang which) (-> (sym int) (seq sym)) (at-once-as (quote qx-at-once-) lang which))
 (define (at-once-as name lang which) (-> (sym sym int) (seq sym)) (linked-as (quote at-once) name lang which))
 (define (linked-as step name lang which) (-> (sym sym sym int) (seq sym))
-  (let* ((made (split-lines (bytes (out-of (run-one (list (qx) (quote show) step (%symcat "x." lang)))))))
+  (let* ((job (run-one (language-job step lang)))
+         (made
+           (if (ran? job) (split-lines (bytes (out-of job))) (die (cat (list "no images to test: " (outcome job))))))
          (runtime (cat (list (dir-of (qx)) name lang which ".img"))))
     (begin
       (%sys-write runtime
@@ -71,19 +75,24 @@
             (alone (app js (list "tests/js-tagged-once.js")))))))))
 (define (tight-laws) (-> () (seq Law))
   (let* ((run (at-once-run (quote lua) 2))
-         (fs (longest-first (lua-suite) (AT-ONCE-MS)))
-         (rs (run-all (concat-map (fn (far) (map (fn (f) (at-once-job run f far)) fs)) (STARTS)))))
+         (was (names-of (ms-rows (AT-ONCE-MS))))
+         (cases
+           (concat-map
+             (fn (f)
+               (map
+                 (fn (far)
+                   (let* ((name (if (%eq? far "") f (cat (list f "-" far))))
+                          (cost (int-in (nm-get was name (nm-get was f 0)))))
+                     (%cons cost (%cons name (at-once-job run f far)))))
+                 (STARTS)))
+             (lua-suite)))
+         (ordered (sort-keyed cases))
+         (names (map (fn (p) (%car (%cdr p))) ordered))
+         (rs (run-all (map (fn (p) (%cdr (%cdr p))) ordered))))
     (begin
       (%sys-write (AT-ONCE-MS)
-        (%sys-show
-          (let ((was (names-of (ms-rows (AT-ONCE-MS)))))
-            (map
-              (fn (p)
-                (let ((now (ms-of (%cdr p))) (before (int-in (nm-get was (%car p) 0))))
-                  (list (%car p) (if (< now before) before now))))
-              (zip fs rs)))))
-      (at-once-of (quote tight-)
-        (concat-map (fn (far) (map (fn (f) (cat (list f (if (%eq? far "") "" "-") far))) fs)) (STARTS)) rs))))
+        (%sys-show (map2 (fn (p r) (list (%car (%cdr p)) (max-int (%car p) (ms-of r)))) ordered rs)))
+      (at-once-of (quote tight-) names rs))))
 (define (STARTS) (-> () (seq sym))
   (list "" "starts-three-words-later" "starts-at-the-next-line-of-the-heap-and-three-words-later-than-that"))
 (define (lua-suite) (-> () (seq sym))
@@ -94,13 +103,10 @@
 (define (AT-ONCE-MS) (-> () sym) (%symcat (dir-of (qx)) (quote qx-at-once.ms)))
 (define (ms-rows path) (-> (sym) (seq (pair sym int)))
   (map (fn (r) (%cons (text-or-empty (kid r 0)) (int-in (kid r 1)))) (one-in (text-or-empty (%sys-read path)))))
-(define (longest-first fs path) (-> ((seq sym) sym) (seq sym))
-  (let ((nm (names-of (ms-rows path))))
-    (map (fn (p) (%car p)) (fold (fn (f acc) (by-ms (%cons f (int-in (nm-get nm f 0))) acc)) (quote ()) fs))))
-(define (by-ms p ps) (-> ((pair sym int) (seq (pair sym int))) (seq (pair sym int)))
-  (if (pair? ps) (if (< (%cdr (%car ps)) (%cdr p)) (%cons p ps) (%cons (%car ps) (by-ms p (%cdr ps)))) (list p)))
 (define (at-once-of kind fs rs) (-> (sym (seq sym) (seq Ran)) (seq Law))
   (if (if (pair? fs) (pair? rs) #f)
     (%cons (Law (%symcat kind (%car fs)) (if (ran? (%car rs)) #t (outcome (%car rs))))
       (at-once-of kind (%cdr fs) (%cdr rs)))
-    (quote ())))
+    (if (and (%null? fs) (%null? rs))
+      (quote ())
+      (list (Law (%symcat kind (quote count)) "case and result counts differ")))))

@@ -195,10 +195,7 @@
     ((is-name? (%car ps) (%car as)) (same-again? fx (%cdr ps) (%cdr as) #t))
     ((av-known? fx (%car ps)) #f)
     (else (same-again? fx (%cdr ps) (%cdr as) met))))
-(define (av-known? fx p)
-  (if (run-time? fx p)
-    #f
-    (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (av-static? fx (%load (%load (%load fx AVS) A1) p)))))
+(define (av-known? fx p) (if (run-time? fx p) #f (av-static? fx (%load (%load (%load fx AVS) A1) p))))
 (define (decide-memo fx c) (if (if (returns? fx c) #t (turns-forever? fx c)) (set-bit fx c MEMO) (decide-turn fx c)))
 (define (turns-forever? fx c)
   (if (if (ungiven? fx) (not (bit? fx c CTX)) #f)
@@ -258,10 +255,15 @@
       (%load (%load fx TGT) c))))
 (define (plain-top? fx l) (if (extern-top? fx l) (plain-fn? fx l) 0))
 (define (gains-nothing? fx l) (if (all? (fn (x) (run-time? fx x)) (%car (%load (%load fx INFO) l))) (big-fn? fx l) 0))
-(define (big-fn? fx l) (if (fits? (cadr (%load (%load fx INFO) l)) SHARE-SIZE) 0 1))
+(define (grows-class fx l)
+  (let ((known (%load (%load (%load fx COLS) GROWS) l)))
+    (if (%eq known 0)
+      (let* ((b (body-of fx l)) (k (if (fits? b SHARE-SIZE) (if (%lt COPY-SIZE (copy-size fx b 0)) 2 1) 3)))
+        (begin (int-at! fx GROWS l k) k))
+      known)))
+(define (big-fn? fx l) (if (%eq (grows-class fx l) 3) 1 0))
 (define (grows? fx l) (if (leaves-here? fx l) 1 (grows-now? fx l)))
-(define (grows-now? fx l)
-  (let ((b (body-of fx l))) (if (fits? b SHARE-SIZE) (if (%lt COPY-SIZE (copy-size fx b 0)) 1 0) 1)))
+(define (grows-now? fx l) (if (%lt 1 (grows-class fx l)) 1 0))
 (define (one-stage? fx l)
   (let ((known (%load (%load (%load fx COLS) STAGES) l)))
     (if (%eq known 0)
@@ -288,8 +290,13 @@
       (each
         (fn (c)
           (if (bit? fx c MEMO)
-            (each (fn (p) (if (if (%eq (cadr p) (enclosing fx c)) #t (returns? fx c)) (%store at (cadr p) 1) 0))
-              (%load (%load fx TGT) c))
+            (let ((e (enclosing fx c)) (ts (%load (%load fx TGT) c)))
+              (if (pair? ts)
+                (let ((ret (if (all? (fn (p) (%eq (cadr p) e)) ts) #t (returns? fx c))))
+                  (if ret
+                    (each (fn (p) (%store at (cadr p) 1)) ts)
+                    (each (fn (p) (if (%eq (cadr p) e) (%store at (cadr p) 1) 0)) ts)))
+                0))
             0))
         (%load (%load fx IDS) CALLS))
       at)))
@@ -305,8 +312,11 @@
   (let* ((at (loop-heads fx n))
          (ds (keep (fn (c) (if (entry? fx c) 1 (first-round? fx at c))) (%load (%load fx IDS) CALLS))))
     (begin
-      (each (fn (c) (count-door fx c)) ds)
-      (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)))
+      (if (ungiven? fx)
+        0
+        (begin
+          (each (fn (c) (count-door fx c)) ds)
+          (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)))))
       (each (fn (c) (share fx c)) ds))))
 (define (loop-args fx c)
   (let ((g (group-of fx (home-unit fx c))))
@@ -415,28 +425,22 @@
     ((%null? qs) #f)
     ((if (is-name? x (%car as)) (wants? fx (%car qs) l) #f) #t)
     (else (wanted-in? fx x (%cdr as) (%cdr qs) l))))
-(define (drop-unwanted fx c)
-  (if (%eq (residual? fx c) 1)
-    (each
-      (fn (p)
-        (each (fn (x) (if (part-known? fx x) (if (wants? fx x (cadr p)) 0 (to-dyn fx x)) 0))
-          (%car (%load (%load fx INFO) (cadr p)))))
-      (%load (%load fx TGT) c))
-    0))
+(define (each-target fx cs go)
+  (begin
+    (int! fx RWALK (%add (%load (%load fx NUMS) RWALK) 1))
+    (each (fn (c) (each (fn (p) (once fx (cadr p) go)) (%load (%load fx TGT) c))) cs)))
+(define (drop-unwanted fx l)
+  (each (fn (x) (if (part-known? fx x) (if (wants? fx x l) 0 (to-dyn fx x)) 0)) (%car (%load (%load fx INFO) l))))
 (define (gives-parts? fx l)
   (let ((a (rd fx (%load (%load fx AVS) A1) l))) (if (dyn? a) #f (if (%null? (cadr a)) (not (%null? (caddr a))) #t))))
-(define (keep-apart fx c)
-  (if (bit? fx c DCALL)
-    0
-    (each
-      (fn (p)
-        (let ((l (cadr p)))
-          (cond
-            ((run-time? fx l) 0)
-            ((leaves-here? fx l) (to-dyn fx l))
-            ((gives-parts? fx l) (if (%eq (grows? fx l) 1) (to-dyn fx l) 0))
-            (else 0))))
-      (%load (%load fx TGT) c))))
+(define (only-for-effect? fx l) (if (pair? (%car (%load (%load fx INFO) l))) (%eq (gains-nothing? fx l) 1) #f))
+(define (keep-apart fx l)
+  (cond
+    ((run-time? fx l) 0)
+    ((leaves-here? fx l) (to-dyn fx l))
+    ((only-for-effect? fx l) (to-dyn fx l))
+    ((gives-parts? fx l) (if (%eq (grows? fx l) 1) (to-dyn fx l) 0))
+    (else 0)))
 (define (to-originals fx)
   (each
     (fn (c)
@@ -479,10 +483,30 @@
           (if (if (%eq? (%car e) (quote quote)) #f (heap-made? fx (rd fx (%load (%load fx AVS) A1) x))) (to-dyn fx x) 0)
           0)))
     0 n))
+;; One call that starts over makes others start over. That is followed to its end here, where it costs one look at the
+;; calls in a loop, and not a round of everything. The answer of decide is whether it left all as it was: if not, what
+;; grows is
+;; asked again.
+(define (followed-out fx n root cs at gs)
+  (if (settled? fx)
+    0
+    (begin
+      (drain-all fx root)
+      (if (%eq (%add (%load (%load fx NUMS) NID) 1) n)
+        (begin
+          (each (fn (c) (decide-memo fx c)) cs)
+          (each (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) gs)
+          (followed-out fx n root cs at gs))
+        0))))
 (define (by-group fx n cs)
   (let ((at (arr n (quote ()))))
-    (begin (each (fn (c) (let ((g (group-of fx (enclosing fx c)))) (%store at g (%cons c (%load at g))))) cs) at)))
-(define (decide fx n)
+    (%cons at
+      (fold
+        (fn (c gs)
+          (let* ((g (group-of fx (enclosing fx c))) (was (%load at g)))
+            (begin (%store at g (%cons c was)) (if (%null? was) (%cons g gs) gs))))
+        (quote ()) cs))))
+(define (decide fx n root)
   (begin
     (int! fx AHEAD -1)
     (int! fx AHEAD-WALK -1)
@@ -499,18 +523,26 @@
     (new-lists! fx EQS n)
     (new-lists! fx RESETS n)
     (if (ungiven? fx) (begin (new-ints! fx WANTS n) (new-ints! fx LEAVES n)) 0)
-    (let* ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS))) (at (by-group fx n cs)))
+    (let* ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))
+           (bg (by-group fx n cs))
+           (at (%car bg))
+           (gs (%cdr bg)))
       (begin
         (threads fx cs)
         (if (ungiven? fx)
           (begin
             (made-at-top fx n)
             (each (fn (c) (loop-args fx c)) cs)
-            (each (fn (c) (keep-apart fx c)) (%load (%load fx IDS) CALLS)))
+            (each-target fx (keep (fn (c) (not (bit? fx c DCALL))) (%load (%load fx IDS) CALLS))
+              (fn (l) (keep-apart fx l))))
           0)
         (each (fn (c) (decide-memo fx c)) cs)
-        (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
+        (each (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) gs)
         (share-walks fx n)
-        (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0)
+        (if (ungiven? fx)
+          (each-target fx (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS)) (fn (l) (drop-unwanted fx l)))
+          0)
         (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
-        cs))))
+        ;; A local drain can empty both queues while invalidating the
+        ;; growth analysis. Only a quiet full round certifies convergence.
+        (if (settled? fx) #t (begin (followed-out fx n root cs at gs) #f))))))

@@ -1,4 +1,5 @@
-(define (keep-dir kind) (in-root (cat (list "target/qx-keep/" kind "/"))))
+(define (KEEP-ROOT) (-> () str) "target/qx-keep/")
+(define (keep-dir kind) (in-root (cat (list (KEEP-ROOT) kind "/"))))
 (define (keep-key text reads world) (mixed (mixed (mixed (%hash text) (%hash (%sys-show reads))) world) DRIVER-KEY))
 (define (keep-path kind key) (cat (list (keep-dir kind) (itos key))))
 (define (keep-read kind key) (%sys-read (keep-path kind key)))
@@ -17,13 +18,23 @@
       (let ((path (cat (list dir "/" n))))
         (if (< (%find n "." 0) 0) (tree-stamp path (mixed h (%hash n))) (mixed (mixed h (%hash n)) (changed-at path)))))
     h (folder-names dir)))
-(define (sources-key asked) (-> (data) int)
+(define (sources-key asked)
   (mixed (tree-stamp (in-root "qc") (%hash (LOWERER))) (%hash (%sys-show (list asked (HOME-DIR) DRIVER-KEY)))))
+(define (image-ready? img) (-> (str) truth) (< 0 (changed-at img)))
+(define (ready-images path valid?) (-> (str (-> (str) truth)) str)
+  (let ((was (text-or-empty (%sys-read path)))) (if (and (not (%eq? was "")) (valid? was)) was "")))
+(define (shared-images! path valid? make) (-> (str (-> (str) truth) (-> () str)) str)
+  (let ((was (ready-images path valid?)))
+    (if (%eq? was "")
+      (let* ((_ (make-dir (dir-of path)))
+             (turn (turn! path 2))
+             (now (ready-images path valid?))
+             (out (if (%eq? now "") (let ((made (make))) (begin (kept-if-room! path made) made)) now)))
+        (begin (end-turn! turn) out))
+      was)))
 (define (images-again kind lang make) (-> (sym sym (-> () (seq str))) str)
-  (let* ((path (keep-path "images" (sources-key (list kind lang)))) (was (text-or-empty (%sys-read path))))
-    (if (if (%eq? was "") #f (all? (fn (img) (< 0 (changed-at img))) (lines-of was)))
-      was
-      (let ((made (cat (between (make) (nl))))) (begin (kept-if-room! path made) made)))))
+  (shared-images! (keep-path "images" (sources-key (list kind lang))) (fn (s) (all? image-ready? (lines-of s)))
+    (fn () (cat (between (make) (nl))))))
 (define (built-again o named make) (-> (str (seq str) (-> () int)) int)
   (let* ((key (tree-stamp (in-root "node") (tree-stamp (in-root "tests/node/lib") (sources-key named))))
          (mark (fn () (cat (list (itos key) " " (itos (changed-at o))))))
@@ -34,11 +45,9 @@
 (define (REMADE) ".remade")
 (define (REMADE-ROOM) 1000000)
 (define (REMADE-MOST) 12)
-(define (question-kept! at starter img asked) (-> (str str str str) int)
-  (if (< (REMADE-ROOM) (%byte-len asked))
-    0
-    (kept-if-room! (%symcat at (REMADE)) (cat (list starter (nl) img (nl) asked)))))
-(define (remade-alike? at) (-> (str) data)
+(define (question-kept! at starter img asked) (-> (str str str (or sym nil)) int)
+  (if (%null? asked) 0 (kept-if-room! (%symcat at (REMADE)) (cat (list starter (nl) img (nl) asked)))))
+(define (remade-alike? at) (-> (str) Term)
   (let* ((q (text-or-empty (%sys-read (%symcat at (REMADE)))))
          (was (text-or-empty (%sys-read at)))
          (a (%find q (nl) 0))
@@ -86,12 +95,15 @@
         (ran-one
           (list "sh" "-c"
             (cat
-              (list "(find target/qx-printed target/qx-judged -type f -mmin +" (itos (/ (FN-AGE) 60000))
-                " -delete; find target/qx-expand -type f -mmin +" (itos (/ (EXPAND-AGE) 60000))
-                " -delete; find target/qx-row-memo/ target/qx-hashed target/qx-kept-runs/ " (keep-dir "lower") " "
-                (keep-dir "answer") " " (keep-dir "image") " " (keep-dir "count") " -type f -mmin +"
-                (itos (/ (RUN-AGE) 60000)) " -delete; find " (dir-of (EXE)) "qx-fn -type f -mmin +"
-                (itos (/ (FN-AGE) 60000)) " -delete) >/dev/null 2>&1 &")))
+              (list "(find target/qx-image -type f -mmin +" (itos (/ (TRIM-EVERY) 60000))
+                " -name '*.img.[0-9]*.[0-9]*.*' ! -name '*.turn' \\( -name '*.tmp' -o -name '*.tmp.*' -o -name '*.in' \
+                 -o -name '*.out' \\) -delete; find target/qx-printed target/qx-judged target/qx-part target/qx-slow \
+                 -type f -mmin +"
+                (itos (/ (FN-AGE) 60000)) " -delete; find target/qx-expand -type f -mmin +"
+                (itos (/ (EXPAND-AGE) 60000))
+                " -delete; find target/qx-row-memo/ target/qx-hashed target/qx-kept-runs/ " (KEEP-ROOT) " "
+                (keep-dir "count") " -type f ! -name '*.turn' -mmin +" (itos (/ (RUN-AGE) 60000)) " -delete; find "
+                (dir-of (EXE)) "qx-fn -type f -mmin +" (itos (/ (FN-AGE) 60000)) " -delete) >/dev/null 2>&1 &")))
           10000)))))
 (define (img-base n) (let ((i (%find n ".img" 0))) (if (< i 0) n (%sys-text (%slice n 0 (+ i 4))))))
 (define (img-kind n) (let ((i (%find n "." 0))) (if (< i 0) n (%sys-text (%slice n 0 i)))))

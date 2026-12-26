@@ -1,7 +1,10 @@
 (data (Incoming (class httprequest this-request))
   (Incoming (body sym incoming-body) (texts bool incoming-texts) (flows bool incoming-flows)
-    (asleep bool incoming-asleep) (over bool incoming-over)))
-(data Kit (Kit (realm Realm) (server JSObject) (request JSObject) (reply JSObject) (socket JSObject) (chunk JSObject)))
+    (asleep bool incoming-asleep) (over bool incoming-over) (came bool incoming-came)
+    (waits (or (class promise) nil) incoming-waits)))
+(data Kit
+  (Kit (realm Realm) (server JSObject) (request JSObject) (reply JSObject) (socket JSObject)
+    (chunk JSObject kit-chunk)))
 (define (filled o t vs) (-> (JSObject JSObject (seq JSValue)) JSObject)
   (begin (obj-slots-put o (slots-list vs)) (obj-shape-put o (%load t T-SHAPE)) o))
 (define (template proto names) (-> (JSObject (seq sym)) JSObject)
@@ -56,8 +59,7 @@
            (ctor M "Server" 2 SP serve)
            (each
              (fn (p)
-               (ctor M (%car p) 1 (to-object (%load (%cdr p) 1))
-                 (fn (this args nt) (throw-type (quote not-constructor)))))
+               (ctor M (%car p) 1 (to-object (%load (%cdr p) 1)) (fn (this args nt) (throw-type E-NOT-CONSTRUCTOR))))
              (list (%cons "IncomingMessage" request) (%cons "ServerResponse" reply)))
            M))))))
 (define (server-made kit args) (-> (Kit (seq JSValue)) JSObject)
@@ -78,12 +80,7 @@
          ((%null? q) 0)
          ((%eq? what (quote drain))
           (if blocked (begin (reply-blocked! rp #f) (event-soon r rp (quote drain) (quote ()))) 0))
-         (else
-           (begin
-             (reply-stage! rp REPLY-LOST)
-             (def-data q "destroyed" #t 7)
-             (event-soon r q (quote close) (quote ()))
-             (event-soon r rp (quote close) (quote ())))))))))
+         (else (begin (reply-stage! rp REPLY-LOST) (request-lost r q) (event-soon r rp (quote close) (quote ())))))))))
 (define (reply-blocked! rp on) (-> (Reply bool) int) (changes rp) (begin (put-field! Reply blocked rp on) 0))
 (define (reply-stage! rp n) (-> (Reply int) int) (changes rp) (begin (put-field! Reply stage rp n) 0))
 (define SYS-ERRORS
@@ -114,9 +111,7 @@
       e)))
 (define (port-in v) (-> (JSValue) int)
   (let ((n (if (%null? v) 0 (to-integer v))))
-    (if (int? n)
-      (if (if (%le 0 n) (%le n 65535) #f) n (throw-range (quote out-of-range)))
-      (throw-range (quote out-of-range)))))
+    (if (int? n) (if (if (%le 0 n) (%le n 65535) #f) n (throw-range E-OUT-OF-RANGE)) (throw-range E-OUT-OF-RANGE))))
 (define (server-start r o args) (-> (Realm (class httpserver) (seq JSValue)) JSValue)
   (let* ((a (flat (first args)))
          (opts (if (obj? a) (not (callable? a)) #f))
@@ -132,7 +127,7 @@
             (begin
               (def-data o ADDRESS-KEY (server-place r host (%cdr at)) 6)
               (event-soon r o (quote listening) (quote ())))))
-        (throw-type (quote already-listening)))
+        (js-throw (coded-error r "ERR_SERVER_ALREADY_LISTEN" E-ALREADY-LISTENING)))
       o)))
 (define ADDRESS-KEY (mk-privkey (quote address)))
 (define (server-place r host port) (-> (Realm (or sym nil) int) JSObject)
@@ -155,18 +150,44 @@
   (match kit
     ((Kit r _ request reply socket _)
      (match ask
-       ((Ask method target minor fs body _)
+       ((Ask method target version fs body _)
         (let* ((wire (socket-of socket c))
+               (o (Incoming (%load request 1) EMPTY #f #f #f #f #f (quote ())))
                (q
-                 (filled (Incoming (%load request 1) body #f #f #f #f) request
-                   (list method target (if (%eq minor 1) "1.1" "1.0") 1 minor (headers-object r fs)
-                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #t #f wire)))
+                 (filled o request
+                   (list method target version (%sub (%symbyte version 0) 48) (%sub (%symbyte version 2) 48)
+                     (headers-object r fs)
+                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #f #f wire)))
                (rp (Reply (%load reply 1) c ask (quote ()) REPLY-NEW #f #f q)))
           (begin
             (filled rp reply (list 200 (quote ()) q #t wire))
             (put-field! Conn reply c rp)
+            (match body
+              ((BodyCame _) (request-came r kit o body))
+              (else (begin (put-field! Conn feeds c (fn (body) (request-came r kit o body))) 0)))
             (event-emit server (quote request) (list q rp))
             0)))))))
+(define (request-lost r o) (-> (Realm JSObject) int)
+  (if (if (cls? o (quote httprequest)) (incoming-over o) #t)
+    0
+    (begin (def-data o "destroyed" #t 7) (over! o #t) (event-soon r o (quote close) (quote ())))))
+(define (request-came r kit o body) (-> (Realm Kit (class httprequest) AskBody) int)
+  (changes o)
+  (let ((p (incoming-waits o)))
+    (begin
+      (put-field! Incoming came o #t)
+      (put-field! Incoming waits o (quote ()))
+      (match body
+        ((BodyCame s)
+         (begin
+           (put-field! Incoming body o s)
+           (def-data o "complete" #t 7)
+           (if (incoming-flows o) (pm-enqueue r (fn () (request-step r (kit-chunk kit) o))) 0)
+           (if (%null? p) 0 (request-gives r (kit-chunk kit) o p))))
+        (else
+          (begin
+            (request-lost r o)
+            (if (%null? p) 0 (pm-settle p (quote rejected) (coded-error r "ECONNRESET" "aborted")))))))))
 (define (socket-of t c) (-> (JSObject Conn) JSObject)
   (changes c)
   (match c
@@ -208,7 +229,7 @@
 (define (kind-named name) (-> (sym) Kind)
   (let find-in ((ks (ty-kinds)))
     (cond
-      ((%null? ks) (throw-type (quote unsupported)))
+      ((%null? ks) (throw-type E-UNSUPPORTED))
       ((%eq? (kind-base (%car ks)) name) (%car ks))
       (else (find-in (%cdr ks))))))
 (define (chunk-bytes v coding whole) (-> (JSValue JSValue bool) sym)
@@ -217,11 +238,11 @@
     ((str? v)
      (if (if (str? coding) (utf8-name? (sp-lower (to-string coding))) #t)
        (let ((s (to-string v))) (if (%eq (str-ascii? s) 1) s (utf8-bytes-of-text s)))
-       (throw-type (quote unsupported-encoding))))
+       (throw-type E-UNSUPPORTED-ENCODING)))
     ((cls? v (quote typed))
      (let ((n (%mul (ty-len v) (kind-size (ty-kind v)))))
        (let ((all (ty-bytes v))) (if (if whole (%eq n (tlen all)) #f) all (tsub all (ty-off v) (%add (ty-off v) n))))))
-    (else (throw-type (quote not-chunk)))))
+    (else (throw-type E-NOT-CHUNK))))
 (define (utf8-name? s) (-> (sym) bool) (if (%eq? s "utf8") #t (bool (%eq? s "utf-8"))))
 (define (utf8-bytes-of-text s) (-> (sym) sym)
   (tjoin
@@ -256,6 +277,7 @@
   (if (incoming-texts d) (utf8-text s) (bytes-object r CP s)))
 (define (request-step r CP o) (-> (Realm JSObject (class httprequest)) int)
   (cond
+    ((not (incoming-came o)) 0)
     ((incoming-asleep o) (flows! o #f))
     ((%lt 0 (tlen (incoming-body o)))
      (begin
@@ -263,11 +285,20 @@
        (pm-enqueue r (fn () (request-step r CP o)))))
     (else (begin (over! o #t) (event-emit o (quote end) (quote ())) (event-soon r o (quote close) (quote ()))))))
 (define (request-chunks r CP o) (-> (Realm JSObject (class httprequest)) JSObject)
+  (changes o)
+  (def-builtins-in r (plain-object-in r)
+    (list
+      (bi0 "next" 0 this-any
+        (fn (t)
+          (let ((p (pm-in r)))
+            (begin
+              (if (if (incoming-came o) #t (incoming-over o)) (request-gives r CP o p) (put-field! Incoming waits o p))
+              p)))))))
+(define (request-gives r CP o p) (-> (Realm JSObject (class httprequest) (class promise)) int)
   (let ((s (incoming-take! o)))
     (begin
       (over! o #t)
-      (mkobj (%load r (R-ASYNCFROMSYNCP)) (quote afsync)
-        (get-iterator (mkarray-in r (if (%lt 0 (tlen s)) (list1 (request-chunk r CP o s)) (quote ()))))))))
+      (pm-resolve p (if (%lt 0 (tlen s)) (iter-result (request-chunk r CP o s) #f) (iter-result (quote ()) #t))))))
 (define (request-rows r CP) (-> (Realm JSObject) (seq Builtin))
   (app (event-rows (fn (o name) (if (%eq? name (quote data)) (request-flows r CP o) 0)))
     (list
@@ -276,7 +307,7 @@
           (begin
             (if (if (str? e) (utf8-name? (sp-lower (to-string e))) (%null? e))
               (texts! o #t)
-              (throw-type (quote unsupported-encoding)))
+              (throw-type E-UNSUPPORTED-ENCODING))
             o)))
       (bi0 "pause" 0 this-request (fn (o) (begin (asleep! o #t) o)))
       (bi0 "resume" 0 this-request (fn (o) (begin (asleep! o #f) (request-flows r CP o) o)))
@@ -290,7 +321,7 @@
             (request-flows r CP o)
             to))))))
 (define (field-text v) (-> (JSValue) sym)
-  (let ((b (latin-bytes (to-string v)))) (if (if (%null? b) #f (value-bytes? b 0)) b (throw-type (quote bad-header)))))
+  (let ((b (latin-bytes (to-string v)))) (if (if (%null? b) #f (value-bytes? b 0)) b (throw-type E-BAD-HEADER))))
 (define (field-values-of v) (-> (JSValue) (seq sym))
   (if (array? v) (map field-text (iterate-list v)) (list1 (field-text v))))
 (define (rows-without rows key) (-> ((seq HeadRow) sym) (seq HeadRow))
@@ -299,21 +330,27 @@
   (if (%null? rows) (quote ()) (match (%car rows) ((HeadRow k _ v _) (if (%eq? k key) v (rows-find (%cdr rows) key))))))
 (define (rows-have? rows key) (-> ((seq HeadRow) sym) bool)
   (bool (any? (fn (h) (match h ((HeadRow k _ _ _) (%eq? k key)))) rows)))
-(define (rows-put! rp rows) (-> (Reply (seq HeadRow)) int)
+(define (head-open rp what) (-> (Reply sym) int)
+  (if (%eq (reply-stage rp) REPLY-NEW)
+    0
+    (js-throw
+      (coded-error (cur-realm) "ERR_HTTP_HEADERS_SENT"
+        (tjoin (list "Cannot " what " headers after they are sent to the client") EMPTY)))))
+(define (rows-put! rp what rows) (-> (Reply sym (seq HeadRow)) int)
   (changes rp)
-  (if (%eq (reply-stage rp) REPLY-NEW) (begin (put-field! Reply fields rp rows) 0) (throw-type (quote headers-sent))))
+  (begin (head-open rp what) (put-field! Reply fields rp rows) 0))
 (define (header-set rp name v) (-> (Reply JSValue JSValue) int)
   (let* ((n (to-string name)) (key (field-key n)))
     (if (%null? key)
-      (throw-type (quote bad-header))
-      (rows-put! rp (app (rows-without (reply-fields rp) key) (list1 (HeadRow key n v (field-values-of v))))))))
+      (throw-type E-BAD-HEADER)
+      (rows-put! rp "set" (app (rows-without (reply-fields rp) key) (list1 (HeadRow key n v (field-values-of v))))))))
 (define (header-more rp name v) (-> (Reply JSValue JSValue) int)
   (let* ((key (sp-lower (to-string name)))
          (had (rows-find (reply-fields rp) key))
          (all (fn (x) (if (array? x) (iterate-list x) (list1 x)))))
     (header-set rp name (if (%null? had) v (mkarray (app (all had) (all v)))))))
 (define (status-in v) (-> (JSValue) int)
-  (let ((n (to-integer v))) (if (if (int? n) (if (%le 100 n) (%le n 999) #f) #f) n (throw-range (quote out-of-range)))))
+  (let ((n (to-integer v))) (if (if (int? n) (if (%le 100 n) (%le n 999) #f) #f) n (throw-range E-OUT-OF-RANGE))))
 (define (row-fields h) (-> (HeadRow) (seq Field))
   (match h ((HeadRow k name v texts) (map (fn (x) (Field k name x)) (if (array? v) (field-values-of v) texts)))))
 (define (bodiless? status) (-> (int) bool) (bool (if (%lt status 200) #t (if (%eq status 204) #t (%eq status 304)))))
@@ -322,11 +359,11 @@
   (match rp
     ((Reply c ask rows _ _ _ _)
      (match ask
-       ((Ask method _ minor _ _ _)
+       ((Ask method _ version _ _ _)
         (let* ((status (status-in (js-get rp "statusCode")))
                (said (js-get rp "statusMessage"))
                (fs (concat-map row-fields rows))
-               (new? (%eq minor 1))
+               (new? (%eq? version "1.1"))
                (none (if (%eq? method "HEAD") #t (bodiless? status)))
                (framed (if (rows-have? rows "content-length") #t (rows-have? rows "transfer-encoding")))
                (chunked
@@ -374,9 +411,10 @@
 (define (reply-part rp s) (-> (Reply sym) sym)
   (cond ((not (reply-body? rp)) EMPTY) ((reply-chunked rp) (chunk-text s)) (else s)))
 (define (reply-write r o v coding) (-> (Realm (class httpresponse) JSValue JSValue) bool)
-  (let* ((stage (reply-stage o)) (s (if (nullish? v) (throw-type (quote not-chunk)) (chunk-bytes v coding #f))))
+  (let* ((stage (reply-stage o)) (s (if (nullish? v) (throw-type E-NOT-CHUNK) (chunk-bytes v coding #f))))
     (cond
-      ((%eq stage REPLY-ENDED) (throw-type (quote write-after-end)))
+      ((%eq stage REPLY-ENDED)
+       (begin (event-soon r o (quote error) (list1 (coded-error r "ERR_STREAM_WRITE_AFTER_END" "write after end"))) #f))
       ((%eq stage REPLY-LOST) #f)
       (else
         (let* ((head (if (%eq stage REPLY-NEW) (reply-head o -1) EMPTY))
@@ -405,7 +443,7 @@
          (b (flat (first (rest-of args))))
          (hs (if (str? b) (flat (first (rest-of (rest-of args)))) b)))
     (begin
-      (if (%eq (reply-stage o) REPLY-NEW) 0 (throw-type (quote headers-sent)))
+      (head-open o "write")
       (js-put o "statusCode" status #t)
       (if (str? b) (js-put o "statusMessage" b #t) b)
       (cond
@@ -427,7 +465,7 @@
       (bi1 "getHeader" 1 this-reply arg-any (fn (o n) (rows-find (fields o) (key n))))
       (bi1 "hasHeader" 1 this-reply arg-any (fn (o n) (rows-have? (fields o) (key n))))
       (bi1 "removeHeader" 1 this-reply arg-any
-        (fn (o n) (begin (rows-put! o (rows-without (fields o) (key n))) (quote ()))))
+        (fn (o n) (begin (rows-put! o "remove" (rows-without (fields o) (key n))) (quote ()))))
       (bi0 "getHeaderNames" 0 this-reply
         (fn (o) (mkarray-in r (map (fn (h) (match h ((HeadRow k _ _ _) k))) (fields o)))))
       (bi0 "getHeaders" 0 this-reply

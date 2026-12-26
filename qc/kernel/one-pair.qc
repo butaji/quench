@@ -7,7 +7,9 @@
       (let* ((ps (cadr e))
              (still (sd-steady (sd-calls f b (quote ())) ps))
              (made (mo-found still (mo-own b (names-set ps)) b (quote ()))))
-        (if (%null? made) t (mo-put st f ps b (map (fn (c) (%cons (fresh st (quote made)) c)) made) t)))
+        (if (%null? made)
+          t
+          (mo-put st f ps b (map (fn (c) (%cons (name-new! st (term-type st c) (quote made)) c)) made) t)))
       t)))
 (define (mo-own t got) (-> (rterm nameset) nameset)
   (if (not (pair? t))
@@ -33,15 +35,14 @@
     ((pair? a) (quoted? a))
     (else #t)))
 (define (mo-put st f ps b made t) (-> (sxb sym names rterm (seq (pair sym rterm)) rterm) rterm)
-  (let* ((in (fresh st (%symcat f MO-IN))) (more (map (fn (m) (%car m)) made)))
+  (let* ((in (name-like! st (quote once) f)) (more (map (fn (m) (%car m)) made)))
     (vr-nested f (fn (b) #f)
       (fn (bs)
         (%cons (list in (sd-renamed st (app ps more) (mo-taken in f more made b)))
           (map
             (fn (d)
               (if (%eq? (%car d) f)
-                (list f
-                  (list (quote fn) ps (fold (fn (m x) (bound-in (%car m) (%cdr m) x)) (call-of in (app ps more)) made)))
+                (list f (lambda-of ps (fold (fn (m x) (bound-in (%car m) (%cdr m) x)) (call-of in (app ps more)) made)))
                 d))
             bs)))
       t)))

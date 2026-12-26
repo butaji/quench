@@ -3,11 +3,11 @@
     (len int)))
 (define (dv-len d) (-> (DView) int) (match d ((DView buf _ off n) (if (%lt n 0) (%sub (ty-ab-len buf) off) n))))
 (define (dv-room size off n) (-> (int int int) int)
-  (let ((room (%sub size off))) (if (%lt room n) (throw-range (quote out-of-range)) room)))
+  (let ((room (%sub size off))) (if (%lt room n) (throw-range E-OUT-OF-RANGE) room)))
 (define (dv-past bl off n) (-> (int int int) bool) (bool (if (%lt n 0) (%lt bl off) (%lt bl (%add off n)))))
 (define (dv-oob? d) (-> (DView) bool)
   (match d ((DView buf _ off n) (if (ty-detached? buf) #t (dv-past (ty-ab-len buf) off n)))))
-(define (dv-live d) (-> (DView) DView) (if (dv-oob? d) (throw-type (quote out-of-bounds)) d))
+(define (dv-live d) (-> (DView) DView) (if (dv-oob? d) (throw-type E-OUT-OF-BOUNDS) d))
 (define (dv-check d i n) (-> (DView int int) int)
   (if (%lt (%sub (dv-len d) i) n) (throw-range "Offset is outside the bounds of the DataView") 0))
 (define (dv-turned bytes base n) (-> (sym int int) sym)
@@ -23,14 +23,14 @@
          (whole (dv-room size off 0))
          (n (if (%null? lenv) 0 (ty-index lenv)))
          (fits (dv-room size off n))
-         (pr (proto-from-slot nt (R-DVP)))
+         (pr (proto-by nt data-view-proto))
          (room (dv-room (ty-ab-len (ty-live buf)) off n)))
     (dv-make pr buf off (cond ((not (%null? lenv)) n) ((%lt -1 (ty-ab-max buf)) -1) (else room)))))
 (define (dv-new nt buf offv lenv) (-> ((or JSObject nil) JSValue JSValue JSValue) JSObject)
   (cond
     ((cls? buf (quote arraybuffer)) (dv-alloc nt buf offv lenv))
     ((cls? buf (quote sharedarraybuffer)) (dv-alloc nt buf offv lenv))
-    (else (throw-type (quote incompatible-receiver)))))
+    (else (throw-type E-INCOMPATIBLE-RECEIVER))))
 (define (dv-get d0 idx le r) (-> ((class dataview) JSValue JSValue Kind) JSValue)
   (let* ((d d0) (i (ty-index idx)) (n (kind-size r)) (at (%add (dv-off d) i)))
     (begin
@@ -64,7 +64,7 @@
          (V
            (def-ctor g
              (bc3 (quote DataView) 1 P arg-any arg-any arg-any
-               (fn (nt b o l) (if (%null? nt) (throw-type (quote needs-new)) (dv-new nt b o l)))))))
+               (fn (nt b o l) (if (%null? nt) (throw-type E-NEEDS-NEW) (dv-new nt b o l)))))))
     (begin
       (def-accessor P (quote buffer) (native-fn "get buffer" 0 (run0 this-any (fn (d) (dv-buffer-of d)))) (quote ()) 4)
       (def-accessor P (quote byteLength) (native-fn "get byteLength" 0 (run0 this-any (fn (d) (dv-byte-length d))))

@@ -1,12 +1,10 @@
 (define (built-in-module r spec) (-> (Realm sym) JSObject)
-  (case (built-in-name spec)
-    ((http) (http-here r))
-    ((fs) (fs-here r))
-    ((env) (env-here r))
-    ((path) (path-here r))
-    ((crypto) (crypto-here r))
-    ((readline) (readline-here r))
-    (else (process-here r))))
+  (let ((open (assoc-name (built-in-name spec) (world-openers (cur-world)))))
+    (if open ((%cdr open) r) (throw-type E-LEFT-OUT))))
+(define (openers) (-> () (seq (pair sym (-> (Realm) JSObject))))
+  (keep (fn (e) (asked? (%car e)))
+    (list (%cons "http" http-here) (%cons "fs" fs-here) (%cons "path" path-here) (%cons "crypto" crypto-here)
+      (%cons "readline" readline-here) (%cons "process" process-here))))
 (define (http-here r) (-> (Realm) JSObject) (begin (quote apart) (built-in-by r "http" http-made)))
 (define (env-here r) (-> (Realm) JSObject) (begin (quote apart) (built-in-by r "env" env-made)))
 (define (fs-here r) (-> (Realm) JSObject) (begin (quote apart) (built-in-by r "fs" fs-made)))
@@ -24,8 +22,7 @@
 (define (with-default m) (-> (JSObject) JSObject)
   (let ((o (object-from m)))
     (begin (each (fn (k) (def-data o k (js-get m k) 7)) (own-keys m)) (def-data o "default" m 7) o)))
-(define (coded-error r code text) (-> (Realm sym sym) JSObject)
-  (let ((e (make-error (%load r (R-ERRP)) text))) (begin (def-data e "code" code 7) e)))
+(define (coded-error r code text) (-> (Realm sym sym) JSObject) (error-coded (make-error (%load r (R-ERRP)) text) code))
 (define (fs-made r) (-> (Realm) JSObject)
   (def-builtins-in r (plain-object-in r)
     (list
@@ -35,7 +32,7 @@
             (if (int? path)
               (file-read r (fd-bytes path) (arg-str path) coding)
               (let ((p (path-given r path))) (file-read r (%sys-read p) p coding))))))
-      (bi1 "existsSync" 1 this-any arg-str (fn (t p) (if (%null? (folder-names p)) (not (%null? (%sys-read p))) #t)))
+      (bi1 "existsSync" 1 this-any arg-str (fn (t p) (bool (path-there? p))))
       (bi1 "readdirSync" 1 this-any arg-str
         (fn (t p)
           (let ((names (folder-names p)))
@@ -50,7 +47,7 @@
               (make-error (%load r (R-TYPEERRP))
                 (%symcat "The \"path\" argument must be of type string or an instance of Buffer or URL. Received "
                   (received v)))))
-        (begin (def-data e "code" "ERR_INVALID_ARG_TYPE" 7) (js-throw e))))))
+        (js-throw (error-coded e "ERR_INVALID_ARG_TYPE"))))))
 (define (received v) (-> (JSValue) sym)
   (cond
     ((nullish? v) (to-string v))
@@ -79,7 +76,7 @@
           ((%lt fd 0) (file-error r 2 "ENOENT" "no such file or directory" "open" path))
           (else
             (begin
-              (os-call OS-CLOSE (list fd))
+              (%sys-call SYS-CLOSE (list fd))
               (file-error r 21 "EISDIR" "illegal operation on a directory" "read" (quote ())))))))))
 (define (fd-bytes fd) (-> (int) sym) (fd-parts fd (%bytes-new 65536) (quote ())))
 (define (fd-parts fd b got) (-> (int sym (seq sym)) sym)
@@ -93,7 +90,7 @@
       ((%null? s) (file-failed r path))
       ((nullish? coding) (bytes-object r (kind-proto r (kind-named (quote Uint8))) s))
       ((utf8-name? (sp-lower (to-string coding))) (utf8-text s))
-      (else (throw-type (quote unsupported-encoding))))))
+      (else (throw-type E-UNSUPPORTED-ENCODING)))))
 (define (env-made r) (-> (Realm) JSObject)
   (let ((env (plain-object-in r)))
     (begin

@@ -3,8 +3,13 @@
 (data (Relocs bare) (InRelocs (words (block (rest Reloc)))))
 (data (Runs bare) (InRuns (words (block (rest Run)))))
 (data (EndRow bare) (InStops (words (block (rest End)))))
-(data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run))))
-(cells PK-CODE PK-JUMP PK-LABEL)
+;; CUTS are the places where nothing falls through: there the linker may lay the rest elsewhere, and each jump across
+;; one
+;; is a long one that the linker fills.
+(data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (cuts (seq int)) (turn Turn)))
+(data Turn (Turn (from int) (span int)))
+(cells PK-CODE PK-JUMP PK-LABEL PK-END PK-FAR)
+(define (end-part) (-> () Piece) (Piece PK-END 0 0 0))
 (define (label-part l) (-> (int) Piece) (Piece PK-LABEL l 0 0))
 (define (jump-part cc to) (-> (int int) Piece) (Piece PK-JUMP cc to (if (%eq cc ALWAYS) 0 (if (arm64?) 4 2))))
 (define (code-part a b) (-> (int int) Piece) (Piece PK-CODE a b (%sub b a)))
@@ -12,13 +17,13 @@
 (define (new-label! g) (-> (Gx) int)
   (changes g)
   (let ((l (g-num g GN-LABEL))) (begin (g-num! g GN-LABEL (%add l 1)) l)))
-(define (compiled f state calm) (-> (Fn int (Tab (or int sym) int)) Code)
+(define (compiled f state calm least) (-> (Fn int (Tab (or int sym) int) int) Code)
   (changes f)
   (let ((g (begin (straightened! f) (unfit-ways! f) (fills! f) (sinks! f) (kinds-settled! f) (gx-of f state calm))))
-    (joined g f (parts-made! g f))))
+    (print-joined g f (parts-made! g f) least)))
 (define (gx-of f state calm) (-> (Fn int (Tab (or int sym) int)) Gx)
   (let ((g
-          (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
+          (Gx f (arr REG-CAP (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
             (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f))
             (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm
             (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
@@ -45,16 +50,16 @@
   (changes g)
   (begin (%store g G-RUNS (%cons (Run (here-at g) loc) (%load g G-RUNS))) 0))
 ;; A block that only jumps on passes the wishes of where it jumps to.
-(define (hint-way! e on?) (-> (Edge truth) int)
+(define (hint-way! e depth) (-> (PrintEdge int) int)
   (let ((to (edge-to e)))
     (if (pair? (%load to B-ENTRY))
       (each
         (fn (h)
-          (let* ((v (%load h 0)) (n (place-in v (%load to B-PARAMS) 0)))
+          (let* ((v (%load h 0)) (n (print-place-in v (%load to B-PARAMS) 0)))
             (hint! (if (%lt n 0) v (arg-at (edge-args e) n)) (%load h 1))))
         (%load to B-ENTRY))
       (begin
-        (if on? (each (fn (e2) (hint-way! e2 #f)) (%load to B-SUCC)) 0)
+        (if (%lt 0 depth) (each (fn (e2) (hint-way! e2 (%sub depth 1))) (%load to B-SUCC)) 0)
         (hint-params! (%load to B-PARAMS) (edge-args e))))))
 (define (hint-params! ps xs) (-> ((seq Ins) (seq Ins)) int)
   (if (if (pair? ps) (pair? xs) #f)
@@ -80,8 +85,8 @@
         (fn (v d)
           (let ((n (%load v I-NEXT)))
             (if (if (pair? n) (%le (%car n) (%add len d)) #f) 0 (%store v I-NEXT (list1 (%add len d)))))))
-      (homes-next! g b (list1 (%add len FAR)))
-      (each (fn (e) (hint-way! e #t)) (%load b B-SUCC))
+      (homes-next! g b (list1 (%add len PRINT-FAR)))
+      (each (fn (e) (hint-way! e 4)) (%load b B-SUCC))
       (uses-listed! g body len)
       (run-from! g 0)
       (entered-here! g)
@@ -97,7 +102,7 @@
       (let ((end (forms-code! g b body (Stops))))
         (begin
           (%store b B-UPTO (here-at g))
-          (%store b B-EXIT (holds-in g 31 (quote ())))
+          (%store b B-EXIT (holds-in g (%sub REG-CAP 1) (quote ())))
           (each (fn (h) (let ((v (%load h 0))) (begin (%store v I-NEXT (quote ())) (%store v I-REG NO-REG))))
             (%load b B-EXIT))
           (homes-passed! g b)
@@ -130,7 +135,7 @@
       ((pair? h) (Move to (%load (%car h) 1) (quote ())))
       ((made-again? g v) (Move to -1 v))
       (else (Move to (slot-loc (%load v I-SLOT)) (quote ()))))))
-(define (way-code! g p e frame) (-> (Gx Blk Edge int) Piece)
+(define (way-code! g p e frame) (-> (Gx Blk PrintEdge int) Piece)
   (changes g)
   (let* ((from (begin (entered-here! g) (here-at g))) (to (edge-to e)))
     (begin
@@ -145,7 +150,7 @@
     (fold
       (fn (h ms)
         (let ((v (%load h 0)))
-          (if (if (homed? v) (%lt (place-in v (%load to B-PARAMS) 0) 0) #f)
+          (if (if (homed? v) (%lt (print-place-in v (%load to B-PARAMS) 0) 0) #f)
             (%cons (way-move g p (%load h 1) v) ms)
             ms)))
       (quote ()) (%load to B-ENTRY))))
@@ -167,7 +172,7 @@
   (let* ((h (held-as (%load to B-ENTRY) v))
          (w (held-as (%load p B-EXIT) v))
          (stored
-           (if (if (remade? g v) #t (if (pair? h) (not (%load (%car h) 2)) #f))
+           (if (if (print-remade? g v) #t (if (pair? h) (not (%load (%car h) 2)) #f))
              ms
              (if (if (pair? w) (not (%load (%car w) 2)) #f)
                (%cons (Move (slot-loc (%load v I-SLOT)) (%load (%car w) 1) (quote ())) ms)
@@ -271,9 +276,7 @@
       (maps-sized! g way needs frame (len saves))
       (g-num! g GN-LABEL (%load f F-COUNT))
       (let* ((start (piece! g (fn () (start-code! g way needs chain (frame-of (order-at f 0)) frame saves))))
-             (turn
-               (app (early-last f (keep (fn (k) (not (%load (order-at f k) B-COLD))) ks) (quote ()))
-                 (keep (fn (k) (%load (order-at f k) B-COLD)) ks)))
+             (turn (app (early-last f (usual-way! f) (quote ())) (keep (fn (k) (%load (order-at f k) B-COLD)) ks)))
              (leave! (fn (b end) (piece! g (fn () (leave-code! g way needs chain (frame-of b) frame saves end)))))
              (parts (blocks-laid! g f ends turn frame leave! (list1 start) (quote ()))))
         (begin
@@ -294,7 +297,7 @@
       ((TailReg) (begin (byte! g 255) (byte! g 224)))
       ((TailAt disp) (enc! g 0 #f 255 4 (AtMem 7 NO-REG 0 disp) #f))
       (else (byte! g 195)))))
-(define (on-way b next) (-> (Blk int) int)
+(define (print-on-way b next) (-> (Blk int) int)
   (let ((no (edge-to (edge-at b 1))))
     (if (%eq next (%load (edge-to (edge-at b 0)) B-N))
       0
@@ -328,18 +331,18 @@
              (match (%load ends k)
                ((ToNext) (tonext-laid! g ends k b next frame base late))
                ((Splits cc)
-                (let ((on (on-way b next)))
+                (let ((on (print-on-way b next)))
                   (split-laid! g b
                     (if (passed? g ends b (edge-at b on) frame (laid-next f (drop turn 2))) (%sub 1 on) on) cc frame
                     base late)))
-               ((Stops) (Laid base late))
-               (else (Laid (%cons (leave! b (%load ends k)) base) late)))))
+               ((Stops) (Laid (%cons (end-part) base) late))
+               (else (Laid (%cons (end-part) (%cons (leave! b (%load ends k)) base)) late)))))
       (blocks-laid! g f ends (%cdr turn) frame leave! (%load now 0) (%load now 1)))
     (rev-onto out (rev late))))
-(define (way-free? g b e frame) (-> (Gx Blk Edge int) truth) (changes g) (%eq (%load (way-code! g b e frame) 3) 0))
+(define (way-free? g b e frame) (-> (Gx Blk PrintEdge int) truth) (changes g) (%eq (%load (way-code! g b e frame) 3) 0))
 ;; An empty block only goes on: the test itself jumps to where it goes, and the other way follows. When that place lies
 ;; right behind it, the fall is free already.
-(define (passed? g ends b e frame after) (-> (Gx EndRow Blk Edge int int) truth)
+(define (passed? g ends b e frame after) (-> (Gx EndRow Blk PrintEdge int int) truth)
   (changes g)
   (let ((to (edge-to e)))
     (if (if (%eq (%load to B-FROM) (%load to B-UPTO)) (way-free? g b e frame) #f)
@@ -377,7 +380,7 @@
          (rest (list2 (jump-part ALWAYS (%load (edge-to (edge-at b on)) B-N)) (way-code! g b (edge-at b on) frame))))
     (cond
       ((%eq (%load w 3) 0) (Laid (app rest (branched! g cc t base)) late))
-      ((%load (edge-to (edge-at b jump)) B-COLD)
+      ((%lt (%load b B-AT) (%load (edge-to (edge-at b jump)) B-AT))
        (let* ((stub (new-label! g)) (now (branched! g cc stub base)))
          (Laid (app rest now) (%cons (jump-part ALWAYS t) (%cons w (%cons (label-part stub) late))))))
       (else
@@ -400,12 +403,6 @@
         (begin (%store at (%load p 1) here) (labels! at ps (%add i 1) here))
         (labels! at ps (%add i 1) (%add here (%load p 3)))))
     here))
-(define (jump-need cc n far) (-> (int int int) int)
-  (cond
-    ((if (%eq far 0) (%eq n 0) #f) 0)
-    ((arm64?) (if (if (%eq cc ALWAYS) #t (if (%le -1048580 far) (%le far 1048568) #f)) 4 8))
-    ((fits-8? far) 2)
-    (else (if (%eq cc ALWAYS) 5 6))))
 (define (grown! at ps i here changed) (-> (Ints64 Parts int int bool) bool)
   (changes ps)
   (if (%lt i (%len ps))
@@ -425,13 +422,14 @@
   (if (pair? rs)
     (let ((r (%car rs)))
       (if (if (arm64?) (%load r 1) #f)
-        (split-relocs (%cdr rs) fn-name words (%add slot 8) (%cons (Reloc (%load r 0) #f fn-name slot) code-rs)
-          (%cons (Reloc slot #t (%load r 2) (%load r 3)) pool-rs))
-        (let ((cr (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3))) r)))
+        (split-relocs (%cdr rs) fn-name words (%add slot 8) (%cons (Reloc (%load r 0) #f fn-name slot 0) code-rs)
+          (%cons (Reloc slot #t (%load r 2) (%load r 3) 0) pool-rs))
+        (let ((cr (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3)) (%load r 4)) r)))
           (split-relocs (%cdr rs) fn-name words slot (%cons cr code-rs) pool-rs))))
     (%cons (rev code-rs) pool-rs)))
-(define (joined g f ps) (-> (Gx Fn Parts) Code)
+(define (print-joined g f ps least) (-> (Gx Fn Parts int) Code)
   (let* ((at (arr (g-num g GN-LABEL) 0))
+         (from (cut-up! at ps least))
          (code (settled! at ps))
          (pool (%load g G-POOL))
          (raw-rs (rev (%load g G-RELOCS)))
@@ -441,13 +439,25 @@
          (split (split-relocs raw-rs (%load f F-NAME) words (%add words (%mul 8 (len pool))) (quote ()) (quote ()))))
     (begin
       (fold (fn (k to) (begin (put-word! bytes to k 8) (%add to 8))) words pool)
-      (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (%cdr split)
-        (quote ()) (%load f F-NAME)))))
+      (let ((c
+              (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (quote ())
+                (quote ()) (%load f F-NAME) (cut-places ps 0 0 from))))
+        (Code (%load c 0) (%load c 1) (app (%load c 2) (rev (%cdr split))) (%load c 3) (%load c 4)
+          (tight-turn at ps 0 0))))))
+(define (tight-turn at ps i here) (-> (Ints64 Parts int int) Turn)
+  (if (%lt i (%len ps))
+    (let* ((p (%load ps i)) (now (%add here (%load p 3))) (t (tight-turn at ps (%add i 1) now)))
+      (if (%eq (%load p 0) PK-JUMP) (tighter-turn t (%load at (%load p 2)) now) t))
+    (Turn 0 0)))
+(define (tighter-turn t from end) (-> (Turn int int) Turn)
+  (match t
+    ((Turn _ n) (if (if (%lt from end) (if (%eq n 0) #t (%lt (%sub end from) n)) #f) (Turn from (%sub end from)) t))))
 (define (relocs-in rs i to by got) (-> (Relocs int int int (seq Reloc)) (seq Reloc))
   (if (%lt i (%len rs))
     (let ((r (%load rs i)))
       (if (%lt (%load r 0) to)
-        (relocs-in rs (%add i 1) to by (%cons (Reloc (%add (%load r 0) by) (%load r 1) (%load r 2) (%load r 3)) got))
+        (relocs-in rs (%add i 1) to by
+          (%cons (Reloc (%add (%load r 0) by) (%load r 1) (%load r 2) (%load r 3) (%load r 4)) got))
         got))
     got))
 (define (run-added at loc got) (-> (int int (seq Run)) (seq Run))
@@ -463,36 +473,27 @@
   (if (%lt a b)
     (let ((m (%shr (%add a b) 1))) (if (under? m) (first-not under? (%add m 1) b) (first-not under? a m)))
     a))
-(define (emit-jump! bytes here cc n far) (-> (sym int int int int) int)
-  (if (arm64?)
-    (let ((disp (%add far n)))
-      (cond
-        ((%eq cc ALWAYS) (put-word! bytes here (%or 335544320 (%and (%shr disp 2) 67108863)) 4))
-        ((%eq n 4) (put-word! bytes here (%or 1409286144 (%or (%shl (%and (%shr disp 2) 524287) 5) cc)) 4))
-        (else
-          (begin
-            (put-word! bytes here (%or 1409286144 (%or (%shl 2 5) (%xor cc 1))) 4)
-            (put-word! bytes (%add here 4) (%or 335544320 (%and (%shr (%sub disp 4) 2) 67108863)) 4)))))
-    (cond
-      ((%eq n 2)
-       (begin (%byte-set bytes here (if (%eq cc ALWAYS) 235 (%or 112 cc))) (put-word! bytes (%add here 1) far 1)))
-      ((%eq cc ALWAYS) (begin (%byte-set bytes here 233) (put-word! bytes (%add here 1) far 4)))
-      (else (begin (put-word! bytes here (%or 15 (%shl (%or 128 cc) 8)) 2) (put-word! bytes (%add here 2) far 4))))))
-(define (joined-from g ps at bytes i here rs us relocs runs name)
-  (-> (Gx Parts Ints64 sym int int Relocs Runs (seq Reloc) (seq Run) sym) Code)
+(define (joined-from g ps at bytes i here rs us relocs runs name cuts)
+  (-> (Gx Parts Ints64 sym int int Relocs Runs (seq Reloc) (seq Run) sym (seq int)) Code)
   (if (%lt i (%len ps))
     (let* ((p (%load ps i)) (kind (%load p 0)) (a (%load p 1)) (b (%load p 2)) (n (%load p 3)) (now (%add here n)))
       (cond
-        ((%eq n 0) (joined-from g ps at bytes (%add i 1) here rs us relocs runs name))
+        ((%eq n 0) (joined-from g ps at bytes (%add i 1) here rs us relocs runs name cuts))
         ((%eq kind PK-CODE)
          (let* ((by (%sub here a)) (r (first-not (fn (m) (%le (%load (%load us m) 0) a)) 0 (%len us))))
            (begin
              (move-bytes! (%load g G-BYTES) a bytes here n)
              (joined-from g ps at bytes (%add i 1) now rs us
                (relocs-in rs (first-not (fn (m) (%lt (%load (%load rs m) 0) a)) 0 (%len rs)) b by relocs)
-               (runs-in us r b by (if (%lt 0 r) (run-added here (%load (%load us (%sub r 1)) 1) runs) runs)) name))))
+               (runs-in us r b by (if (%lt 0 r) (run-added here (%load (%load us (%sub r 1)) 1) runs) runs)) name
+               cuts))))
+        ((%eq kind PK-FAR)
+         (begin
+           (emit-jump! bytes here a n 0)
+           (joined-from g ps at bytes (%add i 1) now rs us (%cons (far-reloc name here a n (%load at b)) relocs) runs
+             name cuts)))
         (else
           (begin
             (emit-jump! bytes here a n (%sub (%load at b) now))
-            (joined-from g ps at bytes (%add i 1) now rs us relocs runs name)))))
-    (Code name bytes (rev relocs) (rev runs))))
+            (joined-from g ps at bytes (%add i 1) now rs us relocs runs name cuts)))))
+    (Code name bytes (rev relocs) (rev runs) cuts (Turn 0 0))))
