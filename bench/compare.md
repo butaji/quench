@@ -7,6 +7,7 @@ that pay compilation costs and long runs that can recover them.
 
 | Change | Direct measurement | Application | Control |
 | --- | --- | --- | --- |
+| Lua integer table writes | index_set, index_append, index_offset_set | AWFY Richards | index_get, array_alloc |
 | Lua local index plus or minus an integer literal | index_offset_get, index_offset_set | AWFY Sieve | index_get, index_set |
 | JS integer and float operand dispatch | mixed_numeric.js | JetStream navier-stokes, including its numeric solver | Lua Sieve |
 | Initialization | zero outer iterations or JS readiness and peak RSS | fresh process per workload | long-run time separately |

@@ -1,15 +1,21 @@
-(data Bind (Bind (name sym) (readonly int)))
-(data Label (Label (name sym) (line int)))
+(data Bind (Bind (name sym decl-name) (readonly int decl-fixed)))
+(data Label (Label (name sym label-name) (line int label-at)))
 (data Goto (Goto (name sym goto-name) (line int goto-line) (nact int goto-nact)))
-(data Cx (Cx (vararg int cx-vararg?) (line int cx-line) (loop int cx-loop?) (active (seq Bind) cx-active) (nact int cx-nact) (all int cx-all)))
-(define MAX-LOCALS 200) (define MAX-UPVALS 255) (define MAX-REGS 255) (define MAX-C-LEVELS 200)
+(data Cx
+  (Cx (vararg int cx-vararg?) (line int cx-line) (loop int cx-loop?) (active (seq Bind) cx-active) (nact int cx-nact)
+    (all int cx-all)))
+(define MAX-LOCALS 200)
+(define MAX-UPVALS 255)
+(define MAX-REGS 255)
+(define MAX-C-LEVELS 200)
 (define (cx-new vararg line loop active nact all) (Cx vararg line loop active nact all))
 (define (cx-looping cx) (cx-new (cx-vararg? cx) (cx-line cx) 1 (cx-active cx) (cx-nact cx) (cx-all cx)))
-
 (define (near t)
   (case (tkind t)
     ((<eof>) (quote <eof>))
-    ((<char>) (let ((b (byte (tsrc t) (tstart t)))) (if (if (%lt b 32) 1 (%lt 126 b)) (quoted (cat (list "<\\" (int-text b) ">"))) (quoted (token-text t)))))
+    ((<char>)
+     (let ((b (byte (tsrc t) (tstart t))))
+       (if (if (%lt b 32) 1 (%lt 126 b)) (quoted (cat (list "<\\" (int-text b) ">"))) (quoted (token-text t)))))
     ((<name> <string> <int> <float>) (quoted (token-text t)))
     (else (quoted (tkind t)))))
 (define (token-text t) (text-in (tsrc t) (tstart t) (tend t)))
@@ -17,21 +23,23 @@
 (define (ps-error-line t msg) (fail (at-line (tsrc t) (tline t) msg)))
 (define (where-text line) (if (%eq line 0) "main function" (%symcat "function at line " (int-text line))))
 (define (deeper d t) (if (%lt d MAX-C-LEVELS) (%add d 1) (ps-error-line t "C stack overflow")))
-(define (check-regs cx args t) (if (%lt (%sub MAX-REGS 2) (%add (cx-nact cx) (len (exprs-in args)))) (ps-error t "function or expression needs too many registers") 0))
-
+(define (check-regs cx args t)
+  (if (%lt (%sub MAX-REGS 2) (%add (cx-nact cx) (len (exprs-in args))))
+    (ps-error t "function or expression needs too many registers")
+    0))
 (define (declare cx ds t) (declare-from ds (cx-active cx) (cx-nact cx) cx t))
 (define (declare-from ds active nact cx t)
-  (cond ((%null? ds) (cx-new (cx-vararg? cx) (cx-line cx) (cx-loop? cx) active nact (%add (cx-all cx) (%sub nact (cx-nact cx)))))
-        ((%lt nact MAX-LOCALS) (declare-from (%cdr ds) (%cons (%car ds) active) (%add nact 1) cx t))
-        (else (ps-error-line t (%symcat "too many local variables (limit is 200) in " (where-text (cx-line cx)))))))
-(define (binds-of ns) (if (%null? ns) (quote ()) (%cons (Bind (%car ns) 0) (binds-of (%cdr ns)))))
-(define (decl-name d) (match d ((Bind n _) n)))
-(define (read-only? n active)
-  (if (%null? active) 0
-      (match (%car active) ((Bind m ro) (if (%eq? m n) ro (read-only? n (%cdr active)))))))
+  (cond
+    ((%null? ds)
+     (cx-new (cx-vararg? cx) (cx-line cx) (cx-loop? cx) active nact (%add (cx-all cx) (%sub nact (cx-nact cx)))))
+    ((%lt nact MAX-LOCALS) (declare-from (%cdr ds) (%cons (%car ds) active) (%add nact 1) cx t))
+    (else (ps-error-line t (%symcat "too many local variables (limit is 200) in " (where-text (cx-line cx)))))))
+(define (binds-of ns) (map (fn (n) (Bind n 0)) ns))
+(define (read-only? n active) (found-in (fn (b) (%eq? (decl-name b) n)) decl-fixed active 0))
 (define (assignable n cx t)
-  (if (read-only? n (cx-active cx)) (ps-error-line t (%symcat "attempt to assign to const variable " (quoted n))) (Var n)))
-
+  (if (read-only? n (cx-active cx))
+    (ps-error-line t (%symcat "attempt to assign to const variable " (quoted n)))
+    (Var n)))
 (define (stmt-line s)
   (match s
     ((Local _ _ marks) (marks-line marks))
@@ -48,7 +56,8 @@
     ((Jump _ _ line) line)))
 (define (parts-line ps) (if (%null? ps) 0 (match (%car ps) ((Last line) line) ((Part _) (parts-line (%cdr ps))))))
 (define (block-lines b acc) (stmts-lines (stmts-in b) acc))
-(define (stmts-lines ss acc) (if (%null? ss) acc (stmts-lines (%cdr ss) (%cons (stmt-line (%car ss)) (inner-lines (%car ss) acc)))))
+(define (stmts-lines ss acc)
+  (if (%null? ss) acc (stmts-lines (%cdr ss) (%cons (stmt-line (%car ss)) (inner-lines (%car ss) acc)))))
 (define (inner-lines s acc)
   (match s
     ((While _ b _ _) (block-lines b acc))
@@ -58,65 +67,103 @@
     ((ForIn _ _ b _ _ _) (block-lines b acc))
     (else acc)))
 (define (parts-lines ps acc)
-  (if (%null? ps) acc
-      (parts-lines (%cdr ps) (match (%car ps) ((Last _) acc) ((Part a) (match a ((Then _ _ _) acc) ((Else ss) (stmts-lines ss acc))))))))
-
-(define (stmts-jumps ss active nact start labels pend until? s) (-> ((seq Stmt) (seq Bind) int int (seq Label) (seq Goto) bool Source) (seq Goto))
-  (if (%null? ss) pend
-      (let ((rest (%cdr ss)))
-        (match (%car ss)
-          ((Jump k n line)
-           (case k
-             ((goto) (stmts-jumps rest active nact start labels (if (label-line n labels) pend (%cons (Goto n line nact) pend)) until? s))
-             ((label) (stmts-jumps rest active nact start (%cons (new-label n line labels s) labels) (land n line pend (if (if until? #f (labels-only? rest)) start nact) active nact s) until? s))
-             (else (stmts-jumps rest active nact start labels pend until? s))))
-          ((Local ns _ _) (stmts-jumps rest (rev-onto (binds-of (names-in ns)) active) (%add nact (len (names-in ns))) start labels pend until? s))
-          ((LocalFn n _ _) (stmts-jumps rest (%cons (Bind n 0) active) (%add nact 1) start labels pend until? s))
-          (else (stmts-jumps rest active nact start labels (inner-jumps (%car ss) active nact labels pend s) until? s))))))
+  (if (%null? ps)
+    acc
+    (parts-lines (%cdr ps)
+      (match (%car ps) ((Last _) acc) ((Part a) (match a ((Then _ _ _) acc) ((Else ss) (stmts-lines ss acc))))))))
+(define (stmts-jumps ss active nact start labels pend until? s)
+  (-> ((seq Stmt) (seq Bind) int int (seq Label) (seq Goto) bool Source) (seq Goto))
+  (if (%null? ss)
+    pend
+    (let ((rest (%cdr ss)))
+      (match (%car ss)
+        ((Jump k n line)
+         (case k
+           ((goto)
+            (stmts-jumps rest active nact start labels (if (label-line n labels) pend (%cons (Goto n line nact) pend))
+              until? s))
+           ((label)
+            (stmts-jumps rest active nact start (%cons (new-label n line labels s) labels)
+              (land n line pend (if (if until? #f (labels-only? rest)) start nact) active nact s) until? s))
+           (else (stmts-jumps rest active nact start labels pend until? s))))
+        ((Local ns _ _)
+         (stmts-jumps rest (rev-onto (binds-of (names-in ns)) active) (%add nact (len (names-in ns))) start labels pend
+           until? s))
+        ((LocalFn n _ _) (stmts-jumps rest (%cons (Bind n 0) active) (%add nact 1) start labels pend until? s))
+        (else
+          (stmts-jumps rest active nact start labels (inner-jumps (%car ss) active nact labels pend s) until? s))))))
 (define (inner-jumps x active nact labels pend s) (-> (Stmt (seq Bind) int (seq Label) (seq Goto) Source) (seq Goto))
   (match x
     ((While _ b _ _) (body-jumps (stmts-in b) (quote ()) #f active nact labels pend s))
     ((Repeat b _ _ _ _) (body-jumps (stmts-in b) (quote ()) #t active nact labels pend s))
     ((If ps) (parts-jumps ps active nact labels pend s))
-    ((ForNum v _ _ _ b _ _) (body-jumps (stmts-in b) (binds-of (list STATE STATE STATE v)) #f active nact labels pend s))
-    ((ForIn ns _ b _ _ _) (body-jumps (stmts-in b) (binds-of (%cons STATE (%cons STATE (%cons STATE (%cons STATE (names-in ns)))))) #f active nact labels pend s))
+    ((ForNum v _ _ _ b _ _)
+     (body-jumps (stmts-in b) (binds-of (list STATE STATE STATE v)) #f active nact labels pend s))
+    ((ForIn ns _ b _ _ _)
+     (body-jumps (stmts-in b) (binds-of (%cons STATE (%cons STATE (%cons STATE (%cons STATE (names-in ns)))))) #f active
+       nact labels pend s))
     (else pend)))
-(define (parts-jumps ps active nact labels pend s) (-> ((seq (or int Arm)) (seq Bind) int (seq Label) (seq Goto) Source) (seq Goto))
-  (if (%null? ps) pend
-      (parts-jumps (%cdr ps) active nact labels
-        (match (%car ps)
-          ((Last _) pend)
-          ((Part a) (match a ((Then _ _ _) pend) ((Else ss) (body-jumps ss (quote ()) #f active nact labels pend s))))) s)))
-(define (body-jumps ss ns until? active nact labels pend s) (-> ((seq Stmt) (seq Bind) bool (seq Bind) int (seq Label) (seq Goto) Source) (seq Goto))
+(define (parts-jumps ps active nact labels pend s)
+  (-> ((seq (or int Arm)) (seq Bind) int (seq Label) (seq Goto) Source) (seq Goto))
+  (if (%null? ps)
+    pend
+    (parts-jumps (%cdr ps) active nact labels
+      (match (%car ps)
+        ((Last _) pend)
+        ((Part a) (match a ((Then _ _ _) pend) ((Else ss) (body-jumps ss (quote ()) #f active nact labels pend s)))))
+      s)))
+(define (body-jumps ss ns until? active nact labels pend s)
+  (-> ((seq Stmt) (seq Bind) bool (seq Bind) int (seq Label) (seq Goto) Source) (seq Goto))
   (raised (stmts-jumps ss (rev-onto ns active) (%add nact (len ns)) nact labels (quote ()) until? s) nact pend))
 (define (raised gs nact pend) (-> ((seq Goto) int (seq Goto)) (seq Goto))
-  (if (%null? gs) pend (let ((g (%car gs))) (%cons (Goto (goto-name g) (goto-line g) nact) (raised (%cdr gs) nact pend)))))
+  (if (%null? gs)
+    pend
+    (let ((g (%car gs))) (%cons (Goto (goto-name g) (goto-line g) nact) (raised (%cdr gs) nact pend)))))
 (define STATE "(for state)")
-(define (labels-only? ss) (if (%null? ss) #t (match (%car ss) ((Jump k _ _) (if (%eq? k (quote label)) (labels-only? (%cdr ss)) #f)) (else #f))))
-(define (label-line n labels) (-> (sym (seq Label)) int)
-  (if (%null? labels) 0
-      (match (%car labels) ((Label m l) (if (%eq? m n) l (label-line n (%cdr labels)))))))
+(define (labels-only? ss)
+  (if (%null? ss)
+    #t
+    (match (%car ss) ((Jump k _ _) (if (%eq? k (quote label)) (labels-only? (%cdr ss)) #f)) (else #f))))
+(define (label-line n labels) (-> (sym (seq Label)) int) (found-in (fn (l) (%eq? (label-name l) n)) label-at labels 0))
 (define (new-label n line labels s) (-> (sym int (seq Label) Source) Label)
   (let ((old (label-line n labels)))
-    (if old (fail (at-line s line (cat (list "label " (quoted n) " already defined on line " (int-text old))))) (Label n line))))
+    (if old
+      (fail (at-line s line (cat (list "label " (quoted n) " already defined on line " (int-text old)))))
+      (Label n line))))
 (define (land n line gs lnact active nact s) (-> (sym int (seq Goto) int (seq Bind) int Source) (seq Goto))
   (let ((bad (early-goto n gs lnact)))
-    (if (%null? bad) (drop-goto n gs)
-        (fail (at-line s line (cat (list "<goto " n "> at line " (int-text (goto-line bad)) " jumps into the scope of local "
-                                         (quoted (decl-name (bind-at active (%sub (%sub nact 1) (goto-nact bad))))))))))))
-(define (bind-at xs i) (-> ((seq Bind) int) Bind) (if (%null? xs) (fail "local out of range") (if (%eq? i 0) (%car xs) (bind-at (%cdr xs) (%sub i 1)))))
+    (if (%null? bad)
+      (drop-goto n gs)
+      (fail
+        (at-line s line
+          (cat
+            (list "<goto " n "> at line " (int-text (goto-line bad)) " jumps into the scope of local "
+              (quoted (decl-name (bind-at active (%sub (%sub nact 1) (goto-nact bad))))))))))))
+(define (bind-at xs i) (-> ((seq Bind) int) Bind)
+  (if (%null? xs) (fail "local out of range") (if (%eq? i 0) (%car xs) (bind-at (%cdr xs) (%sub i 1)))))
 (define (drop-goto n gs) (-> (sym (seq Goto)) (seq Goto))
-  (if (%null? gs) gs
-      (let ((g (%car gs))) (if (%eq? (goto-name g) n) (drop-goto n (%cdr gs)) (%cons g (drop-goto n (%cdr gs)))))))
+  (if (%null? gs)
+    gs
+    (let ((g (%car gs))) (if (%eq? (goto-name g) n) (drop-goto n (%cdr gs)) (%cons g (drop-goto n (%cdr gs)))))))
 (define (early-goto n gs lnact) (-> (sym (seq Goto) int) (or nil Goto))
-  (if (%null? gs) gs
-      (match (%car gs) ((Goto m _ k) (if (if (%eq? m n) (%lt k lnact) 0) (%car gs) (early-goto n (%cdr gs) lnact))))))
+  (if (%null? gs)
+    gs
+    (match (%car gs) ((Goto m _ k) (if (if (%eq? m n) (%lt k lnact) 0) (%car gs) (early-goto n (%cdr gs) lnact))))))
 (define (check-jumps b vars t) (-> (Block (seq Bind) Token) int)
-  (let* ((n (len vars)) (left (stmts-jumps (stmts-in b) (rev-onto vars (quote ())) n n (quote ()) (quote ()) #f (tsrc t))))
-    (if (%null? left) 0
-        (let ((g (last-from (%car left) (%cdr left)))) (ps-error-line t (cat (list "no visible label " (quoted (goto-name g)) " for <goto> at line " (int-text (goto-line g)))))))))
-
+  (let* ((n (len vars))
+         (left (stmts-jumps (stmts-in b) (rev-onto vars (quote ())) n n (quote ()) (quote ()) #f (tsrc t))))
+    (if (%null? left)
+      0
+      (let ((g (last-from (%car left) (%cdr left))))
+        (ps-error-line t
+          (cat (list "no visible label " (quoted (goto-name g)) " for <goto> at line " (int-text (goto-line g)))))))))
 (define (check-ups f cx t)
   (if (if (%lt MAX-UPVALS (cx-all cx)) (%lt MAX-UPVALS (outer-count f (nm-set-of (map decl-name (cx-active cx))))) #f)
-      (ps-error-line t (%symcat "too many upvalues (limit is 255) in " (where-text (match f ((Func _ _ _ start _ _ _) start) (else 0))))) f))
-(define (outer-count f outer) (len (uniq (keep (fn (n) (nm-has? outer n)) (map (fn (p) (%car p)) (match f ((Func ps _ b _ _ _ _) (free-names (names-in ps) b)) (else (quote ()))))))))
+    (ps-error-line t
+      (%symcat "too many upvalues (limit is 255) in " (where-text (match f ((Func _ _ _ start _ _ _) start) (else 0)))))
+    f))
+(define (outer-count f outer)
+  (len
+    (uniq
+      (keep (fn (n) (nm-has? outer n))
+        (map (fn (p) (%car p)) (match f ((Func ps _ b _ _ _ _) (free-names (names-in ps) b)) (else (quote ()))))))))

@@ -1,6 +1,6 @@
-(define (put! c i v) (%poke (%add (%addr c) (%shl i 3)) v))
 (define (main)
-  (let* ((fin (%cons (quote ()) (quote ()))) (heap-refill (fn (n) (put! fin 1 (quote ()))))
+  (let* ((fin (%cons (quote ()) (quote ())))
+         (heap-refill (fn (n) (put! fin 1 (quote ()))))
          (finalize! (fn (o) (let ((c (%cons o (quote ())))) (begin (put! c 2 (%car fin)) (put! fin 1 c))))))
     (begin (heap-refill 1) (finalize! 1) 0)))
 (main)

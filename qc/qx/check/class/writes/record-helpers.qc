@@ -2,5 +2,4 @@
 (define (mk b) (Hold b 1))
 (define (take h) (match h ((Hold x _) x)))
 (define (note b v) (%store (take (mk b)) 0 v))
-(define (go b) (note b 5))
-(go (%alloc 1))
+(note (%alloc 1) 5)

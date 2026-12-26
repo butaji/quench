@@ -1,0 +1,6 @@
+(fn (n)
+  (let ((left (fn (x) (if (%lt x 1) 7 (right (%sub x 1)))))
+        (right (fn (x) (left x)))
+        (read (fn () n))
+        (through (fn () (read))))
+    (%cons (%add (left 2) 1) (through))))

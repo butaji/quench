@@ -1,6 +1,0 @@
-(data Point (Point (x int) (y int)))
-(data Task (Task (work fn)))
-(define (moved p) (Point (%add 1 (%load p 0)) (%load p 1)))
-(define (run task p) (let ((q ((%load task 0) p))) (%add (%load q 0) (%load q 1))))
-(define (main t) (begin (%store t 0 (Task moved)) (%sys-call 39 (%load t 0)) (run (Task moved) (Point 1 2))))
-(main (%alloc 1))

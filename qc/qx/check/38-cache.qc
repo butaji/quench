@@ -1,54 +1,99 @@
 (data CacheEdit (CacheEdit (name sym edit-name) (file sym) (cmd sym)))
-(define (CACHE-EDITS)
-  (list (CacheEdit (quote lua) (quote qc/kernel/lua-stmt.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/lua-stmt.qc")
-        (CacheEdit (quote heap) (quote qc/kernel/shape.qc) (cat (list "I=$(" (qx) " show image x.lua) && sed -i 's/(if (%lt (%load s 2) 0) s/(if (%le (%add 1 (%load s 2)) 0) s/' qc/kernel/shape.qc && N=$(" (qx) " show image x.lua) && { ! cmp -s $I $N || { echo the object layout changed and the image did not; false; }; }")))
-        (CacheEdit (quote qs) (quote qc/kernel/qs.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/qs.qc")
-        (CacheEdit (quote expander) (quote qc/kernel/surface.qc) "sed -i '1s/^(let ((/(let ((qx-cache-probe 0) (/' qc/kernel/surface.qc")))
+(define (CACHE-EDITS) (-> () (seq CacheEdit))
+  (list
+    (CacheEdit (quote lua) (quote qc/kernel/lua-stmt.qc)
+      "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/lua-stmt.qc")
+    (CacheEdit (quote heap) (quote qc/kernel/shape.qc)
+      (cat
+        (list "I=$(" (qx) " show image x.lua) && "
+          (sh-sed-file "s/(if (%lt (%load s 2) 0) s/(if (%le (%add 1 (%load s 2)) 0) s/" "qc/kernel/shape.qc")
+          " && N=$(" (qx)
+          " show image x.lua) && { ! cmp -s $I $N || { echo the object layout changed and the image did not; false; }; \
+           }")))
+    (CacheEdit (quote space) (quote qc/kernel/lua-chunk.qc)
+      (cat
+        (list "I=$(" (qx) " show image x.lua) && " (sh-sed-file "1s/$/ /" "qc/kernel/lua-chunk.qc") " && N=$(" (qx)
+          " show image x.lua) && { [ $I = $N ] || { echo a space made a new image: the checker and mix ran again; \
+           false; }; }")))
+    (CacheEdit (quote qs) (quote qc/kernel/print.qc)
+      "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/print.qc")
+    (CacheEdit (quote expander) (quote qc/kernel/surface.qc)
+      (sh-sed-file "1s/^(let ((/(let ((qx-cache-probe 0) (/" "qc/kernel/surface.qc"))))
 (define (cache-job e) (-> (CacheEdit) (seq (or sym int)))
   (match e
     ((CacheEdit _ _ cmd)
      (list (quote sh) (quote -c)
-           (cat (list (quote "R=$(pwd); T=$(mktemp -d); cp -r qc $T/ && mkdir -p $T/target && ln -s $R/target/qx-image $T/target/qx-image && mkdir -p $R/target/qx-keep && ln -s $R/target/qx-keep $T/target/qx-keep && ln -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow $T/target/qx-slow && mkdir $T/target/qx-typed && { cp $R/target/qx-typed/*.kept $T/target/qx-typed/ 2>/dev/null || :; } && cd $T && ")
-                      cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx) (quote " run p.lua; s=$?; cd $R; rm -rf $T; exit $s")))))))
+       (cat
+         (list
+           (quote "R=$(pwd); T=$(mktemp -d); cp -r qc $T/ && mkdir -p $T/target && ln -s $R/target/qx-image \
+                   $T/target/qx-image && mkdir -p $R/target/qx-keep && ln -s $R/target/qx-keep $T/target/qx-keep && ln \
+                   -s $R/target/qx-expand $T/target/qx-expand && ln -s $R/target/qx-slow $T/target/qx-slow && mkdir \
+                   $T/target/qx-typed && { cp $R/target/qx-typed/*.kept $T/target/qx-typed/ 2>/dev/null || :; } && cd \
+                   $T && ")
+           cmd (quote " && printf 'print(\"hi\", 1+2)\\n' > p.lua && ") (qx)
+           (quote " run p.lua; s=$?; cd $R; rm -rf $T; exit $s")))))))
 (define (p1-job k)
   (list (quote sh) (quote -c)
-        (cat (list (quote "T=$(mktemp -d); printf 'local s=0 for i=1,") k (quote " do s=s+i end print(s)\\n' > $T/p.lua && ") (qx) (quote " prof p1 $T/p.lua 2>&1 | grep '^total' | head -1; rm -rf $T")))))
+    (cat
+      (list (quote "T=$(mktemp -d); printf 'local s=0 for i=1,") k (quote " do s=s+i end print(s)\\n' > $T/p.lua && ")
+        (qx) (quote " prof p1 $T/p.lua 2>&1 | grep '^total' | head -1; rm -rf $T")))))
 (define (p1-distinct)
   (let ((rs (run-all (list (p1-job (quote 1000)) (p1-job (quote 10))))))
     (let ((a (out-of (ran-nth rs 0))) (b (out-of (ran-nth rs 1))))
       (Law (quote cache-p1-per-program)
-           (if (if (%eq? a b) #t (= 0 (%byte-len (text-or-empty a))))
-               (cat (list (quote "two programs that differ in one constant ran the same P1 image: ") (shorten (%sys-show a))))
-               #t)))))
+        (if (if (%eq? a b) #t (= 0 (%byte-len (text-or-empty a))))
+          (cat
+            (list (quote "two programs that differ in one constant ran the same P1 image: ") (shorten (%sys-show a))))
+          #t)))))
 (define (swapped-job)
   (list (quote sh) (quote -c)
-        (cat (list "T=$(mktemp -d); for d in 'a - b' 'b - a'; do echo \"local a, b = os.time(), os.clock() print($d)\" > $T/p.lua; " (qx) " show p1-image $T/p.lua; echo; done | grep img | sort -u | wc -l; rm -rf $T"))))
+    (cat
+      (list
+        "T=$(mktemp -d); for d in 'a - b' 'b - a'; do echo \"local a, b = os.time(), os.clock() print($d)\" > \
+         $T/p.lua; "
+        (qx) " show p1-image $T/p.lua; echo; done | grep img | sort -u | wc -l; rm -rf $T"))))
 (define (p1-ordered)
   (let ((r (ran-nth (run-all (list (swapped-job))) 0)))
     (Law (quote cache-key-keeps-order)
-         (if (has-text? "2" (text-or-empty (out-of r))) #t (cat (list "programs that compute a - b and b - a share a P1 image: " (shorten (%sys-show (out-of r)))))))))
+      (if (has-text? "2" (text-or-empty (out-of r)))
+        #t
+        (cat (list "programs that compute a - b and b - a share a P1 image: " (shorten (%sys-show (out-of r)))))))))
 (define (cache-laws)
-  (%cons (p1-ordered) (%cons (p1-distinct) (%cons (keep-follows-tool) (cache-laws-edits)))))
+  (%cons (p1-ordered)
+    (%cons (p1-distinct) (%cons (keep-follows-tool) (%cons (kept-remade) (%cons (kept-types) (cache-laws-edits)))))))
+(define (kept-types) (-> () Law)
+  (let ((said (text-or-empty (outcome (run-one (list (qx) "show" "kept-types" "mix"))))))
+    (Law (quote kept-types)
+      (if (has-text? "3 edits, the same" said)
+        #t
+        (%symcat "types after an edit, with kept results: " (shorten said))))))
+(define (kept-remade) (-> () Law)
+  (let ((said (text-or-empty (outcome (run-one (list (qx) "show" "kept-remade" "answers"))))))
+    (Law (quote kept-remade)
+      (if (has-text? "the same all" said)
+        #t
+        (%symcat "a kept answer made again gives other bytes, or none could be made again: " (shorten said))))))
 (define (keep-follows-tool)
-  (let* ((t (tmp "keep-tool")) (q (cat (list t "/qc")))
+  (let* ((t (tmp "keep-tool"))
+         (q (cat (list t "/qc")))
          (_ (make-dir q))
          (_ (%sys-write (cat (list q "/files.qc")) "((driver qc/a.qc))"))
          (_ (%sys-write (cat (list q "/a.qc")) "(define (f x) x)\n"))
-         (a (driver-key t)) (again (driver-key t))
+         (a (driver-key t))
+         (again (driver-key t))
          (_ (%sys-write (cat (list q "/a.qc")) "(define (f x) x)\n(define (g x) x)\n"))
          (b (driver-key t)))
     (Law (quote kept-results-follow-the-tool)
-         (cond ((not (= a again)) "the key of the same tool text changed between two reads")
-               ((= a b) "one more line in a driver file left every kept result's key the same, so old results would be read")
-               (else #t)))))
-(define (cache-laws-edits)
-  (let ((es (CACHE-EDITS)))
-    (cache-verdicts es (run-all (map cache-job es)))))
-(define (cache-verdicts es rs)
-  (if (%null? es) (quote ())
-      (%cons (cache-verdict (%car es) (ran-nth rs 0)) (cache-verdicts (%cdr es) (drop rs 1)))))
+      (cond
+        ((not (= a again)) "the key of the same tool text changed between two reads")
+        ((= a b) "one more line in a driver file left every kept result's key the same, so old results would be read")
+        (else #t)))))
+(define (cache-laws-edits) (let ((es (CACHE-EDITS))) (cache-verdicts es (run-all (map cache-job es)))))
+(define (verdicts-by judge ws rs)
+  (if (%null? ws) (quote ()) (%cons (judge (%car ws) (ran-nth rs 0)) (verdicts-by judge (%cdr ws) (drop rs 1)))))
+(define (cache-verdicts es rs) (verdicts-by cache-verdict es rs))
 (define (cache-verdict e r) (-> (CacheEdit Ran) Law)
   (Law (%symcat (quote cache-warm-after-) (edit-name e))
-       (if (if (ran? r) (%eq? (out-of r) (quote "hi	3
-")) #f) #t
-           (cat (list (quote "got ") (shorten (%sys-show (out-of r))) (quote " ") (shorten (%sys-show (err-of r))))))))
+    (if (if (ran? r) (%eq? (out-of r) (quote "hi	3\n")) #f)
+      #t
+      (cat (list (quote "got ") (shorten (%sys-show (out-of r))) (quote " ") (shorten (%sys-show (err-of r))))))))
