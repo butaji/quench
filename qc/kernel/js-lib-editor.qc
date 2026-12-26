@@ -26,8 +26,8 @@
            (Editor "" 0 0 NO-WIDE 0 (quote ()) (quote ()) (quote ()) 0 #f (quote ())
              (if (nullish? past) (quote ()) (map arg-str (arr-list (to-object past)))) -1
              (number "historySize" MOST-PAST) (bool (truthy? (opt "removeHistoryDuplicates")))
-             (cond ((nullish? f) (quote ())) ((callable? f) (to-object f)) (else (throw-type (quote not-callable)))) #t
-             #f (number "escapeCodeTimeout" ESCAPE-WAIT) (quote ()) (quote ()) (max-int 1 (number "tabSize" 8))
+             (cond ((nullish? f) (quote ())) ((callable? f) (to-object f)) (else (throw-type E-NOT-CALLABLE))) #t #f
+             (number "escapeCodeTimeout" ESCAPE-WAIT) (quote ()) (quote ()) (max-int 1 (number "tabSize" 8))
              (bool (%eq? (js-get (env-here r) "TERM") "dumb")) #f #f 0)))
     (begin (ed-measured e) e)))
 (define (ed-measured e) (-> (Editor) bool)

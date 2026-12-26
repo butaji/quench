@@ -74,4 +74,4 @@
   (cond
     ((cls? this brand) this)
     ((if (obj? this) (proto-chain-has? (get-proto this) P) #f) (this-of-class (js-get this fallback) brand))
-    (else (throw-type (quote incompatible-receiver)))))
+    (else (throw-type E-INCOMPATIBLE-RECEIVER))))

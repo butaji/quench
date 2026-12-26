@@ -101,8 +101,8 @@
     (if (if (<= (min-day) z) (<= z (max-day)) #f) (ymd-of-day z) (throw-range (quote date-out-of-range)))))
 (define (clip-field n lo hi ov) (-> (int int int sym) int)
   (cond
-    ((< n lo) (if (%eq? ov (quote constrain)) lo (throw-range (quote out-of-range))))
-    ((< hi n) (if (%eq? ov (quote constrain)) hi (throw-range (quote out-of-range))))
+    ((< n lo) (if (%eq? ov (quote constrain)) lo (throw-range E-OUT-OF-RANGE)))
+    ((< hi n) (if (%eq? ov (quote constrain)) hi (throw-range E-OUT-OF-RANGE)))
     (else n)))
 (define (ymd-regulate c y m d ov) (-> (sym int int int sym) Ymd)
   (let* ((m2 (clip-field m 1 (cal-miy c y) ov)) (d2 (clip-field d 1 (cal-dim c y m2) ov)))

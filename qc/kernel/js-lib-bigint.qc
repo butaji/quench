@@ -6,7 +6,7 @@
     f))
 (define (to-index v)
   (let ((i (to-integer v)))
-    (if (if (int? i) (if (%lt i 0) #f (%lt i 9007199254740992)) #f) i (throw-range (quote out-of-range)))))
+    (if (if (int? i) (if (%lt i 0) #f (%lt i 9007199254740992)) #f) i (throw-range E-OUT-OF-RANGE))))
 (define (big-as-n bits n signed)
   (let* ((k (to-index bits)) (b (to-big (to-primitive n (quote number)))))
     (cond ((%eq? k 0) (big-zero)) ((big-fits? b k signed) b) (else (big-wrap b k signed)))))

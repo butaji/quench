@@ -60,7 +60,10 @@
 ;; Compiled code asks for N bytes that do not fit.
 (heap-made
   (fn (n)
-    (let ((r (if (%eq (gc-st S-IN-REFILL) 0) (heap-refill n) 0))
+    (let ((r
+            (if (%eq COLLECTS 0)
+              (os-dies (quote "the heap reserve is spent"))
+              (if (%eq (gc-st S-IN-REFILL) 0) (heap-refill n) 0)))
           (z (if (%eq (gc-st S-ROOM) 0) 0 (seg-room-shut)))
           (at (gc-st S-CURSOR))
           (end (%add at n)))
@@ -1318,7 +1321,7 @@
         (k (gc-set S-PACE (%shl 3 PACE-SHIFT)))
         (n (%poke (gc-at S-FIN-NEW) (quote ())))
         (r (%poke (gc-at S-FIN-READY) (quote ()))))
-    (%poke (gc-at S-REFILL) heap-refill)))
+    (%poke (gc-at S-REFILL) (if (%eq COLLECTS 0) (quote ()) heap-refill))))
 (on-overflow (fn (f) (%poke (gc-at S-OVERFLOW) f)))
 (on-nomem (fn (f) (%poke (gc-at S-NOMEM) f)))
 ;; A large page is 2 MB at once: the first megabytes of a heap come in small ones, or a program that keeps one would pay

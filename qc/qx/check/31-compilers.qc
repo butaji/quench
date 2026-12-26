@@ -9,22 +9,23 @@
   (if (wrote? path t) path (die (%symcat "cannot write projection file " path))))
 (define (written name t) (projection-write (tmp name) t))
 (define (text-job img name data) (kept-job img (written name data)))
-(define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) "kept" (starter) img f))
+(define (job-base f) (-> (sym) sym) (%symcat "target/qx-kept-jobs/" (base-name f)))
+(define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) (job-base f) (starter) img f))
 (define (KEPT-SH) (-> () sym)
   (cat
     (list (HELD-SH) (SH-SHA 256)
-      "; n=target/qx-kept-jobs/${3##*/}; k=$($H256 < \"$1\" && $H256 < \"$2\" && $H256 < \"$3\") || exit 1; if [ \
-       \"$(cat \"$n.key\" 2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && { [ -z \"$4\" ] || cp \"$n.made\" \"$4\"; \
-       }; then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p target/qx-kept-jobs && rm -f \"$n.key\" || exit \
-       1; (held \"$@\") > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ] && { [ -z \"$4\" ] || cp \"$4\" \"$n.made\"; \
-       }; then printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s")))
+      "; n=$0; k=$($H256 < \"$1\" && $H256 < \"$2\" && $H256 < \"$3\") || exit 1; if [ \"$(cat \"$n.key\" \
+       2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && [ -f \"$n.out\" ] && { [ -z \"$4\" ] || [ -s \"$4\" ]; }; \
+       then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p \"${n%/*}\" && rm -f \"$n.key\" || exit 1; if [ -n \
+       \"$4\" ]; then : > \"$4\" || exit 1; fi; (held \"$@\") > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ]; then \
+       printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s")))
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (apart-input ann) (-> (sym) sym) (paren (list (paren (list "ann" ann)) "apart")))
 (define (specialized how ann givens) (paren (list how ann givens)))
-(define (maker-job maker name asked) (app (text-job maker name asked) (list (projection-write (made-file name) ""))))
+(define (maker-job maker name asked) (app (text-job maker name asked) (list (made-file name))))
 (define (spec-job maker name how ann givens) (maker-job maker name (specialized how ann givens)))
 (define (part-job maker name spec-ann ann) (spec-job maker name "apart" spec-ann (paren (list ann))))
-(define (made-file name) (%symcat (tmp name) (quote .out)))
+(define (made-file name) (%symcat (job-base (tmp name)) (quote .made)))
 (define (made name o)
   (if (%eq? o "0")
     (let ((out (text-or-empty (%sys-read (made-file name)))))
@@ -303,6 +304,22 @@
   (quote ((world ((one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args)))))
           (world (proven (one const 1 one)) (let ((f (fn (b i) (%store b i 1)))) (f (%alloc 3) (%len (%sys-args))))))))
 (define (tests-index? unit) (-> (sym) bool) (bool (<= 0 (%find unit "kq.fault4" 0))))
+(define (image-parts-law name world open) (-> (sym data bool) Law)
+  (let* ((path (tree-tmp (%symcat name (process-number))))
+         (input (%symcat path ".in"))
+         (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
+         (_ (each remove-file files))
+         (_
+           (projection-write input
+             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (x) x))) (fn (arg) (id arg))))))))
+         (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
+         (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
+    (begin
+      (each remove-file files)
+      (Law name
+        (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open open))))
+          #t
+          (cat (list "image, map, links and parts: " (%sys-show present) " " (shorten (outcome r)))))))))
 (define (helper-laws)
   (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all
@@ -312,7 +329,7 @@
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list
+    (list (image-parts-law (quote closed-image) (quote ()) #f) (image-parts-law (quote open-image) (quote typed) #t)
       (Law (quote linked-index)
         (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)

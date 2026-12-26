@@ -831,7 +831,7 @@
               (fn-out bx (quote (v%)) (quote ())
                 (l1
                   (l4 (quote if) (l3 (quote cls?) (quote v%) (l2 (quote quote) class)) value
-                    (quote (throw-type (quote incompatible-receiver)))))))
+                    (quote (throw-type E-INCOMPATIBLE-RECEIVER))))))
             acc)))
       (getters (fn (bx cs acc) (if (%null? cs) acc (getters bx (tl cs) (field-getters bx (hd cs) (tl (hd cs)) acc)))))
       (field-getters
