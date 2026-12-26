@@ -89,6 +89,7 @@
     ((float-ceil) "ceil")
     ((float-bits) "float_bits")
     (else "")))
+(define (numeric-fact? h) (-> (sym) bool) (case h ((%said-int %said-float %said-below) #t) (else #f)))
 (define (c-op? h) (-> (sym) bool)
   (cond
     ((not (%eq? (c-infix h) "")) #t)
@@ -320,6 +321,10 @@
                (if (%eq? h "text-tell") "" (not-c-text (kid t 3) env fs)))))
           ((rare-op? h) (not-c-args (kids-from as 1) env fs))
           ((%eq? h "set-global") (not-c (kid t 2) env fs))
+          ((numeric-fact? h)
+           (if (if (%eq? h (quote %said-below)) (not (int? (bare (kid t 2)))) #f)
+             "does %said-below with a dynamic bound"
+             (not-c (kid t 1) env fs)))
           ((c-op? h) (not-c-args as env fs))
           ((starts? "%" h) (%symcat "does " h))
           ((jumped-to? env h) (not-c-args as env fs))
@@ -387,8 +392,10 @@
     (else
       (case (text-or-empty (%car t))
         ((text-lit) "const char *")
-        ((set-global) (type-of (kid t 1) ty))
-        ((%fadd %fsub %fmul %fdiv %frem %fpow %fsqrt %ffloor %i2f float-most float-least float-mod float-ceil) "double")
+        ((set-global %said-below) (type-of (kid t 1) ty))
+        ((%said-float %fadd %fsub %fmul %fdiv %frem %fpow %fsqrt %ffloor %i2f float-most float-least float-mod
+           float-ceil)
+         "double")
         (else (if (has-word? ty (answer-of (text-or-empty (%car t)))) "double" "int64_t"))))))
 (define (params-of fs f) (-> ((seq CFn) sym) Term)
   (cond ((%null? fs) (quote ())) ((%eq? (cfn-name (%car fs)) f) (cfn-params (%car fs))) (else (params-of (%cdr fs) f))))
@@ -437,6 +444,7 @@
     (else
       (let* ((h (text-or-empty (%car t))) (op (c-infix h)) (as (kids-from t 1)))
         (cond
+          ((numeric-fact? h) (expr-c (kid t 1) top? fs ty))
           ((%eq? h (quote %pause)) "safepoint()")
           ((%eq? h "set-global")
            (let ((s (cat (list (c-name (kid t 1)) " = " (plain-c (kid t 2) fs ty)))))
@@ -983,12 +991,12 @@
     (else (fold (fn (x acc) (tags-in x acc)) acc (all-kids t)))))
 (define (HEAD-C) (-> () (seq sym))
   (quote ("#include <math.h>" "#include <stdint.h>" "#include <stdio.h>" "#include <stdlib.h>"
-           "#define safepoint() ((void)0)"
-           "static inline int64_t to_int(double x) { return x != x ? 0 : x >= 0x1p63 ? INT64_MAX : x < -0x1p63 ? \
-            INT64_MIN : (int64_t)x; }"
-           "")))
+           "#define safepoint() ((void)0)" "")))
 (define (HELPERS) (-> () (seq (pair (seq sym) sym)))
   (list
+    (%cons (quote (%f2i float-bits))
+      "static inline int64_t to_int(double x) { return x != x ? 0 : x >= 0x1p63 ? INT64_MAX : x < -0x1p63 ? INT64_MIN \
+       : (int64_t)x; }")
     (%cons (quote (%frem))
       "static inline int whole_times(double x, int64_t k) { return fabs(x) < 0x1p53 ? (double)(int64_t)x == x && \
        (int64_t)x % k == 0 : fmod(x, (double)k) == 0; }")
