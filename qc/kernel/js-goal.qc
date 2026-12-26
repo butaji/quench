@@ -10,7 +10,7 @@
 (data Past (Past (cx int) (at int)) (Trusted (goal Goal)) (Unaided (as sym)) (Serving (as sym)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)) (Again (past Past)))
 (define ASKS-NODE ".node")
-(define (defer-host-name? n) (-> (sym) truth)
+(define (defer-host-name? n) (-> (sym) bool)
   (case n
     ((Crypto CryptoKey SubtleCrypto Navigator Performance PerformanceEntry PerformanceMark PerformanceMeasure
        PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming fetch Request Response Headers
@@ -57,11 +57,12 @@
 (define (host-name? n) (-> (sym) truth) (if (hard-host-name? n) #t (defer-host-name? n)))
 (define (later-keep-name? n) (-> (sym) truth)
   (if (host-name? n) #t (if (shell-name? n) #t (case n ((eval Function globalThis) #t) (else #f)))))
-(define (guarded-undef? n) (-> (sym) truth) (case n ((window document define module exports) #t) (else #f)))
+(define (guarded-undef? n) (-> (sym) truth) (case n ((window document define) #t) (else #f)))
 (define (bare-undef? n) (-> (sym) truth) (case n ((print window document define) #t) (else #f)))
 (define (error-ctor? n) (-> (sym) truth)
   (case n ((Error TypeError RangeError ReferenceError SyntaxError URIError EvalError AggregateError) #t) (else #f)))
-(data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums (NameMap bool)) (rows (NameMap bool))))
+(data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums (NameMap bool)) (rows (NameMap bool)))
+  ((LoopTyped = loop-typed) (floats (NameMap bool)) (nums (NameMap bool)) (rows (NameMap bool))))
 (define (file-end name n) (-> (sym int) sym) (let ((m (%byte-len name))) (if (%lt m n) "" (%slice name (%sub m n) m))))
 (define (module-file? name) (let ((end (file-end name 4))) (if (%eq? end ".mjs") #t (%eq? end ".mts"))))
 (define (end-byte name n) (-> (sym int) int) (let ((m (%byte-len name))) (if (%lt m n) 0 (%symbyte name (%sub m n)))))

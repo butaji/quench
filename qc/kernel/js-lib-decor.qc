@@ -67,15 +67,15 @@
                (fn () (js-call f (quote ()) (list made c)))))))
     (decor-callable got made)))
 (define (decor-callable got was) (-> (JSValue JSValue) JSValue)
-  (cond ((%null? got) was) ((callable? got) got) (else (throw-type (quote not-callable)))))
+  (cond ((%null? got) was) ((callable? got) got) (else (throw-type E-NOT-CALLABLE))))
 (define (decor-adds r c put go) (-> (Realm JSObject (-> (JSValue) int) (-> () JSValue)) JSValue)
   (let* ((open (box #t))
          (add
            (native-in r "addInitializer" 1
              (fn (this args nt)
                (if (%eq? (%load open 0) #t)
-                 (if (callable? (first args)) (begin (put (first args)) (quote ())) (throw-type (quote not-callable)))
-                 (throw-type (quote unsupported)))))))
+                 (if (callable? (first args)) (begin (put (first args)) (quote ())) (throw-type E-NOT-CALLABLE))
+                 (throw-type E-UNSUPPORTED))))))
     (begin (def-data c "addInitializer" add 7) (let ((got (go))) (begin (ag-cell-set! open #f) got)))))
 (define (decor-row r d C row) (-> (Realm Decor JSObject (seq JSValue)) _)
   (let* ((kind (to-string (nth row 0)))
@@ -106,8 +106,8 @@
 (define (decor-taken r s kind home key e got) (-> (Realm DecorSlot sym JSObject JSKey (or Entry nil) JSValue) _)
   (cond
     ((%null? got) 0)
-    ((%eq? kind "accessor") (if (obj? got) (decor-pair s home key e got) (throw-type (quote not-object))))
-    ((not (callable? got)) (throw-type (quote not-callable)))
+    ((%eq? kind "accessor") (if (obj? got) (decor-pair s home key e got) (throw-type E-NOT-OBJECT)))
+    ((not (callable? got)) (throw-type E-NOT-CALLABLE))
     ((%eq? kind "field") (init-put! s got))
     (else
       (let* ((acc (if (%null? e) (quote ()) (%load e 4)))

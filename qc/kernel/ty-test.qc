@@ -1,4 +1,5 @@
 (define (passed! st l t) (-> (State Type Test) (seq Type))
+  (fills st)
   (match l
     ((Union _ _ parts)
      (let ((ps (flat (all-of parts))))
@@ -14,6 +15,7 @@
 ;; per group. Negative keys separate these entries from positive pair keys.
 ;; A hash only selects a candidate. Both region and ordered members must match.
 (define (region-parts! st r qs) (-> (State Type (seq Type)) Type)
+  (fills st)
   (let* ((k (%sub -1 (ids-key qs (id-of r)))) (e (tab-get (types-in st REGIONS) k)))
     (if
       (and (pair? e)
@@ -21,15 +23,17 @@
           ((In _ home t) (and (same-type? home r) (match t ((Union _ _ ps) (same-types? (all-of ps) qs)) (else #f))))
           (else #f)))
       (%cdr e)
-      (keep-type REGIONS k (In (fresh) r (union! st (quote part) qs))))))
+      (keep-tab! st REGIONS k (In (fresh! st) r (union! st (quote part) qs))))))
 (define (same-types? xs ys) (-> ((seq Type) (seq Type)) truth)
   (if (%null? xs)
     (%null? ys)
     (if (%null? ys) #f (if (%eq (id-of (%car xs)) (id-of (%car ys))) (same-types? (%cdr xs) (%cdr ys)) #f))))
 (define (when-is ok l) (-> (truth Type) (seq Type)) (if ok (list1 l) (quote ())))
 (define (passed-one! st l t) (-> (State Type Test) (seq Type))
+  (fills st)
   (match l ((Given _ x _ _) (given-passed! st l x t)) (else (passed-plain! st l t))))
 (define (given-passed! st l x t) (-> (State Type sym Test) (seq Type))
+  (fills st)
   (match t
     ((IsKind _ m) (when-is (not (%eq (%and m BORROW-KINDS) 0)) l))
     ((IsLit _ _) (quote ()))
@@ -38,6 +42,7 @@
     ((IsCopy _) (list1 (given! st x #f)))
     (else (list1 l))))
 (define (passed-plain! st l t) (-> (State Type Test) (seq Type))
+  (fills st)
   (match t
     ((IsKind _ m) (kind-passed! st l m (%and (mask-of l) m)))
     ((IsLit _ v)
@@ -58,6 +63,7 @@
     ((NoneOf _ ts) (none-passed! st (list1 l) ts))
     (else (block-passed! st l t))))
 (define (block-passed! st l t) (-> (State Type Test) (seq Type))
+  (fills st)
   (match t
     ((SizeIs _ n)
      (match l
@@ -76,25 +82,30 @@
     (else (list1 l))))
 (define (open-block? l) (-> (Type) truth) (match l ((Words _ _ _ _ _) #t) (else (open-of? l 16))))
 (define (sym-but! st l v ti) (-> (State Type Term int) Type)
+  (fills st)
   (match l
-    ((But _ ns) (if (mem? v ns) l (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh) (%cons v ns))))))
-    (else (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh) (list1 v)))))))
+    ((But _ ns) (if (mem? v ns) l (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh! st) (%cons v ns))))))
+    (else (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh! st) (list1 v)))))))
 (define (falsy-lit? v) (-> (Term) truth) (if (%eq? v #f) #t (%eq? v 0)))
 (define (falsy-parts! st m) (-> (State int) (seq Type))
+  (fills st)
   (app (if (%eq (%and m 1) 0) (quote ()) (list1 (const! st 0)))
     (if (%eq (%and m 4) 0) (quote ()) (list1 (const! st #f)))))
 (define (kind-passed! st l m k) (-> (State Type int int) (seq Type))
+  (fills st)
   (cond
     ((%eq k 0) (quote ()))
     ((%eq k (mask-of l)) (list1 l))
     (else (match l ((Open _ _) (list1 (open! st k))) (else (list1 (kinds! st k)))))))
 (define (any-passed! st l ts acc) (-> (State Type (seq Test) (seq Type)) (seq Type))
+  (fills st)
   (if (%null? ts)
     acc
     (any-passed! st l (%cdr ts)
       (fold (fn (x xs) (if (any? (fn (y) (%eq (id-of x) (id-of y))) xs) xs (%cons x xs))) acc
         (passed! st l (%car ts))))))
 (define (none-passed! st ls ts) (-> (State (seq Type) (seq Test)) (seq Type))
+  (fills st)
   (if (%null? ts)
     ls
     (none-passed! st
@@ -108,6 +119,7 @@
         ls)
       (%cdr ts))))
 (define (cell-passed! st l t head) (-> (State Type Test truth) (seq Type))
+  (fills st)
   (match l
     ((Cell _ a b) (part-passed! st l (if head a b) t head))
     ((Open _ m)
@@ -119,6 +131,7 @@
          (part-passed! st p x t head))))
     (else (quote ()))))
 (define (part-passed! st l x t head) (-> (State Type Type Test truth) (seq Type))
+  (fills st)
   (match x
     ((Var _ _ _ _ done)
      (if (any? (fn (d) (%eq d (test-id t))) done) (list1 l) (list1 (new-part! st l (var-passed! st x t) t head))))
@@ -129,21 +142,25 @@
           ((if (%null? (%cdr qs)) (%eq (id-of (%car qs)) (id-of x)) #f) (list1 l))
           (else (list1 (new-part! st l (if (%null? (%cdr qs)) (%car qs) (union! st (quote part) qs)) t head))))))))
 (define (memo! st a b make) (-> (State int int (-> () Type)) Type)
+  (fills st)
   (let ((k (id-key a b)) (m (types-in st MEMO)))
-    (let ((e (tab-get m k))) (if (pair? e) (%cdr e) (keep-type MEMO k (make))))))
+    (let ((e (tab-get m k))) (if (pair? e) (%cdr e) (keep-tab! st MEMO k (make))))))
 (define (new-part! st l y t head) (-> (State Type Type Test truth) Type)
+  (fills st)
   (memo! st (%add (%mul 2 (id-of l)) (if head 1 0)) (test-id t)
     (fn () (match l ((Cell _ a b) (if head (derived-cell! st l y b) (derived-cell! st l a y))) (else l)))))
 (define (var-passed! st x t) (-> (State Type Test) Type)
+  (fills st)
   (match x
     ((Var i n g _ done)
      (let* ((k (id-key (%sub 0 i) (test-id t))) (e (tab-get (types-in st MEMO) k)))
        (if (pair? e)
          (%cdr e)
          (let ((v (free-var! st n g (%cons (test-id t) done))))
-           (begin (keep-type MEMO k v) (below! st x (Tested (fresh) t v)) v)))))
+           (begin (keep-tab! st MEMO k v) (below! st x (Tested (fresh! st) t v)) v)))))
     (else x)))
 (define (word-passed! st l at t) (-> (State Type int Test) (seq Type))
+  (fills st)
   (match l
     ((Record _ c g fs more)
      (let ((f (if (%lt at (len fs)) (nth1 fs at) more)) (cl (class-test! st c g at t)))

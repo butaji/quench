@@ -57,7 +57,7 @@
     (let ((rec (mod-load w (type-key path type))))
       (cond ((%eq? phase 1) (source-object rec)) ((%eq? phase 2) (import-defer rec)) (else (import-later rec))))))
 (define (source-object rec) (-> (ModRec) JSObject)
-  (let ((o (%load rec 18))) (if (%null? o) (throw-syntax (quote unsupported)) o)))
+  (let ((o (%load rec 18))) (if (%null? o) (throw-syntax E-UNSUPPORTED) o)))
 (define (import-by ready rec) (-> ((-> (ModRec) JSValue) ModRec) (class promise))
   (let ((p (pm-now))) (begin (pm-enqueue (pm-realm p) (fn () (import-settle p (fn () (ready rec))))) p)))
 (define (import-later rec) (-> (ModRec) (class promise)) (import-by import-ready rec))
@@ -76,12 +76,12 @@
   (cond
     ((%eq? o (quote ())) (quote ()))
     ((obj? o) (import-attrs (js-get o (quote with))))
-    (else (throw-type (quote not-object)))))
+    (else (throw-type E-NOT-OBJECT))))
 (define (import-attrs w) (-> (JSValue) (or sym nil))
   (cond
     ((%eq? w (quote ())) (quote ()))
     ((obj? w) (attr-check w (own-keys w) (quote ())))
-    (else (throw-type (quote not-object)))))
+    (else (throw-type E-NOT-OBJECT))))
 (define (attr-check w ks ty) (-> (JSObject (seq JSKey) (or sym nil)) (or sym nil))
   (if (%null? ks)
     ty
@@ -90,7 +90,7 @@
       (let ((v (js-get w (%car ks))))
         (if (str? v)
           (attr-check w (%cdr ks) (if (%eq? (%car ks) (quote type)) (flat v) ty))
-          (throw-type (quote not-string)))))))
+          (throw-type E-NOT-STRING))))))
 (define (meta-object rec) (-> (ModRec) JSObject)
   (let ((c (%load rec 16)))
     (if (%null? c)

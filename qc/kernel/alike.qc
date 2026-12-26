@@ -3,7 +3,7 @@
          (groups (with-columns (apart-groups (map (fn (d) (alike-row st d names key-token)) ds))))
          (xs (alike-extras groups))
          (reps (class-names (map (fn (g) (%car g)) groups)))
-         (ts (tokens st main names (hm-new 1) (quote ()))))
+         (ts (tokens st main names (hm-new 16) (quote ()))))
     (%cons
       (map
         (fn (g)

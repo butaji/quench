@@ -100,7 +100,12 @@
 (define (slot-load cx b i proven)
   (fills cx)
   (match (block-slot cx b i proven)
-    ((SlotAt a off _) (let ((v (cell-load cx (num-at cx READS-KIND) a off))) (begin (fact! cx FETCHED v 1) v)))))
+    ((SlotAt a off n)
+     (let ((v
+             (cell-read cx (num-at cx READS-KIND) (if (if proven (int? n) #f) (cells-of cx (quote field)) (quote cells))
+               a off)))
+       (begin (fact! cx FETCHED v 1) v)))))
+(define (cells-of cx of) (-> (PCx sym) sym) (if (%eq (num-at cx KINDED) 1) of (quote cells)))
 (define (slot-store cx b i w proven)
   (fills cx)
   (let* ((apart (if (raw? cx w) (not (no-pointer? cx w)) #f))
@@ -113,8 +118,12 @@
            (if (%null? known) 0 (unfill! cx o (%car known)))
            (if apart
              (int-store cx o a off n w)
-             (begin (emit! cx (list (quote store) (CELLS) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
+             (begin
+               (emit! cx (list (quote store) (written-cells cx n) v a off))
+               (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
            v))))))
+(define (written-cells cx n) (-> (PCx (or sym int)) data)
+  (place-of (if (int? n) (quote cells) (cells-of cx (quote item)))))
 ;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector.
 ;; Both ways write the same whole cell, and say so.
 (define (int-store cx o a off n i) (-> (PCx (or sym int) (or sym int) int (or sym int) (or sym int)) int)
@@ -124,10 +133,10 @@
       (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fits) (list wide)))
       (start! cx wide (quote ()) 1)
       (let ((v (shared-call cx (quote kq.box) (list i))))
-        (begin (emit! cx (list (quote store) (CELLS) v a off)) (barrier! cx o n v #t)))
+        (begin (emit! cx (list (quote store) (written-cells cx n) v a off)) (barrier! cx o n v #t)))
       (emit! cx (list (quote jump) (list put)))
       (start! cx fits (quote ()) 0)
-      (emit! cx (list (quote store) (CELLS) (box cx (TAG-INT) i) a off))
+      (emit! cx (list (quote store) (written-cells cx n) (box cx (TAG-INT) i) a off))
       (emit! cx (list (quote jump) (list put)))
       (start! cx put (quote ()) 0)
       0)))
@@ -693,11 +702,12 @@
            (vl cx
              (list (quote ishl) (branch-word cx (vl cx (list (quote icmp) (quote slt) has n)) (fn () has) (fn () n))
                (k! 3)))))
-    (begin
-      (words-put! cx o 8 end
-        (words-put! cx o 8 kept (k! 0) (fn (i off) (memory cx KIND-ANY (vl cx (list (quote iadd) p i)) off)))
-        (fn (i off) v))
-      (new-word cx (K-BLOCK) o))))
+    (let ((done (words-put! cx o 8 kept (k! 0) (fn (i off) (memory cx KIND-ANY (vl cx (list (quote iadd) p i)) off)))))
+      (begin
+        (emit! cx
+          (list (quote fill) (vl cx (list (quote iadd) o (vl cx (list (quote iadd) done (k! 8)))))
+            (vl cx (list (quote ushr) (vl cx (list (quote isub) end done)) (k! 3))) v))
+        (new-word cx (K-BLOCK) o)))))
 ;; Words behind the place o, i up to end in bytes: four in a round, then one in a round. Gives where it stopped.
 (define (words-put! cx o head end i word)
   (-> (PCx (or sym int) int (or sym int) (or sym int) (-> ((or sym int) int) (or sym int))) (or sym int))
@@ -705,12 +715,9 @@
   (let ((put
           (fn (offs)
             (fn (i)
-              (each
-                (fn (off)
-                  (emit! cx
-                    (list (quote store) (TRUSTED) (word i (%add off head)) (vl cx (list (quote iadd) o i))
-                      (%add off head))))
-                offs)))))
+              (let ((p (vl cx (list (quote iadd) o i))))
+                (each (fn (off) (emit! cx (list (quote store) (TRUSTED) (word i (%add off head)) p (%add off head))))
+                  offs))))))
     (count-up! cx (count-up! cx i end (k! 32) (put (quote (0 8 16 24)))) end (k! 8) (put (quote (0))))))
 ;; A text of n bytes that says nothing yet: its last word is clear, so what lies past its end is.
 (define (blank-text cx n) (-> (PCx (or sym int)) (or sym int))

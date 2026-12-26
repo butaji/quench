@@ -13,7 +13,7 @@
     (fn (r)
       (let ((rows (part-named (kids-from r 1) (quote pure))))
         (if (%null? rows) rows (list (%cons (list (stage-name (bind-name r))) rows)))))
-    (FRONTS)))
+    FRONTS))
 (define (stage-name lang) (%symcat "stages-" (%sys-text lang)))
 (define (stage-words lang part)
   (app (if (%eq? part (quote unit)) (words-in (unit-names lang)) (words-in (front-part lang (quote given))))

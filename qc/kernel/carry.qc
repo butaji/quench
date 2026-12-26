@@ -103,7 +103,11 @@
 (define (cr-apart? w t)
   (if (%eq? (cadr t) (cadr w))
     (not (writes-slot? (%car t)))
-    (if (%eq? (%kind (caddr t)) (quote int)) (not (cr-held? w (caddr t))) #f)))
+    (if (if (not (writes-slot? (%car t))) (%null? (cr-outs w)) #f)
+      #t
+      (if (%eq? (%kind (caddr t)) (quote int))
+        (not (if (writes-slot? (%car t)) (cr-held? w (caddr t)) (mem? (caddr t) (cr-outs w))))
+        #f))))
 (define (cr-use w now t)
   (cond
     ((not (pair? t)) t)

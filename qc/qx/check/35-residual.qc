@@ -1458,9 +1458,20 @@
 (define (extern-law img name term expected)
   (let ((got (outcome (run-one (on-image img name (list (quote mix-extern) term (quote ())))))))
     (Law name (same-or "residual " got expected))))
+(define (lined-store-law img)
+  (let* ((name (quote mix-typed-source-line))
+         (request
+           (quote (lined
+                    ((let ((at (fn (line%int x) (let ((z (%store x 0 line%int))) (%store x 1 line%int)))))
+                       (fn (tree argv) (at tree argv)))
+                     tree
+                     argv)
+                    ((tree 8)))))
+         (got (outcome (run-one (on-image img name request)))))
+    (Law name (same-or "residual " got "(residual (let ((v%k%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k%1 8)))"))))
 (define (mix-case-laws img)
   (app
-    (list
+    (list (lined-store-law img)
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
         "(let ((v%k%1 (%slot! x 3 11))) (use 8 11 11))")
@@ -1470,6 +1481,11 @@
       (extern-law img (quote mix-sunk-write)
         (quote ((fn (x y) (let ((c (%alloc 1))) (if x (let ((a (%store c 0 (%store y 0 9)))) a) c))) x y))
         "(if x (let ((v%k%1 (%store y 0 9))) 9) (%alloc 1))")
+      (extern-law img (quote mix-segment-read)
+        (quote ((let ((current (fn () (%load (%seg-ask) 0))))
+                  (fn (x) (%cons (current) (%seg-bind x (fn (u) (current))))))
+                x))
+        "(%cons (%load (%seg-ask) 0) (%seg-bind x (fn (v%k%1) (%load (%seg-ask) 0))))")
       (extern-law img (quote mix-fresh)
         (quote ((let
                   ((fresh (fn () (let ((c (%alloc 2))) (let ((a (%store c 0 7)) (b (%store c 1 8))) c))))

@@ -30,7 +30,7 @@
     (else
       (let* ((parts (key-split key)) (src (%sys-read (%car parts))))
         (cond
-          ((%null? src) (throw-type (quote module-not-found)))
+          ((%null? src) (throw-type E-MODULE-NOT-FOUND))
           ((common-file? key) (mod-common w key))
           ((%null? (%cdr parts)) (mod-parse w (%car parts) src))
           (else (mod-typed w key (%car parts) (%cdr parts) src)))))))
@@ -77,7 +77,7 @@
     ((json) (json-parse-in (home-realm) src (quote ())))
     ((text) src)
     ((bytes) (type-bytes src))
-    (else (throw-syntax (quote unknown-attribute)))))
+    (else (throw-syntax E-UNKNOWN-ATTRIBUTE))))
 (define (mod-register w path given callers types) (-> (World sym (seq Tree) int Types) ModRec)
   (let* ((items (map (fn (s) (item-keyed s path)) given))
          (rec (mod-block w path (mod-namespace) (src-keys mod-eager? items))))
@@ -331,11 +331,11 @@
 (define (export-value rec name) (-> (ModRec sym) JSValue)
   (let ((r (resolve-export rec name (quote ()))))
     (if (%null? r)
-      (throw-syntax (quote module-not-found))
+      (throw-syntax E-MODULE-NOT-FOUND)
       (match r
         ((Spc m _ defer) (ns-value m defer))
         ((Hit m _ n) (read-export m n))
-        (else (throw-syntax (quote module-not-found)))))))
+        (else (throw-syntax E-MODULE-NOT-FOUND))))))
 (define (read-export rec name) (-> (ModRec sym) JSValue)
   (if (%eq? (%load rec 19) 0)
     (early-use name)
@@ -386,9 +386,7 @@
 (define (ns-value rec defer) (-> (ModRec bool) JSValue) (if defer (mod-defer-ns rec) (%load rec 2)))
 (define (mod-stars raw) (-> ((seq Row)) (seq sym)) (pick star-src raw))
 (define (mod-eval-defer rec) (-> (ModRec) int)
-  (if (mod-sync-ready? (list1 rec) (quote ()))
-    (begin (mod-eval rec (quote ())) 0)
-    (throw-type (quote deferred-evaluating))))
+  (if (mod-sync-ready? (list1 rec) (quote ())) (begin (mod-eval rec (quote ())) 0) (throw-type E-DEFERRED-EVALUATING)))
 (define (mod-sync-ready? work seen) (-> ((seq ModRec) SeenTree) Truth)
   (if (%null? work)
     #t

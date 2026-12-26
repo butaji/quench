@@ -1,6 +1,6 @@
-(define (js-args ready policy parse engine argv)
+(define (js-args start policy parse engine argv)
   (if (packed?)
-    (js-packed ready policy parse engine argv)
+    (js-packed (ready-run start) policy parse engine argv)
     (in-file argv "FILE.js|FILE.ts [module]"
       (fn (file src more)
         (let* ((made
@@ -13,13 +13,17 @@
           (if (failed-tree? tree)
             (%cons (quote error)
               (%symcat "Uncaught SyntaxError: " (%symcat file (%symcat ": " (%sys-text (%cdr tree))))))
-            (js-started ready policy parse engine tree file goal)))))))
+            (js-started (ready-run start) policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
+(define (on-trial? tree) (-> (ParseOut) truth) (match tree ((ParseOk _ said _) (%lt 0 (%and said 2))) (else #f)))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
     ((ParseOk _ said _)
-     (begin (world-spec! (run-world ready) (if (%lt 0 (%and said 2)) (%cons 0 (quote ())) (quote ()))) tree))
+     (begin
+       (world-spec! (run-world ready)
+         (if (%lt 0 (%and said 2)) (Trial (%sys-clock) 0 (quote ()) defer-host-name?) (quote ())))
+       tree))
     (else tree)))
 (define (js-packed ready policy parse engine argv)
   (let* ((file (if (pair? argv) (%car argv) "-")) (src (if (%eq (%symbyte file 0) 45) (quote ()) (%sys-read file))))
@@ -34,6 +38,7 @@
              (goal (if module? (quote module) as))
              (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
         (cond
+          ((if (%null? policy) (on-trial? tree) #f) ASKS-NODE)
           ((not (failed-tree? tree)) (js-started ready policy parse engine (packed-tree ready tree) file goal))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else
@@ -72,7 +77,7 @@
       (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_CHANNEL_FD=" "NODE_V8_COVERAGE=")))))
 (define (node-program start parse engine)
   (let* ((whole (fn (src path goal) (parse src "unit" goal)))
-         (booted (node-booted start (fn () (engine (quote ()))) whole)))
+         (booted (ready-with! start (node-booted (ready-run start) (fn () (engine (quote ()))) whole))))
     (begin (heap-packed (fn () (node-asked booted parse engine (linked-program) (kept-names)))) (heap-held))))
 (define (node-asked booted parse engine p names)
   (cond
@@ -89,8 +94,14 @@
 (define (node-started booted parse engine policy)
   (node-main (engine-in booted (fn () (engine (heat-by policy "+")))) parse
     (if (%null? policy) policy (hot-heat policy))))
-(let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
+(let ((js-start (begin (heap-saved!) (Ready (js-ready js-parser-fn (quote ()))))) (js-engine wasm-engine-fn))
   (if (first-is? (%sys-args) "node")
     (node-program js-start js-parser-fn js-engine)
     (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args))))
-      (begin (heap-packed (fn () (run-main go (fn () (js-needs js-start))))) (heap-held)))))
+      (begin
+        (heap-packed
+          (fn ()
+            (begin
+              (ready-as! js-start js-parser-fn (cut-names))
+              (run-main go (fn () (js-needs (ready-run js-start)))))))
+        (heap-held)))))

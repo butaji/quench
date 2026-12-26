@@ -10,7 +10,7 @@
   (map (fn (f) (%symcat (JONES-DIR) (%slice f 0 (- (%byte-len f) 3))))
     (keep (fn (f) (if (ends? (quote .qc) f) (not (%eq? f (quote 00-empty.qc))) #f)) (folder-names (JONES-DIR)))))
 (define (with-empty names) (%cons (%symcat (JONES-DIR) "00-empty") names))
-(define (JONES-JOBS names ext) (map (fn (n) (list (qx) (quote show) (quote jones-checked) (%symcat n ext))) names))
+(define (jones-job file) (-> (sym) (seq sym)) (list (qx) (quote show) (quote jones-checked) file))
 (define (missing-cost) (-> () JonesCost) (JonesCost -1 -1 -1 -1))
 (data JonesReport (JonesReport (cost JonesCost report-cost) (unexplained int report-unexplained)))
 (define (cost-fields t) (-> (data) JonesCost)
@@ -26,8 +26,7 @@
     (if (if (exact-fields? forms 1) (if (exact-fields? row 2) (if (int? n) (not (< n 0)) #f) #f) #f)
       (let ((cost (cost-fields (kid row 0)))) (JonesReport cost (if (bad-cost? cost) -1 (int-in n))))
       (JonesReport (missing-cost) -1))))
-(define (checked-report file) (-> (sym) JonesReport)
-  (report-of (run-one (list (qx) (quote show) (quote jones-checked) file))))
+(define (checked-report file) (-> (sym) JonesReport) (report-of (run-one (jones-job file))))
 (define (reason-laws lang names ext reports) (-> (sym (seq sym) sym (seq JonesReport)) (seq Law))
   (map
     (fn (p)
@@ -167,9 +166,7 @@
   (let* ((names (jones-files verified))
          (ps (drop names 1))
          (m (len ps))
-         (_
-           (run-within (map (fn (l) (list (qx) (quote show) (quote compiler-image) (%symcat "x." l))) (quote (lua js)))
-             (HANG-MS)))
+         (_ (run-within (map (fn (l) (language-job (quote compiler-image) l)) (quote (lua js))) (HANG-MS)))
          (files (concat (map (fn (e) (map (fn (n) (%symcat n e)) ps)) (quote (".js" ".lua" ".qc")))))
          (empties (map (fn (e) (%symcat (text-or-empty (kid names 0)) e)) (quote (".js" ".lua"))))
          (rs
@@ -224,7 +221,9 @@
          (laws (app (reason-laws lang names ext reports) (raw-laws lang names ext costs))))
     (if (all? law-ok? laws) (app laws (run (VerifiedJones names costs))) laws)))
 (define (with-series lang names ext run) (-> (sym (seq sym) sym (-> (VerifiedJones) (seq Law))) (seq Law))
-  (verified-series lang names ext (map report-of (run-all (JONES-JOBS names ext))) run))
+  (let ((files (map (fn (name) (%symcat name ext)) names)))
+    (verified-series lang names ext
+      (concat-map (fn (pair) (map report-of (run-all (map jones-job pair)))) (in-groups files 2)) run)))
 (define (with-references run) (-> ((-> (VerifiedJones) (seq Law))) (seq Law))
   (with-series (quote jones-qc-) (with-empty (JONES)) ".qc" run))
 (define (language-costs refs lang ext) (-> (VerifiedJones sym sym) (seq Law))
@@ -234,7 +233,9 @@
 (define (jones-qc) (with-references (fn (refs) (quote ()))))
 (define (jones-lua) (with-references lua-costs))
 (define (jones-js) (with-references js-costs))
-(define (jones-laws) (with-references (fn (refs) (app (speed-for refs) (app (lua-costs refs) (js-costs refs))))))
+(define (proof-for refs) (-> (VerifiedJones) (seq Law)) (app (lua-costs refs) (js-costs refs)))
+(define (jones-proof) (-> () (seq Law)) (with-references proof-for))
+(define (jones-laws) (with-references (fn (refs) (app (speed-for refs) (proof-for refs)))))
 (define (series-laws) (-> () (seq Law))
   (let* ((names (with-empty (list1 (%symcat (JONES-DIR) "01-test"))))
          (good (JonesReport (JonesCost 0 0 3 1) 0))
@@ -301,7 +302,7 @@
   (app
     (list
       (refusal-law (quote jones-improper-binders) "non-symbol residual binder"
-        (run-one (list (qx) "show" "jones-checked" (written "jones-improper-binders" "(fn (x . y) x)"))))
+        (run-one (jones-job (written "jones-improper-binders" "(fn (x . y) x)"))))
       (call-answer-law (quote jones-reordered-arguments)
         (quote (fn (x y) (let ((f (fn (p q) (if (%lt q p) 1 0)))) (if (%lt x y) (f y x) 0)))) "(test again (%lt q p))")
       (call-answer-law (quote jones-missing-argument-fact)

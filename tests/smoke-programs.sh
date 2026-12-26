@@ -6,13 +6,14 @@ t() { ok timeout 60 target/quench-dev "$@"; }
 same() { n=$1; shift; target/quench-dev "$@" --experimental-transform-types "tests/$n.ts" | ok cmp - "tests/$n.expected" || { bad=1; types=1; }; }
 t tests/lua-hot-function.lua
 t tests/lua-hot-loop.lua
-t tests/lua-loop-recursion.lua
+t tests/lua-hot-loop-recursion.lua
 t tests/lua-array-holes.lua
 for m in "" --no-jit; do t $m tests/lua-shape-insert.lua; done
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
-for f in loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
+for m in "" --no-jit; do t $m tests/lua-gc-segments.lua; done
+for f in hot-loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
 t --no-jit tests/lua-$f.lua
 done
 t tests/lua-hot-address.lua

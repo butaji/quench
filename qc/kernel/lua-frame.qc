@@ -9,7 +9,6 @@
 (data (Routine bare) (RoutineOf (run (-> (Frame (seq Level) (or int (seq Value)) Value Value Value) Results Answer))))
 (data (DoneRun bare) (DoneRunOf (run (-> (Frame (seq Level) (or int (seq Value)) Value Value Value) Done Answer))))
 (data (Parsed bare) (ParsedOf (tree data)))
-(data (Asked bare) (AskedOf (run (-> (Heat Value Value Value) (seq _)))))
 (data (Around bare) (AroundOf (run (-> (Frame) (seq Level) Answer))))
 (data (Callers bare) (CallersAre (of (pair Level (seq Level)))))
 (data (Loop bare) (LoopOf (run (-> (Act Frame (or nil Heat)) Done Answer))))

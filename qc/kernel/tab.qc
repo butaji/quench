@@ -8,7 +8,12 @@
 (define (at-key x al) (let ((e (assoc-name x al))) (if e (%cdr e) (fail (list (quote missing) x)))))
 (define (tab-drop x b)
   (if (%null? b) (quote ()) (if (%eq? (%car (%car b)) x) (%cdr b) (%cons (%car b) (tab-drop x (%cdr b))))))
-(define (rows-with es x v) (%cons (%cons x v) (if (%eq? (assoc-name x es) 0) es (tab-drop x es))))
+(define (rows-with es x v)
+  (cond
+    ((%null? es) (%cons (%cons x v) es))
+    ((%eq? (%car (%car es)) x) (%cons (%cons x v) (%cdr es)))
+    ((%null? (%cdr es)) (%cons (%cons x v) es))
+    (else (%cons (%cons x v) (if (%eq? (assoc-name x (%cdr es)) 0) es (%cons (%car es) (tab-drop x (%cdr es))))))))
 (define (tab-with t x v) (rows-with (tab-bucket t x) x v))
 (define (tab-set t x v) (fills t) (let ((b (hash-slot t x))) (begin (%store t b (rows-with (rows-at t b) x v)) 0)))
 (define (tab-put! t x v) (fills t) (begin (tab-set t x v) v))

@@ -43,13 +43,13 @@
 (define (slow-file c) (match c ((SlowPass f) f) ((SlowFail f _) f)))
 (define (slow-verdict c r)
   (match c
-    ((SlowPass _) (if (ran? r) #t (shorten (err-of r))))
+    ((SlowPass _) (if (ran? r) #t (shorten (outcome r))))
     ((SlowFail _ rule)
      (if (if (ran? r) #f (has-text? (%symcat rule (quote " ")) (err-of r)))
        #t
-       (cat (list (quote "want ") rule (quote ", got ") (shorten (err-of r))))))))
+       (cat (list (quote "want ") rule (quote ", got ") (shorten (if (ran? r) (out-of r) (outcome r)))))))))
 (define (slow-job c) (list (qx) (quote show) (quote value) (%symcat (quote qc/kernel/slow-tests/) (slow-file c))))
 (define (slow-laws)
-  (let* ((cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
-    (app (list (kind-refused) (clash-refused))
+  (let* ((a (kind-refused)) (b (clash-refused)) (cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
+    (app (list a b)
       (map (fn (p) (Law (%symcat (quote slow-) (slow-file (%car p))) (slow-verdict (%car p) (%cdr p)))) (zip cs rs)))))

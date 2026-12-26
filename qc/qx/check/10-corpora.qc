@@ -57,7 +57,7 @@
       "_port = true; _soft = true;" (quote all.lua))
     (Corpus (quote wast) (quote tests/wast/) (quote wasm) (quote .wast) (WantRight) (quote (run plain)) (quote ())
       (quote ()) (quote ()))))
-(define (FILES g) (files-in (%sys-read (quote qc/files.qc)) g))
+(define FILES (files-in (manifest-rows "qc/files.qc")))
 (define (CORE) (app (FILES (quote rules)) (quote (qc/kernel/surface.qc qc/files.qc qc/fronts.qc))))
 (define (LUA)
   (app (CORE)

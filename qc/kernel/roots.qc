@@ -974,6 +974,7 @@
        0
        (begin (copied-on! j (%load p 1) (%load p 2)) (jn! j JN-AT (%load p 1)) (code-on! j (%load p 2)))))
     ((1) (if (%eq (jn j JN-LIVE) 0) 0 (begin (into! j (%load p 2)) (if (%eq (%load p 1) ALWAYS) (jn! j JN-LIVE 0) 0))))
+    ((3) 0)
     (else
       (let ((l (%load p 1)))
         (begin
@@ -1461,12 +1462,12 @@
                  0
                  (row-saved! dir r info
                    (list (list1 way) (map (fn (w) (list (keyed-name (%load r ROW-FORM) (%car w)) (%cdr w))) ways)
-                     (quote ()) (quote ()))
+                     (quote ()) (quote ()) (quote ()))
                    ""))))
         (Sound way ways found)))))
 (define (sound-again ns was) (-> (NamesMet Was) Sound)
   (match was
-    ((Was _ _ _ _ _ _ way ways _ _)
+    ((Was _ _ _ _ _ _ way ways _ _ _)
      (Sound (int-in-term (kid way 0)) (map (fn (w) (%cons (name-again ns (kid w 0)) (int-in-term (kid w 1)))) ways)
        (quote ())))))
 (define (ways-out f) (-> (Fn) (seq (pair sym int)))

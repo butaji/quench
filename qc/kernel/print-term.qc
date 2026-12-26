@@ -270,7 +270,9 @@
              (either cx (fn () (scoped cx (fn () (begin (true-facts! cx cv) (go a)))))
                (fn () (start! cx el (quote ()) 0) (scoped cx (fn () (go o))))))))
         ((Apply f es)
-         (match (join-at cx f) ((EnvJoin label fl) (jump-join! cx label fl es)) (else (give-word! cx e to k))))
+         (if (rare-mark? f)
+           (begin (emit! cx (quote (rare))) (go (nth-expr es 0)))
+           (match (join-at cx f) ((EnvJoin label fl) (jump-join! cx label fl es)) (else (give-word! cx e to k)))))
         (else (give-word! cx e to k))))))
 (define (give-word! cx e to k) (-> (PCx Expr sym int) int)
   (fills cx)
@@ -293,7 +295,7 @@
          (if (reads-cell? o)
            (let ((ws (map (fn (a) (arg-val cx a)) es))) (read-as cx kind (fn () (op cx o ws))))
            (value cx e)))
-        ((Apply f es) (read-as cx kind (fn () (call-printed cx f es))))
+        ((Apply f es) (if (rare-mark? f) (value cx e) (read-as cx kind (fn () (call-printed cx f es)))))
         (else (value cx e))))))
 ;; What is read out of an object, or given back by a call, is of the kind that the analysis knows for the name it gets.
 (define (reads-cell? o) (-> (sym) truth) (case o ((%load %at %slot %car %cdr %head %given) #t) (else #f)))
@@ -339,7 +341,8 @@
     ((Let bs body) (if (branching? e) (merged cx e (join-kind cx e)) (begin (lets cx bs body) (value cx body))))
     ((If _ _ _) (merged cx e (join-kind cx e)))
     ((Do _) (fail (quote not-after-rename)))
-    ((Apply f es) (call-printed cx f es))
+    ((Apply f es)
+     (if (rare-mark? f) (begin (emit! cx (quote (rare))) (value cx (nth-expr es 0))) (call-printed cx f es)))
     ((Op o es)
      (case o
        ((%gstore) (begin (global-store! cx (gstore-name (nth-expr es 0))) (k! (NIL-WORD))))
@@ -351,6 +354,8 @@
        (else (op cx o (map (fn (a) (arg-val cx a)) es)))))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
+;; A mark says that its way is rare: it costs nothing, and what it holds is the last thing done when the mark is.
+(define (rare-mark? f) (-> (Expr) truth) (match f ((Name x) (case x ((kind-other way-other) #t) (else #f))) (else #f)))
 ;; A function that is called by its name holds nothing: its caller gives it no closure, and a closure that nobody asks
 ;; for isn't made.
 (define (self-given cx f d) (-> (PCx Expr (or sym (lits 0))) (or sym int))
@@ -836,7 +841,7 @@
   (fills cx)
   (let ((hot (%load cx HOT)))
     (if
-      (if (%eq (num-at cx OPEN) 1)
+      (if (num-at cx OPEN)
         #t
         (if (%eq (num-at cx LOOPS) 1)
           #t
@@ -1038,7 +1043,13 @@
   (let ((b (%alloc LISTS-SIZE)))
     (let fill ((i 0)) (if (%lt i LISTS-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
 (define (count-room i n)
-  (cond ((%eq i RAWS) 64) ((%eq i WORD-FACTS) 1) ((%eq i PRINT-FIXED) 1) ((%eq i GBASE) (%shr n 4)) (else (%shr n 2))))
+  (cond
+    ((%eq i RAWS) 64)
+    ((%eq i WORD-FACTS) 1)
+    ((%eq i PRINT-FIXED) 1)
+    ((%eq i PRINT-WHOLE) 1)
+    ((%eq i GBASE) (%shr n 4))
+    (else (%shr n 2))))
 (define (counts-new n)
   (let ((b (%alloc COUNTS-SIZE)))
     (let fill ((i 0)) (if (%lt i COUNTS-SIZE) (begin (%store b i (tab-new (count-room i n))) (fill (%add i 1))) b))))

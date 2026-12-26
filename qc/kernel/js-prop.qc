@@ -20,7 +20,7 @@
 (define (arr-length-value o k d)
   (let ((n (to-uint32 (%load d 0))))
     (if (not (same-value-num n (to-number (%load d 0))))
-      (throw-range (quote invalid-length))
+      (throw-range E-INVALID-LENGTH)
       (arr-length-set o k (mkdesc n (%load d 1) (%load d 2) (%load d 3)) n))))
 (define (arr-length-set o k d n)
   (let ((cur (own-entry o k)))

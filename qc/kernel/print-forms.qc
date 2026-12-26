@@ -92,7 +92,7 @@
     ((param call call_indirect) (%eq (i-cc v) 1))
     (else #f)))
 (define (acts? v) (-> (Ins) truth)
-  (case (i-op v) ((store fill prefetch call call_indirect tail ret jump brif trap sdiv srem) #t) (else #f)))
+  (case (i-op v) ((store fill prefetch rare call call_indirect tail ret jump brif trap sdiv srem) #t) (else #f)))
 (define (call-form? v) (-> (Ins) truth) (case (i-op v) ((call call_indirect) #t) (else #f)))
 (define (loud-call? v) (-> (Ins) truth) (if (call-form? v) (not (%eq (%load v I-WAY) 1)) #f))
 (define (equal-test? v) (-> (Ins) truth) (if (op-is? v (quote icmp)) (either-equal? (i-cc v)) #f))
@@ -659,10 +659,23 @@
 (define (all-rare? bs) (-> ((seq Blk)) truth) (if (pair? bs) (all? (fn (b) (%load b B-COLD)) bs) #f))
 (define (rare-through! f) (-> (Fn) int)
   (changes f)
-  (let ((calls (rare-calls! f 1 (order-len f) 0)))
+  (let ((calls (rare-calls! f 1 (order-len f) (rare-marks! f 0 (order-len f) 0))))
     (if (%eq calls 0)
       0
       (%add calls (%add (rare-before! f (%sub (order-len f) 1) 0) (rare-after! f 1 (order-len f) 0))))))
+(define (rare-marks! f k n got) (-> (Fn int int int) int)
+  (changes f)
+  (if (%lt k n)
+    (rare-marks! f (%add k 1) n
+      (%add got
+        (let ((b (order-at f k)))
+          (if (any? rare-mark-here? (%load b B-BODY))
+            (begin
+              (%store b B-BODY (keep (fn (v) (not (rare-mark-here? v))) (%load b B-BODY)))
+              (if (%lt 0 k) (rare-block! b) 0))
+            0))))
+    got))
+(define (rare-mark-here? v) (-> (Ins) truth) (op-is? v (quote rare)))
 (define (rare-calls! f k n got) (-> (Fn int int int) int)
   (changes f)
   (if (%lt k n)

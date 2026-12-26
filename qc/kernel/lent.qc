@@ -11,8 +11,7 @@
   (if (fn-term? e)
     (let ((bs (lent-blocks s given f e))) (lent-rows s bs (caddr e) (if (pair? bs) (names-put m f bs) m)))
     (lent-rows s given e m)))
-(define (lent-blocks s given f e)
-  (if (tab-get (%load s SN-ESC) f) (quote ()) (lent-held s given (ls-at s f) (caddr e) (quote ()))))
+(define (lent-blocks s given f e) (if (ls-esc? s f) (quote ()) (lent-held s given (ls-at s f) (caddr e) (quote ()))))
 (define (lent-held s given home t acc)
   (cond
     ((not (pair? t)) acc)
