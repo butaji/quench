@@ -1,7 +1,7 @@
 (data Outs (Outs (seen Tree) (found (seq data))))
-(define (out-names t) (-> (data) Tree) (match (level-binders t (Binders (Bare) 0)) ((Binders names _) names)))
+(define (out-names t) (match (level-binders t (Binders (Bare) 0)) ((Binders names _) names)))
 (define (out-in? r x) (-> (Tree sym) truth) (not (arm? Absent (at-name r x))))
-(define (out-fns t found) (-> (data (seq data)) (seq data))
+(define (out-fns t found)
   (cond
     ((not (pair? t)) found)
     ((%eq? (%car t) (quote quote)) found)
@@ -9,7 +9,7 @@
      (out-fns (kid t 2)
        (fold (fn (b in) (out-fns (kid b 1) (if (ag-fn? b) (%cons b in) in))) found (all-kids (kid t 1)))))
     (else (fold out-fns found t))))
-(define (out-holds? t own all out) (-> (data Tree Tree Tree) truth)
+(define (out-holds? t own all out)
   (cond
     ((sym? t) (if (out-in? all t) (if (out-in? own t) #f (not (out-in? out t))) #f))
     ((not (pair? t)) #f)
@@ -19,7 +19,7 @@
   (let* ((out (fold (fn (p in) (put-name in (ag-bound (%car p)) (Unset))) (Bare) fs))
          (left (keep (fn (p) (not (out-holds? (kid (%car p) 1) (%cdr p) all out))) fs)))
     (if (%eq (len left) (len fs)) left (out-set left all))))
-(define (out-rest t out) (-> (data Tree) data)
+(define (out-rest t out)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
@@ -31,7 +31,7 @@
            (body (out-rest (kid t 2) out)))
        (if (%null? ps) body (list3 (quote let) ps body))))
     (else (map (fn (x) (out-rest x out)) t))))
-(define (out-found t out s) (-> (data Tree Outs) Outs)
+(define (out-found t out s)
   (cond
     ((sym? t)
      (match (at-name out t)
@@ -43,7 +43,7 @@
     ((not (pair? t)) s)
     ((%eq? (%car t) (quote quote)) s)
     (else (fold (fn (x in) (out-found x out in)) s t))))
-(define (outed t) (-> (data) data)
+(define (outed t)
   (let* ((fs (out-set (map (fn (b) (%cons b (out-names (kid b 1)))) (out-fns t (quote ()))) (out-names t)))
          (names (fold (fn (p in) (put-name in (ag-bound (%car p)) (Unset))) (Bare) fs))
          (out

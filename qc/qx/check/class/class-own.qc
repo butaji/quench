@@ -3,7 +3,7 @@
 (class date int)
 (define (mkobj proto cls data) (-> (int (class-name) int) (new JSObject))
   (let ((o (%alloc 4))) (begin (head! o proto cls) (%store o 3 data) o)))
-(define (head! o proto cls) (-> (_ int (class-name)) int)
+(define (head! o proto cls)
   (fills o)
   (begin (%store o 0 0) (%store o 1 proto) (%store o 2 cls) (%store o 3 (quote ())) 0))
 (define (pact-done! p) (-> (Pact) int) (changes p) (begin (put-field! Pact state p (quote done)) (pact-count p)))

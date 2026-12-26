@@ -109,7 +109,7 @@
      (let ((hit (tail-unit group (cadddr e)))) (if (pair? hit) hit (tail-unit group (caddr e)))))
     ((sym? (%car e)) (names-get group (%car e)))
     (else 0)))
-(define (body-aliases a b ps qs env) (-> (_ _ nameroom nameroom aliases) aliases)
+(define (body-aliases a b ps qs env)
   (cond
     ((int? env) 0)
     ((pair? a) (if (pair? b) (body-aliases (%cdr a) (%cdr b) ps qs (body-aliases (%car a) (%car b) ps qs env)) 0))
@@ -692,7 +692,7 @@
     (kinds-named (fold (fn (b k) (if (%eq (%and m (%car b)) 0) k (%or k (%cdr b)))) 0 CHECKED-BITS))))
 (define OP-KINDS (fold (fn (r t) (nm-put t (%car r) (made-kind r))) (quote ()) OPS))
 (define KIND-MASK-ALL (fold (fn (b m) (%or m (%car b))) 0 CHECKED-BITS))
-(define (kind-row? r) (-> (data) truth)
+(define (kind-row? r)
   (if (pair? r) (if (sym? (%car r)) (if (pair? (%cdr r)) (if (int? (cadr r)) (%null? (%cdr (%cdr r))) #f) #f) #f) #f))
 (define (runtime-kinds rows) (kinds-held (hm-new (if (%null? rows) 1 1024)) (map kinds-told rows)))
 (define (kinds-told r)

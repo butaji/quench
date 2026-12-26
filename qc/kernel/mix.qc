@@ -137,7 +137,7 @@
 (define (spec-reversed ann division)
   (lined (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (spec-rounds st finish ann division 1)))))
 (define (mix-extern term division) (spec-with unwatched (bta-extern term (heads division)) division))
-(define (given-tail row) (-> (data) (pair data (or nil (pair (lits syntax) nil))))
+(define (given-tail row)
   (cond
     ((not (pair? row)) (fail (quote missing-input-value)))
     ((%null? (%cdr row)) (list (%car row)))
@@ -159,7 +159,5 @@
                     (fail (quote duplicate-input))
                     (%cons (%cons k (given-tail (%cdr (%car d)))) (go (%cdr d) (nm-put seen k 1))))))))))
     (go rows (quote ()))))
-(define (call-givens d) (-> (data) (seq (pair sym (pair data (or nil (pair (lits syntax) nil))))))
-  (read-givens d (fn (k) (if (sym? k) k (fail (quote invalid-input-name))))))
-(define (spec-givens d) (-> (data) (seq (pair (or int sym) (pair data (or nil (pair (lits syntax) nil))))))
-  (read-givens d (fn (k) (if (if (sym? k) #t (int? k)) k (fail (quote invalid-input-name))))))
+(define (call-givens d) (read-givens d (fn (k) (if (sym? k) k (fail (quote invalid-input-name))))))
+(define (spec-givens d) (read-givens d (fn (k) (if (if (sym? k) #t (int? k)) k (fail (quote invalid-input-name))))))

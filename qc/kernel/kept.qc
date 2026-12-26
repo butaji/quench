@@ -24,7 +24,7 @@
               (%store k FK-COUNT (%add n 1))
               (key-in! k n)))
           (key-in! k at))))))
-(define (key-term! k all after x due) (-> (FormKey (Tab (or int sym) int) (-> (sym) int) data int) int)
+(define (key-term! k all after x due)
   (changes k)
   (cond
     ((pair? x)
@@ -48,7 +48,7 @@
 (define (names-in-order k) (-> (FormKey) NamesMet) (InNamesMet (block-from (rev (%load k FK-NAMES)))))
 (data (NamesMet bare) (InNamesMet (words (block (rest sym)))))
 (define (keyed-name k x) (-> (FormKey sym) data) (let ((n (hm-or (%load k FK-SEEN) x -1))) (if (%lt n 0) x n)))
-(define (name-again ns d) (-> (NamesMet data) sym)
+(define (name-again ns d)
   (if (sym? d)
     (name-in-term d)
     (let ((n (int-in-term d))) (if (%lt n (%len ns)) (%load ns n) (fail (quote no-such-name))))))

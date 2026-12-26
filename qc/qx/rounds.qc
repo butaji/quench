@@ -1,5 +1,5 @@
-(define (around-mixed name with inner) (-> (str data data) data) (list (mixed-recipe name with (quote ())) inner))
-(define (told-unit lower) (-> (data) data)
+(define (around-mixed name with inner) (list (mixed-recipe name with (quote ())) inner))
+(define (told-unit lower)
   (around-mixed "told-unit"
     (list (quote fn) (quote (lower))
       (quote (fn (program st at code ranks)
@@ -15,7 +15,7 @@
                       (%sys-show (lower program st at code (quote (0)))))))
                  (lower program st at code ranks)))))
     (mixed-printer lower)))
-(define (told-spec spec) (-> (data) data) (around-mixed "told-spec" (TELLING) spec))
+(define (told-spec spec) (around-mixed "told-spec" (TELLING) spec))
 (define (TELLING) (-> () data)
   (list (quote let)
     (list
@@ -75,8 +75,8 @@
     (if (any? (fn (u) (%eq? (told-key u) (told-key (%car us)))) (%cdr us))
       (last-told (%cdr us))
       (%cons (%car us) (last-told (%cdr us))))))
-(define (told-image unit world) (-> (data data) str) (image-in "round" (list (quote lowered) unit) world))
-(define (told-images links us) (-> (data (seq Told)) (seq str))
+(define (told-image unit world) (image-in "round" (list (quote lowered) unit) world))
+(define (told-images links us) (-> (Term (seq Told)) (seq str))
   (if (%null? us)
     (quote ())
     (match (%car us)
@@ -103,7 +103,7 @@
           ("join" "lost where two branches meet")
           ("given" "known to every caller")
           ("edge" "known before the loop, asked in each round"))))
-(define (lost-said from) (-> (data) str)
+(define (lost-said from)
   (let* ((r (asked-in (kid from 2))) (lost (kids-from r 1)))
     (cat
       (%cons
@@ -133,7 +133,7 @@
     (let ((said (placed-said source (%car parts)))) (if (%eq? said "") (first-place source (%cdr parts)) said))))
 (define (source-line s end) (-> (str int) int)
   (let loop ((i 0) (n 1)) (let ((e (%find s (nl) i))) (if (if (< e 0) #t (not (< e end))) n (loop (+ e 1) (+ n 1))))))
-(define (lines-in t got) (-> (data (seq int)) (seq int))
+(define (lines-in t got)
   (cond
     ((not (pair? t)) got)
     ((if (sym? (%car t)) (int? (%cdr t)) #f) (%cons (int-in (%cdr t)) got))

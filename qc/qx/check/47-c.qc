@@ -1,7 +1,7 @@
 (data Sample (Sample (lang sym) (seed int) (base sym)))
 (define (C-DIR) (-> () sym) (quote target/qx-c/))
 (define (C-DEPTH) 5)
-(define (spelling d i) (-> (data int) Rule)
+(define (spelling d i)
   (Rule (int-in (kid d 0)) (text-or-empty (kid d 1)) (map text-or-empty (kid d 2))
     (map (fn (x) (if (%eq? (%kind x) (quote int)) x (text-or-empty (kid x 1)))) (kid d (+ 3 i)))))
 (define (spelled-in lang i) (-> (sym int) Grammar)

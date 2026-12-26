@@ -67,7 +67,7 @@
      (app (form-breaches text want)
        (app (over "file-lines" 1 "" (- (len (lines-of want)) 1) (FILE-LINES)) (concat (map top-breaches tops)))))))
 (define (breach-row b) (-> (Breach) data) (match b ((Breach rule row name n) (list rule row name n))))
-(define (row-breach d) (-> (data) Breach) (Breach (text-in d 0) (int-in (kid d 1)) (text-in d 2) (int-in (kid d 3))))
+(define (row-breach d) (Breach (text-in d 0) (int-in (kid d 1)) (text-in d 2) (int-in (kid d 3))))
 (define (LINT-SOURCES) (in-roots (quote ("qc/qx/lint.qc" "qc/qx/lint-print.qc"))))
 (define (lint-path f) (-> (str) str) (if (starts? "/" f) f (in-root f)))
 (define (file-breaches f key) (-> (str int) (seq Breach))
