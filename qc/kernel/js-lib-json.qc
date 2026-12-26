@@ -40,6 +40,8 @@
       ((%eq? c 110) (jp-prim rec s q (jp-lit s q "null" NULL)))
       ((if (%eq? c 45) 1 (digit? c)) (jp-prim rec s q (jp-number s q)))
       (else (jp-token s q)))))
+(define (GIVEN-LITERAL rm text at) (-> (Realm sym int) JSValue)
+  (begin (quote apart) (match (jp-value rm text at #f) ((JGot v _ _) v))))
 (define (jp-prim rec s q g) (if rec (match g ((JGot v _ next) (JGot v (JSrc (tsub s q next)) next))) g))
 (define (jp-done o ks rec next) (-> (JSObject (seq (pair JSKey JSnap)) Truth int) JGot)
   (JGot o (if rec (JKids (json-kids-by-key ks)) (quote ())) next))
