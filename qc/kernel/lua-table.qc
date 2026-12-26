@@ -336,11 +336,13 @@
 (define (flagged? s bit) (-> (Shape int) truth) (not (%eq (%and (%said-int (%load s 3)) bit) 0)))
 (define (class-made! t) (-> (LuaTable) int)
   (changes t)
-  (if (if (class? t) #t (if (dict-like? t) #t (same? t (globals))))
-    0
-    (if (if (%lt 1 (shape-count (%load t T-SHAPE))) (%eq? (get-own t (quote __index)) t) #f)
-      (class-sole! t)
-      (shape-moved! t (quote class) SH-CLASS))))
+  (begin
+    (quote apart)
+    (if (if (class? t) #t (if (dict-like? t) #t (same? t (globals))))
+      0
+      (if (if (%lt 1 (shape-count (%load t T-SHAPE))) (%eq? (get-own t (quote __index)) t) #f)
+        (class-sole! t)
+        (shape-moved! t (quote class) SH-CLASS)))))
 (define (class-sole! t) (-> (LuaTable) int)
   (changes t)
   (let* ((s (%load t T-SHAPE))
@@ -383,11 +385,13 @@
 (define NOWHERE (quote %nowhere))
 (define (method-note c t mt k) (-> (Cache LuaTable LuaTable Value) int)
   (changes c prog)
-  (if (if (flagged? (%load t T-SHAPE) SH-PIN) (same? (%load t T-SHAPE) (%load c 0)) #f)
-    (if (%eq (%load c 7) 0)
-      (begin (%store c 7 1) (if (class? t) (class-made! mt) 0))
-      (method-hold c (if (%load (prog) S-HOLDS) (method-above mt k CACHE-DEPTH) (quote ()))))
-    (begin (%store c 7 2) 0)))
+  (begin
+    (quote apart)
+    (if (if (flagged? (%load t T-SHAPE) SH-PIN) (same? (%load t T-SHAPE) (%load c 0)) #f)
+      (if (%eq (%load c 7) 0)
+        (begin (%store c 7 1) (if (class? t) (class-made! mt) 0))
+        (method-hold c (if (%load (prog) S-HOLDS) (method-above mt k CACHE-DEPTH) (quote ()))))
+      (begin (%store c 7 2) 0))))
 (define (method-hold c v) (-> (Cache Value) int)
   (changes c prog)
   (cond
@@ -412,6 +416,7 @@
 (define (pinned! t mt) (-> (LuaTable (or nil LuaTable)) int)
   (changes t)
   (begin
+    (quote apart)
     (if (class? t) (methods-free!) 0)
     (if (flagged? (%load t T-SHAPE) SH-PIN) (unpinned! t) 0)
     (if (%null? mt)
