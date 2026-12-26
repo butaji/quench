@@ -34,9 +34,9 @@
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/activator.qc qc/kernel/fail.qc qc/kernel/words.qc)
- (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/names.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc
-   qc/kernel/slots.qc qc/kernel/unexit.qc qc/kernel/unexit-inner.qc qc/kernel/fixed.qc qc/kernel/handed.qc
-   qc/kernel/ahead.qc qc/kernel/one-pair.qc qc/kernel/lent.qc qc/kernel/unread.qc qc/kernel/stale.qc
+ (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/names.qc qc/kernel/ops.qc qc/kernel/held.qc
+   qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unexit.qc qc/kernel/unexit-inner.qc qc/kernel/fixed.qc
+   qc/kernel/handed.qc qc/kernel/ahead.qc qc/kernel/one-pair.qc qc/kernel/lent.qc qc/kernel/unread.qc qc/kernel/stale.qc
    qc/kernel/unasked.qc qc/kernel/steady.qc qc/kernel/quiet-rounds.qc qc/kernel/asked-once.qc qc/kernel/gates.qc
    qc/kernel/rare-ways.qc qc/kernel/wholes.qc qc/kernel/opened.qc qc/kernel/set-in.qc qc/kernel/tied.qc
    qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc qc/kernel/quoted.qc qc/kernel/told.qc

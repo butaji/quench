@@ -2,8 +2,10 @@
   (%car
     (spec-owned (cadddr ann) unwatched (ann-kinds ann)
       (fn (st)
-        (begin (rows-in! st (ann-rows ann)) (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (ann-rows ann) (finish-shaped st ds main))) ann
-          svals 0))))))
+        (begin
+          (rows-in! st (ann-rows ann))
+          (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (ann-rows ann) (finish-shaped st ds main))) ann
+            svals 0))))))
 (define (put-by st kinds rows t) (-> (sxb kindrows rowtrie rterm) (pair rterm rnames))
   (list
     (constant
