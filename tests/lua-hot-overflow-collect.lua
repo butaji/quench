@@ -1,7 +1,9 @@
 -- A collection at each of the last levels before a stack overflow: the collector must not overflow half way.
 local deep, last = 0, nil
 local function f(n) deep = n if last and n > last then collectgarbage() end return f(n + 1) + 1 end
-pcall(f, 0)
+-- Once f is compiled, more levels fit: how many is known when two runs in a row reach the same one.
+local before
+repeat before = deep pcall(f, 0) until deep == before
 last = deep - 60
 for i = 1, 3 do
   local ok, e = pcall(f, 0)

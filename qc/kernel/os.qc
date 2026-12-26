@@ -180,7 +180,7 @@
   (fn (r)
     (let ((n (%sub 0 r)))
       (os.symbytes
-        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os-int-text n) (quote (")")))))))))
+        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os.sys-text@int n) (quote (")")))))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-clock
   (fn ()
@@ -310,20 +310,16 @@
   (fn (no xs)
     (if (%lt no 0)
       (if (%eq no -2) (os-started (%car xs) (%car (%cdr xs))) (if (%eq no -1) (os-c-named (%car xs)) 0))
-      (let ((ys (os-ready xs))
-            (y2 (os-next ys))
-            (y3 (os-next y2))
-            (y4 (os-next y3))
-            (y5 (os-next y4))
-            (y6 (os-next y5)))
-        (if (%lt C-FROM no)
-          (os-c no ys)
-          (if (%null? y6)
-            (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))
-            (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 (os-arg y6))))
-                  (r (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5)))
-                  (z (%poke (gc-at S-SIXTH) (%block-at 0 0))))
-              r)))))))
+      (if (%lt C-FROM no) (os-c no (os-ready xs)) (os.sys-call@os no xs)))))
+(os.sys-call@os
+  (fn (no xs)
+    (let ((ys (os-ready xs)) (y2 (os-next ys)) (y3 (os-next y2)) (y4 (os-next y3)) (y5 (os-next y4)) (y6 (os-next y5)))
+      (if (%null? y6)
+        (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5))
+        (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 (os-arg y6))))
+              (r (%syscall no (os-arg ys) (os-arg y2) (os-arg y3) (os-arg y4) (os-arg y5)))
+              (z (%poke (gc-at S-SIXTH) (%block-at 0 0))))
+          r)))))
 (os-next (fn (xs) (if (%null? xs) xs (%cdr xs))))
 (os-arg (fn (xs) (if (%null? xs) 0 (os-raw (%car xs)))))
 (os-part? (fn (x) (if (%eq? (%kind x) (quote list)) (%eq? (%kind (%cdr x)) (quote int)) 0)))
@@ -778,7 +774,7 @@
   (fn (n e)
     (if (%eq (%rem n 10) 0)
       (os-sci (%div n 10) (%add e 1))
-      (let ((t (os-int-text n)) (l (%byte-len t)) (p (os-int-text (%add e (%sub l 1)))))
+      (let ((t (os.sys-text@int n)) (l (%byte-len t)) (p (os.sys-text@int (%add e (%sub l 1)))))
         (if (%eq l 1)
           (%symcat t (%symcat (quote "e") p))
           (os.symbytes
@@ -931,7 +927,7 @@
   (fn (x)
     (if (%eq? (%kind x) (quote sym))
       (os-real x)
-      (if (%eq? (%kind x) (quote int)) (os-int-text x) (os-said (os-say x 0 (%cons (quote ()) (quote ()))))))))
+      (if (%eq? (%kind x) (quote int)) (os.sys-text@int x) (os-said (os-say x 0 (%cons (quote ()) (quote ()))))))))
 (os.sys-show (fn (x) (os-said (os-say x 1 (%cons (quote ()) (quote ()))))))
 (os-said
   (fn (w)
@@ -940,7 +936,7 @@
         (quote ()) 0 (quote ())))))
 (os-and (fn (part w) (%cons (%cons part (%car w)) (%cdr w))))
 (os-turned (fn (xs got) (if (%null? xs) got (os-turned (%cdr xs) (%cons (%car xs) got)))))
-(os-int-text
+(os.sys-text@int
   (fn (n0)
     (let ((n (%or n0 0))
           (m (if (%lt n 0) n (%sub 0 n)))
@@ -962,7 +958,7 @@
   (fn (x read w)
     (let ((k (%kind x)))
       (if (%eq? k (quote int))
-        (os-and (os-int-text x) w)
+        (os-and (os.sys-text@int x) w)
         (if (%eq? k (quote sym))
           (%cons (os-say-text (os-real x) (if (%ptr? x) read 0) (%car w)) (%cdr w))
           (if (%eq? k (quote list))
@@ -972,7 +968,7 @@
               (if (%eq? k (quote ptr))
                 (if (%eq read 1)
                   (os-say-block x w)
-                  (os-and 62 (os-and (os-int-text (%len x)) (os-and (quote "#<block ") w))))
+                  (os-and 62 (os-and (os.sys-text@int (%len x)) (os-and (quote "#<block ") w))))
                 (os-and (if (%null? x) (quote "()") (if (%eq? k (quote fn)) (quote "#<fn>") (quote "#<object>")))
                   w)))))))))
 (os-say-list
@@ -1171,11 +1167,11 @@
         (if (%eq? (%kind p) (quote list))
           (let ((id (%cdr p)))
             (if (%eq (%car p) 1)
-              (os-labels (%cdr xs) again t n (%cons 35 (%cons (os-int-text (os-tree-at t id)) (%cons 35 got))))
+              (os-labels (%cdr xs) again t n (%cons 35 (%cons (os.sys-text@int (os-tree-at t id)) (%cons 35 got))))
               (if (%lt (os-tree-at again id) 0)
                 (os-labels (%cdr xs) again t n got)
                 (os-labels (%cdr xs) again (os-tree-with t id n) (%add n 1)
-                  (%cons 61 (%cons (os-int-text n) (%cons 35 got)))))))
+                  (%cons 61 (%cons (os.sys-text@int n) (%cons 35 got)))))))
           (os-labels (%cdr xs) again t n (%cons p got)))))))
 ;; A text as data: what is read is (FORM AT . LABELS), with the place after it and the labelled blocks so far. In code
 ;; (MODE 0) a string stands for (quote "s") and nil is a name; under a quote is data (1), under a quasiquote a template
@@ -1196,7 +1192,7 @@
     (os-die
       (os.symbytes
         (%cons (quote "qc read: line ")
-          (%cons (os-int-text (os-line s at 0 1)) (%cons (quote ": ") (%cons why (quote ())))))))))
+          (%cons (os.sys-text@int (os-line s at 0 1)) (%cons (quote ": ") (%cons why (quote ())))))))))
 (os-blank
   (fn (s at)
     (let ((c (%symbyte s at)))
@@ -1395,7 +1391,7 @@
                       (os.symbytes
                         (%cons (quote "cannot apply ")
                           (%cons (os-shortly w)
-                            (%cons (quote " to ") (%cons (os-int-text (%shr code 4)) (quote (" operands")))))))
+                            (%cons (quote " to ") (%cons (os.sys-text@int (%shr code 4)) (quote (" operands")))))))
                       (if (%eq c F-UNBOUND)
                         (os-got (quote "unbound ") w)
                         (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault"))))))))))))))
@@ -1406,7 +1402,7 @@
     (let ((k (%kind w)))
       (if (%eq? k (quote sym))
         (os-real w)
-        (if (%eq? k (quote int)) (os-int-text w) (if (%null? w) (quote "()") (os-real k)))))))
+        (if (%eq? k (quote int)) (os.sys-text@int w) (if (%null? w) (quote "()") (os-real k)))))))
 (os-text-in
   (fn (s) (if (%eq? (%kind s) (quote sym)) (os-real s) (os-die (os-got (quote "expected a symbol, got ") s)))))
 (os-within (fn (i n) (if (%lt i 0) 0 (if (%lt n i) n i))))
@@ -1848,7 +1844,12 @@
 ;; The program's own text, whose place stands before a copy of it that the program shares.
 (os-own-text
   (fn (t)
-    (let ((at (%addr t)) (from (if (%lt (gc-st S-HEAP-HI) at) (%word (%sub at 8)) 0)))
+    (let ((at (%addr t))
+          (own
+            (if (if (%le (%state) at) (%lt at (%add (%state) STATIC-RESERVE)) 0)
+              1
+              (if (%le (gc-st S-HEAP-LO) at) (%lt at (gc-st S-HEAP-HI)) 0)))
+          (from (if own 0 (%word (%sub at 8)))))
       (if (%eq from 0) t (%block-at K-STR from)))))
 (os-text-down
   (fn (x)
