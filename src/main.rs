@@ -10,7 +10,7 @@ mod walk;
 use kernel::{outcome, read, run_source, source, write};
 use std::{os::unix::process::CommandExt, path::Path, process::Command};
 
-const BIG_STACK: usize = 256 << 20;
+fn seed_thread() -> std::thread::Builder { std::thread::Builder::new().stack_size(256 << 20) }
 
 const SURFACE: &str = "qc/kernel/surface.qc";
 
@@ -37,7 +37,7 @@ fn started() -> Result<(), String> {
     if older() {
         if rows != [ops::ROWS, mem::LAYOUT].concat() { return Err("qc/kernel/ops.qc or layout.qc changed: run cargo build --release first".into()) }
         let (exe, root, by) = (exe.to_string_lossy().into_owned(), root.clone(), by.clone());
-        let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || seeded(&exe, &root, &by)).map_err(|e| e.to_string())?;
+        let run = seed_thread().spawn(move || seeded(&exe, &root, &by)).map_err(|e| e.to_string())?;
         run.join().unwrap_or_else(|_| Err("the seed panicked".into()))?
     }
     if let Some(t) = read_head(&starter).and_then(|h| bin_target(&h)) && t != host {
@@ -69,8 +69,18 @@ fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
     }
     step("inputs")?;
     let lowerer = std::fs::read_to_string(at("by.qc")).map_err(|e| e.to_string())?;
-    walk(&lowerer, vec!["by".into(), at("by.in"), at("by.img")])?;
-    walk(&lowerer, vec!["by".into(), at("start.in"), at("start.img")])?;
+    // Each walk has its own heap and thread-local arguments. Only the source is shared.
+    let image = |name: &str| walk(&lowerer, vec!["by".into(), at(&format!("{name}.in")), at(&format!("{name}.img"))]);
+    std::thread::scope(|scope| {
+        // Keep one heap at a time when the address-space limit constrains the seed.
+        let starter = || image("start");
+        let start = (mem::room() == mem::HEAP_RESERVE).then(|| seed_thread().spawn_scoped(scope, starter).ok()).flatten();
+        let printer = image("by");
+        match start {
+            Some(job) => { job.join().map_err(|_| "the starter walk panicked")??; printer }
+            None => { printer?; starter() }
+        }
+    })?;
     step("tools")?;
     std::fs::write(at("rows.qc"), [ops::ROWS, mem::LAYOUT].concat()).map_err(|e| e.to_string())?;
     let _ = std::fs::rename(by, by.with_file_name(format!("qx-by.old.{}", std::process::id())));
