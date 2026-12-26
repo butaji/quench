@@ -112,15 +112,17 @@
 (define (expander-key) (mixed 7 EXPANDER-HASH))
 (define (memo dir file make) (memo-as (step-name file) dir file make))
 (define (memo-as label dir file make)
+  (on-miss label dir file (fn (tmp path) (begin (make tmp path) (publish! tmp path)))))
+(define (on-miss label dir file make)
   (let ((path (cat (list dir "/" file))))
     (if (< 0 (changed-at path))
       path
       (begin (make-dir dir) (in-turn path (fn () (if (< 0 (changed-at path)) 0 (made-as label path make)))) path))))
 (define (made-as label path make)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
-    (begin
-      (timed-step label (fn () (make tmp path)))
-      (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))))
+    (timed-step label (fn () (make tmp path)))))
+(define (publish! tmp path) (-> (str str) int)
+  (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))
 (define (in-turn path make) (let ((turn (turn! path 2))) (begin (make) (end-turn! turn))))
 (define (turn! path how) (-> (str int) int) (lock-file (%symcat path ".turn") how))
 (define (end-turn! turn) (if (%lt 0 turn) (os-call OS-CLOSE (list turn)) 0))
@@ -272,7 +274,7 @@
     (begin
       (make-dir (dir-of path))
       (if (%eq? (write! tmp) 0) 0 (begin (remove-file tmp) (fail (%symcat "cannot write " path))))
-      (if (if (rename-file tmp path) 1 (< 0 (changed-at path))) 0 (fail (%symcat "cannot write " path))))))
+      (publish! tmp path))))
 (define (data-in data) (fn (in) (wrote? in (cat (spliced (%sys-show data) 0 (quote ()))))))
 (define (spliced t i acc) (-> (str int (seq str)) (seq str))
   (let ((x (%find t "(%qx-text " i)))
@@ -743,9 +745,9 @@
 (define (image-in name recipe world) (image-in-on (by!) #f name recipe world))
 (define (host-image-in name recipe world) (image-in-on (by-host!) #t name recipe world))
 (define (image-in-on by host? name recipe world)
-  (image-at by host? name (image-file-for host? name (if (%null? world) recipe (list recipe world))) recipe world))
-(define (image-at by host? name file recipe world)
-  (memo (IMAGES) file
+  (image-at by host? (image-file-for host? name (if (%null? world) recipe (list recipe world))) recipe world))
+(define (image-at by host? file recipe world)
+  (on-miss (step-name file) (IMAGES) file
     (fn (tmp path)
       (let* ((ships (head-is? recipe (quote %qx-shipped)))
              (under (if ships (term-at recipe 1) (quote ())))
@@ -761,13 +763,12 @@
         (begin
           (if (if (%null? same) #f (copied? (cat (list (IMAGES) "/" same)) tmp ends))
             0
-            (begin
-              (printed-image-on! host? by tmp term world)
-              (if ships (keep-text! (%symcat tmp MIX-MARK) "") 0)
-              (keep-put! "image" key file)))
+            (begin (printed-image-on! host? by tmp term world) (if ships (keep-text! (%symcat tmp MIX-MARK) "") 0)))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
-            (drop ends 1)))))))
+            (drop ends 1))
+          (publish! tmp path)
+          (keep-put! "image" key file))))))
 (define (copied? from to ends) (-> (str str (seq str)) bool)
   (all?
     (fn (end)
@@ -872,10 +873,17 @@
 (define (own-archives-from rows) (-> ((seq (pair str (seq str)))) (seq (pair str (seq str))))
   (map (fn (r) (list (%car r) (archive-in! (%car r) (%cdr r)))) rows))
 (define (steps-ahead aot? runs langs) (-> (truth (seq sym) (seq sym)) (pair (seq Job) (seq (seq Job))))
-  (let ((all-of (fn (step ls) (map (fn (l) (shown-ahead step l)) ls))) (made (if aot? (quote (js lua)) (quote ()))))
-    (%cons (app (all-of "begun-compiler" made) (concat-map mix-ahead runs))
+  (let* ((all-of (fn (step ls) (map (fn (l) (shown-ahead step l)) ls)))
+         (made (if aot? (quote (js lua)) (quote ())))
+         (own (keep units? runs))
+         (shared (if (pair? own) (quote (qc)) (quote ()))))
+    (%cons
+      (concat
+        (list (all-of "begun-compiler" made) (concat-map mix-ahead runs) (all-of "unit-specializer" shared)
+          (all-of "unit-printer" shared)))
       (list (app (all-of "typed-compiler" made) (concat-map lower-ahead runs))
-        (app (all-of "made-compiler" made) (all-of "images" langs)) (all-of "compiler-image" made)))))
+        (app (all-of "made-compiler" made) (all-of "units" own))
+        (app (all-of "compiler-image" made) (all-of "images" langs))))))
 (data BuildPart (BuildPart (extensions sym) (name sym build-name) (source LinkSource)))
 (define (pack-part part)
   (match part ((BuildPart extensions lang source) (%cons extensions (program-pair lang source)))))
@@ -914,7 +922,7 @@
       (judged-all!
         (app (if aot? (list "aot" "mix") (list "mix"))
           (app (map (fn (l) (%symcat "x." (%sys-text l))) runs) (TOOL-PROGRAMS)))
-        (app (%car steps) (app (archives-ahead arcs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs)))))
+        (app (%car steps) (archives-ahead arcs)))
       (each jobs-run! (%cdr steps))
       (let* ((tmp (cat (list o "." (itos t0) "." (process-number))))
              (rows
@@ -1200,6 +1208,8 @@
          (image-apply "main-mixer" (program-of "agree")
            (list (if (pair? words) (text-in words 0) "mix") (bared (realize (main-recipe lang))) (called-names lang)))))
       ((main-term) (show-data (bared (realize (main-recipe lang)))))
+      ((unit-specializer) (say (list (text-in (unit-specializer) 1))))
+      ((unit-printer) (say (list (text-in (mixed-printer (UNIT-PRINTER)) 1))))
       ((units) (say (list (images-again step lang (fn () (list1 (unit-compiler-image lang)))))))
       ((at-once)
        (say

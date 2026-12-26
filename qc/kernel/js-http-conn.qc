@@ -191,10 +191,9 @@
               (begin (put-field! Conn told c #t) (conn-puts c "HTTP/1.1 100 Continue\r\n\r\n"))
               0)
             0))
-         ((Refuse status)
-          (conn-refused w c (http-head status (reason-of status) (list1 (Field "connection" "Connection" "close")))))
+         ((Refuse status) (conn-refused w c status))
          ((Hostless)
-          (conn-refused w c
+          (conn-ends w c
             (%symcat
               (http-head 400 (reason-of 400)
                 (list (Field "connection" "Connection" "close") (Field "date" "Date" (server-date sv))
@@ -202,14 +201,16 @@
               LAST-CHUNK)))
          ((Whole ask used)
           (match ask
-            ((Ask _ _ _ _ _ stays)
+            ((Ask _ _ _ _ _ _ stays)
              (begin
                (conn-holds! c (if (%lt used have) (list1 (tsub b used have)) (quote ())) (%sub have used) 1)
                (put-field! Conn told c #f)
                (put-field! Conn stays c stays)
                (wait-want! t 0 NEVER)
                (match sv ((Server _ _ _ serve _ _ _) (serve c ask))))))))))))
-(define (conn-refused w c s) (-> (World Conn sym) int)
+(define (conn-refused w c status) (-> (World Conn int) int)
+  (conn-ends w c (http-head status (reason-of status) (list1 (Field "connection" "Connection" "close")))))
+(define (conn-ends w c s) (-> (World Conn sym) int)
   (changes c)
   (begin (put-field! Conn stays c #f) (conn-holds! c (quote ()) 0 1) (conn-send w c s) 0))
 (define (conn-puts c s) (-> (Conn sym) int)

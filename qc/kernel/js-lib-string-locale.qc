@@ -31,8 +31,7 @@
     ((After_I) (sl-next-is? before sl-is-cap-i?))
     ((Not_Before_Dot) (not (sl-next-is? rest sl-is-dot-above?)))
     ((More_Above) (sl-next-is? rest sl-is-above-230?))
-    ((After_Soft_Dotted)
-     (sl-next-is? before (fn (c) (if (%eq? 1 (uni-in? (uni-set-block (quote bin) "Soft_Dotted") c)) #t #f))))
+    ((After_Soft_Dotted) (sl-next-is? before (fn (c) (if (%eq? 1 (uni-in? (uni-own "Soft_Dotted") c)) #t #f))))
     (else #t)))
 (define (sl-next-is? cps test) (-> ((seq int) (-> (int) bool)) bool)
   (cond

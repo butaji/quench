@@ -18,10 +18,8 @@
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
-    ((ParseOk body callers types)
-     (begin
-       (world-spec! (run-world ready) (if (%lt 0 (%and callers 2)) (%cons 0 (quote ())) (quote ())))
-       (ParseOk body (%and callers 1) types)))
+    ((ParseOk _ said _)
+     (begin (world-spec! (run-world ready) (if (%lt 0 (%and said 2)) (%cons 0 (quote ())) (quote ()))) tree))
     (else tree)))
 (define (js-packed ready policy parse engine argv)
   (let* ((file (if (pair? argv) (%car argv) "-")) (src (if (%eq (%symbyte file 0) 45) (quote ()) (%sys-read file))))
@@ -85,8 +83,12 @@
        (begin (heap-packed (heap-held)) (heap-held))))
     (else
       (let ((q (cut-asked)))
-        (if (%null? q) (ran (asked (fn (policy args) (node-started booted parse engine)))) (cut-ready q no-needs))))))
-(define (node-started booted parse engine) (node-main (engine-in booted (fn () (engine (quote ())))) parse (quote ())))
+        (if (%null? q)
+          (ran (asked (fn (policy args) (node-started booted parse engine policy))))
+          (cut-ready q no-needs))))))
+(define (node-started booted parse engine policy)
+  (node-main (engine-in booted (fn () (engine (heat-by policy "+")))) parse
+    (if (%null? policy) policy (hot-heat policy))))
 (let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
   (if (first-is? (%sys-args) "node")
     (node-program js-start js-parser-fn js-engine)
