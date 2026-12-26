@@ -79,7 +79,8 @@
   (let* ((d (desk-in heat)) (was (%load d 0)))
     (if (if (pair? was) (%eq? (%car was) key) #f)
       (%cdr was)
-      (let ((tree (read))) (begin (%store d 0 (%cons key tree)) (%store d 3 (state-of S-KEPT)) tree)))))
+      (let ((tree (read)))
+        (begin (if (pair? (%load d 1)) (begin (%store d 0 (%cons key tree)) (%store d 3 (state-of S-KEPT))) 0) tree)))))
 (define (warm-new cold unit heat)
   (let ((w (%alloc 6)))
     (begin
@@ -104,13 +105,14 @@
         (if (waits? heat)
           #f
           (if (%null? (%load d 2)) (%lt HIRE-FROM (%sub (state-of S-FRONTIER) (state-of S-HEAP-LO))) #f))
-        (at-desk heat (fn () (hired heat d)))
+        (at-desk heat (fn () (hired heat d 1)))
         0)
       (let ((l (late-of heat))) (if (%null? l) 0 (woken-late heat d l))))))
 (define HIRE-FROM 16777216)
-(define (hired heat d) (-> (Heat Desk) int)
+(define (hired heat d want) (-> (Heat Desk int) int)
   (changes heat d)
-  (if (%null? (%load d 2)) (begin (%store d 2 (workers-new heat (COPIES))) 0) 0))
+  (let* ((ws (%load d 2)) (add (min-int want (%sub (COPIES) (len ws)))))
+    (if (%lt 0 add) (begin (%store d 2 (app ws (workers-new heat add))) 0) 0)))
 (define (woken-late heat d l) (-> (Heat Desk Late) int)
   (changes heat d l)
   (if
@@ -182,11 +184,16 @@
   (let* ((d (desk-in heat)) (left (%load d 1)))
     (cond
       ((%null? left) (late-begun heat d))
-      ((waits? heat) (each-run heat (jobs-from d (len left))))
+      ((waits? heat) (begin (each-run heat (jobs-from d (len left))) (%store d 0 (quote ())) 0))
       (else
         (begin
-          (hired heat d)
-          (if (%null? (%load d 2)) (each-run heat (jobs-from d (len left))) (handed heat d (idle (%load d 2)))))))))
+          (let ((ws (%load d 2)))
+            (if (%null? ws)
+              (hired heat d (max-int 1 (%div (len left) TOGETHER)))
+              (if (if (%null? (idle ws)) (%le TOGETHER (len left)) #f) (hired heat d 1) 0)))
+          (if (%null? (%load d 2)) (each-run heat (jobs-from d (len left))) (handed heat d (idle (%load d 2))))
+          (%store d 0 (quote ()))
+          0)))))
 (define (late-begun heat d) (-> (Heat Desk) int)
   (changes heat d)
   (let ((l (late-of heat)))

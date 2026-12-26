@@ -199,6 +199,12 @@
     (rw-inside x e w)))
 (define (rw-mixed? e) (if (if-term? e) (if (rw-ends? (caddr e)) #f (rw-rare-tail? (cadddr e))) #f))
 (define (rw-rare-tail? t)
+  (let ((l (lone-let t)))
+    (cond
+      ((if-term? t) (if (rw-rare-tail? (caddr t)) (rw-rare-tail? (cadddr t)) #f))
+      ((pair? l) (if (rw-rare-tail? (kp-value l)) #t (rw-rare-tail? (kp-body l))))
+      (else (rw-rare-name? t)))))
+(define (rw-rare-name? t)
   (if (says-name? (quote arith-rare) t)
     #t
     (if (says-name? (quote float-slow) t)
