@@ -165,7 +165,12 @@
 (define (cut-exe) (-> () str) (started-exe #f "cut" (in-roots (FILES (quote cut)))))
 (define (started-exe host? name files) (-> (truth str (seq str)) str)
   (let* ((t (if host? (host-target) (elf-target)))
-         (img (mixed-image-on host? (if host? (cat (list name "-host")) name) (ex files (quote ())) (quote start))))
+         (as (if host? (cat (list name "-host")) name))
+         (img
+           (image-in-on (if host? (by-host!) (by!)) host? as
+             (shipped-under (text-leaf (own-prelude-that 0 t))
+               (from-mix as (mixed-recipe as (ex files (quote ())) (quote ()))))
+             (quote start))))
     (memo-as name (IMAGES) (cat (list name "." (itos (mixed (%hash (read-text img)) (%hash (%sys-show t)))) ".exe"))
       (fn (tmp path)
         (begin
