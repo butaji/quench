@@ -179,7 +179,21 @@
         ((names-a-runtime? (quote (json js2 (x-js y))) "js") "unrelated name rejected")
         ((%null? bad) #t)
         (else (cat bad))))))
-(define (checked-state file) (-> (sym) StepStatus) (evidence-state (checked-report file)))
+(define (checked-state file) (-> (sym) StepStatus)
+  (let ((r (run-one (list (qx) (quote show) (quote jones-detail) file))))
+    (detail-state (if (ran? r) (read-data (paren (list (out-of r)))) (quote ())))))
+(define (detail-state forms) (-> (data) StepStatus)
+  (let* ((row (kid forms 0)) (places (kid row 1)) (report (report-in (list (kid row 0)))))
+    (match (report-cost report)
+      ((JonesCost _ n _ _)
+       (cond
+         ((not
+            (and (exact-fields? forms 1) (exact-fields? row 2) (not (< n 0)) (exact-fields? places n)
+              (all? sym? (all-kids places))))
+          (OpenStep "missing or invalid Jones detail"))
+         ((= n 0) (evidence-state report))
+         (else
+           (OpenStep (cat (list (step-text (evidence-state report)) ", first: " (text-or-empty (kid places 0)))))))))))
 (define (evidence-state report) (-> (JonesReport) StepStatus)
   (match report
     ((JonesReport cost n)
@@ -393,6 +407,16 @@
                 "((x) ((0 0 1 0) 0)) extra"))))
         #t
         "linked evidence accepted a different, incomplete or unverified target"))))
+(define (detail-law) (-> () Law)
+  (Law (quote projection-detail)
+    (if
+      (and (verified-step? (detail-state (quote ((((0 0 7 2) 0) ())))))
+        (not (verified-step? (detail-state (quote ((((0 0 7 2) 0) (extra)))))))
+        (not (verified-step? (detail-state (quote ((((0 0 7 2) 0) ()) extra)))))
+        (%eq? (step-text (detail-state (quote ((((0 1 7 2) 3) (fault))))))
+          "residual syntax 0 untyped 1, 3 operations without evidence, first: fault"))
+      #t
+      "lost a type fault or accepted mismatched evidence")))
 (define (chain-laws) (-> () (seq Law))
   (let* ((yes (VerifiedStep))
          (open (OpenStep "missing evidence"))
@@ -403,7 +427,7 @@
          (compiler "(residual (quote (residual 42 ())) ())")
          (code (verified-output compiler yes))
          (target "(residual 42 ())"))
-    (list (linked-evidence-law)
+    (list (linked-evidence-law) (detail-law)
       (Law (quote projection-whole-report)
         (if
           (all?
