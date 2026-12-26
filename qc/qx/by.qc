@@ -58,7 +58,7 @@
 (define (executable! path text) (-> (str str) int) (begin (%sys-write path text) (may-run path) 0))
 (define (LOWERER-FILES) (-> () (seq str)) (in-roots (FILES (quote printer))))
 (define (layout-forms-for t) (-> (TargetTuple) (seq data))
-  (if (if (driven?) (same-target? t (elf-target)) #f)
+  (if (if DRIVEN (same-target? t (elf-target)) #f)
     (layout-forms)
     (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
 (define (layout-forms-from raw t) (-> (str TargetTuple) (seq data))

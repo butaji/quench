@@ -1756,11 +1756,7 @@
             (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
               (if (%eq m 0)
                 (seg-again s)
-                (let ((sp (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16))
-                      (frame (%add (seg-of m (%shl TRY-SP 3)) 56)))
-                  (if (%eq TARGET-ARCH ARCH-ARM64)
-                    (let ((w (%poke (gc-at S-RESULT) seg-hooked)) (to (%poke (gc-at S-SPARE) (%block-at 0 sp)))) frame)
-                    (%seg-start (gc-at S-SPARE) sp seg-hooked frame))))))
+                (seg-goes-on (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16) (%add (seg-of m (%shl TRY-SP 3)) 56)))))
           (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one
 ;; takes the error, and so is one whose own start overflowed.
@@ -1779,10 +1775,15 @@
 (seg-again
   (fn (s)
     (let ((stack (%add (seg-stack s) SEG-PAGE))
-          (a (%madvise stack (%sub (%add s 16) (%add stack SEG-PAGE)) ADVISE-GIVE))
-          (w (%poke (gc-at S-RESULT) seg-hooked))
-          (sp (%poke (gc-at S-SPARE) (%block-at 0 (seg-limit s)))))
-      0)))
+          (a (%madvise stack (%sub (%add s 16) (%add stack SEG-PAGE)) ADVISE-GIVE)))
+      (seg-goes-on (seg-limit s) 0))))
+;; The signal's way back goes to the handler and not to the call that overflowed: on ARM by the two words that its
+;; signal code reads, on x86-64 by leaving the signal's own stack.
+(seg-goes-on
+  (fn (sp frame)
+    (if (%eq TARGET-ARCH ARCH-ARM64)
+      (let ((w (%poke (gc-at S-RESULT) seg-hooked)) (to (%poke (gc-at S-SPARE) (%block-at 0 sp)))) frame)
+      (%seg-start (gc-at S-SPARE) sp seg-hooked frame))))
 (seg-hooked (fn (u) (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (seg-leave (gc-st S-SEG) r))))
 ;; Printed code comes into the running process as (DATA CODES CODE ...): its table of literals, the entries of it that
 ;; hold a function's place, and the code, made for the next address for a table and the next one for code.
