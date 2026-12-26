@@ -584,7 +584,6 @@
  (takes block-of sxb int)
  (takes int-val val)
  (takes static-named sxb data)
- (takes known-part? sym val)
  (takes known-slot? sym val val)
  (takes sop-sel-static sxb sym val)
  (takes sel-static sxb truth sym data vname)
