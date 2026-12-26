@@ -1,5 +1,3 @@
-(define (churn n) (if (%eq n 0) 0 (begin (%alloc 4097) (churn (%sub n 1)))))
-(define (wref w i) (%peek (%add (%addr w) (%shl (%add i 1) 3))))
 (define (fill mode k1 v1 k2 v2)
   (let ((w (%alloc 5)))
     (begin (%store w 0 mode) (%store w 1 k1) (%store w 2 v1) (%store w 3 k2) (%store w 4 v2) (heap-weak! w) w)))

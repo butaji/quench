@@ -1,5 +1,5 @@
 (define (ee-super? x) (match x ((Super) 1) (else 0)))
-(define (ee-has-priv? s pss) (if (%null? pss) 0 (if (mem? s (%car pss)) 1 (ee-has-priv? s (%cdr pss)))))
+(define (ee-has-priv? s pss) (if (any? (fn (ps) (mem? s ps)) pss) 1 0))
 (define (ee-priv s cx) (if (ee-has-priv? (word-text s) (ee-privs cx)) 0 (js-error "Private field must be declared in an enclosing class")))
 (define (ee-both a b cx) (begin (ee-expr a cx) (ee-expr b cx)))
 (define (ee-expr-node x cx)
@@ -116,11 +116,7 @@
 (define (ee-assign? e) (match e ((Assign _ _ _ _) 1) (else 0)))
 (define (ee-fn-enter cx strict arrow sp sc gen async)
   (Early strict (if arrow (ee-in-fn cx) 1) sp sc (if arrow (ee-in-field cx) 0) (ee-privs cx) (quote ()) 0 0 1 gen async (ee-in-module cx) (quote ())))
-(define (ee-use-strict? xs)
-  (if (%null? xs) 0
-      (match (%car xs)
-        ((ExprStmt e _) (ee-directive e (%cdr xs)))
-        (else 0))))
+(define (ee-use-strict? xs) (opens-with? ee-directive xs))
 (define (ee-directive e rest) (-> (Expr (seq Stmt)) int)
   (match e
     ((Str w p) (if (%eq p 0) (if (use-strict? (word-text w)) 1 (ee-use-strict? rest)) 0))

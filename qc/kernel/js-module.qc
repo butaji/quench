@@ -91,7 +91,7 @@
 
 (define (link-pairs raw imports) (-> ((seq Row) (seq (pair sym Imp))) (seq (pair sym sym))) (app (pick ind-link raw) (pick imp-link imports)))
 
-(define (res-ambig? r) (-> (Res) Truth) (match r ((Clash _ _ _) #t) (else #f)))
+(define (res-ambig? r) (-> (Res) Truth) (arm? Clash r))
 (define (res-bad? r) (-> ((or Res nil)) Truth) (if (%null? r) #t (res-ambig? r)))
 (define (link-one rec p) (-> (ModRec (pair sym sym)) int)
   (let ((r (resolve-export (mod-dep rec (%car p)) (%cdr p) (quote ()))))

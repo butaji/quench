@@ -1,7 +1,6 @@
 (data DtfOpts (DtfOpts (weekday (or sym nil) dtf-o-weekday) (era (or sym nil) dtf-o-era) (year (or sym nil) dtf-o-year) (month (or sym nil) dtf-o-month) (day (or sym nil) dtf-o-day) (dayPeriod (or sym nil) dtf-o-dayPeriod) (hour (or sym nil) dtf-o-hour) (minute (or sym nil) dtf-o-minute) (second (or sym nil) dtf-o-second) (fractionalSecondDigits (or int nil) dtf-o-fractionalSecondDigits) (timeZoneName (or sym nil) dtf-o-timeZoneName) (dateStyle (or sym nil) dtf-o-dateStyle) (timeStyle (or sym nil) dtf-o-timeStyle)))
 (data (DtfSlots state) (DtfSlots (locale sym dtf-s-locale) (calendar sym dtf-s-calendar) (numberingSystem sym dtf-s-numberingSystem) (timeZone sym dtf-s-timeZone) (hourCycle sym dtf-s-hourCycle) (weekday (or sym nil) dtf-s-weekday) (era (or sym nil) dtf-s-era) (year (or sym nil) dtf-s-year) (month (or sym nil) dtf-s-month) (day (or sym nil) dtf-s-day) (dayPeriod (or sym nil) dtf-s-dayPeriod) (hour (or sym nil) dtf-s-hour) (minute (or sym nil) dtf-s-minute) (second (or sym nil) dtf-s-second) (fractionalSecondDigits (or int nil) dtf-s-fractionalSecondDigits) (timeZoneName (or sym nil) dtf-s-timeZoneName) (dateStyle (or sym nil) dtf-s-dateStyle) (timeStyle (or sym nil) dtf-s-timeStyle) (defaulted (or (seq sym) nil) dtf-s-defaulted) (bound (or JSObject nil) dtf-s-bound)))
-(class intl-datetimeformat DtfSlots)
-(define (dtf-slots o) (-> (JSObject) DtfSlots) (if (cls? o (quote intl-datetimeformat)) (obj-data o) (throw-type (quote incompatible-receiver))))
+(class intl-datetimeformat DtfSlots dtf-slots)
 (define (dtf-slot-val s k) (-> (DtfSlots sym) (or sym int nil))
   (case k
     ((weekday) (dtf-s-weekday s))
@@ -103,7 +102,8 @@
   (list (intl-key "ca" ca (fn (lang v) (mem? v (intl-values-of "calendar"))))
         (intl-key "hc" hcy (fn (lang v) (if (%null? h12) (mem? v (quote ("h11" "h12" "h23" "h24"))) #f)))
         (intl-key "nu" nu intl-ns-ok?)))
-(define (dtf-option-str ops name) (let ((v (js-get ops name))) (if (%null? v) v (to-string v))))
+(define (some-to v to) (if (%null? v) v (to v)))
+(define (dtf-option-str ops name) (some-to (js-get ops name) (fn (v) (to-string v))))
 (define (dtf-zone s own)
   (cond ((%null? s) (if (%null? own) "UTC" own))
         ((not (%null? own)) (throw-type (quote invalid-option)))

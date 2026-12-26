@@ -1,6 +1,6 @@
-(data (SegSlots (class intl-segmenter)) (SegSlots (locale sym) (granularity sym)))
+(data (SegSlots (class intl-segmenter seg-slots)) (SegSlots (locale sym) (granularity sym)))
 (data (SegState state) (SegState (text sym) (pos int) (gran sym) (len int)))
-(class intl-segments SegState)
+(class intl-segments SegState seg-state)
 (class segiter SegState)
 
 (define (install-intl-segmenter r I)
@@ -31,7 +31,6 @@
              (gran (intl-get-sym ops "granularity" (quote ("grapheme" "word" "sentence")) "grapheme")))
         (SegSlots proto (intl-rec-locale r) gran))))
 
-(define (seg-slots o) (-> (JSValue) SegSlots) (if (cls? o (quote intl-segmenter)) o (throw-type (quote incompatible-receiver))))
 (define (seg-resolved this) (-> (JSValue) JSValue) (match (seg-slots this) ((SegSlots loc gran) (seg-resolved-of loc gran))))
 (define (seg-resolved-of loc gran)
   (let ((o (plain-object)))
@@ -43,7 +42,6 @@
     ((SegSlots _ g) (let ((s (to-string v))) (mkobj segsp (quote intl-segments) (seg-fresh s g))))))
 (define (seg-fresh s g) (-> (sym sym) SegState) (SegState s 0 g (%byte-len s)))
 
-(define (seg-state o) (-> (JSValue) SegState) (if (cls? o (quote intl-segments)) (%load o 3) (throw-type (quote incompatible-receiver))))
 (define (seg-containing this v) (-> (JSValue JSValue) JSValue)
   (match (seg-state this) ((SegState s _ g _) (seg-at s g (seg-index v)))))
 (define (seg-at s g idx)

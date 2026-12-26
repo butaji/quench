@@ -13,8 +13,7 @@
 (define (alloc-node? n)
   (if (tag? n (quote L)) #t (if (tag? n (quote O)) (tbl-has? ALLOC-OPS (op-name n)) #f)))
 
-(define (fun-binds gs acc)
-  (if (%null? gs) acc (fun-binds (%cdr gs) (fun-binds-in (cadr (%car gs)) acc))))
+(define (fun-binds gs acc) (fold-values fun-binds-in acc gs))
 (define (fun-binds-in bs acc)
   (if (%null? bs) acc (fun-binds-in (%cdr bs) (let ((e (cadr (%car bs)))) (if (lam? e) (%cons (list (%car (%car bs)) e) acc) acc)))))
 (define (summary b)
@@ -24,11 +23,10 @@
 (define (sum-params s) (cadr s))
 (define (sum-nodes s) (caddr s))
 (define (sum-calls s) (cadddr s))
-(define (sum-tests s) (tests-in (sum-nodes s)))
+(define (sum-tests s) (concat-map (fn (n) (if (tag? n (quote I)) (list1 n) (quote ()))) (sum-nodes s)))
 (define (sum-apps s) (uses-in (sum-nodes s)))
 (define (uses-in ns) (if (%null? ns) (quote ()) (let ((n (%car ns)) (r (uses-in (%cdr ns)))) (if (tag? n (quote A)) (%cons n r) (if (tag? n (quote O)) (%cons n r) r)))))
-(define (tests-in ns) (if (%null? ns) (quote ()) (let ((n (%car ns)) (r (tests-in (%cdr ns)))) (if (tag? n (quote I)) (%cons n r) r))))
-(define (calls-in ns) (if (%null? ns) (quote ()) (let ((n (%car ns)) (r (calls-in (%cdr ns)))) (if (tag? n (quote A)) (%cons n r) r))))
+(define (calls-in ns) (concat-map (fn (n) (if (tag? n (quote A)) (list1 n) (quote ()))) ns))
 
 (define (walk-of ws id) (tbl-get ws id #f))
 (define (walked-args a kind ws)

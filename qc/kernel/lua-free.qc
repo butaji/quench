@@ -10,7 +10,7 @@
     ((Index o k _) (free-in k bound (free-in o bound acc)))
     ((Call f as _) (free-each free-in (exprs-in as) bound (free-in f bound acc)))
     ((Method o _ as _) (free-each free-in (exprs-in as) bound (free-in o bound acc)))
-    ((Table is fs) (free-fields (match fs ((Fields xs) xs)) bound (free-each free-in (exprs-in is) bound acc)))
+    ((Table is fs) (free-fields (arm Fields fs) bound (free-each free-in (exprs-in is) bound acc)))
     ((Func ps _ b _ _ _ _) (free-stmts (stmts-in b) (app (names-in ps) bound) acc))
     (else acc)))
 (define (free-each f xs bound acc) (if (%null? xs) acc (free-each f (%cdr xs) bound (f (%car xs) bound acc))))
@@ -37,7 +37,7 @@
 (define (free-stmt s bound acc) (-> (Stmt (seq sym) (seq (pair sym bool))) (seq (pair sym bool)))
   (match s
     ((Function t f _) (free-in f bound (free-target t bound acc)))
-    ((Assign ts es _ _) (free-each free-in (exprs-in es) bound (free-each free-target (match ts ((Targets xs) xs)) bound acc)))
+    ((Assign ts es _ _) (free-each free-in (exprs-in es) bound (free-each free-target (arm Targets ts) bound acc)))
     ((Run e _) (free-in e bound acc))
     ((Return es _) (free-each free-in (exprs-in es) bound acc))
     ((While c b _ _) (free-stmts (stmts-in b) bound (free-in c bound acc)))

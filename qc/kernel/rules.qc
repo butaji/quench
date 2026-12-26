@@ -51,7 +51,7 @@
                       "one over a power of two is exact, so the product is the same float as the quotient"))))
 
 (define FAILED (quote failed))
-(define (pvar? p) (if (%eq? (%kind p) (quote sym)) (%eq (%symbyte p 0) 63) 0))
+(define (pvar? p) (starts-code? p 63))
 (define (var-at p) (%sub (%symbyte p 1) 97))
 (define (bind-var p t bs) (map-put bs (var-at p) (%cons p t)))
 (define (fits p t bs)

@@ -173,7 +173,7 @@
 (define (whole-file f) (-> (sym) sym) (let ((fd (os-file f TO-READ))) (if (%lt fd 0) (quit (%symcat f (%symcat ": " (os-error fd)))) (part fd 0 (size-of fd)))))
 (define (cut-made) (-> () int)
   (begin (more-room)
-    (cut-asked (tail (given-args)))))
+    (cut-asked (rest-of (given-args)))))
 (define (word-at xs n) (-> ((seq sym) int) sym) (if (%null? xs) (quit "usage: cut RUNTIME OUT RUNTIME-PARTS PROGRAM PROGRAM-PARTS") (if (%eq n 0) (%car xs) (word-at (%cdr xs) (%sub n 1)))))
 (define (cut-asked args) (-> ((seq sym)) int)
   (let* ((run (word-at args 0)) (out (word-at args 1)) (program (word-at args 3)) (own (whole-file (word-at args 2))) (more (whole-file (word-at args 4))) (fd (os-file run TO-READ)))

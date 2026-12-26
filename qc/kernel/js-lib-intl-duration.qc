@@ -17,12 +17,10 @@
 (data DurUnit (DurUnit (style sym) (display sym)))
 (data DurUnits (DurUnits (u0 DurUnit) (u1 DurUnit) (u2 DurUnit) (u3 DurUnit) (u4 DurUnit) (u5 DurUnit) (u6 DurUnit) (u7 DurUnit) (u8 DurUnit) (u9 DurUnit)))
 (data DurDefs (DurDefs (base sym) (num sym) (two sym) (disp sym dur-defs-disp)))
-(data (DurSlots (class intl-durationformat)) (DurSlots (locale sym) (numbering sym) (style sym) (fd (or int nil)) (units DurUnits)))
-(define (df-slots o) (-> (JSObject) DurSlots) (if (cls? o (quote intl-durationformat)) o (throw-type (quote incompatible-receiver))))
+(data (DurSlots (class intl-durationformat df-slots)) (DurSlots (locale sym) (numbering sym) (style sym) (fd (or int nil)) (units DurUnits)))
 (data DurRec (DurRec (fields (seq (seq int)) dur-fields) (neg bool dur-neg-of)))
 (data DurCtx (DurCtx (units DurUnits dctx-units) (rec DurRec dctx-rec) (style sym dctx-style) (fd (or int nil) dctx-fd) (locale sym dctx-locale)))
-(define (dur-digit-at fs i) (-> ((seq (seq int)) int) (seq int)) (nth fs i))
-(define (dur-at R i) (-> (DurRec int) (seq int)) (dur-digit-at (dur-fields R) i))
+(define (dur-at R i) (-> (DurRec int) (seq int)) (nth (dur-fields R) i))
 (define (dur-unit-at U i) (-> (DurUnits int) DurUnit)
   (match U ((DurUnits u0 u1 u2 u3 u4 u5 u6 u7 u8 u9)
             (case i ((0) u0) ((1) u1) ((2) u2) ((3) u3) ((4) u4) ((5) u5) ((6) u6) ((7) u7) ((8) u8) (else u9)))))
@@ -189,7 +187,7 @@
 (define (dur-codes D) (map (fn (d) (%add d 48)) (rev D)))
 (define (dur-pad-codes k cs) (if (%le k 0) cs (%cons 48 (dur-pad-codes (%sub k 1) cs))))
 (define (dur-trim-codes cs) (rev (dur-drop-zero-codes (rev cs))))
-(define (dur-drop-zero-codes xs) (if (%null? xs) xs (if (%eq? (%car xs) 48) (dur-drop-zero-codes (%cdr xs)) xs)))
+(define (dur-drop-zero-codes xs) (past-ints 48 xs))
 
 (define (df-parts self R)
   (let* ((C (dur-ctx self R)) (parts (rev (dur-body C (quote ())))) (st (dctx-style C)))
@@ -228,8 +226,7 @@
         (if (%eq? (%car p) "_sep")
             (%cons (list "literal" (dur-sep-of k n pat) (quote ())) (dur-fix (%cdr parts) (%add k 1) n pat))
             (%cons p (dur-fix (%cdr parts) k n pat))))))
-(define (dur-sep-of k n pat)
-  (cond ((%eq? n 2) (%car pat)) ((%eq? k (%sub n 2)) (%car (%cdr (%cdr pat)))) (else (%car (%cdr pat)))))
+(define (dur-sep-of k n pat) (list-joiner n (%eq? k (%sub n 2)) pat))
 
 (define (dur-unit acc i txt one? shown neg ustyle loc)
   (if shown

@@ -23,7 +23,7 @@
       (let ((x (%and (lane-bits (%car vs)) (if (%eq w 64) -1 (%sub (%shl 1 w) 1)))))
         (if (%lt at 64) (pack-lanes w (%cdr vs) (%add at w) (%or lo (%shl x at)) hi) (pack-lanes w (%cdr vs) (%add at w) lo (%or hi (%shl x (%sub at 64))))))))
 (define (lane-bits v) (match v ((VBits _ n) n) (else 0)))
-(define (vals-of v) (match v ((WVals vs) vs)))
+(define (vals-of v) (arm WVals v))
 (define (extern-new n) (obj-new T-EXTERN 1 n))
 (define (value-of v) (-> (WValue) WVal)
   (match v
