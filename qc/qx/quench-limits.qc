@@ -70,7 +70,7 @@
  (hot-units-compile-whole 350366520)
  (hot-units-compile-asked 61234216)
  (hot-units-compile-kept 1087392)
- (hot-units-collect 2327518)
+ (hot-units-collect 2322276)
  (hot-units-round-sum.lua 4)
  (hot-units-round-sum.js 4)
  (hot-units-round-moved.js 178)
