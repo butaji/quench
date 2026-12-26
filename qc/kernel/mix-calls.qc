@@ -55,8 +55,7 @@
          (ann (%cdr run))
          (shapes (param-shapes (%car run))))
     (%car
-      (spec-owned (cadddr ann) unwatched (ann-kinds ann)
-        (fn (st)
+      (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st)
           (let* ((dr (begin (ask! st (list (quote ungiven) shapes)) (spec-drained st ann (quote ()) 0)))
                  (o (once-made st (tops-shown dr)))
                  (s (share-alike st (%car o) (%cdr o)))

@@ -20,7 +20,7 @@
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames (quote ()))))
 (define (external-analysis term snames) (analyzed 1 (cut-top term) snames (quote ())))
 (define (bta-extern term snames) (%cdr (external-analysis term snames)))
-(define (with-kinds ann kinds) (app (take ann 6) (list kinds)))
+(define (with-kinds ann kinds rows) (app (take ann 6) (list kinds rows)))
 (define (mix-costs term division)
   (let* ((fx (%car (external-analysis term (heads division))))
          (sizes (%load (%load fx COLS) WHOLE))
@@ -130,7 +130,7 @@
                 (lasted! fx g)
                 (list (%car merged) (lam-tries (lam-trie lams 0))
                   (map (fn (r) (lg-row fx g r)) (app inputs (own-inputs fx))) external pins
-                  (if (%eq external 0) (quote ()) (known-names lams)) (quote ()))))))))))
+                  (if (%eq external 0) (quote ()) (known-names lams)) (quote ()) (quote (leaf)))))))))))
 (define (unit-name fx u)
   (if (%eq u 0) (quote root) (let ((n (%load (%load fx NAMEOF) u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec-with unwatched (bta term (heads division)) division))
