@@ -1968,8 +1968,7 @@
       (let ((p (os-map-code-rw at n fd from)) (g (os-guard at (os-paged n) 5)))
         (if (%eq g 0) p (os-die (quote "cannot protect the code"))))
       (os-map-file at n 5 1048578 fd from))))
-(os-served
-  (fn (code) (let ((mine (%get64 (os-header) HEAD-CODE-AT))) (os-words (%add mine 16) (%add code 16) (%add mine 144)))))
+(os-served (fn (code) (os-words (%add CODE-BASE 16) (%add code 16) (%add CODE-BASE 144))))
 (os-runs-head (fn (at n k) (let ((r (os-guard at (os-paged n) 5)) (f (os-icache-flush at k))) r)))
 (os-runs (fn (at n) (os-runs-head at n n)))
 (os.sys-emit

@@ -51,22 +51,19 @@
 (define MAIN
   (quote (fn () (let ((all%k% (start%u%main))) (let ((_ (needs%u%met (%cdr (%cdr all%k%))))) ((%car all%k%)))))))
 (define MAIN-WHOLE (quote (fn () ((%car (start%u%main))))))
-(define ALONE (quote alone%u%main))
-(define (whole-program under runtime program keeps alone)
+(define (whole-program under runtime program keeps)
   (let ((start (body-in program)) (rows (rows-in runtime)))
     (if (head-is? start (quote fn))
       (let-made
         (layered
           (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))
-            (if (%null? alone) alone (app (rows-in alone) (list1 (list ALONE (body-in alone)))))
             (app (rows-in program) (%cons (list LINKED (lambda-of (quote ()) start)) NEEDS-ROWS)))
           0)
         (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
-(define (packed-again made alone)
+(define (packed-again made)
   (let-made (rows-in made)
-    (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made))))
-      (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
+    (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (quote (heap-held)))))
 (define RUN-RULES
   (quote ((ahead shape-add)
           (whole shape-put)
@@ -80,17 +77,15 @@
           (itself cache-miss)
           (empties gc-fins)
           (feeds heap-finalize!)
-          (keeps heap-packed heap-held alone%u%main os-fault os-slice os-symcat os-hash os-symbyte os-byte-len
-            os-byte-set os-get32 os-get64 os-put32 os-put64 seg-overflow)
+          (keeps heap-packed heap-held os-fault os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set os-get32
+            os-get64 os-put32 os-put64 seg-overflow)
           (leaves cut%u%slot))))
 (define (made-whole d) (-> (Term) _)
-  (let* ((alone (if (pair? (kids-from d 4)) (kid d 4) (quote ())))
-         (whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3)) alone))
+  (let* ((whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3))))
          (kept (run-kept-names RUN-RULES))
          (rules (%cons (%cons (quote names) (quoted-names (kid d 2) (quote ()))) RUN-RULES))
          (e
            (reset
              (list (quote made)
-               (packed-again (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept)
-                 alone)))))
+               (packed-again (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept))))))
     (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))
