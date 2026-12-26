@@ -166,7 +166,7 @@ target/quench-dev --no-jit app.lua                # the second mode: no machine 
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), QS (machine code) |
 | [`tests/`](tests) | The Lua suite, test262 and Node's sources |
 | [`bench/`](bench) | AWFY in Lua (`bench/awfy/bundle` writes the programs to `target/awfy` from the are-we-fast-yet submodule and `scale.patch`), primitives, the JetStream harness, TypeScript against its erased JS |
-| [`blog/`](blog), [`docs/`](docs) | quench.run. A post is one file in `blog/posts`; `target/node blog/post.mjs` writes the whole site to `target/site`, `... post.mjs publish` puts it on `v2-merged`, where it is served from |
+| [`docs/`](docs) | quench.run, served from `docs/` on `v2-merged`. Each branch edits its own |
 
 ## Contributing
 
