@@ -121,7 +121,10 @@
 (define (lua-cold st source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons (quote ()) "")) source args))
 (define (lua-warm st heat source args) (lua-start st (LuaFacts #f #f #f #f #f #f (%cons heat "")) source args))
 (define (lua-start st fx source args) (-> (LuaProgram LuaFacts (-> () Chunk Answer) (seq sym)) Ending)
-  (program-over st (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args))))))
+  (begin
+    (on-overflow (fn (u) (stopped "stack overflow")))
+    (program-over st
+      (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args)))))))
 (define (program-over st end) (-> (LuaProgram Ending) Ending)
   (begin
     (quote apart)
