@@ -29,7 +29,7 @@
 (define (usual-among f ns n) (-> (Fn (seq int) int) int) (if (%null? ns) n (usual-among f (%cdr ns) (if (%load (order-at f (%car ns)) B-COLD) n (%add n 1)))))
 (define (sink! f b k v heads) (-> (Fn Blk int Ins Ints64) int) (changes f b v)
   (let ((ns (%load v I-NEXT)))
-    (if (if (if (pair? ns) (if (box-form? v) #t (if (place-form? v) (%eq (usual-among f ns 0) 0) #f)) #f) (if (if (%le (usual-among f ns 0) SINK-MOST) #t (goes-by? f k ns)) (all? (fn (n) (if (%lt k n) (not (into-loop? heads (%add k 1) n)) #f)) ns) #f) #f)
+    (if (if (if (pair? ns) (if (box-form? v) #t (if (place-form? v) (if (%eq (usual-among f ns 0) 0) #t (goes-by? f k ns)) #f)) #f) (if (if (%le (usual-among f ns 0) SINK-MOST) #t (goes-by? f k ns)) (all? (fn (n) (if (%lt k n) (not (into-loop? heads (%add k 1) n)) #f)) ns) #f) #f)
         (begin (each (fn (n) (sink-into! (order-at f n) v (twin! f v))) ns)
                (%store b B-BODY (keep (fn (x) (not (%eq? x v))) (%load b B-BODY)))
                (each-operand (fn (x) (if (if (box-form? x) #t (place-form? x)) (begin (%store x I-NEXT (if (still-read? b x) (%load x I-NEXT) (keep (fn (n) (not (%eq n k))) (%load x I-NEXT))))

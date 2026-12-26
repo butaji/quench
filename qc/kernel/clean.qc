@@ -274,8 +274,10 @@
   (cond ((other-mark? t) (tail-same (nth t 1))) ((if-term? t) (kept-let t (list (quote if) (tails-same (cadr t)) (tail-same (caddr t)) (tail-same (cadddr t)))))
         (else (let ((l (lone-let t))) (if (pair? l) (kept-let t (list (quote let) (list (list (kp-name l) (tails-same (kp-value l)))) (tail-same (kp-body l)))) (tail-named (tails-same t)))))))
 (define (tail-named t) (-> (rterm) rterm) (if (pair? t) (if (%eq? (%car t) (quote let)) (kept-let t (list (quote let) (cadr t) (tail-same (caddr t)))) t) t))
+;; Of what may call anything the first compile keeps only that its way is rare.
 (define (others-same t) (-> (rterm) rterm)
-  (cond ((not (pair? t)) t) ((quoted? t) t) ((other-mark? t) (others-same (nth t 1))) (else (map-term (fn (x) x) others-same t))))
+  (cond ((not (pair? t)) t) ((quoted? t) t) ((other-mark? t) (let ((u (others-same (nth t 1)))) (if (lib-other? u) (list (quote way-other) u) u))) (else (map-term (fn (x) x) others-same t))))
+(define (lib-other? u) (-> (rterm) truth) (if (if-term? u) (let ((a (caddr u))) (if (pair? a) (if (sym? (%car a)) (not (rare-name? (%car a))) #f) #f)) #f))
 (define (typed-again st t n)
   (let* ((known (fn (e) (known-const st e))) (r (typed-on st (if (%lt 0 (%load st R-LEVEL)) (handed st (slots-told st t 8)) t) n #f)) (q (paths-again st known r)) (s (spans known q)) (m (watched st q (roomed s q))) (p (watched st m (spanned known s m))))
     (let ((c (typed-part st r p n))) (if (says-name? (quote heap-inner!) c) (told-on st known c n) (held-again st c s n)))))

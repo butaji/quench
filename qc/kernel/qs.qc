@@ -61,6 +61,9 @@
 (define SIG-ENTRY (quote (system () (i64))))
 (define (TRUSTED) (quote (trusted)))
 (define (CELLS) (quote (trusted cells)))
+;; In a unit, a record's cell is read at a place its text names, and what is written at a place only the run knows is an item: no such write changes a record.
+(define (FIELD) (quote (trusted cells field)))
+(define (ITEM) (quote (trusted cells item)))
 (define (BYTES) (quote (trusted bytes)))
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) GIVES-ANY))
 (define (sig-with mask n) (-> (int int) data)
@@ -264,7 +267,8 @@
 (define (memory cx kind p off) (-> (PCx int (or sym int (seq data)) int) (or sym int)) (fills cx) (vl cx (load-of kind p off)))
 ;; What a load gives stands in the load itself, as its type.
 (define (load-of kind p off) (list (quote load) kind (TRUSTED) p off))
-(define (cell-load cx kind p off) (-> (PCx int (or sym int) int) (or sym int)) (fills cx) (vl cx (list (quote load) kind (CELLS) p off)))
+(define (cell-load cx kind p off) (-> (PCx int (or sym int) int) (or sym int)) (fills cx) (cell-read cx kind (CELLS) p off))
+(define (cell-read cx kind of p off) (-> (PCx int data (or sym int) int) (or sym int)) (fills cx) (vl cx (list (quote load) kind of p off)))
 (define (state-kind i) (-> (int) int)
   (cond ((%eq i (S-RESULT)) KIND-ANY) ((%eq i (S-CURSOR)) KIND-RAW) ((%eq i (S-LIMIT)) KIND-RAW) ((%eq i (S-MARKS)) KIND-NUMBER)
         ((%eq i (S-SECOND)) KIND-ANY) ((%eq i (S-FAR)) KIND-REF) ((%eq i (S-BUDGET)) KIND-NUMBER) ((%eq i (S-SPENT)) KIND-NUMBER)
@@ -426,7 +430,7 @@
                   (begin (branch! cx cv th el)
                          (start! cx th (quote ()) 0) (either cx (fn () (scoped cx (fn () (true-facts! cx cv) (tail cx a))))
                            (fn () (start! cx el (quote ()) 0) (scoped cx (fn () (tail cx o))))))))
-    ((Apply f es) (call-tail cx f es))
+    ((Apply f es) (if (rare-mark? f) (begin (emit! cx (quote (rare))) (tail cx (nth-expr es 0))) (call-tail cx f es)))
     ((Do es) (call-tail cx (Name (quote begin)) es))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))

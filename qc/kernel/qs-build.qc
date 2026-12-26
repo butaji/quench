@@ -24,7 +24,10 @@
 (define (bd-vals! d rs) (-> (Build data) (seq Ins)) (changes d) (if (pair? rs) (let ((v (bd-val! d (%car rs)))) (%cons v (bd-vals! d (%cdr rs)))) (quote ())))
 ;; What an address may be of: the cells of a record, the bytes of a text, or any.
 (cells ANY-PLACE CELL-PLACE BYTE-PLACE)
-(define (place-class flags) (-> (data) int) (let ((xs (kids-from flags 1))) (if (pair? xs) (if (%eq? (%car xs) (quote cells)) CELL-PLACE BYTE-PLACE) ANY-PLACE)))
+;; A cell may be known for a record's, or for an item: eight and sixteen more.
+(define FIELD-PLACE 8)
+(define ITEM-PLACE 16)
+(define (place-class flags) (-> (data) int) (let ((xs (kids-from flags 1))) (if (pair? xs) (if (%eq? (%car xs) (quote cells)) (if (pair? (%cdr xs)) (%or CELL-PLACE (if (%eq? (cadr xs) (quote field)) FIELD-PLACE ITEM-PLACE)) CELL-PLACE) BYTE-PLACE) ANY-PLACE)))
 (define (bd-to! d r) (-> (Build data) Edge) (changes d) (let ((xs (bd-vals! d (kids-from r 1)))) (Edge (block-at (%load d BD-FN) (bd-block-of d (name-in-term (kid r 0)))) xs)))
 (define (bd-block-of d x) (-> (Build sym) int) (let ((k (mark-of (%load d BD-BLOCKS) x -1))) (if (%lt k 0) (fail (list (quote no-label) x)) k)))
 (define (bd-load! d size flags float p off) (-> (Build int data bool data data) Ins) (changes d)
@@ -71,6 +74,7 @@
       ((store istore8 istore16 istore32)
        (let* ((x (bd-val! d (kid a 1))) (p (bd-val! d (kid a 2))) (v (bd-form! d (quote store) p (no-for d) (int-in-term (kid a 3)))))
          (begin (%store v I-C x) (%store v I-SIZE (case op ((store) 8) ((istore32) 4) ((istore16) 2) (else 1))) (%store v I-WAY (place-class (kid a 0))) (bd-out! d v) 0)))
+      ((rare) (begin (bd-act! d op (no-for d)) 0))
       ((prefetch) (begin (bd-out! d (bd-form! d op (bd-val! d (kid a 0)) (no-for d) 0)) 0))
       ((return) (let ((xs (bd-vals! d a))) (begin (bd-act! d (quote ret) (if (pair? xs) (%car xs) (no-for d))) 0)))
       ((return_call_indirect return_call)

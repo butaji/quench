@@ -153,7 +153,7 @@
           (begin (branch! cx cv th el)
                  (start! cx th (quote ()) 0) (either cx (fn () (scoped cx (fn () (begin (true-facts! cx cv) (go a)))))
                    (fn () (start! cx el (quote ()) 0) (scoped cx (fn () (go o))))))))
-        ((Apply f es) (match (join-at cx f) ((EnvJoin label fl) (jump-join! cx label fl es)) (else (give-word! cx e to k))))
+        ((Apply f es) (if (rare-mark? f) (begin (emit! cx (quote (rare))) (go (nth-expr es 0))) (match (join-at cx f) ((EnvJoin label fl) (jump-join! cx label fl es)) (else (give-word! cx e to k)))))
         (else (give-word! cx e to k))))))
 (define (give-word! cx e to k) (-> (PCx Expr sym int) int) (fills cx)
   (let ((w (if (%eq k 0) (bx cx (value cx e)) (bare-value cx e k)))) (emit! cx (list (quote jump) (list to w)))))
@@ -167,7 +167,7 @@
       (let ((kind (level-kind (name-level cx x) KIND-ANY)))
         (match e
           ((Op o es) (if (reads-cell? o) (let ((ws (map (fn (a) (arg-val cx a)) es))) (read-as cx kind (fn () (op cx o ws)))) (value cx e)))
-          ((Apply f es) (read-as cx kind (fn () (call-printed cx f es))))
+          ((Apply f es) (if (rare-mark? f) (value cx e) (read-as cx kind (fn () (call-printed cx f es)))))
           (else (value cx e))))))
 ;; What is read out of an object, or given back by a call, is of the kind that the analysis knows for the name it gets.
 (define (reads-cell? o) (-> (sym) truth) (case o ((%load %at %slot %car %cdr %head %given) #t) (else #f)))
@@ -197,7 +197,7 @@
     ((Let bs body) (if (branching? e) (merged cx e (join-kind cx e)) (begin (lets cx bs body) (value cx body))))
     ((If _ _ _) (merged cx e (join-kind cx e)))
     ((Do es) (call-printed cx (Name (quote begin)) es))
-    ((Apply f es) (call-printed cx f es))
+    ((Apply f es) (if (rare-mark? f) (begin (emit! cx (quote (rare))) (value cx (nth-expr es 0))) (call-printed cx f es)))
     ((Op o es) (case o
                  ((%gstore) (begin (global-store! cx (gstore-name (nth-expr es 0))) (k! (NIL-WORD))))
                  ((%code-of) (raw-int cx (vl cx (list (quote func_addr) (sig-of 1) (code-name (name-in-term (lit-of (nth-expr es 0))))))))
@@ -205,6 +205,8 @@
                  (else (op cx o (map (fn (a) (arg-val cx a)) es)))))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
+;; A mark says that its way is rare: it costs nothing, and what it holds is the last thing done when the mark is.
+(define (rare-mark? f) (-> (Expr) truth) (match f ((Name x) (case x ((kind-other way-other) #t) (else #f))) (else #f)))
 (define (call-printed cx f es) (-> (PCx Expr (seq Expr)) (or sym int)) (fills cx)
   (let* ((fv (atom-val cx f)) (d (direct-code cx f (len es))))
     (let ((as (end-args cx es (raw-flags (mask-at cx d) (len es)))))
