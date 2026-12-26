@@ -831,18 +831,20 @@
 (define (loop-args cx as fl)
   (fills cx)
   (map2 (fn (a k) (as-raw cx (if (%eq k 0) (atom-val cx a) (arg-val cx a)) k)) as fl))
-;; A function inside another is as hot as that one, or as its own loop makes it.
+;; Where all is seen, a function is hot when a hot one calls it or it has a loop, and one inside another is as hot as
+;; that one. Where not, each may be.
 (define (cold-or-hot! cx name) (-> (PCx sym) int)
   (fills cx)
-  (let ((hot (%load cx HOT)))
-    (if
-      (if (%eq (num-at cx OPEN) 1)
-        #t
-        (if (%eq (num-at cx LOOPS) 1)
-          #t
-          (if (tab-get hot name) #t (if (tab-get hot (outer-name name (%sub (%byte-len name) 1))) #t #f))))
-      (begin (tab-set hot name 1) (num! cx COLD 0))
-      (num! cx COLD 1))))
+  (if (%eq (num-at cx OPEN) 1)
+    (num! cx COLD 0)
+    (let ((hot (%load cx HOT)))
+      (if
+        (cond
+          ((%eq (num-at cx LOOPS) 1) #t)
+          ((tab-get hot name) #t)
+          (else (if (tab-get hot (outer-name name (%sub (%byte-len name) 1))) #t #f)))
+        (begin (tab-set hot name 1) (num! cx COLD 0))
+        (num! cx COLD 1)))))
 (define (outer-name x i) (-> (sym int) sym)
   (if (%lt i 1) x (if (%eq (%symbyte x i) 47) (%slice x 0 i) (outer-name x (%sub i 1)))))
 (define (print-fn cx name t0 caps) (-> (PCx sym Expr (seq sym)) int)
@@ -1038,7 +1040,7 @@
   (let ((b (%alloc LISTS-SIZE)))
     (let fill ((i 0)) (if (%lt i LISTS-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
 (define (count-room i n)
-  (cond ((%eq i RAWS) 64) ((%eq i WORD-FACTS) 1) ((%eq i FIXED) 1) ((%eq i GBASE) (%shr n 4)) (else (%shr n 2))))
+  (cond ((%eq i RAWS) 64) ((%eq i WORD-FACTS) 1) ((if (%eq i FIXED) #t (%eq i GBASE)) (%shr n 4)) (else (%shr n 2))))
 (define (counts-new n)
   (let ((b (%alloc COUNTS-SIZE)))
     (let fill ((i 0)) (if (%lt i COUNTS-SIZE) (begin (%store b i (tab-new (count-room i n))) (fill (%add i 1))) b))))
