@@ -423,7 +423,9 @@
 (define (fr-call x)
   (match x
     ((FinRec st held _ dropped)
-     (if dropped 0 (match st ((FinReg f _) (begin (guarded (fn () (js-call f (quote ()) (list held)))) 0)))))))
+     (if dropped
+       0
+       (match st ((FinReg f _) (attempt (fn () (js-call f (quote ()) (list held))) (fn (x) 0) (fn (why) 0))))))))
 (define (fr-idle w) (changes w) (let ((rs (heap-ready!))) (if (%null? rs) 0 (fr-enqueue w rs))))
 (define (fr-enqueue w rs) (-> (World (seq FinRec)) int)
   (changes w)

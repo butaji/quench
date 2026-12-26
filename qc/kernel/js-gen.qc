@@ -290,6 +290,4 @@
         (else (%cdr v)))
       v)
     v))
-(define (why-of r) (-> ((JSRun AgentAsk)) JSValue)
-  (match r ((Failed e) (unmarked e)) ((Asked _ _) (throw-type E-CANNOT-BLOCK)) ((Ended v) v)))
 (define (cx-await e sc) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))

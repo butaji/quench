@@ -18,12 +18,18 @@
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (if (%null? policy) policy (hot-heat policy)) parse
     tree file goal))
 (define (on-trial? tree) (-> (ParseOut) truth) (match tree ((ParseOk _ said _) (%lt 0 (%and said 2))) (else #f)))
+(define (packed-strip-shell! ready) (-> (RunRec) int)
+  (let ((g (realm-g (run-prim ready))))
+    (begin
+      (each (fn (k) (obj-delete g k)) (quote (print load loadString read readFile readbuffer printErr runString)))
+      0)))
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
-    ((ParseOk _ said _)
+    ((ParseOk body said _)
      (begin
+       (if (pair? body) (packed-strip-shell! ready) 0)
        (world-spec! (run-world ready)
-         (if (%lt 0 (%and said 2)) (Trial (%sys-clock) 0 (quote ()) defer-host-name?) (quote ())))
+         (if (%lt 0 (%and said 2)) (Trial (%sys-clock) 0 (quote ()) host-name?) (quote ())))
        tree))
     (else tree)))
 (define READ-ONCE 409600)
@@ -44,8 +50,8 @@
           ((not (failed-tree? tree)) (js-started ready policy parse engine (packed-tree ready tree) file goal))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else
-            (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file
-              (quote module))))))))
+            (js-started ready policy parse engine (packed-tree ready (%cdr (goal-tree parse src file (quote module))))
+              file (quote module))))))))
 (define (all-serve? parse left seen) (-> ((-> (sym sym Goal) ParseOut) (seq sym) (NameMap bool)) truth)
   (if (%null? left)
     #t
