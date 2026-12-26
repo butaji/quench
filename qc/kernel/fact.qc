@@ -64,13 +64,10 @@
         (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (same-ones? (sn-atoms a) (sn-atoms b)) #t) #f)
         #f)
       #f)))
-(define (same-ones? as bs)
-  (cond
-    ((%eq? as bs) #t)
-    ((%null? as) #f)
-    ((%null? bs) #f)
-    ((all? (fn (a) (mem? a bs)) as) (all? (fn (b) (mem? b as)) bs))
-    (else #f)))
+(define (atoms-within? xs ys) (-> ((seq sym) (seq sym)) truth)
+  (let ((names (nm-set-of ys))) (all? (fn (x) (nm-has? names x)) xs)))
+(define (same-ones? as bs) (-> ((seq sym) (seq sym)) truth)
+  (or (%eq? as bs) (same-atoms? as bs) (and (atoms-within? as bs) (atoms-within? bs as))))
 (define (sn-rung n)
   (cond
     ((%le n 65535) 65535)

@@ -1057,7 +1057,6 @@
  (gives ucall val)
  (gives vcall val)
  (gives never-back val)
- (takes known-sel? sym vals)
  (gives gen-args vals)
  (takes all-dyn? vals)
  (type namekinds (seq (pair sym sym)))
