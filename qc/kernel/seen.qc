@@ -137,7 +137,7 @@
                   0
                   (quit "the program that shows what a run enters failed"))
                 (%write 4 owner 1)
-                (each-place (fn (p i _ _) (begin (%write 4 (%add owner p) (%add i 1)) 0)) at end 0)
+                (each-place (fn (p i _ _) (begin (%write 4 (%add owner (%and p -4)) (%add i 1)) 0)) at end 0)
                 (each-place
                   (fn (p i sites k)
                     (begin

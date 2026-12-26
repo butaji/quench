@@ -218,7 +218,7 @@
 (define (code-piece c k from end rs us) (-> (Code int int int (seq Reloc) (seq Run)) Code)
   (Code (cut-named (%load c 0) k) (%slice (%load c 1) from end)
     (map (fn (r) (Reloc (%sub (%load r 0) from) (%load r 1) (%load r 2) (%load r 3))) rs)
-    (map (fn (u) (Run (max-int 0 (%sub (%load u 0) from)) (%load u 1))) us) (quote ())))
+    (map (fn (u) (Run (max-int 0 (%sub (%load u 0) from)) (%load u 1))) us) (if (%eq k 0) (quote ()) (list1 0))))
 (define (cut-apart c k from ends rs us) (-> (Code int int (seq int) (seq Reloc) (seq Run)) (seq Code))
   (if (pair? ends)
     (let* ((end (%car ends))
@@ -294,10 +294,15 @@
 ;; The unit's main runs once, before all else: it lies behind all else.
 (define (main-last ms) (-> ((seq Compiled)) (seq Compiled)) (app (keep (fn (m) (not (main? m))) ms) (keep main? ms)))
 (define (main? m) (-> (Compiled) truth) (%eq? (compiled-name m) (quote main)))
+;; A piece says so by the place 0 among its cuts. Only jumps enter it, so where an instruction may begin at any byte it
+;; needs
+;; no room before it.
+(define (jumped-to? c) (-> (Code) truth)
+  (let ((cuts (%load c 4))) (if (arm64?) #f (if (pair? cuts) (%eq (%car cuts) 0) #f))))
 (define (aligned n) (-> (int) int) (if (arm64?) (%and (%add n 7) -8) (%and (%add n 3) -4)))
 (define (placed-from ms at) (-> ((seq Compiled) int) (seq Placed))
   (if (pair? ms)
-    (let* ((m (%car ms)) (here (aligned at)))
+    (let* ((m (%car ms)) (here (if (jumped-to? (%load m 0)) at (aligned at))))
       (%cons (Placed (%load m 0) here (%load m 1) (%load m 2))
         (placed-from (%cdr ms) (%add here (%byte-len (%load (%load m 0) 1))))))
     (quote ())))

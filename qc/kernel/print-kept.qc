@@ -6,7 +6,7 @@
 (cells FK-SEEN FK-NAMES FK-COUNT FK-H FK-G FK-OWN)
 (data (FormKey state) (FormKey (seen (Tab (or int sym) int)) (names (seq sym)) (count int) (h int) (g int) (own sym)))
 ;; A piece of a kept function that may lie apart has this many bytes at least.
-(define PIECE-LEAST 128)
+(define PIECE-LEAST 448)
 (define KEY-ROOM 140737488355327)
 (define (key-in! k n) (-> (FormKey int) int)
   (changes k)
