@@ -77,9 +77,7 @@
      (match (scope-root sc)
        ((ChunkRoot fx strs _ _ _ _ moulds)
         (let* ((own (facts-with fx 0 (stripped? sc) (%car text)))
-               (root
-                 (ChunkRoot own (chunk-strs-for body strs) (%cons name (%car text)) (quote ()) (quote ()) (quote ())
-                   moulds))
+               (root (ChunkRoot own strs (%cons name (%car text)) (quote ()) (quote ()) (quote ()) moulds))
                (in (Scope (list1 (Border)) root (quote ()) 0)))
           (func-maker (quote ()) (fn-routine in (quote ()) #t body 0) (quote ()) #t body 0 0 lines text in in)))))))
 (define (nth-or xs i d) (or-else (nth xs i) d))
