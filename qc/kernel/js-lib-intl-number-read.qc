@@ -20,7 +20,7 @@
          (frac (if point (nf-digit-run (%cdr r)) (quote ())))
          (r2 (if point (drop (%cdr r) (len frac)) r))
          (ds (app int frac))
-         (sig (nf-drop-zeros (nf-vals ds))))
+         (sig (nf-drop-zeros (code-vals ds))))
     (Exact neg sig (if (%null? sig) 0 (%add (nf-exponent r2) (%sub (%sub (len int) 1) (%sub (len ds) (len sig))))))))
 (define (nf-digit-run cs) (-> ((seq int)) (seq int))
   (if (if (%null? cs) #f (if (%le 48 (%car cs)) (%le (%car cs) 57) #f))

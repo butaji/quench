@@ -275,7 +275,7 @@
     ((Plain x) (nf-plain-parts o x))
     ((Huge b) (nf-finite o (nf-decimal-big b (bool (%lt (big-sign b) 0))) (bool (%lt (big-sign b) 0))))))
 (define (nf-decimal-big b neg) (-> (BigInt bool) Decimal)
-  (let* ((cs (codes-from (to-string b) 0)) (ds (if neg (rest-of cs) cs))) (Decimal (nf-vals ds) (%sub (len ds) 1))))
+  (let* ((cs (codes-from (to-string b) 0)) (ds (if neg (rest-of cs) cs))) (Decimal (code-vals ds) (%sub (len ds) 1))))
 (define (nf-plain-parts o x) (-> (NumberSlots (or int float)) (seq NumPart))
   (cond
     ((nf-nan? x) (nf-decorate o #f #t (list (NumPart "nan" (nfr-nan (nf-row o)))) #f))
