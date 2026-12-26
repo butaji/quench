@@ -229,15 +229,15 @@
          (soon (keep (fn (b) (not (waits! late b))) lists))
          (steps (rev (%load cx CX-ROWS)))
          (first (rows-before steps late))
-         (rows
+         (all
            (app (app numbers (app soon first))
              (app (rev (%car born))
                (app (map (fn (f) (list (%car f) (%cdr f))) (%load r RN-FNS))
                  (app (keep (fn (b) (marked1? late (row-name-now b))) lists)
                    (app (rev (%cdr born)) (drop steps (len first))))))))
          (used (tab-like (%load r RN-FACTS)))
-         (_ (names-used-now rows used))
-         (_ (names-used-now code used))
+         (main (asked-only code used))
+         (rows (map (fn (b) (list (%car b) (asked-only (cadr b) used))) all))
          (held (tab-new 4096))
          (by (tab-new 8192))
          (_ (each (fn (b) (tab-set by (name-or-none (kid b 0)) (kid b 1))) (%load w 0)))
@@ -247,7 +247,7 @@
                (map (fn (b) (name-or-none (kid b 0))) (%load w 0))))))
     (named-with r
       (let-made (app (keep (fn (b) (marked1? held (name-or-none (kid b 0)))) (%load w 0)) rows)
-        (lambda-of (quote ()) code)))))
+        (lambda-of (quote ()) main)))))
 (define (waits! late b) (-> (MarkTab (pair sym (pair Term nil))) truth)
   (fills late)
   (if (any? (fn (x) (marked1? late x)) (names-of-term (cadr b) (quote ())))

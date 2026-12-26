@@ -231,7 +231,6 @@
   (changes w)
   (match (step-in w (kid es 0) env in p)
     ((Step v q) (if (if (%null? q) #t (%null? (kids-from es 1))) (Step v q) (seq-step w (kids-from es 1) env in q)))))
-(define (fn-bind? b) (head-is? (kid b 1) (quote fn)))
 (define (let-step w bs body env in p)
   (changes w)
   (if (if (pair? bs) (all? fn-bind? (all-kids bs)) #f)
