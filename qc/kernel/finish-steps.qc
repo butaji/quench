@@ -1,11 +1,13 @@
 (define (spec-begun ann svals) (-> (annp division) rterm)
   (%car
     (spec-owned (cadddr ann) unwatched (ann-kinds ann)
-      (fn (st) (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (finish-shaped st ds main))) ann svals 0)))))
-(define (put-by st kinds t) (-> (sxb kindrows rterm) (pair rterm rnames))
+      (fn (st)
+        (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (ann-rows ann) (finish-shaped st ds main))) ann
+          svals 0)))))
+(define (put-by st kinds rows t) (-> (sxb kindrows rowtrie rterm) (pair rterm rnames))
   (list
     (list (quote quote)
-      (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t))))
+      (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t rows))))
 (define (consts-in st t s) (-> (sxb rterm (pair namesyms constrows)) (pair namesyms constrows))
   (cond
     ((sym? t)
@@ -18,7 +20,8 @@
     (else s)))
 (define (taken-on h step) (-> (halfway (-> (sxb rterm) (pair rterm rnames))) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h) (fn (st) (step st (taken-up st (caddr h) (%cdr (cddr h)))))))
-(define (taken-up st named rest-of) (-> (sxb int (pair constrows (pair rterm nil))) rterm)
+(define (rows-of-half h) (-> (halfway) rowtrie) (nth5 h))
+(define (taken-up st named rest-of) (-> (sxb int (pair constrows (pair rterm (pair rowtrie nil)))) rterm)
   (let ((rows (fold (fn (r m) (names-put m (%car r) (%cdr r))) (quote ()) (%car rest-of))))
     (begin
       (ask! st (list (quote names-from) named))
@@ -75,7 +78,9 @@
     (taken-on h
       (fn (st t)
         (let ((b (group-term g k t)))
-          (begin (group-names st g) (put-by st (cadr h) (group-again (%car b) (finish-typed st (%cdr b))))))))))
+          (begin
+            (group-names st g)
+            (put-by st (cadr h) (rows-of-half h) (group-again (%car b) (finish-typed st (%cdr b))))))))))
 (define (border-of t) (-> (rterm) allfns)
   (let ((r (top-fns t (quote ()))))
     (let ((ds (pt-table (%car r)))) (map (fn (x) (list x (border-fn (names-get ds x) x))) (border-names (%cdr r))))))
@@ -87,7 +92,10 @@
 (define (spec-last-in g h) (-> (int halfway) rterm)
   (%car
     (taken-on h
-      (fn (st t) (begin (group-names st g) (put-by st (cadr h) (group-again (border-of t) (last-part st t))))))))
+      (fn (st t)
+        (begin
+          (group-names st g)
+          (put-by st (cadr h) (rows-of-half h) (group-again (border-of t) (last-part st t))))))))
 (define (spec-joined h0 hs) (-> (halfway (seq halfway)) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h0)
     (fn (st)

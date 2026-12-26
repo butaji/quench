@@ -1401,6 +1401,7 @@
           (ask! st (list (quote pins) pins))
           (spec-pinned st finish ann svals 0))))))
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
+(define (ann-rows ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann)))))))))
 (define (spec-named agree ann svals)
   (spec-owned (cadddr ann) agree (ann-kinds ann) (fn (st) (spec-rounds st finish ann svals 0))))
 (define (tally-of c x) (if (%eq? c 0) c (if (%eq? (%load c 0) x) c (tally-of (%load c 2) x))))

@@ -42,7 +42,7 @@
          (ms (if (%null? m) EMPTY (to-string m))))
     (cond ((%eq? ns EMPTY) ms) ((%eq? ms EMPTY) ns) (else (%symcat (%symcat ns ": ") ms)))))
 (define (error-stack-get t)
-  (cond ((not (obj? t)) (throw-type E-NOT-OBJECT)) ((cls? t (quote error)) (error-text t)) (else (quote ()))))
+  (cond ((not (obj? t)) (throw-type E-NOT-OBJECT)) ((cls? t (quote error)) (error-head t)) (else (quote ()))))
 (define (error-stack-set r t v)
   (begin
     (cond

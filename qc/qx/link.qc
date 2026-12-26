@@ -24,8 +24,11 @@
         (list (quote case) (quote (%car in))
           (list (quote (runtime))
             (list (quote let)
-              (list (list (quote made) (list (quote bta-staged) (numbered-in 1) (quote (nth in 2)) (quote (nth in 3)))))
-              (quote (list (with-kinds (proven-ann (%car made)) (nth in 4)) (nth made 1)))))
+              (list
+                (list (quote made)
+                  (list (quote bta-staged) (numbered-in 1) (quote (nth in 2)) (quote (nth in 3)) (quote (nth in 5))
+                    (quote (nth in 6)))))
+              (quote (list (with-kinds (proven-ann (%car made)) (nth in 4) (nth made 1)) (nth made 2)))))
           (quote ((staged)
                   (%cdr
                     (analyzed 0 (with-records (nth in 1)) (quote (ann))
@@ -42,7 +45,7 @@
           (fn ()
             (list (quote staged)
               (typed-params (given-of taken) (bared (realize-in (specializer) (quote (clean-up ann svals))))) gives))))
-      (let ((asked (list (asks-of as) (runtime-result-kinds as))))
+      (let ((asked (app (list (asks-of as) (runtime-result-kinds as)) (runtime-rows as))))
         (Part
           (kept-name (cat (list "facts-" (%sys-text as))) (list (run-key as more) asked (made-key (analyser-image))))
           (fn () (%cons (quote runtime) (app (interpreter-run-with as more) asked))))))))
@@ -123,6 +126,8 @@
 (define (runtime-result-kinds lang) (-> (sym) Term)
   (let ((table (typed-table-path (typed-path (%symcat "x." lang)))))
     (kept-datum "result-kinds" (base-of table) (fn () (kid (one-in (read-text table)) 3)))))
+(define (runtime-rows lang) (-> (sym) (seq Term))
+  (let ((t (one-in (read-text (typed-table-path (typed-path (%symcat "x." lang))))))) (list (kid t 4) (kid t 2))))
 (define (kept-datum kind of make)
   (kid (quoted-text (kept-or! kind (recipe-key (list DRIVER-KEY of)) (fn () (%sys-show (make))))) 1))
 (define (made-key img) (-> (sym) int) (hashes (list img) 7))
@@ -427,8 +432,11 @@
     (list
       (list (quote fn) (quote (in))
         (list (quote let)
-          (list (list (quote made) (list (quote bta-staged) (numbered-in 0) (quote (nth in 1)) (quote (nth in 2)))))
-          (quote (%cons (with-kinds (proven-ann (%car made)) (nth in 3)) (%cdr made))))))))
+          (list
+            (list (quote made)
+              (list (quote bta-staged) (numbered-in 0) (quote (nth in 1)) (quote (nth in 2)) (quote (quote ()))
+                (quote (quote ())))))
+          (quote (%cons (with-kinds (proven-ann (%car made)) (nth in 3) (nth made 1)) (%cdr (%cdr made)))))))))
 (define (table-of lang) (quoted (kid (kid (datum-of (unit-table lang)) 1) 0)))
 (define (unit-table lang)
   (let* ((as (parsed-as lang)) (made (made-table as)) (front (unit-front as)))

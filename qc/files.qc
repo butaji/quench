@@ -65,7 +65,7 @@
  (qc-parser qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc
    qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc
-   qc/kernel/syntax/lua.qc qc/kernel/syntax/climb.qc)
+   qc/kernel/syntax/lua-born.qc qc/kernel/syntax/lua.qc qc/kernel/syntax/climb.qc)
  (js-parser qc/kernel/lib/dec-text.qc qc/kernel/lib/list.qc qc/kernel/lib/big.qc qc/kernel/lib/bits.qc
    qc/kernel/lib/num-text.qc qc/kernel/float-text.qc qc/kernel/lib/utf.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc
    qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/js-space.qc qc/kernel/js-facts.qc qc/kernel/js-package.qc
