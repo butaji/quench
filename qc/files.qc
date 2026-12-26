@@ -21,7 +21,7 @@
    qc/kernel/print-layout.qc qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/print-kept.qc
    qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/mixed.qc
    qc/kernel/image.qc)
- (mix-print agree printer qc/kernel/mix-print.qc)
+ (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc
    qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
  (rooted printer qc/kernel/roots.qc)
