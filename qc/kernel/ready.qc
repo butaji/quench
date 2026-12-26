@@ -83,7 +83,8 @@
 (define (kept-ready) (-> () int)
   (begin
     (more-room)
-    (let ((args (rest-of (given-args)))) (cond
+    (let ((args (rest-of (given-args))))
+      (cond
         ((first-is? args "as") (kept-as (rest-of args) kept-in))
         ((first-is? args "alone") (kept-as (%cons "ready.img" (rest-of args)) kept-alone))
         (else (kept-of args))))))
@@ -94,8 +95,7 @@
       ((%null? files) (quit READY-USAGE))
       ((%null? outs) (quit READY-USAGE))
       (else
-        (kept-by (%car files) (%cons (%car args) (quote ()))
-          (fn (from w apply) (keep (%car outs) from (%addr w))))))))
+        (kept-by (%car files) (%cons (%car args) (quote ())) (fn (from w apply) (keep (%car outs) from (%addr w))))))))
 (define (kept-of args) (-> ((seq sym)) int)
   (let ((rest (rest-of args)))
     (cond

@@ -5,7 +5,8 @@
     (let* ((inner (layered (%cdr layers) (%add i 1))) (said (tab-new 8192)) (ends (%symcat "%u%layer" (%sys-show i))))
       (begin
         (each (fn (b) (mark1! said (%car b))) inner)
-        (let ((new (hidden (%car layers) said ends (tab-new 1024)))) (app (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) (%car layers)) inner))))))
+        (let ((new (hidden (%car layers) said ends (tab-new 1024))))
+          (app (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) (%car layers)) inner))))))
 (define (hidden rows said ends new) (-> ((seq WordRow) MarkTab sym TermTab) TermTab)
   (fills new)
   (begin (each (fn (b) (if (marked1? said (%car b)) (tab-set new (%car b) (%symcat (%car b) ends)) 0)) rows) new))
@@ -36,21 +37,17 @@
     ((%eq? (%car t) (quote %sys-link)) LINKED)
     (else (%cons (started (%car t)) (started (%cdr t))))))
 (define NEEDS-ROWS
-  (quote
-    ((need%u%put
-        (fn (r%k% at%k% i%k%)
-          (if (%null? (%load r%k% 0))
-            0
-            (if (%eq? (%kind (%load r%k% 0)) (quote fn))
-              0
-              (cut%u%slot at%k% i%k% (%load r%k% 0) (%load r%k% 4) (%load r%k% 3))))))
-      (cut%u%slot (fn (at%k% i%k% k%k% u%k% g%k%) 0))
-      (needs%u%met
-        (fn (rs%k%)
-          (if (%null? rs%k%)
-            0
-            (let ((r%k% (%car rs%k%)))
-              (let ((_ (need%u%put r%k% (%load r%k% 1) (%load r%k% 2)))) (needs%u%met (%cdr rs%k%))))))))))
+  (quote ((need%u%put
+            (fn (r%k% at%k% i%k%)
+              (if (%null? (%load r%k% 0)) 0
+                (if (%eq? (%kind (%load r%k% 0)) (quote fn)) 0
+                  (cut%u%slot at%k% i%k% (%load r%k% 0) (%load r%k% 4) (%load r%k% 3))))))
+          (cut%u%slot (fn (at%k% i%k% k%k% u%k% g%k%) 0))
+          (needs%u%met
+            (fn (rs%k%)
+              (if (%null? rs%k%) 0
+                (let ((r%k% (%car rs%k%)))
+                  (let ((_ (need%u%put r%k% (%load r%k% 1) (%load r%k% 2)))) (needs%u%met (%cdr rs%k%))))))))))
 (define MAIN
   (quote (fn () (let ((all%k% (start%u%main))) (let ((_ (needs%u%met (%cdr (%cdr all%k%))))) ((%car all%k%)))))))
 (define MAIN-WHOLE (quote (fn () ((%car (start%u%main))))))
@@ -62,20 +59,36 @@
         (layered
           (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))
             (if (%null? alone) alone (app (rows-in alone) (list1 (list ALONE (body-in alone)))))
-            (app (rows-in program) (%cons (list LINKED (list (quote fn) (quote ()) start)) NEEDS-ROWS))) 0)
+            (app (rows-in program) (%cons (list LINKED (list (quote fn) (quote ()) start)) NEEDS-ROWS)))
+          0)
         (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
 (define (packed-again made alone) (-> (data data) data)
   (list (quote let) (rows-in made)
-    (list (quote let) (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
+    (list (quote let) (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made))))
+      (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
 (define RUN-RULES
-  (quote
-    ((ahead shape-add) (whole shape-put) (hints key-cache cache-from cache-at moulds-new) (always cache-full?) (learns class-made! pinned! method-note mould-learn) (misses slot-cache) (moves move-slots) (opens slots-empty new-dict)
-      (inner heap-inner!) (fills cache-miss) (empties gc-fins) (feeds heap-finalize!) (keeps heap-packed heap-held alone%u%main)
-      (leaves cut%u%slot))))
+  (quote ((ahead shape-add)
+          (whole shape-put)
+          (hints key-cache cache-from cache-at moulds-new)
+          (always cache-full?)
+          (learns class-made! pinned! method-note mould-learn)
+          (misses slot-cache)
+          (moves move-slots)
+          (opens slots-empty new-dict)
+          (inner heap-inner!)
+          (fills cache-miss)
+          (empties gc-fins)
+          (feeds heap-finalize!)
+          (keeps heap-packed heap-held alone%u%main)
+          (leaves cut%u%slot))))
 (define (made-whole d) (-> (data) _)
   (let* ((alone (if (pair? (kids-from d 4)) (kid d 4) (quote ())))
-         (whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3)) alone)) (kept (run-kept-names RUN-RULES))
+         (whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3)) alone))
+         (kept (run-kept-names RUN-RULES))
          (rules (%cons (%cons (quote names) (quoted-names (kid d 2) (quote ()))) RUN-RULES))
-         (e (reset (list (quote made) (packed-again (finished-whole (run-whole (run-names kept whole) rules whole) kept) alone)))))
+         (e
+           (reset
+             (list (quote made)
+               (packed-again (finished-whole (run-whole (run-names kept whole) rules whole) kept) alone)))))
     (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))

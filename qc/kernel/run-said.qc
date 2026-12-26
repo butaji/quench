@@ -1,11 +1,8 @@
-(define (said? r x) (-> (Run sym) truth)
-  (if (ruled? r "names" x) #t (marked1? (%load r RN-LATE) (field-of "said" x))))
+(define (said? r x) (-> (Run sym) truth) (if (ruled? r "names" x) #t (marked1? (%load r RN-LATE) (field-of "said" x))))
 (define (run-said! r x) (-> (Run sym) int)
   (changes r)
   (let ((t (%load r RN-LATE)))
-    (if (said? r x)
-      0
-      (begin (mark1! t (field-of "said" x)) (if (marked1? t (field-of "asked" x)) (changed! r) 0)))))
+    (if (said? r x) 0 (begin (mark1! t (field-of "said" x)) (if (marked1? t (field-of "asked" x)) (changed! r) 0)))))
 (define (quoted-names t got) (-> (data (seq sym)) (seq sym))
   (cond
     ((not (pair? t)) got)
@@ -18,16 +15,15 @@
     ((pair? d) (data-names (%car d) (data-names (%cdr d) got)))
     (else got)))
 (define (name-in v) (-> (RVal) (seq sym))
-  (match v
-    ((Atom d) (if (truth? d) (list "\x00") (if (sym? d) (list d) (quote ()))))
-    (else (quote ()))))
+  (match v ((Atom d) (if (truth? d) (list "\x00") (if (sym? d) (list d) (quote ())))) (else (quote ()))))
 (define (cut-slot! r vs key under gone) (-> (Run (seq RVal) (seq sym) (seq sym) RVal) RVal)
   (changes r)
   (begin
     (match (nth-val vs 0)
       ((Ob o)
        (match (nth-val vs 1)
-         ((Atom n) (if (int? n) (tab-set (%load r RN-CUTS) (field-of (%load o 0) (idx n)) (Cut (app key under) gone)) 0))
+         ((Atom n)
+          (if (int? n) (tab-set (%load r RN-CUTS) (field-of (%load o 0) (idx n)) (Cut (app key under) gone)) 0))
          (else 0)))
       (else 0))
     (Atom 0)))

@@ -81,13 +81,13 @@
 (define (asked-whole whole keeps output to)
   (match output
     ((RejectedMix why) why)
-    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps " " (own "aot-alone") ")"))))))
+    ((FromMix r)
+     (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps " " (own "aot-alone") ")"))))))
 (define (told-whole output by to)
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (written to
-       (cat (list "(typed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
+     (written to (cat (list "(typed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
 (define (cut-made home lang keeps out at)
   (first-error
     (list
@@ -129,7 +129,9 @@
                   (fn ()
                     (let ((whole (%sys-own (%symcat "aot-whole-" home))))
                       (let ((keeps (match given ((Given _ k _ _ _) k))))
-                        (if (%null? whole) (cut-made home lang (match given ((Given _ k ns _ _) (list k ns))) out at) (whole-made whole keeps out at)))))))))
+                        (if (%null? whole)
+                          (cut-made home lang (match given ((Given _ k ns _ _) (list k ns))) out at)
+                          (whole-made whole keeps out at)))))))))
         (begin (ran-one (list "rm" "-r" dir) (HANG-MS)) (if (%eq? e "") 0 (fail e))))
       (fail made))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))

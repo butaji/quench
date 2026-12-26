@@ -3423,9 +3423,9 @@
  (type linedrows (seq (pair sym int)))
  (type metmap (or nil (pair int (seq (pair vcell vcell))) metnode))
  (type mixend
-   (or (pair (lits refused made) (pair data nil)) (pair (lits printed) (pair data nil)) (pair (lits late) (pair int nil))
-     (pair (lits done fault whole kept) (pair rterm nil)) (pair (lits settled) (pair (pair rterm rnames) nil))
-     (pair (lits analyzed) (pair annp nil))))
+   (or (pair (lits refused made) (pair data nil)) (pair (lits printed) (pair data nil))
+     (pair (lits late) (pair int nil)) (pair (lits done fault whole kept) (pair rterm nil))
+     (pair (lits settled) (pair (pair rterm rnames) nil)) (pair (lits analyzed) (pair annp nil))))
  (type rule (pair sym (pair ruleside (pair ruleside (pair (seq ruleguard) (pair sym nil))))))
  (type ruleguard (pair sym (pair sym nil)))
  (type rules (seq rule))
