@@ -1,6 +1,6 @@
 (define (part-printed init exports imports term st tab code dir)
   (let* ((n (printer-room imports term))
-         (cx (printer-context st tab init 1 0 code n))
+         (cx (printer-context st tab init IN-PART 0 code n))
          (t (read-for! cx imports term n (fn (e) exports))))
     (begin
       (print-init! cx t (marked exports))
