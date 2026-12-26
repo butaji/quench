@@ -125,7 +125,7 @@
 (define (turn! path how) (-> (str int) int) (lock-file (%symcat path ".turn") how))
 (define (end-turn! turn) (if (%lt 0 turn) (os-call OS-CLOSE (list turn)) 0))
 (define STARTED (%sys-clock))
-(define (step-name file) (up-to "." file))
+(define (step-name file) (text-before "." file))
 (define (timed-step label thunk)
   (let ((t0 (%sys-clock)))
     (begin
@@ -664,13 +664,13 @@
 (define (LINK-ENDS) (-> () (seq str)) (list ".map" ".links" ".parts"))
 (define (raw-image lang later world) (-> (sym bool sym) str)
   (runtime-image (raw-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
-    (called-names lang) world))
+    (called-names lang) world (training-of lang)))
 (define (raw-image-file lang world) (-> (sym sym) str)
   (cat
     (list (%sys-text lang) "-raw."
       (itos
         (mixed (recipe-key (list (main-recipe lang) (called-names lang) world))
-          (mixed (hashes (list (own-prelude) (in-root "qc/kernel/image.order")) 7)
+          (mixed (hashes (app (list (own-prelude) (ready-exe) (seen-exe)) (training-of lang)) 7)
             (mixed (made-key (mixer-image)) (made-key (print-mixed-image))))))
       ".img")))
 (define (print-mixed-image) (-> () str) (apply-image "print-mixed" (program-of "print-mixed") (quote data)))
@@ -685,16 +685,30 @@
           0)
         0
         (fail (%symcat "cannot write " tmp))))))
-(define (runtime-image file recipe names world) (-> (str data (seq sym) sym) str)
+(define (training-of lang) (-> (sym) (seq str))
+  (let* ((driven (fn (f) (%symcat (%slice f 0 (%find f "." 0)) ".py")))
+         (alone (fn (f) (if (< (%find f "-hot-" 0) 0) (%null? (%sys-read (in-root (driven f)))) #f)))
+         (in (fn (dir like) (in-roots (keep alone (globbed dir (list like))))))
+         (shown
+           (fn (tests)
+             (if (%null? tests)
+               (fail (cat (list "no program shows what a run enters, for " (%sys-text lang))))
+               (app (in "qc/qx/first" (cat (list (%sys-text lang) "-main*"))) tests)))))
+    (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js) (shown (in "tests" "js-*.js"))) (else (quote ())))))
+(define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
-      (let* ((order (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order")))))
+      (let* ((ways (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
+             (outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len ways))))
+             (shown (%symcat tmp ".ready"))
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (print-mixed-image)
-                 (list (mixed-file (step-name file) recipe names) world (fingerprint-for #f tree-text) order prelude
-                   (printed-dir! (by!)) tmp))))
+                 (list (mixed-file (step-name file) recipe names) world (fingerprint-for #f tree-text) prelude
+                   (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
+                   (map-pair (fn (way out) (app (list (seen-exe) shown (%symcat tmp ".parts") out) way)) ways outs)))))
         (begin
+          (each remove-file (%cons shown outs))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
@@ -741,9 +755,7 @@
                (app (if (runtime-world? world) (list "" ".map" ".links" ".parts") (list "" ".map"))
                  (if ships (list MIX-MARK) (quote ()))))
              (key
-               (mixed
-                 (hashes (in-roots (app (PRELUDE) (list "qc/kernel/image.order" "qc/kernel/ready.qc")))
-                   (made-key (%symcat by "by.img")))
+               (mixed (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc"))) (made-key (%symcat by "by.img")))
                  (recipe-key (list term world host?))))
              (same (keep-read "image" key)))
         (begin
@@ -859,12 +871,11 @@
     rows))
 (define (own-archives-from rows) (-> ((seq (pair str (seq str)))) (seq (pair str (seq str))))
   (map (fn (r) (list (%car r) (archive-in! (%car r) (%cdr r)))) rows))
-(define (steps-ahead aot? runs) (-> (truth (seq sym)) (pair (seq Job) (seq (seq Job))))
+(define (steps-ahead aot? runs langs) (-> (truth (seq sym) (seq sym)) (pair (seq Job) (seq (seq Job))))
   (let ((all-of (fn (step ls) (map (fn (l) (shown-ahead step l)) ls))) (made (if aot? (quote (js lua)) (quote ()))))
     (%cons (app (all-of "begun-compiler" made) (concat-map mix-ahead runs))
-      (list (app (all-of "typed-compiler" made) (concat-map lower-ahead runs)) (all-of "made-compiler" made)
-        (all-of "compiler-image" made)))))
-(define (parts-ahead! langs) (jobs-run! (map (fn (l) (shown-ahead "images" l)) langs)))
+      (list (app (all-of "typed-compiler" made) (concat-map lower-ahead runs))
+        (app (all-of "made-compiler" made) (all-of "images" langs)) (all-of "compiler-image" made)))))
 (data BuildPart (BuildPart (extensions sym) (name sym build-name) (source LinkSource)))
 (define (pack-part part)
   (match part ((BuildPart extensions lang source) (%cons extensions (program-pair lang source)))))
@@ -898,14 +909,13 @@
          (ls (uniq (app (if aot? (list "js") (quote ())) (map build-name parts))))
          (runs (uniq (map (fn (l) (parsed-as (lang-of (%symcat "x." l)))) ls)))
          (arcs (archive-rows))
-         (steps (steps-ahead aot? runs)))
+         (steps (steps-ahead aot? runs ls)))
     (begin
       (judged-all!
         (app (if aot? (list "aot" "mix") (list "mix"))
           (app (map (fn (l) (%symcat "x." (%sys-text l))) runs) (TOOL-PROGRAMS)))
         (app (%car steps) (app (archives-ahead arcs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs)))))
       (each jobs-run! (%cdr steps))
-      (parts-ahead! ls)
       (let* ((tmp (cat (list o "." (itos t0) "." (process-number))))
              (rows
                (rest-last (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives-from arcs)))))
@@ -1032,9 +1042,9 @@
     (if (pair? r)
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
-        "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|made-compi\
-         ler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|asked|told|asked-unit|rounds-uni\
-         t|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
+        "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
+         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|as\
+         ked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1234,7 +1244,11 @@
      (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER))))
        (ex-raw (in-roots (FILES (quote printer))) (quote (unit-forms)))))
     ((print-mixed)
-     (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote print-mixed))) (quote (print-mixed)))))
+     (list (quote let) (list (list (quote trained) (ex-raw (in-roots (FILES (quote trained))) (quote (trained)))))
+       (list (quote let)
+         (app (layout-fns)
+           (list (list (quote print-mixed) (ex-raw (in-roots (FILES (quote print-mixed))) (quote (print-mixed))))))
+         (quote (fn (ask) (print-mixed trained ask))))))
     ((rooted) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote rooted))) (quote (roots-of)))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
@@ -1247,6 +1261,7 @@
     ((prelude) (one-in (%sys-parse (prelude-text))))
     ((start) (ex (START-FILES) (quote ())))
     ((ready) (ex (in-roots (FILES (quote ready))) (quote ())))
+    ((seen) (ex (in-roots (FILES (quote seen))) (quote ())))
     ((cut) (ex (in-roots (FILES (quote cut))) (quote ())))
     ((jones) (jones-tool (quote (fn (x) (jones-of x)))))
     ((asked) (asked-tool))
@@ -1270,7 +1285,8 @@
   (let ((tool (program-of file)))
     (if tool
       (cond
-        ((has-text? (cat (list " " file " ")) " check driver first aot prelude start ready cut js-joiner specializer ")
+        ((has-text? (cat (list " " file " "))
+           " check driver first aot prelude start ready seen cut js-joiner specializer ")
          tool)
         ((%eq? file "js-parser") (parsing tool (quote (%car p))))
         ((ends? "-parser" file) (parsing tool (quote p)))

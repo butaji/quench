@@ -14,7 +14,7 @@
       (else (%cons h (faults-in (kids-from v 1)))))))
 (define (faults-in vs) (concat-map faults vs))
 (define (syms v) (-> (data) (seq sym)) (cond ((%eq? (%kind v) (quote sym)) (list v)) (else (concat-map syms v))))
-(define (base s) (up-to "%" s))
+(define (base s) (text-before "%" s))
 (define (has-quote-fn? v) (-> (data) bool)
   (if (if (%eq? (kid v 0) (quote quote)) (%eq? (kid v 1) (quote fn)) #f) #t (any? identity (map has-quote-fn? v))))
 (define (size v) (len (bytes (%sys-show v))))

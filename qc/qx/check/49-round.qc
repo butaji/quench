@@ -44,7 +44,8 @@
     ((too-slow) (err-of r))
     (else "")))
 (define (state-since state was at) (-> (sym sym sym) sym)
-  (let ((head (%symcat state " since "))) (if (prefix? (bytes head) (bytes was)) (up-to "\n" was) (%symcat head at))))
+  (let ((head (%symcat state " since ")))
+    (if (prefix? (bytes head) (bytes was)) (text-before "\n" was) (%symcat head at))))
 (define (row-ended at d r) (-> (sym Due Ran) (pair sym sym))
   (match d
     ((Due w k _)
