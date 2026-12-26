@@ -75,7 +75,7 @@
     (let loop ((i 0) (acc (quote ())))
       (let ((e (%find t (nl) i)))
         (if (< e 0) acc
-            (let* ((s (skip-sp t i)) (c (%find t ":" s)) (a (if (if (< c 0) #f (< c e)) (hex t s c 0) -1)) (n (if (< a 0) 0 (hits hot a))))
+            (let* ((s (past-char t i 32)) (c (%find t ":" s)) (a (if (if (< c 0) #f (< c e)) (hex t s c 0) -1)) (n (if (< a 0) 0 (hits hot a))))
               (loop (+ e 1) (if (< n 1) acc (%cons (Ins a n (asm-of (%slice t i e)) (name-at a m "?") (op-of m a)) acc)))))))))
 (define (caused is held left) (-> ((seq Ins) str int) (seq CauseSum))
   (if (%null? is) (quote ())

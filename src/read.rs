@@ -92,9 +92,9 @@ impl Reader<'_, '_> {
             self.pos += 1;
             match b {
                 b'"' => return Ok(out),
+                b'\\' if self.peek() == Some(b'\n') => { self.line += 1; self.pos += 1; while self.peek() == Some(b' ') { self.pos += 1 } }
                 b'\\' => out.push(self.escape()?),
-                b'\n' => { self.line += 1; out.push(b) }
-                _ => out.push(b),
+                _ => { self.line += u32::from(b == b'\n'); out.push(b) }
             }
         }
     }

@@ -24,7 +24,7 @@ echo 10 > speed; echo ok > types; echo ok > copies; git add -A; git commit -qm s
 wrong() { cat "$T/log"; echo "push-red: $1"; exit 1; }
 is() { [ "$2" = "$3" ] || wrong "$1: wanted $2, got $3"; }
 said() { grep -q "$2" "$T/log" || wrong "$1: nothing says $2"; }
-limit() { git show origin/v2-experimental:qc/qx/quench-limits.qc; }
+limit() { git show origin/v2-experimental:qc/qx/quench-limits.qc | tr -s '\n ' ' ' | sed 's/ $//'; }
 n=0
 push() { bash "${RUN:-$PUSH}" "$@" > "$T/log" 2>&1 || true; git fetch -q; }
 try() { # WANT NAME TYPES COPIES SPEED: push a change and compare with "in" or "out"
