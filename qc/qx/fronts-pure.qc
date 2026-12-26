@@ -9,7 +9,7 @@
   (let* ((body (kid made 1))
          (term (if (if (%eq (len (all-kids made)) 2) (head-is? body (quote let)) #f)
                    (list (quote let) border body) (fail "missing staged front-end body")))
-         (result (image-apply "checker" (checker-tool) (typed-input (stage-name lang) (bordered lang) term lang (quote stages) (quote ()))))
+         (result (image-apply "checker" (checker-tool) (typed-input (stage-name lang) (bordered lang) term lang #f (quote stages) (quote ()))))
          (messages (kid result 1)))
     (if (and (head-is? result (quote stage-evidence)) (pair? (%cdr result))
              (%null? (kids-from result 2)) (stage-messages? messages))

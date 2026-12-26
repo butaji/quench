@@ -37,4 +37,22 @@ kind.extra = 42;
 is(inherited(), 42);
 delete kind.extra;
 is(inherited(), undefined);
+// A getter can invalidate its own cached lookup before the call returns.
+{
+  let reads = 0;
+  const proto = {
+    get run() {
+      reads++;
+      if (reads === 2) Object.defineProperty(proto, "run", {
+        configurable: true, value() { return this.n + 10; }
+      });
+      return function () { return this.n; };
+    }
+  };
+  const left = Object.create(proto), right = Object.create(proto);
+  left.n = 1; right.n = 2;
+  function call(o) { return o.run(); }
+  is(call(left), 1); is(call(right), 2);
+  is(call(left), 11); is(call(right), 12); is(reads, 2);
+}
 console.log("js proto kin ok");
