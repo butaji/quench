@@ -70,7 +70,7 @@
             (fn (t a b) (nf-text (nf-parts (number-slots (nf-construct P (quote ()) a b)) (this-big t)))))))
       I)))
 (define (nf-construct P nt locales opts) (-> (JSObject (or JSObject nil) JSValue JSValue) JSObject)
-  (nf-make-obj (if (%null? nt) P (proto-by nt number-format-proto)) (intl-canon-list locales) (intl-options opts)
+  (nf-make-obj (if (%null? nt) P (proto-from-slot nt (R-NFP))) (intl-canon-list locales) (intl-options opts)
     (quote ())))
 (define (nf-make-obj proto req opts ns) (-> ((or JSObject nil) (seq sym) JSObject (or sym nil)) JSObject)
   (let ((core (nf-core-of req opts ns))) (IntlNumberFormat proto core (native EMPTY 1 (nf-bound-run core)))))

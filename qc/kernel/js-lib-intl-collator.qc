@@ -25,7 +25,7 @@
       (col-locale-compare C t that locales opts))))
 (define (col-resolved-row t) (-> (JSValue) JSObject) (col-resolved (collator-this t)))
 (define (col-ctor P args nt) (-> (JSObject (seq JSValue) (or JSObject nil)) JSObject)
-  (let ((proto (if (%null? nt) P (proto-by nt collator-proto)))) (col-init proto (arg args 0) (arg args 1))))
+  (let ((proto (if (%null? nt) P (proto-from-slot nt (R-COLP))))) (col-init proto (arg args 0) (arg args 1))))
 (define (col-init proto locales opts) (-> (JSObject JSValue JSValue) CollatorSlots)
   (let* ((tags (intl-canon-list locales))
          (ops (intl-options opts))

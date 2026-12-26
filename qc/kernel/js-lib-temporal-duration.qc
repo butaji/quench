@@ -3,7 +3,7 @@
 (define DUR-SIGN-NEG 2)
 (define (dur-zeros) (-> () Duration) (Duration 0 0 0 0 0 0 0 0 0 0))
 (define (dur-slots v) (-> (JSValue) Duration) (if (cls? v (quote temporal-duration)) (%load v 3) (incompatible)))
-(define (dur-object rl d) (-> (Realm Duration) JSObject) (mkobj (duration-proto rl) (quote temporal-duration) d))
+(define (dur-object rl d) (-> (Realm Duration) JSObject) (mkobj (%load rl (R-DURP)) (quote temporal-duration) d))
 (define (dur-term n k) (sb-mul (sb-of-num n) (sb-of k)))
 (define (dur-hms-ns h mi s ms us ns)
   (sb-add
@@ -54,7 +54,7 @@
 (define (dur-construct args nt)
   (if (%null? nt)
     (throw-type (quote Duration-requires-new))
-    (mkobj (proto-by nt duration-proto) (quote temporal-duration) (dur-args args))))
+    (mkobj (proto-from-slot nt (R-DURP)) (quote temporal-duration) (dur-args args))))
 (define (dur-prop o k) (some-to (js-get o k) (fn (v) (int-if-integral v))))
 (define (dur-all-nil? xs) (all? (fn (x) (%null? x)) xs))
 (define (dur-read o b)
@@ -246,7 +246,7 @@
     (bi1 "toString" 0 this-any arg-any (fn (t v) (dur-to-string (dur-slots t) v)))
     (bi0 "toJSON" 0 this-any (fn (t) (dur-to-string (dur-slots t) (quote ()))))
     (bi2 "toLocaleString" 0 this-any arg-any arg-any
-      (fn (t locales opts) (begin (dur-slots t) (df-format (df-construct (duration-format-proto rl) locales opts) t))))
+      (fn (t locales opts) (begin (dur-slots t) (df-format (df-construct (%load rl (R-DURFP)) locales opts) t))))
     (bi0 "valueOf" 0 this-any (fn (t) (throw-type (quote Duration-not-primitive))))))
 (define (dur-static-rows rl)
   (list (bi1 "from" 1 this-any arg-any (fn (t v) (dur-object rl (dur-from-value v))))

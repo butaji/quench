@@ -7,7 +7,7 @@ const NAMES = /^(?:\/(?!\.{1,2}(?:\/|$))[\w@+.-]+)+$/, href = (e, f) => NAMES.te
 const BLANK = String.raw`^(?:#!.*)?(?:\s|\/\/.*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*`, HINTS = String.raw`(?:(?:"[^"\\\n]*"|'[^'\\\n]*')\s*;?(?:\s|\/\/.*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*)*`;
 const LEADS = new RegExp(BLANK + HINTS + String.raw`import(?:\s*[{*'"]|\s+(?![\w$]+\s*=)[\w$])`), SAYS_SOUND = new RegExp(BLANK + `(?:"use sound"|'use sound')`);
 /** Built-in modules whose exports are the same in every run: they are linked in the image. */
-export const FIXED = ['buffer', 'child_process', 'events', 'fs', 'os', 'path', 'stream', 'url', 'util'];
+const FIXED = ['buffer', 'child_process', 'events', 'fs', 'os', 'path', 'stream', 'url', 'util'];
 const fixed = new Map(FIXED.flatMap((m) => [[m, m], ['node:' + m, m]]));
 // What told that a file is no module is its compiled function, so the loader that asks for it next gets that one.
 let made;

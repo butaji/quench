@@ -126,7 +126,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const { FIXED } = await import('./base.mjs'), made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
+const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits', 'napi', 'http2', 'vm', 'wasi'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => lazy((k) => { missing.add(n + '.' + k); }, o);
@@ -212,11 +212,10 @@ const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P
 N.env = {}; N.argv = ['node']; N.execArgv = []; N.options = { ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true }; N.binding('process_methods').patchProcessObject(process);
 compile('internal/bootstrap/realm')(process, N.binding, N.binding, P);
 for (const f of ['node', 'web/exposed-wildcard', 'web/exposed-window-or-worker', 'switches/is_main_thread', 'switches/does_own_process_state']) start('bootstrap/' + f);
-for (const m of ['fs', 'util', 'stream', 'child_process', 'http', 'os', 'readline', 'internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
-// Node's files are compiled in the image. Its TypeScript stripper with 3 MB of WebAssembly, acorn and V8's profile tools stay packed until a program asks for them.
-const needs = {};
-if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) { needs[id] = [...text[id].matchAll(/^\S.*require\('([\w/.-]+)'\)/gm)].map((m) => m[1]); compile(id); }
-if (!dev) for (const m of FIXED) H.module('node:' + m);
+for (const m of ['internal/process/pre_execution', 'internal/modules/run_main', 'internal/modules/esm/translators', 'internal/modules/esm/get_format', 'internal/process/promises', 'internal/fs/streams']) N.require(m);
+N.require('net'); compile('internal/main/run_main_module');
+// The image has run what every start runs. Node's other files are in it as code only: a page of one is read when a program first runs it.
+if (!dev) for (const id of N.ids) if (!(id in compiled) && !/^internal\/deps\/(amaro|acorn|v8)\//.test(id)) compile(id);
 if (process.moduleLoadList.includes('NativeModule internal/worker')) throw new Error('The image holds which thread it is.');
 // Everything above is the same in every run, so it is in the snapshot. A run starts here.
 /** Reads the options at the head of ARGS into N.options; the words after them. Aliases and what an option turns on come from Node's own table. */
@@ -270,12 +269,6 @@ N.main = (app) => {
   if (main && H.promise(main)[0] === 'pending' && process.exitCode === undefined) { process.exitCode = 13; if (o['--warnings']) { const b = N.enc(`Warning: Detected unsettled top-level await at ${globalThis[unit]?.url ?? N.argv[1]}\n`); N.sys('write', 2, b, b.length); } }
   N.ending = true; N.enter(() => process.exit());
 };
-/** The image of a program compiled ahead of time keeps Node's files that its start and the modules it NAMES load; the others are packed text again, compiled when one is asked for. */
-const keep = (...names) => {
-  const kept = {}, walk = (id) => { if (id in needs && !kept[id]) { kept[id] = true; needs[id].forEach(walk); } };
-  ['internal/main/embedding', ...names.some((n) => n.endsWith('worker_threads')) ? ['internal/main/worker_thread'] : [], ...names.map((n) => n.replace(/^node:/, ''))].forEach(walk);
-  for (const id in compiled) if (!kept[id]) delete compiled[id]; for (const id in needs) delete needs[id];
-};
 delete globalThis.$262;
 // Nothing of the run that builds the image may stay in it. While Node's steps run here, no call reaches the system: the folder is '', which Node reads as not asked yet, and a process has no number.
 // A step that asks for anything else stops the build.
@@ -284,4 +277,4 @@ delete globalThis.$262;
   N.argv = ['node', 'main']; N.env = asked({}, (k) => usual.env.includes(k) || usual.env.push(k)); N.options = asked(options, (k, v) => usual.options.push([k, v])); N.binding('process_methods').patchProcessObject(process);
   usual.ahead(); Object.assign(N, { options, argv, env }); N.binding('process_methods').patchProcessObject(process); H.call = call;
   if (wrong.length) throw new Error(`Node's start asks the system for ${wrong} while the image is built`); }
-if (dev) N.main(); else { N.boot.main = N.main; N.boot.keep = keep; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }
+if (dev) N.main(); else { N.boot.main = N.main; Object.defineProperty(globalThis, HOOK, { __proto__: null, value: N.main, configurable: true }); }

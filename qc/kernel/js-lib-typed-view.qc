@@ -23,7 +23,7 @@
          (whole (dv-room size off 0))
          (n (if (%null? lenv) 0 (ty-index lenv)))
          (fits (dv-room size off n))
-         (pr (proto-by nt data-view-proto))
+         (pr (proto-from-slot nt (R-DVP)))
          (room (dv-room (ty-ab-len (ty-live buf)) off n)))
     (dv-make pr buf off (cond ((not (%null? lenv)) n) ((%lt -1 (ty-ab-max buf)) -1) (else room)))))
 (define (dv-new nt buf offv lenv) (-> ((or JSObject nil) JSValue JSValue JSValue) JSObject)

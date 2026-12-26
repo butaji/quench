@@ -32,7 +32,6 @@
     ((bad-target) "Invalid assignment or delete target.")
     ((deferred-evaluating) "Deferred module is being evaluated.")
     ((unsupported) "This syntax is not supported.")
-    ((left-out) "This built-in is not in the binary: the program reaches it only by a name made at run time.")
     ((needs-new) "Constructor requires 'new'")
     ((bigint-json) "Do not know how to serialize a BigInt")
     ((bigint-division-by-zero) "Division by zero")

@@ -15,8 +15,7 @@
           0
           (begin (def-data e (quote stack) (tjoin (list name "\nSyntaxError: " why "\n    at " name) EMPTY) 5) 0))
         (js-throw e)))))
-(define (parser-here) (-> () (-> (sym sym Goal) ParseOut))
-  (begin (quote apart) (run-parse (run-program (seg-run-rec)))))
+(define (parser-here) (-> () (-> (sym sym Goal) ParseOut)) (run-parse (run-program (seg-run-rec))))
 (define (parsed-named m src name goal take)
   (let ((r (realm-here m)))
     (match ((parser-here) src name goal)

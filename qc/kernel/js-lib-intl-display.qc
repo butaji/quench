@@ -14,8 +14,7 @@
 (define (dn-construct nt locales opts)
   (if (%null? nt)
     (throw-type (quote display-names-requires-new))
-    (let ((proto (proto-by nt display-names-proto)))
-      (dn-init proto (intl-canon-list locales) (intl-strict-options opts)))))
+    (let ((proto (proto-from-slot nt (R-DNP)))) (dn-init proto (intl-canon-list locales) (intl-strict-options opts)))))
 (define (dn-init proto req opts)
   (begin
     (intl-matcher opts)

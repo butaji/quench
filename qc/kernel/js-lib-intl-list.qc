@@ -25,7 +25,7 @@
 (define (lf-ctor this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)
   (if (%null? nt)
     (throw-type (quote constructor-requires-new))
-    (let* ((proto (proto-by nt list-format-proto))
+    (let* ((proto (proto-from-slot nt (R-LFP)))
            (locales (intl-canon-list (arg args 0)))
            (opts (intl-strict-options (arg args 1)))
            (matcher (intl-matcher opts))

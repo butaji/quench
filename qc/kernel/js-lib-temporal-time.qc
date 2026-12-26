@@ -9,11 +9,11 @@
       (def-data P SYM-TOSTRINGTAG (temporal-tag (quote PlainTime)) 4)
       D)))
 (define (time-slots v) (-> (JSValue) int) (if (cls? v (quote temporal-plain-time)) (arm PlainTime v) (incompatible)))
-(define (time-object r ns) (-> (Realm int) JSObject) (PlainTime (plain-time-proto r) ns))
+(define (time-object r ns) (-> (Realm int) JSObject) (PlainTime (%load r (R-TTP)) ns))
 (define (tt-construct args nt)
   (if (%null? nt)
     (throw-type (quote PlainTime-requires-new))
-    (PlainTime (proto-by nt plain-time-proto) (time-args args))))
+    (PlainTime (proto-from-slot nt (R-TTP)) (time-args args))))
 (define (time-from-value v o) (-> (JSValue JSValue) int)
   (cond
     ((cls? v (quote temporal-plain-time)) (begin (overflow-opt o) (time-slots v)))

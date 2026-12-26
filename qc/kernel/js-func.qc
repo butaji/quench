@@ -99,9 +99,6 @@
 (define (proto-from-slot nt slot) (-> ((or JSObject nil) int) JSObject)
   (let ((p (js-get nt (quote prototype))))
     (cond ((obj? p) p) ((%null? nt) (realm-proto (home-realm) slot)) (else (realm-proto (function-realm nt) slot)))))
-(define (proto-by nt read) (-> ((or JSObject nil) (-> (Realm) JSObject)) JSObject)
-  (let ((p (js-get nt (quote prototype))))
-    (cond ((obj? p) p) ((%null? nt) (read (home-realm))) (else (read (function-realm nt))))))
 (define (realm-proto r slot) (-> (Realm int) JSObject) (%load r (%add (R-PROTOS) (%sub slot (R-PROTOS)))))
 (define (function-realm f) (-> (JSObject) Realm)
   (cond

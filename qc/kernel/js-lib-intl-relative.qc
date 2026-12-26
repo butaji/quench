@@ -18,7 +18,7 @@
 (define (rtf-ctor this args nt)
   (if (%null? nt)
     (throw-type (quote constructor-requires-new))
-    (let* ((proto (proto-by nt relative-format-proto))
+    (let* ((proto (proto-from-slot nt (R-RTFP)))
            (locales (intl-canon-list (arg args 0)))
            (opts (intl-options (arg args 1)))
            (matcher (intl-matcher opts))
