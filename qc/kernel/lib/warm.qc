@@ -618,7 +618,7 @@
               (entered w main other)
               (%store w 5 (quote ()))
               (if (if light? #t (%eq (%load made 1) ROOM-SHORT))
-                (later! heat BY-CALL-AGAIN (%addr w) (fn () (ask-now (fn () (asked-wide heat ask))))
+                (later! heat BY-CALL-AGAIN (%addr w) (fn () (ask-now made (fn () (asked-wide heat ask))))
                   (fn (main) (if (%lt 0 main) (entered w main other) (called-wide heat w other unit))))
                 0)
               (if light? (begin (%store w 1 TIER1-POLL) (tier1-wrap! w (fn () (tier1-tick heat)))) 0)))
