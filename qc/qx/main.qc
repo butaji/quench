@@ -3,7 +3,10 @@
 (define EXE-PATH (arg-head (rest-of ARGS)))
 (define ROOT-DIR (arg-head (rest-of (rest-of ARGS))))
 (define EXPANDER-HASH (%hash (%sys-read (cat (list ROOT-DIR "/qc/kernel/surface.qc")))))
-(define FILE-GROUPS (manifest-rows (cat (list ROOT-DIR "/qc/files.qc"))))
+(define DRIVEN (ends? "/driver.img" (arg-head ARGS)))
+(define (own-rows driven root name) (-> (bool str str) (seq data))
+  (if driven (manifest-rows (cat (list root name))) (quote ())))
+(define FILE-GROUPS (own-rows DRIVEN ROOT-DIR "/qc/files.qc"))
 (define DRIVER-KEY (driver-key-from ROOT-DIR FILE-GROUPS))
 (define (EXE) EXE-PATH)
 (define (HOME-DIR) ROOT-DIR)
@@ -419,7 +422,7 @@
 (define (from-root f) (under-root f))
 (define (under-root f) (let ((r (in-root ""))) (if (starts? r f) (%slice f (%byte-len r) (%byte-len f)) f)))
 (define (newlines t at i n) (if (= i at) n (newlines t at (+ i 1) (if (= (%symbyte t i) 10) (+ n 1) n))))
-(define FRONTS (manifest-rows (cat (list ROOT-DIR "/qc/fronts.qc"))))
+(define FRONTS (own-rows DRIVEN ROOT-DIR "/qc/fronts.qc"))
 (define (words-in d) (-> (data) (seq sym)) (map text-or-empty (all-kids d)))
 (define (front-row lang) (-> (sym) data)
   (let* ((l (parsed-as lang)) (rs (keep (fn (r) (%eq? (bind-name r) l)) FRONTS)))
@@ -943,12 +946,24 @@
   (concat
     (list (list (shown-ahead "maker" (quote qc))) (analysis-job (quote qc) (facts-file (quote qc)))
       (concat-map compiler-steps (quote (js lua))))))
+(define (unit-tools) (-> () (seq Job))
+  (map (fn (step) (shown-after step (quote qc) (list "mixers-qc"))) (quote ("unit-specializer" "unit-printer"))))
+(define (unit-images step lang) (-> (sym sym) (seq str))
+  (let* ((lower (raw-ahead "image" (parsed-as lang)))
+         (_ (if (pair? lower) (jobs-run! (app (unit-tools) lower)) 0))
+         (unit (unit-compiler-image lang)))
+    (%cons unit
+      (case step
+        ((at-once) (list (at-once-image lang) (tight-image lang)))
+        ((uncollected)
+         (list (uncollected-image lang "" (AT-ONCE lang))
+           (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))
+        ((warmed) (list (asked-units-image lang) (warmed-image lang)))
+        (else (quote ()))))))
 (define (image-steps runs langs fronts) (-> ((seq sym) (seq sym) (seq Job)) (seq Job))
   (let* ((own (keep units? runs)) (due? (fn (l) (if (pair? fronts) #t (pair? (mix-ahead l))))))
     (concat
-      (list (concat-map runtime-steps (keep due? runs))
-        (map (fn (step) (shown-after step (quote qc) (list "mixers-qc")))
-          (if (pair? own) (quote ("unit-specializer" "unit-printer")) (quote ())))
+      (list (concat-map runtime-steps (keep due? runs)) (if (pair? own) (unit-tools) (quote ()))
         (concat-map unit-steps own)
         (map (fn (l) (shown-after "images" l (list (ahead-name "lowered" (parsed-as l))))) langs)))))
 (data BuildPart (BuildPart (extensions sym) (name sym) (source LinkSource)))
@@ -1279,23 +1294,7 @@
       ((main-term) (show-data (bared (realize (main-recipe lang)))))
       ((unit-specializer) (say (list (text-in (unit-specializer) 1))))
       ((unit-printer) (say (list (text-in (mixed-printer (UNIT-PRINTER)) 1))))
-      ((units) (say (list (images-again step lang (fn () (list1 (unit-compiler-image lang)))))))
-      ((at-once)
-       (say
-         (list
-           (images-again step lang (fn () (list (unit-compiler-image lang) (at-once-image lang) (tight-image lang)))))))
-      ((uncollected)
-       (say
-         (list
-           (images-again step lang
-             (fn ()
-               (list (unit-compiler-image lang) (uncollected-image lang "" (AT-ONCE lang))
-                 (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))))))
-      ((warmed)
-       (say
-         (list
-           (images-again step lang
-             (fn () (list (unit-compiler-image lang) (asked-units-image lang) (warmed-image lang)))))))
+      ((units at-once uncollected warmed) (say (list (images-again step lang (fn () (unit-images step lang))))))
       ((lowered) (say (list (lowered-image lang))))
       ((unit-table) (say (list (unit-table lang))))
       ((native) (say (list (native-image lang pre file args))))
@@ -1726,8 +1725,7 @@
           (else (fail (cat (list "unknown command " c ": qx build|check|lint|run|prof|show")))))))))
 (define FILES (files-in FILE-GROUPS))
 (define (DRIVER) (in-roots (FILES (quote driver))))
-(define (driven?) (-> () bool) (ends? "/driver.img" (arg-head ARGS)))
-(if (driven?)
+(if DRIVEN
   (%seg-bind (by-key)
     (fn (u) (begin (if (newest-driver?) (begin (dispatch (WORDS)) (say-steps)) (renewed!)) (%exit 0))))
   0)

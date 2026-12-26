@@ -194,6 +194,9 @@
            0)))
       ((rare) (begin (bd-act! d op (no-for d)) 0))
       ((prefetch) (begin (bd-out! d (bd-form! d op (bd-val! d (kid a 0)) (no-for d) 0)) 0))
+      ((fill)
+       (let ((v (bd-form! d op (bd-val! d (kid a 0)) (bd-val! d (kid a 1)) 0)))
+         (begin (%store v I-C (bd-val! d (kid a 2))) (bd-out! d v) 0)))
       ((return) (let ((xs (bd-vals! d a))) (begin (bd-act! d (quote ret) (if (pair? xs) (%car xs) (no-for d))) 0)))
       ((return_call_indirect return_call)
        (let* ((f

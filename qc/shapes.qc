@@ -3646,7 +3646,7 @@
  (type fnrows (seq (pair sym (pair rlam nil))))
  (takes rw-goes rwthen rterm)
  (takes rw-to names rterm)
- (takes rw-parting? rterm rwthen)
+ (takes rw-parting? truth rterm rwthen)
  (takes rw-free nameset sym rterm)
  (gives rw-free names)
  (takes rw-opened rdfns rterm)
