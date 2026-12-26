@@ -2425,8 +2425,6 @@
  (gives sd-count int)
  (takes sd-renamed sxb names rterm)
  (gives sd-renamed rterm)
- (takes bound-in sym rterm rterm)
- (gives bound-in rterm)
  (takes if-apart sxb sym rterm rterm)
  (gives if-apart rterm)
  (type heldf (pair rterm snfact))

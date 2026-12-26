@@ -6,7 +6,7 @@
           svals 0)))))
 (define (put-by st kinds rows t) (-> (sxb kindrows rowtrie rterm) (pair rterm rnames))
   (list
-    (list (quote quote)
+    (constant
       (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t rows))))
 (define (consts-in st t s) (-> (sxb rterm (pair namesyms constrows)) (pair namesyms constrows))
   (cond
@@ -61,7 +61,7 @@
   (let* ((a (top-fns t (quote ())))
          (ds (rev (%car a)))
          (plan (group-plan ds k))
-         (main (if (%eq g 0) (list1 (list GROUP-MAIN (list (quote fn) (quote ()) (%cdr a)))) (quote ())))
+         (main (if (%eq g 0) (list1 (list GROUP-MAIN (lambda-of (quote ()) (%cdr a)))) (quote ())))
          (mine (app main (keep (fn (d) (%eq (hm-or plan (%car d) 0) g)) ds)))
          (ms (name-set (map (fn (d) (%car d)) mine)))
          (outside (keep (fn (d) (not (%eq (hm-or plan (%car d) 0) g))) ds))

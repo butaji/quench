@@ -19,7 +19,7 @@
           (not (sn-reads? ls (%cdr b))) leaves)))))
 (define (pt-near? ls d) (if (pair? (names-get ls (%car d))) #t (sn-reads? ls (caddr (cadr d)))))
 (define (pt-worked st t c whole ds new main same leaves)
-  (let* ((new-main (if same (quote ()) (list1 (list (fresh st (quote m)) (list (quote fn) (quote ()) main)))))
+  (let* ((new-main (if same (quote ()) (list1 (list (fresh st (quote m)) (lambda-of (quote ()) main)))))
          (all (app new-main new))
          (out
            (app new-main
@@ -93,6 +93,6 @@
     (cond
       ((fn-term? e) (%cons (list x e) more))
       ((%eq? e x) more)
-      (else (let ((ps (cadr (cadr d)))) (%cons (list x (list (quote fn) ps (applied e ps))) more))))))
+      (else (let ((ps (cadr (cadr d)))) (%cons (list x (lambda-of ps (applied e ps))) more))))))
 (define (pt-body ds x none)
   (let ((b (keep (fn (d) (%eq? (%car d) x)) ds))) (if (pair? b) (caddr (cadr (%car b))) none)))

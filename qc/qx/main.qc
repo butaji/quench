@@ -631,8 +631,7 @@
     (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
       (fn (tmp path)
         (keep-text! tmp
-          (%sys-show
-            (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names))))))))
+          (%sys-show (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names))))))))
 (define (lowered-image lang) (raw-image lang #t (quote typed)))
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
 (define (runtime-mixed lang) (-> (sym) str)

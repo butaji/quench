@@ -1,0 +1,7 @@
+(define (let-made bs b) (list (quote let) bs b))
+(define (bound-in x e b) (let-made (list1 (list x e)) b))
+(define (lambda-of ps b) (list (quote fn) ps b))
+(define (test-of c a o) (list (quote if) c a o))
+(define (shift-of k b) (list (quote shift) k b))
+(define (reset-of b) (list (quote reset) b))
+(define (constant v) (list (quote quote) v))
