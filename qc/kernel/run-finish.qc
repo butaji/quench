@@ -84,7 +84,7 @@
       ((NotYet) (fail (quote roots-lost)))
       ((Kept vs body)
         (let* ((to (tab-new 4096)) (fns (tab-new 4096)) (_ (each (fn (b) (if (made-fn? (cadr b)) (mark1! fns (row-name-now b)) 0)) done))
-               (_ (map2 (fn (b v) (if (sym? v) (tab-set to v (row-name-now b)) 0)) globals (kids-from vs n)))
+               (_ (map2 (fn (b v) (if (if (sym? v) (%null? (tab-get to v)) #f) (tab-set to v (row-name-now b)) 0)) globals (kids-from vs n)))
                (is (tab-new 1024)) (calls (tab-new 1024)) (_ (each (fn (b) (if (int? (cadr b)) (tab-set calls (row-name-now b) (cadr b)) 0)) rows))
                (_ (map2 (fn (x v) (let ((y (back-in (tab-new 8) fns v))) (if (sym? y) (tab-set calls x y) (begin (tab-set is x v) (if (marked1? fns x) (tab-set to x (own-name x)) 0))))) roots (all-kids vs))))
           (list (quote let)
