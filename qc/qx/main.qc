@@ -655,25 +655,40 @@
 (define (LINK-ENDS) (-> () (seq str)) (list ".map" ".links" ".parts"))
 (define (raw-image lang later world) (-> (sym bool sym) str)
   (runtime-image (raw-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
-    (called-names lang) world))
+    (called-names lang) world (training-of lang)))
 (define (raw-image-file lang world) (-> (sym sym) str)
   (cat
     (list (%sys-text lang) "-raw."
       (itos
         (mixed (recipe-key (list (main-recipe lang) (called-names lang) world))
-          (mixed (hashes (list (own-prelude) (in-root "qc/kernel/image.order")) 7) (made-key (mix-print-image)))))
+          (mixed (hashes (app (list (own-prelude) (ready-exe) (seen-exe)) (training-of lang)) 7)
+            (made-key (mix-print-image)))))
       ".img")))
 (define (mix-print-image) (-> () str) (apply-image "mix-print" (program-of "mix-print") (quote data)))
-(define (runtime-image file recipe names world) (-> (str data (seq sym) sym) str)
+(define (training-of lang) (-> (sym) (seq str))
+  (let* ((driven (fn (f) (%symcat (%slice f 0 (%find f "." 0)) ".py")))
+         (in
+           (fn (dir like)
+             (in-roots (keep (fn (f) (%null? (%sys-read (in-root (driven f))))) (globbed dir (list like))))))
+         (shown
+           (fn (tests)
+             (if (%null? tests)
+               (fail (cat (list "no program shows what a run enters, for " (%sys-text lang))))
+               (app (in "qc/qx/first" (cat (list (%sys-text lang) "-main*"))) tests)))))
+    (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js) (shown (in "tests" "js-*.js"))) (else (quote ())))))
+(define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
-      (let* ((order (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order")))))
+      (let* ((outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len training))))
+             (shown (%symcat tmp ".ready"))
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (mix-print-image)
-                 (list (list (bared (realize recipe)) names) world (fingerprint-for #f tree-text) order prelude
-                   (printed-dir! (by!)) tmp))))
+                 (list (list (bared (realize recipe)) names) world (fingerprint-for #f tree-text) prelude
+                   (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
+                   (map-pair (fn (f out) (list (seen-exe) shown (%symcat tmp ".parts") out f)) training outs)))))
         (begin
+          (each remove-file (%cons shown outs))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
@@ -720,9 +735,7 @@
                (app (if (runtime-world? world) (list "" ".map" ".links" ".parts") (list "" ".map"))
                  (if ships (list MIX-MARK) (quote ()))))
              (key
-               (mixed
-                 (hashes (in-roots (app (PRELUDE) (list "qc/kernel/image.order" "qc/kernel/ready.qc")))
-                   (made-key (%symcat by "by.img")))
+               (mixed (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc"))) (made-key (%symcat by "by.img")))
                  (recipe-key (list term world host?))))
              (same (keep-read "image" key)))
         (begin
@@ -1204,7 +1217,12 @@
     ((printer)
      (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER))))
        (ex-raw (in-roots (FILES (quote printer))) (quote (unit-forms)))))
-    ((mix-print) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote mix-print))) (quote (mix-print)))))
+    ((mix-print)
+     (list (quote let) (list (list (quote trained) (ex-raw (in-roots (FILES (quote trained))) (quote (trained)))))
+       (list (quote let)
+         (app (layout-fns)
+           (list (list (quote mix-print) (ex-raw (in-roots (FILES (quote mix-print))) (quote (mix-print))))))
+         (quote (fn (ask) (mix-print trained ask))))))
     ((rooted) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote rooted))) (quote (roots-of)))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))

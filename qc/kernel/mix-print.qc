@@ -1,5 +1,7 @@
-(define (mix-print ask) (-> (data) data)
-  (let ((program (kid ask 0)))
-    (mixed-image! (placing (kids-from ask 1) (name-in-term (kid ask 5)) (name-in-term (kid ask 6))) (kid ask 4)
-      (whole-mixed (kid program 0) (texts-in (kid program 1))))))
+(define (mix-print trained ask) (-> ((-> ((seq sym) (seq (seq sym)) (seq sym)) (seq int)) data) data)
+  (let ((program (kid ask 0)) (outs (kid ask 7)))
+    (mixed-image!
+      (Placing (kid ask 1) (int-part ask 2) (name-in-term (kid ask 4)) (name-in-term (kid ask 5))
+        (fn () (if (%null? outs) (quote ()) (trained (kid ask 6) (all-kids (kid ask 8)) outs))))
+      (kid ask 3) (whole-mixed (kid program 0) (texts-in (kid program 1))))))
 mix-print
