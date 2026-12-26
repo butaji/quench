@@ -351,9 +351,14 @@
        (else (op cx o (map (fn (a) (arg-val cx a)) es)))))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
+;; A function that is called by its name holds nothing: its caller gives it no closure, and a closure that nobody asks
+;; for isn't made.
+(define (self-given cx f d) (-> (PCx Expr (or sym (lits 0))) (or sym int))
+  (fills cx)
+  (if d (k! (NIL-WORD)) (atom-val cx f)))
 (define (call-printed cx f es) (-> (PCx Expr (seq Expr)) (or sym int))
   (fills cx)
-  (let* ((fv (atom-val cx f)) (d (direct-code cx f (len es))))
+  (let* ((d (direct-code cx f (len es))) (fv (self-given cx f d)))
     (let ((as (end-args cx es (raw-flags (mask-at cx d) (len es)))))
       (begin
         (at! cx (quote call))
@@ -496,6 +501,7 @@
         (fn (b)
           (let ((x (bind-name b)) (e (bind-value b)))
             (cond
+              ((%eq? x UNSAID) 0)
               ((const-term? e) (global! cx x (ConstGlobal (lit-of e))))
               ((pair-term? e) (global-slot-of! cx x PLACED (datum-of e)))
               (else
@@ -508,9 +514,8 @@
         (fn (b)
           (if (if (const-term? (bind-value b)) #t (pair-term? (bind-value b)))
             0
-            (begin
-              (bind! cx (bind-name b) (under-let cx (bind-name b) (fn () (value cx (bind-value b)))))
-              (global-store! cx (bind-name b)))))
+            (let* ((x (bind-name b)) (v (under-let cx x (fn () (value cx (bind-value b))))))
+              (if (%eq? x UNSAID) 0 (begin (bind! cx x v) (global-store! cx x))))))
         vals)
       0)))
 (define (cons-term? e) (-> (Expr) truth) (match e ((Op o _) (%eq? o (quote %cons))) (else (pair-term? e))))
@@ -556,13 +561,18 @@
   (fills cx)
   (let* ((e (tab-get (%load cx UNPRINTED) name)) (js (if e (%cdr e) (quote ()))))
     (if (pair? js)
-      (begin (job! cx name (quote ())) (fobj-add! cx name) (pending! cx (%cons (%car js) (%load cx PENDING))))
+      (begin
+        (job! cx name (quote ()))
+        (if (num-at cx OPEN) (fobj-add! cx name) 0)
+        (pending! cx (%cons (%car js) (%load cx PENDING))))
       0)))
 (define (global-slot! cx v)
   (fills cx)
   (let ((i (num-at cx NSYMS)))
     (begin (code! cx SYMS (%cons v (code-at cx SYMS))) (num! cx NSYMS (%add (num-at cx NSYMS) 1)) i)))
-(define (global-store! cx x) (fills cx) (emit! cx (list (quote store) (TRUSTED) (sym-val cx x) (gref x) 0)))
+(define (global-store! cx x)
+  (fills cx)
+  (if (%eq? x UNSAID) 0 (emit! cx (list (quote store) (TRUSTED) (sym-val cx x) (gref x) 0))))
 (define (gstore-name e) (-> (Expr) sym) (arm Name e (fail (quote not-a-name))))
 (define (global-val cx x g)
   (fills cx)
@@ -570,7 +580,7 @@
     ((FnGlobal f) (static-closure cx f))
     ((ConstGlobal v) (lit-val cx v))
     ((SlotGlobal _ p)
-     (let ((v (loaded cx x (fn () (if (%eq p PLACED) (word-in (gref x)) (load-of KIND-KEPT (gref x) 0))))))
+     (let ((v (loaded cx x (fn () (if (%eq p PLACED) (word-in cx (gref x)) (load-of KIND-KEPT (gref x) 0))))))
        (begin (if (%eq p 0) 0 (word! cx PCONSTS v 1)) v)))))
 (define (loaded cx x at)
   (fills cx)
@@ -821,6 +831,20 @@
 (define (loop-args cx as fl)
   (fills cx)
   (map2 (fn (a k) (as-raw cx (if (%eq k 0) (atom-val cx a) (arg-val cx a)) k)) as fl))
+;; A function inside another is as hot as that one, or as its own loop makes it.
+(define (cold-or-hot! cx name) (-> (PCx sym) int)
+  (fills cx)
+  (let ((hot (%load cx HOT)))
+    (if
+      (if (%eq (num-at cx OPEN) 1)
+        #t
+        (if (%eq (num-at cx LOOPS) 1)
+          #t
+          (if (tab-get hot name) #t (if (tab-get hot (outer-name name (%sub (%byte-len name) 1))) #t #f))))
+      (begin (tab-set hot name 1) (num! cx COLD 0))
+      (num! cx COLD 1))))
+(define (outer-name x i) (-> (sym int) sym)
+  (if (%lt i 1) x (if (%eq (%symbyte x i) 47) (%slice x 0 i) (outer-name x (%sub i 1)))))
 (define (print-fn cx name t0 caps) (-> (PCx sym Expr (seq sym)) int)
   (fills cx)
   (let* ((rb (body-of-fn t0)) (vars (bound rb)))
@@ -851,6 +875,7 @@
               (words-have! cx given facts)
               (name! cx CUR-SELF self)
               (num! cx LOOPS (if (loops? cx rb name (len ps)) 1 0))
+              (cold-or-hot! cx name)
               (given-kinds! cx KIND-ANY (%cons (quote ()) ps) (if (%eq mask 0) fl (%cons 0 fl)))
               (let ((raws (entry-args cx (if (%eq mask 0) given (loop-words cx given fl)) (%load cx LOOP-FLAGS))))
                 (begin
@@ -916,6 +941,8 @@
              ((2) (list a b))
              (else (app (list a b c) (map (fn (_) (fresh cx (quote i64))) (i64s (%sub n 3))))))))
     (begin
+      (num! cx LOOPS 1)
+      (num! cx COLD 0)
       (opens! cx (quote entry) ps 0)
       (shared-kinds! cx name ps)
       (emit! cx
@@ -928,7 +955,8 @@
   (emit! cx
     (%cons (quote given)
       (if (pair? ps)
-        (%cons (case name ((kq.box kq.refill) KIND-RAW) (else KIND-ANY)) (map (fn (_) KIND-ANY) (%cdr ps)))
+        (%cons (case name ((kq.box kq.word kq.room kq.refill) KIND-RAW) (else KIND-ANY))
+          (map (fn (_) KIND-ANY) (%cdr ps)))
         (quote ())))))
 (define (func! cx name sig)
   (fills cx)

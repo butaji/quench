@@ -29,7 +29,7 @@
 (define (pr-construct tbl P nt locales opts) (-> (TextTable JSObject (or JSObject nil) JSValue JSValue) JSObject)
   (if (%null? nt)
     (throw-type (quote plural-rules-requires-new))
-    (pr-make (proto-from-slot nt (R-PRP)) tbl (intl-canon-list locales) (intl-options opts))))
+    (pr-make (proto-by nt plural-rules-proto) tbl (intl-canon-list locales) (intl-options opts))))
 (define (pr-make proto tbl req opts) (-> ((or JSObject nil) TextTable (seq sym) JSObject) JSObject)
   (pr-core proto tbl req opts))
 (define (pr-core proto tbl req opts) (-> ((or JSObject nil) TextTable (seq sym) JSObject) PluralSlots)

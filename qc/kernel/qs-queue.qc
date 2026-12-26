@@ -29,7 +29,7 @@
             (print-shared cx name code n)
             (drain! cx)))))
       (else 0))))
-(define (CALM-HELPERS) (-> () (seq sym)) (quote (kq.unbox kq.eq kq.eq-float kq.eq-rest kq.same-long kq.old)))
+(define (CALM-HELPERS) (-> () (seq sym)) (quote (kq.unbox kq.int kq.eq kq.eq-float kq.eq-rest kq.same-long kq.old)))
 ;; What may collect ends the youth of all that was made before it.
 (define (shared-emit! cx name code as)
   (fills cx)
@@ -41,11 +41,24 @@
 ;; What a shared body gives is known by which it is: an answer or a number, or what it has just made.
 (define (shared-kind name) (-> (sym) int)
   (case name
-    ((kq.unbox) KIND-RAW)
+    ((kq.unbox kq.int) KIND-RAW)
     ((kq.same-long kq.eq kq.eq-float kq.eq-rest kq.symbyte kq.bytelen kq.byteset kq.hash kq.far%hash) KIND-NUMBER)
-    ((kq.box kq.refill kq.slice kq.symcat kq.far%slice kq.far%symcat) KIND-REF)
+    ((kq.word) KIND-ANY)
+    ((kq.box kq.room kq.refill kq.slice kq.symcat kq.far%slice kq.far%symcat) KIND-REF)
     (else (fail (list (quote helper-without-kind) name)))))
+;; A helper of one number or word takes it in the register where it is and leaves there what it gives.
+(define (IN-PLACE) (-> () (seq sym)) (quote (kq.box kq.unbox kq.word kq.int kq.room)))
+(define (in-place cx name x)
+  (fills cx)
+  (begin
+    (shared-asked! cx name -1 1)
+    (if (mem? name (CALM-HELPERS)) 0 (gc-turn! cx))
+    (born cx (shared-kind name)
+      (list (quote call) (list (quote keep) (quote (i64)) (list1 (shared-kind name))) name x))))
 (define (shared-call cx name as)
+  (fills cx)
+  (if (if (pair? as) (mem? name (IN-PLACE)) #f) (in-place cx name (%car as)) (shared-memory cx name as)))
+(define (shared-memory cx name as)
   (fills cx)
   (begin (shared-emit! cx name -1 as) (memory cx (shared-kind name) (list (quote %stt)) (%mul 8 (S-RESULT)))))
 (define (unboxed cx w) (fills cx) (shared-call cx (quote kq.unbox) (list w)))
