@@ -436,10 +436,12 @@
   (each (fn (x) (if (part-known? fx x) (if (wants? fx x l) 0 (to-dyn fx x)) 0)) (%car (%load (%load fx INFO) l))))
 (define (gives-parts? fx l)
   (let ((a (rd fx (%load (%load fx AVS) A1) l))) (if (dyn? a) #f (if (%null? (cadr a)) (not (%null? (caddr a))) #t))))
+(define (only-for-effect? fx l) (if (pair? (%car (%load (%load fx INFO) l))) (%eq (gains-nothing? fx l) 1) #f))
 (define (keep-apart fx l)
   (cond
     ((run-time? fx l) 0)
     ((leaves-here? fx l) (to-dyn fx l))
+    ((only-for-effect? fx l) (to-dyn fx l))
     ((gives-parts? fx l) (if (%eq (grows? fx l) 1) (to-dyn fx l) 0))
     (else 0)))
 (define (to-originals fx)

@@ -90,19 +90,19 @@
   (let* ((pre
            (cat
              (list (arm64-u32 2470476800) (arm64-u32 3506471935) (arm64-u32 2835351520) (arm64-u32 4177529826)
-               (arm64-u32 2432697332) (arm64-u32 (arm64-adr 21 (- 0 (+ entry-off 20)))) (arm64-mov64 22 (* 2 page))
-               (arm64-u32 2333410006) (arm64-mov64 23 text-vm) (arm64-u32 2333410039)
-               (arm64-u32 (%or 4181721848 (%shl S-C 10))))))
+               (arm64-u32 2432697332) (arm64-u32 2852324342) (arm64-u32 (arm64-adr 21 (- 0 (+ entry-off 24))))
+               (arm64-mov64 23 text-vm) (arm64-u32 2333410039) (arm64-u32 (%or 4181721848 (%shl S-C 10))))))
          (body
            (cat
-             (list (macho-mmap-call code parts 3) (macho-copy-loop 22 parts) (arm64-mov64 0 code) (arm64-mov64 1 parts)
-               (arm64-u32 3594453856) (arm64-mov64 0 code) (arm64-mov64 1 parts) (arm64-mov64 2 5)
-               (arm64-u32 3594453824) (macho-mmap-call st data-vm 3) (macho-copy-loop 23 st-paged) (arm64-mov64 19 st)
-               (arm64-u32 (%or 4177527412 (%shl S-SPARE 10))) (arm64-mov64 16 main) (arm64-u32 3594453504)
-               (arm64-u32 3558866944))))
+             (list (arm64-u32 4181721792) (arm64-u32 2432712704) (arm64-mov64 1 0) (arm64-mov64 2 0)
+               (arm64-u32 3594453824) (arm64-u32 2852127734) (arm64-mov64 0 code) (arm64-mov64 1 parts)
+               (arm64-mov64 2 5) (arm64-mov64 3 18) (arm64-u32 2853569508) (arm64-mov64 5 (* 2 page))
+               (arm64-u32 3594453792) (arm64-u32 2853569504) (arm64-u32 3594453856) (macho-mmap-call st data-vm 3)
+               (macho-copy-loop 23 st-paged) (arm64-mov64 19 st) (arm64-u32 (%or 4177527412 (%shl S-SPARE 10)))
+               (arm64-mov64 16 main) (arm64-u32 3594453504) (arm64-u32 3558866944))))
          (s1 (%symcat "mmap" (%symbytes (quote (0)))))
-         (s2 (%symcat "mprotect" (%symbytes (quote (0)))))
-         (s3 (%symcat "sys_icache_invalidate" (%symbytes (quote (0)))))
+         (s2 (%symcat "open" (%symbytes (quote (0)))))
+         (s3 (%symcat "close" (%symbytes (quote (0)))))
          (p0 (%byte-len pre))
          (strs (+ (+ p0 84) (%byte-len body))))
     (cat
