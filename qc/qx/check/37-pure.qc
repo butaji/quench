@@ -255,6 +255,14 @@
         (list (quote let) (list (list (quote f_1) f))
           (list (quote f_1) (list (quote %cons) (list (quote quote) tag) (quote (quote wrong))))))
       expected)))
+(define (loop-maker-law name exit expected) (-> (sym data (seq sym)) Law)
+  (let* ((step (quote (let ((_ (%store b i v))) (go (%add i 1)))))
+         (go (list (quote fn) (quote (i)) (list (quote if) (quote (%lt i n)) step exit)))
+         (body (list (quote let) (list (list (quote go) go)) (quote (go 0))))
+         (make (list (quote fn) (quote (n v)) (list (quote let) (quote ((b (%alloc n)))) body))))
+    (places-law name
+      (list (quote fn) (quote ()) (list (quote let) (list (list (quote make) make)) (quote (%load (make 4 1) 3))))
+      expected)))
 (define (contract-laws) (-> () (seq Law))
   (app
     (list
@@ -274,6 +282,14 @@
                  (let ((f (fn (:data%k4%1) (%cons :data%k4%1 x))))
                    (%cons (f (quote ok)) (let ((f (fn (:int%2) (%cons :int%2 x)))) (f 3))))))
         (quote ()))
+      (loop-maker-law (quote sized-maker-fits) (quote b) (quote ()))
+      (loop-maker-law (quote sized-maker-shadow) (quote (let ((b (%alloc 1))) b)) (quote ("(%load 0)" "(word 3)")))
+      (places-law (quote sized-maker-outside)
+        (quote (fn () (let ((make (fn (n v) (let ((b (%alloc n))) b)))) (%load (make 4 1) 4))))
+        (quote ("(%load 0)" "(word 4)")))
+      (places-law (quote sized-maker-other)
+        (quote (fn () (let ((make (fn (n v) (let ((b (%alloc v))) b)))) (%load (make 4 1) 3))))
+        (quote ("(%load 0)" "(word 3)")))
       (places-law (quote shapemap-last)
         (quote (fn (x)
                  (let
