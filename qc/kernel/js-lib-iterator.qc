@@ -371,9 +371,9 @@
          (I (def-ctor g (bc0 (quote Iterator) 0 IP (fn (nt) (ih-construct CT nt))))))
     (begin
       (ih-set-state! CT I)
-      (iterator-proto! r IP I)
+      (for-asked (quote (Iterator)) (fn () (iterator-proto! r IP I)))
       (def-builtins I (iterator-statics r I))
-      (iterator-helpers! r)
+      (for-asked (quote (Iterator)) (fn () (iterator-helpers! r)))
       I)))
 (define (zs-slot rec key) (ZSlot rec #t key (quote ())))
 (define (zs-with-pad s p) (match s ((ZSlot rec o k _) (ZSlot rec o k p))))

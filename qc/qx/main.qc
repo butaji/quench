@@ -666,12 +666,16 @@
 (define (print-mixed-image) (-> () str) (apply-image "print-mixed" (program-of "print-mixed") (quote data)))
 (define (mixer-image) (-> () str) (apply-image "main-mixer" (program-of "agree") (quote data)))
 (define (mixed-file name recipe names) (-> (str data (seq sym)) str)
-  (memo (EXPANDED) (cat (list name "-whole." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
+  (memo (EXPANDED)
+    (cat
+      (list name "-whole."
+        (itos (recipe-key (list recipe names (on-target (quote (TARGET-ARCH TARGET-OS))) (made-key (mixer-image)))))
+        ".qc"))
     (fn (tmp path)
       (if
         (%eq?
           (image-apply "main-mixer" (program-of "agree")
-            (list "whole-in-file" (bared (realize recipe)) (%cons tmp names)))
+            (list "whole-in-file" (on-target (bared (realize recipe))) (%cons tmp names)))
           0)
         0
         (fail (%symcat "cannot write " tmp))))))
@@ -1372,6 +1376,24 @@
        (else b)))))
 (define (layout-forms) (-> () (seq data))
   (let ((t (target-tuple))) (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
+(define (on-target t) (-> (data) data)
+  (let ((at (tbl-new 0)))
+    (begin
+      (each (fn (b) (target-put! at b))
+        (app (keep (fn (b) (target-name? (let-name b))) (layout-forms-for (elf-target))) (forms-in "qc/kernel/os.qc")))
+      (names-changed at t))))
+(define (target-name? x) (-> (sym) truth) (any? (fn (s) (starts? s x)) (quote ("TARGET-" "ARCH-" "OS-"))))
+(define (target-put! at b)
+  (fills at)
+  (let ((v (known-int at (kid b 1)))) (if (%null? v) 0 (begin (tbl-put! at (kid b 0) v) 0))))
+(define (known-int at t) (-> (_ data) (or int nil))
+  (cond
+    ((int? t) t)
+    ((sym? t) (tbl-get at t (quote ())))
+    ((if (head-is? t (quote if)) (head-is? (kid t 1) (quote %eq)) #f)
+     (let ((a (known-int at (kid (kid t 1) 1))) (b (known-int at (kid (kid t 1) 2))))
+       (if (if (%null? a) #t (%null? b)) (quote ()) (known-int at (kid t (if (%eq a b) 2 3))))))
+    (else (quote ()))))
 (define (layout-text) (-> () sym)
   (let ((e (%sys-env "QX_TARGET")))
     (if (if (%null? e) #t (%eq? e ""))
