@@ -786,10 +786,9 @@
 (gc-eph-mode
   (fn (a k mode ms lo fr lines e)
     (if (%eq mode 1)
-      (let ((w (%peek (gc-slot a k))))
-        (if (gc-live? w lo fr e)
-          (gc-mark-slot (gc-slot a (%add k 1)) ms lo fr lines e)
-          (gc-wait (%addr w) (gc-slot a (%add k 1)) fr)))
+      (if (gc-live? (%peek (gc-slot a k)) lo fr e)
+        (gc-mark-slot (gc-slot a (%add k 1)) ms lo fr lines e)
+        (gc-wait (%addr (%peek (gc-slot a k))) (gc-slot a (%add k 1)) fr))
       (if (%eq mode 2) (gc-mark-slot (gc-slot a k) ms lo fr lines e) 0))))
 (gc-eph-pairs
   (fn (a k size mode ms lo fr lines e)
@@ -1044,7 +1043,7 @@
             (s5 (gc-set S-FRONTIER end)))
         (gc-set-at S-LOG (%add m 8))))))
 (pack-tail (fn (p end) (if (%lt p end) (let ((x (gc-raw p 0))) (pack-tail (%add p 8) end)) 0)))
-(pack-copy (fn (p q n) (if (%lt 0 n) (let ((x (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
+(pack-copy (fn (p q n) (if (%lt 0 n) (let ((_ (%poke q (%peek p)))) (pack-copy (%add p 8) (%add q 8) (%sub n 8))) 0)))
 (pack-one
   (fn (a to d)
     (let ((n (%add (gc-size-at a) 8)) (c (pack-copy a (%add to d) n)) (f (%poke (%add (%add a d) PACK-NEW) to)))

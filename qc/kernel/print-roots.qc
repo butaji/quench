@@ -218,3 +218,31 @@
   (if (pair? xs)
     (%cons (if (in-set? set n) (%car xs) (unread-by (%car xs))) (read-args set (%cdr xs) (%add n 1)))
     (quote ())))
+;; The usual way lies in one line: from each block on to the way it usually goes, and what it leaves out follows where
+;; that line ends. A value is seldom nil, and an address that was learned is usually met again.
+(define (usual-way! f) (-> (Fn) (seq int))
+  (changes f)
+  (begin
+    (each-ordered (fn (b) (begin (%store b B-SEEN (%load b B-COLD)) 0)) f)
+    (way-on! (map (fn (k) (order-at f k)) (range 0 (order-len f))) (quote ()))))
+(define (way-on! todo got) (-> ((seq Blk) (seq int)) (seq int))
+  (changes todo)
+  (cond
+    ((%null? todo) (rev got))
+    ((%load (%car todo) B-SEEN) (way-on! (%cdr todo) got))
+    (else
+      (let* ((b (%car todo))
+             (more (begin (%store b B-SEEN #t) (map edge-to (%load b B-SUCC))))
+             (next (if (if (two-ways? b) (second-usual? b) #f) (rev more) more)))
+        (way-on! (app next (%cdr todo)) (%cons (%load b B-AT) got))))))
+(define (second-usual? b) (-> (Blk) truth)
+  (let* ((t (i-a (last-ins (%load b B-BODY))))
+         (later? (%lt (%load (edge-to (edge-at b 1)) B-AT) (%load (edge-to (edge-at b 0)) B-AT))))
+    (if (equal-test? t)
+      (let ((k (if (konst? (i-b t)) (i-b t) (i-a t))) (equal? (%eq (i-cc t) 4)))
+        (cond
+          ((not (konst? k)) later?)
+          ((%eq (i-imm k) (NIL-WORD)) equal?)
+          ((%lt (%shl 1 32) (i-imm k)) (not equal?))
+          (else later?)))
+      later?)))

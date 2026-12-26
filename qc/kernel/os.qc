@@ -29,6 +29,8 @@
 (os-changes (quote ((os-fields b))))
 (TO-READ (if (%eq TARGET-OS OS-MAC) 16777216 524288))
 (TO-WRITE (if (%eq TARGET-OS OS-MAC) 16778753 524865))
+(TO-KEEP (if (%eq TARGET-OS OS-MAC) 16777730 524354))
+(TO-GROW (if (%eq TARGET-OS OS-MAC) 16777738 525378))
 (LOW-BYTES 72340172838076673)
 (BYTE-PLACES 283686952306183)
 (os-zeros
@@ -1568,7 +1570,7 @@
 (os.seg-bind
   (fn (v f)
     (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)) (a (%poke s v)))
-      (seg-in s (quote ()) (fn (u) (seg-leave s (f (quote ()))))))))
+      (seg-in s (quote ()) (fn (_) (seg-leave s (f (quote ()))))))))
 (seg-leave (fn (s r) (seg-ends (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
 (seg-ends (fn (at sp r) (let ((z (%seg-switch at sp r))) (os.exit 1))))
 ;; Goes on in S, from its start with GO or where it waits with V, and is back when it ends or waits again.
@@ -1594,8 +1596,8 @@
           (h (gc-set S-SEG (seg-of s SEG-NEXT)))
           (i (gc-set-at S-ASKED up)))
       (if (%eq (seg-of s SEG-WAITS) 1)
-        (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (empty (gc-set S-GIVEN 0)) (k (%peek (%add s SEG-HELD))))
-          (if (%ptr? to) (to k) 0))
+        (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (empty (gc-set S-GIVEN 0)))
+          (if (%ptr? to) (to (%peek (%add s SEG-HELD))) 0))
         (let ((n (seg-to s SEG-NEXT (gc-st S-SEG-FREE)))
               (m (gc-set S-SEG-FREE s))
               (p (gc-set S-SPENT (gc-larger 0 (%sub (gc-st S-SPENT) SEG-TOUCH)))))
@@ -1629,7 +1631,7 @@
 (os.seg-mark
   (fn (v f)
     (let ((at (gc-st S-ASKED))
-          (old (%peek at))
+          (old (%seg-ask))
           (m (%alloc 3))
           (up (gc-st S-TRY))
           (a (%store m 0 old))
@@ -1765,7 +1767,7 @@
     (if (%eq m 0)
       0
       (if (%lt (seg-of m (%shl TRY-SP 3)) (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)))
-        (let ((a (%poke s (%peek (%add m (%shl TRY-OLD 3))))) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up)))
+        (let ((_ (%poke s (%peek (%add m (%shl TRY-OLD 3))))) (up (seg-of m (%shl TRY-UP 3))) (b (gc-set S-TRY up)))
           (seg-try-in s up))
         m))))
 ;; What only the calls that overflowed held is garbage now: a full collection is due, and the next room asked for runs
@@ -1845,7 +1847,7 @@
                   (d (%poke (%add at 16) (os-literal (%cdr x)))))
               (%block-at K-PAIR at))
             (if (%eq kind K-INT64)
-              (let ((at (os-set-down x)) (n (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (%block-at K-INT64 at))
+              (let ((at (os-set-down x)) (_ (%poke (%add at 8) (%peek (%add (%addr x) 8))))) (%block-at K-INT64 at))
               (os-die (quote "a literal is no data"))))))
       x)))
 ;; The program's own text, whose place stands before a copy of it that the program shares.
@@ -1863,10 +1865,7 @@
     (let ((at (os-set-down x))
           (c (os-words (%add (%addr x) 8) (%add at 8) (%add (%addr x) (%shl (%add 1 (os-block-size x)) 3)))))
       (os-text-at at))))
-(os-text-at
-  (fn (at)
-    (let ((p (%poke (gc-at S-RESULT) (%block-at K-STR at))) (x (%peek (gc-at S-RESULT))))
-      (if (%eq? (%kind x) (quote sym)) x (os-die (quote "a literal is no text"))))))
+(os-text-at (fn (at) (%block-at K-STR at)))
 (os-block-size (fn (x) (%and (%shr (%word (%addr x)) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
 ;; The place for a copy of X past the literals there are, with its head.
 (os-set-down
@@ -1892,7 +1891,7 @@
   (fn (xs code)
     (if (%null? xs)
       0
-      (let ((r (%car xs)) (z (%poke (%add code (%car r)) (%peek (%sub (%cdr r) 2))))) (os-words-in (%cdr xs) code)))))
+      (let ((r (%car xs)) (_ (%poke (%add code (%car r)) (%peek (%sub (%cdr r) 2))))) (os-words-in (%cdr xs) code)))))
 (os-map-file
   (fn (at n how flags fd from)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 from)))

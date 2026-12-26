@@ -79,5 +79,6 @@ done
 [ $types = 0 ] && echo types keep every answer
 for m in '' --no-jit; do t $m tests/js-shaped-json.js
 done
+if command -v strace > /dev/null; then ok sh tests/no-disk.sh target/quench-dev; fi
 [ $bad = 0 ] && echo smoke programs end well
 exit 0
