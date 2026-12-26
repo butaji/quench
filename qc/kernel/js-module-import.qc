@@ -1,6 +1,7 @@
 (data (NsRead bare) (ReadNs (run (-> () JSValue))))
 (class nsread NsRead)
-(class module (or ModRec nil))
+(data Deferral (Deferral (whole (-> () JSObject) deferral-whole)))
+(class module (or Deferral nil))
 (data (SeenTree bare) (InSeen (v (or nil (pair (pair int (pair JSKey bool)) (pair SeenTree SeenTree))))))
 (define (set-exps! rec exps rows) (-> (ModRec (NameMap (-> (Env) JSValue)) (NameMap Row)) _)
   (changes rec)
