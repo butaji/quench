@@ -145,11 +145,11 @@
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
-    ((cell-at? (load-in t) x k) (list (quote %load) y 0))
+    ((cell-at? (load-in t) x k) (op-two (quote %load) y 0))
     (else
       (let ((s (store-in t)))
         (if (if (pair? s) (cell-at? s x k) #f)
-          (list (quote %store) y 0 (cell-moved x k y (cadddr s)))
+          (op-three (quote %store) y 0 (cell-moved x k y (cadddr s)))
           (map-term (fn (z) z) (fn (t) (cell-moved x k y t)) t))))))
 (define (new-cells as from m)
   (if (pair? as)

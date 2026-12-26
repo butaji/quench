@@ -188,9 +188,9 @@
   (fold
     (fn (r e)
       (let ((y (names-or names (%car r) (%car r))) (k (%mul n (%cdr r))))
-        (cl-add e (if (%eq k 1) y (list (quote %mul) k y)))))
+        (cl-add e (if (%eq k 1) y (op-two (quote %mul) k y)))))
     (cl-add x c) others))
-(define (cl-add a b) (cond ((%eq? b 0) a) ((%eq? a 0) b) (else (list (quote %add) a b))))
+(define (cl-add a b) (cond ((%eq? b 0) a) ((%eq? a 0) b) (else (op-two (quote %add) a b))))
 (define (cl-free ps rows as m)
   (map
     (fn (p)

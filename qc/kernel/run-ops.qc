@@ -475,5 +475,5 @@
          (v (%cdr z)))
     (begin
       (%store cx CX-FLOW (%load c CX-FLOW))
-      (emit! r cx (%cons h (app ts (%cons (list (quote fn) (list n) (%car z)) us)))
+      (emit! r cx (%cons h (app ts (%cons (lambda-of (list n) (%car z)) us)))
         (case h ((%seg-mark) (back-of r c v)) ((%seg-bind) (comes-back r c v)) (else (gives-back r c v)))))))

@@ -195,7 +195,7 @@
       (%cons
         (app (map (fn (p) (list (%car p) (%cdr p))) (box-ops t (quote ())))
           (map (fn (r) (let ((d (one-in r))) (list (%sys-show (kid d 0)) (quote place) (kid d 2) (kid d 1) (kid d 3))))
-            (type-faults (list "" (quote ()) (list (quote %add) t 0) (quote ())))))
+            (type-faults (list "" (quote ()) (op-two (quote %add) t 0) (quote ())))))
         (kept-in (kids-from terms 1))))))
 (define (reasons-in x) (let ((ls (reasons-in-whole (kid x 0) (kid x 1)))) (list (reason-counts ls) (reasonless ls))))
 (define (checked-jones x)

@@ -269,7 +269,7 @@
 (define (asked-ends st t)
   (let ((r
           (if (if (if-term? (cadr t)) (const? st (caddr t)) #f)
-            (let ((v (fresh st (quote r)))) (leaf-tests st v (list (quote %eq?) v (caddr t)) (cadr t)))
+            (let ((v (fresh st (quote r)))) (leaf-tests st v (op-two (quote %eq?) v (caddr t)) (cadr t)))
             (quote none))))
     (if (%eq? r (quote none)) (rewrite-rules st t) r)))
 (define (called-now st h as)
@@ -336,7 +336,7 @@
   (let ((v (cval st e)))
     (if (if (pair? v) (not (%eq? (%car v) UNKNOWN)) #f) (part-term st e v first?) (quote no-value))))
 (define (part-read st e v first?)
-  (if (%eq? (%car v) UNKNOWN) (if first? (list (quote %car) e) (list (quote %cdr) e)) (part-term st e v first?)))
+  (if (%eq? (%car v) UNKNOWN) (if first? (op-one (quote %car) e) (op-one (quote %cdr) e)) (part-term st e v first?)))
 (define (part-term st e v first?)
   (let ((n (if (sym? e) (part-name st e first?) UNNAMED)))
     (if (sym? n) n (lift-const st (if first? (%car v) (%cdr v))))))

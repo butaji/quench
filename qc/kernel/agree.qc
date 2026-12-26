@@ -991,7 +991,7 @@
          ((not (ag-equal? (ag-rhs b) (%cons f (ag-without ps p args)))) #f)
          ((not (sym? (kid (ag-binding b) 0))) #f)
          ((%eq? r owner) #f)
-         (else (ag-equal? (ag-rhs put) (list (quote %store) owner slot r))))))
+         (else (ag-equal? (ag-rhs put) (op-three (quote %store) owner slot r))))))
     ((head-is? a (quote quote)) #f)
     ((ag-equal? (%car a) (%car b)) (ag-final-site? f ps p slot owner (%cdr a) (%cdr b)))
     ((ag-equal? (%cdr a) (%cdr b)) (ag-final-site? f ps p slot owner (%car a) (%car b)))
@@ -1089,7 +1089,7 @@
 (define (ag-kind-test? c x)
   (cond
     ((not (ag-exact? c (quote %eq?) 3)) #f)
-    ((not (ag-equal? (kid c 1) (list2 (quote %kind) x))) #f)
+    ((not (ag-equal? (kid c 1) (op-one (quote %kind) x))) #f)
     ((ag-exact? (kid c 2) (quote quote) 2) (sym? (kid (kid c 2) 1)))
     (else #f)))
 (define (ag-exclusions t)
@@ -1113,7 +1113,7 @@
         (fold
           (fn (p r)
             (if (ag-kind-test? c (name-or-none (%cdr p)))
-              (%cons (ExcludedKind (%car p) (list3 (quote %eq?) (list2 (quote %kind) (%car p)) (kid c 2))) r)
+              (%cons (ExcludedKind (%car p) (op-two (quote %eq?) (op-one (quote %kind) (%car p)) (kid c 2))) r)
               r))
           (quote ()) (zip ps (ag-rest call)))))))
 (define (ag-excluded t facts)

@@ -167,11 +167,11 @@
        (%cons (staged fx cs (item as 0) (field-runs? fx A1 s)) (staged-fields fx cs (item as 1)))))
     (else (fail (quote record-fields)))))
 (define (staged-record name s fields)
-  (let ((x (id-named name s))) (bound-in x (list (quote %alloc) (len fields)) (fields-stored x 0 fields))))
+  (let ((x (id-named name s))) (bound-in x (op-one (quote %alloc) (len fields)) (fields-stored x 0 fields))))
 (define (fields-stored x i fields)
   (if (%null? fields)
     x
-    (list (quote begin) (list (quote %store) x i (%car fields)) (fields-stored x (%add i 1) (%cdr fields)))))
+    (list (quote begin) (op-three (quote %store) x i (%car fields)) (fields-stored x (%add i 1) (%cdr fields)))))
 (define (staged-call fx cs t)
   (let* ((c (cadr t)) (f (caddr t)) (as (cadddr t)) (ts (%load (%load fx TGT) c)))
     (if (bit? fx c DCALL)
