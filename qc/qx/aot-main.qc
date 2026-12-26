@@ -104,8 +104,10 @@
             keeps)))
       (fn ()
         (packed-out out
-          (%cons (list "*" (must-read (at "whole.img")))
-            (map (fn (part) (list part (own part))) (texts-needed home lang (at "whole.img.parts")))))))))
+          (let ((image (must-read (at "whole.img"))))
+            (%cons (list "*" image)
+              (map (fn (part) (list part (asked-files (own part) image)))
+                (texts-needed home lang (at "whole.img.parts"))))))))))
 (define (whole-or-cut home lang by keeps names out at)
   (let ((whole (if (%eq? by "") (quote ()) (%sys-own by))))
     (if (%null? whole) (cut-made home lang (list keeps names) out at) (whole-made whole keeps out at))))
