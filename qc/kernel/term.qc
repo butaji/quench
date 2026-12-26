@@ -14,6 +14,7 @@
       ((shift let quote fn if) (fail (list (quote not-a-call) f)))
       (else (%cons f as)))
     (%cons f as)))
+(define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
 (define (fn-term? e) (if (pair? e) (%eq? (%car e) (quote fn)) #f))
 (define (fold-bind f b s) (f (cadr b) (f (%car b) s)))
 (define (fold-term f s t)

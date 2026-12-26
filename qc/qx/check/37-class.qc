@@ -72,6 +72,7 @@
     (CkAloneWrong (quote asked-declared.qc) "a test was accepted whose answer the declared type gives")
     (CkAlone (quote asked-once.qc)) (CkAloneWrong (quote op-kinds.qc) "%symbytes took lists of lists")
     (CkAloneWrong (quote residual-plain.qc) "a plain program was linked as a result of mix")
+    (CkAloneWrong (quote printed-unmixed.qc) "a program that was not mixed was printed")
     (CkAlone (quote index/index-fixed.qc))
     (CkAloneWrong (quote index-past.qc) "a word past the end of a made block was read")
     (CkAloneWrong (quote index-unproven.qc) "a fixed index into a block of unknown size was accepted")

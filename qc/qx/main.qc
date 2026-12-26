@@ -664,22 +664,7 @@
         (mixed (recipe-key (list (main-recipe lang) (called-names lang) world))
           (mixed (hashes (list (own-prelude) (in-root "qc/kernel/image.order")) 7) (made-key (mix-print-image)))))
       ".img")))
-(define (mix-print-image) (-> () str) (apply-image "mix-print" (mix-print-tool) (quote data)))
-(define (mix-print-tool) (-> () data)
-  (list (quote let) (list (list (quote mix) (ex-raw (in-roots (FILES (quote agree))) (quote (mix-call)))))
-    (list (quote let)
-      (app (layout-fns)
-        (list (list (quote image-written) (ex-raw (in-roots (FILES (quote printer))) (quote (image-written))))))
-      (quote (fn (x)
-               (let ((m (mix (%car x))) (k (%cdr x)))
-                 (let ((p (%car (%cdr (%cdr (%cdr k))))) (at (%cdr (%cdr (%cdr (%cdr k))))))
-                   (if (if (%eq? (%kind m) (quote list)) (%eq? (%car m) (quote mix-error)) #f) m
-                     (image-written
-                       (%cons (%car k)
-                         (%cons (%car (%cdr k))
-                           (%cons (%car (%cdr (%cdr k)))
-                             (%cons (%cons (quote let) (%cons p (%cons m (quote ())))) (quote ())))))
-                       (%car at) (%car (%cdr at)))))))))))
+(define (mix-print-image) (-> () str) (apply-image "mix-print" (program-of "mix-print") (quote data)))
 (define (runtime-image file recipe names world) (-> (str data (seq sym) sym) str)
   (memo (IMAGES) file
     (fn (tmp path)
@@ -687,7 +672,7 @@
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint-for #f tree-text) order prelude
+                 (list (list (bared (realize recipe)) names) world (fingerprint-for #f tree-text) order prelude
                    (printed-dir! (by!)) tmp))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -1012,7 +997,7 @@
     ((%eq? (%car ws) "zero") (show-zero))
     ((%eq? (%car ws) "read") (read-whole (%cdr ws)))
     ((%eq? (%car ws) "copies") (show-copies))
-    ((%eq? (%car ws) "sealed") (show-sealed))
+    ((%eq? (%car ws) "sealed") (show-sealed (texts-in (%cdr ws))))
     ((%eq? (%car ws) "loose") (show-loose))
     ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
     ((%eq? (%car ws) "start") (say (list (STARTER))))
@@ -1225,6 +1210,7 @@
     ((printer)
      (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER))))
        (ex-raw (in-roots (FILES (quote printer))) (quote (unit-forms)))))
+    ((mix-print) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote mix-print))) (quote (mix-print)))))
     ((rooted) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote rooted))) (quote (roots-of)))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))

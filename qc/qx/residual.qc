@@ -33,7 +33,7 @@
       ((reset) (if (exact-fields? t 2) (residual-body? (kid t 1)) #f))
       ((%load %slot) (residual-access? t 3))
       ((%store %slot!) (residual-access? t 4))
-      ((mix-error residual) #f)
+      ((refused residual) #f)
       (else (residual-items? t #f)))
     (not (%null? t))))
 (define (lined-residual? t) (-> (data) truth)
@@ -58,5 +58,5 @@
     ((QuotedOutput made)
      (cond
        ((lined-residual? made) (FromMix (Residual (kid made 1) (kid made 2))))
-       ((head-is? made (quote mix-error)) (RejectedMix (%symcat "error: " (%sys-text (%cdr made)))))
+       ((head-is? made (quote refused)) (RejectedMix (%symcat "error: " (%sys-text (%cdr made)))))
        (else (RejectedMix "expected a residual with line information"))))))

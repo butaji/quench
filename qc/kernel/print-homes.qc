@@ -114,9 +114,9 @@
     (%eq (%and (%shr (row-word h k (%shr n HOME-UP)) (%and n HOME-LOW)) 1) 1)))
 (define (out-word h b w) (-> (Homes Blk int) int)
   (fold (fn (e bits) (%or bits (row-word h (%load (edge-to e) B-AT) w))) 0 (%load b B-SUCC)))
-(define (made-before vs k) (-> ((seq Ins) int) (seq Ins))
+(define (print-made-before vs k) (-> ((seq Ins) int) (seq Ins))
   (if (pair? vs)
-    (if (%eq (%load (%car vs) I-BEFORE) k) (%cons (%car vs) (made-before (%cdr vs) k)) (quote ()))
+    (if (%eq (%load (%car vs) I-BEFORE) k) (%cons (%car vs) (print-made-before (%cdr vs) k)) (quote ()))
     (quote ())))
 (define (made-bits h vs w) (-> (Homes (seq Ins) int) int)
   (fold
@@ -129,7 +129,7 @@
   (changes h)
   (if (%lt k 0)
     changed
-    (let ((made (made-before vs k)))
+    (let ((made (print-made-before vs k)))
       (home-round! h f (%sub k 1) (drop vs (len made)) (row-grown! h (order-at f k) k made 0 changed)))))
 (define (row-grown! h b k made w changed) (-> (Homes Blk int (seq Ins) int bool) bool)
   (changes h)
@@ -160,7 +160,7 @@
   (changes g vs)
   (fills seen)
   (if (pair? vs)
-    (let* ((k (%load (%car vs) I-BEFORE)) (made (made-before vs k)))
+    (let* ((k (%load (%car vs) I-BEFORE)) (made (print-made-before vs k)))
       (begin
         (each-home h k
           (fn (v)
