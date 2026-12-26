@@ -1,4 +1,6 @@
-(define X64 0) (define ARM 1) (define MAC 2)
+(define X64 0)
+(define ARM 1)
+(define MAC 2)
 (define MACHINE X64)
 (define ON-ARM (%eq MACHINE ARM))
 (define (on-linux no args) (-> (int (seq data)) int) (if (%eq MACHINE MAC) -38 (%sys-call no args)))

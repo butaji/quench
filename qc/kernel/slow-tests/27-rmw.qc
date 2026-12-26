@@ -1,5 +1,6 @@
 (define (main)
-  (let* ((fin (%cons (quote ()) (quote ()))) (heap-refill (fn (n) (put! fin 1 (quote ()))))
+  (let* ((fin (%cons (quote ()) (quote ())))
+         (heap-refill (fn (n) (put! fin 1 (quote ()))))
          (finalize! (fn (o) (put! fin 1 (%cons o (%car fin))))))
     (begin (heap-refill 1) (finalize! 1) 0)))
 (main)
