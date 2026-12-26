@@ -446,17 +446,19 @@
 (define (UNIT-MAKER)
   (ex-raw (in-roots (list "qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/hot.qc"))
     (quote (unit-compiler))))
+(define (unit-specializer) (-> () data)
+  (self-mixed "specializer"
+    (ex-raw (in-roots (FILES (quote specializer)))
+      (quote ((fn (places nth pins)
+                (let ((known (fn (x) (nth (nm-get places x -1)))))
+                  (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts)))))))))))
+(define (UNIT-PRINTER) (-> () data)
+  (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower)))))
 (define (UNIT-PARTS around known pins) (-> ((-> (data) data) (seq data) data) (seq data))
   (list (mixed-recipe "unit-maker" (UNIT-MAKER) (quote ()))
-    (list
-      (around
-        (self-mixed "specializer"
-          (ex-raw (in-roots (FILES (quote specializer)))
-            (quote ((fn (places nth pins)
-                      (let ((known (fn (x) (nth (nm-get places x -1)))))
-                        (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts)))))))))))
-      (known-places known) (mixed-recipe "unit-calls" (known-nth known) (quote ())) (quoted pins))
-    (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower))))))
+    (list (around (unit-specializer)) (known-places known) (mixed-recipe "unit-calls" (known-nth known) (quote ()))
+      (quoted pins))
+    (UNIT-PRINTER)))
 (define (shared-pin r) (-> (data) data)
   (let ((k (kid r 0)))
     (if (if (head-is? k (quote k)) (case (kid (kid k 1) 0) ((%cons %rec) #t) (else #f)) #f)
