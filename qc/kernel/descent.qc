@@ -512,4 +512,5 @@
         (each-int (fn (g) (each (fn (c) (gen-remade fx c)) (%load at g))) 0 n)
         (share-walks fx n)
         (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0)
-        (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))))))
+        (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
+        cs))))

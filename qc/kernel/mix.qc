@@ -1,11 +1,22 @@
+(define (ids-now fx) (%add (%load (%load fx NUMS) NID) 1))
 (define (fixpoint fx root)
-  (let ((ids (fn () (%add (%load (%load fx NUMS) NID) 1))))
+  (let ((run (fn (u) (run-unit fx u root))))
     (begin
-      (drain-with fx (fn (u) (run-unit fx u root)))
-      (grow-stops fx (ids) root)
-      (if (settled? fx) (decide fx (ids)) 0)
-      (if (settled? fx) (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root)) 0)
-      (if (settled? fx) 0 (fixpoint fx root)))))
+      (drain-with fx run)
+      (grow-stops fx (ids-now fx) root)
+      (if (if (settled? fx) (all-decided? fx root run) #f) 0 (fixpoint fx root)))))
+;; One decision makes the next one possible, call by call: those are taken here, before all is weighed again.
+(define (all-decided? fx root run)
+  (let ((cs (decide fx (ids-now fx))))
+    (if (settled? fx)
+      (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (settled? fx))
+      (begin (turned-on fx cs run (ids-now fx)) #f))))
+(define (turned-on fx cs run n)
+  (if (settled? fx)
+    0
+    (begin
+      (drain-with fx run)
+      (if (%eq (ids-now fx) n) (begin (each (fn (c) (decide-memo fx c)) cs) (turned-on fx cs run n)) 0))))
 (define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames (quote ()))))
 (define (external-analysis term snames) (analyzed 1 (cut-top term) snames (quote ())))
