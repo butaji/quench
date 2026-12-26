@@ -1021,6 +1021,13 @@
     (quote ())))
 (define (printer-image) (-> () str)
   (mixed-image "printer" (lowerer-program (text-leaf (%symcat (by!) "by.qc")) (HEAP-ROOM)) (quote ())))
+(define (run-whole-image) (-> () str) (apply-image "run" (program-of "run") (quote data)))
+(define (whole-text lang) (-> (sym) str)
+  (let ((under (own-prelude)) (runtime (runtime-mixed lang)))
+    (memo (EXPANDED) (cat (list (%sys-text lang) "-layers." (itos (hashes (list under runtime) 7)) ".qc"))
+      (fn (tmp path)
+        (let ((t (read-text runtime)))
+          (keep-text! tmp (cat (list "(let " (read-text under) " 0) " (%slice t (%find t "(" 0) (%byte-len t))))))))))
 (define (aot-parts)
   (app
     (app
@@ -1029,7 +1036,8 @@
           (list "aot-parts-node" (%symcat (main-image "node") ".parts")))
         (quote ()))
       (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
-        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe))))
+        (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-run" (run-whole-image))
+        (list "aot-whole-lua" (whole-text (quote lua)))))
     (concat
       (map
         (fn (l)

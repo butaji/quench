@@ -68,6 +68,26 @@
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps)
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
+(define (whole-made whole out at)
+  (first-error
+    (list (fn () (written (at "run.img") (own "aot-run")))
+      (fn () (asked-whole whole (read-mix-output (must-read (at "out"))) (at "asked")))
+      (fn () (ran (list EXE (at "run.img") (at "asked") (at "made"))))
+      (fn () (told-whole (read-mix-output (must-read (at "made"))) (must-read (at "lower.img")) (at "whole.in")))
+      (fn () (ran (list EXE (at "lower.img") (at "whole.in") (at "whole.raw"))))
+      (fn () (ran (list (at "runtime.img.keep") (at "whole.raw") (at "whole.img"))))
+      (fn () (packed-out out (list (list "*" (must-read (at "whole.img")))))))))
+(define (packed-out out texts) (let ((r (pack-texts! out (own "aot-seed") texts))) (if (%eq? r 0) "" (%sys-text r))))
+(define (asked-whole whole output to)
+  (match output
+    ((RejectedMix why) why)
+    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) ")"))))))
+(define (told-whole output by to)
+  (match output
+    ((RejectedMix why) why)
+    ((FromMix r)
+     (written to
+       (cat (list "(typed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
 (define (cut-made home lang keeps out at)
   (first-error
     (list
@@ -83,11 +103,9 @@
           (app (map at (quote ("cut" "runtime.img" "whole.img" "runtime.parts" "program.img" "program.img.parts")))
             (list keeps))))
       (fn ()
-        (let ((r
-                (pack-texts! out (own "aot-seed")
-                  (%cons (list "*" (must-read (at "whole.img")))
-                    (map (fn (part) (list part (own part))) (texts-needed home lang (at "whole.img.parts")))))))
-          (if (%eq? r 0) "" (%sys-text r)))))))
+        (packed-out out
+          (%cons (list "*" (must-read (at "whole.img")))
+            (map (fn (part) (list part (own part))) (texts-needed home lang (at "whole.img.parts")))))))))
 (define (aot file out)
   (let* ((lang (language file))
          (given (home-and-inputs lang file))
@@ -108,7 +126,11 @@
                     (ran-together
                       (%cons (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))
                         (runtime-jobs home (match given ((Given _ _ a _) a)) (at "runtime.img")))))
-                  (fn () (cut-made home lang (match given ((Given _ k _ _) k)) out at))))))
+                  (fn ()
+                    (let ((whole (%sys-own (%symcat "aot-whole-" home))))
+                      (if (%null? whole)
+                        (cut-made home lang (match given ((Given _ k _ _) k)) out at)
+                        (whole-made whole out at))))))))
         (begin (ran-one (list "rm" "-r" dir) (HANG-MS)) (if (%eq? e "") 0 (fail e))))
       (fail made))))
 (define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))
