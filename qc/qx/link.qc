@@ -193,7 +193,7 @@
       (%load out 0))))
 (define (files-apply name recipe data) (mixed-or-fail (run-image (apply-image name recipe (quote data)) data)))
 (define (mixed-or-fail r)
-  (if (if (%eq? (%kind r) (quote list)) (case (kid r 0) ((mix-error qs-error) #t) (else #f)) #f)
+  (if (if (%eq? (%kind r) (quote list)) (case (kid r 0) ((mix-error print-error) #t) (else #f)) #f)
     (fail (%symcat "error: " (%sys-text (%cdr r))))
     r))
 (define (apply-image name recipe out) (image-in name (applying recipe out) (quote ())))

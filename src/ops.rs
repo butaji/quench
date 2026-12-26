@@ -198,7 +198,7 @@ fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 5
 fn ascii_if(w: W, yes: bool) -> W { if yes { mem::set(w, STR_HASH, W(1 << 56)) } w }
 const HASH_SEED: u64 = mem::layout("HASH-SEED");
 const HASH_STEP: u64 = mem::layout("HASH-STEP");
-/// One step of a text's hash: up to eight bytes, the last ones at the top. The printer's str-hash! (qc/kernel/qs-ops.qc) takes the same steps.
+/// One step of a text's hash: up to eight bytes, the last ones at the top. The printer's str-hash! (qc/kernel/print-ops.qc) takes the same steps.
 fn text_word(h: u64, bytes: &[u8]) -> u64 {
     let w = bytes.iter().rev().fold(0, |w, &b| w << 8 | u64::from(b)) << (64 - 8 * bytes.len());
     let h = (h ^ w).wrapping_mul(HASH_STEP);
