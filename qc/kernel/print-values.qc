@@ -1045,12 +1045,43 @@
   (let* ((ws (keep (fn (w) (%le 0 (%load (%car w) B-AT))) (%load b B-PREDS)))
          (xs (map (fn (w) (i-rep (arg-at (edge-args (%cdr w)) (i-imm p)))) ws)))
     (if (pair? xs) (if (all? (fn (x) (ub-raw-in? p x)) xs) (any? (fn (x) (not (%eq? x p))) xs) #f) #f)))
+(define (ub-want! want x) (-> (Ints64 Ins) int)
+  (changes want)
+  (if (if (op-is? x (quote param)) (not (float-form? x)) #f)
+    (let ((n (%load x I-N))) (if (%eq (%load want n) 0) (begin (%store want n 1) 1) 0))
+    0))
+(define (ub-want-sub! want u) (-> (Ints64 Ins) int)
+  (changes want)
+  (if (op-is? u (quote iadd)) (if (konst-is? (i-b u) (NEG-FLOAT-TAG-W)) (ub-want! want (i-a u)) 0) 0))
+(define (ub-want-fed! want b) (-> (Ints64 Blk) int)
+  (changes want)
+  (fold
+    (fn (p n)
+      (if (%eq (%load want (%load p I-N)) 0)
+        n
+        (fold (fn (w m) (%add m (ub-want! want (i-rep (arg-at (edge-args (%cdr w)) (i-imm p)))))) n
+          (keep (fn (w) (%le 0 (%load (%car w) B-AT))) (%load b B-PREDS)))))
+    0 (%load b B-PARAMS)))
+(define (ub-want-all! want f) (-> (Ints64 Fn) int)
+  (changes want)
+  (if (%eq (fold-int (fn (k n) (%add n (ub-want-fed! want (order-at f k)))) 0 1 (order-len f)) 0)
+    0
+    (ub-want-all! want f)))
+;; Only a number that is unpacked somewhere, or one that flows into such a number, is worth a look.
 (define (ub-cands f) (-> (Fn) (seq FloatCand))
+  (let* ((want (arr (%load f F-IDS) 0))
+         (n
+           (fold-int (fn (k n) (fold (fn (u m) (%add m (ub-want-sub! want u))) n (%load (order-at f k) B-BODY))) 0 0
+             (order-len f))))
+    (if (%eq n 0) (quote ()) (begin (ub-want-all! want f) (ub-cands-in want f)))))
+(define (ub-cands-in want f) (-> (Ints64 Fn) (seq FloatCand))
   (fold-int
     (fn (k acc)
       (let* ((b (order-at f k))
              (ps
-               (keep (fn (p) (if (float-form? p) #f (if (%null? (%load p I-REP)) (ub-raw-ins-ok? p b) #f)))
+               (keep
+                 (fn (p)
+                   (if (%eq (%load want (%load p I-N)) 0) #f (if (%null? (%load p I-REP)) (ub-raw-ins-ok? p b) #f)))
                  (%load b B-PARAMS))))
         (if (%null? ps)
           acc
@@ -1262,7 +1293,7 @@
     0 (order-len f)))
 (define (unbox-floats! vs f) (-> (Vs Fn) int)
   (changes vs f)
-  (let ((init (ub-cands f)))
+  (let ((init (begin (walk! f) (preds! f) (ub-cands f))))
     (if (%null? init)
       0
       (let ((cands (begin (ub-scan! f init) (ub-fix init))))

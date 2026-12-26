@@ -77,7 +77,10 @@
     ((%eq n SN-AGED) SN-AGED)
     (else SN-FAR)))
 (define (sn-rung-down n)
-  (if (%le 0 n) 0 (let ((r (sn-rung (%sub -1 n)))) (if (%eq r SN-FAR) (%sub 0 SN-FAR) (%sub -1 r)))))
+  (cond
+    ((%le 1 n) 1)
+    ((%eq n 0) 0)
+    (else (let ((r (sn-rung (%sub -1 n)))) (if (%eq r SN-FAR) (%sub 0 SN-FAR) (%sub -1 r))))))
 (define (sn-wide was now)
   (if (may-be? was 1)
     (sn-atomed
