@@ -170,7 +170,7 @@
         (let ((known (if (%eq? i ONE-OF) (ref-held r cx u) (quote ())))) (if (block? known) known (begin (shown! r cx u) (load-unknown! r cx u i t)))))))
 (define (load-unknown! r cx u i t) (-> (Run Cx RVal sym data) RVal) (changes r cx)
   (let* ((f (fact-of r cx u)) (ts (keep block-token? (%cdr f))) (open (any-of? f RK-BLOCK)) (_ (if open (looked! r "any" i) 0))
-         (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (let ((f (field-fact r k i))) (if (nothing? f) (if (%eq? i "*") f (zero-fact r k i)) f))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
+         (g (fold (fn (k got) (begin (looked! r k i) (seen-now! r k i) (fact-join-now got (if (%eq? i "*") (any-word-fact r k) (let ((f (field-fact r k i))) (if (nothing? f) (zero-fact r k i) f)))))) (if open (list1 RK-ALL) NEVER-HERE) ts)))
     (if (nothing? g) (gone! r cx (list (quote %load) (lift-now r cx u) t))
         (let ((v (emit! r cx (list (quote %load) (lift-now r cx u) t) (if (%eq? i ONE-OF) (ref-shapes r cx u g) g))))
           (begin (match v ((Un x _ _ _ _) (if (%eq? i "*") 0 (tab-set (%load r RN-SOURCES) x (Source u (int-of i))))) (else 0)) (let ((w (if (%eq? i "*") v (load-cases! r cx u (int-of i) v)))) (if (%eq? i ONE-OF) (ref-learned! r cx u (known-now r cx w)) (settled-case r cx (known-now r cx w)))))))))

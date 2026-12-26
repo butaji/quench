@@ -118,7 +118,7 @@
 (define (load-any! r cx o y) (-> (Run Cx Obj RVal) RVal) (changes r cx)
   (let ((k (%load o 0)))
     (begin (each-int (fn (i) (begin (if (is-late? r k (idx i)) 0 (seen-now! r k (idx i))) (looked! r k (idx i)))) 0 (%len (%load o 2))) (looked! r k "*")
-      (let* ((f (field-fact r k "*")) (t (op-code r cx (quote %load) (list (Ob o) y)))) (if (nothing? f) (gone! r cx t) (known-now r cx (emit! r cx t f)))))))
+      (let* ((f (any-word-fact r k)) (t (op-code r cx (quote %load) (list (Ob o) y)))) (if (nothing? f) (gone! r cx t) (known-now r cx (emit! r cx t f)))))))
 (define NOT-A-BLOCK (quote (%exit 70)))
 (define (does-store r cx x y z vs) (-> (Run Cx RVal RVal RVal (seq RVal)) RVal) (changes r cx)
   (let ((n (int-atom y)) (g (fact-of r cx z)) (code (fn () (op-code r cx (quote %store) vs))))
