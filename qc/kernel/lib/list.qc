@@ -203,3 +203,4 @@
 (define (place-among k ks at) (-> (sym (seq sym) int) int)
   (if (%null? ks) -1 (if (%eq? (%car ks) k) at (place-among k (%cdr ks) (%add at 1)))))
 (define (hm-or m x none) (let ((e (tab-get m x))) (if (pair? e) (%cdr e) none)))
+(define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
