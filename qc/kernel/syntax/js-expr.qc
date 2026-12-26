@@ -251,7 +251,7 @@
     ((if (tk? t (quote <)) (tsx? t) 0) (jsx-expr cx t))
     (else (not-wanted t))))
 (define (given-or t read) (-> (Token (-> () (pair Expr Token))) (pair Expr Token))
-  (let* ((s (tsrc t)) (a (tstart t)) (r (given-end s a GIVEN-DEEP)) (z (%shr r 1)))
+  (let* ((s (tsrc t)) (a (tstart t)) (r (given-end s a (min-int GIVEN-DEEP (src-end s)))) (z (%shr r 1)))
     (if (if (%lt 0 (%and r 1)) (%le GIVEN-LEAST (%sub z a)) #f)
       (%cons (Given (extent-of s a z)) (lx-skip s z 0 z))
       (read))))
