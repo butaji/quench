@@ -183,7 +183,7 @@
      (cond
        ((and (%eq? f (quote long-function)) (not (has-text? "(%cdr 1)" out))) "lost the earlier type error")
        ((and (%eq? f (quote long-function)) (has-text? ") main " out)) "a local failure was charged to main")
-       ((not (has-text? "needs-type" out)) "the checker stopped after its last step and did not say so")
+       ((%lt (lines-with "needs-type" out) 2) "the checker stopped and did not count each question left")
        ((has-text? "((told " out) "a partial set of callers cannot prove a test constant")
        (else #t)))
     ((CkWrites f)
@@ -202,6 +202,7 @@
        ((has-text? "word-to-write" out) #t)
        ((has-text? "written" out) #t)
        (else "a write into somebody else's block was accepted")))))
+(define (lines-with x out) (len (keep (fn (line) (has-text? x line)) (map text (split-lines (bytes out))))))
 (define (class-verdict c r) (if (ran? r) (class-out-verdict c (out-of r)) (shorten (err-of r))))
 (define (class-laws)
   (let* ((cs (app (CLASS-CASES) (WRITE-CASES))) (rs (run-all (map class-job cs))))
