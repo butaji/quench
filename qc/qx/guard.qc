@@ -1,14 +1,33 @@
-(define (types-path w r) (in-root (cat (list "target/qx-typed/" (itos (mixed (mixed (recipe-key r) (%hash w)) (mixed (recipe-key (checker-tool)) (hashes (%cons (in-root "qc/shapes.qc") (if (program-of w) (quote ()) (border-files (source-kind w)))) (%hash (LOWERER))))))))))
+(define (types-path w r)
+  (in-root
+    (cat
+      (list "target/qx-typed/"
+        (itos
+          (mixed (mixed (recipe-key r) (%hash w))
+            (mixed (recipe-key (checker-tool))
+              (hashes (%cons (in-root "qc/shapes.qc") (if (program-of w) (quote ()) (border-files (source-kind w))))
+                (%hash (LOWERER))))))))))
 (define (types-jobs w r term)
-  (let ((path (types-path w r))) (if (< 0 (changed-at path)) (quote ()) (list (alone-job path w r (term) (fn (ls) (memo-done! path (fn (tmp) (keep-text! tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
-(define (typed-path w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (types-path w r))))
+  (let ((path (types-path w r)))
+    (if (< 0 (changed-at path))
+      (quote ())
+      (list
+        (alone-job path w r (term)
+          (fn (ls) (memo-done! path (fn (tmp) (keep-text! tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
+(define (typed-path w)
+  (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (types-path w r))))
 (define (typed-list w) (read-text (typed-path w)))
 (define (typed-table-path path) (cat (list path ".typed")))
-(define (parts-of w) (if (program-of w) (if (%eq? w "mix") (list w "specializer") (list w)) (let ((l (source-kind w))) (if (%eq? l (quote qc)) (list w) (list w (parser-group l))))))
+(define (parts-of w)
+  (if (program-of w)
+    (if (%eq? w "mix") (list w "specializer") (list w))
+    (let ((l (source-kind w))) (if (%eq? l (quote qc)) (list w) (list w (parser-group l))))))
 (define (judge-jobs! ws more)
-  (if (%null? ws) (jobs-run! more)
-      (let ((r (typed-recipe (%car ws))))
-        (judge-jobs! (%cdr ws) (app (later-jobs r (quote ())) (app (types-jobs (%car ws) r (fn () (realize (text-recipe r)))) more))))))
+  (if (%null? ws)
+    (jobs-run! more)
+    (let ((r (typed-recipe (%car ws))))
+      (judge-jobs! (%cdr ws)
+        (app (later-jobs r (quote ())) (app (types-jobs (%car ws) r (fn () (realize (text-recipe r)))) more))))))
 (define (untyped-parts w) (concat (map untyped-in (parts-of w))))
 (define (untyped-in w) (keep non-blank? (lines-of (typed-list w))))
 (define (TOOL-PROGRAMS) (quote ("driver" "printer" "checker" "slow" "surface")))
@@ -17,83 +36,197 @@
 (define (not-judged? w) (not (< 0 (changed-at (types-path w (typed-recipe w))))))
 (define (said-names ws) (cat (map (fn (w) (cat (list " " w))) ws)))
 (define (judged-all! ws more)
-  (let* ((ps (concat-map parts-of ws)) (_ (judge-jobs! (app (parts-of (%car ws)) (keep not-judged? (concat (map parts-of (%cdr ws))))) more)) (ls (concat-map untyped-in ps)))
-    (if (%null? ls) 0
-        (fail (cat (refused ls (cat (list "ill-typed QC refused (types and effects, not checks):" (said-names ws) " have " (itos (len-from ls 0)) " places without a proven type, with a test whose answer the types already give (told), or with a write into a block that belongs to somebody else. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show alone " (text-in ws 0) " lists them all, the first are:"))))))))
-(define (runtime-of w) (concat-map (fn (l) (case (%car l) ((qc node) (quote ())) (else (list (cat (list "x." (%car l))) (parser-group (%car l)))))) (langs-of w)))
-(define (file-programs ws) (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
-(define (tree-file? w) (if (%null? (folder-names w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (HOME-DIR) "/")) 0) 0) #t) #f))
+  (let* ((ps (concat-map parts-of ws))
+         (_ (judge-jobs! (app (parts-of (%car ws)) (keep not-judged? (concat (map parts-of (%cdr ws))))) more))
+         (ls (concat-map untyped-in ps)))
+    (if (%null? ls)
+      0
+      (fail
+        (cat
+          (refused ls
+            (cat
+              (list "ill-typed QC refused (types and effects, not checks):" (said-names ws) " have "
+                (itos (len-from ls 0))
+                " places without a proven type, with a test whose answer the types already give (told), or with a \
+                 write into a block that belongs to somebody else. Return a new block, or, only where a running \
+                 program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show \
+                 alone "
+                (text-in ws 0) " lists them all, the first are:"))))))))
+(define (runtime-of w)
+  (concat-map
+    (fn (l) (case (%car l) ((qc node) (quote ())) (else (list (cat (list "x." (%car l))) (parser-group (%car l))))))
+    (langs-of w)))
+(define (file-programs ws)
+  (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
+(define (tree-file? w)
+  (if (%null? (folder-names w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (HOME-DIR) "/")) 0) 0) #t) #f))
 (define (command-programs c ws)
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
     ((types) (quote ("types")))
-    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero read alone sources copies loose reach lowered unit-table ") (quote ()) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
+    ((show)
+     (if
+       (has-text? (cat (list " " (text-in ws 0) " ")) " zero read alone sources copies loose reach lowered unit-table ")
+       (quote ())
+       (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
 (define (refused ls head)
-  (if (%null? ls) ls (%cons head (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
-(define (ZERO-PROGRAMS) (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS))) (app (quote ("specializer" "mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof")) (app (parser-names) (quote ("js-joiner" "types" "prelude" "start" "ready" "cut" "first" "jones" "c" "proven"))))))
-(define (read-whole fs) (-> ((seq str)) int) (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
+  (if (%null? ls)
+    ls
+    (%cons head
+      (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
+(define (ZERO-PROGRAMS)
+  (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS)))
+    (app
+      (quote ("specializer" "mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof"))
+      (app (parser-names) (quote ("js-joiner" "types" "prelude" "start" "ready" "cut" "first" "jones" "c" "proven"))))))
+(define (read-whole fs) (-> ((seq str)) int)
+  (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)
   (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) 60000)))
-    (if (= (status-of r) 0) 0 (fail (cat (%cons "a file that can't be read: " (rev (concat (map (fn (l) (list " " l)) (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2))))))))))
+    (if (= (status-of r) 0)
+      0
+      (fail
+        (cat
+          (%cons "a file that can't be read: "
+            (rev
+              (concat
+                (map (fn (l) (list " " l))
+                  (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2))))))))))
 (define (show-zero)
-  (let* ((ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f)))) (fs (keep here? (qc-files "qc"))) (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
+  (let* ((ix (def-index))
+         (here? (fn (f) (not (has-text? "-tests/" f))))
+         (fs (keep here? (qc-files "qc")))
+         (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
          (lone (outside-files fs (per-file fns (fn (n) (tbl-get ix n ""))))))
     (let ((us (zero-part ix fs fns)))
-      (begin (must-read-whole fs) (each (fn (p) (out (part-line p (keep (fn (f) (%eq? (part-of f) p)) fs) us))) (PARTS))
-             (each (fn (f) (out (cat (list f ": in no checked program, and no checked program reads it" (nl))))) lone)
-             (let ((n (+ (sum-of us fs 0) (int-in (tbl-get us "program" 0)))) (k (len-from lone 0)))
-               (if (if (= n 0) (= k 0) #f) 0
-                   (fail (cat (list (itos n) " untyped or impure places (" (itos (int-in (tbl-get us "program" 0))) " at a program's top level), " (itos k) " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
-(define (program-sources w) (-> (str) (seq str)) (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
+      (begin
+        (must-read-whole fs)
+        (each (fn (p) (out (part-line p (keep (fn (f) (%eq? (part-of f) p)) fs) us))) (PARTS))
+        (each (fn (f) (out (cat (list f ": in no checked program, and no checked program reads it" (nl))))) lone)
+        (let ((n (+ (sum-of us fs 0) (int-in (tbl-get us "program" 0)))) (k (len-from lone 0)))
+          (if (if (= n 0) (= k 0) #f)
+            0
+            (fail
+              (cat
+                (list (itos n) " untyped or impure places (" (itos (int-in (tbl-get us "program" 0)))
+                  " at a program's top level), " (itos k)
+                  " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
+(define (program-sources w) (-> (str) (seq str))
+  (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
 (define (recipe-files r) (-> (data) (seq str))
-  (cond ((head-is? r (quote %qx-ex)) (texts-in (term-at r 1))) ((head-is? r (quote %qx-form)) (list (text-in r 1)))
-        ((pair? r) (app (recipe-files (%car r)) (recipe-files (%cdr r)))) (else (quote ()))))
+  (cond
+    ((head-is? r (quote %qx-ex)) (texts-in (term-at r 1)))
+    ((head-is? r (quote %qx-form)) (list (text-in r 1)))
+    ((pair? r) (app (recipe-files (%car r)) (recipe-files (%cdr r))))
+    (else (quote ()))))
 (define (outside-files fs fn-counts)
-  (let* ((in (tbl-set-of (concat (map program-sources (ZERO-PROGRAMS))))) (code-dirs (tbl-set-of (map dir-of (tbl-keys in))))
-         (all (texts-of (tbl-keys in))) (laws (texts-of (program-sources "check"))))
-    (keep (fn (f) (if (tbl-has? in f) #f (not (read-by? f (if (= 0 (int-in (tbl-get fn-counts f 0))) all laws) code-dirs)))) fs)))
+  (let* ((in (tbl-set-of (concat (map program-sources (ZERO-PROGRAMS)))))
+         (code-dirs (tbl-set-of (map dir-of (tbl-keys in))))
+         (all (texts-of (tbl-keys in)))
+         (laws (texts-of (program-sources "check"))))
+    (keep
+      (fn (f) (if (tbl-has? in f) #f (not (read-by? f (if (= 0 (int-in (tbl-get fn-counts f 0))) all laws) code-dirs))))
+      fs)))
 (define (texts-of fs) (cat (map (fn (f) (file-text (in-root f))) fs)))
 (define (read-by? f text code-dirs) (if (has-text? f text) #t (folder-read? (dir-of f) text code-dirs)))
 (define (folder-read? d text code-dirs)
-  (if (if (%eq? d "") #t (tbl-has? code-dirs d)) #f
-      (let ((bare (%slice d 0 (- (%byte-len d) 1)))) (if (has-text? bare text) #t (folder-read? (dir-of bare) text code-dirs)))))
+  (if (if (%eq? d "") #t (tbl-has? code-dirs d))
+    #f
+    (let ((bare (%slice d 0 (- (%byte-len d) 1))))
+      (if (has-text? bare text) #t (folder-read? (dir-of bare) text code-dirs)))))
 (define (PARTS) (quote ("JS" "Lua" "WASM" "parsers" "mix" "printer" "checker" "qx tools" "shared libraries")))
 (define (part-line p fs us)
   (let ((done (len-from (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)))
-    (cat (list p ": " (itos done) " of " (itos (len-from fs 0)) " files done, " (itos (sum-of us fs 0)) " untyped or impure places" (nl)))))
+    (cat
+      (list p ": " (itos done) " of " (itos (len-from fs 0)) " files done, " (itos (sum-of us fs 0))
+        " untyped or impure places" (nl)))))
 (define (sum-of t fs n) (if (%null? fs) n (sum-of t (%cdr fs) (+ n (int-in (tbl-get t (%car fs) 0))))))
 (define (part-of f)
-  (cond ((starts? "qc/kernel/syntax/" f) "parsers") ((%eq? f "qc/shapes.qc") "checker")
-        ((starts? "qc/qx/" f) "qx tools") ((starts? "qc/kernel/" f) (kernel-part (stem-of f 10 10))) (else "shared libraries")))
-(define (stem-of f i j) (if (if (< j (%byte-len f)) (if (= (%symbyte f j) 45) #f (not (= (%symbyte f j) 46))) #f) (stem-of f i (+ j 1)) (%slice f i j)))
+  (cond
+    ((starts? "qc/kernel/syntax/" f) "parsers")
+    ((%eq? f "qc/shapes.qc") "checker")
+    ((starts? "qc/qx/" f) "qx tools")
+    ((starts? "qc/kernel/" f) (kernel-part (stem-of f 10 10)))
+    (else "shared libraries")))
+(define (stem-of f i j)
+  (if (if (< j (%byte-len f)) (if (= (%symbyte f j) 45) #f (not (= (%symbyte f j) 46))) #f)
+    (stem-of f i (+ j 1))
+    (%slice f i j)))
 (define (kernel-part s)
-  (case s ((js) "JS") ((lua) "Lua") ((wasm wast) "WASM") ((qs layout ops) "printer") ((ty) "checker")
-        ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out agree-parts spec clean rules slots held alike unread kin branch frames grow descent words slow) "mix") (else "shared libraries")))
+  (case s
+    ((js) "JS")
+    ((lua) "Lua")
+    ((wasm wast) "WASM")
+    ((qs layout ops) "printer")
+    ((ty) "checker")
+    ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out agree-parts spec clean
+       rules slots held alike unread kin branch frames grow descent words slow)
+     "mix")
+    (else "shared libraries")))
 (define (zero-part ix fs fns)
-  (let* ((word " untyped") (ran (ran-each (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
-         (rows (tbl-keys (tbl-set-of (keep non-blank? (concat (map (fn (r) (if (= (status-of r) 0) (lines-of (out-of r)) (fail (cat (list "qx show alone failed: " (err-of r)))))) ran))))))
-         (us (per-file rows (fn (r) (file-of ix (fn-key (row-fn r)))))) (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
-    (begin (each (fn (f) (out (cat (list f " " (itos (int-in (tbl-get us f 0))) word (nl))))) fs)
-           (out (cat (list (itos (len-from (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)) " of " (itos (len-from fs 0)) " QC files at 0" word (nl))))
-           (out (cat (list (itos (len-from (keep (fn (n) (not (tbl-has? bad n))) fns) 0)) " of " (itos (len-from fns 0)) " top-level QC names at 0" word (nl))))
-           us)))
+  (let* ((word " untyped")
+         (ran (ran-each (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" "alone" w)) (ZERO-PROGRAMS)) 300000))
+         (rows
+           (tbl-keys
+             (tbl-set-of
+               (keep non-blank?
+                 (concat
+                   (map
+                     (fn (r)
+                       (if (= (status-of r) 0)
+                         (lines-of (out-of r))
+                         (fail (cat (list "qx show alone failed: " (err-of r))))))
+                     ran))))))
+         (us (per-file rows (fn (r) (file-of ix (fn-key (row-fn r))))))
+         (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
+    (begin
+      (each (fn (f) (out (cat (list f " " (itos (int-in (tbl-get us f 0))) word (nl))))) fs)
+      (out
+        (cat
+          (list (itos (len-from (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)) " of " (itos (len-from fs 0))
+            " QC files at 0" word (nl))))
+      (out
+        (cat
+          (list (itos (len-from (keep (fn (n) (not (tbl-has? bad n))) fns) 0)) " of " (itos (len-from fns 0))
+            " top-level QC names at 0" word (nl))))
+      us)))
 (define (non-blank? l) (< 0 (%byte-len l)))
 (define (row-fn l) (let ((r (one-in l))) (if (%eq? (%kind r) (quote list)) (kid r 1) (quote program))))
 (define (def-index) (tbl-of (index-defs (HOME-DIR) (qc-files "qc") (quote ()))))
-(define (index-defs dir fs rows) (if (%null? fs) rows (index-defs dir (%cdr fs) (let ((x (%sys-read (cat (list dir "/" (%car fs)))))) (if (%null? x) rows (index-lines (lines-of x) (%car fs) rows))))))
-(define (index-lines ls f rows) (if (%null? ls) rows (index-lines (%cdr ls) f (let ((n (head-name (%car ls)))) (if n (%cons (%cons n f) rows) rows)))))
+(define (index-defs dir fs rows)
+  (if (%null? fs)
+    rows
+    (index-defs dir (%cdr fs)
+      (let ((x (%sys-read (cat (list dir "/" (%car fs))))))
+        (if (%null? x) rows (index-lines (lines-of x) (%car fs) rows))))))
+(define (index-lines ls f rows)
+  (if (%null? ls)
+    rows
+    (index-lines (%cdr ls) f (let ((n (head-name (%car ls)))) (if n (%cons (%cons n f) rows) rows)))))
 (define (head-name l)
-  (cond ((starts? "(define (" l) (token-at l 9)) ((starts? "(define " l) (token-at l 8)) ((starts? "(" l) (token-at l 1)) (else #f)))
+  (cond
+    ((starts? "(define (" l) (token-at l 9))
+    ((starts? "(define " l) (token-at l 8))
+    ((starts? "(" l) (token-at l 1))
+    (else #f)))
 (define (token-at l i) (let ((j (token-end l i))) (if (< i j) (%slice l i j) #f)))
 (define (token-end l j) (if (< j (%byte-len l)) (case (%symbyte l j) ((32 40 41 9) j) (else (token-end l (+ j 1)))) j))
 (define (file-of ix name) (tbl-get ix (%sys-text name) "program"))
-(define (per-file rows key-of) (let ((t (tbl-new 0))) (begin (each (fn (r) (let ((k (key-of r))) (tbl-put! t k (+ 1 (int-in (tbl-get t k 0)))))) rows) t)))
-(define (fn-key name) (let* ((t (%sys-text name)) (at (%find t "%" 1))) (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
-(define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
+(define (per-file rows key-of)
+  (let ((t (tbl-new 0)))
+    (begin (each (fn (r) (let ((k (key-of r))) (tbl-put! t k (+ 1 (int-in (tbl-get t k 0)))))) rows) t)))
+(define (fn-key name)
+  (let* ((t (%sys-text name)) (at (%find t "%" 1)))
+    (if (< 0 at) (if (all-digits? t (+ at (if (%eq? (%symbyte t (+ at 1)) 110) 2 1))) (%slice t 0 at) t) t)))
+(define (all-digits? t i)
+  (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
 (define (breaches-in d) (map (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
 (define (checker-input! w)
-  (let* ((r (typed-recipe w)) (inp (typed-input w r (realize (text-recipe r)) (if (program-of w) (quote qc) (source-kind w)) #f (quote places) (list (quote ()))))
+  (let* ((r (typed-recipe w))
+         (inp
+           (typed-input w r (realize (text-recipe r)) (if (program-of w) (quote qc) (source-kind w)) #f (quote places)
+             (list (quote ()))))
          (in (in-root (cat (list "target/qx-typed/checker-in." w)))))
     (if ((data-in inp) in) (say (list (checker-image) " " in)) (fail (cat (list "cannot write " in))))))

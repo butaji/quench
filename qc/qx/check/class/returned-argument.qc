@@ -1,3 +1,1 @@
-(fn (n)
-  (let ((same (fn (x) (if (%eq n 0) x x))))
-    (%cons (same (quote word)) (%add (same 1) 2))))
+(fn (n) (let ((same (fn (x) (if (%eq n 0) x x)))) (%cons (same (quote word)) (%add (same 1) 2))))
