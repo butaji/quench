@@ -4,8 +4,10 @@
       (fn (st)
         (begin
           (rows-in! st (ann-rows ann))
-          (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (finish-shaped st ds main))) ann svals 0))))))
-(define (put-by st kinds t) (-> (sxb kindrows rterm) (pair rterm rnames))
+          (spec-rounds st (fn (st ds main) (put-by st (quote begun) (ann-kinds ann) (finish-shaped st ds main))) ann
+            svals 0))))))
+(define (put-by st step kinds t) (-> (sxb sym kindrows rterm) (pair rterm rnames))
+  (let ((bad (rows-misfit st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0))
   (list
     (constant
       (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t
@@ -80,7 +82,9 @@
     (taken-on h
       (fn (st t)
         (let ((b (group-term g k t)))
-          (begin (group-names st g) (put-by st (cadr h) (group-again (%car b) (finish-typed st (%cdr b))))))))))
+          (begin
+            (group-names st g)
+            (put-by st (quote typed) (cadr h) (group-again (%car b) (finish-typed st (%cdr b))))))))))
 (define (border-of t) (-> (rterm) allfns)
   (let ((r (top-fns t (quote ()))))
     (let ((ds (pt-table (%car r)))) (map (fn (x) (list x (border-fn (names-get ds x) x))) (border-names (%cdr r))))))
@@ -92,7 +96,8 @@
 (define (spec-last-in g h) (-> (int halfway) rterm)
   (%car
     (taken-on h
-      (fn (st t) (begin (group-names st g) (put-by st (cadr h) (group-again (border-of t) (last-part st t))))))))
+      (fn (st t)
+        (begin (group-names st g) (put-by st (quote last) (cadr h) (group-again (border-of t) (last-part st t))))))))
 (define (spec-joined h0 hs) (-> (halfway (seq halfway)) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h0)
     (fn (st)
