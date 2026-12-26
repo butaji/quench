@@ -589,7 +589,8 @@
 ;; word at once.
 (RING-FROM 16777216)
 (RING 16)
-(LIVE-MASK 70368744177663)
+;; A small number that isn't negative grows in its word as it stands: the kind above it stays.
+(gc-more! (fn (at n) (%write 8 at (%add (%read 8 at) n))))
 (gc-turn
   (fn (a)
     (let ((i (gc-st S-RING-AT))
@@ -645,7 +646,7 @@
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
                         (lp (%add (%state) (%shl S-LIVE 3)))
-                        (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK)))
+                        (lv (gc-more! lp (%add n 8)))
                         (t (%poke top a)))
                     (gc-trace-far next last (%add top 8) base lo fr lines e))
                   (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
@@ -672,7 +673,7 @@
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
                         (lp (%add (%state) (%shl S-LIVE 3)))
-                        (lv (%poke lp (%and (%add (%word lp) (%add n 8)) LIVE-MASK)))
+                        (lv (gc-more! lp (%add n 8)))
                         (t (%poke top a)))
                     (gc-trace-near next last (%add top 8) base lo fr lines e))
                   (let ((t (gc-mark-new a (if (%eq k K-WAIT) (gc-wake a h) h) top lo lines e)))
@@ -1148,7 +1149,7 @@
           (s2 (gc-set S-FRONTIER young))
           (s3 (gc-set S-SCAN young))
           (s4 (gc-set S-BIG young))
-          (s5 (heap-budget! MIN-BUDGET))
+          (s5 (heap-budget! SMALL-ROOM))
           (s6 (gc-set S-LIVE 0))
           (si (gc-set S-IDLE 0))
           (s8 (gc-set S-KEPT 0))
