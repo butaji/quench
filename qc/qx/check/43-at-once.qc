@@ -9,8 +9,10 @@
        \"$($H256 < \"$t\")\" ]; then touch -c \"$store$key\" 2>/dev/null; cat \"$t\"; exit 0; fi\n\"$@\" > \"$t\"; \
        status=$?; cat \"$t\"; new=$store$key.$$\n[ $status != 0 ] || { mkdir -p \"$store\" && { $H256 < \"$t\" && cat \
        \"$t\"; } > \"$new\" && mv \"$new\" \"$store$key\"; } 2>/dev/null || rm -f \"$new\" 2>/dev/null; exit $status")))
+(define (kept-prefix reads) (-> (sym) (seq sym))
+  (list "sh" "-c" (KEPT-RUN-SH) (KEPT-RUN-SH) (%symcat (dir-of (qx)) "../qx-kept-runs/") reads))
 (define (kept-run at reads run) (-> (sym sym (seq (or sym int))) (seq (or sym int)))
-  (%cons at (app (list "sh" "-c" (KEPT-RUN-SH) (KEPT-RUN-SH) (%symcat (dir-of (qx)) "../qx-kept-runs/") reads) run)))
+  (%cons at (app (kept-prefix reads) run)))
 (define (KEPT-TEST-SH) (-> () sym)
   "d=$(mktemp -d /tmp/qx.kept.XXXXXX); mkdir $d/in; echo 1 > $d/in/x; echo a > $d/file; : > $d/runs\nprintf \
    '#!/bin/sh\\necho r >> %s/runs; cat \"$1\"; ! grep -q bad \"$1\"\\n' $d > $d/tool; chmod +x $d/tool\nk() { \

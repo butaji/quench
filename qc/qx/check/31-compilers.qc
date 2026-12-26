@@ -8,29 +8,22 @@
 (define (projection-write path t) (-> (sym sym) sym)
   (if (wrote? path t) path (die (%symcat "cannot write projection file " path))))
 (define (written name t) (projection-write (tmp name) t))
-(define (text-job img name data) (kept-job img (written name data)))
-(define (job-base f) (-> (sym) sym) (%symcat "target/qx-kept-jobs/" (base-name f)))
-(define (kept-job img f) (-> (sym sym) (seq sym)) (list "sh" "-c" (KEPT-SH) (job-base f) (starter) img f))
-(define (KEPT-SH) (-> () sym)
-  (cat
-    (list (HELD-SH) (SH-SHA 256)
-      "; n=$0; k=$($H256 < \"$1\" && $H256 < \"$2\" && $H256 < \"$3\") || exit 1; if [ \"$(cat \"$n.key\" \
-       2>/dev/null)\" = \"$k\" ] && [ -f \"$n.err\" ] && [ -f \"$n.out\" ] && { [ -z \"$4\" ] || [ -s \"$4\" ]; }; \
-       then cat \"$n.err\" >&2; exec cat \"$n.out\"; fi; mkdir -p \"${n%/*}\" && rm -f \"$n.key\" || exit 1; if [ -n \
-       \"$4\" ]; then : > \"$4\" || exit 1; fi; (held \"$@\") > \"$n.out\" 2> \"$n.err\"; s=$?; if [ $s = 0 ]; then \
-       printf '%s\\n' \"$k\" > \"$n.key\"; fi; cat \"$n.err\" >&2; cat \"$n.out\"; exit $s")))
+(define (scratch-job path script) (-> (sym sym) (seq sym))
+  (list "sh" "-c" (%symcat "trap 'rm -f \"$0\" \"$0.made\"' EXIT; " script) path))
+(define (projection-job img name data run) (-> (sym sym sym sym) (seq sym))
+  (let ((f (written name data)))
+    (app (scratch-job f "\"$@\"")
+      (app (kept-prefix "") (list "sh" "-c" (%symcat (HELD-SH) run) "projection" (starter) img f)))))
+(define (text-job img name data) (projection-job img name data "held \"$@\""))
+(define (maker-job maker name asked)
+  (projection-job maker name asked
+    "r=$(held \"$@\" \"$3.made\") || exit $?; if [ \"$r\" = 0 ]; then test -s \"$3.made\" && cat \"$3.made\"; else \
+     printf '%s' \"$r\"; fi"))
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (apart-input ann) (-> (sym) sym) (paren (list (paren (list "ann" ann)) "apart")))
 (define (specialized how ann givens) (paren (list how ann givens)))
-(define (maker-job maker name asked) (app (text-job maker name asked) (list (made-file name))))
 (define (spec-job maker name how ann givens) (maker-job maker name (specialized how ann givens)))
 (define (part-job maker name spec-ann ann) (spec-job maker name "apart" spec-ann (paren (list ann))))
-(define (made-file name) (%symcat (job-base (tmp name)) (quote .made)))
-(define (made name o)
-  (if (%eq? o "0")
-    (let ((out (text-or-empty (%sys-read (made-file name)))))
-      (if (%eq? out "") (die (%symcat "missing projection output " name)) out))
-    o))
 (define (main-of lined) (%sys-show (kid (read-data lined) 1)))
 (define (residual-output? out lined) (-> (sym bool) truth)
   (let* ((forms (%sys-parse out)) (t (kid forms 0)))
@@ -108,9 +101,8 @@
                  (on-image img (quote off-ann) (list (quote bta) (EVAL-ON-PROG) (quote (prog))))
                  (on-image img (quote off-p1r) (%cons (quote reversed) (prog-parts)))
                  (spec-job maker (quote comp-cogen-text) "spec" spec-ann (ann-input spec-ann))))))
-       (Small (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6)
-         (made (quote comp-p1-lua) (text-nth t 1)) (made (quote comp-p1-js) (text-nth t 0))
-         (made (quote comp-cogen-text) (text-nth t 7)))))))
+       (Small (text-nth t 2) (text-nth t 3) (text-nth t 4) (text-nth t 5) (text-nth t 6) (text-nth t 1) (text-nth t 0)
+         (text-nth t 7))))))
 (define (laws-large s m)
   (match s
     ((Subject _ maker _ _ _ spec-ann lua-ann _)
@@ -125,9 +117,7 @@
                     (run-term (quote off-power-3) (list (quote let) (quote ((x 3))) (one-in power)))
                     (run-term (quote off-p1-5) (list (quote let) (quote ((x 5))) (kid (read-data p1) 1)))
                     (run-term (quote off-p1-10) (list (quote let) (quote ((x 10))) (kid (read-data p1) 1)))))))
-          (Large (image-of (text-nth t 0)) (made (quote comp-part-lua) (text-nth t 3))
-            (made (quote comp-part-self) (text-nth t 4)) (made (quote off-p2) (text-nth t 1))
-            (made (quote off-p2r) (text-nth t 2)) (drop t 5))))))))
+          (Large (image-of (text-nth t 0)) (text-nth t 3) (text-nth t 4) (text-nth t 1) (text-nth t 2) (drop t 5))))))))
 (define (laws-made s m l cs)
   (match s
     ((Subject _ maker _ _ _ spec-ann lua-ann js-ann)
@@ -144,8 +134,8 @@
                         (text-job cogen (quote off-made) (ann-input ann))
                         (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT)))))))
                   (c (finish-projection 2 cs)))
-             (Made (image-of (text-nth c 0)) (image-of (text-nth c 1)) (made (quote comp-part-js) (text-nth t 0))
-               (text-nth t 3) (text-nth t 2) (text-nth t 1) (text-nth t 4) (text-nth t 5))))))))))
+             (Made (image-of (text-nth c 0)) (image-of (text-nth c 1)) (text-nth t 0) (text-nth t 3) (text-nth t 2)
+               (text-nth t 1) (text-nth t 4) (text-nth t 5))))))))))
 (define (laws-half s d)
   (match s
     ((Subject _ _ _ js-in lua-in _ _ _)
@@ -154,7 +144,7 @@
         (let ((t
                 (projection-jobs
                   (list (maker-job lua-comp (quote comp-lua) lua-in) (maker-job js-comp (quote comp-js) js-in)))))
-          (Half (main-of (made (quote comp-lua) (text-nth t 0))) (main-of (made (quote comp-js) (text-nth t 1))))))))))
+          (Half (main-of (text-nth t 0)) (main-of (text-nth t 1)))))))))
 (define (target-of name made comp in ran) (-> (sym sym sym sym sym) sym)
   (if (%eq? made comp) ran (text-nth (projection-jobs (list (compiled-by name made in))) 0)))
 (define (compiler-laws)
@@ -199,7 +189,7 @@
     ((Subject _ maker _ _ _ spec-ann lua-ann js-ann)
      (let* ((begun (start-projection (map (fn (l) (language-job (quote begun-compiler) l)) (list "js" "lua"))))
             (t (projection-jobs (list (spec-job maker (quote comp-cogen-text) "spec" spec-ann (ann-input spec-ann)))))
-            (cogen (made (quote comp-cogen-text) (text-nth t 0)))
+            (cogen (text-nth t 0))
             (img (image-of (text-nth (projection-jobs (list (cogen-job cogen))) 0)))
             (g
               (projection-jobs

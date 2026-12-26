@@ -25,7 +25,7 @@
 (define (heat-from policy from)
   (let ((c (Compiler (quote ()) (quote ()) from (quote ()))))
     (heat-new (fn (unit) (code-of c #f unit)) (fn (unit) (code-of c #t unit)) policy)))
-(define USUAL (Policy 997 10000))
+(define USUAL (Policy 251 1000))
 (define (asked go)
   (let* ((all (%sys-args)) (args (program-args all)))
     (cond

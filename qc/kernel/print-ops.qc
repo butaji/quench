@@ -702,11 +702,12 @@
            (vl cx
              (list (quote ishl) (branch-word cx (vl cx (list (quote icmp) (quote slt) has n)) (fn () has) (fn () n))
                (k! 3)))))
-    (begin
-      (words-put! cx o 8 end
-        (words-put! cx o 8 kept (k! 0) (fn (i off) (memory cx KIND-ANY (vl cx (list (quote iadd) p i)) off)))
-        (fn (i off) v))
-      (new-word cx (K-BLOCK) o))))
+    (let ((done (words-put! cx o 8 kept (k! 0) (fn (i off) (memory cx KIND-ANY (vl cx (list (quote iadd) p i)) off)))))
+      (begin
+        (emit! cx
+          (list (quote fill) (vl cx (list (quote iadd) o (vl cx (list (quote iadd) done (k! 8)))))
+            (vl cx (list (quote ushr) (vl cx (list (quote isub) end done)) (k! 3))) v))
+        (new-word cx (K-BLOCK) o)))))
 ;; Words behind the place o, i up to end in bytes: four in a round, then one in a round. Gives where it stopped.
 (define (words-put! cx o head end i word)
   (-> (PCx (or sym int) int (or sym int) (or sym int) (-> ((or sym int) int) (or sym int))) (or sym int))
@@ -714,12 +715,9 @@
   (let ((put
           (fn (offs)
             (fn (i)
-              (each
-                (fn (off)
-                  (emit! cx
-                    (list (quote store) (TRUSTED) (word i (%add off head)) (vl cx (list (quote iadd) o i))
-                      (%add off head))))
-                offs)))))
+              (let ((p (vl cx (list (quote iadd) o i))))
+                (each (fn (off) (emit! cx (list (quote store) (TRUSTED) (word i (%add off head)) p (%add off head))))
+                  offs))))))
     (count-up! cx (count-up! cx i end (k! 32) (put (quote (0 8 16 24)))) end (k! 8) (put (quote (0))))))
 ;; A text of n bytes that says nothing yet: its last word is clear, so what lies past its end is.
 (define (blank-text cx n) (-> (PCx (or sym int)) (or sym int))

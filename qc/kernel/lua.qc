@@ -728,6 +728,9 @@
   (match f
     ((Field key value)
      (let ((k (cx key sc)) (v (cx value sc))) (fn (t env) (let ((kv (k env))) (tset t kv (v env))))))))
+(define (closed-scope? ps body sc) (-> ((seq sym) Block Scope) truth)
+  (let ((env? (not-null? (addr ENV-NAME sc))))
+    (not (any? (fn (p) (if (not-null? (addr (%car p) sc)) #t (if (%cdr p) #f env?))) (free-names ps body)))))
 (define (cx-func ps va body start end acts text sc)
   (-> ((seq sym) bool Block int int (seq int) (pair sym (pair int int)) Scope) Code)
   (let* ((cells (visible-cells sc (entries sc) 0))
@@ -738,7 +741,10 @@
       (let ((w (warmed (hot-of sc) make sc text)))
         (if (frame-seen? sc)
           (func-maker cells (entry w) ps va body start end acts text sc csc)
-          (fn (env) (let ((e (capture env cells))) (fn (this n a b c) ((%load w 0) e this n a b c)))))))))
+          (let ((closed? (if (%null? cells) (closed-scope? ps body sc) #f)))
+            (if closed?
+              (fn (env) (fn (this n a b c) ((%load w 0) ROOT-FRAME this n a b c)))
+              (fn (env) (let ((e (capture env cells))) (fn (this n a b c) ((%load w 0) e this n a b c)))))))))))
 (define (cells-scope cells sc) (if (%null? cells) sc (bind-cells (map (fn (c) (%car c)) cells) (new-level sc))))
 (define (inner-scope sc) (cells-scope (visible-cells sc (entries sc) 0) sc))
 (define (func-maker cells run ps va body start end acts text sc csc)
