@@ -126,7 +126,10 @@
       0)))
 (define (check-binds! st bs) (-> (State (seq Bind)) int)
   (fills st)
-  (begin (each (fn (b2) (check-ring! st b2)) (rings-in bs)) 0))
+  (begin (each (fn (b2) (begin (check-ring! st b2) (ring-said! st b2))) (rings-in bs)) 0))
+(define (ring-said! st bs) (-> (State (seq Bind)) int)
+  (fills st)
+  (let ((c (%load st S-COUNTS))) (tally-said! c (untyped-names st bs) (map fault-text (rev (%load c C-FAULTS))))))
 (define (rings-in bs) (-> ((seq Bind)) (seq (seq Bind)))
   (cond
     ((%null? bs) (quote ()))
@@ -141,7 +144,9 @@
         (map (fn (ns) (map (fn (n) (Bind n (expr-at at n))) ns)) names)))))
 (define (check-ring! st bs) (-> (State (seq Bind)) int)
   (fills st)
-  (let* ((closed (keep (fn (b) (bind-closed? st b)) bs)) (free (free-var! st (quote raised) 0 (quote ()))))
+  (let* ((ring (tally-ring! (%load st S-COUNTS)))
+         (closed (keep (fn (b) (bind-closed? st b)) bs))
+         (free (free-var! st (quote raised) 0 (quote ()))))
     (begin
       (each (fn (b) (match b ((Bind x e) (closed-known! st x e (own-raises! st x (fn () free)))))) closed)
       (each (fn (g) (check-group! st g)) (rings-in (keep (fn (b) (not (bind-closed? st b))) bs)))
@@ -279,8 +284,9 @@
          (rows (app (raises-reached rows0 program) rows0))
          (st (state-for c ops rows program source counts))
          (bs (all-binds program))
-         (texts (fn () (judged (map fault-text (rev (%load c C-FAULTS)))))))
+         (texts (fn () (judged (app (rev (%load c C-SAID)) (map fault-text (rev (%load c C-FAULTS))))))))
     (begin
+      (if (%eq? (kid input 4) (quote typed)) (tally-whole! c) 0)
       (declare! st records)
       (statics! st rows)
       (stored! st rows)
@@ -294,8 +300,11 @@
               ((Found fs ks whole _)
                (Found fs (%cons (Kept (quote %types) k (quote ()) (quote ()) (quote ()) (quote ()) 0) ks) whole
                  (quote ())))))
-          (Found (begin (check-lets! st program) (app (untyped-names st bs (main-of program)) (texts))) (quote ())
-            (quote ()) (quote ())))
+          (Found
+            (begin
+              (check-lets! st program)
+              (app (rev (%load c C-UNTYPED)) (app (untyped-in st (quote main) (main-of program)) (texts))))
+            (quote ()) (quote ()) (quote ())))
         ((Found fs ks whole _)
          (Found fs ks whole
            (if (and rows? (%null? fs)) (typed-table st (%eq? (kid input 4) (quote typed))) (quote ()))))))))
@@ -316,7 +325,7 @@
          (g (generic-ids! tr globals xs))
          (rows (typed-rows tr globals xs))
          (locals (local-rows tr (types-in st BINDERS)))
-         (uses (local-rows tr (types-in st USES))))
+         (uses (local-rows tr (uses-by-place (%load st S-COUNTS)))))
     (%cons (quote typed)
       (%cons (type-rows-of tr)
         (%cons (map typed-row-text rows)

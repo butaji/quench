@@ -11,13 +11,12 @@
     ((pair? d) (form-of-term (%car d) d op?))
     (else (Lit d))))
 (define (form-of-term h d op?) (-> (Term Term (-> (sym) bool)) Expr)
-  (let ((sub (fn (i) (expr-of (kid d i) op?))))
-    (cond
-      ((%eq? h (quote fn)) (Fun (term-names (kid d 1)) (sub 2)))
-      ((%eq? h (quote let)) (Let (expr-binds (kid d 1) op?) (sub 2)))
-      ((%eq? h (quote if)) (If (sub 1) (sub 2) (sub 3)))
-      ((%eq? h (quote begin)) (Do (exprs-in (kids-from d 1) op?)))
-      (else (call-of-term h d op?)))))
+  (cond
+    ((%eq? h (quote fn)) (Fun (term-names (kid d 1)) (expr-of (kid d 2) op?)))
+    ((%eq? h (quote let)) (Let (expr-binds (kid d 1) op?) (expr-of (kid d 2) op?)))
+    ((%eq? h (quote if)) (If (expr-of (kid d 1) op?) (expr-of (kid d 2) op?) (expr-of (kid d 3) op?)))
+    ((%eq? h (quote begin)) (Do (exprs-in (kids-from d 1) op?)))
+    (else (call-of-term h d op?))))
 (define (call-of-term h d op?) (-> (Term Term (-> (sym) bool)) Expr)
   (cond
     ((%eq? h (quote reset)) (Reset (expr-of (kid d 1) op?)))
