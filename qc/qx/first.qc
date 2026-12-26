@@ -1,3 +1,8 @@
+(define (first-door name) (-> (str) str)
+  (case name
+    (("by" "start" "expand" "driver") name)
+    (else (fail (cat (list "only by, start, expand and driver are made without mix, not " name))))))
+(define (first-file dir name end) (-> (str str str) str) (cat (list dir (first-door name) end)))
 (define (first-texts dir) (-> (str) int)
   (begin
     (%sys-write (%symcat dir "lower.src") (lowerer-forms (names-apart-in! (LOWERER-FILES))))
@@ -6,16 +11,16 @@
 (define (first-inputs dir) (-> (str) int)
   (let* ((at (fn (n) (%symcat dir n))) (lowerer (fn (room) (lowerer-program (text-leaf (at "lower.qc")) room))))
     (begin
-      (image-input! (at "by.in") (lowerer (HEAP-ROOM)) (quote ()) tree-text)
-      (image-input! (at "start.in") (text-leaf (at "start.qc")) (quote start) tree-text)
+      (image-input! (first-file dir "by" ".in") (lowerer (HEAP-ROOM)) (quote ()) tree-text)
+      (image-input! (first-file dir "start" ".in") (text-leaf (at "start.qc")) (quote start) tree-text)
       (%sys-write (at "by.qc") (cat (spliced (%sys-show (lowerer (* 8 (HEAP-ROOM)))) 0 (quote ()))))
       0)))
 (define (first-tools dir) (-> (str) int)
   (let ((at (fn (n) (%symcat dir n))))
     (begin
       (executable! (at "by.quench") (elf-of (read-text (at "start.img"))))
-      (lowered-by! dir (at "expand.img") (expander-program) (quote ()))
+      (lowered-by! dir (first-file dir "expand" ".img") (expander-program) (quote ()))
       (expanded-by! dir (at "expand.img") (forms-text "" (names-apart-in! (DRIVER)) (quote ())) (at "driver.qc"))
-      (lowered-by! dir (at "driver.img") (text-leaf (at "driver.qc")) (quote ())))))
+      (lowered-by! dir (first-file dir "driver" ".img") (text-leaf (at "driver.qc")) (quote ())))))
 (let ((step (text-in (WORDS) 0)) (dir (text-in (WORDS) 1)))
   (cond ((%eq? step "texts") (first-texts dir)) ((%eq? step "inputs") (first-inputs dir)) (else (first-tools dir))))
