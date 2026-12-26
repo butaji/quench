@@ -4,7 +4,7 @@
     (if (%lt fd 0)
       (quit (%symcat run (%symcat ": " (os-error fd))))
       (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0)
-        (%cons out (%cons ".aot-cut" (%cons (word-at args 3) (%cons (word-at args 6) (quote ())))))
+        (%cons out (%cons ".aot-cut" (%cons (word-at args 3) (%cons (word-at args 6) (quote ()))))) nothing-first
         (fn (w apply)
           (let ((v (value-of w apply)))
             (if
