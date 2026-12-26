@@ -81,7 +81,7 @@
     (%cons bs t)))
 (define (tops-but ds was) (-> (allfns rdfns) allfns) (keep (fn (d) (not (pt-same? was d))) ds))
 (define (pt-same? was d) (let ((e (names-get was (%car d)))) (if (pair? e) (equal? (%cdr e) (cadr d)) #f)))
-(define (pt-refs ds) (if (pair? ds) (list (quote %cons) (%car (%car ds)) (pt-refs (%cdr ds))) (quote (quote ()))))
+(define (pt-refs ds) (if (pair? ds) (op-two (quote %cons) (%car (%car ds)) (pt-refs (%cdr ds))) (quote (quote ()))))
 (define (pt-made ds refs bs)
   (if (pair? ds)
     (let ((d (%car ds)) (l (pt-cell refs)))

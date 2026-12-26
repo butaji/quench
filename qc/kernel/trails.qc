@@ -591,4 +591,4 @@
   (cond
     ((if-term? b) (test-of (cadr b) (ss-split a (caddr b)) (ss-split a (cadddr b))))
     ((%eq? b 0) a)
-    (else (call-of (quote %add) (list a b)))))
+    (else (op-two (quote %add) a b))))

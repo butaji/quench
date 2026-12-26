@@ -1,7 +1,7 @@
 (define (around-mixed name with inner) (list (mixed-recipe name with (quote ())) inner))
 (define (told-unit lower)
   (around-mixed "told-unit"
-    (list (quote fn) (quote (lower))
+    (lambda-of (quote (lower))
       (quote (fn (program st at code ranks)
                (let
                  ((from (%sys-write (%symcat (quote from.) (%sys-show at)) (%sys-read (quote from))))
@@ -17,7 +17,7 @@
     (mixed-printer lower)))
 (define (told-spec spec) (around-mixed "told-spec" (TELLING) spec))
 (define (TELLING) (-> () Term)
-  (list (quote let)
+  (let-made
     (list
       (quote (fact
                (fn (fs x)

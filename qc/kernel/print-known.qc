@@ -112,7 +112,7 @@
     (if (%eq? (%car t) (quote let))
       (let-made (cadr t)
         (bound-in (quote %turn)
-          (fold (fn (b acc) (if (open? (%car b)) (list (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t))
+          (fold (fn (b acc) (if (open? (%car b)) (op-two (quote %cons) (%car b) acc) acc)) (quote (quote ())) (cadr t))
           (given-names open? (caddr t))))
       t)
     t))

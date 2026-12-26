@@ -43,13 +43,13 @@
 (define (term-in d) (-> (Term) rterm)
   (cond
     ((sym? d) d)
-    ((not (pair? d)) (if (int? d) d (if (flt? d) d (list (quote quote) d))))
+    ((not (pair? d)) (if (int? d) d (if (flt? d) d (constant d))))
     (else
       (case (%car d)
-        ((quote) (list (quote quote) (kid d 1)))
-        ((fn) (list (quote fn) (names-in (kid d 1)) (term-in (kid d 2))))
-        ((if) (list (quote if) (term-in (kid d 1)) (term-in (kid d 2)) (term-in (kid d 3))))
+        ((quote) (constant (kid d 1)))
+        ((fn) (lambda-of (names-in (kid d 1)) (term-in (kid d 2))))
+        ((if) (test-of (term-in (kid d 1)) (term-in (kid d 2)) (term-in (kid d 3))))
         ((let)
          (let ((bs (given-binds (kid d 1))) (e (term-in (kid d 2))))
-           (if (pair? bs) (list (quote let) (%cons (%car bs) (%cdr bs)) e) e)))
+           (if (pair? bs) (let-made (%cons (%car bs) (%cdr bs)) e) e)))
         (else (let ((h (term-in (%car d))) (as (terms-in (%cdr d)))) (if (pair? h) (%cons h as) (call-of h as))))))))

@@ -208,7 +208,7 @@
     (match t
       ((Kinds _ m) (list2 (quote kinds) m))
       ((Open _ m) (if (%eq m EVERY-KIND) (quote any) (list2 (quote any) m)))
-      ((Const _ v) (list2 (quote quote) v))
+      ((Const _ v) (constant v))
       ((But _ _) (quote other-sym))
       ((Below _ n) (list2 (quote below) n))
       ((Cell _ a b) (list3 (quote pair) (type-text a (%sub d 1)) (type-text b (%sub d 1))))
