@@ -877,8 +877,8 @@
     "()"))
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
   (concat
-    (list (release-laws) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker) (free-row-laws maker)
-      (binding-laws maker) (top-cell-laws maker) (operand-laws maker) (entry-laws maker)
+    (list (list1 (job-deadline-law)) (release-laws) (chain-laws) (key-contracts) (kind-laws maker) (pin-laws maker)
+      (free-row-laws maker) (binding-laws maker) (top-cell-laws maker) (operand-laws maker) (entry-laws maker)
       (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (mix-error unknown-maker-request)))) "()")
       (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker)
       (early-branch-laws maker))))
