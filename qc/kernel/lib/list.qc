@@ -108,6 +108,7 @@
 (define (kid e i) (if (pair? e) (if (%eq i 0) (%car e) (kid (%cdr e) (%sub i 1))) (quote ())))
 (define (kids-from e n) (if (%eq n 0) e (if (pair? e) (kids-from (%cdr e) (%sub n 1)) (quote ()))))
 (define (head-is? e h) (if (pair? e) (%eq? (%car e) h) #f))
+(define (fn-bind? b) (head-is? (kid b 1) (quote fn)))
 (define (first-or xs none) (if (%null? xs) none (%car xs)))
 (define (last-from x more) (if (%null? more) x (last-from (%car more) (%cdr more))))
 (define (cells-to t n most)
