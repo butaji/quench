@@ -59,7 +59,8 @@
        (if (if (sym? n) (scope-open? r cx n) #f)
          n
          (let* ((ta (lift-now r cx a)) (td (lift-now r cx d)))
-           (let ((x (un-name (emit! r cx (op-two (quote %cons) ta td) (fact-of r cx v))))) (begin (%store own 0 x) x))))))
+           (let ((x (un-name (emit! r cx (op-two (quote %cons) ta td) (fact-of r cx v)))))
+             (begin (%store own 0 x) x))))))
     (else (quote (quote ())))))
 (define (lift-int r cx v) (-> (Run Cx RVal) Term)
   (changes r cx)

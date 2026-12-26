@@ -170,7 +170,8 @@
              (keep (fn (x) (if (marked1? used x) #t (marked1? (%load w 2) x)))
                (map (fn (b) (name-or-none (kid b 0))) (%load w 0))))))
     (named-with r
-      (let-made (app (keep (fn (b) (marked1? held (name-or-none (kid b 0)))) (%load w 0)) rows) (lambda-of (quote ()) code)))))
+      (let-made (app (keep (fn (b) (marked1? held (name-or-none (kid b 0)))) (%load w 0)) rows)
+        (lambda-of (quote ()) code)))))
 (define (waits! late b) (-> (MarkTab (pair sym (pair Term nil))) truth)
   (fills late)
   (if (any? (fn (x) (marked1? late x)) (names-of-term (cadr b) (quote ())))

@@ -55,14 +55,18 @@
 (define (whole-program under runtime program keeps alone)
   (let ((start (body-in program)) (rows (rows-in runtime)))
     (if (head-is? start (quote fn))
-      (let-made (layered
+      (let-made
+        (layered
           (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))
             (if (%null? alone) alone (app (rows-in alone) (list1 (list ALONE (body-in alone)))))
             (app (rows-in program) (%cons (list LINKED (lambda-of (quote ()) start)) NEEDS-ROWS)))
-          0) (if (%eq? keeps "named") MAIN MAIN-WHOLE))
+          0)
+        (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
 (define (packed-again made alone)
-  (let-made (rows-in made) (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
+  (let-made (rows-in made)
+    (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made))))
+      (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
 (define RUN-RULES
   (quote ((ahead shape-add)
           (whole shape-put)
