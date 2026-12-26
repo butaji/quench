@@ -10,10 +10,8 @@
       ((str) #f)
       ((name) (library-name? (kid t 1)))
       ((index)
-       (if (if (tagged-as? (kid t 1) (quote name)) (tagged-as? (kid t 2) (quote str)) #f)
+       (if (if (head-is? (kid t 1) (quote name)) (head-is? (kid t 2) (quote str)) #f)
          #f
-         (any-in? says-library? (%cdr t))))
-      (else (any-in? says-library? t)))
+         (any? says-library? (all-kids t))))
+      (else (any? says-library? (all-kids t))))
     #f))
-(define (tagged-as? t w) (-> (data sym) truth) (if (pair? t) (%eq? (%car t) w) #f))
-(define (any-in? f t) (-> ((-> (data) truth) data) truth) (if (pair? t) (if (f (%car t)) #t (any-in? f (%cdr t))) #f))

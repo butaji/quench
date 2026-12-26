@@ -31,7 +31,7 @@
   (if (%lt i (dict-cap d))
     (begin (slot-needs! w (%load d DICT-VALS) (%load (%load d DICT-KEYS) i) i) (dict-needs! w d (%add i 1)))
     0))
-(define (slot-needs! w b k i) (-> (NeedWalk _ _ int) int)
+(define (slot-needs! w b k i)
   (let ((x (%load b i)))
     (cond
       ((not (str? k)) 0)
