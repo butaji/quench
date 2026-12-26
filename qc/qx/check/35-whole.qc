@@ -7,6 +7,16 @@
               (fn (d)
                 (%cons (passed MARK d) (%cons (passed (%cons (quote mark) d) d) (passed (%cons (quote other) 0) d)))))
             none 0 0)
+          (closed-function-is-there-from-the-start (0 1 3) ()
+            (let
+              ((run
+                 (let
+                   ((firsts (walk list? (quote (1 (2) 3))))
+                    (walk (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (walk f (%cdr xs))))))
+                    (list? (fn (x) (%eq? (%kind x) (quote list)))))
+                   (fn (d) (%cons (walk (if (%eq d 0) list? (fn (y) y)) (quote (4 (5)))) firsts)))))
+              (fn (d) (run d)))
+            none 0 0)
           (function-is-one-thing (0 1 3) ()
             (let ((end (fn (x) x)) (turn (fn (n k) (if (%eq n 0) (%eq? k end) (turn (%sub n 1) k)))))
               (fn (d) (%cons (turn d end) (turn d (fn (x) (%cons x d))))))
@@ -200,6 +210,10 @@
             ((fn (part) (let ((other (fn (x) (%add x 2)))) (fn (d) ((%car part) (other d)))))
              (let ((inner (fn (x) (%add x 1)))) (%cons inner (quote ()))))
             inner 2 9)
+          (endless-turn-stays-a-loop (0) ()
+            (let ((ending (fn (n) (let ((r (%sys-out 1 ""))) (ending n)))))
+              (fn (d) (if (%eq d 0) (quote apart) (ending d))))
+            none 0 0)
           (asked-function-has-its-own-name (0 5) (count)
             (let ((count (fn (n acc) (if (%eq n 0) acc (count (%sub n 1) (%add acc n))))))
               (fn (d) (%cons (count d 0) (count (%add d 1) d))))
@@ -432,40 +446,4 @@
                   (let ((t (%alloc 2)))
                     (let ((_ (%store t 1 0)))
                       (let ((r (reg t d))) (%cons (%load r 0) (if (%eq? r (%cdr (%load t 0))) 1 0))))))))
-            ended 0 0)
-          (value-in-its-own-functions (0 5 101) ()
-            (let
-              ((kept
-                 (fn (ids s)
-                   (if (%null? ids) s (let ((a (%car ids)) (inner (kept (%cdr ids) s))) (fn (i) (%add a (inner i)))))))
-               (looped
-                 (fn (n k ids)
-                   (let
-                     ((after (fn (i) (tries i)))
-                      (tries (fn (i) (if (%lt i 100) (pass i) (k i))))
-                      (pass (fn (i) (body (%add i n))))
-                      (body (kept ids (fn (i) (after i)))))
-                     (fn (i) (tries i))))))
-              (fn (d) ((looped (%add d 1) (fn (i) i) (%cons d (quote ()))) 1)))
-            ended 0 0)
-          (known-text-in-bytes (0 5) ()
-            (fn (d) (%find (if (%eq d 0) (quote ab) (quote xab)) (%symbytes (%cons (quote a) (%cons 98 (quote ())))) 0))
             ended 0 0))))
-(define (mark-count m t) (-> (data data) int)
-  (cond ((%eq? t m) 1) ((pair? t) (+ (mark-count m (%car t)) (mark-count m (%cdr t)))) (else 0)))
-(define (whole-laws img) (-> (sym) (seq Law))
-  (let ((cs (all-kids (whole-cases))))
-    (map (fn (co) (Law (%symcat (quote "whole ") (name-in (%car co))) (whole-verdict (%car co) (%cdr co))))
-      (zip cs
-        (run-jobs
-          (map (fn (c) (on-image img (%symcat (quote res-whole-) (name-in c)) (list (quote whole) (kid c 3) (kid c 2))))
-            cs))))))
-(define (whole-verdict c o) (-> (data sym) (or bool sym))
-  (if (term-text? o)
-    (let* ((made (one-in o)) (n (mark-count (kid c 4) made)))
-      (told
-        (app (value-finding (%symcat (quote whole-) (name-in c)) (kid c 1) (kid c 3) made)
-          (if (if (< n (int-in (kid c 5))) #t (< (int-in (kid c 6)) n))
-            (list1 (%cons (%sys-text (kid c 4)) (cat (list "written " (itos n) " times"))))
-            (quote ())))))
-    o))

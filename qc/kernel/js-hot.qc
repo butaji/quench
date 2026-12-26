@@ -165,7 +165,9 @@
   (let ((heat (%load w 5)))
     (if (%null? heat)
       (%eq? (%load w 0) (%load w 2))
-      (if (%lt 0 (counted w)) #t (if (%eq? (%load w 0) (%load w 2)) (begin (woken-all heat) #t) #f)))))
+      (if (%lt 0 (counted w))
+        #t
+        (if (%eq? (%load w 0) (%load w 2)) (begin (%store w 1 POLL) (woken-all heat) #t) #f)))))
 (define (own-node text goal ways) (-> (sym Goal (seq (pair sym sym))) (or Tree nil))
   (if (%null? ways)
     (quote ())
