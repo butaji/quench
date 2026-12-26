@@ -264,7 +264,7 @@
            tests/lua-method-class.lua tests/lua-while-order.lua tests/coroutine-init.lua tests/lua-loop-update.lua
            tests/js-numbers.js tests/js-progressions.js tests/js-operator-kinds.js tests/js-number-calls.js
            tests/js-far-index.js tests/js-halfway-digits.js tests/lua-loop-strips.lua target/awfy/list.lua
-           tests/js-bits-and-branches.js tests/js-typed-bits.js)))
+           tests/js-bits-and-branches.js tests/js-typed-bits.js tests/js-print-flags.js tests/lua-print-flags.lua)))
 (define (interpreted-prints) (-> () (seq (seq sym)))
   (let ((js (tested-run (quote js))) (lua (tested-run (quote lua))))
     (map (fn (f) (app (if (ends? (quote .lua) f) lua js) (list "--no-jit" f))) (PRINTED))))
