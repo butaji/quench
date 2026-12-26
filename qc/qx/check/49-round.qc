@@ -58,7 +58,8 @@
 (define (round-ends ends state) (-> ((seq (pair sym sym)) sym) (seq sym))
   (map (fn (p) (%cdr p)) (keep (fn (p) (%eq? (%car p) state)) ends)))
 (define (round-main ws) (-> ((seq sym)) int)
-  (let* ((end (/ (+ (%sys-clock) 56000) 1000))
+  (let* ((latest (/ (+ (%sys-clock) 56000) 1000))
+         (end (min-int latest (number-or (%sys-env "QX_ROUND_END") latest)))
          (at (text-or (text-nth ws 0) "here"))
          (_ (run-one (list "mkdir" "-p" (ROUND-DIR))))
          (due

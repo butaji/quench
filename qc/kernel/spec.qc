@@ -246,7 +246,7 @@
             (ask! st (list (quote const-keys) (memo-put h key n (quote ()) (%load st R-CONST-KEYS))))
             (ask! st
               (list (quote const) n
-                (%cons v (if (sym? key) (list (quote %symbytes) (list (quote quote) (sym-bytes key 0))) key))))
+                (%cons v (if (sym? key) (list (quote %symbytes) (list (quote quote) (codes-from key 0))) key))))
             n))))))
 (define (pin-fields xs) (if (pair? xs) xs (fail (quote invalid-pin))))
 (define (pin-end xs) (if (%null? xs) 0 (fail (quote invalid-pin))))
@@ -280,7 +280,6 @@
 (define (const-of st x)
   (if (%eq (%symbyte x 0) CONST-MARK) (let ((e (tab-get (%load st R-CONSTS) x))) (if e (%cdr e) 0)) 0))
 (define (text-len v i) (let ((c (%symbyte v i))) (if (%lt c 0) i (if (%lt c 128) (text-len v (%add i 1)) -1))))
-(define (sym-bytes v i) (if (%lt (%symbyte v i) 0) (quote ()) (%cons (%symbyte v i) (sym-bytes v (%add i 1)))))
 (define (known-raw? a) (case (%car a) ((S E) #t) (else #f)))
 (define (raw v) (case (%car v) ((S E) (%car (%cdr v))) (else (fail (list (quote not-static) (%car v))))))
 (define (arity-end ids vs) (-> (list vals) int)

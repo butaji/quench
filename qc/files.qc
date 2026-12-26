@@ -68,10 +68,6 @@
  (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
  (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
  (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
- (types js-parser qc/types/type.qc qc/types/text.qc qc/types/pick.qc qc/types/bound.qc qc/types/claim.qc
-   qc/types/path.qc qc/types/range.qc qc/types/key.qc qc/types/free.qc qc/types/expr.qc qc/types/later.qc
-   qc/types/flow.qc qc/types/given.qc qc/types/class.qc qc/types/this.qc qc/types/decor.qc qc/types/more.qc
-   qc/types/space.qc qc/types/check.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
    qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
    qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc
