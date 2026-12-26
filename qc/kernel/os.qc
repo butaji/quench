@@ -2045,6 +2045,7 @@
           (fn () (%enter main)))))))
 ;; Another program: call -2 starts (FILE WORDS), each word with a 0 at its end, and gives its number, or -errno when no
 ;; such file is on the path.
+(SYS-CLONE (if (%eq TARGET-ARCH ARCH-ARM64) 220 56))
 (SYS-FORK (if (%eq TARGET-OS OS-MAC) 2 (if (%eq TARGET-ARCH ARCH-ARM64) 220 57)))
 (SYS-ACCESS (if (%eq TARGET-OS OS-MAC) 33 (if (%eq TARGET-ARCH ARCH-ARM64) 48 269)))
 (os-environ
@@ -2079,6 +2080,9 @@
     (if (%eq TARGET-OS OS-MAC)
       (let ((fk (os-c-named (quote "fork")))) (if (%lt 0 fk) (os-c fk (quote ())) -38))
       (if (%eq TARGET-ARCH ARCH-ARM64) (%syscall SYS-FORK 17 0 0 0 0) (%syscall SYS-FORK 0 0 0 0 0)))))
+;; Linux alone: a process like this one that is a child of this one's parent, which is told when it ends.
+(CLONE-BESIDE 32785)
+(os-fork-beside (fn () (%syscall SYS-CLONE CLONE-BESIDE 0 0 0 0)))
 ;; The child has what it needs before it starts, and takes no memory.
 (os-child
   (fn (path argv env sa act)
