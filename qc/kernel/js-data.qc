@@ -111,7 +111,7 @@
     (pdp JSObject) (tdtp JSObject) (durp JSObject) (instp JSObject) (pmdp JSObject) (ttp JSObject) (ymp JSObject)
     (zdtp JSObject) (ihelperp JSObject) (wrapp JSObject) (shadowp JSObject) (datep JSObject) (mapiterp JSObject)
     (setiterp JSObject) (rxiterp JSObject) (result JSObject) (gennext JSObject) (applyfn JSObject) (hasinst JSObject)
-    (sqrt JSObject) (arrc JSObject) (then JSObject)))
+    (sqrt JSObject) (arrc JSObject) (then JSObject) (require JSObject)))
 (data (JSFn bare) (JSFn (run (-> (JSValue (or int (seq JSValue)) JSValue JSValue JSValue (or JSObject nil)) JSValue))))
 (data (Completion bare) (Goes (v sym)) (Leaves (v (pair sym (or JSValue sym)))))
 (data (Code bare) (CodeOf (run (-> (Env) JSValue))))
