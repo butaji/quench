@@ -14,7 +14,7 @@
       (else (%cons h (faults-in (kids-from v 1)))))))
 (define (faults-in vs) (concat-map faults vs))
 (define (syms v) (-> (data) (seq sym)) (cond ((%eq? (%kind v) (quote sym)) (list v)) (else (concat-map syms v))))
-(define (base s) (up-to "%" s))
+(define (base s) (text-before "%" s))
 (define (has-quote-fn? v) (-> (data) bool)
   (if (if (%eq? (kid v 0) (quote quote)) (%eq? (kid v 1) (quote fn)) #f) #t (any? identity (map has-quote-fn? v))))
 (define (size v) (len (bytes (%sys-show v))))
@@ -29,7 +29,7 @@
 (define (p1-verdict p1 v5 v10) (-> (data sym sym) (or bool sym))
   (let* ((ss (map plain-slot (syms p1))) (seen (fn (what) (%symcat what (shorten (%sys-show p1))))))
     (cond
-      ((any? (fn (o) (case o ((%alloc %load %store %kind mix-error) #t) (else #f))) ss) (seen (quote frame-or-kind:)))
+      ((any? (fn (o) (case o ((%alloc %load %store %kind refused) #t) (else #f))) ss) (seen (quote frame-or-kind:)))
       ((has-quote-fn? p1) (seen (quote quote-fn:)))
       ((any? evaluator-name? ss) (seen (quote evaluator-names:)))
       ((not (= (count (quote fn) ss) 1)) (seen (quote not-one-fn:)))

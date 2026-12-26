@@ -299,6 +299,12 @@
 (define (jones-binding-laws)
   (app
     (list
+      (refusal-law (quote jones-improper-binders) "non-symbol residual binder"
+        (run-one (list (qx) "show" "jones-checked" (written "jones-improper-binders" "(fn (x . y) x)"))))
+      (call-answer-law (quote jones-reordered-arguments)
+        (quote (fn (x y) (let ((f (fn (p q) (if (%lt q p) 1 0)))) (if (%lt x y) (f y x) 0)))) "(test again (%lt q p))")
+      (call-answer-law (quote jones-missing-argument-fact)
+        (quote (fn (x y) (let ((f (fn (p q) (if (%lt q p) 1 0)))) (if (%lt x y) (f x x) 0)))) "(test-range 2)")
       (places-law (quote jones-result-tail)
         (quote (fn () (let ((:>R:rsym%f (fn (x) (%cons (quote a) (quote (none)))))) (:>R:rsym%f 1)))) (quote ()))
       (places-law (quote jones-result-tail-union) (quote (fn () (let ((:>B:val%f (fn (x) 7))) (:>B:val%f 1))))

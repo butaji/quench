@@ -3,10 +3,9 @@
     (begin
       (drain-all fx root)
       (stops-again fx (ids) root)
-      (if (settled? fx) (decide fx (ids) root) 0)
-      (if (settled? fx) (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root)) 0)
-      (if (settled? fx) 0 (fixpoint fx root)))))
-;; What grows is told by who calls whom and how: with the same calls, less that stands still never grows more.
+      (if (and (settled? fx) (decide fx (ids) root))
+        (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (if (settled? fx) 0 (fixpoint fx root)))
+        (fixpoint fx root)))))
 (define (stops-again fx n root)
   (if (%eq (%load (%load fx NUMS) CALM) 1) 0 (begin (int! fx CALM 1) (grow-stops fx n root))))
 (define (drain-all fx root) (drain-with fx (fn (u) (run-unit fx u root))))
@@ -52,7 +51,7 @@
     (else (fail (quote no-such-request)))))
 (define (heard fx) (fills fx) (begin (%store fx TOLD (fn (r) (begin (change fx r) 0))) fx))
 (define (told-end r)
-  (case (%car r) ((analyzed) (cadr r)) ((mix-error) (fail (cadr r))) (else (fail (quote no-analysis)))))
+  (case (%car r) ((analyzed) (cadr r)) ((refused) (fail (cadr r))) (else (fail (quote no-analysis)))))
 (define WHOLE-PROGRAM 2)
 (define (analyzed how term snames told) (analyzed-run how term snames told (facts-with COPY-ROOM term)))
 (define (analyzed-run how term snames told run)

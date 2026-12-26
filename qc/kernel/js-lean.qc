@@ -10,7 +10,8 @@
     (cond
       ((any? (fn (s) (if (from-elsewhere? s) (not (lean-import? s)) #f)) items) #f)
       ((match (sure-in own)
-         ((Sure vars fns bad makes flats) (asks-node? own (Sure vars (nm-add fns SERVED) bad makes flats))))
+         ((Sure vars fns bad makes flats writes dyn)
+          (asks-node? own (Sure vars (nm-add fns SERVED) bad makes flats writes dyn))))
        #f)
       (else
         (let ((all (concat-map whole-names items)) (makers (concat-map maker-names items)))

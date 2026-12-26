@@ -274,10 +274,9 @@
 (os.madvise
   (fn (a n how)
     (if (%eq TARGET-OS OS-MAC)
-      (let ((r
-              (if (%eq how ADVISE-GIVE)
-                (let ((r1 (%syscall SYS-MADVISE a n 5 0 0))) (if (%eq r1 0) r1 (%syscall SYS-MADVISE a n how 0 0)))
-                0)))
+      (if (%eq how ADVISE-GIVE)
+        (let ((page (os-paged a)) (end (%and (%add a n) (%sub 0 OS-PAGE))))
+          (if (%lt page end) (let ((r (os-map page (%sub end page) 3))) 0) 0))
         0)
       (let ((r (%syscall SYS-MADVISE a n how 0 0))) 0))))
 ;; Of the N pages from A: 1 in the word at TO + 8i when page i is no longer the image's own, by Linux's page map, and
@@ -1752,9 +1751,11 @@
             (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
               (if (%eq m 0)
                 (seg-again s)
-                (let ((w (%poke (gc-at S-RESULT) seg-hooked))
-                      (sp (%poke (gc-at S-SPARE) (%block-at 0 (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16)))))
-                  (%add (seg-of m (%shl TRY-SP 3)) 56)))))
+                (let ((sp (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16))
+                      (frame (%add (seg-of m (%shl TRY-SP 3)) 56)))
+                  (if (%eq TARGET-ARCH ARCH-ARM64)
+                    (let ((w (%poke (gc-at S-RESULT) seg-hooked)) (to (%poke (gc-at S-SPARE) (%block-at 0 sp)))) frame)
+                    (%seg-start (gc-at S-SPARE) sp seg-hooked frame))))))
           (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one
 ;; takes the error, and so is one whose own start overflowed.
@@ -1894,29 +1895,17 @@
       (let ((f (os-c-named (quote "sys_icache_invalidate"))))
         (if (%lt 0 f) (os-c f (os-ready (%cons at (%cons n (quote ()))))) 0))
       0)))
-(os-read-fd
-  (fn (fd at left from)
-    (if (%lt 0 left)
-      (let ((got (%syscall SYS-PREAD fd at left from 0)))
-        (if (%lt 0 got)
-          (os-read-fd fd (%add at got) (%sub left got) (%add from got))
-          (if (%eq got -4) (os-read-fd fd at left from) (os-die (quote "cannot read the image")))))
-      0)))
-(os-map-code-rw
-  (fn (at n fd from)
-    (if (%eq TARGET-OS OS-MAC)
-      (let ((p (os-map at (os-paged n) 3)))
-        (if (%eq p at) (let ((r (os-read-fd fd at n from))) p) (os-die (quote "cannot map the image"))))
-      (os-map-file at n 3 1048578 fd from))))
+(os-map-code-rw (fn (at n fd from) (os-map-file at n 3 (if (%eq TARGET-OS OS-MAC) 18 1048578) fd from)))
 (os-map-code
   (fn (at n fd from)
     (if (%eq TARGET-OS OS-MAC)
-      (let ((p (os-map-code-rw at n fd from)) (g (os-runs at n)))
+      (let ((p (os-map-code-rw at n fd from)) (g (os-guard at (os-paged n) 5)))
         (if (%eq g 0) p (os-die (quote "cannot protect the code"))))
       (os-map-file at n 5 1048578 fd from))))
 (os-served
   (fn (code) (let ((mine (%get64 (os-header) HEAD-CODE-AT))) (os-words (%add mine 16) (%add code 16) (%add mine 144)))))
-(os-runs (fn (at n) (let ((r (os-guard at (os-paged n) 5)) (f (os-icache-flush at n))) r)))
+(os-runs-head (fn (at n k) (let ((r (os-guard at (os-paged n) 5)) (f (os-icache-flush at k))) r)))
+(os-runs (fn (at n) (os-runs-head at n n)))
 (os.sys-emit
   (fn (low)
     (let ((data (%car low))
@@ -1977,7 +1966,7 @@
               (x (if fits 0 (os-die (quote "the program was linked to another runtime"))))
               (a (os-map-code-rw code codes fd (%add at OS-PAGE)))
               (t (os-served code))
-              (c (os-runs code codes))
+              (c (os-runs-head code codes 144))
               (b (os-map-file st sts 3 18 fd (%add at (%add OS-PAGE (os-paged codes)))))
               (e (gc-set S-CODE (os-paged (%add code codes))))
               (f (gc-set S-STATICS (os-paged (%add st sts))))

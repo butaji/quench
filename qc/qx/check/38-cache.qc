@@ -58,9 +58,15 @@
       (if (has-text? "2" (text-or-empty (out-of r)))
         #t
         (cat (list "programs that compute a - b and b - a share a P1 image: " (shorten (%sys-show (out-of r)))))))))
+(define (cache-versions) (-> () (seq Law))
+  (let* ((cmd
+           "set -e; for x in 10 11 10; do echo \"(%add $x 21)\" > \"$1\"; touch -r \"$2\" \"$1\"; \"$3\" show value \
+            \"$1\"; done")
+         (said (outcome (run-one (list "sh" "-c" cmd "versions" (tmp "cache-edit") (written "cache-time" "0") (qx))))))
+    (list (Law (quote cache-restored-mtime) (if (%eq? said "313231") #t (shorten (%sys-show said)))))))
 (define (cache-laws)
-  (%cons (p1-ordered)
-    (%cons (p1-distinct) (%cons (keep-follows-tool) (%cons (kept-remade) (%cons (kept-types) (cache-laws-edits)))))))
+  (app (cache-versions)
+    (app (list (p1-ordered) (p1-distinct) (keep-follows-tool) (kept-remade) (kept-types)) (cache-laws-edits))))
 (define (kept-types) (-> () Law)
   (let ((said (text-or-empty (outcome (run-one (list (qx) "show" "kept-types" "mix"))))))
     (Law (quote kept-types)

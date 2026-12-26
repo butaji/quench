@@ -60,7 +60,7 @@
 (define INT-REGS 40943)
 (define FLOAT-REGS 1073676288)
 (define REG-ORDER (quote (0 1 2 6 7 8 9 10 11 3 5 15 12 16 17 18 19 20 21 22 23 24 25 26 27 28 29)))
-(define FAR 1000)
+(define PRINT-FAR 1000)
 (define (RAISE) (-> () int) 281474976710656)
 (define (no-in-g g) (-> (Gx) Ins) (no-ins (%load g G-F)))
 (define (g-num g k) (-> (Gx int) int) (%load (%load g G-NUMS) k))
@@ -71,12 +71,12 @@
 (define (empty? g r) (-> (Gx int) truth) (none? (value-at g r)))
 (define HOMED -2)
 (define (homed? v) (-> (Ins) truth) (%eq (%load v I-SPOT) HOMED))
-(define (remade? g v) (-> (Gx Ins) truth) (if (homed? v) #t (made-again? g v)))
+(define (print-remade? g v) (-> (Gx Ins) truth) (if (homed? v) #t (made-again? g v)))
 (define (made-again? g v) (-> (Gx Ins) truth) (case (i-op v) ((const sym word func fconst) #t) (else #f)))
 (define (i-reg v) (-> (Ins) int) (%load v I-REG))
 (define (has-reg? v) (-> (Ins) truth) (not (%eq (%load v I-REG) NO-REG)))
 (define (folded? v) (-> (Ins) truth) (%load v I-FOLDED))
-(define (next-use v) (-> (Ins) int) (let ((n (%load v I-NEXT))) (if (pair? n) (%car n) NEVER)))
+(define (next-use v) (-> (Ins) int) (let ((n (%load v I-NEXT))) (if (pair? n) (%car n) PRINT-NEVER)))
 (define (read-later? v) (-> (Ins) truth) (pair? (%load v I-NEXT)))
 (define (size-8? v) (-> (Ins) truth) (%eq (%load v I-SIZE) 8))
 (define NO-IMM 1099511627776)
@@ -160,7 +160,7 @@
         (let ((body (%load b B-BODY)))
           (begin (spots! g body (%load b B-AT) 0 0) (each (fn (v) (fold-into! g v (%load b B-AT))) (rev body)))))
       f)
-    (each-ordered (fn (b) (each (fn (v) (begin (%store v I-FAR NEVER) 0)) (%load b B-BODY))) f)))
+    (each-ordered (fn (b) (each (fn (v) (begin (%store v I-FAR PRINT-NEVER) 0)) (%load b B-BODY))) f)))
 (define (spots! g vs k acts writes) (-> (Gx (seq Ins) int int int) int)
   (changes vs)
   (if (pair? vs)
@@ -224,7 +224,7 @@
            (if (if (op-is? a (quote load)) (size-8? a) #f)
              (if (none? (i-b a))
                (if (%eq? (i-a a) (first-of (i-args v)))
-                 (if (remade? g (i-a a)) #f (%eq (%load v I-LAST) (%load a I-LAST)))
+                 (if (print-remade? g (i-a a)) #f (%eq (%load v I-LAST) (%load a I-LAST)))
                  #f)
                #f)
              #f)
@@ -240,7 +240,7 @@
     ((if (if (op-is? v (quote isub)) #f (near-load? v a k)) (not (konst? b)) #f)
      (begin (%store v I-A b) (%store v I-B a) (fold-in! v a)))
     (else 0)))
-(define (weight v) (-> (Ins) int) (if (loud-call? v) FAR 1))
+(define (weight v) (-> (Ins) int) (if (loud-call? v) PRINT-FAR 1))
 (define (weight-of vs) (-> ((seq Ins)) int) (fold (fn (v n) (%add n (weight v))) 0 vs))
 (define FAR-BITS 27)
 (define (live-word v far) (-> (Ins int) int)
@@ -254,7 +254,7 @@
 (define (each-out g b go)
   (each
     (fn (e)
-      (let* ((to (edge-to e)) (more (if (if (%load to B-COLD) (not (%load b B-COLD)) #f) FAR 0)))
+      (let* ((to (edge-to e)) (more (if (if (%load to B-COLD) (not (%load b B-COLD)) #f) PRINT-FAR 0)))
         (begin
           (each-live (fn (v far) (go v (%add far more))) g to)
           (args-out g (%load to B-PARAMS) (edge-args e) more go))))
@@ -262,7 +262,7 @@
 (define (args-out g ps xs more go)
   (if (if (pair? ps) (pair? xs) #f)
     (begin
-      (if (if (%lt 0 (%load (%car ps) I-USES)) (not (remade? g (%car xs))) #f) (go (%car xs) more) 0)
+      (if (if (%lt 0 (%load (%car ps) I-USES)) (not (print-remade? g (%car xs))) #f) (go (%car xs) more) 0)
       (args-out g (%cdr ps) (%cdr xs) more go))
     0))
 (define (loud-block? b) (-> (Blk) truth) (if (%load b B-COLD) #f (any? loud-call? (%load b B-BODY))))
@@ -337,7 +337,7 @@
       (each-int (fn (n) (let ((v (%load (%load g G-HEARD) n))) (begin (%store v I-FAR (%add (%load v I-FAR) len)) 0))) 0
         (g-num g GN-HEARD))
       (live-body! g (%load b B-BODY) len)
-      (each (fn (p) (begin (%store p I-FAR NEVER) 0)) (%load b B-PARAMS))
+      (each (fn (p) (begin (%store p I-FAR PRINT-NEVER) 0)) (%load b B-PARAMS))
       (let ((n (lives (%load g G-HEARD) 0 (g-num g GN-HEARD) 0)))
         (begin
           (if (%eq n old) 0 (begin (%store b B-LIVE (arr n 0)) 0))
@@ -350,22 +350,22 @@
           (if (%eq n old) #f #t))))))
 (define (heard! g v) (-> (Gx Ins) int)
   (changes g)
-  (if (if (%eq (%load v I-FAR) NEVER) (not (homed? v)) #f)
+  (if (if (%eq (%load v I-FAR) PRINT-NEVER) (not (homed? v)) #f)
     (let ((n (g-num g GN-HEARD)))
       (begin (%store (%load g G-HEARD) n v) (%store (%load g G-BY) (%load v I-N) v) (g-num! g GN-HEARD (%add n 1))))
     0))
 (define (lives vs k n live) (-> (Regs int int int) int)
-  (if (%lt k n) (lives vs (%add k 1) n (if (%eq (%load (%load vs k) I-FAR) NEVER) live (%add live 1))) live))
+  (if (%lt k n) (lives vs (%add k 1) n (if (%eq (%load (%load vs k) I-FAR) PRINT-NEVER) live (%add live 1))) live))
 (define (lives-kept! vs k n to at new) (-> (Regs int int Ints64 int bool) bool)
   (changes vs)
   (fills to)
   (if (%lt k n)
     (let* ((v (%load vs k)) (far (%load v I-FAR)))
-      (if (%eq far NEVER)
+      (if (%eq far PRINT-NEVER)
         (lives-kept! vs (%add k 1) n to at new)
         (let* ((w (live-word v far)) (same (%eq (%load to at) w)))
           (begin
-            (%store v I-FAR NEVER)
+            (%store v I-FAR PRINT-NEVER)
             (%store to at w)
             (lives-kept! vs (%add k 1) n to (%add at 1) (if same new #t))))))
     new))
@@ -378,7 +378,7 @@
         (if (folded? v)
           0
           (begin
-            (%store v I-FAR NEVER)
+            (%store v I-FAR PRINT-NEVER)
             (each-read (fn (x) (begin (heard! g x) (if (homed? x) 0 (begin (%store x I-FAR at) 0)))) g v)
             (wish! v)))
         at))
@@ -440,7 +440,7 @@
 (define (evict! g r) (-> (Gx int) int)
   (changes g)
   (let ((v (value-at g r))) (begin (if (read-later? v) (save! g v) 0) (drop-reg! g r))))
-(define (class-of float) (-> (truth) int) (if float FLOAT-REGS INT-REGS))
+(define (print-class-of float) (-> (truth) int) (if float FLOAT-REGS INT-REGS))
 (define (first-free g rs class) (-> (Gx (seq int) int) int)
   (changes g)
   (let ((r (first-fit (fn (r) (empty? g r)) rs class)))
@@ -455,13 +455,16 @@
       (if (in-set? class r)
         (let* ((v (value-at g r))
                (n (next-use v))
-               (d (if (%eq n NEVER) (%mul 4 NEVER) (%add (%mul 2 n) (if (if (%load v I-SAVED) #t (remade? g v)) 8 0)))))
+               (d
+                 (if (%eq n PRINT-NEVER)
+                   (%mul 4 PRINT-NEVER)
+                   (%add (%mul 2 n) (if (if (%load v I-SAVED) #t (print-remade? g v)) 8 0)))))
           (if (%le most d) (last-used g (%cdr rs) class r d) (last-used g (%cdr rs) class best most)))
         (last-used g (%cdr rs) class best most)))
     best))
 (define (grab! g float wish) (-> (Gx truth int) int)
   (changes g)
-  (let* ((class (%and (class-of float) (%xor (g-num g GN-BUSY) -1)))
+  (let* ((class (%and (print-class-of float) (%xor (g-num g GN-BUSY) -1)))
          (free
            (if (if (%eq wish NO-REG) #f (if (in-set? class wish) (vacant! g wish) #f))
              wish
@@ -492,7 +495,7 @@
   (changes g)
   (cond
     ((has-reg? v) (mov! g d (i-reg v)))
-    ((remade? g v) (make-in! g d v))
+    ((print-remade? g v) (make-in! g d v))
     (else (mov! g d (slot-loc (slot-of! g v))))))
 (define (done! g v) (-> (Gx Ins) int)
   (changes g v)
@@ -511,8 +514,8 @@
     (if
       (if (none? x)
         #f
-        (if (if (%load x I-SAVED) #t (if (remade? g x) #t (%lt (g-num g GN-POS) (g-num g GN-CALL))))
-          (%le FAR (%sub (next-use x) (g-num g GN-POS)))
+        (if (if (%load x I-SAVED) #t (if (print-remade? g x) #t (%lt (g-num g GN-POS) (g-num g GN-CALL))))
+          (%le PRINT-FAR (%sub (next-use x) (g-num g GN-POS)))
           #f))
       (evict! g r)
       0)))
@@ -531,11 +534,11 @@
     (let ((v (value-at g r))) (holds-in g (%sub r 1) (if (none? v) held (%cons (InReg v r (%load v I-SAVED)) held))))))
 (define (held-as hs v) (-> ((seq InReg) Ins) (seq InReg))
   (if (pair? hs) (if (%eq? (%load (%car hs) 0) v) hs (held-as (%cdr hs) v)) (quote ())))
-(define (kept-by w v) (-> ((pair Blk Edge) Ins) truth) (pair? (held-as (%load (%car w) B-EXIT) v)))
-(define (saved-by w v) (-> ((pair Blk Edge) Ins) truth)
+(define (kept-by w v) (-> ((pair Blk PrintEdge) Ins) truth) (pair? (held-as (%load (%car w) B-EXIT) v)))
+(define (saved-by w v) (-> ((pair Blk PrintEdge) Ins) truth)
   (let ((h (held-as (%load (%car w) B-EXIT) v))) (if (pair? h) (%load (%car h) 2) #t)))
-(define (exit-holds w) (-> ((pair Blk Edge)) int) (len (%load (%car w) B-EXIT)))
-(define (fullest ways best) (-> ((seq (pair Blk Edge)) (pair Blk Edge)) (pair Blk Edge))
+(define (exit-holds w) (-> ((pair Blk PrintEdge)) int) (len (%load (%car w) B-EXIT)))
+(define (fullest ways best) (-> ((seq (pair Blk PrintEdge)) (pair Blk PrintEdge)) (pair Blk PrintEdge))
   (if (%null? ways) best (fullest (%cdr ways) (if (%lt (exit-holds (%car ways)) (exit-holds best)) best (%car ways)))))
 (define (enter! g b k) (-> (Gx Blk int) int)
   (changes g b)
@@ -566,13 +569,13 @@
               (len (%load b B-PARAMS)) taken)
             0)
           (enter-params! g (%load b B-PARAMS) (edge-args (%cdr from)) exit taken)
-          (each-live (fn (v far) (begin (%store v I-FAR NEVER) (needs-slot! g b v))) g b)
+          (each-live (fn (v far) (begin (%store v I-FAR PRINT-NEVER) (needs-slot! g b v))) g b)
           (each (fn (p) (needs-slot! g b p)) (%load b B-PARAMS))
           (if (if (%eq loop 0) (not (%load b B-COLD)) #f) (homes-stay! g b k warm exit) 0)
           (%store b B-ENTRY (holds-in g 31 (quote ())))
           (each (fn (p) (home! g p)) (%load b B-PARAMS)))))))
 ;; A home that is still to be read stays in its register when all warm ways bring it in that one; a cold way loads it.
-(define (homes-stay! g b k warm exit) (-> (Gx Blk int (seq (pair Blk Edge)) (seq InReg)) int)
+(define (homes-stay! g b k warm exit) (-> (Gx Blk int (seq (pair Blk PrintEdge)) (seq InReg)) int)
   (changes g exit)
   (if (%eq (%load (%load g G-HOMES) H-WIDE) 0)
     0
@@ -586,7 +589,7 @@
               0)))
         exit)
       0)))
-(define (brought-in? w v r) (-> ((pair Blk Edge) Ins int) truth)
+(define (brought-in? w v r) (-> ((pair Blk PrintEdge) Ins int) truth)
   (let ((h (held-as (%load (%car w) B-EXIT) v))) (if (pair? h) (%eq (%load (%car h) 1) r) #f)))
 ;; A live value that no block of the loop reads is as far as one behind a call: a way out may read it soon, the rounds
 ;; do not.
@@ -619,13 +622,15 @@
       (%load b B-SUCC))))
 (define (read-inside! x) (-> (Ins) int)
   (changes x)
-  (if (if (none? x) #t (%eq (%load x I-FAR) NEVER)) 0 (begin (%store x I-FAR -1) 0)))
+  (if (if (none? x) #t (%eq (%load x I-FAR) PRINT-NEVER)) 0 (begin (%store x I-FAR -1) 0)))
 (define (soon-live g b k soon) (-> (Gx Blk int (seq Live)) (seq Live))
   (if (%lt k 0)
     soon
     (let* ((v (%load (%load g G-BY) (%shr (%load (%load b B-LIVE) k) FAR-BITS))) (far (%load v I-FAR)))
       (soon-live g b (%sub k 1)
-        (if (if (%lt far FAR) (if (has-reg? v) #f (not (remade? g v))) #f) (%cons (Live v far) soon) soon)))))
+        (if (if (%lt far PRINT-FAR) (if (has-reg? v) #f (not (print-remade? g v))) #f)
+          (%cons (Live v far) soon)
+          soon)))))
 ;; What a loop never reads leaves its register before the loop when registers are few: it stays in memory for all
 ;; rounds, and not for a part of each.
 (define LOOP-ROOM 7)
@@ -647,7 +652,7 @@
           0)
         (loop-clears! g (%add r 1) taken)))
     0))
-(define (last-way-back ways k) (-> ((seq (pair Blk Edge)) int) int)
+(define (last-way-back ways k) (-> ((seq (pair Blk PrintEdge)) int) int)
   (fold (fn (w e) (max-int e (%load (%car w) B-AT))) k ways))
 (define (loop-span g k e) (-> (Gx int int) int)
   (if (%lt e k)
@@ -663,7 +668,12 @@
 (define (latest-held g r far best) (-> (Gx int int int) int)
   (if (%lt r 16)
     (let ((v (value-at g r)))
-      (if (if (none? v) #f (if (homed? v) #f (if (%lt far (%load v I-FAR)) (%lt (%load v I-FAR) NEVER) #f)))
+      (if
+        (if (none? v)
+          #f
+          (if (homed? v)
+            #f
+            (if (%load v I-SAVED) (if (%lt far (%load v I-FAR)) (%lt (%load v I-FAR) PRINT-NEVER) #f) #f)))
         (latest-held g (%add r 1) (%load v I-FAR) r)
         (latest-held g (%add r 1) far best)))
     best))
@@ -676,7 +686,7 @@
   (if
     (if (homed? v)
       (if (made-again? g v) #t (has-reg? v))
-      (if (remade? g v) #t (if (read-later? v) (not (%load v I-SAVED)) #t)))
+      (if (print-remade? g v) #t (if (read-later? v) (not (%load v I-SAVED)) #t)))
     0
     (begin (slot-of! g v) (%store b B-NEED #t) 0)))
 (define (enter-args! g ps rs) (-> (Gx (seq Ins) (seq int)) int)
@@ -691,22 +701,22 @@
   (changes g)
   (each
     (fn (p)
-      (if (if (has-reg? p) (not (in-set? (class-of (float-form? p)) (i-reg p))) #f)
+      (if (if (has-reg? p) (not (in-set? (print-class-of (float-form? p)) (i-reg p))) #f)
         (begin
           (g-num! g GN-BUSY 0)
           (let* ((from (i-reg p)) (r (grab! g (float-form? p) (%load p I-HINT))))
             (begin (mov! g r from) (drop-reg! g from) (put-reg! g p r))))
         0))
     ps))
-(define (keep-held! g h ways warm loop) (-> (Gx InReg (seq (pair Blk Edge)) (seq (pair Blk Edge)) int) int)
+(define (keep-held! g h ways warm loop) (-> (Gx InReg (seq (pair Blk PrintEdge)) (seq (pair Blk PrintEdge)) int) int)
   (changes g h)
   (let* ((v (%load h 0)) (far (%load v I-FAR)))
     (cond
-      ((%eq far NEVER) 0)
-      ((remade? g v) (if (if (%eq loop 2) #f (all? (fn (w) (kept-by w v)) ways)) (put-reg! g v (%load h 1)) 0))
+      ((%eq far PRINT-NEVER) 0)
+      ((print-remade? g v) (if (if (%eq loop 2) #f (all? (fn (w) (kept-by w v)) ways)) (put-reg! g v (%load h 1)) 0))
       (else
         (let ((have (fold (fn (w n) (if (kept-by w v) (%add n 1) n)) 0 warm)) (n (len warm)))
-          (if (if (%le FAR far) (if (%eq loop 2) #t (%lt have n)) #f)
+          (if (if (%le PRINT-FAR far) (if (%eq loop 2) #t (%lt have n)) #f)
             0
             (begin
               (put-reg! g v (%load h 1))
@@ -729,7 +739,7 @@
     (let ((p (%car ps)))
       (begin
         (if (read-later? p)
-          (let* ((all (class-of (float-form? p)))
+          (let* ((all (print-class-of (float-form? p)))
                  (most (if (float-form? p) all (%and all (%xor taken -1))))
                  (class (if (%eq (first-free g REG-ORDER most) NO-REG) all most))
                  (h (held-as exit (%car xs)))
@@ -738,7 +748,7 @@
                  (free? (fn (r) (if (%eq r NO-REG) #f (if (in-set? class r) (empty? g r) #f))))
                  (r
                    (cond
-                     ((if (%lt (next-use p) FAR) (free? wish) #f) wish)
+                     ((if (%lt (next-use p) PRINT-FAR) (free? wish) #f) wish)
                      ((free? at) at)
                      (else (first-free g REG-ORDER class)))))
             (begin

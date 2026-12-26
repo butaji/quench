@@ -190,7 +190,7 @@
           ((%eq? (%car r) (quote kept)) (split st (keep-block cells (cadr r)) bs gone late))
           ((%eq? (%car r) (quote late)) (split st cells bs gone #t))
           ((%eq? (%car r) (quote whole)) (cadr r))
-          ((%eq? (%car r) (quote mix-error)) (fail (cadr r)))
+          ((%eq? (%car r) (quote refused)) (fail (cadr r)))
           (else (fail (quote no-term))))))))
 (define (split-all st cells bs late)
   (let ((cx (list (final-stores st cells bs 1 (quote ())) (positions bs 0 (quote ())) late st)))
@@ -364,7 +364,7 @@
 (define (clean st t n)
   (if (%eq n 0) t (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
 (define (same-code? st a b) (-> (sxb rterm rterm) truth)
-  (if (%eq? a b) #t (if (same-form? a b) (let ((n (table-room a))) (names-pair? st (hm-new n) (hm-new n) a b)) #f)))
+  (if (%eq? a b) #t (if (same-form? a b) (let ((n (names-room st a))) (names-pair? st (hm-new n) (hm-new n) a b)) #f)))
 (define (same-form? a b) (-> (_ _) truth)
   (cond
     ((%eq? a b) #t)

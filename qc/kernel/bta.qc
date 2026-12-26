@@ -76,7 +76,7 @@
       (else
         (let ((new (join fx old a)))
           (begin
-            (if (dyn? new) (int-at! fx WHY id (%load (%load fx NUMS) CUR)) 0)
+            (if (dyn? new) (begin (int! fx CALM 0) (int-at! fx WHY id (%load (%load fx NUMS) CUR))) 0)
             (av-at! fx f id new)
             (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) DEPS) id))
             new))))))
@@ -796,16 +796,16 @@
 (define (pick-body fx c l as)
   (let ((e (%load (%load (%load fx COLS) ENCL) c)) (g (site-key fx c as)))
     (cond
-      ((%eq (per-site? fx l) 0) (body-for fx l g as))
+      ((if (ungiven? fx) #t (%eq (per-site? fx l) 0)) (body-for fx l g as))
       ((if (%eq? e l) #t (%eq? (%load (%load (%load fx COLS) COPY-OF) e) l)) e)
       ((carries? as) (site-copy fx c l g))
       (else (body-for fx l g as)))))
 (define (site-copy fx c l g)
   (let* ((k (%cons l g))
-         (hit (assoc-sig k (%load (%load fx COPIES) c)))
+         (hit (copy-id k (%load (%load fx COPIES) c)))
          (round (if hit 0 (same-round fx (%load (%load (%load fx COLS) ENCL) c) l (first-site fx c)))))
     (cond
-      (hit (%cdr hit))
+      (hit hit)
       ((%lt 0 round) round)
       ((room? fx l) (let ((l2 (new-copy fx c l k g))) (begin (int-at! fx MADE-AT l2 c) l2)))
       (else (begin (int! fx FULL 1) (dyn-copy fx l (ones g)))))))
@@ -917,9 +917,9 @@
 (define (body-for fx l g as)
   (if (equal? g (home-sig fx l as))
     l
-    (let ((hit (assoc-sig g (%load (%load fx COPIES) l))))
+    (let ((hit (copy-id g (%load (%load fx COPIES) l))))
       (cond
-        (hit (%cdr hit))
+        (hit hit)
         ((if (if (%eq (per-site? fx l) 1) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES))
            (%eq (room? fx l) 1)
            #f)
@@ -956,11 +956,12 @@
 (define (dyn-copy fx l d)
   (if (equal? d (%load (%load fx HOME) l))
     l
-    (let ((hit (assoc-sig d (%load (%load fx COPIES) l))))
+    (let ((hit (copy-id d (%load (%load fx COPIES) l))))
       (if hit
-        (%cdr hit)
+        hit
         (let ((l2 (copy-lam fx l))) (begin (copies-at! fx l (%cons (%cons d l2) (%load (%load fx COPIES) l))) l2))))))
-(define (assoc-sig g al) (assoc-by equal? g al))
+(define (copy-id g rows)
+  (cond ((%null? rows) 0) ((equal? (%car (%car rows)) g) (%cdr (%car rows))) (else (copy-id g (%cdr rows)))))
 (define (rn fx id)
   (if (%eq (%load (%load (%load fx COLS) RNS) id) (%load (%load fx NUMS) RSTAMP))
     (%load (%load (%load fx COLS) RN) id)
@@ -985,6 +986,7 @@
             (info-at! fx l2 (list ids b (caddr info)))
             (int-at! fx ENCL l2 (%load (%load (%load fx COLS) ENCL) l))
             (ints! fx COPIED (%cons l2 (%load (%load fx IDS) COPIED)))
+            (int! fx CALM 0)
             (enq fx l2)
             l2))))))
 (define (rn-in fx encl) (fn (id) (let ((i (rn-new fx id))) (begin (int-at! fx ENCL i encl) i))))

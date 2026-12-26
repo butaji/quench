@@ -14,6 +14,7 @@
       ((shift let quote fn if) (fail (list (quote not-a-call) f)))
       (else (%cons f as)))
     (%cons f as)))
+(define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
 (define (fn-term? e) (if (pair? e) (%eq? (%car e) (quote fn)) #f))
 (define (fold-bind f b s) (f (cadr b) (f (%car b) s)))
 (define (fold-term f s t)
@@ -33,8 +34,9 @@
     (else #f)))
 (define (rare-name? s) (-> (sym) truth)
   (case s
-    ((kind-other global-far method-miss method-seek method-any arith-rare field-uncast field-uncast-to method-own
-       index-loop set-index-loop set-index-far field-put field-to-rest global-any lib-assert call-many call-desc
+    ((kind-other global-far method-miss method-seek method-any arith-rare float-slow cmp-rare sh-demote-slow!
+       field-uncast field-uncast-to method-own field-seek field-missing field-settle field-seen index-loop
+       set-index-loop set-index-far field-put field-to-rest global-any lib-assert lib-sqrt call-many call-desc
        for-bound)
      #t)
     (else #f)))

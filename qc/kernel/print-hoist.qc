@@ -12,11 +12,11 @@
 (define (hoist-in cx tops e) (-> (PCx (Tab (or int sym) int) Expr) Expr)
   (fills cx)
   (match e
-    ((Fun ps b) (hoisted cx tops e))
+    ((Fun ps b) (print-hoisted cx tops e))
     ((Let bs b)
      (let ((in (hoist-in cx tops b)))
        (if (if (one? bs) (if (anf-temp? (bind-name (%car bs))) (arm? Fun (bind-value (%car bs))) #f) #f)
-         (Let (list (Bind (bind-name (%car bs)) (hoisted cx tops (bind-value (%car bs))))) in)
+         (Let (list (Bind (bind-name (%car bs)) (print-hoisted cx tops (bind-value (%car bs))))) in)
          (Let
            (map
              (fn (c)
@@ -26,23 +26,24 @@
            in))))
     ((If c a o) (If c (hoist-in cx tops a) (hoist-in cx tops o)))
     (else e)))
-(define (hoisted cx tops f) (-> (PCx (Tab (or int sym) int) Expr) Expr)
+(define (print-hoisted cx tops f) (-> (PCx (Tab (or int sym) int) Expr) Expr)
   (fills cx)
-  (let* ((own (marked (binders-of f (quote ()))))
+  (let* ((own (marked (print-binders-of f (quote ()))))
          (used (marked (index-names f (quote ()))))
          (hs (hoists cx tops own used f (quote ()))))
     (match f
       ((Fun ps b)
        (over (fn (h e) (hoist-around cx h e)) (Fun ps (hoist-in cx tops (over (fn (h e) (hoist-out h e)) b hs))) hs))
       (else f))))
-(define (binders-of e acc) (-> (Expr (seq sym)) (seq sym))
+(define (print-binders-of e acc) (-> (Expr (seq sym)) (seq sym))
   (match e
-    ((Fun ps b) (binders-of b (rev-onto ps acc)))
-    ((Let bs b) (binders-of b (fold (fn (c a) (binders-of (bind-value c) a)) (rev-onto (bind-names bs) acc) bs)))
-    ((If c a o) (binders-of o (binders-of a (binders-of c acc))))
-    ((Do es) (fold binders-of acc es))
-    ((Op _ es) (fold binders-of acc es))
-    ((Apply f es) (fold binders-of (binders-of f acc) es))
+    ((Fun ps b) (print-binders-of b (rev-onto ps acc)))
+    ((Let bs b)
+     (print-binders-of b (fold (fn (c a) (print-binders-of (bind-value c) a)) (rev-onto (bind-names bs) acc) bs)))
+    ((If c a o) (print-binders-of o (print-binders-of a (print-binders-of c acc))))
+    ((Do es) (fold print-binders-of acc es))
+    ((Op _ es) (fold print-binders-of acc es))
+    ((Apply f es) (fold print-binders-of (print-binders-of f acc) es))
     (else acc)))
 (define (index-names e acc) (-> (Expr (seq sym)) (seq sym))
   (match e
@@ -81,13 +82,13 @@
 (define (hoist-add cx base at x acc) (-> (PCx Expr Expr sym (seq Hoist)) (seq Hoist))
   (fills cx)
   (if (%null? acc)
-    (list (Hoist (fresh cx INDEX-NAME) base at (list x)))
+    (list (Hoist (print-fresh cx INDEX-NAME) base at (list x)))
     (match (%car acc)
       ((Hoist k b2 a2 olds)
-       (if (if (same-atom? base b2) (same-atom? at a2) #f)
+       (if (if (print-same-atom? base b2) (print-same-atom? at a2) #f)
          (%cons (Hoist k b2 a2 (%cons x olds)) (%cdr acc))
          (%cons (%car acc) (hoist-add cx base at x (%cdr acc))))))))
-(define (same-atom? a b) (-> (Expr Expr) truth)
+(define (print-same-atom? a b) (-> (Expr Expr) truth)
   (match a
     ((Name x) (match b ((Name y) (if (%eq? x y) #t #f)) (else #f)))
     ((Lit v) (match b ((Lit w) (if (%eq? v w) #t #f)) (else #f)))
@@ -109,7 +110,7 @@
   (fills cx)
   (match h
     ((Hoist k base at _)
-     (let ((q (fresh cx (quote q))) (s (fresh cx (quote q))))
+     (let ((q (print-fresh cx (quote q))) (s (print-fresh cx (quote q))))
        (Let
          (list
            (Bind k

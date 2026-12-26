@@ -9,15 +9,10 @@
   (itos
     (mixed
       (hashes
-        (app (PRINTER-FILES)
-          (app (START-FILES) (list (in-root "qc/kernel/image.order") (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc"))))
-        7)
+        (app (in-roots (PRINTER-FILES)) (app (START-FILES) (list (in-root "qc/qx/by.qc") (in-root "qc/qx/elf.qc")))) 7)
       (%hash (%sys-show t)))))
 (define (LOWERER) (%seg-ask))
-(define (by-key) (-> () str)
-  (itos
-    (hashes (app (DRIVER) (in-roots (app (PRINTER-FILES) (app (FILES (quote start)) (list "qc/kernel/image.order")))))
-      7)))
+(define (by-key) (-> () str) (itos (hashes (app (DRIVER) (in-roots (app (PRINTER-FILES) (FILES (quote start))))) 7)))
 (define (STARTER) (-> () str) (%symcat (by!) "by.quench"))
 (define (RUNNER) (-> () str) (%symcat (by-host!) "by.quench"))
 (define (QX) (-> () (seq str)) (list (RUNNER) (%symcat (by-host!) "driver.img") (EXE) (HOME-DIR)))
@@ -153,11 +148,7 @@
     (if
       (wrote? in
         (cat
-          (app
-            (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre? text-of)) " (\""
-              (joined (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order"))))
-                "\" \"")
-              "\") ")
+          (app (list "(" (%sys-show world) " " (itos (fingerprint-for host-pre? text-of)) " () ")
             (app (if (if (pair? world) #t (own-under? program)) whole (under-prelude-for host-pre? whole text-of))
               (list ")")))))
       0
@@ -187,7 +178,9 @@
   (list (quote let) (list (list (quote f) (text-leaf (in-root "qc/kernel/surface.qc"))) (quote (a (%sys-args))))
     (writes-out (quote code) (list (quote f) (READ-CODE)))))
 (define (newest-driver?) (-> () bool)
-  (let ((k (%sys-read (%symcat (BY-LAST) "driver.key")))) (if (%null? k) #f (if (%eq? k (LOWERER)) #t #f))))
+  (let ((k (%sys-read (%symcat (BY-LAST) "driver.key")))
+        (dir (cat (list (dir-of (EXE)) "qx-by." (printer-key-for (host-target)) "/"))))
+    (if (%null? k) #f (if (%eq? k (LOWERER)) (if (< 0 (changed-at (%symcat dir "driver.img"))) #t #f) #f))))
 (define (renewed!) (-> () never)
   (let* ((dir (by-host!))
          (img (host-image-in "driver" (ex (DRIVER) (quote ())) (quote ())))

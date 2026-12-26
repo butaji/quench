@@ -16,6 +16,13 @@
             (js-started ready policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
+(define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
+  (match tree
+    ((ParseOk body callers types)
+     (begin
+       (world-spec! (run-world ready) (if (%lt 0 (%and callers 2)) (%cons 0 (quote ())) (quote ())))
+       (ParseOk body (%and callers 1) types)))
+    (else tree)))
 (define (js-packed ready policy parse engine argv)
   (let* ((file (if (pair? argv) (%car argv) "-")) (src (if (%eq (%symbyte file 0) 45) (quote ()) (%sys-read file))))
     (if (if (%null? src) #t (node-told?))
@@ -29,10 +36,7 @@
              (goal (if module? (quote module) as))
              (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
         (cond
-          ((not (failed-tree? tree))
-           (if (match tree ((ParseOk items _ _) (trees-ask-node? items parse file)) (else #f))
-             ASKS-NODE
-             (begin (world-spoke! (run-world ready) #f) (js-started ready policy parse engine tree file goal))))
+          ((not (failed-tree? tree)) (js-started ready policy parse engine (packed-tree ready tree) file goal))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else
             (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file
@@ -46,10 +50,7 @@
         ((if (%null? src) #t (not (%eq? (module-kind file-now path) (quote module)))) #f)
         (else
           (match (parse src path (Again (Serving (quote module))))
-            ((ParseOk items _ _)
-             (if (trees-ask-node? items parse path)
-               #f
-               (all-serve? parse (app (near-files path items) (%cdr left)) (nm-add seen path))))
+            ((ParseOk items _ _) (all-serve? parse (app (near-files path items) (%cdr left)) (nm-add seen path)))
             (else #f)))))))
 (define (near-files path items) (-> (sym (seq Tree)) (seq sym))
   (concat-map
@@ -57,33 +58,6 @@
       (let ((from (if (case (node-tag s) ((Import ExportAll ExportFrom) #t) (else #f)) (text-or-empty (kid s 1)) "")))
         (if (starts? "." from) (list (path-joined path from)) (quote ()))))
     items))
-(define (member-asks-node? t) (-> (Tree) truth)
-  (if (member-of? t (quote module) (quote exports))
-    #t
-    (if (member-of? t (quote process) (quote exit)) #t (member-of? t (quote process) (quote on)))))
-(define (later-asks-node? t parse file) (-> (Tree (-> (sym sym Goal) ParseOut) sym) truth)
-  (if (any-part? (fn (n) (case (name-or-none n) ((Buffer require module process) #t) (else #f))) (parts-after t 5))
-    (let ((whole (kid t 1)))
-      (if (sym? whole)
-        (match (parse whole file (Again (Past (fact-at t 2) (fact-at t 3))))
-          ((ParseOk body _ _) (trees-ask-node? body parse file))
-          (else #f))
-        #f))
-    #f))
-(define (trees-ask-node? items parse file) (-> ((seq Tree) (-> (sym sym Goal) ParseOut) sym) truth)
-  (any? (fn (t) (tree-asks-node? t parse file)) items))
-(define (tree-asks-node? t parse file) (-> (Tree (-> (sym sym Goal) ParseOut) sym) truth)
-  (let ((walk (fn (x) (tree-asks-node? x parse file))))
-    (if (not (pair? t))
-      #f
-      (case (node-tag t)
-        ((str Str extent Num BigInt Bool Null This Super Hole Meta RegExp PrivStr) #f)
-        ((ImportExpr) #t)
-        ((Ident) (%eq? (named-by t) (quote Buffer)))
-        ((Call) (if (ident? (kid t 1) (quote require)) #t (any-part? walk t)))
-        ((Member) (if (member-asks-node? t) #t (any-part? walk t)))
-        ((Later) (later-asks-node? t parse file))
-        (else (any-part? walk t))))))
 (define (node-told?) (-> () truth) (row-tells? (text-or-empty (%sys-read "/proc/self/environ")) 0))
 (define (row-tells? all at) (-> (sym int) truth)
   (if (%lt at (%byte-len all))
@@ -98,6 +72,23 @@
       (tsplit (%slice row 13 (%byte-len row)) " "))
     (any? (fn (n) (starts? n row))
       (quote ("QUENCH_WORKER_FD=" "QUENCH_MISSING=" "NODE_CHANNEL_FD=" "NODE_V8_COVERAGE=")))))
+(define (node-program start parse engine)
+  (let* ((whole (fn (src path goal) (parse src "unit" goal)))
+         (booted (node-booted start (fn () (engine (quote ()))) whole)))
+    (begin (heap-packed (fn () (node-asked booted parse engine (linked-program) (kept-names)))) (heap-held))))
+(define (node-asked booted parse engine p names)
+  (cond
+    ((not (%null? p)) (run-linked p))
+    ((pair? names)
+     (let ((r
+             (js-run-with booted (run-program booted) (fn () (begin (host-ask (quote keep) (%cdr names)) (quote ()))))))
+       (begin (heap-packed (heap-held)) (heap-held))))
+    (else
+      (let ((q (cut-asked)))
+        (if (%null? q) (ran (asked (fn (policy args) (node-started booted parse engine)))) (cut-ready q no-needs))))))
+(define (node-started booted parse engine) (node-main (engine-in booted (fn () (engine (quote ())))) parse (quote ())))
 (let ((js-start (begin (heap-saved!) (js-ready js-parser-fn))) (js-engine wasm-engine-fn))
-  (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args))))
-    (begin (heap-packed (fn () (run-main go (fn () (js-needs js-start))))) (heap-held))))
+  (if (first-is? (%sys-args) "node")
+    (node-program js-start js-parser-fn js-engine)
+    (let ((go (fn (policy args) (js-args js-start policy js-parser-fn js-engine args))))
+      (begin (heap-packed (fn () (run-main go (fn () (js-needs js-start))))) (heap-held)))))

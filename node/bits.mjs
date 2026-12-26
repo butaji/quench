@@ -34,10 +34,12 @@ const blob = (N) => ({
 });
 
 // fs_event_wrap: inotify with libuv's mask. One event per inotify record: 'rename' wins over 'change', as in node's FSEventWrap::OnEvent.
-const fsEvent = (N, C = N.C, WATCH = C.IN_ATTRIB | C.IN_CREATE | C.IN_MODIFY | C.IN_DELETE | C.IN_DELETE_SELF | C.IN_MOVE_SELF | C.IN_MOVED_FROM | C.IN_MOVED_TO) => class FSEvent {
+const fsEvent = (N, C = N.C) => class FSEvent {
   fd = 0; refed = true;
   get initialized() { return this.fd > 0; }
   start(path, persistent, recursive, encoding) {
+    if (N.MAC) return -C.ENOSYS;
+    const WATCH = C.IN_ATTRIB | C.IN_CREATE | C.IN_MODIFY | C.IN_DELETE | C.IN_DELETE_SELF | C.IN_MOVE_SELF | C.IN_MOVED_FROM | C.IN_MOVED_TO;
     const fd = N.sys('inotify_init1', C.O_NONBLOCK | C.O_CLOEXEC);
     if (fd < 0) return fd;
     const w = N.sys('inotify_add_watch', fd, path, WATCH);

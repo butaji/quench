@@ -80,10 +80,13 @@
     (%cons head
       (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
 (define (ZERO-PROGRAMS)
-  (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS)))
+  (app
+    (map (fn (l) (cat (list "x." (%sys-text (%car l)))))
+      (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (%eq? (parsed-as (%car l)) (%car l)))) (LANGS)))
     (app
-      (quote ("specializer" "mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof"))
-      (app (parser-names) (quote ("js-joiner" "prelude" "start" "ready" "cut" "first" "jones" "c" "proven"))))))
+      (quote ("specializer" "mix" "agree" "printer" "mix-print" "rooted" "checker" "slow" "surface" "driver" "aot"
+               "check" "prof"))
+      (app (parser-names) (quote ("js-joiner" "prelude" "start" "ready" "seen" "cut" "first" "jones" "c" "proven"))))))
 (define (read-whole fs) (-> ((seq str)) int)
   (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)
@@ -98,7 +101,7 @@
                 (map (fn (l) (list " " l))
                   (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2))))))))))
 (define (show-zero)
-  (let* ((ix (def-index))
+  (let* ((ix (begin (each no-comment! (in-roots (FILES (quote specializer)))) (def-index)))
          (here? (fn (f) (not (has-text? "-tests/" f))))
          (fs (keep here? (qc-files "qc")))
          (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))

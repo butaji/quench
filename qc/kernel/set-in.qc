@@ -1,6 +1,6 @@
-(define SI-SIZE 1500)
-(define SI-ROOM 5000)
-(define (set-in st t) (if (si-learned? t) (si-turn st 3 t) t))
+(define SI-SIZE 1200)
+(define SI-ROOM 4000)
+(define (set-in st t) (if (si-learned? t) (si-turn st 2 t) t))
 (define (si-learned? t)
   (cond
     ((not (pair? t)) #f)
@@ -35,7 +35,7 @@
     (let* ((f (%car (%car bs)))
            (e (cadr (%car bs)))
            (n (hm-or said f 0))
-           (left (%sub room (%mul (%sub n 2) (%sub SI-SIZE (room-left e SI-SIZE))))))
+           (left (%sub room (%mul (%sub n 1) (%sub SI-SIZE (room-left e SI-SIZE))))))
       (if (if (%lt 1 n) (if (%lt 0 left) (fn-term? e) #f) #f)
         (si-chosen said left (%cdr bs) (names-put m f e))
         (si-chosen said room (%cdr bs) m)))))

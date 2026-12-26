@@ -62,7 +62,6 @@
     (let ((top (sn-landing marks (sn-leapt marks (caddr was) (caddr now)) (caddr wide))))
       (if (%lt top (caddr wide)) (sn-atomed (list (%car wide) (cadr wide) top) (sn-atoms wide)) wide))
     wide))
-;; Marks can be dense, as the opcodes of an interpreter are: from one of them the next is at least twice as far.
 (define (sn-leapt marks was now) (-> ((seq int) int int) int)
   (if (if (%lt now (%add was was)) (mem? was marks) #f) (%add was was) now))
 (define (sn-landing marks from best) (-> ((seq int) int int) int)
@@ -893,19 +892,24 @@
 (define (sn-top? f) (%eq (caddr f) SN-FAR))
 (define (sn-low? f) (%eq (cadr f) (%sub 0 SN-FAR)))
 (define SN-MAIN (quote %main))
-(define (spans st t)
-  (let ((s
-          (sn-settled st
-            (sn-later
-              (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ())
-                (names-put (quote ()) SN-MAIN (list (quote ()) (quote ()) t)) (quote ()) SN-MAIN (list SN-MAIN) SN-DONE
-                (sn-marks st t (quote ())) (quote ()))
-              SN-MAIN))))
-    (if (pair? (names-get (sn-facts s) SN-GUESSED))
-      (rounds-told st (sn-exact st s (sn-live s)) (sn-live s) #t)
-      (rounds-told st
-        (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))
-        (sn-live s) #f))))
+(define (spans st t) (spans-narrowed st (spans-settled st t)))
+(define (spans-settled st t)
+  (sn-settled st
+    (sn-later
+      (sn-state (names-put (quote ()) SN-MAIN SN-NONE) (quote ()) (sn-main-put (quote ()) t) (quote ()) SN-MAIN
+        (list SN-MAIN) SN-DONE (sn-marks st t (quote ())) (quote ()))
+      SN-MAIN)))
+(define (sn-main-put defs t) (names-put defs SN-MAIN (list (quote ()) (quote ()) t)))
+(define (sn-with-main s t) (-> (snst rterm) snst)
+  (sn-state (sn-facts s) (sn-old s) (sn-main-put (sn-defs s) t) (sn-asks s) (sn-by s) (sn-live s) (sn-todo s)
+    (sn-lands s) (sn-own s)))
+(define (spans-widened st s t) (sn-settled st (sn-later (sn-with-main s t) SN-MAIN)))
+(define (sn-guessed? s) (pair? (names-get (sn-facts s) SN-GUESSED)))
+(define (spans-exact st s)
+  (if (sn-guessed? s)
+    (sn-exact st s (sn-live s))
+    (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))))
+(define (spans-narrowed st s) (rounds-told st (spans-exact st s) (sn-live s) (sn-guessed? s)))
 (define (sn-settled st s)
   (let ((fs (sn-waiting (%car (sn-todo s)) (%cdr (sn-todo s)) (quote ()))))
     (if (%null? fs)
@@ -953,3 +957,9 @@
 (define (sn-steady st s rs n) (-> (snlook snst (seq (pair sym snfact)) int) snst)
   (let* ((now (sn-put-back s rs)) (next (sn-gave (sn-facts (sn-exact st now (map (fn (r) (%car r)) rs))) rs)))
     (cond ((sn-even? rs next) now) ((%eq n 0) s) (else (sn-steady st s next (%sub n 1))))))
+(define (fns-said there? t m) (-> ((-> (sym) truth) rterm nameset) nameset)
+  (cond
+    ((sym? t) (if (there? t) (names-put m t 1) m))
+    ((not (pair? t)) m)
+    ((%eq? (%car t) (quote quote)) m)
+    (else (fold-term (fn (x m) (fns-said there? x m)) m t))))
