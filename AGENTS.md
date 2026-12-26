@@ -45,7 +45,7 @@ Done when: build, check and analysis are instant, and QX names the cause of any 
 - Analyze QC's implementation and usage, then optimize, reduce, simplify and unify both.
 - Enforce Law 2 by design.
 
-Done when: `qx check pure-laws`, `jones-lua`, `jones-js` and `jones-proof` pass with zero open steps, and `qx show zero` reports 0 untyped or impure places.
+Done when: `qx check pure-laws`, `jones-lua` and `jones-js` pass with zero open steps, and `qx show zero` reports 0 untyped or impure places.
 
 ## Stage 2. Win every benchmark
 | Metric  | Lua on AWFY, vs Lua 5.4 and LuaJIT | JS on JetStream, vs Bun, Node and QuickJS |

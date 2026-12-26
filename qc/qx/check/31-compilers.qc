@@ -68,6 +68,7 @@
   (let ((t (%sys-read (text (to-newline (bytes o))))))
     (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
 (define (language-facts o) (%sys-show (kid (read-data (facts-text o)) 0)))
+(define (checked-batch? rs n) (-> ((seq Ran) int) bool) (if (< 0 n) (if (= (len rs) n) (all? ran? rs) #f) #f))
 (define (projection-jobs jobs) (-> ((seq (seq (or sym int)))) (seq sym))
   (let ((rs (run-all jobs)))
     (if (checked-batch? rs (len jobs))
