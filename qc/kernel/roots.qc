@@ -974,6 +974,7 @@
        0
        (begin (copied-on! j (%load p 1) (%load p 2)) (jn! j JN-AT (%load p 1)) (code-on! j (%load p 2)))))
     ((1) (if (%eq (jn j JN-LIVE) 0) 0 (begin (into! j (%load p 2)) (if (%eq (%load p 1) ALWAYS) (jn! j JN-LIVE 0) 0))))
+    ((3) 0)
     (else
       (let ((l (%load p 1)))
         (begin
