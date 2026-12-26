@@ -62,7 +62,6 @@
     (let ((top (sn-landing marks (sn-leapt marks (caddr was) (caddr now)) (caddr wide))))
       (if (%lt top (caddr wide)) (sn-atomed (list (%car wide) (cadr wide) top) (sn-atoms wide)) wide))
     wide))
-;; Marks can be dense, as the opcodes of an interpreter are: from one of them the next is at least twice as far.
 (define (sn-leapt marks was now) (-> ((seq int) int int) int)
   (if (if (%lt now (%add was was)) (mem? was marks) #f) (%add was was) now))
 (define (sn-landing marks from best) (-> ((seq int) int int) int)

@@ -526,4 +526,6 @@
         (share-walks fx n)
         (if (ungiven? fx) (each (fn (c) (drop-unwanted fx c)) (%load (%load fx IDS) CALLS)) 0)
         (each (fn (c) (stay fx c)) (%load (%load fx IDS) CALLS))
-        (followed-out fx n root cs at)))))
+        ;; A local drain can empty both queues while invalidating the
+        ;; growth analysis. Only a quiet full round certifies convergence.
+        (if (settled? fx) #t (begin (followed-out fx n root cs at) #f))))))
