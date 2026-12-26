@@ -627,8 +627,6 @@
             (fold (fn (e defs) (fold (fn (d defs) (names-gone defs (%car d))) defs (loops-in e))) defs (%car m))
             (%cdr m)))
         t2))))
-;; What of T is gone in U and what is new there, looked for along the tops only: a top that is the same block is
-;; skipped.
 (define (tops-moved t u m)
   (cond
     ((%eq? t u) m)

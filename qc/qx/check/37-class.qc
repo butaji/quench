@@ -1,9 +1,10 @@
 (data ClassCase (CkAlone (file sym)) (CkRun (file sym) (want sym)) (CkAloneWrong (file sym) (why sym))
-  (CkWrites (file sym)) (CkLong (file sym)) (CkFill (file sym) (start int) (bound sym) (target sym) (why sym))
-  (CkFlow (file sym) (pairs bool) (bad bool)))
+  (CkWrites (file sym)) (CkLong (file sym)) (CkCalls (file sym) (bad bool))
+  (CkFill (file sym) (start int) (bound sym) (target sym) (why sym)) (CkFlow (file sym) (pairs bool) (bad bool)))
 (define (CLASS-CASES)
   (list (CkLong (quote long-function)) (CkLong (quote long-value)) (CkLong (quote late-null))
-    (CkFlow (quote forward-kind) #f #f) (CkFlow (quote forward-kind-wrong) #f #t) (CkFlow (quote forward-pairs) #t #f)
+    (CkCalls (quote repeated-call) #f) (CkCalls (quote repeated-call-wrong) #t) (CkFlow (quote forward-kind) #f #f)
+    (CkFlow (quote forward-kind-wrong) #f #t) (CkFlow (quote forward-pairs) #t #f)
     (CkFlow (quote forward-pairs-wrong) #t #t) (CkAlone (quote resume.qc)) (CkAlone (quote returned-argument.qc))
     (CkAloneWrong (quote returned-argument-wrong.qc) "a returned symbol reached integer addition")
     (CkAlone (quote module-argument.qc))
@@ -90,6 +91,7 @@
     ((CkAloneWrong f _) f)
     ((CkWrites f) f)
     ((CkLong f) f)
+    ((CkCalls f _) f)
     ((CkFill f _ _ _ _) f)
     ((CkFlow f _ _) f)))
 (define (write-case n) (let ((f (cat (list "writes/" n)))) (if (= (%find n "ok-" 0) 0) (CkAlone f) (CkWrites f))))
@@ -112,6 +114,11 @@
                    " (h (quote ()))))) (fn (y) (if (%null? y) 3 4))))\n")))
               (else (cat (list "(define V (%cons " xs " (%add (swap (dup 1)) 0)))\nV\n")))))))
       t)))
+(define (calls-file f bad) (-> (sym bool) sym)
+  (written f
+    (cat
+      (list "(fn (x) (let ((f (fn (y) (%add y x)))) (begin " (cat (map (fn (i) "(f 1) ") (range 0 20000)))
+        (if bad "(f (quote bad))" "(f 1)") ")))"))))
 (define (forward-file f pairs bad)
   (let* ((t (tmp f))
          (end 150)
@@ -147,6 +154,7 @@
   (let ((f
           (match c
             ((CkLong f) (long-file f))
+            ((CkCalls f bad) (calls-file f bad))
             ((CkFill f start bound target _) (fill-file f start bound target))
             ((CkFlow f pairs bad) (forward-file f pairs bad))
             (else (%symcat (quote qc/qx/check/class/) (class-file c))))))
@@ -160,6 +168,10 @@
     ((CkAlone _) (empty-out-verdict out))
     ((CkFill _ _ _ _ why) (if (%eq? why "") (empty-out-verdict out) (if (has-text? "((unfilled " out) #t why)))
     ((CkAloneWrong _ why) (typed-out-verdict out why))
+    ((CkCalls _ bad)
+     (if bad
+       (if (and (has-text? "(quote bad)" out) (not (has-text? "needs-type" out))) #t "lost the late call error")
+       (empty-out-verdict out)))
     ((CkFlow _ _ bad)
      (if bad
        (if (and (has-text? "%cdr" out) (not (has-text? "needs-type" out)))
