@@ -682,7 +682,10 @@
                          (if (%null? (%car (%cdr jobs))) (quote ())
                            (trained (%car jobs) (%car (%cdr jobs)) (%car (%cdr (%cdr jobs)))))))))))))))
 (define (training-of lang) (-> (str) (seq str))
-  (let* ((in (fn (dir like) (in-roots (globbed dir (list like)))))
+  (let* ((driven (fn (f) (%symcat (%slice f 0 (%find f "." 0)) ".py")))
+         (in
+           (fn (dir like)
+             (in-roots (keep (fn (f) (%null? (%sys-read (in-root (driven f))))) (globbed dir (list like))))))
          (shown
            (fn (tests)
              (if (%null? tests)
@@ -698,9 +701,9 @@
              (ready (list (ready-exe) raw tmp))
              (r
                (run-image (mix-print-image)
-                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint tree-text) prelude (printed-dir! (by!))
-                   raw ready (map-pair (fn (f out) (list (seen-exe) tmp (%symcat raw ".parts") out f)) training outs)
-                   outs))))
+                 (list (list "whole" (bared (realize recipe)) names) world (fingerprint tree-text) prelude
+                   (printed-dir! (by!)) raw ready
+                   (map-pair (fn (f out) (list (seen-exe) tmp (%symcat raw ".parts") out f)) training outs) outs))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
           (each remove-file outs)
