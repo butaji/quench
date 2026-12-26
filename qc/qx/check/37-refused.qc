@@ -13,8 +13,8 @@
     (Law name (if (%lt (%find said why 0) 0) (%symcat "accepted, and said: " (shorten said)) #t))))
 (define BORDER-WRONG
   (cat
-    (list "(joined (quote (half () 100 () (let ((f (fn (x) x))) (%cons f (quote ())))))"
-      " (quote (half () 100 () (let ((g (fn () (f 1 2))) (m%group (fn () (g)))) (%cons m%group (quote ()))))))")))
+    (list "(joined (quote (half () 100 () (let ((f (fn (x) x))) (%cons f (quote ()))) ()))"
+      " (quote (half () 100 () (let ((g (fn () (f 1 2))) (m%group (fn () (g)))) (%cons m%group (quote ()))) ())))")))
 (define (border-refused) (-> () Law)
   (let* ((at (tmp "border-wrong"))
          (out (tmp "border-said"))
