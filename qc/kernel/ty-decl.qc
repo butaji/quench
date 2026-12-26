@@ -158,6 +158,8 @@
 (define (placed ts i x) (-> ((seq Type) int Type) (seq Type))
   (if (if (%eq i 0) #t (%null? ts)) (%cons x ts) (%cons (%car ts) (placed (%cdr ts) (%sub i 1) x))))
 (data (Rows2 bare) (InRows (all (seq (pair Term Term)))))
+(define (entry-key n) (-> (sym) sym) (%symcat "entry " n))
+(define (entry-rows n t) (-> (sym Term) (seq (pair Term Term))) (list2 (%cons n t) (%cons (entry-key n) t)))
 (define (rows-as kind rs) (-> (sym (seq Term)) Rows2)
   (concat-map
     (fn (r)
@@ -172,9 +174,15 @@
           ((takes)
            (case k
              ((takes) (list1 (%cons n (kids-from r 2))))
+             ((entry-takes) (entry-rows n (kids-from r 2)))
              ((sig) (list1 (%cons n (kid (kid r 2) 1))))
              (else (quote ()))))
-          (else (case k ((gives) (list1 (%cons n (kid r 2)))) ((sig) (sig-gives n (kid r 2))) (else (quote ())))))))
+          (else
+            (case k
+              ((entry-gives) (entry-rows n (kid r 2)))
+              ((gives) (list1 (%cons n (kid r 2))))
+              ((sig) (sig-gives n (kid r 2)))
+              (else (quote ())))))))
     rs))
 (define (sig-gives n t) (-> (sym Term) (seq (pair Term Term)))
   (let ((for (term-names (kid t 1))) (r (kid t 2)))

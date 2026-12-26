@@ -18,9 +18,10 @@
   (keep-scheme! st x (signed! st x (params-of e) (declared-fn! st x e raises))))
 (define (keep-scheme! st n s) (-> (State sym Scheme) int) (shift k (KeepScheme n s k)))
 (define (declared-fn! st n e raises) (-> (State sym Expr Type) Type)
-  (let ((ts (row-named (%load st S-TAKES) n)) (r (row-named (%load st S-GIVES) n)))
-    (Arrow (fresh) (declared-takes! st (params-of e) (if (pair? ts) (%cdr ts) (quote _)))
-      (if (pair? r) (type-of-term! st (%cdr r)) (var! st n)) raises)))
+  (arrow-for! st n e raises (row-named (%load st S-TAKES) n) (row-named (%load st S-GIVES) n)))
+(define (arrow-for! st n e raises ts r) (-> (State sym Expr Type Term Term) Type)
+  (Arrow (fresh) (declared-takes! st (params-of e) (if (pair? ts) (%cdr ts) (quote _)))
+    (if (pair? r) (type-of-term! st (%cdr r)) (var! st n)) raises))
 (define (declared-takes! st ps ts) (-> (State (seq sym) Term) (seq Type))
   (if (%null? ps)
     ps
@@ -59,9 +60,7 @@
        (match e
          ((Fun xs b)
           (match t
-            ((Arrow _ ps r a)
-             (let ((u (type-of-body! st b (with-params! st xs (given-params! st n xs ps) (quote ())) (quote ()) a)))
-               (begin (fn-fits! st n u r) (result-owned! st n r u))))
+            ((Arrow _ ps r a) (check-body! st n xs b ps r a (quote ()) (quote ()) #t))
             (else (value-checked! st n e t))))
          (else (value-checked! st n e t)))))))
 (define (value-checked! st n e t) (-> (State sym Expr Type) int)
@@ -239,20 +238,22 @@
                       (%store seen (hash-slot seen x) (tab-with seen x 1))
                       (walk (rev-onto (free-names ref (expr-at at x) (quote ()) (quote ())) more) (%cons x out)))))))))
       (walk for (quote ())))))
-(define (faults-for c input also rows?) (-> (Tally Term (seq sym) truth) Found)
+(define (faults-for c input also rows? declarations) (-> (Tally Term (seq sym) truth (-> (Term Expr) (seq Term))) Found)
   (let* ((file (kid input 0))
-         (records (all-kids (kid input 3)))
          (ops (ops-in (app (all-kids LIFTS) (all-kids OPS))))
-         (rows0
-           (app
-             (concat-map (fn (g) (if (mem? file (term-names (kid g 0))) (all-kids (kids-from g 1)) (quote ())))
-               (all-kids (kid input 1)))
-             records))
          (source0 (expr-of (kid input 2) (fn (h) (if (tab-get ops h) #t #f))))
          (counts (times-in (let-names source0 (quote ()))))
          (source (main-owned counts source0))
          (body (lifted-program source counts))
          (program (if (%null? (%load c C-OUT)) body (Let (rev (%load c C-OUT)) body)))
+         ;; Bind projected contracts to the final lexical names, after
+         ;; shadowed bindings have been renamed and closed groups lifted.
+         (records (declarations input program))
+         (rows0
+           (app
+             (concat-map (fn (g) (if (mem? file (term-names (kid g 0))) (all-kids (kids-from g 1)) (quote ())))
+               (all-kids (kid input 1)))
+             records))
          (rows (app (raises-reached rows0 program) rows0))
          (st (state-for c ops rows program source counts))
          (bs (all-binds program))
@@ -314,13 +315,13 @@
   (match t
     ((Var _ _ _ _ _) (quote ()))
     (else (let ((m (mask-of t))) (if (%eq m EVERY-KIND) (quote ()) (list1 (list2 x m)))))))
-(define (found-whole input also rows?) (-> (Term (seq sym) truth) Found)
-  (let ((f (owned (fn (c) (faults-for c input also rows?)))))
-    (match f ((Found _ _ rest _) (if (%null? rest) f (found-whole input (app rest also) rows?))))))
+(define (found-whole input also rows? declarations) (-> (Term (seq sym) truth (-> (Term Expr) (seq Term))) Found)
+  (let ((f (owned (fn (c) (faults-for c input also rows? declarations)))))
+    (match f ((Found _ _ rest _) (if (%null? rest) f (found-whole input (app rest also) rows? declarations))))))
 ;; The compiler consumes the type rows. Diagnostic projections consume
 ;; faults alone, so leave their successful proof in the checker.
 (define (checked-as input rows?) (-> (Term truth) Term)
-  (let ((done (found-whole input (quote ()) rows?)))
+  (let ((done (found-whole input (quote ()) rows? (fn (in _) (all-kids (kid in 3))))))
     (if (%eq? (kid input 4) (quote stages))
       (match done ((Found fs _ _ _) (list2 (quote stage-evidence) fs)))
       (found-term done))))
