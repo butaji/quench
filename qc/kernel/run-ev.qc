@@ -232,7 +232,7 @@
 (define (goes-in r cx f l vs last key) (-> (Run Cx RVal Lam (seq RVal) truth sym) RVal) (changes r cx)
   (let* ((t (%load r RN-UNDER)) (kd (%symcat "deep." key)) (ka (%symcat "life." key)) (kn (%symcat "times." key)) (deep (%load cx CX-DEEP)) (first (mark-of t kd -1)) (inner (%le 0 first))
          (life (if inner (mark-of t ka 0) (tick! r))) (seen (%symcat "met." (%symcat (%sys-show life) (args-key r vs)))) (times (if inner (mark-of t kn 0) 0)))
-    (if (if inner (if (%lt first deep) (if (marked1? t seen) #t (%lt 25 times)) #f) #f) (begin (mark1! (%load r RN-LOOPS) key) (changed! r) (%store r RN-AGAIN #t) (Gone))
+    (if (if inner (if (if (%lt first deep) (marked1? t seen) #f) #t (if (%lt 0 deep) (%lt 25 times) #f)) #f) (begin (mark1! (%load r RN-LOOPS) key) (changed! r) (%store r RN-AGAIN #t) (Gone))
         (begin (if inner 0 (begin (tab-set t kd deep) (tab-set t ka life))) (tab-set t kn (%add times 1)) (mark1! t seen)
                (let ((v (unfolds r cx f l vs last))) (begin (if inner 0 (tab-set t kd -1)) v))))))
 (define (tries r cx f l vs) (-> (Run Cx RVal Lam (seq RVal)) RVal) (changes r cx)
