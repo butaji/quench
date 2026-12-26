@@ -17,41 +17,47 @@
   (let* ((src (text-or-empty src0)) (p (+ (%find src "N=" 0) 2)))
     (cat (list (%slice src 0 p) (itos n) (%slice src (past-digits src p) (%byte-len src))))))
 (define (past-digits t i) (let ((c (%symbyte t i))) (if (if (< 47 c) (< c 58) #f) (past-digits t (+ i 1)) i)))
-(define (vm-peaked f src)
-  (if (js? f)
-    (cat
-      (list
-        "{let p=print;print=x=>{p(x);if(x==='ok')import('/proc/self/status',{with:{type:'text'}}).then(m=>p('VmHWM:'+m.\
-         default.split('VmHWM:')[1].split('\\n')[0]))}}"
-        src))
-    (%symcat (text-or-empty src)
-      "\nfor l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' then print(l) end end\n")))
-(define (vm-job f img tool name src)
-  (let ((t (tree-tmp (cat (list "vm-" name f)))))
-    (begin
-      (%sys-write t src)
-      (app (quote ("setarch" "-R")) (app tool (app (if (js? f) (list (BIN) img) (list (BIN))) (list t)))))))
+(define (vm-peaked f src) (-> (sym sym) sym)
+  (cond
+    (ON-MAC (text-or-empty src))
+    ((js? f)
+     (cat
+       (list
+         "{let p=print;print=x=>{p(x);if(x==='ok')import('/proc/self/status',{with:{type:'text'}}).then(m=>p('VmHWM:'+m\
+          .default.split('VmHWM:')[1].split('\\n')[0]))}}"
+         src)))
+    (else
+      (%symcat (text-or-empty src)
+        "\nfor l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' then print(l) end end\n"))))
+(define (vm-job f img tool name src) (-> (sym sym (seq (or sym int)) sym sym) (seq (or sym int)))
+  (let* ((t (tree-tmp (cat (list "vm-" name f))))
+         (run (app tool (app (if (js? f) (list (BIN) img) (list (BIN))) (list t)))))
+    (begin (%sys-write t src) (if ON-MAC run (app (quote ("setarch" "-R")) run)))))
 (define (CALLGRIND) (quote ("valgrind" "--tool=callgrind" "--callgrind-out-file=/dev/null")))
 (define (vm-cost? f) (mem? (%symbyte f 0) (bytes "abg")))
-(define (vm-jobs f img)
+(define (vm-jobs f img) (-> (sym sym) (seq (seq (or sym int))))
   (let* ((src (text-or-empty (%sys-read (%symcat (VM-DIR) f))))
          (n (vm-size src))
          (cost (vm-cost? f))
          (whole (if cost src (vm-peaked f src)))
          (tool (if cost (CALLGRIND) (quote ()))))
-    (if (< n 0)
-      (list (vm-job f img (vm-watch f) "" (vm-peaked f src)))
-      (map (fn (k) (vm-job f img tool (cat (list (itos k) "-")) (vm-at whole (* k n)))) (quote (1 4))))))
-(define (vm-watch f) (case f ((f-output-live.lua) (quote ("timeout" "-s" "KILL" "2"))) (else (quote ()))))
+    (cond
+      ((if cost (not (host-has? "valgrind")) #f) (quote ()))
+      ((< n 0) (list (vm-job f img (vm-watch f) "" (vm-peaked f src))))
+      (else (map (fn (k) (vm-job f img tool (cat (list (itos k) "-")) (vm-at whole (* k n)))) (quote (1 4)))))))
+(define (vm-watch f) (-> (sym) (seq sym)) (case f ((f-output-live.lua) (timeout-cmd 2)) (else (quote ()))))
 (define (last-line t0)
   (let* ((t (text-or-empty t0)) (n (%byte-len t)) (e (if (= (%symbyte t (- n 1)) 10) (- n 1) n)))
     (%slice t (line-start t (- e 1)) e)))
 (define (line-start t i) (if (< i 0) 0 (if (= (%symbyte t i) 10) (+ i 1) (line-start t (- i 1)))))
-(define (vm-peak r) (number-near "VmHWM:" (out-of r)))
+(define (vm-peak r) (-> (Ran) int)
+  (match r ((Ran _ _ out _ pk) (if ON-MAC (if (< 0 pk) (/ pk 1024) -1) (number-near "VmHWM:" out)))))
 (define (vm-work r) (number-near "Collected :" (err-of r)))
 (define (vm-out r) (-> (Ran) sym)
   (let* ((t (text-or-empty (out-of r))) (p (%find t "VmHWM:" 0))) (last-line (if (< p 0) t (%slice t 0 p)))))
-(define (vm-verdict f rs base)
+(define (vm-verdict f rs base) (-> (sym (seq Ran) int) (or bool sym))
+  (if (if (vm-cost? f) (%null? rs) #f) "host profiler required: valgrind" (vm-check-file f rs base)))
+(define (vm-check-file f rs base) (-> (sym (seq Ran) int) (or bool sym))
   (case f
     ((f-rejection.js)
      (if
@@ -90,17 +96,21 @@
          (begin
            (say (list rk ": " rt ": " (itos (len bad)) " of " (itos (len mine)) " still possible"))
            (each (fn (v) (say (list "    " (vm-law-name v) ": " (text-or-empty (vm-law-verdict v))))) bad)))))))
-(define (vm-main ws)
+(define (vm-main ws) (-> ((seq sym)) int)
   (let* ((start (%sys-clock))
          (_ (pack-tested!))
          (img (tested (quote js)))
          (files (keep (fn (f) (vm-picked f ws)) (folder-names (VM-DIR))))
          (jobs (map (fn (f) (vm-jobs f img)) files))
-         (rs
-           (run-all
-             (app (map (fn (f) (vm-job f img (CALLGRIND) "0-" "print('ok')")) (quote (empty.js empty.lua)))
-               (concat-map (fn (j) j) jobs))))
-         (vs (vm-verdicts files jobs (drop rs 2) (vm-work (ran-nth rs 0)) (vm-work (ran-nth rs 1))))
+         (need-cg (if (host-has? "valgrind") (any? vm-cost? files) #f))
+         (base-jobs
+           (if need-cg
+             (map (fn (f) (vm-job f img (CALLGRIND) "0-" "print('ok')")) (quote (empty.js empty.lua)))
+             (quote ())))
+         (rs (run-all (app base-jobs (concat-map (fn (j) j) jobs))))
+         (js-base (if need-cg (vm-work (ran-nth rs 0)) 0))
+         (lua-base (if need-cg (vm-work (ran-nth rs 1)) 0))
+         (vs (vm-verdicts files jobs (if need-cg (drop rs 2) rs) js-base lua-base))
          (bad (len (keep (fn (v) (if (%eq? (vm-law-verdict v) #t) #f #t)) vs))))
     (begin
       (each (fn (rule) (vm-rule-line rule vs)) (VM-RULES))

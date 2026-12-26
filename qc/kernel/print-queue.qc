@@ -47,14 +47,16 @@
     ((kq.box kq.room kq.refill kq.slice kq.symcat kq.far%slice kq.far%symcat) KIND-REF)
     (else (fail (list (quote helper-without-kind) name)))))
 ;; A helper of one number or word takes it in the register where it is and leaves there what it gives.
-(define (IN-PLACE) (-> () (seq sym)) (quote (kq.box kq.unbox kq.word kq.int kq.room)))
+(define (IN-PLACE) (-> () (seq sym)) (if (arm64?) (quote ()) (quote (kq.box kq.unbox kq.word kq.int kq.room))))
 (define (in-place cx name x)
   (fills cx)
-  (begin
-    (shared-asked! cx name -1 1)
-    (if (mem? name (CALM-HELPERS)) 0 (gc-turn! cx))
-    (born cx (shared-kind name)
-      (list (quote call) (list (quote keep) (quote (i64)) (list1 (shared-kind name))) name x))))
+  (if (arm64?)
+    (shared-memory cx name (list x))
+    (begin
+      (shared-asked! cx name -1 1)
+      (if (mem? name (CALM-HELPERS)) 0 (gc-turn! cx))
+      (born cx (shared-kind name)
+        (list (quote call) (list (quote keep) (quote (i64)) (list1 (shared-kind name))) name x)))))
 (define (shared-call cx name as)
   (fills cx)
   (if (if (pair? as) (mem? name (IN-PLACE)) #f) (in-place cx name (%car as)) (shared-memory cx name as)))

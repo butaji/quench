@@ -10,14 +10,15 @@
    qc/kernel/ty-twin.qc qc/kernel/ty-walk.qc qc/kernel/ty-lift.qc qc/kernel/ty-keep.qc qc/kernel/ty-rows.qc
    qc/kernel/ty-check.qc)
  (printer qc/kernel/read.qc qc/kernel/with-number.qc qc/kernel/lib/bits.qc qc/kernel/lib/names.qc qc/kernel/unsigned.qc
-   qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/qs-types.qc qc/kernel/lib/list.qc qc/kernel/maps.qc qc/kernel/term.qc
+   qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/print-types.qc qc/kernel/lib/list.qc qc/kernel/maps.qc qc/kernel/term.qc
    qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/rings.qc qc/kernel/ints.qc qc/kernel/lib/sort.qc
-   qc/kernel/expr.qc qc/kernel/qs-join.qc qc/kernel/qs.qc qc/kernel/qs-state.qc qc/kernel/qs-passes.qc
-   qc/kernel/qs-hoist.qc qc/kernel/qs-ready.qc qc/kernel/qs-late.qc qc/kernel/qs-pairs.qc qc/kernel/move.qc
-   qc/kernel/qs-ops.qc qc/kernel/qs-forms.qc qc/kernel/qs-values.qc qc/kernel/qs-roots.qc qc/kernel/qs-sink.qc
-   qc/kernel/qs-fill.qc qc/kernel/qs-regs.qc qc/kernel/qs-homes.qc qc/kernel/qs-held.qc qc/kernel/qs-code.qc
-   qc/kernel/qs-layout.qc qc/kernel/qs-build.qc qc/kernel/qs-link.qc qc/kernel/qs-kept.qc qc/kernel/qs-print.qc
-   qc/kernel/qs-unit.qc qc/kernel/qs-queue.qc qc/kernel/image.qc)
+   qc/kernel/expr.qc qc/kernel/print-join.qc qc/kernel/print.qc qc/kernel/print-state.qc qc/kernel/print-passes.qc
+   qc/kernel/print-hoist.qc qc/kernel/print-ready.qc qc/kernel/print-late.qc qc/kernel/print-pairs.qc qc/kernel/move.qc
+   qc/kernel/print-ops.qc qc/kernel/print-forms.qc qc/kernel/print-values.qc qc/kernel/print-roots.qc
+   qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc qc/kernel/print-homes.qc
+   qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc qc/kernel/print-build.qc
+   qc/kernel/print-link.qc qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-unit.qc
+   qc/kernel/print-queue.qc qc/kernel/image.qc)
  (rooted printer qc/kernel/roots.qc)
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/shebang.qc qc/kernel/lib/names.qc

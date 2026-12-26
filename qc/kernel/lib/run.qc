@@ -2,17 +2,20 @@
 (data Going (Going (at int) (pid int) (since int) (until int) (out int) (err int)))
 (data JobSeen (JobRuns) (JobOver (ran Ran)))
 (define OS-WAIT (OsNo 61 260 7))
-(define (own-file) (-> () int)
-  (if (%eq MACHINE MAC)
-    (let* ((p (c-text (%symbytes (list "/tmp/quench." (%sys-text (%sys-call 20 (quote ())))))))
-           (fd (%sys-call 5 (list p 16779778 384))))
-      (begin (%sys-call 10 (list p)) fd))
-    (os-call (OsNo 319 279 0) (list (c-text "ran") 1))))
+(define (own-file) (-> () int) (if (%eq MACHINE MAC) (own-temp 0) (os-call (OsNo 319 279 0) (list (c-text "ran") 1))))
+(define (own-temp i) (-> (int) int)
+  (let* ((p
+           (c-text
+             (%symbytes
+               (list "/tmp/quench." (%sys-text (%sys-call 20 (quote ()))) "." (%sys-text (%sys-clock)) "."
+                 (%sys-text i)))))
+         (fd (%sys-call 5 (list p 16779778 384))))
+    (if (%eq fd -17) (own-temp (%add i 1)) (begin (if (%lt fd 0) 0 (%sys-call 10 (list p))) fd))))
 (define (fd-text fd) (-> (int) sym)
   (let ((t (begin (os-call (OsNo 8 62 199) (list fd 0 0)) (%sys-read (%symcat "/dev/fd/" (%sys-text fd))))))
     (begin (os-call OS-CLOSE (list fd)) (if (sym? t) t ""))))
 (define (kept-fd fd) (-> (int) int) (os-call (OsNo 72 25 92) (list fd (if (%eq MACHINE MAC) 67 1030) 3)))
-(define (put-fd from to) (-> (int int) int) (os-call (OsNo 33 24 90) (list from to 0)))
+(define (put-fd from to) (-> (int int) int) (if (%eq from to) to (os-call (OsNo 33 24 90) (list from to 0))))
 (define (put-back kept fd) (-> (int int) int) (begin (put-fd kept fd) (os-call OS-CLOSE (list kept))))
 (define (job-starts none out err job) (-> (int int int (seq (or sym int))) int)
   (let* ((words (map (fn (w) (%sys-text w)) job))
@@ -40,7 +43,12 @@
     (Going at pid now (%add now ms) out err)))
 (define (cores) (-> () int)
   (if (%eq MACHINE MAC)
-    8
+    (let ((mib (%bytes-new 8)) (out (%bytes-new 4)) (len (%bytes-new 8)))
+      (begin
+        (%put32 mib 0 6)
+        (%put32 mib 4 3)
+        (%put64 len 0 4)
+        (if (%eq (%sys-call 202 (list mib 2 out len 0 0)) 0) (let ((n (%get32 out 0))) (if (%lt n 1) 1 n)) 1)))
     (let ((set (%bytes-new 128)))
       (begin (os-call (OsNo 204 123 0) (list 0 128 set)) (let ((n (bits-in set 0 0))) (if (%lt n 1) 1 n))))))
 (define (bits-in set i n) (-> (sym int int) int)
@@ -63,7 +71,10 @@
               (r (os-call OS-WAIT (list pid how 1 use)))
               (st (%get32 how 0)))
          (cond
-           ((%eq r pid) (JobOver (job-gave g (if (%eq (%and st 127) 0) (%and (%shr st 8) 255) -1) (%get64 use 32))))
+           ((%eq r pid)
+            (JobOver
+              (job-gave g (if (%eq (%and st 127) 0) (%and (%shr st 8) 255) -1)
+                (if (%eq MACHINE MAC) (%shr (%get64 use 32) 10) (%get64 use 32)))))
            ((if (%eq r 0) (%le (%sys-clock) until) #f) (JobRuns))
            (else
              (begin
@@ -98,3 +109,5 @@
         ((JobRuns) (runs-seen none jobs ms at room (%cdr on) (%cons g still) got some))))))
 (define (first-ran rs) (-> ((seq Ran)) Ran) (if (pair? rs) (%car rs) (Ran -2 0 "" "" 0)))
 (define (ran-one job ms) (-> ((seq (or sym int)) int) Ran) (first-ran (ran-each (list job) ms)))
+(define (host-has? tool) (-> (sym) bool)
+  (if (= 0 (status-of (ran-one (list "sh" "-c" "command -v \"$1\" >/dev/null 2>&1" "has" tool) 5000))) #t #f))

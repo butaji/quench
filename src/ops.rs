@@ -101,8 +101,12 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%put32", |m, a| { let v = int(m, a[2])?; Ok(put(m, a, (v as u32).to_le_bytes())?) }),
     ("%here", |_, _| Ok(W::uint(0))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
-    ("%madvise", |_, a| { // the pages from A, N bytes of them, are given back, made large or filled, as Linux names it
-        unsafe { libc::madvise(a[0].payload() as *mut libc::c_void, a[1].payload() as usize, a[2].payload() as i32) };
+    ("%madvise", |_, a| { // semantic layout.qc constants: ADVISE-GIVE(4), ADVISE-LARGE(14), ADVISE-FILL(23)
+        let (p, n, adv) = (a[0].payload() as *mut libc::c_void, a[1].payload() as usize, a[2].payload());
+        #[cfg(target_os = "linux")]
+        unsafe { libc::madvise(p, n, adv as i32); }
+        #[cfg(not(target_os = "linux"))]
+        if adv == const { layout("ADVISE-GIVE") } && unsafe { libc::madvise(p, n, libc::MADV_FREE) } != 0 { unsafe { libc::madvise(p, n, libc::MADV_DONTNEED); } }
         Ok(W::ZERO)
     }),
 ];
@@ -143,23 +147,12 @@ fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
 }
 
 fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
-    match w {
-        _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)),
-        W::TRUE => Ok(b"#t"),
-        W::FALSE => Ok(b"#f"),
-        _ => Err(format!("expected a symbol, got {}", show(w))),
-    }
+    match w { _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)), W::TRUE => Ok(b"#t"), W::FALSE => Ok(b"#f"), _ => Err(format!("expected a symbol, got {}", show(w))) }
 }
 
 fn kind(m: &Mem, w: W) -> usize {
     if w.is_small() { 0 } else if w.is_float() { 1 } else if w == W::FALSE || w == W::TRUE { 4 } else if !w.is_ptr() { 5 } else {
-        match mem::kind_of(w) {
-            K_BLOCK => 2,
-            K_STR => 4,
-            K_CLO => 3,
-            K_PAIR => 6,
-            _ => if m.int(w).is_some() { 0 } else { 5 },
-        }
+        match mem::kind_of(w) { K_BLOCK => 2, K_STR => 4, K_CLO => 3, K_PAIR => 6, _ => if m.int(w).is_some() { 0 } else { 5 } }
     }
 }
 
@@ -198,7 +191,7 @@ fn ascii(m: &Mem, w: W) -> bool { m.is(w, K_STR) && mem::get(w, STR_HASH).0 >> 5
 fn ascii_if(w: W, yes: bool) -> W { if yes { mem::set(w, STR_HASH, W(1 << 56)) } w }
 const HASH_SEED: u64 = mem::layout("HASH-SEED");
 const HASH_STEP: u64 = mem::layout("HASH-STEP");
-/// One step of a text's hash: up to eight bytes, the last ones at the top. The printer's str-hash! (qc/kernel/qs-ops.qc) takes the same steps.
+/// One step of a text's hash: up to eight bytes, the last ones at the top. The printer's str-hash! (qc/kernel/print-ops.qc) takes the same steps.
 fn text_word(h: u64, bytes: &[u8]) -> u64 {
     let w = bytes.iter().rev().fold(0, |w, &b| w << 8 | u64::from(b)) << (64 - 8 * bytes.len());
     let h = (h ^ w).wrapping_mul(HASH_STEP);
