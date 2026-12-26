@@ -10,10 +10,12 @@
       (match tree
         ((Failed message)
          (if (ts-file? file) (reset (files-planned read file src)) (NoPlan (cat (list file ": " message)))))
-        (else (Planned #f tree))))))
+        (else (plan-of #f tree))))))
+(define (plan-of serves tree) (-> (truth Script) Plan)
+  (Planned (if serves #t (match tree ((Script body _ _) (not (needs-node? statements-of body))) (else #f))) tree))
 (define (files-planned read file src) (-> ((-> (sym) (or nil sym)) sym sym) Plan)
   (let ((parts (rev (join-file read (path-plain file) src (quote ()) (quote ())))))
-    (Planned (if (all? (fn (p) (match p ((JoinPart _ body _ _) (serves? body)))) parts) #t #f) (parts-joined parts))))
+    (plan-of (all? (fn (p) (match p ((JoinPart _ body _ _) (serves? body)))) parts) (parts-joined parts))))
 (define (parts-joined parts) (-> ((seq JoinPart)) Script)
   (let ((body (%cons (ExprStmt (Str (Word "use strict") 0) 0) (map (fn (p) (part-stmt parts p)) parts))))
     (script-made body

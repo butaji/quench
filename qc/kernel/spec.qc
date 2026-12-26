@@ -1459,7 +1459,7 @@
          (lams (max-int 256 (%add fns (%shr room 5))))
          (ps (concat-map (fn (d) (map (fn (p) (%cons p (quote never))) (cadr d))) ds)))
     (begin
-      (%store st R-SHAPES (hm-of ps (min-int room (max-int 4096 (%add (len ps) (%mul fns 8))))))
+      (%store st R-SHAPES (hm-of ps (max-int (len ps) (min-int room (max-int 4096 (%add (len ps) (%mul fns 8)))))))
       (%store st R-RESULTS (hm-of (map (fn (d) (%cons (%car d) (quote never))) ds) fns))
       (%store st R-CENSUS (hm-new (min-int room 16384)))
       (%store st R-FIELDS (hm-new (min-int room 1024)))

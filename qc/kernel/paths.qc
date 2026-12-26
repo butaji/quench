@@ -89,24 +89,24 @@
        (else
          (test-of (cadr t) (kp-push st (kp-when st m (cadr t) 1) (caddr t) r a cold)
            (kp-push st (kp-when st m (cadr t) 0) (cadddr t) r a cold)))))
-    ((pair? (lone-let t))
-     (let ((l (lone-let t))) (if (pair? l) (let-made (cadr l) (kp-push st (kp-with st m l) (kp-body l) r a cold)) t)))
     (else
-      (let ((k (kp-kind st m t)))
-        (if (if (%eq k KP-ANY) (sym? cold) #f)
-          (applied cold (list t))
-          (bound-in r t (kp-cut st (names-put m r k) a)))))))
+      (let ((l (lone-let t)))
+        (if (pair? l)
+          (let-made (cadr l) (kp-push st (kp-with st m l) (kp-body l) r a cold))
+          (let ((k (kp-kind st m t)))
+            (if (if (%eq k KP-ANY) (sym? cold) #f)
+              (applied cold (list t))
+              (bound-in r t (kp-cut st (names-put m r k) a)))))))))
 (define (kp-unknown st m t)
   (cond
     ((if-term? t) (%add (kp-unknown st m (caddr t)) (kp-unknown st m (cadddr t))))
-    ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (kp-unknown st (kp-with st m l) (kp-body l)) 1)))
-    ((%eq (kp-kind st m t) KP-ANY) 1)
-    (else 0)))
+    (else
+      (let ((l (lone-let t)))
+        (if (pair? l) (kp-unknown st (kp-with st m l) (kp-body l)) (if (%eq (kp-kind st m t) KP-ANY) 1 0))))))
 (define (kp-ends t)
   (cond
     ((if-term? t) (%add (kp-ends (caddr t)) (kp-ends (cadddr t))))
-    ((pair? (lone-let t)) (let ((l (lone-let t))) (if (pair? l) (kp-ends (kp-body l)) 1)))
-    (else 1)))
+    (else (let ((l (lone-let t))) (if (pair? l) (kp-ends (kp-body l)) 1)))))
 (define (kp-asks? st among x t)
   (cond
     ((not (pair? t)) #f)
@@ -141,11 +141,12 @@
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
-    ((pair? (lone-let t))
-     (let ((l (lone-let t))) (if (pair? l) (kp-let st w m (kp-name l) (kp-in st w m (kp-value l)) (kp-body l)) t)))
     (else
-      (let ((u (map-term (fn (x) x) (fn (x) (kp-in st w m x)) t)))
-        (if (%eq? (%car u) (quote if)) (kp-join st w u) u)))))
+      (let ((l (lone-let t)))
+        (if (pair? l)
+          (kp-let st w m (kp-name l) (kp-in st w m (kp-value l)) (kp-body l))
+          (let ((u (map-term (fn (x) x) (fn (x) (kp-in st w m x)) t)))
+            (if (%eq? (%car u) (quote if)) (kp-join st w u) u)))))))
 (define (kp-let st w m r e body)
   (let ((l (lone-let body)))
     (if (if (pair? l) (kp-worth? st m r e (kp-value l) (kp-body l)) #f)

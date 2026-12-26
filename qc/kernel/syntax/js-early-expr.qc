@@ -153,7 +153,7 @@
        ((%null? body) s)
        ((if waits (waits-at-top? body) #f) (Failed ASKS-NODE))
        (else
-         (let ((m (needs-node-cli body)))
+         (let ((m (needs-node-cli statements-of body)))
            (if (%eq m 2) (Failed ASKS-NODE) (if (%eq m 1) (Script body (%or callers 2) types) s))))))
     (else s)))
 (define WAIT-LEAST 128)
