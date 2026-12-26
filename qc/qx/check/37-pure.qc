@@ -263,7 +263,8 @@
     (places-law name
       (list (quote fn) (quote ()) (list (quote let) (list (list (quote make) make)) (quote (%load (make 4 1) 3))))
       expected)))
-(define (map-slot-law name index expected) (-> (sym int (seq sym)) Law)
+(define (map-slot-law name index expected)
+  (-> (sym (or int (pair (lits %shl) (pair int (pair int nil)))) (seq sym)) Law)
   (let* ((read (list (quote %slot) (quote :shapemap%1) index))
          (probe (list (quote if) (quote (%eq? (%kind :shapemap%1) (quote ptr))) read (quote (quote ()))))
          (f (list (quote fn) (quote (:shapemap%1)) probe)))
@@ -298,6 +299,8 @@
         (quote ("(%load 0)" "(word 3)")))
       (map-slot-law (quote shapemap-last) (%sub MAP-WAYS 1) (quote ()))
       (map-slot-law (quote shapemap-outside) MAP-WAYS (list "(%load 0)" (%sys-show (list (quote word) MAP-WAYS))))
+      (map-slot-law (quote shapemap-shift) (list (quote %shl) 1 MAP-BITS)
+        (list "(%load 0)" (%sys-show (list (quote word) MAP-WAYS))))
       (places-law (quote stated-data-boundary)
         (quote (fn () (let ((f (fn (:data%k72%k4%1) (%symbyte :data%k72%k4%1 0)))) (f (quote abc)))))
         (quote ("(%symbyte 0)" "(kinds 4)")))
