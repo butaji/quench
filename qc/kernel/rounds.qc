@@ -355,8 +355,8 @@
 (define (rd-into f by t)
   (cond
     ((not (pair? t)) t)
-    ((%eq? (%car t) (quote let)) (list (quote let) (cadr t) (rd-into f by (caddr t))))
-    ((%eq? (%car t) (quote if)) (list (quote if) (cadr t) (rd-into f by (caddr t)) (rd-into f by (cadddr t))))
+    ((%eq? (%car t) (quote let)) (let-made (cadr t) (rd-into f by (caddr t))))
+    ((%eq? (%car t) (quote if)) (test-of (cadr t) (rd-into f by (caddr t)) (rd-into f by (cadddr t))))
     ((if (sym? (%car t)) (pair? (names-get by (%car t))) #f) (call-of f (rd-args t)))
     (else t)))
 (define (rd-steps-by s f ps by)

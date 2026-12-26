@@ -102,7 +102,7 @@
       ((let) (list (quote let) (map (fn (b) (list (%car b) (now (cadr b)))) (cadr t)) (now (caddr t)) (cadddr t)))
       ((named)
        (list (quote named) (map (fn (b) (list (%car b) (now (cadr b)))) (cadr t)) (now (caddr t)) (cadddr t) (nth4 t)))
-      ((shift) (list (quote shift) (cadr t) (now (caddr t))))
+      ((shift) (shift-of (cadr t) (now (caddr t))))
       ((sop dop) (list (%car t) (cadr t) (map now (caddr t))))
       ((alloc) (list (quote alloc) (cadr t) (map now (caddr t))))
       ((dcall) (list (quote dcall) (now (cadr t)) (map now (caddr t))))

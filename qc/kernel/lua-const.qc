@@ -1,4 +1,4 @@
-(define (literals-known t) (-> (Chunk) data)
+(define (literals-known t) (-> (Chunk) Term)
   (if (%eq (%and (%car (tree-bits t NO-BITS)) 55) 0)
     (let ((ls (once-bound (bindings t (quote ()))))) (if (%null? ls) t (with-literals (tbl-of ls) t)))
     t))

@@ -1,6 +1,6 @@
 (data (Walk (made walk-new))
-  (Walk (next int) (ids data) (defs data) (tests int) (rows (seq Row)) (calls (seq CallSite)) (asks (seq AskSite))
-    (params (seq (pair sym (seq int)))) (most data)))
+  (Walk (next int) (ids Term) (defs Term) (tests int) (rows (seq Row)) (calls (seq CallSite)) (asks (seq AskSite))
+    (params (seq (pair sym (seq int)))) (most Term)))
 (define (walk-new) (-> () Walk)
   (let ((w (%alloc 9)))
     (begin
@@ -20,7 +20,7 @@
 (data Made (Made (op sym) (args (seq int))))
 (data Path
   (Path (known (seq (pair int int))) (seen (seq (pair int sym))) (held (seq Word)) (was (seq (pair Word sym)))
-    (old (seq (pair int (pair int sym)))) (again data)))
+    (old (seq (pair int (pair int sym)))) (again Term)))
 (data Word (Word (block int) (place int) (value int)))
 (data Step (Step (value int) (path (or Path nil))))
 (data Arms (Arms (yes (or Path nil)) (no (or Path nil))))
@@ -44,7 +44,7 @@
 (define (const-id? w i) (-> (Walk int) truth) (starts? "'" (op-of w i)))
 (define (const-id w x) (changes w) (id-of w (%symcat "'" (%sys-show x)) (quote ())))
 (define (empty-path) (-> () Path) (Path (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) (quote ())))
-(define (asked-row op) (-> (sym) data) (first-or (keep (fn (r) (%eq? (kid r 0) op)) (all-kids OPS)) (quote ())))
+(define (asked-row op) (-> (sym) Term) (first-or (keep (fn (r) (%eq? (kid r 0) op)) (all-kids OPS)) (quote ())))
 (define (asks? op) (-> (sym) truth) (case op ((same?) #t) (else (%eq? (kid (asked-row op) 3) (quote bit)))))
 (define (figures? op) (-> (sym) truth)
   (case op
@@ -360,7 +360,7 @@
 (define (once-more m rows)
   (fold (fn (q m) (nm-put m q (%add 1 (nm-get m q 0)))) m
     (uniq (map (fn (r) (match r ((Row at _) (match at ((AskSite _ _ t) t))))) rows))))
-(define (asked-of e) (-> (Term) data)
+(define (asked-of e) (-> (Term) Term)
   (let* ((w (walk-new))
          (_ (step-in w e (quote ()) "unit" (empty-path)))
          (found (%load w 4))

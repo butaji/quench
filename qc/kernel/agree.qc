@@ -933,7 +933,7 @@
          (term (begin (%store issues 0 (quote ())) (spec-with check ann division)))
          (errors (%load issues 0)))
     (if (%null? errors) term (list (quote refused) (quote unverified-cleanup) errors))))
-(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left data) (right data) (inner Focus)))
+(data Focus (OutsideFocus) (AcrossFocus) (InFocus (left Term) (right Term) (inner Focus)))
 (define (ag-alloc-let? t) (if (head-is? t (quote let)) (head-is? (kid (kid (kid t 1) 0) 1) (quote %alloc)) #f))
 (define (ag-focus f both expr?) (-> (sym Sides truth) Focus)
   (match both
@@ -974,7 +974,7 @@
     ((if (%eq? (%car e) f) #t (if (%eq? (%car e) (quote if)) #t (ag-pure? (%car e))))
      (all? (fn (x) (ag-scalar-body? f x)) (ag-rest e)))
     (else #f)))
-(define (ag-without ps p xs) (-> ((seq sym) sym (seq data)) (seq data))
+(define (ag-without ps p xs) (-> ((seq sym) sym (seq Term)) (seq Term))
   (map (fn (q) (%cdr q)) (keep (fn (q) (not (%eq? (%car q) p))) (zip ps xs))))
 (define (ag-final-site? f ps p slot owner a b)
   (cond
@@ -997,8 +997,7 @@
     ((ag-equal? (%cdr a) (%cdr b)) (ag-final-site? f ps p slot owner (%car a) (%car b)))
     (else #f)))
 (define (ag-final-tail e) (if (ag-one-let? e) (ag-final-tail (kid e 2)) e))
-(define (ag-final-prefix e call)
-  (if (ag-one-let? e) (list (quote let) (kid e 1) (ag-final-prefix (kid e 2) call)) call))
+(define (ag-final-prefix e call) (if (ag-one-let? e) (let-made (kid e 1) (ag-final-prefix (kid e 2) call)) call))
 (define (ag-final-loop? f both x y)
   (match both
     ((Sides old new)
@@ -1040,8 +1039,8 @@
          ((not (%eq (occ f x) 1)) #f)
          (else
            (let* ((call (ag-final-prefix back (%cons f (ag-without ps p (ag-rest again)))))
-                  (made (list (quote if) test (if left v call) (if left call v))))
-             (if (ag-equal? new (list (quote fn) (ag-without ps p ps) made))
+                  (made (test-of test (if left v call) (if left call v))))
+             (if (ag-equal? new (lambda-of (ag-without ps p ps) made))
                (ag-final-site? f ps p slot owner (kid x 2) (kid y 2))
                #f))))))))
 (define (ag-focused? focus a b f left right)
@@ -1052,8 +1051,7 @@
        (match inner
          ((AcrossFocus)
           (%null?
-            (apart-forms (spec-context 0 unwatched (quote ()))
-              (Sides (list3 (quote let) (kid a 1) x) (list3 (quote let) (kid b 1) y)))))
+            (apart-forms (spec-context 0 unwatched (quote ())) (Sides (let-made (kid a 1) x) (let-made (kid b 1) y)))))
          (else (ag-focused? inner a b f left right)))))
     (else #f)))
 (define (ag-local-proof? a b f left right)
@@ -1087,7 +1085,7 @@
     ((%eq (len (all-kids t)) (if (%eq? op (quote %load)) 3 4)) (ag-place t 2))
     (else -1)))
 (define (ag-exact? e h n) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
-(data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test data excluded-test)))
+(data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test Term excluded-test)))
 (define (ag-kind-test? c x)
   (cond
     ((not (ag-exact? c (quote %eq?) 3)) #f)
@@ -1129,12 +1127,11 @@
               (if (if (sym? x) (if (ag-kind-test? c x) (any? (fn (v) (%eq? (excluded-name v) x)) facts) #f) #f)
                 (%cons (ExcludedKind (name-or-none x) c) facts)
                 facts)))
-       (list (quote if) (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) (quote (quote #f)) c)
+       (test-of (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) (quote (quote #f)) c)
          (ag-excluded (kid t 2) facts) (ag-excluded (kid t 3) more))))
     ((if (ag-exact? t (quote let) 3) (all? (fn (b) (%eq (len (all-kids b)) 2)) (all-kids (kid t 1))) #f)
      (let ((fs (if (ag-one-let? t) (ag-exclusions t) (quote ()))))
-       (list3 (quote let)
-         (map (fn (b) (list2 (kid b 0) (ag-excluded (kid b 1) (if (%null? fs) facts fs)))) (all-kids (kid t 1)))
+       (let-made (map (fn (b) (list2 (kid b 0) (ag-excluded (kid b 1) (if (%null? fs) facts fs)))) (all-kids (kid t 1)))
          (ag-excluded (kid t 2) facts))))
     ((if (ag-exact? t (quote fn) 3) #t (ag-exact? t (quote shift) 3))
      (list3 (%car t) (kid t 1) (ag-excluded (kid t 2) facts)))

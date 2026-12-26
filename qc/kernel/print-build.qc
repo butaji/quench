@@ -219,7 +219,7 @@
   (changes v)
   (told-kind! v (if (%lt (%load v I-N) (%load d BD-FIRST)) (kind-later k) k)))
 (define (kind-later k) (-> (int) int) (if (%eq (%and k KIND-NUMBER) 0) k (%or KIND-ONE-WAY (%xor k KIND-NUMBER))))
-(define (bd-params! d ps types k) (-> (Build (seq data) (seq data) int) (seq Ins))
+(define (bd-params! d ps types k) (-> (Build (seq Term) (seq Term) int) (seq Ins))
   (changes d)
   (if (pair? ps)
     (let* ((p (%car ps))

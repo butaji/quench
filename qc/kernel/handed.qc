@@ -170,10 +170,10 @@
           (%store w HD-DEFS
             (%cons
               (list (%car g)
-                (list (quote fn) (app (map (fn (c) (%cdr c)) cs) (cadr l))
+                (lambda-of (app (map (fn (c) (%cdr c)) cs) (cadr l))
                   (subst (hf-calls st h w (%car b) (%car g) (%cdr g) (caddr l)) cs)))
               (%load w HD-DEFS)))
-          (list (quote fn) ps (call-of (%car g) (app (%cdr g) ps)))))
+          (lambda-of ps (call-of (%car g) (app (%cdr g) ps)))))
       (hf-in st h w (hf-here h here (%car b)) (cadr b)))))
 (define (hf-call st h w t i) (-> (sxb HdSeen HdWork rwalk int) rterm)
   (fills w)
@@ -204,8 +204,7 @@
             n))))))
 (define (hf-made st h w i g hs ps rs l) (-> (sxb HdSeen HdWork int sym names names (seq (pair sym sym)) rlam) rlam)
   (fills w)
-  (list (quote fn) (hf-instead ps i hs)
-    (hf-calls st h w (item ps i) g hs (subst (caddr l) (app (zip (cadr l) ps) rs)))))
+  (lambda-of (hf-instead ps i hs) (hf-calls st h w (item ps i) g hs (subst (caddr l) (app (zip (cadr l) ps) rs)))))
 (define (hf-calls st h w p g hs t) (-> (sxb HdSeen HdWork sym sym names rterm) rterm)
   (fills w)
   (cond

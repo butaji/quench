@@ -1,6 +1,6 @@
 (define UNKNOWN (quote %unknown))
 (define (code-apart st ds main)
-  (let* ((body (ap-out st (let-over (map (fn (d) (list (%car d) (list (quote fn) (cadr d) (caddr d)))) ds) main)))
+  (let* ((body (ap-out st (let-over (map (fn (d) (list (%car d) (lambda-of (cadr d) (caddr d)))) ds) main)))
          (big (rev (%cdr (ap-consts st body (%cons (quote ()) (quote ()))))))
          (bs (ap-binds (with-consts st (call-of (quote list) big))))
          (named
@@ -36,7 +36,7 @@
     (ap-named (if (pair? (names-get m (%car xs))) m (names-put m (%car xs) (%symcat base (num->sym i)))) base (%cdr xs)
       (%add i 1))
     m))
-(define (let-over bs t) (if (pair? bs) (list (quote let) bs t) t))
+(define (let-over bs t) (if (pair? bs) (let-made bs t) t))
 (define (finish-apart t)
   (%car
     (spec-owned 0 unwatched (quote ())

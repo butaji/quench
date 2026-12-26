@@ -1,4 +1,4 @@
-(define (whole-value-cases) (-> () data)
+(define (whole-value-cases) (-> () Term)
   (quote ((value-in-its-own-functions (0 5 101) ()
             (let
               ((kept

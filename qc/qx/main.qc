@@ -4,7 +4,7 @@
 (define ROOT-DIR (arg-head (rest-of (rest-of ARGS))))
 (define EXPANDER-HASH (%hash (%sys-read (cat (list ROOT-DIR "/qc/kernel/surface.qc")))))
 (define DRIVEN (ends? "/driver.img" (arg-head ARGS)))
-(define (own-rows driven root name) (-> (truth str str) (seq data))
+(define (own-rows driven root name) (-> (truth str str) (seq Term))
   (if driven (manifest-rows (cat (list root name))) (quote ())))
 (define FILE-GROUPS (own-rows (if DRIVEN #t (%eq? (arg-head ARGS) "first")) ROOT-DIR "/qc/files.qc"))
 (define DRIVER-KEY (driver-key-from ROOT-DIR FILE-GROUPS))
@@ -24,7 +24,7 @@
       (with-shared path)
       (map (fn (n) (cat (list path (if (ends? "/" path) "" "/") n))) (keep (fn (n) (ends? ".qc" n)) names)))))
 (define (in-roots ps) (map in-root ps))
-(define (text-leaf path) (-> (str) data) (list (quote %qx-text) path))
+(define (text-leaf path) (-> (str) Term) (list (quote %qx-text) path))
 (define (bared r)
   (cond
     ((head-is? r (quote %qx-text)) (one-in (read-text (text-in r 1))))
@@ -156,7 +156,7 @@
 (define (term-at t i) (if (pair? t) (if (= i 0) (%car t) (term-at (%cdr t) (- i 1))) (quote ())))
 (define (term-sym t) (if (%eq? (%kind t) (quote sym)) t (quote none)))
 (define (let-name b) (term-sym (term-at b 0)))
-(define (realize-in r env) (-> (Term (seq sym)) data)
+(define (realize-in r env) (-> (Term (seq sym)) Term)
   (cond
     ((head-is? r (quote %qx-ex)) (expand-in! (texts-in (term-at r 1)) (term-at r 2) (term-at r 3) env))
     ((head-is? r (quote %qx-form)) (text-leaf (in-root (%sys-text (term-at r 1)))))
@@ -184,7 +184,7 @@
             (fn () (cat (list "(fn " (%sys-show (app env (prelude-own))) " " (read-text exp) ")")))
             (fn (found)
               (memo-done! path (fn (tmp) (if (%null? found) (keep-text! tmp "ok") (fail (refusal found files))))))))))))
-(data Job (Job (label sym) (job-file sym) (img sym) (question (-> () sym)) (done (-> (data) int)))
+(data Job (Job (label sym) (job-file sym) (img sym) (question (-> () sym)) (done (-> (Term) int)))
   (Spawn (label sym) (befores (seq sym)) (argv (seq sym))))
 (define (jobs-run! js) (-> ((seq Job)) int)
   (if (any? (fn (j) (arm? Spawn j)) js) (jobs-now! (keep job-due? js)) (jobs-in-turn! js)))
@@ -316,7 +316,7 @@
           (if at
             (fail (cat (list "QC holds no comments; one is in " f " at line " (itos at))))
             (keep-text! tmp "ok")))))))
-(define (prelude-own) (-> () (seq data)) (concat-map (fn (p) (map (fn (b) (kid b 0)) (forms-in p))) (PRELUDE)))
+(define (prelude-own) (-> () (seq Term)) (concat-map (fn (p) (map (fn (b) (kid b 0)) (forms-in p))) (PRELUDE)))
 (define (once-each! ns)
   (cond
     ((%null? ns) 0)
@@ -424,13 +424,13 @@
 (define (newlines t at i n) (if (= i at) n (newlines t at (+ i 1) (if (= (%symbyte t i) 10) (+ n 1) n))))
 (define FRONTS (own-rows DRIVEN ROOT-DIR "/qc/fronts.qc"))
 (define (words-in d) (map text-or-empty (all-kids d)))
-(define (front-row lang) (-> (sym) data)
+(define (front-row lang) (-> (sym) Term)
   (let* ((l (parsed-as lang)) (rs (keep (fn (r) (%eq? (bind-name r) l)) FRONTS)))
     (if (%null? rs) (fail (cat (list "no language " l))) (%car rs))))
-(define (front-part lang w) (-> (sym sym) data) (part-named (kids-from (front-row lang) 1) w))
+(define (front-part lang w) (-> (sym sym) Term) (part-named (kids-from (front-row lang) 1) w))
 (define (part-named ps w)
   (if (pair? ps) (if (%eq? (kid (%car ps) 0) w) (kids-from (%car ps) 1) (part-named (%cdr ps) w)) (quote ())))
-(define (front-parts lang i) (-> (sym int) (seq data))
+(define (front-parts lang i) (-> (sym int) (seq Term))
   (map (fn (r) (kid r i)) (all-kids (front-part lang (quote parts)))))
 (define (parser-group lang) (-> (sym) sym) (text-or-empty (kid (front-part lang (quote parser)) 0)))
 (define (parser-ex lang root)
@@ -442,7 +442,7 @@
 (define (group-with group root entry)
   (list (quote %qx-ex) (files-apart (map (fn (f) (cat (list root "/" f))) (FILES group))) (list entry)
     (%eq? root (HOME-DIR))))
-(define (joiner-ex entry) (-> (sym) data) (group-with (quote js-joiner) (HOME-DIR) entry))
+(define (joiner-ex entry) (-> (sym) Term) (group-with (quote js-joiner) (HOME-DIR) entry))
 (define (module? src name)
   (if (module-file? name)
     #t
@@ -459,7 +459,7 @@
     (tree-as p src name (quote module))
     (let ((t (tree-as p src name (quote script))))
       (if (if (failed-tree? t) (ts-file? name) #f) (tree-as p src name (quote module)) t))))
-(define (tree-as p src name goal) (-> (Term str str sym) data)
+(define (tree-as p src name goal) (-> (Term str str sym) Term)
   (run-image
     (apply-image "parse"
       (list (quote let) (list (list (quote p) p))
@@ -558,7 +558,7 @@
     (realize
       (with-parsers lang
         (%cons (meaning lang (kid w 0))
-          (app (map quoted data) (if (%null? (kid w 1)) (quote ()) (list (quoted asked)))))))))
+          (app (map constant data) (if (%null? (kid w 1)) (quote ()) (list (constant asked)))))))))
 (define (bordered lang)
   (let* ((run (main-run lang))
          (rows (all-kids (front-part lang (quote parts))))
@@ -574,12 +574,12 @@
   (let ((g (front-part lang (quote guest)))) (if (%null? g) g (list (stub (kid g 0) (kid g 2))))))
 (define (interpreter lang) (interpreter-with lang (quote ())))
 (define (interpreter-with lang more) (match (interpreter-recipe lang more) ((Recipe r names) (realize-in r names))))
-(data Recipe (Recipe (term data) (names (seq sym))))
+(data Recipe (Recipe (term Term) (names (seq sym))))
 (define (interpreter-recipe lang more) (-> (sym (seq sym)) Recipe)
   (let ((r (front-part lang (quote run)))) (Recipe (meaning-with lang (kid r 0) more) (words-in (kid r 1)))))
 (define (interpreted-names lang) (all-kids (front-part lang (quote given))))
-(data Source (Source (lang sym source-lang) (tree data) (file str)))
-(define (given s) (-> (Source) (seq data))
+(data Source (Source (lang sym source-lang) (tree Term) (file str)))
+(define (given s) (-> (Source) (seq Term))
   (match s
     ((Source lang tree file)
      (let ((ns (interpreted-names lang)))
@@ -596,7 +596,7 @@
     (ex-raw (in-roots (FILES (quote agree)))
       (list (list (quote fn) (quote (x)) (list root (quote (%car x)) (quote (call-givens (%car (%cdr x))))))))
     (quote data)))
-(define (mix-run root data) (mixed-or-fail (run-image (mix-image root) data)))
+(define (mix-run root data) (run-image (mix-image root) data))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-file lang) (cat (list "qc/qx/" lang "-main.qc")))
 (define (main-run lang)
@@ -604,8 +604,8 @@
     (app (front-files lang)
       (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang)))))
     (quote ())))
-(define (main-term lang) (-> (sym) data)
-  (list (quote let) (list (list (quote FORMS) (quoted (form-rows lang)))) (with-parsers lang (main-run lang))))
+(define (main-term lang) (-> (sym) Term)
+  (list (quote let) (list (list (quote FORMS) (constant (form-rows lang)))) (with-parsers lang (main-run lang))))
 (define (form-rows g)
   (concat-map (fn (r) (if (%eq? (kid r 0) g) (kids-from r 1) (quote ())))
     (all-kids (one-in (read-text (in-root "qc/forms.qc"))))))
@@ -614,7 +614,7 @@
     (list "qc/kernel/surface.qc" "qc/kernel/heap.qc" "qc/kernel/os.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc"
       "qc/files.qc")
     (FILES (quote printer))))
-(define (main-recipe lang) (-> (sym) data) (main-term (parsed-as lang)))
+(define (main-recipe lang) (-> (sym) Term) (main-term (parsed-as lang)))
 (define (called-names lang) (-> (sym) (seq sym))
   (let ((files
           (%cons (made-facts lang (quote ()))
@@ -631,9 +631,7 @@
     (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
       (fn (tmp path)
         (keep-text! tmp
-          (%sys-show
-            (mixed-or-fail
-              (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names)))))))))
+          (%sys-show (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names))))))))
 (define (lowered-image lang) (raw-image lang #t (quote typed)))
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
 (define (runtime-mixed lang) (-> (sym) str)
@@ -964,7 +962,7 @@
         ((at-once) (list (at-once-image lang) (tight-image lang)))
         ((uncollected)
          (list (uncollected-image lang "" (AT-ONCE lang))
-           (uncollected-image lang "-no-jit" (RUN-PACED lang (quoted (quote ()))))))
+           (uncollected-image lang "-no-jit" (RUN-PACED lang (constant (quote ()))))))
         ((warmed) (list (asked-units-image lang) (warmed-image lang)))
         (else (quote ()))))))
 (define (image-steps runs langs fronts) (-> ((seq sym) (seq sym) (seq Job)) (seq Job))
@@ -1027,7 +1025,7 @@
     (shipped-on host? (from-mix name (mixed-recipe name recipe (quote ())))) world))
 (define MIX-MARK ".from-mix")
 (define (shipped recipe) (shipped-on #f recipe))
-(define (shipped-on host? recipe) (-> (truth Term) data)
+(define (shipped-on host? recipe) (-> (truth Term) Term)
   (shipped-under (text-leaf (own-prelude-for (if host? (host-target) (elf-target)))) recipe))
 (define (shipped-under under recipe) (list (quote %qx-shipped) under recipe))
 (define (from-mix name recipe)
@@ -1333,7 +1331,7 @@
         (each (fn (r) (out (out-of r))) rs)
         0))
     (show-roots-main lang file)))
-(define (program-of name) (-> (str) data)
+(define (program-of name) (-> (str) Term)
   (case name
     ((specializer) (ex-raw (in-roots (FILES (quote specializer))) (quote (spec-lined))))
     ((mix)
@@ -1375,7 +1373,7 @@
     (else (parser-program name))))
 (define (fronts-read-by group) (-> (sym) (seq sym))
   (keep (fn (l) (%eq? (parser-group l) group)) (map bind-name FRONTS)))
-(define (parser-program group) (-> (sym) data)
+(define (parser-program group) (-> (sym) Term)
   (let ((ls (fronts-read-by group)))
     (if (%null? ls)
       #f
@@ -1432,7 +1430,7 @@
        ((CODE-BASE) (if (%eq os OS-MAC) (list (quote CODE-BASE) 87960930222080) b))
        ((START-AT) (if (%eq os OS-MAC) (list (quote START-AT) 17592186044416) b))
        (else b)))))
-(define (layout-forms) (-> () (seq data))
+(define (layout-forms) (-> () (seq Term))
   (let ((t (target-tuple))) (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
 (define (on-target t)
   (let ((at (tbl-new 0)))
@@ -1524,7 +1522,7 @@
 (define (checker-image) (apply-image "checker" (checker-tool) (quote data)))
 (define (kept-path file)
   (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (made-key (checker-image)))) ".kept"))))
-(define (typed-table-from file) (-> (str) data)
+(define (typed-table-from file) (-> (str) Term)
   (let ((r (typed-recipe file)))
     (kid
       (image-apply "checker" (checker-tool)
@@ -1538,7 +1536,7 @@
          (lang (if (program-of file) (quote qc) (source-kind file)))
          (img (checker-image))
          (request (typed-request file r lang #f (quote places)))
-         (asked (fn (t kept) (mixed-or-fail (asked-of img (request t (list kept))))))
+         (asked (fn (t kept) (asked-of img (request t (list kept)))))
          (before (kid (asked term (quote ())) 1))
          (bad
            (keep
@@ -1574,7 +1572,10 @@
          (inp
            (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
              (if (program-of file) (quote places) (quote typed))
-             (list (if (%null? was) (quote ()) (kid (one-in (cat (list "(quote " was ")"))) 1))))))
+             (list
+               (if (if (%null? was) #t (not (program-of file)))
+                 (quote ())
+                 (kid (one-in (cat (list "(quote " was ")"))) 1))))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
         (begin

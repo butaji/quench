@@ -64,4 +64,4 @@
   (fills cx)
   (begin (shared-emit! cx name -1 as) (memory cx (print-shared-kind name) (list (quote %stt)) (%mul 8 (S-RESULT)))))
 (define (unboxed cx w) (fills cx) (shared-call cx (quote kq.unbox) (list w)))
-(define (sig-shared code n) (-> (int int) data) (list (if (%lt code 0) (quote keep) (quote tail)) (i64s n) (quote ())))
+(define (sig-shared code n) (-> (int int) Term) (list (if (%lt code 0) (quote keep) (quote tail)) (i64s n) (quote ())))

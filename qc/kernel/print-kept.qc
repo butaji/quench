@@ -13,8 +13,8 @@
     (make (-> () Built))))
 (cells ROW-FORM ROW-READ ROW-CALLS ROW-TO ROW-WAS ROW-CODE ROW-BUILT ROW-MAKE)
 (data Was
-  (Was (g int) (info int) (places int) (passed (seq data)) (to (seq data)) (calls (seq data)) (relocs (seq data))
-    (runs (seq data)) (cuts (seq data)) (lets (seq data)) (ops (seq data))))
+  (Was (g int) (info int) (places int) (passed (seq Term)) (to (seq Term)) (calls (seq Term)) (relocs (seq Term))
+    (runs (seq Term)) (cuts (seq Term)) (lets (seq Term)) (ops (seq Term))))
 (define (direct-in f) (-> (Fn) (seq sym))
   (rev
     (fold-int
@@ -86,7 +86,7 @@
         (map (fn (x) (list (%load x 0) (%load x 1))) (%load code 3)) (%load code 4) (keyed-names k (%load c 1))
         (keyed-names k (%load c 2)))
       (%load code 1))))
-(define (row-saved! store r info more code) (-> (Store Row int (seq data) sym) int)
+(define (row-saved! store r info more code) (-> (Store Row int (seq Term) sym) int)
   (let* ((k (%load r ROW-FORM))
          (rd (%load r ROW-READ))
          (head
@@ -97,10 +97,10 @@
                  (keyed-names k (%load r ROW-TO)) (keyed-names k (%load (%load r ROW-CALLS) 1)))
                more))))
     (kept-write! store k head code)))
-(define (unit-code-kept store names cx fs state) (-> (Store (seq sym) PCx (seq data) int) (seq Compiled))
+(define (unit-code-kept store names cx fs state) (-> (Store (seq sym) PCx (seq Term) int) (seq Compiled))
   (let* ((rs (rows-met store names cx fs state)) (at (rows-named rs)) (reads (rows-reads at rs)) (calm (rows-calm rs)))
     (rows-code store rs state at reads calm)))
-(define (rows-met store names cx fs state) (-> (Store (seq sym) PCx (seq data) int) (seq Row))
+(define (rows-met store names cx fs state) (-> (Store (seq sym) PCx (seq Term) int) (seq Row))
   (let ((all (marked names)))
     (map
       (fn (f)
@@ -124,10 +124,10 @@
 (define (rows-code store rs state names reads calm)
   (-> (Store (seq Row) int (Tab (or int sym) int) Ints64 (Tab (or int sym) int)) (seq Compiled))
   (rows-code-acc store rs state names reads calm (quote ())))
-(define (code-kept-in dir) (-> (sym) (-> (PCx (seq data) (seq data)) (seq Compiled)))
+(define (code-kept-in dir) (-> (sym) (-> (PCx (seq Term) (seq Term)) (seq Compiled)))
   (let ((store (store-in dir)))
     (fn (cx fs syms) (unit-code-kept store (names-around fs syms) cx fs (num-at cx STATE)))))
-(define (names-around fs syms) (-> ((seq data) (seq data)) (seq sym))
+(define (names-around fs syms) (-> ((seq Term) (seq Term)) (seq sym))
   (keep (fn (x) (not (own-helper? x)))
     (app (map (fn (f) (name-in-term (kid f 1))) fs) (map (fn (s) (name-in-term (kid s 0))) syms))))
 (define (own-helper? x) (-> (sym) truth)
