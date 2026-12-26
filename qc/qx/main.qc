@@ -944,8 +944,7 @@
     (list
       (shown-after "begun-compiler" lang
         (list "maker-qc" "analysis-qc" (ahead-name "analysis" (parsed-as lang)) (types-step (parsed-as lang))))
-      (shown-after "typed-compiler" lang (after "begun-compiler"))
-      (shown-after "made-compiler" lang (after "typed-compiler"))
+      (shown-after "made-compiler" lang (after "begun-compiler"))
       (shown-after "compiler-image" lang (after "made-compiler")))))
 (define (runtime-steps lang) (-> (sym) (seq Job))
   (list
@@ -1171,9 +1170,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|typed-compiler|made-compiler|open-names|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked\
-         |jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|nat\
-         ive|roots|kinds FILE [ARGS...]"))))
+         iler|made-compiler|open-names|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|jones-detail|j\
+         ones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds\
+         \x20FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1269,7 +1268,6 @@
          (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
       ((begun-compiler) (say (list (begun-compiler lang))))
-      ((typed-compiler) (say (list (typed-compiler lang))))
       ((runtime-mixed) (say (list (runtime-mixed lang))))
       ((made-compiler) (say (list (made-compiler lang))))
       ((open-names) (say (list "open names: " (names-open (runtime-mixed lang)))))
