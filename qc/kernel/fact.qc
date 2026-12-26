@@ -61,9 +61,16 @@
     #t
     (if (%eq (%car a) (%car b))
       (if (%eq (cadr a) (cadr b))
-        (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (%eq? (sn-atoms a) (sn-atoms b)) #t) #f)
+        (if (%eq (caddr a) (caddr b)) (if (may-be? a SN-SYM) (same-ones? (sn-atoms a) (sn-atoms b)) #t) #f)
         #f)
       #f)))
+(define (same-ones? as bs)
+  (cond
+    ((%eq? as bs) #t)
+    ((%null? as) #f)
+    ((%null? bs) #f)
+    ((all? (fn (a) (mem? a bs)) as) (all? (fn (b) (mem? b as)) bs))
+    (else #f)))
 (define (sn-rung n)
   (cond
     ((%le n 65535) 65535)
