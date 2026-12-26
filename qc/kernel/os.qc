@@ -1751,9 +1751,11 @@
             (let ((a (seg-room-shut)) (m (seg-try-in s (gc-st S-TRY))) (d (seg-gone)))
               (if (%eq m 0)
                 (seg-again s)
-                (let ((w (%poke (gc-at S-RESULT) seg-hooked))
-                      (sp (%poke (gc-at S-SPARE) (%block-at 0 (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16)))))
-                  (%add (seg-of m (%shl TRY-SP 3)) 56)))))
+                (let ((sp (%and (%sub (seg-of m (%shl TRY-SP 3)) 256) -16))
+                      (frame (%add (seg-of m (%shl TRY-SP 3)) 56)))
+                  (if (%eq TARGET-ARCH ARCH-ARM64)
+                    (let ((w (%poke (gc-at S-RESULT) seg-hooked)) (to (%poke (gc-at S-SPARE) (%block-at 0 sp)))) frame)
+                    (%seg-start (gc-at S-SPARE) sp seg-hooked frame))))))
           (os-dies (quote "stack overflow")))))))
 ;; The innermost try with room for the handler above it. One too near the end of the stack is closed and the next one
 ;; takes the error, and so is one whose own start overflowed.
