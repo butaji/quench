@@ -15,20 +15,14 @@
 (define CAL-MS-PER-SEC 1000)
 (define CAL-SEC-PER-MIN 60)
 (define CAL-MIN-PER-HOUR 60)
-
 (define (cal-floor-div a b) (if (%lt a 0) (%div (%sub a (%sub b 1)) b) (%div a b)))
 (define (cal-floor-mod a b) (%sub a (%mul (cal-floor-div a b) b)))
-(define (cal-leap? y)
-  (if (%eq? (%rem y CAL-ERA-YEARS) 0) #t
-      (if (%eq? (%rem y 100) 0) #f (%eq? (%rem y 4) 0))))
+(define (cal-leap? y) (if (%eq? (%rem y CAL-ERA-YEARS) 0) #t (if (%eq? (%rem y 100) 0) #f (%eq? (%rem y 4) 0))))
 (define (cal-days-in-month y m)
   (%add CAL-SHORTEST-MONTH
-        (%add (%and (%shr CAL-MONTH-TABLE (%mul CAL-MONTH-BITS (%sub m 1))) CAL-MONTH-MASK)
-              (if (%eq? m CAL-FEBRUARY) (if (cal-leap? y) 1 0) 0))))
-
-(define (cal-valid-date? y m d)
-  (if (if (%le 1 m) (%le m 12) #f) (if (%le 1 d) (%le d (cal-days-in-month y m)) #f) #f))
-
+    (%add (%and (%shr CAL-MONTH-TABLE (%mul CAL-MONTH-BITS (%sub m 1))) CAL-MONTH-MASK)
+      (if (%eq? m CAL-FEBRUARY) (if (cal-leap? y) 1 0) 0))))
+(define (cal-valid-date? y m d) (if (if (%le 1 m) (%le m 12) #f) (if (%le 1 d) (%le d (cal-days-in-month y m)) #f) #f))
 (define (cal-days-from-civil y m d)
   (let* ((y1 (if (%le m 2) (%sub y 1) y))
          (era (cal-floor-div y1 CAL-ERA-YEARS))
@@ -37,7 +31,6 @@
          (doy (%add (%div (%add (%mul 153 mp) 2) 5) (%sub d 1)))
          (doe (%add (%add (%mul yoe CAL-YEAR-DAYS) (%div yoe 4)) (%sub doy (%div yoe 100)))))
     (%sub (%add (%mul era CAL-DAYS-PER-ERA) doe) CAL-EPOCH-SHIFT)))
-
 (define (cal-civil-from-days z)
   (let* ((z1 (%add z CAL-EPOCH-SHIFT))
          (era (cal-floor-div z1 CAL-DAYS-PER-ERA))
@@ -49,6 +42,5 @@
          (m (if (%lt mp 10) (%add mp 3) (%sub mp 9)))
          (y (%add yoe (%mul era CAL-ERA-YEARS))))
     (%cons (if (%le m CAL-FEBRUARY) (%add y 1) y) (%cons m (%cons d (quote ()))))))
-
 (define (cal-weekday z) (cal-floor-mod (%add z CAL-WEEKDAY-OF-EPOCH) CAL-WEEK-DAYS))
 (define (cal-day-of-ms t) (cal-floor-div t CAL-MS-PER-DAY))

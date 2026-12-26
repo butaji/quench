@@ -3,4 +3,6 @@
 (data Holder (Holder (tab Tab) (n int)))
 (define (get t k) (let ((b (%load t (%and (%hash k) 7)))) (if (%eq? (%kind b) (quote list)) (at k b) -1)))
 (define (at k al) (if (%null? al) -1 (if (%eq? (%car (%car al)) k) (%cdr (%car al)) (at k (%cdr al)))))
-(define (put! t k v) (let ((b (%load t (%and (%hash k) 7)))) (%store t (%and (%hash k) 7) (%cons (%cons k v) (if (%eq? (%kind b) (quote list)) b (quote ()))))))
+(define (put! t k v)
+  (let ((b (%load t (%and (%hash k) 7))))
+    (%store t (%and (%hash k) 7) (%cons (%cons k v) (if (%eq? (%kind b) (quote list)) b (quote ()))))))

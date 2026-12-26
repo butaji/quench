@@ -1,4 +1,6 @@
-(define X64 0) (define ARM 1) (define MAC 2)
+(define X64 0)
+(define ARM 1)
+(define MAC 2)
 (define MACHINE (if (%eq TARGET-OS OS-MAC) MAC (if (%eq TARGET-ARCH ARCH-ARM64) ARM X64)))
 (define ON-ARM (%eq MACHINE ARM))
 (define ON-MAC (%eq MACHINE MAC))
