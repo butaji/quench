@@ -145,5 +145,5 @@
     (cond
       ((not (pair? t)) t)
       ((%eq? (%car t) (quote quote)) t)
-      ((if (if-term? t) (equal? (cadr t) (list (quote %eq?) y 0)) #f) (tie-made x y (cadddr t)))
+      ((if (if-term? t) (equal? (cadr t) (op-two (quote %eq?) y 0)) #f) (tie-made x y (cadddr t)))
       (else (map-term (fn (z) z) (fn (u) (tie-made x y u)) t)))))

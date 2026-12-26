@@ -163,7 +163,7 @@
   (let ((x (fresh-like (%car w) (quote v) (quote v))) (y (fresh-like (%car w) (quote v) (quote v))))
     (bound-in x a
       (let-made (list (list y b))
-        (test-of (if (%eq? h (quote float-least)) (list (quote %lt) x y) (list (quote %lt) y x)) x y)))))
+        (test-of (if (%eq? h (quote float-least)) (op-two (quote %lt) x y) (op-two (quote %lt) y x)) x y)))))
 (define (ex-here w e) (-> (exwork rterm) rterm) (if (sym? e) (ex-named w e) (ex-arg w e)))
 (define (ex-arg w e) (-> (exwork rterm) rterm) (if (if (pair? e) (rd-call? (%car e)) #f) (ex-named w e) e))
 (define (ex-call w t) (-> (exwork rterm) rterm)
@@ -192,7 +192,7 @@
 (define (ex-told w t) (-> (exwork rterm) rterm)
   (cond
     ((ex-tells? w t) (ex-tell w (kid t 1) (kid t 3) (kid t 4)))
-    ((sym? t) (if (ex-ints? w t) (list (quote %i2f) t) t))
+    ((sym? t) (if (ex-ints? w t) (op-one (quote %i2f) t) t))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote let))
      (kept-let t
@@ -200,14 +200,14 @@
          (ex-told w (caddr t)))))
     ((%eq? (%car t) (quote fn)) (kept-let t (lambda-of (cadr t) (ex-told w (caddr t)))))
     ((if (ex-ends? (%car t)) (if (any? (fn (x) (ex-ints? w x)) (ex-leaves t)) (ex-whole? (cadr w) (cadddr w) t) #f) #f)
-     (list (quote %i2f) (ex-int w t)))
-    ((rd-call? (%car t)) (if (ex-ints? w (%car t)) (list (quote %i2f) (ex-call w t)) (ex-call w t)))
+     (op-one (quote %i2f) (ex-int w t)))
+    ((rd-call? (%car t)) (if (ex-ints? w (%car t)) (op-one (quote %i2f) (ex-call w t)) (ex-call w t)))
     ((if (any? (fn (x) (ex-ints? w x)) (ex-leaves t))
        (ex-all-whole? w (if (pair? (ex-halves t)) (ex-halves t) (rd-args t)))
        #f)
      (cond
        ((ex-compares? (%car t)) (call-of (ex-op (%car t)) (ex-ints w (rd-args t))))
-       ((if (ex-reckons? (%car t)) #t (pair? (ex-halves t))) (list (quote %i2f) (ex-int w t)))
+       ((if (ex-reckons? (%car t)) #t (pair? (ex-halves t))) (op-one (quote %i2f) (ex-int w t)))
        (else (ex-rest w t))))
     (else (ex-rest w t))))
 (define (ex-far? v) (-> (rterm) truth)

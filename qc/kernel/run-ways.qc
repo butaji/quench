@@ -121,8 +121,8 @@
          (here (fn (c) (way-gone r c f vs at n (if (pair? e) (Ob (%cdr e)) (Gone))))))
     (if (if (pair? ts) (pair? (%cdr ts)) #f)
       (branch r cx
-        (list (quote %eq) (list (quote %addr) n)
-          (list (quote %addr) (lift-now r cx (if (pair? e) (Ob (%cdr e)) (Gone)))))
+        (op-two (quote %eq) (op-one (quote %addr) n)
+          (op-one (quote %addr) (lift-now r cx (if (pair? e) (Ob (%cdr e)) (Gone)))))
         (Un n (list1 (%or RK-YES RK-NO)) (tell1 n (of-one (%car ts))) (tell1 n (%cons 0 (%cdr ts))) -1) here
         (fn (c) (ways-from r c f vs at n (%cdr ts))) #f)
       (here cx))))

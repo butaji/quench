@@ -24,7 +24,7 @@
   (let* ((body (kid made 1))
          (term
            (if (if (%eq (len (all-kids made)) 2) (head-is? body (quote let)) #f)
-             (list (quote let) border body)
+             (let-made border body)
              (fail "missing staged front-end body")))
          (result
            (image-apply "checker" (checker-tool)
@@ -88,7 +88,7 @@
       words)))
 (define (stage-bind w parsers)
   (if (pair? parsers)
-    (list (list w (list (quote fn) (kid (%car parsers) 2) (quote (%exit 1)))))
+    (list (list w (lambda-of (kid (%car parsers) 2) (quote (%exit 1)))))
     (let ((from (%symcat "staged-" w))) (list (list from (quote (fn () (%exit 1)))) (list w (list from))))))
 (define (pure-image lang) (-> (str) str)
   (let ((as (parsed-as (lang-of (cat (list "x." lang))))))

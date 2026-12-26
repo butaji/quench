@@ -234,7 +234,7 @@
   (cond ((tag? e (quote K)) (pair? (cadr e))) ((lam? e) (if (%null? (caddr e)) (table-term? (cadddr e)) #f)) (else #f)))
 (define (table-form fx x)
   (cond
-    ((tag? x (quote K)) (list (quote quote) (cadr x)))
+    ((tag? x (quote K)) (constant (cadr x)))
     ((tag? x (quote V)) (name-of fx (var-id x)))
     (else (list (name-of fx (call-head x))))))
 (define INT-OPS (tbl-set-of (quote (%lt %le %eq %add %sub %mul %div %rem))))

@@ -203,8 +203,7 @@
      (let ((p (field-source (kid d 1))) (first (%eq? (kid d 0) (quote %car))))
        (cond
          ((form? p (quote %cons)) (field-source (kid p (if first 1 2))))
-         ((form? p (quote quote))
-          (let ((v (kid p 1))) (if (pair? v) (list (quote quote) (if first (%car v) (%cdr v))) d)))
+         ((form? p (quote quote)) (let ((v (kid p 1))) (if (pair? v) (constant (if first (%car v) (%cdr v))) d)))
          (else d))))
     (else d)))
 (define (field-bound r x e op)
@@ -380,7 +379,7 @@
          (walked (if (arm? Without why) r (learned r q (quote yes))) (one (quote read) why d))))
       ((writes-slot? h)
        (let* ((at (kid d 2))
-              (q (question p (facts-of r) (list (quote %load) (kid d 1) at)))
+              (q (question p (facts-of r) (op-two (quote %load) (kid d 1) at)))
               (alias (and (int? at) (sym? (kid q 1)) (%eq? (word-source (facts-of r) (kid q 1)) (quote param)))))
          (walked (learned (ended-with r h (fn (k) (slot-hit? at k)) alias) q (quote written)) (quote ()))))
       ((quiet-call? h) (walked r (quote ())))
@@ -605,7 +604,7 @@
       ((%eq? (made-kind (op-row (text-or-empty (kid e 0)))) (quote none)) s)
       (else (learned s q (quote fixed))))))
 ;; A name that an arm gives a fixed value has its emptiness decided there.
-(define (empty-known r x e) (if (fixed-arm? e) (learned r (list (quote %null?) x) (quote fixed)) r))
+(define (empty-known r x e) (if (fixed-arm? e) (learned r (op-one (quote %null?) x) (quote fixed)) r))
 (define (fixed-arm? e) (if (form? e (quote if)) (if (fixed-end? (kid e 2)) #t (fixed-end? (kid e 3))) #f))
 (define (fixed-end? e) (if (form? e (quote quote)) #t (fixed-arm? e)))
 (define (own-name? p x) (-> (Program sym) truth) (pair? (tab-get (program-funs p) x)))
@@ -614,7 +613,7 @@
   (let* ((h (text-or-empty (kid e 0))) (k (maker h)))
     (cond
       ((not (%eq? k (quote "")))
-       (let ((to (goes x (if (%null? later) body (list (quote let) later body)) #t)))
+       (let ((to (goes x (if (%null? later) body (let-made later body)) #t)))
          (one k (if (%eq? to (quote "")) (Without (quote inside)) (Leaves to)) e)))
       ((not (%eq? (kid (op-row h) 4) (quote total))) (quote ()))
       ((any? (fn (b) (inside? x (kid b 1))) later) (quote ()))

@@ -348,5 +348,5 @@
   (if (pair? now)
     (if (if (pair? ks) (%null? (%cdr ks)) #t)
       (%car now)
-      (list (quote %cons) (%car now) (ls-packed (%cdr now) (%cdr ks))))
+      (op-two (quote %cons) (%car now) (ls-packed (%cdr now) (%cdr ks))))
     (quote ())))

@@ -216,7 +216,8 @@
          ((not (hd-entered? w as (ag-rhs b))) #f)
          (else
            (let ((r (ag-bound (ag-binding b))))
-             (hd-back? y outs (if asked (list (quote %cdr) r) r) (if asked (list (quote %car) r) 0) (kid b 2)))))))))
+             (hd-back? y outs (if asked (op-one (quote %cdr) r) r) (if asked (op-one (quote %car) r) 0)
+               (kid b 2)))))))))
 (define (hd-entered? w as b)
   (match w
     ((Hand f _ at ks _ _ _)
@@ -241,8 +242,8 @@
         ((not (ag-one-let? t)) #f)
         ((not (late-block? e)) #f)
         ((not (%eq (ag-slot-at e (name-or-none y) (quote %store)) (%car ks))) #f)
-        ((not (ag-equal? (kid e 3) (if one from (list (quote %car) from)))) #f)
-        (else (hd-back? y (%cdr ks) (if one from (list (quote %cdr) from)) last (kid t 2)))))))
+        ((not (ag-equal? (kid e 3) (if one from (op-one (quote %car) from)))) #f)
+        (else (hd-back? y (%cdr ks) (if one from (op-one (quote %cdr) from)) last (kid t 2)))))))
 (define (hd-touched t of? op acc)
   (cond
     ((not (pair? t)) acc)
