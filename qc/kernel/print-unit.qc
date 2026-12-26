@@ -51,13 +51,14 @@
     (begin (tiny-fns! cx u) (late-parts cx (forms-in cx (hoists-in cx (inline cx u 0)) rows)))))
 (define (print-init! cx t open) (-> (PCx Expr (Tab (or int sym) int)) int)
   (fills cx)
-  (print-known! cx t (known-ints t open (fn (x) (imported? cx x)) (%mul 4 (%len (%load cx GTAB))))))
-(define (print-known! cx t facts) (-> (PCx Expr Ints) int)
+  (let ((n (%mul 4 (%len (%load cx GTAB)))))
+    (print-known! cx t (tails-nested t open n) (known-ints t open (fn (x) (imported? cx x)) n))))
+(define (print-known! cx t joined facts) (-> (PCx Expr Expr Ints) int)
   (fills cx)
   (begin
     (facts! cx facts)
     (if (%eq (num-at cx OPEN) 0) (%store cx HOT (hot-fns t (%len (%load cx GTAB)))) 0)
-    (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) t) (quote ()))
+    (print-fn cx (name-at cx INIT-NAME) (Fun (quote ()) joined) (quote ()))
     (drain! cx)))
 ;; A term alone is a program; (world typed TERM) is a typed one, open to others; (world () TERM) is a unit alone; (world
 ;; IMPORTS TERM) is a program linked to a runtime; (world (proven IMPORT ...) TERM) is a unit whose tests were proven
@@ -73,7 +74,7 @@
   (if (head? term (quote world))
     (let ((w (kid term 1)) (body (kid term 2)))
       (cond
-        ((sym? w) (k (quote ()) 1 1 body))
+        ((sym? w) (k (quote ()) (if (%eq? w (quote closed)) 0 1) 1 body))
         ((head? w (quote proven)) (k (all-kids (kids-from w 1)) 0 2 body))
         ((%null? w) (k (quote ()) 0 0 body))
         (else (k (all-kids w) 0 1 body))))

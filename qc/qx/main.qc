@@ -562,7 +562,9 @@
   (let* ((run (main-run lang))
          (rows (all-kids (front-part lang (quote parts))))
          (given (keep (fn (r) (not (%eq? (kid r 0) (kid r 1)))) rows)))
-    (let-made (app (guest-stubs lang) (map (fn (r) (stub (kid r 1) (kid r 2))) rows))
+    (let-made
+      (%cons (stub (quote alone-fn) (quote (whole)))
+        (app (guest-stubs lang) (map (fn (r) (stub (kid r 1) (kid r 2))) rows)))
       (%cons (lambda-of (map (fn (r) (kid r 0)) given) run) (map (fn (r) (kid r 1)) given)))))
 (define (stub name params) (list name (lambda-of params (quote (%exit 1)))))
 (define (guest-host) (-> () sym)
@@ -604,7 +606,10 @@
       (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang)))))
     (quote ())))
 (define (main-term lang) (-> (sym) Term)
-  (let-made (list (list (quote FORMS) (constant (form-rows lang)))) (with-parsers lang (main-run lang))))
+  (let-made
+    (list (list (quote FORMS) (constant (form-rows lang)))
+      (list (quote alone-fn) (ex (in-roots (FILES (quote alone))) (quote ()))))
+    (with-parsers lang (main-run lang))))
 (define (form-rows g)
   (concat-map (fn (r) (if (%eq? (kid r 0) g) (kids-from r 1) (quote ())))
     (all-kids (one-in (read-text (in-root "qc/forms.qc"))))))
@@ -1102,10 +1107,6 @@
 (define (printer-image) (-> () str)
   (mixed-image "printer" (lowerer-program (text-leaf (%symcat (by!) "by.qc")) (FIRST-ROOM)) (quote ())))
 (define (run-whole-image) (-> () str) (mixed-image "run" (applying (program-of "run") (quote data)) (quote ())))
-(define (alone-text) (-> () str)
-  (let ((term (ex (in-roots (FILES (quote alone))) (quote ()))))
-    (memo (EXPANDED) (cat (list "alone." (itos (recipe-key term)) ".qc"))
-      (fn (tmp path) (keep-text! tmp (cat (spliced (%sys-show (realize term)) 0 (quote ()))))))))
 (define (whole-text lang) (-> (sym) str)
   (let ((under (own-prelude)) (runtime (runtime-mixed lang)))
     (memo (EXPANDED) (cat (list (%sys-text lang) "-layers." (itos (hashes (list under runtime) 7)) ".qc"))
@@ -1122,7 +1123,7 @@
         (quote ()))
       (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
         (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-run" (run-whole-image))
-        (list "aot-whole-lua" (whole-text (quote lua))) (list "aot-alone" (alone-text))))
+        (list "aot-whole-lua" (whole-text (quote lua)))))
     (concat
       (map
         (fn (l)
@@ -1305,8 +1306,6 @@
       ((rounds-unit) (show-data (kid (unit-told (one-in (read-text file))) 0)))
       ((value) (show-value lang pre file args))
       ((image) (say (list (main-image (%sys-text lang)))))
-      ((main-from)
-       (say (list (image-in (cat (list (%sys-text lang) "-mixed")) (form-of (text-in words 0)) (quote typed)))))
       ((main-mixed)
        (show-data
          (image-apply "main-mixer" (program-of "agree")
