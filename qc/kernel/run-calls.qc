@@ -106,16 +106,17 @@
 (data Site (Site (top bool) (whole bool) (cold bool) (key sym)))
 (define (loop-key l vs) (-> (Lam (seq RVal)) sym)
   (if (%lt 8 (%load l 3))
-    (%symbytes
-      (%cons (%load l 4)
-        (%cons "|"
-          (map
-            (fn (v)
-              (match v
-                ((Ob o) (%symcat "s" (%load o 0)))
-                ((Fun f _ _ _ _) (%symcat "f" (%load f 4)))
-                (else (if (whole-now? v) "s" "d"))))
-            vs))))
+    (let ((whole (all? whole-now? vs)))
+      (%symbytes
+        (%cons (%load l 4)
+          (%cons "|"
+            (map
+              (fn (v)
+                (match v
+                  ((Ob o) (if whole (%symcat "s" (%load o 0)) "s"))
+                  ((Fun f _ _ _ _) (%symcat "f" (%load f 4)))
+                  (else (if (whole-now? v) "s" "d"))))
+              vs)))))
     (%load l 4)))
 (define (args-key r vs) (-> (Run (seq RVal)) sym)
   (changes r)
