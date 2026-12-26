@@ -133,7 +133,7 @@
     (let ((e (tab-get m k))) (if (pair? e) (%cdr e) (keep-type MEMO k (make))))))
 (define (new-part! st l y t head) (-> (State Type Type Test truth) Type)
   (memo! st (%add (%mul 2 (id-of l)) (if head 1 0)) (test-id t)
-    (fn () (match l ((Cell _ a b) (still-static! st l (if head (cell! st y b) (cell! st a y)))) (else l)))))
+    (fn () (match l ((Cell _ a b) (if head (derived-cell! st l y b) (derived-cell! st l a y))) (else l)))))
 (define (var-passed! st x t) (-> (State Type Test) Type)
   (match x
     ((Var i n g _ done)

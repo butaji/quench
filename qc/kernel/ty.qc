@@ -109,6 +109,9 @@
 (define (add-reader! w t) (-> (Type Type) int) (shift k (ReaderOf (id-of w) t k)))
 (define (raised! st) (-> (State) Type) (raises! st (fn () (free-var! st (quote raised) (%load st S-GROUP) (quote ())))))
 (define (cell! st a b) (-> (State Type Type) Type) (Cell (fresh) a b))
+;; Dynamic pairs share an immutable type within one group. Declaration
+;; and literal identities stay separate from constructed values.
+(define (constructed! st a b) (-> (State Type Type) Type) (once! st CONS-TYPES (pair-key a b) (fn (i) (Cell i a b))))
 (define (union! st name parts) (-> (State sym (seq Type)) Type)
   (Union (fresh) name (Parts (once-each (concat-map unnested parts)))))
 (define (unnested t) (-> (Type) (seq Type))
