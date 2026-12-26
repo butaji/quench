@@ -633,6 +633,7 @@
 (define (rx-ctor-of r) (-> (Realm) JSObject)
   (let ((gs (leg-guards (rx-cell r))))
     (if (%null? gs) (throw-type (quote incompatible-receiver)) (%load (%car gs) SEEN-OBJ))))
-(define (rx-cell r) (let ((c (%load r (R-RXLEG)))) (if (%null? c) (throw-type (quote incompatible-receiver)) c)))
+(define (rx-cell r) (-> (Realm) LegCell)
+  (begin (quote apart) (let ((c (%load r (R-RXLEG)))) (if (%null? c) (throw-type (quote incompatible-receiver)) c))))
 (define (rx-proto r) (%load r (R-RXP)))
 (define (rx-iter-proto r) (%load r (R-RXITERP)))
