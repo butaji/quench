@@ -123,3 +123,5 @@
         ((not (= (job-limit 20) 20)) "short deadline changed")
         ((and (= (status-of r) -1) (not (< (ms-of r) 20))) #t)
         (else "sleep escaped the requested wall deadline")))))
+(define (spawn-start js) (-> ((seq (seq (or sym int)))) (pair (pair int int) (seq Going)))
+  (let* ((limit (HANG-MS)) (secs (/ (+ limit 999) 1000))) (start-jobs (map (fn (j) (inner-job j secs)) js) limit)))
