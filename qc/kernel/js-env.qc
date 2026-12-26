@@ -26,6 +26,7 @@
   ((Live = live) (names (NameMap VarRef))) ((WithObj = with) (what sym)) ((Marked = flag) (what sym))
   ((Mode = mode) (strict Truth) (callers Truth)) ((InModule = module) (path sym)) ((InText = text) (path sym))
   ((OfRealm = realm) (mark sym)) ((Learned = learned) (scopes (seq Scope))) ((Floats = floats) (names (seq sym)))
+  ((LaidOut = laid) (rows (seq Laid)) (uses (NameMap (seq sym))) (shapes (-> () Shapes)))
   ((Heated = heated) (heat (or Heat nil)) (types Types)))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 (cells F-UP F-TOP F-SLOTS)
