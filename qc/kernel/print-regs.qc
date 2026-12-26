@@ -557,12 +557,12 @@
              (taken (if (%eq loop 1) (loop-takes g k (last-way-back (%load b B-PREDS) k)) 0)))
         (begin
           (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g b)
-          (if (%eq loop 1) (loop-reads! g b k) 0)
+          (if (%lt 0 loop) (loop-reads! g b k) 0)
           (each (fn (h) (keep-held! g h ways warm loop)) exit)
           (if (%eq taken 0) 0 (loop-clears! g 0 taken))
           (if (%eq loop 1)
             (let ((span (loop-span g k (last-way-back (%load b B-PREDS) k))))
-              (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) span))
+              (loop-frees! g (%add (min-int LOOP-ROOM span) (len (%load b B-PARAMS))) (min-int LOOP-NEAR span)))
             0)
           (if (%eq loop 1)
             (let ((ps (%load b B-PARAMS)))
@@ -637,7 +637,9 @@
           soon)))))
 ;; What a loop never reads leaves its register before the loop when registers are few: it stays in memory for all
 ;; rounds, and not for a part of each.
-(define LOOP-ROOM 7)
+(define LOOP-ROOM 8)
+;; So does what is read first behind as many instructions as fill the registers: it would lose its place in every round.
+(define LOOP-NEAR 40)
 (define (loop-takes g k e) (-> (Gx int int) int)
   (if (%lt e k)
     0

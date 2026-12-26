@@ -100,7 +100,12 @@
 (define (slot-load cx b i proven)
   (fills cx)
   (match (block-slot cx b i proven)
-    ((SlotAt a off _) (let ((v (cell-load cx (num-at cx READS-KIND) a off))) (begin (fact! cx FETCHED v 1) v)))))
+    ((SlotAt a off n)
+     (let ((v
+             (cell-read cx (num-at cx READS-KIND) (if (if proven (int? n) #f) (cells-of cx (quote field)) (quote cells))
+               a off)))
+       (begin (fact! cx FETCHED v 1) v)))))
+(define (cells-of cx of) (-> (PCx sym) sym) (if (%eq (num-at cx KINDED) 1) of (quote cells)))
 (define (slot-store cx b i w proven)
   (fills cx)
   (let* ((apart (if (raw? cx w) (not (no-pointer? cx w)) #f))
@@ -113,8 +118,12 @@
            (if (%null? known) 0 (unfill! cx o (%car known)))
            (if apart
              (int-store cx o a off n w)
-             (begin (emit! cx (list (quote store) (CELLS) v a off)) (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
+             (begin
+               (emit! cx (list (quote store) (written-cells cx n) v a off))
+               (if (no-pointer? cx w) 0 (barrier! cx o n v #f))))
            v))))))
+(define (written-cells cx n) (-> (PCx (or sym int)) data)
+  (place-of (if (int? n) (quote cells) (cells-of cx (quote item)))))
 ;; A number that may need a box: only the way that makes one asks whether the block has to be noted for the collector.
 ;; Both ways write the same whole cell, and say so.
 (define (int-store cx o a off n i) (-> (PCx (or sym int) (or sym int) int (or sym int) (or sym int)) int)
@@ -124,10 +133,10 @@
       (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fits) (list wide)))
       (start! cx wide (quote ()) 1)
       (let ((v (shared-call cx (quote kq.box) (list i))))
-        (begin (emit! cx (list (quote store) (CELLS) v a off)) (barrier! cx o n v #t)))
+        (begin (emit! cx (list (quote store) (written-cells cx n) v a off)) (barrier! cx o n v #t)))
       (emit! cx (list (quote jump) (list put)))
       (start! cx fits (quote ()) 0)
-      (emit! cx (list (quote store) (CELLS) (box cx (TAG-INT) i) a off))
+      (emit! cx (list (quote store) (written-cells cx n) (box cx (TAG-INT) i) a off))
       (emit! cx (list (quote jump) (list put)))
       (start! cx put (quote ()) 0)
       0)))

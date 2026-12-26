@@ -925,7 +925,7 @@
 (define (sn-guessed? s) (pair? (names-get (sn-facts s) SN-GUESSED)))
 (define (spans-exact st s)
   (if (sn-guessed? s)
-    (sn-exact st s (sn-live s))
+    (sn-exact st s (rev (sn-live s)))
     (sn-state (sn-facts s) (sn-facts s) (sn-defs s) (quote ()) SN-MAIN (quote ()) SN-DONE (quote ()) (quote ()))))
 (define (spans-narrowed st s) (rounds-told st (spans-exact st s) (sn-live s) (sn-guessed? s)))
 (define (sn-settled st s)

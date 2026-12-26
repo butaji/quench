@@ -117,6 +117,7 @@
 (define KILLS-BYTES 1)
 (define KILLS-STATE 4)
 (define KILLS-HEADS 8)
+(define KILLS-ITEMS 32)
 (define KILLS-FIXED 16)
 (define (fixed-store-off v) (-> (Ins) int)
   (if (if (op-is? v (quote store)) (if (%eq (%load v I-WAY) CELL-PLACE) (none? (i-b v)) #f) #f)
@@ -132,7 +133,11 @@
     (else -1)))
 (define (kill-of v) (-> (Ins) int)
   (if (op-is? v (quote store))
-    (cond ((%eq (%load v I-WAY) BYTE-PLACE) KILLS-BYTES) ((%le 0 (fixed-store-off v)) KILLS-FIXED) (else KILLS-ALL))
+    (cond
+      ((%eq (%load v I-WAY) BYTE-PLACE) KILLS-BYTES)
+      ((%eq (%load v I-WAY) 17) KILLS-ITEMS)
+      ((%le 0 (fixed-store-off v)) KILLS-FIXED)
+      (else KILLS-ALL))
     (if (call-form? v) (call-kills (%load v I-NAME)) 0)))
 (define (call-kills name) (-> (sym) int)
   (case name
@@ -153,6 +158,10 @@
   (cond
     ((if (none? (%load h 0)) (none? (%load h 1)) #f) (%eq (%and kills KILLS-STATE) 0))
     ((%eq (%and kills KILLS-FIXED) KILLS-FIXED) (kept-fixed? h kills ws))
+    ((if (%eq (%and kills KILLS-ITEMS) 0)
+       #f
+       (if (%eq (%and (%load h 7) FIELD-PLACE) 0) (not (%eq (%load h 7) BYTE-PLACE)) #f))
+     #f)
     ((%eq (%and kills KILLS-HEADS) 0) (if (%eq (%and kills KILLS-BYTES) 0) #t (not (%eq (%load h 7) BYTE-PLACE))))
     (else (if (%eq (%and (%load h 7) 3) CELL-PLACE) (%le 8 (%load h 3)) #f))))
 (define (kept-fixed? h kills ws) (-> (PrintKnown int (seq (pair int int))) truth)
@@ -273,7 +282,7 @@
 (define (load-leads! vs v) (-> (Vs Ins) int)
   (changes vs v)
   (if
-    (if (%eq (%load v I-WAY) CELL-PLACE)
+    (if (cell-place? v)
       (if (could-lead? vs v)
         (if (%load v I-FIXED) (disjoint-writes? (i-imm v) (%add (i-imm v) (%load v I-SIZE)) (%load vs VS-WRITES)) #f)
         #f)
@@ -310,6 +319,9 @@
       (if (if (%lt back 0) #f (%eq (%and kills (%or KILLS-ALL (%or KILLS-STATE KILLS-HEADS))) 0))
         (lead-of ways k)
         (quote ())))))
+(define (known-first! vs ways k back) (-> (Vs (seq (pair Blk PrintEdge)) int int) int)
+  (changes vs)
+  (begin (%store vs VS-LEAD (turn-lead vs ways k back)) (if (%lt back 0) (partly-known! vs ways k) 0)))
 (define (run-block! vs b k) (-> (Vs Blk int) int)
   (changes vs b)
   (if (not (%load b B-SEEN))
@@ -319,7 +331,7 @@
            (body (%load b B-BODY)))
       (begin
         (if (if (%lt back 0) (%lt 0 k) #f) (same-given! (%load b B-PARAMS) 0 ways) 0)
-        (%store vs VS-LEAD (turn-lead vs ways k back))
+        (known-first! vs ways k back)
         (let ((split
                 (if (if (%lt back 0) (one? ways) #f)
                   (learned-way! vs (%car (first-of ways)) (%cdr (first-of ways)))
@@ -468,16 +480,16 @@
   (each (fn (e) (begin (%store e E-ARGS (map (fn (x) (now-is vs x)) (edge-args e))) 0)) (%load b B-SUCC)))
 (define (same-place? h a b s) (-> (PrintKnown Ins Ins int) truth)
   (if (%eq? (%load h 0) a) (if (%eq? (%load h 1) b) (%eq (%load h 2) s) #f) #f))
-(define (held-value vs hs a b v) (-> (Vs (seq PrintKnown) Ins Ins Ins) Ins)
+(define (held-entry vs hs a b v) (-> (Vs (seq PrintKnown) Ins Ins Ins) (seq PrintKnown))
   (if (pair? hs)
     (let ((h (%car hs)))
       (if
         (if (same-place? h a b (i-cc v))
           (if (%eq (%load h 3) (i-imm v)) (if (%eq (%load h 4) (%load v I-SIZE)) (over? vs (%load h 6)) #f) #f)
           #f)
-        (%load h 5)
-        (held-value vs (%cdr hs) a b v)))
-    (no-in vs)))
+        (list1 h)
+        (held-entry vs (%cdr hs) a b v)))
+    (quote ())))
 (define (hold! vs a b v value) (-> (Vs Ins Ins Ins Ins) int)
   (changes vs)
   (begin
@@ -494,8 +506,12 @@
   (changes vs v)
   (begin
     (own-address! vs v)
-    (let* ((a (i-num (i-a v))) (b (i-num (i-b v))) (x (held-value vs (%load vs VS-HELD) a b v)))
-      (if (none? x) (begin (hold! vs a b v v) (stays! vs v) (load-leads! vs v)) (rep! v x)))))
+    (let* ((a (i-num (i-a v))) (b (i-num (i-b v))) (e (held-entry vs (%load vs VS-HELD) a b v)))
+      (cond
+        ((if (%null? e) #t (if (partly? (%car e)) (not (joins? vs (%car e) v)) #f))
+         (begin (hold! vs a b v v) (stays! vs v) (load-leads! vs v)))
+        ((partly? (%car e)) (let ((p (joined-value! vs (%car e) v))) (begin (hold! vs a b v p) (rep! v p))))
+        (else (rep! v (%load (%car e) 5)))))))
 (define (store-step! vs v) (-> (Vs Ins) int)
   (changes vs v)
   (begin
@@ -511,7 +527,10 @@
             (fn (h)
               (cond
                 ((%eq 3 (%and 3 (%or (%load h 7) (%load v I-WAY)))) #t)
-                ((if (same-place? h a b (i-cc v)) #t (if (%load v I-FIXED) (%le OWN-PLACE (%load h 7)) #f))
+                ((if (%eq (%and (%load v I-WAY) ITEM-PLACE) 0) #f (not (%eq (%and (%load h 7) FIELD-PLACE) 0))) #t)
+                ((if (same-place? h a b (i-cc v))
+                   #t
+                   (if (%load v I-FIXED) (not (%eq (%and (%load h 7) OWN-PLACE) 0)) #f))
                  (if (%le (%add (%load h 3) (%load h 4)) at) #t (%le (%add at size) (%load h 3))))
                 (else (if (if (none? (%load h 0)) (none? (%load h 1)) #f) (not state) state))))
             (%load vs VS-HELD)))
@@ -574,13 +593,13 @@
   (if (none? a)
     #f
     (if (%eq? a was) #t (if (if (op-is? was (quote iadd)) (konst? (i-b was)) #f) (%eq? a (i-a was)) #f))))
+(define (cell-place? v) (-> (Ins) truth) (%eq (%and (%load v I-WAY) 3) CELL-PLACE))
 (define (own-address! vs v) (-> (Vs Ins) int)
   (changes v)
   (let ((a (i-a v)))
     (begin
       (address! vs v)
-      (%store v I-FIXED
-        (if (if (if (%eq (%load v I-WAY) CELL-PLACE) (none? (i-b v)) #f) (own-start? a (i-a v)) #f) #t #f))
+      (%store v I-FIXED (if (if (if (cell-place? v) (none? (i-b v)) #f) (own-start? a (i-a v)) #f) #t #f))
       0)))
 (define (address! vs v) (-> (Vs Ins) int)
   (changes v)
