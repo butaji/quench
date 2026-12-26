@@ -75,7 +75,6 @@
   (match row
     ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
-(define (HANG-MS) (-> () int) 60000)
 (define (hosts-have? tools) (-> ((seq sym)) bool) (all? host-has? tools))
 (define (SH-SHA bits) (-> (int) sym)
   (cat
@@ -119,4 +118,8 @@
 (define (job-deadline-law) (-> () Law)
   (let ((r (first-ran (run-within (list (list "sleep" "0.25")) 20))))
     (Law (quote check-wall-deadline)
-      (if (and (= (status-of r) -1) (not (< (ms-of r) 20))) #t "sleep escaped the requested wall deadline"))))
+      (cond
+        ((not (= (job-limit 3600000) 60000)) "job ceiling is not one minute")
+        ((not (= (job-limit 20) 20)) "short deadline changed")
+        ((and (= (status-of r) -1) (not (< (ms-of r) 20))) #t)
+        (else "sleep escaped the requested wall deadline")))))

@@ -83,11 +83,11 @@
   (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS)))
     (app
       (quote ("specializer" "mix" "agree" "printer" "rooted" "checker" "slow" "surface" "driver" "aot" "check" "prof"))
-      (app (parser-names) (quote ("js-joiner" "prelude" "start" "ready" "cut" "alone" "first" "jones" "c" "proven"))))))
+      (app (parser-names) (quote ("js-joiner" "prelude" "start" "ready" "cut" "first" "jones" "c" "proven"))))))
 (define (read-whole fs) (-> ((seq str)) int)
   (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
 (define (must-read-whole fs) (-> ((seq str)) int)
-  (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) 60000)))
+  (let ((r (ran-one (app (list "env" "QX_INNER=1" (EXE) "show" "read") fs) (HANG-MS))))
     (if (= (status-of r) 0)
       0
       (fail

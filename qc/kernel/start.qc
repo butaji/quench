@@ -161,4 +161,3 @@
     (begin (gc-set-at S-CURSOR at) (gc-set-at S-LIMIT (%add at START-ROOM)) 0)))
 (define (pipes-quiet!) (-> () int) (os-sig-ignore 13))
 (define (alone-args args) (-> ((seq sym)) (seq sym)) (if (%null? args) args (%cons (%car args) (%cons "" (%cdr args)))))
-(define (place-of base i) (-> (int int) int) (%and (%word (%add base (%shl i 3))) 281474976710655))

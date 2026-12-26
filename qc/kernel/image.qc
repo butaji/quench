@@ -185,7 +185,7 @@
                 (kid (kid whole 1) 1)
                 (lower-by (if (%eq? dir "") code-made (code-kept-in dir))
                   (if (%null? imports) whole (list (quote world) imports whole)) (if alone own state) at code ranks))))
-       (if (head? low (quote qs-error)) (fail (kid low 1)) (image-laid s low (PlaceOf code table at print key)))))))
+       (if (head? low (quote print-error)) (fail (kid low 1)) (image-laid s low (PlaceOf code table at print key)))))))
 (define (image-laid s low laid) (-> (Still data PlaceOf) Image)
   (fills s)
   (match laid

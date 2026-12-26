@@ -196,8 +196,7 @@
                ranks)))
       (app first (keep (fn (m) (not (pair? (tab-get used (compiled-name m))))) ms)))
     ms))
-;; The unit's main runs once, before all else: it lies behind all else, and a program that is kept with what main made
-;; leaves it out.
+;; The unit's main runs once, before all else: it lies behind all else.
 (define (main-last ms) (-> ((seq Compiled)) (seq Compiled)) (app (keep (fn (m) (not (main? m))) ms) (keep main? ms)))
 (define (main? m) (-> (Compiled) truth) (%eq? (compiled-name m) (quote main)))
 (define (aligned n) (-> (int) int) (if (arm64?) (%and (%add n 7) -8) (%and (%add n 3) -4)))

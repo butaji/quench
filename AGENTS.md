@@ -6,7 +6,8 @@ GOAL: Build Quench from fractal, typed blocks that can be fully trusted. Facts t
 - QC (QuenchCode): statically typed, pure, functional Lisp dialect. The language everything is defined in.
 - QX = P3: optimizes SYSTEM programs. Runs the Futamura blocks (meta-optimizers, meta-specializers), produces fusions, supersets, kernels, stencils. Builds the Quench binary and controls everything in it.
 - Quench = P1-P2: optimizes USER programs at runtime.
-- QS: memory management. Responsible for its full cycle and efficiency.
+- Printer: turns a finished program into machine code. It decides nothing: every fact it uses comes with the program.
+- Memory management: written in QC, responsible for its full cycle and efficiency.
 - P1 = mix(interpreter, program). P2 = mix(mix, interpreter). P3 = mix(mix, mix).
 
 ## Laws (every stage, every change)
@@ -41,7 +42,7 @@ Done when: build, check and analysis are instant, and QX names the cause of any 
 - Generated compilers are the cheapest and most efficient possible, proven.
 - Pure mix, for parallel compilation.
 - Rust lives only in QX, metacircular API included, and shrinks to the seed. Rust interop limits us: move as much as possible to QC without losing efficiency.
-- Remove all glue and mismatches between QC, QS and the machine (execution models, APIs).
+- Remove all glue and mismatches between QC, the printer, memory management and the machine (execution models, APIs).
 - Analyze QC's implementation and usage, then optimize, reduce, simplify and unify both.
 - Enforce Law 2 by design.
 
@@ -91,10 +92,10 @@ Done when: the types enforce optimality, and every build reports its static and 
 
 ## Stage 7. Seed-only Rust, proven memory
 - Rust is only the seed of QC: it lets QC compile QX/QC. Nothing else.
-- QS owns the full cycle of memory management and its efficiency.
-- QS x GC is valid by definition, proven.
+- QC owns the full cycle of memory management and its efficiency.
+- Printer x GC is valid by definition, proven.
 
-Done when: no Rust exists outside the seed, and the QS x GC proof passes.
+Done when: no Rust exists outside the seed, and the printer x GC proof passes.
 
 ## Checks and pushes
 

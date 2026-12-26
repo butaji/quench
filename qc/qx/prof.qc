@@ -246,7 +246,7 @@
            (ran-one
              (app (list "objdump" "-D" (%symcat "--start-address=0x" (hexs from)))
                (app (if (= to 0) (quote ()) (list (%symcat "--stop-address=0x" (hexs to)))) (list tmp)))
-             60000)))
+             (HANG-MS))))
     (begin (remove-file tmp) (out-of r))))
 (define (disassembled place from to) (-> ((seq (or int sym)) int int) sym)
   (if ON-MAC
@@ -257,7 +257,7 @@
           (list "objdump" "-D" "-b" "binary" "-m" (if ON-ARM64 "aarch64" "i386:x86-64")
             (%symcat "--adjust-vma=0x" (hexs (vma-of place))) (%symcat "--start-address=0x" (hexs from)))
           (app (if (= to 0) (quote ()) (list (%symcat "--stop-address=0x" (hexs to)))) (list (text-in place 2))))
-        60000))))
+        (HANG-MS)))))
 (define (hot-list m hot)
   (let* ((a (%car (%cdr m))) (n (%car m)))
     (list (vec-of (app (map (fn (i) (name-at (%load a i) m "?")) (range 0 n)) (list "other code"))) n

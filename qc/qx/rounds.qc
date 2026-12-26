@@ -150,7 +150,7 @@
 (define (profiled! cg argv) (-> (str (seq sym)) int)
   (if (if (host-has? "valgrind") (host-has? "callgrind_control") #f)
     (begin
-      (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) 60000)
+      (ran-one (app (list "sh" "-c" (SETTLED) cg) argv) (HANG-MS))
       (if (< 0 (counted cg))
         0
         (let* ((_ (unplace (list cg))) (r (first-ran (callgrind-from 60 from-start (list cg) (list argv) (quote ())))))

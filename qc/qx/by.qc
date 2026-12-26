@@ -51,9 +51,9 @@
           (made (%symcat host "by.img") (at "next.img") lowerer (quote ()) (old-text host))
           (if host?
             (begin
-              (starter-made-on! t host host now start (old-text host))
+              (made (at "next.img") (at "start.img") start (quote start) tree-text)
               (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text)
-              (starter-made-on! t now now now start tree-text))
+              (executable! (at "by.quench") (elf-of-on t (read-text (at "start.img")))))
             (begin
               (made (at "next.img") (at "by.img") lowerer (quote ()) tree-text)
               (starter-made-on! t host host now start tree-text)))
@@ -168,7 +168,7 @@
   (app (list "(let (" (layout-src-for host-pre?) (src "heap") (src "os") ")\n(let (" (src "shape") ")\n")
     (app whole (list "\n)\n)"))))
 (define (ran-well! argv) (-> ((seq str)) int)
-  (let ((r (ran-one (placed-run argv) 60000)))
+  (let ((r (ran-one (placed-run argv) (HANG-MS))))
     (if (= (status-of r) 0)
       0
       (fail (cat (list (base-of (text-in argv 0)) " " (base-of (text-in argv 1)) ": " (out-of r) (err-of r)))))))
@@ -195,7 +195,7 @@
          (placed
            (fn (from name)
              (let ((tmp (cat (list dir name "." (process-number)))))
-               (begin (ran-one (list "cp" from tmp) 60000) (rename-file tmp (%symcat dir name)))))))
+               (begin (ran-one (list "cp" from tmp) (HANG-MS)) (rename-file tmp (%symcat dir name)))))))
     (begin
       (placed (EXPANDER) "expand.img")
       (placed img "driver.img")
@@ -204,5 +204,5 @@
       (ran-one
         (list "sh" "-c" "rm -rf \"$1.old\"; [ -L \"$1\" ] || mv \"$1\" \"$1.old\" 2>/dev/null; ln -sfn \"$0\" \"$1\""
           (base-of (%slice dir 0 (- (%byte-len dir) 1))) last)
-        60000)
+        (HANG-MS))
       (exec! (app (list (%symcat dir "by.quench") (%symcat dir "driver.img") (EXE) (HOME-DIR)) (WORDS))))))

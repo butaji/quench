@@ -15,7 +15,8 @@
         (list "I=$(" (qx) " show image x.lua) && " (sh-sed-file "1s/$/ /" "qc/kernel/lua-chunk.qc") " && N=$(" (qx)
           " show image x.lua) && { [ $I = $N ] || { echo a space made a new image: the checker and mix ran again; \
            false; }; }")))
-    (CacheEdit (quote qs) (quote qc/kernel/qs.qc) "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/qs.qc")
+    (CacheEdit (quote qs) (quote qc/kernel/print.qc)
+      "printf '\\n(define (qx-cache-probe x) x)\\n' >> qc/kernel/print.qc")
     (CacheEdit (quote expander) (quote qc/kernel/surface.qc)
       (sh-sed-file "1s/^(let ((/(let ((qx-cache-probe 0) (/" "qc/kernel/surface.qc"))))
 (define (cache-job e) (-> (CacheEdit) (seq (or sym int)))

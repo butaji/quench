@@ -194,7 +194,6 @@
         (let ((r (%syscall SYS-CLOCK (os-text b) 0 0 0 0))) (%add (%mul (%get64 b 0) 1000) (%div (%get32 b 8) 1000)))
         (let ((r (%syscall SYS-CLOCK 0 (os-text b) 0 0 0)))
           (%add (%mul (%get64 b 0) 1000) (%div (%get64 b 8) 1000000)))))))
-(os.sys-lib (fn (f name) f))
 (os-c-len (fn (p n) (if (%eq (%read 1 (%add p n)) 0) n (os-c-len p (%add n 1)))))
 (os-c-text (fn (p) (let ((n (os-c-len p 0)) (b (os.bytes-new n)) (w (os-words p (os-text b) (%add p n)))) b)))
 (os-c-text-z
