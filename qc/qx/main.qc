@@ -596,7 +596,7 @@
     (ex-raw (in-roots (FILES (quote agree)))
       (list (list (quote fn) (quote (x)) (list root (quote (%car x)) (quote (call-givens (%car (%cdr x))))))))
     (quote data)))
-(define (mix-run root data) (mixed-or-fail (run-image (mix-image root) data)))
+(define (mix-run root data) (run-image (mix-image root) data))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-file lang) (cat (list "qc/qx/" lang "-main.qc")))
 (define (main-run lang)
@@ -632,8 +632,7 @@
       (fn (tmp path)
         (keep-text! tmp
           (%sys-show
-            (mixed-or-fail
-              (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names)))))))))
+            (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names))))))))
 (define (lowered-image lang) (raw-image lang #t (quote typed)))
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
 (define (runtime-mixed lang) (-> (sym) str)
@@ -1538,7 +1537,7 @@
          (lang (if (program-of file) (quote qc) (source-kind file)))
          (img (checker-image))
          (request (typed-request file r lang #f (quote places)))
-         (asked (fn (t kept) (mixed-or-fail (asked-of img (request t (list kept))))))
+         (asked (fn (t kept) (asked-of img (request t (list kept)))))
          (before (kid (asked term (quote ())) 1))
          (bad
            (keep
