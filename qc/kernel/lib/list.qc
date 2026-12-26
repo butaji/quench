@@ -211,3 +211,5 @@
   (if (%null? ks) -1 (if (%eq? (%car ks) k) at (place-among k (%cdr ks) (%add at 1)))))
 (define (hm-or m x none) (let ((e (tab-get m x))) (if (pair? e) (%cdr e) none)))
 (define (term-size t) (if (pair? t) (%add (term-size (%car t)) (term-size (%cdr t))) 1))
+(define (syms-in xs)
+  (if (pair? xs) (let ((x (%car xs)) (more (syms-in (%cdr xs)))) (if (sym? x) (%cons x more) more)) (quote ())))

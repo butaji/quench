@@ -59,10 +59,12 @@
 (define (view? e) (%lt (%load e 3) 0))
 (define (shape-views o ss) (map (fn (s) (view o s (%load s 1))) ss))
 (define (entry-commit o e)
-  (cond
-    ((not (view? e)) 0)
-    ((dict? o) (entry-copy! e (find o (%load e 0))))
-    (else (shape-commit o e (shape-at (%load o T-SHAPE) (%load e 0))))))
+  (begin
+    (link-moved o)
+    (cond
+      ((not (view? e)) 0)
+      ((dict? o) (entry-copy! e (find o (%load e 0))))
+      (else (shape-commit o e (shape-at (%load o T-SHAPE) (%load e 0)))))))
 (define (entry-copy! e r)
   (if (%null? r)
     0

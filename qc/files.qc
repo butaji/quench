@@ -14,14 +14,14 @@
    qc/kernel/unsigned.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/print-types.qc qc/kernel/lib/list.qc maps
    qc/kernel/term.qc qc/kernel/activator.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc
    qc/kernel/rings.qc qc/kernel/ints.qc qc/kernel/lib/sort.qc qc/kernel/expr.qc qc/kernel/print-join.qc
-   qc/kernel/print.qc qc/kernel/print-state.qc qc/kernel/print-passes.qc qc/kernel/print-hoist.qc
-   qc/kernel/print-ready.qc qc/kernel/print-late.qc qc/kernel/print-pairs.qc qc/kernel/move.qc qc/kernel/print-ops.qc
-   qc/kernel/print-forms.qc qc/kernel/print-values.qc qc/kernel/print-partly.qc qc/kernel/print-roots.qc
-   qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc qc/kernel/print-homes.qc
-   qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc qc/kernel/print-cuts.qc
-   qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/lib/store.qc qc/kernel/kept.qc qc/kernel/print-kept.qc
-   qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc qc/kernel/print-queue.qc
-   qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc qc/kernel/image.qc)
+   qc/kernel/print-tails.qc qc/kernel/print.qc qc/kernel/print-state.qc qc/kernel/print-passes.qc
+   qc/kernel/print-hoist.qc qc/kernel/print-ready.qc qc/kernel/print-late.qc qc/kernel/print-pairs.qc qc/kernel/move.qc
+   qc/kernel/print-ops.qc qc/kernel/print-forms.qc qc/kernel/print-values.qc qc/kernel/print-partly.qc
+   qc/kernel/print-roots.qc qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc
+   qc/kernel/print-homes.qc qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc
+   qc/kernel/print-cuts.qc qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/lib/store.qc qc/kernel/kept.qc
+   qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc
+   qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
    qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)

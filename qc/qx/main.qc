@@ -1306,8 +1306,6 @@
       ((rounds-unit) (show-data (kid (unit-told (one-in (read-text file))) 0)))
       ((value) (show-value lang pre file args))
       ((image) (say (list (main-image (%sys-text lang)))))
-      ((main-from)
-       (say (list (image-in (cat (list (%sys-text lang) "-mixed")) (form-of (text-in words 0)) (quote typed)))))
       ((main-mixed)
        (show-data
          (image-apply "main-mixer" (program-of "agree")
