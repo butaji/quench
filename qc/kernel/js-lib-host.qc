@@ -5,7 +5,7 @@
          (def-data g (quote process) (host-process r) 5)
          (install-timers r g)
          (install-web r g)
-         (def-method g (quote require) (native-fn-in r (quote require) 1 (fn (this n a b c nt) (required-from r (run-path (run-program (seg-run-rec))) (arg-str a)))))
+         (def-method g (quote require) (realm-require! r (native-fn-in r (quote require) 1 (fn (this n a b c nt) (required-from r (run-path (run-program (seg-run-rec))) (arg-str a))))))
          g))
 (define (host-console r)
   (let ((C (plain-object-in r)))

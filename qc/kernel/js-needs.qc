@@ -12,7 +12,7 @@
       (let* ((gone (gone-fn (quote gone))) (w (Walk (quote ()) (quote ()) gone (quote ()) (quote ()))))
         (begin (object-needs! w gone)
                (need! w parser-here program 1 parse-gone) (need! w data-text "data" 0 (quote ()))
-               (need! w #f r (R-EVAL) gone) (need! w rx-cell r (R-RXLEG) (quote ()))
+               (need! w #f r (R-EVAL) gone) (need! w require-open r (R-REQUIRE) gone) (need! w rx-cell r (R-RXLEG) (quote ()))
                (shape-needs! w ROOT)
                (object-needs! w (%load r (R-GLOBAL))) (each (fn (k) (begin (%store w 4 k) (object-needs! w (js-get (%load r (R-GLOBAL)) k)))) NAMESPACES) (%store w 4 (quote ())) (realm-needs! w r (R-OBJP)) (%load w 1))))))
 (define NAMESPACES (quote (Temporal Intl)))
@@ -49,6 +49,7 @@
 (define (key-for o k x) (-> (JSObject sym JSValue) _)
   (case k
     ((Function eval ShadowRealm GeneratorFunction AsyncFunction AsyncGeneratorFunction $262) #f)
+    ((require) require-open)
     ((constructor) (if (makes-code? (home-realm) o) #f (case (maker-name x) ((Array Promise) k) ((RegExp) rx-cell) (else (maker-name x)))))
     (else k)))
 (define (maker-name x) (-> (JSValue) sym) (let ((n (if (obj? x) (get-own x (quote name)) (quote ())))) (if (sym? n) n (quote constructor))))
