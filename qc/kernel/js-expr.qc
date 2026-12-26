@@ -33,6 +33,7 @@
       ((ImportExpr) (cx-import e sc))
       ((Meta) (cx-meta e sc))
       ((RegExp) (cxk-regexp e sc))
+      ((Given) (cxk-given (kid e 1) sc))
       ((Super) (cxk-super))
       ((WebCompatCallTarget) (cxk-webcompat e sc))
       (else (cxk-unsupported)))))
@@ -63,6 +64,9 @@
     (fn (env)
       (REGEXP-LITERAL (realm-here rm) p f
         (match bx ((RxSlot g) (if (%null? g) (let ((n (regexp-compile p f))) (begin (%store bx 0 n) n)) g)))))))
+(define (cxk-given x sc)
+  (let ((text (name-of (kid x 1))) (at (int-or-0 (kid x 2))) (rm (sc-realm sc)))
+    (fn (env) (GIVEN-LITERAL (realm-here rm) text at))))
 (define (cxk-super) (fn (env) (throw-syntax E-SUPER-OUTSIDE)))
 (define (cxk-webcompat e sc) (let ((c (cx (kid e 1) sc))) (fn (env) (begin (c env) (throw-ref E-BAD-TARGET)))))
 (define (cxk-unsupported) (fn (env) (throw-syntax E-UNSUPPORTED)))
