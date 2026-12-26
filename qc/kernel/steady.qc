@@ -103,7 +103,7 @@
     ((sd-shut? t) t)
     ((sd-slot? (%load w SD-X) t) (let ((r (sd-get (sd-slot (%load w SD-X) t) (sd-reads f)))) (if (pair? r) (%cdr r) t)))
     ((if (%eq? (%car t) (quote %kind)) (sym? (cadr t)) #f)
-     (let ((e (assoc-name (cadr t) (sd-kinds f)))) (if (pair? e) (list (quote quote) (%cdr e)) t)))
+     (let ((e (assoc-name (cadr t) (sd-kinds f)))) (if (pair? e) (constant (%cdr e)) t)))
     ((if (%eq? (%car t) (quote %null?)) (sym? (cadr t)) #f)
      (let ((e (assoc-name (cadr t) (sd-kinds f))))
        (if (if (pair? e) (sd-holds-some? (%cdr e)) #f) (quote (quote #f)) t)))
@@ -123,7 +123,7 @@
   (changes w)
   (let ((x (%load w SD-X)))
     (if (if (sd-quiet? c) #t (not (sd-leaves? w f)))
-      (list (quote if) (sd-now w f c) (sd-walk w (sd-yes x f c) a) (sd-walk w (sd-otherwise x f c) o))
+      (test-of (sd-now w f c) (sd-walk w (sd-yes x f c) a) (sd-walk w (sd-otherwise x f c) o))
       (sd-side w f c a o))))
 (define (sd-side w f both a o)
   (changes w)
@@ -133,10 +133,9 @@
         (cond
           ((not (sd-quiet? c)) (sd-leave w))
           ((sd-quiet? (caddr i))
-           (list (quote if) (sd-now w f c) (sd-walk w (sd-yes x f c) (list (quote if) (caddr i) a o)) (sd-leave w)))
+           (test-of (sd-now w f c) (sd-walk w (sd-yes x f c) (test-of (caddr i) a o)) (sd-leave w)))
           ((sd-quiet? (cadddr i))
-           (list (quote if) (sd-now w f c) (sd-leave w)
-             (sd-walk w (sd-otherwise x f c) (list (quote if) (cadddr i) a o))))
+           (test-of (sd-now w f c) (sd-leave w) (sd-walk w (sd-otherwise x f c) (test-of (cadddr i) a o))))
           (else (sd-leave w))))
       (sd-leave w))))
 (define (sd-let w f l)
@@ -166,11 +165,11 @@
             #f))
         #f)
       rest
-      (list (quote if) c (sd-leave w) rest))))
+      (test-of c (sd-leave w) rest))))
 (define (sd-kept-way w f v i rest)
   (changes w)
   (if (pair? i)
-    (list (quote if) (sd-now w f (cadr i)) (sd-walk w (sd-yes (%load w SD-X) f (cadr i)) (bound-in v (caddr i) rest))
+    (test-of (sd-now w f (cadr i)) (sd-walk w (sd-yes (%load w SD-X) f (cadr i)) (bound-in v (caddr i) rest))
       (sd-leave w))
     rest))
 (define (sd-or-leaves? v e rest)
@@ -189,7 +188,7 @@
   (changes w)
   (if (pair? i)
     (let ((x (%load w SD-X)) (arm-with (fn (e) (if (sd-nil? e) (sd-without v rest) (bound-in v e rest)))))
-      (list (quote if) (sd-now w f (cadr i)) (sd-walk w (sd-yes x f (cadr i)) (arm-with (caddr i)))
+      (test-of (sd-now w f (cadr i)) (sd-walk w (sd-yes x f (cadr i)) (arm-with (caddr i)))
         (sd-walk w (sd-otherwise x f (cadr i)) (sd-fresh (%load w SD-ST) (arm-with (cadddr i))))))
     rest))
 (define (sd-fresh st t) (subst t (renames st t)))
@@ -209,7 +208,7 @@
       ((if (sd-simple? (caddr i)) (sd-simple? (cadddr i)) #f)
        (if (sd-splits? w f e rest) (sd-walk w f (sd-split w v e rest)) (sd-leave w)))
       ((sd-straight? (caddr i))
-       (list (quote if) (sd-now w f (cadr i)) (sd-walk w (sd-yes x f (cadr i)) (bound-in v (caddr i) rest))
+       (test-of (sd-now w f (cadr i)) (sd-walk w (sd-yes x f (cadr i)) (bound-in v (caddr i) rest))
          (sd-further w (sd-otherwise x f (cadr i)) v (cadddr i) rest)))
       ((sd-straight? (cadddr i))
        (sd-unless w (sd-now w f (cadr i)) (sd-walk w (sd-otherwise x f (cadr i)) (bound-in v (cadddr i) rest))))
@@ -297,7 +296,7 @@
                (b (if (sym? a) a (fresh st (quote b))))
                (t
                  (bound-in v (list (%car s) b (caddr s) (cadddr s))
-                   (list (quote if) (list (quote %eq?) b (%load w SD-X)) (subst rest (renames st rest)) rest))))
+                   (test-of (list (quote %eq?) b (%load w SD-X)) (subst rest (renames st rest)) rest))))
           (if (%eq? a b) t (bound-in b a t)))))))
 (define (sd-calls me t acc)
   (cond
@@ -319,7 +318,7 @@
     ((not (pair? t)) t)
     ((quoted? t) t)
     ((%eq? (%car t) (quote let))
-     (kept-let t (list (quote let) (sd-binds st over (%car (cadr t)) (%cdr (cadr t))) (steady st over (caddr t)))))
+     (kept-let t (let-made (sd-binds st over (%car (cadr t)) (%cdr (cadr t))) (steady st over (caddr t)))))
     (else (map-term (fn (x) x) (fn (x) (steady st over x)) t))))
 (define (sd-binds st over b more)
   (let ((r (sd-bind st over (%car b) (steady st over (cadr b))))
@@ -386,7 +385,7 @@
   (if (pair? ints)
     (let ((y (fresh (%load w SD-ST) (quote n))))
       (bound-in y (sd-entry w f (%car ints))
-        (list (quote if) (list (quote %eq?) (list (quote %kind) y) (quote (quote int)))
+        (test-of (list (quote %eq?) (list (quote %kind) y) (quote (quote int)))
           (sd-counted w f as (%cdr ints) (names-put named (%car ints) y) back) back)))
     (sd-fitting
       (map
@@ -404,8 +403,8 @@
 (define (sd-fitting rooms in back)
   (if (pair? rooms)
     (let ((a (%car (%car rooms))))
-      (list (quote if)
-        (list (quote if) (list (quote %eq?) (list (quote %kind) a) (quote (quote ptr)))
+      (test-of
+        (test-of (list (quote %eq?) (list (quote %kind) a) (quote (quote ptr)))
           (list (quote %le) (%cdr (%car rooms)) (list (quote %len) a)) (quote (quote #f)))
         (sd-fitting (%cdr rooms) in back) back))
     in))
@@ -469,7 +468,7 @@
   (cond
     ((sd-atom? t) t)
     ((%eq? (%car t) (quote if))
-     (list (quote if) (sd-roomy rooms trues (cadr t)) (sd-roomy rooms (sd-trues (cadr t) trues) (caddr t))
+     (test-of (sd-roomy rooms trues (cadr t)) (sd-roomy rooms (sd-trues (cadr t) trues) (caddr t))
        (sd-roomy rooms trues (cadddr t))))
     (else
       (let ((u (map-term (fn (x) x) (fn (x) (sd-roomy rooms trues x)) t)))
@@ -531,8 +530,7 @@
 (define (sd-own? w t) (if (%load w SD-FAST) (any? (fn (r) (%eq? (%cdr r) t)) (sd-reads (%load w SD-WANT))) #f))
 (define (sd-guarded guards in back)
   (if (pair? guards)
-    (list (quote if) (list (quote %eq?) (%car (%car guards)) (%cdr (%car guards))) back
-      (sd-guarded (%cdr guards) in back))
+    (test-of (list (quote %eq?) (%car (%car guards)) (%cdr (%car guards))) back (sd-guarded (%cdr guards) in back))
     in))
 (define (sd-pair-of c) (if (if (pair? c) (%eq? (%car c) (quote %eq?)) #f) (%cons (nth c 1) (nth c 2)) 0))
 (define (sd-pair? p steady)
@@ -601,7 +599,7 @@
 (define (sd-asked held in back)
   (if (pair? held)
     (let ((c (%car (%car held))) (more (sd-asked (%cdr held) in back)))
-      (if (%cdr (%car held)) (list (quote if) c more back) (list (quote if) c back more)))
+      (if (%cdr (%car held)) (test-of c more back) (test-of c back more)))
     in))
 (define (sd-counts ints t)
   (cond
@@ -712,7 +710,7 @@
                  NO-FACTS ps (call-of me ps))))
         (%cons
           (list me
-            (list (quote fn) ps
+            (lambda-of ps
               (sd-walk (sd-walker st x me lam gate want bases #f (quote ()) (quote ()) (quote ()) held risks) NO-FACTS
                 body)))
           (%cons (list gate (sd-renamed st ps in)) (%cons (%car more) (%cdr more)))))
@@ -727,14 +725,13 @@
     ((%eq? (%car t) (quote let)) (sd-count x i (caddr t) (fold (fn (b k) (sd-count x i (cadr b) k)) n (cadr t))))
     ((%eq? (%car t) (quote fn)) (sd-count x i (caddr t) n))
     (else (fold (fn (a k) (sd-count x i a k)) n (%cdr t)))))
-(define (sd-renamed st ps body) (let ((lam (list (quote fn) ps body))) (subst lam (renames st lam))))
-(define (bound-in x v b) (list (quote let) (list (list x v)) b))
+(define (sd-renamed st ps body) (let ((lam (lambda-of ps body))) (subst lam (renames st lam))))
 (define (if-apart st x e rest)
   (let ((l (lone-let e)) (i (if-of e)))
     (cond
-      ((pair? l) (list (quote let) (cadr l) (bound-in x (caddr l) rest)))
+      ((pair? l) (let-made (cadr l) (bound-in x (caddr l) rest)))
       ((pair? i)
        (let ((y (fresh st (quote r))))
-         (list (quote if) (cadr i) (bound-in x (caddr i) rest)
+         (test-of (cadr i) (bound-in x (caddr i) rest)
            (bound-in y (cadddr i) (subst rest (%cons (%cons x y) (renames st rest)))))))
       (else (bound-in x e rest)))))

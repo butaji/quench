@@ -30,7 +30,7 @@
     ((quoted? t) t)
     ((%eq? (%car t) (quote let))
      (let ((one (fn (b) (list (%car b) (lent-bound st m b)))))
-       (list (quote let) (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (lent-in st m (caddr t)))))
+       (let-made (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (lent-in st m (caddr t)))))
     (else
       (let ((u (map-term (fn (x) x) (fn (x) (lent-in st m x)) t)) (e (if (sym? (%car t)) (names-get m (%car t)) 0)))
         (if (pair? e) (call-of (%car t) (app (rd-args u) (%cdr e))) u)))))
@@ -38,5 +38,5 @@
   (let ((e (cadr b)) (r (names-get m (%car b))))
     (if (if (pair? r) (fn-term? e) #f)
       (let* ((bs (%cdr r)) (xs (map (fn (x) (fresh-like st (quote s) x)) bs)))
-        (list (quote fn) (app (cadr e) xs) (subst (lent-in st m (caddr e)) (zip bs xs))))
+        (lambda-of (app (cadr e) xs) (subst (lent-in st m (caddr e)) (zip bs xs))))
       (lent-in st m e))))

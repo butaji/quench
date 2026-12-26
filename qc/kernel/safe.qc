@@ -6,7 +6,7 @@
 (define ARITH-OPS (tbl-set-of (ops-giving OPS (quote (add sub mul and or shl shr)))))
 (define DEREF-OPS (tbl-set-of (quote (%peek %word %poke %read %write %madvise %written))))
 (define (fact-cc f) (%car f))
-(define (fact-final f) (%car (%cdr (%cdr (%cdr (%cdr (%cdr f)))))))
+(define (fact-final f) (nth5 f))
 (define (with-final f) (list (fact-cc f) (cadr f) (caddr f) (cadddr f) (nth4 f) #t))
 (define (with-dirty w d) (match w ((RawWalk _ p h r) (RawWalk d p h r))))
 (define (with-par w fid p) (match w ((RawWalk d ps h r) (RawWalk d (%cons (RawPar fid p) ps) h r))))

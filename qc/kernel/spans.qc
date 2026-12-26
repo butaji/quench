@@ -838,8 +838,7 @@
       ((%eq? (%car t) (quote %null?))
        (let ((a (kid (%cdr t) 0)))
          (if (if-term? a)
-           (sn-test st s env
-             (list (quote if) (cadr a) (list (quote %null?) (caddr a)) (list (quote %null?) (cadddr a))))
+           (sn-test st s env (test-of (cadr a) (list (quote %null?) (caddr a)) (list (quote %null?) (cadddr a))))
            (sn-null st s env a))))
       ((%eq? (%car t) (quote %kindeq)) (sn-kinds st s env (list (quote %kind) (kid (%cdr t) 0)) (kid (%cdr t) 1) t))
       ((pair? n) (sn-test st s env (%car n)))

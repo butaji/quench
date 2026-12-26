@@ -69,8 +69,8 @@
     ((%eq? (%car t) (quote quote)) t)
     ((%eq? (%car t) (quote let))
      (let ((ps (concat-map (fn (b) (live-kept-in b fs r)) (all-kids (kid t 1)))) (body (live-kept (kid t 2) fs r)))
-       (if (%null? ps) body (list3 (quote let) ps body))))
-    ((%eq? (%car t) (quote fn)) (list3 (quote fn) (kid t 1) (live-kept (kid t 2) fs r)))
+       (if (%null? ps) body (let-made ps body))))
+    ((%eq? (%car t) (quote fn)) (lambda-of (kid t 1) (live-kept (kid t 2) fs r)))
     (else (let ((u (map (fn (x) (live-kept x fs r)) t))) (%cons (kid u 0) (live-args (kid u 0) (ag-rest u) fs r))))))
 (define (live-kept-in b fs r) (-> (Term Tree Tree) (seq Term))
   (let* ((x (ag-bound b)) (e (kid b 1)))
@@ -80,8 +80,7 @@
          (let ((body (live-kept (kid e 2) fs r)))
            (list1
              (list2 x
-               (list3 (quote fn) (live-args x ps fs r)
-                 (if (plain-asked? r (plain-result-key x)) body (live-dropped body))))))
+               (lambda-of (live-args x ps fs r) (if (plain-asked? r (plain-result-key x)) body (live-dropped body))))))
          (quote ())))
       (else
         (cond
@@ -105,9 +104,9 @@
   (cond
     ((not (pair? t)) 0)
     ((plain-still? t) 0)
-    ((%eq? (%car t) (quote let)) (list3 (quote let) (kid t 1) (live-dropped (kid t 2))))
-    ((%eq? (%car t) (quote if)) (%cons (quote if) (list3 (kid t 1) (live-dropped (kid t 2)) (live-dropped (kid t 3)))))
-    (else (list3 (quote let) (list1 (list2 (quote gone) t)) 0))))
+    ((%eq? (%car t) (quote let)) (let-made (kid t 1) (live-dropped (kid t 2))))
+    ((%eq? (%car t) (quote if)) (test-of (kid t 1) (live-dropped (kid t 2)) (live-dropped (kid t 3))))
+    (else (bound-in (quote gone) t 0))))
 (define (live-fixed t) (live-fixes t (live-functions t (plain-escapes t (Bare)) (Bare)) (Bare)))
 (define (live-fixes t fs s)
   (cond

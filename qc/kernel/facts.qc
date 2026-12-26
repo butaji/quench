@@ -144,7 +144,7 @@
 (define (st-lines st) (caddr st))
 (define (st-encls st) (cadddr st))
 (define (st-names st) (nth4 st))
-(define (st-inits st) (nth4 (%cdr st)))
+(define (st-inits st) (nth5 st))
 (define (st-infos st) (nth4 (%cdr (%cdr st))))
 (define (st-groups st) (nth7 st))
 (define (st-pack nid frees lines encls names inits infos groups) (list nid frees lines encls names inits infos groups))
