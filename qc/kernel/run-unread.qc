@@ -54,7 +54,7 @@
     (if (marked1? (%load w 1) (row-name-now b)) #t (marked1? (%load w 1) (field-of (row-name-now b) "some")))
     #t))
 (define (only-read made kept) (-> (Term (seq sym)) Term)
-  (let* ((rows (rows-in made)) (main (body-in made)) (w (WordsRead (tab-new 4096) (tab-new 8192) (tab-new 8192))))
+  (let* ((rows (rows-in made)) (main (body-in made)) (w (WordsRead (tab-for rows) (tab-for rows) (tab-for rows))))
     (begin
       (each (fn (b) (if (block-row? b) (mark1! (%load w 0) (row-name-now b)) 0)) rows)
       (each (fn (x) (needed! w x)) kept)
