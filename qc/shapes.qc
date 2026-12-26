@@ -538,7 +538,8 @@
  (gives hole-base sym)
  (takes mode-base binding-mode sym)
  (gives mode-base sym)
- (type pending (pair sym (pair int (pair (seq sym) (pair (-> (names) rterm) (pair int (pair captures nil)))))))
+ (type pending
+   (pair sym (pair int (pair (seq sym) (pair (-> (names) rterm) (pair int (pair captures (pair (seq trow) nil))))))))
  (type blocks (block (rest (or (lits 0) (block (rest (or int val)))))))
  (type tallycell (block sym int (or (lits 0) tallycell)))
  (type tallies (block (rest (or (lits 0) tallycell))))
@@ -930,7 +931,7 @@
  (type constrows (seq (pair sym rterm)))
  (type constkeys (or nil (pair int (seq (pair sym rterm))) (block (rest constkeys))))
  (type lastfacts (or nil (pair rterm (pair snst nil))))
- (type trow (or sym (pair sym int)))
+ (type trow (or sym (pair sym (pair int (pair (or nil trow) (seq sym))))))
  (type namerows (seq (pair (or sym int) trow)))
  (type namerowmap (or nil (pair int (seq (pair sym trow))) (block (rest namerowmap))))
  (type rowtrie (or (pair (lits leaf) namerows) (pair rowtrie rowtrie)))

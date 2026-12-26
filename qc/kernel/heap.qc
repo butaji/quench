@@ -442,7 +442,7 @@
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
 ;; nothing stays small.
 (YOUNG-ROOM 262144)
-(young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-st S-KEPT)) #f) 524288 YOUNG-ROOM)))
+(young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-own-live)) #f) 524288 YOUNG-ROOM)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))

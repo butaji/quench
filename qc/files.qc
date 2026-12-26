@@ -14,14 +14,14 @@
    qc/kernel/unsigned.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/print-types.qc qc/kernel/lib/list.qc maps
    qc/kernel/term.qc qc/kernel/activator.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc
    qc/kernel/rings.qc qc/kernel/ints.qc qc/kernel/lib/sort.qc qc/kernel/expr.qc qc/kernel/print-join.qc
-   qc/kernel/print.qc qc/kernel/print-state.qc qc/kernel/print-passes.qc qc/kernel/print-hoist.qc
-   qc/kernel/print-ready.qc qc/kernel/print-late.qc qc/kernel/print-pairs.qc qc/kernel/move.qc qc/kernel/print-ops.qc
-   qc/kernel/print-forms.qc qc/kernel/print-values.qc qc/kernel/print-partly.qc qc/kernel/print-roots.qc
-   qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc qc/kernel/print-homes.qc
-   qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc qc/kernel/print-cuts.qc
-   qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/lib/store.qc qc/kernel/kept.qc qc/kernel/print-kept.qc
-   qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc qc/kernel/print-queue.qc
-   qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc qc/kernel/image.qc)
+   qc/kernel/print-tails.qc qc/kernel/print.qc qc/kernel/print-state.qc qc/kernel/print-passes.qc
+   qc/kernel/print-hoist.qc qc/kernel/print-ready.qc qc/kernel/print-late.qc qc/kernel/print-pairs.qc qc/kernel/move.qc
+   qc/kernel/print-ops.qc qc/kernel/print-forms.qc qc/kernel/print-values.qc qc/kernel/print-partly.qc
+   qc/kernel/print-roots.qc qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc
+   qc/kernel/print-homes.qc qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc
+   qc/kernel/print-cuts.qc qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/lib/store.qc qc/kernel/kept.qc
+   qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc
+   qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
    qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
@@ -48,10 +48,10 @@
  (mix specialization qc/kernel/lib/sort.qc qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc
    qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc
    qc/kernel/lasting.qc qc/kernel/mix.qc qc/kernel/staged.qc)
- (run mix qc/kernel/tab.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc qc/kernel/run-said.qc
-   qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc qc/kernel/run-ways.qc
-   qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc qc/kernel/run-ops.qc
-   qc/kernel/run-rounds.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
+ (run mix qc/kernel/tab.qc qc/kernel/rings.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc
+   qc/kernel/run-said.qc qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc
+   qc/kernel/run-ways.qc qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc
+   qc/kernel/run-ops.qc qc/kernel/run-rounds.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
  (rules core qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/ops.qc qc/kernel/slow.qc qc/kernel/safe.qc)
  (agree mix qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc
    qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-late.qc qc/kernel/agree-out.qc

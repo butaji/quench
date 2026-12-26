@@ -313,9 +313,9 @@
       (let ((n (int-atom (%load (%load (%cdr e) 2) i)))) (if (pair? n) (holds (%car n)) #t))
       #t)))
 (define (does-part r cx h x head) (-> (Run Cx sym RVal (seq int)) RVal)
-  (changes r cx)
+  (changes r cx x)
   (match x
-    ((Pr a d _ _) (known-now r cx (if (pair? head) a d)))
+    ((Pr a d _ own) (begin (%store own 1 1) (known-now r cx (if (pair? head) a d))))
     ((Un _ _ _ _ _)
      (let* ((f (fact-of r cx x))
             (i (if (pair? head) "0" "1"))
