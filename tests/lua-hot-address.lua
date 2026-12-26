@@ -3,8 +3,11 @@ Box.__index = Box
 local function maker(k) return function(self) return self.n + k end end
 local function other(k) return function(self) return self.n - k end end
 local function alone()
-  local many = {}
-  for i = 1, 200 do many[i] = maker(1) end
+  local many, apart = {}, {}
+  for i = 1, 200 do
+    apart[i] = ("x"):rep(i)
+    many[i] = maker(1)
+  end
   for i = 100, 200 do
     if tonumber((tostring(many[i]):sub(11))) % 64 == 0 then return many[i] end
   end

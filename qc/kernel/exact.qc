@@ -196,9 +196,10 @@
     ((sym? t) (if (ex-ints? w t) (list (quote %i2f) t) t))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote let))
-     (list (quote let) (%cons (ex-bind w (%car (cadr t))) (map (fn (b) (ex-bind w b)) (%cdr (cadr t))))
-       (ex-told w (caddr t))))
-    ((%eq? (%car t) (quote fn)) (list (quote fn) (cadr t) (ex-told w (caddr t))))
+     (kept-let t
+       (list (quote let) (%cons (ex-bind w (%car (cadr t))) (map (fn (b) (ex-bind w b)) (%cdr (cadr t))))
+         (ex-told w (caddr t)))))
+    ((%eq? (%car t) (quote fn)) (kept-let t (list (quote fn) (cadr t) (ex-told w (caddr t)))))
     ((if (ex-ends? (%car t)) (if (any? (fn (x) (ex-ints? w x)) (ex-leaves t)) (ex-whole? (cadr w) (cadddr w) t) #f) #f)
      (list (quote %i2f) (ex-int w t)))
     ((rd-call? (%car t)) (if (ex-ints? w (%car t)) (list (quote %i2f) (ex-call w t)) (ex-call w t)))

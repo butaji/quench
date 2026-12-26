@@ -364,7 +364,7 @@
 (define (clean st t n)
   (if (%eq n 0) t (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
 (define (same-code? st a b) (-> (sxb rterm rterm) truth)
-  (if (%eq? a b) #t (if (same-form? a b) (let ((n (table-room a))) (names-pair? st (hm-new n) (hm-new n) a b)) #f)))
+  (if (%eq? a b) #t (if (same-form? a b) (let ((n (names-room st a))) (names-pair? st (hm-new n) (hm-new n) a b)) #f)))
 (define (same-form? a b) (-> (_ _) truth)
   (cond
     ((%eq? a b) #t)

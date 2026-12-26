@@ -330,7 +330,7 @@
   (if (block? h) (begin (class-made! h) (field-from (cache-over (cache-hit c) h) h k d)) (index-with t h k 0)))
 (define CACHE-DEPTH 10)
 (define (class? t) (-> (LuaTable) truth) (flagged? (%load t T-SHAPE) SH-CLASS))
-(define (flagged? s bit) (-> (Shape int) truth) (not (%eq (%and (%load s 3) bit) 0)))
+(define (flagged? s bit) (-> (Shape int) truth) (not (%eq (%and (%said-int (%load s 3)) bit) 0)))
 (define (class-made! t) (-> (LuaTable) int)
   (changes t)
   (if (if (class? t) #t (if (dict-like? t) #t (same? t (globals))))

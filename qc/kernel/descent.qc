@@ -436,7 +436,11 @@
     (each
       (fn (p)
         (let ((l (cadr p)))
-          (if (if (leaves-here? fx l) #t (if (%eq (grows? fx l) 1) (gives-parts? fx l) #f)) (to-dyn fx l) 0)))
+          (cond
+            ((run-time? fx l) 0)
+            ((leaves-here? fx l) (to-dyn fx l))
+            ((gives-parts? fx l) (if (%eq (grows? fx l) 1) (to-dyn fx l) 0))
+            (else 0))))
       (%load (%load fx TGT) c))))
 (define (to-originals fx)
   (each

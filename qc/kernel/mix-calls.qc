@@ -25,6 +25,7 @@
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (texts-in b)))
     ((bta-extern) (bta-extern a (texts-in b)))
+    ((whole-in-file) (%sys-write (name-in-term (kid b 0)) (mixed-text (whole-mixed a (texts-in (kids-from b 1))))))
     ((whole) (match (whole-mixed a (texts-in b)) ((Mixed t) t)))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
