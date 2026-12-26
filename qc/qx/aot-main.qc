@@ -85,9 +85,7 @@
         (shaken-to (one-in (own "aot-whole-lua")) tree output (at "program.img") (at "lower.img")
           (at "runtime.img.keep")))
       (fn () (let ((r (program! out (must-read (at "program.img"))))) (if (%eq? r 0) "" (%sys-text r)))))))
-(define (parts-for home lang)
-  (if (%eq? home "node") (quote ("data" "lib")) (if (%eq? lang "js") (quote ("data")) (quote ()))))
-(define (cut-made home lang out at)
+(define (cut-made home lang rows out at)
   (first-error
     (list
       (fn ()
@@ -97,12 +95,15 @@
       (fn () (written (at "runtime.parts") (own (%symcat "aot-parts-" home))))
       (fn () (written (at "cut") (own "aot-cut")))
       (fn () (if (%eq (may-run (at "cut")) 0) "" "cannot run the cut of aot programs"))
-      (fn () (ran (map at (quote ("cut" "runtime.img" "whole.img" "runtime.parts" "program.img" "program.img.parts")))))
+      (fn ()
+        (ran
+          (app (map at (quote ("cut" "runtime.img" "whole.img" "runtime.parts" "program.img" "program.img.parts")))
+            (list (kept-by home rows)))))
       (fn ()
         (let ((r
                 (pack-texts! out (own "aot-seed")
                   (%cons (list "*" (must-read (at "whole.img")))
-                    (map (fn (part) (list part (own part))) (parts-for home lang))))))
+                    (map (fn (part) (list part (own part))) (texts-needed home lang (at "whole.img.parts")))))))
           (if (%eq? r 0) "" (%sys-text r)))))))
 (define (aot file out)
   (let* ((lang (language file))
@@ -126,9 +127,17 @@
                   (fn ()
                     (if (whole? home)
                       (whole-made (kid (kid given 1) 1) (read-mix-output (must-read (at "out"))) out at)
-                      (cut-made home lang out at)))))))
+                      (cut-made home lang (%cdr given) out at)))))))
         (begin (ran-one (list "rm" "-r" dir) 60000) (if (%eq? e "") 0 (fail e))))
       (fail made))))
+(define (texts-needed home lang parts) (-> (sym sym sym) (seq sym))
+  (cond
+    ((%eq? home "node") (quote ("data" "lib")))
+    ((if (%eq? lang "js") (%le 0 (%find (text-or-all (%sys-read parts)) "data" 0)) #f) (quote ("data")))
+    (else (quote ()))))
+(define (kept-by home rows)
+  (if (if (%eq? home "js") (all? says-names? (kids-at (kid (%car rows) 1) 1)) #f) "named" "whole"))
+(define (text-or-all t) (-> ((or sym nil)) sym) (if (%null? t) "data" t))
 (define (linked-to runtime links output img lower)
   (match output
     ((RejectedMix why) why)

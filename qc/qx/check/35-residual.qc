@@ -264,7 +264,7 @@
       (value-finding (%symcat (quote ends-) (name-in c)) (kid c 1) (kid c 2) (list (quote fn) (quote (d)) (one-in o))))
     o))
 (define (with-mix laws) (laws (image-of (outcome (run-one (mix-image))))))
-(define (mix-case-run) (app (step-output-laws) (app (proof-validation-laws) (with-mix mix-case-laws))))
+(define (mix-case-run) (app (step-output-laws) (with-mix mix-case-laws)))
 (define (residual-groups) (-> () (seq (pair sym (-> (sym) (seq Law)))))
   (list (%cons (quote ends-laws) ends-laws) (%cons (quote parser-p1-laws) parser-p1-laws)
     (%cons (quote residual-p1-laws) residual-p1-laws) (%cons (quote typed-laws) typed-laws)

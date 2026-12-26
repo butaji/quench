@@ -495,6 +495,11 @@
          (arity
            (fn (op args)
              (cat (list "((" op " (lam 5) ((5 5)) " args ") (5 (7) (k 42) () (0) foo 1 0 1) () 0 () () ())"))))
+         (captured-call
+           (fn (args)
+             (cat
+               (list "((let ((17 (k 99))) (mcall (lam 5 17) ((5 5)) " args
+                 ") ()) (5 (7) (v 7) (17) (0) () 0 0 0) () 0 () () ())"))))
          (dispatch (fn (op choices) (cat (list "((" op " (lam 5) " choices " ()) " fork " () 0 () () ())"))))
          (local (fn (term) (cat (list "(" term " (5 () (k 42) () () () 0 0 0) () 0 () () ())"))))
          (lookup (fn (id tree) (cat (list "((sop %kind ((lam " id "))) " tree " () 0 () () ())")))))
@@ -546,6 +551,9 @@
         (list "exact-ucall" (arity "ucall" "((k 1))") (quote (residual 42 ())))
         (list "short-ucall" (arity "ucall" "()") (quote (mix-error missing-argument)))
         (list "long-ucall" (arity "ucall" "((k 1) (k 2))") (quote (mix-error extra-argument)))
+        (list "exact-captured-call" (captured-call "((k 1))") (quote (residual 1 ())))
+        (list "short-captured-call" (captured-call "()") (quote (mix-error missing-argument)))
+        (list "long-captured-call" (captured-call "((k 1) (k 2))") (quote (mix-error extra-argument)))
         (list "short-mcall" (arity "mcall" "()") (quote (mix-error missing-argument)))
         (list "long-mcall" (arity "mcall" "((k 1) (k 2))") (quote (mix-error extra-argument)))
         (list "conflicting-owner" (dispatch "ucall" "((5 5) (5 4))") (quote (mix-error duplicate-candidate)))

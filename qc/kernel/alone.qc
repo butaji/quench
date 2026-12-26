@@ -1,10 +1,10 @@
 (define (alone-started whole) (-> ((-> (nil) _)) never)
-  (let* ((base (%state)) (lo (%add base (%mul 2 PART-GAP))) (heap (%sub (place-of base S-FRONTIER) lo)))
+  (let* ((base (%state)) (lo (%add base (%mul 2 PART-GAP))) (heap (%sub (place-of base S-FRONTIER) lo)) (r (room)))
     (begin
       (spaced base (%sub (place-of base S-STATICS) base) (%add heap BLOCK-BYTES)
-        (%add (paged (%shr heap LINE-SHIFT)) PAGES))
+        (%add (paged (%shr heap LINE-SHIFT)) PAGES) r)
       (pipes-quiet!)
       (state-set! base S-ARGV (alone-args (given-args)))
-      (on-stack (fn (u) (told (whole (quote ())))))
+      (on-stack r (fn (u) (told (whole (quote ())))))
       (%exit 0))))
 (fn (whole) (fn () (alone-started whole)))

@@ -22,7 +22,7 @@
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/qx/program.qc qc/qx/shaken.qc qc/qx/shebang.qc
    qc/kernel/lib/names.qc qc/kernel/js-goal.qc qc/kernel/js-facts.qc qc/kernel/js-flat.qc qc/kernel/js-home.qc
-   qc/qx/aot-main.qc)
+   qc/qx/js-names.qc qc/qx/aot-main.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc qc/kernel/maps.qc
    qc/kernel/term.qc qc/kernel/words.qc)
  (specialization core qc/kernel/with-number.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc

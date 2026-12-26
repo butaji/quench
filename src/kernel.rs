@@ -43,10 +43,8 @@ pub fn source(rel: &str) -> Result<String, String> {
 }
 
 fn prelude() -> Result<[String; 2], String> {
-    Ok([source("qc/kernel/shape.qc")?, format!("{LAYOUT}{}{}", source("qc/kernel/heap.qc")?, source("qc/kernel/os.qc")?)])
+    Ok([source("qc/kernel/shape.qc")?, format!("{}{}{}", mem::LAYOUT, source("qc/kernel/heap.qc")?, source("qc/kernel/os.qc")?)])
 }
-
-const LAYOUT: &str = include_str!("../qc/kernel/layout.qc");
 
 /// The program SRC inside the prelude, as one text.
 fn whole(src: &[u8]) -> Result<String, String> {

@@ -9,6 +9,24 @@
 
 qx's own QC (the expansion, the grammars, mix, check) is the first program that must pass.
 
+## The standard for QC text
+
+`qx lint` refuses QC that breaks it and names the file, the line, the function, the rule and the number. `qx lint fix` prints
+every file in the one form of QC, so nobody lays out code by hand and two edits meet only where they change the same code.
+The numbers are written once, at the top of `qc/qx/lint.qc` and `qc/qx/lint-print.qc`:
+
+- a line: 120 characters (`LINE-WIDTH`)
+- a file: 500 lines (`FILE-LINES`)
+- a function: 40 lines (`FUNCTION-LINES`); a table or a text is data, not a function
+- complexity: 10 (`COMPLEXITY`), which is 1 plus every question a function asks: each `if`, `when`, `unless` and `while`, each clause of
+  a `cond`, each further part of an `and` or `or`. A `case` or a `match` is one question, however many answers it has: the type
+  checker proves that no answer is missing, and one arm can be read without the others.
+
+Lines are counted on the printed form. A text that is too long goes on in the next line after a `\`; the margin there is not part of it.
+Split a file or a function where one idea ends and the next begins, never at the number.
+push.sh prints what it pushes, refuses a line over the width, and refuses a count of the other three that rose
+(`lint-...` in `qc/qx/quench-limits.qc`) until they are at 0.
+
 ## A front-end is pure, by type
 
 A front-end turns a program's tree and scope into code. Its row in `qc/fronts.qc` says which of its types are `static`. A value of a static type has no type in specialized code, so a front-end that keeps one there cannot be compiled or run: `impure lua refused: ... ((%lift 0) cx-len Scope run-time "(%lift sc)")`.
