@@ -16,14 +16,13 @@
             (js-started ready policy parse engine tree file goal)))))))
 (define (js-started ready policy parse engine tree file goal)
   (js-run-p (engine-in ready (fn () (engine (heat-by policy "+")))) (heat-by policy "") parse tree file goal))
-(define (packed-start ready policy parse engine tree file goal)
+(define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
     ((ParseOk body callers types)
-     (let ((spec (%lt 0 (%and callers 2))) (clean (ParseOk body (%and callers 1) types)))
-       (begin
-         (world-spec! (run-world ready) (if spec (%cons 0 (quote ())) (quote ())))
-         (js-started ready policy parse engine clean file goal))))
-    (else (js-started ready policy parse engine tree file goal))))
+     (begin
+       (world-spec! (run-world ready) (if (%lt 0 (%and callers 2)) (%cons 0 (quote ())) (quote ())))
+       (ParseOk body (%and callers 1) types)))
+    (else tree)))
 (define (js-packed ready policy parse engine argv)
   (let* ((file (if (pair? argv) (%car argv) "-")) (src (if (%eq (%symbyte file 0) 45) (quote ()) (%sys-read file))))
     (if (if (%null? src) #t (node-told?))
@@ -37,7 +36,7 @@
              (goal (if module? (quote module) as))
              (tree (if module? (parse src file (Again (Unaided (quote module)))) first)))
         (cond
-          ((not (failed-tree? tree)) (packed-start ready policy parse engine tree file goal))
+          ((not (failed-tree? tree)) (js-started ready policy parse engine (packed-tree ready tree) file goal))
           ((if (%lt (%find src "http" 0) 0) #t (not (all-serve? parse (list file) (quote ())))) ASKS-NODE)
           (else
             (js-started ready policy parse engine (%cdr (goal-tree parse src file (quote module))) file
