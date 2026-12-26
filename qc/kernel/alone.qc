@@ -7,4 +7,4 @@
       (state-set! base S-ARGV (alone-args (given-args)))
       (on-stack r (fn (u) (told (whole (quote ())))))
       (%exit 0))))
-(fn (whole) (fn () (alone-started whole)))
+(fn (whole) (fn () (if (%null? (%peek (gc-at S-HEADER))) (alone-started whole) (whole (quote ())))))
