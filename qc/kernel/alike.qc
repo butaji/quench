@@ -7,7 +7,10 @@
     (%cons
       (map
         (fn (g)
-          (alike-def st (%car (%car (%car g))) (own-vectors (%car g) xs) (%car (%cdr g)) (%cdr (%cdr g)) xs reps names))
+          (begin
+            (types-met! st (%car g))
+            (alike-def st (%car (%car (%car g))) (own-vectors (%car g) xs) (%car (%cdr g)) (%cdr (%cdr g)) xs reps
+              names)))
         groups)
       (refilled st (quote main) main (matrix (leaves-in (quote K) ts) (quote ()))
         (matrix (leaves-in (quote R) ts) (quote ())) xs reps names))))
@@ -15,8 +18,17 @@
   (let* ((names (hm-of (map (fn (d) (%cons (%car d) (len (cadr d)))) ds) (%add 1 (len ds))))
          (firsts (settle-groups (map (fn (d) (alike-row st d names same-token)) ds)))
          (reps (class-names firsts)))
-    (%cons (map (fn (g) (let ((d (%car (%car g)))) (list (%car d) (cadr d) (calls-first reps (caddr d))))) firsts)
+    (%cons
+      (map
+        (fn (g)
+          (let ((d (%car (%car g)))) (begin (types-met! st g) (list (%car d) (cadr d) (calls-first reps (caddr d))))))
+        firsts)
       (calls-first reps main))))
+(define (types-met! st rows)
+  (if (pair? (%cdr rows))
+    (let ((xs (names-of-row (%car rows)))) (each (fn (r) (names-met! st xs (names-of-row r))) (%cdr rows)))
+    0))
+(define (names-of-row r) (let ((d (%car r))) (%cons (%car d) (app (cadr d) (binders-in (caddr d) (quote ()))))))
 (define (twins? ds)
   (let ((m (hm-new (%mul 8 (%add 1 (len ds))))))
     (any?

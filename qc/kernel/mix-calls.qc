@@ -19,15 +19,17 @@
   (case how
     ((mix) (mix a (call-givens b)))
     ((mix-extern) (mix-extern a (call-givens b)))
-    ((copies-rows) (copies-rows a (map (fn (r) (%cons (kid r 0) (all-kids (kids-from r 1)))) (all-kids b))))
+    ((copies-rows) (copies-rows a (rows-given b)))
     ((lined) (let ((rows (call-givens b))) (spec-lined finish (bta a (heads rows)) rows)))
     ((reversed) (let ((rows (call-givens b))) (spec-reversed (bta a (heads rows)) rows)))
     ((watched) (mix-watched a (call-givens b)))
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (texts-in b)))
     ((bta-extern) (bta-extern a (texts-in b)))
-    ((whole-in-file) (%sys-write (name-in-term (kid b 0)) (mixed-text (whole-mixed a (texts-in (kids-from b 1))))))
-    ((whole) (match (whole-mixed a (texts-in b)) ((Mixed t) t)))
+    ((whole-in-file)
+     (%sys-write (name-in-term (kid b 0))
+       (mixed-text (whole-mixed a (texts-in (all-kids (kid b 1))) (rows-given (kid b 2))))))
+    ((whole) (match (whole-mixed a (texts-in b) (quote ())) ((Mixed _ t _) t)))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
@@ -49,40 +51,49 @@
               (constant
                 (map (fn (d) (map (fn (p) (row-mask (name-type st p))) (cadr d)))
                   (%car (spec-drained st ann (quote ()) 0)))))))))))
-(define (whole-mixed a names)
-  (Mixed
-    (all-bound
-      (firsts-out
-        (fresh-named
-          (ends-in-callees 3
-            (one-of-each
-              (one-fns
-                (unsent
-                  (exports-out
-                    (whole-mix
-                      (spine-unknotted
-                        (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names)))))))))))))
-(define (whole-mix a) (-> (rterm) rterm)
-  (let* ((run (analyzed WHOLE-PROGRAM (datum a) (quote ()) (quote ())))
+(define (rows-given b) (-> (Term) (seq (pair Term (seq Term))))
+  (map (fn (r) (%cons (kid r 0) (all-kids (kids-from r 1)))) (all-kids b)))
+(define (whole-mixed a names rows)
+  (let* ((made
+           (whole-mix
+             (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names))
+             rows))
+         (t
+           (all-bound
+             (firsts-out
+               (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made)))))))))))
+    (Mixed (open-names t (%cdr made)) t (names-pairs (%cdr made) (quote ())))))
+(define (open-names t types) (-> (rterm rnames) int)
+  (fold (fn (x n) (if (pair? (names-get types x)) n (%add n 1))) 0 (binders-in t (quote ()))))
+(define (whole-mix a rows) (-> (rterm (seq (pair Term (seq Term)))) (pair rterm rnames))
+  (let* ((run (analyzed-with WHOLE-PROGRAM (datum a) (quote ()) (quote ()) rows))
          (ann (%cdr run))
          (shapes (param-shapes (%car run))))
-    (%car
-      (spec-owned (cadddr ann) unwatched (ann-kinds ann)
-        (fn (st)
-          (let* ((dr (begin (ask! st (list (quote ungiven) shapes)) (spec-drained st ann (quote ()) 0)))
-                 (o (once-made st (tops-shown dr)))
-                 (s (share-alike st (%car o) (%cdr o)))
-                 (r (inline-all st (%car s) (%cdr s)))
-                 (h
-                   (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car r))
-                     (held-words (tidy (%cdr r)))))
-                 (e (results st (%car h) (%cdr h)))
-                 (d (if (not (twins? (%car e))) e (share-same st (%car e) (%cdr e)))))
+    (spec-owned (cadddr ann) unwatched (ann-kinds ann)
+      (fn (st)
+        (let* ((dr
+                 (begin
+                   (rows-in! st (ann-rows ann))
+                   (ask! st (list (quote ungiven) shapes))
+                   (spec-drained st ann (quote ()) 0)))
+               (o (once-made st (tops-shown dr)))
+               (s (share-alike st (%car o) (%cdr o)))
+               (r (inline-all st (%car s) (%cdr s)))
+               (h
+                 (%cons (map (fn (d) (list (%car d) (cadr d) (held-words (tidy (caddr d))))) (%car r))
+                   (held-words (tidy (%cdr r)))))
+               (e (results st (%car h) (%cdr h)))
+               (d (if (not (twins? (%car e))) e (share-same st (%car e) (%cdr e)))))
+          (types-said st
             (short-stated st
               (with-consts st
                 (set-apart st
                   (whole-made st
                     (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8)))))))))))))
+(define (types-said st made) (-> (sxb (pair rterm rnames)) (pair rterm rnames))
+  (%cons (%car made)
+    (fold (fn (e m) (let ((r (name-type st (%car e)))) (if (pair? r) (names-put m (%cdr e) (%car r)) m))) (quote ())
+      (names-pairs (%cdr made) (quote ())))))
 (define (set-apart st t) (-> (sxb rterm) rterm)
   (if (tag? t (quote let))
     (let-made
