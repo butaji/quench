@@ -19,7 +19,9 @@
 (define (packed-tree ready tree) (-> (RunRec ParseOut) ParseOut)
   (match tree
     ((ParseOk _ said _)
-     (begin (world-spec! (run-world ready) (if (%lt 0 (%and said 2)) (%cons 0 (quote ())) (quote ()))) tree))
+     (begin
+       (world-spec! (run-world ready) (if (%lt 0 (%and said 2)) (Trial 0 (quote ()) defer-host-name?) (quote ())))
+       tree))
     (else tree)))
 (define (js-packed ready policy parse engine argv)
   (let* ((file (if (pair? argv) (%car argv) "-")) (src (if (%eq (%symbyte file 0) 45) (quote ()) (%sys-read file))))

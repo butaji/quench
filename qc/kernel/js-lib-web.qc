@@ -11,7 +11,7 @@
           (fn (t f)
             (if (callable? f)
               (begin (pm-enqueue r (fn () (js-call f (quote ()) (quote ())))) (quote ()))
-              (throw-type (quote not-callable)))))))
+              (throw-type E-NOT-CALLABLE))))))
     (made-class r g "TextEncoder"
       (list
         (bi1 "encode" 1 this-encoder arg-any
@@ -26,11 +26,11 @@
               ""
               (if (cls? v (quote typed))
                 (utf8-text (chunk-bytes v (quote ()) #f))
-                (throw-type (quote incompatible-receiver)))))))
+                (throw-type E-INCOMPATIBLE-RECEIVER))))))
       (fn (p args)
         (if (if (nullish? (first args)) #t (utf8-name? (sp-lower (to-string (first args)))))
           (mkobj p (quote textdecoder) (quote ()))
-          (throw-type (quote unsupported-encoding)))))
+          (throw-type E-UNSUPPORTED-ENCODING))))
     (install-ports r g)
     (def-asked g "crypto" (crypto-made r) 5)
     g))
@@ -41,7 +41,7 @@
       (def-data P SYM-TOSTRINGTAG name 4)
       (def-data P "encoding" "utf-8" 5)
       (ctor g name 0 P
-        (fn (this args nt) (if (%null? nt) (throw-type (quote not-constructor)) (make (proto-from nt P) args))))
+        (fn (this args nt) (if (%null? nt) (throw-type E-NOT-CONSTRUCTOR) (make (proto-from nt P) args))))
       P)))
 (define (utf8-of s) (-> (sym) sym) (if (%eq (str-ascii? s) 1) s (utf8-bytes-of-text s)))
 (define (port-pair! a b) (-> ((class messageport) (class messageport)) int)
@@ -56,7 +56,7 @@
 (define (port-send r from v) (-> (Realm (class messageport) JSValue) JSValue)
   (let ((to (port-other from)))
     (cond
-      ((obj? v) (throw-type (quote unsupported)))
+      ((obj? v) (throw-type E-UNSUPPORTED))
       ((cls? to (quote messageport))
        (let* ((p to) (w (cur-world)) (t (port-wait p)))
          (begin
@@ -97,10 +97,10 @@
            (r
              (%sys-call (cond ((%eq MACHINE ARM) 278) ((%eq MACHINE MAC) 500) (else 318)) (list (%cons b at) chunk 0))))
       (if (%eq MACHINE MAC)
-        (if (%eq r 0) (random-fill b (%add at chunk) (%sub left chunk)) (throw-type (quote unsupported)))
+        (if (%eq r 0) (random-fill b (%add at chunk) (%sub left chunk)) (throw-type E-UNSUPPORTED))
         (if (%lt 0 r)
           (random-fill b (%add at r) (%sub left r))
-          (if (%eq r -4) (random-fill b at left) (throw-type (quote unsupported))))))
+          (if (%eq r -4) (random-fill b at left) (throw-type E-UNSUPPORTED)))))
     0))
 (define (crypto-made r) (-> (Realm) JSObject)
   (def-builtins-in r (plain-object-in r)
@@ -110,7 +110,7 @@
 (define (bytes-filled v) (-> (JSValue) JSValue)
   (if (cls? v (quote typed))
     (begin (bytes-random v 0 (%mul (ty-len v) (kind-size (ty-kind v)))) v)
-    (throw-type (quote incompatible-receiver))))
+    (throw-type E-INCOMPATIBLE-RECEIVER)))
 (define (bytes-random v at n) (-> ((class typed) int int) int)
   (if (%le n at)
     0

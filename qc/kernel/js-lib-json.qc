@@ -263,7 +263,7 @@
 (define (json-ser st open v acc) (-> (JOut (seq JSObject) JSValue (seq (or int sym))) (seq (or int sym)))
   (cond
     ((num? v) (tpush (if (json-nonfinite? v) "null" (num-str v)) acc))
-    ((big? v) (throw-type (quote bigint-json)))
+    ((big? v) (throw-type E-BIGINT-JSON))
     ((%eq? v NULL) (tpush "null" acc))
     ((%eq? v #t) (tpush "true" acc))
     ((%eq? v #f) (tpush "false" acc))
@@ -276,7 +276,7 @@
     (match st
       ((JOut _ _ _ _ far _)
        (if (json-open? far open o JSON-NEAR)
-         (throw-type (quote circular-structure))
+         (throw-type E-CIRCULAR-STRUCTURE)
          (json-ser-in st far (drop open (%sub JSON-NEAR 1)) (%cons o open) o acc))))))
 (define JSON-NEAR 16)
 (define (json-open? far open o near) (-> (JsonFar (seq JSObject) JSObject int) Truth)
@@ -386,14 +386,14 @@
   (let ((e (if (%lt c 32) (json-letter c) c))) (if (%lt e 0) (json-u-esc c acc) (%cons e (%cons 92 acc)))))
 (define (json-u-esc c acc)
   (%cons (digit-char (%and c 15)) (%cons (digit-char (%shr c 4)) (%cons 48 (%cons 48 (%cons 117 (%cons 92 acc)))))))
-(define (json-raw-text rm v) (if (jsym? v) (throw-type-in rm (quote symbol-convert)) (to-string v)))
+(define (json-raw-text rm v) (if (jsym? v) (throw-type-in rm E-SYMBOL-CONVERT) (to-string v)))
 (define (json-raw-bad? rm s)
   (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
     1
     (attempt (fn () (json-parse-plain rm s)) (fn (v) (obj? v)) (fn (why) #t))))
 (define (json-raw-json rm s)
   (begin
-    (if (json-raw-bad? rm s) (throw-error (%load rm (R-SYNTAXERRP)) (js-error-text (quote invalid-source))) 0)
+    (if (json-raw-bad? rm s) (throw-error (%load rm (R-SYNTAXERRP)) E-INVALID-SOURCE) 0)
     (let ((o (mkobj NULL (quote rawjson) (quote ()))))
       (begin (def-data o (quote rawJSON) s 2) (prevent-extensions o) o))))
 (define (install-json r g)

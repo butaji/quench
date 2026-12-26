@@ -32,7 +32,9 @@
       (def-asked C (%car names)
         (mkfn-raw (cur-realm) (quote native) (realm-run (cur-realm) log) (name-text (%car names)) 0 (quote ())) 5)
       (host-def-logs C log (%cdr names)))))
-(define (speculating?) (-> () truth) (pair? (world-spec (cur-world))))
+(define (speculating?) (-> () truth) (not (%null? (world-spec (cur-world)))))
+(define (guessed-later? g name) (-> ((or Trial nil) sym) truth)
+  (if (%null? g) #f (match g ((Trial _ _ later?) (later? name)))))
 (define (plain-log-val? v) (-> (JSValue) truth) (if (obj? v) #f (not (jsym? v))))
 (define (needs-node-log? xs) (-> ((seq JSValue)) truth)
   (cond
@@ -41,16 +43,23 @@
     (else #f)))
 (define (ask-node!) (-> () never) (rethrow (%cons (GuestTrap ASKS-NODE) (quote ()))))
 (define (host-out fd text) (-> (int sym) nil)
-  (let* ((w (cur-world)) (sp (world-spec w)))
-    (if (pair? sp)
-      (let ((n (%add (%car sp) (%byte-len text))))
-        (if (%lt 65536 n) (ask-node!) (begin (world-spec! w (%cons n (%cons (%cons fd text) (%cdr sp)))) (quote ()))))
-      (begin (%sys-out fd text) (quote ())))))
+  (let* ((w (cur-world)) (t (world-spec w)))
+    (if (%null? t) (begin (%sys-out fd text) (quote ())) (trial-out w t fd text))))
+(define (trial-out w t fd text) (-> (World Trial int sym) nil)
+  (match t
+    ((Trial size out later?)
+     (let ((n (%add size (%byte-len text))))
+       (if (%lt 65536 n)
+         (ask-node!)
+         (begin (world-spec! w (Trial n (%cons (%cons fd text) out) later?)) (quote ())))))))
 (define (spec-flush! w) (-> (World) int)
-  (let ((sp (world-spec w)))
-    (if (pair? sp)
-      (begin (world-spec! w (quote ())) (each (fn (p) (%sys-out (%car p) (%cdr p))) (rev (%cdr sp))) 0)
-      0)))
+  (let ((t (world-spec w)))
+    (if (%null? t)
+      0
+      (begin
+        (world-spec! w (quote ()))
+        (match t ((Trial _ out _) (each (fn (p) (%sys-out (%car p) (%cdr p))) (rev out))))
+        0))))
 (define (host-assert c xs) (-> (JSValue (seq JSValue)) nil)
   (if (truthy? c)
     (quote ())
@@ -200,7 +209,7 @@
     (fn (body callers types)
       (let ((e (sole-fn body)))
         (if (%null? e)
-          (throw-syntax (quote invalid-source))
+          (throw-syntax E-INVALID-SOURCE)
           ((cx e
              (callers-sc callers
                (heated-sc (if (%eq? path "<node>") (quote ()) (world-heat (cur-world))) types

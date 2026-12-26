@@ -78,7 +78,7 @@
   (let* ((p (regexp-proto r))
          (f (mkfn-in r (quote ctor) (fn (this args nt) (regexp-ctor r this args nt)) (quote RegExp) 2)))
     (begin (def-data f (quote prototype) p 0) (def-data p (quote constructor) f 5) (def-data g (quote RegExp) f 5) f)))
-(define (rx-this r v) (if (cls? v (quote regexp)) v (throw-type-in r (quote incompatible-receiver))))
+(define (rx-this r v) (if (cls? v (quote regexp)) v (throw-type-in r E-INCOMPATIBLE-RECEIVER)))
 (define (rx-cap-text s v) (if (%null? v) (quote ()) (flat (text-part s (%car v) (%cdr v)))))
 (define (rx-cap-texts s caps) (map (fn (c) (rx-cap-text s c)) caps))
 (define (rx-span-list caps) (map rx-span caps))
@@ -148,7 +148,7 @@
       (cond
         ((cls? this (quote regexp)) (f this))
         ((%eq? this (regexp-proto r)) on-proto)
-        (else (throw-type-in r (quote incompatible-receiver)))))))
+        (else (throw-type-in r E-INCOMPATIBLE-RECEIVER))))))
 (define (rx-flag-getter r name bit) (rx-getter r name (fn (d) (bool (rx-has (rxd-bits d) bit))) (quote ())))
 (define (rx-source-text src) (if (%lt (%symbyte src 0) 0) "(?:)" (tbuild (rx-src-codes src 0 0 0 (quote ())))))
 (define (rx-line-end s i)
@@ -234,7 +234,7 @@
     acc
     (let* ((d (re-cp-at s i 1)) (esc (rxe-escape (%car d) (%eq i 0))))
       (rxe-run s (%cdr d) (if (%null? esc) (tpush-range s i (%cdr d) acc) (tpush esc acc))))))
-(define (regexp-escape-text s) (if (str? s) (tbuild (rxe-run s 0 (quote ()))) (throw-type (quote not-string))))
+(define (regexp-escape-text s) (if (str? s) (tbuild (rxe-run s 0 (quote ()))) (throw-type E-NOT-STRING)))
 (define (install-regexp r g) (-> (Realm JSObject) JSObject)
   (let* ((R (rx-ctor r g)) (P (regexp-proto r)))
     (begin
@@ -480,10 +480,10 @@
   (let ((c (js-get rx (quote constructor))))
     (cond
       ((%null? c) dflt)
-      ((not (obj? c)) (throw-type (quote species-invalid)))
+      ((not (obj? c)) (throw-type E-SPECIES-INVALID))
       (else
         (let ((s (js-get c SYM-SPECIES)))
-          (cond ((nullish? s) dflt) ((constructor? s) s) (else (throw-type (quote species-invalid)))))))))
+          (cond ((nullish? s) dflt) ((constructor? s) s) (else (throw-type E-SPECIES-INVALID))))))))
 (define (rx-split rx s limit dflt)
   (let ((size (u16-len s)))
     (if (if (rx-plain? rx) (if (%lt 0 size) (if (%null? limit) #t (int? limit)) #f) #f)
@@ -553,7 +553,7 @@
 (define (rx-replace-value v) (if (callable? v) (ReplaceFn v) (ReplaceTpl (to-string v))))
 (define RX-LEG-INIT (LegTriple EMPTY EMPTY (quote ())))
 (define (rx-st-caps st) (let ((m (rx-st-m st))) (if (%null? m) (quote ()) (mu-caps m))))
-(define (rx-leg-check r this) (if (%eq? this (rx-ctor-of r)) 0 (throw-type-in r (quote incompatible-receiver))))
+(define (rx-leg-check r this) (if (%eq? this (rx-ctor-of r)) 0 (throw-type-in r E-INCOMPATIBLE-RECEIVER)))
 (define (rx-leg-note d s m) (if (%eq (rxd-leg d) 1) (begin (leg-put (rxd-cell d) (LegTriple s s m)) 0) 0))
 (define (rx-leg-text st v) (if (%null? v) EMPTY (rx-cap-text (rx-st-subj st) v)))
 (define (rx-leg-group st i) (if (%null? (rx-st-m st)) EMPTY (rx-leg-text st (rx-nth-cap (rx-st-caps st) i))))
@@ -612,7 +612,7 @@
 (define (rx-legacy-ok? r o) (if (%eq (rxd-leg o) 1) (%eq? (rxd-cell o) (rx-cell r)) #f))
 (define (rx-compile r o p f)
   (begin
-    (if (rx-legacy-ok? r o) 0 (throw-type-in r (quote incompatible-receiver)))
+    (if (rx-legacy-ok? r o) 0 (throw-type-in r E-INCOMPATIBLE-RECEIVER))
     (if (cls? p (quote regexp)) (rx-compile-re o p f) (rx-compile-text o p f))))
 (define (rx-compile-re o pd f)
   (rx-compile-go o (rxd-src pd) (if (%null? f) (rxd-flags pd) (throw-type (quote flags-defined)))))
@@ -632,6 +632,6 @@
     (put-field! RxData bits d bits)))
 (define (rx-ctor-of r) (-> (Realm) JSObject)
   (let ((gs (leg-guards (rx-cell r))))
-    (if (%null? gs) (throw-type (quote incompatible-receiver)) (%load (%car gs) SEEN-OBJ))))
+    (if (%null? gs) (throw-type E-INCOMPATIBLE-RECEIVER) (%load (%car gs) SEEN-OBJ))))
 (define (rx-cell r) (-> (Realm) LegCell)
-  (begin (quote apart) (let ((c (%load r (R-RXLEG)))) (if (%null? c) (throw-type (quote incompatible-receiver)) c))))
+  (begin (quote apart) (let ((c (%load r (R-RXLEG)))) (if (%null? c) (throw-type E-INCOMPATIBLE-RECEIVER) c))))

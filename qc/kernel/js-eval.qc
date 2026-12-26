@@ -68,7 +68,7 @@
          (annex (if strict (quote ()) (eval-annex ss sc lex vars)))
          (globals (if strict (quote ()) (global-functions (fn-decl-names ss) sc))))
     (begin
-      (if (any? (fn (x) (mem? x (map sc-name lex))) vars) (throw-syntax (quote eval-declaration)) 0)
+      (if (any? (fn (x) (mem? x (map sc-name lex))) vars) (throw-syntax E-EVAL-DECLARATION) 0)
       (if strict 0 (eval-global-check vars sc (realm-here (sc-realm sc))))
       (if strict 0 (global-fn-check globals (realm-here (sc-realm sc))))
       (if strict 0 (if (in-params? sc) (param-var-scan vars sc) 0))
@@ -94,7 +94,7 @@
   (if (%null? ns)
     0
     (begin
-      (match (var-home (%car ns) sc) ((LocalHome) (throw-syntax (quote eval-declaration))) (else 0))
+      (match (var-home (%car ns) sc) ((LocalHome) (throw-syntax E-EVAL-DECLARATION)) (else 0))
       (param-var-scan (%cdr ns) sc))))
 (define (lex-installer lex table slots cap) (-> ((seq Bind) LexTable LexSlots int) (-> (Env) int))
   (changes table slots)
@@ -113,8 +113,8 @@
 (define (global-name-check n sc rm)
   (if (global-home? n sc)
     (cond
-      ((tbl-has? (realm-lex rm) n) (throw-syntax (quote eval-declaration)))
-      ((if (has-own? (realm-g rm) n) #f (not (is-extensible (realm-g rm)))) (throw-type (quote global-declare)))
+      ((tbl-has? (realm-lex rm) n) (throw-syntax E-EVAL-DECLARATION))
+      ((if (has-own? (realm-g rm) n) #f (not (is-extensible (realm-g rm)))) (throw-type E-GLOBAL-DECLARE))
       (else 0))
     0))
 (define (fn-decl-names ss) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep is-fn ss)))
@@ -123,8 +123,8 @@
   (if (%null? ns)
     0
     (begin
-      (if (tbl-has? (realm-lex rm) (%car ns)) (throw-syntax (quote global-lex-declare)) 0)
-      (if (can-declare-global-fn? (%car ns) rm) 0 (throw-type (quote global-declare)))
+      (if (tbl-has? (realm-lex rm) (%car ns)) (throw-syntax E-GLOBAL-LEX-DECLARE) 0)
+      (if (can-declare-global-fn? (%car ns) rm) 0 (throw-type E-GLOBAL-DECLARE))
       (global-fn-check (%cdr ns) rm))))
 (define (can-declare-global-fn? n rm)
   (let ((e (gopd (realm-g rm) n)))
@@ -140,7 +140,7 @@
 (define (global-home? n sc) (-> (sym Scope) bool) (arm? GlobalHome (var-home n sc)))
 (define (declare-eval-var n sc env) (-> (sym Scope Env) _)
   (match (var-home n sc)
-    ((LexHome) (throw-syntax (quote eval-declaration)))
+    ((LexHome) (throw-syntax E-EVAL-DECLARATION))
     ((LocalHome) 0)
     ((GlobalHome)
      (let ((rm (realm-here (sc-realm sc)))) (if (has-own? (realm-g rm) n) 0 (def-data (realm-g rm) n (quote ()) 7))))
@@ -166,7 +166,7 @@
         #f
         (not (%null? (sole-fn (%car (parse-script m (tsym-tree (list "(" kw " () {\n" body "\n})")) (quote script)))))))
       (dynamic-fn-of m (tsym-tree (list kw " anonymous(" params "\n) {\n" body "\n}")))
-      (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source))))))
+      (throw-error (%load (realm-here m) (R-SYNTAXERRP)) E-INVALID-SOURCE))))
 (define (sole-fn ss) (-> ((seq Tree)) (or Tree nil))
   (if (%null? ss)
     (quote ())
@@ -178,7 +178,7 @@
 (define (dynamic-fn-of m src) (-> (sym sym) JSValue)
   (let* ((u (parse-script m (tsym-tree (list "(" src ")")) (quote script))) (e (sole-fn (%car u))))
     (if (%null? e)
-      (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source)))
+      (throw-error (%load (realm-here m) (R-SYNTAXERRP)) E-INVALID-SOURCE)
       ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7) (kid e 8))
          (quote anonymous) (callers-sc (%cdr u) (reheated (realm-sc m))))
        EMPTY-ENV))))

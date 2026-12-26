@@ -65,7 +65,7 @@
   (let* ((s0 (loc-load (intl-split (intl-canon-tag tag)))) (s1 (loc-apply-options s0 opts)) (s2 (loc-gf-fix s1)))
     (mkobj proto (quote intl-locale) (loc-refresh s2))))
 (define (loc-slots-of v) (-> (JSValue) LocaleSlots)
-  (if (cls? v (quote intl-locale)) (obj-data v) (throw-type (quote incompatible-receiver))))
+  (if (cls? v (quote intl-locale)) (obj-data v) (throw-type E-INCOMPATIBLE-RECEIVER)))
 (define (loc-blank) (-> () LocaleSlots)
   (LocaleSlots EMPTY EMPTY (quote ()) (quote ()) (quote ()) EMPTY (quote ()) (quote ()) (quote ())))
 (define (loc-with-base-parts s base) (-> (LocaleSlots (seq sym)) LocaleSlots)

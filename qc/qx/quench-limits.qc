@@ -87,7 +87,7 @@
  (js-compiler-bytes 23449600)
  (lint-line-width 0)
  (lint-printed-form 0)
- (lint-file-lines 66)
+ (lint-file-lines 65)
  (lint-function-lines 65)
  (lint-complexity 290)
  (whole-start-lua 22269)
