@@ -296,7 +296,6 @@
 (define (int-level i x) (-> (Ints sym) int) (match i ((Ints level _ _ _ _) (level x))))
 (define (told-of i x) (-> (Ints sym) snfact) (match i ((Ints _ _ _ _ told) (told x))))
 (define (gives-level i f) (-> (Ints sym) int) (match i ((Ints _ _ _ gives _) (gives f))))
-(define (print-quiet? i x) (-> (Ints sym) truth) (match i ((Ints _ at _ _ _) (marked? at x))))
 (define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at _ _) (hm-or at x 0))))
 (define (int-fact? l) (-> (int) truth) (case l ((1 2 4 5 6 7) #t) (else #f)))
 (define (small-level? l) (-> (int) truth) (case l ((2 5 6) #t) (else #f)))

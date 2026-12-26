@@ -1,4 +1,5 @@
 (data Mixed (Mixed (term data)))
-(define (made program) (-> (data) Mixed) (Mixed program))
-(define (opened program) (-> (Mixed) data) (match program ((Mixed t) t)))
-(opened (made (quote (let ((x 1)) x))))
+(define (glued under program) (-> (data data) Mixed)
+  (Mixed (%cons (quote let) (%cons under (%cons program (quote ()))))))
+(define (unglued program) (-> (Mixed) data) (match program ((Mixed t) (%cons (quote opened) t))))
+(unglued (glued (quote ()) (quote (let ((x 1)) x))))

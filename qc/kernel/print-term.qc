@@ -1006,7 +1006,6 @@
     (app (map (fn (g) (blk-entry cx g)) gs)
       (app (map (fn (f) (fobj-entry cx f)) (names-at cx FNAMES))
         (map (fn (x) (gsym-entry cx x)) (names-at cx GNAMES))))))
-(define (print-init-of name) (%symcat (quote init:) name))
 (define (nums-new st tab open typed code)
   (let ((b (%alloc PRINT-NUMS-SIZE)))
     (begin

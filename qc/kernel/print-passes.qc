@@ -211,12 +211,6 @@
       ((If c a o) (if (own-work? k c) (if (own-work? k a) (own-work? k o) #f) #f))
       ((Apply f es) (if (name-expr? (quote begin) f) (each? es) #f))
       (else #f))))
-(define (uses? x t)
-  (cond
-    ((sym? t) (%eq? t x))
-    ((head? t (quote quote)) 0)
-    ((pair? t) (if (uses? x (%car t)) 1 (uses? x (%cdr t))))
-    (else 0)))
 (define (canon-name cx x)
   (fills cx)
   (let ((k (num-at cx CK)))
