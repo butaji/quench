@@ -57,11 +57,11 @@
     (begin
       (%store w 0
         (fn (env this n a b c)
-          (let ((left (%sub (%load w 1) 1)))
+          (let ((left (%sub (%load w 1) 1)) (was (%load w 0)))
             (begin
               (%store w 1 (if (%lt 0 left) left TIER1-POLL))
-              (if (%lt 0 left) 0 (if (tick) 0 (if (%eq (%load w 1) TIER1-POLL) (begin (%store w 0 run) 0) 0)))
-              (run env this n a b c)))))
+              (if (%lt 0 left) 0 (if (tick) 0 (if (%eq? (%load w 0) was) (begin (%store w 0 run) 0) 0)))
+              (let ((cur (%load w 0))) ((if (if (%eq? cur was) #t (%null? cur)) run cur) env this n a b c))))))
       0)))
 (define (tier1-spot-wrap! p tick) (-> (Spot (-> () bool)) int)
   (fills p)
