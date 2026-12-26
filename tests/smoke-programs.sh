@@ -12,6 +12,7 @@ for m in "" --no-jit; do t $m tests/lua-shape-insert.lua; done
 t tests/lua-hot-fill.lua
 t tests/lua-gc-asleep.lua
 t tests/lua-gc-asked.lua
+for m in "" --no-jit; do t $m tests/lua-gc-segments.lua; done
 for f in loop-kinds type-metatables mixed-numbers shifts; do t tests/lua-$f.lua
 t --no-jit tests/lua-$f.lua
 done
