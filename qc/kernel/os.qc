@@ -243,7 +243,7 @@
           (quote "")))
       (let ((b (%blank 4096))
             (n (%syscall SYS-READLINK HERE (os-text (quote "/proc/self/exe\x00")) (os-text b) 4095 0)))
-        (if (%lt n 1) (quote "/proc/self/exe") (%slice b 0 n))))))
+        (if (if (%lt n 8) 1 (%eq? (%slice b 0 7) (quote "/memfd:"))) (quote "/proc/self/exe") (%slice b 0 n))))))
 (os-cwd
   (fn ()
     (let ((b (%blank 4096)))
@@ -348,7 +348,6 @@
 ;; as the system starts it, on a stack of its own
 ;; and with a program of two parts: it needs the C library, and it wants the address of dlsym in the word C-SLOT. Then
 ;; the loader goes on in kq_c_back, and any library opens by dlopen.
-(C-FROM 4095)
 (C-ROOM 16777216)
 (C-TOP 8388608)
 (C-DYNAMIC 256)
@@ -1322,7 +1321,10 @@
   (fn (c) (if (os-digit? c) (%sub c 48) (let ((l (%or c 32))) (if (if (%lt 96 l) (%lt l 103) 0) (%sub l 87) -1)))))
 (os-atom-end
   (fn (s i)
-    (let ((c (%symbyte s i))) (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1))))))
+    (let ((c (%symbyte s i)))
+      (if (%lt 96 c)
+        (os-atom-end s (%add i 1))
+        (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1)))))))
 (os-atom
   (fn (s at e mode)
     (let ((c (%symbyte s at)) (t (%slice s at e)))
