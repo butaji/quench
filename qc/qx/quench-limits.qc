@@ -89,6 +89,7 @@
  (lint-file-lines 65)
  (lint-function-lines 62)
  (lint-complexity 284)
+ (lint-hand-made-code 37)
  (whole-start-lua 22269)
  (whole-start-js 45717)
  (whole-start-mjs 55153))

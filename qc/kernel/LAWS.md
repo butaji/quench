@@ -21,6 +21,8 @@ The numbers are written once, at the top of `qc/qx/lint.qc` and `qc/qx/lint-prin
 - complexity: 10 (`COMPLEXITY`), which is 1 plus every question a function asks: each `if`, `when`, `unless` and `while`, each clause of
   a `cond`, each further part of an `and` or `or`. A `case` or a `match` is one question, however many answers it has: the type
   checker proves that no answer is missing, and one arm can be read without the others.
+- code made by hand: 0. A `(list (quote let) ...)`, `(%cons (quote %add) ...)` or any other form whose head is a keyword or an
+  operation is made by the functions of `qc/kernel/activator.qc`, so code has one maker. Checks may write such forms, as input.
 
 Lines are counted on the printed form. A text that is too long goes on in the next line after a `\`; the margin there is not part of it.
 Split a file or a function where one idea ends and the next begins, never at the number.
