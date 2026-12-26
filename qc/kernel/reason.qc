@@ -768,7 +768,8 @@
          (funs-at (judged-at (program-funs p)))
          (fs (concat-map (fn (b) (funs-at (text-or-empty (kid b 0)))) rows))
          (main (walk p (on-path (NoFacts)) t)))
-    (begin (settle p fs)
+    (begin
+      (settle p fs)
       (let* ((names (map (fn (b) (text-or-empty (kid b 0))) rows))
              (ls-of (fn (x) (concat-map (fn (f) (match f ((Judged _ _ _ _ _ ls _) ls))) (funs-at x))))
              (working (working-in names ls-of (tab-new (%add 1 (len names)))))
@@ -780,8 +781,7 @@
 (define (working-in names ls-of seen) (-> ((seq sym) (-> (sym) (seq Left)) (Tab sym bool)) (Tab sym bool))
   (let ((new (keep (fn (x) (if (pair? (tab-get seen x)) #f (any? (fn (l) (works? seen l)) (ls-of x)))) names)))
     (if (%null? new) seen (begin (each (fn (x) (tab-set seen x #t)) new) (working-in names ls-of seen)))))
-(define (works? seen l) (-> ((Tab sym bool) Left) truth)
-  (if (unexplained? l) (pair? (tab-get seen (callee-of l))) #t))
+(define (works? seen l) (-> ((Tab sym bool) Left) truth) (if (unexplained? l) (pair? (tab-get seen (callee-of l))) #t))
 (define (callee-of l) (-> (Left) sym)
   (let ((h (kid (left-place l) 0))) (if (and (%eq? (left-kind l) (quote call)) (sym? h)) h (quote ""))))
 ;; A call to a function that writes, runs an outside operation or jumps (by itself or through what it calls) has
@@ -803,13 +803,11 @@
 (define (effect-op? h) (-> (sym) truth) (or (%eq? h (quote shift)) (case (op-acts h) ((acts runs) #t) (else #f))))
 (define (acting-in rows seen) (-> ((seq data) (Tab sym bool)) (Tab sym bool))
   (let ((new
-          (keep
-            (fn (b)
-              (if (pair? (tab-get seen (text-or-empty (kid b 0))))
-                #f
-                (acts-in? seen (kid (kid b 1) 2))))
+          (keep (fn (b) (if (pair? (tab-get seen (text-or-empty (kid b 0)))) #f (acts-in? seen (kid (kid b 1) 2))))
             rows)))
-    (if (%null? new) seen (begin (each (fn (b) (tab-set seen (text-or-empty (kid b 0)) #t)) new) (acting-in rows seen)))))
+    (if (%null? new)
+      seen
+      (begin (each (fn (b) (tab-set seen (text-or-empty (kid b 0)) #t)) new) (acting-in rows seen)))))
 (define (acts-in? seen d) (-> ((Tab sym bool) data) truth)
   (cond
     ((shut-data? d) #f)

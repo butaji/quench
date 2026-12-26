@@ -198,9 +198,13 @@
           (map (fn (r) (let ((d (one-in r))) (list (%sys-show (kid d 0)) (quote place) (kid d 2) (kid d 1) (kid d 3))))
             (type-faults (list "" (quote ()) (list (quote %add) t 0) (quote ())))))
         (kept-in (kids-from terms 1))))))
-(define (reasons-in x) (-> (data) data) (let ((ls (reasons-in-whole (kid x 0) (kid x 1)))) (list (reason-counts ls) (reasonless ls))))
+(define (reasons-in x) (-> (data) data)
+  (let ((ls (reasons-in-whole (kid x 0) (kid x 1)))) (list (reason-counts ls) (reasonless ls))))
 (define (checked-jones x) (-> (data) data)
   (let* ((rows (residual-faults x)) (cost (jones-cost-of x rows)))
     (if (%eq? (kid cost 0) (quote unbound))
       cost
-      (list (list cost (fold (fn (l n) (if (unexplained? l) (%add n 1) n)) 0 (reasons-in-whole (kid (kid x 1) 2) (kid x 2)))) (heads rows)))))
+      (list
+        (list cost
+          (fold (fn (l n) (if (unexplained? l) (%add n 1) n)) 0 (reasons-in-whole (kid (kid x 1) 2) (kid x 2))))
+        (heads rows)))))
