@@ -74,11 +74,11 @@
     (if (< at 0) acc (add-dir-prefixes s (+ at 1) (%cons (%slice s 0 at) acc)))))
 (define (file-refs f) (-> (str) (seq sym)) (qc-refs-in (file-text (in-root f)) 0 (quote ())))
 (define (ref-hit? f laws other all? code-dirs) (-> (str FileTable FileTable truth FileTable) bool)
-  (if (if (tbl-has? laws f) #t (if all? (tbl-has? other f) #f)) #t
-      (let ((d (dir-of f)))
-        (if (tbl-has? code-dirs d) #f
-            (let ((s (%slice d 0 (- (%byte-len d) 1))))
-              (if (tbl-has? laws s) #t (if all? (tbl-has? other s) #f)))))))
+  (if (if (tbl-has? laws f) #t (if all? (tbl-has? other f) #f)) #t (folder-hit? (dir-of f) laws other all? code-dirs)))
+(define (folder-hit? d laws other all? code-dirs) (-> (str FileTable FileTable truth FileTable) bool)
+  (if (if (%eq? d "") #t (tbl-has? code-dirs d)) #f
+      (let ((s (%slice d 0 (- (%byte-len d) 1))))
+        (if (if (tbl-has? laws s) #t (if all? (tbl-has? other s) #f)) #t (folder-hit? (dir-of s) laws other all? code-dirs)))))
 (define (PARTS) (quote ("JS" "Lua" "WASM" "parsers" "mix" "printer" "checker" "qx tools" "shared libraries")))
 (define (part-line p fs us)
   (let ((done (len-from (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)))

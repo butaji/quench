@@ -176,7 +176,7 @@
          (calm (%load (%load j J-G) G-CALM)) (loud (collects? calm v)) (way (%load v I-WAY)))
     (begin (if (call-form? v) 0 (unknown! j (list1 (quote call-of-no-form))))
            (args-read-on! j v)
-           (if (if loud (if map (%eq (mark-of calm (%load (%load j J-F) F-NAME) 0) 1) #t) #f) (roots-fault! j (quote loud) 0) 0)
+           (if (if loud (if map (%eq (hm-or calm (%load (%load j J-F) F-NAME) 0) 1) #t) #f) (roots-fault! j (quote loud) 0) 0)
            (if map (begin (jn! j JN-AT (%add b-at 4)) (mapped-on! j) (jn! j JN-AT (%add b-at (%shl (sign-from (%and b-insn 67108863) 26) 2)))) 0)
            (jn! j JN-MAP-OK 0) (jn! j JN-SCR0 (on ON-NONE 0)) (jn! j JN-SCR1 (on ON-NONE 0)) (jn! j JN-SCR2 (on ON-NONE 0)) (jn! j JN-SCR3 (on ON-NONE 0)) (jn! j JN-SCR4 (on ON-NONE 0)) (jn! j JN-SCR5 (on ON-NONE 0))
            (each-int (fn (r) (if (case r ((4 13 14) #t) (else (in-set? (kept-set way) r))) 0 (now-on! j r (on ON-NONE 0)))) 0 32)

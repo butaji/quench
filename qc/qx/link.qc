@@ -180,7 +180,7 @@
   (apply-image (cat (list "direct-" lang))
     (list (ex-raw (in-roots (FILES (quote specializer))) (list (list (quote fn) (quote (ann)) (list (quote fn) (quote (rows)) (list (quote spec-lined) CLEANER (if (%eq? lang (quote qc)) (quote ann) (quote (%car ann))) (quote rows))))))
           (list (quote quote) (text-leaf (facts lang)))) (quote data)))
-(define (generator-image) (-> () str) (compiler-image-in "generator" (compiler (quote qc)) (quote finish)))
+(define (generator-image) (-> () str) (compiler-image-in #t "generator" (compiler (quote qc)) (quote finish)))
 (define (generated lang)
   (memo (EXPANDED) (kept-name (cat (list "generated-" (%sys-text lang))) (list (compiler lang) (compiler-maker)))
         (fn (tmp path)

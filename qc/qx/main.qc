@@ -413,8 +413,8 @@
   (memo (IMAGES) file
         (fn (tmp path)
           (let* ((raw (%symcat tmp ".raw")) (order (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order")))))
-                 (prelude (list (app (forms-in "qc/kernel/layout.qc") (app (forms-in "qc/kernel/heap.qc") (forms-in "qc/kernel/os.qc"))) (forms-in "qc/kernel/shape.qc")))
-                 (r (run-image (mix-print-image) (list (list "whole" (bared (realize recipe)) names) world (fingerprint) order prelude (printed-dir! (by!)) raw))))
+                 (prelude (list (app (layout-forms) (app (forms-in "qc/kernel/heap.qc") (forms-in "qc/kernel/os.qc"))) (forms-in "qc/kernel/shape.qc")))
+                 (r (run-image (mix-print-image) (list (list "whole" (bared (realize recipe)) names) world (fingerprint-for #f) order prelude (printed-dir! (by!)) raw))))
             (begin (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
                    (ran-well! (list (ready-exe) raw tmp)) (remove-file raw)
                    (each (fn (end) (rename-file (%symcat raw end) (%symcat tmp end))) (list ".map" ".links" ".parts"))
