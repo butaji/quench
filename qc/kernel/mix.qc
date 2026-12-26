@@ -1,11 +1,19 @@
-(define (fixpoint fx root)
-  (let ((ids (fn () (%add (%load (%load fx NUMS) NID) 1))))
-    (begin
-      (drain-all fx root)
-      (stops-again fx (ids) root)
-      (if (and (settled? fx) (decide fx (ids) root))
-        (begin (if (ungiven? fx) (to-originals fx) 0) (drop-idle fx root) (if (settled? fx) 0 (fixpoint fx root)))
-        (fixpoint fx root)))))
+;; Only what has new copies can grow without end: that is looked for when there are some, and once more at the end.
+(define (fixpoint fx root) (fixed-from fx root 0))
+(define (fixed-from fx root looked)
+  (begin
+    (drain-all fx root)
+    (let* ((n (ids-now fx)) (new (not (%eq n looked))))
+      (begin
+        (if new (stops-again fx n root) 0)
+        (if (if (settled? fx) (decide fx (ids-now fx) root) #f)
+          (begin
+            (if (ungiven? fx) (to-originals fx) 0)
+            (drop-idle fx root)
+            (if (if (settled? fx) (not new) #f) (stops-again fx n root) 0)
+            (if (settled? fx) 0 (fixed-from fx root (if new n 0))))
+          (fixed-from fx root n))))))
+(define (ids-now fx) (%add (%load (%load fx NUMS) NID) 1))
 (define (stops-again fx n root)
   (if (%eq (%load (%load fx NUMS) CALM) 1) 0 (begin (int! fx CALM 1) (grow-stops fx n root))))
 (define (drain-all fx root) (drain-with fx (fn (u) (run-unit fx u root))))
