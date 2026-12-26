@@ -518,7 +518,7 @@
              (k! (%mul 8 (%add n 1)))
              (vl cx (list (quote ishl) (vl cx (list (quote iadd) n (k! 1))) (k! 3)))))
          (h (header-word cx n kind))
-         (r (if (%eq (num-at cx COLD) 1) (in-place cx (quote kq.room) bytes) (bumped cx bytes))))
+         (r (if (%eq (num-at cx COLD) 1) (shared-call cx (quote kq.room) (list bytes)) (bumped cx bytes))))
     (begin (headed! cx r h) r)))
 (define (bumped cx bytes) (-> (PCx (or sym int)) (or sym int))
   (fills cx)

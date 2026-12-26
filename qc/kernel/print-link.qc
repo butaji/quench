@@ -17,33 +17,138 @@
 ;; kq_c_back: where the system's loader goes on when its program is ready. The program's name ends in the place of the
 ;; stack to go back to, as kq_switch kept it.
 ;; kq_signal: what the system calls when a guard page is written to.
+(define (a64-bytes ws) (-> ((seq int)) (seq int))
+  (if (pair? ws)
+    (let ((w (%car ws)))
+      (%cons (%and w 255)
+        (%cons (%and (%shr w 8) 255)
+          (%cons (%and (%shr w 16) 255) (%cons (%and (%shr w 24) 255) (a64-bytes (%cdr ws)))))))
+    (quote ())))
+(define (a64-patch-state! t at disp) (-> (sym int int) int)
+  (let* ((insn (a64-get32 t at)) (load (%and (%shr insn 22) 1)) (rn (%and (%shr insn 5) 31)) (rt (%and insn 31)))
+    (put-word! t at
+      (if (%le 0 disp)
+        (%or (if (%eq load 1) 4181721088 4177526784) (%or (%shl (%shr disp 3) 10) (%or (%shl rn 5) rt)))
+        (%or (if (%eq load 1) 4164943872 4160749568) (%or (%shl (%and disp 511) 12) (%or (%shl rn 5) rt))))
+      4)))
+(define A64-STUBS
+  (quote ((kq_sys
+            ((2852127728 2852127720)
+             2852193248
+             2852258785
+             2852324322
+             2852389859
+             2852455396
+             4181721701
+             ((3556773889 1409286211 3405775840) 3556769793)
+             3596551104)
+            ((24 S-SIXTH)) ())
+          (kq_start
+            (3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
+              3019898947 4177527395 2852193264 2852258784 4181721697 3019898960 2432696863 2483027968 2839598067
+              2839665653 2839733239 2839800825 2839868411 2839935997 2432812031 3596551104)
+            ((40 S-FRAMES) (52 S-NIL-WORD)) ((64 kq.apply1)))
+          (kq_switch
+            (3506553855 2835403763 2835471349 2835538935 2835606521 2835674107 2835741693 2432754672 4177526800
+              (()
+               (4181728304 4043310623 1409286465 4181729328 3506446353 3943760415 1409286337 4181727280 2432753727
+                 3573758879 3573759967 3592356352))
+              3506495551 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997 2432812031 2852258784
+              3596551104)
+            () ())
+          (kq_signal
+            (2847767549 2432697341 2835444723 4177531892 2852258804 (4181727888 3573751839) (4181743123 4181764755)
+              3537895484 (4181724208 4181723184) 4177527408 4181721712 4181721600 4181721697 2483027968 4181721713
+              3019899345 4177527423 3544235011 4177527395 4181721696 4181721697 268435856 (4181727874 2853438434)
+              (4177528896 4177550400) (4177529921 4177551425) (4177548371 4177569875) (4177557596 4177579100)
+              (4177560657 4177582161) (4177561680 4177583184) 4181726196 2839639027 2831383549 3596551104 2483027968
+              3558866944)
+            ((36 S-FAULT-AT)
+             (40 S-FAR)
+             (48 S-NIL-WORD)
+             (56 S-SPARE)
+             (64 S-SPARE)
+             (72 S-FRAMES)
+             (76 S-RESULT)
+             (80 S-NIL-WORD))
+            ((52 kq.apply1) (132 kq.apply1)))
+          (kq_here (2432697312 3596551104) () ())
+          (kq_back ((3596551104 (3531608424 3556769793))) () ())
+          (kq_c
+            (((3506521087 2835643389 2432762877) (3506471935 2835446781 2432713725))
+             2852127728
+             2852193265
+             (2839620137 2839816745)
+             2835360745
+             ((2839685673 2835426281 2839751209 2835491817 2839816745 2835557353) ())
+             2839545376
+             2839612962
+             2839680548
+             2839748134
+             3594453504
+             ((2839837693 2432779263) (2839641085 2432730111))
+             3596551104)
+            () ())
+          (kq_c_back
+            ((()
+              (4181723120 4181722640 3506496031 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997
+                2432812031))
+             3596551104)
+            () ()))))
+(define (a64-words xs mac) (-> ((seq data) truth) (seq int))
+  (if (pair? xs)
+    (let ((x (%car xs)) (rest (a64-words (%cdr xs) mac)))
+      (if (%eq? (%kind x) (quote int))
+        (%cons (int-in-term x) rest)
+        (let ((p (kid x (if mac 0 1))))
+          (if (%eq? (%kind p) (quote int)) (%cons (int-in-term p) rest) (app (map int-in-term (all-kids p)) rest)))))
+    (quote ())))
+(define (a64-state-word s) (-> (sym) int)
+  (case s
+    ((S-SIXTH) (S-SIXTH))
+    ((S-FRAMES) (S-FRAMES))
+    ((S-NIL-WORD) (S-NIL-WORD))
+    ((S-FAULT-AT) (S-FAULT-AT))
+    ((S-FAR) (S-FAR))
+    ((S-SPARE) (S-SPARE))
+    ((S-RESULT) (S-RESULT))
+    (else (fail (list (quote no-state-word) s)))))
+(define (A64-PRINTED) (-> () (seq Printed))
+  (let ((mac (mac?)))
+    (map
+      (fn (row)
+        (Printed (name-in-term (kid row 0)) (a64-bytes (a64-words (all-kids (kid row 1)) mac))
+          (map (fn (w) (%cons (int-in-term (kid w 0)) (a64-state-word (name-in-term (kid w 1)))))
+            (all-kids (kid row 2)))
+          (map (fn (c) (%cons (int-in-term (kid c 0)) (name-in-term (kid c 1)))) (all-kids (kid row 3)))))
+      (all-kids A64-STUBS))))
 (define (PRINTED) (-> () (seq Printed))
-  (list
-    (Printed (quote kq_sys)
-      (quote (72 137 248 72 137 247 72 137 214 72 137 202 77 137 194 77 137 200 77 139 141 0 0 0 0 15 5 195))
-      (list (%cons 21 (S-SIXTH))) (quote ()))
-    (Printed (quote kq_start)
-      (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 7 73 137 141 0 0 0 0 72 137 215 72 137 242 73 139
-               181 0 0 0 0 72 131 236 8 72 133 210 116 3 72 137 212 232 0 0 0 0 72 131 196 8 65 95 65 94 65 93 65 92 91
-               93 195))
-      (list (%cons 21 (S-FRAMES)) (%cons 34 (S-NIL-WORD))) (quote ((51 . kq.apply1))))
-    (Printed (quote kq_switch)
-      (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195))
-      (quote ()) (quote ()))
-    (Printed (quote kq_signal)
-      (quote (72 131 236 8 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0 232
-               0 0 0 0 72 131 196 8 195))
-      (list (%cons 11 (S-FAULT-AT)) (%cons 18 (S-FAR)) (%cons 32 (S-NIL-WORD))) (quote ((37 . kq.apply1))))
-    (Printed (quote kq_here) (quote (72 141 68 36 8 195)) (quote ()) (quote ()))
-    (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))
-    (Printed (quote kq_c)
-      (quote (85 72 137 229 72 131 228 240 255 118 72 255 118 64 255 118 56 255 118 48 73 137 251 72 139 62 72 139 86 16
-               72 139 78 24 76 139 70 32 76 139 78 40 72 139 118 8 49 192 65 255 211 201 195))
-      (quote ()) (quote ()))
-    (Printed (quote kq_c_back) (quote (72 139 68 36 8 72 139 96 8 65 95 65 94 65 93 65 92 91 93 195)) (quote ())
-      (quote ()))))
-;; The entry of a helper for a register: the register changes places with the one that the helper takes, and has
-;; afterwards what the helper gives. The map behind the call says that no root lies here.
+  (if (arm64?)
+    (A64-PRINTED)
+    (list
+      (Printed (quote kq_sys)
+        (quote (72 137 248 72 137 247 72 137 214 72 137 202 77 137 194 77 137 200 77 139 141 0 0 0 0 15 5 195))
+        (list (%cons 21 (S-SIXTH))) (quote ()))
+      (Printed (quote kq_start)
+        (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 133 201 116 7 73 137 141 0 0 0 0 72 137 215 72 137 242 73 139
+                 181 0 0 0 0 72 131 236 8 72 133 210 116 3 72 137 212 232 0 0 0 0 72 131 196 8 65 95 65 94 65 93 65 92
+                 91 93 195))
+        (list (%cons 21 (S-FRAMES)) (%cons 34 (S-NIL-WORD))) (quote ((51 . kq.apply1))))
+      (Printed (quote kq_switch)
+        (quote (85 83 65 84 65 85 65 86 65 87 72 137 39 72 137 244 65 95 65 94 65 93 65 92 91 93 72 137 208 195))
+        (quote ()) (quote ()))
+      (Printed (quote kq_signal)
+        (quote (72 131 236 8 72 139 70 16 73 137 133 0 0 0 0 73 139 133 0 0 0 0 72 139 184 0 0 0 0 73 139 181 0 0 0 0
+                 232 0 0 0 0 72 131 196 8 195))
+        (list (%cons 11 (S-FAULT-AT)) (%cons 18 (S-FAR)) (%cons 32 (S-NIL-WORD))) (quote ((37 . kq.apply1))))
+      (Printed (quote kq_here) (quote (72 141 68 36 8 195)) (quote ()) (quote ()))
+      (Printed (quote kq_back) (quote (184 15 0 0 0 15 5)) (quote ()) (quote ()))
+      (Printed (quote kq_c)
+        (quote (85 72 137 229 72 131 228 240 255 118 72 255 118 64 255 118 56 255 118 48 73 137 251 72 139 62 72 139 86
+                 16 72 139 78 24 76 139 70 32 76 139 78 40 72 139 118 8 49 192 65 255 211 201 195))
+        (quote ()) (quote ()))
+      (Printed (quote kq_c_back) (quote (72 139 68 36 8 72 139 96 8 65 95 65 94 65 93 65 92 91 93 195)) (quote ())
+        (quote ())))))
 (define (place-entry name r) (-> (sym int) sym) (%symcat name (%symcat (quote "@") (%sys-show r))))
 (define (entry-of name r) (-> (sym int) Printed)
   (let* ((high (%shr r 3))
@@ -59,16 +164,22 @@
 (define (ENTRIES) (-> () (seq Printed))
   (concat-map (fn (name) (map (fn (r) (entry-of name r)) (keep (fn (r) (in-set? INT-REGS r)) REG-ORDER))) (IN-PLACE)))
 (define (printed-code p) (-> (Printed) Compiled)
-  (let ((t (%symbytes (%load p 1))))
+  (let ((t (%symbytes (%load p 1))) (a64 (arm64?)))
     (begin
-      (each (fn (w) (put-word! t (%car w) (%sub (%mul 8 (%cdr w)) BIAS) 4)) (%load p 2))
-      (if (%eq? (%load p 0) (quote kq_signal)) (put-word! t 25 (%mul 8 (%add (FAR-OVERFLOW) 1)) 4) 0)
-      (Compiled (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) -4)) (%load p 3)) (quote ())) (quote ())
-        (quote ())))))
+      (each
+        (fn (w)
+          (let ((disp (%sub (%mul 8 (%cdr w)) BIAS)))
+            (if a64 (a64-patch-state! t (%car w) disp) (put-word! t (%car w) disp 4))))
+        (%load p 2))
+      (if (%eq? (%load p 0) (quote kq_signal))
+        (let ((disp (%mul 8 (%add (FAR-OVERFLOW) 1)))) (if a64 (a64-patch-state! t 44 disp) (put-word! t 33 disp 4)))
+        0)
+      (Compiled (Code (%load p 0) t (map (fn (c) (Reloc (%car c) #f (%cdr c) (if a64 0 -4))) (%load p 3)) (quote ()))
+        (quote ()) (quote ())))))
 (define (printed-for ms) (-> ((seq Compiled)) (seq Compiled))
   (map printed-code
     (keep (fn (p) (any? (fn (m) (any? (fn (r) (%eq? (%load r 2) (%load p 0))) (%load (%load m 0) 2))) ms))
-      (app (ENTRIES) (PRINTED)))))
+      (if (arm64?) (PRINTED) (app (ENTRIES) (PRINTED))))))
 (define (unit-code cx fs state) (-> (PCx (seq data) int) (seq Compiled))
   (let* ((bs (map (fn (f) (simplified cx f state)) fs)) (z (spare! (block-from (map (fn (b) (%load b 0)) bs)))))
     (let ((calm (calm-fns (map (fn (b) (%load b 0)) bs))))
@@ -88,7 +199,7 @@
 ;; The unit's main runs once, before all else: it lies behind all else.
 (define (main-last ms) (-> ((seq Compiled)) (seq Compiled)) (app (keep (fn (m) (not (main? m))) ms) (keep main? ms)))
 (define (main? m) (-> (Compiled) truth) (%eq? (compiled-name m) (quote main)))
-(define (aligned n) (-> (int) int) (%and (%add n 3) -4))
+(define (aligned n) (-> (int) int) (if (arm64?) (%and (%add n 7) -8) (%and (%add n 3) -4)))
 (define (placed-from ms at) (-> ((seq Compiled) int) (seq Placed))
   (if (pair? ms)
     (let* ((m (%car ms)) (here (aligned at)))
@@ -102,7 +213,76 @@
   (fold (fn (p n) (max-int n (%add (%load p 1) (%byte-len (%load (%load p 0) 1))))) n ps))
 (define (place-named where x) (-> ((Tab sym int) sym) int)
   (let ((e (tab-get where x))) (if (pair? e) (%cdr e) (fail (list (quote no-address) x)))))
-(define (poured! blob where base p) (-> (sym (Tab sym int) int Placed) int)
+(define (a64-fits? bits n) (-> (int int) truth) (let ((m (%shl 1 (%sub bits 1)))) (if (%le (%sub 0 m) n) (%lt n m) #f)))
+(define (a64-pc-fits? bits far) (-> (int int) truth) (if (%eq (%and far 3) 0) (a64-fits? bits (%shr far 2)) #f))
+(define (a64-patch-pc! blob site insn far name bits shift keep) (-> (sym int int int sym int int int) int)
+  (if (a64-pc-fits? bits far)
+    (put-word! blob site (%or (%and insn keep) (%shl (%and (%shr far 2) (%sub (%shl 1 bits) 1)) shift)) 4)
+    (fail (list (quote out-of-range) name))))
+(define (a64-patch-adrp! blob site insn pc to name) (-> (sym int int int int sym) int)
+  (let* ((page (%shr (%sub (%and to -4096) (%and pc -4096)) 12))
+         (insn2 (a64-get32 blob (%add site 4)))
+         (scale (case (%shr insn2 22) ((997 1013) 3) ((580) 0) (else -1))))
+    (cond
+      ((not (a64-fits? 21 page)) (fail (list (quote out-of-range) name)))
+      ((if (%lt scale 0) #t (not (%eq (%and to (%sub (%shl 1 scale) 1)) 0))) (fail (list (quote bad-reloc) name)))
+      (else
+        (begin
+          (put-word! blob site
+            (%or (%and insn 2415919135) (%or (%shl (%and page 3) 29) (%shl (%and (%shr page 2) 524287) 5))) 4)
+          (put-word! blob (%add site 4) (%or (%and insn2 4290774015) (%shl (%shr (%and to 4095) scale) 10)) 4))))))
+(define (a64-patch-reloc! blob site pc to far name) (-> (sym int int int int sym) int)
+  (let ((insn (a64-get32 blob site)))
+    (cond
+      ((%eq (%and (%shr insn 26) 31) 5) (a64-patch-pc! blob site insn far name 26 0 4227858432))
+      ((%eq (%and (%shr insn 24) 251) 88) (a64-patch-pc! blob site insn far name 19 5 4278190111))
+      ((%eq (%and (%shr insn 24) 159) 144) (a64-patch-adrp! blob site insn pc to name))
+      (else (fail (list (quote bad-reloc) name))))))
+(data (Veneers state) (Veneers (size int) (list (seq (pair int int)))))
+(define (veneer-for vs to) (-> ((seq (pair int int)) int) int)
+  (if (pair? vs) (if (%eq (%cdr (%car vs)) to) (%car (%car vs)) (veneer-for (%cdr vs) to)) 0))
+(define (a64-veneers-relocs bytes at base rs where vtab vlist vn)
+  (-> (sym int int (seq Reloc) (Tab sym int) (Tab sym int) (seq (pair int int)) int) Veneers)
+  (fills vtab)
+  (if (pair? rs)
+    (let ((r (%car rs)))
+      (if (%load r 1)
+        (a64-veneers-relocs bytes at base (%cdr rs) where vtab vlist vn)
+        (let* ((site (%add at (%load r 0))) (insn (a64-get32 bytes (%load r 0))))
+          (if (%eq (%and (%shr insn 26) 31) 5)
+            (let* ((pc (%add base site)) (to (place-asked where r)) (far (%sub to pc)))
+              (if (a64-pc-fits? 26 far)
+                (a64-veneers-relocs bytes at base (%cdr rs) where vtab vlist vn)
+                (let ((has (if (%eq (%load r 3) 0) (pair? (tab-get vtab (%load r 2))) (%lt 0 (veneer-for vlist to)))))
+                  (if has
+                    (a64-veneers-relocs bytes at base (%cdr rs) where vtab vlist vn)
+                    (begin
+                      (if (%eq (%load r 3) 0) (tab-set vtab (%load r 2) (%add base vn)) 0)
+                      (a64-veneers-relocs bytes at base (%cdr rs) where vtab (%cons (%cons vn to) vlist)
+                        (%add vn 16)))))))
+            (a64-veneers-relocs bytes at base (%cdr rs) where vtab vlist vn)))))
+    (Veneers vn vlist)))
+(define (a64-veneers ps where base vn vtab vlist)
+  (-> ((seq Placed) (Tab sym int) int int (Tab sym int) (seq (pair int int))) Veneers)
+  (fills vtab)
+  (if (pair? ps)
+    (let* ((p (%car ps))
+           (c (%load p 0))
+           (res (a64-veneers-relocs (%load c 1) (%load p 1) base (%load c 2) where vtab vlist vn)))
+      (a64-veneers (%cdr ps) where base (%load res 0) vtab (%load res 1)))
+    (Veneers vn vlist)))
+(define (a64-branch-to vtab vlist blob site pc to r) (-> ((Tab sym int) (seq (pair int int)) sym int int int Reloc) int)
+  (let* ((insn (a64-get32 blob site))
+         (far (%sub to pc))
+         (to2
+           (if (%eq (%and (%shr insn 26) 31) 5)
+             (if (a64-pc-fits? 26 far)
+               to
+               (if (%eq (%load r 3) 0) (place-named vtab (%load r 2)) (%add (%sub pc site) (veneer-for vlist to))))
+             to)))
+    (a64-patch-reloc! blob site pc to2 (%sub to2 pc) (%load r 2))))
+(define (poured! blob where base vtab vlist p)
+  (-> (sym (Tab sym int) int (Tab sym int) (seq (pair int int)) Placed) int)
   (let* ((c (%load p 0)) (bytes (%load c 1)) (at (%load p 1)))
     (begin
       (move-bytes! bytes 0 blob at (%byte-len bytes))
@@ -110,9 +290,12 @@
         (fn (r)
           (let* ((site (%add at (%load r 0))) (to (place-asked where r)))
             (if (%load r 1)
-              (put-word! blob site to (place-bytes (%load r 3)))
-              (let ((far (%sub to (%add base site))))
-                (if (fits-32? far) (put-word! blob site far 4) (fail (list (quote out-of-range) (%load r 2))))))))
+              (put-word! blob site to (if (arm64?) 8 (place-bytes (%load r 3))))
+              (let ((pc (%add base site)))
+                (if (arm64?)
+                  (a64-branch-to vtab vlist blob site pc to r)
+                  (let ((far (%sub to pc)))
+                    (if (fits-32? far) (put-word! blob site far 4) (fail (list (quote out-of-range) (%load r 2))))))))))
         (%load c 2)))))
 (define (literal? r to) (-> (Reloc int) truth) (if (%load r 1) (%eq (%and to 1) 1) #f))
 (define (literals ps where) (-> ((seq Placed) (Tab sym int)) (seq (pair int int)))
@@ -133,9 +316,23 @@
       (each (fn (s) (begin (tab-set where (name-in-term (kid s 0)) (int-in-term (kid s 1))) 0)) syms)
       (shims-at where SHIMS (%add base STUB))
       (each (fn (p) (begin (tab-set where (%load (%load p 0) 0) (%add base (%load p 1))) 0)) ps)
-      (let ((blob (%bytes-new (blob-size ps from))))
+      (let* ((end0 (blob-size ps from))
+             (vtab (tab-new 32))
+             (vs
+               (if (arm64?)
+                 (a64-veneers ps where base (%and (%add end0 7) -8) vtab (quote ()))
+                 (Veneers end0 (quote ()))))
+             (blob (%bytes-new (%load vs 0))))
         (begin
-          (each (fn (p) (poured! blob where base p)) ps)
+          (each (fn (p) (poured! blob where base vtab (%load vs 1) p)) ps)
+          (each
+            (fn (v)
+              (let ((off (%car v)) (to (%cdr v)))
+                (begin
+                  (put-word! blob off 1476395088 4)
+                  (put-word! blob (%add off 4) 3592356352 4)
+                  (put-word! blob (%add off 8) to 8))))
+            (%load vs 1))
           (put-word! blob 0 (%sub (place-named where (quote main)) base) 4)
           (put-word! blob 4 (%sub (place-named where (quote kq.apply1)) base) 4)
           (Linked blob ps where))))))

@@ -1,6 +1,10 @@
 (sig facts-laws (-> () (seq Law)))
 (define (STEPS) (quote ("count" "fields" "methods" "floats" "array" "joined" "closures" "sieve" "index")))
 (define (facts-laws)
+  (if (hosts-have? (quote ("valgrind" "vgdb")))
+    (facts-run-laws)
+    (list (Law (quote facts-profiler) "host profiler required: valgrind and vgdb"))))
+(define (facts-run-laws) (-> () (seq Law))
   (let* ((ws (run-all (list (list (qx) "show" "warmed" "x.lua") (list (qx) "show" "warmed" "x.js"))))
          (ls (warmed-from "lua" (ran-nth ws 0)))
          (js (warmed-from "js" (ran-nth ws 1))))
@@ -70,9 +74,13 @@
     (keep (fn (key) (%eq? (%car key) lang)) (step-keys))))
 (define (early-end-law) (-> () Law)
   (match
-    (run-one
-      (list "timeout" "20" "sh" "-c" (ONE-ROUND-SH) (steps-file (%cons "early" (quote ("end")))) "sh" "-c"
-        "echo no such name >&2; exit 1"))
+    (ran-nth
+      (run-within
+        (list
+          (list "sh" "-c" (ONE-ROUND-SH) (steps-file (%cons "early" (quote ("end")))) "sh" "-c"
+            "echo no such name >&2; exit 1"))
+        20000)
+      0)
     ((Ran status _ _ err _)
      (Law (quote early-end)
        (if (if (= status 1) (<= 0 (%find err "no such name" 0)) #f)

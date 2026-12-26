@@ -1,8 +1,9 @@
 (define (AOT) (-> () sym) "target/quench-dev")
 (define (AOT-RUN) (-> () sym)
-  "l=$0; q=$PWD/$1; T=$(mktemp -d) && cp tests/aot.$l tests/aot-parts -r $T/ && cd $T && $q aot aot.$l $l.out && \
-   ./$l.out x.lua 'two words' > aot && $q aot.$l x.lua 'two words' > jit && $q --no-jit aot.$l x.lua 'two words' > \
-   plain && cat aot && cmp aot jit && cmp aot plain && echo alike; r=$?; rm -r $T; exit $r")
+  "l=$0; case \"$1\" in /*) q=$1;; *) q=$PWD/$1;; esac; T=$(mktemp -d) && cp -r \"tests/aot.$l\" tests/aot-parts \
+   \"$T/\" && cd \"$T\" && \"$q\" aot \"aot.$l\" \"$l.out\" && \"./$l.out\" x.lua 'two words' > aot && \"$q\" \
+   \"aot.$l\" x.lua 'two words' > jit && \"$q\" --no-jit \"aot.$l\" x.lua 'two words' > plain && cat aot && cmp aot \
+   jit && cmp aot plain && echo alike; r=$?; rm -rf \"$T\"; exit $r")
 (define (three-ways-laws) (-> () (seq Law))
   (match (run-one (list (qx) "build-dev"))
     ((Ran status _ _ err _)
