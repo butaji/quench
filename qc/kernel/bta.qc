@@ -795,7 +795,7 @@
 (define (pick-body fx c l as)
   (let ((e (%load (%load (%load fx COLS) ENCL) c)) (g (site-key fx c as)))
     (cond
-      ((%eq (per-site? fx l) 0) (body-for fx l g as))
+      ((if (ungiven? fx) #t (%eq (per-site? fx l) 0)) (body-for fx l g as))
       ((if (%eq? e l) #t (%eq? (%load (%load (%load fx COLS) COPY-OF) e) l)) e)
       ((carries? as) (site-copy fx c l g))
       (else (body-for fx l g as)))))

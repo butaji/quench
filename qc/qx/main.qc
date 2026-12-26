@@ -837,8 +837,12 @@
     rows))
 (define (own-archives-from rows) (-> ((seq (pair str (seq str)))) (seq (pair str (seq str))))
   (map (fn (r) (list (%car r) (archive-in! (%car r) (%cdr r)))) rows))
-(define (compilers-ahead) (map (fn (l) (shown-ahead "compiler-image" l)) (quote ("js" "lua"))))
-(define (parts-ahead! langs) (jobs-run! (map (fn (l) (shown-ahead "images" l)) langs)))
+(define (compilers-ahead step) (-> (str) (seq Job)) (map (fn (l) (shown-ahead step l)) (quote ("js" "lua"))))
+(define (parts-ahead! langs aot?)
+  (begin
+    (jobs-run!
+      (app (if aot? (compilers-ahead "typed-compiler") (quote ())) (map (fn (l) (shown-ahead "images" l)) langs)))
+    (if aot? (each (fn (step) (jobs-run! (compilers-ahead step))) (quote ("made-compiler" "compiler-image"))) 0)))
 (data BuildPart (BuildPart (extensions sym) (name sym build-name) (source LinkSource)))
 (define (pack-part part)
   (match part ((BuildPart extensions lang source) (%cons extensions (program-pair lang source)))))
@@ -876,10 +880,10 @@
       (judged-all!
         (app (if aot? (list "aot" "mix") (list "mix"))
           (app (map (fn (l) (%symcat "x." (%sys-text l))) runs) (TOOL-PROGRAMS)))
-        (app (if aot? (compilers-ahead) (quote ()))
+        (app (if aot? (compilers-ahead "begun-compiler") (quote ()))
           (app (archives-ahead arcs)
             (app (concat-map lower-ahead runs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs))))))
-      (parts-ahead! ls)
+      (parts-ahead! ls aot?)
       (let* ((tmp (cat (list o "." (itos t0) "." (process-number))))
              (rows
                (rest-last (app (if aot? (aot-parts) (quote ())) (app (map pack-part parts) (own-archives-from arcs)))))
@@ -1006,9 +1010,9 @@
     (if (pair? r)
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
-        "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|made-compi\
-         ler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|asked|told|asked-unit|rounds-uni\
-         t|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
+        "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
+         iler|typed-compiler|made-compiler|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|reasons|as\
+         ked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1103,6 +1107,8 @@
            (if (units? lang) (say-impure lang (quote unit) (made-table lang)) 0))
          (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
+      ((begun-compiler) (say (list (begun-compiler lang))))
+      ((typed-compiler) (say (list (typed-compiler lang))))
       ((made-compiler) (say (list (made-compiler lang))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))

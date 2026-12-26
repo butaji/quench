@@ -16,8 +16,9 @@
              (rooms-in all (if (made-here? (kp-value l)) (names-put here (kp-name l) SN-ANY) here) (kp-body l))))
          t)))
     ((%eq? (%car t) (quote if))
-     (list (quote if) (rooms-in all here (cadr t)) (rooms-in all (told-rooms here (cadr t)) (caddr t))
-       (rooms-in all here (cadddr t))))
+     (kept-let t
+       (list (quote if) (rooms-in all here (cadr t)) (rooms-in all (told-rooms here (cadr t)) (caddr t))
+         (rooms-in all here (cadddr t)))))
     (else (sn-proven here (map-term (fn (x) x) (fn (x) (rooms-in all here x)) t)))))
 (define (told-rooms here c)
   (fold
@@ -78,7 +79,7 @@
          (guard (if (if (pair? test) (sn-plain? test) #f) (sn-decided ways test) (sn-tell-test st s env test)))
          (yes (sn-tell-way tell st s env (%car ways) (caddr t)))
          (no (sn-tell-way tell st s env (%cdr ways) (cadddr t))))
-    (if (if (equal? yes no) (sn-total? st s env test) #f) yes (list (quote if) guard yes no))))
+    (if (if (equal? yes no) (sn-total? st s env test) #f) yes (kept-let t (list (quote if) guard yes no)))))
 (define (sn-total? st s env t)
   (cond
     ((not (pair? t)) #t)
@@ -139,7 +140,7 @@
         #f))))
 (define (sn-tell-way tell st s env way t) (if (%null? way) t (tell st s (sn-told env (%cdr way)) t)))
 (define (sn-told-let st s env t)
-  (sn-tell-let st (sn-defined s env (cadr t)) env (%car (cadr t)) (%cdr (cadr t)) (quote ()) (caddr t)))
+  (kept-let t (sn-tell-let st (sn-defined s env (cadr t)) env (%car (cadr t)) (%cdr (cadr t)) (quote ()) (caddr t))))
 (define (sn-tell-let st s env b bs done t)
   (let ((e (cadr b)))
     (let ((env2
@@ -154,7 +155,7 @@
 (define (sn-tell-value st s env x e)
   (if (if (pair? e) (%eq? (%car e) (quote fn)) #f)
     (if (pair? (names-get (sn-facts s) x))
-      (list (quote fn) (cadr e) (sn-tell st s (sn-inside s env (cadr e)) (caddr e)))
+      (kept-let e (list (quote fn) (cadr e) (sn-tell st s (sn-inside s env (cadr e)) (caddr e))))
       e)
     (sn-tell st s env e)))
 (define (sn-tell-test st s env t)
