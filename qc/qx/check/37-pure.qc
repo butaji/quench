@@ -780,9 +780,9 @@
               (mix-error duplicate-residual-binder))
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (mix-error residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (mix-error residual-arity))
-            (nil-or-itself "(out (let ((v (f x))) (if (%null? v) (quote ()) v)))" (out (f x)))
-            (false-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v)))" (out (f x)))
-            (true-or-itself "(out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v)))"
+            (nil-or-itself "(let () (out (let ((v (f x))) (if (%null? v) (quote ()) v))))" (out (f x)))
+            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v))))" (out (f x)))
+            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))"
               (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
             (said-of-a-proven-int
               "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \
