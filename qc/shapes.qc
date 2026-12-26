@@ -212,7 +212,7 @@
  (gives once-named rterm)
  (takes names-bound rterm)
  (gives names-bound names)
- (takes named-twice rterm)
+ (takes named-twice rterm int)
  (type namebag (block (rest (or (lits 0) names))))
  (gives named-twice nameset)
  (takes renewed sxb nameset namesyms2 rterm)
@@ -951,6 +951,7 @@
  (type kindrows (seq (pair sym (pair int nil))))
  (type constrows (seq (pair sym rterm)))
  (type constkeys (or nil (pair int (seq (pair sym rterm))) (block (rest constkeys))))
+ (type lastfacts (or nil (pair rterm (pair snst nil))))
  (type halfway (pair (lits half) (pair kindrows (pair int (pair constrows (pair rterm nil))))))
  (type annp (pair aterm (pair lamtab annrest)))
  (takes tabled (pair aterm (pair trie annrest)))
@@ -3194,7 +3195,7 @@
      (block (rest (or (lits 0) (seq (pair sym rterm))))) namekinds tfact pins
      (block
        (rest (or (lits 0) (seq (pair sym (pair rterm (pair (block (rest (or (lits 0) (seq (pair sym inl))))) nil)))))))
-     (block (rest (or (lits 0) (seq (pair sym (pair rlam (pair int (pair inl nil)))))))) int nameset snst))
+     (block (rest (or (lits 0) (seq (pair sym (pair rlam (pair int (pair inl nil)))))))) int nameset snst lastfacts))
  (type vcell (block val int))
  (type env (seq (pair int vcell)))
  (gives val-cell vcell)
@@ -3360,6 +3361,7 @@
      (pair (lits kin) (pair int (pair kinrow nil))) (pair (lits tally) (pair rterm (pair int nil)))
      (pair (lits block) (pair int nil)) (pair (lits put) (pair int (pair int (pair val nil))))
      (pair (lits top) (pair int (pair vcell nil))) (pair (lits proven) (pair snst nil))
+     (pair (lits last) (pair lastfacts nil))
      (pair (lits quiet) (pair sym (pair (pair rterm (pair (block (rest (or (lits 0) (seq (pair sym inl))))) nil)) nil)))
      (pair (lits opened) (pair sym (pair (pair rlam (pair int (pair inl nil))) nil)))
      (pair (lits queued) (pair udef (pair int nil)))))

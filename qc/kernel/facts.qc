@@ -1,6 +1,6 @@
 (cells NUMS IDS COLS ROWS AVS INITN INFO NAMEOF FREES DSEEN GROUPS NODE WHYS CELLK HOME COPIES TGT SELS LT TOLD LASTED
   FX-SIZE)
-(cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN UNGIVEN CAP AHEAD AHEAD-WALK ROUND SEEN NUMS-SIZE)
+(cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN UNGIVEN CAP AHEAD AHEAD-WALK ROUND SEEN CALM NUMS-SIZE)
 (cells Q COPIED CALLS LOOSE OWN AGAIN IDS-SIZE)
 (cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED TYPED WALKS STAGES DOORS USE-COUNT IDLE FL RVIS
   VIS NS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF
@@ -22,7 +22,7 @@
 (define (cell-at! fx i v) (told! fx (list (quote cell-at) i v)))
 (define (home-at! fx i v) (told! fx (list (quote home-at) i v)))
 (define (copies-at! fx i v) (told! fx (list (quote copies-at) i v)))
-(define (targets-at! fx i v) (told! fx (list (quote targets-at) i v)))
+(define (targets-at! fx i v) (begin (int! fx CALM 0) (told! fx (list (quote targets-at) i v))))
 (define (sel-at! fx i v) (told! fx (list (quote sel-at) i v)))
 (define (widen! fx n) (told! fx (list (quote widen) n)))
 (define (whys! fx v) (told! fx (list (quote whys) v)))
@@ -120,7 +120,9 @@
 (define (subscribe fx id u)
   (if (%eq (first-time? fx id u) 1) (ints-at! fx DEPS id (%cons u (%load (%load (%load fx ROWS) DEPS) id))) 0))
 (define (add-edge fx e l)
-  (if (%eq (first-time? fx (%sub 0 l) e) 1) (ints-at! fx EDGES e (%cons l (%load (%load (%load fx ROWS) EDGES) e))) 0))
+  (if (%eq (first-time? fx (%sub 0 l) e) 1)
+    (begin (int! fx CALM 0) (ints-at! fx EDGES e (%cons l (%load (%load (%load fx ROWS) EDGES) e))))
+    0))
 (define (rd fx arr id)
   (let ((u (%load (%load fx NUMS) CUR)) (us (%load (%load (%load fx ROWS) DEPS) id)))
     (begin (if (if (%null? us) #f (%eq (%car us) u)) 0 (subscribe fx id u)) (%load arr id))))
@@ -262,7 +264,7 @@
 (define (facts-with grows term)
   (let* ((run (lab (quote ()) 0 0 (pass-start) term))
          (st (%cdr run))
-         (n (%add 64 (%add (st-nid st) (%shr (st-nid st) 1))))
+         (n (%add 64 (if (%lt 1 grows) (%mul 3 (st-nid st)) (%add (st-nid st) (%shr (st-nid st) 1)))))
          (fx (facts-context n (if (%eq grows 1) 0 n))))
     (begin
       (%store (%load fx NUMS) NID (st-nid st))
