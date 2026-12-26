@@ -88,7 +88,7 @@
       (begin
         (err
           (list "total "
-            (kept-or! "count" (fold run-part (mixed (%hash tool) places) run)
+            (kept-or! "count" (fold run-part (mixed (%hash tool) places) (app run (from-entry run)))
               (fn () (itos (least-of (counted-runs places run)))))
             " instructions"))
         0))))
@@ -190,10 +190,8 @@
       (list (%symcat "--toggle-collect=0x" (padded-hex (entry-of (read-text (text-in imgs 0)))))))))
 (define (from-start run) (-> ((seq sym)) (seq sym)) (quote ()))
 (define (entry-of s) (-> (sym) int)
-  (let ((start (le-word s 80)) (code (page-end 88)))
-    (if (= start 0)
-      (+ (code-base s) (%and (le-word s code) 4294967295))
-      (%and (le-word s (+ (+ code (page-end (le-word s 16))) (+ 8 (- start (le-word s 48))))) 281474976710655))))
+  (let ((code (page-end 88)))
+    (+ (code-base s) (%and (le-word s (if (= (le-word s 80) 0) code (+ code 4))) 4294967295))))
 (define (padded-hex n) (-> (int) sym)
   (let ((t (hexs n))) (%symcat (%slice "0000000000000000" 0 (- 16 (%byte-len t))) t)))
 (define (callgrind-from seconds from cgs runs extra) (callgrind-far (map (fn (cg) 0) cgs) seconds from cgs runs extra))
