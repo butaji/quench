@@ -140,7 +140,7 @@
 (define (asks-member t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
   (let ((o (kid t 1)) (k (kid t 2)) (on (named-by (kid t 1))) (kn (home-key t)))
     (cond
-      ((mem? kn (lean-names (required o))) 0)
+      ((mem? kn (lean-names (required o))) (if (%eq? kn (quote readFileSync)) 2 0))
       ((nm-has? sh on) (asks-member-tail t o k kn s sh mode))
       (else (asks-named-member t o k on kn s sh mode)))))
 (define (asks-ident t s sh mode) (-> (Tree Sure (NameMap bool) int) int)
@@ -160,6 +160,7 @@
         ((nm-has? sh tn) 0)
         ((%eq? tn (quote navigator)) 0)
         ((%eq? tn (quote globalThis)) 0)
+        ((if (bound? tn s) #f (if (%eq? tn (quote eval)) #t (%eq? tn (quote Function)))) 0)
         ((defer-host-name? tn) (if (%eq mode 2) 1 2))
         (else (asks-parts t s sh mode))))))
 (define (asks-guarded test live dead s sh mode) (-> (Tree Tree Tree Sure (NameMap bool) int) int)

@@ -1664,7 +1664,7 @@
   (cond
     ((not (pair? t)) t)
     ((quoted? t) t)
-    ((%eq? (%car t) (quote fn)) (kept-let t (list (quote fn) (cadr t) (fwd-reads (caddr t)))))
+    ((%eq? (%car t) (quote fn)) (kept-let t (lambda-of (cadr t) (fwd-reads (caddr t)))))
     ((%eq? (%car t) (quote if)) (fw-if fw bh t (cadr t) (caddr t) (cadddr t)))
     ((%eq? (%car t) (quote let)) (fw-let fw bh t))
     (else (fw-expr fw (map-term (fn (x) x) (fn (x) (fw-walk fw bh x)) t)))))
@@ -1677,8 +1677,7 @@
         (let* ((b (%car (cadr l))) (x (%car b)) (e (fw-walk fw bh (cadr b))) (fw2 (fw-after fw bh x e)))
           (kept-let t (bound-in x e (fw-walk fw2 bh (caddr l)))))
         (let ((one (fn (b) (list (%car b) (fwd-reads (cadr b))))))
-          (kept-let t
-            (list (quote let) (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (fwd-reads (caddr t)))))))
+          (kept-let t (let-made (%cons (one (%car (cadr t))) (map one (%cdr (cadr t)))) (fwd-reads (caddr t)))))))
     t))
 (define (fw-if fw bh t c0 a o)
   (->
@@ -1695,7 +1694,7 @@
       ((equal? c (quote (quote #f))) (fw-walk fw bh o))
       (else
         (let ((fw0 (if (quiet? c) fw (list2-onto (fw-pure fw) (quote ()) (quote ())))))
-          (kept-let t (list (quote if) c (fw-walk (fw-learn fw0 c #t) bh a) (fw-walk (fw-learn fw0 c #f) bh o))))))))
+          (kept-let t (test-of c (fw-walk (fw-learn fw0 c #t) bh a) (fw-walk (fw-learn fw0 c #f) bh o))))))))
 (define (fw-test pure tests c) (-> ((seq (pair sym int)) (seq (pair sym int)) rterm) rterm)
   (if (pair? c)
     (let ((hit (assoc-name (%sys-text c) tests)))

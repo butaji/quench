@@ -51,8 +51,6 @@
       (for-asked (quote (eval)) (fn () (realm-eval! r ev)))
       (install-gen-protos r)
       (def-asked g (quote eval) ev 5)
-      (def-asked g (quote print) (native (quote print) 1 (fn (this xs nt) (host-out 1 (%symcat (join-text " " xs) NL))))
-        5)
       (lib-install r g)
       (for-asked (quote (BigInt)) (fn () (install-bigint r g)))
       (for-asked (quote (eval Function)) (fn () (install-dynamic-ctors r (to-object (obj-get g (quote Function) g)))))

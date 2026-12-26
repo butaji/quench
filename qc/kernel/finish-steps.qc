@@ -2,8 +2,10 @@
   (%car
     (spec-owned (cadddr ann) unwatched (ann-kinds ann)
       (fn (st)
-        (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (ann-rows ann) (finish-shaped st ds main))) ann
-          svals 0)))))
+        (begin
+          (rows-in! st (ann-rows ann))
+          (spec-rounds st (fn (st ds main) (put-by st (ann-kinds ann) (ann-rows ann) (finish-shaped st ds main))) ann
+            svals 0))))))
 (define (put-by st kinds rows t) (-> (sxb kindrows rowtrie rterm) (pair rterm rnames))
   (list
     (constant
@@ -25,6 +27,7 @@
   (let ((rows (fold (fn (r m) (names-put m (%car r) (%cdr r))) (quote ()) (%car rest-of))))
     (begin
       (ask! st (list (quote names-from) named))
+      (rows-in! st (caddr rest-of))
       (each (fn (r) (begin (const-back st rows (%car r)) 0)) (%car rest-of))
       (cadr rest-of))))
 (define (const-back st rows n) (-> (sxb constkeys sym) Term)

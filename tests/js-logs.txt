@@ -52,3 +52,6 @@ console.log(new AggregateError([new Error('1'), 2], 'agg'))
 const n = new Error('nostack'); n.stack = 'custom stack'; console.log(n); const r = new Error('msg'); r.message = 'changed'; console.log(r)
 const nn = new Error('named'); nn.name = 'Zed'; console.log(nn); console.log('%s', new Error('fmt')); try { null.x } catch (q) { console.log(q) }
 console.error(new Error('to err').message, { a: 1 }); console.warn([1]); console.assert(false, { a: 1 }); console.assert(false, 'm %s', 'q', [1]); console.assert(true)
+const { existsSync, readFileSync } = require('fs'); console.log(existsSync('.'), existsSync('js-homes.txt'), existsSync('no such file')); console.log(readFileSync('js-homes.txt', 'utf8').length > 9)
+console.log(require('fs').readFileSync('js-homes.txt', 'latin1').length > 9, require('fs').readFileSync('js-homes.txt', 'utf8').length > 9)
+const http = require('http'); const s = http.createServer(() => {}); s.listen(0, () => { try { s.listen(0) } catch (e) { console.log(e.name, e.code, e.message) } s.close() })
