@@ -26,6 +26,7 @@
 (define (dict-put-far d t) (-> (Dict (or Avl nil)) (or Avl nil)) (changes d) (%store d DICT-FAR t))
 (define (dict-put-from d n) (-> (Dict int) int) (changes d) (%store d DICT-FROM n))
 (define (nil-put b i) (changes b) (%store b i (quote ())))
+(define (shapes-forgot! root) (-> (Shape) int) (changes root) (begin (%store root 5 (quote ())) 0))
 (define (shape-put-dict sh d) (-> (Shape Dict) Dict) (changes sh) (%store sh SH-DICT d))
 (define (new-dict n) (-> (int) Dict)
   (let ((d (%alloc 5)))
@@ -143,7 +144,7 @@
     (cond
       ((same? x k) i)
       ((%null? x) miss)
-      ((if (if (int? k) #t (int? x)) #f (%eq? x k)) i)
+      ((if (if (%small? k) #t (%small? x)) #f (%eq? x k)) i)
       ((%lt p NEAR-END) (dict-probe-in d ks mask k (%add p ONE-ON) miss))
       (else (far-at d k miss)))))
 (define (far-at d k miss) (-> (Dict DictKey int) int)

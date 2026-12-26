@@ -391,7 +391,7 @@
           (more (gc-larger 0 (%sub own kept)))
           (room (gc-full-room kept))
           (rest (%sub room more))
-          (floor (gc-floor (gc-st S-FLOOR) own))
+          (floor (gc-st S-FLOOR))
           (alone
             (if all
               (gc-older own)
@@ -405,7 +405,7 @@
           (rel
             (if all
               (gc-release base fr (gc-line base)
-                (if (%lt floor MIN-BUDGET) (if (%lt own 1048576) (gc-smaller sb 262144) sb) sb) base)
+                (if (%lt floor MIN-BUDGET) (if (%lt own 1048576) (gc-smaller sb 131072) sb) sb) base)
               0))
           (sa (gc-set S-ALLOCATED (gc-given-out)))
           (ss (gc-set S-SPENT 0))
@@ -425,16 +425,7 @@
 ;; young collections lie apart while a
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
 ;; nothing stays small.
-(YOUNG-ROOM 524288)
-;; The least room between two collections: it begins at twice what the image itself holds, grows by an eighth at each
-;; until SMALL-ROOM, and is KEPT-ROOMS times what is kept beyond KEPT-FREE, which a small program's own compiled code
-;; takes.
-(KEPT-ROOMS 16)
-(KEPT-FREE 327680)
-(gc-floor
-  (fn (now own)
-    (gc-larger (if (%lt now SMALL-ROOM) (gc-set S-FLOOR (gc-up (%add now (%shr now 3)) BLOCK-BYTES)) now)
-      (gc-smaller MIN-BUDGET (%mul KEPT-ROOMS (gc-larger 0 (%sub own KEPT-FREE)))))))
+(YOUNG-ROOM 262144)
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
@@ -458,7 +449,7 @@
 ;; kept).
 ;; What died among the old stays until a full one: that is due once young ones have added what the last full one kept,
 ;; or OLD-GROWN.
-(OLD-GROWN 524288)
+(OLD-GROWN 262144)
 (gc-younger
   (fn (minors grown spent kept room rest more)
     (if (%lt (%mul (%shr spent 12) kept) (%mul (%shr grown 12) (%add kept room)))
@@ -1252,13 +1243,13 @@
 (heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
 (heap-pace! (fn (k) (gc-set S-PACE (%shl k PACE-SHIFT))))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes)) (look (gc-set S-LOOK 0))) (gc-set S-BUDGET bytes))))
-(heap-small! (fn () (if (%eq (gc-st S-FLOOR) MIN-BUDGET) (heap-budget! (%mul 16 BLOCK-BYTES)) 0)))
+(heap-small! (fn () (if (%eq (gc-st S-FLOOR) MIN-BUDGET) (heap-budget! (%mul 8 BLOCK-BYTES)) 0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
 ;; A step that is no part of the program (a compile) runs apart: a finalizer is code of the program, so it waits until
 ;; the step is over.
 ;; It borrows room as well: what it makes is dead when it ends, so a collection then has little to trace, and one in its
 ;; middle has it all.
-(STEP-ROOM 524288)
+(STEP-ROOM 131072)
 (heap-apart
   (fn (f)
     (let ((h (gc-hook))
@@ -1274,7 +1265,7 @@
           (back (gc-repaid was))
           (rel
             (if (%lt (gc-st S-FLOOR) MIN-BUDGET)
-              (if (%lt (gc-own-live) 524288) (if (%lt 524288 (gc-filled)) (heap-full!) 0) 0)
+              (if (%lt (gc-own-live) 1048576) (if (%lt 131072 (%sub (gc-given-out) given)) (heap-full!) 0) 0)
               0))
           (on (if (%ptr? h) (heap-on-ready! h) 0)))
       r)))

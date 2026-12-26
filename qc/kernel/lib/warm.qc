@@ -1,5 +1,6 @@
 (data (UnitPart bare) (PartInt (v int)) (PartNum (v float)) (PartWord (v sym)) (PartNil (v nil)) (PartFn (v fn))
   (PartBlock (v block)) (PartPair (v (pair UnitPart UnitPart))))
+(data (Asked bare) (AskedOf (run (-> (Heat Value Value Value) (seq UnitPart)))))
 (data (Warm (made warm-new))
   (Warm (run Routine) (left int) (cold Routine) (unit (or nil Asked)) (make (or nil (-> () Routine)))
     (heat (or nil Heat))))
@@ -97,7 +98,7 @@
             (%store heat 2 1)
             (desk-in heat))))
     (begin
-      (if (%eq (%load d 3) (state-of S-KEPT)) 0 (begin (%store d 0 (quote ())) 0))
+      (%store d 0 (quote ()))
       (if
         (if (waits? heat)
           #f
@@ -567,7 +568,7 @@
   (fills w)
   (if (%lt 0 (counted w)) (%load w 2) (begin (asked-for heat w a b c) (%load w 0))))
 (define (asked-for heat w a b c) (changes heat) (fills w) (at-desk heat (fn () (asked-apart heat w a b c))))
-(define (asked-apart heat w a b c) (-> (Heat Warm _ _ _) int)
+(define (asked-apart heat w a b c) (-> (Heat Warm Value Value Value) int)
   (changes heat)
   (fills w)
   (let ((unit (%load w 3)))

@@ -122,9 +122,9 @@
   (begin
     (ty-install-buffer r g)
     (ty-install-kinds r g (ty-install-base r g))
-    (ty-install-u8 r g)
-    (dv-install r g)
-    (at-install r g)
+    (for-asked (quote (Uint8Array)) (fn () (ty-install-u8 r g)))
+    (for-asked (quote (DataView)) (fn () (dv-install r g)))
+    (for-asked (quote (Atomics)) (fn () (at-install r g)))
     (ty-install-host r g)
     g))
 (define (ty-install-host r g)
