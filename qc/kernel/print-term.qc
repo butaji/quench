@@ -841,7 +841,7 @@
   (fills cx)
   (let ((hot (%load cx HOT)))
     (if
-      (if (%eq (num-at cx OPEN) 1)
+      (if (num-at cx OPEN)
         #t
         (if (%eq (num-at cx LOOPS) 1)
           #t
@@ -1043,7 +1043,13 @@
   (let ((b (%alloc LISTS-SIZE)))
     (let fill ((i 0)) (if (%lt i LISTS-SIZE) (begin (%store b i (quote ())) (fill (%add i 1))) b))))
 (define (count-room i n)
-  (cond ((%eq i RAWS) 64) ((%eq i WORD-FACTS) 1) ((%eq i PRINT-FIXED) 1) ((%eq i GBASE) (%shr n 4)) (else (%shr n 2))))
+  (cond
+    ((%eq i RAWS) 64)
+    ((%eq i WORD-FACTS) 1)
+    ((%eq i PRINT-FIXED) 1)
+    ((%eq i PRINT-WHOLE) 1)
+    ((%eq i GBASE) (%shr n 4))
+    (else (%shr n 2))))
 (define (counts-new n)
   (let ((b (%alloc COUNTS-SIZE)))
     (let fill ((i 0)) (if (%lt i COUNTS-SIZE) (begin (%store b i (tab-new (count-room i n))) (fill (%add i 1))) b))))
