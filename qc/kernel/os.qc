@@ -1369,7 +1369,10 @@
   (fn (c) (if (os-digit? c) (%sub c 48) (let ((l (%or c 32))) (if (if (%lt 96 l) (%lt l 103) 0) (%sub l 87) -1)))))
 (os-atom-end
   (fn (s i)
-    (let ((c (%symbyte s i))) (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1))))))
+    (let ((c (%symbyte s i)))
+      (if (%lt 96 c)
+        (os-atom-end s (%add i 1))
+        (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1)))))))
 (os-atom
   (fn (s at e mode)
     (let ((c (%symbyte s at)) (t (%slice s at e)))
