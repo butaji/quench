@@ -108,7 +108,9 @@
 (define (hands-fn? r cx l vs) (-> (Run Cx Lam (seq RVal)) truth)
   (changes r)
   (if (%lt (%load l 3) HANDS-MOST)
-    (if (mem? (%load l 4) (%load cx CX-STACK)) #f (any? (fn (v) (one-fn? (fact-of r cx v))) vs))
+    (if (mem? (%load l 4) (%load cx CX-STACK))
+      #f
+      (any? (fn (v) (if (one-fn? (fact-of r cx v)) #t (block? (new-row r cx v)))) vs))
     #f))
 (define (one-fn? f) (-> (RFact) truth) (if (any-of? f RK-FN) #f (%eq (len (of-byte (%cdr f) 99)) 1)))
 (define (known-apart r cx f l vs last free) (-> (Run Cx RVal Lam (seq RVal) truth truth) RVal)

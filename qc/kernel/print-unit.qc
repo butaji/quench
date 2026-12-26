@@ -266,6 +266,7 @@
         ((%eq? kind (quote value)) (global! cx x (SlotGlobal -1 0)))
         ((%eq? kind (quote helper)) (count! cx SHARED base 1))
         ((%eq? kind (quote pair)) (global! cx x (SlotGlobal -1 1)))
+        ((%eq? kind (quote still)) (global! cx x (BlockGlobal -1 (int-in-term (kid i 4)))))
         (else
           (begin
             (fn-is! cx x (%cons x (int-in-term (kid i 4))))
@@ -277,7 +278,7 @@
   (let ((x (%sys-text (kid i 3))) (at (kid i 2)))
     (case (kid i 1)
       ((const) (quote ()))
-      ((value pair) (list (list (gsym x) at)))
+      ((value pair still) (list (list (gsym x) at)))
       ((helper) (list (list x at)))
       (else (list (list (fobj-name x) (kid at 0)) (list x (kid at 1)))))))
 (define (small-of cx x) (-> (PCx sym) data)
@@ -301,9 +302,10 @@
     (match e
       ((Fun ps _) (list (export-name x) (quote fn) x (len ps) (exported-form (small-of cx x))))
       (else
-        (if (const-term? e)
-          (list (export-name x) (quote const) (printer-form e) x)
-          (list (export-name x) (if (cons-term? e) (quote pair) (quote value)) x))))))
+        (cond
+          ((const-term? e) (list (export-name x) (quote const) (printer-form e) x))
+          ((%le 0 (still-size cx e)) (list (export-name x) (quote still) x (still-size cx e)))
+          (else (list (export-name x) (if (cons-term? e) (quote pair) (quote value)) x)))))))
 ;; The shared helpers of a program: a unit that is linked to it calls these, and prints none of its own.
 (define (helper-rows cx) (-> (PCx) (seq data))
   (concat-map

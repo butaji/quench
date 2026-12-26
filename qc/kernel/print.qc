@@ -207,7 +207,8 @@
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int) (begin (yes) (no)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int)
-  (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
+  (let ((e (tab-get (words-in cx YOUNG) p))) (if e (if (%eq? (%cdr e) STILL-THERE) 1 (%eq? (%cdr e) (num-at cx GC-TURN))) 0)))
+(define STILL-THERE -1)
 (define (no-pointer? cx w)
   (cond
     ((int? w) #t)
@@ -699,7 +700,7 @@
     xs))
 (define (fobj-index cx name) (tab-at (counts-in cx FOBJ) name))
 (define (global-index cx name)
-  (match (tab-at (%load cx GTAB) name) ((SlotGlobal i _) i) (else (fail (list (quote not-a-slot) name)))))
+  (match (tab-at (%load cx GTAB) name) ((SlotGlobal i _) i) ((BlockGlobal i _) i) (else (fail (list (quote not-a-slot) name)))))
 (define (block-size n) (if (%lt n 4) 4 (let ((p (pow2-ge n 1))) (let ((q (%shr (%mul 3 p) 2))) (if (%lt q n) p q)))))
 ;; A unit that others join later leaves its groups room to grow; one that is whole takes just the words it has.
 (define (group-room cx g) (fills cx) (let ((n (group-count cx g))) (if (num-at cx OPEN) (block-size n) n)))
