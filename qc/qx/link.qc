@@ -684,9 +684,15 @@
 (define (image-from-unit lang name source)
   (unit-image-on (%sys-text (if (%eq? lang (quote guest)) (guest-host) lang)) lang name source))
 (define (unit-image-on host lang name source)
-  (let ((whole-name (cat (list (%sys-text lang) name))))
-    (let ((plan (link-plan source (image-links (main-image host)))))
-      (image-in whole-name (shipped-under (quote ()) (plan-term plan)) (plan-world plan)))))
+  (let* ((main (main-image host))
+         (whole-name (cat (list (%sys-text lang) name)))
+         (kind (cat (list whole-name " " (link-kind source) " " main))))
+    (images-again kind lang
+      (fn ()
+        (let ((plan (link-plan source (image-links main))))
+          (list (image-in whole-name (shipped-under (quote ()) (plan-term plan)) (plan-world plan))))))))
+(define (link-kind source) (-> (LinkSource) str)
+  (match source ((OfMix _ _) "of-mix") ((OfRuntime _ _) "of-runtime") ((Unproved why _) why)))
 (define (unit-source lang around lowered) (-> (sym (-> (data) data) (-> (data) data)) LinkSource)
   (Unproved "quench's run-time compiler holds the annotation of its interpreter"
     (fn (links) (unit-plan lang around lowered links))))

@@ -218,8 +218,7 @@
              ((as-kept? kind v) v)
              (else (kind-other (other v)))))
          (if (%null? kind) (method-miss c t k d) (kind-other (method-miss c t k d))))))))
-(define (kind-other v) (begin (quote apart) (way-other v)))
-(define (way-other v) (begin (quote apart) v))
+(define (kind-other v) (begin (quote apart) v))
 (define (as-kept? kind v) (-> ((or nil sym) Value) truth) (case kind ((float) (flt? v)) ((int) (%small? v)) (else #f)))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
