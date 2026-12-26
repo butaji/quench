@@ -361,7 +361,7 @@
     (cond
       ((if (int? k) (if (%le 0 k) (%eq? (%kind v) (quote sym)) #f) #f)
        (let ((c (if (str? v) (u16-char v k) (quote ())))) (if (%null? c) (js-get v (to-key k)) c)))
-      ((if (int? k) (cls? v (quote typed)) #f) (ty-elem v k))
+      ((if (int? k) (cls? v (quote typed)) #f) ((world-typed (cur-world)) v k))
       (else (js-get (coercible v) (to-key k))))))
 (data (MarkSite state) (MarkSite (mark (or JSSymbol PrivKey nil)) (at Site)))
 (define (marked-site) (-> () (new MarkSite)) (MarkSite (quote ()) (site)))
