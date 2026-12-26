@@ -86,7 +86,7 @@
          (ext (if (%null? file) ASKS-NODE (after-dot file (%sub (%byte-len file) 1)))))
     (Given args file (if (if (js-ext? ext) (node-env?) #f) ASKS-NODE ext))))
 (define (part fd at n) (-> (int int int) sym) (os-part-of fd at n))
-(define (size-of fd) (-> (int) int) (%syscall SYS-SEEK fd 0 2 0 0))
+(define (size-of fd) (-> (int) int) (%syscall SYS-LSEEK fd 0 2 0 0))
 (define (index-of fd size) (-> (int int) sym)
   (if (%lt size 16)
     ""

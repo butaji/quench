@@ -32,7 +32,7 @@
             (if (int? path)
               (file-read r (fd-bytes path) (arg-str path) coding)
               (let ((p (path-given r path))) (file-read r (%sys-read p) p coding))))))
-      (bi1 "existsSync" 1 this-any arg-str (fn (t p) (if (%null? (folder-names p)) (not (%null? (%sys-read p))) #t)))
+      (bi1 "existsSync" 1 this-any arg-str (fn (t p) (bool (path-there? p))))
       (bi1 "readdirSync" 1 this-any arg-str
         (fn (t p)
           (let ((names (folder-names p)))
@@ -76,7 +76,7 @@
           ((%lt fd 0) (file-error r 2 "ENOENT" "no such file or directory" "open" path))
           (else
             (begin
-              (os-call OS-CLOSE (list fd))
+              (%sys-call SYS-CLOSE (list fd))
               (file-error r 21 "EISDIR" "illegal operation on a directory" "read" (quote ())))))))))
 (define (fd-bytes fd) (-> (int) sym) (fd-parts fd (%bytes-new 65536) (quote ())))
 (define (fd-parts fd b got) (-> (int sym (seq sym)) sym)

@@ -55,17 +55,17 @@
 (define (whole-program under runtime program keeps alone)
   (let ((start (body-in program)) (rows (rows-in runtime)))
     (if (head-is? start (quote fn))
-      (list (quote let)
+      (let-made
         (layered
           (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))
             (if (%null? alone) alone (app (rows-in alone) (list1 (list ALONE (body-in alone)))))
-            (app (rows-in program) (%cons (list LINKED (list (quote fn) (quote ()) start)) NEEDS-ROWS)))
+            (app (rows-in program) (%cons (list LINKED (lambda-of (quote ()) start)) NEEDS-ROWS)))
           0)
         (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
 (define (packed-again made alone)
-  (list (quote let) (rows-in made)
-    (list (quote let) (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made))))
+  (let-made (rows-in made)
+    (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made))))
       (if (%null? alone) (quote (heap-held)) (list ALONE (quote (heap-held)))))))
 (define RUN-RULES
   (quote ((ahead shape-add)
@@ -91,5 +91,6 @@
          (e
            (reset
              (list (quote made)
-               (packed-again (finished-whole (run-whole (run-names kept whole) rules whole) kept) alone)))))
+               (packed-again (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept)
+                 alone)))))
     (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))

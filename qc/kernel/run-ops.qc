@@ -313,9 +313,9 @@
       (let ((n (int-atom (%load (%load (%cdr e) 2) i)))) (if (pair? n) (holds (%car n)) #t))
       #t)))
 (define (does-part r cx h x head) (-> (Run Cx sym RVal (seq int)) RVal)
-  (changes r cx)
+  (changes r cx x)
   (match x
-    ((Pr a d _ _) (known-now r cx (if (pair? head) a d)))
+    ((Pr a d _ own) (begin (%store own 1 1) (known-now r cx (if (pair? head) a d))))
     ((Un _ _ _ _ _)
      (let* ((f (fact-of r cx x))
             (i (if (pair? head) "0" "1"))
@@ -475,5 +475,5 @@
          (v (%cdr z)))
     (begin
       (%store cx CX-FLOW (%load c CX-FLOW))
-      (emit! r cx (%cons h (app ts (%cons (list (quote fn) (list n) (%car z)) us)))
+      (emit! r cx (%cons h (app ts (%cons (lambda-of (list n) (%car z)) us)))
         (case h ((%seg-mark) (back-of r c v)) ((%seg-bind) (comes-back r c v)) (else (gives-back r c v)))))))

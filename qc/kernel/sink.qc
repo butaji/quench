@@ -337,7 +337,9 @@
     t
     (subst (let-made (list1 b) (stored-again st ws t)) (list1 (%cons (%car b) (fresh-like st (quote v) (%car b)))))))
 (define (stored-again st ws t)
-  (if (%null? ws) t (bound-in (fresh st (quote v)) (%car ws) (stored-again st (%cdr ws) t))))
+  (if (%null? ws)
+    t
+    (bound-in (name-new! st (term-type st (%car ws)) (quote v)) (%car ws) (stored-again st (%cdr ws) t))))
 (define (cons-atoms? e) (if (pair? e) (if (%eq? (%car e) (quote %cons)) (all-atoms? (%cdr e)) #f) #f))
 (define (sunk-conses t) (sunk (quote ()) t))
 (define (sunk-stop? h) (case h ((quote fn shift let reset) #t) (else #f)))

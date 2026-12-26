@@ -707,7 +707,7 @@
 (define (shifted! j) (-> (Jx) int)
   (changes j)
   (let ((w (operand-on! j 0)))
-    (if (%eq (jn j JN-MEM) AT-REG) (made-on! j (jn j JN-BASE) (shifted-on w)) (unknown! j (list1 (quote shift))))))
+    (if (%eq (jn j JN-MEM) AT-REG) (made-on! j (jn j JN-BASE) (shifted-on w)) (unknown! j (quote (shift))))))
 (define (group-on! j) (-> (Jx) int)
   (changes j)
   (begin
@@ -1484,7 +1484,7 @@
         (Sound way ways found)))))
 (define (sound-again ns was) (-> (NamesMet Was) Sound)
   (match was
-    ((Was _ _ _ _ _ _ way ways _ _ _)
+    ((Was _ _ _ _ _ _ way ways _ _ _ _)
      (Sound (int-in-term (kid way 0)) (map (fn (w) (%cons (name-again ns (kid w 0)) (int-in-term (kid w 1)))) ways)
        (quote ())))))
 (define (ways-out f) (-> (Fn) (seq (pair sym int)))

@@ -129,7 +129,9 @@
         0
         (let* ((top (pair? (found-at (%load h HD-TOPS) g)))
                (cs (if top (quote ()) (keep (fn (c) (not (%eq? c g))) (hf-holds h l)))))
-          (begin (%store w HD-LIFT (names-put (%load w HD-LIFT) g (%cons (if top g (fresh st (quote f))) cs))) 0)))
+          (begin
+            (%store w HD-LIFT (names-put (%load w HD-LIFT) g (%cons (if top g (name-like! st (quote f) g)) cs)))
+            0)))
       0)))
 (define (hf-own? h g l) (-> (HdSeen sym rlam) truth) (hf-only? h (hm-new 8) g (len (cadr l)) (caddr l)))
 (define (hf-holds h l) (-> (HdSeen rlam) names)
@@ -165,7 +167,7 @@
   (fills w)
   (let ((g (names-or (%load w HD-LIFT) (%car b) (quote ()))) (l (found-at (%load h HD-LAMS) (%car b))))
     (if (if (pair? g) (if (pair? l) (not (%eq? (%car g) (%car b))) #f) #f)
-      (let ((ps (map (fn (p) (fresh st p)) (cadr l))) (cs (map (fn (c) (%cons c (fresh st c))) (%cdr g))))
+      (let ((ps (map (fn (p) (name-like! st p p)) (cadr l))) (cs (map (fn (c) (%cons c (name-like! st c c))) (%cdr g))))
         (begin
           (%store w HD-DEFS
             (%cons
@@ -192,13 +194,13 @@
     (let ((had (names-or (%load w HD-MADE) key (quote ()))))
       (if (sym? had)
         had
-        (let ((n (fresh st f)))
+        (let ((n (name-like! st f f)))
           (begin
             (%store w HD-MADE (names-put (%load w HD-MADE) key n))
             (%store w HD-DEFS
               (%cons
                 (list n
-                  (hf-made st h w i g (map (fn (x) (fresh st x)) cs) (map (fn (x) (fresh st x)) (cadr l))
+                  (hf-made st h w i g (map (fn (x) (name-like! st x x)) cs) (map (fn (x) (name-like! st x x)) (cadr l))
                     (renames st (caddr l)) l))
                 (%load w HD-DEFS)))
             n))))))

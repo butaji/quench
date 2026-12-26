@@ -151,7 +151,7 @@
   (match z
     ((ZonedDateTime ns zone cal)
      (match (day-split (sb-add ns (sb-of (zone-offset zone ns))))
-       ((DayTime day tod) (PlainDateTime (ymd-of-day day) tod cal))))))
+       ((DayTime day tod) (PlainDateTime (cal-civil-from-days day) tod cal))))))
 (define (zdt-wall-date z) (match (zoned-wall z) ((PlainDateTime iso _ cal) (PlainDate iso cal))))
 (define (zdt-wall-tod z) (match (zoned-wall z) ((PlainDateTime _ tod _) tod)))
 (define (zdt-wall-day z) (match (zoned-wall z) ((PlainDateTime iso _ _) (ymd-day iso))))

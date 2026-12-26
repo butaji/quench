@@ -102,7 +102,7 @@
           (let* ((new (keep (fn (b) (if (flat-has? want b) (arm? Absent (at-name cells (ag-bound b))) #f)) ps))
                  (all
                    (fold
-                     (fn (b in) (put-name in (ag-bound b) (Late 0 (quote ()) (list3 (quote %load) (late-cell b) 0))))
+                     (fn (b in) (put-name in (ag-bound b) (Late 0 (quote ()) (op-two (quote %load) (late-cell b) 0))))
                      cells new)))
             (fold celled-made
               (let-made (map (fn (b) (list2 (ag-bound b) (late-celled (kid b 1) all))) now)
@@ -119,7 +119,7 @@
 (define (late-cell b) (proof-name (%symcat "cell of " (ag-bound b))))
 (define (celled-made b body) (bound-in (late-cell b) (quote (%alloc 1)) (celled-put b (quote (quote ())) body)))
 (define (celled-put b v body)
-  (bound-in (proof-name (%symcat "put " (ag-bound b))) (%cons (quote %store) (list3 (late-cell b) 0 v)) body))
+  (bound-in (proof-name (%symcat "put " (ag-bound b))) (op-three (quote %store) (late-cell b) 0 v) body))
 (define (late-celled t cells)
   (cond
     ((sym? t) (match (at-name cells t) ((Late _ _ e) e) (else t)))

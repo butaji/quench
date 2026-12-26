@@ -89,7 +89,7 @@
      (quote ("default" "join" "resolve" "normalize" "isAbsolute" "dirname" "basename" "extname" "relative" "sep"
               "delimiter")))
     ((crypto) (quote ("default" "getRandomValues" "randomUUID")))
-    ((process) (quote ("env" "platform")))
+    ((process) (quote ("env" "platform" "arch" "pid" "version" "cwd" "exitCode" "uptime")))
     ((readline) (quote ("default" "createInterface")))
     (else (quote ()))))
 (define (node-spec? spec) (-> (sym) truth) (if (starts? "node:" spec) #t (built-in? spec)))

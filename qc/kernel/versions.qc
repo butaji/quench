@@ -63,9 +63,11 @@
                    (keep (fn (p) (%lt 0 (names-or bits p 0))) open)))
                (asks (map (fn (p) (names-or bits p 0)) asked)))
           (if (pair? helds)
-            (vr-first (fresh st (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds (%cdr (%cdr u)) t)
+            (vr-first (name-like! st (quote w) (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds
+              (%cdr (%cdr u)) t)
             (if (pair? asked)
-              (vr-made (fresh st (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds (%cdr (%cdr u)) t)
+              (vr-made (name-like! st (quote w) (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds
+                (%cdr (%cdr u)) t)
               (quote ()))))
         (quote ())))
     (quote ())))
@@ -516,7 +518,7 @@
     (let ((more (vr-tests (%cdr ks) (%cdr bits) (%cdr xs))))
       (if (if (%lt (%car bits) KP-ANY) (vr-open-at? (%car ks) (%car xs)) #f)
         (%cons
-          (list (quote %eq?) (list (quote %kind) (%car xs))
+          (op-two (quote %eq?) (op-one (quote %kind) (%car xs))
             (if (%eq (%car bits) 1) (quote (quote int)) (quote (quote float))))
           more)
         more))
@@ -573,22 +575,22 @@
       ((not (sym? p)) 0)
       ((not (%eq? (%kind step) (quote int))) 0)
       ((not (int-to? limit 1073741823)) 0)
-      ((not (equal? test (list (quote %le) i limit))) 0)
+      ((not (equal? test (op-two (quote %le) i limit))) 0)
       ((not (if (pair? a) (if (pair? b) (if-term? choice) #f) #f)) 0)
       ((not (if (int-to? k 62) (if (%lt 0 k) (if (int-to? step SN-WORD) (%lt 0 step) #f) #f) #f)) 0)
       (else
         (let* ((v (kp-name a)) (w (kp-name b)) (room (%sub (%sub (%shl 1 (%sub 63 k)) 1) (%mul limit (%add limit 1)))))
           (cond
             ((%lt room 0) 0)
-            ((not (equal? add (list (quote %add) x i))) 0)
-            ((not (equal? cut (list (quote %shr) (list (quote %shl) v k) k))) 0)
-            ((not (equal? (kid choice 1) (list (quote %eq) w v))) 0)
-            ((not (equal? next (list f (list (quote %add) i step) p w))) 0)
+            ((not (equal? add (op-two (quote %add) x i))) 0)
+            ((not (equal? cut (op-two (quote %shr) (op-two (quote %shl) v k) k))) 0)
+            ((not (equal? (kid choice 1) (op-two (quote %eq) w v))) 0)
+            ((not (equal? next (list f (op-two (quote %add) i step) p w))) 0)
             ((names-get (names-seen (cadddr body) (quote ())) f) 0)
             (else
               (list room
                 (lambda-of ps
-                  (test-of test (call-of f (list (list (quote %add) i step) p (list (quote %add) x i)))
+                  (test-of test (call-of f (list (op-two (quote %add) i step) p (op-two (quote %add) x i)))
                     (cadddr body)))))))))))
 (define (br-in t f e)
   (let* ((ps (cadr e)) (body (caddr e)) (r (if (if-term? body) (if (%eq (len ps) 3) (br-fast f ps body) 0) 0)))
@@ -736,8 +738,8 @@
     (concat-map (fn (p) (ct-range facts p (%sub 0 CT-SUM) CT-SUM)) sums)))
 (define (ct-range facts x lo hi)
   (let ((f (ct-fact facts x)))
-    (app (if (%le lo (cadr f)) (quote ()) (list (list (quote %le) lo x)))
-      (if (%le (caddr f) hi) (quote ()) (list (list (quote %le) x hi))))))
+    (app (if (%le lo (cadr f)) (quote ()) (list (op-two (quote %le) lo x)))
+      (if (%le (caddr f) hi) (quote ()) (list (op-two (quote %le) x hi))))))
 (define (ct-reached defs todo seen)
   (if (%null? todo)
     seen

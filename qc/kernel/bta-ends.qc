@@ -250,7 +250,7 @@
 (define (ann-let fx bs body)
   (if (ungiven? fx)
     (ann-named fx bs body)
-    (list (quote let) (map (fn (b) (ann-binding fx b)) bs) (ann fx body) (closed-tops fx bs))))
+    (let-noted (map (fn (b) (ann-binding fx b)) bs) (ann fx body) (closed-tops fx bs))))
 (define (closed-tops fx bs) (keep (fn (x) (closed-fv? fx x)) (map (fn (b) (%car b)) bs)))
 (define (ann-named fx bs body)
   (let* ((born (keep (fn (b) (names-born? fx b)) bs))
@@ -259,7 +259,7 @@
          (in (ann fx body))
          (tops (closed-tops fx bs))
          (own (keep (fn (x) (not (closed-fv? fx x))) (map (fn (b) (%car b)) born))))
-    (if (%null? own) (list (quote let) now in tops) (list (quote named) now in tops own))))
+    (if (%null? own) (let-noted now in tops) (list (quote named) now in tops own))))
 (define (slot-word fx h as)
   (if (case h ((%load %store) (source-slot? fx (item as 1))) (else #t))
     h
@@ -340,7 +340,7 @@
       (read-out b 0 n))))
 (define (read-out b i n) (if (%lt i n) (%cons (%load b i) (read-out b (%add i 1) n)) (quote ())))
 (define (literal-of e) (if (pair? e) (part e 1) e))
-(define (cons-all xs) (if (%null? xs) (quote (quote ())) (list (quote %cons) (%car xs) (cons-all (%cdr xs)))))
+(define (cons-all xs) (if (%null? xs) (quote (quote ())) (op-two (quote %cons) (%car xs) (cons-all (%cdr xs)))))
 (define (pins-in t)
   (cond
     ((not (pair? t)) (quote ()))
@@ -357,7 +357,7 @@
 (define (call-of-literals? e) (if (pair? e) (if (op-head? (%car e)) #f (literals? (%cdr e))) #f))
 (define (literals? as) (if (pair? as) (if (literal? (%car as)) (literals? (%cdr as)) #f) #t))
 (define (with-args ps as t)
-  (if (tag? t (quote %cons)) (list (quote %cons) (arg-for ps as (part t 1)) (arg-for ps as (part t 2))) t))
+  (if (tag? t (quote %cons)) (op-two (quote %cons) (arg-for ps as (part t 1)) (arg-for ps as (part t 2))) t))
 (define (arg-for ps as t)
   (if (if (pair? ps) (pair? as) #f) (if (%eq? (%car ps) t) (%car as) (arg-for (%cdr ps) (%cdr as) t)) t))
 (define (pin? e) (if (tag? e (quote %rec)) (tag? (part e 2) (quote quote)) (pin-pair? e)))
@@ -373,7 +373,7 @@
   (let* ((made (name-set (map (fn (b) (%car b)) bs)))
          (users
            (hm-of (concat-map (fn (b) (map (fn (y) (%cons y (%car b))) (mentions made (cadr b) (quote ())))) bs) 4096))
-         (allocs (reaching users (list (quote %alloc)))))
+         (allocs (reaching users (quote (%alloc)))))
     (keep (fn (b) (fixed-init? allocs (cadr b))) bs)))
 (define (mentions made e acc)
   (cond

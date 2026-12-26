@@ -25,7 +25,7 @@
        (kept-let t (let-made (%cons (one (%car bs)) (map one (%cdr bs))) (rw-loops st (caddr t))))))
     (else (map-term (fn (x) x) (fn (x) (rw-loops st x)) t))))
 (define (rw-open-fn st only? b) (-> (sxb truth rterm) rterm)
-  (let* ((calls (rw-calls b (%cons (quote ()) (quote ())))) (ds (rw-defs-in b calls only? (quote ()))))
+  (let* ((calls (rw-calls b (%cons (quote ()) (quote ())))) (ds (rw-defs-in st b calls only? (quote ()))))
     (if (%null? ds)
       b
       (let ((b2 (once-named st (rw-opened ds (quote ()) only? b))))
@@ -43,22 +43,23 @@
       (%cons (%car c) (names-put (%cdr c) (%car t) (%add 1 (names-or (%cdr c) (%car t) 0))))
       (%cons (names-put (%car c) (%car t) (%add 1 (names-or (%car c) (%car t) 0))) (%cdr c)))
     c))
-(define (rw-defs-in t calls only? got)
+(define (rw-defs-in st t calls only? got)
   (cond
     ((not (pair? t)) got)
     ((quoted? t) got)
     ((%eq? (%car t) (quote let))
-     (rw-defs-in (caddr t) calls only?
-       (fold (fn (b got) (rw-defs-in (cadr b) calls only? (rw-def (%car b) (cadr b) calls only? got))) got (cadr t))))
-    (else (fold-term (fn (x got) (if (pair? x) (rw-defs-in x calls only? got) got)) got t))))
-(define (rw-def f e calls only? got)
-  (if (if (fn-term? e) (not (says-name? f (caddr e))) #f)
+     (rw-defs-in st (caddr t) calls only?
+       (fold (fn (b got) (rw-defs-in st (cadr b) calls only? (rw-def st (%car b) (cadr b) calls only? got))) got
+         (cadr t))))
+    (else (fold-term (fn (x got) (if (pair? x) (rw-defs-in st x calls only? got) got)) got t))))
+(define (rw-def st f e calls only? got)
+  (if (if (fn-term? e) (if (not (rw-rest? st f)) (not (says-name? f (caddr e))) #f) #f)
     (if (rw-def-fits? (caddr e) (names-or (%car calls) f 0) (names-or (%cdr calls) f 0) only?) (names-put got f e) got)
     got))
 (define (rw-def-fits? b fc rc only?)
   (if only?
     (if (rw-end-in? #t b) (fits? b RW-OPEN) #f)
-    (if (if (%lt 0 rc) (%eq fc 1) #f) (fits? b 1200) (if (rw-end? b) (fits? b RW-OPEN) #f))))
+    (if (if (%lt 0 rc) (%eq fc 1) #f) (fits? b RW-OPEN) (if (rw-end? b) (fits? b RW-OPEN) #f))))
 (define (rw-opened ds done only? t)
   (cond
     ((not (pair? t)) t)
@@ -166,7 +167,8 @@
   (-> (truth rterm (or nil (pair sym (or nil rterm))) names rbinds) (pair rterm (pair rterm rbinds)))
   (list2-onto (if (rw-rare-in? only? t) (rw-to g t) (rw-goes k t)) (rw-to g t) defs))
 (define (rw-inside x e w) (list2-onto (bound-in x e (rw-fast w)) (bound-in x e (cadr w)) (rw-defs w)))
-(define (rw-join st kind) (-> (sxb sym) sym) (let ((g (fresh st kind))) (begin (ask! st (list (quote rest) g)) g)))
+(define (rw-join st kind) (-> (sxb sym) sym)
+  (let ((g (name-new! st (quote open) kind))) (begin (ask! st (list (quote rest) g)) g)))
 (define (rw-rest st own x w) (%cons (rw-join st (quote rare)) (rw-free own x (cadr w))))
 (define (rw-kept gx x w) (%cons (list (%car gx) (lambda-of (%cons x (%cdr gx)) (cadr w))) (rw-defs w)))
 (define (rw-sided gx x e w)
@@ -199,6 +201,12 @@
     (rw-inside x e w)))
 (define (rw-mixed? e) (if (if-term? e) (if (rw-ends? (caddr e)) #f (rw-rare-tail? (cadddr e))) #f))
 (define (rw-rare-tail? t)
+  (let ((l (lone-let t)))
+    (cond
+      ((if-term? t) (if (rw-rare-tail? (caddr t)) (rw-rare-tail? (cadddr t)) #f))
+      ((pair? l) (if (rw-rare-tail? (kp-value l)) #t (rw-rare-tail? (kp-body l))))
+      (else (rw-rare-name? t)))))
+(define (rw-rare-name? t)
   (if (says-name? (quote arith-rare) t)
     #t
     (if (says-name? (quote float-slow) t)

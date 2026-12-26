@@ -40,7 +40,7 @@
 (define (cxk-ident e sc)
   (let ((n (name-of (kid e 1)))) (if (%eq? n (quote undefined)) (cx-var-undefined sc) (cx-var n sc))))
 (define (js-branch e sc a b)
-  (let ((known (if (%eq? (tag e) (quote Binary)) (test-op? (name-of (kid e 1))) #f)))
+  (let ((known (if (%eq? (tag e) (quote Binary)) (op-cmp? (name-of (kid e 1))) #f)))
     (cx-branch-by (if known identity truthy?) (cx e sc) a b)))
 (define (cxk-cond e sc) (js-branch (kid e 1) sc (cx (kid e 2) sc) (cx (kid e 3) sc)))
 (define (cxk-array e sc)
@@ -116,16 +116,15 @@
   (if (pair? t)
     (case (tag t)
       ((Num) (int? (num-of (kid t 1))))
-      ((Binary) (if (bit-op? (name-of (kid t 1))) (if (int-tree? (kid t 2)) #t (int-tree? (kid t 3))) #f))
+      ((Binary) (if (op-bits? (name-of (kid t 1))) (if (int-tree? (kid t 2)) #t (int-tree? (kid t 3))) #f))
       (else #f))
     #f))
-(define (bit-op? op) (-> (sym) truth) (case op ((& | ^ << >>) #t) (else #f)))
 (define (positive-factor? t) (-> ((or Tree nil)) truth)
   (and (pair? t) (%eq? (tag t) (quote Num)) (let ((n (num-of (kid t 1)))) (and (int? n) (%lt 0 n)))))
 (define (op-fn op lhs rhs) (-> (sym (or Tree nil) (or Tree nil)) (-> (JSValue JSValue) JSValue))
   (cond
     ((and (%eq? op (quote *)) (or (positive-factor? lhs) (positive-factor? rhs))) js-scale)
-    ((and (bit-op? op) (or (int-tree? lhs) (int-tree? rhs)))
+    ((and (op-bits? op) (or (int-tree? lhs) (int-tree? rhs)))
      (let ((f (bits-of-ints op))) (if (%null? f) (binop-fn op) f)))
     (else (binop-fn op))))
 (define (cx-raw e sc) (-> (Tree Scope) Raw)
@@ -145,7 +144,7 @@
 (define (cx-pair op a b e sc) (-> (sym Tree Tree Tree Scope) Raw)
   (if (kind-test? op a b)
     (raw-any (cx-kind-test op (cx-unbound (kid a 2) sc) (name-of (kid b 1))))
-    (cx-join op a (if (bit-op? op) (cx-raw-int a b sc) (cx-raw a sc)) b e sc)))
+    (cx-join op a (if (op-bits? op) (cx-raw-int a b sc) (cx-raw a sc)) b e sc)))
 (define (kind-test? op a b) (-> (sym Tree Tree) Truth)
   (case op
     ((=== == !== !=)
@@ -165,8 +164,8 @@
         ((-) (fn (env) (let ((x (a env))) (js-sub x (b env)))))
         ((<) (fn (env) (let ((x (a env))) (js-lt x (b env)))))
         ((<=) (fn (env) (let ((x (a env))) (js-le x (b env)))))
-        ((&) (fn (env) (let ((x (a env))) (js-bitand x (b env)))))
-        ((^) (fn (env) (let ((x (a env))) (js-bitxor x (b env)))))
+        ((&) (fn (env) (let ((x (a env))) (bit-op (quote &) x (b env)))))
+        ((^) (fn (env) (let ((x (a env))) (bit-op (quote ^) x (b env)))))
         (else (cx-bin f a b))))))
 (define (cx-op-int op f a k) (-> (sym (-> (JSValue JSValue) JSValue) (-> (Env) JSValue) int) (-> (Env) JSValue))
   (case op
@@ -177,12 +176,12 @@
     ((===) (fn (env) (let ((x (a env))) (if (int? x) (bool (%eq x k)) (f x k)))))
     (else (fn (env) (f (a env) k)))))
 (define (cx-join op lhs h rhs e sc) (-> (sym (or Tree nil) Raw Tree Tree Scope) Raw)
-  (let* ((once (case op ((* / % **) (%eq? (how-often sc) (quote once))) (else #f)))
+  (let* ((rare (op-once? op))
+         (once (if rare (%eq? (how-often sc) (quote once)) #f))
          (f
            (case op
              ((== != === !==) (equal-fn op lhs rhs))
-             ((* / % **) (if once (once-math op) (binop-fn op)))
-             (else (op-fn op lhs rhs))))
+             (else (if rare (if once (once-math op) (binop-fn op)) (op-fn op lhs rhs)))))
          (r (cx-raw rhs sc))
          (s
            (if once

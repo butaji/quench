@@ -108,7 +108,9 @@
 (define (read-from c v ps) (-> (Cx RVal (seq sym)) (seq (pair int (seq sym))))
   (match v
     ((Un y _ _ _ _)
-     (if (%eq? y "?") (quote ()) (run-read-by (map-rows (%load c CX-FLOW) (quote ())) ps y (quote ()) WAY-DOWN-MOST)))
+     (if (%eq? y "?")
+       (quote ())
+       (run-read-by (names-pairs (%load c CX-FLOW) (quote ())) ps y (quote ()) WAY-DOWN-MOST)))
     (else (quote ()))))
 (define (run-read-by rows ps y steps n)
   (-> ((seq (pair sym RVal)) (seq sym) sym (seq sym) int) (seq (pair int (seq sym))))

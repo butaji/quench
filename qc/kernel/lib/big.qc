@@ -76,10 +76,8 @@
          (dig (+ (num-count q cut skip) (if st 1 0)))
          (D (num-digits s q cut skip (quote ()) 0 0)))
     (%cons (if st (big-add (big-mul-small D 10) (quote (1))) D) (%cons (- (num-count cut p2 skip) (if st 1 0)) dig))))
-(define (exp-width bits) (if (%eq bits 32) 23 52))
-(define (inf-bits bits) (if (%eq bits 32) 2139095040 9218868437227405312))
 (define (ratio-bits A B k bits) (-> ((seq int) (seq int) int int) int)
-  (let* ((w (exp-width bits)) (low (if (%eq bits 32) -149 -1074)) (size (%add (%sub (big-bits A) (big-bits B)) k)))
+  (let* ((w (exp-width bits)) (low (least-power bits)) (size (%add (%sub (big-bits A) (big-bits B)) k)))
     (cond
       ((%null? A) 0)
       ((%lt (if (%eq bits 32) 128 1024) size) (inf-bits bits))

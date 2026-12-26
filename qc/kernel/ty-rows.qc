@@ -95,23 +95,26 @@
             0)))
       xs)
     0))
-(define (generic-use! st x vs t) (-> (State sym (seq Type) Type) Type) (fills st) (begin (type-args! st x vs 0) t))
-(define (type-args! st x vs n) (-> (State sym (seq Type) int) int)
+(define (generic-use! st x vs t) (-> (State sym (seq Type) Type) Type)
   (fills st)
-  (if (pair? vs)
+  (let ((c (%load st S-COUNTS)))
     (begin
-      (match (%car vs)
-        ((Var i _ _ _ _)
-         (let ((e (tab-get (types-in st ANEW) i)))
-           (if (pair? e)
-             (begin
-               (keep-tab! st USES (%symcat (%load st S-FN) (%symcat ">" (%symcat x (%symcat "." (%sys-text n)))))
-                 (%cdr e))
-               0)
-             0)))
-        (else 0))
-      (type-args! st x (%cdr vs) (%add n 1)))
-    0))
+      (if (%lt (%load c C-RING) 0)
+        (tally-generic! c
+          (GenericUse (%load st S-FN) x (map (fn (v) (match v ((Var i _ _ _ _) (new-of c i)) (else (quote ())))) vs)))
+        0)
+      t)))
+(define (uses-by-place c) (-> (Tally) (Tab Term Type))
+  (let ((t (tab-new (%mul 4 (len (%load c C-GENERIC))))))
+    (begin
+      (each
+        (fn (u)
+          (match u
+            ((GenericUse f x args)
+             (let ((at (%symcat f (%symcat ">" (%symcat x ".")))))
+               (each-at (fn (n a) (if (%null? a) 0 (tab-set t (%symcat at (%sys-text n)) a))) 0 args)))))
+        (rev (%load c C-GENERIC)))
+      t)))
 (define (binder-typed! st x t) (-> (State sym Type) Type)
   (fills st)
   (keep-tab! st BINDERS (%symcat (%load st S-FN) (%symcat "." x)) t))
@@ -120,7 +123,7 @@
   (concat-map
     (fn (k)
       (let ((e (tab-get binders k)))
-        (if (pair? e) (list1 (TypedRow (name-or-none k) (type-row! tr (%cdr e)))) (quote ()))))
+        (if (pair? e) (list1 (TypedRow (name-or-none k) (type-row! tr (%cdr e)) (mask-of (%cdr e)))) (quote ()))))
     (tab-keys binders)))
 (define (asked-vars globals xs) (-> ((Tab Term Scheme) (seq sym)) (seq Term))
   (concat-map

@@ -14,8 +14,7 @@
            (u (if (%null? again) t (renamed-in t again (%symcat "-l" (itos k))))))
       (begin
         (each (fn (b) (tbl-put! seen (bind-name b) 1)) (all-kids (kid u 1)))
-        (let ((tail (once-named (kid u 2) seen (+ k 1))))
-          (if (%eq? tail (kid u 2)) u (list (quote let) (kid u 1) tail)))))
+        (let ((tail (once-named (kid u 2) seen (+ k 1)))) (if (%eq? tail (kid u 2)) u (let-made (kid u 1) tail)))))
     t))
 (define (renamed-in t xs end)
   (let ((at (tbl-new 0))) (begin (each (fn (x) (tbl-put! at x (%symcat x end))) xs) (names-changed at t))))
@@ -99,8 +98,7 @@
           (map whole-name (keep (fn (x) (= (%load (top-at tops x) 1) home)) exports))
           (map (fn (x) (import-row tops x)) imports)
           (names-changed wholes
-            (list (quote let) (map (fn (x) (list x (%load (top-at tops x) 2))) copies)
-              (list (quote let) (rev bs) tail)))))))))
+            (let-made (map (fn (x) (list x (%load (top-at tops x) 2))) copies) (let-made (rev bs) tail)))))))))
 (define (program-parts under inner)
   (match (set-layers (once-named inner (names-seen under) 1))
     ((Layers bs tail)
