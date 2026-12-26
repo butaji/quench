@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one way to push to v2-experimental: bash push.sh, in your worktree, everything committed (see AGENTS.md).
 # Nothing here lasts longer than 60 seconds. Before the push: join the tip, build, types and purity of all sources, nothing written twice,
-# limits only go down. After the push: one round of the other rows on the pushed tree, those checked longest ago first. A row that is not
+# QC in its one printed form (qx lint), limits only go down. After the push: one round of the other rows on the pushed tree, those checked longest ago first. A row that is not
 # done when the round ends goes on in the next one from the results it has kept; bash push.sh round starts one by hand.
 set -euo pipefail
 B=v2-experimental
@@ -83,7 +83,7 @@ merge_shapes() {
            print "push: changed on both sides: " name($2) > "/dev/stderr"; bad=1 } if (!($0 in t)) { t[$0]; put($1, $2) } next }
        !($0 in b) && !($0 in t) { t[$0]; put($1, $2) }
        END { for (i=1;i<=n;i++) print "(" order[i] "\n" text[order[i]] "\n)"; exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/./ours" > "$d/merged" || return 1
-  cp "$d/merged" "$SHAPES"
+  cp "$d/merged" "$SHAPES"; ./target/release/qx lint fix "$SHAPES"
 }
 # Once the tip is printed (qx lint fix), a branch from before that is printed too, and so is the commit that both come from: a line that
 # only changed its place is no conflict then. The printed commit has no history; it is only what the two sides are compared with.
@@ -172,6 +172,7 @@ before_push() {
   left() { LEFT=$(( end - $(date +%s) )); [ "$LEFT" -gt 0 ] || LEFT=1; }
   left; timeout "$LEFT" cargo build --release --quiet || rc=$?
   if [ $rc = 0 ]; then
+    ./target/release/qx lint limits || return 1
     left; timeout "$LEFT" ./target/release/qx show zero > target/push-zero.log 2>&1 & zero=$!
     timeout "$LEFT" ./target/release/qx check copies > target/push-copies.log 2>&1 & copies=$!
     wait $zero || rc=$?; wait $copies || rc=$?
@@ -182,7 +183,7 @@ before_push() {
 }
 # One round on the tree of the last push. A count that it measured lower goes out while the tip is still this tree.
 round() {
-  local rc=0; ./target/release/qx check round "$(git rev-parse --short HEAD)" "$@" 2>&1 | tee target/push-round.log || rc=$?
+  local rc=0; ./target/release/qx lint limits || rc=$?; ./target/release/qx check round "$(git rev-parse --short HEAD)" "$@" 2>&1 | tee target/push-round.log || rc=$?
   git checkout -q -- "${WRITTEN[1]}"
   git diff --quiet -- "${WRITTEN[0]}" || {
     TESTED=$(git rev-parse HEAD)
@@ -191,6 +192,9 @@ round() {
   say_red; return $rc
 }
 if [ "${1:-}" = round ]; then round "${@:2}"; exit; fi
+# QC goes out in its printed form, whatever form it was written in.
+print_own() { ./target/release/qx lint fix; git diff --quiet -- qc bench || git commit -q -m "Printed by qx lint fix" -- qc bench; }
+print_own
 for _ in 1 2 3; do
   merge_tip; limits_shrink; before_push
   if git push -q origin "HEAD:$B" 2>/dev/null; then echo "push: done $(git rev-parse --short HEAD)"; round || echo "push: PUSHED; the rows named above are red on $B"; exit 0; fi

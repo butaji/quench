@@ -259,6 +259,7 @@
              (fact-at fs (question p fs e))
              (quote ()))))
     (cond
+      ((and (sym? e) (%eq? (word-source fs e) (quote param))) (learned after key (quote param)))
       ((and (pair? old) (writes-slot? (fact-ended (%car old))) (%eq? (fact-answer (%car old)) (quote alias-write))
          (%eq? (word-source fs (kid (fact-asked (%car old)) 1)) (quote param)))
        (learned after key (fact-ended (%car old))))
@@ -351,13 +352,24 @@
       ((%eq? h (quote fn))
        (then (walked r (one (quote closure) (Leaves (quote value)) (kid d 1)))
          (fn (s) (walked s (left-in (walk p (input-path (kid d 1)) (kid d 2)))))))
-      (else (then (walk-all p r (all-kids (if (sym? h) (kids-from d 1) d))) (fn (s) (operated p s d)))))))
-(define (operated p r d) (-> (Program OnPath data) Walked)
+      (else (then (walk-all p r (all-kids (if (sym? h) (kids-from d 1) d))) (fn (s) (operated p r s d)))))))
+;; The head is evaluated before the arguments. A later argument may write
+;; the slot, but cannot change the function already taken from it.
+(define (computed-callee p before h) (-> (Program OnPath (pair data data)) Reason)
+  (let ((fs (facts-of before)))
+    (if (and (reads-slot? (kid h 0)) (int? (kid h 2)) (%eq? (word-source fs (kid h 1)) (quote param)))
+      (let ((old (fact-at fs (question p fs h))))
+        (if (or (%null? old) (and (held? (%car old)) (%eq? (fact-answer (%car old)) (quote yes))))
+          (Input)
+          (Without (quote call))))
+      (Without (quote call)))))
+(define (operated p before r d) (-> (Program OnPath OnPath data) Walked)
   (let ((h (kid d 0)))
     (cond
       ((reading? (name-in h))
-       (let ((q (question p (facts-of r) d)))
-         (walked (learned r q (quote yes)) (one (quote read) (reason-of (program-births p) r d q) d))))
+       (let* ((q (question p (facts-of r) d)) (why (reason-of (program-births p) r d q)))
+         ;; Repeated reads cannot replace a known write or a join with an input.
+         (walked (if (arm? Without why) r (learned r q (quote yes))) (one (quote read) why d))))
       ((writes-slot? h)
        (let* ((at (kid d 2))
               (q (question p (facts-of r) (list (quote %load) (kid d 1) at)))
@@ -369,7 +381,9 @@
        (if (starts-as? (name-in h) 37)
          (walked (ended r (name-in h) (fn (_) #t)) (quote ()))
          (called p r (name-in h) d)))
-      (else (walked (ended r (quote call) (fn (_) #t)) (one (quote call) (Input) d))))))
+      (else
+        (walked (ended r (quote call) (fn (_) #t))
+          (one (quote call) (if (pair? h) (computed-callee p before h) (Without (quote call))) d))))))
 (define (return-counts t rows) (-> (data (seq data)) (Tab Term int))
   (let* ((scope (tab-new (len rows))) (mark (fn (b n) (tab-set scope (name-in (kid b 0)) n))))
     ;; A free call sharing a local helper's name prevents projection through that name.
@@ -461,8 +475,13 @@
          (args (all-kids (kids-from d 1)))
          (projected (if (pair? e) (pair? (returned-term (%cdr e) args)) #f)))
     (walked (if projected r (ended r h (fn (_) #t)))
+      ;; A missing body says nothing about its size or its origin.
       (one (quote call)
-        (if (pair? e) (told-to (%cdr e) (map (fn (x) (call-source p x)) args) (facts-of r)) (Stays (quote size))) d))))
+        (cond
+          ((pair? e) (told-to (%cdr e) (map (fn (x) (call-source p x)) args) (facts-of r)))
+          ((%eq? (word-source (facts-of r) h) (quote param)) (Input))
+          (else (Without (quote call))))
+        d))))
 (define (told-to f as fs) (-> (Judged (seq data) FactTree) Reason)
   (changes f)
   (match f
