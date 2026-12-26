@@ -627,22 +627,21 @@
   (names-in (take (all-kids (kid (kid (datum-of file) 1) 0)) 6) acc))
 (define (mixed-recipe name recipe names)
   (text-leaf
-    (memo (EXPANDED)
-      (cat
-        (list name "-mixed."
-          (itos
-            (recipe-key (list recipe names (made-key (apply-image "main-mixer" (program-of "agree") (quote data))))))
-          ".qc"))
+    (memo (EXPANDED) (cat (list name "-mixed." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
       (fn (tmp path)
         (keep-text! tmp
           (%sys-show
             (mixed-or-fail
               (image-apply "main-mixer" (program-of "agree") (list "whole" (bared (realize recipe)) names)))))))))
 (define (lowered-image lang) (raw-image lang #t (quote typed)))
-(define (lower-ahead lang)
+(define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
+(define (runtime-mixed lang) (-> (sym) str)
+  (mixed-file (cat (list (%sys-text lang) "-raw")) (later-recipe (main-recipe lang)) (called-names lang)))
+(define (lower-ahead lang) (raw-ahead "lowered" lang))
+(define (raw-ahead step lang) (-> (str sym) (seq Job))
   (if (< 0 (changed-at (cat (list (IMAGES) "/" (raw-image-file lang (quote typed))))))
     (quote ())
-    (list (shown-ahead "lowered" lang))))
+    (list (shown-ahead step lang))))
 (define (target-page) (-> () int) (match (elf-target) ((TargetTuple _ _ page _) page)))
 (define (has-node?) (-> () truth) (pair? (folder-names (in-root "tests/node/lib"))))
 (define (node-files) (map (fn (n) (in-root (%symcat "node/" n))) (folder-names (in-root "node"))))
@@ -671,17 +670,29 @@
     (list (%sys-text lang) "-raw."
       (itos
         (mixed (recipe-key (list (main-recipe lang) (called-names lang) world))
-          (mixed (hashes (list (own-prelude) (in-root "qc/kernel/image.order")) 7) (made-key (mix-print-image)))))
+          (mixed (hashes (list (own-prelude) (in-root "qc/kernel/image.order")) 7)
+            (mixed (made-key (mixer-image)) (made-key (print-mixed-image))))))
       ".img")))
-(define (mix-print-image) (-> () str) (apply-image "mix-print" (program-of "mix-print") (quote data)))
+(define (print-mixed-image) (-> () str) (apply-image "print-mixed" (program-of "print-mixed") (quote data)))
+(define (mixer-image) (-> () str) (apply-image "main-mixer" (program-of "agree") (quote data)))
+(define (mixed-file name recipe names) (-> (str data (seq sym)) str)
+  (memo (EXPANDED) (cat (list name "-whole." (itos (recipe-key (list recipe names (made-key (mixer-image))))) ".qc"))
+    (fn (tmp path)
+      (if
+        (%eq?
+          (image-apply "main-mixer" (program-of "agree")
+            (list "whole-in-file" (bared (realize recipe)) (%cons tmp names)))
+          0)
+        0
+        (fail (%symcat "cannot write " tmp))))))
 (define (runtime-image file recipe names world) (-> (str data (seq sym) sym) str)
   (memo (IMAGES) file
     (fn (tmp path)
       (let* ((order (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (in-root "qc/kernel/image.order")))))
              (prelude (one-in (read-text (own-prelude))))
              (r
-               (run-image (mix-print-image)
-                 (list (list (bared (realize recipe)) names) world (fingerprint-for #f tree-text) order prelude
+               (run-image (print-mixed-image)
+                 (list (mixed-file (step-name file) recipe names) world (fingerprint-for #f tree-text) order prelude
                    (printed-dir! (by!)) tmp))))
         (begin
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -798,7 +809,8 @@
         (begin (judged! f) (run-qc! (program-files f) (quote (%sys-out 1 (%sys-show v))) (drop ws 1)))
         (begin
           (judged-with! (cat (list "x." (%sys-text (lang-of f))))
-            (app (lower-ahead (parsed-as (lang-of f))) (front-jobs (parsed-as (lang-of f)))))
+            (app (mix-ahead (parsed-as (lang-of f))) (front-jobs (parsed-as (lang-of f)))))
+          (jobs-run! (lower-ahead (parsed-as (lang-of f))))
           (exec! (%cons (STARTER) (%cons (pure-image (%sys-text (lang-of f))) ws))))))))
 (define (globbed dir segs)
   (cond
@@ -847,7 +859,11 @@
     rows))
 (define (own-archives-from rows) (-> ((seq (pair str (seq str)))) (seq (pair str (seq str))))
   (map (fn (r) (list (%car r) (archive-in! (%car r) (%cdr r)))) rows))
-(define (compilers-ahead) (map (fn (l) (shown-ahead "compiler-image" l)) (quote ("js" "lua"))))
+(define (steps-ahead aot? runs) (-> (truth (seq sym)) (pair (seq Job) (seq (seq Job))))
+  (let ((all-of (fn (step ls) (map (fn (l) (shown-ahead step l)) ls))) (made (if aot? (quote (js lua)) (quote ()))))
+    (%cons (app (all-of "begun-compiler" made) (concat-map mix-ahead runs))
+      (list (app (all-of "typed-compiler" made) (concat-map lower-ahead runs)) (all-of "made-compiler" made)
+        (all-of "compiler-image" made)))))
 (define (parts-ahead! langs) (jobs-run! (map (fn (l) (shown-ahead "images" l)) langs)))
 (data BuildPart (BuildPart (extensions sym) (name sym build-name) (source LinkSource)))
 (define (pack-part part)
@@ -881,14 +897,14 @@
   (let* ((t0 (%sys-clock))
          (ls (uniq (app (if aot? (list "js") (quote ())) (map build-name parts))))
          (runs (uniq (map (fn (l) (parsed-as (lang-of (%symcat "x." l)))) ls)))
-         (arcs (archive-rows)))
+         (arcs (archive-rows))
+         (steps (steps-ahead aot? runs)))
     (begin
       (judged-all!
         (app (if aot? (list "aot" "mix") (list "mix"))
           (app (map (fn (l) (%symcat "x." (%sys-text l))) runs) (TOOL-PROGRAMS)))
-        (app (if aot? (compilers-ahead) (quote ()))
-          (app (archives-ahead arcs)
-            (app (concat-map lower-ahead runs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs))))))
+        (app (%car steps) (app (archives-ahead arcs) (map (fn (l) (shown-ahead "units" l)) (keep units? runs)))))
+      (each jobs-run! (%cdr steps))
       (parts-ahead! ls)
       (let* ((tmp (cat (list o "." (itos t0) "." (process-number))))
              (rows
@@ -1113,6 +1129,9 @@
            (if (units? lang) (say-impure lang (quote unit) (made-table lang)) 0))
          (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
+      ((begun-compiler) (say (list (begun-compiler lang))))
+      ((typed-compiler) (say (list (typed-compiler lang))))
+      ((runtime-mixed) (say (list (runtime-mixed lang))))
       ((made-compiler) (say (list (made-compiler lang))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))
@@ -1214,7 +1233,8 @@
     ((printer)
      (list (quote let) (app (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER))))
        (ex-raw (in-roots (FILES (quote printer))) (quote (unit-forms)))))
-    ((mix-print) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote mix-print))) (quote (mix-print)))))
+    ((print-mixed)
+     (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote print-mixed))) (quote (print-mixed)))))
     ((rooted) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote rooted))) (quote (roots-of)))))
     ((slow) (ex-raw (in-roots (FILES (quote rules))) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
