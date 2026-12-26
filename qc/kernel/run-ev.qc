@@ -238,7 +238,9 @@
 (define (tries r cx f l vs) (-> (Run Cx RVal Lam (seq RVal)) RVal) (changes r cx)
   (let* ((_ (born-whole! r cx)) (rows (%load cx CX-ROWS)) (refs (%load cx CX-REFS)) (flow (%load cx CX-FLOW)) (n (%load cx CX-TRIES)) (_ (%store cx CX-TRIES (%add n 1))) (v (unfolds r cx f l vs #f)) (_ (%store cx CX-TRIES n)))
     (if (%le (rows-size (%load cx CX-ROWS) rows 0) SMALL-RUN) v
-        (begin (%store cx CX-ROWS rows) (%store cx CX-REFS refs) (%store cx CX-FLOW flow) (spec-now r cx f vs)))))
+        (begin (rows-dropped! r (%load cx CX-ROWS) rows) (%store cx CX-ROWS rows) (%store cx CX-REFS refs) (%store cx CX-FLOW flow) (spec-now r cx f vs)))))
+(define (rows-dropped! r rows to) (-> (Run (seq (pair sym (pair data nil))) (seq (pair sym (pair data nil)))) int) (changes r)
+  (if (if (%eq? rows to) #t (%null? rows)) 0 (begin (tab-set (%load r RN-SCOPES) (%car (%car rows)) -2) (rows-dropped! r (%cdr rows) to))))
 (define (rows-size rows to n) (-> ((seq (pair sym (pair data nil))) (seq (pair sym (pair data nil))) int) int) (if (if (%eq? rows to) #t (%null? rows)) n (rows-size (%cdr rows) to (%add n (atom-count (cadr (%car rows)) 0)))))
 (define (quiet-fn? r at) (-> (Run sym) truth) (changes r)
   (let* ((t (%load r RN-VARIANTS)) (k (%symcat "quiet." at)) (e (tab-get t k)))
