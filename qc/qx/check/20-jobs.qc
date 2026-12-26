@@ -58,7 +58,7 @@
 (define (lang-of-row row) (match row ((Corpus _ _ lang _ _ _ _ _ _) lang)))
 (define (tested? row tier) (match row ((Corpus _ _ lang _ _ _ _ chunk _) (if (%null? chunk) (case tier ((run plain) (program? lang)) (else #f)) #t))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
-(define (HANG-MS) 900000)
+(define (HANG-MS) 60000)
 (define (spawn js ms) (let ((cpu (%symcat (quote --cpu=) (%symcat (itos (/ (+ ms 999) 1000)) (quote :))))) (ran-each (map (fn (j) (inner-job j cpu)) js) (HANG-MS))))
 (define (inner-job j cpu) (-> ((seq (or sym int)) sym) (seq (or sym int)))
   (cond ((%null? j) j) ((lead? (%car j)) (%cons (%car j) (inner-job (%cdr j) cpu)))

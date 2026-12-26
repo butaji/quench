@@ -118,7 +118,7 @@
 (define (target-of name made comp in ran) (-> (sym sym sym sym sym) sym)
   (if (%eq? made comp) ran (text-nth (projection-jobs (list (compiled-by name made in))) 0)))
 (define (compiler-laws)
-  (begin (say (list "    js-p3, lua-p3 and cogen-p3 compare before the clean-up; push.sh runs them with it on every pushed tip: qx check cleaned-laws"))
+  (begin (say (list "    js-p3, lua-p3 and cogen-p3 compare before the clean-up; the rounds of push.sh run them with it: qx check cleaned-laws"))
          (compiler-laws-in)))
 (define (compiler-laws-in)
   (let* ((s (laws-subject)) (m (laws-small s)) (l (laws-large s m)) (h (laws-half s m l)) (d (laws-made s m l h)))
