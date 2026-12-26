@@ -707,7 +707,7 @@
 (define (shifted! j) (-> (Jx) int)
   (changes j)
   (let ((w (operand-on! j 0)))
-    (if (%eq (jn j JN-MEM) AT-REG) (made-on! j (jn j JN-BASE) (shifted-on w)) (unknown! j (list1 (quote shift))))))
+    (if (%eq (jn j JN-MEM) AT-REG) (made-on! j (jn j JN-BASE) (shifted-on w)) (unknown! j (quote (shift))))))
 (define (group-on! j) (-> (Jx) int)
   (changes j)
   (begin

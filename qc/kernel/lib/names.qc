@@ -56,6 +56,6 @@
 (define (key-on h v) (-> (int int) int) (let ((x (%mul (%xor h v) 1099511628211))) (%xor x (%shr x 29))))
 (define (stack-ops x got) (-> (sym (seq sym)) (seq sym))
   (case x
-    ((reset) (%cons (quote %seg-run) got))
-    ((shift) (%cons (quote %seg-exit) (%cons (quote %seg-suspend) (%cons (quote %seg-resume) got))))
+    ((reset) (app (quote (%seg-run)) got))
+    ((shift) (app (quote (%seg-exit %seg-suspend %seg-resume)) got))
     (else got)))
