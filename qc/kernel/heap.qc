@@ -391,7 +391,7 @@
           (more (gc-larger 0 (%sub own kept)))
           (room (gc-full-room kept))
           (rest (%sub room more))
-          (floor (gc-st S-FLOOR))
+          (floor (gc-floor (gc-st S-FLOOR)))
           (alone
             (if all
               (gc-older own)
@@ -426,6 +426,10 @@
 ;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
 ;; nothing stays small.
 (YOUNG-ROOM 524288)
+;; A program that allocates little stays small: the room begins at FIRST-ROOM and grows by an eighth at each collection
+;; until it is SMALL-ROOM.
+(FIRST-ROOM 262144)
+(gc-floor (fn (now) (if (%lt now SMALL-ROOM) (gc-set S-FLOOR (gc-up (%add now (%shr now 3)) BLOCK-BYTES)) now)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 (gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
@@ -1157,7 +1161,7 @@
           (s2 (gc-set S-FRONTIER young))
           (s3 (gc-set S-SCAN young))
           (s4 (gc-set S-BIG young))
-          (s5 (heap-budget! SMALL-ROOM))
+          (s5 (heap-budget! FIRST-ROOM))
           (s6 (gc-set S-LIVE 0))
           (si (gc-set S-IDLE 0))
           (s8 (gc-set S-KEPT 0))

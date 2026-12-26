@@ -1461,12 +1461,12 @@
                  0
                  (row-saved! dir r info
                    (list (list1 way) (map (fn (w) (list (keyed-name (%load r ROW-FORM) (%car w)) (%cdr w))) ways)
-                     (quote ()) (quote ()))
+                     (quote ()) (quote ()) (quote ()))
                    ""))))
         (Sound way ways found)))))
 (define (sound-again ns was) (-> (NamesMet Was) Sound)
   (match was
-    ((Was _ _ _ _ _ _ way ways _ _)
+    ((Was _ _ _ _ _ _ way ways _ _ _)
      (Sound (int-in-term (kid way 0)) (map (fn (w) (%cons (name-again ns (kid w 0)) (int-in-term (kid w 1)))) ways)
        (quote ())))))
 (define (ways-out f) (-> (Fn) (seq (pair sym int)))

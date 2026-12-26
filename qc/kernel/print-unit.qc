@@ -204,7 +204,7 @@
             (printed! cx)
             (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) gs)
             (let* ((syms (app (concat-map import-entry imports) (symtab cx gs)))
-                   (ms (code-of cx fns syms))
+                   (ms (cut-pieces (code-of cx fns syms)))
                    (base (num-at cx CODE-AT)))
               (give
                 (fn (ranks)

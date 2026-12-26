@@ -3,8 +3,12 @@
 (data (Relocs bare) (InRelocs (words (block (rest Reloc)))))
 (data (Runs bare) (InRuns (words (block (rest Run)))))
 (data (EndRow bare) (InStops (words (block (rest End)))))
-(data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run))))
-(cells PK-CODE PK-JUMP PK-LABEL)
+;; CUTS are the places where nothing falls through: there the linker may lay the rest elsewhere, and each jump across
+;; one
+;; is a long one that the linker fills.
+(data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (cuts (seq int))))
+(cells PK-CODE PK-JUMP PK-LABEL PK-END PK-FAR)
+(define (end-part) (-> () Piece) (Piece PK-END 0 0 0))
 (define (label-part l) (-> (int) Piece) (Piece PK-LABEL l 0 0))
 (define (jump-part cc to) (-> (int int) Piece) (Piece PK-JUMP cc to (if (%eq cc ALWAYS) 0 (if (arm64?) 4 2))))
 (define (code-part a b) (-> (int int) Piece) (Piece PK-CODE a b (%sub b a)))
@@ -12,10 +16,10 @@
 (define (new-label! g) (-> (Gx) int)
   (changes g)
   (let ((l (g-num g GN-LABEL))) (begin (g-num! g GN-LABEL (%add l 1)) l)))
-(define (compiled f state calm) (-> (Fn int (Tab (or int sym) int)) Code)
+(define (compiled f state calm least) (-> (Fn int (Tab (or int sym) int) int) Code)
   (changes f)
   (let ((g (begin (straightened! f) (unfit-ways! f) (fills! f) (sinks! f) (kinds-settled! f) (gx-of f state calm))))
-    (print-joined g f (parts-made! g f))))
+    (print-joined g f (parts-made! g f) least)))
 (define (gx-of f state calm) (-> (Fn int (Tab (or int sym) int)) Gx)
   (let ((g
           (Gx f (arr 32 (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
@@ -332,8 +336,8 @@
                   (split-laid! g b
                     (if (passed? g ends b (edge-at b on) frame (laid-next f (drop turn 2))) (%sub 1 on) on) cc frame
                     base late)))
-               ((Stops) (Laid base late))
-               (else (Laid (%cons (leave! b (%load ends k)) base) late)))))
+               ((Stops) (Laid (%cons (end-part) base) late))
+               (else (Laid (%cons (end-part) (%cons (leave! b (%load ends k)) base)) late)))))
       (blocks-laid! g f ends (%cdr turn) frame leave! (%load now 0) (%load now 1)))
     (rev-onto out (rev late))))
 (define (way-free? g b e frame) (-> (Gx Blk PrintEdge int) truth) (changes g) (%eq (%load (way-code! g b e frame) 3) 0))
@@ -430,8 +434,64 @@
         (let ((cr (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3))) r)))
           (split-relocs (%cdr rs) fn-name words slot (%cons cr code-rs) pool-rs))))
     (%cons (rev code-rs) pool-rs)))
-(define (print-joined g f ps) (-> (Gx Fn Parts) Code)
+;; A piece has LEAST bytes at least, and so has what is left of the function behind it. The first settling says where
+;; all
+;; lies while it is one.
+(define (cut-up! at ps least) (-> (Ints64 Parts int) (seq int))
+  (changes ps)
+  (fills at)
+  (let ((all (settled! at ps)))
+    (if (%eq least 0)
+      (quote ())
+      (let* ((from (cut-labels ps 0 0 0 #f least all (quote ()))) (in (arr (%len at) 0)))
+        (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from))))))
+(define (cut-labels ps i here last ended least all got) (-> (Parts int int int truth int int (seq int)) (seq int))
+  (if (%lt i (%len ps))
+    (let* ((p (%load ps i)) (kind (%load p 0)) (now (%add here (%load p 3))))
+      (cond
+        ((if (%eq kind PK-LABEL) (if ended (if (%le least (%sub here last)) (%le least (%sub all here)) #f) #f) #f)
+         (cut-labels ps (%add i 1) here here #f least all (%cons i got)))
+        ((%eq kind PK-LABEL) (cut-labels ps (%add i 1) here last ended least all got))
+        (else
+          (cut-labels ps (%add i 1) now last
+            (if (%eq kind PK-END) #t (if (%eq kind PK-JUMP) (if (%eq (%load p 1) ALWAYS) (%lt here now) #f) #f)) least
+            all got))))
+    (rev got)))
+(define (piece-at from i n) (-> ((seq int) int int) (pair (seq int) int))
+  (if (if (pair? from) (%eq (%car from) i) #f) (%cons (%cdr from) (%add n 1)) (%cons from n)))
+(define (pieces-in! in ps i from n) (-> (Ints64 Parts int (seq int) int) int)
+  (fills in)
+  (if (%lt i (%len ps))
+    (let ((p (%load ps i)) (now (piece-at from i n)))
+      (begin
+        (if (%eq (%load p 0) PK-LABEL) (%store in (%load p 1) (%cdr now)) 0)
+        (pieces-in! in ps (%add i 1) (%car now) (%cdr now))))
+    0))
+(define (far-jumps! in ps i from n) (-> (Ints64 Parts int (seq int) int) int)
+  (changes ps)
+  (if (%lt i (%len ps))
+    (let ((p (%load ps i)) (now (piece-at from i n)))
+      (begin
+        (if (if (%eq (%load p 0) PK-JUMP) (not (%eq (%load in (%load p 2)) (%cdr now))) #f)
+          (begin (%store p 0 PK-FAR) (%store p 3 (jump-need (%load p 1) 1 FAR-AWAY)))
+          0)
+        (far-jumps! in ps (%add i 1) (%car now) (%cdr now))))
+    0))
+(define FAR-AWAY 2097152)
+(define (cut-places ps i here from) (-> (Parts int int (seq int)) (seq int))
+  (if (pair? from)
+    (if (%eq (%car from) i)
+      (%cons here (cut-places ps (%add i 1) here (%cdr from)))
+      (cut-places ps (%add i 1) (%add here (%load (%load ps i) 3)) from))
+    (quote ())))
+;; Where a long jump says how far: its last four bytes, or the branch that a test on this machine passes over.
+(define (far-reloc name here cc n to) (-> (sym int int int int) Reloc)
+  (if (arm64?)
+    (Reloc (if (%eq cc ALWAYS) here (%add here 4)) #f name to)
+    (Reloc (%sub (%add here n) 4) #f name (%sub to 4))))
+(define (print-joined g f ps least) (-> (Gx Fn Parts int) Code)
   (let* ((at (arr (g-num g GN-LABEL) 0))
+         (from (cut-up! at ps least))
          (code (settled! at ps))
          (pool (%load g G-POOL))
          (raw-rs (rev (%load g G-RELOCS)))
@@ -442,7 +502,7 @@
     (begin
       (fold (fn (k to) (begin (put-word! bytes to k 8) (%add to 8))) words pool)
       (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (%cdr split)
-        (quote ()) (%load f F-NAME)))))
+        (quote ()) (%load f F-NAME) (cut-places ps 0 0 from)))))
 (define (relocs-in rs i to by got) (-> (Relocs int int int (seq Reloc)) (seq Reloc))
   (if (%lt i (%len rs))
     (let ((r (%load rs i)))
@@ -478,21 +538,27 @@
        (begin (%byte-set bytes here (if (%eq cc ALWAYS) 235 (%or 112 cc))) (put-word! bytes (%add here 1) far 1)))
       ((%eq cc ALWAYS) (begin (%byte-set bytes here 233) (put-word! bytes (%add here 1) far 4)))
       (else (begin (put-word! bytes here (%or 15 (%shl (%or 128 cc) 8)) 2) (put-word! bytes (%add here 2) far 4))))))
-(define (joined-from g ps at bytes i here rs us relocs runs name)
-  (-> (Gx Parts Ints64 sym int int Relocs Runs (seq Reloc) (seq Run) sym) Code)
+(define (joined-from g ps at bytes i here rs us relocs runs name cuts)
+  (-> (Gx Parts Ints64 sym int int Relocs Runs (seq Reloc) (seq Run) sym (seq int)) Code)
   (if (%lt i (%len ps))
     (let* ((p (%load ps i)) (kind (%load p 0)) (a (%load p 1)) (b (%load p 2)) (n (%load p 3)) (now (%add here n)))
       (cond
-        ((%eq n 0) (joined-from g ps at bytes (%add i 1) here rs us relocs runs name))
+        ((%eq n 0) (joined-from g ps at bytes (%add i 1) here rs us relocs runs name cuts))
         ((%eq kind PK-CODE)
          (let* ((by (%sub here a)) (r (first-not (fn (m) (%le (%load (%load us m) 0) a)) 0 (%len us))))
            (begin
              (move-bytes! (%load g G-BYTES) a bytes here n)
              (joined-from g ps at bytes (%add i 1) now rs us
                (relocs-in rs (first-not (fn (m) (%lt (%load (%load rs m) 0) a)) 0 (%len rs)) b by relocs)
-               (runs-in us r b by (if (%lt 0 r) (run-added here (%load (%load us (%sub r 1)) 1) runs) runs)) name))))
+               (runs-in us r b by (if (%lt 0 r) (run-added here (%load (%load us (%sub r 1)) 1) runs) runs)) name
+               cuts))))
+        ((%eq kind PK-FAR)
+         (begin
+           (emit-jump! bytes here a n 0)
+           (joined-from g ps at bytes (%add i 1) now rs us (%cons (far-reloc name here a n (%load at b)) relocs) runs
+             name cuts)))
         (else
           (begin
             (emit-jump! bytes here a n (%sub (%load at b) now))
-            (joined-from g ps at bytes (%add i 1) now rs us relocs runs name)))))
-    (Code name bytes (rev relocs) (rev runs))))
+            (joined-from g ps at bytes (%add i 1) now rs us relocs runs name cuts)))))
+    (Code name bytes (rev relocs) (rev runs) cuts)))
