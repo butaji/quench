@@ -148,7 +148,7 @@
                  (ux-sub-2
                    (ux-simp-inner in-f loc kp arr-p sz-p p-f (ux-sym-at (cadr ffn) pat) sz-f sz-a arr de (quote ())
                      (caddr in-ffn)))))))
-      (if (if (any? (fn (x) (says-name? x in-b)) (list in-sl sz-p p-f sz-f arr-p)) #t (not (fits? in-b 300)))
+      (if (if (says-one-of? (names-set (list in-sl sz-p p-f sz-f arr-p)) in-b) #t (not (fits? in-b 300)))
         (quote ())
         in-b))
     (quote ())))
