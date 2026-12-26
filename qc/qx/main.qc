@@ -667,9 +667,8 @@
 (define (mix-print-image) (-> () str) (apply-image "mix-print" (program-of "mix-print") (quote data)))
 (define (training-of lang) (-> (sym) (seq str))
   (let* ((driven (fn (f) (%symcat (%slice f 0 (%find f "." 0)) ".py")))
-         (in
-           (fn (dir like)
-             (in-roots (keep (fn (f) (%null? (%sys-read (in-root (driven f))))) (globbed dir (list like))))))
+         (alone (fn (f) (if (< (%find f "-hot-" 0) 0) (%null? (%sys-read (in-root (driven f)))) #f)))
+         (in (fn (dir like) (in-roots (keep alone (globbed dir (list like))))))
          (shown
            (fn (tests)
              (if (%null? tests)
@@ -679,14 +678,15 @@
 (define (runtime-image file recipe names world training) (-> (str data (seq sym) sym (seq str)) str)
   (memo (IMAGES) file
     (fn (tmp path)
-      (let* ((outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len training))))
+      (let* ((ways (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
+             (outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len ways))))
              (shown (%symcat tmp ".ready"))
              (prelude (one-in (read-text (own-prelude))))
              (r
                (run-image (mix-print-image)
                  (list (list (bared (realize recipe)) names) world (fingerprint-for #f tree-text) prelude
                    (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
-                   (map-pair (fn (f out) (list (seen-exe) shown (%symcat tmp ".parts") out f)) training outs)))))
+                   (map-pair (fn (way out) (app (list (seen-exe) shown (%symcat tmp ".parts") out) way)) ways outs)))))
         (begin
           (each remove-file (%cons shown outs))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
