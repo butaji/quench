@@ -536,7 +536,7 @@
   (cond ((const-term? e) #t) ((pair-term? e) #t) (else (%le 0 (still-size cx e)))))
 (define (still-block! cx x n) (-> (PCx sym int) int)
   (fills cx)
-  (let ((at (global-slot! cx (still-head n))))
+  (let ((at (begin (global-slot! cx (STILL-MARK)) (global-slot! cx (still-head n)))))
     (begin
       (each-int (fn (i) (global-slot! cx 0)) 0 n)
       (names! cx GNAMES (%cons x (names-at cx GNAMES)))

@@ -70,7 +70,14 @@
      (let* ((h (%word a)) (k (%and h 255))) (blocks-in! c (spot! c a (%add (gc-size h) 8) (holds-of k)) end)))
     (else (blocks-in! c (%add a 8) end))))
 (define (holds-of k) (-> (int) int) (if (%le k K-SCANNED-MAX) 1 (if (%eq k K-WEAK) 1 0)))
-(define (slots-in! c a to) (-> (Cut int int) int) (if (%lt a to) (slots-in! c (spot! c a 8 1) to) a))
+(define (slots-in! c a to) (-> (Cut int int) int)
+  (if (%lt a to)
+    (slots-in! c
+      (if (if (word-head? a) (%eq (%word a) STILL-MARK) #f)
+        (let ((at (spot! c a 8 1))) (spot! c at (%add (gc-size (%word at)) 8) 1))
+        (spot! c a 8 1))
+      to)
+    a))
 (define (tables-in! c from to) (-> (Cut int int) int)
   (if (%eq from 0)
     0
