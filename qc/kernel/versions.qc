@@ -61,22 +61,21 @@
                (bits (if (pair? open) (vr-passed-asks known (caddr e2)) (quote ())))
                (asked
                  (vr-some (if (fits? (caddr e2) VR-SMALL) (%add VR-MOST 1) VR-MOST)
-                   (keep (fn (p) (%lt 0 (names-or bits p 0))) open)))
-               (asks (map (fn (p) (names-or bits p 0)) asked)))
+                   (keep (fn (p) (%lt 0 (names-or bits p 0))) open))))
           (if (pair? helds)
-            (vr-first (name-like! st (quote w) (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds
+            (vr-first (name-like! st (quote w) (%car w)) known s w e2 asked (vr-asked-part e2 asked) helds
               (%cdr (%cdr u)) t)
             (if (pair? asked)
-              (vr-made (name-like! st (quote w) (%car w)) known s w e2 asked asks (vr-asked-part e2 asked) helds
+              (vr-made (name-like! st (quote w) (%car w)) known s w e2 asked (vr-asked-part e2 asked) helds
                 (%cdr (%cdr u)) t)
               (quote ()))))
         (quote ())))
     (quote ())))
-(define (vr-first new known s w e asked asks part helds us t)
+(define (vr-first new known s w e asked part helds us t)
   (if (%null? helds)
     helds
-    (let ((made (vr-made new known s w e asked asks part (%car helds) us t)))
-      (if (pair? made) made (vr-first new known s w e asked asks part (%cdr helds) us t)))))
+    (let ((made (vr-made new known s w e asked part (%car helds) us t)))
+      (if (pair? made) made (vr-first new known s w e asked part (%cdr helds) us t)))))
 (define (vr-usual st known s w e)
   (let ((asks (kn-asked (caddr e))))
     (if (any? kn-reads? asks)
@@ -233,14 +232,13 @@
     (let ((more (vr-ways (%sub n 1)))) (concat-map (fn (k) (map (fn (ks) (%cons k ks)) more)) (list 1 2 KP-ANY)))))
 (define (vr-params s ps env) (fold (fn (p m2) (names-put m2 p (names-or (sn-facts s) p SN-ANY))) env ps))
 (define (vr-asked-part e asked) (%cons (cadr e) (if (vr-sends? (caddr e)) (quote ()) (names-set asked))))
-(define (vr-made new known s w e asked bits part held us t)
+(define (vr-made new known s w e asked part held us t)
   (let* ((f (%car w))
          (names (vr-names new held 0))
          (words (keep (fn (x) (not (%eq? x VR-HELD))) names))
          (tag (if (pair? held) (%symcat new (quote %w)) new))
          (at (fn (env as new) (vr-call known s f (cadr e) asked held tag env as new)))
-         (enter (fn (env as new) (vr-entered known s f tag (cadr e) asked bits env as new)))
-         (t1 (vr-walk known s w (if (pair? held) at enter) (quote ()) (vr-start s (quote ()) (quote ()) (quote ())) t))
+         (t1 (vr-walk known s w at (quote ()) (vr-start s (quote ()) (quote ()) (quote ())) t))
          (e1
            (lambda-of (cadr e) (vr-walk known s w at (quote ()) (vr-start s (cadr e) (quote ()) (quote ())) (caddr e))))
          (ways
@@ -524,30 +522,6 @@
       (else
         (let ((words (if (%eq (len as) (len ps)) (vr-words env ps lost facts held) 0)))
           (if (int? words) (call-of f new) (call-of (vr-name tag ks) (app new words))))))))
-(define (vr-entered known s f tag ps asked bits env as new)
-  (let* ((k-of
-           (fn (p)
-             (vr-single (fold2 (fn (q a k) (if (%eq? q p) (%car (%car (sn-walk known s env a))) k)) KP-ANY ps as))))
-         (ks (map k-of asked))
-         (names (map (fn (p) (fold2 (fn (q a x) (if (%eq? q p) a x)) (quote ()) ps as)) asked))
-         (told (vr-told ks bits names)))
-    (fold (fn (test inner) (test-of test inner (call-of f new)))
-      (call-of (if (any? (fn (k) (%lt k KP-ANY)) told) (vr-name tag told) f) new) (vr-tests ks bits names))))
-(define (vr-open-at? k x) (if (%eq k KP-ANY) (sym? x) #f))
-(define (vr-told ks bits xs)
-  (if (if (pair? ks) (if (pair? bits) (pair? xs) #f) #f)
-    (%cons (if (vr-open-at? (%car ks) (%car xs)) (%car bits) (%car ks)) (vr-told (%cdr ks) (%cdr bits) (%cdr xs)))
-    (quote ())))
-(define (vr-tests ks bits xs)
-  (if (if (pair? ks) (if (pair? bits) (pair? xs) #f) #f)
-    (let ((more (vr-tests (%cdr ks) (%cdr bits) (%cdr xs))))
-      (if (if (%lt (%car bits) KP-ANY) (vr-open-at? (%car ks) (%car xs)) #f)
-        (%cons
-          (op-two (quote %eq?) (op-one (quote %kind) (%car xs))
-            (if (%eq (%car bits) 1) (quote (quote int)) (quote (quote float))))
-          more)
-        more))
-    (quote ())))
 (define (vr-words env ps lost facts held)
   (if (%null? held)
     held

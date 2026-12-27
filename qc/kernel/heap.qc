@@ -462,10 +462,11 @@
 (STAYING -2)
 (LEAVE-MOST 160)
 (LEAVE-LEAST 262144)
-(gc-place-at (fn (a) (%add (gc-st S-STILL) (%and (%shr a 15) (%sub STILL-ROOM 1)))))
+(gc-place-at (fn (a) (%sub (gc-st S-STILL) (%shr a BLOCK-SHIFT))))
 (gc-place (fn (a) (if (%eq (gc-st S-STILL) 0) STAY-PUT (%read 1 (gc-place-at a)))))
 (gc-place-set (fn (a how) (if (%eq (gc-st S-STILL) 0) 0 (%write 1 (gc-place-at a) how))))
-(gc-stay (fn (a) (let ((s (if (%le (gc-st S-HEAP-LO) a) (gc-place-set a STAY-PUT) 0))) a)))
+(gc-stay
+  (fn (a) (let ((s (if (if (%le (gc-st S-HEAP-LO) a) (%lt a (gc-st S-HEAP-HI)) 0) (gc-place-set a STAY-PUT) 0))) a)))
 (heap-still! (fn (b) (let ((a (gc-stay (%addr b)))) b)))
 (gc-spread
   (fn (lo fr)
