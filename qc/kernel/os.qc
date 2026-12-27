@@ -1744,17 +1744,19 @@
           (sig seg-held (-> (int) HeapWord)))))
 ;; The stack and segment links are signed small integers. Linux ARM64 may return addresses above their range.
 (os-map-low
-  (fn (at n how)
+  (fn (at n how flags)
     (if (%lt (%sub 140737488355327 n) at)
       -12
-      (let ((p (%syscall SYS-MMAP at n how MMAP-HERE -1)))
-        (if (%eq p -17) (os-map-low (%add at (os-paged n)) n how) p)))))
-(os-map
-  (fn (at n how)
+      (let ((p (%syscall SYS-MMAP at n how (%or flags 1048576) -1)))
+        (if (%eq p -17) (os-map-low (%add at (os-paged n)) n how flags) p)))))
+(os-map (fn (at n how) (os-map-anon at n how (if (%eq at 0) MMAP-ANY MMAP-HERE))))
+(os-map-shared (fn (n) (os-map-anon 0 n 3 (if (%eq TARGET-OS OS-MAC) 4097 16417))))
+(os-map-anon
+  (fn (at n how flags)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
       (if (if (%eq TARGET-OS OS-MAC) #f (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) #f))
-        (os-map-low (%add (%state) STATIC-RESERVE) n how)
-        (%syscall SYS-MMAP at n how (if (%eq at 0) MMAP-ANY MMAP-HERE) -1)))))
+        (os-map-low (%add (%state) STATIC-RESERVE) n how flags)
+        (%syscall SYS-MMAP at n how flags -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
 ;; A segment that waits is dead when a collection since then did not mark what holds it: nothing can go on in it.
@@ -1901,6 +1903,7 @@
           (sig os-env-list (-> () (seq sym)))
           (sig os-cwd (-> () sym))
           (sig os-sig-ignore (-> (int) int))
+          (sig os-map-shared (-> (int) int))
           (sig os-map-code (-> (int int int int) int))
           (sig os-c-named (-> (sym) int))
           (sig os-stack-room? (-> () truth)))))

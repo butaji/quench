@@ -339,8 +339,7 @@
 (define (lanes-new n) (-> (int) (seq Worker))
   (let ((w (if (%lt n 1) (quote ()) (lane-new)))) (if (%null? w) (quote ()) (%cons w (lanes-new (%sub n 1))))))
 (define (lane-new) (-> () (or nil Worker))
-  (let* ((fd (warm-fd))
-         (a (if (%lt fd 0) -1 (%sys-call SYS-MMAP (list 0 AREA-BYTES 3 (if (%eq TARGET-OS OS-MAC) 4097 16417) -1 0)))))
+  (let* ((fd (warm-fd)) (a (if (%lt fd 0) -1 (os-map-shared AREA-BYTES))))
     (cond
       ((%lt a 0) (begin (if (%lt fd 0) 0 (%sys-call SYS-CLOSE (list fd))) (quote ())))
       ((%lt (warm-pipe (%add a A-PIPE)) 0) (quote ()))
