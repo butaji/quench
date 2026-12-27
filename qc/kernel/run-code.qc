@@ -109,7 +109,7 @@
   (if (if (pair? es) (pair? (%cdr es)) #f)
     (let ((e (code-of ps (%car es)))) (Bound (list (Bind1 (quote _) e)) (steps-of ps (%cdr es))))
     (code-of ps (if (pair? es) (%car es) 0))))
-(define (one-name h) (case h ((%at %slot) (quote %load)) ((%at! %slot!) (quote %store)) (else h)))
+(define (one-name h) (case h ((%at %slot) (quote %load)) ((%at!) (quote %store)) (else h)))
 (define (machine-op? h) (-> (sym) truth) (if (%eq (%symbyte h 0) 37) (pair? (op-row h)) #f))
 (define (lam-of-now ps xs body at) (-> (Places (seq sym) Code sym) Lam)
   (changes ps)

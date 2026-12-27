@@ -57,7 +57,7 @@
       ((%car) (does-part r cx h x (quote (0))))
       ((%cdr) (does-part r cx h x (quote ())))
       ((%load %slot) (does-load r cx x y))
-      ((%store %slot!) (does-store r cx x y (nth-val vs 2) vs))
+      ((%store %slot!) (does-store r cx h x y (nth-val vs 2) vs))
       ((%alloc) (does-alloc r cx x vs at))
       ((%grown) (does-grown r cx x y (nth-val vs 2) vs at))
       ((%as-block) (does-as-block r cx x vs))
@@ -342,9 +342,9 @@
       (let* ((f (any-word-fact r k)) (t (op-code r cx (quote %load) (list (Ob o) y))))
         (if (nothing? f) (gone! r cx t) (known-now r cx (emit! r cx t f)))))))
 (define NOT-A-BLOCK (quote (%exit 70)))
-(define (does-store r cx x y z vs) (-> (Run Cx RVal RVal RVal (seq RVal)) RVal)
+(define (does-store r cx h x y z vs) (-> (Run Cx sym RVal RVal RVal (seq RVal)) RVal)
   (changes r cx)
-  (let ((n (int-atom y)) (g (fact-of r cx z)) (code (fn () (op-code r cx (quote %store) vs))))
+  (let ((n (int-atom y)) (g (fact-of r cx z)) (code (fn () (op-code r cx h vs))))
     (match x
       ((Ob o)
        (cond
