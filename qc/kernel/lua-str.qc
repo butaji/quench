@@ -273,7 +273,7 @@
 (define (gsub-value s a e raw repl acc)
   (let* ((vals (match-values s a e raw))
          (v (if (block? repl) (index repl (first vals)) (first (lib-call repl (quote ()) vals)))))
-    (if (if (%null? v) #t (%eq? v #f)) (Kept) (Put (gsub-text v acc)))))
+    (if (if (%null? v) #t (dyn-false? v)) (Kept) (Put (gsub-text v acc)))))
 (define (gsub-text v acc)
   (cond
     ((str? v) (tpush v acc))

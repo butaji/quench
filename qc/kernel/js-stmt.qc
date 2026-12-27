@@ -494,7 +494,7 @@
   (-> ((-> (Env JSValue) _) (-> (Env) Completion) Env JSValue (seq sym) (or sym bool)) Completion)
   (begin
     (bind e2 r)
-    (if (%eq? use #f)
+    (if (not use)
       (loop-sig (b e2) labels)
       (using-exit (using-resource r (%eq? use (quote async))) (try-stmt (fn (e) (loop-sig (b e) labels)) e2)
         (%eq? use (quote async))))))

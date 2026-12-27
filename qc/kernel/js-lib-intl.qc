@@ -141,7 +141,7 @@
     (if (%null? v)
       fallback
       (let ((x (to-number v)))
-        (if (if (nan? x) #t (if (%eq? (js-lt x mn) #t) #t (%eq? (js-lt mx x) #t)))
+        (if (if (nan? x) #t (if (dyn-true? (js-lt x mn)) #t (dyn-true? (js-lt mx x))))
           (throw-range (quote option-number-out-of-range))
           (to-integer x))))))
 (data IntlRec (IntlRec (locale sym intl-rec-locale) (kv TextTable intl-rec-kv)))
@@ -178,7 +178,7 @@
 (define (intl-values-of key) (-> (sym) (seq sym))
   (if (%eq? key "numberingSystem") (intl-ns-names) (intl-value-row key)))
 (define (intl-value-row key)
-  (let ((v (tbl-get INTL-VALUES-TABLE key #f))) (if (%eq? v #f) (throw-range (quote invalid-key)) v)))
+  (let ((v (tbl-get INTL-VALUES-TABLE key #f))) (if (not v) (throw-range (quote invalid-key)) v)))
 (define (intl-supported-row t a b) (intl-supported-of (intl-avail) a b))
 (define (intl-get-canon t a) (-> (JSValue JSValue) JSObject) (mkarray (intl-canon-list a)))
 (define (intl-values-fn t k) (-> (JSValue JSValue) JSObject) (mkarray (intl-values-of (to-string k))))

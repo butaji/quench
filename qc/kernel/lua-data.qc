@@ -5,7 +5,7 @@
 (data (Results bare) (ResultsAre (v (or Value (pair (lits results) (seq Value))))))
 (data (LuaTable (made table0 inner-table))
   (LuaTable (shape Shape) (meta (or nil LuaTable)) (array Items) (count int) (slots Slots) (rest inner Value)))
-(define (str? v) (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) #f))
+(define (str? v) (if (%eq? (%kind v) (quote sym)) (if (dyn-true? v) #f (not (dyn-false? v))) #f))
 (data (Items (made literal-room ta-room ta-compact! run-array all-items! install-fill NO-ITEMS))
   (Items (rest items Value)))
 (data (Slots (made slots-room NO-SLOTS)) (Slots (rest items Value)))

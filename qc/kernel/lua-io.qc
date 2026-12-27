@@ -447,7 +447,7 @@
 (define (lib-os-difftime xs this) (-> ((seq Value) (seq Level)) Value)
   (%sub (want-int xs 0 "difftime" this) (want-int xs 1 "difftime" this)))
 (define (lib-os-exit xs this) (-> ((seq Value) (seq Level)) (seq Value))
-  (let* ((v (nth-or xs 0 #t)) (code (cond ((%eq? v #t) 0) ((%eq? v #f) 1) (else (want-int xs 0 "exit" this)))))
+  (let* ((v (nth-or xs 0 #t)) (code (cond ((dyn-true? v) 0) ((dyn-false? v) 1) (else (want-int xs 0 "exit" this)))))
     (begin (if (truthy? (nth-or xs 1 #f)) (fin-all!) 0) (%exit code))))
 (define (lib-os-time xs this) (-> ((seq Value) (seq Level)) Value)
   (if (absent-arg? xs 0)

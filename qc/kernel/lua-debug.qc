@@ -437,7 +437,7 @@
         (else (items-bits t acc))))
     acc))
 (define (str-bits s acc)
-  (if (if (%eq? (%kind s) (quote sym)) (if (%eq? s #t) #f (not (%eq? s #f))) #f)
+  (if (if (%eq? (%kind s) (quote sym)) (if (dyn-true? s) #f (not (dyn-false? s))) #f)
     (%cons (%or (%car acc) (fact-bit s)) (str-note (%cdr acc) s))
     acc))
 (define (items-bits xs acc) (fold tree-bits acc xs))

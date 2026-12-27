@@ -4,7 +4,7 @@
 (define (lib-type-name v) (-> (Value) sym)
   (cond
     ((%null? v) (quote "nil"))
-    ((if (%eq? v #t) #t (%eq? v #f)) (quote boolean))
+    ((if (dyn-true? v) #t (dyn-false? v)) (quote boolean))
     ((num? v) (quote number))
     ((str? v) (quote string))
     ((ud? v) (quote userdata))
