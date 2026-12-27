@@ -774,7 +774,7 @@
     (names-put m y (%symcat "v" (%symcat w (%slice y 1 (%byte-len y)))))))
 (define (kinds-near look t) (-> (snlook rterm) snst) (spans-exact look (spans-settled look t)))
 (define (short-stated st t) (-> (sxb rterm) (pair rterm rnames))
-  (let* ((r (short-names st (kinds-near (fn (e) (known-const st e)) t) t)) (m (stated-names (%cdr r) t (quote ()))))
+  (let* ((r (short-names st (kinds-near (told-look st) t) t)) (m (stated-names (%cdr r) t (quote ()))))
     (%cons (told-names m (%car r))
       (fold (fn (e n) (names-put n (%car e) (name-now m (%cdr e)))) (quote ()) (names-pairs (%cdr r) (quote ()))))))
 (define (sent-name m x) (-> (namesyms sym) sym) (let ((v (names-or m x SENT-MANY))) (if (%eq? v SENT-MANY) x v)))

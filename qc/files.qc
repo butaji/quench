@@ -20,8 +20,9 @@
    qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc qc/kernel/print-homes.qc
    qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc qc/kernel/print-cuts.qc
    qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/print-order.qc qc/kernel/lib/store.qc qc/kernel/kept.qc
-   qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc
-   qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc qc/kernel/image.qc)
+   qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/said-names.qc qc/kernel/print-known.qc
+   qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc
+   qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
    qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
@@ -125,5 +126,5 @@
    (first driver (qc/qx/first.qc) () checked direct) (start start () () checked direct)
    (ready ready () () checked direct) (seen seen () () checked direct) (cut cut () () checked direct)
    (jones jones () ((fn (x) (jones-of x))) layout) (asked asked () (unit-asks) layout nozero) (c c-printer () (c-of))
-   (proven specializer (qc/qx/proven.qc) (proven-in)) (js-joiner () () () special direct)
+   (proven specializer (qc/kernel/said-names.qc qc/qx/proven.qc) (proven-in)) (js-joiner () () () special direct)
    (prelude () () () special direct)))

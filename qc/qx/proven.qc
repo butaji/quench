@@ -2,10 +2,12 @@
   (let* ((facts
            (sn-facts
              (spans
-               (fn (x)
-                 (if (pair? x)
-                   (if (%eq? (%car x) (quote quote)) (list1 (cadr x)) (quote ()))
-                   (if (sym? x) (quote ()) (list1 x))))
+               (%cons
+                 (fn (x)
+                   (if (pair? x)
+                     (if (%eq? (%car x) (quote quote)) (list1 (cadr x)) (quote ()))
+                     (if (sym? x) (quote ()) (list1 x))))
+                 sn-named)
                t)))
          (xs (binders-of-term t (quote ())))
          (told (fn (is?) (keep (fn (x) (is? (names-or facts x SN-NONE))) xs))))

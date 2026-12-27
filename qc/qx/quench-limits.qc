@@ -23,7 +23,7 @@
  (jones-js-percent-float 100)
  (p1-ir-towers 66556331)
  (p1-ir-richards 87960085)
- (jones-lua-work 13)
+ (jones-lua-work 21)
  (jones-lua-tests 0)
  (written-twice 0)
  (programs-past-mix 26)
