@@ -31,20 +31,14 @@
       (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 TEXT-MOST)
       (tsym-tree (if (%eq (%byte-len sep) 0) xs (rev-onto (tjoin-acc xs sep '()) '()))))))
 (define (trep s n sep lim)
-  (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep))))
-    ""
-    (let* ((ls (%byte-len s))
-           (lp (%byte-len sep))
-           (t (%bytes-new (- (tsize n (+ ls lp) lim) lp)))
-           (copy
-             (fn (src len at j)
-               (if (< j len) (begin (%byte-set t (+ at j) (%symbyte src j)) (copy src len at (+ j 1))) 0)))
-           (fill
-             (fn (at k)
-               (if (< k 1)
-                 t
-                 (begin (copy s ls at 0) (if (< 1 k) (copy sep lp (+ at ls) 0) 0) (fill (+ at ls lp) (- k 1)))))))
-      (fill 0 n))))
+  (let* ((ls (%byte-len s)) (lp (%byte-len sep)) (unit (%add ls lp)))
+    (if (if (< n 1) #t (%eq unit 0))
+      ""
+      (let ((size (- (tsize n unit lim) lp)))
+        (if (= n 1)
+          s
+          (let ((t (%bytes-new size)))
+            (begin (copy-up t 0 s 0 ls) (copy-up t ls sep 0 lp) (text-spread t 0 unit size) t)))))))
 (define (treverse s) (tbuild (tcodes s 0 (%byte-len s))))
 (define (lower-code c) (-> (int) int) (if (%lt c 65) c (if (%lt 90 c) c (%add c 32))))
 (define (tcase-from s k lo hi)
