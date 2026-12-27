@@ -114,7 +114,7 @@
 (define (module-value name file r)
   (begin
     (if (%null? r) 0 (set-own (%load (prog) S-LOADED) name r))
-    (if (%null? (get-own (%load (prog) S-LOADED) name)) (set-own (%load (prog) S-LOADED) name #t) 0)
+    (if (%null? (get-own (%load (prog) S-LOADED) name)) (set-own (%load (prog) S-LOADED) name #true) 0)
     (list2 (get-own (%load (prog) S-LOADED) name) file)))
 (define (msg-codes ms) (if (%null? ms) ms (app (sym-codes (%car ms)) (msg-codes (%cdr ms)))))
 (define (find-loader name tbl i msgs)

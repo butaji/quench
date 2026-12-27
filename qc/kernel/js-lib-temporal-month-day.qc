@@ -137,7 +137,7 @@
   (list (bi2 "from" 1 this-any arg-any arg-any (fn (t v o) (md-make-copy rl (md-from-value v o))))))
 (define (md-method-rows rl)
   (list (bi2 "with" 1 this-any arg-any arg-any (fn (t v o) (md-make-copy rl (md-with (md-slots t) v o))))
-    (bi1 "equals" 1 this-any arg-any (fn (t v) (md-equals (md-slots t) (md-from-value v (quote ())))))
+    (bi1 "equals" 1 this-any arg-any (fn (t v) (js-bool (md-equals (md-slots t) (md-from-value v (quote ()))))))
     (bi1 "toString" 0 this-any arg-any
       (fn (t o) (let ((b (md-slots t))) (md-text b (cal-suffix (pd-cal-of b) (options-of o))))))
     (bi0 "toJSON" 0 this-any (fn (t) (let ((b (md-slots t))) (md-text b (cal-suffix-for (pd-cal-of b) (quote auto))))))

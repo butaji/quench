@@ -345,7 +345,8 @@
     ((Const _ w) (%eq? v w))
     ((Below _ n) (if (int? v) (if (%le 0 v) (%lt v n) #f) #f))
     ((But _ ns) (if (%eq (lit-mask v) 4) (not (mem? v ns)) #f))
-    (else (open-of? t (lit-mask v)))))
+    (else
+      (if (open-of? t (lit-mask v)) #t (if (if (int? v) (if (%eq v 0) #t (%eq v 1)) #f) (open-of? t BOOL-KIND) #f)))))
 (define (same-record? l u) (-> (Type Type) truth)
   (match l
     ((Record _ c g _ _) (match u ((Record _ d h _ _) (if (%eq? c d) (if (%null? h) #t (%eq? g h)) #f)) (else #f)))

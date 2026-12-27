@@ -29,7 +29,7 @@
     (let ((p (%load s 4)))
       (if (%eq (%addr p) (%addr s))
         s
-        (if (if (%eq (%addr (%load s 8)) (%addr h)) (%eq? (%load s 1) k) #f) s (shape-walk p k h))))))
+        (if (if (%eq (%addr (%load s 8)) (%addr h)) (%eq? (%load s 1) k) 0) s (shape-walk p k h))))))
 (shapes-made-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k) (kid-add s) (kid-put t))))
 (shape-add
@@ -50,7 +50,7 @@
       (quote ())
       (let ((u (%load t 8)))
         (if (%eq u h)
-          (if (if (%eq (%load t 3) fl) (%eq? (%load t 1) k) #f) t (kid-find (%load t 10) k h fl))
+          (if (if (%eq (%load t 3) fl) (%eq? (%load t 1) k) 0) t (kid-find (%load t 10) k h fl))
           (kid-find (if (%lt h u) (%load t 9) (%load t 10)) k h fl))))))
 (kid-add (fn (s c) (let ((t (%load s 5))) (if (%null? t) (%store s 5 c) (kid-put t c KIDS-DEEP)))))
 (kid-put
@@ -64,7 +64,7 @@
   (fn (s k fl) (if (%lt (%load s 0) SH-WIDE) (shape-replay (shape-root s) (shape-line s (quote ())) k fl) (quote ()))))
 (shape-replay
   (fn (t ss k fl)
-    (if (if (%null? ss) #t (%null? t))
+    (if (if (%null? ss) 1 (%null? t))
       t
       (let ((x (%car ss)))
         (shape-replay (if (%eq? (%load x 1) k) (shape-add t k fl) (shape-add t (%load x 1) (%load x 3))) (%cdr ss) k

@@ -50,4 +50,6 @@
       (bi1 "listeners" 1 need-obj arg-key
         (fn (o name) (mkarray (map (fn (h) (match h ((Heard _ f _) f))) (heard-by o name)))))
       (Builtin "emit" 1
-        (listed (fn (this args nt) (event-emit (need-obj this) (arg-key (first args)) (flat-all (rest-of args)))))))))
+        (listed
+          (fn (this args nt)
+            (js-bool (event-emit (need-obj this) (arg-key (first args)) (flat-all (rest-of args))))))))))

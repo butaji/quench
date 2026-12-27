@@ -126,7 +126,6 @@
   (cond
     ((int? x) (kind-row (quote int)))
     ((flt? x) (kind-row (quote float)))
-    ((case x ((#t #f) #t) (else #f)) (%cons (quote truth) (%cons TRUTH-KINDS (%cons (quote ()) (quote ())))))
     ((sym? x) (kind-row (quote sym)))
     ((pair? x) (pair-row st (const-type st (%car x)) (const-type st (%cdr x))))
     (else (kind-row "nil"))))

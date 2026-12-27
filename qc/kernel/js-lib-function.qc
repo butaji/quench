@@ -18,7 +18,7 @@
           (def-accessor fp (quote arguments) thrower thrower 4)))
       (def-data fp SYM-HASINST
         (native-fn-in r "[Symbol.hasInstance]" 1
-          (run1 this-any arg-any (fn (t v) (bool (if (callable? t) (ordinary-has-instance t v) #f)))))
+          (run1 this-any arg-any (fn (t v) (js-bool (if (callable? t) (ordinary-has-instance t v) #f)))))
         0)
       (let ((f (js-get fp SYM-HASINST))) (if (obj? f) (realm-hasinst! r f) 0))
       F)))

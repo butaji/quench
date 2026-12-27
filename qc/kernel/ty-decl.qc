@@ -49,9 +49,9 @@
 (define (truths! st n) (-> (State sym) (seq Type))
   (fills st)
   (case n
-    ((bool) (list2 (const! st #t) (const! st #f)))
+    ((bool) (list3 (kinds! st BOOL-KIND) (const! st (YES-MARK)) (const! st (NO-MARK))))
     ((bit) (list2 (const! st 0) (const! st 1)))
-    (else (app (truths! st (quote bool)) (truths! st (quote bit))))))
+    (else (truths! st (quote bool)))))
 (define (unknown-type! st n) (-> (State sym) Type)
   (fills st)
   (begin

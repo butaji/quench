@@ -225,7 +225,7 @@
     #f))
 (define (ex-rest w t) (-> (exwork rnode) rterm)
   (cond
-    ((ex-beyond? w t) (constant (ex-beyond-answer t)))
+    ((ex-beyond? w t) (constant (if (ex-beyond-answer t) 1 0)))
     ((if (tag? t (quote %f2i)) (ex-counted? w (kid t 1)) #f) (ex-int w (kid t 1)))
     (else (ex-inside w t))))
 (define (ex-inside w t) (-> (exwork rnode) rterm) (map-term (fn (x) x) (fn (x) (ex-told w x)) t))

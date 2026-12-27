@@ -6,7 +6,7 @@
 (define (install-error r g) (-> (Realm JSObject) JSObject)
   (let* ((ep (%load r (R-ERRP))) (E (install-error-ctor g (quote Error) 1 ep (error-run r (R-ERRP)))))
     (begin
-      (def-builtins E (list (bi1 "isError" 1 this-any arg-any (fn (t v) (bool (cls? v (quote error)))))))
+      (def-builtins E (list (bi1 "isError" 1 this-any arg-any (fn (t v) (js-bool (cls? v (quote error)))))))
       (def-builtins ep (list (bi0 "toString" 0 this-any (fn (t) (error-to-string t)))))
       (def-accessor ep (quote stack) (native-fn-in r "get stack" 0 (run0 this-any (fn (t) (error-stack-get t))))
         (native-fn-in r "set stack" 1 (run1 this-any arg-any (fn (t v) (error-stack-set r t v)))) 4)

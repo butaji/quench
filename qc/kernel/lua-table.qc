@@ -657,7 +657,7 @@
       ((%eq? c CH-V) (mode-text s (%add i 1) (%or acc MODE-VALUES)))
       (else (mode-text s (%add i 1) acc)))))
 (define (meta-mode mt) (let ((m (if (%null? mt) mt (get-own mt (quote __mode))))) (if (str? m) (mode-text m 0 0) 0)))
-(define (weak-put w k v) (begin (if (%null? v) (wt-drop! w k) (begin (wt-put! w k v) #t)) (quote ())))
+(define (weak-put w k v) (begin (if (%null? v) (wt-drop! w k) (wt-put! w k v)) (quote ())))
 (define (hash-get t k)
   (let* ((sh (%load t T-SHAPE)) (w (%load sh SH-SIDE))) (if (%null? w) (shaped-get t sh k) (wt-get w k))))
 (define (weak-from b j)

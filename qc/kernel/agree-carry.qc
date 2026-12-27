@@ -49,7 +49,7 @@
                  (outs (if wrap? (hd-outs (kid home 2)) (quote ()))))
             (list1
               (Hand f (name-or-none (kid ps at)) at (hd-ins (drop (ag-rest call) at) n) (take (drop qs at) n) outs
-                (if (pair? outs) (pair? (hd-last (kid home 2))) #f))))))
+                (if (if (pair? outs) (pair? (hd-last (kid home 2))) #f) 1 0))))))
       (quote ()))))
 (define (hd-functions t fs)
   (cond

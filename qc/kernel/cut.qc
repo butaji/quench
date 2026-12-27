@@ -41,7 +41,7 @@
     (case (%kind k)
       ((fn) (%add (fn-row c (cell-of c (ref-at (%add (%addr k) 8)))) FN-NEW))
       ((sym)
-       (if (%eq? k #f)
+       (if (%eq? k #false)
          NEVER
          (let* ((a (%addr k)) (at (text-cell c (%block-at "" a)))) (begin (put! at a) (%add at 8)))))
       (else NAMED-ONLY))))

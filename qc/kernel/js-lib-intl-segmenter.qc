@@ -70,7 +70,7 @@
       (def-data o (quote segment) (tsub s a b) 7)
       (def-data o (quote index) (byte->u16 s a) 7)
       (def-data o (quote input) s 7)
-      (if (%eq? g "word") (def-data o (quote isWordLike) (bool (seg-word-cp? (seg-cp s a))) 7) 0)
+      (if (%eq? g "word") (def-data o (quote isWordLike) (js-bool (seg-word-cp? (seg-cp s a))) 7) 0)
       o)))
 (define (seg-end s g i)
   (cond

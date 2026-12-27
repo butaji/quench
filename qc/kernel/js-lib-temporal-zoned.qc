@@ -170,7 +170,8 @@
     (bi0 "epochNanoseconds" 0 this-any (fn (t) (sb->big (zdt-ns (zoned-slots t)))))))
 (define (zdt-hours-row) (list (bi0 "hoursInDay" 0 this-any (fn (t) (zdt-hours-in-day (zoned-slots t))))))
 (define (zdt-method-rows rl)
-  (list (bi1 "equals" 1 this-any arg-any (fn (t v) (bool (zdt-equal? (zoned-slots t) (zoned-from-value v (quote ()))))))
+  (list
+    (bi1 "equals" 1 this-any arg-any (fn (t v) (js-bool (zdt-equal? (zoned-slots t) (zoned-from-value v (quote ()))))))
     (bi0 "valueOf" 0 this-any (fn (t) (throw-type (quote ZonedDateTime-not-primitive))))
     (bi1 "toString" 0 this-any arg-any (fn (t o) (zoned-to-string (zoned-slots t) o)))
     (bi0 "toJSON" 0 this-any (fn (t) (zoned-json (zoned-slots t))))
