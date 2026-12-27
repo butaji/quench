@@ -49,6 +49,10 @@ target/quench tests/lua.lua
 target/quench --mix tests/lua.lua
 target/qx tests/lua.lua target/lua-test
 target/lua-test
+# A finished program that loads texts keeps the parser and the interpreter; one that asks for functions by a name it makes gets them from _G.
+echo 'local t = "return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)" print(load(t)("a"), _G["ty" .. "pe"](1))' > target/loads.lua
+target/quench aot target/loads.lua target/loads
+[ "$(target/loads)" = "$(target/quench target/loads.lua)" ] && [ "$(target/loads)" = "4 a	number" ] || { echo "loads (aot): wrong output" >&2; exit 1; }
 bench/awfy/bundle > /dev/null
 cd target/awfy
 mkdir -p ../aot
