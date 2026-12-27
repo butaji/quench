@@ -147,7 +147,7 @@
 (def (unrelated f g) (let (a (frame 1)) (store8 a 0 g) (call (int (loadv a 0)) 1)))
 (def (leak f x) (+ (fn-rows f) x))
 (def (main sp)
-  (lua-start) (loaders)
+  (lua-start) (open-rows) (loaders)
   (if (> (load8 sp 0) 2)
     (case (load1 (load8 sp 24) 0)
       'c' (compile (fn unrelated) (example 0))

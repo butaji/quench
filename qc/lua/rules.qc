@@ -149,10 +149,9 @@
 ;; a number, or a string that reads like one; else nil
 (def (as-number (v val)) val (if (number? v) v (str? v) (text-number v) (val 0)))
 (def (text-number (s val)) val
-  (let (n (str-len s) b (map-room (+ n 8)) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
+  (let (n (str-len s) b (+ (int s) BYTES) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
         to (rec go (i n) (if (and (> i from) (white (str-byte s (- i 1)))) (go (- i 1)) i)))
-    (do (copy-bytes (+ (int s) BYTES from) b (- to from))
-      (let (r (if (= to from) (val 0) (number-in b (+ b (- to from))))) (do (sys 11 b (+ n 8)) r)))))
+    (if (= to from) (val 0) (number-in (+ b from) (+ b to)))))
 (def (white c) (or (= c 32) (u< (- c 9) 5)))
 ;; the whole number that a float is, or the number itself, or nil
 (def (whole-of (v val)) val

@@ -2,7 +2,7 @@
 ;; instructions are executable. Rows and the table remain writable.
 (use "qx/shared.qc")
 (def MACHO-PAGE 16384)
-(def (page-up n) (& (+ n (- MACHO-PAGE 1)) (- 0 MACHO-PAGE)))
+(def (pages n) (& (+ n (- MACHO-PAGE 1)) (- 0 MACHO-PAGE)))
 (def (mach-segment p name addr size off bytes prot)
   (store4 p 0 0x19) (store4 p 4 72) (copy (+ p 8) (+ name 8) (load8 name 0))
   (store8 p 24 addr) (store8 p 32 size) (store8 p 40 off) (store8 p 48 bytes)
@@ -12,9 +12,9 @@
   (copy (+ p offset) (+ path 8) (load8 path 0)))
 (def (image name rooms main gap after end)
   (let (at (table) h (own MACHO-PAGE) start (+ h 1024) base (<< 1 32)
-        table-size (page-up (* FN (made))) memory (+ at TABLE)
-        bytes (page-up (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)
-        code-size (page-up (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
+        table-size (pages (* FN (made))) memory (+ at TABLE)
+        bytes (pages (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)
+        code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         end (+ data table-size bytes) dyld (+ h 320))
     (rec clear (i 0) (if (< i MACHO-PAGE) (do (store8 (+ h i) 0 0) (clear (+ i 8)))))
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
@@ -61,9 +61,10 @@
     (store4 start 108 0xa8810580)  ; stp	x0, x1, [x12], #0x10
     (store4 start 112 0xf10041ad)  ; subs	x13, x13, #0x10
     (store4 start 116 0x54ffffa1)  ; b.ne	0x68 <data>
-    (store4 start 120 0xd2a6000a)  ; mov	x10, #0x30000000
-    (store4 start 124 0xcb0a012a)  ; sub	x10, x9, x10
-    (store4 start 128 0xcb08014a)  ; sub	x10, x10, x8
+    ;; Record 1 keeps the source and destination of the open rows until first use.
+    (store4 start 120 0xa905b10b)  ; stp x11, x12, [x8, #88]
+    (store4 start 124 0x5800042a)  ; ldr x10, 0x100 <code>
+    (store4 start 128 0xcb0a012a)  ; sub x10, x9, x10
     (store4 start 132 0xf940010b)  ; ldr	x11, [x8]
     (store4 start 136 0x9140050c)  ; add	x12, x8, #0x1, lsl #12
     (store4 start 140 0xf9400d80)  ; ldr	x0, [x12, #0x18]
@@ -86,7 +87,8 @@
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 code-size) (store8 start 232 table-size)
-    (store8 start 240 bytes) (store8 start 248 (image-entry main code))
+    (store8 start 240 (if (load8 SHIPPED-COUNT 0) bytes (max 16 (- after memory)))) (store8 start 248 (image-entry main code))
+    (store8 start 256 code)
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))

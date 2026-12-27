@@ -9,6 +9,7 @@
     (rec go (i 0) (if (< i n) (let (k (at (keys-of (layout-of t)) i)) (if (frozen (int k)) (do (store8 all 0 (+ (load8 all 0) 1)) (store8 (+ all (* 8 (load8 all 0))) 0 (int k)))) (go (+ i 1)))))))
 
 (def (compile-range first end)
+  (open-rows)
   (let (mark (load8 OWN-AT 0))
     (rec go (n first)
       (if (< n end)

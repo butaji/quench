@@ -28,7 +28,7 @@
 
 ;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying
 (room HEAP 64)
-(def SPARE (<< 1 22))
+(def SPARE (<< 1 16))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
