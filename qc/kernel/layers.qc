@@ -1,12 +1,16 @@
 (data (WordRow bare) (WordRowOf (of (pair sym (pair Term nil)))))
-(define (layered layers i) (-> ((seq (seq WordRow)) int) (seq WordRow))
+(define (layered layers i program) (-> ((seq (seq WordRow)) int (seq WordRow)) (seq WordRow))
   (if (%null? layers)
-    (quote ())
-    (let* ((inner (layered (%cdr layers) (%add i 1))) (said (tab-new 8192)) (ends (%symcat "%u%layer" (%sys-show i))))
+    program
+    (let* ((inner (layered (%cdr layers) (%add i 1) program))
+           (said (tab-new 8192))
+           (ends (%symcat "%u%layer" (%sys-show i))))
       (begin
         (each (fn (b) (mark1! said (%car b))) inner)
         (let ((new (hidden (%car layers) said ends (tab-new 1024))))
-          (app (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) (%car layers)) inner))))))
+          (begin
+            (tab-set new (quote %store) (quote %slot!))
+            (app (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) (%car layers)) inner)))))))
 (define (hidden rows said ends new) (-> ((seq WordRow) MarkTab sym TermTab) TermTab)
   (fills new)
   (begin (each (fn (b) (if (marked1? said (%car b)) (tab-set new (%car b) (%symcat (%car b) ends)) 0)) rows) new))
@@ -55,10 +59,8 @@
   (let ((start (body-in program)) (rows (rows-in runtime)))
     (if (head-is? start (quote fn))
       (let-made
-        (layered
-          (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))
-            (app (rows-in program) (%cons (list LINKED (lambda-of (quote ()) start)) NEEDS-ROWS)))
-          0)
+        (layered (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))) 0
+          (app (rows-in program) (%cons (list LINKED (lambda-of (quote ()) start)) NEEDS-ROWS)))
         (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
 (define (packed-again made)
