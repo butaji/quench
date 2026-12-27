@@ -445,9 +445,10 @@
 (young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-own-live)) #f) 524288 YOUNG-ROOM)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
+;; A large heap gets less room for what it keeps: of the work past S-WHOLE only a part counts. Each language says from
+;; where on its heap is large, with its pace.
 (ROOM-WHOLE 33554432)
-;; A large heap gets less room for what it keeps: of the work past ROOM-WHOLE only a part counts.
-(gc-paced (fn (work) (if (%lt work ROOM-WHOLE) work (%add ROOM-WHOLE (%shr (%sub work ROOM-WHOLE) 2)))))
+(gc-paced (fn (work) (let ((most (gc-st S-WHOLE))) (if (%lt work most) work (%add most (%shr (%sub work most) 2))))))
 (PACE-SHIFT 4)
 ;; A packed heap starts with a floor proportional to its image. Allow twice that space for new objects,
 ;; up to the young limit. Tracing the live bytes at the requested pace can require more.
@@ -1260,7 +1261,7 @@
         (gc-old-some (%shr set 1) (%add p 8) ms lo fr lines e)))))
 ;; Of an image that will be packed, S-MOVED tells first where to note the next object that is hashed.
 (heap-saved! (fn () (gc-set S-MOVED (%add (gc-st S-MARKS) PACK-HASHED))))
-(heap-pace! (fn (k) (gc-set S-PACE (%shl k PACE-SHIFT))))
+(heap-pace! (fn (k whole) (let ((w (gc-set S-WHOLE whole))) (gc-set S-PACE (%shl k PACE-SHIFT)))))
 (heap-budget!
   (fn (bytes)
     (let ((set (gc-set S-FLOOR bytes))
@@ -1346,6 +1347,7 @@
 (heap-boot
   (let ((b (gc-set S-FLOOR MIN-BUDGET))
         (k (gc-set S-PACE (%shl 3 PACE-SHIFT)))
+        (w (gc-set S-WHOLE ROOM-WHOLE))
         (n (%poke (gc-at S-FIN-NEW) (quote ())))
         (r (%poke (gc-at S-FIN-READY) (quote ()))))
     (%poke (gc-at S-REFILL) (if (%eq COLLECTS 0) (quote ()) heap-refill))))
