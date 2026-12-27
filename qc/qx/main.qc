@@ -1258,6 +1258,7 @@
       ((table-of) (say (table-files lang)))
       ((facts) (say (list (made-facts lang (quote ())))))
       ((analysis) (say (list (facts lang))))
+      ((typed-facts) (say (list (typed-facts lang))))
       ((begun) (say (list (begun-file lang))))
       ((table) (say (list (unit-table lang))))
       ((maker) (say (list (maker-image))))

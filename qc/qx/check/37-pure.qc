@@ -1091,7 +1091,7 @@
          (maker (image-of (text-nth first 1)))
          (spec-ann (facts-text (text-nth first 2)))
          (anns
-           (map (fn (p) (match (%car p) ((Runtime _ _ _ _ linked) (if linked (language-facts (%cdr p)) (%cdr p)))))
+           (map (fn (p) (match (%car p) ((Runtime _ _ _ _ linked) (if linked (facts-text (%cdr p)) (%cdr p)))))
              (zip rs (projection-jobs (map (fn (r) (match r ((Runtime _ _ _ facts _) (facts img)))) rs)))))
          (rows (map (fn (p) (match (%car p) ((Runtime _ _ rows _ _) (rows (%cdr p))))) (zip rs (drop first 3))))
          (jobs
