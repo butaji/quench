@@ -109,6 +109,7 @@
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 m) (store2 f 36 k)
       (lives f))))
 (def (renamed r op pool)
+  (reads r named 0)
   (if (= op 0)
         (let (v (load8 (+ POOL (* 8 (pool-place r))) 0) at (own 8) n (/ (- at pool) 8))
           (store8 at 0 v) (row! r 0 (new-register (row-d r)) n (>> n 16)))
@@ -118,6 +119,8 @@
       (if (or (writes op) (= op 11) (stores op)) (store2 r 2 (new-register (row-d r))))
       (if (not (or (= op 9) (= op 12) (= op 51) (= op 53))) (store2 r 4 (new-register (row-a r))))
       (if (or (= op 11) (= op 14) (two op) (and (>= op FIRST-OWN) (> (fn-params (fn op)) 1))) (store2 r 6 (new-register (row-b r)))))))
+
+(def (named r x) (if (= (new-register r) -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1))))
 
 ;; Uses and last readers. What is made before a loop and read inside lives until the loop's end.
 (room AT-ROW 8)

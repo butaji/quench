@@ -319,7 +319,7 @@
 (room ROOMS 8)
 (def (roomed n) (let (r (load8 ROOMS 0)) (store8 ROOMS 0 (+ r (& (+ n 15) -16))) (+ (load8 PROGRAM 0) (<< 1 31) r)))
 
-(def (own-text) (let (here (load8 PROGRAM 16)) (store8 PROGRAM 16 (own 512)) (let (t (read-text)) (store8 PROGRAM 16 here) t)))
+(def (own-text) (let (here (load8 (fn 0) 8)) (store8 (fn 0) 8 (own 512)) (let (t (read-text)) (store8 (fn 0) 8 here) t)))
 ;; "a.qc" is read from qc/a.qc, once.
 (def (load name)
   (let (n (load8 FILE-COUNT 0))

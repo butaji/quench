@@ -108,15 +108,16 @@
 (def STILL 8)
 ;; Bits 8 and 9 of the notes are the kind of the result.
 
-;; THE PROGRAM that is being made: PROGRAM holds the address of its table, how many functions it has, and where its memory goes on.
-(room PROGRAM 24)
+;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,
+;; and where the program's free memory goes on 8.
+(room PROGRAM 8)
 (def (fn n) (+ (load8 PROGRAM 0) (* n FN)))
-(def (made) (load8 PROGRAM 8))
-(def (function) (let (n (made)) (store8 PROGRAM 8 (+ n 1)) (store8 (fn n) 48 LOWEST) (store8 (fn n) 56 HIGHEST) n))
-(def (take n) (let (at (load8 PROGRAM 16)) (store8 PROGRAM 16 (+ at (& (+ n 7) -8))) at))
+(def (made) (load8 (fn 0) 0))
+(def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (store8 (fn n) 48 LOWEST) (store8 (fn n) 56 HIGHEST) n))
+(def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (& (+ n 7) -8))) at))
 ;; A program is made at the addresses it will have when it runs, so nothing is ever moved: AT is the start, its table comes first.
 (def (program at)
   (sys 9 at (<< 1 32) 3 0x104022 -1 0)       ; mmap: read and write, private, nothing behind it, exactly there, no memory until it is touched
   (store8 PROGRAM 0 at)
-  (store8 PROGRAM 8 FIRST-OWN)
-  (store8 PROGRAM 16 (+ at (* 65536 FN))))
+  (store8 (fn 0) 0 FIRST-OWN)
+  (store8 (fn 0) 8 (+ at (* 65536 FN))))
