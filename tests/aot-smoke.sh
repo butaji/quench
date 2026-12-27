@@ -6,6 +6,12 @@ for lang in lua js ts; do
     target/quench-aot aot "tests/aot.$lang" "$T/$lang"
     (cd "$T" && "./$lang" x.img 'two words')
 done
+# An uncaught error must reach the launcher once, even when launched from another directory.
+status=0
+(cd "$T" && ./lua x.img changed) >"$T/out" 2>"$T/err" || status=$?
+test "$status" = 1
+test ! -s "$T/out"
+printf '%s\n' 'quench: tests/aot.lua:1: assertion failed!' | cmp - "$T/err"
 target/quench-aot aot tests/aot-global.js "$T/global"
 "$T/global"
 target/quench-aot aot tests/aot-console.js "$T/console"

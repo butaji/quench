@@ -68,7 +68,6 @@
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps)
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
-(define (elf-alone?) (-> () truth) (if (%eq TARGET-OS OS-LINUX) (if (%eq TARGET-ARCH ARCH-X64) #t #f) #f))
 (define (whole-made whole keeps out at)
   (first-error
     (list (fn () (written (at "run.img") (own "aot-run")))
@@ -79,7 +78,7 @@
       (fn () (ran (list (at "cut") "sealed" (at "whole.raw") (at "whole.img"))))
       (fn () (finished out (must-read (at "whole.img")) (quote ()))))))
 (define (finished out image texts) (-> (sym sym (seq (pair sym (seq sym)))) sym)
-  (if (if (%null? texts) (elf-alone?) #f)
+  (if (if (%null? texts) (elf-alone? TARGET-ARCH TARGET-OS) #f)
     (let ((r (program! out (elf-of image)))) (if (%eq? r 0) "" (%sys-text r)))
     (packed-out out (%cons (list "*" image) texts))))
 (define (packed-out out texts) (let ((r (pack-texts! out (own "aot-seed") texts))) (if (%eq? r 0) "" (%sys-text r))))
