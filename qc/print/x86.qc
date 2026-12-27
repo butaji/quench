@@ -101,6 +101,7 @@
 (def (vmem op r)
   (let (bits (memory-bits r)) (b 0xc4) (b (| (<< (^ bits 7) 5) 1)) (b 0x7b) (b op) (memory-form r 0) (put-text)))
 
+(def (stack-call print x bytes) (do (step-by RSP bytes) (call print x) (step-by RSP (- 0 bytes))))
 (def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
 ;; rax = number of the function; rdx is free

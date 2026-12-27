@@ -77,6 +77,10 @@ inner counts in `bench/awfy/programs.txt`. Wall time includes launch and exit. P
 reported in MiB. Use `--quench PATH` for another build and `--modes aot --aot-dir DIR` for
 standalone executables already compiled into `DIR` under the benchmark names.
 
+For each AWFY program, compare Quench `--no-jit` with the better median of Lua 5.4
+and LuaJIT `-joff` for each metric. The targets are at most 75% of startup time,
+75% of workload peak RSS and 50% of full workload time (twice the throughput).
+
 The design is in [AGENTS.md](AGENTS.md), the one form of every program in [qc/core/rows.qc](qc/core/rows.qc).
 `bench/awfy/bundle` writes the AWFY programs to `target/awfy`. MIT, see [LICENSE-MIT](LICENSE-MIT).
 
