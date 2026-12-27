@@ -154,7 +154,7 @@
     (begin (co-set! c (quote dead)) (%store c CO-ERR (quote ())) u)))
 (define (co-isyieldable xs this) (-> ((seq Value) (seq Level)) (seq Value))
   (let ((c (if (%null? xs) (cur-co) (want-co xs 0 "isyieldable" this))))
-    (list1 (js-bool (if (co-main? c) #f (if (%null? xs) (not (in-c-call? this)) #t))))))
+    (list1 (bool-word (if (co-main? c) #f (if (%null? xs) (not (in-c-call? this)) #t))))))
 (define (co-table) (-> () LuaTable)
   (mk-table
     (list (%cons (quote create) (native (fn (this xs) (list1 (co-new (want-fn xs 0 "create" this))))))
@@ -164,7 +164,7 @@
       (%cons (quote wrap)
         (native (fn (this xs) (list1 (co-wrap-fn (co-start (quote suspended) (want-fn xs 0 "wrap" this) #t))))))
       (%cons (quote isyieldable) (native (fn (this xs) (co-isyieldable xs this))))
-      (%cons (quote running) (native (fn (this xs) (list2 (%load (cur-co) CO-SELF) (js-bool (co-main? (cur-co)))))))
+      (%cons (quote running) (native (fn (this xs) (list2 (%load (cur-co) CO-SELF) (bool-word (co-main? (cur-co)))))))
       (%cons (quote close) (native (fn (this xs) (co-close (want-co xs 0 "close" this))))))))
 (define MAX-C-CALLS 200)
 (define C-OVERFLOW "C stack overflow")

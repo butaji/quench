@@ -138,5 +138,3 @@
 (define (body-name h) (-> (sym) sym) (%symcat "os." (%slice h 1 (%byte-len h))))
 (define TEXT-OF-INT "os.sys-text@int")
 (define CALL-OF-OS "os.sys-call@os")
-(define (closer-body h) (-> (sym) (seq sym))
-  (case h ((%sys-text) (list1 TEXT-OF-INT)) ((%sys-call) (list1 CALL-OF-OS)) (else (quote ()))))

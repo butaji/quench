@@ -1,8 +1,0 @@
-(data KeepIf (KeepIf (key _) (at _) (index int) (gone _) (under _)))
-(data (KeepIfs state) (KeepIfs (rows (seq KeepIf) keep-if-rows)))
-(data (NeedWalk state)
-  (NeedWalk (seen (seq _)) (needs (seq KeepIf)) (gone _) (shapes (seq Shape)) (under (or sym nil))))
-(define (need! w key at index gone)
-  (changes w)
-  (begin (%store w 1 (%cons (KeepIf key at index gone (%load w 4)) (%load w 1))) 0))
-(define (key-word! w at index) (need! w (quote ()) at index (quote ())))

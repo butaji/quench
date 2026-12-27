@@ -86,7 +86,7 @@
     (begin (want-any xs 2 "rawset" this) (tset t k (nth xs 2)) t)))
 (define (raw-eq a b) (-> (Value Value) bool) (if (num? a) (if (num? b) (lua-equal a b) #f) (bool (%eq? a b))))
 (define (lib-rawequal xs this) (-> ((seq Value) (seq Level)) Value)
-  (let ((a (want-any xs 0 "rawequal" this)) (b (want-any xs 1 "rawequal" this))) (js-bool (raw-eq a b))))
+  (let ((a (want-any xs 0 "rawequal" this)) (b (want-any xs 1 "rawequal" this))) (bool-word (raw-eq a b))))
 (define (lib-rawlen xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((v (nth xs 0)))
     (cond
@@ -291,7 +291,7 @@
 (define (lib-type-math xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((x (want-any xs 0 "type" this))) (cond ((int? x) (quote integer)) ((flt? x) (quote float)) (else (quote ())))))
 (define (lib-ult xs this) (-> ((seq Value) (seq Level)) Value)
-  (js-bool (ult? (want-int xs 0 "ult" this) (want-int xs 1 "ult" this))))
+  (bool-word (ult? (want-int xs 0 "ult" this) (want-int xs 1 "ult" this))))
 (define RNG-FILL-WORD 255)
 (define RNG-DISCARDS 16)
 (define FLOAT-UNIT 1.1102230246251565e-16)

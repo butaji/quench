@@ -131,7 +131,6 @@
     (let ((i (%load (%car ss) 2)))
       (begin (dict-set d (%load (%car ss) 1) (%load b i)) (%store b i (quote ())) (dict-fill d (%cdr ss) b)))))
 (define (dict-cap d) (-> (Dict) int) (%len (%load d DICT-KEYS)))
-(define (NEAR) 32)
 (define ONE-ON 1073741825)
 (define PLACE-BITS 1073741823)
 (define NEAR-END 33285996544)

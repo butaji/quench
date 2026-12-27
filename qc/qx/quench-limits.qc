@@ -2,5 +2,5 @@
  (lint-printed-form 0)
  (lint-file-lines 36)
  (lint-function-lines 27)
- (lint-complexity 160)
+ (lint-complexity 159)
  (lint-hand-made-code 0))

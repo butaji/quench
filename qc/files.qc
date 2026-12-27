@@ -54,13 +54,12 @@
    qc/kernel/agree.qc qc/kernel/whole-made.qc qc/kernel/same-work.qc qc/kernel/mixed.qc qc/kernel/mix-calls.qc)
  (objects qc/kernel/lib/dec-text.qc qc/kernel/lib/flood.qc qc/kernel/lib/weak.qc qc/kernel/objects.qc)
  (lua objects qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/lua-data.qc qc/kernel/lua-frame.qc qc/kernel/frame.qc
-   qc/kernel/number.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/lua-chunk-id.qc qc/kernel/lua.qc
-   qc/kernel/lua-chunk.qc qc/kernel/lua-known.qc qc/kernel/lua-const.qc qc/kernel/lua-number.qc qc/kernel/learned.qc
-   qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-classed.qc qc/kernel/lua-stmt.qc
-   qc/kernel/lua-body.qc qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc
-   qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc
-   qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc
-   qc/kernel/lua-needs.qc)
+   qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/lua-chunk-id.qc qc/kernel/lua.qc qc/kernel/lua-chunk.qc
+   qc/kernel/lua-known.qc qc/kernel/lua-const.qc qc/kernel/learned.qc qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc
+   qc/kernel/lua-call.qc qc/kernel/lua-classed.qc qc/kernel/lua-stmt.qc qc/kernel/lua-body.qc qc/kernel/lua-append.qc
+   qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc qc/kernel/lua-locals.qc qc/kernel/lua-load.qc
+   qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc qc/kernel/lua-require.qc qc/kernel/lua-str.qc
+   qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc)
  (qc-parser qc/kernel/lib/list.qc qc/kernel/activator.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/bits.qc qc/kernel/lib/hex-real.qc qc/kernel/lib/names.qc
    qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc
@@ -69,7 +68,7 @@
  (launcher qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-head.qc)
  (start launcher qc/kernel/start-main.qc)
  (ready launcher qc/kernel/ready.qc qc/kernel/ready-main.qc)
- (seen launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/seen.qc qc/kernel/seen-main.qc)
+ (seen launcher qc/kernel/ready.qc qc/kernel/seen.qc qc/kernel/seen-main.qc)
  (programs (specializer specializer () (spec-lined) direct) (mix () () () special) (agree () () () special)
    (printer () () () special) (print-mixed () () () special) (slow rules () (slow-check))
    (checker checker () (checked-types) layout) (surface () () () special) (driver driver () () checked direct)

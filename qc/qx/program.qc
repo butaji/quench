@@ -1,4 +1,3 @@
-(define (GIVEN) (quote (%cdr (%cdr (%sys-args)))))
 (data LinkSource (OfMix (argv Term) (result Residual)) (OfRuntime (body Term) (away int))
   (Unproved (why str) (prepare (-> (Term) LinkPlan))))
 (data LinkPlan (LinkPlan (term Term) (world Term)))
