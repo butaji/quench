@@ -82,12 +82,12 @@
 (define (asked-whole whole keeps output to)
   (match output
     ((RejectedMix why) why)
-    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps ")"))))))
+    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-alone (GIVEN) r)) " " keeps ")"))))))
 (define (told-whole output by to)
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (written to (cat (list "(closed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
+     (written to (cat (list "(closed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-typed r)) ")"))))))
 (define (cut-made home lang keeps out at)
   (first-error
     (list (fn () (written (at "texts") (own (%symcat "aot-texts-" home))))

@@ -6,14 +6,14 @@
           (rows-in! st (ann-rows ann))
           (spec-rounds st (fn (st ds main) (put-by st (quote begun) (ann-kinds ann) (finish-shaped st ds main))) ann
             svals 0))))))
-(define (put-by st step kinds t) (-> (sxb sym kindrows rterm) (pair rterm rnames))
-  (put-with-facts st step kinds t (quote ())))
-(define (put-with-facts st step kinds t facts) (-> (sxb sym kindrows rterm saidfacts) (pair rterm rnames))
+(define (put-by st step kinds t) (-> (sxb sym kindrows rterm) finished) (put-with-facts st step kinds t (quote ())))
+(define (put-with-facts st step kinds t facts) (-> (sxb sym kindrows rterm saidfacts) finished)
   (let ((bad (rows-fit! st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0))
   (list
     (constant
       (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t (rows-out st t)
-        facts))))
+        facts))
+    (quote ())))
 (define (consts-in st t s) (-> (sxb rterm (pair namesyms constrows)) (pair namesyms constrows))
   (cond
     ((sym? t)
@@ -24,7 +24,7 @@
          (else (consts-in st (%cdr c) (%cons (names-put (%car s) t t) (%cons (%cons t (%cdr c)) (%cdr s))))))))
     ((pair? t) (if (%eq? (%car t) (quote quote)) s (fold-term (fn (x s) (consts-in st x s)) s t)))
     (else s)))
-(define (taken-on h step) (-> (halfway (-> (sxb rterm) (pair rterm rnames))) (pair rterm rnames))
+(define (taken-on h step) (-> (halfway (-> (sxb rterm) finished)) finished)
   (spec-owned 0 unwatched (cadr h) (fn (st) (step st (taken-up st (caddr h) (%cdr (cddr h)))))))
 (define (taken-up st named rest-of)
   (-> (sxb int (pair constrows (pair rterm (pair rowtrie (pair saidfacts nil))))) rterm)
@@ -108,7 +108,7 @@
   (let ((facts (sn-facts (facts-now st (told-look st) t))))
     (fold (fn (x acc) (%cons (%cons x (fact-of-row (names-or facts x SN-ANY) (row-mask (name-type st x)))) acc))
       (quote ()) (binders-in t (quote ())))))
-(define (spec-joined h0 hs) (-> (halfway (seq halfway)) (pair rterm rnames))
+(define (spec-joined h0 hs) (-> (halfway (seq halfway)) finished)
   (spec-owned 0 unwatched (cadr h0)
     (fn (st)
       (let* ((ts (map (fn (h) (taken-up st (caddr h) (%cdr (cddr h)))) hs))

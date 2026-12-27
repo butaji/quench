@@ -1363,9 +1363,9 @@
 (define (spec-with agree ann svals) (%car (spec-named agree ann svals)))
 (define (spec-lined clean-up ann svals)
   (lined (spec-owned (cadddr ann) unwatched (ann-kinds ann) (fn (st) (spec-rounds st clean-up ann svals 0)))))
-(define (lined r) (list (quote residual) (%car r) (lines-of (%car r) (%cdr r))))
+(define (lined r) (list (quote residual) (%car r) (lines-of (%car r) (cadr r)) (%cdr (%cdr r))))
 (define (spec-by natives pins level ann svals)
-  (%car
+  (as-typed
     (spec-owned (cadddr ann) unwatched (ann-kinds ann)
       (fn (st)
         (begin
@@ -1373,6 +1373,7 @@
           (ask! st (list (quote level) (if (%lt 0 level) 1 -1)))
           (ask! st (list (quote pins) pins))
           (spec-pinned st finish ann svals 0))))))
+(define (as-typed r) (applied (quote typed) (list (constant (%cdr (%cdr r))) (%car r))))
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
 (define (ann-rows ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann)))))))))
 (define (spec-named agree ann svals)

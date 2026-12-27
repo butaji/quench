@@ -322,7 +322,8 @@
 (define IN-BFS (quote (-1)))
 (define (mixed-image! at under program)
   (match program
-    ((Mixed _ t types) (image-written at (Printable (list (quote typed) (map type-row types) (let-made under t)))))))
+    ((Mixed _ t types)
+     (image-written at (Printable (list (quote typed) (constant (map type-row types)) (let-made under t)))))))
 (define (image-file! in out) (-> (sym sym) _)
   (let ((asked (kid (%sys-parse (file-text in)) 0)) (dir (word-first (kids-from (%sys-args) 3))))
     (if (head-is? (kid asked 3) (quote print-part))
