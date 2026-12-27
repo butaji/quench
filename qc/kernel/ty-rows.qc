@@ -141,7 +141,6 @@
 (define (rows-once ids seen) (-> ((seq sym) (Tab Term Term)) (seq sym))
   (fills seen)
   (concat-map (fn (x) (if (pair? (tab-get seen x)) (quote ()) (begin (tab-set seen x #t) (list1 x)))) ids))
-(define (var-key i) (-> (int) sym) (%symcat "v" (%sys-text i)))
 (define (generic-ids! tr globals xs) (-> (TypeRows (Tab Term Scheme) (seq sym)) int)
   (fills tr)
   (begin
