@@ -223,7 +223,7 @@
     (list i
       (if (%eq? (%car v) (quote alloc))
         (let ((n (%load (%load fx NAMEOF) (allocation-origin fx i))))
-          (if (if (sym? n) (%eq (%symbyte n 0) 33) #f) (list (quote alloc) n (caddr v)) v))
+          (list (quote alloc) (if (if (sym? n) (%eq (%symbyte n 0) 33) #f) n (cadr v)) (caddr v) i))
         v))))
 (define (names-born? fx b)
   (if (ungiven? fx) (let ((t (cadr b))) (if (%eq? (%car t) (quote L)) (born? fx (cadr t)) #f)) #f))
@@ -263,7 +263,7 @@
     (cond
       (k (list (quote k) (%car k)))
       ((if (%eq? (cadr t) (quote %alloc)) (bit? fx (caddr t) DOP) #f)
-       (list (quote alloc) (allocation-owner fx (enclosing fx (caddr t))) (map (fn (a) (ann fx a)) (cadddr t))))
+       (list (quote alloc) (allocation-owner fx (enclosing fx (caddr t))) (map (fn (a) (ann fx a)) (cadddr t)) 0))
       (else
         (let* ((h (cadr t))
                (as (cadddr t))

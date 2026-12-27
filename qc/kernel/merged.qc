@@ -104,7 +104,7 @@
        (list (quote named) (map (fn (b) (list (%car b) (now (cadr b)))) (cadr t)) (now (caddr t)) (cadddr t) (nth4 t)))
       ((shift) (shift-of (cadr t) (now (caddr t))))
       ((sop dop) (list (%car t) (cadr t) (map now (caddr t))))
-      ((alloc) (list (quote alloc) (cadr t) (map now (caddr t))))
+      ((alloc) (list (quote alloc) (cadr t) (map now (caddr t)) (cadddr t)))
       ((dcall) (list (quote dcall) (now (cadr t)) (map now (caddr t))))
       ((never) (list (quote never) (map now (cadr t))))
       ((ucall mcall)

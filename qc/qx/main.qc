@@ -646,6 +646,38 @@
     ((FromMix r) (map (fn (row) (kid row 1)) (all-kids (residual-kinds r))))
     ((RejectedMix why) (fail why))))
 (define (bare-kind? type) (-> (Term) truth) (case type ((list ptr fn met) #t) (else #f)))
+(define (loose-parts tab)
+  (let* ((masks (tbl-of (map (fn (e) (%cons (kid e 0) (kid e 2))) (app (all-kids (kid tab 2)) (all-kids (kid tab 4))))))
+         (holders
+           (tbl-groups
+             (concat-map (fn (e) (map (fn (p) (%cons p (kid e 0))) (row-parts (kid e 1) masks)))
+               (all-kids (kid tab 1))))))
+    (held-by! (list (quote open)) (tbl-new 1024) holders)))
+(define (row-parts form masks)
+  (let ((all-of (fn (forms) (concat-map (fn (f) (row-parts f masks)) forms))))
+    (if (pair? form)
+      (case (%car form)
+        ((or and pair) (all-of (%cdr form)))
+        ((->) (app (all-of (all-kids (kid form 1))) (all-of (kids-from form 2))))
+        ((given) (if (every-kind? (tbl-get masks (kid form 1) EVERY-MASK)) (list (quote open)) (quote ())))
+        ((all given-in) (list (quote open)))
+        ((any kinds) (if (%eq (%and (int-in (kid form 1)) SHAPED-MASK) 0) (quote ()) (list (quote open))))
+        (else (quote ())))
+      (list form))))
+(define EVERY-MASK 15485)
+(define SHAPED-MASK 56)
+(define (every-kind? mask) (-> (Term) truth) (%eq? mask EVERY-MASK))
+(define (held-by! todo seen holders)
+  (fills seen)
+  (if (%null? todo)
+    seen
+    (held-by!
+      (fold (fn (id more) (if (tbl-has? seen id) more (begin (tbl-put! seen id 1) (%cons id more)))) (%cdr todo)
+        (tbl-get holders (%car todo) (quote ())))
+      seen holders)))
+(define (loose-names lang) (-> (sym) int)
+  (let ((loose (loose-parts (typed-table-from "specializer" (quote rows)))))
+    (len (keep (fn (type) (tbl-has? loose type)) (compiler-types lang)))))
 (define (runtime-mixed lang) (-> (sym) str)
   (mixed-file (cat (list (%sys-text lang) "-raw")) (later-recipe (main-recipe lang)) (called-names lang) lang))
 (define (lower-ahead lang) (raw-ahead "lowered" lang))
@@ -1197,9 +1229,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|made-compiler|compiler-open|compiler-kinds|open-names|compiler-image|asked-compiler|p1-image|p1-value|jon\
-         es|jones-places|jones-checked|jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|type\
-         d-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
+         iler|made-compiler|compiler-open|compiler-kinds|compiler-parts|open-names|compiler-image|asked-compiler|p1-ima\
+         ge|p1-value|jones|jones-places|jones-checked|jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-\
+         unit|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1306,6 +1338,7 @@
       ((compiler-open)
        (say (list "open names: " (itos (len (keep (fn (type) (%eq? type (quote open))) (compiler-types lang)))))))
       ((compiler-kinds) (say (list "open names: " (itos (len (keep bare-kind? (compiler-types lang)))))))
+      ((compiler-parts) (say (list "open names: " (itos (loose-names lang)))))
       ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((asked-compiler) (say (list (asked-compiler-image file))))

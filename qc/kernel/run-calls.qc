@@ -73,7 +73,7 @@
     #f))
 (define (moves? p v) (-> (sym Code) truth) (match v ((Plain _) #f) ((Named x) (not (%eq? x p))) (else #t)))
 (define (steps-out? cx l vs) (-> (Cx Lam (seq RVal)) truth)
-  (if (few-steps? l vs) (%le (count-in (%load l 4) (%load cx CX-STACK) 0) STEPS-MOST) #f))
+  (if (and (few-steps? l vs) (all? whole-now? vs)) (%le (count-in (%load l 4) (%load cx CX-STACK) 0) STEPS-MOST) #f))
 (define (lost-key r l vs) (-> (Run Lam (seq RVal)) sym)
   (changes r)
   (%symcat "lost." (%symcat (%load l 4) (args-key r vs))))
