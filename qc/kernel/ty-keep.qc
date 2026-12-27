@@ -217,7 +217,7 @@
     (else (quote ()))))
 (define (untyped-name st f x) (-> (State sym sym) (seq sym))
   (fills st)
-  (let ((e (if (unused-name? x) (quote ()) (tab-get (types-in st BINDERS) (%symcat f (%symcat "." x))))))
+  (let ((e (if (unused-name? x) (quote ()) (tab-get (types-in st BINDERS) (field-of f x)))))
     (if (if (pair? e) (if (says-any? (%cdr e) 6) #t (holds-any? st (%cdr e))) #f)
       (list1 (%symcat "((untyped 0) " (%symcat f (%symcat " " (%symcat x ")")))))
       (quote ()))))

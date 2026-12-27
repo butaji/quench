@@ -330,7 +330,7 @@
          (g (generic-ids! tr globals xs))
          (rows (typed-rows tr globals xs))
          (said (said-gives tr declared))
-         (locals (local-rows tr (types-in st BINDERS)))
+         (locals (local-rows tr (lifted-homed! counts (map term-name (tab-keys (%load counts C-HOMES))))))
          (parts (begin (masks-grown! tr) (part-rows tr (app (said-typed said) (app rows locals)))))
          (text (begin (masks-grown! tr) (loose-grown! tr) (fn (r) (typed-row-text tr r)))))
     (table-of (if rows? (type-rows-of tr) (quote ())) (map (fn (r) (said-text tr said (text r))) (app rows parts))

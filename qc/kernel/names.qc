@@ -77,6 +77,8 @@
           (if (pair? r) r (part-type st "#s-1#" args)))
         (quote open)))
     (quote open)))
+(define (record-row st x) (-> (sxb sym) trow)
+  (let ((r (in-row (%load st R-IN) (%hash x) x))) (if (pair? r) r (kind-row (quote ptr)))))
 (define (id-row st i) (-> (sxb int) trow) (in-row (%load st R-IN) (%hash i) i))
 (define (rows-in! st rows) (-> (sxb rowtrie) int) (ask! st (list (quote rows-in) rows)))
 (define (row-of tail) (-> ((seq Term)) trow)
