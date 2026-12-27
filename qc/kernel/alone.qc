@@ -8,5 +8,4 @@
       r)))
 (fn (whole)
   (fn ()
-    (let ((r (if (%null? (%peek (gc-at S-HEADER))) (alone-room!) (room))))
-      (begin (on-stack r (fn (u) (told (whole (quote ()))))) (%exit 0)))))
+    (if (%null? (%peek (gc-at S-HEADER))) (begin (on-stack (alone-room!) (fn (u) (told (whole)))) (%exit 0)) (whole))))

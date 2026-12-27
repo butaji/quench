@@ -95,7 +95,7 @@
       ((str? v) (%byte-len v))
       (else (want-error xs 0 "rawlen" "table or string" this)))))
 (define (lib-getmetatable xs this) (-> ((seq Value) (seq Level)) Value)
-  (let* ((mt (meta-table (want-any xs 0 "getmetatable" this)))
+  (let* ((mt (meta-given (want-any xs 0 "getmetatable" this)))
          (p (if (%null? mt) mt (hash-get mt (quote __metatable)))))
     (if (%null? p) mt p)))
 (define (want-meta xs this) (-> ((seq Value) (seq Level)) (or nil LuaTable))

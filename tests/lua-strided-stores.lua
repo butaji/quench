@@ -69,3 +69,23 @@ for _, n in ipairs({0, 4, 8, 12, 4096}) do
         for j = k, k + 3 do assert(other[j] == j) end
     end
 end
+
+-- A false run may end on a truthy zero or on a reference to the table itself.
+for _, n in ipairs({8, 9, 17, 63, 4095, 4096, 4097, 8193}) do
+    local t, expected = {}, {}
+    for i = 1, n do
+        local flag = false
+        if i % 7 == 3 then flag = 0 end
+        if i % 11 == 6 then flag = t end
+        t[i], expected[i] = flag, flag
+    end
+    local count = 0
+    for i = 2, n do
+        if expected[i - 1] then
+            count = count + 1
+            for k = 2 * i, n, i do expected[k - 1] = false end
+        end
+    end
+    assert(mark(t, n) == count)
+    for i = 1, n do assert(t[i] == expected[i]) end
+end

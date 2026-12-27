@@ -1,3 +1,4 @@
+(define (elf-alone? arch os) (-> (int int) truth) (and (%eq os OS-LINUX) (%eq arch ARCH-X64)))
 (define (pack-u64 n) (-> (int) sym)
   (%symbytes (let go ((k 0) (n n)) (if (%eq k 8) (quote ()) (%cons (%and n 255) (go (%add k 1) (%shr n 8)))))))
 (define (pack-read fs) (-> ((seq sym)) (or sym (seq sym)))
