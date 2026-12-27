@@ -2,7 +2,7 @@
 (use "core/rows.qc")
 
 ;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
-(room OWN (<< 1 30))
+(room OWN (<< 1 28))
 (room OWN-AT 8)
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (& (+ n 7) -8))) (+ OWN a)))
 (def (copy to from n) (rec go (i 0) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))))))
@@ -10,7 +10,7 @@
 ;; Bytes at p up to a 0, as a text that ends in 0 too.
 (def (text p)
   (let (n (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n)) t (own (+ n 9)))
-    (store8 t 0 n) (copy (+ t 8) p n) t))
+    (store8 t 0 n) (copy (+ t 8) p (+ n 1)) t))
 (def (min a b) (if (< a b) a b))
 (def (max a b) (if (< a b) b a))
 
@@ -80,8 +80,15 @@
                   (gone o) (store2 r 0 GONE))
             (store8 ANY 0 1))
           (needless (- from 1)))
+      (and (= op 7) (falls-through i (row-place r))) (do (gone r) (needless (- i 1)))
       (and (idle op) (= (fact-uses (fact (row-d r))) 0)) (do (gone r) (needless (- i 1)))
       (do (if (!= op 3) (store8 ANY 0 1)) (needless (- i 1))))))
+;; A jump to the immediately following end is already there. Leaves may
+;; still point to their opening row until the final numbering.
+(def (falls-through i p)
+  (let (end (if (< p i) (row-place (row p)) p))
+    (rec go (j (+ i 1))
+      (or (= j end) (and (< j end) (or (= (row-op (row j)) GONE) (= (row-op (row j)) 4)) (go (+ j 1)))))))
 ;; Does something between from and to go to the loop that opens at from? While a function is written, a `leave` may name the `loop` row, since
 ;; its `end` is not there yet; `finish` puts that right.
 (def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (let (p (row-place (row i))) (or (= p from) (= p to)))) (go (+ i 1))))))
@@ -107,7 +114,7 @@
               (if (= i m) k
                 (let (r (row-at to i) op (row-op r) new (and (writes op) (= (new-register (row-d r)) -1)))
                   (if new (store8 (+ NEW-REGISTERS (* 8 (row-d r))) 0 (+ k 1)))
-                  (renamed to r op pool)
+                  (recheck-name to r op pool)
                   (go (+ i 1) (+ k new)))))
           facts (own (* k FACT)))
       (rec go (i 0)
@@ -127,8 +134,8 @@
 (def (last-call f i)
   (let (r (row-at (fn-rows f) i) next (behind i r))
     (and (u< (- (row-op r) 9) 2) (< next (fn-count f)) (let (s (row-at (fn-rows f) next)) (and (= (row-op s) 8) (= (row-a s) (row-d r)))))))
-(def (renamed to r op pool)
-  (reads r named 0)
+(def (recheck-name to r op pool)
+  (reads r check-name 0)
   (if (= op 0)
         (let (v (load8 (+ POOL (* 8 (pool-place r))) 0) at (own 8) n (/ (- at pool) 8))
           (store8 at 0 v) (row! r 0 (new-register (row-d r)) n (>> n 16)))
@@ -140,7 +147,7 @@
       (if (not (or (= op 9) (= op 12) (= op 51) (= op 53))) (store2 r 4 (new-register (row-a r))))
       (if (or (= op 11) (= op 14) (two op) (and (>= op FIRST-OWN) (> (fn-params (fn op)) 1))) (store2 r 6 (new-register (row-b r)))))))
 
-(def (named r x) (if (= (new-register r) -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1))))
+(def (check-name r x) (if (= (new-register r) -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1))))
 
 ;; Uses and last readers. What is made before a loop and read inside lives until the loop's end.
 (room AT-ROW 8)

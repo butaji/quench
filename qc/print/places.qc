@@ -1,0 +1,41 @@
+;; A PLACE is a number: 0..15 a register for words, 16..31 one for floats, NATIVE + n a word below rsp, VALUES + n a word on the stack of values.
+(def RAX 0)
+(def RDX 2)
+(def RSP 4)
+(def R15 15)      ; the first free word on the stack of values
+(def FLOATS 16)
+(def NATIVE 0x10000)
+(def VALUES 0x20000)
+
+;; Two texts: the usual way, and the rare ways that will lie behind it. Each grows downwards.
+(def TEXT-SIZE (<< 1 24))
+(room HOT TEXT-SIZE)
+(room COLD TEXT-SIZE)
+(room TEXT-AT 16)        ; where each begins now
+(room SIDE 8)            ; which one is written: 0 or 8
+(def (here-at) (load8 (+ TEXT-AT (load8 SIDE 0)) 0))
+
+(room FRESH-BYTES 8)     ; the lowest words of the frame: `fresh` rows and the saved r15
+(def (place-base p) (if (< p VALUES) RSP R15))
+(def (disp-of p) (if (< p VALUES) (- 0 (+ (load8 FRESH-BYTES 0) (* 8 (- (+ p 1) NATIVE)))) (* 8 (- p VALUES))))
+
+;; LABELS and what still waits for an address. A label is the place of an instruction in one of the two texts.
+(room LABELS (<< 1 20))
+(room LABEL-COUNT 8)
+(def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
+(def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
+(def (label-here l) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
+(def (label-new) (let (l (label)) (label-here l) l))
+(room WAITING (<< 1 22))
+(room WAITING-COUNT 8)
+(def TO-LABEL 0)
+(def TO-ADDRESS 1)
+(def TO-FUNCTION 2)
+(def TO-WORD 3)            ; a word with this value, laid behind the function's code
+
+;; THE MEMORY that the row at hand reads or writes: base + index << scale + disp, or with base NOWHERE the address disp, near the code.
+(room MEMORY 32)
+(def NOWHERE 255)
+(def (memory! base index scale disp) (do (store8 MEMORY 0 base) (store8 MEMORY 8 index) (store8 MEMORY 16 scale) (store8 MEMORY 24 disp)))
+
+(def (word-4 v) (= (>>> (<< v 32) 32) v))

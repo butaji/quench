@@ -4,8 +4,7 @@
 ;; It means: register d = op (register a, register b). Parameters arrive in registers 0, 1, ..
 ;; An op below FIRST-OWN is a core operation. An op from FIRST-OWN on is the number of a function in the program's table, called with a and b.
 ;; So Lua's operations are functions written in QC, and nobody below the parser knows Lua.
-;; The parser may write a register many times (a Lua local). Mix writes each register once, except the two that need more: a loop's register
-;; (before the loop and before `again`) and the result of an `if` (once in each way). The interpreter runs both alike, which tests mix.
+;; A register can be written more than once for locals, loop variables, branch results and virtual frame slots.
 (def ROW 8)
 (def (row-op r) (load2 r 0))
 (def (row-d r) (load2 r 2))
@@ -120,7 +119,10 @@
 ;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.
 (def (program at)
   ;; mmap: read and write, private, nothing behind it, exactly there or not at all, no memory until it is touched
-  (if (< (sys 9 at (<< 1 32) 3 0x104022 -1 0) 0) (program (+ at (<< 1 33))) (program-at at)))
+  ;; Darwin and older Linux kernels may treat the address as a hint.
+  (let (size (<< 1 32) p (sys 9 at size 3 0x104022 -1 0))
+    (if (= p at) (program-at at)
+      (do (if (>= p 0) (sys 11 p size)) (program (+ at (<< 1 33)))))))
 (def (program-at at)
   (store8 PROGRAM 0 at)
   (store8 (fn 0) 0 FIRST-OWN)

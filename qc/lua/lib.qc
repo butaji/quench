@@ -118,7 +118,14 @@
 (def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (sys 231 n) c)))
 
 ;; TEXTS THAT ARE PROGRAMS
-(def (chunk p n (name val)) val (do (store8 ROOTS R-CHUNK name) (let (c (lua-closure (parse p n) 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c))))
+;; A standalone program can still receive new source through load or require.
+;; Compile those functions as soon as the chunk becomes available.
+(def (chunk p n (name val)) val
+  (store8 ROOTS R-CHUNK name)
+  (let (first (made) entry (parse p n))
+    (if (load8 (fn 0) 48) (compile-live first (made)))
+    (chunk-closure entry)))
+(def (chunk-closure number) val (let (c (lua-closure number 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
 (def (chunk-of (l val)) val
   (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
     (do (copy-bytes (+ (int s) BYTES) p n) (let (c (chunk p n (lua-pick l 1))) (do (sys 11 p (+ n 8)) (list-1 c))))))
@@ -190,5 +197,7 @@
             (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (lua-pick r 1)) (str-text "\n")))) 1)))))))
 (def (run-file (l val)) val
   (let (name (list-at l 0))
-    (if (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
+    (if (load8 (fn 0) 48) (do (lua-call-list (chunk-closure (load8 (fn 0) 48)) (list-at l 1)) (val TRUE))
+      (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
+      (load8 OUTPUT 0) (do (build-app (parse (load8 FILE 0) (load8 FILE 8))) (val TRUE))
       (do (lua-call-list (chunk (load8 FILE 0) (load8 FILE 8) name) (list-at l 1)) (val TRUE)))))

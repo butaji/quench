@@ -1,37 +1,20 @@
+(use "print/places.qc")
 ;; X86-64-V3: one instruction at a time, written in front of the one before, because the printer walks from the last row to the first.
-;; A PLACE is a number: 0..15 a register for words, 16..31 one for floats, NATIVE + n a word below rsp, VALUES + n a word on the stack of values.
-(def RAX 0)
-(def RDX 2)
-(def RSP 4)
-(def R15 15)      ; the first free word on the stack of values
-(def FLOATS 16)
-(def NATIVE 0x10000)
-(def VALUES 0x20000)
-
-;; Two texts: the usual way, and the rare ways that will lie behind it. Each grows downwards.
-(def TEXT (<< 1 24))
-(room HOT TEXT)
-(room COLD TEXT)
-(room TEXT-AT 16)        ; where each begins now
-(room SIDE 8)            ; which one is written: 0 or 8
-(def (here-at) (load8 (+ TEXT-AT (load8 SIDE 0)) 0))
-
-(room BYTES 32)
+(room INS-BYTES 32)
 (room LENGTH 8)
-(def (b x) (let (n (load8 LENGTH 0)) (store1 (+ BYTES n) 0 x) (store8 LENGTH 0 (+ n 1))))
-(def (b4 x) (let (n (load8 LENGTH 0)) (store4 (+ BYTES n) 0 x) (store8 LENGTH 0 (+ n 4))))
+(def (b x) (let (n (load8 LENGTH 0)) (store1 (+ INS-BYTES n) 0 x) (store8 LENGTH 0 (+ n 1))))
+(def (b4 x) (let (n (load8 LENGTH 0)) (store4 (+ INS-BYTES n) 0 x) (store8 LENGTH 0 (+ n 4))))
 (def (b8 x) (do (b4 x) (b4 (>> x 32))))
 ;; The instruction is complete: it goes in front. Gives where it begins.
 (def (put-text)
   (let (n (load8 LENGTH 0) at (- (here-at) n))
     (store8 LENGTH 0 0)
     (store8 (+ TEXT-AT (load8 SIDE 0)) 0 at)
-    (rec go (i 0) (if (< i n) (do (store1 (+ at i) 0 (load1 (+ BYTES i) 0)) (go (+ i 1)))))
+    (rec go (i 0) (if (< i n) (do (store1 (+ at i) 0 (load1 (+ INS-BYTES i) 0)) (go (+ i 1)))))
     (let (w (load8 UNPLACED 0)) (if w (do (store8 w 0 (+ (load8 w 0) at)) (store8 UNPLACED 0 0))))
     at))
 
 (def (small v) (= (>>> (<< v 56) 56) v))
-(def (word-4 v) (= (>>> (<< v 32) 32) v))
 (def (rex w r m) (b (| 0x40 (<< w 3) (<< (& (>> r 3) 1) 2) (& (>> m 3) 1))))
 (def (code op) (do (if (> op 255) (b 15)) (b op)))
 (def (pair r m) (b (| 0xc0 (<< (& r 7) 3) (& m 7))))
@@ -72,9 +55,6 @@
 (def (vrr map pp w op r v m) (do (vex map pp w r v m) (b op) (pair r m) (put-text)))
 (def (vrm pp op r base disp) (do (vex 1 pp 0 r 0 base) (b op) (memory-at r base disp) (put-text)))
 
-(room FRESH-BYTES 8)     ; the lowest words of the frame: `fresh` rows and the saved r15
-(def (place-base p) (if (< p VALUES) RSP R15))
-(def (disp-of p) (if (< p VALUES) (- 0 (+ (load8 FRESH-BYTES 0) (* 8 (- (+ p 1) NATIVE)))) (* 8 (- p VALUES))))
 ;; What lies in place `from` goes to place `to`; from memory to memory over rdx.
 (def (copy-place to from)
   (if (= to from) 0
@@ -88,19 +68,6 @@
     (< p FLOATS) (load-word p 0)
     (vrr 1 1 0 0x57 p p p)))
 
-;; LABELS and what still waits for an address. A label is the place of an instruction in one of the two texts.
-(room LABELS (<< 1 20))
-(room LABEL-COUNT 8)
-(def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
-(def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
-(def (label-here l) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
-(def (label-new) (let (l (label)) (label-here l) l))
-(room WAITING (<< 1 22))
-(room WAITING-COUNT 8)
-(def TO-LABEL 0)
-(def TO-ADDRESS 1)
-(def TO-FUNCTION 2)
-(def TO-WORD 3)            ; a word with this value, laid behind the function's code
 ;; The next 4 bytes of the instruction at hand are the way from its end to there; BEHIND bytes follow them.
 (room UNPLACED 8)
 (def (far kind to behind)
@@ -110,7 +77,7 @@
     (b4 0)))
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (b (| 5 (<< (& r 7) 3))) (far kind to 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
-(def (same-text l) (and (label-at l) (u< (- (label-at l) (+ (if (load8 SIDE 0) COLD HOT) 1)) TEXT)))
+(def (same-text l) (and (label-at l) (u< (- (label-at l) (+ (if (load8 SIDE 0) COLD HOT) 1)) TEXT-SIZE)))
 ;; CC: the condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, as long as nothing stands in front of it.
 (def ALWAYS 16)
 (room JUMP-AT 8)
@@ -126,10 +93,6 @@
       (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) (if (= (load1 (here-at) 0) 0xeb) 2 5)))
       (load8 JUMP-TO 0)))
 
-;; THE MEMORY that the row at hand reads or writes: base + index << scale + disp, or with base NOWHERE the address disp, near the code.
-(room MEMORY 32)
-(def NOWHERE 255)
-(def (memory! base index scale disp) (do (store8 MEMORY 0 base) (store8 MEMORY 8 index) (store8 MEMORY 16 scale) (store8 MEMORY 24 disp)))
 (def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 0) NOWHERE) 0 (| (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (& (>> (load8 MEMORY 0) 3) 1)))))
 (def (memory-form r behind)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) disp (load8 MEMORY 24))
@@ -140,3 +103,153 @@
 ;; vmovsd: 0x10 from memory, 0x11 to it
 (def (vmem op r)
   (let (bits (memory-bits r)) (b 0xc4) (b (| (<< (^ bits 7) 5) 1)) (b 0x7b) (b op) (memory-form r 0) (put-text)))
+
+(def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
+(def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
+;; rax = number of the function; rdx is free
+(def (call-table ext) (do (b 0xff) (b (| 0x44 (<< ext 3))) (b 0x02) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 RAX 6)))
+
+(def (bytes3 x) (do (b x) (b (>> x 8)) (b (>> x 16)) (put-text)))
+(def (catch-call x)
+  (do
+    (bytes3 0x10428f)                                       ; pop [rdx+16]
+    (lea-far RDX TO-ADDRESS (table))
+    (b 0x41) (b 0x5f) (put-text)                            ; pop r15          <- a throw comes here
+    (ri 0 RSP 8)                                            ; add rsp, 8
+    (b 0xff) (b 0x54) (b 0x02) (b 24) (put-text)            ; call [rdx+rax+24]
+    (rm 1 0x89 RSP RDX 16)                                  ; mov [rdx+16], rsp
+    (b 0x51) (put-text)                                     ; push rcx
+    (b 0x48) (b 0x8d) (b 0x0d) (b4 13) (put-text)           ; lea rcx, [there]
+    (rec go (k 1) (if (< k 8) (do (if (!= k 2) (load-word (argument-place k) 0)) (go (+ k 1)))))
+    (b 0x41) (b 0x57) (put-text)                            ; push r15
+    (bytes3 0x1072ff)                                       ; push [rdx+16]
+    (lea-far RDX TO-ADDRESS (table))
+    (shift 4 RAX 6)))
+
+(def (print-throw r)
+  (do (all-die)
+      (b 0xc3) (put-text)
+      (rm 1 0x8b RSP RDX 16)
+      (lea-far RDX TO-ADDRESS (table))
+      (passed-over (row-a r) RAX 0)))
+
+;; CONDITIONS: number of the machine's condition, + 32: the two operands change places, + 64: also not when they can't be ordered.
+(def (condition op) (case op 36 4 37 12 38 2 46 39 47 35 45 68 -1))
+
+;; Compares a and b for test op; flags are set.
+(def (compare op a b)
+  (if (whole-test op)
+      (if (and (fixed b) (word-4 (constant-of b)))
+          (let (p (find-place a RAX -1 0 0)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
+        (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
+    (let (over (!= op 45) x (if over b a) y (if over a b) p (find-place x FLOATS -1 0 0) q (find-place y (+ FLOATS 1) -1 0 (bit-of x)))
+      (vrr 1 1 0 0x2e p 0 q) (ready x p FLOATS) (ready y q (+ FLOATS 1)))))
+;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
+;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
+(def (print-branch c when l i)
+  (let (at (made-row c) r (if (>= at 0) (its-row at) 0) op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (only-constants at i)) (row-op r) 0))
+    (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l at)
+      (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
+      (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r)))
+      (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
+      (do (jump (if when 5 4) l) (let (p (find-place c RAX -1 0 0)) (rr 0x85 p p) (ready c p RAX))))))
+
+;; OPERATIONS
+(def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
+(def (whole-code op) (case op 24 0x03 25 0x2b 26 0x1af 30 0x23 31 0x0b 32 0x33 0))
+(def (number-form op) (case op 24 0 25 5 30 4 31 1 32 6 0))
+(def (print-two op d a b)
+  (if (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a)
+    (or (whole-test op) (float-test op)) (print-test op d a b)
+    (u< (- op 40) 4) (print-floats op d a b)
+    (u< (- op 27) 3) (print-wide op d a b)
+    (u< (- op 33) 3) (print-shift op d a b)
+    (let (to (goal d RAX) k (if (fixed b) (constant-of b) LOWEST) p (find-place a RAX to 0 0))
+      (if (and (word-4 k) (< (row-op-size op k) 1))
+          (do
+            (if (and (= op 24) (!= to p)) (lea to p k)
+              (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
+              (= op 26) (do (rex 1 to p) (b 0x69) (pair to p) (b4 k) (put-text))
+              (do (ri (number-form op) to k) (copy-place to p)))
+            (ready a p RAX))
+        (let (q (find-place b RDX -1 (bit to) (bit-of a)))
+          (if (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0 0)
+            (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
+            (do (rr (whole-code op) to q) (copy-place to p)))
+          (ready b q RDX)
+          (ready a p RAX))))))
+(def (row-op-size op k) 0)
+(def (print-shift op d a b)
+  (let (to (goal d RAX) p (find-place a RAX to 0 0))
+    (if (fixed b) (do (shift (case op 33 4 34 5 7) to (& (constant-of b) 63)) (copy-place to p))
+      (let (q (find-place b RDX -1 (bit to) (bit-of a)))
+        (vrr 2 (case op 33 1 34 3 2) 1 0xf7 to q p)
+        (ready b q RDX)))
+    (ready a p RAX)))
+;; / % mulh: over rax and rdx
+(def (print-wide op d a b)
+  (let (to (goal d RAX) q (if (and (!= op 29) (fixed b)) (pick INT -1 0 0) (find-place b RDX -1 (bit to) 0)) p (find-place a RAX -1 0 (bit q)))
+    (copy-place to (if (= op 27) RAX RDX))
+    (rex 1 0 q) (b 0xf7) (pair (if (= op 29) 5 7) q) (put-text)
+    (if (!= op 29) (do (b 0x48) (b 0x99) (put-text)))
+    (if (and (!= op 29) (fixed b)) (load-word q (constant-of b)) (ready b q RDX))
+    (copy-place RAX p)
+    (ready a p RAX)))
+(def (print-test op d a b)
+  (let (to (goal d RAX))
+    (if (= op 45) (do (rr 0x23 to RDX) (rex 1 RDX RDX) (code 0x1b6) (pair RDX RDX) (put-text) (rex 0 0 RDX) (code 0x19b) (pair 0 RDX) (put-text)))
+    (rex 1 to RAX) (code 0x1b6) (pair to RAX) (put-text)
+    (rex 0 0 RAX) (code (+ 0x190 (& (condition op) 15))) (pair 0 RAX) (put-text)
+    (compare op a b)))
+(def (print-floats op d a b)
+  (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0) q (find-place b (+ FLOATS 1) -1 (bit to) (bit-of a)))
+    (vrr 1 3 0 (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p q)
+    (ready b q (+ FLOATS 1))
+    (ready a p FLOATS)))
+(def (print-one op d a)
+  (if (= op 49)
+      (let (to (goal d RAX) p (find-place a FLOATS -1 0 0)) (vrr 1 3 1 0x2c to 0 p) (ready a p FLOATS))
+    (= op 48)
+      (let (to (goal d FLOATS) p (find-place a RAX -1 0 0)) (vrr 1 3 1 0x2a to to p) (zero-place to) (ready a p RAX))
+    (let (to (goal d FLOATS) p (find-place a FLOATS -1 0 0))
+      (if (= op 44) (vrr 1 3 0 0x51 to p p) (do (vex 3 1 0 to p p) (b 0x0b) (pair to p) (b 9) (put-text)))
+      (ready a p FLOATS))))
+
+(def (print-load op d a n i)
+  (let (to (goal d (if (and (= (its-kind d) NUM) (= op 19)) FLOATS RAX)))
+    (choose-address a n i 0)
+    (if (>= to FLOATS) (vmem 0x10 to)
+      (do (case op 16 (mem 1 0x1b6 to 0) 17 (mem 1 0x1b7 to 0) 18 (mem 0 0x8b to 0) (mem 1 0x8b to 0)) (put-text)))
+    (address-ready)))
+(def (print-store op d a n i)
+  (if (and (fixed d) (word-4 (constant-of d)))
+      (let (v (constant-of d))
+        (choose-address a n i 0)
+        (if (= op 21) (b 0x66))
+        (mem (= op 23) (if (= op 20) 0xc6 0xc7) 0 (case op 20 1 21 2 4))
+        (case op 20 (b v) 21 (do (b v) (b (>> v 8))) (b4 v))
+        (put-text)
+        (address-ready))
+    (let (float (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) s (if float FLOATS RDX) q (find-place d s -1 0 0))
+      ;; The value may need rdx itself, so an index must have a register then: both are words, and only a constant has none.
+      (choose-address a n i (bit-of d))
+      (if float (vmem 0x11 q)
+        (do (if (= op 21) (b 0x66)) (mem (= op 23) (if (= op 20) 0x88 0x89) q 0) (put-text)))
+      (address-ready)
+      (ready d q s))))
+
+(def (reach from to) (store4 from 0 (- to (+ from 4))))
+
+(def (system-instruction i) (do (b 15) (b 5) (put-text)))
+
+(def (return-instruction) (do (b 0xc3) (put-text)))
+
+(def (restore-values) (rm 1 0x8b R15 RSP -8))
+
+(def (save-values) (rm 1 0x89 R15 RSP -8))
+
+(def (code-space n) (take n))
+(def (clear-frame)
+  (do
+      ;; rax goes from the old top to the new one:  l: cmp rax, r15; jae out; mov [rax], 0; add rax, 8; jmp l
+      (b 0xeb) (b -18) (put-text) (ri 0 RAX 8) (b 0x48) (b 0xc7) (b 0) (b4 0) (put-text) (b 0x73) (b 13) (put-text) (rr 0x3b RAX R15)))

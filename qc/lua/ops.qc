@@ -2,6 +2,7 @@
 (use "core/run.qc")
 (use "rt/table.qc")
 (use "lua/number.qc")
+(use "lua/heat.qc")
 
 ;; words the runtime needs, among the roots
 (def R-NOTHING 40)
@@ -51,11 +52,11 @@
 (def (lua-closure f ups) val
   (let (c (object (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)))) (do (store8 c 8 f) c)))
 (def (lua-cell (v val)) val (let (c (vals-block 1)) (do (store8 c 8 v) c)))
-;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
-(def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val) (h val)) val
-  (let (r (fn (number-of f)) n (fn-registers r) at (frame (if (< n 8) 8 n)))
-    (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
-      (interpret r at))))
+(def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (n (number-of f))
+    (if (and (load8 JIT 0) (hot n f a b c d e g))
+      (val (call (alias-of n) f a b c d e g))
+      (execute (fn n) f a b c d e g))))
 
 (def (list-args (f val) (l val)) val
   (case (kind-of f)

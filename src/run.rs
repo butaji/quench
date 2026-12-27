@@ -182,7 +182,8 @@ fn store(op: Op, at: u64, v: u64) -> u64 {
     v
 }
 
-/// A Linux system call: its number and up to 6 arguments.
+/// The system calls used by the QC runtime, with Linux syscall numbers.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn sys(a: &[u64]) -> u64 {
     let at = |i: usize| a.get(i).copied().unwrap_or(0);
     let said: u64;
@@ -191,4 +192,55 @@ fn sys(a: &[u64]) -> u64 {
             lateout("rcx") _, lateout("r11") _, options(nostack))
     }
     said
+}
+
+#[cfg(target_os = "macos")]
+fn sys(a: &[u64]) -> u64 {
+    use std::{ffi::c_void, process};
+    unsafe extern "C" {
+        fn read(fd: i32, buf: *mut c_void, n: usize) -> isize;
+        fn write(fd: i32, buf: *const c_void, n: usize) -> isize;
+        fn open(path: *const i8, flags: i32, ...) -> i32;
+        fn close(fd: i32) -> i32;
+        fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
+        fn mmap(addr: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> *mut c_void;
+        fn munmap(addr: *mut c_void, len: usize) -> i32;
+        fn clock_gettime(clock: i32, time: *mut Timespec) -> i32;
+    }
+    #[repr(C)] struct Timespec { sec: i64, nsec: i64 }
+    let at = |i: usize| a.get(i).copied().unwrap_or(0);
+    let failed = u64::MAX;
+    unsafe {
+        match at(0) {
+            0 => read(at(1) as i32, at(2) as *mut c_void, at(3) as usize) as u64,
+            1 => write(at(1) as i32, at(2) as *const c_void, at(3) as usize) as u64,
+            2 => {
+                // QC passes Linux O_* bits. Translate the subset the image
+                // writer uses to their Darwin values.
+                let linux = at(2) as i32;
+                let flags = (linux & 3)
+                    | (if linux & 64 != 0 { 0x200 } else { 0 })
+                    | (if linux & 512 != 0 { 0x400 } else { 0 });
+                open(at(1) as *const i8, flags, at(3) as i32) as i64 as u64
+            }
+            3 => close(at(1) as i32) as i64 as u64,
+            8 => lseek(at(1) as i32, at(2) as i64, at(3) as i32) as u64,
+            9 => {
+                let (addr, len, prot, flags, fd, offset) = (at(1), at(2), at(3) as i32, at(4), at(5) as i32, at(6) as i64);
+                // program() checks where the non-destructive hint landed.
+                let df = if flags & 0x20 != 0 { 0x1002 } else { 2 };
+                mmap(addr as *mut c_void, len as usize, prot, df, fd, offset) as u64
+            }
+            11 => munmap(at(1) as *mut c_void, at(2) as usize) as i64 as u64,
+            228 => {
+                let mut ts = Timespec { sec: 0, nsec: 0 };
+                // Linux clock id 2 is CLOCK_PROCESS_CPUTIME_ID, used by Lua's os.clock.
+                // Darwin assigns that clock id 12.
+                let id = match at(1) { 2 => 12, n => n as i32 };
+                if clock_gettime(id, &mut ts) != 0 { failed } else { *(at(2) as *mut u64) = ts.sec as u64; *((at(2) + 8) as *mut u64) = ts.nsec as u64; 0 }
+            }
+            231 => process::exit(at(1) as i32),
+            _ => failed,
+        }
+    }
 }
