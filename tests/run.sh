@@ -58,23 +58,20 @@ check_output() {
     result=$("$@") || { echo "$label: failed" >&2; return 1; }
     [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
 }
-# The programs don't depend on each other, so they run side by side.
-program() {
-    p=$1 f=$1.lua
+# The programs and the ways to run them don't depend on each other, so they run side by side.
+jobs=
+check() { check_output "$@" & jobs="$jobs $!"; }
+while read -r p title count modules; do
+    f=$p.lua
     case $p in cd) inner=10 ;; *) inner=1 ;; esac
     ../jones "$f"
     expected=$(cat "$p.expected")
-    check_output "$p (--no-jit)" "$expected" ../quench --no-jit "$f" 1 "$inner" 1
-    check_output "$p (default)" "$expected" ../quench "$f" 1 "$inner" 1
-    check_output "$p (--mix)" "$expected" ../quench --mix "$f" 1 "$inner" 1
     rm -f "../aot/$p"
     ../quench aot "$f" "../aot/$p"
-    check_output "$p (aot)" "$expected" sh -c 'cd ../aot && "./$1" 1 "$2" 1' sh "$p" "$inner"
-}
-jobs=
-while read -r p title count modules; do
-    program "$p" &
-    jobs="$jobs $!"
+    check "$p (--no-jit)" "$expected" ../quench --no-jit "$f" 1 "$inner" 1
+    check "$p (default)" "$expected" ../quench "$f" 1 "$inner" 1
+    check "$p (--mix)" "$expected" ../quench --mix "$f" 1 "$inner" 1
+    check "$p (aot)" "$expected" "../aot/$p" 1 "$inner" 1
 done < ../../bench/awfy/programs.txt
 for job in $jobs; do wait "$job"; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes and --mix"
