@@ -282,6 +282,8 @@
   (if (a64-pc-fits? bits far)
     (put-word! blob site (%or (%and insn keep) (%shl (%and (%shr far 2) (%sub (%shl 1 bits) 1)) shift)) 4)
     (fail (list (quote out-of-range) name))))
+(define (a64-address op delta) (-> (int int) int)
+  (%or op (%or (%shl (%and delta 3) 29) (%shl (%and (%shr delta 2) 524287) 5))))
 (define (a64-patch-adrp! blob site insn pc to name) (-> (sym int int int int sym) int)
   (let* ((page (%shr (%sub (%and to -4096) (%and pc -4096)) 12))
          (insn2 (a64-get32 blob (%add site 4)))
@@ -291,8 +293,7 @@
       ((if (%lt scale 0) #t (not (%eq (%and to (%sub (%shl 1 scale) 1)) 0))) (fail (list (quote bad-reloc) name)))
       (else
         (begin
-          (put-word! blob site
-            (%or (%and insn 2415919135) (%or (%shl (%and page 3) 29) (%shl (%and (%shr page 2) 524287) 5))) 4)
+          (put-word! blob site (a64-address (%and insn 2415919135) page) 4)
           (put-word! blob (%add site 4) (%or (%and insn2 4290774015) (%shl (%shr (%and to 4095) scale) 10)) 4))))))
 (define (a64-patch-reloc! blob site pc to far name) (-> (sym int int int int sym) int)
   (let ((insn (a64-get32 blob site)))

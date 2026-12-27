@@ -202,6 +202,10 @@
   (if (and (op-is? b (quote band)) (konst? (i-b b)))
     (case (i-imm (i-b b)) ((255) 0) ((65535) 1) ((4294967295) 2) (else -1))
     -1))
+;; Equal shifts retain the low bits and extend their sign. Arm64 can name any width in SBFM.
+(define (sign-cut? a b k) (-> (Ins Ins int) truth)
+  (and (near? a k) (op-is? a (quote ishl)) (konst? b) (konst-is? (i-b a) (i-imm b))
+    (if (arm64?) (within? (i-imm b) 1 63) (konst-is? b 32))))
 (define (fold-into! g v k) (-> (Gx Ins int) int)
   (changes v)
   (let ((a (i-a v)) (b (i-b v)))
@@ -227,10 +231,10 @@
          (fold-math! v a b k)))
       ((iadd isub addv bor bxor imul) (fold-math! v a b k))
       ((sshr)
-       (if (if (konst-is? b 32) (if (near? a k) (if (op-is? a (quote ishl)) (konst-is? (i-b a) 32) #f) #f) #f)
+       (if (sign-cut? a b k)
          (let ((x (i-a a)))
            (begin
-             (if (if (near? x k) (if (op-is? x (quote load)) (if (%eq (%load x I-SIZE) 4) (unmoved? v x) #f) #f) #f)
+             (if (and (konst-is? b 32) (near? x k) (op-is? x (quote load)) (%eq (%load x I-SIZE) 4) (unmoved? v x))
                (fold-in! v x)
                0)
              (fold-in! v a)))

@@ -390,7 +390,6 @@
     ((%null? rs) (fail (quote no-place)))
     ((%eq (%load (%car rs) 0) at) (%load (%car rs) 2))
     (else (called-near (%cdr rs) at))))
-(define (stack-reloc? r) (-> (Reloc) truth) (if (%eq? (%load r 2) "") (if (%load r 1) #f (%lt (%load r 3) 0)) #f))
 (define (stack-target g r) (-> (Gx Reloc) int) (%add (g-num g GN-MAP-END) (%load r 3)))
 (define (a64-map-address g rs at) (-> (Gx (seq Reloc) int) int)
   (cond
