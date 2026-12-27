@@ -341,9 +341,12 @@
       (put-arguments (+ n 1))
       (put 8 0 d 0))
     (finish f)))
-;; Rooms lie behind the program: 2 GB from its start on.
-(room ROOMS 8)
-(def (roomed n) (let (r (load8 ROOMS 0)) (store8 ROOMS 0 (+ r (& (+ n 15) -16))) (+ (load8 PROGRAM 0) (<< 1 31) r)))
+;; Rooms start 2 GB into the program. Fill the first 16 KiB with small globals.
+(room ROOMS 16)
+(def (roomed n)
+  (let (size (& (+ n 15) -16) cursor (if (<= (+ (load8 ROOMS 8) size) 16384) 8 0) at (load8 ROOMS cursor))
+    (store8 ROOMS cursor (+ at size))
+    (+ (load8 PROGRAM 0) (<< 1 31) at)))
 
 (def (own-text) (let (here (load8 (fn 0) 8)) (store8 (fn 0) 8 (own 512)) (let (t (read-text)) (store8 (fn 0) 8 here) t)))
 ;; "a.qc" is read from qc/a.qc, once.
@@ -382,6 +385,7 @@
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (def (read name)
   (program (<< 1 40))
+  (store8 ROOMS 0 16384)
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))
   (load name)
