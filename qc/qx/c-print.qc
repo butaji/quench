@@ -123,10 +123,8 @@
 (define (text-quote? t) (-> (Term) bool)
   (if (head-in? t "text-lit") #t (if (head-in? t (quote quote)) (if (%eq? (%kind (kid t 1)) (quote sym)) #t #f) #f)))
 (define (bytes-lit? t) (-> (Term) bool)
-  (if (head-in? t (quote %symbytes))
-    (if (head-in? (kid t 1) (quote quote)) (all? (fn (x) (%eq? (%kind x) (quote int))) (bare (kid t 1))) #f)
-    #f))
-(define (bytes-lit-c t) (-> (Term) sym) (cat (list "\"" (printed-text (%symbytes (bare (kid t 1)))) "\"")))
+  (if (head-in? t (quote %symbytes)) (if (head-in? (kid t 1) (quote quote)) #t #f) #f))
+(define (bytes-lit-c t) (-> (Term) sym) (cat (list "\"" (printed-text (%symbytes (int-list (bare (kid t 1))))) "\"")))
 (define (text-lit-in t) (-> (Term) Term)
   (cond
     ((head-in? t "text-lit") t)
