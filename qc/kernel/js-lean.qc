@@ -1,6 +1,6 @@
 (define UNLIKE-UTF8
   (quote ("ascii" "base64" "base64url" "binary" "buffer" "hex" "latin1" "ucs-2" "ucs2" "utf-16le" "utf16le")))
-(define LEAN-EVENTS (quote ("request" "listening" "error" "close" "data" "end" "finish" "drain" "line")))
+(define (lean-event? w) (case w ((request listening error close data end finish drain line) #t) (else #f)))
 (define SERVED "%served")
 (define (spelt t) (-> (Tree) sym)
   (let ((w (if (%eq? (node-tag t) (quote Str)) (word-said (kid t 1)) (word-said t)))) (if (%eq? w (quote none)) "" w)))
@@ -111,7 +111,7 @@
       ((server-maker? all makers f key)
        (if (one? args) (if (head-is? (%car args) (quote Object)) #t (in (%car args))) #t))
       ((case key ((on once off addListener removeListener) #t) (else #f))
-       (if (if (pair? args) (mem? (spelt (%car args)) LEAN-EVENTS) #f) (all-in) #t))
+       (if (if (pair? args) (lean-event? (spelt (%car args))) #f) (all-in) #t))
       ((case key ((toString) (pair? args)) (else #f)) (if (plain-text-args? args) (all-in) #t))
       ((%eq? key "listen") (if (if (pair? args) (lean-place? (%car args)) #f) (all-in) #t))
       (else (all-in)))))
