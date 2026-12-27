@@ -238,7 +238,7 @@
   (match e
     ((Let bs b)
      (let ((xs (bind-names bs)))
-       (let ((nxs (map (fn (x) (top-name cx x)) xs)))
+       (let ((nxs (map (fn (x) (if (%eq? x UNSAID) UNSAID (top-name cx x))) xs)))
          (begin
            (rn-pushes! cx xs nxs)
            (let ((res (Let (binds-zip nxs (map (fn (c) (gsub cx (bind-value c) 1)) bs)) (gsub cx b 1))))

@@ -143,11 +143,21 @@ def capture_image(dest):
         raise ValueError("Unknown executable format")
     start, size = next((int(i), int(j)) for key, i, j in
                        (r.split() for r in app[-16-n:-16].splitlines()) if key == b"*")
+    packed = app[start:start + size]
+    page = os.sysconf("SC_PAGE_SIZE")
+    offset = start % page
+    if offset:
+        # The header can share the page before code. Restore the original
+        # image layout for byte-for-byte comparison and stage replay.
+        header = struct.calcsize("<11Q")
+        if offset + header != page or len(packed) < header:
+            raise ValueError("Misaligned native image")
+        packed = packed[:header] + bytes(offset) + packed[header:]
     image = dest / "whole.img"
-    if image.exists() and image.read_bytes() != app[start:start + size]:
+    if image.exists() and image.read_bytes() != packed:
         raise RuntimeError("Prepared image changed during executable assembly")
     if not image.exists():
-        image.write_bytes(app[start:start + size])
+        image.write_bytes(packed)
 
 
 def main():

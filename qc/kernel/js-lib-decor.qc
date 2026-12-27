@@ -73,7 +73,7 @@
          (add
            (native-in r "addInitializer" 1
              (fn (this args nt)
-               (if (%eq? (%load open 0) #t)
+               (if (%load open 0)
                  (if (callable? (first args)) (begin (put (first args)) (quote ())) (throw-type E-NOT-CALLABLE))
                  (throw-type E-UNSUPPORTED))))))
     (begin (def-data c "addInitializer" add 7) (let ((got (go))) (begin (ag-cell-set! open #f) got)))))

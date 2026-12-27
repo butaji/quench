@@ -130,7 +130,7 @@
      (let* ((k (fn-key r v)) (n (len (%load l 0))) (fs (passed-to r k n)))
        (cond
          ((if (%null? env) (held-fn? r (%load l 4)) #f) (%load l 4))
-         ((if (%lt 0 n) (%null? fs) (%eq? (passed-none? r k) #f)) (idle-fn n))
+         ((if (%lt 0 n) (%null? fs) (not (passed-none? r k))) (idle-fn n))
          (else
            (match (spec-of! r cx v (hole-args r cx fs 0) (quote ()) #f #f)
              ((Spec x key _ _ _ _ _ _ _ _)
@@ -149,7 +149,7 @@
      (let* ((k (fn-key r v)) (n (len (%load l 0))) (fs (passed-to r k n)) (x (%load own 0)))
        (cond
          ((if (sym? x) (scope-open? r cx x) #f) x)
-         ((if (%lt 0 n) (%null? fs) (%eq? (passed-none? r k) #f)) (idle-fn n))
+         ((if (%lt 0 n) (%null? fs) (not (passed-none? r k))) (idle-fn n))
          (else
            (let* ((_ (all-shown! r cx)) (c (cx-new r #f cx #t)))
              (begin

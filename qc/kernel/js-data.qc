@@ -22,7 +22,7 @@
 (define (text? v) (-> (JSValue) Truth) (if (%ptr? v) (%eq? (%kind v) (quote sym)) #f))
 (define (str? v)
   (if (%eq? (%kind v) (quote sym))
-    (if (%eq? v #t) #f (not (%eq? v #f)))
+    (if (dyn-true? v) #f (not (dyn-false? v)))
     (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f)))
 (class object nil)
 (class array Dense)

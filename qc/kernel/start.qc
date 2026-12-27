@@ -153,7 +153,7 @@
                   (pcodes (paged codes))
                   (pst (paged st))
                   (pheap (paged heap))
-                  (f1 (%add at PAGES))
+                  (f1 (paged (%add at (%shl HEAD-WORDS 3))))
                   (f2 (%add f1 pcodes))
                   (f3 (%add f2 pst))
                   (f4 (%add f3 pheap))

@@ -251,7 +251,7 @@
 (define (pat-names p)
   (cond
     ((%null? p) (quote ()))
-    ((%eq? p #f) (quote ()))
+    ((not p) (quote ()))
     ((str-node? p) (list1 (name-of p)))
     (else
       (let ((t (tag p)))

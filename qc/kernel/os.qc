@@ -1578,17 +1578,24 @@
           (f (os-entry fd 0 size name))
           (g (if (%null? f) (os-own-in fd size (quote "data") name) f))
           (h (if (%null? g) (os-own-in fd size (quote "lib") name) g))
-          (t (if (%null? h) h (os-part-of fd (%car h) (%cdr h))))
+          (t (if (%null? h) h (if (%null? f) (os-part-of fd (%car h) (%cdr h)) (os-packed-part fd (%car f) (%cdr f)))))
           (c (os-close fd)))
       t)))
 (os-count-in
   (fn (t i n) (if (os-digit? (%symbyte t i)) (os-count-in t (%add i 1) (%add (%mul n 10) (%sub (%symbyte t i) 48))) n)))
 (os-own-in
   (fn (fd size part name) (let ((e (os-entry fd 0 size part))) (if (%null? e) e (os-entry fd (%car e) (%cdr e) name)))))
-(os-part-of
+(os-packed-part
   (fn (fd at n)
-    (let ((t (os.bytes-new n)))
-      (if (%eq (%syscall SYS-PREAD fd (os-text t) n at 0) n) t (os-die (quote "a file ends too early"))))))
+    (let ((head (%shl HEAD-WORDS 3)))
+      (if (if (%lt n head) 0 (%eq (%add at head) (os-paged at)))
+        (let ((t (os.bytes-new (%add n (%sub OS-PAGE head)))) (a (os-part-into fd at head t 0)))
+          (os-part-into fd (%add at head) (%sub n head) t OS-PAGE))
+        (os-part-of fd at n)))))
+(os-part-of (fn (fd at n) (os-part-into fd at n (os.bytes-new n) 0)))
+(os-part-into
+  (fn (fd at n t off)
+    (if (%eq (%syscall SYS-PREAD fd (%add (os-text t) off) n at 0) n) t (os-die (quote "a file ends too early")))))
 (os-entry
   (fn (fd at n name)
     (if (%lt n 16)

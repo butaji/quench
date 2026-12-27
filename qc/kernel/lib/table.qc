@@ -78,6 +78,5 @@
         (if (%eq? (%kind b) (quote list)) (if (tbl-equal? (%car a) (%car b)) (tbl-equal? (%cdr a) (%cdr b)) #f) #f))
       (if (%eq? a b) #t #f))))
 (define (tbl-kept! t k v) (fills t) (begin (tbl-put! t k v) v))
-(define (remember f)
-  (let ((t (tbl-new 8))) (fn (k) (let ((v (tbl-get t k #f))) (if (%eq? v #f) (tbl-kept! t k (f k)) v)))))
+(define (remember f) (let ((t (tbl-new 8))) (fn (k) (let ((v (tbl-get t k #f))) (if (not v) (tbl-kept! t k (f k)) v)))))
 (define (lazy make) (let ((m (remember (fn (k) (make))))) (fn () (m 0))))

@@ -154,7 +154,7 @@
   (begin
     (global-slot! cx (quote ()))
     (global-slot! cx (quote ()))
-    (each (fn (x) (count! cx PRINT-TOPS x 1)) (quote (main kq.apply1 kq.main)))
+    (each (fn (x) (count! cx PRINT-TOPS x 1)) (quote (_ main kq.apply1 kq.main)))
     (group-open! cx (name-at cx INIT-NAME))
     (each (fn (i) (begin (import! cx i) 0)) imports)
     (num! cx KINDED (if (%eq (num-at cx PRINT-TYPED) 2) 1 0))

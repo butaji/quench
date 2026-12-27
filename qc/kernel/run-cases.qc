@@ -85,7 +85,7 @@
     v))
 (define (case-args as) (-> ((seq (or nil RVal))) (seq RVal))
   (if (pair? as) (let ((a (%car as))) (if (block? a) (%cons a (case-args (%cdr as))) (quote ()))) (quote ())))
-(define (case-true? v) (-> (RVal) truth) (match v ((Atom d) (if (%eq? d #f) #f (not (%eq? d 0)))) (else #t)))
+(define (case-true? v) (-> (RVal) truth) (match v ((Atom d) (if (dyn-false? d) #f (not (%eq? d 0)))) (else #t)))
 (define (case-told r cx v) (-> (Run Cx RVal) RVal)
   (changes r)
   (match v

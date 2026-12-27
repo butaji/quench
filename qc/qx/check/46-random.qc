@@ -217,11 +217,27 @@
 (define (text-or s0 d) (let ((s (text-or-empty s0))) (if (%eq? s "") d s)))
 (define (number-or s0 d) (let ((s (text-or-empty s0))) (if (%eq? s "") d (int-in (one-in s)))))
 (define (MACHINE-PROGRAMS) 96)
+(define (packed-pages? page) (-> (int) bool)
+  (let* ((head (%symbytes (list (pack-u64 IMAGE-MAGIC) (%bytes-new (- START-HEAD 8)))))
+         (gap (- page START-HEAD))
+         (code (%symbytes (list "code" (%bytes-new (- page 4)))))
+         (image (%symbytes (list head (%bytes-new gap) code)))
+         (rows (list (list "a" image code) (list "b" image code)))
+         (out (%symbytes (pack-entries gap page rows "" (quote ()))))
+         (second (+ START-HEAD page))
+         (ref (+ second (* 3 page))))
+    (if
+      (and (= (pack-head image (- START-HEAD 1) page) 0) (= (pack-head (%symcat head code) START-HEAD page) 0)
+        (%eq? (%slice out 0 START-HEAD) head) (%eq? (%slice out START-HEAD second) code)
+        (%eq? (%slice out second (+ second page)) code)
+        (%eq? (%slice out ref (+ ref page)) (pack-refer (* 2 page) page)))
+      #t
+      #f)))
 (define (machine-laws) (-> () (seq Law))
   (let* ((g (grammar-of (quote qc)))
          (_ (warmed (quote qc)))
          (hits (hunted g 1 (MACHINE-PROGRAMS) (+ (%sys-clock) (BUILD)))))
-    (list
+    (list (Law (quote packed-image-pages) (all? packed-pages? (quote (4096 16384 65536))))
       (Law (quote machine-code-says-what-the-seed-says)
         (if (%null? hits)
           #t
