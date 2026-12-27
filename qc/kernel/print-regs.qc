@@ -1,7 +1,7 @@
 (cells G-F G-VAL G-NUMS G-BYTES G-RELOCS G-RUNS G-SHIFTED G-SPARE G-BLOCK G-HEARD G-BY G-POOL G-HELD G-MAPS G-CALM
   G-HOMES G-STACK-MAPS)
-(cells GN-BUSY GN-CLOB GN-POS GN-FLAGS GN-SLOTS GN-AT GN-SHIFT GN-STATE GN-LABEL GN-SIZE GN-HEARD GN-CALL GN-PUT-AT
-  GN-PUT-LOC GN-PUT-REG GN-HOMES GN-MAP-END GN-COUNT)
+(cells GN-FULL GN-BUSY GN-CLOB GN-POS GN-FLAGS GN-SLOTS GN-AT GN-SHIFT GN-STATE GN-LABEL GN-SIZE GN-HEARD GN-CALL
+  GN-PUT-AT GN-PUT-LOC GN-PUT-REG GN-HOMES GN-MAP-END GN-COUNT)
 (cells H-OF H-AT H-LIVE H-WIDE)
 (data (Regs bare) (InRegs (words (block (rest Ins)))))
 (data Reloc (Reloc (at int) (whole bool) (name sym) (more int) (behind int)))
@@ -430,11 +430,12 @@
   (begin
     (if (if (homed? v) (if (has-reg? v) (%eq? (value-at g (i-reg v)) v) #f) #f) (drop-reg! g (i-reg v)) 0)
     (%store v I-REG r)
+    (g-num! g GN-FULL (%or (g-num g GN-FULL) (%shl 1 r)))
     (%store (%load g G-VAL) r v)
     (g-or! g GN-CLOB (%shl 1 r))))
 (define (drop-reg! g r) (-> (Gx int) int)
   (changes g)
-  (let ((v (value-at g r))) (if (none? v) 0 (begin (%store v I-REG NO-REG) (%store (%load g G-VAL) r (no-in-g g)) 0))))
+  (let ((v (value-at g r))) (if (none? v) 0 (begin (%store v I-REG NO-REG) (emptied! g r)))))
 (define (slot-of! g v) (-> (Gx Ins) int)
   (changes g v)
   (if (if (%lt (%load v I-SLOT) 0) (homed? v) #f)
@@ -550,10 +551,18 @@
              a
              (grab! g float (%load v I-HINT)))))
     (begin (g-or! g GN-BUSY (%shl 1 r)) (put-reg! g v r) (%store v I-SAVED #f) r)))
-(define (holds-in g r held) (-> (Gx int (seq InReg)) (seq InReg))
-  (if (%lt r 0)
-    held
-    (let ((v (value-at g r))) (holds-in g (%sub r 1) (if (none? v) held (%cons (InReg v r (%load v I-SAVED)) held))))))
+(define (holds-in g) (-> (Gx) (seq InReg)) (holds-from g (g-num g GN-FULL) 0))
+(define (holds-from g full r) (-> (Gx int int) (seq InReg))
+  (cond
+    ((%eq full 0) (quote ()))
+    ((%eq (%and full 1) 0) (holds-from g (%shr full 1) (%add r 1)))
+    (else (let ((v (value-at g r))) (%cons (InReg v r (%load v I-SAVED)) (holds-from g (%shr full 1) (%add r 1)))))))
+(define (emptied! g r) (-> (Gx int) int)
+  (changes g)
+  (begin (%store (%load g G-VAL) r (no-in-g g)) (g-num! g GN-FULL (%and (g-num g GN-FULL) (%xor (%shl 1 r) -1))) 0))
+(define (all-emptied! g full r) (-> (Gx int int) int)
+  (changes g)
+  (if (%eq full 0) 0 (begin (if (%eq (%and full 1) 0) 0 (emptied! g r)) (all-emptied! g (%shr full 1) (%add r 1)))))
 (define (held-as hs v) (-> ((seq InReg) Ins) (seq InReg))
   (if (pair? hs) (if (%eq? (%load (%car hs) 0) v) hs (held-as (%cdr hs) v)) (quote ())))
 (define (kept-by w v) (-> ((pair Blk PrintEdge) Ins) truth) (pair? (held-as (%load (%car w) B-EXIT) v)))
@@ -565,7 +574,7 @@
 (define (enter! g b k) (-> (Gx Blk int) int)
   (changes g b)
   (begin
-    (each-int (fn (r) (begin (%store (%load g G-VAL) r (no-in-g g)) 0)) 0 REG-CAP)
+    (all-emptied! g (g-num g GN-FULL) 0)
     (if (%eq k 0)
       (begin
         (enter-args! g (%load b B-PARAMS) (arg-regs (%load b B-PARAMS)))
@@ -595,7 +604,7 @@
           (each-live (fn (v far) (begin (%store v I-FAR PRINT-NEVER) (needs-slot! g b v))) g b)
           (each (fn (p) (needs-slot! g b p)) (%load b B-PARAMS))
           (if (if (%eq loop 0) (not (%load b B-COLD)) #f) (homes-stay! g b k warm exit) 0)
-          (%store b B-ENTRY (holds-in g (%sub REG-CAP 1) (quote ())))
+          (%store b B-ENTRY (holds-in g))
           (each (fn (p) (home! g p)) (%load b B-PARAMS)))))))
 ;; A home that is still to be read stays in its register when all warm ways bring it in that one; a cold way loads it.
 (define (homes-stay! g b k warm exit) (-> (Gx Blk int (seq (pair Blk PrintEdge)) (seq InReg)) int)

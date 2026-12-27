@@ -16,7 +16,12 @@
 (define (bytes! g n k) (-> (Gx int int) int)
   (changes g)
   (if (%lt 0 k) (begin (byte! g n) (bytes! g (%shr n 8) (%sub k 1))) 0))
-(define (four! g n) (-> (Gx int) int) (changes g) (bytes! g n 4))
+(define (four! g n) (-> (Gx int) int)
+  (changes g)
+  (let ((at (g-num g GN-AT)))
+    (if (%le (%add at 4) (g-num g GN-SIZE))
+      (begin (%put32 (%load g G-BYTES) at n) (g-num! g GN-AT (%add at 4)))
+      (bytes! g n 4))))
 (define (op! g n) (-> (Gx int) int)
   (changes g)
   (cond
