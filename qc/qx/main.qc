@@ -641,10 +641,11 @@
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
 (define (names-open file) (-> (str) str)
   (let* ((s (read-text file)) (from (+ (%find s "(" 0) 1))) (%slice s from (%find s " " from))))
-(define (compiler-open lang) (-> (sym) int)
+(define (compiler-types lang) (-> (sym) (seq Term))
   (match (read-mix-output (cat (list "(quote " (read-text (made-compiler lang)) ")")))
-    ((FromMix r) (len (keep (fn (row) (%eq? (kid row 1) (quote open))) (all-kids (residual-kinds r)))))
+    ((FromMix r) (map (fn (row) (kid row 1)) (all-kids (residual-kinds r))))
     ((RejectedMix why) (fail why))))
+(define (bare-kind? type) (-> (Term) truth) (case type ((list ptr fn met) #t) (else #f)))
 (define (runtime-mixed lang) (-> (sym) str)
   (mixed-file (cat (list (%sys-text lang) "-raw")) (later-recipe (main-recipe lang)) (called-names lang) lang))
 (define (lower-ahead lang) (raw-ahead "lowered" lang))
@@ -1196,9 +1197,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|made-compiler|compiler-open|open-names|compiler-image|asked-compiler|p1-image|p1-value|jones|jones-places\
-         |jones-checked|jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|v\
-         alue|image|native|roots|kinds FILE [ARGS...]"))))
+         iler|made-compiler|compiler-open|compiler-kinds|open-names|compiler-image|asked-compiler|p1-image|p1-value|jon\
+         es|jones-places|jones-checked|jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|type\
+         d-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1302,7 +1303,9 @@
       ((begun-compiler) (say (list (begun-compiler lang))))
       ((runtime-mixed) (begin (runtime-inputs! lang) (say (list (runtime-mixed lang)))))
       ((made-compiler) (say (list (made-compiler lang))))
-      ((compiler-open) (say (list "open names: " (itos (compiler-open lang)))))
+      ((compiler-open)
+       (say (list "open names: " (itos (len (keep (fn (type) (%eq? type (quote open))) (compiler-types lang)))))))
+      ((compiler-kinds) (say (list "open names: " (itos (len (keep bare-kind? (compiler-types lang)))))))
       ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((asked-compiler) (say (list (asked-compiler-image file))))
