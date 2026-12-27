@@ -246,7 +246,6 @@
           (cadddr b))
         whole)
       whole)))
-(define (no-const? e) (if (pair? e) (if (%eq? (%car e) (quote quote)) (%eq? (cadr e) (quote #false)) #f) (%eq? e 0)))
 (define (same-ask? a b) (if (pair? a) (if (asks-only? a) (same-parts? a b 3) #f) #f))
 (define (simp-call st t)
   (cond
