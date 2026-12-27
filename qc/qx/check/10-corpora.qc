@@ -8,7 +8,8 @@
 (define (LIB)
   (app
     (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc))))
-      (quote (big bits f64 list math num-text re-vset re-item re rx-tree sort table text u16)))
+      (quote (big bits calendar dec-text f64 hex-real list lz math num-text re-vset re-item re rx-tree sort table
+               text-move text tz ucd ucd-pack uni-index utf u16)))
     (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
   (list
@@ -37,7 +38,8 @@
           (%cons (quote 48-wide-masks.qc)
             "((1023 4503599627370496 4503599627370496 140737488355328 -1) (1024 6755399441055744 6755399441055744 \
              140737488355328 -1))")
-          (%cons (quote 49-extended-comparisons.qc) "((1 1 0) (0 1 0) (0 1 0) (0 0 1) (0 0 0))")))
+          (%cons (quote 49-extended-comparisons.qc) "((1 1 0) (0 1 0) (0 1 0) (0 0 1) (0 0 0))")
+          (%cons (quote 50-native-arguments.qc) "(5 0 3)")))
       (quote (run)) (quote ()) (quote ()) (quote ()))
     (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc)
       (WantTable

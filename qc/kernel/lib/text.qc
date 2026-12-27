@@ -121,12 +121,8 @@
     (let ((codes (tint-digits (if (< 0 n) (%sub 0 n) n) radix '())))
       (tfrom (cond ((%null? codes) '(48)) ((< n 0) (%cons 45 codes)) (else codes))))))
 (define (tdigit-val c)
-  (cond
-    ((if (<= 48 c) (<= c 57) 0) (- c 48))
-    ((if (<= 97 c) (<= c 122) 0) (- c 87))
-    ((if (<= 65 c) (<= c 90) 0) (- c 55))
-    (else -1)))
-(define (tdigit c radix) (let ((v (tdigit-val c))) (if (if (<= 0 v) (< v radix) 0) v -1)))
+  (if (digit? c) (- c 48) (let ((letter (%or c 32))) (if (within? letter 97 122) (- letter 87) -1))))
+(define (tdigit c radix) (let ((v (tdigit-val c))) (if (< v radix) v -1)))
 (define (tdigits-go s k b radix v)
   (if (<= b k)
     v

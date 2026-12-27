@@ -31,3 +31,8 @@ both("0x1p99999999999", math.huge)
 both("0x0p99999999999", 0.0)
 both("0x100000000000000000000000000000000000000p-152", 1.0)
 assert(tonumber("0x.") == nil and tonumber("0x.p1") == nil and tonumber("0x1p") == nil and tonumber("0x1p+") == nil and tonumber("0xg.1") == nil)
+both("0X.8P+2", 2.0)
+assert(math.type(tonumber("  -0Xff  ")) == "integer" and tonumber("0xffffffffffffffff") == -1)
+for _, text in ipairs({"0x", "0x+1", "0x-1", "0x1p-", "0x1P+1x", "0x1p99999999999z"}) do
+  assert(tonumber(text) == nil, text)
+end

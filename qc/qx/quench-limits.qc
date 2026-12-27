@@ -27,7 +27,7 @@
  (jones-lua-tests 0)
  (written-twice 0)
  (programs-past-mix 26)
- (open-names-lua 3465)
+ (open-names-lua 3457)
  (open-names-js 11023)
  (compiler-open-lua 145)
  (compiler-open-js 158)

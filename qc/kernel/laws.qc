@@ -97,7 +97,8 @@
     (list
       (law (quote parse-rejects)
         (for-all
-          (list "" "." "e5" "1e" "1e+" "+" "-" "1.2.3" "0q10" "inf" "nan" "1_0" " 1" "1 " "--1" "1e1.5" ".e5" "+.")
+          (list "" "." "e5" "1e" "1e+" "+" "-" "1.2.3" "0q10" "inf" "nan" "1_0" " 1" "1 " "--1" "1e1.5" "1p2"
+            "1E99999999999x" ".e5" "+.")
           (fn (s) (%null? (text->float s 0 (tlen s))))))
       (law (quote parse-edges)
         (let ((p float-in))

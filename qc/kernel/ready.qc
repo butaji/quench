@@ -33,7 +33,7 @@
     (state-set! base S-ARGV (quote ()))
     (state-set! base S-REST (quote ()))
     (state-set! base S-HEADER (quote ()))
-    (state-set! base S-C 0)
+    (state-set! base S-C (%block-at 0 0))
     (state-set! base S-START
       (%and (%add (place-of base S-CURSOR) (%sub (%shl 1 LINE-SHIFT) 1)) (%sub 0 (%shl 1 LINE-SHIFT))))))
 (define (kept-in out from at) (-> (sym sym int) never)
