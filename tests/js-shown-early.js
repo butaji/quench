@@ -9,16 +9,18 @@ const programs = {
     "print('last'); function later() { return structuredClone({}); }",
 };
 let left = 4;
-for (const [name, text] of Object.entries(programs)) for (const mode of [[], ["--no-jit"]]) {
+for (const [name, text] of Object.entries(programs)) {
   const file = path.join(dir, name + ".js");
   fs.writeFileSync(file, text.replaceAll("print(", "console.log("));
-  const child = spawn(process.execPath, [...mode, file]);
-  let said = "", seen = 0;
-  child.stdout.on("data", (d) => { said += d; if (!seen) seen = Date.now(); });
-  child.on("close", (code) => {
-    const early = Date.now() - seen, lines = name === "hot" ? "first\nlast\n" : "first\nnext\nlast\n";
-    if (code !== 0 || said !== lines) throw new Error(`${name} ${mode}: ${code} ${JSON.stringify(said)}`);
-    if (early < 300) throw new Error(`${name} ${mode}: its first line came ${early} ms before its end`);
-    if (--left === 0) { fs.rmSync(dir, { recursive: true }); console.log("js shown early ok"); }
-  });
+  for (const mode of [[], ["--no-jit"]]) {
+    const child = spawn(process.execPath, [...mode, file]);
+    let said = "", seen = 0;
+    child.stdout.on("data", (d) => { said += d; if (!seen) seen = Date.now(); });
+    child.on("close", (code) => {
+      const early = Date.now() - seen, lines = name === "hot" ? "first\nlast\n" : "first\nnext\nlast\n";
+      if (code !== 0 || said !== lines) throw new Error(`${name} ${mode}: ${code} ${JSON.stringify(said)}`);
+      if (early < 300) throw new Error(`${name} ${mode}: its first line came ${early} ms before its end`);
+      if (--left === 0) { fs.rmSync(dir, { recursive: true }); console.log("js shown early ok"); }
+    });
+  }
 }

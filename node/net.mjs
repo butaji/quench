@@ -4,7 +4,16 @@ const build = (N) => {
   const { sys, enc, dec, C } = N, NONBLOCK_CLOEXEC = C.O_NONBLOCK | C.O_CLOEXEC;
   const view = (b, o) => new Uint8Array(b.buffer, b.byteOffset + o, b.length - o);
   const txt = (f) => { const b = N.slurp(f); return typeof b === 'number' ? '' : dec(b); };
-  const sock = (fam, type) => sys('socket', fam, type | NONBLOCK_CLOEXEC, 0);
+  // Darwin sets the descriptor flags after socket and accept.
+  const configured = (fd) => {
+    if (fd < 0) return fd;
+    let r = sys('fcntl', fd, C.F_SETFD, C.FD_CLOEXEC);
+    if (r >= 0) r = sys('fcntl', fd, C.F_SETFL, C.O_NONBLOCK);
+    if (r < 0) { sys('close', fd); return r; }
+    return fd;
+  };
+  const sock = (fam, type) => N.MAC ? configured(sys('socket', fam, type, 0)) : sys('socket', fam, type | NONBLOCK_CLOEXEC, 0);
+  const accept = (fd) => N.MAC ? configured(sys('accept', fd, 0, 0)) : sys('accept4', fd, 0, 0, NONBLOCK_CLOEXEC);
   let aid = 0; N.nextId = () => ++aid;
   const RB = new Uint8Array(65536); // one read buffer: each read copies out only the bytes it got
 
@@ -26,10 +35,17 @@ const build = (N) => {
     if (bi === 0 && (bl === 6 || bl === 5 && g[5] === 0xffff)) return `::${bl === 5 ? 'ffff:' : ''}${b.subarray(12).join('.')}`;
     return bi < 0 ? h.join(':') : h.slice(0, bi).join(':') + '::' + h.slice(bi + bl).join(':');
   };
-  const sa4 = (ip, port) => { const b = new Uint8Array(16); b[0] = 2; b[2] = port >> 8; b[3] = port & 255; b.set(p4(ip) ?? [0, 0, 0, 0], 4); return b; };
-  const sa6 = (ip, port) => { const b = new Uint8Array(28); b[0] = 10; b[2] = port >> 8; b[3] = port & 255; b.set(p6(ip) ?? new Uint8Array(16), 8); return b; };
-  const sun = (p) => { const e = enc(p), b = new Uint8Array(3 + e.length); b[0] = 1; b.set(e, 2); return b; };
-  const parseSA = (a) => (a[0] === 2 ? { family: 'IPv4', address: [...a.subarray(4, 8)].join('.'), port: a[2] << 8 | a[3] } : a[0] === 10 ? { family: 'IPv6', address: f6(a.subarray(8, 24)), port: a[2] << 8 | a[3] } : {});
+  const familyAt = N.MAC ? 1 : 0;
+  const address = (family, size) => {
+    const b = new Uint8Array(size);
+    if (N.MAC) b[0] = size;
+    b[familyAt] = family;
+    return b;
+  };
+  const sa4 = (ip, port) => { const b = address(C.AF_INET, 16); b[2] = port >> 8; b[3] = port & 255; b.set(p4(ip) ?? [0, 0, 0, 0], 4); return b; };
+  const sa6 = (ip, port) => { const b = address(C.AF_INET6, 28); b[2] = port >> 8; b[3] = port & 255; b.set(p6(ip) ?? new Uint8Array(16), 8); return b; };
+  const sun = (p) => { const e = enc(p), b = address(C.AF_UNIX, 3 + e.length); b.set(e, 2); return b; };
+  const parseSA = (a) => (a[familyAt] === C.AF_INET ? { family: 'IPv4', address: [...a.subarray(4, 8)].join('.'), port: a[2] << 8 | a[3] } : a[familyAt] === C.AF_INET6 ? { family: 'IPv6', address: f6(a.subarray(8, 24)), port: a[2] << 8 | a[3] } : {});
 
   // What every stream handle has: reads go to handle.onread(arrayBuffer) with streamBaseState set as stream_base_commons.js expects, or to the TLS stream over this one (tap); every kind of write ends in writeBytes(req, bytes).
   const StreamBase = N.StreamBase = class {
@@ -51,11 +67,21 @@ const build = (N) => {
   };
   /** sendmsg or recvmsg of N bytes at B over the socket FD, with a file descriptor beside them: [result, the received one]. */
   const passed = (call, fd, b, n, give = -1) => {
-    const c = Int32Array.of(give < 0 ? 0 : 20, 0, C.SOL_SOCKET, C.SCM_RIGHTS, give, 0); if (give < 0) c.fill(0);
-    const r = sys(call, fd, [0, 0, [b, n], 1, c, 24, 0], call === 'recvmsg' ? C.MSG_CMSG_CLOEXEC : C.MSG_NOSIGNAL); return [r, give < 0 && c[0] ? c[4] : undefined];
+    // Darwin's cmsghdr starts with a 32-bit length. Linux uses size_t and aligns to a word.
+    const c = N.MAC ? Int32Array.of(16, C.SOL_SOCKET, C.SCM_RIGHTS, give) : Int32Array.of(20, 0, C.SOL_SOCKET, C.SCM_RIGHTS, give, 0);
+    if (give < 0) c.fill(0);
+    const flags = N.MAC ? 0 : call === 'recvmsg' ? C.MSG_CMSG_CLOEXEC : C.MSG_NOSIGNAL;
+    const r = sys(call, fd, [0, 0, [b, n], 1, c, c.byteLength, 0], flags);
+    if (r < 0 || give >= 0 || !c[0]) return [r];
+    const passedFd = N.MAC ? configured(c[3]) : c[4];
+    return passedFd < 0 ? [passedFd] : [r, passedFd];
   };
   /** The handle for a socket another process passed. */
-  const received = (fd) => { const v = new Int32Array(1), ask = (o) => { sys('getsockopt', fd, C.SOL_SOCKET, o, v, new Uint32Array([4])); return v[0]; }, h = new (ask(C.SO_TYPE) === C.SOCK_DGRAM ? UDP : ask(C.SO_DOMAIN) === C.AF_UNIX ? Pipe : TCP)(); h.fd = fd; return h; };
+  const received = (fd) => { const v = new Int32Array(1), ask = (o) => { sys('getsockopt', fd, C.SOL_SOCKET, o, v, new Uint32Array([4])); return v[0]; }, domain = () => {
+      if (!N.MAC) return ask(C.SO_DOMAIN);
+      const sa = new Uint8Array(128);
+      return sys('getsockname', fd, sa, Uint32Array.of(sa.length)) < 0 ? -1 : sa[familyAt];
+    }, h = new (ask(C.SO_TYPE) === C.SOCK_DGRAM ? UDP : domain() === C.AF_UNIX ? Pipe : TCP)(); h.fd = fd; return h; };
   // A stream over a non-blocking fd. Writes queue behind POLLOUT and finish with req.oncomplete(status, handle, error).
   class Stream extends StreamBase {
     fd = -1; wq = []; flowing = false; server = false; connecting = null; refed = true;
@@ -75,7 +101,7 @@ const build = (N) => {
     }
     accept() {
       for (; this.fd >= 0;) {
-        const a = new Uint8Array(128), l = new Uint32Array([128]), c = sys('accept4', this.fd, a, l, NONBLOCK_CLOEXEC);
+        const c = accept(this.fd);
         if (c === -C.EAGAIN) return;
         if (c < 0) return this.onconnection(c);
         const h = new this.constructor(); h.fd = c; this.onconnection(0, h);
@@ -147,10 +173,10 @@ const build = (N) => {
     setBlocking(on) { N.nonblock(this.fd, !on); return 0; }
   }
   class TCP extends Stream {
-    bind(ip, port, flags) { return this.bindSA(2, sa4(ip, port), flags); }
-    bind6(ip, port, flags) { return this.bindSA(10, sa6(ip, port), flags); }
-    connect(req, ip, port) { return this.conn(req, 2, sa4(ip, port)); }
-    connect6(req, ip, port) { return this.conn(req, 10, sa6(ip, port)); }
+    bind(ip, port, flags) { return this.bindSA(C.AF_INET, sa4(ip, port), flags); }
+    bind6(ip, port, flags) { return this.bindSA(C.AF_INET6, sa6(ip, port), flags); }
+    connect(req, ip, port) { return this.conn(req, C.AF_INET, sa4(ip, port)); }
+    connect6(req, ip, port) { return this.conn(req, C.AF_INET6, sa6(ip, port)); }
     getsockname(out) { return sname(this.fd, out, 0); }
     getpeername(out) { return sname(this.fd, out, 1); }
     setNoDelay(on) { return sys('setsockopt', this.fd, C.IPPROTO_TCP, C.TCP_NODELAY, Int32Array.of(on ? 1 : 0), 4); }
@@ -158,8 +184,8 @@ const build = (N) => {
   }
   class Pipe extends Stream {
     constructor(type) { super(); this.ipc = type === 2 /* IPC */; }
-    bind(path) { this.path = path; return this.bindSA(1, sun(path)); }
-    connect(req, path) { return this.conn(req, 1, sun(path)); }
+    bind(path) { this.path = path; return this.bindSA(C.AF_UNIX, sun(path)); }
+    connect(req, path) { return this.conn(req, C.AF_UNIX, sun(path)); }
     // The flags are UV_READABLE (1) and UV_WRITABLE (2): libuv turns them into permission bits on the socket file.
     fchmod(f) { return sys('chmod', this.path, (f & C.UV_READABLE ? 0o444 : 0) | (f & C.UV_WRITABLE ? 0o222 : 0)); }
   }
@@ -334,11 +360,11 @@ export default {
   pipe_wrap: (N) => ({ Pipe: core(N).Pipe, PipeConnectWrap: class PipeConnectWrap {}, constants: N.K.pick(['SOCKET', 'SERVER', 'IPC', 'UV_READABLE', 'UV_WRITABLE']) }),
   udp_wrap: (N) => ({ UDP: core(N).UDP, SendWrap: class SendWrap {}, constants: N.K.pick(['UV_UDP_IPV6ONLY', 'UV_UDP_REUSEADDR', 'UV_UDP_REUSEPORT']) }),
   block_list: (N) => {
-    const { p4, p6 } = core(N).addr, FAM = { 2: 'IPv4', 10: 'IPv6' };
+    const { p4, p6 } = core(N).addr, FAM = { [N.C.AF_INET]: 'IPv4', [N.C.AF_INET6]: 'IPv6' };
     // Rules compare bytes: an address, a range (from, to) or a subnet (prefix bits); all for one family.
     const cmp = (x, y) => { for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
     const inSubnet = (x, y, bits) => { for (let i = 0; i < x.length && bits > 0; i++, bits -= 8) { const m = bits >= 8 ? 255 : 255 << (8 - bits) & 255; if ((x[i] & m) !== (y[i] & m)) return false; } return true; };
-    const ipOf = (sa) => (sa.fam === 2 ? p4 : p6)(sa.address);
+    const ipOf = (sa) => (sa.fam === N.C.AF_INET ? p4 : p6)(sa.address);
     class SocketAddress {
       constructor(address, port, fam, flow) { Object.assign(this, { address, port, fam, flow }); }
       detail(o) { return Object.assign(o, { address: this.address, port: this.port, family: this.fam, flowlabel: this.flow }); }

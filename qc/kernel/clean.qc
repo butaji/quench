@@ -1250,19 +1250,31 @@
       (else (quote ())))
     (quote ())))
 (define (leaf-let st x e b s)
-  (let ((es (leaf-shape (hm-or (%load st R-SHAPES) x (quote none)))))
-    (if (shape-pair? es)
-      (let ((l (leaf st e (unsaid-shape es))))
-        (cond
-          ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
-          ((unsaid? st x b) (let-past st x l (leaf st b s)))
-          (else
-            (let* ((r (name-new! st (term-type st l) (quote r))) (bs (opened-shape st x es r)))
-              (let-past st r l (nest-lets bs (leaf st b s)))))))
-      (begin
-        (note-pair! st x e)
-        (let ((t (let-past st x (leaf-named st x e) (leaf st b s))))
-          (if (%eq? es (quote fn)) (untold t (cut-name st x)) t))))))
+  (if (if (pair? e) (if (%eq? (%car e) (quote let)) (%null? (%cdr (cadr e))) #f) #f)
+    (leaf-let st (%car (%car (cadr e))) (cadr (%car (cadr e))) (bound-in x (caddr e) b) s)
+    (let ((es (leaf-shape (hm-or (%load st R-SHAPES) x (quote none)))))
+      (if (shape-pair? es)
+        (again-or-bound st x e b s es (parts-of es))
+        (begin
+          (note-pair! st x e)
+          (let ((t (let-past st x (leaf-named st x e) (leaf st b s))))
+            (if (%eq? es (quote fn)) (untold t (cut-name st x)) t)))))))
+(define (atoms-paired? e)
+  (if (if (pair? e) (%eq? (%car e) (quote %cons)) #f) (if (atom? (cadr e)) (atom? (caddr e)) #f) #f))
+(define (part-said s a) (if (shape-pair? s) (if (pair? (parts-of s)) a (constant-in s)) a))
+(define (again-or-bound st x e b s es p)
+  (if (if (pair? p) (atoms-paired? e) #f)
+    (let ((c (part-said (%car p) (cadr e))) (d (part-said (%cdr p) (caddr e))))
+      (begin (field-put! st x (%cons c d)) (nest-lets (list (list x (op-two (quote %cons) c d))) (leaf st b s))))
+    (leaf-bound st x e b s es)))
+(define (leaf-bound st x e b s es)
+  (let ((l (leaf st e (unsaid-shape es))))
+    (cond
+      ((atom? l) (opened-let st (opened-shape st x es l) x e b s))
+      ((unsaid? st x b) (let-past st x l (leaf st b s)))
+      (else
+        (let* ((r (name-new! st (term-type st l) (quote r))) (bs (opened-shape st x es r)))
+          (let-past st r l (nest-lets bs (leaf st b s))))))))
 (define (let-past st x e b)
   (cond
     ((if (if-term? e) (if (atom? (cadddr e)) (no-way-back? st (caddr e)) #f) #f)
@@ -1589,7 +1601,7 @@
         ((%null? xs) (called-with st d (rev got) defs live))
         ((atom? (%car xs)) (bind-args (%cdr xs) (%cons (%car xs) got)))
         (else
-          (let ((x (name-new! st (quote open) (quote v))))
+          (let ((x (name-new! st (term-type st (%car xs)) (quote v))))
             (bound-in x (rewrite st (%car xs) defs live) (bind-args (%cdr xs) (%cons x got)))))))))
 (define (called-with st d as defs live)
   (if (fn? (caddr d))

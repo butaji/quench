@@ -151,6 +151,8 @@
     ((sym? t) (let ((e (tab-get to t))) (if (pair? e) (%cdr e) t)))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
+    ((if (%eq? (%car t) (quote %store)) (sym? (kid t 2)) #f)
+     (%cons (quote %at!) (map (fn (x) (back-in to fns x)) (all-kids (%cdr t)))))
     ((%eq? (%car t) (quote fn))
      (let ((b (back-in to fns (kid t 2)))) (if (only-calls? fns (kid t 1) b) (%car b) (lambda-of (kid t 1) b))))
     (else (map (fn (x) (back-in to fns x)) (all-kids t)))))
