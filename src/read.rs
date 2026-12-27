@@ -263,8 +263,16 @@ impl Scope<'_> {
             [] => Ok(Node::Const(0)),
             [e] => self.one(e, last),
             [c, a, more @ ..] => {
-                let c = self.value(c)?;
-                let c = match slot { Some(s) => Box::new(Node::Machine(Op::Eq, vec![Node::Var(s), *c])), None => c };
+                // (a b) as a key stands for either
+                let c = match (slot, c) {
+                    (Some(s), Form::List(keys, _)) => {
+                        let mut any = Node::Const(0);
+                        for k in keys { any = Node::Machine(Op::Or, vec![any, Node::Machine(Op::Eq, vec![Node::Var(s), *self.value(k)?])]) }
+                        Box::new(any)
+                    }
+                    (Some(s), c) => Box::new(Node::Machine(Op::Eq, vec![Node::Var(s), *self.value(c)?])),
+                    _ => self.value(c)?,
+                };
                 Ok(Node::If(c, Box::new(self.one(a, last)?), Box::new(self.ways(more, slot, last)?)))
             }
         }

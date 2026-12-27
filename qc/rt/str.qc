@@ -1,0 +1,36 @@
+;; STRINGS: header, length, hash (0: not known yet), then the bytes, filled up with zeros to whole words, so that words can be compared.
+(use "rt/heap.qc")
+(def BYTES 24)
+(def (str? (v val)) (= (kind-of v) K-STR))
+(def (str-len (s val)) (load8 s 8))
+(def (str-room n) val (let (s (object K-STR PLAIN (& (+ BYTES 7 n) -8))) (do (store8 s 8 n) s)))
+(def (copy-bytes from to n)
+  (rec go (i 0) (if (<= (+ i 8) n) (do (store8 (+ to i) 0 (load8 (+ from i) 0)) (go (+ i 8)))
+    (rec one (i i) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (one (+ i 1))) 0)))))
+;; bytes outside the heap
+(def (str-of p n) val (let (s (str-room n)) (do (copy-bytes p (+ (int s) BYTES) n) s)))
+(def (str-text t) val (str-of (+ t 8) (load8 t 0)))
+(def (str-part (s val) from n) val (let (r (str-room n)) (do (copy-bytes (+ (int s) BYTES from) (+ (int r) BYTES) n) r)))
+(def (str-join (a val) (b val)) val
+  (let (n (str-len a) m (str-len b) r (str-room (+ n m)))
+    (do (copy-bytes (+ (int a) BYTES) (+ (int r) BYTES) n) (copy-bytes (+ (int b) BYTES) (+ (int r) BYTES n) m) r)))
+(def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
+(def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
+(def (str-hash (s val))
+  (let (h (load8 s 16))
+    (if h h
+      (let (end (+ (int s) (size-of s))
+            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (scrambled (^ h (load8 p 0)))) (| h 1))))
+        (do (store8 s 16 h) h)))))
+(def (str-same (a val) (b val))
+  (if (= a b) 1
+    (!= (load8 a 0) (load8 b 0)) 0
+    (!= (str-len a) (str-len b)) 0
+    (let (n (size-of a))
+      (rec go (i BYTES) (if (>= i n) 1 (= (load8 (+ (int a) i) 0) (load8 (+ (int b) i) 0)) (go (+ i 8)) 0)))))
+(def (str-less (a val) (b val))
+  (let (n (str-len a) m (str-len b))
+    (rec go (i 0)
+      (if (= i m) 0
+        (= i n) 1
+        (let (x (str-byte a i) y (str-byte b i)) (if (= x y) (go (+ i 1)) (< x y)))))))

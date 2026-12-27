@@ -1,0 +1,78 @@
+;; HEAP: Lua's words, objects, and the collector that copies all that is alive.
+;;
+;; A word: 0 is nil. The upper 16 bits are the tag: 0 an address, 1..0xfff9 a float (its bits + 2^48), and the ones below.
+;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16; from word `first` on all words are values, those before are
+;; plain; first = PLAIN: all are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
+(def TAG 48)
+(def T-MANY 0xfffd)
+(def T-BOOL 0xfffe)
+(def T-INT 0xffff)
+(def FALSE (<< T-BOOL TAG))
+(def TRUE (+ FALSE 1))
+(def ONE-TAG (<< 1 TAG))
+(def LOW-48 (- ONE-TAG 1))
+(def (tag-of (v val)) (>> (int v) TAG))
+(def (address (v val)) (& (int v) LOW-48))
+
+(def K-STR 1)
+(def K-VALS 3)
+(def K-BYTES 5)
+(def K-TABLE 7)
+(def K-LAYOUT 9)
+(def K-FN 11)
+(def K-INT 13)
+(def (kind-of (v val)) (if (= v 0) 0 (= (tag-of v) 0) (load1 v 0) 0))
+(def (size-of (v val)) (>> (load8 v 0) 16))
+(def PLAIN 255)
+(def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
+
+;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying
+(room HEAP 64)
+(def SPARE (<< 1 22))
+;; words outside the heap that hold values: the runtime's own, then the constants of each function
+(room ROOTS 512)
+(def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
+(def (heap-start)
+  (let (size (<< 1 26) p (map-room size))
+    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) 0)))
+
+(def (object kind first bytes) val
+  (let (p (load8 HEAP 0) q (+ p bytes))
+    (if (<= q (load8 HEAP 8))
+      (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (val p))
+      (do (collect bytes) (object kind first bytes)))))
+(def (vals-block n) val (object K-VALS 1 (+ 8 (* 8 n))))
+(def (bytes-block n) val (object K-BYTES PLAIN (& (+ 15 n) -8)))
+(def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
+
+;; a new space gets the survivors; its size leaves as much free as survived, so a word is copied about once for each word object
+(def (collect want)
+  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) to (map-room size))
+    (do
+      (store8 HEAP 48 to)
+      (move-range ROOTS (+ ROOTS 512))
+      (move-range (load8 HEAP 32) (vals))
+      (each-function-moves 0)
+      (rec go (p to)
+        (if (< p (load8 HEAP 48))
+          (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
+            (do (if (= first PLAIN) 0 (move-range (+ p (* 8 first)) q)) (go q)))
+          0))
+      (sys 11 from (load8 HEAP 24))
+      (let (top (load8 HEAP 48) live (- top to))
+        (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (if (< live SPARE) SPARE live))) (store8 HEAP 16 to) (store8 HEAP 24 size)
+          (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
+(def (move-range p q) (rec go (p p) (if (< p q) (do (store8 p 0 (carried (load8 p 0))) (go (+ p 8))) 0)))
+(def (carried w)
+  (let (p (& w LOW-48) t (>> w TAG) from (load8 HEAP 16))
+    (if (and (or (= t 0) (= t T-MANY)) (u< (- p from) (load8 HEAP 24)))
+      (let (h (load8 p 0))
+        (| (<< t TAG)
+          (if (& h 1)
+            (let (to (load8 HEAP 48) n (>> h 16))
+              (do (store8 HEAP 48 (+ to n))
+                (rec go (i 0) (if (< i n) (do (store8 (+ to i) 0 (load8 (+ p i) 0)) (go (+ i 8))) 0))
+                (store8 p 0 to)
+                to))
+            h)))
+      w)))

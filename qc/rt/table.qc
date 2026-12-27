@@ -1,0 +1,163 @@
+;; TABLES: a list part and a layout.
+;;
+;; The list holds the values of the keys 1..count, and the last of them is never nil, so count is a border.
+;; All other keys stand in the layout, which says at which place of `slots` the value of a key lies. Tables that got the same keys in the
+;; same order share one layout, so one comparison says where all their fields are. A table with other keys than strings, or with many, has a
+;; layout of its own (MAP): that is a hash with its keys in the order they came.
+;; A layout and those that go on from it share keys and index as long as they are one line; a place from `count` on belongs to a later one.
+(use "rt/str.qc")
+;; table: header, count + identity * 2^32, layout, slots, list, metatable
+(def (count-of (t val)) (load4 t 8))
+(def (count-set (t val) n) (store4 t 8 n))
+(def (layout-of (t val)) val (loadv t 16))
+(def (slots-of (t val)) val (loadv t 24))
+(def (list-of (t val)) val (loadv t 32))
+(def (meta-of (t val)) val (loadv t 40))
+(def (table? (v val)) (= (kind-of v) K-TABLE))
+;; layout: header, count, mask of the index, MAP, keys, index (4 bytes each: place + 1), next ones (a layout, or a table from key to layout)
+(def (keys-count (l val)) (load8 l 8))
+(def (own? (l val)) (load8 l 24))
+(def (keys-of (l val)) val (loadv l 32))
+(def (index-of (l val)) val (loadv l 40))
+(def MOST-SHARED 128)
+(def (at (b val) i) val (loadv (+ (int b) (<< i 3)) 8))
+(def (at-set (b val) i (v val)) (store8 (+ (int b) (<< i 3)) 8 v))
+(def R-EMPTY 0)
+(def R-LAST-ID 8)
+(def (new-layout count room own) val
+  (let (size (rec go (n 8) (if (< n (* 2 room)) (go (* 2 n)) n)) keys (vals-block room) index (bytes-block (* 4 size)) l (object K-LAYOUT 4 56))
+    (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
+(def (new-table) val (let (t (object K-TABLE 2 48)) (do (store8 t 16 (loadv ROOTS R-EMPTY)) t)))
+(def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
+
+(def (hash-of (k val))
+  (case (kind-of k)
+    K-STR (str-hash k)
+    (K-TABLE K-FN) (let (id (load4 k 12)) (scrambled (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 k 12 n) n)))))
+    K-INT (scrambled (load8 k 8))
+    (scrambled (int k))))
+(def (same-key (a val) (b val))
+  (if (= a b) 1
+    (case (kind-of a)
+      K-STR (if (str? b) (if (= (str-hash a) (str-hash b)) (str-same a b) 0) 0)
+      K-INT (if (= (kind-of b) K-INT) (= (load8 a 8) (load8 b 8)) 0)
+      0)))
+(def (place-of (l val) (k val)) (place-from l k (hash-of k) (keys-count l)))
+(def (place-from (l val) (k val) h count)
+  (let (index (+ (int (index-of l)) 8) mask (load8 l 16) keys (keys-of l))
+    (rec go (i (& h mask))
+      (let (p (- (load4 (+ index (<< i 2)) 0) 1))
+        (if (< p 0) -1
+          (and (< p count) (same-key (at keys p) k)) p
+          (go (& (+ i 1) mask)))))))
+(def (index-put (l val) h place)
+  (let (index (+ (int (index-of l)) 8) mask (load8 l 16))
+    (rec go (i (& h mask))
+      (if (load4 (+ index (<< i 2)) 0) (go (& (+ i 1) mask)) (do (store4 (+ index (<< i 2)) 0 (+ place 1)) 0)))))
+(def (key-put (l val) p (k val)) (do (at-set (keys-of l) p k) (index-put l (hash-of k) p)))
+;; a layout with the first n keys of l and room for more
+(def (layout-copy (l val) n room own) val
+  (let (r (new-layout n room own) from (keys-of l))
+    (rec go (i 0) (if (< i n) (do (key-put r i (at from i)) (go (+ i 1))) r))))
+
+;; the layout behind l when k comes next
+(def (layout-with (l val) (k val)) val
+  (let (n (keys-count l) known (next-known l k n))
+    (if known known
+      (let (keys (keys-of l) room (block-room keys)
+            r (if (and (< n room) (= (at keys n) 0))
+                (let (r (object K-LAYOUT 4 56))
+                  (do (store8 r 16 (load8 l 16)) (store8 r 32 (keys-of l)) (store8 r 40 (index-of l)) r))
+                (layout-copy l n (* 2 (+ n 1)) 0)))
+        (do (store8 r 8 (+ n 1)) (key-put r n k) (next-put l r) r)))))
+(def (next-known (l val) (k val) n) val
+  (let (x (loadv l 48))
+    (if (= x 0) x
+      (table? x) (raw-get x k)
+      (same-key (at (keys-of x) n) k) x
+      (val 0))))
+(def (next-put (l val) (r val))
+  (let (x (loadv l 48))
+    (if (= x 0) (do (store8 l 48 r) 0)
+      (table? x) (raw-set x (at (keys-of r) (keys-count l)) r)
+      (let (t (new-table))
+        (do (own-layout t) (store8 l 48 t) (next-put l x) (next-put l r))))))
+
+(def (int-key? (k val)) (= (tag-of k) T-INT))
+(def (int48 (k val)) (>>> (<< (int k) 16) 16))
+(def (raw-get (t val) (k val)) val
+  (let (i (- (int48 k) 1))
+    (if (and (int-key? k) (u< i (count-of t))) (at (list-of t) i) (field-get t k))))
+(def (field-get (t val) (k val)) val
+  (let (p (place-of (layout-of t) k)) (if (< p 0) (val 0) (at (slots-of t) p))))
+
+(def (raw-set (t val) (k val) (v val))
+  (let (i (- (int48 k) 1) n (count-of t))
+    (if (not (int-key? k)) (field-set t k v)
+      (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
+      (and (= i n) (!= v 0)) (list-push t v)
+      (field-set t k v))))
+(def (list-ends (t val) n)
+  (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list (- n 1)) 0)) (go (- n 1)) (do (count-set t n) 0)))))
+(def (block-grown (b val) room used) val
+  (let (r (vals-block room)) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 used)) r)))
+(def (list-push (t val) (v val))
+  (let (n (count-of t))
+    (do
+      (if (= n (block-room (list-of t))) (do (store8 t 32 (block-grown (list-of t) (if n (* 2 n) 4) n)) 0) 0)
+      (at-set (list-of t) n v)
+      (count-set t (+ n 1))
+      ;; the key may have stood among the fields, and the ones behind it still do
+      (if (own? (layout-of t)) (list-takes t (+ n 1)) 0))))
+(def (int-word n) val (val (| (<< T-INT TAG) (& n LOW-48))))
+(def (list-takes (t val) n)
+  (let (l (layout-of t) old (place-of l (int-word n)) p (place-of l (int-word (+ n 1))))
+    (do
+      (if (>= old 0) (do (at-set (slots-of t) old (val 0)) 0) 0)
+      (if (< p 0) 0
+        (let (v (at (slots-of t) p)) (if (= v 0) 0 (do (at-set (slots-of t) p (val 0)) (list-push t v))))))))
+
+(def (field-set (t val) (k val) (v val))
+  (let (l (layout-of t) p (place-of l k))
+    (if (>= p 0) (do (at-set (slots-of t) p v) 0)
+      (= v 0) 0
+      (let (n (keys-count l))
+        (if (own? l) (map-add t k v)
+          (and (str? k) (< n MOST-SHARED))
+            (let (r (layout-with l k)) (do (slots-for t (+ n 1)) (store8 t 16 r) (at-set (slots-of t) n v) 0))
+          (do (own-layout t) (map-add t k v)))))))
+(def (slots-for (t val) n)
+  (let (room (block-room (slots-of t)))
+    (if (<= n room) 0 (do (store8 t 24 (block-grown (slots-of t) (if (< n 4) 4 (* 2 room)) room)) 0))))
+(def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (store8 t 16 r) 0)))
+(def (map-add (t val) (k val) (v val))
+  (let (l (layout-of t) n (keys-count l))
+    (if (= n (block-room (keys-of l))) (do (map-again t) (map-add t k v))
+      (do (slots-for t (+ n 1)) (store8 l 8 (+ n 1)) (key-put l n k) (at-set (slots-of t) n v) 0))))
+;; the map is full: keep the keys that have a value
+(def (map-again (t val))
+  (let (l (layout-of t) n (keys-count l) slots (slots-of t)
+        live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (!= (at slots i) 0))) c))
+        r (new-layout 0 (+ 4 (* 2 live)) 1) to (vals-block (+ 4 (* 2 live))) keys (keys-of l) from (slots-of t))
+    (do
+      (rec go (i 0 c 0)
+        (if (= i n) (do (store8 r 8 c) 0)
+          (= (at from i) 0) (go (+ i 1) c)
+          (do (key-put r c (at keys i)) (at-set to c (at from i)) (go (+ i 1) (+ c 1)))))
+      (store8 t 16 r) (store8 t 24 to) 0)))
+
+;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
+(def (next-place (t val) i)
+  (let (n (count-of t) list (list-of t) slots (slots-of t) end (+ n (keys-count (layout-of t))))
+    (rec go (i i)
+      (if (>= i end) -1
+        (!= (if (< i n) (at list i) (at slots (- i n))) 0) i
+        (go (+ i 1))))))
+(def (place-key (t val) i) val (let (n (count-of t)) (if (< i n) (int-word (+ i 1)) (at (keys-of (layout-of t)) (- i n)))))
+(def (place-value (t val) i) val (let (n (count-of t)) (if (< i n) (at (list-of t) i) (at (slots-of t) (- i n)))))
+;; the place behind key k; -1 for a key that isn't there
+(def (place-after (t val) (k val))
+  (let (i (- (int48 k) 1) n (count-of t))
+    (if (= k 0) 0
+      (and (int-key? k) (u< i n)) (+ i 1)
+      (let (p (place-of (layout-of t) k)) (if (< p 0) -1 (+ n p 1))))))
