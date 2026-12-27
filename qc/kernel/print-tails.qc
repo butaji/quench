@@ -84,11 +84,15 @@
       (match t ((Tails _ goes _ _ _) (%cons x (fold (fn (y acc) (tail-after t seen y acc)) got (tab-list goes x))))))))
 (define (tail-bosses! t xs n) (-> (Tails (seq sym) int) (seq sym))
   (changes t)
-  (let ((order (tail-order t xs n)))
+  (let ((order (tail-reached! t (tail-order t xs n) xs n)))
     (begin
       (tail-ranked! t order 1)
       (tail-rounds! t order (tail-callers t order n))
       (if (any? (fn (x) (tail-tangled? t x)) order) (tail-bosses! t xs n) order))))
+(define (tail-reached! t order xs n) (-> (Tails (seq sym) (seq sym) int) (seq sym))
+  (changes t)
+  (let* ((in (marked order)) (far (keep (fn (x) (%eq (hm-or in x 0) 0)) xs)))
+    (if (%null? far) order (begin (each (fn (x) (tail-lose! t x)) far) (tail-order t xs n)))))
 (define (tail-ranked! t xs k) (-> (Tails (seq sym) int) int)
   (changes t)
   (match t
