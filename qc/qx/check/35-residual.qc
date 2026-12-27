@@ -1479,19 +1479,20 @@
                      argv)
                     ((tree 8)))))
          (got (outcome (run-one (on-image img name request)))))
-    (Law name (same-or "residual " got "(residual (let ((v%k%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k%1 8)))"))))
+    (Law name
+      (same-or "residual " got "(residual (let ((v%k1%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k1%1 8)))"))))
 (define (mix-case-laws img)
   (app
     (list (lined-store-law img) (copies-law img)
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
-        "(let ((v%k%1 (%slot! x 3 11))) (use 8 11 11))")
+        "(let ((v%k1%1 (%slot! x 3 11))) (use 8 11 11))")
       (extern-law img (quote mix-held-unknown-index)
         (quote ((fn (x y i) (let ((a (%store x 3 11))) (let ((b (%store y i 12))) (use (%slot x 3))))) x y i))
-        "(let ((v%k%1 (%store x 3 11))) (let ((v%k%2 (%slot! y i 12))) (use (%load x 3))))")
+        "(let ((v%k1%1 (%store x 3 11))) (let ((v%k1%2 (%slot! y i 12))) (use (%load x 3))))")
       (extern-law img (quote mix-sunk-write)
         (quote ((fn (x y) (let ((c (%alloc 1))) (if x (let ((a (%store c 0 (%store y 0 9)))) a) c))) x y))
-        "(if x (let ((v%k%1 (%store y 0 9))) 9) (%alloc 1))")
+        "(if x (let ((v%k1%1 (%store y 0 9))) 9) (%alloc 1))")
       (extern-law img (quote mix-segment-read)
         (quote ((let ((current (fn () (%load (%seg-ask) 0))))
                   (fn (x) (%cons (current) (%seg-bind x (fn (u) (current))))))
@@ -1510,8 +1511,8 @@
                    (col (fn (x) (let ((=Col (%alloc 1))) (let ((_ (%store =Col 0 x))) =Col)))))
                   (fn (x) (%cons (row 1) (%cons (row 2) (col 2)))))
                 x))
-        "(let ((=Row%k16%1 (%alloc 1))) (let ((v%k%2 (%store =Row%k16%1 0 1))) (let ((=Row%k16%3 (%alloc 1))) (let \
-         ((v%k%4 (%store =Row%k16%3 0 2))) (let ((=Col%k16%5 (%alloc 1))) (let ((v%k%6 (%store =Col%k16%5 0 2))) \
+        "(let ((=Row%k16%1 (%alloc 1))) (let ((v%k1%2 (%store =Row%k16%1 0 1))) (let ((=Row%k16%3 (%alloc 1))) (let \
+         ((v%k1%4 (%store =Row%k16%3 0 2))) (let ((=Col%k16%5 (%alloc 1))) (let ((v%k1%6 (%store =Col%k16%5 0 2))) \
          (%cons =Row%k16%1 (%cons =Row%k16%3 =Col%k16%5))))))))")
       (extern-law img (quote mix-builder)
         (quote ((let

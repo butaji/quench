@@ -18,6 +18,7 @@
           (vr-turn st known s (vr-around ups (%cons f (names-or homes f (quote ()))) want) f e t2)
           t2))
       t)))
+(define (untold t cut) (-> (rterm (seq (pair sym sym))) rterm) (if (%null? cut) t (subst t cut)))
 (define (vr-homes want home t m)
   (cond
     ((sym? t) (if (pair? (names-get want t)) (vr-home t home m) m))
