@@ -120,7 +120,7 @@
       (else #f))
     #f))
 (define (positive-factor? t) (-> ((or Tree nil)) truth)
-  (and (pair? t) (%eq? (tag t) (quote Num)) (let ((n (num-of (kid t 1)))) (and (int? n) (%lt 0 n)))))
+  (if (pair? t) (if (%eq? (tag t) (quote Num)) (let ((n (num-of (kid t 1)))) (if (int? n) (%lt 0 n) #f)) #f) #f))
 (define (op-fn op lhs rhs) (-> (sym (or Tree nil) (or Tree nil)) (-> (JSValue JSValue) JSValue))
   (cond
     ((and (%eq? op (quote *)) (or (positive-factor? lhs) (positive-factor? rhs))) js-scale)

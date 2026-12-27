@@ -113,7 +113,7 @@
       ns)))
 (define (link-error) (-> () sym) "error: the program was linked to another runtime")
 (define (link-rejected? r) (-> (Ran) truth)
-  (and (= (status-of r) 1) (%eq? (out-of r) (link-error)) (%eq? (err-of r) "")))
+  (and (%eq (status-of r) 1) (%eq? (out-of r) (link-error)) (%eq? (err-of r) "")))
 (define (key-laws probes outs) (-> ((seq KeyProbe) (seq Ran)) (seq Law))
   (map
     (fn (p)

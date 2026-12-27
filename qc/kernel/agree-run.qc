@@ -144,7 +144,7 @@
 (define (ag-next j) (-> (Judge) int) ((%load j J-NEXT)))
 (define (ag-thing j) (-> (Judge) Val) (Thing (ag-name j)))
 (define (ag-pure? h) (-> (sym) truth) (if (%eq? h (quote %cons)) #f (%eq? (op-acts h) (quote total))))
-(define (ag-equal? a b) (if (%eq? a b) #t (if (equal? a b) #t #f)))
+(define (ag-equal? a b) (if (%eq? a b) #t (equal? a b)))
 (define (ag-heap? v) (case (%kind v) ((list nil) #t) (else #f)))
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 (define (ag-made j h as) (-> (Judge sym (seq Val)) Val)

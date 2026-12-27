@@ -53,7 +53,7 @@
     ((%eq? (%car q) (quote %fdiv)) (rd-args q))
     ((%eq? (%car q) (quote %fmul))
      (let ((c (kid q 2)))
-       (if (if (flt? c) (if (%flt 0.0 c) (if (%flt c 1.0) (%eq (halves? c) 1) #f) #f) #f)
+       (if (if (flt? c) (if (%flt 0.0 c) (if (%flt c 1.0) (if (halves? c) #t #f) #f) #f) #f)
          (list (kid q 1) (%fdiv 1.0 c))
          (quote ()))))
     (else (quote ()))))

@@ -186,9 +186,9 @@
           (if (boxed? bx x) (l3 (quote %load) x 0) (let ((en (assq x (%cdr (%cdr bx))))) (if en (%cdr en) x)))))
       (called
         (fn (bx xs ys)
-          (if (if (pair? xs) (pair? ys) 0)
+          (if (if (pair? xs) (pair? ys) #f)
             (called
-              (if (if (%eq? (%car xs) (%car ys)) (assq (%car xs) (%cdr (%cdr bx))) 1)
+              (if (if (%eq? (%car xs) (%car ys)) (assq (%car xs) (%cdr (%cdr bx))) #t)
                 (%cons (%car bx) (%cons (%car (%cdr bx)) (%cons (%cons (%car xs) (%car ys)) (%cdr (%cdr bx)))))
                 bx)
               (%cdr xs) (%cdr ys))
@@ -315,7 +315,9 @@
             (end cls 0))))
       (and-out
         (fn (xs)
-          (if (pair? xs) (if (%null? (%cdr xs)) (%car xs) (l4 (quote if) (%car xs) (and-out (%cdr xs)) 0)) (end xs 1))))
+          (if (pair? xs)
+            (if (%null? (%cdr xs)) (%car xs) (l4 (quote if) (%car xs) (and-out (%cdr xs)) #f))
+            (end xs #t))))
       (or-out
         (fn (xs)
           (if (pair? xs)
@@ -323,7 +325,7 @@
               (%car xs)
               (l3 (quote let) (l1 (l2 (quote or%) (%car xs)))
                 (l4 (quote if) (quote or%) (quote or%) (or-out (%cdr xs)))))
-            (end xs 0))))
+            (end xs #f))))
       (listout
         (fn (xs)
           (if (pair? xs) (l3 (quote %cons) (%car xs) (listout (%cdr xs))) (end xs (l2 (quote quote) (quote ()))))))
@@ -507,10 +509,10 @@
       (list5 (fn (a b c d e) (%cons a (l4 b c d e))))
       (rest? (fn (f) (%eq? (hd f) (quote rest))))
       (headed?
-        (fn (c) (if (%eq? (c-layout c) (quote bare)) 0 (if (%eq? (c-layout c) (quote list)) 1 (%lt -1 (c-tag c))))))
-      (open-head? (fn (c) (if (headed? c) (not (%null? (tl (c-heads c)))) 0)))
+        (fn (c) (if (%eq? (c-layout c) (quote bare)) #f (if (%eq? (c-layout c) (quote list)) #t (%lt -1 (c-tag c))))))
+      (open-head? (fn (c) (if (headed? c) (not (%null? (tl (c-heads c)))) #f)))
       (not (fn (x) (if x 0 1)))
-      (wanted (fn (c) (%add (len (c-fields c)) (open-head? c))))
+      (wanted (fn (c) (%add (len (c-fields c)) (if (open-head? c) 1 0))))
       (made
         (fn (bx e c)
           (if (%eq? (c-layout c) (quote made))
@@ -536,12 +538,14 @@
         (fn (bx c h as)
           (if (some rest? (c-fields c))
             (made-open bx c h as)
-            (made-sized bx c h as (%add (len as) (if (%null? (c-head c)) (headed? c) (%sub (head-size c) 1)))))))
+            (made-sized bx c h as
+              (%add (len as) (if (%null? (c-head c)) (if (headed? c) 1 0) (%sub (head-size c) 1)))))))
       (made-open
         (fn (bx c h as)
           (let ((fixed (%sub (len as) 1)))
             (l3 (quote let) (l1 (l2 (quote field%n) (ex bx (nth as fixed))))
-              (made-sized bx c h (first-of as fixed) (l3 (quote %add) (%add fixed (headed? c)) (quote field%n)))))))
+              (made-sized bx c h (first-of as fixed)
+                (l3 (quote %add) (%add fixed (if (headed? c) 1 0)) (quote field%n)))))))
       (first-of (fn (xs n) (if (%eq n 0) (quote ()) (%cons (hd xs) (first-of (tl xs) (%sub n 1))))))
       (filled
         (fn (c i x)
@@ -619,10 +623,10 @@
       (left-of (fn (t seen names) (let ((_ (once! t seen))) (keep (fn (n) (not (lookup t n))) names))))
       (arms
         (fn (bx m cls cs)
-          (if (if (headed? (hd cs)) (if (%lt 3 (len cs)) 1 (some many-headed? cs)) 0)
+          (if (if (headed? (hd cs)) (if (%lt 3 (len cs)) #t (some many-headed? cs)) #f)
             (%cons (quote case) (%cons (head-of m (hd cs)) (case-arms (types-of bx) m cls cs)))
             (if-arms bx m cls cs))))
-      (many-headed? (fn (c) (if c (open-head? c) 0)))
+      (many-headed? (fn (c) (if c (open-head? c) #f)))
       (case-arms
         (fn (t m cls cs)
           (if (%null? cls)

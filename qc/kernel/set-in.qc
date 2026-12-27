@@ -44,5 +44,5 @@
 (define (si-call st ds t)
   (let ((e (if (pair? t) (if (sym? (%car t)) (names-get ds (%car t)) (quote ())) (quote ()))))
     (if (if (pair? e) (%eq (len (cadr (%cdr e))) (len (rd-args t))) #f)
-      (beta-now st (inlinable (%car e) (%cdr e) (%eq 0 1)) (rd-args t))
+      (beta-now st (inlinable (%car e) (%cdr e) 0) (rd-args t))
       t)))

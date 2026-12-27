@@ -142,6 +142,6 @@
          (a (clamp i 0 n))
          (b (clamp j a n))
          (c (if (< a b) (tcode s a) 0))
-         (start (+ a (if (= c 45) 1 (= c 43))))
+         (start (+ a (if (= c 45) 1 (if (= c 43) 1 0))))
          (r (tdigits-go s start b radix 0)))
     (cond ((if (< radix 2) 1 (< 36 radix)) '()) ((<= b start) '()) ((%null? r) '()) ((= c 45) (%sub 0 r)) (else r))))

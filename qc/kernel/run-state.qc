@@ -234,15 +234,17 @@
           now
           (names-put now (%car row) (%cdr row))))
       (quote ()) (names-pairs m (quote ())))))
-(define (key-dot x) (-> (sym) int) (dot-from x (%find x "." 0)))
-(define (dot-from x d) (-> (sym int) int) (let ((e (%find x "." (%add d 1)))) (if (%le 0 e) (dot-from x e) d)))
+(define (key-dot x) (-> (sym) int)
+  (let loop ((i (%sub (%byte-len x) 1))) (if (if (%lt i 0) #t (%eq (%symbyte x i) 46)) i (loop (%sub i 1)))))
 (define (hidden-by? at ks) (-> (sym (seq sym)) truth)
-  (let* ((d (key-dot at)) (k (%slice at 0 d)) (i (%slice at (%add d 1) (%byte-len at))) (w (at-most-one-place k)))
-    (cond
-      ((mem? at ks) #t)
-      ((mem? (field-of k "*") ks) #t)
-      ((%eq? w "") #f)
-      ((mem? (field-of w i) ks) #t)
-      (else (mem? (field-of w "*") ks)))))
+  (if (mem? at ks)
+    #t
+    (let* ((d (key-dot at)) (k (%slice at 0 d)))
+      (if (mem? (field-of k "*") ks)
+        #t
+        (let ((w (at-most-one-place k)))
+          (if (%eq? w "")
+            #f
+            (if (mem? (field-of w "*") ks) #t (mem? (field-of w (%slice at (%add d 1) (%byte-len at))) ks))))))))
 (define (ruled? r rule x) (-> (Run sym sym) truth) (marked1? (%load r RN-RULES) (field-of rule x)))
 (define (held-fn? r x) (-> (Run sym) truth) (marked1? (%load r RN-HELD) x))
