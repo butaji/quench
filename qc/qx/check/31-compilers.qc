@@ -13,11 +13,13 @@
 (define (projection-job img name data run) (-> (sym sym sym sym) (seq sym))
   (let ((f (written name data)))
     (app (scratch-job f "\"$@\"")
-      (app (kept-prefix "") (list "sh" "-c" (%symcat (HELD-SH) run) "projection" (starter) img f)))))
+      (app (kept-prefix "")
+        (list "sh" "-c" (%symcat (HELD-SH) run) "projection" (itos (held-weight img (file-length f))) (starter) img
+          f)))))
 (define (text-job img name data) (projection-job img name data "held \"$@\""))
 (define (maker-job maker name asked)
   (projection-job maker name asked
-    "r=$(held \"$@\" \"$3.made\") || exit $?; if [ \"$r\" = 0 ]; then test -s \"$3.made\" && cat \"$3.made\"; else \
+    "r=$(held \"$@\" \"$4.made\") || exit $?; if [ \"$r\" = 0 ]; then test -s \"$4.made\" && cat \"$4.made\"; else \
      printf '%s' \"$r\"; fi"))
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (apart-input ann) (-> (sym) sym) (paren (list (paren (list "ann" ann)) "apart")))
