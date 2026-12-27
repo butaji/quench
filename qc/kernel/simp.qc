@@ -431,7 +431,10 @@
 (define (unread-if st v e x y b)
   (if (if (%eq? x 0) (%eq? y 0) #f)
     (effects-before st (list (cadr e)) b)
-    (branched st v (kept-let e (test-of (cadr e) x y)) b)))
+    (let ((now (kept-let e (test-of (cadr e) x y))))
+      (begin
+        (if (%eq? now e) 0 (row-named! st v (row-met (name-type st v) (kind-row (quote int)))))
+        (branched st v now b)))))
 (define (unread-end st t)
   (cond
     ((%eq? t 0) t)
