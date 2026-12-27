@@ -818,7 +818,7 @@
       (let* ((ships (head-is? recipe (quote %qx-shipped)))
              (under (if ships (term-at recipe 1) (quote ())))
              (inner (realize (if ships (term-at recipe 2) recipe)))
-             (term (if (%null? under) inner (let-made under inner)))
+             (term (if (%null? under) inner (kinds-over inner (fn (t) (let-made under t)))))
              (ends (app (ends-in world) (if ships (list MIX-MARK) (quote ()))))
              (key
                (mixed
@@ -1245,8 +1245,8 @@
   (let ((term (realize recipe)))
     (cond
       ((pair? world) (list (quote world) (kid world 0) term))
-      ((%null? world) (with-heap term))
-      (else (list (quote world) world (with-heap term))))))
+      ((%null? world) (kinds-over term with-heap))
+      (else (list (quote world) world (kinds-over term with-heap))))))
 (define (show-file step pre file words)
   (let* ((lang (lang-of file))
          (args (if (or (%eq? lang (quote qc)) (%eq? step (quote stages))) (map (fn (a) (one-in a)) words) words)))
