@@ -2,14 +2,12 @@
 ;; A piece has LEAST bytes at least, and so has what is left of the function behind it. The first settling says where
 ;; all
 ;; lies while it is one.
-(define (cut-up! at ps least) (-> (Ints64 Parts int) (seq int))
+(define (cut-up! labels ps least all) (-> (int Parts int int) (seq int))
   (changes ps)
-  (fills at)
-  (let ((all (settled! at ps)))
-    (if (%eq least 0)
-      (quote ())
-      (let* ((from (cut-labels ps 0 0 0 #f least all (jumps-over ps (%len at)) (quote ()))) (in (arr (%len at) 0)))
-        (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from))))))
+  (if (%eq least 0)
+    (quote ())
+    (let* ((from (cut-labels ps 0 0 0 #f least all (jumps-over ps labels) (quote ()))) (in (arr labels 0)))
+      (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from)))))
 (define JUMP-COSTS 40)
 ;; How many jumps pass over each part: a cut there makes each of them long.
 (define (jumps-over ps labels) (-> (Parts int) Ints64)

@@ -8,7 +8,7 @@
 ;; is a long one that the linker fills.
 (data Code (Code (name sym) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (cuts (seq int)) (turn Turn)))
 (data Turn (Turn (from int) (span int)))
-(cells PK-CODE PK-JUMP PK-LABEL PK-END PK-FAR)
+(cells PK-CODE PK-JUMP PK-LABEL PK-END PK-FAR PK-MAP)
 (define (end-part) (-> () Piece) (Piece PK-END 0 0 0))
 (define (label-part l) (-> (int) Piece) (Piece PK-LABEL l 0 0))
 (define (jump-part cc to) (-> (int int) Piece) (Piece PK-JUMP cc to (if (%eq cc ALWAYS) 0 (if (arm64?) 4 2))))
@@ -433,14 +433,36 @@
         (let ((cr (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3)) (%load r 4)) r)))
           (split-relocs (%cdr rs) fn-name words slot (%cons cr code-rs) pool-rs))))
     (%cons (rev code-rs) pool-rs)))
-(define (print-joined g f ps least) (-> (Gx Fn Parts int) Code)
+;; Stack maps grow backwards from the literal pool. In a single piece their
+;; distance can only decrease as address pairs shrink. Allow for pool alignment.
+(define (near-maps? size maps cuts) (-> (int int (seq int)) truth)
+  (and (arm64?) (%lt 0 maps) (%null? cuts) (%lt (%add (%add size maps) 7) 1048576)))
+(define (reloc-from rs a) (-> (Relocs int) int) (first-not (fn (m) (%lt (%load (%load rs m) 0) a)) 0 (%len rs)))
+(define (map-parts rs i a b out) (-> (Relocs int int int (seq Piece)) (seq Piece))
+  (if (and (%lt i (%len rs)) (%lt (%load (%load rs i) 0) b))
+    (let* ((r (%load rs i)) (site (%load r 0)))
+      (if (stack-reloc? r)
+        (map-parts rs (%add i 1) (%add site 8) b (%cons (Piece PK-MAP site i 4) (%cons (code-part a site) out)))
+        (map-parts rs (%add i 1) a b out)))
+    (%cons (code-part a b) out)))
+(define (local-maps ps rs) (-> (Parts Relocs) Parts)
+  (block-from
+    (rev
+      (fold-int
+        (fn (i out)
+          (let* ((p (%load ps i)) (a (%load p 1)))
+            (if (%eq (%load p 0) PK-CODE) (map-parts rs (reloc-from rs a) a (%load p 2) out) (%cons p out))))
+        (quote ()) 0 (%len ps)))))
+(define (print-joined g f parts least) (-> (Gx Fn Parts int) Code)
   (let* ((at (arr (g-num g GN-LABEL) 0))
-         (from (cut-up! at ps least))
+         (size (settled! at parts))
+         (from (cut-up! (%len at) parts least size))
+         (maps (map-space (%load g G-STACK-MAPS)))
+         (raw-rs (rev (%load g G-RELOCS)))
+         (ps (if (near-maps? size maps from) (local-maps parts (block-from raw-rs)) parts))
          (code (settled! at ps))
          (pool (%load g G-POOL))
-         (raw-rs (rev (%load g G-RELOCS)))
          (syms (if (arm64?) (fold (fn (r n) (if (%load r 1) (%add n 1) n)) 0 raw-rs) 0))
-         (maps (map-space (%load g G-STACK-MAPS)))
          (end (%add code maps))
          (words
            (if (if (pair? pool) #t (%lt 0 syms)) (%and (%add end 7) -8) (if (%eq maps 0) code (%and (%add end 3) -4))))
@@ -481,14 +503,18 @@
     (let* ((p (%load ps i)) (kind (%load p 0)) (a (%load p 1)) (b (%load p 2)) (n (%load p 3)) (now (%add here n)))
       (cond
         ((%eq n 0) (joined-from g ps at bytes (%add i 1) here rs us relocs runs name cuts))
-        ((%eq kind PK-CODE)
-         (let* ((by (%sub here a)) (r (first-not (fn (m) (%le (%load (%load us m) 0) a)) 0 (%len us))))
-           (begin
-             (move-bytes! (%load g G-BYTES) a bytes here n)
-             (joined-from g ps at bytes (%add i 1) now rs us
-               (relocs-in rs (first-not (fn (m) (%lt (%load (%load rs m) 0) a)) 0 (%len rs)) b by relocs)
-               (runs-in us r b by (if (%lt 0 r) (run-added here (%load (%load us (%sub r 1)) 1) runs) runs)) name
-               cuts))))
+        ((or (%eq kind PK-CODE) (%eq kind PK-MAP))
+         (let* ((by (%sub here a))
+                (r (first-not (fn (m) (%le (%load (%load us m) 0) a)) 0 (%len us)))
+                (seen (if (%lt 0 r) (run-added here (%load (%load us (%sub r 1)) 1) runs) runs)))
+           (if (%eq kind PK-MAP)
+             (begin
+               (put-word! bytes here (a64-address 268435472 (%sub (%load (%load rs b) 3) here)) 4)
+               (joined-from g ps at bytes (%add i 1) now rs us relocs seen name cuts))
+             (begin
+               (move-bytes! (%load g G-BYTES) a bytes here n)
+               (joined-from g ps at bytes (%add i 1) now rs us (relocs-in rs (reloc-from rs a) b by relocs)
+                 (runs-in us r b by seen) name cuts)))))
         ((%eq kind PK-FAR)
          (begin
            (emit-jump! bytes here a n 0)
