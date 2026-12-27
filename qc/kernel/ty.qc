@@ -36,12 +36,12 @@
     (named (Tab Term int)) (twins (seq Twin)) (reads (seq sym)) (start int) (passes (Tab int (seq Type))) (walk int)
     (walks Ints) (renewal int) (newer int) (renewed Ints) (anew AllTypes) (ring int) (roots (seq int)) (rooted Ints)
     (keys (seq (pair int Term))) (late Ints) (lates int) (reopened (seq Late)) (untyped (seq sym)) (said (seq sym))
-    (home (or sym nil)) (homes (Tab Term (pair sym sym))) (binds (Tab Term (seq Type)))))
+    (home (or sym nil)) (homes (Tab Term (pair sym sym))) (binds (Tab Term (seq Type))) (called (Tab Term (seq Type)))))
 (data Late (Late (id int) (lows (seq Type)) (ups (seq Type))))
 (data (AllTypes bare) (EachType (words (block (rest (or (lits 0) Type))))))
 (cells C-NEXT C-STEPS C-PAIRS C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-BOUNDS C-SLOTS
   C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS C-START C-PASSES C-WALK C-WALKS C-RENEWAL C-NEWER C-RENEWED
-  C-ANEW C-RING C-ROOTS C-ROOTED C-KEYS C-LATE C-LATES C-REOPENED C-UNTYPED C-SAID C-HOME C-HOMES C-BINDS)
+  C-ANEW C-RING C-ROOTS C-ROOTED C-KEYS C-LATE C-LATES C-REOPENED C-UNTYPED C-SAID C-HOME C-HOMES C-BINDS C-CALLED)
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS LIT-CELLS
   HELD-MARKS BINDERS USES RETURNS-ARG CONS-TYPES HANDED GIVEN-AS GIVEN-READS SAID-BLOCKS TABS-SIZE)
 (data Kept
