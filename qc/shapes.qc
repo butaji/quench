@@ -504,7 +504,7 @@
  (takes code-apart sxb hdefs rterm)
  (type rnames (or nil (pair int (seq (pair sym sym))) (block (rest rnames))))
  (type finished (pair rterm (pair rnames namesaid)))
- (type namesaid (seq (pair sym (pair (or sym int) snplain))))
+ (type namesaid (seq (pair sym (pair sym snplain))))
  (type snplain (pair int (pair int (pair int nil))))
  (gives code-apart (pair rterm (pair nil nil)))
  (takes ap-consts sxb rterm nbseen)
