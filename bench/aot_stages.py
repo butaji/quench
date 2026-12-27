@@ -144,6 +144,25 @@ def forms(term):
                 todo.extend(node)
 
 
+def system_inventory(path):
+    """Check that QX has resolved the system namespace and rewritten its stores before Mix."""
+    system, user, policy = parse(path.read_text())
+    if system[0] != "let" or policy not in ("named", "whole"):
+        raise ValueError("Expected the prepared system graph, program and retention policy")
+    names = {name for name, _ in system[1]}
+    if len(names) != len(system[1]) or "start%u%main" not in names:
+        raise ValueError("Duplicate system bindings or missing entry")
+    ops = collections.Counter(n[0] for n in forms(system))
+    if ops["%store"]:
+        raise ValueError("Unprepared system stores reached user specialization")
+    user_names = set()
+    while user[0] == "let":
+        user_names.update(name for name, _ in user[1])
+        user = user[2]
+    return dict(system_rows=len(names), system_slot_writes=ops["%slot!"],
+                user_rows=len(user_names), shared_names=len(names & user_names), policy=policy)
+
+
 def inventory(term, kinds=None):
     ops = collections.Counter()
     loops = {}
@@ -220,13 +239,28 @@ def code_spans(path, base, size):
     return spans
 
 
+def operation_bytes(path, base, size):
+    """Partition raw code at map labels. Padding follows the prior label, and the last alias wins."""
+    totals = collections.Counter()
+    start, op = 0, "<prefix>"
+    for line in path.read_text().splitlines():
+        address, _, *detail = line.split()
+        end = int(address, 16) - base
+        if not start <= end <= size:
+            raise ValueError(f"Invalid operation range at {address}")
+        totals[op] += end - start
+        start, op = end, detail[0] if detail else "<entry>"
+    totals[op] += size - start
+    return totals
+
+
 def capture_image(dest):
     app = (dest / "app").read_bytes()
     n, magic = struct.unpack_from("<Q8s", app, len(app) - 16)
     if magic != b"QNCHI3\0\0":
         raise ValueError("Unknown executable format")
     start, size = next((int(i), int(j)) for key, i, j in
-                       (r.split() for r in app[-16-n:-16].splitlines()) if key == b"*")
+                       (r.split(b"\t") for r in app[-16-n:-16].splitlines()) if b"*" in key.split())
     packed = app[start:start + size]
     page = os.sysconf("SC_PAGE_SIZE")
     offset = start % page
@@ -327,6 +361,8 @@ def main():
                   stages=stages, language=inventory(early, early_kinds),
                   printer=inventory(made, kinds), c_diagnostics=rejected, c_printer_us=c_us)
     if mode == "whole":
+        report["system_graph"] = system_inventory(dest / "asked")
+        print("QX system graph", report["system_graph"])
         page = os.sysconf("SC_PAGE_SIZE")
         _, _, raw_code, raw_statics, _, base = struct.unpack_from("<6Q", (dest / "whole.raw").read_bytes())
         code, statics = parts["code"], parts["statics"]
@@ -339,6 +375,9 @@ def main():
                       code_cut_for_page_bytes=(code - 1) % page + 1)
         report["executable_parts_bytes"] = parts
         report["printer_code_spans"] = code_spans(dest / "whole.raw.map", base, raw_code)
+        operations = operation_bytes(dest / "whole.raw.map", base, raw_code)
+        report["printer_operation_bytes"] = operations
+        print("raw bytes by nearest operation label", operations.most_common(8))
         report["native_layout"] = layout
         print("native", layout)
     (dest / "trace.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -348,7 +387,7 @@ def main():
             print(key, stage["kind_records"], "kind records,", len(stage["names_without_rows"]),
                   "names without rows,", len(stage["rows_without_names"]), "rows without names")
         counts = stage["operations"]
-        print(key, {op: counts.get(op, 0) for op in ("fn", "if", "%slot!", "%store", "%alloc")})
+        print(key, {op: counts.get(op, 0) for op in ("fn", "if", "%slot!", "%store", "%alloc", "%grown", "%filled")})
     if report["printer"]["repeated_top_names"]:
         raise RuntimeError(f"Repeated printer bindings: {report['printer']['repeated_top_names'][:10]}")
 

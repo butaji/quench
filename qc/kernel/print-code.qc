@@ -1068,6 +1068,8 @@
          (load (folded? (i-a m)))
          (y (if load (AtImm 0) (second! g m b))))
     (if (arm64?) (a64-and-test! g m k load y owner) (x86-and-test! g m k load y owner))))
+;; Subtract eight words ahead. While they fit, duplicate x12 in scratch v31 and write two vector pairs.
+;; Add back the failed subtraction to get the exact scalar tail, including zero.
 (define (a64-fill-code! g v) (-> (Gx Ins) int)
   (changes g v)
   (begin
@@ -1076,8 +1078,8 @@
     (a64-load-hw! g 10 (i-a v))
     (done! g v)
     (each (fn (w) (a64-emit! g w))
-      (quote (3019899371 4043317631 1409286475 2835362124 2835427660 2835493196 2835558732 2432762186 3506446699
-               4043317631 1426063146 3019899019 4160783692 4043310443 1426063297)))))
+      (quote (4043317611 1409286371 1309150623 2902490463 2902555999 2432762186 4043317611 1426063234 2969575787
+               1409286272 4160783692 4043310443 1426063297)))))
 (define (a64-load-hw! g hw x) (-> (Gx int Ins) int)
   (changes g)
   (cond

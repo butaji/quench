@@ -11,6 +11,7 @@
   (if (%null? (raw-get (%load (prog) S-FIN-SEQ) t))
     (let ((n (%add 1 (%load (prog) S-FIN-LAST))))
       (begin
+        (if (%eq n 1) (begin (heap-on-ready! fin-drain!) 0) 0)
         (%store (prog) S-FIN-LAST n)
         (tset (%load (prog) S-FIN-SEQ) t n)
         (tset (%load (prog) S-FIN-ORDER) n t)

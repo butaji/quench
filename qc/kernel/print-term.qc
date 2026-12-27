@@ -1019,7 +1019,6 @@
   (begin
     (check! cx (vl cx (list (quote icmp) (quote sge) n (k! least))) (F-INDEX))
     (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-from! cx o n least) (new-word cx (K-BLOCK) o)))))
-(define (fill! cx o n) (fills cx) (fill-from! cx o n 0))
 (define (fill-from! cx o n from) (-> (PCx (or sym int) (or sym int) int) (or sym int))
   (fills cx)
   (words-put! cx o 8 (vl cx (list (quote ishl) n (k! 3))) (k! (%mul 8 from)) (fn (i off) (k! (tag-word (TAG-INT))))))

@@ -1,19 +1,14 @@
 (data (WordRow bare) (WordRowOf (of (pair sym (pair Term nil)))))
-(define (layered layers i program) (-> ((seq (seq WordRow)) int (seq WordRow)) (seq WordRow))
-  (if (%null? layers)
-    program
-    (let* ((inner (layered (%cdr layers) (%add i 1) program))
-           (said (tab-new 8192))
-           (ends (%symcat "%u%layer" (%sys-show i))))
-      (begin
-        (each (fn (b) (mark1! said (%car b))) inner)
-        (let ((new (hidden (%car layers) said ends (tab-new 1024))))
-          (begin
-            (tab-set new (quote %store) (quote %slot!))
-            (app (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) (%car layers)) inner)))))))
-(define (hidden rows said ends new) (-> ((seq WordRow) MarkTab sym TermTab) TermTab)
-  (fills new)
-  (begin (each (fn (b) (if (marked1? said (%car b)) (tab-set new (%car b) (%symcat (%car b) ends)) 0)) rows) new))
+(define (layer-names rows inner ends) (-> ((seq WordRow) (seq WordRow) sym) TermTab)
+  (let ((said (tab-for inner)) (new (tab-for rows)))
+    (begin
+      (each (fn (b) (mark1! said (%car b))) inner)
+      (each (fn (b) (if (marked1? said (%car b)) (tab-set new (%car b) (%symcat (%car b) ends)) 0)) rows)
+      new)))
+(define (layer-rows new rows) (-> (TermTab (seq WordRow)) (seq WordRow))
+  (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) rows))
+(define (system-rows rows inner ends) (-> ((seq WordRow) (seq WordRow) sym) (seq WordRow))
+  (let ((new (layer-names rows inner ends))) (begin (tab-set new (quote %store) (quote %slot!)) (layer-rows new rows))))
 (define (new-in new x) (-> (TermTab sym) sym) (let ((e (tab-get new x))) (if (pair? e) (name-or-none (%cdr e)) x)))
 (define (renamed-in new t)
   (cond
@@ -55,12 +50,23 @@
 (define MAIN
   (quote (fn () (let ((all%k% (start%u%main))) (let ((_ (needs%u%met (%cdr (%cdr all%k%))))) ((%car all%k%)))))))
 (define MAIN-WHOLE (quote (fn () ((%car (start%u%main))))))
-(define (whole-program under runtime program keeps)
-  (let ((start (body-in program)) (rows (rows-in runtime)))
+(define RESERVED-ROWS (%cons (list LINKED 0) NEEDS-ROWS))
+(define (system-layers d) (-> (Term) Term)
+  (let* ((rows (rows-in (kid d 1)))
+         (runtime (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows)))
+         (inner (system-rows runtime RESERVED-ROWS "%u%layer1"))
+         (outer (system-rows (rows-in (kid d 0)) (app RESERVED-ROWS inner) "%u%layer0")))
+    (let-made (app outer inner) 0)))
+(define (whole-program system program keeps)
+  (let* ((start (body-in program))
+         (rows (rows-in system))
+         (user (rows-in program))
+         (names (layer-names user (app RESERVED-ROWS rows) "%u%program")))
     (if (head-is? start (quote fn))
       (let-made
-        (layered (list (rows-in under) (%cons (start-row rows) (keep (fn (b) (not (packs? b))) rows))) 0
-          (app (rows-in program) (%cons (list LINKED (lambda-of (quote ()) start)) NEEDS-ROWS)))
+        (app rows
+          (app (layer-rows names user)
+            (%cons (list LINKED (lambda-of (quote ()) (renamed-in names start))) NEEDS-ROWS)))
         (if (%eq? keeps "named") MAIN MAIN-WHOLE))
       (fail (quote not-a-program)))))
 (define (packed-again made)
@@ -83,11 +89,11 @@
             os-get64 os-put32 os-put64 seg-overflow)
           (leaves cut%u%slot))))
 (define (made-whole d) (-> (Term) _)
-  (let* ((whole (whole-program (kid d 0) (kid d 1) (kid d 2) (name-or-none (kid d 3))))
+  (let* ((whole (whole-program (kid d 0) (kid d 1) (name-or-none (kid d 2))))
          (kept (run-kept-names RUN-RULES))
-         (rules (%cons (%cons (quote names) (quoted-names (kid d 2) (quote ()))) RUN-RULES))
+         (rules (%cons (%cons (quote names) (quoted-names (kid d 1) (quote ()))) RUN-RULES))
          (e
            (reset
-             (let ((made (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept)))
+             (let ((made (finished-whole (only-read (run-whole kept rules whole) kept) kept)))
                (list (quote made) (list (quote residual) (packed-again (%car made)) (quote ()) (%cdr made)))))))
     (if (head-is? e (quote made)) (cadr e) e)))

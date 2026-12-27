@@ -1,5 +1,5 @@
 (define START-ROOTS 16384)
-(define START-HEAP 65536)
+(define START-HEAP 1073741824)
 (define (small-u n k) (-> (int int) str) (%slice (pack-u64 n) 0 k))
 (define (arm64-u32 n) (-> (int) str) (small-u n 4))
 (define (arm64-mov64 reg val) (-> (int int) str)
@@ -22,8 +22,9 @@
 (define (patch-own s heap roots at) (-> (str int int int) str)
   (let ((put (fn (t w n) (word-put t (+ at (* 8 w)) n))))
     (put
-      (put (put (put (put s S-HEADER (%or (%shl TAG-INT TAG-SHIFT) START-HEAD)) S-CURSOR heap) S-LIMIT roots) S-ASKED
-        (+ roots 16))
+      (put
+        (put (put (put s S-HEADER (%or (%shl TAG-INT TAG-SHIFT) START-HEAD)) S-CURSOR heap) S-LIMIT (+ heap START-HEAP))
+        S-ASKED (+ roots 16))
       S-PASSED (+ roots 24))))
 (define (elf-part how off at size room page) (-> (int int int int int int) str)
   (cat
@@ -32,7 +33,7 @@
 (define (elf-head entry machine) (-> (int int) str)
   (cat
     (list (%symbytes (quote (127 69 76 70 2 1 1 0))) (pack-u64 0) (small-u 2 2) (small-u machine 2) (small-u 1 4)
-      (pack-u64 entry) (pack-u64 64) (pack-u64 0) (small-u 0 4) (small-u 64 2) (small-u 56 2) (small-u 3 2)
+      (pack-u64 entry) (pack-u64 64) (pack-u64 0) (small-u 0 4) (small-u 64 2) (small-u 56 2) (small-u 4 2)
       (small-u 64 2) (small-u 0 2) (small-u 0 2))))
 (define (elf-start arch state main) (-> (int int int) str)
   (if (%eq arch ARCH-ARM64)
@@ -49,10 +50,10 @@
          (statics (le-word s 24))
          (st (le-word s 48))
          (parts (target-paged codes page))
-         (heap (+ st (+ (target-paged statics page) page)))
-         (roots (+ heap START-HEAP))
+         (heap (+ st (* 2 PART-GAP)))
+         (roots (+ st (+ (target-paged statics page) page)))
          (base (- code page))
-         (entry (+ base 240))
+         (entry (+ base 296))
          (main (+ code (%get32 s page)))
          (at (+ page parts))
          (own (patch-own s heap roots at))
@@ -60,9 +61,9 @@
          (head
            (cat
              (list (elf-head entry machine) (elf-part 5 0 base (+ page codes) (+ page codes) page)
-               (elf-part 6 at st statics (- (+ roots START-ROOTS) st) page) (small-u 1685382481 4) (small-u 6 4)
-               (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 16) (pack-u64 0)
-               (elf-start arch st main)))))
+               (elf-part 6 at st statics (- (+ roots START-ROOTS) st) page) (elf-part 6 0 heap 0 START-HEAP page)
+               (small-u 1685382481 4) (small-u 6 4) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0)
+               (pack-u64 16) (pack-u64 0) (elf-start arch st main)))))
     (starter-page head own page)))
 (define (macho-seg name vm vs fo fs mx ip) (-> (str int int int int int int) str)
   (let ((pad (- 16 (%byte-len name))))

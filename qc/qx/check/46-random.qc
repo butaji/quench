@@ -229,17 +229,17 @@
          (image (%symcat used (%bytes-new pad)))
          (rows (list (list "a" image)))
          (room (%add START-HEAD (%byte-len data)))
-         (got (%symbytes (pack-entries (- page room) page rows "" (quote ()))))
-         (short (%symbytes (pack-entries (- page START-HEAD) page rows "" (quote ()))))
+         (got (%symbytes (pack-entries (- page room) page rows (quote ()) (quote ()))))
+         (short (%symbytes (pack-entries (- page START-HEAD) page rows (quote ()) (quote ()))))
          (end (+ START-HEAD (%byte-len body)))
          (dirty (%symbytes (list head "code" 1 (%slice image (+ page 5) (%byte-len image))))))
     (if
       (and (= (pack-static-end image page) (%byte-len used))
         (= (pack-static-end (%symbytes (list used (%bytes-new (- pad 1)) 1)) page) (%byte-len image))
         (= (pack-front dirty (%byte-len used) room page) 0) (= (pack-front image (%byte-len used) (- room 1) page) 0)
-        (%eq? (%slice short START-HEAD end) body) (%eq? (%slice short end (+ end 2)) "a\t")
+        (%eq? (%slice short START-HEAD end) body) (%eq? (pack-index short) (pack-span "a" (- page START-HEAD) end end))
         (%eq? (%slice got 0 START-HEAD) (%slice head 0 START-HEAD))
-        (%eq? (%slice got START-HEAD (+ room 6)) (%symcat data "codea\t")))
+        (%eq? (%slice got START-HEAD (+ room 4)) (%symcat data "code")))
       #t
       #f)))
 (define (packed-pages? page) (-> (int) bool)
@@ -248,7 +248,7 @@
          (code (%symbytes (list "code" (%bytes-new (- page 4)))))
          (image (%symbytes (list head (%bytes-new gap) code)))
          (rows (list (list "a" image code) (list "b" image code)))
-         (out (%symbytes (pack-entries gap page rows "" (quote ()))))
+         (out (%symbytes (pack-entries gap page rows (quote ()) (quote ()))))
          (second (+ START-HEAD page))
          (ref (+ second (* 3 page))))
     (if
@@ -262,7 +262,11 @@
   (let* ((g (grammar-of (quote qc)))
          (_ (warmed (quote qc)))
          (hits (hunted g 1 (MACHINE-PROGRAMS) (+ (%sys-clock) (BUILD)))))
-    (list (Law (quote packed-image-pages) (all? packed-pages? (quote (4096 16384 65536))))
+    (list
+      (Law (quote packed-image-aliases)
+        (and (%eq? (pack-span "a b" 17 9 9) "a b first.a\t17\t9\n")
+          (%eq? (pack-span "a b" 17 9 5) "a b\t17\t9\nfirst.a\t17\t5\n")))
+      (Law (quote packed-image-pages) (all? packed-pages? (quote (4096 16384 65536))))
       (Law (quote machine-code-says-what-the-seed-says)
         (if (%null? hits)
           #t

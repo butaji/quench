@@ -48,8 +48,8 @@
              (next (if reuse? prior (at "next.img"))))
         (begin
           (if reuse? 0 (made prior next lowerer (quote ()) (old-text host) #t))
-          (made next (at "start.img") start (quote start) tree-text #f)
-          (made next (at "by.img") lowerer (quote ()) tree-text #f)
+          (made next (at "start.img") start (quote start) tree-text host?)
+          (made next (at "by.img") lowerer (quote ()) tree-text host?)
           (executable! (at "by.quench") (elf-of-on t (read-text (at "start.img"))))
           (if reuse? 0 (each (fn (end) (remove-file (%symcat next end))) (list "" ".map" ".parts")))
           (if (rename-file (%slice now 0 (- (%byte-len now) 1)) (%slice dir 0 (- (%byte-len dir) 1)))

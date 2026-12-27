@@ -1,4 +1,4 @@
-(define (cut-made) (-> () int) (begin (more-room) (cut-asked (rest-of (given-args)))))
+(define (cut-made) (-> () int) (cut-asked (rest-of (given-args))))
 (define (cut-asked args) (-> ((seq sym)) int)
   (if (first-is? args "sealed")
     (let* ((file (word-at args 1)) (out (word-at args 2)) (sites (whole-file (%symcat file ".parts"))))

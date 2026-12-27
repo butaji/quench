@@ -29,7 +29,7 @@
          (held (tab-for rows))
          (by (tab-for rows))
          (_ (each (fn (b) (tab-set by (name-or-none (kid b 0)) (kid b 1))) rows))
-         (_ (held-from! held by names))
+         (_ (held-from! held by (run-names names rows)))
          ;; Initializers run in order. The evaluator can also ask for the shape operations by name.
          (live (tab-for rows))
          (starts (initial-names rows names-of-term (list SHAPE-SLOT SHAPE-PUT)))
@@ -230,7 +230,7 @@
   (let ((w (whole-of names rules t)))
     (match (settled-round w (quote ()) ROUNDS-MOST 0) ((Round r cx code born) (written-out w r cx code born)))))
 (define (written-out w r cx code born)
-  (changes r cx)
+  (changes w r cx)
   (let* ((made (%load r RN-ROWS))
          (numbers (keep number-row? made))
          (lists (keep (fn (b) (not (number-row? b))) (rev made)))
@@ -248,13 +248,11 @@
          (used (tab-like (%load r RN-FACTS)))
          (main (asked-only code used))
          (rows (map (fn (b) (list (%car b) (asked-only (cadr b) used))) all))
-         (held (tab-for (%load w 0)))
+         ;; The initial roots already include every dependency. Only residual references can add more.
+         (held (%load w 2))
          (by (tab-for (%load w 0)))
-         (_ (each (fn (b) (tab-set by (name-or-none (kid b 0)) (kid b 1))) (%load w 0)))
-         (_
-           (held-from! held by
-             (keep (fn (x) (if (marked1? used x) #t (marked1? (%load w 2) x)))
-               (map (fn (b) (name-or-none (kid b 0))) (%load w 0))))))
+         (_ (each (fn (b) (tab-set by (%car b) (cadr b))) (%load w 0)))
+         (_ (held-from! held by (keep (fn (x) (marked1? used x)) (map row-name-now (%load w 0))))))
     (named-with r
       (let-made (app (keep (fn (b) (marked1? held (name-or-none (kid b 0)))) (%load w 0)) rows)
         (lambda-of (quote ()) main)))))

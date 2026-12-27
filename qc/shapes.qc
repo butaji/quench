@@ -560,6 +560,8 @@
  (takes const-of sxb rname)
  (takes known-truth val)
  (takes cell-of sxb int env)
+ (gives cell-of vcell)
+ (gives top-cell vcell)
  (takes top-cell sxb int)
  (takes e-whole? lament)
  (takes e-line lament)
