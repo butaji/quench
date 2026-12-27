@@ -1,10 +1,40 @@
 (define USED (quote used))
 (define UNUSED (quote unused))
-(define (unasked s t)
+(define (unasked st s t)
   (let ((m
           (ua-reach (ua-calls s (ua-times (hm-new (%len (%load s SN-HOME))) t) USED (quote ()) t) (list1 USED)
             (quote ()))))
-    (if (any? (fn (f) (ua-idle? s m (%car f))) (loops-in t)) (ua-drop s m t) t)))
+    (if (any? (fn (f) (ua-idle? s m (%car f))) (loops-in t)) (ua-said st s m (ua-drop s m t)) t)))
+(define (ua-said st s m t)
+  (let ((fs (keep (fn (f) (ua-idle? s m (%car f))) (loops-in t))))
+    (begin
+      (each (fn (f) (gives-said! st (%car f) (kind-row (quote int)))) fs)
+      (ua-settled st fs)
+      (each (fn (b) (ua-bind-said st s m b)) (lets-in t (quote ())))
+      t)))
+(define (ua-settled st fs)
+  (let ((off (keep (fn (f) (not (ua-true? st (row-gives (name-type st (%car f))) (caddr (cadr f))))) fs)))
+    (if (%null? off)
+      0
+      (begin
+        (each (fn (f) (gives-said! st (%car f) (quote open))) off)
+        (ua-settled st (keep (fn (f) (not (mem? (%car f) (map (fn (f) (%car f)) off)))) fs))))))
+(define (ua-true? st g e) (if (pair? g) (same-type? g (tail-row st e)) #t))
+(define (ua-bind-said st s m b)
+  (if (if (fn-term? (cadr b)) #f (ua-idle-end? s m (cadr b))) (row-named! st (%car b) (tail-row st (cadr b))) 0))
+(define (ua-idle-end? s m e)
+  (cond
+    ((not (pair? e)) #f)
+    ((%eq? (%car e) (quote let)) (ua-idle-end? s m (caddr e)))
+    ((%eq? (%car e) (quote if)) (if (ua-idle-end? s m (caddr e)) #t (ua-idle-end? s m (cadddr e))))
+    ((sym? (%car e)) (ua-idle? s m (%car e)))
+    (else #f)))
+(define (lets-in t got)
+  (cond
+    ((not (pair? t)) got)
+    ((quoted? t) got)
+    ((%eq? (%car t) (quote let)) (lets-in (caddr t) (fold (fn (b got) (lets-in (cadr b) (%cons b got))) got (cadr t))))
+    (else (fold-term (fn (x got) (lets-in x got)) got t))))
 (define (ua-times m t)
   (fills m)
   (cond
