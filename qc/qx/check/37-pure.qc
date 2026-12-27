@@ -764,9 +764,7 @@
       (list "joined-mixed-range"
         (kind-probe "(let ((4 (dif (v 1) (k 3) (k symbol)))) (dop %cons ((v 4) (v 4))) ())" "()")
         (quote (residual (let ((v%%1 (if x 3 (quote symbol)))) (%cons v%%1 v%%1)) ()
-                 ((U158361882%415107393 int 0 0 0)
-                  (U158361882%415107393 sym 0 0 0)
-                  (v%%1 U158361882%415107393 5 3 3))))))
+                 ((v%%1 U158361882%415107393 5 3 3))))))
     "()"))
 (define (kind-laws maker) (-> (sym) (seq Law))
   (let* ((call "(dif (dop %eq? ((dop %kind ((dcall (v 2) ((v 1))))) (k int))) (k 42) (k 17))")
@@ -1099,10 +1097,7 @@
         (list
           (list "joined-pair-kind"
             "(quote (half () 0 ((c%1 quote (3 . 4))) (let ((m%group (fn () c%1))) ()) (leaf) ()))"
-            (quote (residual (let ((v%%1 (quote (3 . 4)))) v%%1) ()
-                     ((P625250565%208998517 int 0 0 0)
-                      (P625250565%208998517 int 0 0 0)
-                      (v%%1 P625250565%208998517 8 0 0))))))
+            (quote (residual (let ((v%%1 (quote (3 . 4)))) v%%1) () ((v%%1 P51907199%478960715 8 0 0))))))
         "")
       (pin-laws maker) (free-row-laws maker) (binding-laws maker) (top-cell-laws maker) (operand-laws maker)
       (entry-laws maker)
