@@ -24,8 +24,6 @@
    qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc
    qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
- (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
-   qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
  (rooted printer qc/kernel/roots.qc)
  (aot qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc
    qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc qc/kernel/lib/asked.qc qc/kernel/activator.qc qc/qx/program.qc
@@ -90,7 +88,6 @@
  (alone launcher qc/kernel/alone.qc)
  (ready launcher qc/kernel/ready.qc qc/kernel/ready-main.qc)
  (cut launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
- (seen launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/seen.qc qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
    qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc
    qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc
@@ -125,7 +122,6 @@
    (surface () () () special) (driver driver () () checked direct) (aot () () () special direct)
    (alone () () () special) (check () () () special direct) (prof () () () special)
    (first driver (qc/qx/first.qc) () checked direct) (start start () () checked direct)
-   (ready ready () () checked direct) (seen seen () () checked direct) (cut cut () () checked direct)
-   (jones jones () ((fn (x) (jones-of x))) layout) (asked asked () (unit-asks) layout nozero) (c c-printer () (c-of))
-   (proven specializer (qc/qx/proven.qc) (proven-in)) (js-joiner () () () special direct)
-   (prelude () () () special direct)))
+   (ready ready () () checked direct) (cut cut () () checked direct) (jones jones () ((fn (x) (jones-of x))) layout)
+   (asked asked () (unit-asks) layout nozero) (c c-printer () (c-of)) (proven specializer (qc/qx/proven.qc) (proven-in))
+   (js-joiner () () () special direct) (prelude () () () special direct)))

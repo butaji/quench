@@ -236,7 +236,7 @@
 (define (numbers-put! t at ns) (-> (sym int (seq int)) int)
   (fills t)
   (if (%null? ns) 0 (begin (%put64 t at (%car ns)) (numbers-put! t (%add at 8) (%cdr ns)))))
-;; GIVE takes the way to lay the printed program out in an order of its functions, and may do so more than once.
+;; GIVE takes the way to lay the printed program out in an order of its functions.
 (define (image-of world print program dir give)
   (match (image-for world)
     ((ImageFor code given key imports kept alone)
@@ -322,9 +322,7 @@
 ;; A program the printer takes. There are two ways to one, and both are here: mix's result, and image-file! for what
 ;; isn't mixed yet: qx's tools and what lies under a program. Nothing new goes that second way.
 (data Printable (Printable (term Term)))
-;; SHOWN runs once a first image is written: it says which functions its runs enter, by their numbers, or nothing.
-(data Placing (Placing (world Term) (print int) (dir sym) (out sym) (shown (or nil (-> () (seq int))))))
-(define IN-TURN (quote (0)))
+(data Placing (Placing (world Term) (print int) (dir sym) (out sym)))
 (define IN-BFS (quote (-1)))
 (define (mixed-image! at under kinds program)
   (match program
@@ -334,22 +332,13 @@
   (let ((asked (kid (%sys-parse (file-text in)) 0)) (dir (word-first (kids-from (%sys-args) 3))))
     (if (head-is? (kid asked 3) (quote print-part))
       (part-written (kid asked 3) dir out)
-      (image-written (Placing (kid asked 0) (int-part asked 1) dir out (quote ())) (Printable (kid asked 3))))))
+      (image-written (Placing (kid asked 0) (int-part asked 1) dir out) (Printable (kid asked 3))))))
 (define (image-written at program) (-> (Placing Printable) _)
   (match at
-    ((Placing world print dir out shown)
+    ((Placing world print dir out)
      (let ((made
              (reset
-               (list (quote printed)
-                 (image-of world print program dir
-                   (fn (laid)
-                     (let ((write (fn (order) (image-saved (laid order) out))))
-                       (if (%null? shown)
-                         (write IN-BFS)
-                         (let ((first (write IN-TURN)))
-                           (begin
-                             (if (%eq? first 0) (let ((order (shown))) (if (%null? order) 0 (write order))) 0)
-                             first))))))))))
+               (list (quote printed) (image-of world print program dir (fn (laid) (image-saved (laid IN-BFS) out)))))))
        (if (%eq? (%car made) (quote printed)) (kid made 1) (%cons (quote error) (%sys-show (kid made 1))))))))
 (define (image-saved made out) (-> (Image sym) Term)
   (match made
