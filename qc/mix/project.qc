@@ -9,7 +9,7 @@
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
   (let (mark (made) body (project interpreter program))
-    (print body) (link)
+    (print-code body program) (link)
     (let (code (fn-code (fn body)))
       (rec clear (p (fn mark))
         (if (< p (fn (made))) (do (store8 p 0 0) (clear (+ p 8)))))

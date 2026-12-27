@@ -136,7 +136,7 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
                 once(names, &n).map_err(|e| bad(&e))?;
                 names.constants.insert(n, v);
             }
-            ("def" | "rare" | "kin" | "static", Form::List(mut l, _)) => {
+            ("def" | "rare" | "kin", Form::List(mut l, _)) => {
                 let params = l.split_off(1.min(l.len()));
                 let Some(Form::Word(n, _)) = l.pop() else { return Err(bad("a function has a name")) };
                 once(names, &n).map_err(|e| bad(&e))?;

@@ -38,7 +38,7 @@
     18 (and (= (call (+ KINDS 1) 5) 6) (= (call (+ KINDS 2) 5) 7))
     17 (= (load2 (do (store4 COUNT 0 0x12345678) COUNT) 2) 0x1234)
     2))
-(static (plus a b) (+ a b))
+(def (plus a b) (+ a b))
 (family KINDS plus 3)
 
 (def (main sp)

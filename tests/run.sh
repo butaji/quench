@@ -38,6 +38,7 @@ reject() {
 }
 reject recursion 'static call escaped specialization'
 reject frame 'dynamic frame in static function'
+reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 target/qx "lua/$host.qc" target/quench
 finish target/quench quench
