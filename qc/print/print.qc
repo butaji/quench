@@ -468,13 +468,22 @@
 (def (needs b at kind to)
   (store4 (block-end) 0 (+ (* 4 at) kind)) (store4 (block-end) 4 to)
   (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
-;; A function's number as a constant is a need if it is used as a value somewhere; the address of its record is always one.
+;; A function's number as a constant is a need if it is used as a value somewhere, and here not only to calculate and compare; the address of its
+;; record is always one.
+(room PASSED-ON 65536)     ; of each register: is it read by anything else than arithmetic?
+(def (passed-on f)
+  (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (+ PASSED-ON r) 0 0) (go (+ r 1)))))
+  (rec go (i 0)
+    (if (< i (fn-count f))
+      (let (r (row-at (fn-rows f) i)) (if (not (u< (- (row-op r) 24) 15)) (reads r passes 0)) (go (+ i 1))))))
+(def (passes r x) (store1 (+ PASSED-ON r) 0 1))
 (def (need-constants b f)
+  (passed-on f)
   (rec go (i 0)
     (if (< i (fn-count f))
       (let (r (row-at (fn-rows f) i) v (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0) k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
-          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (& (fn-notes (fn v)) VALUE)) (needs b 0 TO-VALUE v))
+          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (& (fn-notes (fn v)) VALUE) (or (load1 (+ PASSED-ON (row-d r)) 0) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Machine code for function n, into the program's memory. Calls of functions that have no code yet wait in LINKS.

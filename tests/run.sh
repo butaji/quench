@@ -74,4 +74,6 @@ while read -r p title count modules; do
     check "$p (aot)" "$expected" "../aot/$p" 1 "$inner" 1
 done < ../../bench/awfy/programs.txt
 for job in $jobs; do wait "$job"; done
+# A finished program holds only what it reaches: neither the parser nor mix.
+[ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes and --mix"
