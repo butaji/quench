@@ -130,5 +130,21 @@
         ((not (= (job-limit 20) 20)) "short deadline changed")
         ((and (= (status-of r) -1) (not (< (ms-of r) 20))) #t)
         (else "sleep escaped the requested wall deadline")))))
+(define (job-tree-law) (-> () Law)
+  (let* ((r
+           (first-ran
+             (run-within (quote ((sh "-c" "sh -c 'sleep 50 & echo $! >&2; echo $$ >&2; wait' & echo $! >&2; wait")))
+               500)))
+         (left
+           (ran-one
+             (list "sh" "-c" "for p in $(echo \"$1\" | head -n 3); do ps -o stat= -p $p; done | grep -v Z" "left"
+               (err-of r))
+             5000)))
+    (Law (quote check-stopped-job-leaves-nothing)
+      (cond
+        ((not (= (status-of r) -1)) "the job was not stopped")
+        ((< (%byte-len (err-of r)) 6) "the job started nothing")
+        ((%eq? (out-of left) "") #t)
+        (else "programs of a stopped job still run")))))
 (define (spawn-start js) (-> ((seq (seq (or sym int)))) (pair (pair int int) (seq Going)))
   (let* ((limit (HANG-MS)) (secs (/ (+ limit 999) 1000))) (start-jobs (map (fn (j) (inner-job j secs)) js) limit)))
