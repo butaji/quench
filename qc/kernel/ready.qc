@@ -8,6 +8,23 @@
   (if (%null? ps)
     (%syscall SYS-FTRUNCATE fd off 0 0 0)
     (match (%car ps) ((Part at n) (begin (write-at fd at n off) (parts-put fd (%cdr ps) (%add off (paged n))))))))
+(define (stored-size at n) (-> (int int) int)
+  (cond
+    ((%eq n 0) 0)
+    ((%eq (%and n 7) 0) (let ((i (%sub n 8))) (if (%eq (%read 8 (%add at i)) 0) (stored-size at i) n)))
+    (else (let ((i (%sub n 1))) (if (%eq (%read 1 (%add at i)) 0) (stored-size at i) n)))))
+(define (image-put fd from code statics heap marks) (-> (int sym Part Part Part Part) never)
+  (fills from)
+  (match heap
+    ((Part lo n)
+     (match marks
+       ((Part ls m)
+        (let ((used (stored-size lo n)) (lines (stored-size ls m)))
+          (begin
+            (%put64 from HEAD-HEAP used)
+            (%put64 from HEAD-LINES lines)
+            (parts-put fd (list-of (Part (os-text from) 88) code statics (Part lo used) (Part ls lines)) 0)
+            (%exit 0))))))))
 (define (settled base) (-> (int) int)
   (begin
     (state-set! base S-MINORS 0)
@@ -31,14 +48,8 @@
         (begin
           (if (%lt fd 0) (quit (%symcat out (%symcat ": " (os-error fd)))) 0)
           (%put64 from HEAD-STATICS st)
-          (%put64 from HEAD-HEAP heap)
-          (%put64 from HEAD-LINES lines)
           (%put64 from HEAD-START at)
-          (parts-put fd
-            (list-of (Part (os-text from) 88) (Part code codes) (Part base st) (Part lo heap)
-              (Part (place-of base S-LINES) lines))
-            0)
-          (%exit 0))))))
+          (image-put fd from (Part code codes) (Part base st) (Part lo heap) (Part (place-of base S-LINES) lines)))))))
 (define (kept-again out from at) (-> (sym sym int) never)
   (if
     (%eq (paged (%sub (place-of (%get64 from HEAD-STATICS-AT) S-STATICS) (%get64 from HEAD-STATICS-AT)))
