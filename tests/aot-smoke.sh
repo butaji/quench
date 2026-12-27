@@ -32,6 +32,19 @@ cat >"$T/forward" <<'EOF'
 EOF
 target/release/qx show run "$T/forward" "$T/folded"
 grep -Fxq '(residual (let () (fn () 7)) ())' "$T/folded"
+# A loop can return a pair without reading it. Either exit gives the caller an integer tail.
+cat >"$T/carried" <<'EOF'
+(unit (let ((go (fn (n p) (let ((_ (quote apart)))
+         (if (%le n 1) p (if (%eq n 2) (%cons 5 6) (go (%sub n 1) p)))))))
+  (fn () (if (%eq? (%kind (%cdr (go (%and (%sys-allocated) 7) (%cons 1 2)))) (quote int))
+           (quote known) (quote lost)))) ())
+EOF
+target/release/qx show run "$T/carried" "$T/returned"
+grep -Fq '(quote known)' "$T/returned"
+if grep -Eq '%kind|\(quote lost\)' "$T/returned"; then
+    echo "the caller lost the type of the returned pair's tail" >&2
+    exit 1
+fi
 for lang in lua js ts; do
     target/quench-aot aot "tests/aot.$lang" "$T/$lang"
     (cd "$T" && "./$lang" x.img 'two words')
