@@ -1779,7 +1779,7 @@
  (takes first-use sym int rterm)
  (gives first-use int)
  (takes cell-at? (or int rload rstore) sym int)
- (gives cell-at? int)
+ (gives cell-at? truth)
  (takes in-arms? sym int rterm)
  (gives in-arms? bool)
  (takes arm-own? sym int rterm)
