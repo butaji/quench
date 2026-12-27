@@ -1742,10 +1742,19 @@
   (quote ((sig seg-hook (-> () (or float (-> (nil) HeapWord))))
           (sig seg-given (-> () (or float (-> (HeapWord) HeapWord))))
           (sig seg-held (-> (int) HeapWord)))))
+;; The stack and segment links are signed small integers. Linux ARM64 may return addresses above their range.
+(os-map-low
+  (fn (at n how)
+    (if (%lt (%sub 140737488355327 n) at)
+      -12
+      (let ((p (%syscall SYS-MMAP at n how MMAP-HERE -1)))
+        (if (%eq p -17) (os-map-low (%add at (os-paged n)) n how) p)))))
 (os-map
   (fn (at n how)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
-      (%syscall SYS-MMAP at n how (if (%eq at 0) MMAP-ANY MMAP-HERE) -1))))
+      (if (if (%eq TARGET-OS OS-MAC) #f (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) #f))
+        (os-map-low (%add (%state) STATIC-RESERVE) n how)
+        (%syscall SYS-MMAP at n how (if (%eq at 0) MMAP-ANY MMAP-HERE) -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
 ;; A segment that waits is dead when a collection since then did not mark what holds it: nothing can go on in it.
