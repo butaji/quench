@@ -4,7 +4,7 @@ local function fill(n)
     return a
 end
 
-for _, n in ipairs({-3, 0, 1, 4, 63, 127, 129, 4097, 2.75, "3"}) do
+for _, n in ipairs({-3, 0, 1, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 63, 127, 129, 4097, 2.75, "3"}) do
     local a = fill(n)
     local count = math.max(0, math.floor(tonumber(n)))
     assert(#a == count)

@@ -18,7 +18,7 @@
         rows)
       w)))
 (define (global-kinds v)
-  (case (if (pair? v) (%car v) (quote ())) ((%alloc %grown %block-at) 16) ((%bitsf) 2) (else 255)))
+  (case (if (pair? v) (%car v) (quote ())) ((%alloc %filled %grown %block-at) 16) ((%bitsf) 2) (else 255)))
 (define (next-name! w base) (-> (Own1 sym) sym)
   (changes w)
   (let ((n (%load w 2))) (begin (%store w 2 (%add n 1)) (%symcat base (%sys-show n)))))

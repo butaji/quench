@@ -429,10 +429,15 @@
            ((Ob b)
             (begin (each-int (fn (i) (store! r cx b i (if (fits-now? o i) (load! r cx o i) z))) 0 (%car n)) (Ob b)))
            (else (Gone)))
-         (let ((k (%load o 0)))
+         ;; An empty object contributes neither a read nor an element kind to the result.
+         (if (%eq (%len (%load o 2)) 0)
            (begin
-             (each-int (fn (i) (begin (seen-now! r k (idx i)) (looked! r k (idx i)))) 0 (%len (%load o 2)))
-             (grown-of! r cx vs s (fact-join-now (fact-of r cx z) (field-fact r k "*")))))))
+             (grow! r s "*" (fact-of r cx z))
+             (emit! r cx (list (quote %filled) (lift-int r cx y) (lift-now r cx z)) (of-one s)))
+           (let ((k (%load o 0)))
+             (begin
+               (each-int (fn (i) (begin (seen-now! r k (idx i)) (looked! r k (idx i)))) 0 (%len (%load o 2)))
+               (grown-of! r cx vs s (fact-join-now (fact-of r cx z) (field-fact r k "*"))))))))
       (else
         (let* ((f (fact-of r cx x))
                (g
