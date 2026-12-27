@@ -88,7 +88,7 @@
 (def (falls-through i p)
   (let (end (if (< p i) (row-place (row p)) p))
     (rec go (j (+ i 1))
-      (or (= j end) (and (< j end) (or (= (row-op (row j)) GONE) (= (row-op (row j)) 4)) (go (+ j 1)))))))
+      (or (= j end) (and (< j end) (case (row-op (row j)) 3 (go (row-place (row j))) (GONE 4) (go (+ j 1)) 0))))))
 ;; Does something between from and to go to the loop that opens at from? While a function is written, a `leave` may name the `loop` row, since
 ;; its `end` is not there yet; `finish` puts that right.
 (def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (let (p (row-place (row i))) (or (= p from) (= p to)))) (go (+ i 1))))))

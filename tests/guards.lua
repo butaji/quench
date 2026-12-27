@@ -11,9 +11,9 @@ for i = 1, 20 do
     assert(f(true) == 1)
     assert(f(i) == i + 1)
 end
--- In machine code a last call takes no room, also behind an `if`.
+-- In machine code a last call takes no room, also behind an `if` and in a loop.
 local even, odd
 function even(n) if n == 0 then return true end return odd(n - 1) end
-function odd(n) if n == 0 then return false end return even(n - 1) end
+function odd(n) while n > 0 do return even(n - 1) end return false end
 assert(even(3000000) and not even(3000001))
 print("guards ok")
