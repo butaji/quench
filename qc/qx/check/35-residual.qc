@@ -1499,6 +1499,7 @@
 (define (mix-case-laws img)
   (app
     (list (lined-store-law img) (copies-law img)
+      (extern-law img (quote mix-said-bool-gone) (quote ((fn (x) (if x (%said-bool 1) (%said-bool 0))) x)) "(if x 1 0)")
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
         "(let ((v%%1 (%slot! x 3 11))) (use 8 11 11))")
