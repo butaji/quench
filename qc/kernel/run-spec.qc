@@ -1,6 +1,5 @@
 (define VARIANTS-MOST 12)
 (define KEPT-MOST 256)
-(define SPLITS-MOST 8)
 (define INT-OR-FLOAT 3)
 (data Opened (Opened (args (seq RVal)) (given (seq (pair sym RVal))) (wide bool)))
 (define (spec-now r cx f vs) (-> (Run Cx RVal (seq RVal)) RVal)
@@ -158,7 +157,8 @@
 (define (differs-from x y) (-> (RVal RVal) (pair truth RVal))
   (match y
     ((Atom d) (%cons (if (if (int? d) #t (flt? d)) (not (run-same-val? x y)) #f) y))
-    ((Pr _ d _ _) (%cons (match x ((Pr _ _ _ _) (grown-from? x d NESTS)) (else #f)) y))
+    ((Pr _ d _ _)
+     (%cons (match x ((Pr _ _ _ _) (grown-from? x d NESTS)) ((Un _ _ _ _ _) (run-same-val? x d)) (else #f)) y))
     ((Fun l env self _ _) (%cons (any? (fn (e) (closes-over? l (%cdr e) NESTS)) (held-by l env self)) y))
     (else (%cons #f y))))
 (define NESTS 3)

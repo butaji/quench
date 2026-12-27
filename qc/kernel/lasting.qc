@@ -74,7 +74,7 @@
     ((reset code made left) (list (%car t) (lg-term fx g (cadr t))))
     ((shift) (shift-of (lg-id fx g (cadr t)) (lg-term fx g (caddr t))))
     ((dop sop) (list (%car t) (cadr t) (lg-terms fx g (caddr t))))
-    ((alloc) (list (quote alloc) (cadr t) (lg-terms fx g (caddr t)) (lg-id fx g (cadddr t))))
+    ((alloc) (list (quote alloc) (cadr t) (lg-terms fx g (caddr t))))
     ((dcall) (list (quote dcall) (lg-term fx g (cadr t)) (lg-terms fx g (caddr t))))
     ((mcall ucall)
      (list (%car t) (lg-term fx g (cadr t)) (map (fn (p) (list (lg-id fx g (%car p)) (lg-id fx g (cadr p)))) (caddr t))

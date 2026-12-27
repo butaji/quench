@@ -1330,7 +1330,7 @@
     (map (fn (y) (name-stated st facts y (names-or old y y))) (binders-in t (quote ())))))
 (define (name-turned e m) (-> ((pair sym sym) rnames) rnames) (names-put m (%cdr e) (%car e)))
 (define (stated-fact x name f) (-> (sym sym snfact) (pair sym (pair sym snplain)))
-  (let ((k (if (%eq? name (quote open)) (bit-name KIND-NAMES (%car f) 1) name)))
+  (let ((k (case name ((open met) (bit-name KIND-NAMES (%car f) 1)) (else name))))
     (list x (if (%eq? k (quote none)) name k) (%car f) (cadr f) (caddr f))))
 (define (name-stated st facts y x) (-> (sxb snst sym sym) (pair sym (pair sym snplain)))
   (let ((row (name-type st x)))
