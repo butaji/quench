@@ -181,7 +181,7 @@
     ((if (sym? fa) (if (%eq? fa fb) (not (%eq? fa (quote none))) #f) #f) fa)
     ((if (%eq? b 0)
        #t
-       (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) (quote #false)) #f) (%eq? b (quote #false))))
+       (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) 0) #f) #f))
      (list (quote yes) (app (kinds-if fa) (kinds-if f))))
     (else (quote none))))
 (define (dif-term st c f yes no lt)

@@ -212,7 +212,7 @@
             (test-apps fx (if (tag? t (quote I)) (and-parts t) (or-parts t)) acc)))))))
 (define (and-parts t)
   (let ((k (nth4 t)))
-    (if (tag? k (quote K)) (if (%eq? (cadr k) #false) (list (caddr t) (cadddr t)) (quote ())) (quote ()))))
+    (if (tag? k (quote K)) (if (%eq? (cadr k) 0) (list (caddr t) (cadddr t)) (quote ())) (quote ()))))
 (define (or-parts t)
   (if (tag? t (quote T))
     (let ((bs (cadr t)) (b (caddr t)))

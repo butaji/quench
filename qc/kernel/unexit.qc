@@ -147,7 +147,7 @@
     (quote ())))
 (define (ux-false-if? c v) (-> (rterm sym) truth)
   (let ((xs (ux-op2-pair c (quote %eq?))))
-    (if (pair? xs) (if (%eq? (%car (%car xs)) v) (equal? (%cdr (%car xs)) (quote (quote #false))) #f) #f)))
+    (if (pair? xs) (if (%eq? (%car (%car xs)) v) (equal? (%cdr (%car xs)) 0) #f) #f)))
 (define (ux-prime-site? arr lets fs)
   (let ((vals (ux-find-slot-let arr lets)))
     (if (pair? vals)
@@ -168,8 +168,8 @@
   (if (if-term? t)
     (let* ((go (fn (x) (ux-simp-slow p k a v vr lets ts fs x))) (c (go (cadr t))))
       (cond
-        ((if (equal? c (quote (quote #true))) #t (any? (fn (x) (ux-same-expr? c x lets)) ts)) (go (caddr t)))
-        ((if (equal? c (quote (quote #false))) #t (any? (fn (x) (ux-same-expr? c x lets)) fs)) (go (cadddr t)))
+        ((if (equal? c 1) #t (any? (fn (x) (ux-same-expr? c x lets)) ts)) (go (caddr t)))
+        ((if (no-const? c) #t (any? (fn (x) (ux-same-expr? c x lets)) fs)) (go (cadddr t)))
         (else (test-of c (go (caddr t)) (go (cadddr t))))))
     t))
 (define (ux-simp-slow-let p k a v vr lets ts fs l go)
@@ -182,7 +182,7 @@
     (if (not (pair? t))
       t
       (case (%car t)
-        ((%eq?) (if (ux-kind-ptr? (cadr t) (caddr t) p) (quote (quote #true)) (map-term (fn (x) x) go t)))
+        ((%eq?) (if (ux-kind-ptr? (cadr t) (caddr t) p) 1 (map-term (fn (x) x) go t)))
         ((%load %slot)
          (if (if (%eq? (cadr t) p) (%eq? (caddr t) k) #f)
            a
@@ -228,16 +228,16 @@
 (define (ux-wrap-ok pa ia hia k sz-arg k-sz k-mt ptr?) (-> (rterm rterm rterm int rterm int int truth) rterm)
   (let* ((arr-e (op-two (quote %load) pa k))
          (sz-e (op-two (quote %slot) pa k-sz))
-         (if1 (fn (c r) (test-of c r (quote (quote #false)))))
+         (if1 (fn (c r) (test-of c r 0)))
          (knd (fn (x y) (op-two (quote %eq?) (op-one (quote %kind) x) (constant y))))
          (g1
-           (fold if1 (quote (quote #true))
+           (fold if1 1
              (rev
                (list (knd arr-e (quote ptr)) (knd sz-e (quote int))
                  (op-two (quote %le) sz-e (op-one (quote %len) arr-e)) (op-two (quote %le) sz-arg sz-e)
                  (op-two (quote %le) 2 ia) (op-two (quote %le) ia hia) (op-two (quote %le) hia sz-arg)))))
-         (mt (if (%lt k-mt 0) (quote (quote #true)) (op-one (quote %null?) (op-two (quote %load) pa k-mt))))
-         (g2 (if1 mt (test-of (op-two (quote %eq?) arr-e pa) (quote (quote #false)) g1)))
+         (mt (if (%lt k-mt 0) 1 (op-one (quote %null?) (op-two (quote %load) pa k-mt))))
+         (g2 (if1 mt (test-of (op-two (quote %eq?) arr-e pa) 0 g1)))
          (ok (if (int? sz-arg) g2 (if1 (knd sz-arg (quote int)) g2))))
     (if ptr? (if1 (knd pa (quote ptr)) ok) ok)))
 (define (ux-put-wrap wrap fast slow at k sz-arg k-sz k-mt t) (-> (sym sym sym int int rterm int int rterm) rterm)
@@ -351,7 +351,7 @@
 (define (ux-skip4-go fast i-p hi-p tail d) (-> (sym sym sym rterms int) rterm)
   (call-of fast (%cons (op-two (quote %add) i-p d) (%cons hi-p tail))))
 (define (ux-skip4-f arr idx) (-> (sym rterm) rterm)
-  (op-two (quote %eq?) (op-two (quote %at) arr idx) (quote (quote #false))))
+  (op-two (quote %eq?) (op-two (quote %at) arr idx) 0))
 (define (ux-skip4-step fast i-p hi-p arr tail th) (-> (sym sym sym sym rterms rterm) rterm)
   (test-of (op-two (quote %lt) (op-two (quote %add) i-p 3) hi-p)
     (test-of (ux-skip4-f arr (op-two (quote %sub) i-p 1))

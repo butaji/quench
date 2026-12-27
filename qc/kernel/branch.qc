@@ -23,8 +23,8 @@
   (cond
     ((const? st a)
      (case (verdict st (told st v t a))
-       ((yes) (quote (quote #true)))
-       ((no) (quote (quote #false)))
+       ((yes) 1)
+       ((no) 0)
        (else (quote none))))
     ((not (pair? a)) (quote none))
     ((%eq? (%car a) (quote let))

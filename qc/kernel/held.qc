@@ -108,7 +108,7 @@
   (let ((f (%car st)) (p (%car (%cdr st))) (ts (%cdr (%cdr st))))
     (cond
       ((not (pair? c)) st)
-      ((if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) #false) (equal? (cadddr c) (quote (quote #false)))) #f)
+      ((if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) 0) (equal? (cadddr c) (quote (quote 0)))) #f)
        (hl-true-on (hl-true-on (%cons f (%cons p (%cons c ts))) (cadr c)) (caddr c)))
       (else
         (let ((ki (hl-kind-info c)))
@@ -235,7 +235,7 @@
   (cond
     ((cr-guard-ok? inv nptrs unk ptrs c th el) (cr-add-uniq c gs))
     ((if (pair? c)
-       (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) #false) (equal? (cadddr c) (quote (quote #false)))) #f)
+       (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) 0) (equal? (cadddr c) (quote (quote 0)))) #f)
        #f)
      (cr-guard-pick inv nptrs unk ptrs (cadr c) th el gs))
     (else gs)))
@@ -279,8 +279,8 @@
   (-> (sym sym names (seq (pair rterm sym)) nameset nameset rterms rterm rterm rterm) rterm)
   (let ((c (cr-apply f fast hvars hmap flts ptrs ts c0)))
     (cond
-      ((or (%eq? c #true) (equal? c (quote (quote #true)))) (cr-apply f fast hvars hmap flts ptrs ts th0))
-      ((or (%eq? c #false) (equal? c (quote (quote #false)))) (cr-apply f fast hvars hmap flts ptrs ts el0))
+      ((or (%eq? c 1) (equal? c (quote (quote 1)))) (cr-apply f fast hvars hmap flts ptrs ts th0))
+      ((or (%eq? c 0) (equal? c (quote (quote 0)))) (cr-apply f fast hvars hmap flts ptrs ts el0))
       (else (test-of c (cr-apply f fast hvars hmap flts ptrs ts th0) (cr-apply f fast hvars hmap flts ptrs ts el0))))))
 (define (cr-apply-let f fast hvars hmap flts ptrs ts bs b0)
   (-> (sym sym names (seq (pair rterm sym)) nameset nameset rterms rbinds rterm) rterm)
@@ -305,7 +305,7 @@
     (let ((hit (hl-hmap-get hmap t)))
       (if (not (%eq? hit 0))
         hit
-        (if (any? (fn (x) (equal? t x)) ts) (constant #true) (cr-apply-form f fast hvars hmap flts ptrs ts t))))
+        (if (any? (fn (x) (equal? t x)) ts) (constant 1) (cr-apply-form f fast hvars hmap flts ptrs ts t))))
     t))
 (define (cr-apply-kind flts ptrs u) (-> (nameset nameset ropnode) rterm)
   (let ((ki (hl-kind-info u)))
@@ -325,6 +325,6 @@
        (let ((as (rd-args u)))
          (if (pair? as)
            (let ((v (%car as)))
-             (if (if (sym? v) (if (pair? (names-get flts v)) #t (pair? (names-get ptrs v))) #f) (constant #false) u))
+             (if (if (sym? v) (if (pair? (names-get flts v)) #t (pair? (names-get ptrs v))) #f) (constant 0) u))
            u)))
       (else u))))

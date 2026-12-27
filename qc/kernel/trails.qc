@@ -280,11 +280,11 @@
     (else (to-lit-get (%cdr env) k))))
 (define (to-lit-truth env e)
   (let ((r (to-lit-val env e)))
-    (cond ((%null? r) (quote none)) ((equal? (%cdr r) (quote (quote #false))) (quote false)) (else (quote true)))))
+    (cond ((%null? r) (quote none)) ((no-const? (%cdr r)) (quote false)) (else (quote true)))))
 (define (to-lit-eq env a b)
   (let ((ra (to-lit-val env a)) (rb (to-lit-val env b)))
     (if (if (pair? ra) (pair? rb) #f)
-      (%cons #t (if (equal? (%cdr ra) (%cdr rb)) (quote (quote #true)) (quote (quote #false))))
+      (%cons #t (if (equal? (%cdr ra) (%cdr rb)) 1 0))
       (quote ()))))
 (define (to-lit-val env e)
   (cond

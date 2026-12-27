@@ -31,7 +31,7 @@
     (CkAloneWrong (quote union-users-wrong.qc) "the second consumer lost the narrowed symbol")
     (CkAlone (quote class-own.qc)) (CkRun (quote class-own.qc) "8") (CkAlone (quote integer-literals.qc))
     (CkAloneWrong (quote integer-literals-wrong.qc) "an integer outside a literal union was accepted")
-    (CkAlone (quote bool.qc)) (CkRun (quote bool.qc) "(bool bool text . 5)")
+    (CkAloneWrong (quote bool.qc) "a bare union held bool beside int, which share one run-time form")
     (CkAloneWrong (quote narrowed-data.qc) "a test of a declared field made its record impossible")
     (CkAlone (quote arrow/arrow.qc)) (CkAlone (quote sig.qc)) (CkAlone (quote table/table.qc))
     (CkAlone (quote generic/generic.qc)) (CkRun (quote generic/generic.qc) "a")

@@ -461,7 +461,7 @@
   (if (if (pair? e) (if (reads-slot? (%car e)) (kn-part? e) #f) #f)
     (list1 (%symcat "!" (kn-text env (op-one (quote %null?) e))))
     (kn-when env e)))
-(define (sd-no? t) (if (if (pair? t) (%eq? (%car t) (quote quote)) #f) (%eq? (cadr t) (quote #false)) #f))
+(define (sd-no? t) (no-const? t))
 (define (sd-both? c) (if (if-term? c) (sd-no? (cadddr c)) #f))
 (define (if-term? t) (if (pair? t) (%eq? (%car t) (quote if)) #f))
 (define (kn-with env q ks)
