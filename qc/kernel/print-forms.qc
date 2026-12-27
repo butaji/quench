@@ -26,7 +26,6 @@
 (data (Blks bare) (InBlks (words (block (rest Blk)))))
 (data (Fn state) (Fn (way int) (blocks Blks) (count int) (order Blks) (ids int) (name sym) (none Ins) (nowhere Blk)))
 (define PRINT-NEVER 1073741824)
-(define OWN-WORD 3)
 (define NO-REG 255)
 (define (new-ins n op)
   (let ((v (%alloc I-WORDS)))
@@ -135,15 +134,12 @@
 (define KIND-ANY 16)
 (define KIND-WORD 32)
 (define KIND-ONE-WAY 64)
-(define KIND-FOLLOW 114)
 ;; What a call gives stands in its signature, as its type: of a call of the program's own functions only the run can
 ;; tell.
 (define GIVES-ANY (list1 KIND-ANY))
 (define GIVES-WHOLE (list1 KIND-RAW))
 ;; Raw is what a value is on every way, so it decides over ANY: only a word that a program name holds, or one said to be
 ;; a pointer, is followed all the same.
-(define (follow-in? k) (-> (int) truth)
-  (not (%eq (%and k (if (%eq (%and k KIND-RAW) 0) KIND-FOLLOW (%or KIND-REF KIND-WORD))) 0)))
 ;; What came with a value holds wherever the value does.
 (define (told-range! v lo hi) (-> (Ins int int) int)
   (changes v)

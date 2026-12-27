@@ -6,17 +6,3 @@
   (changes w)
   (begin (%store w 1 (%cons (KeepIf key at index gone (%load w 4)) (%load w 1))) 0))
 (define (key-word! w at index) (need! w (quote ()) at index (quote ())))
-(define (shape-needs! w s) (-> (NeedWalk (or Shape nil)) int)
-  (changes w)
-  (if (if (%null? s) #t (any? (fn (o) (same? o s)) (%load w 3)))
-    0
-    (begin
-      (%store w 3 (%cons s (%load w 3)))
-      (key-word! w s 1)
-      (shape-needs! w (%load s 4))
-      (each (fn (t) (shape-needs! w (%cdr t))) (%load s SH-TWINS))
-      (shape-needs! w (%load s 5))
-      (shape-needs! w (%load s 9))
-      (shape-needs! w (%load s 10)))))
-(define (keys-needs! w ks i) (-> (NeedWalk (SlotsOf DictKey) int) int)
-  (if (%lt i (%len ks)) (begin (if (sym? (%load ks i)) (key-word! w ks i) 0) (keys-needs! w ks (%add i 1))) 0))

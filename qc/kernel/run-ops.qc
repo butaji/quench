@@ -286,7 +286,6 @@
           ((pair? b) (order-told r cx h vs x (fn (n) (if (int-op h n (%car b)) #t #f))))
           ((pair? a) (order-told r cx h vs y (fn (n) (if (int-op h (%car a) n) #t #f))))
           (else (plain! r cx h vs)))))))
-(define (truth-int n) (-> (int) truth) (not (%eq n 0)))
 (define (order-told r cx h vs v holds) (-> (Run Cx sym (seq RVal) RVal (-> (int) truth)) RVal)
   (changes r cx)
   (let ((yes (whose r cx v holds)) (no (whose r cx v (fn (n) (not (holds n))))))

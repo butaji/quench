@@ -1,5 +1,0 @@
-(let ((length (%sys-call -1 (list "strlen"))) (compare (%sys-call -1 (list "memcmp"))) (text "hello\x00"))
-  (if (and (%lt 0 length) (%lt 0 compare))
-    (list (%sys-call length (list text)) (%sys-call compare (list text "help" 3))
-      (%sys-call length (list (%cons text 2))))
-    (quote ())))

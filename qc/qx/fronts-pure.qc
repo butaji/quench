@@ -31,13 +31,8 @@
         (stage-messages? messages))
       (map (fn (l) (%sys-text l)) (all-kids messages))
       (fail "missing or malformed front-end type evidence"))))
-(define (strict-stage-types lang)
-  (begin
-    (pure! lang (quote run) (made-facts lang (quote ())))
-    (if (units? lang) (pure! lang (quote unit) (made-table lang)) 0)
-    (out "verified")))
 (define (impure-in lang part file)
-  (let* ((as (parsed-as lang))
+  (let* ((as lang)
          (border (STAGE-BORDER as (stage-words as part)))
          (source (read-text file))
          (key
@@ -59,14 +54,8 @@
       ((%eq? verified key) (quote ()))
       ((starts? "((" verified) (keep non-blank? (lines-of verified)))
       (else (fail "invalid front-end type evidence")))))
-(define (say-impure lang part file)
-  (let* ((as (parsed-as lang)) (ls (impure-in as part file)))
-    (out
-      (cat
-        (app (map (fn (l) (cat (list l (nl)))) ls)
-          (list "impure-" (%sys-text as) "-" (%sys-text part) " " (itos (len-from ls 0)) (nl)))))))
 (define (pure! lang part file)
-  (let* ((as (parsed-as lang)) (ls (impure-in as part file)))
+  (let* ((as lang) (ls (impure-in as part file)))
     (if (pair? ls)
       (fail
         (cat
@@ -76,7 +65,7 @@
                 " staged type or effect obligations remain unproved. Compilation stopped at the following places.")))))
       0)))
 (define (STAGE-BORDER lang words)
-  (let ((parts (all-kids (front-part (parsed-as lang) (quote parts)))))
+  (let ((parts (all-kids (front-part lang (quote parts)))))
     (concat-map
       (fn (w)
         (stage-bind w
@@ -86,6 +75,3 @@
   (if (pair? parsers)
     (list (list w (lambda-of (kid (%car parsers) 2) (quote (%exit 1)))))
     (let ((from (%symcat "staged-" w))) (list (list from (quote (fn () (%exit 1)))) (list w (list from))))))
-(define (pure-image lang) (-> (str) str)
-  (let ((as (parsed-as (lang-of (cat (list "x." lang))))))
-    (begin (facts as) (if (units? as) (unit-table as) "") (main-image lang))))

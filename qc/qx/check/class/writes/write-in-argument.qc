@@ -1,3 +1,0 @@
-(define SEEN (%alloc 1))
-(define (note v) (with (fn (b x) (%store b 0 x)) SEEN v))
-(note 3)

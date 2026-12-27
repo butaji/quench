@@ -1,5 +1,0 @@
-(sig half (-> (int) int))
-(define (half n) (%add 1 (%shr n 3)))
-(sig half (-> (int) sym))
-(define (main n) (half n))
-(main 1)

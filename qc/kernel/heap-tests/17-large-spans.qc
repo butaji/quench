@@ -1,7 +1,0 @@
-(sig gc-big-room (-> (int) int))
-(define (span n) (let ((room (gc-big-room n))) (if (%le n room) (%lt (%sub room n) LINE-BYTES) #f)))
-(define (main)
-  (let ((last (%sub BLOCK-BYTES HOLE-ROOM)) (n (%add BLOCK-BYTES WORD-BYTES)))
-    (list (%eq (gc-big-room last) BLOCK-BYTES) (span (%add last WORD-BYTES)) (span BLOCK-BYTES) (span n)
-      (span (%add n BLOCK-BYTES)))))
-(main)

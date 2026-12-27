@@ -21,24 +21,7 @@
         (else (let ((nr (nm-set r h k v))) (if (%eq? nr r) t (%cons e (%cons l nr)))))))))
 (define (nm-add t k) (nm-set t (%hash k) k #t))
 (define (nm-fill t ks) (fold (fn (k t) (nm-add t k)) t ks))
-(define (nm-pick ks t got)
-  (if (%null? ks)
-    got
-    (let* ((e (%car ks)) (k (%car (%cdr e))) (hit (nm-at t (%car e) k)))
-      (nm-pick (%cdr (%cdr ks)) t
-        (nm-pick (%car (%cdr ks)) t (if (%null? hit) got (nm-set got (%car e) k (%cdr hit))))))))
-(define (nm-within? t ks)
-  (if (%null? t)
-    #t
-    (if (%null? ks)
-      #f
-      (if (nm-within? (%car (%cdr t)) (%car (%cdr ks))) (nm-within? (%cdr (%cdr t)) (%cdr (%cdr ks))) #f))))
-(define (nm-only ks t) (if (nm-within? t ks) t (nm-pick ks t (quote ()))))
-(define (nm-names t acc)
-  (if (%null? t) acc (nm-names (%car (%cdr t)) (%cons (%car (%cdr (%car t))) (nm-names (%cdr (%cdr t)) acc)))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
-(define (nm-rows f t acc)
-  (if (%null? t) acc (nm-rows f (%car (%cdr t)) (%cons (f (%cdr (%car t))) (nm-rows f (%cdr (%cdr t)) acc)))))
 (define (uniq xs) (uniq-go xs (quote ())))
 (define (uniq-go xs seen)
   (if (%null? xs)

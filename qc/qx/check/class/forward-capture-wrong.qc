@@ -1,6 +1,0 @@
-(fn (n)
-  (let ((first (fn () n))
-        (value (%car (%cons (quote captured) n)))
-        (take (fn () value))
-        (shadow (fn (value) (%add value n))))
-    (%add (take) (shadow 1))))

@@ -46,9 +46,6 @@
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
-(define (hexs n)
-  (let ((k (int-in n)))
-    (if (< k 16) (text (list (digit-char k))) (%symcat (hexs (/ k 16)) (text (list (digit-char (%rem k 16))))))))
 (define (keep-text! file text) (if (wrote? file text) 0 (die (%symcat "cannot write " file))))
 (define (text-before mark s) (-> (str str) str) (let ((at (%find s mark 0))) (if (< at 0) s (%slice s 0 at))))
 (define (every-nth xs n k)
@@ -67,3 +64,12 @@
     (if (if (< (+ at 2) n) (= (datum-end t (+ at 1) 0) (- n 1)) #f)
       (%cons (%slice t 1 at) (%slice t (+ at 1) (- n 1)))
       (die "facts are kept as two lists, the program and its stages"))))
+(define (HELD-SH) (-> () sym)
+  "w=$1; shift; d=${QX_PLACES:-/tmp/qx-places}; mkdir -p \"$d\"; h=0; exec 7> \"$d/line\"; flock 7; while :; do for i \
+   in 1 2 3 4; do if [ \"$h\" = 0 ]; then exec 8> \"$d/$i\"; flock -n 8 && h=1; else exec 9> \"$d/$i\"; flock -n 9 && \
+   h=2; fi; [ \"$h\" = \"$w\" ] && exec 7>&- && exec \"$@\"; done; sleep 0.05; done")
+(define (held-weight img size) (-> (sym int) int)
+  (cond ((< size 1000001) 0) ((if (< 5000000 size) (ends? "/by.img" img) #f) 2) (else 1)))
+(define (placed-run argv) (-> ((seq sym)) (seq sym))
+  (let ((w (held-weight (text-in argv 1) (file-length (text-in argv 2)))))
+    (if (= w 0) argv (app (list "sh" "-c" (HELD-SH) "held" (itos w)) argv))))

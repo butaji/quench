@@ -1,4 +1,3 @@
-(define (elf-alone? arch os) (-> (int int) truth) (and (%eq os OS-LINUX) (%eq arch ARCH-X64)))
 (define (pack-u64 n) (-> (int) sym)
   (%symbytes (let go ((k 0) (n n)) (if (%eq k 8) (quote ()) (%cons (%and n 255) (go (%add k 1) (%shr n 8)))))))
 (define (pack-read fs) (-> ((seq sym)) (or sym (seq sym)))
@@ -352,13 +351,9 @@
     (if (%eq? (%sys-write tmp t) 0)
       (begin (may-run tmp) (if (rename-file tmp out) 0 (%symcat "cannot write " out)))
       (%symcat "cannot write " tmp))))
-(define (pack-texts! out whole rows) (-> (sym sym (seq (pair sym (seq sym)))) (or int sym))
-  (pack-texts-on! out whole rows PAGE-SIZE))
 (define (pack-on! out seed programs page) (-> (sym sym (seq (pair sym (seq sym))) int) (or int sym))
   (let ((whole (%sys-read seed)) (rows (pack-rows programs)))
     (cond
       ((%null? whole) (%symcat "cannot read " seed))
       ((sym? rows) (%symcat "cannot read " rows))
       (else (pack-texts-on! out (pack-seed whole) rows page)))))
-(define (pack! out seed programs) (-> (sym sym (seq (pair sym (seq sym)))) (or int sym))
-  (pack-on! out seed programs PAGE-SIZE))

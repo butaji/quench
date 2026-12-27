@@ -81,5 +81,4 @@
     (one-in
       (kept-or! "takes" (keep-key t (quote ()) k)
         (fn () (%sys-show (concat (map (fn (d) (takes-of ds d)) (one-in (cat (list "(" t ")")))))))))))
-(define (parser-files lang)
-  (let ((fs (FILES (parser-group lang)))) (if (front-alone? lang) (in-roots fs) (spec-files fs))))
+(define (parser-files lang) (spec-files (FILES (parser-group lang))))

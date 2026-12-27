@@ -40,8 +40,6 @@
 (define (untyped-parts w) (concat (map untyped-in (parts-of w))))
 (define (untyped-in w) (places-in (typed-path w)))
 (define (TOOL-PROGRAMS) (quote ("driver" "printer" "checker" "slow" "surface")))
-(define (judged! w) (judged-all! (%cons w (TOOL-PROGRAMS)) (quote ())))
-(define (judged-with! w more) (judged-all! (%cons w (TOOL-PROGRAMS)) more))
 (define (said-names ws) (cat (map (fn (w) (cat (list " " w))) ws)))
 (define (judged-all! ws more)
   (let ((ls (judge-places (concat-map parts-of ws) (parts-of (%car ws)) more)))
@@ -58,25 +56,6 @@
                  program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show \
                  alone "
                 (text-in ws 0) " lists them all, the first are:"))))))))
-(define (runtime-of w)
-  (concat-map
-    (fn (l) (case (%car l) ((qc node) (quote ())) (else (list (cat (list "x." (%car l))) (parser-group (%car l))))))
-    (langs-of w)))
-(define (file-programs ws)
-  (concat (map (fn (w) (if (ends? ".qc" w) (if (tree-file? w) (list w) (quote ())) (runtime-of w))) ws)))
-(define (tree-file? w)
-  (if (%null? (folder-names w)) (if (= (%symbyte w 0) 47) (= (%find w (cat (list (HOME-DIR) "/")) 0) 0) #t) #f))
-(define (command-programs c ws)
-  (case c
-    ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
-    ((show)
-     (if
-       (has-text? (cat (list " " (text-in ws 0) " "))
-         " zero read alone sources copies reach lowered unit-table table-of facts typed-facts analysis maker begun ")
-       (quote ())
-       (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
-    ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
-    (else (quote ()))))
 (define (refused ls head)
   (if (%null? ls)
     ls
@@ -85,9 +64,7 @@
 (define (zero-names) (-> () (seq sym))
   (map (fn (r) (text-or-empty (kid r 0))) (keep (fn (r) (not (prog-flag? r (quote nozero)))) (program-rows))))
 (define (ZERO-PROGRAMS)
-  (app
-    (map (fn (l) (cat (list "x." (%sys-text (%car l)))))
-      (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (%eq? (parsed-as (%car l)) (%car l)))) (LANGS)))
+  (app (map (fn (l) (cat (list "x." (%sys-text (%car l))))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS)))
     (app (zero-names) (parser-names))))
 (define (read-whole fs) (-> ((seq str)) int)
   (begin (each (fn (f) (begin (say (list f)) (%sys-parse (read-text (in-root f))))) fs) 0))
@@ -133,12 +110,8 @@
 (define (outside-files fs fn-counts) (-> ((seq str) CountTable) (seq str))
   (let* ((in (key-set-of (concat (map program-sources (ZERO-PROGRAMS)))))
          (code-dirs (key-set-of (map dir-of (tbl-keys in))))
-         (law-fs (program-sources "check"))
-         (law-set (key-set-of law-fs))
-         (laws (key-set-of (concat-map file-refs law-fs)))
-         (other (key-set-of (concat-map file-refs (keep (fn (f) (not (tbl-has? law-set f))) (tbl-keys in))))))
-    (keep
-      (fn (f) (if (tbl-has? in f) #f (not (ref-hit? f laws other (= 0 (int-in (tbl-get fn-counts f 0))) code-dirs))))
+         (named (key-set-of (concat-map file-refs (tbl-keys in)))))
+    (keep (fn (f) (if (tbl-has? in f) #f (not (ref-hit? f named (= 0 (int-in (tbl-get fn-counts f 0))) code-dirs))))
       fs)))
 (define (qc-refs-in t i acc) (-> (str int (seq sym)) (seq sym))
   (let ((at (%find t "qc/" i)))
@@ -153,16 +126,14 @@
 (define (add-dir-prefixes s i acc) (-> (str int (seq sym)) (seq sym))
   (let ((at (%find s "/" i))) (if (< at 0) acc (add-dir-prefixes s (+ at 1) (%cons (%slice s 0 at) acc)))))
 (define (file-refs f) (-> (str) (seq sym)) (qc-refs-in (file-text (in-root f)) 0 (quote ())))
-(define (ref-hit? f laws other all? code-dirs) (-> (str TruthTable TruthTable truth TruthTable) bool)
-  (if (if (tbl-has? laws f) #t (if all? (tbl-has? other f) #f)) #t (folder-hit? (dir-of f) laws other all? code-dirs)))
-(define (folder-hit? d laws other all? code-dirs) (-> (str TruthTable TruthTable truth TruthTable) bool)
+(define (ref-hit? f named all? code-dirs) (-> (str TruthTable truth TruthTable) bool)
+  (if (if all? (tbl-has? named f) #f) #t (folder-hit? (dir-of f) named all? code-dirs)))
+(define (folder-hit? d named all? code-dirs) (-> (str TruthTable truth TruthTable) bool)
   (if (if (%eq? d "") #t (tbl-has? code-dirs d))
     #f
     (let ((s (%slice d 0 (- (%byte-len d) 1))))
-      (if (if (tbl-has? laws s) #t (if all? (tbl-has? other s) #f))
-        #t
-        (folder-hit? (dir-of s) laws other all? code-dirs)))))
-(define (PARTS) (quote ("JS" "Lua" "WASM" "parsers" "mix" "printer" "checker" "qx tools" "shared libraries")))
+      (if (if all? (tbl-has? named s) #f) #t (folder-hit? (dir-of s) named all? code-dirs)))))
+(define (PARTS) (quote ("Lua" "parsers" "mix" "printer" "checker" "qx tools" "shared libraries")))
 (define (part-line p fs us)
   (let ((done (len-from (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)))
     (cat
@@ -182,9 +153,7 @@
     (%slice f i j)))
 (define (kernel-part s)
   (case s
-    ((js) "JS")
     ((lua) "Lua")
-    ((wasm wast) "WASM")
     ((qs layout ops) "printer")
     ((ty) "checker")
     ((bta agree agree-run agree-shape agree-flat agree-live agree-plain agree-learn agree-out agree-parts spec clean
@@ -242,10 +211,3 @@
 (define (all-digits? t i)
   (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
 (define (breaches-in d) (map (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
-(define (checker-input! w)
-  (let* ((r (typed-recipe w))
-         (inp
-           (typed-input w r (realize (text-recipe r)) (if (program-of w) (quote qc) (source-kind w)) #f (quote places)
-             (list (quote ()))))
-         (in (in-root (cat (list "target/qx-typed/checker-in." w)))))
-    (if ((data-in inp) in) (say (list (checker-image) " " in)) (fail (cat (list "cannot write " in))))))
