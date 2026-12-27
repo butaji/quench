@@ -323,14 +323,15 @@
               (end (gc-smaller all (%add a (gc-big-room n))))
               (u (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub all end)))))
           (gc-own n a end))))))
-;; A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next
-;; one.
-(gc-big-room (fn (n) (if (%lt n GROW-BYTES) (gc-up (%add n HOLE-ROOM) BLOCK-BYTES) (gc-up n LINE-BYTES))))
+;; Share a block only if the object leaves a usable hole. Otherwise keep the span to its own lines so a small
+;; survivor cannot prevent the next object of the same size from reusing the space.
+(gc-shared-room? (fn (n) (%le n (%sub BLOCK-BYTES HOLE-ROOM))))
+(gc-big-room (fn (n) (if (gc-shared-room? n) BLOCK-BYTES (gc-up n LINE-BYTES))))
 (gc-take-big (fn (n a end) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own n a end))))
 (gc-own
   (fn (n a end)
     (let ((b (gc-set S-BIG end))
-          (lim (gc-set-at S-LIMIT (if (%lt n GROW-BYTES) end (%add a n))))
+          (lim (gc-set-at S-LIMIT (if (gc-shared-room? n) end (%add a n))))
           (l (gc-st S-LOG))
           (x (%poke l (%add a LOG-BIG)))
           (y (%poke (%add l 8) end))
