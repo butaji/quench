@@ -19,6 +19,13 @@ if grep -Eq 'dead-data|98765' "$T/residual"; then
     echo "unreachable initializer survived specialization" >&2
     exit 1
 fi
+# A returned closure captures an argument and returns itself in a pair.
+cat >"$T/recursive" <<'EOF'
+(unit (let () (fn () (let ((x (%sys-args)))
+  (let ((f (fn (n) (if (%eq n 0) x (%cons f n))))) f)))) ())
+EOF
+target/release/qx show run "$T/recursive" "$T/local"
+grep -q '(let ((\([^ ()]*\) (fn .*%cons \1 .*))) \1)' "$T/local"
 for lang in lua js ts; do
     target/quench-aot aot "tests/aot.$lang" "$T/$lang"
     (cd "$T" && "./$lang" x.img 'two words')
