@@ -69,6 +69,7 @@
 (define (result-met st f t met) (-> (sxb sym rterm trow) trow)
   (cond
     ((not (pair? t)) (result-too st met (term-type st t)))
+    ((fn-term? t) (result-too st met (arrow-met st (cadr t) (term-type st (caddr t)))))
     ((%eq? (%car t) (quote let)) (result-met st f (caddr t) met))
     ((%eq? (%car t) (quote if)) (result-met st f (cadddr t) (result-met st f (caddr t) met)))
     ((if (%eq? (%car t) f) #t (%eq? (%car t) (quote shift))) met)

@@ -26,6 +26,7 @@
   (cond
     ((sym? e) (name-type st e))
     ((int? e) (kind-row (quote int)))
+    ((flt? e) (kind-row (quote float)))
     ((pair? e) (call-type st (%car e) (%cdr e)))
     (else (quote open))))
 (define (rows-trie es bit) (-> (namerows int) rowtrie)
@@ -71,7 +72,8 @@
   (if (pair? args)
     (let ((k (%cdr args)))
       (if (pair? k)
-        (if (int? (%car k)) (part-type st (%symcat (%symcat "#s" (%sys-text (%car k))) "#") args) (quote open))
+        (let ((i (if (sym? (%car k)) (cval st (%car k)) (%car k))))
+          (if (int? i) (part-type st (%symcat (%symcat "#s" (%sys-text i)) "#") args) (quote open)))
         (quote open)))
     (quote open)))
 (define (id-row st i) (-> (sxb int) trow) (in-row (%load st R-IN) (%hash i) i))
@@ -163,6 +165,7 @@
   (cond
     ((not (sym? h)) (quote open))
     ((case h ((quote let if fn %store %slot!) #t) (else #f)) (form-type st h args))
+    ((%eq? h (quote %copy)) (let ((r (term-type st (kid args 0)))) (if (loose-row? r) (quote open) r)))
     ((%eq? h (quote %car)) (part-type st "#car#" args))
     ((%eq? h (quote %cdr)) (part-type st "#cdr#" args))
     ((case h ((%load %slot) #t) (else #f)) (slot-type st args))
