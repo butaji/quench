@@ -82,7 +82,7 @@
    qc/kernel/syntax/js-early-expr.qc qc/kernel/syntax/ts-tree.qc qc/kernel/syntax/ts-type.qc
    qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc qc/kernel/syntax/ts-notes.qc qc/kernel/syntax/ts-types.qc
    qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc qc/kernel/js-lean.qc)
- (js-joiner js-parser qc/kernel/syntax/js-join.qc)
+ (js-joiner qc/kernel/lib/table.qc js-parser qc/kernel/syntax/js-join.qc)
  (launcher qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-head.qc)
  (start launcher qc/kernel/start-main.qc)
  (alone launcher qc/kernel/alone.qc)
