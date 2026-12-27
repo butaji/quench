@@ -269,7 +269,6 @@
           (if (> n 1) (passed-over (row-b r) (argument-place 1) ARGUMENT-BITS)))
       (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
       (do (if tail (call-table 4) (stepped call-far 0))
-          (missing (row-b r))
           (passed-over (row-a r) RAX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place ARGUMENT-BITS)))))
 
