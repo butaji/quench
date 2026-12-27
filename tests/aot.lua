@@ -35,4 +35,8 @@ for i = 1, 5 do self[i][i] = false end
 assert(self[1] == false and self[2] == false and self[5] == false and not pcall(mark, 5, 2, 1, 3))
 local n = #arg[2]
 assert(tostring(n / 7) == "1.2857142857143" and tostring(n + 0.99999999999999) == "10.0")
+-- Look up both a captured closure and a library function after the image has moved.
+local callbacks = { [arg[1]] = function(i) return arg[i] .. n end, [arg[2]] = string.upper }
+collectgarbage("collect")
+assert(callbacks["x.img"](2) == "two words9" and callbacks["two words"](arg[1]) == "X.IMG")
 print("aot lua ok")

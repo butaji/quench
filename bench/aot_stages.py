@@ -88,7 +88,7 @@ def capture(src, dest, timeline=None):
         scratch.mkdir(exist_ok=True)
         os.link(dest / "texts", scratch / "texts")
     else:
-        required.extend(["run.img", "asked", "made", "whole.in", "whole.raw", "whole.raw.map", "keep"])
+        required.extend(["run.img", "asked", "made", "whole.in", "whole.raw", "whole.raw.map", "whole.raw.parts", "cut"])
     missing = [f for f in required if not (dest / f).is_file()]
     if missing:
         raise RuntimeError(f"Missing stage files {missing} in {dest}")
@@ -243,7 +243,7 @@ def capture_image(dest):
         raise RuntimeError("Prepared image changed during executable assembly")
     if not image.exists():
         image.write_bytes(packed)
-    _, _, code, statics, _, base = struct.unpack_from("<6Q", packed)
+    _, _, code, statics = struct.unpack_from("<4Q", packed)
     launcher = launcher_end(app)
     header = struct.calcsize("<11Q")
     header_pad = 0 if offset else page - header
@@ -253,7 +253,7 @@ def capture_image(dest):
                  statics=statics, image_tail=tail, index_and_footer=n + 16)
     if min(parts.values()) < 0 or sum(parts.values()) != len(app):
         raise ValueError("Native byte counts do not cover the executable")
-    return parts, code_spans(dest / "whole.raw.map", base, code)
+    return parts
 
 
 def main():
@@ -285,13 +285,18 @@ def main():
         residual = parse((dest / "made").read_text())[1]
         made, kinds = printer_input(residual, parse((dest / "whole.in").read_text()))
         print(len(kinds), "kind records verified at native printer boundary")
-        parts, spans = capture_image(dest)
+        parts = capture_image(dest)
         jobs.extend([
             ("whole", [EXE, "run.img", "asked"], "made"),
             ("lower", [EXE, "lower.img", "whole.in"], "whole.raw"),
-            ("prepare", ["./keep", "as", "ready.img", "whole.raw"], "whole.img"),
+            ("prepare", ["./cut", "sealed", "whole.raw"], "whole.img"),
         ])
     stages = [replay(dest, *job) for job in jobs]
+    if mode == "whole":
+        for suffix in ("parts", "map"):
+            name = "whole.raw." + suffix
+            if (dest / name).read_bytes() != (dest / ("again." + name)).read_bytes():
+                raise RuntimeError(f"Lowering changed {name}")
 
     start = time.monotonic_ns()
     c = sh([QX, "show", "c", src], cwd=ROOT)
@@ -313,12 +318,16 @@ def main():
                   printer=inventory(made, kinds), c_diagnostics=rejected, c_printer_us=c_us)
     if mode == "whole":
         page = os.sysconf("SC_PAGE_SIZE")
-        _, _, code, statics = struct.unpack_from("<4Q", (dest / "whole.raw").read_bytes())
+        _, _, raw_code, raw_statics, _, base = struct.unpack_from("<6Q", (dest / "whole.raw").read_bytes())
+        code, statics = parts["code"], parts["statics"]
+        report["printer_layout"] = dict(code_bytes=raw_code, static_bytes=raw_statics,
+                                        code_removed=raw_code - code, static_removed=raw_statics - statics)
+        print("before compaction", report["printer_layout"])
         # Only code is rounded here. The executable can end partway through its last data page.
         layout = dict(code_bytes=code, static_bytes=statics, page_bytes=page,
                       code_padding_bytes=-code % page, code_cut_for_page_bytes=(code - 1) % page + 1)
         report["executable_parts_bytes"] = parts
-        report["code_spans"] = spans
+        report["printer_code_spans"] = code_spans(dest / "whole.raw.map", base, raw_code)
         report["native_layout"] = layout
         print("native", layout)
     (dest / "trace.json").write_text(json.dumps(report, indent=2) + "\n")

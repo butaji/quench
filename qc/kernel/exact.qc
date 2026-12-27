@@ -241,7 +241,8 @@
 (define (ex-checked st known fns from xs t on n) (-> (sxb snlook exparams exfrom names rterm exmarks int) rterm)
   (let* ((t2 (ex-told (list st known fns on) t)) (bad (ex-sharper known (spans known t2) t2 EX-SHARPER)))
     (if (%null? bad)
-      t2
+      (let ((row (kind-row (quote int))))
+        (begin (each (fn (x) (if (pair? (names-get fns x)) (gives-said! st x row) (row-named! st x row))) xs) t2))
       (let ((off (keep (fn (x) (ex-on? on x)) bad)))
         (if (%null? off)
           t

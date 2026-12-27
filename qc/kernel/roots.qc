@@ -1569,5 +1569,5 @@
                     (if (%eq? harm (quote kept))
                       (unit-judged-kept x cx (unit-fns cx) (unit-symbols cx imports) (num-at cx STATE))
                       (unit-judged cx (unit-fns cx) (num-at cx STATE) harm x))))))))))))
-(define (roots-of in) (begin (heap-budget! 134217728) (heap-pace! 1) (roots-in (all-kids in))))
+(define (roots-of in) (begin (heap-budget! 134217728) (heap-pace! 1 33554432) (roots-in (all-kids in))))
 roots-of
