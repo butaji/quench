@@ -2,6 +2,23 @@
 set -eu
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+# An unused function must not keep a block alive. The implicit integer
+# formatter must keep the block it reads, even without a named call.
+cat >"$T/graph" <<'EOF'
+((let ((heap-packed (fn (f) f)) (heap-held (fn () 1))
+       (start%u%main (fn () (%cons (linked%u%main) (quote ()))))
+       (dead-data (%alloc 1)) (dead-write (%store dead-data 0 98765))
+       (os.unused (fn () (%load dead-data 0)))
+       (live-data (%alloc 1)) (live-write (%store live-data 0 12345))
+       (os.sys-text@int (fn (i) (%add i (%load live-data 0))))) 0)
+ (fn () (%sys-text (%sys-allocated))) whole)
+EOF
+target/release/qx show run "$T/graph" "$T/residual"
+grep -Fq '(%store live-data 0 12345)' "$T/residual"
+if grep -Eq 'dead-data|98765' "$T/residual"; then
+    echo "unreachable initializer survived specialization" >&2
+    exit 1
+fi
 for lang in lua js ts; do
     target/quench-aot aot "tests/aot.$lang" "$T/$lang"
     (cd "$T" && "./$lang" x.img 'two words')
