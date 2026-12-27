@@ -210,7 +210,7 @@
           (%cons (S-BUDGET) (tagged-int (MIN-BUDGET))) (%cons (S-SPENT) (tagged-int (BLOCK-BYTES)))
           (%cons (S-NIL-WORD) (const-word (C-NIL))) (%cons (S-FALSE-WORD) (const-word (C-FALSE)))
           (%cons (S-TRUE-WORD) (const-word (C-TRUE)))
-          (%cons (S-FLOAT-END) (%shl (%sub (TAG-MIN) (FLOAT-TAG)) (TAG-SHIFT))) (%cons (S-SIXTH) 0)))
+          (%cons (S-FLOAT-END) (%shl (%sub (TAG-MIN) (FLOAT-TAG)) (TAG-SHIFT))) (%cons (S-SIXTH) 0) (%cons (S-C) 0)))
       (each (fn (i) (state-word! s i (const-word (C-NIL))))
         (list (S-REFILL) (S-OVERFLOW) (S-FAR) (S-ARGV) (S-TEXTS) (S-REST) (S-HEADER) (S-RAN)))
       (each (fn (k) (still-text! s k)) (PRINT-KIND-NAMES)))))

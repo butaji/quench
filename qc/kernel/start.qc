@@ -193,7 +193,7 @@
       (state-set! (%add base PART-GAP) 2 (quote ()))
       (state-set! base S-FRAMES 0)
       (no-segments base S-SEG)
-      (if (%eq TARGET-OS OS-MAC) (state-set! base S-C (gc-st S-C)) 0)
+      (if (%eq TARGET-OS OS-MAC) (state-set! base S-C (%peek (gc-at S-C))) 0)
       (state-set! base S-HEAP-HI (%add lo space)))))
 (define (room-after at used whole) (-> (int int int) int)
   (let ((n (paged used))) (reserved (%add at n) (%sub whole n))))

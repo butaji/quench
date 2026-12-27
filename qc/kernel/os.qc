@@ -493,19 +493,19 @@
           (quote ("/lib64/ld-linux-x86-64.so.2" "/lib/ld-linux-x86-64.so.2" "/lib/ld-musl-x86_64.so.1")))))))
 (os-c-named
   (fn (name)
-    (let ((at (if (%eq (gc-st S-C) 0) (os-c-start) (gc-st S-C))))
-      (if (%lt 0 at) (os-c at (os-ready (%cons (if (%eq TARGET-OS OS-MAC) -2 0) (%cons name (quote ()))))) 0))))
+    (let ((saved (%read WORD-BYTES (gc-at S-C))) (at (if (%eq saved 0) (os-c-start) saved)))
+      (if (%lt 0 at) (os-c-int-text at (if (%eq TARGET-OS OS-MAC) -2 0) name) 0))))
 ;; What the call takes is held until it is over: a callback may collect.
-(os-c
-  (fn (at ys)
-    (let ((t (os.bytes-new 80))
-          (w (os-c-words t ys 0))
-          (r (%c-call at (os-text t)))
-          (z (%poke (gc-at S-SECOND) (%cons t ys))))
-      r)))
+(os-c-invoke (fn (at t held) (let ((r (%c-call at (os-text t))) (z (%poke (gc-at S-SECOND) (%cons t held)))) r)))
+(C-ARGS 80)
+(os-c (fn (at ys) (let ((t (os.bytes-new C-ARGS)) (w (os-c-words t ys 0))) (os-c-invoke at t ys))))
+;; Take the address only after the frame is allocated. The remaining arguments are zero.
+(os-c-int-text
+  (fn (at a b)
+    (let ((t (os.bytes-new C-ARGS)) (x (%put64 t 0 a)) (y (%put64 t WORD-BYTES (os-text b)))) (os-c-invoke at t b))))
 (os-c-words
   (fn (t ys i)
-    (if (if (%null? ys) 1 (%eq i 80))
+    (if (if (%null? ys) 1 (%eq i C-ARGS))
       t
       (let ((w (%put64 t i (os-raw (%car ys))))) (os-c-words t (%cdr ys) (%add i 8))))))
 (os-word! (fn (at n) (%poke at (%block-at 0 n))))
@@ -555,10 +555,11 @@
     (if (%lt at e)
       (os-vars! (if fresh (let ((w (os-word! to at))) (%add to 8)) to) (%add at 1) e (%eq (%read 1 at) 0))
       (let ((w (os-word! to 0))) (%add to 8)))))
+;; Preserve every bit of the native pointers in the process auxiliary vector.
 (os-aux!
   (fn (to at m base)
-    (let ((k (%word at))
-          (v (%word (%add at 8)))
+    (let ((k (%read WORD-BYTES at))
+          (v (%read WORD-BYTES (%add at WORD-BYTES)))
           (n (os-two! to k (if (%eq k 3) m (if (%eq k 5) 4 (if (%eq k 7) base (if (%eq k 9) (%c-back) v)))))))
       (if (%eq k 0) n (os-aux! n (%add at 16) m base)))))
 (os-c-start
@@ -618,8 +619,8 @@
                 (a3 (os-aux! vars aux m base))
                 (e (os-word! (%sub top 8) (%add base (%get64 head 24))))
                 (go (%seg-switch (%add name 8) (%sub top 56) (quote ())))
-                (at (%word (%add m C-SLOT)))
-                (k (gc-set S-C (%block-at 0 at))))
+                (at (%read WORD-BYTES (%add m C-SLOT)))
+                (k (gc-set-at S-C at)))
             at))))))
 ;; Numbers. A float is taken apart as its bits: 52 of fraction, 11 of exponent, the sign.
 (OS-FRACTION 4503599627370495)
@@ -1875,10 +1876,7 @@
   (fn (sig)
     (if (%eq TARGET-OS OS-MAC)
       (let ((f (os-c-named (quote "sigaction"))))
-        (if (%lt 0 f)
-          (let ((act (os.bytes-new 16)) (w (%put64 act 0 1)))
-            (os-c f (os-ready (%cons sig (%cons act (%cons 0 (quote ())))))))
-          -1))
+        (if (%lt 0 f) (let ((act (os.bytes-new 16)) (w (%put64 act 0 1))) (os-c-int-text f sig act)) -1))
       (let ((act (os.bytes-new 32)) (w (%put64 act 0 1))) (%syscall SYS-SIGACTION sig (os-text act) 0 8 0)))))
 (seg-guard
   (fn ()
@@ -1893,10 +1891,7 @@
               (sa (os.bytes-new 16))
               (e (%put64 sa 0 (%sig-enter)))
               (g (%put32 sa 12 81)))
-          (if (%lt 0 f)
-            (let ((s1 (os-c f (os-ready (%cons 10 (%cons sa (%cons 0 (quote ()))))))))
-              (os-c f (os-ready (%cons 11 (%cons sa (%cons 0 (quote ())))))))
-            -1))
+          (if (%lt 0 f) (let ((s1 (os-c-int-text f 10 sa))) (os-c-int-text f 11 sa)) -1))
         (let ((sa (os.bytes-new 32))
               (e (%put64 sa 0 (%sig-enter)))
               (f (%put64 sa 8 1275068420))
@@ -2243,7 +2238,7 @@
   (fn (path argv env sa act)
     (let ((p
             (if (%eq TARGET-OS OS-MAC)
-              (if (%lt 0 sa) (os-c sa (os-ready (%cons 13 (%cons act (%cons 0 (quote ())))))) 0)
+              (if (%lt 0 sa) (os-c-int-text sa 13 act) 0)
               (%syscall SYS-SIGACTION 13 (os-text act) 0 8 0)))
           (r (%syscall SYS-EXEC (os-text path) (os-text argv) (os-text env) 0 0)))
       (os.exit 126))))

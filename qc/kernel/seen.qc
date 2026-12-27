@@ -77,7 +77,7 @@
             (if (%lt f 1) (quit "cannot find sigaction") 0)
             (%put64 act 0 page)
             (%put32 act 12 81)
-            (os-c f (os-ready (%cons TRAP (%cons act (%cons 0 (quote ()))))))))
+            (os-c-int-text f TRAP act)))
         (let ((act (%bytes-new 32)))
           (begin
             (%put64 act 0 page)
@@ -216,7 +216,7 @@
         (if (%lt f 1) (quit "cannot find sigaction") 0)
         (%put64 act 0 (%add page at))
         (%put32 act 12 81)
-        (os-c f (os-ready (%cons sig (%cons act (%cons 0 (quote ()))))))))
+        (os-c-int-text f sig act)))
     (let ((act (%bytes-new 32)))
       (begin
         (%put64 act 0 (%add page at))
