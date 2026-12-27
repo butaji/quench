@@ -82,7 +82,10 @@
                   qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc
                   qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
-    ((aot) (app (READS (quote at-once)) (quote (qc/qx/ tests/aot))))
+    ((aot)
+     (app (READS (quote at-once))
+       (quote (qc/qx/ tests/aot tests/js-packages.sh tests/js-addons.sh tests/js-other-folder.sh tests/js-home
+                tests/js-readline.py tests/js-logs.txt))))
     ((wast)
      (app (program-reads (quote (x.wasm prelude printer)))
        (app (CORE)

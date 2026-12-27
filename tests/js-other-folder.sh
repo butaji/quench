@@ -6,12 +6,14 @@ cat > "$D/in/body" <<'J'
 const { FOLDER } = process.env, same = assert.strictEqual;
 same(process.cwd(), FOLDER); same(path.resolve('x'), FOLDER + '/x'); same(beside, 'beside');
 same(process.argv.slice(1).join(), path.dirname(process.argv[1]) + '/start' + path.extname(process.argv[1]) + ',a b');
-same(process.pid, +fs.readlinkSync('/proc/self')); same(process.ppid, +/PPid:\s+(\d+)/.exec(fs.readFileSync('/proc/self/status', 'utf8'))[1]);
+console.log(process.pid, process.ppid);
 process.chdir('/'); same(process.cwd(), '/');
 J
-{ echo "const assert = require('assert'), fs = require('fs'), path = require('path'), beside = require('./beside');"; cat "$D/in/body"; } > "$D/in/start.js"
-{ echo "import assert from 'assert'; import fs from 'fs'; import path from 'path'; import beside from './beside.js';"; cat "$D/in/body"; } > "$D/in/start.mjs"
+{ echo "const assert = require('assert'), path = require('path'), beside = require('./beside');"; cat "$D/in/body"; } > "$D/in/start.js"
+{ echo "import assert from 'assert'; import path from 'path'; import beside from './beside.js';"; cat "$D/in/body"; } > "$D/in/start.mjs"
 for m in '' --no-jit; do for p in in:start.js in:./start.js in:start.mjs .:in/start.js .:in/start.mjs; do
-  (cd "$D/${p%%:*}" && FOLDER=$(pwd -P) "$B" $m "${p#*:}" 'a b') || { echo "wrong: $m $p"; exit 1; }
+  (cd "$D/${p%%:*}" && export FOLDER="$(pwd -P)" && exec "$B" $m "${p#*:}" 'a b') > "$D/ids" &
+  child=$!
+  wait "$child" && [ "$(cat "$D/ids")" = "$child $$" ] || { echo "wrong: $m $p"; exit 1; }
 done; done
 echo other folder ok
