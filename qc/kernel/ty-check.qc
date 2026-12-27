@@ -323,7 +323,7 @@
          (counts (%load st S-COUNTS))
          (tr
            (type-rows-new (%load counts C-NEXT) (types-in st GIVEN-AS) (types-in st GIVEN-READS)
-             (said-results (%load counts C-GLOBALS) declared)))
+             (said-in (said-results (%load counts C-GLOBALS) declared) (types-in st SAID-BLOCKS))))
          (globals (%load counts C-GLOBALS))
          (xs (map term-name (tab-keys (%load st S-FNS))))
          (g (generic-ids! tr globals xs))
@@ -354,6 +354,11 @@
               0)))
         ds)
       t)))
+(define (said-in t made) (-> ((Tab Term Type) (Tab Term Type)) (Tab Term Type))
+  (fills t)
+  (begin
+    (each (fn (k) (let ((e (tab-get made k))) (if (pair? e) (begin (tab-set t k (%cdr e)) 0) 0))) (tab-keys made))
+    t))
 (define (said-typed said) (-> ((Tab Term Term)) (seq TypedRow))
   (map (fn (k) (TypedRow (name-or-none k) (said-id (tab-get said k)))) (tab-keys said)))
 (define (said-id e) (-> (Term) Term) (if (pair? e) (kid (%cdr e) 0) (quote none)))

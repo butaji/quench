@@ -190,7 +190,18 @@
   (-> (State sym (seq sym) Expr (seq Type) Type Type Env Facts truth) int)
   (fills st)
   (let ((u (type-of-body! st b (with-params! st xs (given-params! st x xs ps) env) facts a)))
-    (begin (at-place! st (quote result) 0 (Name x)) (below! st u r) (if owned (result-owned! st x r u) 0))))
+    (begin
+      (at-place! st (quote result) 0 (Name x))
+      (below! st u r)
+      (said-made! st x u r 3)
+      (if owned (result-owned! st x r u) 0))))
+;; A block X makes and gives as its declared result has that result's type in the rows mix reads.
+(define (said-made! st x u r n) (-> (State sym Type Type int) int)
+  (fills st)
+  (match u
+    ((Words _ m _ _ _) (if (%eq? m x) (begin (keep-tab! st SAID-BLOCKS (id-of u) r) 0) 0))
+    ((Var _ _ _ _ _) (if (%lt 0 n) (begin (each (fn (l) (said-made! st x l r (%sub n 1))) (lows-of u)) 0) 0))
+    (else 0)))
 (define (type-of-if! st a b c env facts) (-> (State Expr Expr Expr Env Facts) Type)
   (fills st)
   (let ((r (var! st (quote either)))) (begin (join-if! st a b c env facts r) r)))
