@@ -22,14 +22,17 @@
   (if (%null? n)
     miss
     (match n ((AvlNode nk i l r _) (if (same nk k) i (tree-find (if (lt k nk) l r) k same lt miss))))))
-(define (rot-left k i l r lv) (match l ((AvlNode lk li ll lr llv) (AvlNode lk li ll (AvlNode k i lr r lv) llv))))
-(define (rot-right k i l r lv)
-  (match r ((AvlNode rk ri rl rr rlv) (AvlNode rk ri (AvlNode k i l rl lv) rr (%add 1 rlv)))))
-(define (skew n) (match n ((AvlNode k i l r lv) (if (%null? l) n (if (%eq? (level-of l) lv) (rot-left k i l r lv) n)))))
-(define (split n)
-  (match n
-    ((AvlNode k i l r lv)
-     (if (%null? r) n (match r ((AvlNode _ _ _ rr _) (if (%eq? (level-of rr) lv) (rot-right k i l r lv) n)))))))
+(define (added-left k i l r lv)
+  (match l
+    ((AvlNode lk li ll lr llv)
+     (cond
+       ((not (%eq? llv lv)) (AvlNode k i l r lv))
+       ((%eq? (level-of r) lv) (AvlNode k i l r (%add 1 lv)))
+       (else (AvlNode lk li ll (AvlNode k i lr r lv) llv))))))
+(define (added-right k i l r lv)
+  (match r
+    ((AvlNode rk ri rl rr rlv)
+     (if (%eq? (level-of rr) lv) (AvlNode rk ri (AvlNode k i l rl lv) rr (%add 1 rlv)) (AvlNode k i l r lv)))))
 (define (tree-add n k i same lt)
   (-> ((or Avl nil) DictKey int (-> (DictKey DictKey) truth) (-> (DictKey DictKey) truth)) Avl)
   (if (%null? n)
@@ -38,5 +41,5 @@
       ((AvlNode nk ni l r lv)
        (cond
          ((same nk k) (AvlNode k i l r lv))
-         ((lt k nk) (split (skew (AvlNode nk ni (tree-add l k i same lt) r lv))))
-         (else (split (skew (AvlNode nk ni l (tree-add r k i same lt) lv)))))))))
+         ((lt k nk) (added-left nk ni (tree-add l k i same lt) r lv))
+         (else (added-right nk ni l (tree-add r k i same lt) lv)))))))
