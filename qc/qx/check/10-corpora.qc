@@ -50,7 +50,7 @@
           (%cons (quote 10-old-image.qc) "(1 1 500500 1 10 500500 55 1 5050 1 1)")
           (%cons (quote 11-finalize-waiting.qc) "(1 1 0)") (%cons (quote 12-number-like-address.qc) "64")
           (%cons (quote 12-asked-after-step.qc) "(5 5)")
-          (%cons (quote 12-packed.qc) "((1 1 2017893 2017893 1 1 1 #t) (1 1 671958 2017893 1 1 1 #t))")
+          (%cons (quote 12-packed.qc) "((1 1 2017893 2017893 1 1 1 1) (1 1 671958 2017893 1 1 1 1))")
           (%cons (quote 13-quiet.qc) "(0 1)") (%cons (quote 14-words-handed-on.qc) "(400 1)")
           (%cons (quote 15-full-at-once.qc) "1") (%cons (quote 16-no-moves.qc) "(fn 0 0)")
           (%cons (quote 17-large-spans.qc) "(1 1 1 1 1)") (%cons (quote 18-refill-pressure.qc) "(1 1 17)")))
