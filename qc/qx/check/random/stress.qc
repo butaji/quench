@@ -2,8 +2,8 @@
   "(if (%eq (gc-small) 1) n (gc-larger n (gc-larger GROW-BYTES (%sub (gc-st S-BUDGET) (gc-st S-SPENT)))))")
 ("(f (gc-set S-FRONTIER end))) (gc-take a end))"
   "(f (gc-set S-FRONTIER end))) (gc-take a (if (%eq (gc-small) 1) (gc-up (%add a n) LINE-BYTES) end)))")
-("(%lt (gc-st S-SPENT) (gc-st S-LOOK))" "(if (%eq (gc-small) 1) 0 (%lt (gc-st S-SPENT) (gc-st S-LOOK)))")
-("(%lt spent most)" "(if (%eq (gc-small) 1) 0 (%lt spent most))")
+("(%lt need (gc-st S-LOOK))" "(if (%eq (gc-small) 1) 0 (%lt need (gc-st S-LOOK)))")
+("(%lt need most)" "(if (%eq (gc-small) 1) 0 (%lt need most))")
 ("(let ((c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end))"
   "(let ((f (gc-bad a end)) (c (gc-set-at S-CURSOR a)) (l (gc-set-at S-LIMIT end))")
 ("(gc-take\n"
