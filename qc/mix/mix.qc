@@ -650,6 +650,9 @@
 (def (advances previous x)
   (let (v (value-of previous 0))
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
+;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
+;; steps disappear that at most this many rows are left. One that calls itself is not opened for its first round alone.
+(def OPENED 48)
 (def (called t i r g to)
   (let (f (fn g) last (last-call (act-fn t) i)
         facts (call-facts t i r f) static (= facts 2) previous (on-the-way t f))
@@ -657,14 +660,14 @@
       (or (not (fn-rows f)) (& (fn-notes f) RARE)
           (and previous (not (and static (arity r) (advances previous (argument t i 0)))))
           (and (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
-          (and (not static) (or (> (fn-count f) 400) (and (fn-code f) (not facts))))) (closed t i r g f to static)
+          (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts))))) (closed t i r g f to static)
       (let (mark (trail) before (rows) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n)) result (space 8)
             asks (if (and static (not last)) 0 (flow t next d)) flows (load8 FLOWS 0))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and (< k (arity r)) (< k (fn-params f))) (+ (argument t i k) 1) 0)) (go (+ k 1)))))
         (store8 result 0 0)
-        (if (not static) (store8 LIMIT 0 (min limit (+ before (max 20 (/ (fn-count f) 2))))))
+        (if (not static) (store8 LIMIT 0 (min limit (+ before OPENED))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 (if static (load8 t 40) 0))
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks)
