@@ -242,7 +242,7 @@
   (if (%null? jobs)
     0
     (match (%car jobs) ((Job way unit done) (let ((_ (done (unit-made heat way unit)))) (each-run heat (%cdr jobs)))))))
-(define COPIES-MOST 4)
+(define COPIES-MOST 2)
 (define COPY-ROOM 4194304)
 (define CODE-ROOM 1048576)
 (define STATIC-ROOM 262144)
