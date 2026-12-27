@@ -28,6 +28,8 @@
 (define (settled base) (-> (int) int)
   (begin
     (state-set! base S-MINORS 0)
+    (state-set! base S-SEG-FREE 0)
+    (state-set! base S-ALT 0)
     (state-set! base S-ARGV (quote ()))
     (state-set! base S-REST (quote ()))
     (state-set! base S-HEADER (quote ()))

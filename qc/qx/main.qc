@@ -745,9 +745,7 @@
     (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js) (shown (in "tests" "js-*.js"))) (else (quote ())))))
 (define SEEN-AT-ONCE 24)
 (define (seen-jobs runs) (-> ((seq (seq str))) (seq (seq str)))
-  (if (%null? runs)
-    runs
-    (%cons (%cons (seen-exe) (concat (take runs SEEN-AT-ONCE))) (seen-jobs (drop runs SEEN-AT-ONCE)))))
+  (map (fn (rs) (%cons (seen-exe) (concat rs))) (dealt runs (+ 1 (%div (len runs) SEEN-AT-ONCE)))))
 (define (runtime-image lang file recipe names world training)
   (memo (IMAGES) file
     (fn (tmp path)
@@ -944,6 +942,8 @@
         (list "maker-qc" "analysis-qc" (ahead-name "analysis" (parsed-as lang)) (types-step (parsed-as lang))))
       (shown-after "made-compiler" lang (after "begun-compiler"))
       (shown-after "compiler-image" lang (after "made-compiler")))))
+(define (runtime-inputs! lang) (-> (sym) int)
+  (let ((due (front-jobs lang))) (if (pair? due) (jobs-run! (%cons (shown-ahead "mixers" (quote qc)) due)) 0)))
 (define (runtime-steps lang) (-> (sym) (seq Job))
   (list
     (shown-after "runtime-mixed" lang
@@ -1266,9 +1266,9 @@
          (pure! lang (quote run) (made-facts lang (words-in args)))))
       ((compiler) (say (list (compiler lang))))
       ((begun-compiler) (say (list (begun-compiler lang))))
-      ((runtime-mixed) (say (list (runtime-mixed lang))))
+      ((runtime-mixed) (begin (runtime-inputs! lang) (say (list (runtime-mixed lang)))))
       ((made-compiler) (say (list (made-compiler lang))))
-      ((open-names) (say (list "open names: " (names-open (runtime-mixed lang)))))
+      ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))
       ((p1-value) (exec! (%cons (STARTER) (linked-image lang file args))))

@@ -71,8 +71,6 @@
       ((< most work) (cat (list "work " work ", the twin " (int-nth told 0) ", at most " most)))
       (else ""))))
 (define (C-HANDS) 4)
-(define (dealt xs n) (-> ((seq sym) int) (seq (seq sym)))
-  (keep (fn (h) (not (%null? h))) (map (fn (i) (every-nth xs n i)) (range 0 n))))
 (define (c-run lang ss) (-> (sym (seq Sample)) (seq (pair Sample sym)))
   (let* ((n (len ss))
          (quench (tested-run lang))

@@ -22,9 +22,13 @@ def counters(app, n, arg, expected):
                        capture_output=True, check=True, timeout=30)
     if p.stdout.split() != expected:
         raise RuntimeError(f"{app} {n} {arg} returned {p.stdout!r}, expected {expected}")
-    values = {label: int(v) for v, label in re.findall(r"^\s*(\d+) +(.+)$", p.stderr, re.M)}
+    return parse_counters(p.stderr)
+
+
+def parse_counters(stderr):
+    values = {label: int(v) for v, label in re.findall(r"^\s*(\d+) +(.+)$", stderr, re.M)}
     if any(label not in values for label in FIELDS.values()) or not values["instructions retired"]:
-        raise RuntimeError(f"Missing process counters for {app}: {p.stderr}")
+        raise RuntimeError(f"Missing process counters: {stderr}")
     return {k: values[label] for k, label in FIELDS.items()}
 
 
