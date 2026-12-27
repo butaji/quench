@@ -15,7 +15,6 @@
   (let ((e (tab-get (%load st R-NAMES) x)))
     (if (pair? e) (%cdr e) (let ((r (in-row (%load st R-IN) (%hash x) x))) (if (pair? r) r (const-name-type st x))))))
 (define (const-name-type st x) (-> (sxb sym) trow)
-  ;; A self reference in an apart unit reserves the name. Its placeholder carries no value facts.
   (let ((c (const-of st x))) (if (and (pair? c) (not (%eq? (const-key c) x))) (const-type (%car c)) (quote open))))
 (define (in-row t h x) (-> (rowtrie int (or sym int)) trow)
   (if (%eq? (%car t) (quote leaf))
