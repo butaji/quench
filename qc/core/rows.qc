@@ -13,6 +13,7 @@
 (def (row-d r) (load2 r 2))
 (def (row-a r) (load2 r 4))
 (def (row-b r) (load2 r 6))
+(def (row-at rows i) (+ rows (* i ROW)))
 (def (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
 (def FIRST-OWN 64)
 
@@ -31,7 +32,7 @@
 ;;    `call` and `calls` with `ret` of the result right behind are a jump. Arguments that `calls` leaves out are 0, those too many are dropped.
 ;; 11 args
 ;; 12 sys   d n      system call; the first argument is its number
-;; 13 fresh d n      n bytes that nobody else knows; they live until the function returns
+;; 13 fresh d k      k = a + 65536 * b bytes that nobody else knows; they live until the function returns
 ;; 14 catch d a b    d = function (in register a) called with b, or the value of a `throw` inside it
 ;; 15 throw a
 ;; 16 load1  17 load2  18 load4  19 load8     d a n   d = memory at a + n; short ones are filled up with 0
@@ -41,6 +42,19 @@
 ;; 36 =  37 < (signed)  38 u< (unsigned): 1 or 0
 ;; 39 loadv  d a n   like load8, but the word is a value that the collector must see; load8 gives a plain number
 ;; 40 f+  41 f-  42 f*  43 f/  44 fsqrt  45 f=  46 f<  47 f<=  48 float (of a signed whole number)  49 trunc (to one)  50 floor (a float)
+
+;; How QC text names them: name, number, how many values. Those from 100 on are forms that the reader writes with the others.
+(def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
+  + 24 2 - 25 2 * 26 2 / 27 2 % 28 2 mulh 29 2 & 30 2 | 31 2 ^ 32 2 << 33 2 >> 34 2 >>> 35 2 = 36 2 < 37 2 u< 38 2
+  f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1
+  call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
+  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 ")
+
+;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
+(def (calc op a b)
+  (case op 24 (+ a b) 25 (- a b) 26 (* a b) 27 (/ a b) 28 (% a b) 29 (mulh a b) 30 (& a b) 31 (| a b) 32 (^ a b) 33 (<< a b) 34 (>> a b)
+    35 (>>> a b) 36 (= a b) 37 (< a b) 38 (u< a b) 40 (f+ a b) 41 (f- a b) 42 (f* a b) 43 (f/ a b) 44 (fsqrt a) 45 (f= a b) 46 (f< a b)
+    47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 0))
 
 ;; FACTS are a second list, one entry per REGISTER, 24 bytes. Only mix and the printer read it; parser and interpreter don't need it.
 ;;   lo 8, hi 8   the value lies in lo..hi, unsigned. lo = hi: the value is known. A tag, an index and a truth value are all ranges.
@@ -70,3 +84,17 @@
 (def (fn-params f) (load2 f 38))
 (def (fn-notes f) (load4 f 40))
 (def RARE 1)
+;; Bits 8 and 9 of the notes are the kind of the result.
+
+;; THE PROGRAM that is being made: PROGRAM holds the address of its table, how many functions it has, and where its memory goes on.
+(room PROGRAM 24)
+(def (fn n) (+ (load8 PROGRAM 0) (* n FN)))
+(def (functions) (load8 PROGRAM 8))
+(def (function) (let (n (functions)) (store8 PROGRAM 8 (+ n 1)) n))
+(def (take n) (let (at (load8 PROGRAM 16)) (store8 PROGRAM 16 (+ at (& (+ n 7) -8))) at))
+;; A program is made at the addresses it will have when it runs, so nothing is ever moved: AT is the start, its table comes first.
+(def (program at)
+  (sys 9 at (<< 1 32) 3 0x104022 -1 0)       ; mmap: read and write, private, nothing behind it, exactly there, no memory until it is touched
+  (store8 PROGRAM 0 at)
+  (store8 PROGRAM 8 FIRST-OWN)
+  (store8 PROGRAM 16 (+ at (* 65536 FN))))
