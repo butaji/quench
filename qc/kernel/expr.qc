@@ -8,10 +8,15 @@
   (cond
     ((sym? d) (if (if (dyn-true? d) #t (dyn-false? d)) (Lit d) (Name d)))
     ((head-is? d (quote quote)) (Lit (kid d 1)))
-    ((says-bytes? d) (Lit (%symbytes (int-list (kid (kid d 1) 1)))))
+    ((says-bytes? d) (Lit (%symbytes (code-list (kid (kid d 1) 1)))))
     ((pair? d) (form-of-term (%car d) d op?))
     (else (Lit d))))
 (define (says-bytes? d) (-> (Term) truth) (if (head-is? d (quote %symbytes)) (head-is? (kid d 1) (quote quote)) #f))
+(define (code-list d) (-> (Term) (seq (or int sym)))
+  (if (pair? d)
+    (let ((x (%car d)))
+      (%cons (cond ((sym? x) x) ((int? x) x) (else (fail (list (quote no-byte-text) x)))) (code-list (%cdr d))))
+    (quote ())))
 (define (form-of-term h d op?) (-> (Term Term (-> (sym) bool)) Expr)
   (cond
     ((%eq? h (quote fn)) (Fun (term-names (kid d 1)) (expr-of (kid d 2) op?)))
