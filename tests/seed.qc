@@ -37,7 +37,10 @@
     16 (= (kept) 11)
     18 (and (= (call (+ KINDS 1) 5) 6) (= (call (+ KINDS 2) 5) 7))
     17 (= (load2 (do (store4 COUNT 0 0x12345678) COUNT) 2) 0x1234)
+    19 (= (+ (ways 0) (* 10 (ways 1)) (* 100 (ways 2))) 321)
     2))
+(rare (seldom x) (do (store8 COUNT 0 x) x))
+(def (ways x) (if (< x 2) (do (if (= x 0) (seldom 5) (store8 COUNT 0 4)) (seldom 6) (+ x 1)) 3))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)
 

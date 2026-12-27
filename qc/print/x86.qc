@@ -9,6 +9,7 @@
 (def (put-text)
   (let (n (load8 LENGTH 0) at (- (here-at) n))
     (store8 LENGTH 0 0)
+    (store8 JUMP-AT 0 0)
     (store8 (+ TEXT-AT (load8 SIDE 0)) 0 at)
     (rec go (i 0) (if (< i n) (do (store1 (+ at i) 0 (load1 (+ INS-BYTES i) 0)) (go (+ i 1)))))
     (let (w (load8 UNPLACED 0)) (if w (do (store8 w 0 (+ (load8 w 0) at)) (store8 UNPLACED 0 0))))
@@ -78,7 +79,7 @@
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (b (| 5 (<< (& r 7) 3))) (far kind to 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (u< (- (label-at l) (+ (if (load8 SIDE 0) COLD HOT) 1)) TEXT-SIZE)))
-;; CC: the condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, as long as nothing stands in front of it.
+;; CC: the condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, until something stands in front of it.
 (def ALWAYS 16)
 (room JUMP-AT 8)
 (room JUMP-TO 8)
