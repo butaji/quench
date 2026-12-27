@@ -6,8 +6,8 @@
   (let ((a (make 1)) (b (make 2)) (c (make 3)) (d (make 4)))
     (begin
       (churn 3000)
-      (list (%null? (wref a 1)) (%null? (wref a 2)) (%null? (wref a 3)) (not (wref a 4)) (%null? (wref b 1))
-        (not (wref b 2)) (%null? (wref b 3)) (%null? (wref b 4)) (%null? (wref c 1)) (not (wref c 2))
-        (%null? (wref c 3)) (not (wref c 4)) (%null? (wref d 1)) (not (wref d 2)) (%null? (wref d 3))
-        (not (wref d 4))))))
+      (list (%null? (wref a 1)) (%null? (wref a 2)) (%null? (wref a 3)) (if (wref a 4) 0 1) (%null? (wref b 1))
+        (if (wref b 2) 0 1) (%null? (wref b 3)) (%null? (wref b 4)) (%null? (wref c 1)) (if (wref c 2) 0 1)
+        (%null? (wref c 3)) (if (wref c 4) 0 1) (%null? (wref d 1)) (if (wref d 2) 0 1) (%null? (wref d 3))
+        (if (wref d 4) 0 1)))))
 (main)

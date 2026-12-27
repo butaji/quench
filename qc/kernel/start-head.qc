@@ -1,3 +1,5 @@
-(define (starter-head exe) (-> ((-> () int)) (pair int int))
-  (let ((head (part (exe) (%sub PAGES (place-of (%state) S-HEADER)) (%shl HEAD-WORDS 3))))
-    (%cons (%get64 head 0) (%get64 head HEAD-OPS))))
+(define (starter-head fd at) (-> (int int) (pair int int))
+  (let* ((fresh (and (%eq at 0) (%null? (%peek (gc-at S-REST)))))
+         (exe (cond (fresh (os-file (os-self-path) TO-READ)) ((%eq at 0) (launcher-file)) (else fd)))
+         (head (part exe (%sub PAGES (place-of (%state) S-HEADER)) (%shl HEAD-WORDS 3))))
+    (begin (if fresh (os-close exe) 0) (%cons (%get64 head 0) (%get64 head HEAD-OPS)))))

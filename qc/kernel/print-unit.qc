@@ -363,7 +363,7 @@
 (define (open-fns cx term t)
   (let* ((own (match t ((Let bs _) (marked (map bind-name (fn-binds bs)))) (else (marked (quote ())))))
          (seen (tab-new 128))
-         (z (mentions-in (layers-after term) own seen))
+         (z (mentions-in (layers-after (kinds-off term)) own seen))
          (shown
            (over
              (fn (b acc)

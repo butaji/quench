@@ -1,4 +1,5 @@
-(define (churn-by n size) (if (%eq n 0) 0 (begin (%alloc size) (churn-by (%sub n 1) size))))
+(define (check-room b words) (if (%eq (gc-size (%word (%addr b))) (%shl words 3)) 0 (%exit 1)))
+(define (churn-by n size) (if (%eq n 0) 0 (begin (check-room (%alloc size) size) (churn-by (%sub n 1) size))))
 (define (churn n) (churn-by n 4097))
 (define (wref w i) (heap-word (%add (%addr w) (%shl (%add i 1) 3))))
 (define (reg n) (if (%eq n 0) 0 (begin (heap-finalize! (%cons n n)) (reg (%sub n 1)))))

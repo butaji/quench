@@ -1,7 +1,8 @@
 (sig dropped (-> (int (seq int)) int))
-(define (dropped n l) (if (%eq n 0) (if (%null? l) 0 (%car l)) (begin (%cons n n) (dropped (%sub n 1) l))))
+(define (dropped n l)
+  (if (%eq n 0) (if (%null? l) 0 (%car l)) (begin (check-room (%cons n n) 2) (dropped (%sub n 1) l))))
 (define (counts-to p n) (if (%null? p) n (if (%eq (%car p) (%add n 1)) (counts-to (%cdr p) (%car p)) (%sub 0 n))))
-(define (refused) (%seg-bind (quote ()) (fn (u) (begin (%alloc 2097152) 1))))
+(define (refused) (%seg-bind (quote ()) (fn (u) (begin (churn-by 1 2097152) 1))))
 (define (after-refusal)
   (begin
     (heap-cap! 8388608)

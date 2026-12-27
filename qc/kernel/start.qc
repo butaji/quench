@@ -33,7 +33,8 @@
   (if (%lt (%byte-len t) (%byte-len e)) #f (%eq? (%slice t 0 (%byte-len e)) e)))
 (define ASKS-NODE ".node")
 (define AS-NODE "node:")
-(define (own-path) (-> () sym) (%symcat (os-self-path) "\x00"))
+(define (own-path sp) (-> (int) int)
+  (if (%eq TARGET-OS OS-MAC) (%read 8 (%add sp 24)) (os-text (%symcat (os-self-path) "\x00"))))
 (define (env-of sp) (-> (int) int)
   (if (%eq TARGET-OS OS-MAC) (%read 8 (%add sp 16)) (%add (%add sp 8) (%shl (%add (%read 8 sp) 1) 3))))
 (define (as-node sp) (-> (int) never)
@@ -45,8 +46,7 @@
     (begin
       (os-words at (os-text words) (%add at (%shl (%add n 1) 3)))
       (%put64 words 0 (os-text first))
-      (quit
-        (%symcat "cannot start again: " (os-error (%syscall SYS-EXEC (os-text (own-path)) (os-text words) env 0 0)))))))
+      (quit (%symcat "cannot start again: " (os-error (%syscall SYS-EXEC (own-path sp) (os-text words) env 0 0)))))))
 (define (js-ext? ext) (-> (sym) truth) (case ext ((js mjs cjs ts mts tsx) #t) (else #f)))
 (define (c-prefix? p w i n) (-> (int sym int int) truth)
   (if (%lt i n) (let ((c (%read 1 (%add p i)))) (if (%eq c (%symbyte w i)) (c-prefix? p w (%add i 1) n) #f)) #t))
@@ -133,11 +133,15 @@
 (define (map-part at size fd off) (-> (int int int int) int)
   (begin (os-map-file at size 3 MAP-FIX-FILE fd off) (%syscall SYS-MADVISE at (paged size) ADVISE-RANDOM 0 0)))
 (define (nothing-first _) (-> (int) int) 0)
-(define (launcher-file) (-> () int) (os-file (os-self-path) TO-READ))
-(define (mapped exe span args first then) (-> ((-> () int) Span (seq sym) (-> (int) int) (-> (HeapWord int) never)) int)
+(define (launcher-file) (-> () int) (if (%eq TARGET-OS OS-MAC) (gc-st S-REST) (os-file (os-self-path) TO-READ)))
+(define (mapped-rest fd at next rest alone) (-> (int int int int int) (or nil (block int int int int)))
+  (begin
+    (if (%eq at 0) (if (%null? (%peek (gc-at S-REST))) 0 (os-close (gc-st S-REST))) (if (%le rest 0) (os-close fd) 0))
+    (if (%lt 0 rest) (rest-block fd next (if (%eq alone 1) 1 2) (%add next rest)) (quote ()))))
+(define (mapped span args first then) (-> (Span (seq sym) (-> (int) int) (-> (HeapWord int) never)) int)
   (match span
     ((Span fd at len alone)
-     (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (starter-head exe)))
+     (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (starter-head fd at)))
        (cond
          ((not (%eq (%get64 head 0) (%car own))) (quit "not a native image"))
          ((not (%eq (%get64 head HEAD-OPS) (%cdr own))) (quit "the image was built for another quench"))
@@ -170,8 +174,7 @@
                (state-set! base S-CODE (paged (%add code codes)))
                (state-set! base S-HEADER head)
                (state-set! base S-ARGV args)
-               (state-set! base S-REST
-                 (if (%lt 0 rest) (rest-block fd f5 (if (%eq alone 1) 1 2) (%add at len)) (quote ())))
+               (state-set! base S-REST (mapped-rest fd at f5 rest alone))
                (first base)
                (run-from code (%get64 head HEAD-START) r then)))))))))
 (define (grained-code code codes) (-> (int int) int)
