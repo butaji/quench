@@ -201,7 +201,8 @@
     (< (trunc (floor x)) i)))
 
 ;; TABLES
-(def (key-of (k val)) val (if (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
+(def (key-of (k val)) val (if (float? k) (float-key k) k))
+(rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (index-other (t val) (k val)) val

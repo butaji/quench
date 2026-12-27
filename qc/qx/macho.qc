@@ -63,7 +63,7 @@
     (store4 start 116 0x54ffffa1)  ; b.ne	0x68 <data>
     ;; Record 1 keeps the source and destination of the open rows until first use.
     (store4 start 120 0xa905b10b)  ; stp x11, x12, [x8, #88]
-    (store4 start 124 0x5800042a)  ; ldr x10, 0x100 <code>
+    (store4 start 124 0x14000023)  ; b 0x108 <release>
     (store4 start 128 0xcb0a012a)  ; sub x10, x9, x10
     (store4 start 132 0xf940010b)  ; ldr	x11, [x8]
     (store4 start 136 0x9140050c)  ; add	x12, x8, #0x1, lsl #12
@@ -89,6 +89,14 @@
     (store8 start 216 at) (store8 start 224 code-size) (store8 start 232 table-size)
     (store8 start 240 (if (load8 SHIPPED-COUNT 0) bytes (max 16 (- after memory)))) (store8 start 248 (image-entry main code))
     (store8 start 256 code)
+    ;; The arena now owns the table and texts. Release their original whole pages.
+    (store4 start 264 0x8b0a0120)  ; add x0, x9, x10
+    (store4 start 268 0xcb000161)  ; sub x1, x11, x0
+    (store4 start 272 0x9272c421)  ; and x1, x1, #-16384
+    (store4 start 276 0xd2800930)  ; mov x16, #73 (munmap)
+    (store4 start 280 0xd4001001)  ; svc #0x80
+    (store4 start 284 0x58ffff2a)  ; ldr x10, 0x100 <code>
+    (store4 start 288 0x17ffffd8)  ; b 0x80
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
