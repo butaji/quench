@@ -5,9 +5,11 @@
     (%cons (if (%lt n 0) (%sub 0 (%rem n 268435456)) (%and n big-mask)) (big-of-int (%div n 268435456)))))
 (define (big-zero? a) (-> ((seq int)) bool) (if (%null? a) #t #f))
 (define (big-norm a) (-> ((seq int)) (seq int))
-  (if (%null? a) a (let ((r (big-norm (%cdr a)))) (if (%and (%null? r) (= (%car a) 0)) (quote ()) (%cons (%car a) r)))))
+  (if (%null? a)
+    a
+    (let ((r (big-norm (%cdr a)))) (if (if (%null? r) (= (%car a) 0) #f) (quote ()) (%cons (%car a) r)))))
 (define (big-add-c a b c) (-> ((seq int) (seq int) int) (seq int))
-  (if (%and (%null? a) (%null? b))
+  (if (if (%null? a) (%null? b) #f)
     (if (= c 0) (quote ()) (%cons c (quote ())))
     (let ((s (+ (+ (first-or a 0) (first-or b 0)) c)))
       (%cons (%and s big-mask) (big-add-c (rest-of a) (rest-of b) (%shr s 28))))))

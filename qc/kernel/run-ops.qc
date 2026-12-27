@@ -279,8 +279,8 @@
       (let ((a (int-atom x)) (b (int-atom y)))
         (cond
           ((if (pair? a) (pair? b) #f) (Atom (int-op h (%car a) (%car b))))
-          ((pair? b) (order-told r cx h vs x (fn (n) (truth-int (int-op h n (%car b))))))
-          ((pair? a) (order-told r cx h vs y (fn (n) (truth-int (int-op h (%car a) n)))))
+          ((pair? b) (order-told r cx h vs x (fn (n) (if (int-op h n (%car b)) #t #f))))
+          ((pair? a) (order-told r cx h vs y (fn (n) (if (int-op h (%car a) n) #t #f))))
           (else (plain! r cx h vs)))))))
 (define (truth-int n) (-> (int) truth) (not (%eq n 0)))
 (define (order-told r cx h vs v holds) (-> (Run Cx sym (seq RVal) RVal (-> (int) truth)) RVal)

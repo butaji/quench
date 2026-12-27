@@ -15,7 +15,7 @@
           (%sys-show
             (constant
               (list (rev (code-at cx SYMS)) (map (fn (x) (list x (global-index cx x))) (names-at cx GNAMES))
-                (names-at cx FNAMES) (keep (fn (c) (head? (kid c 0) (quote %slot))) (code-at cx CODES))
+                (names-at cx FNAMES) (keep (fn (c) (head-is? (kid c 0) (quote %slot))) (code-at cx CODES))
                 (map (fn (g) (list g (group-count cx g) (group-words cx g))) (names-at cx GORDER)) (map part-row ms)
                 shared)))))
     (%symbytes (%cons (numeral (%byte-len head)) (%cons " " (%cons head (map (fn (m) (%load (%load m 0) 1)) ms)))))))

@@ -237,8 +237,8 @@
     (let* ((c (%car xs))
            (cc (ucd-ccc c))
            (rest (%cdr xs))
-           (blocked (if (%null? buf) 0 (if (= cc 0) 1 (<= cc (ucd-ccc (%car buf))))))
-           (comp (if (if (< st 0) 0 (= blocked 0)) (sp-nf-compose2 st c) (- 0 1))))
+           (blocked (if (%null? buf) #f (if (= cc 0) #t (<= cc (ucd-ccc (%car buf))))))
+           (comp (if (if (< st 0) #f (not blocked)) (sp-nf-compose2 st c) (- 0 1))))
       (cond
         ((<= 0 comp) (sp-nf-comp rest comp buf out))
         ((= cc 0) (sp-nf-comp rest c (quote ()) (sp-nf-flush-st st buf out)))

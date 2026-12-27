@@ -220,7 +220,7 @@
     (if (%eq? (%car e) (quote K)) (let ((n (cadr e))) (if (%eq? (%kind n) (quote int)) (%le 0 n) #f)) #f)))
 (define (ae-lam fx l)
   (begin
-    (if (if (%eq (%load (%load (%load fx COLS) INQ) l) 0) (%eq (extern-top? fx l) 0) 0) (enq fx l) 0)
+    (if (if (%eq (%load (%load (%load fx COLS) INQ) l) 0) (not (extern-top? fx l)) #f) (enq fx l) 0)
     (list 0 (list l) (quote ()) (all-bounded fx (caddr (%load (%load fx INFO) l))))))
 (define (born? fx l)
   (if (bit? fx l LIFTED)
@@ -450,8 +450,8 @@
       (begin
         (let ((was (%load (%load (%load fx AVS) A1) c))) (if (if (%eq? was f) 1 (equal? was f)) 0 (av-at! fx A1 c f)))
         (if (%eq ctx 1) (set-bit fx c CTX) 0)
-        (call-cands fx (rev (cadr f)) as (len as) c nodes (if (%eq ctx 1) 1 (nonlinear? fx (%load (%load fx NUMS) CUR)))
-          BOT (quote ()))))))
+        (call-cands fx (rev (cadr f)) as (len as) c nodes
+          (if (%eq ctx 1) #t (nonlinear? fx (%load (%load fx NUMS) CUR))) BOT (quote ()))))))
 (define (no-targets fx c) (if (%null? (%load (%load fx TGT) c)) 0 (targets-at! fx c (quote ()))))
 (define (call-cands fx ls as n c nodes many rest ts)
   (if (%null? ls)
@@ -462,7 +462,7 @@
           (let ((ps (%car (%load (%load fx INFO) l))))
             (begin
               (add-edge fx (%load (%load (%load fx COLS) ENCL) c) l)
-              (if (if (%eq many 1) 1 (if (bit? fx c MEMO) 1 (bit? fx c SHARE))) (set-bit fx l NL) 0)
+              (if (if many #t (if (bit? fx c MEMO) #t (bit? fx c SHARE))) (set-bit fx l NL) 0)
               (bind-params fx ps
                 (cond
                   ((%eq (%load (%load fx NUMS) FULL) 1) (forced-by fx (sig-at (kept-sigs fx (%car ls)) l) as))
@@ -734,7 +734,7 @@
 (define (all-dyn-av? fx as)
   (if (%null? as) 1 (if (if (dyn? (%car as)) 1 (block-av? fx (%car as))) (all-dyn-av? fx (%cdr as)) 0)))
 (define (block-av? fx a) (if (if (%null? (cadr a)) (%null? (caddr a)) #t) 0 (all? (fn (s) (bit? fx s BLK)) (caddr a))))
-(define (nonlinear? fx u) (if (%eq u 0) 0 (if (bit? fx u LIFTED) 1 (bit? fx u NL))))
+(define (nonlinear? fx u) (if (%eq u 0) #f (if (bit? fx u LIFTED) #t (bit? fx u NL))))
 (define (blk-sites fx a)
   (if (dyn? a) (quote ()) (if (%null? (cadr a)) (if (all-blk? fx (caddr a)) (caddr a) (quote ())) (quote ()))))
 (define (all-blk? fx ss) (if (%null? ss) 0 (all-blk-in? fx ss)))
@@ -867,7 +867,7 @@
 (define (pick-body fx c l as)
   (let ((e (%load (%load (%load fx COLS) ENCL) c)) (g (site-key fx c as)))
     (cond
-      ((if (ungiven? fx) #t (%eq (per-site? fx l) 0)) (body-for fx l g as))
+      ((if (ungiven? fx) #t (not (per-site? fx l))) (body-for fx l g as))
       ((if (%eq? e l) #t (%eq? (%load (%load (%load fx COLS) COPY-OF) e) l)) e)
       ((carries? as) (site-copy fx c l g))
       (else (body-for fx l g as)))))
@@ -890,7 +890,7 @@
       (int-at! fx WORLD l2 (dyn-world? g))
       l2)))
 (define (per-site? fx l)
-  (if (%eq (maker? fx l) 1) 1 (if (closed? fx l) 1 (%eq? (%load (%load (%load fx COLS) SLEAF) l) 4))))
+  (if (%eq (maker? fx l) 1) #t (if (closed? fx l) #t (%eq? (%load (%load (%load fx COLS) SLEAF) l) 4))))
 (define (runner? fx l)
   (let ((body (body-of fx l)))
     (if (fits? body (%mul 4 SHARE-SIZE))
@@ -949,11 +949,11 @@
     (if (bit? fx x LIFTED)
       1
       (if (%eq (%load (%load (%load fx COLS) WORLD) x) 1) 1 (world-of fx (%load (%load (%load fx COLS) ENCL) x))))))
-(define (dyn-world? g) (if (%eq (run-world? g) 1) 1 (all-run? g)))
+(define (dyn-world? g) (if (run-world? g) 1 (all-run? g)))
 (define (all-run? g) (if (%null? g) 0 (if (all? (fn (x) (%eq? x 1)) g) 1 0)))
-(define (run-world? g) (if (%null? g) 0 (%eq? (%car g) -1)))
+(define (run-world? g) (if (%null? g) #f (%eq? (%car g) -1)))
 (define (same-world g cs)
-  (if (%null? cs) 0 (%add (if (%eq (run-world? (%car (%car cs))) (run-world? g)) 1 0) (same-world g (%cdr cs)))))
+  (if (%null? cs) 0 (%add (if (%eq? (run-world? (%car (%car cs))) (run-world? g)) 1 0) (same-world g (%cdr cs)))))
 (define (maker? fx l)
   (begin
     (if (%eq (%load (%load (%load fx COLS) LEAF) l) 0)
@@ -981,9 +981,7 @@
     (let ((hit (copy-id g (%load (%load fx COPIES) l))))
       (cond
         (hit hit)
-        ((if (if (%eq (per-site? fx l) 1) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES))
-           (%eq (room? fx l) 1)
-           #f)
+        ((if (if (per-site? fx l) #t (%lt (same-world g (%load (%load fx COPIES) l)) MAX-COPIES)) (room? fx l) #f)
          (new-copy fx l l g g))
         (else
           (begin

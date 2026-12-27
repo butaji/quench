@@ -155,7 +155,7 @@
       (if (unseen? code o off) (code! cx PRINT-CUR (without-fill code o off)) 0))
     0))
 (define (fill-of? x o off)
-  (if (head? x (quote store))
+  (if (head-is? x (quote store))
     (if (%eq? (kid x 3) o) (if (%eq? (kid x 4) off) (%eq? (kid x 2) (k! (tag-word (TAG-INT)))) #f) #f)
     #f))
 (define (unseen? xs o off) (-> ((seq Term) (or sym int) int) truth)
@@ -164,8 +164,8 @@
     (let ((x (%car xs)))
       (cond
         ((fill-of? x o off) #t)
-        ((if (head? x (quote store)) (%eq? (kid x 2) o) #f) #f)
-        ((if (head? x (quote =)) (reads? (assigned-rhs x) (%cdr xs) o) #f) #f)
+        ((if (head-is? x (quote store)) (%eq? (kid x 2) o) #f) #f)
+        ((if (head-is? x (quote =)) (reads? (assigned-rhs x) (%cdr xs) o) #f) #f)
         (else (unseen? (%cdr xs) o off))))))
 (define (reads? rhs before o) (-> ((pair sym Term) (seq Term) (or sym int)) truth)
   (case (%car rhs)
@@ -178,7 +178,7 @@
   (if (%null? xs)
     #f
     (let ((x (%car xs)))
-      (if (if (head? x (quote =)) (%eq? (kid x 1) a) #f)
+      (if (if (head-is? x (quote =)) (%eq? (kid x 1) a) #f)
         (let ((rhs (assigned-rhs x))) (and (%eq? (%car rhs) (quote iadd)) (%eq? (kid rhs 1) o)))
         (part-of? a (%cdr xs) o)))))
 (define (without-fill xs o off) (-> ((seq Term) (or sym int) int) (seq Term))

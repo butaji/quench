@@ -99,7 +99,7 @@
   (let ((g (if (flt? f) (if (%feq f 0.0) 0 f) f)))
     (if (if (int? g) (if (%lt g lo) #f (%le g hi)) #f) g (throw-range msg))))
 (define (plain-codes neg ints frac) (app (num-sign neg) (app (num-codes ints) (num-dot (num-codes frac)))))
-(define (exp-text-codes neg ds e) (-> (int (seq int) int) (seq int))
+(define (exp-text-codes neg ds e) (-> (truth (seq int) int) (seq int))
   (app (num-sign neg)
     (app (app (num-codes (take ds 1)) (num-dot (num-codes (drop ds 1)))) (%cons 101 (num-exp-codes e 0)))))
 (define (to-fixed-text v fv)

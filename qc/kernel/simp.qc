@@ -390,10 +390,7 @@
 (define (inline-in! st v e how)
   (let* ((was (tab-get (%load st R-OPENED) v))
          (known (if (pair? was) (if (%eq? (cadr was) e) (%eq (caddr was) how) #f) #f)))
-    (let ((row
-            (if known
-              (cadddr was)
-              (if (%eq how SPLIT) (inlinable v (split-first st e) (%eq 0 1)) (inlinable v e how)))))
+    (let ((row (if known (cadddr was) (if (%eq how SPLIT) (inlinable v (split-first st e) 0) (inlinable v e how)))))
       (begin (if known 0 (ask! st (list (quote opened) v (list e how row)))) (ask! st (list (quote inline) v row))))))
 (define (simp-bound st v e)
   (let* ((was (tab-get (%load st R-QUIET) v)))
@@ -602,8 +599,8 @@
 (define (simp-fn st v e b n)
   (let* ((aside (aside? st v)) (once (%eq (if aside 0 n) 1)))
     (begin
-      (if (if once 1 (if aside #f (if (small-fn? e) #t (twice-worked? e (%add n 1)))))
-        (inline-in! st v e once)
+      (if (if once #t (if aside #f (if (small-fn? e) #t (twice-worked? e (%add n 1)))))
+        (inline-in! st v e (if once 1 0))
         (allow-fold st v e))
       (still-used st v e 0
         (simp st (if (if once #f (if aside #f (fits? e (%mul 4 SHARE-SIZE)))) (calm-opened st v e b) b))))))
