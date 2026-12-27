@@ -241,7 +241,7 @@
     (cond
       ((%null? raw) dflt)
       ((not (truthy? raw)) #f)
-      ((%eq? raw #t) (quote always))
+      ((dyn-true? raw) (quote always))
       (else (nf-grouping-text (to-string raw) dflt)))))
 (define (nf-grouping-text s dflt)
   (cond

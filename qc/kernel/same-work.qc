@@ -1,10 +1,11 @@
 (define (sw-mix by h k) (-> (int int int) int) (%rem (%add (%add (%mul h by) (%rem k 549755813881)) 1) 549755813881))
 (define (sw-int by h n) (-> (int int int) int) (sw-mix by (sw-mix by h (%and n 4294967295)) (%shr n 32)))
-(define (sw-known? x) (case (%kind x) ((sym int float) #t) (else (if (%null? x) #t (if (%eq? x #t) #t (%eq? x #f))))))
+(define (sw-known? x)
+  (case (%kind x) ((sym int float) #t) (else (if (%null? x) #t (if (dyn-true? x) #t (dyn-false? x))))))
 (define (sw-atom by x)
   (cond
-    ((%eq? x #t) 73)
-    ((%eq? x #f) 79)
+    ((dyn-true? x) 73)
+    ((dyn-false? x) 79)
     ((%null? x) 71)
     (else
       (case (%kind x)

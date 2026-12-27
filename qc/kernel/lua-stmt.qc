@@ -578,7 +578,7 @@
     (if (%lt i n) (begin (%slot! b i #t) (bulk-fill-true b (%add i 1) n)) 0)))
 (define (bulk-fill-loop b i n v) (-> (Items int int Value) int)
   (changes b)
-  (if (%eq? v #t) (bulk-fill-true b i n) (if (%lt i n) (begin (%slot! b i v) (bulk-fill-loop b (%add i 1) n v)) 0)))
+  (if (dyn-true? v) (bulk-fill-true b i n) (if (%lt i n) (begin (%slot! b i v) (bulk-fill-loop b (%add i 1) n v)) 0)))
 (define (bulk-fill-plain tb n v) (-> (LuaTable int Value) truth)
   (changes tb)
   (cond

@@ -48,8 +48,6 @@
   (if (%null? xs)
     EMPTY
     (if (%null? (%cdr xs)) (tostr (%car xs)) (%symcat (%symcat (tostr (%car xs)) sep) (join-text sep (%cdr xs))))))
-(define (dyn-true? v) (%eq? v #true))
-(define (dyn-false? v) (%eq? v #false))
 (define (cx-const v) (fn (env) v))
 (define (cx-bin f a b) (fn (env) (let ((x (a env))) (f x (b env)))))
 (define (cx-and a b) (fn (env) (let ((x (a env))) (if (truthy? x) (b env) x))))

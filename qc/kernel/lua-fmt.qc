@@ -114,7 +114,7 @@
 (define (fmt-pointer sp v)
   (pad-num sp ""
     (cond
-      ((if (%null? v) #t (if (%eq? v #t) #t (if (%eq? v #f) #t (num? v)))) "(null)")
+      ((if (%null? v) #t (if (dyn-true? v) #t (if (dyn-false? v) #t (num? v)))) "(null)")
       ((if (str? v) (<= (tlen v) 40) #f) (hex-addr (str-addr-hash v 0 (tlen v) 0)))
       (else (addr-text v)))
     #f))
@@ -136,7 +136,7 @@
       ((str? v) (tbuild (%cons 34 (quoted-go v 0 (list1 34)))))
       ((int? v) (if (= v MININT) "0x8000000000000000" (int-text v)))
       ((flt? v) (quoted-float v))
-      ((if (%null? v) #t (if (%eq? v #t) #t (%eq? v #f))) (tostring-of v))
+      ((if (%null? v) #t (if (dyn-true? v) #t (dyn-false? v))) (tostring-of v))
       (else (bad-arg (+ i 1) "string.format" "value has no literal form" this)))))
 (define (quoted-float x)
   (cond

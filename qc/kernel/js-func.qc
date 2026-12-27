@@ -186,7 +186,7 @@
       (fn (env home cb)
         (fn (this n a b c nt)
           (if (if (%null? w) #t (stays-cold? w))
-            (let ((e (env-in room (if (%eq? evalv #t) (env-one (evalvars-new) env) env))))
+            (let ((e (env-in room (if evalv (env-one (evalvars-new) env) env))))
               (begin
                 (this-put e this-in this)
                 (if (%null? rest-in) 0 (rest-in e n a b c nt home cb))
@@ -252,7 +252,7 @@
       (fn (env home cb)
         (fn (this n a b c nt)
           (if (if (%null? w) #t (stays-cold? w))
-            (let ((e (env-in room (if (%eq? evalv #t) (env-one (evalvars-new) env) env))))
+            (let ((e (env-in room (if evalv (env-one (evalvars-new) env) env))))
               (begin
                 (this-put e this-in this)
                 (if (%null? rest-in) 0 (rest-in e n a b c nt home cb))
