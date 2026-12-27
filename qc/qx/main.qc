@@ -978,7 +978,7 @@
   (%cons (shown-ahead "mixers" (quote qc))
     (app (if aot? (shipped-steps) (quote ()))
       (app (image-steps runs langs fronts)
-        (if aot? (map shipped-ahead (quote ("aot" "printer" "cut" "ready"))) (quote ()))))))
+        (if aot? (map shipped-ahead (quote ("aot" "printer" "cut" "ready" "fixed"))) (quote ()))))))
 (define (shipped-steps) (-> () (seq Job))
   (concat
     (list (list (shown-ahead "maker" (quote qc))) (analysis-job (quote qc) (facts-file (quote qc)))
@@ -1157,7 +1157,7 @@
           (list "aot-texts-node" (linked-texts (main-image "node")))
           (list "aot-parts-node" (%symcat (main-image "node") ".parts")))
         (quote ()))
-      (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (shipped-starter))
+      (list (list "aot" (aot-image)) (list "aot-lower" (printer-image)) (list "aot-seed" (fixed-starter))
         (list "aot-keep" (ready-exe)) (list "aot-cut" (cut-exe)) (list "aot-run" (run-whole-image))
         (list "aot-whole-lua" (whole-text (quote lua)))))
     (concat
@@ -1170,8 +1170,8 @@
         (quote (lua js))))))
 (define (show-run in out) (keep-text! out (%sys-show (image-apply "run" (program-of "run") (one-in (read-text in))))))
 (define (SHIPPED)
-  (list (%cons "start" shipped-starter) (%cons "ready" ready-exe) (%cons "cut" cut-exe) (%cons "aot" aot-image)
-    (%cons "printer" printer-image)))
+  (list (%cons "start" shipped-starter) (%cons "fixed" fixed-starter) (%cons "ready" ready-exe) (%cons "cut" cut-exe)
+    (%cons "aot" aot-image) (%cons "printer" printer-image)))
 (define (shipped-ahead name) (-> (str) Job)
   (Spawn (%symcat "shipped-" name) (list "mixers-qc")
     (app (list "env" "QX_INNER=1") (app (QX) (list "show" "shipped" name)))))

@@ -10,19 +10,24 @@
       span)))
 (define (launch-result sp alone direct v) (-> (int int truth HeapWord) never)
   (if (if (%eq alone 1) #f (if direct #f (%eq? v ASKS-NODE))) (as-node sp) (told v)))
-(define (started) (-> () int)
+(define (started fixed?) (-> (truth) int)
   (begin
     (more-room)
     (pipes-quiet!)
-    (match (given (given-args))
-      ((Given args file ext)
-       (let* ((image (if (%null? file) #f (%eq? ext "img")))
-              (span (if image (image-span file) (packed-span (launcher-file) file ext))))
-         (match span
-           ((Span fd _ _ alone)
-            (let* ((direct (if image #t (starts-with? ext "aot-")))
-                   (words (if (%eq alone 1) (alone-args args) (if direct (rest-of args) args)))
-                   (sp (initial-stack)))
-              (mapped span words nothing-first
-                (fn (w apply) (launch-result sp alone direct (value-of w apply))))))))))))
-(started)
+    (if fixed?
+      (let* ((fd (launcher-file)) (index (index-of fd (size-of fd))))
+        (if (starts-with? index "*\t")
+          (mapped (span-at fd index 1 1) (alone-args (given-args)) nothing-first said)
+          (quit "missing program entry")))
+      (match (given (given-args))
+        ((Given args file ext)
+         (let* ((image (if (%null? file) #f (%eq? ext "img")))
+                (span (if image (image-span file) (packed-span (launcher-file) file ext))))
+           (match span
+             ((Span fd _ _ alone)
+              (let* ((direct (if image #t (starts-with? ext "aot-")))
+                     (words (if (%eq alone 1) (alone-args args) (if direct (rest-of args) args)))
+                     (sp (initial-stack)))
+                (mapped span words nothing-first
+                  (fn (w apply) (launch-result sp alone direct (value-of w apply)))))))))))))
+(started FIXED-ENTRY)
