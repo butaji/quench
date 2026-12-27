@@ -59,10 +59,14 @@
   (let* ((made
            (whole-mix
              (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names))
-             rows))
+             (concat-map rows-entered rows)))
          (types (map type-said (%cdr (%cdr made)))))
     (Mixed (fold (fn (e n) (match e ((TypeOf _ t _ _ _) (if (%eq? t (quote open)) (%add n 1) n)))) 0 types) (%car made)
       types)))
+(define (rows-entered r) (-> ((pair Term (seq Term))) (seq (pair Term (seq Term))))
+  (if (sym? (%car r))
+    (let ((x (said-param (%car r)))) (if (%eq? x (%car r)) (list1 r) (list2 r (%cons x (%cdr r)))))
+    (list1 r)))
 (define (type-said e) (-> ((pair sym (pair sym (pair int (pair int (pair int nil)))))) TypeOf)
   (let ((f (%cdr (%cdr e)))) (TypeOf (%car e) (cadr e) (%car f) (cadr f) (caddr f))))
 ;; The passes after the last names, each over the whole program, and the types of the names they made.
