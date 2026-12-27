@@ -108,7 +108,6 @@
 (define (printed-dir! dir) (-> (str) str)
   (let ((d (in-root (cat (list "target/qx-printed/" (itos (hashes (list (%symcat dir "by.img")) 7)))))))
     (begin (make-dir d) d)))
-(define (printed-image! dir out program world) (printed-image-on! #f dir out program world))
 (define (ready-argv host? raw out) (-> (truth str str) (seq str))
   (let ((exe (started-exe host? "ready" (in-roots (FILES (quote ready))))))
     (if (if host? #t (host-target?))

@@ -178,11 +178,7 @@
 (define (started-exe host? name files) (-> (truth str (seq str)) str)
   (let* ((t (if host? (host-target) (elf-target)))
          (as (if host? (cat (list name "-host")) name))
-         (img
-           (image-in-on (if host? (by-host!) (by!)) host? as
-             (shipped-under (text-leaf (own-prelude-that 0 t))
-               (from-mix as (mixed-recipe as (starter-recipe files host?) (quote ()))))
-             (quote start))))
+         (img (tool-through-mix host? as (starter-recipe files host?) (quote start) (own-prelude-that 0 t))))
     (memo-as name (IMAGES) (cat (list name "." (itos (mixed (%hash (read-text img)) (%hash (%sys-show t)))) ".exe"))
       (fn (tmp path)
         (begin
