@@ -17,6 +17,8 @@
           (known-text-in-bytes (0 5) ()
             (fn (d) (%find (if (%eq d 0) (quote ab) (quote xab)) (%symbytes (%cons (quote a) (%cons 98 (quote ())))) 0))
             ended 0 0)
+          (empty-text-before-bytes (0 5) ()
+            (fn (d) (%find (quote ab) (%symbytes (%cons (quote "") (%cons 98 (quote ())))) d)) ended 0 0)
           (bytes-in-a-text-survive (0 1) ()
             (fn (d)
               (%add
