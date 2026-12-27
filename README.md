@@ -7,8 +7,8 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 
 Run `sh tests/run.sh` on Apple Silicon macOS or x86-64 Linux. It builds the Rust seed, bootstraps
 `target/qx`, checks that the third build matches the first, and runs the QC and AWFY tests.
-On macOS the script uses Apple's `codesign` for ad hoc signing. Sign new executables from
-`target/qx` with `codesign -s - OUT` before launching them.
+On macOS the script uses Apple's `codesign` for ad hoc signing. Sign new QC
+executables from `target/qx` with `codesign -s - OUT` before launching them.
 
 The suite uses short workloads and writes standalone programs to `target/aot`.
 Run a full workload in each mode with the counts in `bench/awfy/programs.txt`.
@@ -26,7 +26,9 @@ intervals. A miss runs the interpreter. After eight misses the compiler widens
 the failing intervals and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
-command signs its output automatically.
+command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
+runs the adjacent `quench aot FILE.lua OUT`. The compatibility option `--mix`
+runs the same eager compilation in memory.
 
 ## Specialization checks
 
