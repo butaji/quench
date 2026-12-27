@@ -307,9 +307,12 @@
          (input (%symcat path ".in"))
          (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
          (_ (each remove-file files))
-         (_
-           (projection-write input
-             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (v%%1) v%%1))) (fn (v%%2) (id v%%2))))))))
+         (body (quote (let ((id (fn (v%%1) v%%1))) (fn (v%%2) (id v%%2)))))
+         (facts
+           (quote ((v%%1 open 255 -2305843009213693952 2305843009213693952)
+                   (v%%2 open 255 -2305843009213693952 2305843009213693952))))
+         (term (if linked (list (quote %typed) (list (quote quote) facts) body) body))
+         (_ (projection-write input (%sys-show (list world 10 (quote ()) term))))
          (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
          (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
     (begin
