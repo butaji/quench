@@ -452,7 +452,7 @@
     ((Lit _) #t)
     ((Op _ _) #t)
     ((Fun _ b) (print-asks-only? cx b d))
-    ((If _ a o) (if (print-asks-only? cx a d) #t (print-asks-only? cx o d)))
+    ((If _ a o) (and (print-asks-only? cx a d) (print-asks-only? cx o d)))
     ((Let bs b) (if (all? (fn (c) (print-asks-only? cx (bind-value c) d)) bs) (print-asks-only? cx b d) #f))
     ((Apply g _)
      (if (%eq d 0) #f (match (callee-tiny cx g) ((Small f _) (print-asks-only? cx f (%sub d 1))) (else #f))))
