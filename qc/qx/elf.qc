@@ -85,12 +85,13 @@
   (cat
     (list (arm64-mov64 0 addr) (arm64-mov64 1 size) (arm64-mov64 2 prot) (arm64-mov64 3 4114) (arm64-mov64 4 -1)
       (arm64-mov64 5 0) (arm64-u32 3531610288) (arm64-u32 3556773889))))
-(define (macho-copy-loop src-reg n) (-> (int int) str)
+(define START-DATA 3072)
+(define (macho-copy-loop packed n) (-> (truth int) str)
   (cat
-    (list (arm64-u32 (%or 2852127721 (%shl src-reg 16))) (arm64-u32 2852127722) (arm64-mov64 11 n)
-      (arm64-u32 2831234348) (arm64-u32 2827040076) (arm64-u32 4043325803) (arm64-u32 1426063276))))
-(define (macho-main entry-off page text-vm code parts st st-paged data-vm main)
-  (-> (int int int int int int int int int) str)
+    (list (arm64-u32 (if packed (%or 2432697001 (%shl START-DATA 10)) 2853635049)) (arm64-u32 2852127722)
+      (arm64-mov64 11 n) (arm64-u32 2831234348) (arm64-u32 2827040076) (arm64-u32 4043325803) (arm64-u32 1426063276))))
+(define (macho-main entry-off page text-vm code parts st used data-vm main packed)
+  (-> (int int int int int int int int int truth) str)
   (let ((pre
           (cat
             (list (arm64-u32 2470476800) (arm64-u32 3506471935) (arm64-u32 2835351520) (arm64-u32 4177529826)
@@ -102,7 +103,10 @@
               (arm64-u32 3531604144) (arm64-u32 3556773889) (arm64-u32 2852127734) (arm64-mov64 0 code)
               (arm64-mov64 1 parts) (arm64-mov64 2 5) (arm64-mov64 3 18) (arm64-u32 2853569508) (arm64-mov64 5 page)
               (arm64-u32 3531610288) (arm64-u32 3556773889) (arm64-u32 2853569504) (arm64-u32 3531604176)
-              (arm64-u32 3556773889) (macho-mmap-call st data-vm 3) (macho-copy-loop 23 st-paged) (arm64-mov64 19 st)
+              (arm64-u32 3556773889) (macho-mmap-call st data-vm 3) (macho-copy-loop packed used) (arm64-mov64 19 st)
+              (if packed
+                (cat (list (arm64-u32 (%or 4181721833 (%shl S-C 10))) (arm64-u32 (%or 4177527401 (%shl S-C 10)))))
+                "")
               (arm64-u32 (%or 4177527412 (%shl S-SPARE 10))) (arm64-mov64 16 main) (arm64-u32 3594453504)
               (arm64-u32 3558866944)))))
     (cat (list pre body))))
@@ -110,7 +114,7 @@
   (-> (int int int int int int str int int int) str)
   (cat
     (list (macho-seg "__PAGEZERO" 0 4294967296 0 0 0 0) (macho-seg "__TEXT" 4294967296 text-vm 0 text-vm 5 5)
-      (macho-seg "__DATA" (+ 4294967296 text-vm) st-paged text-vm st-paged 3 3)
+      (macho-seg "__DATA" (+ 4294967296 text-vm) st-paged text-vm (- linkedit-off text-vm) 3 3)
       (macho-seg "__LINKEDIT" linkedit-vm le-vmsize linkedit-off le-fsize 1 1)
       (cat
         (list (small-u 2147483682 4) (small-u 48 4) (small-u 0 4) (small-u 0 4) (small-u linkedit-off 4)
@@ -122,6 +126,18 @@
       (macho-dylib-cmd "/usr/lib/libSystem.B.dylib")
       (cat (list (small-u 2147483688 4) (small-u 24 4) (pack-u64 entry-off) (pack-u64 0)))
       (cat (list (small-u 29 4) (small-u 16 4) (small-u sig-off 4) (small-u sig-size 4))))))
+(define (macho-starter lcs stub entry-off page own text-vm used packed) (-> (str str int int str int int truth) str)
+  (let* ((hdr
+           (cat
+             (list (small-u 4277009103 4) (small-u 16777228 4) (small-u 0 4) (small-u 2 4) (small-u 11 4)
+               (small-u (%byte-len lcs) 4) (small-u 2097285 4) (small-u 0 4))))
+         (beginning (cat (list hdr lcs (%bytes-new (- entry-off (+ (%byte-len hdr) (%byte-len lcs)))) stub)))
+         (head
+           (if packed
+             (cat
+               (list beginning (%bytes-new (- START-DATA (%byte-len beginning))) (%slice own text-vm (+ text-vm used))))
+             beginning)))
+    (starter-page head (if packed (%slice own 0 text-vm) own) page)))
 (define (macho-of s page shift) (-> (str int int) str)
   (let* ((code (code-base s))
          (codes (le-word s 16))
@@ -136,8 +152,10 @@
          (text-vm (+ page parts))
          (own (patch-own s heap roots text-vm))
          (entry-off 2048)
-         (linkedit-off (+ text-vm st-paged))
-         (linkedit-vm (+ 4294967296 linkedit-off))
+         (used (%and (+ statics 15) -16))
+         (packed (%le (+ START-DATA used) (- page START-HEAD)))
+         (linkedit-off (if packed text-vm (+ text-vm st-paged)))
+         (linkedit-vm (+ 4294967296 (+ text-vm st-paged)))
          (bind-raw (%symbytes (app (list 17 64 "_dlsym" 0 81 114) (app (uleb-bytes (* 8 S-C)) (list 144 0)))))
          (bind-pad (%and (+ (%byte-len bind-raw) 7) -8))
          (bind (%symbytes (list bind-raw (%bytes-new (- bind-pad (%byte-len bind-raw))))))
@@ -145,20 +163,14 @@
          (sig-size (macho-sig-size sig-off page))
          (le-fsize (+ (- sig-off linkedit-off) sig-size))
          (le-vmsize (target-paged le-fsize page))
-         (stub (macho-main entry-off page text-vm code parts st st-paged data-vm main))
+         (stub (macho-main entry-off page text-vm code parts st used data-vm main packed))
          (lcs
            (macho-commands text-vm st-paged linkedit-vm le-vmsize linkedit-off le-fsize bind entry-off sig-off
              sig-size))
-         (hdr
-           (cat
-             (list (small-u 4277009103 4) (small-u 16777228 4) (small-u 0 4) (small-u 2 4) (small-u 11 4)
-               (small-u (%byte-len lcs) 4) (small-u 2097285 4) (small-u 0 4))))
          (prefix
            (cat
-             (list
-               (starter-page (cat (list hdr lcs (%bytes-new (- entry-off (+ (%byte-len hdr) (%byte-len lcs)))) stub))
-                 own page)
-               bind (%bytes-new (- sig-off (+ linkedit-off (%byte-len bind)))))))
+             (list (macho-starter lcs stub entry-off page own text-vm used packed) bind
+               (%bytes-new (- sig-off (+ linkedit-off (%byte-len bind)))))))
          (sig (macho-code-sig prefix sig-off text-vm shift page)))
     (%symbytes (list prefix sig))))
 (define (elf-target) (-> () TargetTuple)
@@ -179,7 +191,8 @@
   (let* ((t (if host? (host-target) (elf-target)))
          (as (if host? (cat (list name "-host")) name))
          (img (tool-through-mix host? as (starter-recipe files host?) (quote start) (own-prelude-that 0 t))))
-    (memo-as name (IMAGES) (cat (list name "." (itos (mixed (%hash (read-text img)) (%hash (%sys-show t)))) ".exe"))
+    (memo-as name (IMAGES)
+      (cat (list name "." (itos (mixed (%hash (read-text img)) (%hash (printer-key-for t)))) ".exe"))
       (fn (tmp path)
         (begin
           (keep-text! (%symcat path MIX-MARK) (read-text (%symcat img MIX-MARK)))

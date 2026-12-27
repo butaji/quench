@@ -118,6 +118,7 @@
              (main (pt-body tops GROUP-MAIN (quote ()))))
         (begin
           (ask! st (list (quote names-from) most))
+          (rows-in! st (rows-trie (concat-map (fn (h) (trie-entries (caddr (%cdr (cddr h))) (quote ()))) hs) 0))
           (borders-kept rest)
           (facts-taken st hs)
           (short-named st (let-over rest main)))))))

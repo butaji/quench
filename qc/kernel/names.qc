@@ -34,9 +34,9 @@
 (define (rows-out st t) (-> (sxb rterm) rowtrie)
   (rows-trie (names-pairs (live-rows st t (quote ())) (trie-parts (%load st R-IN) (quote ()))) 0))
 (define (trie-parts t acc) (-> (rowtrie namerows) namerows)
-  (if (%eq? (%car t) (quote leaf))
-    (fold (fn (e a) (if (part-key? (%car e)) (%cons e a) a)) acc (%cdr t))
-    (trie-parts (%car t) (trie-parts (%cdr t) acc))))
+  (fold (fn (e a) (if (part-key? (%car e)) (%cons e a) a)) acc (trie-entries t (quote ()))))
+(define (trie-entries t acc) (-> (rowtrie namerows) namerows)
+  (if (%eq? (%car t) (quote leaf)) (app (%cdr t) acc) (trie-entries (%car t) (trie-entries (%cdr t) acc))))
 (define (part-key? k) (-> ((or sym int)) truth) (if (sym? k) (%eq (%symbyte k 0) 35) #f))
 (define (live-rows st t m) (-> (sxb rterm namerowmap) namerowmap)
   (cond

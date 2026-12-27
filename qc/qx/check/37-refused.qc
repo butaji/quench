@@ -12,17 +12,17 @@
   (let ((said (cat (list (out-of r) (err-of r)))))
     (Law name (if (%lt (%find said why 0) 0) (%symcat "accepted, and said: " (shorten said)) #t))))
 (define BORDER-WRONG
-  (cat
-    (list "(joined (quote (half () 100 () (let ((f (fn (x) x))) (%cons f (quote ()))) ()))"
-      " (quote (half () 100 () (let ((g (fn () (f 1 2))) (m%group (fn () (g)))) (%cons m%group (quote ()))) ())))")))
+  (quote (joined (quote (half () 100 () (let ((f (fn (x) x))) (%cons f (quote ()))) (leaf) ()))
+           (quote
+             (half () 100 () (let ((g (fn () (f 1 2))) (m%group (fn () (g)))) (%cons m%group (quote ()))) (leaf) ())))))
 (define (border-refused) (-> () Law)
   (let* ((at (tmp "border-wrong"))
          (out (tmp "border-said"))
-         (_ (%sys-write at BORDER-WRONG))
+         (_ (%sys-write at (%sys-show BORDER-WRONG)))
          (img (text-before "\n" (out-of (ran-one (list (qx) "show" "maker" "x.lua") (HANG-MS)))))
          (r (ran-one (list (starter) img at out) (HANG-MS)))
          (said (text-or-empty (%sys-read out))))
     (Law (quote group-border-broken-refused)
-      (if (has-text? "border-broken" said)
+      (if (has-text? "(refused (border-broken g f))" said)
         #t
-        (%symcat "accepted, and said: " (shorten (cat (list said (err-of r)))))))))
+        (%symcat "expected an arity refusal, got " (shorten (cat (list said (out-of r) (err-of r)))))))))
