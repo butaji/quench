@@ -220,6 +220,21 @@ def code_spans(path, base, size):
     return spans
 
 
+def operation_bytes(path, base, size):
+    """Partition raw code at map labels. Padding follows the prior label, and the last alias wins."""
+    totals = collections.Counter()
+    start, op = 0, "<prefix>"
+    for line in path.read_text().splitlines():
+        address, _, *detail = line.split()
+        end = int(address, 16) - base
+        if not start <= end <= size:
+            raise ValueError(f"Invalid operation range at {address}")
+        totals[op] += end - start
+        start, op = end, detail[0] if detail else "<entry>"
+    totals[op] += size - start
+    return totals
+
+
 def capture_image(dest):
     app = (dest / "app").read_bytes()
     n, magic = struct.unpack_from("<Q8s", app, len(app) - 16)
@@ -339,6 +354,9 @@ def main():
                       code_cut_for_page_bytes=(code - 1) % page + 1)
         report["executable_parts_bytes"] = parts
         report["printer_code_spans"] = code_spans(dest / "whole.raw.map", base, raw_code)
+        operations = operation_bytes(dest / "whole.raw.map", base, raw_code)
+        report["printer_operation_bytes"] = operations
+        print("raw bytes by nearest operation label", operations.most_common(8))
         report["native_layout"] = layout
         print("native", layout)
     (dest / "trace.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -348,7 +366,7 @@ def main():
             print(key, stage["kind_records"], "kind records,", len(stage["names_without_rows"]),
                   "names without rows,", len(stage["rows_without_names"]), "rows without names")
         counts = stage["operations"]
-        print(key, {op: counts.get(op, 0) for op in ("fn", "if", "%slot!", "%store", "%alloc")})
+        print(key, {op: counts.get(op, 0) for op in ("fn", "if", "%slot!", "%store", "%alloc", "%grown", "%filled")})
     if report["printer"]["repeated_top_names"]:
         raise RuntimeError(f"Repeated printer bindings: {report['printer']['repeated_top_names'][:10]}")
 

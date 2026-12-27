@@ -59,6 +59,7 @@
 (define PRINTER-OPS
   (quote ((%at 2 (ptr int) field 0 none)
           (%at! 3 (ptr int) field 0 none)
+          (%filled 2 (int) site acts block)
           (%gstore 1 () any 1 none)
           (%fneg 1 (float) float 0 none)
           (%give 1 () any 1 none)

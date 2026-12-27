@@ -949,6 +949,8 @@
                 (all (h (f 1)) (h (f 2)))))
             (allocated-width "(let () (let ((b (%alloc n))) (if (%le n (%len b)) (keep b) (miss b))))"
               (keep (%alloc n)))
+            (filled-width "(let () (let ((b (%filled n x))) (if (%le n (%len b)) (keep b) (miss b))))"
+              (keep (%filled n x)))
             (grown-width "(let () (let ((b (%grown a n 0))) (if (%le n (%len b)) (keep b) (miss b))))"
               (keep (%grown a n 0)))
             (other-width "(let () (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))"
