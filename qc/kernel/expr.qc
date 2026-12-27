@@ -6,7 +6,7 @@
 (define (term-names d) (-> (Term) (seq sym)) (map term-name d))
 (define (expr-of d op?) (-> (Term (-> (sym) bool)) Expr)
   (cond
-    ((sym? d) (if (if (%eq? d #t) #t (%eq? d #f)) (Lit d) (Name d)))
+    ((sym? d) (if (if (dyn-true? d) #t (dyn-false? d)) (Lit d) (Name d)))
     ((head-is? d (quote quote)) (Lit (kid d 1)))
     ((says-bytes? d) (Lit (%symbytes (int-list (kid (kid d 1) 1)))))
     ((pair? d) (form-of-term (%car d) d op?))
@@ -40,7 +40,8 @@
 (define (raw-of e) (-> (Expr) Term)
   (match e
     ((Name x) x)
-    ((Lit v) (if (if (sym? v) #t (if (pair? v) #t (%null? v))) (if (if (%eq? v #t) #t (%eq? v #f)) v (constant v)) v))
+    ((Lit v)
+     (if (if (sym? v) #t (if (pair? v) #t (%null? v))) (if (if (dyn-true? v) #t (dyn-false? v)) v (constant v)) v))
     ((Fun ps b) (lambda-of ps (raw-of b)))
     ((Let bs b) (let-made (map (fn (c) (match c ((Bind x v) (list2 x (raw-of v))))) bs) (raw-of b)))
     ((If a b c) (test-of (raw-of a) (raw-of b) (raw-of c)))

@@ -12,7 +12,7 @@
 (define (items-from d n) (-> (Term int) (seq Term))
   (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
 (define (one-name d) (-> (Term) (seq sym))
-  (if (if (%eq? (%kind d) (quote sym)) (not (if (%eq? d #t) #t (%eq? d #f))) #f) (%cons d (quote ())) (quote ())))
+  (if (if (%eq? (%kind d) (quote sym)) (not (if (dyn-true? d) #t (dyn-false? d))) #f) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq Term)) (seq sym))
   (if (%null? ds) (quote ()) (app (one-name (%car ds)) (names-of (%cdr ds)))))
 (define (over f acc xs) (if (%null? xs) acc (over f (f (%car xs) acc) (%cdr xs))))

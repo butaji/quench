@@ -57,7 +57,9 @@
   (if (pair? t)
     (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ()))
     (if (sym? t)
-      (case t ((#t #f) (list t)) (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ())))))
+      (case t
+        ((#true #false) (list t))
+        (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ())))))
       (list t))))
 ;; Where a name stands says what it is when the analysis never came to it: what a function is given, only the run can
 ;; tell; a name behind what never comes back, or on a way no value takes, is one that is never seen.

@@ -155,7 +155,7 @@
 (define (printer-form e) (-> (Expr) Term)
   (match e
     ((Name x) x)
-    ((Lit v) (if (if (sym? v) (if (%eq? v #t) 0 (if (%eq? v #f) 0 1)) (if (pair? v) 1 (%null? v))) (constant v) v))
+    ((Lit v) (if (if (sym? v) (if (dyn-true? v) 0 (if (dyn-false? v) 0 1)) (if (pair? v) 1 (%null? v))) (constant v) v))
     ((Fun ps b) (lambda-of ps (printer-form b)))
     ((Let bs b) (let-made (map (fn (c) (match c ((Bind x v) (list x (printer-form v))))) bs) (printer-form b)))
     ((If c a o) (test-of (printer-form c) (printer-form a) (printer-form o)))
