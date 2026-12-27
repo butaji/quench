@@ -294,6 +294,7 @@
 (def TEST 2)
 (def (join-target k cell block) (let (g (space 40)) (store8 g 0 JOIN) (store8 g 32 0) (store8 g 8 k) (store8 g 16 cell) (store8 g 24 block) g))
 (def (go-to block) (put-place 7 0 block))
+(def (jumping g) (if (and g (= (load8 g 0) JOIN)) (let (h (space 40)) (copy8 h g 4) (store8 h 32 1) h) g))
 ;; FALLS: what follows is the end of the target's block anyway.
 (def (deliver g x falls)
   (case (load8 g 0)
@@ -337,7 +338,7 @@
               (if (= (load8 g 0) TEST) (do (store8 FLOWS 0 (turned-target g turned)) 1)
                 turned 0
                 (or (!= (load8 g 0) JOIN) (at-end (act-fn t) i)) (do (store8 FLOWS 0 g) 1)
-                (let (h (space 40)) (copy8 h g 4) (store8 h 32 1) (store8 FLOWS 0 h) 1)))
+                (do (store8 FLOWS 0 (jumping g)) 1)))
             0))))))
 (def (turned-target g turned) (if turned (let (h (space 104)) (copy8 h g 13) (store8 h 64 (not (load8 g 64))) h) g))
 ;; The active question of this act, and if what follows row i leads right to it.
@@ -365,7 +366,11 @@
   (let (t (load8 g 80) i (load8 g 56) r (source t i) e (row-place r) else (= (row-op (source t e)) 3) end (if else (row-place (source t e)) e) behind (load8 g 48))
     (store8 GOAL 0 (load8 g 72))
     (place! (row (load8 g 24)) (put 4 0 0 0))
-    (if (and (joined-ways (load8 g 8)) (walk t (+ i 1) e)) (do (ended t behind) (if (= (load8 behind 0) 0) (go-to (load8 g 40)))))
+    ;; What follows the first way here is the second one: a `ret` in it must say where it goes.
+    (let (target (load8 t 16))
+      (store8 t 16 (jumping target))
+      (if (and (joined-ways (load8 g 8)) (walk t (+ i 1) e)) (do (ended t behind) (if (= (load8 behind 0) 0) (go-to (load8 g 40)))))
+      (store8 t 16 target))
     (place! (row (load8 g 32)) (put 4 0 0 0))
     (if (and (joined-ways (load8 g 16)) (or (not else) (walk t (+ e 1) end))) (ended t behind))
     (place! (row (load8 g 40)) (put 4 0 0 0))
