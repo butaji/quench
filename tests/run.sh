@@ -37,6 +37,7 @@ reject() {
     grep -qx "$2" target/reject.log
 }
 reject recursion 'static call escaped specialization'
+reject call 'call outside the bound program'
 reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"

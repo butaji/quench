@@ -74,6 +74,10 @@
 (def (or-else r op a b) (if r r (rule op a b)))
 (def (yes) (+ (int-const 1) 1))
 (def (no) (+ (int-const 0) 1))
+;; A comparison learned on this path can settle a different comparison
+;; even when the two intervals overlap.
+(def (holds op a b) (let (n (load8 (equal-place op a b) 0)) (and n (is (- n 1) 1))))
+(def (equal-now a b) (or (= a b) (holds 36 a b) (holds 36 b a)))
 ;; RULES give 1 + the register, or 0.
 (def (rule-one op a) (if (and (= op 49) (= (made-op a) 48) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53))) (+ (made-a a) 1) 0))
 (def (rule op a b)
@@ -81,9 +85,10 @@
     25 (if (= (base-of a) (base-of b)) (+ (int-const (- (added-of a) (added-of b))) 1) 0)
     32 (if (= a b) (no) 0)
     (30 31) (if (= a b) (+ a 1) 0)
-    36 (if (= a b) (yes) (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no) 0)
-    37 (if (= a b) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no) 0)
-    38 (if (= a b) (no)
+    36 (if (equal-now a b) (yes)
+         (or (< (hi a) (lo b)) (< (hi b) (lo a)) (holds 37 a b) (holds 37 b a) (holds 38 a b) (holds 38 b a)) (no) 0)
+    37 (if (or (equal-now a b) (holds 37 b a)) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no) 0)
+    38 (if (or (equal-now a b) (holds 38 b a)) (no)
          (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
          0)
@@ -445,7 +450,10 @@
         6 (do (again t (open-loop t (row-place r))) 0)
         7 (let (l (left-loop t (row-place r))) (arrive (load8 l 24)) (put-place 7 0 (load8 l 16)) 0)
         8 (deliver (load8 t 16) (value-of t a) (at-end (act-fn t) i))
-        10 (let (f (value-of t a)) (if (known f) (called t i r (lo f) to) (do (forget-all) (put-call t i r 10 f) (walk t (+ i 1 (/ (+ b 2) 3)) to))))
+        10 (let (f (value-of t a))
+             (if (< (load8 t 40) 0) (check-target t f))
+             (if (known f) (called t i r (lo f) to)
+               (do (forget-all) (put-call t i r 10 f) (walk t (behind i r) to))))
         15 (do (put 15 0 (value-of t a) 0) 0)
         (if (callee r) (called t i r (callee r) to) (do (step t r op a b) (walk t (+ i 1) to)))))))
 (def (step t r op a b)
@@ -461,7 +469,7 @@
           (= op 12) (do (forget-all) (put-call t 0 r 12 0))
           (= op 14) (let (f (value-of t a) x (value-of t b)) (forget-all) (put op new f x))
           (= op 52) (let (x (value-of t a))
-                      (if (and (load8 t 40) (known x)) (do (note! (+ t 40) -1) (local-frame new (lo x)))
+                      (if (and (load8 t 40) (known x)) (do (note! (+ t 40) (| LOWEST (load8 t 40))) (local-frame new (lo x)))
                           (load8 t 40) (wrong "dynamic frame in static function\n")
                           (put op new x 0)))
           (put op new 0 0))
@@ -619,13 +627,20 @@
     d))
 (def (root t) (if (load8 t 24) (root (load8 t 24)) t))
 (def (on-the-way t f) (if (or (not t) (= (act-fn t) f)) t (on-the-way (load8 t 24) f)))
-;; Word 40 holds the bound register plus one. Once its frame is virtual
-;; (-1), every direct call must unfold. Computed calls belong to the input.
+;; A computed call in a virtual frame must come from its current instruction.
+;; The cursor is the same static argument that justifies recursive unfolding.
+(def (check-target t target)
+  (let (p (lo (- (& (load8 t 40) HIGHEST) 1)) pc (value-of t 0) r (lo pc))
+    (if (not (and (u< (- p (fn FIRST-OWN)) (- (fn (made)) (fn FIRST-OWN))) (= (& p (- FN 1)) 0)
+                  (known pc) (= (& r (- ROW 1)) 0) (u< (- r (fn-rows p)) (* ROW (fn-count p)))
+                  (or (= (row-op r) 10) (and (callee r) (is target (callee r))))))
+      (wrong "call outside the bound program\n"))))
+;; Word 40 holds the bound register plus one. Its sign marks a virtual frame.
 ;; 0 leaves a call, 1 allows inlining, 2 requires it.
 (def (call-facts t i r f)
   (let (bound (load8 t 40) direct (callee r) n (min (arity r) (fn-params f)))
     (rec go (k 0 better 0)
-      (if (and direct (= bound -1)) 2
+      (if (and direct (< bound 0)) 2
         (= k n) better
         (let (v (argument t i k) p (+ (fn-facts f) (* k FACT)))
           (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v))))) 2
