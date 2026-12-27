@@ -38,6 +38,7 @@
           (%said-int 1 () int total none)
           (%said-any 1 () same total none)
           (%said-float 1 () float total none)
+          (%said-bool 1 () truth total none)
           (%said-below 2 () same total none)
           (%exported 2 () int runs none)
           (%len 1 (ptr) size quiet none)

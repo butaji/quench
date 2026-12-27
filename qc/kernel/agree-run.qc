@@ -16,7 +16,7 @@
 (data Bond (Halved (first int) (with Term)) (Always (value Val)) (Unread))
 ;; Two programs, or two places in them, that are compared.
 (data Sides (Sides (before Term) (after Term)))
-(data Told (Told (test Val) (yes (or int sym))) (Measured (left Val) (right Val) (size Val))
+(data Told (Told (test Val) (yes bool)) (Measured (left Val) (right Val) (size Val))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val)) (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int)) (Here (id int) (slots (seq Val))) (Fixed (id int) (slots (seq Val)))
   (Opened (id int) (times int)) (Halves (left Val) (right Val) (head Val) (tail Val) (since int))

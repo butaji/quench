@@ -22,9 +22,9 @@
       (def-data m "exports" (plain-object-in r) 7)
       (def-data m "id" path 7)
       (def-data m "filename" path 7)
-      (def-data m "loaded" #f 7)
+      (def-data m "loaded" #false 7)
       (def-data held path m 7)
-      (attempt (fn () (common-run r m path)) (fn (v) (begin (js-put m "loaded" #t #f) m))
+      (attempt (fn () (common-run r m path)) (fn (v) (begin (js-put m "loaded" #true #f) m))
         (fn (why) (begin (js-delete held path #f) (js-throw (unmarked why))))))))
 (define (common-kind path) (-> (sym) (lits module common json))
   (cond

@@ -75,7 +75,7 @@
     (else (plain-result k h))))
 (define (plain-null a) (-> (Ends) Ends)
   (match a
-    ((Only v) (Only (%null? v)))
+    ((Only v) (Only (if (%null? v) 1 0)))
     ((OfKind _) (Only 0))
     ((Halfway _ _) (Only 0))
     ((Is _) (Only 0))
@@ -103,7 +103,7 @@
     ((Only w)
      (if (plain-word? w)
        (match a
-         ((Only v) (if (plain-word? v) (Only (%eq? v w)) (Only 0)))
+         ((Only v) (if (plain-word? v) (Only (if (%eq? v w) 1 0)) (Only 0)))
          ((OfKind d) (if (%eq? d (%kind w)) (OfKind (quote int)) (Only 0)))
          ((Halfway _ _) (Only 0))
          ((Is _) (Only 0))
@@ -138,8 +138,8 @@
               ((%sub) (%sub v w))
               ((%mul) (%mul v w))
               ((%and) (%and v w))
-              ((%lt) (%lt v w))
-              (else (%eq v w))))
+              ((%lt) (if (%lt v w) 1 0))
+              (else (if (%eq v w) 1 0))))
           (OfKind (quote int))))
        (else (OfKind (quote int)))))
     (else (OfKind (quote int)))))

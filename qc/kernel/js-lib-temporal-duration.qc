@@ -92,7 +92,7 @@
     (bi0 "microseconds" 0 this-any (fn (t) (match (dur-slots t) ((Duration _ _ _ _ _ _ _ _ us _) us))))
     (bi0 "nanoseconds" 0 this-any (fn (t) (match (dur-slots t) ((Duration _ _ _ _ _ _ _ _ _ ns) ns))))
     (bi0 "sign" 0 this-any (fn (t) (dur-sign (dur-slots t))))
-    (bi0 "blank" 0 this-any (fn (t) (bool (= 0 (dur-sign (dur-slots t))))))))
+    (bi0 "blank" 0 this-any (fn (t) (js-bool (= 0 (dur-sign (dur-slots t))))))))
 (define (dur-negated b) (-> (Duration) Duration)
   (match b
     ((Duration y mo w d h mi s ms us ns)

@@ -7,7 +7,7 @@
             (fn (t xs) (path-normal (tjoin (keep (fn (s) (not (%eq? s ""))) (map path-text xs)) "/"))))
           (br1 "resolve" 2 this-any (fn (t xs) (path-resolved (rev (map path-text xs)) "")))
           (bi1 "normalize" 1 this-any path-text (fn (t p) (path-normal p)))
-          (bi1 "isAbsolute" 1 this-any path-text (fn (t p) (bool (%eq (%symbyte p 0) 47))))
+          (bi1 "isAbsolute" 1 this-any path-text (fn (t p) (js-bool (%eq (%symbyte p 0) 47))))
           (bi1 "dirname" 1 this-any path-text (fn (t p) (path-dir p)))
           (bi2 "basename" 2 this-any path-text arg-opt-str (fn (t p end) (path-base p (if (%null? end) "" end))))
           (bi1 "extname" 1 this-any path-text (fn (t p) (path-ext (path-base p ""))))

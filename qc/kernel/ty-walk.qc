@@ -405,6 +405,7 @@
   (fills st)
   (case op
     ((%car %cdr) (if (pair? es) (type-of-part! st e op (%car es) env facts) (never! st)))
+    ((%said-bool) (const! st (said-lit es)))
     (else
       (let ((ts (map (fn (a) (type-of-expr! st a env facts)) es)))
         (if (%null? ts)
@@ -541,7 +542,7 @@
      (cond
        ((%eq? r (%load st S-FN)) (reader-gives! st r))
        ((if (%eq? r (quote none)) (state-index? at) #f) (handed! st (%car at)))
-       (else (any! st))))))
+       (else (raw-any! st))))))
 (define (typed-read? st) (-> (State) truth)
   (let ((g (tab-get (%load st S-FNS) (%load st S-FN))))
     (if (if (pair? g) (pair? (row-named (%load st S-GIVES) (%load st S-FN))) #f)
@@ -549,7 +550,7 @@
       #f)))
 (define (read-gives! st w) (-> (State StateWord) Type)
   (fills st)
-  (let ((t (reader-gives! st (%load st S-FN)))) (if (%eq (mask-of t) EVERY-KIND) t (word-gives! st w))))
+  (let ((t (reader-gives! st (%load st S-FN)))) (if (%eq (%and (mask-of t) RAW-KIND) RAW-KIND) t (word-gives! st w))))
 (define (state-index? at) (-> ((seq int)) truth) (if (pair? at) (%lt 0 (%car at)) #f))
 (define (handed! st k) (-> (State (or int sym)) Type)
   (fills st)
@@ -646,7 +647,7 @@
     ((never) (never! st))
     ((argv) (cell! st (kinds! st 4) (texts! st)))
     ((truth) (type-of-term! st (quote bool)))
-    ((bit) (type-of-term! st (quote bit)))
+    ((bit) (type-of-term! st (quote bool)))
     ((failure) (type-of-term! st (quote (or sym (lits 0)))))
     ((maybe-float) (kinds! st (%add 64 FLOAT-KIND)))
     ((maybe-sym) (kinds! st 68))

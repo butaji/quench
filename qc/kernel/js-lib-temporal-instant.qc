@@ -27,7 +27,7 @@
     (bi1 "fromEpochNanoseconds" 1 this-any arg-any (fn (t v) (inst-object r (inst-from-ns v))))
     (bi2 "compare" 2 this-any arg-any arg-any (fn (t a b) (sb-cmp (inst-arg a) (inst-arg b))))))
 (define (inst-method-rows r)
-  (list (bi1 "equals" 1 this-any arg-any (fn (t v) (bool (= 0 (sb-cmp (inst-ns t) (inst-arg v))))))
+  (list (bi1 "equals" 1 this-any arg-any (fn (t v) (js-bool (= 0 (sb-cmp (inst-ns t) (inst-arg v))))))
     (bi0 "valueOf" 0 this-any (fn (t) (throw-type (quote Instant-not-primitive))))
     (bi0 "toJSON" 0 this-any (fn (t) (instant-json (inst-ns t))))
     (bi1 "toZonedDateTimeISO" 1 this-any arg-any

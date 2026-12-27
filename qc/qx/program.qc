@@ -40,7 +40,7 @@
     (let ((x (text-or-empty (%car names))))
       (if (tbl-has? asked x)
         (rows-named t (%cdr names) asked)
-        (begin (tbl-put! asked x #t) (rows-followed t (entries-asked t x) (%cdr names) asked))))
+        (begin (tbl-put! asked x x) (rows-followed t (entries-asked t x) (%cdr names) asked))))
     (quote ())))
 (define (rows-followed t rows names asked) (-> (sym (seq Term) (seq Term) TruthTable) (seq (pair int Term)))
   (changes asked)
@@ -49,7 +49,7 @@
       (if (tbl-has? asked i)
         (rows-followed t (%cdr rows) names asked)
         (begin
-          (tbl-put! asked i #t)
+          (tbl-put! asked i i)
           (%cons (%cons i row)
             (rows-followed t (%cdr rows) (app (all-kids (names-said (inlined-in row) (quote ()))) names) asked)))))
     (rows-named t names asked)))

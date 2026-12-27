@@ -180,7 +180,7 @@
     (bi1 (quote equals) 1 this-any arg-any
       (fn (t v)
         (let ((a (date-slots t)) (b (date-from-value v (quote ()))))
-          (bool (if (= 0 (pd-compare a b)) (%eq? (pd-cal-of a) (pd-cal-of b)) #f)))))
+          (js-bool (if (= 0 (pd-compare a b)) (%eq? (pd-cal-of a) (pd-cal-of b)) #f)))))
     (bi1 (quote toString) 0 this-any arg-any
       (fn (t o)
         (let ((d (date-slots t))) (%symcat (ymd-text (pd-ymd-of d)) (cal-suffix (pd-cal-of d) (options-of o))))))
@@ -231,7 +231,7 @@
     (bi0 (quote daysInMonth) 0 this-any (fn (t) (pd-days-in-month (get t))))
     (bi0 (quote daysInYear) 0 this-any (fn (t) (pd-days-in-year (get t))))
     (bi0 (quote monthsInYear) 0 this-any (fn (t) (pd-months-in-year (get t))))
-    (bi0 (quote inLeapYear) 0 this-any (fn (t) (pd-in-leap (get t))))))
+    (bi0 (quote inLeapYear) 0 this-any (fn (t) (js-bool (pd-in-leap (get t)))))))
 (define (ymd-text iso) (-> (Ymd) sym)
   (match iso
     ((Ymd y m d)

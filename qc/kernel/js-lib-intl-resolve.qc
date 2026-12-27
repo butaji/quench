@@ -1,7 +1,7 @@
 (data IntlKey (IntlKey (key sym) (opt (or sym nil)) (ok (-> (sym sym) bool))))
 (data IntlExt (IntlExt (subs (seq sym)) (pairs (seq (pair sym sym)))))
 (define (intl-negotiate req keys) (-> ((seq sym) (seq IntlKey)) IntlRec) (intl-negotiate-in (intl-avail) req keys))
-(define (intl-negotiate-in avail req keys) (-> (TextTable (seq sym) (seq IntlKey)) IntlRec)
+(define (intl-negotiate-in avail req keys) (-> (TruthTable (seq sym) (seq IntlKey)) IntlRec)
   (let* ((tag (intl-first-match avail req))
          (subs (intl-split (if (%null? tag) (intl-default-locale) tag)))
          (base (intl-base-subtags subs)))

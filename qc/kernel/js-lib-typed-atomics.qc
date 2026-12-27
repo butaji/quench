@@ -50,7 +50,8 @@
       (at-block r (ty-buf ta) (at-byte ta i) (at-deadline q))
       "not-equal")))
 (define (at-async-result rm async v) (-> (Realm int JSValue) JSObject)
-  (let ((r (plain-object-in rm))) (begin (def-data r (quote async) (bool async) 7) (def-data r (quote value) v 7) r)))
+  (let ((r (plain-object-in rm)))
+    (begin (def-data r (quote async) (js-bool async) 7) (def-data r (quote value) v 7) r)))
 (define (at-wait-async rm ta0 iv more) (-> (Realm JSValue JSValue (seq JSValue)) JSObject)
   (let* ((ta (at-at-shared ta0)) (i (at-index ta iv)) (v (at-operand ta (arg more 0))) (q (at-timeout-ms (arg more 1))))
     (cond
@@ -136,7 +137,7 @@
             (fn (t ta i more) (at-compare-exchange r ta i (arg more 0) (arg more 1))))
           (bi3 (quote exchange) 3 this-any arg-any arg-any arg-any
             (fn (t ta i v) (at-rmw r ta i v (fn (o x) x) (fn (o x) x))))
-          (bi1 (quote isLockFree) 1 this-any arg-any (fn (t n) (at-is-lock-free n)))
+          (bi1 (quote isLockFree) 1 this-any arg-any (fn (t n) (js-bool (at-is-lock-free n))))
           (bi2 (quote load) 2 this-any arg-any arg-any (fn (t ta i) (at-load r ta i)))
           (bi3 (quote notify) 3 this-any arg-any arg-any arg-any (fn (t ta i c) (at-notify r ta i c)))
           (bi3 (quote or) 3 this-any arg-any arg-any arg-any

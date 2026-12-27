@@ -13,7 +13,7 @@
   (let ((n (%load tr 1))) (begin (%store tr 1 (%add n 1)) (row-id n))))
 (define (row-put! tr id form m) (-> (TypeRows sym Term int) sym)
   (fills tr)
-  (begin (%store tr 2 (%cons (list2 id form) (%load tr 2))) (tab-set (%load tr 6) id (%cons m form)) id))
+  (begin (%store tr 2 (%cons (list2 id form) (%load tr 2))) (tab-set (%load tr 6) id (%cons (run-mask m) form)) id))
 (define (shared-row! tr form m) (-> (TypeRows Term int) sym)
   (fills tr)
   (let* ((key (%sys-show (%cons m form))) (seen (%load tr 0)) (e (tab-get seen key)))
@@ -31,7 +31,7 @@
     (fn (row open)
       (let* ((id (kid row 0)) (e (row-at tr id)) (form (%cdr e)))
         (if (pair? form)
-          (if (if (%eq? (%car form) (quote or)) (not (%eq (%car e) EVERY-KIND)) #f)
+          (if (if (%eq? (%car form) (quote or)) (not (%eq (%car e) (run-mask EVERY-KIND))) #f)
             (%cons (%cons id (syms-in (%cdr form))) open)
             open)
           open)))
@@ -97,11 +97,11 @@
     ((Words _ _ _ every slots) (words-row! tr t every slots pos))
     ((Record rid _ _ fs rest) (record-row! tr t rid fs rest pos))
     (else (shared-row! tr (type-text t 1) (told-mask t)))))
-(define (told-mask t) (-> (Type) int)
+(define (told-mask t) (-> (Type) int) (run-mask (told-mask-raw t)))
+(define (told-mask-raw t) (-> (Type) int)
   (match t
-    ((Union _ _ parts) (fold (fn (p m) (%or m (told-mask p))) 0 (flat (all-of parts))))
-    ((In _ _ x) (told-mask x))
-    ((Const _ v) (case v ((#t #f) TRUTH-KINDS) (else (lit-mask v))))
+    ((Union _ _ parts) (fold (fn (p m) (%or m (told-mask-raw p))) 0 (flat (all-of parts))))
+    ((In _ _ x) (told-mask-raw x))
     (else (let ((m (fixed-kind t))) (if (%eq m 0) EVERY-KIND m)))))
 (define (named-row! tr n m ps pos) (-> (TypeRows sym int (seq Type) bool) sym)
   (fills tr)
@@ -109,7 +109,7 @@
     (if done
       id
       (begin
-        (tab-set seen k #t)
+        (tab-set seen k k)
         (tab-set (%load tr 6) id (%cons m (%cons (quote named-or) (map (fn (p) (typed-as! tr p pos)) ps))))
         id))))
 (define (var-row! tr v i n pos) (-> (TypeRows Type int sym bool) sym)
@@ -119,7 +119,7 @@
   (fills tr)
   (let* ((vars (%load tr 3)) (e (%load vars i)))
     (if (sym? e)
-      (begin (tab-set (%load tr 0) (%symcat "@" e) #t) e)
+      (begin (tab-set (%load tr 0) (%symcat "@" e) e) e)
       (let ((id (fresh-row! tr)))
         (begin
           (%store vars i id)
@@ -177,7 +177,7 @@
   (let ((lows (map (fn (l) (typed-as! tr l #t)) (leaves-of tr v #t i))))
     (begin
       (row-put! tr id (list2 (quote all) n) EVERY-KIND)
-      (tab-set (%load tr 6) id (%cons EVERY-KIND (%cons (quote all) (%cons n lows))))
+      (tab-set (%load tr 6) id (%cons (run-mask EVERY-KIND) (%cons (quote all) (%cons n lows))))
       id)))
 (define (settled-row! tr i id form) (-> (TypeRows int sym Term) sym)
   (fills tr)
@@ -206,7 +206,7 @@
     (lows-of v)))
 (define (rows-once ids seen) (-> ((seq sym) (Tab Term Term)) (seq sym))
   (fills seen)
-  (concat-map (fn (x) (if (pair? (tab-get seen x)) (quote ()) (begin (tab-set seen x #t) (list1 x)))) ids))
+  (concat-map (fn (x) (if (pair? (tab-get seen x)) (quote ()) (begin (tab-set seen x x) (list1 x)))) ids))
 (define (generic-ids! tr globals xs) (-> (TypeRows (Tab Term Scheme) (seq sym)) int)
   (fills tr)
   (begin
@@ -282,7 +282,7 @@
       (if (if (sym? id) (pair? (tab-get seen k)) #t)
         (parts-from tr (%cdr ids) out)
         (begin
-          (tab-set seen k #t)
+          (tab-set seen k k)
           (let ((ps (parts-of tr id 0)))
             (parts-from tr (app (map (fn (p) (%cdr p)) ps) (%cdr ids))
               (app (map (fn (p) (part-row tr (%car p) id (%cdr p))) ps) out))))))

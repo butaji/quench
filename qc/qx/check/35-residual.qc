@@ -320,7 +320,7 @@
   (let* ((one (fn (suffix t) (run-term (%symcat name suffix) (with-map (shown-on t inputs)))))
          (rs (run-all (list (one (quote -prog) prog) (one (quote -res) res))))
          (result (same-print (ran-nth rs 0) (ran-nth rs 1))))
-    (if (%eq? result #t) (quote ()) (list (%cons (quote value) result)))))
+    (if (%eq? result 1) (quote ()) (list (%cons (quote value) result)))))
 (define (told fs) (-> ((seq (pair sym sym))) (or bool sym))
   (if (%null? fs) #t (cat (map (fn (f) (cat (list (%car f) (quote ": ") (%cdr f) (quote "; ")))) fs))))
 (define (residual-p1-laws img) (-> (sym) (seq Law))

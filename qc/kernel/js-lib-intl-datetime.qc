@@ -219,7 +219,7 @@
       (if (dtf-hour-shown? s)
         (begin
           (dtf-put r "hourCycle" (dtf-s-hourCycle s))
-          (def-data r "hour12" (bool (dtf-h12? (dtf-s-hourCycle s))) 7))
+          (def-data r "hour12" (js-bool (dtf-h12? (dtf-s-hourCycle s))) 7))
         0)
       (if (dtf-has? s (quote dateStyle)) (dtf-put r "dateStyle" (dtf-s-dateStyle s)) 0)
       (if (dtf-has? s (quote timeStyle)) (dtf-put r "timeStyle" (dtf-s-timeStyle s)) 0)

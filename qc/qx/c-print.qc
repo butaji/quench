@@ -18,7 +18,7 @@
        ((%eq? w k) (CWord g w v l u))
        (else (CWord g w x l (word-put u h k v)))))))
 (define (has-word? m k) (-> (CWords sym) bool) (not (%null? (word-of m k))))
-(define (all-words ks m) (-> ((seq sym) CWords) CWords) (fold (fn (k m) (with-word m k #t)) m ks))
+(define (all-words ks m) (-> ((seq sym) CWords) CWords) (fold (fn (k m) (with-word m k k)) m ks))
 (define (names-given ps) (map text-or-empty ps))
 (define (functions-in t acc)
   (cond
@@ -169,7 +169,7 @@
       ((text-quote? u) "")
       ((name-in? u) (%symcat ", " (c-name u)))
       (else (%symcat ", " (plain-c (text-lit-in u) fs ty))))))
-(define (with-text t acc) (if (name-in? t) (with-word acc (%symcat "text " (text-or-empty t)) #t) acc))
+(define (with-text t acc) (if (name-in? t) (let ((k (%symcat "text " (text-or-empty t)))) (with-word acc k k)) acc))
 (define (text? t ty) (if (name-in? t) (has-word? ty (%symcat "text " (text-or-empty t))) #f))
 (define (texts-under t fs acc)
   (cond
@@ -227,7 +227,9 @@
     ((%eq? (%car t) (quote quote)) acc)
     ((%eq? (%car t) (quote let))
      (fold cells-bound
-       (fold (fn (b acc) (if (head-in? (kid b 1) (quote cells-new)) (with-word acc (text-or-empty (kid b 0)) #t) acc))
+       (fold
+         (fn (b acc)
+           (if (head-in? (kid b 1) (quote cells-new)) (let ((k (text-or-empty (kid b 0)))) (with-word acc k k)) acc))
          acc (kid t 1))
        (kids-from t 1)))
     (else (fold cells-bound acc (all-kids t)))))
@@ -242,7 +244,7 @@
   (if (if (%null? ps) #t (%null? as))
     acc
     (cells-given (kids-from ps 1) (kids-from as 1)
-      (if (has-word? acc (text-or-empty (kid as 0))) (with-word acc (text-or-empty (kid ps 0)) #t) acc))))
+      (if (has-word? acc (text-or-empty (kid as 0))) (let ((k (text-or-empty (kid ps 0)))) (with-word acc k k)) acc))))
 (define (with-globals t cells)
   (cond
     ((not (list-in? t)) t)
@@ -352,12 +354,11 @@
             (not-c-bound (text-or-empty (kid (kid bs 0) 0)) (kid (kid bs 0) 1) (let-made (kids-from bs 1) body) env
               fs)))
       (if (%eq? why "")
-        (not-c-let (kids-from bs 1) body
-          (with-word env (text-or-empty (kid (kid bs 0) 0))
-            (if (head-in? (kid (kid bs 0) 1) (quote fn))
-              (if (< (arity-of fs (text-or-empty (kid (kid bs 0) 0))) 0) (quote jump) (quote ()))
-              #t))
-          fs)
+        (let ((k (text-or-empty (kid (kid bs 0) 0))))
+          (not-c-let (kids-from bs 1) body
+            (with-word env k
+              (if (head-in? (kid (kid bs 0) 1) (quote fn)) (if (< (arity-of fs k) 0) (quote jump) (quote ())) k))
+            fs))
         why))))
 (define (not-c-bound x v rest env fs)
   (cond
@@ -504,9 +505,9 @@
     (else (case (text-or-empty (%car t)) ((%lt %le %eq %flt %fle %feq) #t) (else #f)))))
 (define (choice-c c a b fs ty) (-> (Term Term Term (seq CFn) CWords) sym)
   (cond
-    ((if (%eq? (bare a) #f) (%eq? (bare b) #t) #f) (%symcat "!" (expr-c c #f fs ty)))
-    ((%eq? (bare b) #f) (cat (list (expr-c c #f fs ty) " && " (expr-c a #f fs ty))))
-    ((%eq? (bare a) #t) (cat (list (expr-c c #f fs ty) " || " (expr-c b #f fs ty))))
+    ((if (%eq? (bare a) #false) (%eq? (bare b) #true) #f) (%symcat "!" (expr-c c #f fs ty)))
+    ((%eq? (bare b) #false) (cat (list (expr-c c #f fs ty) " && " (expr-c a #f fs ty))))
+    ((%eq? (bare a) #true) (cat (list (expr-c c #f fs ty) " || " (expr-c b #f fs ty))))
     (else (cat (list (expr-c c #f fs ty) " ? " (expr-c a #f fs ty) " : " (expr-c b #f fs ty))))))
 (define (args-c as fs ty) (-> (Term (seq CFn) CWords) sym) (cat (between (map (fn (a) (plain-c a fs ty)) as) ", ")))
 (define (has-let? t)
@@ -907,7 +908,7 @@
             (fn (f m)
               (if (has-word? m (cfn-name f))
                 m
-                (if (any? (fn (n) (has-word? m n)) (calls-of (cfn-body f))) (with-word m (cfn-name f) #t) m)))
+                (if (any? (fn (n) (has-word? m n)) (calls-of (cfn-body f))) (with-word m (cfn-name f) (cfn-name f)) m)))
             known fs)))
     (if (= (words-in-all next 0) (words-in-all known 0)) next (tellers fs next))))
 (define (tell-item t tell fs)
@@ -1040,7 +1041,9 @@
          (kinds
            (with-proven facts
              (fold (fn (f ty) (with-word ty (jump-word (cfn-name f)) (list (cfn-params f))))
-               (fold (fn (f ty) (if (has-word? tell (cfn-name f)) (with-word ty (%symcat "tells " (cfn-name f)) #t) ty))
+               (fold
+                 (fn (f ty)
+                   (if (has-word? tell (cfn-name f)) (let ((k (%symcat "tells " (cfn-name f)))) (with-word ty k k)) ty))
                  start fs)
                inner)))
          (ty (with-starts fs calls kinds))
@@ -1338,4 +1341,4 @@
             (nested-loops term
               (if (%null? (kid in 1)) (rev (functions-in term (quote ()))) (own-functions term (kid in 1))))))
       (program-c (moved-out term fs) (kid given 3) fs
-        (if (%eq? (kid in 2) (quote work)) (with-word texts "count work" #t) texts)))))
+        (if (%eq? (kid in 2) (quote work)) (with-word texts "count work" (quote "count work")) texts)))))

@@ -34,7 +34,7 @@
 (define HDR-LUAC-NUM (quote (0 0 0 0 0 40 119 64)))
 (define (lib-dump xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((i (dbg-info (want-fn xs 0 "dump" this))))
-    (if (%null? i) (lua-raise "unable to dump given function") (dump-info i (truthy? (nth-or xs 1 #f))))))
+    (if (%null? i) (lua-raise "unable to dump given function") (dump-info i (truthy? (nth-or xs 1 #false))))))
 (define (dump-info info strip)
   (let* ((name (if strip "" (info-source info))) (body (dump-wrapper info strip)))
     (%symcat (%symcat (%symcat DUMP-HEAD (dump-mark strip (main-info? info))) (%symcat (tostr (%byte-len name)) ":"))

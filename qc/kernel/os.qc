@@ -140,7 +140,7 @@
             (os-pour (%cdr xs) to (%add at 1)))))
       to)))
 (os.symbytes (fn (xs) (let ((n (os-size xs 0))) (os-pour xs (%blank n) 0))))
-(os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
+(os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #true)) (quote "#true") (quote "#false")))))
 ;; Eight bytes are asked at once which of them is the first byte of the word, and the search goes on at that one.
 (os.find
   (fn (s n from)
@@ -337,7 +337,7 @@
             (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0))
             (size (%shl n 3))
             (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a PAGE-SHIFT) 3) 0)))
-            (c (if (%lt fd 0) #f (%eq (%syscall SYS-CLOSE fd 0 0 0 0) 0))))
+            (c (if (%lt fd 0) 0 (%eq (%syscall SYS-CLOSE fd 0 0 0 0) 0))))
         (os-pages to (%add to size) (%eq r size))))))
 (os-pages-mac
   (fn (to i ok)
@@ -1392,9 +1392,9 @@
           (os-told-int s at e (os-down s from 0) (if neg 1 0))
           (let ((t (%slice s at e)) (x (os-number t (if neg 1 0)))) (if (%null? x) t x)))
         (let ((t (%slice s at e)))
-          (if (if (%eq? t (quote "#t")) #t (%eq? t (quote "#true")))
+          (if (%eq? t (quote "#true"))
             (quote #true)
-            (if (if (%eq? t (quote "#f")) #t (%eq? t (quote "#false")))
+            (if (%eq? t (quote "#false"))
               (quote #false)
               (if (if (%eq mode 0) 0 (%eq? t (quote "nil"))) (quote ()) t))))))))
 ;; Digits alone, as V holds them below 0; what has no room as a whole number is a float.
@@ -1749,7 +1749,7 @@
     (let ((p (os-map 0 SEG-BYTES 3)))
       (if (%lt 0 p)
         (let ((a (os-shut p SEG-PAGE))) (%add p (%sub SEG-BYTES 16)))
-        (if (if (%eq COLLECTS 0) #f (%eq again 0))
+        (if (if (%eq COLLECTS 0) 0 (%eq again 0))
           (let ((a (gc-set S-MINORS 0))
                 (b (gc-set S-SPENT (gc-st S-BUDGET)))
                 (c (heap-refill SEG-TOUCH))
@@ -1777,7 +1777,7 @@
 (os-map-anon
   (fn (at n how flags)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
-      (if (if (%eq TARGET-OS OS-MAC) #f (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) #f))
+      (if (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) 0))
         (os-map-low (%add (%state) (%mul 6 PART-GAP)) n how flags)
         (%syscall SYS-MMAP at n how flags -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
@@ -1844,8 +1844,8 @@
 (os-stack-room?
   (fn ()
     (if (%eq (gc-st S-ROOM) 0)
-      (let ((s (gc-st S-SEG))) (if (%eq s 0) #t (%le (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)) (%here))))
-      #f)))
+      (let ((s (gc-st S-SEG))) (if (%eq s 0) 1 (%le (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)) (%here))))
+      0)))
 (seg-overflow
   (fn (u)
     (let ((z (%poke (gc-at S-SPARE) (%block-at 0 0)))

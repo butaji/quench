@@ -22,7 +22,7 @@
     (else (equal-by l r text-seq seq-other))))
 (define (equal-fn op l r) (-> (sym (or Tree nil) Tree) (-> (JSValue JSValue) JSValue))
   (let ((same (case op ((=== !==) (strict-by l r)) (else (equal-by l r text-loose loose-any)))))
-    (case op ((=== ==) (fn (a b) (bool (same a b)))) (else (fn (a b) (not (same a b)))))))
+    (case op ((=== ==) (fn (a b) (js-bool (same a b)))) (else (fn (a b) (js-bool (not (same a b))))))))
 (define (js-seq-any a b)
   (cond
     ((if (%eq? (%kind a) (quote sym)) (%eq? (%kind b) (quote sym)) #f) (%eq? a b))
