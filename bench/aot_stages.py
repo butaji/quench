@@ -82,7 +82,7 @@ def printer_input(residual, closed):
     tag, term, _, kinds = residual
     if tag != "residual" or closed[0] != "closed":
         raise RuntimeError("Expected a closed program and its residual")
-    if closed[3] != ["typed", ["quote", kinds], term]:
+    if closed[3] != ["%typed", ["quote", kinds], term]:
         raise RuntimeError("Changed residual or kind facts at native printer boundary")
     return term, kinds
 
@@ -229,6 +229,14 @@ def main():
     report = dict(source=str(src), args=args.args, stdout=reference, c_verified=not rejected, capture_us=wall,
                   mode=mode, executable_bytes=(dest / "app").stat().st_size, stages=stages, language=inventory(early, early_kinds),
                   printer=inventory(made, kinds), c_diagnostics=rejected)
+    if mode == "whole":
+        page = os.sysconf("SC_PAGE_SIZE")
+        _, _, code, statics = struct.unpack_from("<4Q", (dest / "whole.raw").read_bytes())
+        # Only code is rounded here. The executable can end partway through its last data page.
+        layout = dict(code_bytes=code, static_bytes=statics, page_bytes=page,
+                      code_padding_bytes=-code % page, code_cut_for_page_bytes=(code - 1) % page + 1)
+        report["native_layout"] = layout
+        print("native", layout)
     (dest / "trace.json").write_text(json.dumps(report, indent=2) + "\n")
     for key in ("language", "printer"):
         stage = report[key]
