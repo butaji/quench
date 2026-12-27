@@ -8,7 +8,8 @@
 (define (LIB)
   (app
     (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc))))
-      (quote (big bits f64 list math num-text re-vset re-item re rx-tree sort table text u16)))
+      (quote (big bits calendar dec-text f64 hex-real list lz math num-text re-vset re-item re rx-tree sort table
+               text-move text tz ucd ucd-pack uni-index utf u16)))
     (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
   (list
