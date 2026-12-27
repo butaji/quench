@@ -1,0 +1,14 @@
+[package]
+name = "seed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "seed"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+panic = "unwind"
+debug = false
