@@ -8,9 +8,10 @@
 (define (vpart b lo hi)
   (let* ((n (%sub hi lo)) (t (%alloc n)))
     (let go ((i 0)) (if (%lt i n) (begin (%store t i (%load b (%add lo i))) (go (%add i 1))) t))))
-(define (vsort b lo hi less)
-  (let* ((c (%copy b))
-         (sink
+(define (vsort b lo hi less) (vsort-owned (%copy b) lo hi less))
+(define (vsort-owned c lo hi less)
+  (changes c)
+  (let* ((sink
            (fn (x lo j)
              (if (if (%lt lo j) (less x (%load c (%sub j 1))) #f)
                (begin (%store c j (%load c (%sub j 1))) (sink x lo (%sub j 1)))
@@ -36,4 +37,4 @@
 (define (span-lt a b) (%lt (%car a) (%car b)))
 (define (in-places ps) (begin (quote apart) (map (fn (p) (%cdr p)) (lsort ps span-lt))))
 (define (ints-up ks) (in-places (map (fn (k) (%cons k k)) ks)))
-(define (lsort xs less) (let ((n (len xs))) (list-back (vsort (block-from xs) 0 n less) (%sub n 1) (quote ()))))
+(define (lsort xs less) (let ((n (len xs))) (list-back (vsort-owned (block-from xs) 0 n less) (%sub n 1) (quote ()))))

@@ -75,22 +75,28 @@
 (define (keys-held? d ks n) (if (%null? d) #t (if (same? (%load d DICT-KEYS) ks) (%eq (%load d DICT-USED) n) #f)))
 (define (iter-held r) (-> (Realm) IterHeld)
   (let ((AP (%load r (R-ARRP))) (AIP (%load r (R-ARRAYITERP))) (IP (%load r (R-ITERP))) (OP (%load r (R-OBJP))))
-    (IterHeld (prop-seen (to-object (%load r (R-ARRC))) SYM-SPECIES) (prop-seen AP SYM-ITER)
-      (prop-seen AIP (quote next)) (list (layout-seen AIP) (layout-seen IP) (layout-seen OP)) (next-of AIP)
-      (next-of (to-object (js-call (js-get EMPTY SYM-ITER) EMPTY (quote ())))) (next-of (%load r (R-MAPITERP)))
-      (next-of (%load r (R-SETITERP))) DEAD-LINK)))
+    (let* ((si (to-object (js-call (js-get EMPTY SYM-ITER) EMPTY (quote ())))) (sp (as-obj (%load si 1))))
+      (IterHeld (prop-seen (to-object (%load r (R-ARRC))) SYM-SPECIES) (prop-seen AP SYM-ITER)
+        (prop-seen AIP (quote next)) (list (layout-seen AIP) (layout-seen IP) (layout-seen OP)) (next-of AIP)
+        (next-of si) (next-of (%load r (R-MAPITERP))) (next-of (%load r (R-SETITERP))) DEAD-LINK
+        (seen-maybe (%load r (R-MAPP)) SYM-ITER) (seen-maybe (%load r (R-SETP)) SYM-ITER)
+        (seen-maybe (%load r (R-MAPITERP)) (quote next)) (seen-maybe (%load r (R-SETITERP)) (quote next)) sp
+        (prop-seen (%load r (R-STRP)) SYM-ITER) (prop-seen sp (quote next))))))
+(define (seen-maybe o k) (if (%null? (find o k)) (quote ()) (prop-seen o k)))
 (define (arr-iter-held? r) (-> (Realm) Truth)
   (let ((h (%load r (R-ITERS))))
-    (if (%null? h) #f (match h ((IterHeld _ _ _ _ _ _ _ _ live) (if (%load live 0) #t (iter-reproved? r h)))))))
+    (if (%null? h)
+      #f
+      (match h ((IterHeld _ _ _ _ _ _ _ _ live _ _ _ _ _ _ _) (if (%load live 0) #t (iter-reproved? r h)))))))
 (define (iter-reproved? r h) (-> (Realm IterHeld) Truth)
   (changes r)
   (begin
     (quote apart)
     (match h
-      ((IterHeld g i n ls a s m t _)
+      ((IterHeld g i n ls a s m t _ mi si mn sn sp sti stn)
        (if (if (prop-held? i) (if (prop-held? n) (if (layouts-held? ls) #t (all? closes-none? ls)) #f) #f)
          (let ((live (iter-link (%load r (R-ARRP)) (%load r (R-ARRAYITERP)) ls)))
-           (begin (realm-iters! r (IterHeld g i n (map layout-again ls) a s m t live)) #t))
+           (begin (realm-iters! r (IterHeld g i n (map layout-again ls) a s m t live mi si mn sn sp sti stn)) #t))
          #f)))))
 (define (iter-link AP AIP ls) (-> (JSObject JSObject (seq LayoutSeen)) Link)
   (if (if (fns-kept? AP) (fns-kept? AIP) #f)
@@ -109,9 +115,40 @@
   (if (%eq? (%load o 1) p) (if (dict? o) #f (%eq (shape-count (%load o T-SHAPE)) 0)) #f))
 (define (arr-held? v) (-> (JSValue) Truth)
   (if (cls? v (quote array)) (let ((r (cur-realm))) (if (bare-of? v (%load r (R-ARRP))) (arr-iter-held? r) #f)) #f))
+(define (held-prop? p) (if (%null? p) #f (prop-held? p)))
+(define (no-return-in? o) (if (obj? o) (if (%null? (find o (quote return))) (no-return-in? (get-proto o)) #f) #t))
+(define (map-iter-ok? r)
+  (let ((h (%load r (R-ITERS))))
+    (if (%null? h)
+      #f
+      (match h
+        ((IterHeld _ _ _ _ _ _ _ _ _ mi _ mn _ _ _ _)
+         (if (held-prop? mi) (if (held-prop? mn) (no-return-in? (%load r (R-MAPITERP))) #f) #f))))))
+(define (set-iter-ok? r)
+  (let ((h (%load r (R-ITERS))))
+    (if (%null? h)
+      #f
+      (match h
+        ((IterHeld _ _ _ _ _ _ _ _ _ _ si _ sn _ _ _)
+         (if (held-prop? si) (if (held-prop? sn) (no-return-in? (%load r (R-SETITERP))) #f) #f))))))
+(define (str-iter-ok? r)
+  (let ((h (%load r (R-ITERS))))
+    (if (%null? h)
+      #f
+      (match h
+        ((IterHeld _ _ _ _ _ _ _ _ _ _ _ _ _ sp sti stn)
+         (if (held-prop? sti) (if (held-prop? stn) (no-return-in? sp) #f) #f))))))
+(define (str-given? v) (-> (JSValue) Truth) (if (str? v) (str-iter-ok? (cur-realm)) #f))
+(define (col-given-kind v) (-> (JSValue) int)
+  (if (cls? v (quote map))
+    (let ((r (cur-realm))) (if (bare-of? v (%load r (R-MAPP))) (if (map-iter-ok? r) 1 0) 0))
+    (if (cls? v (quote set))
+      (let ((r (cur-realm))) (if (bare-of? v (%load r (R-SETP))) (if (set-iter-ok? r) 2 0) 0))
+      0)))
 (define (next-of p) (-> (JSObject) JSObject) (let ((v (js-get p (quote next)))) (if (obj? v) v p)))
 (define (install-iter-steps r) (-> (Realm) int) (realm-iters! r (iter-held r)))
-(define (arr-next h) (-> ((or IterHeld nil)) JSValue) (if (%null? h) h (match h ((IterHeld _ _ _ _ a _ _ _ _) a))))
+(define (arr-next h) (-> ((or IterHeld nil)) JSValue)
+  (if (%null? h) h (match h ((IterHeld _ _ _ _ a _ _ _ _ _ _ _ _ _ _ _) a))))
 (define (get-iterator v) (-> (JSValue) IterRec)
   (if (arr-held? v)
     (iter-record (array-iterator v (quote values)) (arr-next (%load (cur-realm) (R-ITERS))))
@@ -130,7 +167,7 @@
   (if (%null? h)
     h
     (match h
-      ((IterHeld _ _ _ _ a s _ _ _)
+      ((IterHeld _ _ _ _ a s _ _ _ _ _ _ _ _ _ _)
        (cond
          ((%eq? next a) (if (cls? it (quote arrayiter)) (%load it 3) (quote ())))
          ((%eq? next s) (if (cls? it (quote stringiter)) (%load it 3) (quote ())))
@@ -156,7 +193,7 @@
     (if (%null? h)
       HOLE
       (match h
-        ((IterHeld _ _ _ _ _ _ m t _)
+        ((IterHeld _ _ _ _ _ _ m t _ _ _ _ _ _ _ _)
          (cond
            ((%eq? next m) (if (cls? it (quote mapiter)) (col-iter-next (%load it 3)) HOLE))
            ((%eq? next t) (if (cls? it (quote setiter)) (col-iter-next (%load it 3)) HOLE))

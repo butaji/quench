@@ -152,11 +152,14 @@
       at)))
 (os-ascii-at
   (fn (at end)
-    (if (%lt (%add at 4) end)
-      (if (%eq (%and (%read 4 at) 2155905152) 0) (os-ascii-at (%add at 4) end) 0)
-      (if (%lt at end) (if (%eq (%and (%read 1 at) 128) 0) (os-ascii-at (%add at 1) end) 0) 1))))
+    (if (%lt (%add at 8) end)
+      (if (%eq (%and (%read 8 at) -9187201950435737472) 0) (os-ascii-at (%add at 8) end) 0)
+      (if (%lt (%add at 4) end)
+        (if (%eq (%and (%read 4 at) 2155905152) 0) (os-ascii-at (%add at 4) end) 0)
+        (if (%lt at end) (if (%eq (%and (%read 1 at) 128) 0) (os-ascii-at (%add at 1) end) 0) 1)))))
 (os-mark-ascii
-  (fn (t n) (if (os-ascii-at (%addr t) (%add (%addr t) n)) (let ((z (%write 1 (%add (%addr t) 23) 1))) t) t)))
+  (fn (t n)
+    (let ((a (%addr t))) (let ((z (%write 1 (%add a 23) (if (os-ascii-at (%add a 24) (%add a (%add 24 n))) 1 0)))) t))))
 (os.symbytes
   (fn (xs) (let ((n (os-size xs 0))) (let ((t (%blank n))) (let ((m (os-pour xs t 0))) (os-mark-ascii t n))))))
 (os.revbytes
@@ -165,8 +168,51 @@
 ;; Eight bytes are asked at once which of them is the first byte of the word, and the search goes on at that one.
 (os.find
   (fn (s n from)
-    (let ((t (os-real s)) (w (os-real n)) (ln (%byte-len w)) (last (%sub (%byte-len t) ln)))
-      (if (%eq ln 0) -1 (os-seek t (os-text t) w ln last (if (%lt from 0) 0 from) (%symbyte w 0))))))
+    (let ((t (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f"))))
+          (w (if (%ptr? n) n (if (%eq? n (quote #t)) (quote "#t") (quote "#f")))))
+      (let ((ln (%byte-len w)))
+        (if (%eq ln 0)
+          -1
+          (let ((a (%add (%addr t) 24)))
+            (let ((last (%sub (%byte-len t) ln)))
+              (let ((c (%symbyte w 0)))
+                (if (%lt 8 ln)
+                  (os-find-at t w ln a last c (if (%lt from 0) 0 from))
+                  (let ((start (if (%lt from 0) 0 from)))
+                    (if (%lt last start) -1 (os-find-fast t w ln a last c start))))))))))))
+(os-find-fast
+  (fn (t w ln a last c from)
+    (let ((base (%and from (%sub 0 8))))
+      (let ((x (%xor (%read 8 (%add a base)) (%mul c LOW-BYTES))))
+        (let ((u (%or (%add (%and x 9187201950435737471) 9187201950435737471) x)))
+          (let ((z (%and (%shr (%xor u -1) 7) LOW-BYTES)))
+            (let ((hi (%sub (%add last 1) base)))
+              (let ((top (if (%lt 7 hi) -1 (%sub (%shl 1 (%mul 8 hi)) 1))))
+                (let ((mask (%and top (%shl -1 (%mul 8 (%sub from base))))))
+                  (let ((hit (%and z mask)))
+                    (if (%eq hit 0)
+                      (if (%lt last (%add base 8)) -1 (os-find-fast t w ln a last c (%add base 8)))
+                      (let ((pos (%add base (%and (%shr (%mul (%and hit (%sub 0 hit)) BYTE-PLACES) 56) 7))))
+                        (if
+                          (if (%eq ln 1)
+                            #t
+                            (if (%eq ln 4)
+                              (%eq (%read 4 (%add a pos)) (%read 4 (%add (%addr w) 24)))
+                              (os-same t pos w 0 ln)))
+                          pos
+                          (if (%lt pos last) (os-find-fast t w ln a last c (%add pos 1)) -1))))))))))))))
+(os-find-at
+  (fn (t w ln a last c i)
+    (if (%lt last i)
+      -1
+      (if (%eq (%read 1 (%add a i)) c)
+        (if (if (%eq ln 1) 1 (os-same t (%add i 1) w 1 ln)) i (os-find-at t w ln a last c (%add i 1)))
+        (os-find-at t w ln a last c
+          (if (%le (%add i 8) (%add last ln))
+            (let ((x (%xor (%read 8 (%add a i)) (%mul c LOW-BYTES))))
+              (let ((z (%and (%shr (%and (%sub x LOW-BYTES) (%xor x -1)) 7) LOW-BYTES)))
+                (%add i (if (%eq z 0) 8 (%and (%shr (%mul (%and z (%sub 0 z)) BYTE-PLACES) 56) 7)))))
+            (%add i 1)))))))
 (os-seek
   (fn (t a w ln last i c)
     (if (%lt last i)
@@ -1965,10 +2011,17 @@
               (if (%le (gc-st S-HEAP-LO) at) (%lt at (gc-st S-HEAP-HI)) 0)))
           (from (if own 0 (%word (%sub at 8)))))
       (if (%eq from 0) t (%block-at K-STR from)))))
+(os-zero-tail (fn (p end) (if (%lt p end) (let ((w (%write 1 p 0))) (os-zero-tail (%add p 1) end)) 0)))
 (os-text-down
   (fn (x)
     (let ((at (os-set-down x))
-          (c (os-words (%add (%addr x) 8) (%add at 8) (%add (%addr x) (%shl (%add 1 (os-block-size x)) 3)))))
+          (b (%addr x))
+          (sz (os-block-size x))
+          (data (%add at (%shl STR-BYTES 3)))
+          (end (%add at (%shl (%add 1 sz) 3)))
+          (n (%and (%word (%add b 8)) 281474976710655))
+          (c (os-words (%add b 8) (%add at 8) (%add b (%shl (%add 1 sz) 3))))
+          (z (os-zero-tail (%add data n) end)))
       (os-text-at at))))
 (os-text-at (fn (at) (%block-at K-STR at)))
 (os-block-size (fn (x) (%and (%shr (%word (%addr x)) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
@@ -2062,6 +2115,39 @@
 ;; follows that (+), or nil when none does. Its key is the running one's, with 1 more for a program and 2 for a
 ;; compiler.
 ;; It is mapped here and starts when the function given back is called: what never starts takes no memory.
+(os-link-reserve
+  (fn (p)
+    (let ((own (if (%eq (%byte-len p) 0) 1 (%eq? p (quote "+")))))
+      (let ((rest (if own (os-rest-in) (quote ()))))
+        (let ((at (if own (if (%null? rest) -1 (os-next-in rest p)) 0)))
+          (let ((fd (if own (if (%null? rest) -1 (if (%lt at 0) -1 (%load rest 0))) (os-file p TO-READ))))
+            (if (%lt fd 0)
+              (%cons 0 0)
+              (let ((head (os-part-of fd at (%shl HEAD-WORDS 3))))
+                (let ((code (%get64 head HEAD-CODE-AT)))
+                  (let ((codes (%get64 head HEAD-CODE)))
+                    (let ((st (%get64 head HEAD-STATICS-AT)))
+                      (let ((sts (%get64 head HEAD-STATICS)))
+                        (let ((a (os-map-file code (os-paged codes) 0 FRESH-PAGES -1 0)))
+                          (let ((b (os-map-file st (os-paged sts) 0 FRESH-PAGES -1 0)))
+                            (let ((g (if own 0 (os-close fd))))
+                              (let ((e
+                                      (if (%lt (gc-st S-CODE) (os-paged (%add code codes)))
+                                        (gc-set S-CODE (os-paged (%add code codes)))
+                                        0)))
+                                (let ((f
+                                        (if (%lt (gc-st S-STATICS) (os-paged (%add st sts)))
+                                          (gc-set S-STATICS (os-paged (%add st sts)))
+                                          0)))
+                                  (%cons code codes))))))))))))))))))
+(os-link-realize
+  (fn (p)
+    (let ((code0 (gc-st S-CODE)))
+      (let ((stat0 (gc-st S-STATICS)))
+        (let ((start (%sys-link p)))
+          (let ((e (if (%lt (gc-st S-CODE) code0) (gc-set S-CODE code0) 0)))
+            (let ((f (if (%lt (gc-st S-STATICS) stat0) (gc-set S-STATICS stat0) 0))) start)))))))
+(os-link-unmap (fn (code codes) (%syscall SYS-MUNMAP code (os-paged codes) 0 0 0)))
 (os.sys-link
   (fn (p)
     (let ((own (if (%eq (%byte-len p) 0) 1 (%eq? p (quote "+"))))

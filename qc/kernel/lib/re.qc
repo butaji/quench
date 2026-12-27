@@ -410,12 +410,23 @@
     ((not (%eq (%symbyte s i) 226)) 0)
     ((not (%eq (%symbyte s (%add i 1)) 128)) 0)
     (else (%eq (%or (%symbyte s (%add i 2)) 1) 169))))
+(define (re-simple-table bits) (-> ((block (rest int))) sym)
+  (let ((t (%bytes-new 256)))
+    (let fill ((i 0)) (if (%lt i 256) (begin (if (re-bit? bits i) (%byte-set t i 1) 0) (fill (%add i 1))) t))))
+(define (re-simple-node node) (-> (ReNode) (or sym nil))
+  (match node
+    ((ReNamed names body flags) (if (%null? names) (re-simple-node body) (quote ())))
+    ((ReSeq items) (if (if (pair? items) (%null? (%cdr items)) #f) (re-simple-node (%car items)) (quote ())))
+    ((ReSetOf neg items) (re-simple-table (re-bits 8 neg items)))
+    ((ReUcls neg items) (re-simple-table (re-bits 8 neg items)))
+    ((ReChr c) (if (%lt c 128) (re-simple-table (re-bits 8 #f (list1 (%cons c c)))) (quote ())))
+    (else (quote ()))))
 (define (re-prog node n starts) (-> (ReNode int ReStarts) ReProg)
   (let ((own (%mul 2 n)))
     (ReProgOf (re-made node 1 (re-found) own (if (re-backref-in? node) RE-REFS RE-ALONE)) node n
       (re-regs (%add 1 (%add own (re-size node)))) (re-memos (if (re-repeats? node) (%add own (re-size node)) 0))
       (match node ((ReNamed _ _ flags) (if (%null? flags) 0 (%car flags))) (else 0)) starts
-      (if (re-looks-back? node) 1 0))))
+      (if (re-looks-back? node) 1 0) (if (%eq n 0) (re-simple-node node) (quote ())))))
 (define (re-repeats? node)
   (match node
     ((ReSeq items) (any? re-repeats? items))
@@ -442,7 +453,7 @@
   (begin (%store m i (quote ())) (if (%eq i 0) 0 (re-emptied m (%sub i 1)))))
 (define (re-at prog s i)
   (match prog
-    ((ReProgOf step _ n r memos _ _ _)
+    ((ReProgOf step _ n r memos _ _ _ _)
      (let ((e (step s i (re-clean (re-based r 0) 0) (re-memos-clear memos))))
        (begin (re-forget memos) (if (%lt e 0) #f (%cons e (re-caps r 0 (%mul 2 n)))))))))
 (define (re-caps r a end)
@@ -454,7 +465,7 @@
 (define (re-run prog s start anchored last) (re-run-from prog s 0 start anchored last))
 (define (re-run-from prog s base start anchored last)
   (match prog
-    ((ReProgOf step _ n r memos u starts _)
+    ((ReProgOf step _ n r memos u starts _ _)
      (let ((e
              (re-scan step (%mul 2 n) (re-clean (re-based r base) 0) (re-memos-clear memos) s start
                (if anchored #t (%null? starts)) last u starts)))
