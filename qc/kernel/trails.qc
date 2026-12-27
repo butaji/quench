@@ -283,9 +283,7 @@
     (cond ((%null? r) (quote none)) ((no-const? (%cdr r)) (quote false)) (else (quote true)))))
 (define (to-lit-eq env a b)
   (let ((ra (to-lit-val env a)) (rb (to-lit-val env b)))
-    (if (if (pair? ra) (pair? rb) #f)
-      (%cons #t (if (equal? (%cdr ra) (%cdr rb)) 1 0))
-      (quote ()))))
+    (if (if (pair? ra) (pair? rb) #f) (%cons #t (if (equal? (%cdr ra) (%cdr rb)) 1 0)) (quote ()))))
 (define (to-lit-val env e)
   (cond
     ((sym? e) (to-lit-get env e))

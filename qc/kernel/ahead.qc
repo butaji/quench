@@ -168,8 +168,7 @@
     NO-BOUND))
 (define (ah-upper? b) (-> (ahbound) truth) (%lt 0 (%car b)))
 (define (ah-known? w c) (-> (AhLoop rterm) truth) (not (%eq (%car (ah-bound w c)) 0)))
-(define (ah-both? c) (-> (rterm) truth)
-  (if (pair? c) (if (%eq? (%car c) (quote if)) (no-const? (cadddr c)) #f) #f))
+(define (ah-both? c) (-> (rterm) truth) (if (pair? c) (if (%eq? (%car c) (quote if)) (no-const? (cadddr c)) #f) #f))
 (define (ah-places p t got) (-> (sym rterm nameset) nameset)
   (cond
     ((not (pair? t)) got)
@@ -285,10 +284,7 @@
       (app (if low? (quote ()) (list1 (op-two (quote %le) 0 m)))
         (%cons (op-two (quote %le) p m) (if (ah-from? w s 1) (quote ()) (list1 (op-two (quote %lt) 0 s))))))))
 (define (ah-all cs) (-> (rterms) rterm)
-  (cond
-    ((%null? cs) 1)
-    ((%null? (%cdr cs)) (%car cs))
-    (else (test-of (%car cs) (ah-all (%cdr cs)) 0))))
+  (cond ((%null? cs) 1) ((%null? (%cdr cs)) (%car cs)) (else (test-of (%car cs) (ah-all (%cdr cs)) 0))))
 (define (ah-most w ps as bs) (-> (AhLoop names rterms (seq ahbound)) rterms)
   (fold
     (fn (b got)

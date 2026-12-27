@@ -212,8 +212,7 @@
     ((%eq? (%car t) (quote if)) (sn-tell-if sn-tell-test st s env t))
     ((sn-plain? t) (sn-decided (%car (sn-test st s env t)) t))
     (else (sn-tell st s env t))))
-(define (sn-decided r t)
-  (if (%null? (%car r)) (if (%null? (%cdr r)) t 0) (if (%null? (%cdr r)) 1 t)))
+(define (sn-decided r t) (if (%null? (%car r)) (if (%null? (%cdr r)) t 0) (if (%null? (%cdr r)) 1 t)))
 (define (split-asked known t) (-> (snlook rterm) rterm)
   (cond
     ((not (pair? t)) t)

@@ -116,8 +116,7 @@
 (define (test-only t) (-> (rterm) rterm)
   (if (if-term? t)
     (let ((a (caddr t)) (b (cadddr t)))
-      (if
-        (and (no-const? b) (if (pair? a) (and (%eq? (%car a) (quote quote)) (%eq? (cadr a) 1)) (%eq? a 1)))
+      (if (and (no-const? b) (if (pair? a) (and (%eq? (%car a) (quote quote)) (%eq? (cadr a) 1)) (%eq? a 1)))
         (cadr t)
         (let ((x (test-only a)) (y (test-only b))) (if (and (%eq? a x) (%eq? b y)) t (test-of (cadr t) x y)))))
     t))

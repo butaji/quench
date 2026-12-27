@@ -179,9 +179,7 @@
 (define (if-tells f a fa b fb) (-> (tfact rterm tfact rterm tfact) tfact)
   (cond
     ((if (sym? fa) (if (%eq? fa fb) (not (%eq? fa (quote none))) #f) #f) fa)
-    ((if (%eq? b 0)
-       #t
-       (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) 0) #f) #f))
+    ((if (%eq? b 0) #t (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) 0) #f) #f))
      (list (quote yes) (app (kinds-if fa) (kinds-if f))))
     (else (quote none))))
 (define (dif-term st c f yes no lt)

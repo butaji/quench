@@ -234,9 +234,7 @@
   (-> (nameset nameset truth nameset rterm rterm rterm rterms) rterms)
   (cond
     ((cr-guard-ok? inv nptrs unk ptrs c th el) (cr-add-uniq c gs))
-    ((if (pair? c)
-       (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) 0) (equal? (cadddr c) (quote (quote 0)))) #f)
-       #f)
+    ((if (pair? c) (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) 0) (equal? (cadddr c) (quote (quote 0)))) #f) #f)
      (cr-guard-pick inv nptrs unk ptrs (cadr c) th el gs))
     (else gs)))
 (define (cr-inv-only? inv t) (-> (nameset rterm) truth)

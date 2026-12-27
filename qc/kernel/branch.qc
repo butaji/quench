@@ -21,11 +21,7 @@
     whole))
 (define (leaf-tests st v t a)
   (cond
-    ((const? st a)
-     (case (verdict st (told st v t a))
-       ((yes) 1)
-       ((no) 0)
-       (else (quote none))))
+    ((const? st a) (case (verdict st (told st v t a)) ((yes) 1) ((no) 0) (else (quote none))))
     ((not (pair? a)) (quote none))
     ((%eq? (%car a) (quote let))
      (let ((r (leaf-tests st v t (caddr a)))) (if (%eq? r (quote none)) r (let-made (cadr a) r))))
