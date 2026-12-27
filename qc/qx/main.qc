@@ -1,0 +1,13 @@
+;; qx FILE OUT: makes the QC program FILE (under qc/) into the program OUT.
+(use "core/read.qc")
+(use "mix/mix.qc")
+(use "qx/image.qc")
+(def (each-function f) (rec go (n FIRST-OWN) (if (< n (made)) (do (call f n) (go (+ n 1))))))
+(def (kept n) (keep (fn n)))
+(def (main sp)
+  (let (m (read (text (load8 sp 16))))
+    (each-function mixed)
+    (each-function kept)
+    (store8 (fn 0) 16 m)
+    (image (text (load8 sp 24)) "" (load8 ROOMS 0))
+    0))

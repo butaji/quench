@@ -1,8 +1,6 @@
 ;; run FILE MIXED: runs the rows of a program from its main, as they were read or (MIXED = 1) as mix made them.
 (use "core/show.qc")
 (use "mix/mix.qc")
-(def (length p) (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n)))
-(def (text p) (let (n (length p) t (own (+ n 8))) (store8 t 0 n) (copy (+ t 8) p n) t))
 
 (room FRAMES (<< 1 28))
 ;; Function f with its arguments in the first registers at p.
@@ -48,7 +46,7 @@
         (store8 (+ top (* 8 k)) 0 (load8 (+ p (* 8 (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r)))) 0))
         (go (+ k 1))))))
 (def (main sp)
-  (let (m (read (text (load8 sp 16)) (<< 1 41)))
+  (let (m (read (text (load8 sp 16))))
     (if (= (load1 (load8 sp 24) 0) '1') (rec go (n FIRST-OWN) (if (< n (made)) (do (mixed n) (go (+ n 1))))))
     ;; The rooms of the program that runs.
     (sys 9 (+ (load8 PROGRAM 0) (<< 1 31)) (<< 1 31) 3 0x104022 -1 0)

@@ -14,6 +14,8 @@ for mixed in 0 1; do
     $seed tests/run.qc ../tests/mix.qc $mixed ../tests/seed.qc test 2> target/mix.$mixed
 done
 $seed tests/mix.qc ../tests/seed.qc test 2> target/mix
+# Where the program lies is no difference.
+for f in target/mix target/mix.0 target/mix.1; do sed -i "s/= 1[0-9]\{12\}$/= an address/" $f; done
 cmp target/mix target/mix.0
 cmp target/mix target/mix.1
 echo "mix: rows of all of mix, before and after"

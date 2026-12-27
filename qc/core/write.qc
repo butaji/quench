@@ -5,6 +5,14 @@
 (room OWN (<< 1 30))
 (room OWN-AT 8)
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (& (+ n 7) -8))) (+ OWN a)))
+(def (copy to from n) (rec go (i 0) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))))))
+(def (copy8 to from n) (rec go (i 0) (if (< i n) (do (store8 (+ to (* 8 i)) 0 (load8 (+ from (* 8 i)) 0)) (go (+ i 1))))))
+;; Bytes at p up to a 0, as a text that ends in 0 too.
+(def (text p)
+  (let (n (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n)) t (own (+ n 9)))
+    (store8 t 0 n) (copy (+ t 8) p n) t))
+(def (min a b) (if (< a b) a b))
+(def (max a b) (if (< a b) b a))
 
 (room ROWS (<< 1 24))
 (room ROW-COUNT 8)

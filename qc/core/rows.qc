@@ -116,9 +116,12 @@
 (def (made) (load8 (fn 0) 0))
 (def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (store8 (fn n) 48 LOWEST) (store8 (fn n) 56 HIGHEST) n))
 (def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (& (+ n 7) -8))) at))
-;; A program is made at the addresses it will have when it runs, so nothing is ever moved: AT is the start, its table comes first.
+;; A program is made at the addresses it will have when it runs, so nothing is ever moved; its table comes first. Where the program that makes it
+;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.
 (def (program at)
-  (sys 9 at (<< 1 32) 3 0x104022 -1 0)       ; mmap: read and write, private, nothing behind it, exactly there, no memory until it is touched
+  ;; mmap: read and write, private, nothing behind it, exactly there or not at all, no memory until it is touched
+  (if (< (sys 9 at (<< 1 32) 3 0x104022 -1 0) 0) (program (+ at (<< 1 33))) (program-at at)))
+(def (program-at at)
   (store8 PROGRAM 0 at)
   (store8 (fn 0) 0 FIRST-OWN)
   (store8 (fn 0) 8 (+ at (* 65536 FN))))
