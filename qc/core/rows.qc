@@ -1,0 +1,70 @@
+;; ROWS: the one form of every program, from the parser to the machine code, for Lua and for QC itself.
+;;
+;; A value is one 64-bit word: a whole number, the bits of a float, or an address. The core knows no more; tags are Lua's own matter.
+;; A function is a list of rows. A row is 8 bytes, four numbers of 2 bytes:   op d a b
+;; It means: register d = op (register a, register b). Parameters arrive in registers 0, 1, ..
+;; An op below FIRST-OWN is a core operation. An op from FIRST-OWN on is the number of a function in the program's table, called with a and b.
+;; So Lua's operations are functions written in QC, and nobody below the parser knows Lua.
+;;
+;; The parser may write a register many times (a Lua local). Mix writes each register once, except the two that need more: a loop's register
+;; (before the loop and before `again`) and the result of an `if` (once in each way). The interpreter runs both alike, which tests mix.
+(define ROW 8)
+(define (row-op r) (load2 r 0))
+(define (row-d r) (load2 r 2))
+(define (row-a r) (load2 r 4))
+(define (row-b r) (load2 r 6))
+(define (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
+(define FIRST-OWN 64)
+
+;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
+;;  0 const d k      d = the function's constant k = a + 65536 * b
+;;  1 move  d a
+;;  2 if    a place  a is 0: go on behind the `else` (or `end`) at place
+;;  3 else    place  end of the first way: go on behind the `end` at place
+;;  4 end            closes the `if` or `loop` that is open
+;;  5 loop    place  opens a loop; place is its `end`. A loop that is never repeated is a plain block
+;;  6 again   place  back to the row behind the open `loop` at place
+;;  7 leave   place  on behind the `end` of the open `loop` at place
+;;  8 ret   a
+;;  9 call  d a n    a = function number (plain); its n arguments stand in the `args` rows behind it, three registers each: d a b
+;; 10 calls d a n    the same, a = register that holds the function's number
+;; 11 args
+;; 12 sys   d n      system call; the first argument is its number
+;; 13 fresh d n      n bytes that nobody else knows; they live until the function returns
+;; 14 catch d a b    d = function (in register a) called with b, or the value of a `throw` inside it
+;; 15 throw a
+;; 16 load1  17 load2  18 load4  19 load8     d a n   d = memory at a + n; short ones are filled up with 0
+;; 20 store1 21 store2 22 store4 23 store8    d a n   memory at a + n = d
+;; 24 +  25 -  26 *  27 / (signed, towards 0)  28 % (its rest)  29 mulh (upper half, signed)
+;; 30 &  31 |  32 ^  33 <<  34 >> (fills with 0)  35 >>> (fills with the sign); shifts take the low 6 bits of b
+;; 36 =  37 < (signed)  38 u< (unsigned): 1 or 0
+;; 40 f+  41 f-  42 f*  43 f/  44 fsqrt  45 f=  46 f<  47 f<=  48 float (of a signed whole number)  49 trunc (to one)  50 floor (a float)
+
+;; FACTS are a second list, one entry per REGISTER, 24 bytes. Only mix and the printer read it; parser and interpreter don't need it.
+;;   lo 8, hi 8   the value lies in lo..hi, unsigned. lo = hi: the value is known. A tag, an index and a truth value are all ranges.
+;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk
+;;   uses 2       how many rows read it
+;;   kind 1       where it may live: 0 a word the collector must see (it may be an address), 1 a plain number, 2 a float
+;; Relations (i < n) are values of rows like any other: mix makes equal rows once and knows which way it stands in.
+(define FACT 24)
+(define (fact-lo f) (load8 f 0))
+(define (fact-hi f) (load8 f 8))
+(define (fact-last f) (load4 f 16))
+(define (fact-uses f) (load2 f 20))
+(define (fact-kind f) (load1 f 22))
+
+;; A FUNCTION is 48 bytes in the program's table; used as a value it is its number there.
+;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 4, name 4
+;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
+;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
+;; Written beside a function by hand is only what can't be proven: RARE, the way to it is cold and its call stays a call.
+(define FN 48)
+(define (fn-rows f) (load8 f 0))
+(define (fn-constants f) (load8 f 8))
+(define (fn-facts f) (load8 f 16))
+(define (fn-code f) (load8 f 24))
+(define (fn-count f) (load4 f 32))
+(define (fn-registers f) (load2 f 36))
+(define (fn-params f) (load2 f 38))
+(define (fn-notes f) (load4 f 40))
+(define RARE 1)

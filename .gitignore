@@ -1,35 +1,5 @@
-# Build artifacts
 /target
-**/target/
-/target-*/
-
-# Cargo lock fragments
-**/*.rs.bk
-
-# Editor / OS junk
 .DS_Store
-Thumbs.db
-.idea/
-.vscode/
 *.swp
-*.swo
 *~
-
-# Local scratch / test outputs
-/tmp/
-/scratch/
-/work/
-/evidence/
-/tasks/
-
-# Historical profiler and diagnostic dumps
-*.heapprofile
-*.heapsnapshot
-*.cpuprofile
-/secret.txt
-
-# Agent session artifacts
-.pi/
-
-# Python bytecode
 __pycache__/

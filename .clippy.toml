@@ -1,3 +1,0 @@
-# Strict clippy configuration for the complete Rust workspace.
-msrv = "1.97"
-max-fn-params-bools = 3
