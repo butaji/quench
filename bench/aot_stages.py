@@ -226,7 +226,7 @@ def capture_image(dest):
     if magic != b"QNCHI3\0\0":
         raise ValueError("Unknown executable format")
     start, size = next((int(i), int(j)) for key, i, j in
-                       (r.split() for r in app[-16-n:-16].splitlines()) if key == b"*")
+                       (r.split(b"\t") for r in app[-16-n:-16].splitlines()) if b"*" in key.split())
     packed = app[start:start + size]
     page = os.sysconf("SC_PAGE_SIZE")
     offset = start % page

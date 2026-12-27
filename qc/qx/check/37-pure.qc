@@ -953,6 +953,10 @@
               (keep (%grown a n 0)))
             (other-width "(let () (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))"
               (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))
+            (conditional-width "(let () (if (%le (if (%lt n m) n m) (%len b)) (keep b) (miss b)))"
+              (if (%le (if (%lt n m) n m) (%len b)) (keep b) (miss b)))
+            (conditional-size "(let () (if (%eq? (%len b) (if (%lt n m) n m)) (keep b) (miss b)))"
+              (if (%eq? (%len b) (if (%lt n m) n m)) (keep b) (miss b)))
             (masked-distance
               "(let () (let ((n (%said-int a))) (if (%le 2 n) (let ((j (%add 2 (%and (%sub n 2) 15)))) (if (%le j n) \
                (keep j) (miss j))) 0)))"
