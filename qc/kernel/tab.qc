@@ -27,3 +27,4 @@
     to))
 (define (tab-like t) (tab-new (tab-held t 0 0)))
 (define (tab-fit t) (if (%lt (%len t) (tab-held t 0 0)) (tab-moved t (tab-like t) 0) t))
+(define (field-of k i) (-> (sym sym) sym) (%symcat k (%symcat "." i)))

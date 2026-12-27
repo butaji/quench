@@ -3694,4 +3694,7 @@
  (takes rd-meet snfact snfact)
  (gives rd-meet snfact)
  (type rdef (pair sym (pair names (pair rterm Term))))
- (type rdefs (seq rdef)))
+ (type rdefs (seq rdef))
+ (type reachmarks (block (rest (or (lits 0) (seq (pair sym int))))))
+ (takes in-reach _ reachmarks names _)
+ (gives unit-refs names))
