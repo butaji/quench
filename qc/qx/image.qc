@@ -50,7 +50,7 @@
         first (pages (- gap memory)) rest (- (pages end) after) code (+ after rest))
     (store8 CODE-TO 0 code)
     (visit main)
-    (visit (load8 (fn 0) 48))
+    (rec go (p (load8 (fn 0) 48)) (if p (if (load8 p 0) (do (visit (load8 p 0)) (go (+ p 16))))))
     (ship-blocks)
     (let (bytes (- (load8 CODE-TO 0) code) text (own bytes))
       (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (moved-block b (- text code))) (go (block-behind b)))))
