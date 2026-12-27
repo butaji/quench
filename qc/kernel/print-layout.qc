@@ -26,7 +26,7 @@
           (Gx f (arr REG-CAP (no-ins f)) (arr GN-COUNT 0) (%bytes-new (%add 64 (%mul 4 (%load f F-IDS)))) (quote ())
             (quote ()) (no-ins f) (quote ()) (order-at f 0) (arr (%load f F-IDS) (no-ins f))
             (arr (%load f F-IDS) (no-ins f)) (quote ()) (quote ()) (quote ()) calm
-            (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0))))
+            (Homes (arr 0 (no-ins f)) (arr 0 0) (arr 0 0) 0) (quote ()))))
     (begin (g-num! g GN-STATE state) (g-num! g GN-SIZE (%add 64 (%mul 4 (%load f F-IDS)))) g)))
 (define (parts-made! g f) (-> (Gx Fn) Parts)
   (changes g f)
@@ -440,10 +440,14 @@
          (pool (%load g G-POOL))
          (raw-rs (rev (%load g G-RELOCS)))
          (syms (if (arm64?) (fold (fn (r n) (if (%load r 1) (%add n 1) n)) 0 raw-rs) 0))
-         (words (if (if (pair? pool) #t (%lt 0 syms)) (%and (%add code 7) -8) code))
+         (maps (map-space (%load g G-STACK-MAPS)))
+         (end (%add code maps))
+         (words
+           (if (if (pair? pool) #t (%lt 0 syms)) (%and (%add end 7) -8) (if (%eq maps 0) code (%and (%add end 3) -4))))
          (bytes (%bytes-new (%add words (%mul 8 (%add (len pool) syms)))))
          (split (split-relocs raw-rs (%load f F-NAME) words (%add words (%mul 8 (len pool))) (quote ()) (quote ()))))
     (begin
+      (if (%eq maps 0) 0 (move-bytes! (%load g G-BYTES) (%sub (g-num g GN-MAP-END) maps) bytes (%sub words maps) maps))
       (fold (fn (k to) (begin (put-word! bytes to k 8) (%add to 8))) words pool)
       (let ((c
               (joined-from g ps at bytes 0 0 (block-from (%car split)) (block-from (rev (%load g G-RUNS))) (quote ())

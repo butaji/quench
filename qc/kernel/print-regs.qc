@@ -1,7 +1,7 @@
 (cells G-F G-VAL G-NUMS G-BYTES G-RELOCS G-RUNS G-SHIFTED G-SPARE G-BLOCK G-HEARD G-BY G-POOL G-HELD G-MAPS G-CALM
-  G-HOMES)
+  G-HOMES G-STACK-MAPS)
 (cells GN-BUSY GN-CLOB GN-POS GN-FLAGS GN-SLOTS GN-AT GN-SHIFT GN-STATE GN-LABEL GN-SIZE GN-HEARD GN-CALL GN-PUT-AT
-  GN-PUT-LOC GN-PUT-REG GN-HOMES GN-COUNT)
+  GN-PUT-LOC GN-PUT-REG GN-HOMES GN-MAP-END GN-COUNT)
 (cells H-OF H-AT H-LIVE H-WIDE)
 (data (Regs bare) (InRegs (words (block (rest Ins)))))
 (data Reloc (Reloc (at int) (whole bool) (name sym) (more int) (behind int)))
@@ -10,7 +10,7 @@
 (data (Gx state)
   (Gx (f Fn) (val Regs) (nums Ints64) (bytes sym) (relocs (seq Reloc)) (runs (seq Run)) (shifted Ins) (spare (seq int))
     (block Blk) (heard Regs) (by Regs) (pool (seq int)) (held (seq Ins)) (maps (seq (pair int Blk)))
-    (calm (Tab (or int sym) int)) (homes Homes)))
+    (calm (Tab (or int sym) int)) (homes Homes) (stack-maps (seq (pair int (seq int))))))
 (data Rm (AtWord (bits int)) (AtReg (r int)) (AtMem (base int) (index int) (scale int) (disp int)) (AtImm (k int))
   (AtName (name sym) (more int)))
 (define (arm64?) (-> () truth) (%eq (TARGET-ARCH) (ARCH-ARM64)))

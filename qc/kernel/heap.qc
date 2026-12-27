@@ -531,8 +531,8 @@
             (gc-old-marks (%add p 8) end lo e))
           (gc-old-marks (%add p 16) end lo e)))
       0)))
-;; The stack is its own list of roots: behind each call that may collect lies the map of the caller's frame, as an
-;; instruction that does nothing (print-held.qc).
+;; The stack is its own list of roots: the word below SP points at the caller’s map. ARM64 stores the pointer
+;; explicitly. On x86 the return address points at a harmless instruction encoding the same map.
 ;; SP is where a frame lies, and the word below it is where its call goes on. S is the segment it lies in, or 0. A frame
 ;; without a map is a fault of the printer.
 (MAP-CODE 169)

@@ -76,7 +76,7 @@
  (hot-units-round-sum.lua 4)
  (hot-units-round-sum.js 4)
  (hot-units-round-moved.js 178)
- (run-kinds-js 133)
+ (run-kinds-js 132)
  (run-kinds-lua 126)
  (run-kinds-wasm 105)
  (facts-lua-sieve 89)
