@@ -2,7 +2,7 @@
   (let ((w (NeedWalk (quote ()) (quote ()) left-out (quote ()) (quote ())))) (begin (program-needs! w st) (%load w 1))))
 (define (program-needs! w st) (-> (NeedWalk LuaProgram) int)
   (begin
-    (need! w #f st S-PARSE parse-left-out)
+    (need! w (quote ()) st S-PARSE parse-left-out)
     (shape-needs! w ROOT)
     (shape-needs! w INNER)
     (table-needs! w (%load st S-G))
@@ -47,4 +47,5 @@
       (table-needs! w t)
       (%store w 4 was)
       0)))
-(define (key-of k) (-> (sym) sym) (case k ((load loadfile dofile require package debug _G getmetatable) #f) (else k)))
+(define (key-of k) (-> (sym) (or sym nil))
+  (case k ((load loadfile dofile require package debug _G getmetatable) (quote ())) (else k)))

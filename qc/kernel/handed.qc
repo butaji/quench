@@ -220,7 +220,7 @@
   (cond
     ((%eq? (%car t) p) (call-of g (app hs (map (fn (y) (hf-calls st h w p g hs y)) (%cdr t)))))
     ((hf-told? p t) (hf-calls st h w p g hs (caddr t)))
-    ((%eq? (%car t) (quote %eq?)) (if (fx-asks-fn? p (cadr t) (caddr t)) (quote (quote #t)) t))
+    ((%eq? (%car t) (quote %eq?)) (if (fx-asks-fn? p (cadr t) (caddr t)) 1 t))
     (else
       (let* ((k (hf-at p (%cdr t) 0)) (l (found-at (%load h HD-TOPS) (%car t))) (f (%car t)))
         (if (if (%lt k 0) #f (if (pair? l) (sym? f) #f))

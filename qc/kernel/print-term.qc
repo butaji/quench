@@ -179,8 +179,7 @@
     (begin (when-in-range! cx t (fn () (go x)) b) (start! cx b (quote ()) 1) (scoped cx no))))
 (define (never? e) (-> (Expr) truth) (match e ((Lit v) (false-lit? v)) (else #f)))
 (define (both-asked t) (-> (Expr) (or nil TestT))
-  (let ((w (match t ((If c a o) (TestOf c a o)) (else (test-expr t)))))
-    (if (%null? w) w (match w ((TestOf _ _ o) (if (never? o) w (quote ())))))))
+  (let ((w (cond-of t))) (if (%null? w) w (match w ((TestOf _ _ o) (if (never? o) w (quote ())))))))
 (define (kind-asked t) (-> (Expr) (or nil KindT))
   (match t
     ((Op o es) (if (%eq? o (quote %kindeq)) (kind-leaf (nth-expr es 0) (nth-expr es 1)) (quote ())))
@@ -235,7 +234,7 @@
         (branch! cx (op cx (quote %kindeq) (list w (arg-val cx b))) th el)))))
 (define (float-lit? e) (-> (Expr) truth)
   (match e ((Lit v) (match v ((Word-of s) (%eq? s (quote float))) (else #f))) (else #f)))
-(define (false-lit? v) (match v ((Word-of x) (%eq? x (quote #f))) ((Number i) (%eq? i 0)) (else #f)))
+(define (false-lit? v) (match v ((Word-of x) (%eq? x (quote #false))) ((Number i) (%eq? i 0)) (else #f)))
 (define (value cx e) (-> (PCx Expr) (or sym int))
   (fills cx)
   (if (%null? (kind-expr e)) (value-form cx e) (merged cx e 0)))
@@ -302,7 +301,8 @@
 (define (read-as cx kind f) (-> (PCx int (-> () (or sym int))) (or sym int))
   (fills cx)
   (begin (num! cx READS-KIND kind) (let ((v (f))) (begin (num! cx READS-KIND KIND-ANY) v))))
-;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
+;; What every end of E gives is a number, and one of them makes it or holds it bare: the number itself goes to the join,
+;; in no word.
 (define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? cx e) (if (ends-int? cx e) RAW-INT 0) 0))
 (define (gives-int? cx f) (-> (PCx sym) truth) (%eq (%and (raw-mask (%load cx FACTS) f) 3) RAW-INT))
 (define (int-op? o) (-> (sym) truth)
@@ -322,11 +322,14 @@
     (else #f)))
 (define (makes-int? cx e) (-> (PCx Expr) truth)
   (match e
+    ((Name x) (held-raw? cx x))
     ((Op o _) (int-op? o))
     ((If _ a o) (if (makes-int? cx a) #t (makes-int? cx o)))
     ((Let bs b) (if (makes-int? cx b) #t (match (join-in bs) ((Join _ _ j) (makes-int? cx j)) (else #f))))
     ((Apply f _) (match f ((Name x) (gives-int? cx x)) (else #f)))
     (else #f)))
+(define (held-raw? cx x) (-> (PCx sym) truth)
+  (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvCap _) #f) (else (if (env-raw? cx (%cdr b)) #t #f))) #f)))
 (define (int-lit? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote int)))
 (define (lit-kind e) (-> (Expr) sym)
   (match e
@@ -386,7 +389,7 @@
   (let ((v (born cx kind xs))) (begin (gc-turn! cx) v)))
 (define (lets cx bs body) (-> (PCx (seq Bind) Expr) int)
   (fills cx)
-  (if (num-at cx IN-MAIN) (main-lets cx bs) (local-lets cx bs body)))
+  (if (%eq (num-at cx IN-MAIN) 1) (main-lets cx bs) (local-lets cx bs body)))
 (define (local-lets cx bs body) (-> (PCx (seq Bind) Expr) int)
   (fills cx)
   (let ((fns (fn-binds bs)) (vals (other-binds bs)))
@@ -498,6 +501,11 @@
 (define (under-name cx x f)
   (fills cx)
   (let ((was (name-at cx CUR-LET))) (begin (name! cx CUR-LET x) (let ((v (f))) (begin (name! cx CUR-LET was) v)))))
+(define (initial-value cx e) (-> (PCx Expr) (or sym int))
+  (fills cx)
+  (if (pair? (print-top-binds e))
+    (value cx e)
+    (begin (num! cx IN-MAIN 2) (let ((v (value cx e))) (begin (num! cx IN-MAIN 1) v)))))
 (define (main-lets cx bs) (-> (PCx (seq Bind)) int)
   (fills cx)
   (let ((fns (fn-binds bs)) (vals (other-binds bs)))
@@ -520,7 +528,7 @@
         (fn (b)
           (if (placed-ahead? cx (bind-value b))
             0
-            (let* ((x (bind-name b)) (v (under-let cx x (fn () (value cx (bind-value b))))))
+            (let* ((x (bind-name b)) (v (under-let cx x (fn () (initial-value cx (bind-value b))))))
               (if (%eq? x UNSAID) 0 (begin (bind! cx x v) (global-store! cx x))))))
         vals)
       0)))
@@ -553,7 +561,7 @@
   (match e
     ((Lit v)
      (match v
-       ((Word-of x) (if (mem? x (quote (#t #f))) 0 1))
+       ((Word-of x) (if (mem? x (quote (#true #false))) 0 1))
        ((Number i) (if (wide? i) 0 1))
        ((Real _) 1)
        ((Nothing _) 1)
@@ -949,12 +957,12 @@
     (else good)))
 (define (stay-args ps es good)
   (fold2 (fn (p e got) (if (match e ((Name x) (%eq? x p)) (else #f)) got (minus got (list p)))) good ps es))
-(define (loops? cx t name n) (-> (PCx Expr sym int) int)
+(define (loops? cx t name n) (-> (PCx Expr sym int) truth)
   (match t
-    ((Let bs b) (if (match (join-in bs) ((Join _ _ j) (loops? cx j name n)) (else 0)) 1 (loops? cx b name n)))
-    ((If _ a o) (if (loops? cx a name n) 1 (loops? cx o name n)))
+    ((Let bs b) (if (match (join-in bs) ((Join _ _ j) (loops? cx j name n)) (else #f)) #t (loops? cx b name n)))
+    ((If _ a o) (if (loops? cx a name n) #t (loops? cx o name n)))
     ((Apply f es) (%eq? (direct-code cx f (len es)) name))
-    (else 0)))
+    (else #f)))
 (define (map-i f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (map-i f (%cdr xs) (%add i 1)))))
 (define (print-shared cx name code n)
   (fills cx)
@@ -1015,7 +1023,6 @@
   (begin
     (check! cx (vl cx (list (quote icmp) (quote sge) n (k! least))) (F-INDEX))
     (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-from! cx o n least) (new-word cx (K-BLOCK) o)))))
-(define (fill! cx o n) (fills cx) (fill-from! cx o n 0))
 (define (fill-from! cx o n from) (-> (PCx (or sym int) (or sym int) int) (or sym int))
   (fills cx)
   (words-put! cx o 8 (vl cx (list (quote ishl) n (k! 3))) (k! (%mul 8 from)) (fn (i off) (k! (tag-word (TAG-INT))))))

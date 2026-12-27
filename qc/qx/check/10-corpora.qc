@@ -36,7 +36,8 @@
             "((4 7 9) (0 0 42) (1 1 77) (0 0 5) (0 1 2) (0 8 0) (0 50 0) (0 11 1) (0 0 4) (101 102 103 104 0) 285)")
           (%cons (quote 48-wide-masks.qc)
             "((1023 4503599627370496 4503599627370496 140737488355328 -1) (1024 6755399441055744 6755399441055744 \
-             140737488355328 -1))")))
+             140737488355328 -1))")
+          (%cons (quote 49-extended-comparisons.qc) "((1 1 0) (0 1 0) (0 1 0) (0 0 1) (0 0 0))")))
       (quote (run)) (quote ()) (quote ()) (quote ()))
     (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc)
       (WantTable
@@ -51,7 +52,8 @@
           (%cons (quote 12-asked-after-step.qc) "(5 5)")
           (%cons (quote 12-packed.qc) "((1 1 2017893 2017893 1 1 1 #t) (1 1 671958 2017893 1 1 1 #t))")
           (%cons (quote 13-quiet.qc) "(0 1)") (%cons (quote 14-words-handed-on.qc) "(400 1)")
-          (%cons (quote 15-full-at-once.qc) "1")))
+          (%cons (quote 15-full-at-once.qc) "1") (%cons (quote 16-no-moves.qc) "(fn 0 0)")
+          (%cons (quote 17-large-spans.qc) "(1 1 1 1 1)") (%cons (quote 18-refill-pressure.qc) "(1 1 17)")))
       (quote (run)) (quote ()) (quote ()) (quote ()))
     (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ())
       "_port = true; _soft = true;" (quote all.lua))
@@ -80,7 +82,10 @@
                   qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc
                   qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
-    ((aot) (app (READS (quote at-once)) (quote (qc/qx/ tests/aot))))
+    ((aot)
+     (app (READS (quote at-once))
+       (quote (qc/qx/ tests/aot tests/js-packages.sh tests/js-addons.sh tests/js-other-folder.sh tests/js-home
+                tests/js-readline.py tests/js-logs.txt))))
     ((wast)
      (app (program-reads (quote (x.wasm prelude printer)))
        (app (CORE)

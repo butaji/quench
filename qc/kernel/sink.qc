@@ -146,8 +146,8 @@
           ((is-own? o (word-asked u))
            (case (%car u)
              ((%kind) (quote (quote ptr)))
-             ((%ptr?) (quote (quote #t)))
-             ((%small?) (quote (quote #f)))
+             ((%ptr?) 1)
+             ((%small?) 0)
              (else (map-get (%cdr (%cdr o)) (slot-key 0) 0))))
           ((is-own? o (block-in u)) (block-in u))
           (else u))))
@@ -185,7 +185,7 @@
       bs)))
 (define (late-used st o use bs)
   (let ((e (cadr use)))
-    (if (if (if-term? e) (free-path? o e) #f)
+    (if (if (if-term? e) (if (own-stored? o (cadr e)) #f (free-path? o e)) #f)
       (let ((mine (keep (fn (b) (making? o b)) bs)))
         (if (last-made? mine use bs)
           (let ((late
@@ -197,6 +197,7 @@
             (%cons (late (%car bs)) (map late (%cdr bs))))
           bs))
       bs)))
+(define (own-stored? o t) (if (stored-in? (%car o) t) #t (stored-in? (cadr o) t)))
 (define (free-path? o t)
   (cond
     ((idle-use? o t) #t)

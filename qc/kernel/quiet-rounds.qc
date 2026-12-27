@@ -489,7 +489,7 @@
     ((not (pair? c)) c)
     ((quoted? c) c)
     ((sd-both? c) c)
-    ((sym? (qr-laid c)) (test-of (op-one (quote %ptr?) (qr-laid c)) c (quote (quote #f))))
+    ((sym? (qr-laid c)) (test-of (op-one (quote %ptr?) (qr-laid c)) c 0))
     ((qr-put? w c) (let ((m (qr-met-at w c))) (if (%null? m) c m)))
     ((qr-loads? w busy c) (qr-loaded w c))
     ((if (qr-op? (%car c)) (not (%eq? (%car c) (quote if))) #f) (map-term (fn (x) x) (fn (x) (qr-read w busy x)) c))

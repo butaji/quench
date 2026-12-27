@@ -225,7 +225,9 @@
       (else (%cons (Bind x (tops-apart cx s (bind-value c))) acc)))))
 (define (joined-halves cx x ps) (-> (PCx sym (seq sym)) Expr)
   (fills cx)
-  (let ((qs (map (fn (p) (print-fresh cx p)) ps)) (a (print-fresh cx (quote first))) (d (print-fresh cx (quote rest))))
+  (let ((qs (map (fn (p) (kind-kept cx p (print-fresh cx p))) ps))
+        (a (print-fresh cx (quote first)))
+        (d (print-fresh cx (quote rest))))
     (Fun qs
       (Let (list (Bind a (Apply (Name (halves-name x)) (map (fn (q) (Name q)) qs))))
         (Let (list (Bind d (Op (quote %given) (quote ())))) (Op (quote %cons) (list (Name a) (Name d))))))))

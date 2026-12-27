@@ -3,7 +3,7 @@
 (data Held (Held (xs (seq Item)) (hs sym) (weak Weak) (room int) (key Item) (step int)))
 (sig heap-weak! (-> (Weak) Weak))
 (define (items n t) (-> (int (seq Item)) (seq Item)) (if (%eq n 0) t (items (%sub n 1) (%cons (holed n) t))))
-(define (holed n) (-> (int) Item) (let ((junk (%alloc 900))) (Item n (%symcat "text " (%sys-text n)))))
+(define (holed n) (-> (int) Item) (begin (churn-by 1 900) (Item n (%symcat "text " (%sys-text n)))))
 (define (weighed xs n) (-> ((seq Item) int) int)
   (if (%null? xs) n (weighed (%cdr xs) (%add n (match (%car xs) ((Item k t) (%add k (%byte-len t))))))))
 (define (every-other xs) (-> ((seq Item)) (seq int))

@@ -191,6 +191,7 @@
   (begin (%store g G-MAPS (%cons (%cons (%add (g-num g GN-AT) 1) b) (%load g G-MAPS))) (write-map! g (map-words g vs))))
 ;; ARM64 stores an explicit pointer below SP. Grow maps backwards from the literal pool
 ;; so every offset stays valid as more maps and literals arrive.
+(define (stack-reloc? r) (-> (Reloc) truth) (if (%eq? (%load r 2) "") (if (%load r 1) #f (%lt (%load r 3) 0)) #f))
 (define (map-space ms) (-> ((seq (pair int (seq int)))) int) (if (pair? ms) (%car (%car ms)) 0))
 (define (same-map? a b) (-> ((seq int) (seq int)) truth)
   (if (pair? a) (if (pair? b) (if (%eq (%car a) (%car b)) (same-map? (%cdr a) (%cdr b)) #f) #f) (%null? b)))

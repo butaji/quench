@@ -2,10 +2,10 @@
   FX-SIZE)
 (cells NID CUR RWALK WALK VISIT FULL RSTAMP EXTERN UNGIVEN CAP AHEAD AHEAD-WALK ROUND SEEN CALM NUMS-SIZE)
 (cells Q COPIED CALLS LOOSE OWN AGAIN IDS-SIZE)
-(cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED TYPED WALKS STAGES DOORS USE-COUNT IDLE FL RVIS
-  VIS NS BNS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF
-  WORLD RN RNS TOPS BY-NAME WHOLE BORN-AS COLS-SIZE)
-(cells DEPS EQS RESETS EDGES REV LEANS MEMBERS LEADS ROWS-SIZE)
+(cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED WALKS STAGES DOORS USE-COUNT IDLE FL RVIS VIS NS
+  BNS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF WORLD
+  RN RNS TOPS BY-NAME WHOLE BORN-AS READERS COLS-SIZE)
+(cells DEPS EQS RESETS EDGES REV LEANS MEMBERS LEADS READS ROWS-SIZE)
 (cells A1 A2 AVS-SIZE)
 (define (told! fx r) ((%load fx TOLD) r))
 (define (int! fx f v) (told! fx (list (quote int) f v)))
@@ -34,7 +34,7 @@
 (define (int-columns n m)
   (let ((t (%alloc COLS-SIZE)))
     (let fill ((i 0)) (if (%lt i COLS-SIZE) (begin (%store t i (%alloc (column-size i n m))) (fill (%add i 1))) t))))
-(define (column-size i n m) (if (%lt INQ i) (if (%lt i IDLE) (if (%eq i LINED) n (if (%eq i TYPED) n 0)) m) n))
+(define (column-size i n m) (if (%lt INQ i) (if (%lt i IDLE) (if (%eq i LINED) n 0) m) n))
 (define (row-columns n m)
   (let ((t (%alloc ROWS-SIZE)))
     (begin
@@ -43,6 +43,7 @@
       (%store t RESETS (arr 0 (quote ())))
       (%store t MEMBERS (arr 0 (quote ())))
       (%store t LEADS (arr 0 (quote ())))
+      (%store t READS (arr m (quote ())))
       (%store t EDGES (arr m (quote ())))
       (%store t REV (arr m (quote ())))
       (%store t LEANS (arr 0 (quote ())))
@@ -194,7 +195,7 @@
 (define (lab env encl line st t)
   (cond
     ((%eq? (%kind t) (quote sym))
-     (if (if (%eq? t (quote #t)) 1 (%eq? t (quote #f)))
+     (if (if (%eq? t (quote #true)) 1 (%eq? t (quote #false)))
        (%cons (list (quote K) t) st)
        (let ((r (resolve env line st t))) (%cons (list (quote V) (%car r)) (%cdr r)))))
     ((%eq? (%kind t) (quote list)) (lab-list env encl line st t))
@@ -261,7 +262,6 @@
     (if (%eq (map-get m (%car xs) 0) 1)
       (unmarked (%cdr xs) m)
       (%cons (%car xs) (unmarked (%cdr xs) (map-put m (%car xs) 1))))))
-(define (type-named? n) (if (sym? n) (case (%symbyte n 0) ((38 58) #t) (else #f)) #f))
 (define (facts-with grows term)
   (let* ((run (lab (quote ()) 0 0 (pass-start) term))
          (st (%cdr run))
@@ -278,9 +278,7 @@
         (fn (p)
           (begin
             (%store (%load fx NAMEOF) (%car p) (%cdr p))
-            (if (case (%cdr p) ((line line%int) #t) (else #f))
-              (%store (%load (%load fx COLS) LINED) (%car p) 1)
-              (if (type-named? (%cdr p)) (%store (%load (%load fx COLS) TYPED) (%car p) (%car p)) 0))))
+            (if (case (%cdr p) ((line line%int) #t) (else #f)) (%store (%load (%load fx COLS) LINED) (%car p) 1) 0)))
         (st-names st))
       (each (fn (p) (%store (%load fx INITN) (%car p) (%cdr p))) (st-inits st))
       (each (fn (p) (%store (%load fx INFO) (%car p) (%cdr p))) (st-infos st))

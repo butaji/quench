@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A program that only reads lines runs on the small runtime (qc/kernel/js-lib-readline.qc), any other on Node's library. Both must answer the same bytes, from a pipe and at a terminal.
 usage: python3 tests/js-readline.py [QUENCH]"""
-import fcntl, multiprocessing, os, pty, select, signal, struct, subprocess, sys, tempfile, termios, time
+import ctypes, fcntl, multiprocessing, os, pty, select, signal, struct, subprocess, sys, tempfile, termios, time
 
 QUENCH = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'target/quench-dev')
 RL = 'const readline = require("node:readline"); const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: "> ", completer: (l) => { const all = ["help", "history", "echo"], hits = all.filter((c) => c.startsWith(l)); return [hits.length ? hits : all, l]; }, historySize: 9 });\n'
@@ -35,16 +35,35 @@ def typed(command, keys):
     if pid == 0:
         os.environ['TERM'] = 'xterm'; time.sleep(0.05); os.execv(command[0], command)
     size = lambda columns: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, columns, 0, 0))
-    pts = os.ptsname(fd) if hasattr(os, 'ptsname') else f'/dev/pts/{struct.unpack("I", fcntl.ioctl(fd, 0x80045430, b"\0" * 4))[0]}'
-    side = os.open(pts, os.O_RDWR | os.O_NOCTTY); size(40); out = b''
+    # Open the PTY slave to inspect queued input. macOS exposes ptsname via libc.
+    if hasattr(os, 'ptsname'):
+        pts = os.ptsname(fd)
+    elif os.path.isdir('/proc'):
+        number = struct.unpack('I', fcntl.ioctl(fd, 0x80045430, bytes(4)))[0]
+        pts = f'/dev/pts/{number}'
+    else:
+        libc = ctypes.CDLL(None)
+        libc.ptsname.restype = ctypes.c_char_p
+        pts = os.fsdecode(libc.ptsname(fd))
+    side = os.open(pts, os.O_RDWR | os.O_NOCTTY)
+    size(40); out = b''
     def idle():
         """All that was typed is read, and each thread of the program sleeps: where they stand, or None."""
-        try:
-            if open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[0] == 'Z': return 'gone'
-            if struct.unpack('i', fcntl.ioctl(side, termios.FIONREAD, b'\0' * 4))[0]: return None
-            rows = [open(f'/proc/{pid}/task/{t}/stat').read().rsplit(')', 1)[1].split() for t in os.listdir(f'/proc/{pid}/task')]
-        except OSError: return 'gone'
-        return [r[11:13] for r in rows] if all(r[0] in 'SZ' for r in rows) else None
+        if os.path.isdir('/proc'):
+            try:
+                if open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[0] == 'Z': return 'gone'
+                if struct.unpack('i', fcntl.ioctl(side, termios.FIONREAD, bytes(4)))[0]: return None
+                rows = [open(f'/proc/{pid}/task/{t}/stat').read().rsplit(')', 1)[1].split() for t in os.listdir(f'/proc/{pid}/task')]
+            except OSError: return 'gone'
+            return [r[11:13] for r in rows] if all(r[0] in 'SZ' for r in rows) else None
+        listing = subprocess.run(['ps', '-M', '-p', str(pid)], capture_output=True, text=True).stdout.splitlines()
+        rows = [line.split() for line in listing[1:] if line.split()]
+        if not rows: return 'gone'
+        stat_col = listing[0].split().index('STAT')
+        states = [row[stat_col if i == 0 else 2][0] for i, row in enumerate(rows) if len(row) > (stat_col if i == 0 else 2)]
+        if not states: return None
+        if struct.unpack('i', fcntl.ioctl(side, termios.FIONREAD, bytes(4)))[0]: return None
+        return states if all(state in ('S', 'I', 'Z') for state in states) else None
     def quiet():
         """Reads until the program is idle and says nothing for a while."""
         nonlocal out
@@ -58,11 +77,23 @@ def typed(command, keys):
             now = idle()
             if now is not None and now == was: return
             was = now
-    while open(f'/proc/{pid}/cmdline', 'rb').read() == open('/proc/self/cmdline', 'rb').read(): time.sleep(0.01)
+    if os.path.isdir('/proc'):
+        while open(f'/proc/{pid}/cmdline', 'rb').read() == open('/proc/self/cmdline', 'rb').read(): time.sleep(0.01)
+    else:
+        time.sleep(0.05)
     quiet()
     for k in keys:
         size(k) if isinstance(k, int) else os.write(fd, k.encode()); quiet()
-    quiet(); mode = termios.tcgetattr(fd)[3]; done, status = os.waitpid(pid, os.WNOHANG)
+    quiet()
+    done, status = 0, None
+    if not os.path.isdir('/proc'):
+        end = time.time() + 1
+        while time.time() < end:
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if done: break
+            time.sleep(0.01)
+    mode = termios.tcgetattr(fd)[3]
+    if not done: done, status = os.waitpid(pid, os.WNOHANG)
     if done == 0: os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); status = 'still runs'
     os.close(side); os.close(fd); return status, out, mode
 
@@ -72,17 +103,21 @@ def differs(job):
     a, b = how(alone, given), how(node, given)
     return None if a == b else (name, given[:40], a, 'not', b)
 
-bad, jobs = 0, []
-with tempfile.TemporaryDirectory() as folder:
-    os.chdir(folder)
-    for name, small, text in PROGRAMS:
-        with open(name + '.js', 'w') as f: f.write(text + '\n')
-        subprocess.run([QUENCH, 'aot', name + '.js', name], check=True); both = [os.path.abspath(name)], [QUENCH, name + '.js']
-        if (os.path.getsize(name) < 20000000) != small: bad += 1; print(f'{name}: {"not " if small else ""}on the small runtime')
-        jobs += [(name, piped, data, *both) for data in PIPED] + [(name, typed, keys, *both) for keys in KEYS.get(name, [])]
-    # A session at the terminal mostly waits for its program to fall asleep, so many go side by side.
-    with multiprocessing.Pool(16) as pool:
-        for said in pool.imap(differs, jobs, 1):
-            if said: bad += 1; print(*said)
-print('js readline ok' if bad == 0 else f'js readline: {bad} differ')
-sys.exit(bad != 0)
+def main():
+    bad, jobs = 0, []
+    with tempfile.TemporaryDirectory() as folder:
+        os.chdir(folder)
+        for name, small, text in PROGRAMS:
+            with open(name + '.js', 'w') as f: f.write(text + '\n')
+            subprocess.run([QUENCH, 'aot', name + '.js', name], check=True); both = [os.path.abspath(name)], [QUENCH, name + '.js']
+            if (os.path.getsize(name) < 20000000) != small: bad += 1; print(f'{name}: {"not " if small else ""}on the small runtime')
+            jobs += [(name, piped, data, *both) for data in PIPED] + [(name, typed, keys, *both) for keys in KEYS.get(name, [])]
+        # A session at the terminal mostly waits for its program to fall asleep, so many go side by side.
+        with multiprocessing.Pool(16) as pool:
+            for said in pool.imap(differs, jobs, 1):
+                if said: bad += 1; print(*said)
+    print('js readline ok' if bad == 0 else f'js readline: {bad} differ')
+    return bad
+
+if __name__ == '__main__':
+    sys.exit(main() != 0)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A server that asks only for what the engine has runs on the engine alone (qc/kernel/js-lean.qc); any other stays on Node's library. Both must answer the same bytes.
 usage: python3 tests/js-home.py [QUENCH]"""
-import os, re, socket, subprocess, sys, tempfile, time
+import os, re, signal, socket, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 QUENCH = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'target/quench-dev')
@@ -44,16 +44,27 @@ def run(folder, name, options):
     port = free(); env = {**os.environ, 'PORT': str(port), 'NODE_OPTIONS': options}; answers = []
     def begin():
         p = subprocess.Popen([QUENCH, name], cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        for _ in range(500):
-            try: socket.create_connection(('127.0.0.1', port), 1).close(); return p
-            except OSError: time.sleep(0.01)
-        raise SystemExit(f'{name}: no server')
-    p = begin(); lean = not open(f'/proc/{p.pid}/cmdline', 'rb').read().startswith(b'node:')
+        try:
+            for _ in range(500):
+                try: socket.create_connection(('127.0.0.1', port), 1).close(); return p
+                except OSError: time.sleep(0.01)
+            raise SystemExit(f'{name}: no server')
+        except BaseException:
+            p.kill(); p.communicate()
+            raise
+    p = begin()
     try:
+        if sys.platform == 'darwin':
+            argv = subprocess.check_output(['ps', '-p', str(p.pid), '-o', 'command='], text=True).lstrip()
+        else:
+            argv = open(f'/proc/{p.pid}/cmdline', 'rb').read().decode(errors='replace')
+        lean = not argv.startswith('node:')
         for data in ASKS:
             answers.append(ask(port, data)); time.sleep(0.02)
             if p.poll() is not None: answers.append(p.returncode); p = begin()
-    finally: p.kill(); p.communicate()
+    finally:
+        if p.poll() is None: p.kill()
+        p.communicate()
     return lean, answers
 
 def check(row):
@@ -74,8 +85,13 @@ def compiled():
             for _ in range(500):
                 try: got = ask(port, GET.replace(b'/a?b=1', b'/own')); break
                 except OSError: time.sleep(0.01)
-            most = int(re.search(r'VmHWM:\s*(\d+)', open(f'/proc/{p.pid}/status').read())[1])
-        finally: p.kill(); p.wait()
+            else: raise SystemExit('compiled: no server')
+        finally:
+            try: os.kill(p.pid, signal.SIGKILL)
+            except ProcessLookupError: pass
+            _, status, usage = os.wait4(p.pid, 0)
+            p.returncode = os.waitstatus_to_exitcode(status)
+            most = usage.ru_maxrss // 1024 if sys.platform == 'darwin' else usage.ru_maxrss
         return ([] if got.endswith(open(f'{folder}/s.mjs', 'rb').read()) else [f'compiled: {got!r}']) + ([] if most < 20000 else [f'compiled: {most} kB'])
 
 with ThreadPoolExecutor(4) as pool: bad = [b for rows in pool.map(check, SERVERS) for b in rows] + compiled()

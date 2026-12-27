@@ -1,6 +1,6 @@
 (define WHOLE-SIZE 220)
 (define ENDLESS 1000000)
-(define (called-whole? fx l) (if (extern-top? fx l) (if (gives-fn? fx l) 0 (%lt WHOLE-SIZE (own-size fx l))) 0))
+(define (called-whole? fx l) (if (extern-top? fx l) (if (gives-fn? fx l) #f (%lt WHOLE-SIZE (own-size fx l))) #f))
 (define (shared-builder? fx l)
   (if (extern-top? fx l) (if (%lt (%mul 2 (as-call fx l)) (own-size fx l)) (direct-builder? (body-of fx l)) #f) #f))
 (define (direct-builder? t)

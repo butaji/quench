@@ -1,11 +1,11 @@
-(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym))
-  (FnValue (v (-> ((seq Level) (or int (seq Value)) Value Value Value) Results Answer)))
+(data (LuaFn bare) (LuaFnIs (v (-> ((seq Level) (or int (seq Value)) Value Value Value) Results Answer))))
+(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v LuaFn))
   (ThreadValue (v (or (pair Coroutine nil) (pair (lits lua-info) (pair FnInfo (or nil Frame))))))
   (TableValue (v LuaTable)))
 (data (Results bare) (ResultsAre (v (or Value (pair (lits results) (seq Value))))))
-(data (LuaTable (made table0 inner-table))
+(data (LuaTable (made table0 inner-table index-meta))
   (LuaTable (shape Shape) (meta (or nil LuaTable)) (array Items) (count int) (slots Slots) (rest inner Value)))
-(define (str? v) (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (not (%eq? v #f))) #f))
+(define (str? v) (if (%eq? (%kind v) (quote sym)) (if (dyn-true? v) #f (not (dyn-false? v))) #f))
 (data (Items (made literal-room ta-room ta-compact! run-array all-items! install-fill NO-ITEMS))
   (Items (rest items Value)))
 (data (Slots (made slots-room NO-SLOTS)) (Slots (rest items Value)))
@@ -40,7 +40,7 @@
 (data (Loc bare) (LocAt (at (or nil (pair int int)))))
 (data FnInfo
   (FnInfo (chunk (pair sym sym)) (start int) (ups (seq (pair sym Loc))) (end int) (lines (seq int)) (params (seq sym))
-    (vararg bool) (text (pair sym (pair int int))) (stripped bool info-stripped?)))
+    (vararg int) (text (pair sym (pair int int))) (stripped bool info-stripped?)))
 (data (Answer bare)
   (AnswerIs
     (v

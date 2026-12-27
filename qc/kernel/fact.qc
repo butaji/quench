@@ -67,7 +67,7 @@
 (define (atoms-within? xs ys) (-> ((seq sym) (seq sym)) truth)
   (let ((names (nm-set-of ys))) (all? (fn (x) (nm-has? names x)) xs)))
 (define (same-ones? as bs) (-> ((seq sym) (seq sym)) truth)
-  (or (%eq? as bs) (same-atoms? as bs) (and (atoms-within? as bs) (atoms-within? bs as))))
+  (if (%eq? as bs) #t (if (same-atoms? as bs) #t (if (atoms-within? as bs) (atoms-within? bs as) #f))))
 (define (sn-rung n)
   (cond
     ((%le n 65535) 65535)

@@ -122,7 +122,7 @@
             (a (%addr b))
             (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3)))))
         c)
-      (%grown b (%len b) (quote ())))))
+      (if (%eq? (%kind b) (quote list)) (%cons (%car b) (%cdr b)) (%grown b (%len b) (quote ()))))))
 (os-move (fn (from i to j n) (%move (%add (os-text to) j) (%add (os-text from) i) n)))
 (os-size
   (fn (xs n)
@@ -164,12 +164,11 @@
   (fn (xs) (let ((n (os-size xs 0))) (let ((t (%blank n))) (let ((m (os-pour xs t 0))) (os-mark-ascii t n))))))
 (os.revbytes
   (fn (xs) (let ((n (os-size xs 0))) (let ((t (%blank n))) (let ((m (os-revbytes xs t n))) (os-mark-ascii t n))))))
-(os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
+(os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #true)) (quote "#true") (quote "#false")))))
 ;; Eight bytes are asked at once which of them is the first byte of the word, and the search goes on at that one.
 (os.find
   (fn (s n from)
-    (let ((t (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f"))))
-          (w (if (%ptr? n) n (if (%eq? n (quote #t)) (quote "#t") (quote "#f")))))
+    (let ((t (os-real s)) (w (os-real n)))
       (let ((ln (%byte-len w)))
         (if (%eq ln 0)
           -1
@@ -195,7 +194,7 @@
                       (let ((pos (%add base (%and (%shr (%mul (%and hit (%sub 0 hit)) BYTE-PLACES) 56) 7))))
                         (if
                           (if (%eq ln 1)
-                            #t
+                            1
                             (if (%eq ln 4)
                               (%eq (%read 4 (%add a pos)) (%read 4 (%add (%addr w) 24)))
                               (os-same t pos w 0 ln)))
@@ -298,8 +297,7 @@
 (os-error
   (fn (r)
     (let ((n (%sub 0 r)))
-      (os.symbytes
-        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os.sys-text@int n) (quote (")")))))))))
+      (%symcat (os-reason n OS-ERRORS) (%symcat (quote " (os error ") (%symcat (os.sys-text@int n) (quote ")")))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-clock
   (fn ()
@@ -405,7 +403,7 @@
             (fd (%syscall SYS-OPEN HERE (os-text path) TO-READ 0 0))
             (size (%shl n 3))
             (r (if (%lt fd 0) 0 (%syscall SYS-PREAD fd to size (%shl (%shr a PAGE-SHIFT) 3) 0)))
-            (c (if (%lt fd 0) #f (%eq (%syscall SYS-CLOSE fd 0 0 0 0) 0))))
+            (c (if (%lt fd 0) 0 (%eq (%syscall SYS-CLOSE fd 0 0 0 0) 0))))
         (os-pages to (%add to size) (%eq r size))))))
 (os-pages-mac
   (fn (to i ok)
@@ -1322,8 +1320,8 @@
 (os-blank
   (fn (s at)
     (let ((c (%symbyte s at)))
-      (if (%eq c 59)
-        (let ((e (%find s (quote "\n") at))) (if (%lt e 0) (%byte-len s) (os-blank s e)))
+      (if (%lt 32 c)
+        (if (%eq c 59) (let ((e (%find s (quote "\n") at))) (if (%lt e 0) (%byte-len s) (os-blank s e))) at)
         (if (os-space? c) (os-blank s (%add at 1)) at)))))
 (os-space? (fn (c) (if (%eq c 32) 1 (if (%lt 8 c) (if (%lt c 14) (if (%eq c 11) 0 1) 0) 0))))
 (os-read
@@ -1449,7 +1447,9 @@
     (let ((c (%symbyte s i)))
       (if (%lt 96 c)
         (os-atom-end s (%add i 1))
-        (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1)))))))
+        (if (if (%lt 96 c) 0 (if (%lt c 33) (if (%lt c 0) 1 (os-space? c)) (os-ends? c)))
+          i
+          (os-atom-end s (%add i 1)))))))
 (os-atom
   (fn (s at e mode)
     (let ((neg (%eq (%symbyte s at) 45)) (from (if neg (%add at 1) at)))
@@ -1458,9 +1458,11 @@
           (os-told-int s at e (os-down s from 0) (if neg 1 0))
           (let ((t (%slice s at e)) (x (os-number t (if neg 1 0)))) (if (%null? x) t x)))
         (let ((t (%slice s at e)))
-          (if (%eq? t (quote "#t"))
-            (quote #t)
-            (if (%eq? t (quote "#f")) (quote #f) (if (if (%eq mode 0) 0 (%eq? t (quote "nil"))) (quote ()) t))))))))
+          (if (%eq? t (quote "#true"))
+            (quote #true)
+            (if (%eq? t (quote "#false"))
+              (quote #false)
+              (if (if (%eq mode 0) 0 (%eq? t (quote "nil"))) (quote ()) t))))))))
 ;; Digits alone, as V holds them below 0; what has no room as a whole number is a float.
 (os-told-int
   (fn (s at e v neg)
@@ -1493,21 +1495,28 @@
   (fn (b i xs) (if (%null? xs) 0 (let ((z (%store b (%sub i 1) (%car xs)))) (os-fields b (%sub i 1) (%cdr xs))))))
 ;; What compiled code calls by its place in the word S-FAR: what goes wrong, room, and the operations on text past their
 ;; short ways.
-;; They stand in the order of the names FAR-...
-(os-filled (fn (xs) (let ((n (os-count xs 0)) (b (%alloc n)) (z (os-fields b n (os-turned xs (quote ()))))) b)))
+;; Slots follow FAR-FAULT through FAR-OVERFLOW in layout.qc.
+(os-far-table
+  (fn (fault room slice symcat hash symbyte byte-len byte-set get32 get64 put32 put64 overflow)
+    (let ((b (%alloc 13))
+          (z0 (%store b 0 fault))
+          (z1 (%store b 1 room))
+          (z2 (%store b 2 slice))
+          (z3 (%store b 3 symcat))
+          (z4 (%store b 4 hash))
+          (z5 (%store b 5 symbyte))
+          (z6 (%store b 6 byte-len))
+          (z7 (%store b 7 byte-set))
+          (z8 (%store b 8 get32))
+          (z9 (%store b 9 get64))
+          (z10 (%store b 10 put32))
+          (z11 (%store b 11 put64))
+          (z12 (%store b 12 overflow)))
+      b)))
 (os-boot
   (%poke (gc-at S-FAR)
-    (os-filled
-      (%cons os-fault
-        (%cons heap-made
-          (%cons os-slice
-            (%cons os-symcat
-              (%cons os-hash
-                (%cons os-symbyte
-                  (%cons os-byte-len
-                    (%cons os-byte-set
-                      (%cons os-get32
-                        (%cons os-get64 (%cons os-put32 (%cons os-put64 (%cons seg-overflow (quote ())))))))))))))))))
+    (os-far-table os-fault heap-made os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set os-get32 os-get64
+      os-put32 os-put64 seg-overflow)))
 (os-fault
   (fn (code w)
     (let ((c (%and code 15)))
@@ -1634,17 +1643,29 @@
           (f (os-entry fd 0 size name))
           (g (if (%null? f) (os-own-in fd size (quote "data") name) f))
           (h (if (%null? g) (os-own-in fd size (quote "lib") name) g))
-          (t (if (%null? h) h (os-part-of fd (%car h) (%cdr h))))
+          (t (if (%null? h) h (if (%null? f) (os-part-of fd (%car h) (%cdr h)) (os-packed-part fd (%car f) (%cdr f)))))
           (c (os-close fd)))
       t)))
 (os-count-in
   (fn (t i n) (if (os-digit? (%symbyte t i)) (os-count-in t (%add i 1) (%add (%mul n 10) (%sub (%symbyte t i) 48))) n)))
 (os-own-in
   (fn (fd size part name) (let ((e (os-entry fd 0 size part))) (if (%null? e) e (os-entry fd (%car e) (%cdr e) name)))))
-(os-part-of
+(os-packed-part
   (fn (fd at n)
-    (let ((t (os.bytes-new n)))
-      (if (%eq (%syscall SYS-PREAD fd (os-text t) n at 0) n) t (os-die (quote "a file ends too early"))))))
+    (let ((head (%shl HEAD-WORDS 3)) (gap (%sub (os-paged at) at)))
+      (if (if (%lt gap head) 0 (%le gap n))
+        (let ((body (%sub n gap))
+              (front (%sub gap head))
+              (data (if (%eq front 0) body (os-paged body)))
+              (t (os.bytes-new (%add OS-PAGE (%add data front))))
+              (a (os-part-into fd at head t 0))
+              (b (if (%eq front 0) t (os-part-into fd (%add at head) front t (%add OS-PAGE data)))))
+          (os-part-into fd (%add at gap) body t OS-PAGE))
+        (os-part-of fd at n)))))
+(os-part-of (fn (fd at n) (os-part-into fd at n (os.bytes-new n) 0)))
+(os-part-into
+  (fn (fd at n t off)
+    (if (%eq (%syscall SYS-PREAD fd (%add (os-text t) off) n at 0) n) t (os-die (quote "a file ends too early")))))
 (os-entry
   (fn (fd at n name)
     (if (%lt n 16)
@@ -1699,10 +1720,11 @@
 (seg-limit (fn (s) (%sub s SEG-HEAD)))
 (seg-now (fn () (let ((s (gc-st S-SEG))) (if (%eq s 0) (os-die (quote "shift outside reset")) s))))
 (os.seg-run (fn (f) (os.seg-bind (%seg-ask) f)))
+;; V is put in its place on the new stack itself: until then the function that is started holds it for the collector.
 (os.seg-bind
   (fn (v f)
-    (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)) (a (%poke s v)))
-      (seg-in s (quote ()) (fn (_) (seg-leave s (f (quote ()))))))))
+    (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)))
+      (seg-in s (quote ()) (fn (_) (let ((a (%poke s v))) (seg-leave s (f (quote ())))))))))
 (seg-leave (fn (s r) (seg-ends (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
 (seg-ends (fn (at sp r) (let ((z (%seg-switch at sp r))) (os.exit 1))))
 ;; Goes on in S, from its start with GO or where it waits with V, and is back when it ends or waits again.
@@ -1794,7 +1816,7 @@
     (let ((p (os-map 0 SEG-BYTES 3)))
       (if (%lt 0 p)
         (let ((a (os-shut p SEG-PAGE))) (%add p (%sub SEG-BYTES 16)))
-        (if (if (%eq COLLECTS 0) #f (%eq again 0))
+        (if (if (%eq COLLECTS 0) 0 (%eq again 0))
           (let ((a (gc-set S-MINORS 0))
                 (b (gc-set S-SPENT (gc-st S-BUDGET)))
                 (c (heap-refill SEG-TOUCH))
@@ -1822,7 +1844,7 @@
 (os-map-anon
   (fn (at n how flags)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
-      (if (if (%eq TARGET-OS OS-MAC) #f (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) #f))
+      (if (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) 0))
         (os-map-low (%add (%state) (%mul 6 PART-GAP)) n how flags)
         (%syscall SYS-MMAP at n how flags -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
@@ -1889,8 +1911,8 @@
 (os-stack-room?
   (fn ()
     (if (%eq (gc-st S-ROOM) 0)
-      (let ((s (gc-st S-SEG))) (if (%eq s 0) #t (%le (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)) (%here))))
-      #f)))
+      (let ((s (gc-st S-SEG))) (if (%eq s 0) 1 (%le (%add (seg-stack s) (%add SEG-PAGE SEG-ROOM)) (%here))))
+      0)))
 (seg-overflow
   (fn (u)
     (let ((z (%poke (gc-at S-SPARE) (%block-at 0 0)))

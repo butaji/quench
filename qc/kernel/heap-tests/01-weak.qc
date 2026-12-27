@@ -15,6 +15,6 @@
       (begin
         (heap-weak! w)
         (churn 3000)
-        (list (%null? (wref w 1)) (%eq? (wref w 2) #f) (%eq? (wref w 3) k2) (%eq? (wref w 4) v2) (%null? (%load u 1))
+        (list (%null? (wref w 1)) (if (wref w 2) 0 1) (%eq? (wref w 3) k2) (%eq? (wref w 4) v2) (%null? (%load u 1))
           (%eq? (%load u 3) k2) (%eq? (wref w 5) v2))))))
 (main)

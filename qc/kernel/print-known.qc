@@ -27,12 +27,15 @@
         (%or (%xor k SN-SYM) SN-NIL)
         (if (any? yes-or-no? atoms) k (%or (%xor k SN-SYM) SN-LIST)))
       k)))
-(define (yes-or-no? x) (case x ((#t #f) #t) (else #f)))
+(define (yes-or-no? x) (case x ((#true #false) #t) (else #f)))
 (define NO-ROW -1)
-(define (known-ints t open outside? room) (-> (Expr (Tab (or int sym) int) (-> (sym) truth) int) Ints)
+(define (known-ints t open outside? said room)
+  (-> (Expr (Tab (or int sym) int) (-> (sym) truth) (-> (sym) snfact) int) Ints)
   (let* ((ints (fixed-ints t (quote ())))
          (stands (tab-new room))
-         (facts (looked-at (fn (x) (quoted-value ints x)) (residual t stands) (fn (x) (%eq (hm-or open x 0) 1)))))
+         (facts
+           (looked-at (%cons (fn (x) (quoted-value ints x)) said) (residual t stands)
+             (fn (x) (%eq (hm-or open x 0) 1)))))
     (ints-of t
       (fn (x)
         (let ((f (names-or facts x (quote ()))))
@@ -55,7 +58,9 @@
   (if (pair? t)
     (if (%eq? (%car t) (quote quote)) (%cdr t) (quote ()))
     (if (sym? t)
-      (case t ((#t #f) (list t)) (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ())))))
+      (case t
+        ((#true #false) (list t))
+        (else (let ((e (names-get ints t))) (if (pair? e) (list (cadr (%cdr e))) (quote ())))))
       (list t))))
 ;; Where a name stands says what it is when the analysis never came to it: what a function is given, only the run can
 ;; tell; a name behind what never comes back, or on a way no value takes, is one that is never seen.
@@ -124,10 +129,13 @@
 (define (whole-told? cx e) (-> (PCx Expr) truth)
   (match e
     ((Name x)
-     (if (%eq (%car (sn-named x)) 1)
-       #t
-       (let ((st (rn-stack cx x)) (t (counts-in cx PRINT-WHOLE)))
-         (if (%null? st) #f (let ((n (tab-get t (%car st)))) (if n (%lt 0 (%cdr n)) #f))))))
+     (let ((st (rn-stack cx x)))
+       (if (%null? st)
+         #f
+         (let ((y (%car st)))
+           (if (%eq (%car (said-kind cx y)) 1)
+             #t
+             (let ((n (tab-get (counts-in cx PRINT-WHOLE) y))) (if n (%lt 0 (%cdr n)) #f)))))))
     ((Op o _) (int-op? o))
     ((Lit _) (int-lit? e))
     ((If _ a o) (if (whole-told? cx a) (whole-told? cx o) #f))

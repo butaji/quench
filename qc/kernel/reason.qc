@@ -380,7 +380,8 @@
       ((writes-slot? h)
        (let* ((at (kid d 2))
               (q (question p (facts-of r) (op-two (quote %load) (kid d 1) at)))
-              (alias (and (int? at) (sym? (kid q 1)) (%eq? (word-source (facts-of r) (kid q 1)) (quote param)))))
+              (alias
+                (if (int? at) (if (sym? (kid q 1)) (%eq? (word-source (facts-of r) (kid q 1)) (quote param)) #f) #f)))
          (walked (learned (ended-with r h (fn (k) (slot-hit? at k)) alias) q (quote written)) (quote ()))))
       ((quiet-call? h) (walked r (quote ())))
       ((starts-as? h 37) (walked (ended r h (fn (_) #t)) (quote ())))

@@ -75,20 +75,11 @@
           (int-at! fx RVIS x (%load (%load fx NUMS) RWALK))
           (reached-from fx (rev-onto (%load us x) (%cdr todo)) us (%cons x acc)))))))
 (define (ann-lam fx l ps body fvs) (ann-fn fx l ps body (captured-by fx fvs)))
-(define (written-in t acc)
-  (case (%car t)
-    ((K V) acc)
-    ((O) (fold written-in (case (cadr t) ((%store %slot!) (written-to (cadddr t) acc)) (else acc)) (cadddr t)))
-    (else (fold written-in acc (kids t)))))
-(define (written-to as acc)
-  (if (pair? as) (let ((to (%car as))) (if (%eq? (%car to) (quote V)) (%cons (cadr to) acc) acc)) acc))
 (define (ann-fn fx l ps body held)
   (lams! fx
     (%cons
-      (list l ps (ann fx body) held
-        (let ((ws (written-in body (quote ())))) (map (fn (p) (ann-param fx p (mem? p ws))) ps)) (plan-lift fx l)
-        (whole-mark fx l) (line-place fx ps 1)
-        (if (%null? held) (known-result? fx (%load (%load (%load fx AVS) A1) l)) 0))
+      (list l ps (ann fx body) held (map (fn (p) (ann-param fx p)) ps) (plan-lift fx l) (whole-mark fx l)
+        (line-place fx ps 1) (if (%null? held) (known-result? fx (%load (%load (%load fx AVS) A1) l)) 0))
       (%load fx LT))))
 (define (lams-in t acc)
   (cond
@@ -102,15 +93,15 @@
 (define (known-result? fx a)
   (if (if (%eq (any-bot? (list1 a)) 1) #t (%eq (fixed-av? fx a) 0))
     0
-    (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (if (holds-record? fx a) 0 1))))
+    (if (holds-record? fx a) (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) 0) 1)))
 (define (holds-record? fx a) (any? (fn (s) (record-at? fx s)) (caddr a)))
 (define (record-at? fx s)
   (cond
-    ((%eq (%load (%load (%load fx COLS) DSTAMP) s) (%load (%load fx NUMS) VISIT)) #f)
+    ((%lt (%load (%load fx NUMS) VISIT) (%load (%load (%load fx COLS) DSTAMP) s)) #f)
     ((bit? fx s REC) #t)
     (else
       (begin
-        (int-at! fx DSTAMP s (%load (%load fx NUMS) VISIT))
+        (int-at! fx DSTAMP s (%add (%load (%load fx NUMS) VISIT) 1))
         (if (holds-record? fx (rd fx (%load (%load fx AVS) A1) s))
           #t
           (holds-record? fx (rd fx (%load (%load fx AVS) A2) s)))))))
@@ -177,21 +168,10 @@
   (if (%null? ps)
     0
     (if (%eq (%load (%load (%load fx COLS) LINED) (%car ps)) 1) i (line-place fx (%cdr ps) (%add i 1)))))
-(define (ann-param fx p written) (-> (fxb int truth) binding-mode)
+(define (ann-param fx p) (-> (fxb int) binding-mode)
   (if (run-time? fx p)
-    (case (%load (%load (%load fx COLS) IDLE) p)
-      ((0) (typed-mode fx (%load (%load (%load fx COLS) TYPED) p) written))
-      ((1) 2)
-      (else (fail (quote parameter-modes))))
+    (case (%load (%load (%load fx COLS) IDLE) p) ((0) 1) ((1) 2) (else (fail (quote parameter-modes))))
     (if (run-list? fx (rd fx (%load (%load fx AVS) A1) p)) 4 0)))
-(define (typed-mode fx o written) (-> (fxb int truth) binding-mode)
-  (if (%eq o 0)
-    (if written 5 1)
-    (let ((n (%load (%load fx NAMEOF) o)))
-      (if (sym? n)
-        (let ((t (%slice n 1 (%add 1 (%find n (quote %) 1)))))
-          (%symcat (if (if written #t (%eq (%symbyte n 0) 38)) (quote &) (quote :)) t))
-        (if written 5 1)))))
 (define (run-list? fx a) (if (if (%null? (cadr a)) (pair? (caddr a)) #f) (run-spine? fx (caddr a) (quote ())) #f))
 (define (run-spine? fx ss seen)
   (cond
@@ -270,6 +250,14 @@
   (let ((src (%load (%load (%load fx COLS) COPY-OF) l))) (if (%eq src 0) l (allocation-origin fx src))))
 (define (allocation-owner fx l) (let ((n (bta-top fx (allocation-origin fx l)))) (if (sym? n) (%symcat (quote @) n) 0)))
 (define (ann-op fx t) (if (made-rec? fx (caddr t)) (list (quote made) (ann-as fx t)) (ann-as fx t)))
+(define (bounded-index as) (-> (lterms) lterms)
+  (let ((b (item as 0)) (i (item as 1)))
+    (if (and (%eq? (%car b) (quote V)) (%eq? (%car i) (quote O)) (%eq? (cadr i) (quote %said-below)))
+      (let* ((args (cadddr i)) (size (item args 1)))
+        (if (and (%eq? (%car size) (quote O)) (%eq? (cadr size) (quote %len)) (equal? b (item (cadddr size) 0)))
+          (%cons b (%cons (item args 0) (drop as 2)))
+          (quote ())))
+      (quote ()))))
 (define (ann-as fx t)
   (let ((k (if (%eq? (cadr t) (quote %load)) (known-load fx t 0) 0)))
     (cond
@@ -279,8 +267,14 @@
       (else
         (let* ((h (cadr t))
                (as (cadddr t))
-               (args (if (%eq? h (quote %cons)) (ann-fields fx (caddr t) as) (map (fn (x) (ann fx x)) as))))
-          (if (bit? fx (caddr t) DOP) (list (quote dop) (slot-word fx h as) args) (ann-static-op h args)))))))
+               (bounded (case h ((%load %store) (bounded-index as)) (else (quote ()))))
+               (args
+                 (if (%eq? h (quote %cons))
+                   (ann-fields fx (caddr t) as)
+                   (map (fn (x) (ann fx x)) (if (pair? bounded) bounded as)))))
+          (if (bit? fx (caddr t) DOP)
+            (list (quote dop) (if (pair? bounded) h (slot-word fx h as)) args)
+            (ann-static-op h args)))))))
 (define (ann-static-op h args)
   (let ((v
           (if

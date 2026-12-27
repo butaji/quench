@@ -14,7 +14,7 @@
   (FnInfo chunk start ups end (if strip (quote ()) lines) params va text strip))
 (define NO-UP-NAME "(no name)")
 (define (up-shown i u) (if (info-stripped? i) (%cons NO-UP-NAME (%cdr u)) u))
-(define (chunk-record strip names ups actives text) (info-record strip names 0 ups 0 actives #t (quote ()) text))
+(define (chunk-record strip names ups actives text) (info-record strip names 0 ups 0 actives 1 (quote ()) text))
 (define (up-locs ups csc)
   (if (%null? ups) ups (%cons (%cons (%car ups) (addr (%car ups) csc)) (up-locs (%cdr ups) csc))))
 (define (visible-cells sc es d) (-> (Scope (seq Entry) int) (seq (pair sym (pair int int))))
@@ -39,7 +39,7 @@
       (begin
         (cell-put f i (cell-in (env-up env (as-size (%car a))) (cell-no (%cdr a))))
         (capture-all env (%cdr cells) f (%add i 1))))))
-(define (not-apply v d) (if (truthy? v) #f #t))
+(define (not-apply v d) (js-bool (not (truthy? v))))
 (define (cx-raise msg) (-> (sym) Act) (fn (env) (lua-raise msg)))
 (define (cx e sc)
   (match e
@@ -48,8 +48,8 @@
     ((Num _ v) (cx-const v))
     ((Const k)
      (case k
-       ((true) (cx-const #t))
-       ((false) (cx-const #f))
+       ((true) (cx-const #true))
+       ((false) (cx-const #false))
        ((vararg) (cx-first (cxm e sc)))
        (else (cx-const (quote ())))))
     ((Table is fs) (cx-table (exprs-in is) (arm Fields fs) sc))
@@ -79,7 +79,7 @@
         (let* ((own (facts-with fx 0 (stripped? sc) (%car text)))
                (root (ChunkRoot own strs (%cons name (%car text)) (quote ()) (quote ()) (quote ()) moulds))
                (in (Scope (list1 (Border)) root (quote ()) 0)))
-          (func-maker (quote ()) (fn-routine in (quote ()) #t body 0) (quote ()) #t body 0 0 lines text in in)))))))
+          (func-maker (quote ()) (fn-routine in (quote ()) 1 body 0) (quote ()) 1 body 0 0 lines text in in)))))))
 (define (nth-or xs i d) (or-else (nth xs i) d))
 (define (no-value fname this) (-> (sym (seq Level)) never)
   (lua-raise
@@ -106,11 +106,11 @@
 (define (loaded-chunk tree src envarg strip)
   (let ((live (session))) (main-chunk tree src envarg live (%load live S-FACTS) strip)))
 (define (main-chunk tree src envarg live seen strip)
-  (-> (Chunk (or nil sym) (seq Value) LuaSession LuaFacts bool) Value)
+  (-> (Chunk (or nil sym) (seq Value) LuaSession LuaFacts bool) LuaFn)
   (changes live)
   (let* ((bs (tree-bits tree NO-BITS)) (b (%car bs)) (fx (facts-with seen b strip (chunk-source tree))))
     (begin
-      (%store live S-FACTS fx)
+      (if (%eq? fx seen) 0 (begin (%store live S-FACTS fx) 0))
       (match tree
         ((Chunk body name lines text)
          (chunk-fn-at body name lines text (%cdr bs) (if (%null? src) (%symcat (quote "@") name) src) envarg fx
@@ -123,8 +123,7 @@
 (define (lua-start st fx source args) (-> (LuaProgram LuaFacts (-> () Chunk Answer) (seq sym)) Ending)
   (begin
     (on-overflow (fn (u) (stopped "stack overflow")))
-    (program-over st
-      (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args)))))))
+    (program-over st (let ((live (LuaSession fx 0))) (in-program st live (fn () (lua-main live fx source args)))))))
 (define (program-over st end) (-> (LuaProgram Ending) Ending)
   (begin
     (quote apart)
@@ -146,13 +145,12 @@
 (define (stopped why) (begin (heap-on-ready! fin-drain!) (raise why)))
 (define (whole-chunk tree name live fx args) (-> (Chunk sym LuaSession LuaFacts (seq sym)) (-> () nil))
   (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-    (fn () (begin (fill-args! name args) (call-value chunk (quote ()) args) (quote ())))))
+    (fn () (begin (fill-args! name args) (spread (fn (n a b c) (chunk (quote ()) n a b c)) args) (quote ())))))
 (define (lua-main live fx source args)
   (changes live prog)
   (begin
     (on-nomem (fn (u) (stopped "not enough memory")))
-    (heap-on-probe! mem-probe)
-    (heap-on-ready! fin-drain!)
+    (if (%eq TARGET-OS OS-LINUX) (heap-on-probe! mem-probe) 0)
     (let ((tree (chunk-tree (source))))
       (match tree
         ((Error m) (lua-raise m))

@@ -18,10 +18,11 @@
    qc/kernel/print-hoist.qc qc/kernel/print-ready.qc qc/kernel/print-pairs.qc qc/kernel/move.qc qc/kernel/print-ops.qc
    qc/kernel/print-forms.qc qc/kernel/print-values.qc qc/kernel/print-partly.qc qc/kernel/print-roots.qc
    qc/kernel/print-sink.qc qc/kernel/print-fill.qc qc/kernel/print-regs.qc qc/kernel/print-homes.qc
-   qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-layout.qc qc/kernel/print-cuts.qc
-   qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/print-order.qc qc/kernel/lib/store.qc qc/kernel/kept.qc
-   qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc qc/kernel/print-unit.qc
-   qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc qc/kernel/image.qc)
+   qc/kernel/print-held.qc qc/kernel/print-code.qc qc/kernel/print-moves.qc qc/kernel/print-layout.qc
+   qc/kernel/print-cuts.qc qc/kernel/print-build.qc qc/kernel/print-link.qc qc/kernel/print-order.qc
+   qc/kernel/lib/store.qc qc/kernel/kept.qc qc/kernel/print-kept.qc qc/kernel/print-term.qc qc/kernel/print-known.qc
+   qc/kernel/print-unit.qc qc/kernel/print-queue.qc qc/kernel/print-part.qc qc/kernel/mixed.qc qc/kernel/lib/asked.qc
+   qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
    qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
@@ -42,17 +43,19 @@
    qc/kernel/wholes.qc qc/kernel/opened.qc qc/kernel/callers-ask.qc qc/kernel/set-in.qc qc/kernel/tied.qc
    qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc qc/kernel/quoted.qc qc/kernel/told.qc
    qc/kernel/exact.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/usual.qc qc/kernel/versions.qc qc/kernel/trails.qc
-   qc/kernel/sums.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/apart.qc qc/kernel/finish-steps.qc qc/kernel/near.qc
-   qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc qc/kernel/sink.qc qc/kernel/frames.qc qc/kernel/alike.qc
-   qc/kernel/rules.qc)
+   qc/kernel/sums.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/apart.qc qc/kernel/callers.qc
+   qc/kernel/finish-steps.qc qc/kernel/near.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/known.qc qc/kernel/sink.qc
+   qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/tab.qc qc/kernel/rings.qc qc/kernel/run-fact.qc
+   qc/kernel/run-code.qc qc/kernel/run-state.qc qc/kernel/run-said.qc qc/kernel/run-val.qc qc/kernel/run-lift.qc
+   qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc qc/kernel/run-ways.qc qc/kernel/run-refs.qc
+   qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-fields.qc qc/kernel/run-spec.qc qc/kernel/run-ops.qc
+   qc/kernel/run-rounds.qc qc/kernel/run-params.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc
+   qc/kernel/run-unit.qc)
  (specializer specialization qc/kernel/unwatched-lifts.qc)
  (mix specialization qc/kernel/lib/sort.qc qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/descent.qc
    qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/merged.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc
    qc/kernel/lasting.qc qc/kernel/mix.qc qc/kernel/staged.qc)
- (run mix qc/kernel/tab.qc qc/kernel/rings.qc qc/kernel/run-fact.qc qc/kernel/run-code.qc qc/kernel/run-state.qc
-   qc/kernel/run-said.qc qc/kernel/run-val.qc qc/kernel/run-heap.qc qc/kernel/run-ev.qc qc/kernel/run-calls.qc
-   qc/kernel/run-ways.qc qc/kernel/run-refs.qc qc/kernel/run-new.qc qc/kernel/run-cases.qc qc/kernel/run-spec.qc
-   qc/kernel/run-ops.qc qc/kernel/run-rounds.qc qc/kernel/run-unread.qc qc/kernel/run-finish.qc qc/kernel/layers.qc)
+ (run mix qc/kernel/layers.qc)
  (rules core qc/kernel/lib/int-set.qc qc/kernel/facts.qc qc/kernel/ops.qc qc/kernel/slow.qc qc/kernel/safe.qc)
  (agree mix qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc
    qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-late.qc qc/kernel/agree-out.qc
@@ -62,11 +65,11 @@
  (lua objects qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/lua-data.qc qc/kernel/lua-frame.qc qc/kernel/frame.qc
    qc/kernel/lua-num.qc qc/kernel/number.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/lua-chunk-id.qc
    qc/kernel/lua.qc qc/kernel/lua-chunk.qc qc/kernel/lua-known.qc qc/kernel/lua-const.qc qc/kernel/lua-number.qc
-   qc/kernel/learned.qc qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-stmt.qc
-   qc/kernel/lua-body.qc qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc
-   qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc
-   qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc
-   qc/kernel/lua-needs.qc)
+   qc/kernel/learned.qc qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-classed.qc
+   qc/kernel/lua-stmt.qc qc/kernel/lua-body.qc qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc
+   qc/kernel/lua-debug.qc qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc
+   qc/kernel/lua-lib.qc qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc
+   qc/kernel/needs.qc qc/kernel/lua-needs.qc)
  (qc-parser qc/kernel/lib/list.qc qc/kernel/activator.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/bits.qc qc/kernel/lib/hex-real.qc qc/kernel/lib/names.qc
    qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc
@@ -82,18 +85,17 @@
    qc/kernel/syntax/js-early-expr.qc qc/kernel/syntax/ts-tree.qc qc/kernel/syntax/ts-type.qc
    qc/kernel/syntax/ts-claim.qc qc/kernel/syntax/ts.qc qc/kernel/syntax/ts-notes.qc qc/kernel/syntax/ts-types.qc
    qc/kernel/js-flat.qc qc/kernel/js-home.qc qc/kernel/js-home-scope.qc qc/kernel/js-lean.qc)
- (js-joiner js-parser qc/kernel/syntax/js-join.qc)
- (start qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-main.qc)
- (alone qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/alone.qc)
- (ready qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/ready-main.qc)
- (cut qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
-   qc/kernel/cut-main.qc)
- (seen qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc
-   qc/kernel/seen.qc qc/kernel/seen-main.qc)
+ (js-joiner qc/kernel/lib/table.qc js-parser qc/kernel/syntax/js-join.qc)
+ (launcher qc/kernel/lib/list.qc qc/kernel/start.qc qc/kernel/start-head.qc)
+ (start launcher qc/kernel/start-main.qc)
+ (alone launcher qc/kernel/alone.qc)
+ (ready launcher qc/kernel/ready.qc qc/kernel/ready-main.qc)
+ (cut launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
+ (seen launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/seen.qc qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
-   qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
-   qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc
-   qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
+   qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc
+   qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc
+   qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
  (js qc/kernel/needs.qc qc/kernel/wasm-host.qc js-lib qc/kernel/number.qc qc/kernel/js.qc qc/kernel/js-realm.qc
    qc/kernel/js-asked.qc qc/kernel/learned.qc)
  (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/big.qc qc/kernel/lib/hex-real.qc

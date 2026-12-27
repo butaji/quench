@@ -7,7 +7,7 @@
 (define (moulds-at sc) (-> (Scope) (-> () Moulds)) (match (root-moulds sc) ((Recorded _ b) b)))
 (define (moulds-for fx body) (-> (LuaFacts Block) (seq (seq sym)))
   (if (match fx ((LuaFacts _ _ self _ _ _ hot) (if self #f (%null? hot))))
-    (records-of (all-kids body) (quote ()))
+    (records-of (%cdr body) (quote ()))
     (quote ())))
 (define (records-of ts got) (-> ((seq Term) (seq (seq sym))) (seq (seq sym)))
   (fold

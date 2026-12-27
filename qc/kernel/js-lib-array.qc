@@ -313,8 +313,8 @@
       (if (if (%eq? x HOLE) #f (if (truthy? (ary-call f ta x k o)) want (not want)))
         #t
         (ary-scan-dense o run f ta (%add k 1) n want)))))
-(define (ap-every o f0 ta) (-> (JSObject JSValue JSValue) bool) (not (ary-scan o f0 ta #f)))
-(define (ap-some o f0 ta) (-> (JSObject JSValue JSValue) bool) (ary-scan o f0 ta #t))
+(define (ap-every o f0 ta) (-> (JSObject JSValue JSValue) JSValue) (js-bool (not (ary-scan o f0 ta #f))))
+(define (ap-some o f0 ta) (-> (JSObject JSValue JSValue) JSValue) (js-bool (ary-scan o f0 ta #t)))
 (define (ap-fill o v s0 e0) (-> (JSObject JSValue JSValue JSValue) JSValue)
   (let* ((n (ary-len o)) (st (ary-index s0 n 0)) (fin (ary-index e0 n n)))
     (begin
@@ -379,14 +379,14 @@
         (ary-each-dense o (%load f 3) f ta 0 n)
         (ary-each-from o f ta 0 n))
       (ary-undef))))
-(define (ap-includes o x i0) (-> (JSObject JSValue JSValue) bool)
+(define (ap-includes o x i0) (-> (JSObject JSValue JSValue) JSValue)
   (let ((n (ary-len o)))
     (if (%eq? n 0)
-      #f
+      #false
       (let ((from (ary-index i0 n 0)))
         (if (if (same-word? x) (all-held? o n) #f)
-          (bool (%le 0 (held-place (dense-of o) x from n)))
-          (seek-found? (ary-seek o from n 1 #f (fn (k v) (ary-same-zero? v x)))))))))
+          (js-bool (%le 0 (held-place (dense-of o) x from n)))
+          (js-bool (seek-found? (ary-seek o from n 1 #f (fn (k v) (ary-same-zero? v x))))))))))
 (define (ary-same-zero? a b) (-> (JSValue JSValue) bool)
   (bool (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (js-seq a b))))
 (define (ap-index-of o x i0) (-> (JSObject JSValue JSValue) JSValue)
@@ -609,7 +609,7 @@
   (let ((n (to-uint32 v))) (if (same-value-num n v) (ary-create n) (throw-range E-INVALID-LENGTH))))
 (define (ary-make c args n) (-> (JSValue (seq JSValue) int) JSObject)
   (if (constructor? c) (to-object (js-construct c args c)) (ary-create n)))
-(define (as-is-array t v) (-> (JSValue JSValue) bool) (bool (ary-is-array? v)))
+(define (as-is-array t v) (-> (JSValue JSValue) JSValue) (js-bool (ary-is-array? v)))
 (define (as-of c xs) (-> (JSValue (seq JSValue)) JSValue)
   (let* ((n (len xs)) (a (ary-make c (list (JSInt n)) n))) (begin (ary-def-list! a 0 xs) (ary-set-len! a n) (JSRef a))))
 (define (as-from c items f0 ta) (-> (JSValue JSValue JSValue JSValue) JSValue)
@@ -718,7 +718,7 @@
 (define (unscopables-object) (-> () JSObject)
   (let ((u (mkobj NULL (quote object) (quote ()))))
     (begin
-      (each (fn (k) (def-data u k #t 7))
+      (each (fn (k) (def-data u k #true 7))
         (quote (at copyWithin entries fill find findIndex findLast findLastIndex flat flatMap includes keys toReversed
                  toSorted toSpliced values)))
       u)))

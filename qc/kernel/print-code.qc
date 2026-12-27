@@ -16,7 +16,12 @@
 (define (bytes! g n k) (-> (Gx int int) int)
   (changes g)
   (if (%lt 0 k) (begin (byte! g n) (bytes! g (%shr n 8) (%sub k 1))) 0))
-(define (four! g n) (-> (Gx int) int) (changes g) (bytes! g n 4))
+(define (four! g n) (-> (Gx int) int)
+  (changes g)
+  (let ((at (g-num g GN-AT)))
+    (if (%le (%add at 4) (g-num g GN-SIZE))
+      (begin (%put32 (%load g G-BYTES) at n) (g-num! g GN-AT (%add at 4)))
+      (bytes! g n 4))))
 (define (op! g n) (-> (Gx int) int)
   (changes g)
   (cond
@@ -682,7 +687,8 @@
     (if (folded? x)
       (let ((m (place-of! g x)))
         (begin (done! g v) (g-num! g GN-BUSY 0) (a64-mem! g 0 10 (a64-reg (give! g v NO-REG)) m)))
-      (let* ((r (get-reg! g x)) (z (done! g v)) (d (give! g v r))) (a64-rr g 2470476800 (a64-reg d) (a64-reg r))))
+      (let* ((r (get-reg! g x)) (z (done! g v)) (d (give! g v r)) (top (%sub 63 (i-imm (i-b v)))))
+        (a64-rr g (%or 2470445056 (%shl top 10)) (a64-reg d) (a64-reg r))))
     (let ((m (if (folded? x) (place-of! g x) (AtReg (get-reg! g x)))))
       (begin (done! g v) (g-num! g GN-BUSY 0) (enc! g 0 #t 99 (give! g v NO-REG) m #f)))))
 (define (a64-shift-imm! g op hd ha kk) (-> (Gx sym int int int) int)
@@ -848,7 +854,10 @@
            ((addv subv) (a64-addv-imm! g op hd ha k))
            ((band bor bxor) (a64-log-imm! g op hd ha k))
            (else (begin (a64-imm! g 16 k) (a64-rrr g 2600500224 hd ha 16))))))
-      (else (let ((hy (a64-rm-reg! g y 8 17))) (a64-rrr g (a64-alu-op op) (a64-reg (give! g v a)) ha hy))))))
+      (else
+        (let* ((hy (a64-rm-reg! g y 8 17))
+               (reuse (match y ((AtReg r) (if (and (%eq r (%load v I-HINT)) (is-dead? g r)) r a)) (else a))))
+          (a64-rrr g (a64-alu-op op) (a64-reg (give! g v reuse)) ha hy))))))
 (define (two-in! g v a y) (-> (Gx Ins int Rm) int)
   (changes g v)
   (let ((op (i-op v)))
@@ -952,6 +961,10 @@
       (let* ((y (if (if (folded? a) (not (imm? t b)) #f) (AtReg (get-reg! g b)) (second! g t b)))
              (x (if (memory? y) (AtReg (get-reg! g a)) (second! g t a))))
         (begin (done! g owner) (compare-code! g t x y wide) cc)))))
+(define (a64-extended-cmp! g a b owner) (-> (Gx Ins Ins Ins) int)
+  (changes g)
+  (let* ((src (i-a b)) (y (second! g b src)) (x (get-reg! g a)) (op (%or 3944742912 (%shl (a64-extend b) 13))))
+    (begin (done! g owner) (a64-rrr g op 31 (a64-reg x) (a64-rm-reg! g y (mem-load-size src) 17)))))
 (define (test-code! g t owner) (-> (Gx Ins Ins) int)
   (changes g)
   (let ((a (i-a t)) (b (i-b t)) (cc (i-cc t)) (ht (high-test t)))
@@ -960,6 +973,7 @@
       ((%le 0 ht) (test-high! g t owner a cc ht))
       ((head-test? t) (test-head! g t owner a b cc))
       ((if (folded? a) (op-is? a (quote band)) #f) (begin (and-test! g a owner) (out-cc cc)))
+      ((and (folded? b) (op-is? b (quote band))) (begin (a64-extended-cmp! g a b owner) (a64-cond cc)))
       ((small-load-test? a b) (test-small-load! g a b cc owner))
       (else (test-cmp! g t a b cc owner)))))
 (define (a64-cmp-sz! g x y sza szb wide) (-> (Gx Rm Rm int int truth) int)
@@ -1054,6 +1068,8 @@
          (load (folded? (i-a m)))
          (y (if load (AtImm 0) (second! g m b))))
     (if (arm64?) (a64-and-test! g m k load y owner) (x86-and-test! g m k load y owner))))
+;; Subtract eight words ahead. While they fit, duplicate x12 in scratch v31 and write two vector pairs.
+;; Add back the failed subtraction to get the exact scalar tail, including zero.
 (define (a64-fill-code! g v) (-> (Gx Ins) int)
   (changes g v)
   (begin
@@ -1062,8 +1078,8 @@
     (a64-load-hw! g 10 (i-a v))
     (done! g v)
     (each (fn (w) (a64-emit! g w))
-      (quote (3019899371 4043317631 1409286475 2835362124 2835427660 2835493196 2835558732 2432762186 3506446699
-               4043317631 1426063146 3019899019 4160783692 4043310443 1426063297)))))
+      (quote (4043317611 1409286371 1309150623 2902490463 2902555999 2432762186 4043317611 1426063234 2969575787
+               1409286272 4160783692 4043310443 1426063297)))))
 (define (a64-load-hw! g hw x) (-> (Gx int Ins) int)
   (changes g)
   (cond

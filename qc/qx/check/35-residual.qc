@@ -320,7 +320,7 @@
   (let* ((one (fn (suffix t) (run-term (%symcat name suffix) (with-map (shown-on t inputs)))))
          (rs (run-all (list (one (quote -prog) prog) (one (quote -res) res))))
          (result (same-print (ran-nth rs 0) (ran-nth rs 1))))
-    (if (%eq? result #t) (quote ()) (list (%cons (quote value) result)))))
+    (if (%eq? result 1) (quote ()) (list (%cons (quote value) result)))))
 (define (told fs) (-> ((seq (pair sym sym))) (or bool sym))
   (if (%null? fs) #t (cat (map (fn (f) (cat (list (%car f) (quote ": ") (%cdr f) (quote "; ")))) fs))))
 (define (residual-p1-laws img) (-> (sym) (seq Law))
@@ -369,6 +369,19 @@
                (walk (fn (xs) (if (%null? (%cdr xs)) (mk (%car xs)) (seq (mk (%car xs)) (walk (%cdr xs))))))
                (cc (fn (fx ev run) (fn (a) (run (%add ev a))))))
               (let ((f (cc prog 0 (walk prog)))) (%cons f (f x)))))
+          (same-int () (%eq x x) exact 1)
+          (same-limit () (%le x x) exact 1)
+          (same-strict () (%lt x x) exact 0)
+          (range-false-once ()
+            (if (if (%lt 0 x) (%lt x 100) (quote #f)) 3
+              (let ((b (%alloc 2)))
+                (let ((w (%store b 0 x))) (if (if (%lt 0 x) (%lt x 100) (quote #f)) 7 (%load b 0)))))
+            tests 2)
+          (range-after-store ()
+            (if (if (%lt 0 (%load x 0)) (%lt (%load x 0) 100) (quote #f)) 3
+              (let ((w (%store x 0 y))) (if (if (%lt 0 (%load x 0)) (%lt (%load x 0) 100) (quote #f)) 7 9)))
+            tests 4)
+          (distinct-limit () (%le x y) exact (%le x y))
           (bit-comparison () (if (%flt x y) 1 0) tests 0)
           (bit-equality () (if (%eq? x y) 1 0) tests 0)
           (bit-from-word () (if x 1 0) tests 1)
@@ -463,7 +476,7 @@
           (equality-same-read 0 (if (%eq 7 (%slot x 0)) (if (%eq (%load x 0) 7) 1 2) 3) tests 1)
           (order-matters 0 (if (%lt x 7) 11 (if (%lt 7 x) 12 13)) tests 2)
           (changing-slot 0 (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) tests
-            3)
+            2)
           (true-miss 0
             (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #t)) 1
               (if (%eq? (%kind x) (quote ptr)) 2 3))
@@ -919,7 +932,7 @@
           (dropped-effect-product (%mul x (let ((_ (emit x))) 1)) x)
           (arbitrary-word-bit (if x 1 0) x)
           (arithmetic-bit (if (%add x 1) 1 0) (%add x 1))
-          (symbolic-boolean (if (%lt x y) (quote #t) (quote #f)) (%lt x y))
+          (symbolic-boolean (if (%lt x y) (quote #true) (quote #false)) (%lt x y))
           (inverted-bit (if (%lt x y) 0 1) (%lt x y))
           (other-branch (if 1 (f x) (g x)) (g x))
           (lost-in-reset
@@ -940,7 +953,7 @@
               (let ((_ (b x))) (a x))))
           (kept-not (if (if (p x) 0 1) (f x) (g x)) (if (p x) (f x) (g x)))
           (lost-test (if (p x) (f x) (f x)) (f x))
-          (symbol-for-one (%cons (%eq? x x) y) (%cons (quote #t) y))
+          (symbol-for-one (%cons (%eq? x x) y) (%cons (quote #true) y))
           (other-half (%car (%cons x y)) y)
           (lost-effect (%cdr (%cons (f x) y)) y)
           (lost-store (let ((_ (%store b 0 x))) (f x)) (f x))
@@ -1452,7 +1465,7 @@
       (Law (quote agree-right) (agree-verdict (quote " refused: ") right rs #t))
       (Law (quote agree-wrong) (agree-verdict (quote " confirmed: ") wrong (kids-from rs (len (all-kids right))) #f)))))
 (define (agree-verdict what cases rs right?)
-  (let ((bad (keep (fn (p) (%eq? (%null? (%cdr p)) (if right? 0 1))) (zip (map name-in cases) (all-kids rs)))))
+  (let ((bad (keep (fn (p) (if right? (pair? (%cdr p)) (%null? (%cdr p)))) (zip (map name-in cases) (all-kids rs)))))
     (if (%null? bad) #t (cat (%cons (itos (len bad)) (%cons what (map (fn (p) (%symcat (%car p) (sp))) bad)))))))
 (define (extern-law img name term expected)
   (let ((got (outcome (run-one (on-image img name (list (quote mix-extern) term (quote ())))))))
@@ -1479,24 +1492,28 @@
                      argv)
                     ((tree 8)))))
          (got (outcome (run-one (on-image img name request)))))
-    (Law name (same-or "residual " got "(residual (let ((v%k%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k%1 8)))"))))
+    (Law name
+      (same-or "residual " got
+        "(residual (let ((v%%1 (%store argv 0 8))) (%store argv 1 8)) ((v%%1 8)) ((v%%1 int 1 -2305843009213693952 \
+         2305843009213693952)))"))))
 (define (mix-case-laws img)
   (app
     (list (lined-store-law img) (copies-law img)
+      (extern-law img (quote mix-said-bool-gone) (quote ((fn (x) (if x (%said-bool 1) (%said-bool 0))) x)) "(if x 1 0)")
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
-        "(let ((v%k%1 (%slot! x 3 11))) (use 8 11 11))")
+        "(let ((v%%1 (%slot! x 3 11))) (use 8 11 11))")
       (extern-law img (quote mix-held-unknown-index)
         (quote ((fn (x y i) (let ((a (%store x 3 11))) (let ((b (%store y i 12))) (use (%slot x 3))))) x y i))
-        "(let ((v%k%1 (%store x 3 11))) (let ((v%k%2 (%slot! y i 12))) (use (%load x 3))))")
+        "(let ((v%%1 (%store x 3 11))) (let ((v%%2 (%slot! y i 12))) (use (%load x 3))))")
       (extern-law img (quote mix-sunk-write)
         (quote ((fn (x y) (let ((c (%alloc 1))) (if x (let ((a (%store c 0 (%store y 0 9)))) a) c))) x y))
-        "(if x (let ((v%k%1 (%store y 0 9))) 9) (%alloc 1))")
+        "(if x (let ((v%%1 (%store y 0 9))) 9) (%alloc 1))")
       (extern-law img (quote mix-segment-read)
         (quote ((let ((current (fn () (%load (%seg-ask) 0))))
                   (fn (x) (%cons (current) (%seg-bind x (fn (u) (current))))))
                 x))
-        "(%cons (%load (%seg-ask) 0) (%seg-bind x (fn (v%k%1) (%load (%seg-ask) 0))))")
+        "(%cons (%load (%seg-ask) 0) (%seg-bind x (fn (v%%1) (%load (%seg-ask) 0))))")
       (extern-law img (quote mix-fresh)
         (quote ((let
                   ((fresh (fn () (let ((c (%alloc 2))) (let ((a (%store c 0 7)) (b (%store c 1 8))) c))))
@@ -1510,9 +1527,9 @@
                    (col (fn (x) (let ((=Col (%alloc 1))) (let ((_ (%store =Col 0 x))) =Col)))))
                   (fn (x) (%cons (row 1) (%cons (row 2) (col 2)))))
                 x))
-        "(let ((=Row%k16%1 (%alloc 1))) (let ((v%k%2 (%store =Row%k16%1 0 1))) (let ((=Row%k16%3 (%alloc 1))) (let \
-         ((v%k%4 (%store =Row%k16%3 0 2))) (let ((=Col%k16%5 (%alloc 1))) (let ((v%k%6 (%store =Col%k16%5 0 2))) \
-         (%cons =Row%k16%1 (%cons =Row%k16%3 =Col%k16%5))))))))")
+        "(let ((=Row%1 (%alloc 1))) (let ((v%%2 (%store =Row%1 0 1))) (let ((=Row%3 (%alloc 1))) (let ((v%%4 (%store \
+         =Row%3 0 2))) (let ((=Col%5 (%alloc 1))) (let ((v%%6 (%store =Col%5 0 2))) (%cons =Row%1 (%cons =Row%3 \
+         =Col%5))))))))")
       (extern-law img (quote mix-builder)
         (quote ((let
                   ((make
@@ -1533,8 +1550,8 @@
         (quote (let ((OWN (%cons (quote own) 0)) (TAIL (%cons 1 (quote own))))
                  (fn (x)
                    (%cons (%cons OWN (quote ())) (%cons 1 (%cons (%cons 2 (%cons OWN (quote ()))) (%cons TAIL x)))))))
-        "(let ((v%k8%1 (%cons OWN (quote ()))) (v%k8%2 (%cons 2 v%k8%1))) (fn (v%k%3) (%cons v%k8%1 (%cons 1 (%cons \
-         v%k8%2 (%cons TAIL v%k%3))))))"))
+        "(let ((v%%1 (%cons OWN (quote ()))) (v%%2 (%cons 2 v%%1))) (fn (v%%3) (%cons v%%1 (%cons 1 (%cons v%%2 (%cons \
+         TAIL v%%3))))))"))
     (app (agree-laws img) (mix-case-laws-of img))))
 (define (mix-cases) (app (all-kids (mix-cases-1)) (app (all-kids (mix-cases-2)) (all-kids (mix-cases-3)))))
 (define (mix-case-laws-of img)

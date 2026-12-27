@@ -93,8 +93,8 @@
   (cond
     ((pair? v) (let ((a (still! s (%car v)))) (still-pair! s a (still! s (%cdr v)))))
     ((%null? v) (const-word (C-NIL)))
-    ((%eq? v #f) (const-word (C-FALSE)))
-    ((%eq? v #t) (const-word (C-TRUE)))
+    ((dyn-false? v) (const-word (C-FALSE)))
+    ((dyn-true? v) (const-word (C-TRUE)))
     ((%eq? (%kind v) (quote int)) (still-int! s v))
     ((%eq? (%kind v) (quote float)) (%add (%fbits v) (%shl (FLOAT-TAG) (TAG-SHIFT))))
     (else (still-text! s (sym-of v)))))
@@ -185,7 +185,7 @@
   (if (%null? xs)
     0
     (begin
-      (tab-set (%load s STILL-TEXTS) (sym-of (unquoted (kid (%car xs) 0))) (int-part (%car xs) 1))
+      (tab-set (%load s STILL-TEXTS) (sym-of (quote-body (kid (%car xs) 0))) (int-part (%car xs) 1))
       (kept-texts! s (%cdr xs)))))
 (define (state-word! s i n) (-> (Still int int) int) (fills s) (still-word! s (%shl i 3) n))
 (define (state-words! s) (-> (Still) int)
@@ -216,7 +216,7 @@
 (define (image-for world)
   (cond
     ((pair? world)
-     (ImageFor (int-part world 1) (int-part world 2) (int-part world 3) (kid world 0) (unquoted (kid world 4)) #f))
+     (ImageFor (int-part world 1) (int-part world 2) (int-part world 3) (kid world 0) (quote-body (kid world 4)) #f))
     ((%null? world) (ImageFor (CODE-BASE) 0 0 world (quote ()) #t))
     (else
       (ImageFor (case world ((start) (START-AT)) (else (CODE-BASE))) 0 0 (case world ((start) (quote ())) (else world))
@@ -252,14 +252,14 @@
             (table (%load s STILL-USED))
             (at (%add (%load s 2) table))
             (laid (fn (low) (image-laid (still) low (PlaceOf code table at print key)))))
-       (if (head? whole (quote lowered))
+       (if (head-is? whole (quote lowered))
          (give (fn (order) (laid (kid (kid whole 1) 1))))
          (let ((r
                  (printed-whole whole dir imports (if alone own state) at code
                    (fn (lay) (give (fn (order) (laid (lay order))))))))
-           (if (head? r (quote refused)) (fail (kid r 1)) r)))))))
+           (if (head-is? r (quote refused)) (fail (kid r 1)) r)))))))
 (define (printed-whole whole dir imports state at code give)
-  (if (head? whole (quote print-joined))
+  (if (head-is? whole (quote print-joined))
     (parts-joined (names-of-term (kid whole 1)) (names-of-term (kid whole 2))
       (map (fn (f) (file-text f)) (names-of-term (kid whole 3))) state at code give)
     (lower-by (if (%eq? dir "") code-made (code-kept-in dir))
@@ -325,12 +325,13 @@
 (data Placing (Placing (world Term) (print int) (dir sym) (out sym) (shown (or nil (-> () (seq int))))))
 (define IN-TURN (quote (0)))
 (define IN-BFS (quote (-1)))
-(define (mixed-image! at under program)
-  (match program ((Mixed _ t _) (image-written at (Printable (let-made under t))))))
-(define (unquoted x) (if (head? x (quote quote)) (kid x 1) x))
+(define (mixed-image! at under kinds program)
+  (match program
+    ((Mixed _ t types)
+     (image-written at (Printable (typed-program kinds (let-made under (typed-program (map type-row types) t))))))))
 (define (image-file! in out) (-> (sym sym) _)
   (let ((asked (kid (%sys-parse (file-text in)) 0)) (dir (word-first (kids-from (%sys-args) 3))))
-    (if (head? (kid asked 3) (quote print-part))
+    (if (head-is? (kid asked 3) (quote print-part))
       (part-written (kid asked 3) dir out)
       (image-written (Placing (kid asked 0) (int-part asked 1) dir out (quote ())) (Printable (kid asked 3))))))
 (define (image-written at program) (-> (Placing Printable) _)

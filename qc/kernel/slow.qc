@@ -341,7 +341,7 @@
   (let ((bs (cadr g))) (early-reads fx bs (group-ctx bs) (value-ids bs) (quote ()) (dups fx bs acc))))
 (define (group-ctx bs)
   (let ((fns (tbl-new 0)) (vals (tbl-new 0)))
-    (begin (each (fn (b) (tbl-put! (if (lam? (cadr b)) fns vals) (%car b) #t)) bs) (list fns vals))))
+    (begin (each (fn (b) (tbl-put! (if (lam? (cadr b)) fns vals) (%car b) (%car b))) bs) (list fns vals))))
 (define (value-ids bs) (fold (fn (b m) (if (lam? (cadr b)) m (map-put m (%car b) #t))) (quote ()) bs))
 (define (dups fx bs acc)
   (let ((names (tbl-new 0)))
@@ -356,7 +356,7 @@
                  (list n (quote "is bound twice in one group, so which one a call means depends on the tier"))
                  (quote "rename one of them"))
                acc))
-            (else (begin (tbl-put! names n #t) acc)))))
+            (else (begin (tbl-put! names n n) acc)))))
       acc bs)))
 (define (early-reads fx bs ctx pend memo acc)
   (cond

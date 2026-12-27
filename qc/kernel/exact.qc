@@ -4,7 +4,7 @@
   (let ((asks (ex-reckoned? t)))
     (if (not asks)
       t
-      (let* ((known (fn (e) (known-const st e)))
+      (let* ((known (told-look st))
              (fns (ex-fns t (quote ())))
              (told (ex-walk fns t (%cons (quote ()) (quote ()))))
              (xs (uniq (concat-map (fn (g) g) (%cdr told))))
@@ -53,7 +53,7 @@
     ((%eq? (%car q) (quote %fdiv)) (rd-args q))
     ((%eq? (%car q) (quote %fmul))
      (let ((c (kid q 2)))
-       (if (if (flt? c) (if (%flt 0.0 c) (if (%flt c 1.0) (%eq (halves? c) 1) #f) #f) #f)
+       (if (if (flt? c) (if (%flt 0.0 c) (if (%flt c 1.0) (if (halves? c) #t #f) #f) #f) #f)
          (list (kid q 1) (%fdiv 1.0 c))
          (quote ()))))
     (else (quote ()))))
@@ -104,7 +104,7 @@
     (if (%fle (%i2f (%sub 0 EX-MOST)) v) (if (%fle v (%i2f EX-MOST)) (%eq (%fbits (%i2f (%f2i v))) (%fbits v)) #f) #f)
     #f))
 (define (ex-whole? known on e) (-> (snlook exmarks rterm) truth)
-  (let ((c (known e)))
+  (let ((c (look-const known e)))
     (cond
       ((pair? c) (ex-float? (%car c)))
       ((sym? e) (ex-on? on e))
@@ -131,7 +131,7 @@
     (else (quote %eq))))
 (define (ex-ints? w x) (-> (exwork sym) truth) (ex-on? (cadddr w) x))
 (define (ex-all-whole? w es) (-> (exwork rterms) truth) (all? (fn (x) (ex-whole? (cadr w) (cadddr w) x)) es))
-(define (ex-look w e) (-> (exwork rterm) (or nil (pair _ nil))) ((cadr w) e))
+(define (ex-look w e) (-> (exwork rterm) (or nil (pair _ nil))) (look-const (cadr w) e))
 (define (ex-params w h) (-> (exwork rterm) names) (if (sym? h) (names-or (caddr w) h (quote ())) (quote ())))
 (define (ex-given? w h) (-> (exwork rterm) truth) (ex-fn? (caddr w) h))
 (define (ex-named w e) (-> (exwork rterm) rterm) (let ((x (fresh-like (%car w) (quote v) (quote v)))) (bound-in x e x)))
@@ -225,7 +225,7 @@
     #f))
 (define (ex-rest w t) (-> (exwork rnode) rterm)
   (cond
-    ((ex-beyond? w t) (constant (ex-beyond-answer t)))
+    ((ex-beyond? w t) (constant (if (ex-beyond-answer t) 1 0)))
     ((if (tag? t (quote %f2i)) (ex-counted? w (kid t 1)) #f) (ex-int w (kid t 1)))
     (else (ex-inside w t))))
 (define (ex-inside w t) (-> (exwork rnode) rterm) (map-term (fn (x) x) (fn (x) (ex-told w x)) t))
@@ -241,7 +241,8 @@
 (define (ex-checked st known fns from xs t on n) (-> (sxb snlook exparams exfrom names rterm exmarks int) rterm)
   (let* ((t2 (ex-told (list st known fns on) t)) (bad (ex-sharper known (spans known t2) t2 EX-SHARPER)))
     (if (%null? bad)
-      t2
+      (let ((row (kind-row (quote int))))
+        (begin (each (fn (x) (if (pair? (names-get fns x)) (gives-said! st x row) (row-named! st x row))) xs) t2))
       (let ((off (keep (fn (x) (ex-on? on x)) bad)))
         (if (%null? off)
           t

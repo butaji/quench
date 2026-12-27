@@ -114,7 +114,7 @@
         (if (cell-at? s x k)
           (let ((r (first-use x k (cadddr s)))) (if (%eq r 0) 1 r))
           (fold-term (fn (t r) (if (%eq r 0) (first-use x k t) r)) 0 t))))))
-(define (cell-at? e x k) (if (pair? e) (if (%eq? (cadr e) x) (%eq (slot-key (caddr e)) k) 0) 0))
+(define (cell-at? e x k) (if (pair? e) (if (%eq? (cadr e) x) (%eq (slot-key (caddr e)) k) #f) #f))
 (define (in-arms? x k t)
   (cond
     ((%eq (first-use x k t) 0) #t)
@@ -300,7 +300,7 @@
             (%cons
               (list (%car (%car bs)) (test-of (loads cx cells now test i stop 0) (unspine (%car a)) (unspine (%car b))))
               done))
-          (let* ((f (name-new! st (quote open) (quote f)))
+          (let* ((f (name-new! st (kind-row (quote fn)) (quote f)))
                  (joined (joined-now now (%cdr a) (%cdr b)))
                  (r
                    (split-spine cx cells (%cdr bs) j 1 stop (%cons (named-ats (%car joined) ats ys) (%cdr joined))

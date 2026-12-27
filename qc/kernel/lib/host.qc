@@ -74,8 +74,11 @@
 (define (dir-names b i end got) (-> (sym int int (seq sym)) (seq sym))
   (if (%le end i)
     got
-    (let* ((from (%add i (if (%eq MACHINE MAC) 21 19))) (name (%slice b from (%find b (c-text "") from))))
-      (dir-names b (%add i (%add (%symbyte b (%add i 16)) (%shl (%symbyte b (%add i 17)) 8))) end
+    (let* ((mac (%eq MACHINE MAC))
+           (sizes (%get32 b (%add i 16)))
+           (from (%add i (if mac 21 19)))
+           (name (%slice b from (if mac (%add from (%and (%shr sizes 16) 65535)) (%find b (c-text "") from)))))
+      (dir-names b (%add i (%and sizes 65535)) end
         (if (if (%eq? name ".") #t (%eq? name "..")) got (%cons name got))))))
 (define (name-first? a b i) (-> (sym sym int) truth)
   (let ((x (%symbyte a i)) (y (%symbyte b i))) (if (%eq x y) (if (%lt x 0) #t (name-first? a b (%add i 1))) (%lt x y))))

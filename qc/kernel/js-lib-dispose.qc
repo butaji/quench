@@ -64,7 +64,7 @@
       (ds-put! o (DispState (quote disposed) (quote ())))
       (mkobj proto cls (DispState (quote pending) (ds-ents st))))))
 (define (ds-disposed this cls) (-> (JSValue (lits dstack astack)) JSValue)
-  (bool (%eq? (ds-status (ds-state-of (ds-this this cls))) (quote disposed))))
+  (js-bool (%eq? (ds-status (ds-state-of (ds-this this cls))) (quote disposed))))
 (define (ds-dispose this cls sp) (-> (JSValue (lits dstack astack) JSObject) JSValue)
   (let* ((o (ds-this this cls)) (st (ds-state-of o)))
     (if (%eq? (ds-status st) (quote disposed))

@@ -1,3 +1,5 @@
+(define (consts-within t)
+  (if (if (pair? t) (%eq? (%car t) (quote %typed)) #f) (list (%car t) (cadr t) (consts-quoted (caddr t))) t))
 (define (consts-quoted t)
   (if (if (pair? t) (%eq? (%car t) (quote let)) #f)
     (let ((got (known-binds (cadr t) (quote ()) (quote ()) (quote ()))))

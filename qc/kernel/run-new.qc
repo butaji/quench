@@ -31,7 +31,10 @@
     (begin
       (grow! r k i (if (if (%eq? i "4") (run-same-val? u v) #f) (of-one (self-tok k)) (fact-of r cx v)))
       (mark1! (%load r RN-TOUCHED) (field-of k i))
-      (if (%eq? i ONE-OF) (begin (ref-learned! r cx u v) 0) 0))))
+      (cond
+        ((%eq? i ONE-OF) (begin (ref-learned! r cx u v) 0))
+        ((%load r RN-OPEN) (begin (ref-told! r cx u i v) 0))
+        (else 0)))))
 (define (new-names cx) (-> (Cx) (seq (pair sym RVal)))
   (keep (fn (p) (ends-new? (%car p))) (names-pairs (%load cx CX-FLOW) (quote ()))))
 (define (ends-new? k) (-> (sym) truth)

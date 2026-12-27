@@ -34,17 +34,15 @@
     (made (seq Made)) (copies int) (out (seq Bind)) (tests (Tab Term Test)) (globals (Tab Term Scheme))
     (bounds AllBounds) (slots (Tab int Slots)) (parts (Tab int Parts)) (unit sym) (lowered (seq sym)) (upped (seq sym))
     (named (Tab Term int)) (twins (seq Twin)) (reads (seq sym)) (start int) (passes (Tab int (seq Type))) (walk int)
-    (walks Ints) (renewal int) (newer int) (renewed Ints) (anew AllTypes) (generic (seq GenericUse)) (ring int)
-    (roots (seq int)) (rooted Ints) (keys (seq (pair int Term))) (late Ints) (lates int) (reopened (seq Late))
-    (untyped (seq sym)) (said (seq sym))))
+    (walks Ints) (renewal int) (newer int) (renewed Ints) (anew AllTypes) (ring int) (roots (seq int)) (rooted Ints)
+    (keys (seq (pair int Term))) (late Ints) (lates int) (reopened (seq Late)) (untyped (seq sym)) (said (seq sym))))
 (data Late (Late (id int) (lows (seq Type)) (ups (seq Type))))
-(data GenericUse (GenericUse (in sym) (of sym) (args (seq (or nil Type)))))
 (data (AllTypes bare) (EachType (words (block (rest (or (lits 0) Type))))))
 (cells C-NEXT C-STEPS C-PAIRS C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-BOUNDS C-SLOTS
   C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS C-START C-PASSES C-WALK C-WALKS C-RENEWAL C-NEWER C-RENEWED
-  C-ANEW C-GENERIC C-RING C-ROOTS C-ROOTED C-KEYS C-LATE C-LATES C-REOPENED C-UNTYPED C-SAID)
+  C-ANEW C-RING C-ROOTS C-ROOTED C-KEYS C-LATE C-LATES C-REOPENED C-UNTYPED C-SAID)
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS LIT-CELLS
-  HELD-MARKS BINDERS USES RETURNS-ARG CONS-TYPES HANDED GIVEN-AS GIVEN-READS TABS-SIZE)
+  HELD-MARKS BINDERS USES RETURNS-ARG CONS-TYPES HANDED GIVEN-AS GIVEN-READS SAID-BLOCKS TABS-SIZE)
 (data Kept
   (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
 (data Found (Found (faults (seq sym)) (kept (seq Kept)) (wanted (seq sym)) (typed (seq Term))))
@@ -67,7 +65,11 @@
   (fills st)
   (tally-keep-tab! (%load st S-COUNTS) tab key t))
 (define BORROW-KINDS 56)
-(define EVERY-KIND 15485)
+(define BOOL-KIND 2)
+(define EVERY-KIND 15487)
+;; Every kind a raw word from memory can hold: EVERY-KIND without the Bool test kind.
+(define RAW-KIND 15485)
+(define (run-mask m) (-> (int) int) (if (%lt m 0) m (if (%eq (%and m BOOL-KIND) 0) m (%or (%sub m BOOL-KIND) 1))))
 (define FLOAT-KIND 15360)
 (define NEAR 8192)
 (define HIGH 1024)
@@ -86,6 +88,9 @@
   (let ((e (tab-get (types-in st tab) k))) (if (pair? e) (%cdr e) (keep-tab! st tab k (make (fresh! st))))))
 (define (top! st) (-> (State) Type) (fills st) (open! st -1))
 (define (any! st) (-> (State) Type) (fills st) (open! st EVERY-KIND))
+;; A raw word (from %peek) holds whatever the bits say: a truth stored in memory is the int 1 or 0 there,
+;; so a raw read is every kind except the Bool test kind.
+(define (raw-any! st) (-> (State) Type) (fills st) (open! st RAW-KIND))
 (define (never! st) (-> (State) Type)
   (fills st)
   (once! st MASKS (quote %never) (fn (i) (Union i (quote never) (Parts (quote ()))))))
@@ -151,7 +156,12 @@
 (define (above-end? v) (-> (Term) truth) (if (%eq? (%kind v) (quote float)) (if (%flt v UNDER-INTS) #f (%feq v v)) #f))
 (define (float-side f) (-> (float) int)
   (cond ((%flt f UNDER-INTS) LOW) ((%flt f ABOVE-INTS) NEAR) ((%feq f f) HIGH) (else NO-NUMBER)))
-(define (lit-mask v) (-> (Term) int) (if (%eq? (%kind v) (quote int)) 1 (if (%null? v) 64 4)))
+;; A written #t or #f is a constant of its own: the Bool, never the int 1 or 0.
+(define (YES-MARK) (-> () sym) (%symcat (quote "#") (quote "t")))
+(define (NO-MARK) (-> () sym) (%symcat (quote "#") (quote "f")))
+(define (bool-lit? v) (-> (Term) truth) (if (%eq? v (YES-MARK)) #t (%eq? v (NO-MARK))))
+(define (lit-mask v) (-> (Term) int)
+  (if (%eq? (%kind v) (quote int)) 1 (if (%null? v) 64 (if (bool-lit? v) BOOL-KIND 4))))
 (define (within-mask? a b) (-> (int int) truth) (%eq (%and a (%xor b -1)) 0))
 (define (is-kind! st m) (-> (State int) Test)
   (fills st)

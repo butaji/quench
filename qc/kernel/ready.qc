@@ -28,6 +28,8 @@
 (define (settled base) (-> (int) int)
   (begin
     (state-set! base S-MINORS 0)
+    (state-set! base S-SEG-FREE 0)
+    (state-set! base S-ALT 0)
     (state-set! base S-ARGV (quote ()))
     (state-set! base S-REST (quote ()))
     (state-set! base S-HEADER (quote ()))
@@ -59,10 +61,7 @@
 (define (list-of a b c d e) (-> (Part Part Part Part Part) (seq Part))
   (%cons a (%cons b (%cons c (%cons d (%cons e (quote ())))))))
 (define (kept-ready) (-> () int)
-  (begin
-    (more-room)
-    (let ((args (rest-of (given-args))))
-      (cond ((first-is? args "as") (kept-as (rest-of args))) (else (kept-of args))))))
+  (let ((args (rest-of (given-args)))) (cond ((first-is? args "as") (kept-as (rest-of args))) (else (kept-of args)))))
 (define (kept-as args) (-> ((seq sym)) int)
   (let* ((files (rest-of args)) (outs (rest-of files)))
     (cond
@@ -86,11 +85,6 @@
             (let ((v (value-of w apply)))
               (if (%eq? (%kind v) (quote fn)) (kept-again (%car rest) from (%addr v)) (told v)))))))))
 (define READY-USAGE "usage: ready [as WORD] IMAGE OUT [USED]")
-(define (read-at fd at n off) (-> (int int int int) int)
-  (if (%eq n 0)
-    0
-    (let ((k (%syscall SYS-PREAD fd at n off 0)))
-      (if (%lt 0 k) (read-at fd (%add at k) (%sub n k) (%add off k)) (quit "cannot read what the first runs used")))))
 (define (used-put! used base) (-> ((seq sym) int) int)
   (if (%null? used)
     0
@@ -103,5 +97,5 @@
     (if (%lt fd 0)
       (quit (%symcat file (%symcat ": " (os-error fd))))
       (let ((from (part fd 0 88)))
-        (mapped (os-file (os-self-path) TO-READ) (Span fd 0 (size-of fd) 0) args (fn (base) (used-put! used base))
+        (mapped (Span fd 0 (size-of fd) 0) args (fn (base) (used-put! used base))
           (fn (w apply) (keep from w apply)))))))

@@ -1,0 +1,58 @@
+#!/bin/sh
+set -eu
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+# An unused function must not keep a block alive. The implicit integer
+# formatter must keep the block it reads, even without a named call.
+cat >"$T/graph" <<'EOF'
+((let ((heap-packed (fn (f) f)) (heap-held (fn () 1))
+       (start%u%main (fn () (%cons (linked%u%main) (quote ()))))
+       (dead-data (%alloc 1)) (dead-write (%store dead-data 0 98765))
+       (os.unused (fn () (%load dead-data 0)))
+       (live-data (%alloc 1)) (live-write (%store live-data 0 12345))
+       (os.sys-text@int (fn (i) (%add i (%load live-data 0))))) 0)
+ (fn () (%sys-text (%sys-allocated))) whole)
+EOF
+target/release/qx show run "$T/graph" "$T/residual"
+grep -Fq '(%store live-data 0 12345)' "$T/residual"
+if grep -Eq 'dead-data|98765' "$T/residual"; then
+    echo "unreachable initializer survived specialization" >&2
+    exit 1
+fi
+for lang in lua js ts; do
+    target/quench-aot aot "tests/aot.$lang" "$T/$lang"
+    (cd "$T" && "./$lang" x.img 'two words')
+done
+# An uncaught error must reach the launcher once, even when launched from another directory.
+status=0
+(cd "$T" && ./lua x.img changed) >"$T/out" 2>"$T/err" || status=$?
+test "$status" = 1
+test ! -s "$T/out"
+printf '%s\n' 'quench: tests/aot.lua:1: assertion failed!' | cmp - "$T/err"
+target/quench-aot aot tests/aot-rounding.lua "$T/rounding"
+"$T/rounding" >"$T/out"
+target/quench-dev --no-jit tests/aot-rounding.lua >"$T/ref"
+cmp "$T/out" "$T/ref"
+target/quench-aot aot tests/aot-global.js "$T/global"
+"$T/global"
+target/quench-aot aot tests/aot-console.js "$T/console"
+"$T/console" >"$T/out" 2>"$T/err"
+target/quench-dev tests/aot-console.js >"$T/ref" 2>"$T/ref-err"
+cmp "$T/out" "$T/ref"
+cmp "$T/err" "$T/ref-err"
+echo aot console ok
+small=0
+while IFS= read -r line; do
+    printf %s "$line" >"$T/log.js"
+    target/quench-aot aot "$T/log.js" "$T/log"
+    "$T/log" >"$T/out" 2>&1
+    NODE_OPTIONS=--no-deprecation target/quench-dev "$T/log.js" >"$T/ref" 2>&1
+    cmp "$T/out" "$T/ref"
+    if [ "$(wc -c <"$T/log")" -lt 20000000 ]; then small=$((small + 1)); fi
+done <tests/aot-logs.txt
+echo aot logs 0 "$small"
+target/quench-aot aot tests/aot-node.js "$T/node"
+cd "$T"
+status=0
+printf 'one\nquit\n' | ./node --version x || status=$?
+echo aot node exit "$status"

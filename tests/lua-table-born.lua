@@ -27,4 +27,16 @@ end
 for i = 1, 20000 do all(i) end
 local g = {}; g.x = 1; g.y = g.x; assert(g.y == 1)
 local ok, why = pcall(function() local t = {}; t.a = nil + 1 end); assert(not ok and why:find(':%d+:'))
+-- Computed keys may alias. The final expression may supply holes as well as values.
+local function mixedKeys(a, b, ...) return { [a] = 11, [b] = 22, ... } end
+local fresh = mixedKeys('x', 'y', 1, nil, 3, false, nil, 6)
+assert(fresh.x == 11 and fresh.y == 22 and fresh[1] == 1 and fresh[2] == nil)
+assert(fresh[3] == 3 and fresh[4] == false and fresh[5] == nil and fresh[6] == 6)
+fresh[2], fresh[5] = 2, 5
+assert(#fresh == 6 and count(fresh) == 8)
+local same = mixedKeys('x', 'x')
+assert(same.x == 22 and count(same) == 1)
+local numeric = mixedKeys(1, 2)
+assert(numeric[1] == 11 and numeric[2] == 22 and #numeric == 2)
+assert(not pcall(mixedKeys, nil, 'x') and not pcall(mixedKeys, 'x', 0/0))
 print('ok')

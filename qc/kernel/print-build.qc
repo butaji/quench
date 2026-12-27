@@ -56,7 +56,7 @@
   (changes d)
   (cond
     ((%eq? (%kind r) (quote int)) (bd-const! d (int-in-term r)))
-    ((head? r (quote %sym))
+    ((head-is? r (quote %sym))
      (let ((v (bd-form! d (quote sym) (no-for d) (no-for d) (int-in-term (kid r 2)))))
        (begin (%store v I-NAME (name-in-term (kid r 1))) (bd-out! d v))))
     ((pair? r) (bd-const! d (int-in-term (print-resolve (%load d BD-CX) r))))

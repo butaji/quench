@@ -334,9 +334,7 @@
     ((Shut _ ps t env)
      (match b
        ((Shut _ qs u in)
-        (if (if (%eq (equal? ps qs) 1) (%eq (equal? t u) 1) #f)
-          (ag-same-names j (ag-words-of t) env in m)
-          (Apart (quote text))))
+        (if (if (equal? ps qs) (equal? t u) #f) (ag-same-names j (ag-words-of t) env in m) (Apart (quote text))))
        (else (Apart (quote text)))))
     (else (Apart (quote text)))))
 (data Seen (Seen (names (seq sym)) (all Tree)))
@@ -837,7 +835,7 @@
       (let ((counted (counted-whole before))) (if (ag-equal? counted before) r (agreed-as-is st counted after))))))
 (define (agreed-as-is st before after) (-> (sxb rterm rterm) (seq sym))
   (cond
-    ((%eq (equal? before after) 1) (quote ()))
+    ((equal? before after) (quote ()))
     ((late-tied? (Sides before after)) (quote ()))
     ((if (%lt SIZE-MOST (term-size before)) #t (%lt SIZE-MOST (term-size after))) (list1 (quote too-large)))
     (else
@@ -918,7 +916,7 @@
   (let* ((issues (%alloc 1))
          (check
            (fn (st before after)
-             (let ((r (agreed st before after)))
+             (let ((r (agreed st (before) (after))))
                (begin
                  (if (%null? r)
                    0
@@ -1127,8 +1125,8 @@
               (if (if (sym? x) (if (ag-kind-test? c x) (any? (fn (v) (%eq? (excluded-name v) x)) facts) #f) #f)
                 (%cons (ExcludedKind (name-or-none x) c) facts)
                 facts)))
-       (test-of (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) (quote (quote #f)) c)
-         (ag-excluded (kid t 2) facts) (ag-excluded (kid t 3) more))))
+       (test-of (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) 0 c) (ag-excluded (kid t 2) facts)
+         (ag-excluded (kid t 3) more))))
     ((if (ag-exact? t (quote let) 3) (all? (fn (b) (%eq (len (all-kids b)) 2)) (all-kids (kid t 1))) #f)
      (let ((fs (if (ag-one-let? t) (ag-exclusions t) (quote ()))))
        (let-made (map (fn (b) (list2 (kid b 0) (ag-excluded (kid b 1) (if (%null? fs) facts fs)))) (all-kids (kid t 1)))

@@ -138,7 +138,7 @@
 (define (px-fn? v) (-> (JSObject) Truth) (if (%eq? (%load v 2) (quote proxy)) (%lt 0 (%load v 5)) #f))
 (define (callable? v) (if (obj? v) (if (%eq? (%load v 2) (quote function)) #t (px-fn? v)) #f))
 (define (dda? v) (if (obj? v) (if (%eq? (%load v 5) FN-HTMLDDA) (%eq? (%load v 2) (quote function)) #f) #f))
-(define (truthy? v) (if (%eq? v #t) #t (if (%eq? v #f) #f (truth-of v))))
+(define (truthy? v) (if (dyn-true? v) #t (if (dyn-false? v) #f (truth-of v))))
 (define (str-truth v) (if (joined? v) #t (if (%lt (%symbyte v 0) 0) #f #t)))
 (define (truth-of v)
   (cond
@@ -240,8 +240,8 @@
   (cond
     ((num? v) v)
     ((%null? v) NOTNUM)
-    ((%eq? v #t) 1)
-    ((%eq? v #f) 0)
+    ((dyn-true? v) 1)
+    ((dyn-false? v) 0)
     ((%eq? v NULL) 0)
     ((str? v) (str-num (flat v)))
     ((jsym? v) (throw-type E-SYMBOL-CONVERT))
@@ -256,8 +256,8 @@
     ((num? v) (number-text v))
     ((%null? v) (quote undefined))
     ((%eq? v NULL) (quote null))
-    ((%eq? v #t) (quote true))
-    ((%eq? v #f) (quote false))
+    ((dyn-true? v) (quote true))
+    ((dyn-false? v) (quote false))
     ((jsym? v) (throw-type E-SYMBOL-CONVERT))
     ((big? v) ((world-big-text (cur-world)) v 10))
     (else (to-string (to-primitive v (quote string))))))
@@ -828,8 +828,10 @@
 (define (js-delete o k strict)
   (let ((ok (obj-delete o k)))
     (if ok
-      #t
-      (if strict (throw-type (tjoin (list "Cannot delete property '" (key-said k) "' of " (value-said o)) EMPTY)) #f))))
+      #true
+      (if strict
+        (throw-type (tjoin (list "Cannot delete property '" (key-said k) "' of " (value-said o)) EMPTY))
+        #false))))
 (define (obj-delete o k) (-> (JSObject JSKey) (or int bool))
   (cond
     ((%eq? (%load o 2) (quote proxy)) (px-delete (%load o 3) k))

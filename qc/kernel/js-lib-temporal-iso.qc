@@ -164,12 +164,11 @@
       ((= n 5) (iso-tz-hm s k 0))
       ((if (= n 6) (iso-colon? s (+ k 3)) #f) (iso-tz-hm s k 1))
       (else (iso-bad)))))
-(define (iso-sign-char? c) (if (= c 43) #t (= c 45)))
 (define (iso-tz s ks notes n)
   (let ((e (iso-close s ks)))
     (begin
       (if (if (<= e ks) #t (< 0 n)) (iso-bad) 0)
-      (cond ((iso-sign-char? (tcode s ks)) (iso-tz-off-ok? s ks e)) ((iso-name? s ks e #t) 0) (else (iso-bad)))
+      (cond ((num-sign? (tcode s ks)) (iso-tz-off-ok? s ks e)) ((iso-name? s ks e #t) 0) (else (iso-bad)))
       (match notes ((IsoNotes _ cal cals critical _) (IsoNotes (tsub s ks e) cal cals critical (+ e 1)))))))
 (define (iso-one s notes i n)
   (let* ((crit (bool (= (tcode s i) 33))) (ks (if crit (+ i 1) i)))

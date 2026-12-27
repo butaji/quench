@@ -60,6 +60,7 @@
                                                             (%cons (%cons (quote %said-int) (fn (a) a))
                                                             (%cons (%cons (quote %said-any) (fn (a) a))
                                                             (%cons (%cons (quote %said-float) (fn (a) a))
+                                                            (%cons (%cons (quote %said-bool) (fn (a) a))
                                                             (%cons (%cons (quote %said-below) (fn (a n) a))
                                                             (%cons (%cons (quote %fbits) (fn (a) (%fbits a)))
                                                             (%cons (%cons (quote %block-at) (fn (a b) (%block-at a b)))
@@ -68,7 +69,7 @@
                                                             (%cons (%cons (quote %sbits) (fn (a) (%sbits a)))
                                                             (%cons (%cons (quote %single) (fn (a) (%single a)))
                                                             (quote ())))))))))))))))))))))))))))))))))))))))))))))))))))
-                                                            )))))))))))
+                                                            ))))))))))))
       (len (fn (xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs))))))
       (fill-at (fn (b i v) (let ((u (%store b i v))) b)))
       (index-of (fn (x xs i) (if (%null? xs) (%sub 0 1) (if (%eq? (%car xs) x) i (index-of x (%cdr xs) (%add i 1))))))
@@ -274,4 +275,6 @@
       (ev-shift
         (fn (ts env)
           (shift kv (ev (%car (%cdr ts)) (extend (%cons (%car ts) (quote ())) (fill-at (%alloc 1) 0 kv) env))))))
-  (fn (term) (ev term (extend (quote (#t #f)) (fill-at (fill-at (%alloc 2) 0 (quote #t)) 1 (quote #f)) (quote ())))))
+  (fn (term)
+    (ev term
+      (extend (quote (#true #false)) (fill-at (fill-at (%alloc 2) 0 (quote #true)) 1 (quote #false)) (quote ())))))

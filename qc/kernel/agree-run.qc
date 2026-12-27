@@ -16,7 +16,7 @@
 (data Bond (Halved (first int) (with Term)) (Always (value Val)) (Unread))
 ;; Two programs, or two places in them, that are compared.
 (data Sides (Sides (before Term) (after Term)))
-(data Told (Told (test Val) (yes (or int sym))) (Measured (left Val) (right Val) (size Val))
+(data Told (Told (test Val) (yes bool)) (Measured (left Val) (right Val) (size Val))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val)) (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int)) (Here (id int) (slots (seq Val))) (Fixed (id int) (slots (seq Val)))
   (Opened (id int) (times int)) (Halves (left Val) (right Val) (head Val) (tail Val) (since int))
@@ -144,7 +144,7 @@
 (define (ag-next j) (-> (Judge) int) ((%load j J-NEXT)))
 (define (ag-thing j) (-> (Judge) Val) (Thing (ag-name j)))
 (define (ag-pure? h) (-> (sym) truth) (if (%eq? h (quote %cons)) #f (%eq? (op-acts h) (quote total))))
-(define (ag-equal? a b) (if (%eq? a b) #t (if (equal? a b) #t #f)))
+(define (ag-equal? a b) (if (%eq? a b) #t (equal? a b)))
 (define (ag-heap? v) (case (%kind v) ((list nil) #t) (else #f)))
 (define (ag-bit b) (-> (truth) Val) (Known (if b 1 0)))
 (define (ag-made j h as) (-> (Judge sym (seq Val)) Val)

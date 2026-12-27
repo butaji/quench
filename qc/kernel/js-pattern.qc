@@ -111,10 +111,10 @@
   (if (if (%lt i 0) #f (%lt i (%load a 5)))
     (let ((x (array-iter-item a i (quote values)))) (%cons x (arr-tail a (%add i 1))))
     (quote ())))
-(define (dst-names? elems rest sc mode) (-> ((seq (or Tree bool)) (or Tree nil) Scope sym) Truth)
+(define (dst-names? elems rest sc mode) (-> ((seq (or Tree (lits #false))) (or Tree nil) Scope sym) Truth)
   (if (%eq? mode (quote assign))
     #f
-    (all? (fn (p) (if (%eq? p #f) #t (dst-name? p sc))) (if (%null? rest) elems (%cons rest elems)))))
+    (all? (fn (p) (if (dyn-false? p) #t (dst-name? p sc))) (if (%null? rest) elems (%cons rest elems)))))
 (define (dst-name? p sc) (-> (Tree Scope) Truth)
   (if (str-node? p) (let ((r (resolve (name-of p) sc))) (if (%null? r) #f (not (ref-with? r)))) #f))
 (define (arr-given? v) (-> (JSValue) Truth) (if (obj? v) (arr-held? v) #f))
@@ -130,7 +130,7 @@
 (define (dst-close-abrupt rec v) (if (gen-return-marker? v) (iter-close rec #f) (iter-close-quiet rec #f)))
 (define (cx-arr-pat elems rest sc mode)
   (let ((steps
-          (dst-arr-steps (map (fn (p) (if (%eq? p #f) dst-hole (dst-elem-node p sc mode))) elems)
+          (dst-arr-steps (map (fn (p) (if (not p) dst-hole (dst-elem-node p sc mode))) elems)
             (dst-rest-step rest sc mode))))
     (if (dst-names? elems rest sc mode)
       (fn (env v) (dst-names-walk steps env v))

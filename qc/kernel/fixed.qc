@@ -338,7 +338,7 @@
     (else (fx-called-op v g n b t))))
 (define (fx-called-op v g n b t) (-> (sym sym int sym rwalk) rterm)
   (cond
-    ((%eq? (%car t) (quote %eq?)) (if (fx-asks-fn? v (cadr t) (caddr t)) (quote (quote #t)) t))
+    ((%eq? (%car t) (quote %eq?)) (if (fx-asks-fn? v (cadr t) (caddr t)) 1 t))
     ((if (%eq? (%car t) v) (%eq (len (%cdr t)) n) #f) (call-of g (%cons b (%cdr t))))
     (else (map-term (fn (y) y) (fn (y) (fx-called v g n b y)) t))))
 (define (fx-asks-fn? v k c) (-> (sym rterm rterm) truth)

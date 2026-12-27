@@ -17,7 +17,6 @@
     (if (tab-get t (%car xs)) (minus-tab (%cdr xs) t) (%cons (%car xs) (minus-tab (%cdr xs) t)))))
 (define (tab-of ys) (tab-fill (tab-new (len ys)) ys))
 (define (tab-fill t xs) (fills t) (if (%null? xs) t (begin (tab-set t (%car xs) 1) (tab-fill t (%cdr xs)))))
-(define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 (cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN PRINT-TYPED STATE TABLE LOOPS COLD GIVES-RAW GIVES-LEVEL GC-TURN CODE-AT KINDED
   ROOM-USED CUR-COLD READS-KIND PRINT-NUMS-SIZE)
@@ -28,7 +27,7 @@
 (cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells PRINT-NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS PRINT-RN ENV TINY MADE PRINT-GROUPS GTAB GFN UNPRINTED HOLES
-  UNDO FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB HOT FIELDS)
+  UNDO FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB HOT SAID-KINDS GIVEN-KINDS FIELDS)
 (define (num-at cx i) (%load (%load cx PRINT-NUMS) i))
 (define (name-at cx i) (%load (%load cx NAMES) i))
 (define (code-at cx i) (%load (%load cx CODE) i))
@@ -37,10 +36,12 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
-(define (print-stated-name x) (-> (sym) sym)
-  (if (%eq (%car (sn-named x)) 7)
-    (base-name x)
-    (let ((e (%find x "%" (%add (%find x "%" 1) 1)))) (if (%lt e 0) x (%slice x 0 e)))))
+(define (said-kind cx x) (-> (PCx sym) snfact)
+  (let ((e (tab-get (%load cx SAID-KINDS) x))) (if (pair? e) (match (%cdr e) ((SaidKind m a z) (list m a z))) SN-ANY)))
+;; A new name for what an old one names: it has the kind of the old one.
+(define (kind-kept cx x y) (-> (PCx sym sym) sym)
+  (fills cx)
+  (let ((e (tab-get (%load cx SAID-KINDS) x))) (begin (if (pair? e) (said-kind! cx y (%cdr e)) 0) y)))
 (define UP-MARK "/up")
 (define (print-fresh cx base) (fills cx) (fresh-as cx base (name-at cx FMARK)))
 (define (anf-temp cx base) (fills cx) (fresh-as cx base (quote %q)))
@@ -206,9 +207,9 @@
 (define (gc-turn! cx) (fills cx) (num! cx GC-TURN (%add (num-at cx GC-TURN) 1)))
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int) (begin (yes) (no)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
-(define (young? cx p) (-> (PCx (or sym int)) int)
+(define (young? cx p) (-> (PCx (or sym int)) truth)
   (let ((e (tab-get (words-in cx YOUNG) p)))
-    (if e (if (%eq? (%cdr e) STILL-THERE) 1 (%eq? (%cdr e) (num-at cx GC-TURN))) 0)))
+    (if e (if (%eq? (%cdr e) STILL-THERE) #t (%eq? (%cdr e) (num-at cx GC-TURN))) #f)))
 (define STILL-THERE -1)
 (define (no-pointer? cx w)
   (cond
@@ -514,11 +515,14 @@
   (let* ((there (kid bs 0)) (next (kid (kid there 3) 2)))
     (%cons there
       (%cons
-        (map (fn (i) (if (head? i (quote call)) (list (quote call) (kid i 1) (kid i 2) all) i)) (all-kids (kid bs 1)))
+        (map (fn (i) (if (head-is? i (quote call)) (list (quote call) (kid i 1) (kid i 2) all) i))
+          (all-kids (kid bs 1)))
         (%cons
           (map
             (fn (i)
-              (if (if (head? i (quote =)) (%eq? (kid i 1) next) #f) (list (quote =) next (quote iadd) (kid i 3) all) i))
+              (if (if (head-is? i (quote =)) (%eq? (kid i 1) next) #f)
+                (list (quote =) next (quote iadd) (kid i 3) all)
+                i))
             (all-kids (kid bs 2)))
           (kids-from bs 3))))))
 (define (alloc-apart cx n kind)
@@ -602,8 +606,8 @@
 (define (sym-val cx a) (-> (PCx sym) (or sym int))
   (fills cx)
   (cond
-    ((%eq? a (quote #t)) (k! (TRUE-WORD)))
-    ((%eq? a (quote #f)) (k! (FALSE-WORD)))
+    ((dyn-true? a) (k! (TRUE-WORD)))
+    ((dyn-false? a) (k! (FALSE-WORD)))
     (else
       (let ((b (env-get cx a)))
         (if b
@@ -621,7 +625,7 @@
        (k! (%or (%and i (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT))))
        (int-word cx (wide-lit cx i))))
     ((Real f) (k! (%add (%fbits f) (tag-word (FLOAT-TAG)))))
-    ((Word-of x) (if (mem? x (quote (#t #f))) (sym-val cx x) (print-static cx x)))
+    ((Word-of x) (if (mem? x (quote (#true #false))) (sym-val cx x) (print-static cx x)))
     ((Nothing _) (k! (NIL-WORD)))
     ((Both p) (print-static cx p))))
 (define (group-open! cx g)
@@ -690,9 +694,9 @@
 (define (print-resolve cx v)
   (cond
     ((not (pair? v)) v)
-    ((head? v (quote %slot)) (%add (tab-base cx (name-in-term (kid v 1))) (int-in-term (kid v 2))))
-    ((head? v (quote %fidx)) (%add (num-at cx NSYMS) (%mul 2 (fobj-index cx (name-in-term (kid v 1))))))
-    ((head? v (quote %stt)) (num-at cx STATE))
+    ((head-is? v (quote %slot)) (%add (tab-base cx (name-in-term (kid v 1))) (int-in-term (kid v 2))))
+    ((head-is? v (quote %fidx)) (%add (num-at cx NSYMS) (%mul 2 (fobj-index cx (name-in-term (kid v 1))))))
+    ((head-is? v (quote %stt)) (num-at cx STATE))
     (else (resolve-items cx v))))
 (define (resolve-items cx xs)
   (if (pair? xs)

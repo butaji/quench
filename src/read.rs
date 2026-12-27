@@ -123,8 +123,8 @@ impl Reader<'_, '_> {
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
         Ok(match text {
             "nil" if self.data => W::NIL,
-            "#t" => W::TRUE,
-            "#f" => W::FALSE,
+            "#true" => W::TRUE,
+            "#false" => W::FALSE,
             _ => match number(text) {
                 Some(Ok(i)) => match W::small(i) { Some(w) => w, None => { let w = self.cell(K_INT64, 1)?; mem::set(w, 1, W(i as u64)); w } },
                 Some(Err(f)) => W::float(f),

@@ -43,9 +43,7 @@
           "))")))
     (quote ())))
 (define (cogen-job cogen) (-> (sym) (seq (or sym int)))
-  (native-job
-    (offline-file (quote comp-cogen) (FILES (quote specializer))
-      (%sys-show (compiler-main (kid (read-data cogen) 1))))))
+  (list (qx) (quote show) (quote asked-compiler) (written (quote comp-cogen) cogen)))
 (define (same-part got want)
   (if (residual-output? want #f) (same-or (quote compiler:) got want) (%symcat (quote not-a-residual:) (shorten want))))
 (define (GROWS)
@@ -55,13 +53,12 @@
            (fold last-digit (quote ()) x))))
 (define (residual? got) (if (residual-output? got #f) #t (shorten got)))
 (define (JS-PROGRAM) (quote tests/js-forms.js))
-(define (facts-job file) (list (qx) (quote show) (quote analysis) file))
+(define (facts-job file) (list (qx) (quote show) (quote typed-facts) file))
 (define (made-compiler-job lang) (language-job (quote made-compiler) lang))
 (define (compiler-job file) (list (qx) (quote show) (quote compiler-image) file))
 (define (facts-text o)
   (let ((t (%sys-read (text (to-newline (bytes o))))))
     (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
-(define (language-facts o) (%sys-show (kid (read-data (facts-text o)) 0)))
 (define (checked-batch? rs n) (-> ((seq Ran) int) bool) (if (< 0 n) (if (= (len rs) n) (all? ran? rs) #f) #f))
 (define (batch-outs n rs) (-> (int (seq Ran)) (seq sym))
   (if (checked-batch? rs n)
@@ -86,8 +83,7 @@
               (facts-job (quote qc/kernel/spec.qc)) (list (qx) (quote show) (quote maker) (quote x.lua))
               (facts-job (quote x.lua)) (facts-job (quote x.js))))))
     (Subject (image-of (text-nth t 0)) (image-of (text-nth t 5)) (text-nth t 1) (main-of (text-nth t 2))
-      (main-of (text-nth t 3)) (facts-text (text-nth t 4)) (language-facts (text-nth t 6))
-      (language-facts (text-nth t 7)))))
+      (main-of (text-nth t 3)) (facts-text (text-nth t 4)) (facts-text (text-nth t 6)) (facts-text (text-nth t 7)))))
 (define (laws-small s)
   (match s
     ((Subject img maker _ js-in lua-in spec-ann lua-ann js-ann)
@@ -128,10 +124,10 @@
            (let* ((t
                     (projection-jobs
                       (list (part-job maker (quote comp-part-js) spec-ann js-ann)
-                        (text-job cogen (quote comp-made-js) (apart-input js-ann))
-                        (text-job cogen (quote comp-made-lua) (apart-input lua-ann))
-                        (text-job cogen (quote comp-made-self) (apart-input spec-ann))
-                        (text-job cogen (quote off-made) (ann-input ann))
+                        (maker-job cogen (quote comp-made-js) (apart-input js-ann))
+                        (maker-job cogen (quote comp-made-lua) (apart-input lua-ann))
+                        (maker-job cogen (quote comp-made-self) (apart-input spec-ann))
+                        (maker-job cogen (quote off-made) (ann-input ann))
                         (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT)))))))
                   (c (finish-projection 2 cs)))
              (Made (image-of (text-nth c 0)) (image-of (text-nth c 1)) (text-nth t 0) (text-nth t 3) (text-nth t 2)
@@ -193,9 +189,9 @@
             (img (image-of (text-nth (projection-jobs (list (cogen-job cogen))) 0)))
             (g
               (projection-jobs
-                (list (text-job img (quote comp-begun-js) (begun-input js-ann))
-                  (text-job img (quote comp-begun-lua) (begun-input lua-ann))
-                  (text-job img (quote comp-cleaned-self) (ann-input spec-ann)))))
+                (list (maker-job img (quote comp-begun-js) (begun-input js-ann))
+                  (maker-job img (quote comp-begun-lua) (begun-input lua-ann))
+                  (maker-job img (quote comp-cleaned-self) (ann-input spec-ann)))))
             (want (finish-projection 2 begun)))
        (begin
          (drop-images (list img))
@@ -223,7 +219,7 @@
                    (Law (quote mix-p1) (p1-verdict (kid (read-data p1) 1) (text-nth powers 1) (text-nth powers 2)))
                    (Law (quote mix-p2) (same-term (quote target:) target p1))
                    (Law (quote mix-p3) (same-term (quote compiler:) small-made p2))
-                   (Law (quote mix-p2-size) (size-verdict p2 (* 5 (%byte-len spec))))
+                   (Law (quote mix-p2-size) (size-verdict (%sys-show (kid (read-data p2) 1)) (* 5 (%byte-len spec))))
                    (Law (quote mix-p3-size) (size-verdict cogen (* 5 (%byte-len spec-ann))))
                    (Law (quote mix-order) (same-or (quote reversed:) (%symcat p1-reversed p2-reversed) (%symcat p1 p2)))
                    (Law (quote mix-ends) (residual? grows)) (Law (quote js-p1) (residual? js-p1))
@@ -273,13 +269,13 @@
     (app (native-laws)
       (map (fn (p) (Law (cat (list (quote printed) (sp) (%car p))) (same-print (%car (%cdr p)) (%cdr (%cdr p)))))
         (zip (PRINTED) (zip (take rs n) (drop rs n)))))))
-(define (same-print interpreted compiled) (-> (Ran Ran) (or bool sym))
+(define (same-print interpreted compiled) (-> (Ran Ran) (or (lits 1) sym))
   (cond
     ((not (ran? interpreted)) (%symcat "interpreter failed: " (shorten (outcome interpreted))))
     ((not (ran? compiled)) (%symcat "P1 failed: " (shorten (outcome compiled))))
     (else
       (let ((want (outcome interpreted)) (got (outcome compiled)))
-        (if (%eq? want got) #t (cat (list "interpreted: " (shorten want) ", compiled: " (shorten got))))))))
+        (if (%eq? want got) 1 (cat (list "interpreted: " (shorten want) ", compiled: " (shorten got))))))))
 (define (program-job file) (list "sh" "-c" (cat (list (starter) " $(" (qx) " show native " file ")"))))
 (define (native-laws)
   (let ((rs (run-all (list (program-job "qc/qx/check/prof/loops.qc") (program-job "qc/qx/check/prof/many-values.qc")))))
@@ -311,9 +307,12 @@
          (input (%symcat path ".in"))
          (files (list input path (%symcat path ".map") (%symcat path ".links") (%symcat path ".parts")))
          (_ (each remove-file files))
-         (_
-           (projection-write input
-             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (v%k%1) v%k%1))) (fn (v%k%2) (id v%k%2))))))))
+         (body (quote (let ((id (fn (v%%1) v%%1))) (fn (v%%2) (id v%%2)))))
+         (facts
+           (quote ((v%%1 open 255 -2305843009213693952 2305843009213693952)
+                   (v%%2 open 255 -2305843009213693952 2305843009213693952))))
+         (term (if linked (list (quote %typed) (list (quote quote) facts) body) body))
+         (_ (projection-write input (%sys-show (list world 10 (quote ()) term))))
          (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
          (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
     (begin
@@ -322,20 +321,58 @@
         (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open linked))))
           #t
           (cat (list "image, map, links and parts: " (%sys-show present) " " (shorten (outcome r)))))))))
+(define (effect-slots-law img)
+  (let* ((term (quote (let ((b (%alloc 2)) (a (%store b 0 19)) (c (%store b 1 23))) (%load b 1))))
+         (r (run-one (on-image img "effect-slots" term)))
+         (s (outcome r))
+         (write "(store (trusted cells)")
+         (first (%find s write 0)))
+    (Law (quote effects-without-global-slots)
+      (if (and (ran? r) (<= 0 first) (<= 0 (%find s write (+ first 1))) (not (has-text? "(%sym g:_" s)))
+        #t
+        (shorten s)))))
+(define (inline-branches-law img)
+  (let* ((term
+           (quote (let
+                    ((big (fn (x) (if (%lt x 1) x (%add 1 (big (%sub x 1))))))
+                     (left (fn (x) (if (%lt x 5) x (big (%add 1 x)))))
+                     (right (fn (x) (if (%lt x 5) (big (%add 1 x)) x)))
+                     (small (fn (x) (if (%lt x 5) (%add 1 x) (%sub x 1)))))
+                    (fn (a b) (%add (small (left a)) (right b))))))
+         (r (run-one (on-image img "inline-branches" term)))
+         (s (outcome r)))
+    (Law (quote inline-branches)
+      (if (and (ran? r) (has-text? "(func left " s) (has-text? "(func right " s) (not (has-text? "(func small " s)))
+        #t
+        (shorten s)))))
 (define (helper-laws)
   (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all
            (fn (ps)
              (run-all (map (fn (p) (on-image img (%symcat (quote helpers-) (itos (%hash (%sys-show p)))) p)) ps))))
          (rs (print-all (HELPER-PROGRAMS)))
-         (linked
-           (%sys-show
-             (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list (image-parts-law (quote closed-image) (quote ()) #f #f)
+         (hashes
+           (print-all
+             (quote ((fn (x) (%hash (%add x 1)))
+                     (fn (x) (%hash (%said-int x)))
+                     (fn (x) (if (%eq? (%kind x) (quote int)) (%hash x) 0))
+                     (fn (x) (%hash x))))))
+         (linked (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))
+         (matches? (fn (seen want) (same-lists? (fn (x y) (%eq? x y)) seen want))))
+    (list (inline-branches-law img) (effect-slots-law img) (image-parts-law (quote closed-image) (quote ()) #f #f)
       (image-parts-law (quote open-image) (quote typed) #t #t)
       (image-parts-law (quote linked-image) (quote ((proven (one const 1 one)) 1347821568 2148683776 1 ())) #f #t)
+      (Law (quote hash-input-kinds)
+        (let ((seen
+                (map
+                  (fn (r)
+                    (if (and (ran? r) (has-text? "imul" (out-of r))) (has-text? "kq.hash" (out-of r)) (outcome r)))
+                  hashes)))
+          (if (matches? seen (list #f #f #f #t)) #t (shorten (%sys-show seen)))))
       (Law (quote linked-index)
-        (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
+        (if (matches? linked (list #t #f))
+          #t
+          (cat (list "a linked program and a proven one test an index: " (%sys-show linked)))))
       (Law (quote printed-helpers)
         (if (all? ran? rs)
           (helpers-same (concat-map (fn (r) (helpers-in (one-in (out-of r)))) rs) (quote ()))

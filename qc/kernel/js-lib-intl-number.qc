@@ -210,13 +210,13 @@
       (quote after))
     (quote after)))
 (define (nf-currency-opt opts style)
-  (let ((c (intl-get-option opts "currency" (quote string) (quote ()) (quote ()))))
+  (let ((c (intl-get-text opts "currency" (quote ()) (quote ()))))
     (cond
       ((%null? c) (if (%eq? style (quote currency)) (throw-type (quote currency-required)) c))
       ((if (%eq? (%byte-len c) 3) (intl-all? c cldr-alpha?) #f) (tupper c))
       (else (throw-range (quote invalid-currency-code))))))
 (define (nf-unit-opt opts style)
-  (let ((u (intl-get-option opts "unit" (quote string) (quote ()) (quote ()))))
+  (let ((u (intl-get-text opts "unit" (quote ()) (quote ()))))
     (cond
       ((not (%null? u)) (nf-unit-check u))
       ((%eq? style (quote unit)) (throw-type (quote unit-required)))
@@ -241,7 +241,7 @@
     (cond
       ((%null? raw) dflt)
       ((not (truthy? raw)) #f)
-      ((%eq? raw #t) (quote always))
+      ((dyn-true? raw) (quote always))
       (else (nf-grouping-text (to-string raw) dflt)))))
 (define (nf-grouping-text s dflt)
   (cond
@@ -397,6 +397,8 @@
 (define (nf-resolved this) (nf-fill (plain-object) (nf-resolved-pairs this)))
 (define (nf-fill r pairs)
   (if (%null? pairs) r (begin (def-data r (%car (%car pairs)) (nth (%car pairs) 1) 7) (nf-fill r (%cdr pairs)))))
+(define (nf-grp-value g) (-> ((or sym bool)) JSValue)
+  (if (%eq? g #t) #true (if (%eq? g #f) #false (if (sym? g) g EMPTY))))
 (define (nf-resolved-pairs o)
   (let* ((st (nfs-style o))
          (cmp? (%eq? (nfs-notation o) (quote compact)))
@@ -409,7 +411,7 @@
   (list (list "currency" (nfs-currency o)) (list "currencyDisplay" (nfs-cdisp o)) (list "currencySign" (nfs-csign o))))
 (define (nf-unit-pairs o) (list (list "unit" (nfs-unit o)) (list "unitDisplay" (nfs-udisp o))))
 (define (nf-tail-pairs o cmp?)
-  (app (list (list "useGrouping" (nfs-grp o)) (list "notation" (nfs-notation o)))
+  (app (list (list "useGrouping" (nf-grp-value (nfs-grp o))) (list "notation" (nfs-notation o)))
     (app (if cmp? (list (list "compactDisplay" (nfs-cmp o))) (quote ()))
       (list (list "signDisplay" (nfs-sign o)) (list "roundingIncrement" (nfs-rinc o))
         (list "roundingMode" (nfs-rmode o)) (list "roundingPriority" (nfs-rprio o))

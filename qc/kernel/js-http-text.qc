@@ -99,7 +99,7 @@
 (define FIELD-NAMES-ROOM 256)
 (define (field-key n) (-> (sym) (or sym nil))
   (let ((had (tbl-get FIELD-NAMES n #f)))
-    (if (%eq? had #f) (name-kept FIELD-NAMES n (if (token? n) (sp-lower n) (quote ()))) had)))
+    (if (not had) (name-kept FIELD-NAMES n (if (token? n) (sp-lower n) (quote ()))) had)))
 (define (name-kept t n key) (-> (FieldNames sym (or sym nil)) (or sym nil))
   (changes t)
   (begin (if (%lt (%load t 0) FIELD-NAMES-ROOM) (tbl-put! t n key) t) key))

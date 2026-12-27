@@ -20,14 +20,10 @@
     (words-in (kid (front-part lang part) (if (%eq? part (quote unit)) 2 1)))))
 (define (stage-messages? xs)
   (cond ((%null? xs) #t) ((not (pair? xs)) #f) ((sym? (%car xs)) (stage-messages? (%cdr xs))) (else #f)))
-(define (stage-faults lang border made)
-  (let* ((body (kid made 1))
-         (term
-           (if (if (%eq (len (all-kids made)) 2) (head-is? body (quote let)) #f)
-             (let-made border body)
-             (fail "missing staged front-end body")))
+(define (stage-faults lang border body)
+  (let* ((term (if (head-is? body (quote let)) (let-made border body) (fail "missing staged front-end body")))
          (result
-           (image-apply "checker" (checker-tool)
+           (asked-of (checker-image)
              (typed-input (stage-name lang) (bordered lang) term lang #f (quote stages) (quote ()))))
          (messages (kid result 1)))
     (if
@@ -48,7 +44,7 @@
            (kept-name (cat (list "pure-" (%sys-text as) "-" (%sys-text part)))
              (list (%hash source) border (pure-rows as) (checker-tool) (bordered as)
                (hashes (in-roots (quote ("qc/shapes.qc" "qc/qx/fronts-pure.qc"))) 7))))
-         (check (fn () (stage-faults as border (kid (quoted-text source) 1))))
+         (check (fn () (stage-faults as border (one-in (%cdr (halves-of source))))))
          (save
            (fn (tmp)
              (let ((ls (check)))

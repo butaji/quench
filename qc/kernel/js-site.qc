@@ -200,7 +200,7 @@
 (define (js-get-prim c v k) (-> (Site JSValue JSKey) JSValue)
   (if
     (if (%eq? (%kind v) (quote sym))
-      (if (%eq? v #t) #f (if (%eq? v #f) #f #t))
+      (if (dyn-true? v) #f (if (dyn-false? v) #f #t))
       (if (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f) #t #f))
     (text-method c v k)
     (get-rare c v k)))
@@ -483,7 +483,7 @@
       (if (%eq? (%kind v) (quote ptr))
         (if (%le O-WORDS (%len v)) (rare-get-obj c v k) (if (%eq? (%len v) 6) (rare-string-get c v k) (get-rare c v k)))
         (if (%eq? (%kind v) (quote sym))
-          (if (%eq? v #t) (get-rare c v k) (if (%eq? v #f) (get-rare c v k) (rare-string-get c v k)))
+          (if (dyn-true? v) (get-rare c v k) (if (dyn-false? v) (get-rare c v k) (rare-string-get c v k)))
           (get-rare c v k))))))
 (define (rare-get-obj c v k) (-> (Site JSObject JSKey) JSValue)
   (let ((sh (%load v T-SHAPE)))

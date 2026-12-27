@@ -238,7 +238,11 @@
 (define (slots-list vs) (-> ((seq JSValue)) Slots) (fill-list (%alloc (len vs)) vs 0))
 (define (iter-result v done) (-> (JSValue bool) JSObject)
   (let* ((r (cur-realm)) (o (object-in (%load r (R-OBJP)) 2)))
-    (begin (inside-put o 0 v) (inside-put o 1 done) (obj-shape-put o (%load (%load r (R-RESULT)) T-SHAPE)) o)))
+    (begin
+      (inside-put o 0 v)
+      (inside-put o 1 (js-bool done))
+      (obj-shape-put o (%load (%load r (R-RESULT)) T-SHAPE))
+      o)))
 (define (gen-start thunk kind proto) (-> ((-> () JSValue) sym JSObject) (class generator))
   (GenState proto (quote start) (fn (m) (reset (Ended (thunk)))) kind))
 (define NEXT (quote next))

@@ -114,7 +114,7 @@
     (bi2 "until" 1 this-any arg-any arg-any (fn (t v o) (dur-object r (tt-difference (time-slots t) v o #f))))
     (bi2 "since" 1 this-any arg-any arg-any (fn (t v o) (dur-object r (tt-difference (time-slots t) v o #t))))
     (bi1 "round" 1 this-any arg-any (fn (t v) (time-object r (tt-round (time-slots t) v))))
-    (bi1 "equals" 1 this-any arg-any (fn (t v) (bool (= (time-slots t) (time-from-value v (quote ()))))))
+    (bi1 "equals" 1 this-any arg-any (fn (t v) (js-bool (= (time-slots t) (time-from-value v (quote ()))))))
     (bi1 "toString" 0 this-any arg-any (fn (t o) (tt-to-string (time-slots t) o)))
     (bi0 "toJSON" 0 this-any (fn (t) (time-text (time-slots t) DIGITS-AUTO)))
     (bi2 "toLocaleString" 0 this-any arg-any arg-any (fn (t a b) (begin (time-slots t) (dtf-temporal-text t a b))))

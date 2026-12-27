@@ -59,12 +59,15 @@
       (if (%eq? (%car (%car args)) (quote Str)) (%cons (%sys-text (kid (%car args) 1)) got) got)
       got)
     got))
-(define (runtime-jobs home asks out keep)
-  (if (%eq? home "node") (list (app (list keep (%symcat out ".all") out ".aot-keep") asks)) (quote ())))
+(define (runtime-jobs home asks at)
+  (if (%eq? home "node")
+    (list
+      (app (list (own-program (at "") "keep" (own "aot-keep")) (at "runtime.img.all") (at "runtime.img") ".aot-keep")
+        asks))
+    (quote ())))
 (define (written f t) (if (%eq? 0 (%sys-write f t)) "" (%symcat "cannot write " f)))
 (define (first-error steps)
   (if (pair? steps) (let ((e ((%car steps)))) (if (%eq? e "") (first-error (%cdr steps)) e)) ""))
-(define (elf-alone?) (-> () truth) (if (%eq TARGET-OS OS-LINUX) (if (%eq TARGET-ARCH ARCH-X64) #t #f) #f))
 (define (whole-made whole keeps out at)
   (first-error
     (list (fn () (written (at "run.img") (own "aot-run")))
@@ -72,22 +75,22 @@
       (fn () (ran (list EXE (at "run.img") (at "asked") (at "made"))))
       (fn () (told-whole (read-mix-output (must-read (at "made"))) (must-read (at "lower.img")) (at "whole.in")))
       (fn () (ran (list EXE (at "lower.img") (at "whole.in") (at "whole.raw"))))
-      (fn () (ran (list (at "runtime.img.keep") "as" "ready.img" (at "whole.raw") (at "whole.img"))))
+      (fn () (ran (list (at "cut") "sealed" (at "whole.raw") (at "whole.img"))))
       (fn () (finished out (must-read (at "whole.img")) (quote ()))))))
 (define (finished out image texts) (-> (sym sym (seq (pair sym (seq sym)))) sym)
-  (if (if (%null? texts) (elf-alone?) #f)
+  (if (if (%null? texts) (elf-alone? TARGET-ARCH TARGET-OS) #f)
     (let ((r (program! out (elf-of image)))) (if (%eq? r 0) "" (%sys-text r)))
     (packed-out out (%cons (list "*" image) texts))))
 (define (packed-out out texts) (let ((r (pack-texts! out (own "aot-seed") texts))) (if (%eq? r 0) "" (%sys-text r))))
 (define (asked-whole whole keeps output to)
   (match output
     ((RejectedMix why) why)
-    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-entry (GIVEN) r)) " " keeps ")"))))))
+    ((FromMix r) (written to (cat (list "(" whole " " (%sys-show (p1-alone (GIVEN) r)) " " keeps ")"))))))
 (define (told-whole output by to)
   (match output
     ((RejectedMix why) why)
     ((FromMix r)
-     (written to (cat (list "(closed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-term r)) ")"))))))
+     (written to (cat (list "(closed " (itos (pack-word by 32 8)) " () " (%sys-show (residual-typed r)) ")"))))))
 (define (cut-made home lang keeps out at)
   (first-error
     (list (fn () (written (at "texts") (own (%symcat "aot-texts-" home))))
@@ -100,7 +103,7 @@
       (fn ()
         (ran
           (app
-            (%cons (own-program (at "") "cut" (own "aot-cut"))
+            (%cons (at "cut")
               (map at (quote ("runtime.img" "whole.img" "runtime.parts" "program.img" "program.img.parts"))))
             keeps)))
       (fn ()
@@ -118,9 +121,9 @@
          (rows (match given ((Given _ _ _ _ _ r) r)))
          (in (%sys-show rows))
          (dir (new-folder (temp-bases) (cat (list "/quench-aot." (process-number) "." (itos (%sys-clock))))))
-         (keep (if (%eq? dir "") "" (own-program dir "keep" (own "aot-keep"))))
-         (at (fn (n) (if (%eq? n "runtime.img.keep") keep (cat (list dir "/" n))))))
-    (if (not (%eq? keep ""))
+         (cut (if (%eq? dir "") "" (own-program dir "cut" (own "aot-cut"))))
+         (at (fn (n) (if (%eq? n "cut") cut (cat (list dir "/" n))))))
+    (if (not (%eq? cut ""))
       (let ((e
               (first-error
                 (list (fn () (written (at "in") in)) (fn () (written (at "lower.img") (own "aot-lower")))
@@ -128,7 +131,7 @@
                   (fn ()
                     (ran-together
                       (%cons (list EXE (%symcat ".aot-compiler-" lang) (at "in") (at "out"))
-                        (runtime-jobs home (match given ((Given _ _ _ _ a _) a)) (at "runtime.img") keep))))
+                        (runtime-jobs home (match given ((Given _ _ _ _ a _) a)) at))))
                   (fn ()
                     (match given ((Given _ by keeps names _ _) (whole-or-cut home lang by keeps names out at))))))))
         (begin (remove-dir dir) (if (%eq? e "") 0 (fail e))))

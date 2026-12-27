@@ -46,13 +46,23 @@
   (kid (one-in (cat (list (%symbytes (quote (40 113 117 111 116 101 32))) o (%symbytes (quote (41)))))) 1))
 (define (parsed outs) (map (fn (o) (one-in o)) outs))
 (define (same-or what got want)
-  (if (%eq? got want) #t (cat (list what (shorten got) (sp) (quote want:) (shorten want)))))
+  (if (%eq? got want)
+    #t
+    (let* ((at (if (sym? got) (if (sym? want) (same-until got want 0 (%add 1 (%byte-len got))) 0) 0))
+           (from (fn (t) (if (sym? t) (shorten (%slice t (if (< at 40) 0 (- at 40)) (%byte-len t))) (shorten t)))))
+      (cat (list what (from got) (sp) (quote want:) (from want))))))
+(define (same-until a b lo hi) (-> (sym sym int int) int)
+  (if (< (- hi lo) 2)
+    lo
+    (let ((mid (/ (+ lo hi) 2)))
+      (if (if (<= mid (%byte-len b)) (%eq? (%slice a lo mid) (%slice b lo mid)) #f)
+        (same-until a b mid hi)
+        (same-until a b lo mid)))))
 (define (IN)
   (quote (%car
            (%cdr
              (%car
                (%sys-parse (%symcat (quote "(quote ") (%symcat (%sys-read (%car (%cdr (%sys-args)))) (quote ")")))))))))
-(define (say-term t) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) t)) (quote (%exit 0))))
 (define (native-job f) (job (quote native) (quote qc) f (quote ())))
 (define (image-of o)
   (let ((path (text (to-newline (bytes o)))))
@@ -65,15 +75,6 @@
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (starter) img f))))
 (define (drop-images imgs)
   (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
-(define (compiler-main term)
-  (list (quote let) (list (list (quote asked) (IN)) (ROOMY))
-    (list (quote let)
-      (quote ((clean-up
-                (if (%null? (%cdr asked)) finish
-                  (if (%eq? (%car (%cdr asked)) (quote begun))
-                    (fn (st ds main) (put-by st (quote begun) (quote ()) (finish-shaped st ds main))) code-apart)))
-              (svals (%cons (%car asked) (quote ())))))
-      (say-term term))))
 (define (size-verdict made most)
   (if (< most (%byte-len (text-or-empty made)))
     (cat (list (itos (%byte-len (text-or-empty made))) (quote " bytes, at most ") (itos most)))
