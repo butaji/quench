@@ -1428,21 +1428,28 @@
   (fn (b i xs) (if (%null? xs) 0 (let ((z (%store b (%sub i 1) (%car xs)))) (os-fields b (%sub i 1) (%cdr xs))))))
 ;; What compiled code calls by its place in the word S-FAR: what goes wrong, room, and the operations on text past their
 ;; short ways.
-;; They stand in the order of the names FAR-...
-(os-filled (fn (xs) (let ((n (os-count xs 0)) (b (%alloc n)) (z (os-fields b n (os-turned xs (quote ()))))) b)))
+;; Slots follow FAR-FAULT through FAR-OVERFLOW in layout.qc.
+(os-far-table
+  (fn (fault room slice symcat hash symbyte byte-len byte-set get32 get64 put32 put64 overflow)
+    (let ((b (%alloc 13))
+          (z0 (%store b 0 fault))
+          (z1 (%store b 1 room))
+          (z2 (%store b 2 slice))
+          (z3 (%store b 3 symcat))
+          (z4 (%store b 4 hash))
+          (z5 (%store b 5 symbyte))
+          (z6 (%store b 6 byte-len))
+          (z7 (%store b 7 byte-set))
+          (z8 (%store b 8 get32))
+          (z9 (%store b 9 get64))
+          (z10 (%store b 10 put32))
+          (z11 (%store b 11 put64))
+          (z12 (%store b 12 overflow)))
+      b)))
 (os-boot
   (%poke (gc-at S-FAR)
-    (os-filled
-      (%cons os-fault
-        (%cons heap-made
-          (%cons os-slice
-            (%cons os-symcat
-              (%cons os-hash
-                (%cons os-symbyte
-                  (%cons os-byte-len
-                    (%cons os-byte-set
-                      (%cons os-get32
-                        (%cons os-get64 (%cons os-put32 (%cons os-put64 (%cons seg-overflow (quote ())))))))))))))))))
+    (os-far-table os-fault heap-made os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set os-get32 os-get64
+      os-put32 os-put64 seg-overflow)))
 (os-fault
   (fn (code w)
     (let ((c (%and code 15)))

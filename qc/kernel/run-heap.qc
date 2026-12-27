@@ -83,6 +83,26 @@
     (if (pair? a) (if (pair? b) (map2 fact-join-now (%cdr a) (%cdr b)) (%cdr a)) (if (pair? b) (%cdr b) (quote ())))))
 (define (handed-out! r v) (-> (Run RVal) int)
   (changes r)
+  (match v ((Ob o) (exposed! r o (tab-new 8))) (else (passed-fn! r v))))
+;; An opaque consumer may read the whole block and call functions it finds through it.
+(define (exposed! r o seen) (-> (Run Obj MarkTab) int)
+  (changes r)
+  (fills seen)
+  (let ((k (%load o 0)) (ws (%load o 2)))
+    (if (marked1? seen k)
+      0
+      (begin
+        (mark1! seen k)
+        (each-int
+          (fn (i)
+            (begin
+              (seen-now! r k (idx i))
+              (looked! r k (idx i))
+              (match (%load ws i) ((Ob inner) (exposed! r inner seen)) (else (passed-fn! r (%load ws i))))))
+          0 (%len ws))
+        0))))
+(define (passed-fn! r v) (-> (Run RVal) int)
+  (changes r)
   (match v ((Fun l _ _ _ _) (passes! r (fn-key r v) (map (fn (x) (list1 RK-ALL)) (%load l 0)))) (else 0)))
 (define (gives! r k f) (-> (Run sym RFact) int)
   (changes r)
