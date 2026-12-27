@@ -32,6 +32,10 @@
 (def TO-ADDRESS 1)
 (def TO-FUNCTION 2)
 (def TO-WORD 3)            ; a word with this value, laid behind the function's code
+;; A condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, until something stands in front of it.
+(def ALWAYS 16)
+(room JUMP-AT 8)
+(room JUMP-TO 8)
 
 ;; THE MEMORY that the row at hand reads or writes: base + index << scale + disp, or with base NOWHERE the address disp, near the code.
 (room MEMORY 32)

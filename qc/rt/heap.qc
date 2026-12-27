@@ -42,7 +42,6 @@
       (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (val p))
       (do (collect bytes) (object kind first bytes)))))
 (def (vals-block n) val (object K-VALS 1 (+ 8 (* 8 n))))
-(def (bytes-block n) val (object K-BYTES PLAIN (& (+ 15 n) -8)))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
 
 ;; Copies all that ROOTS and the stack from STACK on lead to, one behind the other from TO on. Gives the end.

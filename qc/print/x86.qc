@@ -79,10 +79,6 @@
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (b (| 5 (<< (& r 7) 3))) (far kind to 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (u< (- (label-at l) (+ (if (load8 SIDE 0) COLD HOT) 1)) TEXT-SIZE)))
-;; CC: the condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, until something stands in front of it.
-(def ALWAYS 16)
-(room JUMP-AT 8)
-(room JUMP-TO 8)
 (def (jump cc l)
   (let (way (- (label-at l) (here-at)))
     (if (and (same-text l) (< way 128)) (if (or way (!= cc ALWAYS)) (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (b way) (jumped cc l)))

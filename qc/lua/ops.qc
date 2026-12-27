@@ -78,5 +78,4 @@
 (kin (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (list-args f (lua-nothing))))
 (kin (lua-one-1 (f val) (a val)) val (lua-first (lua-call-1 f a)))
 (kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (list-args f (list-1 a))))
-(def OPS (+ lua-call-1 1))
 (use "lua/rules.qc")
