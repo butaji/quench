@@ -39,7 +39,7 @@
       (begin
         (cell-put f i (cell-in (env-up env (as-size (%car a))) (cell-no (%cdr a))))
         (capture-all env (%cdr cells) f (%add i 1))))))
-(define (not-apply v d) (if (truthy? v) #f #t))
+(define (not-apply v d) (bool (not (truthy? v))))
 (define (cx-raise msg) (-> (sym) Act) (fn (env) (lua-raise msg)))
 (define (cx e sc)
   (match e
