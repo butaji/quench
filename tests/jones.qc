@@ -24,7 +24,7 @@
              (let (r (row-at (fn-rows a) i) k (* 8 (pool-place r)))
                (and (or (!= (row-op r) 0) (= (load8 (+ (fn-constants a) k) 0) (load8 (+ (fn-constants b) k) 0))) (go (+ i 1)))))))))
 ;; A program in the compact call convention used by the Lua parser.
-(def (increment (x val) (k val)) val (val (+ (int x) (int k))))
+(static (increment (x val) (k val)) val (val (+ (int x) (int k))))
 (def (straight (x val) (b val) (c val) (d val) (e val) (g val) (h val)) val (let (k 3) (val (+ (int x) k))))
 (def (example)
   (let (f (fn (function)))
@@ -40,6 +40,8 @@
 (def (check-rows gen)
   (let (program (example) op (fn execute) compiler (native (call gen op))
         p1 (mix op program) p2 (call compiler program) at (frame 3))
+    (let (bound (mix program 39))
+      (check (and (not (some-row (fn bound) 0 unresolved)) (= (call (native bound)) 42)) "compact call escaped\n"))
     (store8 at 0 39)
     (check (= (int (interpret program at)) 42) "row interpreter failed\n")
     (check (same-body compiler (mix (fn mix) op)) "row compiler mismatch\n")
@@ -105,8 +107,7 @@
 ;; Reject a residual that can still dispatch an instruction or read its
 ;; static program. Ordinary operations (tables, arithmetic, etc.) can stay.
 (def (unresolved f i)
-  (let (r (row-at (fn-rows f) i))
-    (and (= (row-op r) 9) (& (fn-notes (fn (row-a r))) STATIC))))
+  (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) STATIC))))
 (def (independent body source)
   (let (base (fn-rows source) end (+ base (* ROW (fn-count source))))
     (rec go (i 0)
@@ -140,9 +141,10 @@
           (go (+ i 1)))))))
 ;; The dynamic recursion cannot unfold. Binding must reject a residual call.
 (static (stuck pc x) (if x (+ 1 (stuck pc (- x 1))) 0))
+(static (sized pc n) val (loadv (frame n) 0))
 (def (main sp)
   (lua-start)
-  (if (> (load8 sp 0) 2) (do (project (fn stuck) 0) (wrong "accepted a static call\n")))
+  (if (> (load8 sp 0) 2) (do (project (fn (if (= (load1 (load8 sp 24) 0) 'f') sized stuck)) 0) (wrong "accepted invalid specialization\n")))
   (if (> (load8 sp 0) 1) (do (check-file (load8 sp 16)) (sys 231 0)))
   (let (m (fn mix) intp (fn probe) gen (native (mix m m)) compiler (native (mix m intp)))
     (check (not (some-row (fn gen) 0 unresolved)) "generator delegates to mix\n")

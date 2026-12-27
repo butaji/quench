@@ -127,13 +127,15 @@
       (lives f))))
 (def (some-row f i is) (and (< i (fn-count f)) (or (call is f i) (some-row f (+ i 1) is))))
 ;; Its last call is one of another function; one of itself becomes a loop.
-(def (passes-on f i) (and (last-call f i) (let (r (row-at (fn-rows f) i)) (or (= (row-op r) 10) (!= (fn (row-a r)) f)))))
+(def (passes-on f i) (and (last-call f i) (!= (fn (callee (row-at (fn-rows f) i))) f)))
 (def (owns f i) (let (op (row-op (row-at (fn-rows f) i))) (or (= op 13) (= op 52))))
-;; The row behind the arguments of call row i, and whether it only gives the call's result back.
-(def (behind i r) (+ i 1 (/ (+ (row-b r) 2) 3)))
+;; A compact call holds the target in op and its two operands in the row.
+(def (callee r) (let (op (row-op r)) (if (>= op FIRST-OWN) op (= op 9) (row-a r) 0)))
+(def (arity r) (if (>= (row-op r) FIRST-OWN) (fn-params (fn (row-op r))) (row-b r)))
+(def (behind i r) (+ i 1 (if (>= (row-op r) FIRST-OWN) 0 (/ (+ (row-b r) 2) 3))))
 (def (last-call f i)
   (let (r (row-at (fn-rows f) i) next (behind i r))
-    (and (u< (- (row-op r) 9) 2) (< next (fn-count f)) (let (s (row-at (fn-rows f) next)) (and (= (row-op s) 8) (= (row-a s) (row-d r)))))))
+    (and (or (callee r) (= (row-op r) 10)) (< next (fn-count f)) (let (s (row-at (fn-rows f) next)) (and (= (row-op s) 8) (= (row-a s) (row-d r)))))))
 (def (recheck-name to r op pool)
   (reads r check-name 0)
   (if (= op 0)
