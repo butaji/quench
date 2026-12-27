@@ -301,7 +301,7 @@
     ((quoted? t) #t)
     ((qr-signs? t) #f)
     ((%eq? (%car t) (quote if))
-     (if (qr-can? w joins (cadr t)) (if (qr-can? w joins (caddr t)) #t (qr-can? w joins (cadddr t))) #f))
+     (if (qr-can? w joins (cadr t)) (if (qr-can? w joins (caddr t)) (qr-can? w joins (cadddr t)) #f) #f))
     ((%eq? (%car t) (quote let))
      (if (all? (fn (b) (if (fn-term? (cadr b)) #t (qr-can? w joins (qr-valued w (cadr b))))) (cadr t))
        (qr-can? w (fold (fn (b m) (if (fn-term? (cadr b)) (names-put m (%car b) 1) m)) joins (cadr t)) (caddr t))

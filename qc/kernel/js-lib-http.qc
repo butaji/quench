@@ -430,7 +430,7 @@
 (define (reply-end r o args) (-> (Realm (class httpresponse) (seq JSValue)) JSObject)
   (let* ((stage (reply-stage o))
          (raw (first args))
-         (b (join-or-self (first (rest-of args))))
+         (b (flat (first (rest-of args))))
          (coding (if (callable? b) (quote ()) b))
          (keep? (reply-joined? stage raw coding))
          (s (if keep? raw (if (callable? raw) EMPTY (chunk-bytes raw coding (bool (%eq stage REPLY-NEW)))))))

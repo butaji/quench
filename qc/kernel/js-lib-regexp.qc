@@ -57,7 +57,6 @@
     (begin (add-data o (quote lastIndex) 0 1) o)))
 (define (rx-text-arg v) (if (%null? v) EMPTY (to-string v)))
 (define (REGEXP-NEW-IN r p f) (regexp-make (regexp-proto r) (rx-text-arg p) (rx-text-arg f) (rx-cell r) 1))
-(define (REGEXP-LITERAL r p f prog) (regexp-of (regexp-proto r) p f (rx-cell r) 1 prog))
 (define (regexp-clone-literal tmpl slot) (-> (JSObject int) JSObject)
   (let* ((o (%copy tmpl)) (b (slots-of (%len (%load tmpl T-SLOTS)))))
     (begin (slot-put b slot 0) (obj-slots-put o b) o)))

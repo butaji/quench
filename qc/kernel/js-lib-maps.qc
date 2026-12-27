@@ -1,5 +1,3 @@
-(define (om-hit-raw? ents i k) (-> ((block (rest JSValue)) int JSValue) Truth)
-  (let ((a (%load ents (%mul 2 i)))) (%eq (%addr a) (%addr k))))
 (define (om-seek-raw g k kr h) (-> (OmG JSValue int int) int)
   (match g
     ((OmGen idx ents _ _ _ far)
@@ -39,8 +37,6 @@
   (if (%lt j 0)
     (begin (%store w 0 (quote ())) #f)
     (begin (%store w 0 g) (%store w 1 (%add j 1)) (%store w 2 (om-key-out g j)) (%store w 3 (om-val-at g j)) #t)))
-(define (walk-key w) (match w ((Walk _ _ k _) k)))
-(define (walk-val w) (match w ((Walk _ _ _ v) v)))
 (define (om-simple-hash k)
   (if (%eq? (%kind k) (quote sym))
     (%add 1 (%and (%hash k) U32-MAX))
@@ -55,7 +51,6 @@
         0))))
 (define (om-kr k) (if (%eq? (%kind k) (quote ptr)) (%addr k) 0))
 (define (om-far-slot far k kr) (if (%null? far) -1 (tree-find far k om-same om-lt -1)))
-(define (om-empty-slot w far k kr) (let ((f (om-far-slot far k kr))) (if (%lt f 0) (%sub 0 (%add w 2)) f)))
 (define (om-probe g k kr h)
   (match g
     ((OmGen idx ents _ _ _ far)
