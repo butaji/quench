@@ -331,10 +331,13 @@
         (if listed TAKES-LIST (+ n 1))))))
 (def (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
+;; The rows of functions lie with the program's memory, or where ROWS-AT says: a finished program doesn't need them.
+(room ROWS-AT 8)
+(def (row-room n) (let (at (load8 ROWS-AT 0)) (if at (do (store8 ROWS-AT 0 (+ at n)) at) (take n))))
 ;; the finished function goes into the program's table
 (def (function-end n)
   (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0)
-  (let (number (function) f (fn number) row-count (row-count) pool (- (g POOL-TOP) (g F-POOL)) to (take (+ 8 (* 8 row-count) (* 8 pool))))
+  (let (number (function) f (fn number) row-count (row-count) pool (- (g POOL-TOP) (g F-POOL)) to (row-room (+ 8 (* 8 row-count) (* 8 pool))))
     (copy-bytes (+ OPEN-ROWS (* 8 (g F-ROWS))) to (* 8 row-count))
     (let (c (+ to (* 8 row-count)))
       (copy-bytes (+ OPEN-POOL (* 8 (g F-POOL))) c (* 8 pool))
