@@ -103,7 +103,6 @@
 (define DEEP "deep.")
 (define (mark1! t x) (-> (MarkTab sym) int) (fills t) (if (pair? (tab-get t x)) 0 (tab-set t x 1)))
 (define (fact-at t x) (-> (FactTab sym) RFact) (hm-or t x NEVER-HERE))
-(define (field-of k i) (-> (sym sym) sym) (%symcat k (%symcat "." i)))
 (define (at-most-one-place k) (-> (sym) sym) (if (one-made? k) (wide-place k) ""))
 (define HEADER-WORDS 5)
 (define (header-of? r k i) (-> (Run sym sym) truth)
