@@ -63,11 +63,11 @@
  (lua objects qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/lua-data.qc qc/kernel/lua-frame.qc qc/kernel/frame.qc
    qc/kernel/lua-num.qc qc/kernel/number.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/lua-chunk-id.qc
    qc/kernel/lua.qc qc/kernel/lua-chunk.qc qc/kernel/lua-known.qc qc/kernel/lua-const.qc qc/kernel/lua-number.qc
-   qc/kernel/learned.qc qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-stmt.qc
-   qc/kernel/lua-body.qc qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc qc/kernel/lua-debug.qc
-   qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc qc/kernel/lua-lib.qc
-   qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc qc/kernel/needs.qc
-   qc/kernel/lua-needs.qc)
+   qc/kernel/learned.qc qc/kernel/lua-hot.qc qc/kernel/lua-mould.qc qc/kernel/lua-call.qc qc/kernel/lua-classed.qc
+   qc/kernel/lua-stmt.qc qc/kernel/lua-body.qc qc/kernel/lua-append.qc qc/kernel/lua-table.qc qc/kernel/lua-iter.qc
+   qc/kernel/lua-debug.qc qc/kernel/lua-locals.qc qc/kernel/lua-load.qc qc/kernel/lua-gc.qc qc/kernel/lua-io.qc
+   qc/kernel/lua-lib.qc qc/kernel/lua-require.qc qc/kernel/lua-str.qc qc/kernel/lua-fmt.qc qc/kernel/lua-co.qc
+   qc/kernel/needs.qc qc/kernel/lua-needs.qc)
  (qc-parser qc/kernel/lib/list.qc qc/kernel/activator.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/bits.qc qc/kernel/lib/hex-real.qc qc/kernel/lib/names.qc
    qc/kernel/lua-chunk-id.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc

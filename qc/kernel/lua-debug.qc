@@ -310,7 +310,7 @@
         (list2 DBG-VARARG-NAME (nth vals k))))))
 (define (replace-nth xs k v) (-> ((seq Value) int Value) (seq Value))
   (if (pair? xs) (if (%eq? k 0) (%cons v (%cdr xs)) (%cons (%car xs) (replace-nth (%cdr xs) (%sub k 1) v))) (quote ())))
-(define (dbg-getmetatable xs this) (meta-table (want-any xs 0 "getmetatable" this)))
+(define (dbg-getmetatable xs this) (meta-given (want-any xs 0 "getmetatable" this)))
 (define (dbg-setmetatable xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((v (want-any xs 0 "setmetatable" this)))
     (let ((mt (want-meta xs this))) (begin (if (block? v) (set-meta! v mt) (type-meta! v mt)) v))))
