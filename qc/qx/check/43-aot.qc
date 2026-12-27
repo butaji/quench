@@ -1,7 +1,7 @@
 (define (AOT-RUN) (-> () sym)
   "l=$0; case \"$1\" in /*) q=$1;; *) q=$PWD/$1;; esac; T=$(mktemp -d) && cp -r \"tests/aot.$l\" tests/aot-parts \
-   \"$T/\" && cd \"$T\" && \"$q\" aot \"aot.$l\" \"$l.out\" && \"./$l.out\" x.lua 'two words' > aot && \"$q\" \
-   \"aot.$l\" x.lua 'two words' > jit && \"$q\" --no-jit \"aot.$l\" x.lua 'two words' > plain && cat aot && cmp aot \
+   \"$T/\" && cd \"$T\" && \"$q\" aot \"aot.$l\" \"$l.out\" && \"./$l.out\" x.img 'two words' > aot && \"$q\" \
+   \"aot.$l\" x.img 'two words' > jit && \"$q\" --no-jit \"aot.$l\" x.img 'two words' > plain && cat aot && cmp aot \
    jit && cmp aot plain && echo alike; r=$?; rm -rf \"$T\"; exit $r")
 (define (with-dev label check) (-> (sym (-> (sym) (seq Law))) (seq Law))
   (with-built (quote ()) "target/quench-dev" label check))
