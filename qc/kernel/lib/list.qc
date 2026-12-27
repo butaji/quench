@@ -184,6 +184,8 @@
 (define (bool-val? v) (if (dyn-true? v) #t (dyn-false? v)))
 (define (count-in x xs n) (if (pair? xs) (count-in x (%cdr xs) (if (%eq? x (%car xs)) (%add n 1) n)) n))
 (define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
+(define (decimal-value t a b k neg) (-> (sym int int int truth) (or int float nil))
+  (let ((v (signed-decimal t k b neg))) (if (%null? v) (%sym2f (%slice t a b)) v)))
 (define (signed-decimal t k n neg) (-> (sym int int truth) (or nil int))
   (let ((v (decimal-down t k n 0))) (cond ((%null? v) v) (neg v) ((%eq v (%shl 1 63)) (quote ())) (else (%sub 0 v)))))
 (define (decimal-down t k n v) (-> (sym int int int) (or nil int))

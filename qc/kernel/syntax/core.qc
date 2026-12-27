@@ -65,7 +65,7 @@
 (define (power-in s p b acc)
   (if (%lt p b) (power-in s (%add p 1) b (if (%lt acc 100000000) (%add (%mul acc 10) (xvalue (byte s p))) acc)) acc))
 (define (decimal-in s a b k neg) (-> (Source int int int truth) (or int float nil))
-  (let ((v (signed-decimal (src-text s) k b neg))) (if (%null? v) (%sym2f (text-in s a b)) v)))
+  (decimal-value (src-text s) a b k neg))
 (define (tk? t k) (%eq? (tkind t) k))
 (define (bind-of left right) (%or (%shl left 5) right))
 (define (PUNCT-LOW) 33)
