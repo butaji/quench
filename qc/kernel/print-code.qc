@@ -849,7 +849,10 @@
            ((addv subv) (a64-addv-imm! g op hd ha k))
            ((band bor bxor) (a64-log-imm! g op hd ha k))
            (else (begin (a64-imm! g 16 k) (a64-rrr g 2600500224 hd ha 16))))))
-      (else (let ((hy (a64-rm-reg! g y 8 17))) (a64-rrr g (a64-alu-op op) (a64-reg (give! g v a)) ha hy))))))
+      (else
+        (let* ((hy (a64-rm-reg! g y 8 17))
+               (reuse (match y ((AtReg r) (if (and (%eq r (%load v I-HINT)) (is-dead? g r)) r a)) (else a))))
+          (a64-rrr g (a64-alu-op op) (a64-reg (give! g v reuse)) ha hy))))))
 (define (two-in! g v a y) (-> (Gx Ins int Rm) int)
   (changes g v)
   (let ((op (i-op v)))
