@@ -390,9 +390,10 @@
 (def (stops i) (let (op (its-op i)) (or (u< (- op 6) 3) (= op 15))))
 
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
+;; What is there already stays there: a rare way in a rare way has no third text to go to.
 ;; Gives the row that opens it.
 (def (print-if open end)
-  (let (place (row-place (its-row open)) two (!= place end) about (opener open) behind (label-new) s (keep) c (row-a (its-row open))
+  (let (place (row-place (its-row open)) two (!= place end) about (if (load8 SIDE 0) 0 (opener open)) behind (label-new) s (keep) c (row-a (its-row open))
         cold-first (and (& about COLD-FIRST) (not (& about COLD-SECOND)))
         cold-second (and two (& about COLD-SECOND) (not (& about COLD-FIRST))))
     (if cold-second
