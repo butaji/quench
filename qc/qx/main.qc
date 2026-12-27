@@ -836,7 +836,7 @@
       (let* ((ships (head-is? recipe (quote %qx-shipped)))
              (under (if ships (term-at recipe 1) (quote ())))
              (inner (realize (if ships (term-at recipe 2) recipe)))
-             (term (if (%null? under) inner (kinds-over inner (fn (t) (let-made under t)))))
+             (term (if (%null? under) inner (beneath-typed (term-at recipe 3) under inner)))
              (ends (app (ends-in world) (if ships (list MIX-MARK) (quote ()))))
              (key
                (mixed
@@ -1057,8 +1057,12 @@
 (define MIX-MARK ".from-mix")
 (define (shipped recipe) (shipped-on #f recipe))
 (define (shipped-on host? recipe) (-> (truth Term) Term)
-  (shipped-under (text-leaf (own-prelude-for (if host? (host-target) (elf-target)))) recipe))
-(define (shipped-under under recipe) (list (quote %qx-shipped) under recipe))
+  (let ((prelude (own-prelude-for (if host? (host-target) (elf-target)))))
+    (shipped-under (text-leaf prelude) recipe (text-leaf (%symcat prelude KINDS-END)))))
+(define (shipped-under under recipe kinds) (list (quote %qx-shipped) under recipe kinds))
+(define (beneath-typed kinds under inner) (-> (Term Term Term) Term)
+  (let ((whole (let-made under inner)))
+    (if (head-is? inner (quote %typed)) (typed-program (all-kids (realize kinds)) whole) whole)))
 (define (from-mix name recipe)
   (let ((bad (unmixed recipe)))
     (if (%null? bad)

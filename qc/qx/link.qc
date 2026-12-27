@@ -747,7 +747,7 @@
     (images-again kind lang
       (fn ()
         (let ((plan (link-plan source (image-linked main))))
-          (list (image-in whole-name (shipped-under (quote ()) (plan-term plan)) (plan-world plan))))))))
+          (list (image-in whole-name (shipped-under (quote ()) (plan-term plan) (quote ())) (plan-world plan))))))))
 (define (link-kind source) (-> (LinkSource) str)
   (match source ((OfMix _ _) "of-mix") ((OfRuntime _ _) "of-runtime") ((Unproved why _) why)))
 (define (unit-source lang around lowered) (-> (sym (-> (Term) Term) (-> (Term) Term)) LinkSource)

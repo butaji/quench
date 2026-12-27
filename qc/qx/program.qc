@@ -57,7 +57,7 @@
 (define (p1-entry argv r)
   (typed-program (%cons (list ARGV-KIND (quote open) 72 0 0) (all-kids (residual-kinds r))) (p1-alone argv r)))
 (define (p1-alone argv r) (started-later (with-argv argv (residual-term r))))
-(define ARGV-KIND (quote argv%k72%))
+(define ARGV-KIND (quote argv%1))
 (define (with-argv argv term) (let-made (list (list ARGV-KIND argv)) (argv-named term)))
 (define (argv-named t)
   (cond

@@ -311,7 +311,7 @@
          (_ (each remove-file files))
          (_
            (projection-write input
-             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (v%k%1) v%k%1))) (fn (v%k%2) (id v%k%2))))))))
+             (%sys-show (list world 10 (quote ()) (quote (let ((id (fn (v%%1) v%%1))) (fn (v%%2) (id v%%2))))))))
          (r (run-one (list (starter) (%symcat (dir-of (starter)) "by.img") input path)))
          (present (map (fn (f) (not (%eq? "" (text-or-empty (%sys-read f))))) (%cdr files))))
     (begin
