@@ -6,7 +6,7 @@
     (if (%eq n 0)
       0
       (rounds-met st (keep (fn (b) (still-loose? st (%car b))) lets) (keep (fn (b) (still-loose? st (%car b))) params)
-        (keep (fn (b) (still-loose? st (%car b))) fns)))))
+        (keep (fn (b) (ungiven-fn? st (%car b))) fns)))))
 (define (still-loose? st x) (-> (sxb sym) truth) (loose-row? (name-type st x)))
 (define (met-params st fns sites) (-> (sxb rdfns metsites) metparams)
   (fold
@@ -17,22 +17,29 @@
           (cadr (%cdr e)))))
     (quote ()) (names-pairs fns (quote ()))))
 (define (loose-fns st fns) (-> (sxb rdfns) metfns)
-  (keep (fn (e) (still-loose? st (%car e))) (names-pairs fns (quote ()))))
-(define (better-row st x r) (-> (sxb sym trow) int)
+  (keep (fn (e) (ungiven-fn? st (%car e))) (names-pairs fns (quote ()))))
+(define (ungiven-fn? st f) (-> (sxb sym) truth)
+  (let ((r (name-type st f)))
+    (cond ((loose-row? r) #t) ((%eq? (row-id r) (quote maker)) #t) (else (not (pair? (row-gives r)))))))
+(define (better-row st x r) (-> (sxb sym trow) int) (if (still-loose? st x) (firmer-row st x r) 0))
+(define (firmer-row st x r) (-> (sxb sym trow) int)
   (let ((old (name-type st x)))
     (cond
-      ((not (loose-row? old)) 0)
       ((loose-row? r) 0)
       ((if (pair? old) (%eq (%and (row-mask old) (row-mask r)) 0) #f) 0)
       (else (begin (row-named! st x r) 1)))))
 (define (lets-met st lets) (-> (sxb rbinds) int)
   (fold (fn (b n) (%add n (better-row st (%car b) (let-row st (%car b) (cadr b))))) 0 lets))
 (define (met-row st t) (-> (sxb rterm) trow)
-  (if (fn-term? t) (arrow-met st (cadr t) (result-met st (quote none) (caddr t))) (term-type st t)))
+  (cond
+    ((fn-term? t) (arrow-met st (cadr t) (result-met st (quote none) (caddr t))))
+    ((tag? t (quote %store)) (met-row st (kid t 3)))
+    (else (term-type st t))))
 (define (let-row st x t) (-> (sxb sym rterm) trow)
   (cond
     ((if (tag? t (quote shift)) (%eq? (cadr t) x) #f) (stop-row st x (caddr t)))
     ((%eq? (met-target t) x) (slot-type st (rd-args t)))
+    ((tag? t (quote if)) (result-met st (quote none) t))
     (else (met-row st t))))
 (define (args-met st params) (-> (sxb metparams) int)
   (fold (fn (e n) (%add n (better-row st (%car e) (param-row st (%car e) (%cdr e))))) 0 params))
@@ -48,7 +55,7 @@
 (define (fns-met st fns) (-> (sxb metfns) int)
   (fold
     (fn (e n)
-      (let ((f (%car e)) (l (%cdr e))) (%add n (better-row st f (arrow-met st (cadr l) (result-met st f (caddr l)))))))
+      (let ((f (%car e)) (l (%cdr e))) (%add n (firmer-row st f (arrow-met st (cadr l) (result-met st f (caddr l)))))))
     0 fns))
 (define (met-in st fns t w) (-> (sxb rdfns rterm metwork) metwork)
   (cond
