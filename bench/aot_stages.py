@@ -78,6 +78,15 @@ def parse(text):
     return stack[0][0]
 
 
+def printer_input(residual, closed):
+    tag, term, _, kinds = residual
+    if tag != "residual" or closed[0] != "closed":
+        raise RuntimeError("Expected a closed program and its residual")
+    if closed[3] != ["typed", ["quote", kinds], term]:
+        raise RuntimeError("Changed residual or kind facts at native printer boundary")
+    return term, kinds
+
+
 def forms(term):
     # Skip quoted data, even when it contains something resembling an operation.
     todo = [term]
@@ -95,7 +104,7 @@ def forms(term):
                 todo.extend(node)
 
 
-def inventory(term):
+def inventory(term, kinds=None):
     ops = collections.Counter()
     loops = {}
     binders = collections.Counter()
@@ -117,8 +126,13 @@ def inventory(term):
                     loops[name] = dict(calls)
     top = {name for name, _ in term[1]} if term[0] == "let" else set()
     collisions = sorted(x for x in top if binders[x] > 1 and x != "_")
-    return dict(operations=dict(ops), recursive_functions=loops,
-                bindings=len(binders), repeated_top_names=collisions)
+    result = dict(operations=dict(ops), recursive_functions=loops,
+                  bindings=len(binders), repeated_top_names=collisions)
+    if kinds is not None:
+        rows = collections.Counter(name for name, _, _, _, _ in kinds)
+        result.update(kind_records=len(kinds), names_without_rows=sorted(binders.keys() - rows.keys()),
+                      rows_without_names=sorted(rows.keys() - binders.keys()))
+    return result
 
 
 def replay(dest, title, command, output):
@@ -181,19 +195,19 @@ def main():
     reference = sh([ROOT / "target/quench-dev", "--no-jit", src, *args.args], cwd=ROOT)
     if sh([dest / "app", *args.args], cwd=ROOT) != reference:
         raise RuntimeError("AOT result differs from interpreter")
-    early = parse((dest / "out").read_text())[1][1]
+    _, early, _, early_kinds = parse((dest / "out").read_text())[1]
     lang = src.suffix[1:]
     jobs = [("specialize", [EXE, ".aot-compiler-" + lang, "in"], "out")]
+    kinds = None
     if (dest / "program.img.in").exists():
         mode = "linked"
         made = parse((dest / "program.img.in").read_text())[3]
         jobs.append(("lower", [EXE, "lower.img", "program.img.in"], "program.img"))
     else:
         mode = "whole"
-        made = parse((dest / "made").read_text())[1][1]
-        closed = parse((dest / "whole.in").read_text())
-        if closed[0] != "closed" or closed[3] != made:
-            raise RuntimeError("Changed residual at native printer boundary")
+        residual = parse((dest / "made").read_text())[1]
+        made, kinds = printer_input(residual, parse((dest / "whole.in").read_text()))
+        print(len(kinds), "kind records verified at native printer boundary")
         capture_image(dest)
         jobs.extend([
             ("whole", [EXE, "run.img", "asked"], "made"),
@@ -213,11 +227,15 @@ def main():
         if sh([dest / "printed", *args.args], cwd=ROOT) != reference:
             raise RuntimeError("Printed C result differs from interpreter")
     report = dict(source=str(src), args=args.args, stdout=reference, c_verified=not rejected, capture_us=wall,
-                  mode=mode, executable_bytes=(dest / "app").stat().st_size, stages=stages, language=inventory(early),
-                  printer=inventory(made), c_diagnostics=rejected)
+                  mode=mode, executable_bytes=(dest / "app").stat().st_size, stages=stages, language=inventory(early, early_kinds),
+                  printer=inventory(made, kinds), c_diagnostics=rejected)
     (dest / "trace.json").write_text(json.dumps(report, indent=2) + "\n")
     for key in ("language", "printer"):
-        counts = report[key]["operations"]
+        stage = report[key]
+        if "kind_records" in stage:
+            print(key, stage["kind_records"], "kind records,", len(stage["names_without_rows"]),
+                  "names without rows,", len(stage["rows_without_names"]), "rows without names")
+        counts = stage["operations"]
         print(key, {op: counts.get(op, 0) for op in ("fn", "if", "%slot!", "%store", "%alloc")})
     if report["printer"]["repeated_top_names"]:
         raise RuntimeError(f"Repeated printer bindings: {report['printer']['repeated_top_names'][:10]}")

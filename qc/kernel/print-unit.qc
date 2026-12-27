@@ -89,9 +89,7 @@
         ((%null? w) (k (quote ()) 0 0 body))
         (else (k (all-kids w) 0 1 body))))
     (k (quote ()) 0 0 term)))
-(define (printer-room imports body) (%add 64 (%shr (atom-count imports (atom-count (untyped-body body) 0)) 2)))
-;; (typed (quote ROWS) TERM) is a program with the kind of each name: (NAME TYPE MASK LEAST MOST).
-(define (untyped-body t) (-> (Term) Term) (if (head-is? t (quote typed)) (kid t 2) t))
+(define (printer-room imports body) (%add 64 (%shr (atom-count imports (atom-count (kinds-off body) 0)) 2)))
 (define (kinds-in! cx rows) (-> (PCx (seq Term)) int)
   (fills cx)
   (each
@@ -170,8 +168,8 @@
     (group-open! cx (name-at cx INIT-NAME))
     (each (fn (i) (begin (import! cx i) 0)) imports)
     (num! cx KINDED (if (%eq (num-at cx PRINT-TYPED) 2) 1 0))
-    (if (head-is? term (quote typed)) (kinds-in! cx (all-kids (kid (kid term 1) 1))) 0)
-    (let ((u (typed-bodies (once-run (rename cx (expr-of (untyped-body term) printer-op?))))))
+    (kinds-in! cx (all-kids (kinds-of-names term)))
+    (let ((u (typed-bodies (once-run (rename cx (expr-of (kinds-off term) printer-op?))))))
       (begin
         (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports)
         (prep cx

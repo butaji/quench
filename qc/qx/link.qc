@@ -18,7 +18,7 @@
                 ((reversed) (spec-reversed (proven-ann (nth in 1)) (spec-givens (nth in 2))))
                 ((spec-given) (spec-lined finish (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
                 ((reversed-given) (spec-reversed (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
-                ((clean) (finish-apart (nth in 1))) (else (fail (quote unknown-maker-request)))))))))
+                ((clean) (%car (finish-apart (nth in 1)))) (else (fail (quote unknown-maker-request)))))))))
 (define (numbered-in i) (list (quote offset-named) (constant (layout-forms)) (list (quote nth) (quote in) i)))
 (define (analyser)
   (ex-raw (in-roots (FILES (quote mix)))
@@ -253,7 +253,7 @@
   (memo (EXPANDED) (kept-name name (list (file-hash made)))
     (fn (tmp path)
       (match (read-mix-output (cat (list "(quote " (read-text made) ")")))
-        ((FromMix r) (wrote? tmp (%sys-show (residual-term r))))
+        ((FromMix r) (wrote? tmp (%sys-show (residual-typed r))))
         ((RejectedMix why) (fail why))))))
 (define (made-by-text img parts out) (-> (str (seq str) str) str)
   (unfailed (run-io img (fn (in) (wrote? in (cat parts))) out)))
@@ -345,10 +345,12 @@
 (define (made-compiler-image host? name made by)
   (image-in-on (if host? (by-host!) (by!)) host? name
     (shipped-on host?
-      (applying
-        (beneath (in-pieces (outlined (whole-consts (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1))))
-          (fn (t) (let-made (list (list (quote clean-up) (clean-up by))) (lambda-of (quote (svals)) t))))
-        (quote data)))
+      (kinds-over (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1)
+        (fn (whole)
+          (applying
+            (beneath (in-pieces (outlined (whole-consts whole)))
+              (fn (t) (let-made (list (list (quote clean-up) (clean-up by))) (lambda-of (quote (svals)) t))))
+            (quote data)))))
     (quote ())))
 (define (set-value? v)
   (cond

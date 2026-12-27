@@ -172,13 +172,14 @@
 (define (row-back to fns b) (-> (TermTab MarkTab (pair sym (pair Term nil))) Term)
   (let ((v (cadr b)) (x (name-or-none (names-by to (row-name-now b)))))
     (list x (if (made-fn? v) (lambda-of (kid v 1) (back-in to fns (kid v 2))) v))))
-(define (finished-whole made kept) (-> (Term (seq sym)) Term)
+(define (finished-whole made kept) (-> (Term (seq sym)) (pair Term namesaid))
   (let* ((rows (rows-in made))
          (main (body-in made))
          (w (own-of-now rows))
          (roots (roots-of w rows main kept))
          (globals (keep global-row? rows))
-         (t (finish-apart (asked-to w rows roots main)))
+         (result (finish-apart (asked-to w rows roots main)))
+         (t (%car result))
          (done (rows-in t))
          (n (len roots)))
     (match (roots-kept (kid (body-in t) 2) (%add n (len globals)) n)
@@ -194,16 +195,18 @@
               (calls (tab-for rows))
               (_ (each (fn (b) (if (int? (cadr b)) (tab-set calls (row-name-now b) (cadr b)) 0)) rows))
               (_ (map2 (fn (x v) (root-told! x v fns calls is to)) roots (all-kids vs))))
-         (let-made
-           (app (map (fn (b) (row-back to fns b)) done)
-             (app
-               (concat-map
-                 (fn (x)
-                   (let ((e (tab-get is x)))
-                     (if (pair? e) (list1 (list x (back-in to fns (%cdr e)))) (served-row w calls x))))
-                 roots)
-               (map (fn (b) (list (row-name-now b) (names-by calls (cadr b)))) globals)))
-           (lambda-of (quote ()) (back-in to fns body))))))))
+         (%cons
+           (let-made
+             (app (map (fn (b) (row-back to fns b)) done)
+               (app
+                 (concat-map
+                   (fn (x)
+                     (let ((e (tab-get is x)))
+                       (if (pair? e) (list1 (list x (back-in to fns (%cdr e)))) (served-row w calls x))))
+                   roots)
+                 (map (fn (b) (list (row-name-now b) (names-by calls (cadr b)))) globals)))
+             (lambda-of (quote ()) (back-in to fns body)))
+           (map (fn (e) (%cons (new-in to (%car e)) (%cdr e))) (%cdr (%cdr result)))))))))
 (define (served-row w calls x) (-> (Own1 TermTab sym) (seq Term))
   (changes w)
   (let ((e (tab-get calls x)) (ps (fresh-names w (let ((n (tab-get (%load w 1) x))) (if (pair? n) (%cdr n) 0)))))

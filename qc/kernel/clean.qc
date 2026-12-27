@@ -1305,14 +1305,13 @@
   (let ((r (short-names st (%load st R-PROVEN) t)))
     (%cons (%car r) (%cons (%cdr r) (names-stated st (%load st R-PROVEN) (%cdr r) (%car r))))))
 (define (names-stated st facts names t)
-  (let ((old (fold (fn (e m) (names-put m (%cdr e) (%car e))) (quote ()) (names-pairs names (quote ())))))
-    (map
-      (fn (y)
-        (let* ((x (names-or old y y)) (row (name-type st x)))
-          (%cons y
-            (%cons (if (pair? row) (%car row) (quote open))
-              (sn-plain (fact-of-row (value-fact facts x) (row-mask row)))))))
-      (binders-in t (quote ())))))
+  (let ((old (fold name-turned (quote ()) (names-pairs names (quote ())))))
+    (map (fn (y) (name-stated st facts y (names-or old y y))) (binders-in t (quote ())))))
+(define (name-turned e m) (-> ((pair sym sym) rnames) rnames) (names-put m (%cdr e) (%car e)))
+(define (name-stated st facts y x) (-> (sxb snst sym sym) (pair sym (pair sym snplain)))
+  (let ((row (name-type st x)))
+    (%cons y
+      (%cons (if (pair? row) (%car row) (quote open)) (sn-plain (fact-of-row (value-fact facts x) (row-mask row)))))))
 (define (sn-plain f) (list (%car f) (cadr f) (caddr f)))
 (define (facts-kept st s) (begin (ask! st (list (quote proven) s)) s))
 (define (short-names st facts t)

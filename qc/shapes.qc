@@ -500,7 +500,7 @@
  (takes spec-drained sxb annp division int)
  (gives spec-drained (pair hdefs rterm))
  (takes finish-apart (pair (lits let) (pair allfns (pair rterm nil))))
- (gives finish-apart rterm)
+ (gives finish-apart finished)
  (takes code-apart sxb hdefs rterm)
  (type rnames (or nil (pair int (seq (pair sym sym))) (block (rest rnames))))
  (type finished (pair rterm (pair rnames namesaid)))
