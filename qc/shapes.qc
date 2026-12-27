@@ -1203,7 +1203,8 @@
  (takes part-of-shape shape)
  (gives part-of-shape part)
  (takes join-part part part)
- (type shape (or sym isshape tupshape parts))
+ (type toldshape (pair (lits told) (pair int nil)))
+ (type shape (or sym int isshape tupshape parts toldshape))
  (gives parts-of (or int parts))
  (takes parts-of (or int shape))
  (takes opened-shape sxb sym shape rterm)
@@ -1330,6 +1331,8 @@
  (takes join-shapes sxb shape shape)
  (gives join-shapes shape)
  (takes pairs? shape)
+ (takes shape-pair? shape)
+ (gives shape-pair? truth)
  (takes kind-in sxb shape)
  (gives kind-in sym)
  (gives plain shape)
@@ -1350,7 +1353,7 @@
  (takes named-fn sxb rbind)
  (gives shape-form shape)
  (takes outcome sxb shape)
- (gives outcome sym)
+ (gives outcome (or sym int toldshape))
  (gives op-shape shape)
  (gives kind-op shape)
  (gives pair-op shape)
@@ -1378,7 +1381,8 @@
  (takes leaf-bind sxb rbind)
  (gives leaf-bind rbind)
  (type rlets (pair rbind rbinds))
- (takes leaf-if sxb rterm sym (pair (lits if) (pair rterm (pair rterm (pair rterm nil)))) shape)
+ (type afcall (pair sym (pair sym (pair names (pair rif nil)))))
+ (takes leaf-if sxb rterm (or sym int toldshape) (pair (lits if) (pair rterm (pair rterm (pair rterm nil)))) shape)
  (gives leaf-if rterm)
  (takes after sxb rterm rterm)
  (gives after rterm)
@@ -2670,7 +2674,7 @@
  (gives cr-now rbind)
  (takes cr-tried sxb crloop int rbinds namebinds)
  (gives cr-tried namebinds)
- (type symrows (seq (pair sym sym)))
+ (type symrows (seq (pair sym (or sym int))))
  (type symtab (block (rest (or (lits 0) symrows))))
  (takes kinds-held symtab symrows)
  (gives kinds-held symtab)
@@ -3061,7 +3065,7 @@
  (takes top-made? sxb int)
  (gives top-made? truth)
  (takes nb-place snst nbvals int rbind nbstate)
- (takes short-names snst rterm)
+ (takes short-names sxb snst rterm)
  (type renst (pair namesyms (pair int snst)))
  (takes each-turn (-> (rdfns sym rlam rterm) rterm) names rdfns rterm)
  (gives each-turn rterm)
@@ -3078,8 +3082,8 @@
      (block (rest (or (lits 0) (seq (pair nameval int))))) (seq udef) udef
      (block (rest (or (lits 0) (seq (pair nameval kin0))))) (block (rest (or (lits 0) (seq (pair nameval kinb)))))
      (block (rest (or (lits 0) (seq (pair nameval kinb))))) int (block (rest (or (lits 0) kinrow)))
-     (block (rest (or (lits 0) (seq (pair sym sym))))) (block (rest (or (lits 0) (seq (pair sym rterm))))) blocks
-     (-> (sxb rterm rterm) (seq sym)) int sym captures int memomap (-> (sask) int) natives shapemap
+     (block (rest (or (lits 0) (seq (pair sym (or sym int)))))) (block (rest (or (lits 0) (seq (pair sym rterm)))))
+     blocks (-> (sxb rterm rterm) (seq sym)) int sym captures int memomap (-> (sask) int) natives shapemap
      (block (rest (or (lits 0) (seq (pair sym rterm))))) namekinds tfact pins
      (block
        (rest (or (lits 0) (seq (pair sym (pair rterm (pair (block (rest (or (lits 0) (seq (pair sym inl))))) nil)))))))

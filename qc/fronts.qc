@@ -15,13 +15,14 @@
    (guest wasm-engine-fn wasm (heat) (engine-new (hot-of heat))) (given js-tree js-path)
    (run
      (fn (js-tree js-path)
-       (js-script-by (ready-run js-start) (run-parse (run-program (ready-run js-start))) js-tree js-path (fn () js-tree)
-         (realm-sc (quote primary))))
+       (let* ((ready (ready-run js-start)) (program (run-program ready)))
+         (js-script-by ready program (run-parse program) js-tree js-path (fn () js-tree) (realm-sc (quote primary)))))
      (js-start js-parser-fn js-regex-parse))
    (whole
      (fn (js-tree js-path)
-       (js-script-by (js-ready js-parser-fn (quote ())) js-parser-fn js-tree js-path (fn () js-tree)
-         (realm-sc (quote primary))))
+       (let ((ready (js-ready js-parser-fn (quote ()))))
+         (js-script-by ready (run-program ready) js-parser-fn js-tree js-path (fn () js-tree)
+           (realm-sc (quote primary)))))
      ())
    (unit (sc kind home (syntax params) (syntax body) expr? name facts)
      (if (%eq? kind (quote loop)) (js-loop sc params body) (js-unit sc kind home params body expr? name facts))
