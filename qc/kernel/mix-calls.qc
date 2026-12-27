@@ -54,20 +54,35 @@
 (define (rows-given b) (-> (Term) (seq (pair Term (seq Term))))
   (map (fn (r) (%cons (kid r 0) (all-kids (kids-from r 1)))) (all-kids b)))
 (define (whole-mixed a names rows)
-  (let* ((made
-           (whole-mix
-             (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names))
-             rows))
-         (t
+  (let* ((typed
+           (kid
+             (%car
+               (whole-mix
+                 (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names))
+                 rows))
+             1))
+         (types (types-read (all-kids (kid typed 1)))))
+    (Mixed (fold (fn (e n) (match e ((TypeOf _ t _ _ _) (if (%eq? t (quote open)) (%add n 1) n)))) 0 types)
+      (kid typed 0) types)))
+;; The passes after the last names, each over the whole program, and the types of the names they made.
+(define (whole-typed st made) (-> (sxb (pair rterm nametypes)) rterm)
+  (let* ((t
            (all-bound
-             (firsts-out
-               (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made)))))))))))
-    (let ((types (evident-types (fold export-type (%cdr made) (exports-of (%car made))) t)))
-      (Mixed (open-names t types) t (names-pairs types (quote ()))))))
-(define (export-type x types) (-> ((pair sym rterm) rnames) rnames)
+             (firsts-out (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made))))))))))
+         (types (evident-types (fold export-type (%cdr made) (exports-of (%car made))) t))
+         (facts (kinds-near (told-look st) t)))
+    (constant
+      (list t
+        (map (fn (x) (%cons x (type-near (names-or types x NO-TYPE) (value-fact facts x))))
+          (names-once (binders-in t (quote ()))))))))
+(define (type-near e f) (-> ((pair sym snfact) snfact) (pair sym snfact))
+  (let ((g (sn-of-kinds (rd-meet f (%cdr e)) (cadr e)))) (%cons (%car e) (if (%eq (%car g) 0) (%cdr e) g))))
+(define NO-TYPE (quote (open 255 0 0)))
+(define (names-once xs) (-> (names) names) (map (fn (e) (%car e)) (names-pairs (names-set xs) (quote ()))))
+(define (export-type x types) (-> ((pair sym rterm) nametypes) nametypes)
   (let ((r (if (sym? (%cdr x)) (names-get types (%cdr x)) (quote ()))))
     (if (pair? r) (names-put types (%car x) (%cdr r)) types)))
-(define (evident-types types t) (-> (rnames rterm) rnames)
+(define (evident-types types t) (-> (nametypes rterm) nametypes)
   (cond
     ((not (pair? t)) types)
     ((quoted? t) types)
@@ -75,15 +90,14 @@
      (evident-types (fold (fn (b types) (evident-types (evident-type types (%car b) (cadr b)) (cadr b))) types (cadr t))
        (caddr t)))
     (else (fold-term (fn (x types) (evident-types types x)) types t))))
-(define (evident-type types x e) (-> (rnames sym rterm) rnames)
+(define (evident-type types x e) (-> (nametypes sym rterm) nametypes)
   (cond
     ((pair? (names-get types x)) types)
-    ((fn-term? e) (names-put types x (quote fn)))
-    ((quoted? e) (names-put types x (bit-name KIND-NAMES (sn-kind-bit (%kind (cadr e))) 1)))
+    ((fn-term? e) (names-put types x (%cons (quote fn) SN-A-FN)))
+    ((quoted? e)
+     (names-put types x (%cons (bit-name KIND-NAMES (sn-kind-bit (%kind (cadr e))) 1) (sn-static (cadr e)))))
     (else types)))
-(define (open-names t types) (-> (rterm rnames) int)
-  (fold (fn (x n) (if (pair? (names-get types x)) n (%add n 1))) 0 (binders-in t (quote ()))))
-(define (whole-mix a rows) (-> (rterm (seq (pair Term (seq Term)))) (pair rterm rnames))
+(define (whole-mix a rows)
   (let* ((run (analyzed-with WHOLE-PROGRAM (datum a) (quote ()) rows))
          (ann (%cdr run))
          (shapes (param-shapes (%car run))))
@@ -102,13 +116,15 @@
                    (held-words (tidy (%cdr r)))))
                (e (results st (%car h) (%cdr h)))
                (d (if (not (twins? (%car e))) e (share-same st (%car e) (%cdr e)))))
-          (types-said st
-            (short-stated st
-              (lets-typed st
-                (with-consts st
-                  (set-apart st
-                    (whole-made st
-                      (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8))))))))))))))
+          (list1
+            (whole-typed st
+              (short-stated st
+                (lets-typed st
+                  (with-consts st
+                    (set-apart st
+                      (whole-made st
+                        (once-named st
+                          (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8)))))))))))))))
 (define (lets-typed st t) (-> (sxb rterm) rterm) (begin (let-types st t) t))
 (define (let-types st t) (-> (sxb rterm) int)
   (cond
@@ -129,10 +145,6 @@
     ((tag? e (quote if))
      (let ((a (residual-row st (caddr e))) (b (residual-row st (cadddr e)))) (if (same-type? a b) a (quote open))))
     (else (term-type st e))))
-(define (types-said st made) (-> (sxb (pair rterm rnames)) (pair rterm rnames))
-  (%cons (%car made)
-    (fold (fn (e m) (let ((r (name-type st (%car e)))) (if (pair? r) (names-put m (%cdr e) (%car r)) m))) (quote ())
-      (names-pairs (%cdr made) (quote ())))))
 (define (set-apart st t) (-> (sxb rterm) rterm)
   (if (tag? t (quote let))
     (let-made

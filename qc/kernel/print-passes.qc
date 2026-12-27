@@ -20,8 +20,13 @@
     (Lit (quote ()))))
 (define (named-in! cx x) (-> (PCx sym) sym)
   (fills cx)
-  (let ((y (print-fresh cx x)) (f (sn-named x)))
-    (begin (if (%eq (%car f) SN-ALL) 0 (said-kind! cx y (SaidKind (%car f) (cadr f) (caddr f)))) y)))
+  (let ((y (print-fresh cx x)) (e (tab-get (%load cx SAID-KINDS) x)) (f (sn-named x)))
+    (begin
+      (cond
+        ((pair? e) (said-kind! cx y (%cdr e)))
+        ((%eq (%car f) SN-ALL) 0)
+        (else (said-kind! cx y (SaidKind (%car f) (cadr f) (caddr f)))))
+      y)))
 (define (rename cx e) (-> (PCx Expr) Expr)
   (fills cx)
   (match e
