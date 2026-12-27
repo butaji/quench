@@ -145,7 +145,7 @@
     (else (throw-range (quote invalid-keyword-value)))))
 (define (loc-numeric-opt s opts) (-> (LocaleSlots JSObject) LocaleSlots)
   (let ((v (intl-get-option opts "numeric" (quote boolean) (quote ()) (quote ()))))
-    (if (%null? v) s (loc-put-kv s "kn" (if (dyn-true? v) "true" "false")))))
+    (if (%null? v) s (loc-put-kv s "kn" (if v "true" "false")))))
 (define (loc-fw-opt s v) (-> (LocaleSlots (or sym nil)) LocaleSlots)
   (cond
     ((%null? v) s)

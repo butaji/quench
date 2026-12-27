@@ -141,7 +141,7 @@
     (if (%null? v)
       fallback
       (let ((x (to-number v)))
-        (if (if (nan? x) #t (if (dyn-true? (js-lt x mn)) #t (dyn-true? (js-lt mx x))))
+        (if (if (nan? x) #t (if (js-lt x mn) #t (js-lt mx x)))
           (throw-range (quote option-number-out-of-range))
           (to-integer x))))))
 (data IntlRec (IntlRec (locale sym intl-rec-locale) (kv TextTable intl-rec-kv)))

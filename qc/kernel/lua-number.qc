@@ -19,7 +19,10 @@
            76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108
            109 110 111 112 113 114 115 116 117 118 119 120)))
 (define (num-tell before how after x) (-> (sym sym sym float) int)
-  (begin (quote apart) (tell-value before after (formatted how x))))
+  (begin
+    (quote apart)
+    (tell-value before after
+      (case how ((floor) (tostr (lua-floor-int x))) ((ceil) (tostr (lua-ceil-int x))) (else (formatted how x))))))
 (define (int-tell before how after x) (-> (sym sym sym int) int)
   (begin (quote apart) (tell-value before after (if (%eq? how "%d") (tostr x) (formatted how x)))))
 (define (num-trap why) (-> (sym) int) (lua-raise why))
@@ -446,8 +449,12 @@
      (case (parts-of f (exprs-in args) vs)
        ((tostring) (if (one? (exprs-in args)) (list1 (plain-bit (lua-one (exprs-in args) vs vw))) (list1 (BitBad))))
        ((format) (format-in (exprs-in args) vs vw))
-       (else (list1 (plain-bit (lua-ex e vs vw))))))
+       (else (list1 (call-bit e (lib-member f (quote math) vs) (exprs-in args) vs vw)))))
     (else (list1 (plain-bit (lua-ex e vs vw))))))
+(define (call-bit e op args vs vw) (-> (Expr sym (seq Expr) LuaVars LuaView) NumBit)
+  (if (and (one? args) (case op ((floor ceil) #t) (else #f)))
+    (match (lua-one args vs vw) ((LuaFloat x) (BitReal op x)) ((LuaInt x) (BitWhole "%d" x)) (else (BitBad)))
+    (plain-bit (lua-ex e vs vw))))
 (define (plain-bit x) (-> (LuaEx) NumBit)
   (match x
     ((LuaInt e) (BitWhole "%d" e))
