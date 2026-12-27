@@ -46,7 +46,7 @@
           (%cons (quote 06-behead.qc) "(103 104 105 3 0 1)") (%cons (quote 07-string-fact.qc) "(1 1 1 1)")
           (%cons (quote 08-finalize-while-collecting.qc) "1") (%cons (quote 09-mark-reader.qc) "(8 7 5 7)")
           (%cons (quote 10-full-heap.qc) "((7 20000) 1)")
-          (%cons (quote 10-old-image.qc) "(1 1 500500 1 10 500500 55 1 5050 1)")
+          (%cons (quote 10-old-image.qc) "(1 1 500500 1 10 500500 55 1 5050 1 1)")
           (%cons (quote 11-finalize-waiting.qc) "(1 1 0)") (%cons (quote 12-number-like-address.qc) "64")
           (%cons (quote 12-asked-after-step.qc) "(5 5)")
           (%cons (quote 12-packed.qc) "((1 1 2017893 2017893 1 1 1 #t) (1 1 671958 2017893 1 1 1 #t))")

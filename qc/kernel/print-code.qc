@@ -1111,16 +1111,19 @@
           ((any? (fn (m) (if (%eq (%load m 0) r) (not (%eq (%load m 1) r)) #f)) ms) (out-of-way! g r x ms))
           (else 0))))
     0 REG-CAP))
-(define (a64-call-emit! g v b name own through loud) (-> (Gx Ins Blk sym truth truth truth) int)
-  (changes g b)
+(define (a64-call-emit! g v name own through loud) (-> (Gx Ins sym truth truth truth) int)
+  (changes g)
   (begin
     (if through (a64-mem! g 0 8 17 (AtMem RAX NO-REG 0 (i-imm (i-a v)))) 0)
-    (if loud (begin (a64-emit! g (%or 268435456 (%or (%shl 4 5) 16))) (a64-mem-imm! g 1 8 16 31 -8)) 0)
+    (if loud
+      (begin
+        (a64-adrp! g #f "" (stack-map! g (map-words g (held-now! g))) 16 2432696320 16)
+        (a64-mem-imm! g 1 8 16 31 -8))
+      0)
     (cond
       (own (begin (reloc! g (g-num g GN-AT) #f name 0) (a64-emit! g 2483027968)))
       (through (a64-rr g 3594452992 0 17))
-      (else (a64-rr g 3594452992 0 10)))
-    (if loud (begin (a64-emit! g 335544320) (map! g b (held-now! g))) 0)))
+      (else (a64-rr g 3594452992 0 10)))))
 (define (x86-call-emit! g v b name own through loud) (-> (Gx Ins Blk sym truth truth truth) int)
   (changes g b)
   (begin
@@ -1180,7 +1183,7 @@
         (let ((place (state-place (S-FRAMES))))
           (if (arm64?) (begin (a64-rr g 2432696320 16 31) (a64-mem! g 1 8 16 place)) (enc! g 0 #t 137 RSP place #f)))
         0)
-      (if (arm64?) (a64-call-emit! g v b name own through loud) (x86-call-emit! g v b name own through loud))
+      (if (arm64?) (a64-call-emit! g v name own through loud) (x86-call-emit! g v b name own through loud))
       (call-after! g v b kept))))
 (define (a64-left! g end) (-> (Gx End) int)
   (changes g)

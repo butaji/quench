@@ -62,6 +62,21 @@ def measure_one(cmd):
     return {"wall_us": int(m[1]), "cpu_us": int(m[3]), "peak_rss_kib": int(m[4]), "wait_status": int(m[5])}
 
 
+NATIVE_FLAGS = ["-O3", "-flto", "-march=native", "-std=c++17", "-Wl,-S", "-Wl,-x"]
+
+
+def paired_samples(apps, runs, batch, *args, startup=False):
+    """Alternate both executables and batch counts to balance time drift."""
+    raw = {key: [] for key in apps}
+    for i in range(runs):
+        order = (2 * batch, batch) if i % 2 else (batch, 2 * batch)
+        if startup:
+            order = (0, *order)
+        for key in (reversed(apps) if i % 2 else apps):
+            raw[key].append({n: measure_one([apps[key], n, *args]) for n in order})
+    return raw
+
+
 def compare_native(name, runs):
     sh([ROOT / "bench/awfy/bundle", name], cwd=ROOT)
     source = AWFY / f"{name}.lua"
@@ -69,7 +84,7 @@ def compare_native(name, runs):
     _, title, inner, *_ = next(row.split() for row in programs if row.startswith(name + " "))
     OUT.mkdir(parents=True, exist_ok=True)
     apps = {"Quench": OUT / name, "Clang": OUT / f"c-{name}"}
-    flags = ["-O3", "-flto", "-march=native", "-std=c++17", "-Wl,-S", "-Wl,-x"]
+    flags = NATIVE_FLAGS
     sh(["clang++", *flags, ROOT / f"bench/awfy/{name}.cpp", "-o", apps["Clang"]])
     sh([ROOT / "target/quench-aot", "aot", source, apps["Quench"]], cwd=ROOT)
     build_launcher()
@@ -82,12 +97,7 @@ def compare_native(name, runs):
             if not entry.strip().startswith(("/usr/lib/", "/System/Library/")):
                 raise RuntimeError(f"unaccounted dependency in {app}: {entry}")
 
-    raw = {key: [] for key in apps}
-    for i in range(runs):
-        for key in (reversed(apps) if i % 2 else apps):
-            order = (0, 2, 1) if i % 2 else (0, 1, 2)
-            raw[key].append({n: measure_one([apps[key], n, inner]) for n in order})
-
+    raw = paired_samples(apps, runs, 1, inner, startup=True)
     median = statistics.median
     metrics = {}
     for key, samples in raw.items():

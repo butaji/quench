@@ -86,10 +86,31 @@
                (d (if (not (twins? (%car e))) e (share-same st (%car e) (%cdr e)))))
           (types-said st
             (short-stated st
-              (with-consts st
-                (set-apart st
-                  (whole-made st
-                    (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8)))))))))))))
+              (lets-typed st
+                (with-consts st
+                  (set-apart st
+                    (whole-made st
+                      (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8))))))))))))))
+(define (lets-typed st t) (-> (sxb rterm) rterm) (begin (let-types st t) t))
+(define (let-types st t) (-> (sxb rterm) int)
+  (cond
+    ((not (pair? t)) 0)
+    ((quoted? t) 0)
+    ((%eq? (%car t) (quote let))
+     (begin (each (fn (b) (let-type st (%car b) (cadr b))) (cadr t)) (let-types st (caddr t))))
+    (else (fold-term (fn (x n) (let-types st x)) 0 t))))
+(define (let-type st x e) (-> (sxb sym rterm) int)
+  (begin
+    (let-types st e)
+    (if (pair? (name-type st x)) 0 (let ((r (residual-row st e))) (if (pair? r) (row-named! st x r) 0)))))
+;; Branches have their final results after specialization and removal of unused results.
+(define (residual-row st e) (-> (sxb rterm) trow)
+  (cond
+    ((tag? e (quote let)) (residual-row st (caddr e)))
+    ((fn-term? e) (kind-row (quote fn)))
+    ((tag? e (quote if))
+     (let ((a (residual-row st (caddr e))) (b (residual-row st (cadddr e)))) (if (same-type? a b) a (quote open))))
+    (else (term-type st e))))
 (define (types-said st made) (-> (sxb (pair rterm rnames)) (pair rterm rnames))
   (%cons (%car made)
     (fold (fn (e m) (let ((r (name-type st (%car e)))) (if (pair? r) (names-put m (%cdr e) (%car r)) m))) (quote ())

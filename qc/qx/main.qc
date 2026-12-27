@@ -606,10 +606,8 @@
       (list (in-root "qc/qx/linked.qc") (in-root "qc/qx/shebang.qc") (in-root (main-file (%sys-text lang)))))
     (quote ())))
 (define (main-term lang) (-> (sym) Term)
-  (let-made
-    (list (list (quote FORMS) (constant (form-rows lang)))
-      (list (quote alone-fn) (ex (in-roots (FILES (quote alone))) (quote ()))))
-    (with-parsers lang (main-run lang))))
+  (let-made (list (list (quote FORMS) (constant (form-rows lang))) (alone-row)) (with-parsers lang (main-run lang))))
+(define (alone-row) (-> () Term) (list (quote alone-fn) (ex (in-roots (FILES (quote alone))) (quote ()))))
 (define (form-rows g)
   (concat-map (fn (r) (if (%eq? (kid r 0) g) (kids-from r 1) (quote ())))
     (all-kids (one-in (read-text (in-root "qc/forms.qc"))))))

@@ -56,8 +56,8 @@
 (SYS-LISTEN (if (%eq TARGET-OS OS-MAC) 106 (if (%eq TARGET-ARCH ARCH-ARM64) 201 50)))
 (SYS-GETSOCKNAME (if (%eq TARGET-OS OS-MAC) 32 (if (%eq TARGET-ARCH ARCH-ARM64) 204 51)))
 (SYS-GETPEERNAME (if (%eq TARGET-OS OS-MAC) 31 (if (%eq TARGET-ARCH ARCH-ARM64) 205 52)))
-(SYS-RECV (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) 207 45)))
-(SYS-SEND (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) 206 44)))
+(SYS-RECV (if (%eq TARGET-OS OS-MAC) 29 (if (%eq TARGET-ARCH ARCH-ARM64) 207 45)))
+(SYS-SEND (if (%eq TARGET-OS OS-MAC) 133 (if (%eq TARGET-ARCH ARCH-ARM64) 206 44)))
 (SYS-CHMOD (if (%eq TARGET-OS OS-MAC) 15 0))
 (SYS-FCHMODAT (if (%eq TARGET-OS OS-MAC) 0 (if (%eq TARGET-ARCH ARCH-ARM64) 53 268)))
 (SYS-STAT64 (if (%eq TARGET-OS OS-MAC) 338 0))
@@ -1742,10 +1742,22 @@
   (quote ((sig seg-hook (-> () (or float (-> (nil) HeapWord))))
           (sig seg-given (-> () (or float (-> (HeapWord) HeapWord))))
           (sig seg-held (-> (int) HeapWord)))))
-(os-map
-  (fn (at n how)
+;; Leave the code window free for later units. Image parts through 5 belong to the loader.
+;; The stack and segment links are signed small integers. Linux ARM64 may return addresses above their range.
+(os-map-low
+  (fn (at n how flags)
+    (if (%lt (%sub 140737488355327 n) at)
+      -12
+      (let ((p (%syscall SYS-MMAP at n how (%or flags 1048576) -1)))
+        (if (%eq p -17) (os-map-low (%add at (os-paged n)) n how flags) p)))))
+(os-map (fn (at n how) (os-map-anon at n how (if (%eq at 0) MMAP-ANY MMAP-HERE))))
+(os-map-shared (fn (n) (os-map-anon 0 n 3 (if (%eq TARGET-OS OS-MAC) 4097 16417))))
+(os-map-anon
+  (fn (at n how flags)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
-      (%syscall SYS-MMAP at n how (if (%eq at 0) MMAP-ANY MMAP-HERE) -1))))
+      (if (if (%eq TARGET-OS OS-MAC) #f (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) #f))
+        (os-map-low (%add (%state) (%mul 6 PART-GAP)) n how flags)
+        (%syscall SYS-MMAP at n how flags -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
 ;; A segment that waits is dead when a collection since then did not mark what holds it: nothing can go on in it.
@@ -1892,6 +1904,7 @@
           (sig os-env-list (-> () (seq sym)))
           (sig os-cwd (-> () sym))
           (sig os-sig-ignore (-> (int) int))
+          (sig os-map-shared (-> (int) int))
           (sig os-map-code (-> (int int int int) int))
           (sig os-c-named (-> (sym) int))
           (sig os-stack-room? (-> () truth)))))

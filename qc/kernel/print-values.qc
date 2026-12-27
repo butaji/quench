@@ -754,12 +754,19 @@
     (if (%eq? a was) #t (if (if (op-is? was (quote iadd)) (konst? (i-b was)) #f) (%eq? a (i-a was)) #f))))
 (define (cell-place? v) (-> (Ins) truth) (%eq (%and (%load v I-WAY) 3) CELL-PLACE))
 (define (own-address! vs v) (-> (Vs Ins) int)
-  (changes v)
+  (changes vs v)
   (let ((a (i-a v)))
     (begin
       (address! vs v)
+      (if (arm64?) (indexed-base! vs v) 0)
       (%store v I-FIXED (if (if (if (cell-place? v) (none? (i-b v)) #f) (own-start? a (i-a v)) #f) #t #f))
       0)))
+(define (indexed-base! vs v) (-> (Vs Ins) int)
+  (changes vs v)
+  (if (and (some? (i-b v)) (some? (i-a v)) (size-8? v) (%eq (i-cc v) 3) (within? (i-imm v) 1 4095))
+    (let ((base (pure! vs (quote iadd) (i-a v) (print-int! vs (i-imm v)) (%load v I-LOC))))
+      (begin (%store v I-A base) (%store v I-IMM 0) 0))
+    0))
 (define (address! vs v) (-> (Vs Ins) int)
   (changes v)
   (let ((a (i-a v)))
@@ -1611,35 +1618,33 @@
     0))
 (define (values-done! f) (-> (Fn) int)
   (changes f)
-  (begin
-    (each-block
-      (fn (b)
-        (begin
-          (each (fn (v) (if (pair? (i-args v)) (begin (%store v I-ARGS (map i-rep (i-args v))) 0) 0)) (%load b B-BODY))
-          (each (fn (e) (begin (%store e E-ARGS (map i-rep (edge-args e))) 0)) (%load b B-SUCC))))
-      f)
-    (let ((first (order-at f 0)))
-      (begin
-        (each-block
-          (fn (b)
-            (begin
-              (each (fn (p) (begin (%store p I-BOOL (if (%eq? b first) #t #f)) 0)) (%load b B-PARAMS))
-              (each (fn (v) (begin (each-operand mark-ins-used! v) (each mark-ins-used! (i-args v))))
-                (%load b B-BODY))))
-          f)
-        (mark-params! f)
-        (each-block
-          (fn (b)
-            (let ((keeps (map (fn (p) (if (%null? (%load p I-REP)) (%load p I-BOOL) #f)) (%load b B-PARAMS))))
-              (if (if (%eq? b first) #t (all? identity keeps))
-                0
-                (begin
-                  (each (fn (w) (begin (%store (%cdr w) E-ARGS (print-picked (edge-args (%cdr w)) keeps)) 0))
-                    (%load b B-PREDS))
-                  (%store b B-PARAMS (print-picked (%load b B-PARAMS) keeps))
-                  (numbered! (%load b B-PARAMS) 0)))))
-          f)))
-    0))
+  ;; A parameter may be used by a block allocated before its definition. Initialize every mark before visiting uses.
+  (let ((first (order-at f 0)))
+    (begin
+      (each-block
+        (fn (b)
+          (begin
+            (each (fn (p) (begin (%store p I-BOOL (if (%eq? b first) #t #f)) 0)) (%load b B-PARAMS))
+            (each (fn (v) (if (pair? (i-args v)) (begin (%store v I-ARGS (map i-rep (i-args v))) 0) 0))
+              (%load b B-BODY))
+            (each (fn (e) (begin (%store e E-ARGS (map i-rep (edge-args e))) 0)) (%load b B-SUCC))))
+        f)
+      (each-block
+        (fn (b)
+          (each (fn (v) (begin (each-operand mark-ins-used! v) (each mark-ins-used! (i-args v)))) (%load b B-BODY)))
+        f)
+      (mark-params! f)
+      (each-block
+        (fn (b)
+          (let ((keeps (map (fn (p) (if (%null? (%load p I-REP)) (%load p I-BOOL) #f)) (%load b B-PARAMS))))
+            (if (if (%eq? b first) #t (all? identity keeps))
+              0
+              (begin
+                (each (fn (w) (begin (%store (%cdr w) E-ARGS (print-picked (edge-args (%cdr w)) keeps)) 0))
+                  (%load b B-PREDS))
+                (%store b B-PARAMS (print-picked (%load b B-PARAMS) keeps))
+                (numbered! (%load b B-PARAMS) 0)))))
+        f))))
 (define (print-picked xs keeps) (-> ((seq Ins) (seq truth)) (seq Ins))
   (if (if (pair? xs) (pair? keeps) #f)
     (let ((more (print-picked (%cdr xs) (%cdr keeps)))) (if (%car keeps) (%cons (%car xs) more) more))

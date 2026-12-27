@@ -21,7 +21,7 @@
                 ((%eq alone 1) (mapped fd span (alone-args args) nothing-first said))
                 ((starts-with? ext "aot-") (mapped fd span (rest-of args) nothing-first said))
                 (else
-                  (let ((sp (gc-st S-SPARE)))
+                  (let ((sp (initial-stack)))
                     (mapped fd span args nothing-first
                       (fn (w apply)
                         (let ((v (value-of w apply))) (if (%eq? v ASKS-NODE) (as-node sp) (told v))))))))))))))))

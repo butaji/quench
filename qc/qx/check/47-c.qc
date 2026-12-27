@@ -113,11 +113,11 @@
 (define (layer-step l) (-> (sym) sym)
   (case l ((c-direct) (quote c-direct-many)) ((c-generated) (quote c-generated-many)) (else (quote c-plain-many))))
 (define (layer-end l) (-> (sym) sym) (case l ((c-direct) "-c-direct.c") ((c-generated) "-c-generated.c") (else "-c.c")))
-(define (c-batch l lang fs) (-> (sym sym (seq sym)) (seq Ran))
+(define (c-batch l fs groups) (-> (sym (seq sym) (seq (seq sym))) (seq Ran))
   (let* ((end (layer-end l))
          (step (layer-step l))
          (_ (each (fn (f) (%sys-write (cat (list f end)) "")) fs))
-         (_ (run-within (map (fn (hs) (app (list (qx) (quote show) step) hs)) (dealt fs (C-HANDS))) (LONG))))
+         (_ (run-within (map (fn (hs) (app (list (qx) (quote show) step) hs)) groups) (LONG))))
     (map
       (fn (f)
         (let ((txt (text-or-empty (%sys-read (cat (list f end))))))
@@ -130,14 +130,15 @@
              layers))
          (ss (samples lang from n))
          (fs (map (fn (s) (sample-file s (%symcat "." lang))) ss))
-         (want (c-batch (quote c) lang fs)))
+         (groups (dealt fs (C-HANDS)))
+         (want (c-batch (quote c) fs groups)))
     (concat-map
       (fn (l)
         (map2
           (fn (p r)
             (%cons (%car p)
               (let ((said (layer-said (%car p) (%cdr p) r))) (if (%eq? said "") "" (cat (list l ": " said))))))
-          (zip ss want) (c-batch l lang fs)))
+          (zip ss want) (c-batch l fs groups)))
       layers)))
 (define (c-layers-main ws) (-> ((seq sym)) int)
   (let* ((lang (text-or (text-nth ws 0) (quote lua)))
@@ -183,21 +184,18 @@
     (let ((slow (keep (fn (w) (has-text? w (out-of r))) (quote ("// not C" "fmod(" "floor(" "rare_")))))
       (if (%null? slow) #t (%symcat "whole numbers in doubles: " (cat (between slow ", ")))))))
 (define (c-whole-laws) (-> () (seq Law))
-  (let* ((fs (map (fn (f) (%symcat "qc/qx/check/c/whole/" f)) (WHOLE)))
-         (js (keep (fn (f) (ends? ".js" f)) fs))
-         (ls (keep (fn (f) (ends? ".lua" f)) fs))
-         (_ (each (fn (f) (%sys-write (cat (list f "-c.c")) "")) fs))
-         (_
-           (run-within
-             (list (app (list (qx) (quote show) (quote c-plain-many)) js)
-               (app (list (qx) (quote show) (quote c-plain-many)) ls))
-             (LONG)))
-         (rs
+  (let* ((_ (run-jobs (list (list "mkdir" "-p" (C-DIR)))))
+         (fs
            (map
              (fn (f)
-               (let ((txt (text-or-empty (%sys-read (cat (list f "-c.c"))))))
-                 (if (%eq? txt "") (run-one (list (qx) (quote show) (quote c) f)) (Ran 0 0 txt "" 0))))
-             fs)))
+               (let ((path (%symcat (C-DIR) f)) (src (%sys-read (%symcat "qc/qx/check/c/whole/" f))))
+                 (if (%null? src)
+                   (die (%symcat "cannot read " f))
+                   (if (wrote? path src) path (die (%symcat "cannot write " path))))))
+             (WHOLE)))
+         (js (keep (fn (f) (ends? ".js" f)) fs))
+         (ls (keep (fn (f) (ends? ".lua" f)) fs))
+         (rs (c-batch (quote c) fs (list js ls))))
     (map2 (fn (f r) (Law (%symcat "c-whole-" f) (c-whole-verdict r))) (WHOLE) rs)))
 (define (c-laws) (-> () (seq Law))
   (begin

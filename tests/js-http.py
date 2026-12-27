@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """node:http over real sockets: python3 tests/js-http.py QUENCH. A plain socket client, so no HTTP library hides a wrong byte."""
-import json, os, re, socket, subprocess, sys, time
+import atexit, json, os, re, socket, subprocess, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 p = subprocess.Popen([sys.argv[1], here + "/js-http.js"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+atexit.register(lambda: p.kill() if p.poll() is None else None)
 port = int(p.stdout.readline().split()[-1])
 class Conn:
     def __init__(self): self.s = socket.create_connection(("127.0.0.1", port), 10); self.f = self.s.makefile("rb")
@@ -65,7 +66,12 @@ c = Conn(); c.send(ask("/hang")); time.sleep(0.05); c.s.setsockopt(socket.SOL_SO
 many = [Conn() for _ in range(200)]
 for c in many: c.send(ask("/echo", b"m"))
 same([c.read()[2] for c in many], [b"POST m"] * 200, "200 connections")
-fds = lambda: len(os.listdir("/proc/%d/fd" % p.pid)); before = fds()
+def fds():
+    if sys.platform == "darwin":
+        rows = subprocess.check_output(["lsof", "-nP", "-p", str(p.pid), "-Ff"])
+        return len(re.findall(rb"^f[0-9]+$", rows, re.M))
+    return len(os.listdir("/proc/%d/fd" % p.pid))
+before = fds()
 for c in many: c.f.close(); c.s.close()
 time.sleep(0.2); same(before - fds(), 200, "sockets closed")
 idle = Conn(); idle.send(ask("/peer")).read(); same(Conn().send(ask("/close")).read()[2], b"bye", "close"); same(idle.f.read(), b"", "idle connection closed")

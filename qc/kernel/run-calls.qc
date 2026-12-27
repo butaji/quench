@@ -7,7 +7,10 @@
     ((not (%eq (len (%load l 0)) (len vs))) (gone! r cx (written f)))
     ((if (%null? env) (ruled? r "inner" (%load l 4)) #f)
      (let ((x (nth-val vs 0)))
-       (begin (inner-now! r (fact-of r cx x)) (does-store r cx x (nth-val vs 1) x (list x (nth-val vs 1) x)) x)))
+       (begin
+         (inner-now! r (fact-of r cx x))
+         (does-store r cx (quote %slot!) x (nth-val vs 1) x (list x (nth-val vs 1) x))
+         x)))
     ((if (%null? env) (held-fn? r (%load l 4)) #f)
      (begin (each (fn (v) (handed-out! r v)) vs) (emit! r cx (written f) (list1 RK-ALL))))
     (else

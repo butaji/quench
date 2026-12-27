@@ -270,7 +270,7 @@
 (define (asked-ends st t)
   (let ((r
           (if (if (if-term? (cadr t)) (const? st (caddr t)) #f)
-            (let ((v (name-new! st (quote open) (quote r))))
+            (let ((v (name-new! st (term-type st (cadr t)) (quote r))))
               (leaf-tests st v (op-two (quote %eq?) v (caddr t)) (cadr t)))
             (quote none))))
     (if (%eq? r (quote none)) (rewrite-rules st t) r)))
@@ -375,6 +375,7 @@
   (cond
     ((if (ctor-name? v) (made-here? e) #f) #f)
     ((states-a-name? e) #f)
+    ((let ((w (store-in e))) (if (pair? w) (literal? (cadddr w)) #f)) #f)
     ((if (sym? b) #f (if (made-elsewhere? e) (number-named? v) #f)) #f)
     (else (first-use? v b))))
 (define (number-named? v) (-> (sym) truth) (let ((k (%car (sn-named v)))) (if (%eq k 1) #t (%eq k 2))))
@@ -592,7 +593,10 @@
     ((%eq? (%car e) (quote let)) 0)
     ((%eq? (%car e) (quote shift)) 0)
     ((pure-op? e) (all? pure-exp? (%cdr e)))
+    ((unseen-store? e) (all? pure-exp? (%cdr (%cdr e))))
     (else 0)))
+(define (unseen-store? e) (-> (rterm) truth)
+  (if (pair? e) (if (case (%car e) ((%store %slot!) #t) (else #f)) (head-is? (cadr e) (quote %alloc)) #f) #f))
 (define (simp-alias st v e n b)
   (begin (term-put! st (quote subs) v e) (if (%eq? (%kind e) (quote sym)) (tally! st e (%sub n 1)) 0) (simp st b)))
 (define (simp-fn st v e b n)
