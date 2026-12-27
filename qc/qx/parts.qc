@@ -118,7 +118,7 @@
 (define (part-typed at)
   (fn (p)
     (let ((t (kid p 4)))
-      (list (kid p 0) (kid p 1) (kid p 2) (kid p 3) (with-kinds (kinds-met at t (tbl-new 0) (quote ())) t)))))
+      (list (kid p 0) (kid p 1) (kid p 2) (kid p 3) (typed-program (kinds-met at t (tbl-new 0) (quote ())) t)))))
 (define (kinds-met at t seen acc)
   (fills seen)
   (cond
