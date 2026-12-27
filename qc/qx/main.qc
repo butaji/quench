@@ -712,8 +712,10 @@
     (if (guest-host? lang) (list (%cons "guest:" (runtime-rows (unit-front (quote guest))))) (quote ()))))
 (define (whole-asked tmp recipe names lang)
   (let* ((rows (runtime-rows lang))
-         (own (own-locals (on-target (bared (realize recipe))) (all-kids (kid rows 0)) (applied-rows lang))))
-    (list "whole-in-file" (%car own) (list tmp names (app (%cdr own) (pairs-of (all-kids (kid rows 1))))))))
+         (parts (applied-rows lang))
+         (own (own-locals (on-target (bared (realize recipe))) (all-kids (kid rows 0)) parts)))
+    (list "whole-in-file" (%car own)
+      (list tmp names (app (%cdr own) (app (concat-map part-sides parts) (pairs-of (all-kids (kid rows 1)))))))))
 (define (mixed-file name recipe names lang)
   (mixed-by name
     (list recipe names (typed-path (%symcat "x." lang)) (typed-path (parser-group lang))
