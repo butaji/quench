@@ -18,6 +18,19 @@ for (let i = 0; i < 70000; i += 2) if (!n.delete("k" + i) || n.delete("k" + i)) 
 for (let i = 0; i < 70000; i++) if (n.has("k" + i) !== (i % 2 === 1)) bad++;
 for (let i = 0; i < 70000; i += 2) n.set("k" + i, i);
 assert(bad === 0 && n.size === 140000 && n.get("k69998") === 69998, "many keys");
+// Equal low hash bits force the overflow tree through growth and reinsertion.
+for (const step of [1, -1, 37]) {
+  const crowded = new Map();
+  for (let i = 0; i < 128; i++) {
+    const j = (i * step) & 127;
+    crowded.set(j * 65537, j);
+  }
+  for (let j = 0; j < 128; j += 3) assert(crowded.delete(j * 65537), "remove overflow key");
+  for (let j = 0; j < 128; j += 3) crowded.set(j * 65537, j + 1);
+  assert(crowded.size === 128, "overflow size");
+  for (let j = 0; j < 128; j++)
+    assert(crowded.get(j * 65537) === (j % 3 === 0 ? j + 1 : j), "overflow lookup");
+}
 const seen = []; const w = new Map([[1, 1], [2, 2], [3, 3]]);
 for (const [k] of w) { seen.push(k); if (k === 1) { w.delete(2); w.set(4, 4); } }
 assert(seen.join() === "1,3,4", "changes while walking");
