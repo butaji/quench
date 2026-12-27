@@ -2,13 +2,6 @@
 (data (Laid list) ((Laid = row) (slots (NameMap int)) (size int) (at int)))
 (data (LaidSeen list) ((LaidSeen = seen) (rows (seq (seq sym))) (uses (NameMap (seq sym)))))
 (define (shapes-new n) (-> (int) Shapes) (%alloc n))
-(define (laid-sc ss sc) (-> ((seq Tree) Scope) Scope)
-  (match (laid-in ss (LaidSeen (quote ()) (quote ())))
-    ((LaidSeen rows uses)
-     (if (%null? rows)
-       sc
-       (let* ((b (shapes-new (len rows))) (_ (laid-made! b rows 0)))
-         (%cons (LaidOut (laid-rows rows 0) uses (fn () b)) sc))))))
 (define (laid-made! b rows i) (-> (Shapes (seq (seq sym)) int) int)
   (changes b)
   (if (%null? rows) 0 (begin (%store b i (laid-shape (%car rows))) (laid-made! b (%cdr rows) (%add i 1)))))

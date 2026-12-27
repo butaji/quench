@@ -19,7 +19,6 @@
   (if (%null? sc) sc (match (%car sc) ((Heated _ _) (%car sc)) (else (heated (%cdr sc))))))
 (define (heat-of sc) (-> (Scope) (or Heat nil))
   (let ((hot (heated sc))) (if (%null? hot) hot (match hot ((Heated heat _) heat) (else (quote ()))))))
-(define (jit-off? sc) (-> (Scope) truth) (%null? (heated sc)))
 (define (heated-sc heat types sc) (-> ((or Heat nil) Types Scope) Scope)
   (if (%null? heat) sc (%cons (Heated heat types) sc)))
 (define (reheated sc) (-> (Scope) Scope)

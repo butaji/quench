@@ -812,11 +812,6 @@
       (if (%null? d)
         (defs-in (%cdr ss) sees (if late #t (not (plain-start? (%car ss)))))
         (%cons d (defs-in (%cdr ss) (seen-after (%car ss) sees) late))))))
-(define (used-far ds) (-> ((seq LuaDef)) (NameMap bool))
-  (fold
-    (fn (d m)
-      (match d ((LuaDef _ _ _ _ ps body) (fold (fn (p m) (nm-put m (%car p) #t)) m (free-names ps (Block body))))))
-    (quote ()) ds))
 (define (fars-in ss used own late seen) (-> ((seq Stmt) (NameMap bool) (NameMap bool) bool LuaVars) (or LuaVars nil))
   (if (%null? ss)
     seen
@@ -854,28 +849,6 @@
                 (LuaVars i (%add f 1) (nm-put m (%car ns) (LuaVar kind f #t #t)))))
              (else (quote ())))))))))
 (define (far-start fars) (-> (LuaVars) LuaVars) (match fars ((LuaVars _ _ m) (LuaVars 0 0 m))))
-(define (first-sigs ds sigs) (-> ((seq LuaDef) (NameMap LuaSig)) (or (NameMap LuaSig) nil))
-  (fold
-    (fn (d m)
-      (match d ((LuaDef n _ open _ ps _) (nm-put m n (LuaSig open #f (map (fn (p) (quote none)) ps) (quote none))))))
-    sigs ds))
-(define (names-clash? ds tops) (-> ((seq LuaDef) (seq Stmt)) truth)
-  (let ((own (def-names ds)))
-    (cond
-      ((any? (fn (n) (nm-has? own n)) (list (quote print) (quote math) (quote string) (quote io) (quote tostring))) #t)
-      ((twice? ds (quote ())) #t)
-      (else
-        (any?
-          (fn (s)
-            (match s
-              ((Local ns es _)
-               (if (%null? (exprs-in es))
-                 #f
-                 (if (%null? (stmt-def s (quote ()) #f)) (any? (fn (n) (nm-has? own n)) (names-in ns)) #f)))
-              (else #f)))
-          tops)))))
-(define (def-names ds) (-> ((seq LuaDef)) (NameMap bool))
-  (nm-set-of (map (fn (d) (match d ((LuaDef n _ _ _ _ _) n))) ds)))
 (define (twice? ds seen) (-> ((seq LuaDef) (NameMap LuaSig)) truth)
   (if (%null? ds)
     #f
@@ -959,9 +932,6 @@
   (match s ((Local ns es _) (if (%null? (exprs-in es)) (mem? n (names-in ns)) #f)) (else #f)))
 (define (bare-spot ss n) (-> ((seq Stmt) sym) int)
   (if (%null? ss) 0 (if (named-bare? (%car ss) n) 0 (%add 1 (bare-spot (%cdr ss) n)))))
-(define (opened-well? tops n late) (-> ((seq Stmt) sym bool) truth)
-  (let* ((at (bare-spot tops n)) (rest (drop tops at)))
-    (cond ((%null? rest) (not late)) ((uses-any? (list1 n) (take tops at)) #f) (else (set-soon? (%cdr rest) n)))))
 (define (set-soon? ss n) (-> ((seq Stmt) sym) truth)
   (if (%null? ss)
     #f
@@ -971,34 +941,6 @@
         (match d
           ((LuaDef m _ _ _ _ _)
            (if (%eq? m n) (not (any? (fn (s) (named-bare? s n)) (%cdr ss))) (set-soon? (%cdr ss) n))))))))
-(define (lua-script tree) (-> (Chunk) (or NumScript nil))
-  (match tree
-    ((Error _) (quote ()))
-    ((Chunk body file _ _)
-     (let* ((tops (stmts-in body))
-            (ds (defs-in tops (quote ()) #f))
-            (fars (fars-in tops (used-far ds) (def-names ds) #f (no-locals))))
-       (if
-         (if (%null? fars)
-           #t
-           (if (locals-fit? fars)
-             (if (names-clash? ds tops)
-               #t
-               (any? (fn (d) (match d ((LuaDef n _ open late _ _) (if open (not (opened-well? tops n late)) #f)))) ds))
-             #t))
-         (quote ())
-         (let* ((sigs (sigs-settled (rounds-of ds) ds tops fars (first-sigs ds (quote ()))))
-                (prog (def-blocks ds sigs fars file (NumProg 0 (quote ())))))
-           (if (%null? prog)
-             prog
-             (let ((m
-                     (lua-steps tops (no-locals) (main-view sigs fars file) (NumGive (NumLit 0.0))
-                       (NumGive (NumLit 0.0)) prog)))
-               (if (%null? m)
-                 m
-                 (match m
-                   ((NumMade step more)
-                    (NumScript (match fars ((LuaVars i f _) (if (%eq (%add i f) 0) #f #t))) step more))))))))))))
 (define (closed-real e x) (-> (Expr sym) (or NumEx nil))
   (match e
     ((Num _ v) (if (flt? v) (NumLit v) (quote ())))
@@ -1010,57 +952,3 @@
         (let* ((u (closed-real a x)) (v (closed-real b x))) (if (%null? u) u (if (%null? v) v (NumArith op u v)))))
        (else (quote ()))))
     (else (quote ()))))
-(define (closed-update ss x) (-> ((seq Stmt) sym) (or NumEx nil))
-  (if (one? ss)
-    (match (%car ss)
-      ((Assign ts es _ _)
-       (match ts
-         ((Targets items)
-          (let ((values (exprs-in es)))
-            (if (and (one? items) (one? values))
-              (match (%car items) ((Var n) (if (%eq? n x) (closed-real (%car values) x) (quote ()))) (else (quote ())))
-              (quote ()))))))
-      (else (quote ())))
-    (quote ())))
-(define (closed-bound e) (-> (Expr) (or int nil))
-  (match e
-    ((Num _ v) (if (int? v) (if (and (%le 0 v) (%lt v 9007199254740992)) v (quote ())) (quote ())))
-    (else (quote ()))))
-(define (closed-prefix loop x init) (-> (Stmt sym Expr) (or float nil))
-  (match loop
-    ((ForNum n a b by body _ _)
-     (let ((first (closed-bound a)) (last (closed-bound b)))
-       (cond
-         ((or (%eq? n x) (not (%null? by))) (quote ()))
-         ((%null? first) (quote ()))
-         ((%null? last) (quote ()))
-         ((%lt last first) (quote ()))
-         (else
-           (match init
-             ((Num _ v)
-              (if (flt? v)
-                (let ((e (closed-update (stmts-in body) x)))
-                  (if (%null? e)
-                    (quote ())
-                    (num-settle (fn (acc) (num-closed-value e 0 acc)) (%add 1 (%sub last first)) v 8)))
-                (quote ())))
-             (else (quote ())))))))
-    (else (quote ()))))
-(define (closed-start tree) (-> (Chunk) Chunk)
-  (match tree
-    ((Chunk body name lines text)
-     (let ((ss (stmts-in body)))
-       (if (and (pair? ss) (pair? (%cdr ss)))
-         (match (%car ss)
-           ((Local ns es marks)
-            (let ((names (names-in ns)) (values (exprs-in es)))
-              (if (and (one? names) (one? values) (%null? (tbc-name marks)))
-                (let ((v (closed-prefix (%car (%cdr ss)) (%car names) (%car values))))
-                  (if (%null? v)
-                    tree
-                    (Chunk (Block (%cons (Local ns (Exprs (list1 (Num (quote float) v))) marks) (%cdr (%cdr ss)))) name
-                      lines text)))
-                tree)))
-           (else tree))
-         tree)))
-    (else tree)))
