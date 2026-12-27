@@ -11,7 +11,7 @@
     (+ (table) 0x30000000 old)))
 (def (arm word)
   (let (p (- (here-at) 4))
-    (store8 (+ TEXT-AT (load8 SIDE 0)) 0 p) (store4 p 0 word) p))
+    (store8 (+ TEXT-AT (load8 SIDE 0)) 0 p) (store8 JUMP-AT 0 0) (store4 p 0 word) p))
 (def (ins op d a b) (arm (| op d (<< a 5) (<< b 16))))
 (def (load-word r v)
   (rec go (i 3)
