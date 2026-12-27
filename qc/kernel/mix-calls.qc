@@ -93,7 +93,7 @@
 (define (evident-type types x e) (-> (nametypes sym rterm) nametypes)
   (cond
     ((pair? (names-get types x)) types)
-    ((fn-term? e) (names-put types x (%cons (quote fn) SN-A-FN)))
+    ((fn-term? e) (names-put types x (%cons (bit-name KIND-NAMES (%car SN-A-FN) 1) SN-A-FN)))
     ((quoted? e)
      (names-put types x (%cons (bit-name KIND-NAMES (sn-kind-bit (%kind (cadr e))) 1) (sn-static (cadr e)))))
     (else types)))
