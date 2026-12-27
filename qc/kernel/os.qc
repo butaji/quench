@@ -1611,7 +1611,7 @@
         (os-mixed x)
         (if (%eq? k (quote float))
           (os-mixed (if (%feq x 0.0) 0 (%add (%fbits x) (%shl FLOAT-TAG TAG-SHIFT))))
-          (if (%ptr? x) (os-mixed (%sub (os-place (%addr x)) (%state))) 0))))))
+          (if (%ptr? x) (os-mixed (%sub (os-place (gc-stay (%addr x))) (%state))) 0))))))
 (os-symbyte (fn (s i) (let ((t (os-text-in s))) (if (%lt i 0) -1 (if (%lt i (%byte-len t)) (%symbyte t i) -1)))))
 (os-byte-len (fn (s) (%byte-len (os-text-in s))))
 (os-byte-set

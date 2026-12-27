@@ -393,10 +393,11 @@
 (define (dbg-upvalueid xs) (-> ((seq Value)) Value)
   (let* ((f (nth xs 0)) (u (dbg-up f (nth-or xs 1 0))) (loc (rest-of u)))
     (cond
-      ((c-up? f (nth-or xs 1 0)) (light-ud (%add (%addr f) (%mul 8 (%add CLO-CAPS (c-up-index f (nth xs 1)))))))
+      ((c-up? f (nth-or xs 1 0))
+       (light-ud (%add (%addr (heap-still! f)) (%mul 8 (%add CLO-CAPS (c-up-index f (nth xs 1)))))))
       ((%null? u) (quote ()))
       ((pair? loc) (light-ud (lcell-id (dbg-env f) loc)))
-      (else (light-ud (%addr (globals)))))))
+      (else (light-ud (%addr (heap-still! (globals))))))))
 (define LIGHT "light")
 (define (light-ud a) (-> (int) Value)
   (let ((hit (raw-get (%load (prog) S-LIGHT) a)))

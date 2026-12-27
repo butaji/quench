@@ -561,7 +561,6 @@
                 (vl cx (list (quote icmp) (quote slt) (state-word cx (S-SPENT)) (state-word cx (S-BUDGET)))) (list on)
                 (list rest)))
             (start! cx rest (quote ()) 1)
-            (emit! cx (list (quote store) (TRUSTED) (state-word cx (S-LIMIT)) (list (quote %stt)) (%mul 8 (S-CURSOR))))
             (emit! cx
               (list (quote store) (TRUSTED) (header-word cx 1 (K-BLOCK))
                 (shared-call cx (quote kq.refill) (list (k! 16))) 0))
