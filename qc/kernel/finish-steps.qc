@@ -7,15 +7,15 @@
           (spec-rounds st (fn (st ds main) (put-groups st (ann-kinds ann) (finish-shaped st ds main))) ann svals 0))))))
 (define (put-by st step kinds t) (-> (sxb sym kindrows rterm) finished) (put-with-facts st step kinds t (quote ())))
 (define (put-with-facts st step kinds t facts) (-> (sxb sym kindrows rterm saidfacts) finished)
-  (begin (rows-kept! st step t) (list (constant (half-of st kinds t facts)) (quote ()))))
-(define (rows-kept! st step t) (-> (sxb sym rterm) int)
+  (begin (rows-fitted! st step t) (list (constant (half-of st kinds t facts)) (quote ()))))
+(define (rows-fitted! st step t) (-> (sxb sym rterm) int)
   (let ((bad (rows-fit! st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0)))
 (define (half-of st kinds t facts) (-> (sxb kindrows rterm saidfacts) halfway)
   (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t (rows-out st t)
     facts))
 (define (put-groups st kinds t) (-> (sxb kindrows rterm) finished)
   (begin
-    (rows-kept! st (quote begun) t)
+    (rows-fitted! st (quote begun) t)
     (list
       (constant
         (%cons (quote groups)
