@@ -32,6 +32,8 @@ printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jo
 target/qx ../target/jones.qc target/jones
 finish target/jones jones
 target/jones
+if target/jones reject recursion 2>target/reject.log; then exit 1; fi
+grep -qx 'static call escaped specialization' target/reject.log
 echo "Jones, GPC and projection checks passed"
 target/qx "lua/$host.qc" target/quench
 finish target/quench quench

@@ -55,7 +55,7 @@
   let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 ")
 
 ;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
-(def (calc op a b)
+(static (calc op a b)
   (case op 24 (+ a b) 25 (- a b) 26 (* a b) 27 (/ a b) 28 (% a b) 29 (mulh a b) 30 (& a b) 31 (| a b) 32 (^ a b) 33 (<< a b) 34 (>> a b)
     35 (>>> a b) 36 (= a b) 37 (< a b) 38 (u< a b) 40 (f+ a b) 41 (f- a b) 42 (f* a b) 43 (f/ a b) 44 (fsqrt a) 45 (f= a b) 46 (f< a b)
     47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 0))
@@ -107,6 +107,7 @@
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list
 (def VALUE 128)    ; its number is used as a value
+(def STATIC 2048)  ; a call to this function must disappear when binding an argument
 (def FAMILY 1024)  ; its number may be worked out from that of the first of its family
 ;; Bits 8 and 9 of the notes are the kind of the result.
 

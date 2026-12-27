@@ -48,7 +48,10 @@ Both JIT and AOT use [the same projection](qc/mix/project.qc). Specializing
 the entry used by `--no-jit`, produces a compiler. Applying that compiler to a
 function produces its residual rows. Static instruction addresses let `mix`
 unfold dispatch, and constant frame offsets let it replace slots with values.
-The JIT narrows a private copy of the entry facts for each guarded function.
+A QC function declared `static` runs normally in the interpreter. When binding
+an argument, `mix` must unfold direct calls to it or fail compilation. This
+covers the interpreter steps and the specializer itself. The JIT narrows a
+private copy of the entry facts for each guarded function.
 The tests compare every function in each AWFY bundle with direct specialization
 and reject surviving interpreter calls, frames and references to the source
 function or its rows. These checks do not prove optimality for every program.

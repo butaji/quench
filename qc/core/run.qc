@@ -2,13 +2,13 @@
 ;; fallthrough, -1 for return or the destination row plus one for a jump.
 ;; The frame belongs to this invocation. Slot zero carries the return.
 (use "core/rows.qc")
-(def (reg-of at r) val (loadv (+ at (<< r 3)) 0))
-(def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
-(def (interpret f at) val
+(static (reg-of at r) val (loadv (+ at (<< r 3)) 0))
+(static (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
+(static (interpret f at) val
   (let (pc (fn-rows f))
     (run-part pc (+ pc (* ROW (fn-count f))) f at)
     (reg-of at 0)))
-(def (run-part pc stop f at)
+(static (run-part pc stop f at)
   (if (>= pc stop) 0
     (let (op (row-op pc) next (+ pc ROW))
       (case op
@@ -24,7 +24,7 @@
             (if (or (= exit 0) (= exit (+ 1 (row-place pc)))) (run-part (+ end ROW) stop f at) exit))
         (let (skip (perform pc f at))
           (run-part (+ next skip) stop f at))))))
-(def (perform pc f at)
+(static (perform pc f at)
   (let (op (row-op pc) d (row-d pc) a (row-a pc) b (row-b pc) dst (+ at (<< d 3)))
     (if (u< (- op 20) 4)
       (let (p (+ (int (reg-of at a)) b) x (int (reg-of at d)))
@@ -45,7 +45,7 @@
                 18 (val (load4 p 0)) 19 (val (load8 p 0))
                 (val (calc op x (int (reg-of at b))))))))))
     (if (u< (- op 9) 2) (* ROW (/ (+ b 2) 3)) 0)))
-(def (invoke pc at g) val
+(static (invoke pc at g) val
   (let (n (row-b pc) p (+ pc ROW) x (arg-of at (row-d p)) y (arg-of at (row-a p)) z (arg-of at (row-b p)))
     (if (<= n 3) (val (call g x y z))
       (let (p (+ p ROW) u (arg-of at (row-d p)) v (arg-of at (row-a p)) w (arg-of at (row-b p)))
@@ -54,7 +54,7 @@
             (val (call g x y z u v w (arg-of at (row-d p)) (arg-of at (row-a p))))))))))
 ;; Entry for the register calling convention. The first argument is the
 ;; program, followed by the seven values of a call.
-(def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
+(static (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (n (fn-registers f) at (frame (if (< n 7) 7 n)))
     (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)
     (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)
