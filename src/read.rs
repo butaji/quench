@@ -125,6 +125,8 @@ impl Reader<'_, '_> {
             "nil" if self.data => W::NIL,
             "#t" => W::TRUE,
             "#f" => W::FALSE,
+            "#true" => W::TRUE,
+            "#false" => W::FALSE,
             _ => match number(text) {
                 Some(Ok(i)) => match W::small(i) { Some(w) => w, None => { let w = self.cell(K_INT64, 1)?; mem::set(w, 1, W(i as u64)); w } },
                 Some(Err(f)) => W::float(f),
