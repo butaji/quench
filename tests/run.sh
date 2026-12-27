@@ -17,11 +17,15 @@ target/seed-test
 target/qx lua/main.qc target/quench
 [ -d target/awfy ] || bench/awfy/bundle > /dev/null
 cd target/awfy
-for f in *.lua; do
-    p=${f%.lua}
-    case $p in cd) inner=10 ;; *) inner=1 ;; esac
-    (../quench "$f" 1 $inner 1 2>&1 | tail -1 | grep -q " ok " || { echo "$p: wrong"; exit 1; }) &
-    jobs="${jobs-} $!"
+# Interpreted, and with every function of the program through mix and the printer first.
+for how in "" --mix; do
+    jobs=
+    for f in *.lua; do
+        p=${f%.lua}
+        case $p in cd) inner=10 ;; *) inner=1 ;; esac
+        (../quench $how "$f" 1 $inner 1 2>&1 | tail -1 | grep -q " ok " || { echo "$p $how: wrong"; exit 1; }) &
+        jobs="$jobs $!"
+    done
+    for j in $jobs; do wait "$j"; done
 done
-for j in $jobs; do wait "$j"; done
-echo "qx $(stat -c %s ../qx) bytes, quench $(stat -c %s ../quench) bytes, 14 AWFY programs right"
+echo "qx $(stat -c %s ../qx) bytes, quench $(stat -c %s ../quench) bytes, 14 AWFY programs right, interpreted and mixed"
