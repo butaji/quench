@@ -234,7 +234,7 @@
         (branch! cx (op cx (quote %kindeq) (list w (arg-val cx b))) th el)))))
 (define (float-lit? e) (-> (Expr) truth)
   (match e ((Lit v) (match v ((Word-of s) (%eq? s (quote float))) (else #f))) (else #f)))
-(define (false-lit? v) (match v ((Word-of x) (%eq? x (quote #f))) ((Number i) (%eq? i 0)) (else #f)))
+(define (false-lit? v) (match v ((Word-of x) (%eq? x (quote #false))) ((Number i) (%eq? i 0)) (else #f)))
 (define (value cx e) (-> (PCx Expr) (or sym int))
   (fills cx)
   (if (%null? (kind-expr e)) (value-form cx e) (merged cx e 0)))
@@ -557,7 +557,7 @@
   (match e
     ((Lit v)
      (match v
-       ((Word-of x) (if (mem? x (quote (#t #f))) 0 1))
+       ((Word-of x) (if (mem? x (quote (#true #false))) 0 1))
        ((Number i) (if (wide? i) 0 1))
        ((Real _) 1)
        ((Nothing _) 1)

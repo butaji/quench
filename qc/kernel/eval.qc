@@ -274,4 +274,5 @@
       (ev-shift
         (fn (ts env)
           (shift kv (ev (%car (%cdr ts)) (extend (%cons (%car ts) (quote ())) (fill-at (%alloc 1) 0 kv) env))))))
-  (fn (term) (ev term (extend (quote (#t #f)) (fill-at (fill-at (%alloc 2) 0 (quote #t)) 1 (quote #f)) (quote ())))))
+  (fn (term)
+    (ev term (extend (quote (#true #false)) (fill-at (fill-at (%alloc 2) 0 (quote #true)) 1 (quote #false)) (quote ())))))

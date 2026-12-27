@@ -105,7 +105,7 @@
      (let ((e (assoc-name (cadr t) (sd-kinds f)))) (if (pair? e) (constant (%cdr e)) t)))
     ((if (%eq? (%car t) (quote %null?)) (sym? (cadr t)) #f)
      (let ((e (assoc-name (cadr t) (sd-kinds f))))
-       (if (if (pair? e) (sd-holds-some? (%cdr e)) #f) (quote (quote #f)) t)))
+       (if (if (pair? e) (sd-holds-some? (%cdr e)) #f) (quote (quote #false)) t)))
     (else (map-term (fn (x) x) (fn (a) (sd-known w f a)) t))))
 (define (sd-leaves? w f) (if (%load w SD-FAST) (not (sd-is? f SD-DIRTY)) #f))
 (define (sd-leave w) (call-of (%load w SD-ME) (%load w SD-PS)))
@@ -404,7 +404,7 @@
     (let ((a (%car (%car rooms))))
       (test-of
         (test-of (op-two (quote %eq?) (op-one (quote %kind) a) (quote (quote ptr)))
-          (op-two (quote %le) (%cdr (%car rooms)) (op-one (quote %len) a)) (quote (quote #f)))
+          (op-two (quote %le) (%cdr (%car rooms)) (op-one (quote %len) a)) (quote (quote #false)))
         (sd-fitting (%cdr rooms) in back) back))
     in))
 (define (sd-trues c acc)
