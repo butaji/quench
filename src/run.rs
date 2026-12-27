@@ -90,6 +90,7 @@ impl<'p> Run<'p> {
                     (e, next) = self.jump(f, to.params, frame, from);
                 }
                 Node::Machine(Op::Sys, args) => { self.values(args, frame, next); return sys(unsafe { std::slice::from_raw_parts(next, args.len()) }) }
+                Node::Machine(Op::Vals | Op::Frame | Op::Functions, _) => { eprintln!("seed: vals, frame and functions are only in machine code"); std::process::exit(1) }
                 Node::Machine(op, args) => {
                     let of = |i: usize| self.eval(&args[i], frame, next);
                     let a = of(0);

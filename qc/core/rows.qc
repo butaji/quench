@@ -16,6 +16,7 @@
 (def (row-at rows i) (+ rows (* i ROW)))
 (def (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
 (def FIRST-OWN 64)
+(def NONE 65535)
 
 ;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
 ;;  0 const d k      d = the function's constant k = a + 65536 * b
@@ -27,7 +28,8 @@
 ;;  6 again   place  back to the row behind the open `loop` at place
 ;;  7 leave   place  on behind the `end` of the open `loop` at place
 ;;  8 ret   a
-;;  9 call  d a n    a = function number (plain); its n arguments stand in the `args` rows behind it, three registers each: d a b
+;;  9 call  d a n    a = function number (plain); its n arguments stand in the `args` rows behind it, three registers each: d a b,
+;;                  and NONE where there is no argument any more
 ;; 10 calls d a n    the same, a = register that holds the function's number
 ;;    `call` and `calls` with `ret` of the result right behind are a jump. Arguments that `calls` leaves out are 0, those too many are dropped.
 ;; 11 args
@@ -42,11 +44,16 @@
 ;; 36 =  37 < (signed)  38 u< (unsigned): 1 or 0
 ;; 39 loadv  d a n   like load8, but the word is a value that the collector must see; load8 gives a plain number
 ;; 40 f+  41 f-  42 f*  43 f/  44 fsqrt  45 f=  46 f<  47 f<=  48 float (of a signed whole number)  49 trunc (to one)  50 floor (a float)
+;; 51 vals d         the top of the stack of values, which the collector walks from its bottom to there
+;; 52 frame d a      room for a values on it, all 0, until the function returns
+;; 53 functions d    the function table of the program that runs
+;; 63               stands for no operation
 
 ;; How QC text names them: name, number, how many values. Those from 100 on are forms that the reader writes with the others.
 (def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
   + 24 2 - 25 2 * 26 2 / 27 2 % 28 2 mulh 29 2 & 30 2 | 31 2 ^ 32 2 << 33 2 >> 34 2 >>> 35 2 = 36 2 < 37 2 u< 38 2
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1
+  vals 51 0 frame 52 1 functions 53 0
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
   let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 ")
 
@@ -57,7 +64,7 @@
     47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 0))
 
 ;; FACTS are a second list, one entry per REGISTER, 24 bytes. Only mix and the printer read it; parser and interpreter don't need it.
-;;   lo 8, hi 8   the value lies in lo..hi, unsigned. lo = hi: the value is known. A tag, an index and a truth value are all ranges.
+;;   lo 8, hi 8   the value lies in lo..hi, signed. lo = hi: the value is known. A tag, an index and a truth value are all ranges.
 ;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk
 ;;   uses 2       how many rows read it
 ;;   kind 1       where it may live: 0 a word the collector must see (it may be an address), 1 a plain number, 2 a float
@@ -68,6 +75,13 @@
 (def (fact-last f) (load4 f 16))
 (def (fact-uses f) (load2 f 20))
 (def (fact-kind f) (load1 f 22))
+(def VAL 0)
+(def INT 1)
+(def NUM 2)
+(def LOWEST (<< 1 63))
+(def HIGHEST (- LOWEST 1))
+;; The kind of what an operation gives.
+(def (result op) (if (= op 39) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
 
 ;; A FUNCTION is 48 bytes in the program's table; used as a value it is its number there.
 ;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 4, name 4
@@ -89,8 +103,8 @@
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its table, how many functions it has, and where its memory goes on.
 (room PROGRAM 24)
 (def (fn n) (+ (load8 PROGRAM 0) (* n FN)))
-(def (functions) (load8 PROGRAM 8))
-(def (function) (let (n (functions)) (store8 PROGRAM 8 (+ n 1)) n))
+(def (made) (load8 PROGRAM 8))
+(def (function) (let (n (made)) (store8 PROGRAM 8 (+ n 1)) n))
 (def (take n) (let (at (load8 PROGRAM 16)) (store8 PROGRAM 16 (+ at (& (+ n 7) -8))) at))
 ;; A program is made at the addresses it will have when it runs, so nothing is ever moved: AT is the start, its table comes first.
 (def (program at)
