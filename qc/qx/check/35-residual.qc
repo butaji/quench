@@ -372,6 +372,9 @@
           (same-int () (%eq x x) exact 1)
           (same-limit () (%le x x) exact 1)
           (same-strict () (%lt x x) exact 0)
+          (strict-successor () (if (%lt x y) (if (%le (%add x 1) y) 7 8) 9) exact (if (%lt x y) 7 9))
+          (loose-successor () (if (%le x y) (if (%le (%add x 1) y) 7 8) 9) tests 2)
+          (strict-two-steps () (if (%lt x y) (if (%le (%add x 2) y) 7 8) 9) tests 2)
           (range-false-once ()
             (if (if (%lt 0 x) (%lt x 100) (quote #f)) 3
               (let ((b (%alloc 2)))

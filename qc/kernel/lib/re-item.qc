@@ -17,7 +17,8 @@
 (data (ReFar bare) (ReFarIs (f (-> (sym int int) int))))
 (data ReProg
   (ReProgOf (step ReStep rep-step) (node ReNode rep-node) (groups int rep-groups) (regs ReRegs rep-regs)
-    (memos ReMemos rep-memos) (uni int rep-uni) (starts ReStarts rep-starts) (back int rep-back)))
+    (memos ReMemos rep-memos) (uni int rep-uni) (starts ReStarts rep-starts) (back int rep-back)
+    (simple (or sym nil) rep-simple)))
 (data (ReBad bare) (ReBadIs (e (pair (lits error) sym))))
 (data (ReFound bare) (ReFoundIs (r (or nil (pair int (pair int (pair (seq (or nil ReSpan)) nil)))))))
 (data (ReNode list) ((ReChr = chr) (c int)) ((ReAny = dot)) ((ReSetOf = set) (neg (or bool int)) (items (seq ReItem)))
