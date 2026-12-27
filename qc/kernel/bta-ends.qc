@@ -270,6 +270,14 @@
   (let ((src (%load (%load (%load fx COLS) COPY-OF) l))) (if (%eq src 0) l (allocation-origin fx src))))
 (define (allocation-owner fx l) (let ((n (bta-top fx (allocation-origin fx l)))) (if (sym? n) (%symcat (quote @) n) 0)))
 (define (ann-op fx t) (if (made-rec? fx (caddr t)) (list (quote made) (ann-as fx t)) (ann-as fx t)))
+(define (bounded-index as) (-> (lterms) lterms)
+  (let ((b (item as 0)) (i (item as 1)))
+    (if (and (%eq? (%car b) (quote V)) (%eq? (%car i) (quote O)) (%eq? (cadr i) (quote %said-below)))
+      (let* ((args (cadddr i)) (size (item args 1)))
+        (if (and (%eq? (%car size) (quote O)) (%eq? (cadr size) (quote %len)) (equal? b (item (cadddr size) 0)))
+          (%cons b (%cons (item args 0) (drop as 2)))
+          (quote ())))
+      (quote ()))))
 (define (ann-as fx t)
   (let ((k (if (%eq? (cadr t) (quote %load)) (known-load fx t 0) 0)))
     (cond
@@ -279,8 +287,14 @@
       (else
         (let* ((h (cadr t))
                (as (cadddr t))
-               (args (if (%eq? h (quote %cons)) (ann-fields fx (caddr t) as) (map (fn (x) (ann fx x)) as))))
-          (if (bit? fx (caddr t) DOP) (list (quote dop) (slot-word fx h as) args) (ann-static-op h args)))))))
+               (bounded (case h ((%load %store) (bounded-index as)) (else (quote ()))))
+               (args
+                 (if (%eq? h (quote %cons))
+                   (ann-fields fx (caddr t) as)
+                   (map (fn (x) (ann fx x)) (if (pair? bounded) bounded as)))))
+          (if (bit? fx (caddr t) DOP)
+            (list (quote dop) (if (pair? bounded) h (slot-word fx h as)) args)
+            (ann-static-op h args)))))))
 (define (ann-static-op h args)
   (let ((v
           (if
