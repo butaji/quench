@@ -385,7 +385,7 @@
 (define (steps-routine b known) (-> (Round (or nil int)) DoneRun)
   (fn (env this n i last st)
     (let ((by (if (int? known) known st)))
-      (if (ints? i last) (if (int? by) (unbroken (int-loop i last by b env)) NORMAL) NORMAL))))
+      (if (ints? i last) (if (int? by) (loop-abrupt (int-loop i last by b env)) NORMAL) NORMAL))))
 (define NO-FN -1)
 (define (loop-asked hot span sc sites) (-> ((pair Heat sym) (pair int int) Scope Sites) Looked)
   (let ((heat (%car hot)))
