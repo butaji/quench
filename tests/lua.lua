@@ -72,3 +72,14 @@ assert(closes(5) == 5 and seq == 22431)
 seq = 0
 local ok, e = pcall(function() local a <close> = mark(4, true) local b <close> = mark(5, true) error("first", 0) end)
 assert(not ok and e == "new" and seq == 54 and fails("local t <close> = 3", "variable 't' got a non-closable value"))
+
+-- An existing false value still bypasses __newindex. Deletion restores it.
+do
+  local writes = {}
+  local t = setmetatable({x = false, false}, {__newindex = writes})
+  t.x, t[1] = 7, 8
+  assert(t.x == 7 and t[1] == 8 and writes.x == nil and writes[1] == nil)
+  t.x, t[1] = nil, nil
+  t.x, t[1] = 9, 10
+  assert(t.x == nil and t[1] == nil and writes.x == 9 and writes[1] == 10)
+end
