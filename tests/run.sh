@@ -67,7 +67,7 @@ jobs=
 check() { check_output "$@" & jobs="$jobs $!"; }
 while read -r p title count modules; do
     f=$p.lua
-    case $p in cd) inner=10 ;; *) inner=1 ;; esac
+    case $p in cd) inner=10 ;; towers) inner=100 ;; *) inner=1 ;; esac   # towers: until the collector has run
     ../jones "$f"
     expected=$(cat "$p.expected")
     rm -f "../aot/$p"
