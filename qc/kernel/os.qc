@@ -1742,6 +1742,7 @@
   (quote ((sig seg-hook (-> () (or float (-> (nil) HeapWord))))
           (sig seg-given (-> () (or float (-> (HeapWord) HeapWord))))
           (sig seg-held (-> (int) HeapWord)))))
+;; Leave the code window free for later units. Image parts through 5 belong to the loader.
 ;; The stack and segment links are signed small integers. Linux ARM64 may return addresses above their range.
 (os-map-low
   (fn (at n how flags)
@@ -1755,7 +1756,7 @@
   (fn (at n how flags)
     (let ((s (%poke (gc-at S-SIXTH) (%block-at 0 0))))
       (if (if (%eq TARGET-OS OS-MAC) #f (if (%eq TARGET-ARCH ARCH-ARM64) (%eq at 0) #f))
-        (os-map-low (%add (%state) STATIC-RESERVE) n how flags)
+        (os-map-low (%add (%state) (%mul 6 PART-GAP)) n how flags)
         (%syscall SYS-MMAP at n how flags -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))

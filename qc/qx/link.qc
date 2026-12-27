@@ -347,7 +347,8 @@
     (let-made (kid recipe 1) (beneath (kid recipe 2) made))
     (made recipe)))
 (define (READ-IN)
-  (quote (%car (%cdr (%car (%sys-parse (%symcat "(quote " (%symcat (%sys-read (%car (%cdr a))) ")"))))))))
+  (quote (%car
+           (%cdr (%car (%sys-parse (%symcat (quote "(quote ") (%symcat (%sys-read (%car (%cdr a))) (quote ")")))))))))
 (define (READ-CODE) (quote (%car (%sys-parse (%sys-read (%car (%cdr a)))))))
 (define (writes-out out made) (let-made (list (ROOMY)) (writes-ended out (reset-of made) 0)))
 (define (writes-ended out r end)
