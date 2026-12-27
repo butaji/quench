@@ -366,7 +366,9 @@
     (let* ((t
              (if (%eq? (%kind this) (quote sym))
                (if (dyn-true? this) "true" (if (dyn-false? this) "false" this))
-               (if (if (%eq? (%kind this) (quote ptr)) (%eq? (%len this) 6) #f) (flat-joined this) (to-string this))))
+               (if (if (%eq? (%kind this) (quote ptr)) (%eq? (%len this) 6) #f)
+                 (flat-joined this)
+                 (to-string (coercible this)))))
            (p
              (if (%eq? (%kind a) (quote sym))
                (if (dyn-true? a) "true" (if (dyn-false? a) "false" a))

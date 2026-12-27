@@ -244,9 +244,7 @@
   (let ((to (label! cx (quote join))) (r (print-fresh cx (quote r))) (open (num-at cx HOLED)))
     (begin
       (deliver! cx e to k)
-      (if (%lt open (num-at cx HOLED))
-        (fail (quote closure-of-one-way-waits))
-        0)
+      (if (%lt open (num-at cx HOLED)) (fail (quote closure-of-one-way-waits)) 0)
       (start! cx to (print-loop-heads (list r) (list k)) 0)
       (if (%eq k RAW-INT) (emit! cx (list (quote is) r KIND-RAW)) 0)
       (raw-word cx r k))))
