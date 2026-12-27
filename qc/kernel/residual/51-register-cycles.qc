@@ -1,0 +1,5 @@
+(define (turn n a b c d e f g)
+  (if (%lt 0 n)
+    (turn (%sub n 1) b c d e a g f)
+    (%cons a (%cons b (%cons c (%cons d (%cons e (%cons f (%cons g (quote ()))))))))))
+(turn 103 1 2 3 4 5 6 7)
