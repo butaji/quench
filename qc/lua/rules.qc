@@ -59,13 +59,15 @@
 (def K-LISTED 19)
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
+;; A call that stays one, so that the function's number stays seen as what the caller needs.
+(rare (code-of n) (fn-code (+ (functions) (* n FN))))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (number-of f) f a b c d e g)))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f))
-    (if (and (load8 JIT 0) (hot n f a b c d e g))
+    (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
       (execute (fn n) f a b c d e g))))
 

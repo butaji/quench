@@ -57,8 +57,9 @@ check_output() {
     result=$("$@") || { echo "$label: failed" >&2; return 1; }
     [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
 }
-while read -r p title count modules; do
-    f=$p.lua
+# The programs don't depend on each other, so they run side by side.
+program() {
+    p=$1 f=$1.lua
     case $p in cd) inner=10 ;; *) inner=1 ;; esac
     ../jones "$f"
     expected=$(cat "$p.expected")
@@ -68,5 +69,11 @@ while read -r p title count modules; do
     rm -f "../aot/$p"
     ../quench aot "$f" "../aot/$p"
     check_output "$p (aot)" "$expected" sh -c 'cd ../aot && "./$1" 1 "$2" 1' sh "$p" "$inner"
+}
+jobs=
+while read -r p title count modules; do
+    program "$p" &
+    jobs="$jobs $!"
 done < ../../bench/awfy/programs.txt
+for job in $jobs; do wait "$job"; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes and --mix"

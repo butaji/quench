@@ -339,8 +339,8 @@
     (let (c (+ to (* 8 row-count)))
       (copy-bytes (+ OPEN-POOL (* 8 (g F-POOL))) c (* 8 pool))
       (store8 f 0 to) (store8 f 8 c) (store4 f 32 row-count) (store2 f 36 (g F-MOST)) (store2 f 38 (if (= n TAKES-LIST) 2 n))
-      (store4 f 40 (if (= n TAKES-LIST) LISTED 0))
-      (store8 f 24 (fn-code (+ (functions) (* lua-enter FN))))
+      (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
+      (store8 f 24 (code-of lua-enter))
       (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (s LOCAL-TOP (g F-LOCALS))
       number)))
 

@@ -458,6 +458,25 @@
         (store8 KEPT-AT 0 (- s KEPT))
         open))))
 
+;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 4, how many needs 4; then
+;; each need: 4 * (its place in the block) + kind 4, and to what: a function's number, or how far an address lies behind the table 4.
+(room BLOCKS (<< 1 23))
+(room BLOCKS-SIZE 8)
+(def BLOCK 24)
+(def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
+(def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
+(def (needs b at kind to)
+  (store4 (block-end) 0 (+ (* 4 at) kind)) (store4 (block-end) 4 to)
+  (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
+;; A function's number as a constant is a need if it is used as a value somewhere; the address of its record is always one.
+(def (need-constants b f)
+  (rec go (i 0)
+    (if (< i (fn-count f))
+      (let (r (row-at (fn-rows f) i) v (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0) k (- v (fn FIRST-OWN)))
+        (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
+          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (& (fn-notes (fn v)) VALUE)) (needs b 0 TO-VALUE v))
+        (go (+ i 1))))))
+
 ;; Machine code for function n, into the program's memory. Calls of functions that have no code yet wait in LINKS.
 (room LINKS (<< 1 24))
 (room LINK-COUNT 8)
@@ -482,7 +501,8 @@
     (all-die)
     (placed f)))
 (def (placed f)
-  (let (hot (load8 TEXT-AT 0) cold (load8 TEXT-AT 8) hot-size (- (+ HOT TEXT-SIZE) hot) cold-size (- (+ COLD TEXT-SIZE) cold) at (code-space (+ hot-size cold-size)))
+  (let (hot (load8 TEXT-AT 0) cold (load8 TEXT-AT 8) hot-size (- (+ HOT TEXT-SIZE) hot) cold-size (- (+ COLD TEXT-SIZE) cold) at (code-space (+ hot-size cold-size)) b (block-end))
+    (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (copy at hot hot-size)
     (copy (+ at hot-size) cold cold-size)
     (store8 f 24 at)
@@ -491,11 +511,14 @@
         (let (w (+ WAITING (* 32 i)) from (placed-at (load8 w 0) at) to (- (load8 w 16) (if (= (load8 w 8) TO-ADDRESS) (load8 w 24) 0)))
           (case (load8 w 8)
             TO-LABEL (reach from (placed-at (label-at to) at))
-            TO-ADDRESS (reach from to)
+            TO-ADDRESS (do (needs b (- from at) TO-ADDRESS (- to (table))) (reach from to))
             TO-WORD (reach from (word-behind to (+ at (& (+ hot-size cold-size 7) -8))))
-            (if (fn-code (fn to)) (reach from (fn-code (fn to)))
-              (let (l (+ LINKS (* 16 (load8 LINK-COUNT 0)))) (store8 l 0 from) (store8 l 8 to) (store8 LINK-COUNT 0 (+ (load8 LINK-COUNT 0) 1)))))
+            (do (needs b (- from at) TO-FUNCTION to)
+              (if (fn-code (fn to)) (reach from (fn-code (fn to)))
+              (let (l (+ LINKS (* 16 (load8 LINK-COUNT 0)))) (store8 l 0 from) (store8 l 8 to) (store8 LINK-COUNT 0 (+ (load8 LINK-COUNT 0) 1))))))
           (go (+ i 1)))))
+    (need-constants b f)
+    (store4 b 16 (- (code-space 0) at))
     (+ hot-size cold-size)))
 ;; Behind the code: each word that it loads, once.
 (def (word-behind v at) (if (= at (load8 (load8 PROGRAM 0) 8)) (let (new (take 8)) (store8 new 0 v) new) (= (load8 at 0) v) at (word-behind v (+ at 8))))

@@ -63,7 +63,7 @@
 (def (reach from to)
   (let (op (load4 from 0) delta (>>> (- to from) 2) cond (= (>> op 24) 0x54) bits (if cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
-    (store4 from 0 (| op (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
+    (store4 from 0 (| (& op (if cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
 (def ALWAYS 16)
 (room JUMP-AT 8)
 (room JUMP-TO 8)

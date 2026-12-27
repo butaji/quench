@@ -1,11 +1,11 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
 (use "lua/lib.qc")
 (use "lua/parse.qc")
-(room EAGER 8)
+(room EAGER 8)            ; what compiles each chunk at once, or 0
 (def (chunk p n (name val)) val
   (store8 ROOTS R-CHUNK name)
   (let (first (made) f (parse p n))
-    (if (or (load8 EAGER 0) (load8 (fn 0) 48)) (compile-live first (made)))
+    (if (load8 EAGER 0) (call (load8 EAGER 0) first (made)))
     (main-closure f)))
 (def (chunk-of (l val)) val
   (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
@@ -25,9 +25,9 @@
         (do (raw-set loaded name v) v)))))
 
 (def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (reserved-start) (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
+(def (app-loading sp) (do (lua-start) (loaders) (lua-main sp 0 run-app)))
 (def (run-file (l val)) val
   (let (name (list-at l 0))
-    (if (load8 (fn 0) 48) (do (lua-call-list (main-closure (load8 (fn 0) 48)) (list-at l 1)) (val TRUE))
-      (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
+    (if (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
       (load8 OUTPUT 0) (do (store8 ROOTS R-CHUNK name) (build-app (parse (load8 FILE 0) (load8 FILE 8))) (val TRUE))
       (do (lua-call-list (chunk (load8 FILE 0) (load8 FILE 8) name) (list-at l 1)) (val TRUE)))))

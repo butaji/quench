@@ -145,7 +145,11 @@
       (store8 ROOTS R-LOADED (new-table)) 0)))
 
 (room FIRST-LUA 8)
-(def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (runtime-start) (library) (loaders)))
+(room USER 8)              ; where the memory of the Lua program begins
+(def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
+;; A FINISHED PROGRAM: record 0 says at 48 which function is its main one.
+(def (run-app (l val)) val (do (lua-call-list (main-closure (load8 (fn 0) 48)) (list-at l 1)) (val TRUE)))
+(def (app sp) (do (lua-start) (lua-main sp 0 run-app)))
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do

@@ -1,6 +1,6 @@
 ;; The upper 16 bits are stable across a collection. Never specialize on
 ;; a heap address. A function takes at most seven arguments, closure first.
-(room JIT 8)
+(room JIT 8)              ; `hot`, or 0
 (room HEAT 65536)
 (room MISSES 65536)
 (room ALIASES (* 8 65536))
@@ -38,7 +38,7 @@
       (store2 a 38 (fn-params (fn n)))
       (store8 a 24 code)
       (store8 (+ ALIASES (* n 8)) 0 id)
-      (fn-code (fn lua-enter)))))
+      (code-of lua-enter))))
 (def (heat n at)
   (let (p (+ HEAT n) hits (load1 p 0))
     (observe-entry n at hits)

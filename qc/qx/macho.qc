@@ -10,7 +10,7 @@
 (def (mach-path p cmd size offset path)
   (store4 p 0 cmd) (store4 p 4 size) (store4 p 8 offset)
   (copy (+ p offset) (+ path 8) (load8 path 0)))
-(def (image name rooms main)
+(def (image name rooms main gap after end)
   (let (at (table) h (own MACHO-PAGE) start (+ h 1024) base (<< 1 32)
         table-size (page-up (* FN (made))) memory (+ at TABLE)
         bytes (page-up (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)

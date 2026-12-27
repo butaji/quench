@@ -20,5 +20,8 @@
     (store8 f 8 (moved-in (fn-constants f) (* 8 (rec go (i 0 most 0) (if (= i n) most (let (r (row-at rows i)) (go (+ i 1) (if (= (row-op r) 0) (max most (+ (pool-place r) 1)) most))))))))
     (store8 f 16 (moved-in (fn-facts f) (* FACT (fn-registers f))))
     (store8 f 0 rows)))
+;; Quench can make programs too: record 1 says where the texts end 8, and where and how long the list of its own blocks is 8 + 8.
+(def (blocks-kept) (do (store8 (fn 1) 16 (load8 BLOCKS-SIZE 0)) (store8 (fn 1) 8 (take (load8 BLOCKS-SIZE 0)))))
+(def (blocks-again) (do (store8 BLOCKS-SIZE 0 (load8 (fn 1) 16)) (copy8 BLOCKS (load8 (fn 1) 8) (>> (load8 (fn 1) 16) 3)) (store8 (fn 1) 8 0)))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
 (def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at n)) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
