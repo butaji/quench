@@ -74,6 +74,10 @@
 (def (or-else r op a b) (if r r (rule op a b)))
 (def (yes) (+ (int-const 1) 1))
 (def (no) (+ (int-const 0) 1))
+;; A comparison learned on this path can settle a different comparison
+;; even when the two intervals overlap.
+(def (holds op a b) (let (n (load8 (equal-place op a b) 0)) (and n (is (- n 1) 1))))
+(def (equal-now a b) (or (= a b) (holds 36 a b) (holds 36 b a)))
 ;; RULES give 1 + the register, or 0.
 (def (rule-one op a) (if (and (= op 49) (= (made-op a) 48) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53))) (+ (made-a a) 1) 0))
 (def (rule op a b)
@@ -81,9 +85,10 @@
     25 (if (= (base-of a) (base-of b)) (+ (int-const (- (added-of a) (added-of b))) 1) 0)
     32 (if (= a b) (no) 0)
     (30 31) (if (= a b) (+ a 1) 0)
-    36 (if (= a b) (yes) (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no) 0)
-    37 (if (= a b) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no) 0)
-    38 (if (= a b) (no)
+    36 (if (equal-now a b) (yes)
+         (or (< (hi a) (lo b)) (< (hi b) (lo a)) (holds 37 a b) (holds 37 b a) (holds 38 a b) (holds 38 b a)) (no) 0)
+    37 (if (or (equal-now a b) (holds 37 b a)) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no) 0)
+    38 (if (or (equal-now a b) (holds 38 b a)) (no)
          (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
          0)
