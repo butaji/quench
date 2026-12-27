@@ -638,11 +638,11 @@
         (list "same-closure"
           "((sop %eq? ((let ((17 (k 42))) (lam 5 17) ()) (let ((17 (k 42))) (lam 5 17) ()))) (5 () (v 17) (17) () () 0 \
            0 0) () 0 () () ())"
-          (quote (residual (quote #t) () ())))
+          (quote (residual 1 () ())))
         (list "different-closure"
           "((sop %eq? ((let ((17 (k 42))) (lam 5 17) ()) (let ((17 (k 43))) (lam 5 17) ()))) (5 () (v 17) (17) () () 0 \
            0 0) () 0 () () ())"
-          (quote (residual (quote #f) () ())))
+          (quote (residual 0 () ())))
         (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) () ())))
         (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) () ())))
         (list "missing-mode" (modes "mcall" "(7)" "()") (quote (refused parameter-modes)))
@@ -932,9 +932,9 @@
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (refused residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (refused residual-arity))
             (nil-or-itself "(let () (out (let ((v (f x))) (if (%null? v) (quote ()) v))))" (out (f x)))
-            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v))))" (out (f x)))
-            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))"
-              (let ((v (f x))) (out (if (%eq? v (quote #f)) (quote #t) v))))
+            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v 0) 0 v))))" (out (f x)))
+            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v 0) 1 v))))"
+              (let ((v (f x))) (out (if (%eq? v 0) 1 v))))
             (said-of-a-proven-int
               "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \
                (%said-int v%2))))))) (h (f 1)))"

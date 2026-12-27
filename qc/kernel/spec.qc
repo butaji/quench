@@ -292,6 +292,8 @@
   (if (if (%null? ids) 1 (%null? vs))
     (begin (arity-end ids vs) env)
     (%cons (%cons (%car ids) (val-cell (%car vs))) (bind (%cdr ids) (%cdr vs) env))))
+(define (capture-cells env) (-> (env) valcells)
+  (if (%null? env) (quote ()) (%cons (%cdr (%car env)) (capture-cells (%cdr env)))))
 (define (held ids env) (-> (ints valcells) env)
   (if (%null? ids)
     (quote ())
@@ -1174,8 +1176,7 @@
       r
       (begin
         (note-lift st own e as)
-        (on-line st (line-for f e as) (e-body e) (bind (e-pids e) as (held (e-fvs e) (map (fn (b) (%cdr b)) (caddr f))))
-          lt)))))
+        (on-line st (line-for f e as) (e-body e) (bind (e-pids e) as (held (e-fvs e) (capture-cells (caddr f)))) lt)))))
 (define (e-result e) (nth4 (%cdr (%cdr (%cdr (%cdr e))))))
 (define (e-kinds e) (-> (lament) (seq sym))
   (let ((r (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr e))))))))))) (if (pair? r) (%car r) r)))
