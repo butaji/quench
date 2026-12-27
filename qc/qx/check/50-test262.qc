@@ -221,8 +221,6 @@
                           (let ((tl (find-tail (quote (32)) l))) (if tl tl l))))))
                   (split-lines (bytes t))))))
         (if (%null? ps) #f ps)))))
-(define (every-nth xs n k)
-  (if (%null? xs) xs (if (= k 0) (%cons (%car xs) (every-nth (%cdr xs) n (- n 1))) (every-nth (%cdr xs) n (- k 1)))))
 (define (data-paths) (-> () (seq sym))
   (map (fn (l) (text (keep (fn (b) (not (= b 32))) l)))
     (keep (fn (l) (if (%null? l) #f (not (mem? 42 l))))
