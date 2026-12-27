@@ -28,6 +28,6 @@
     (sys 59 CODESIGN SIGN-ARGV SIGN-ENV)))
 
 (def (code-align)
-  (let (size (page-up (load8 CODE-SIZE 0)))
+  (let (size (pages (load8 CODE-SIZE 0)))
     (store8 CODE-SIZE 0 size)
     (+ (table) 0x30000000 size)))
