@@ -422,16 +422,16 @@
     (if (and (sym? n) (or (sn-over? (names-or env n SN-ANY)) (sn-is-true? env (op-two (quote %lt) 0 n))))
       (kn-put env (op-two cmp x n) (sn-int 1 1))
       env)))
+(define (kn-added env x a b)
+  (cond
+    ((and (%eq? b 1) (head-is? a (quote %rem))) (kn-remainder env x a (quote %le)))
+    ((and (%eq? a 1) (head-is? b (quote %rem))) (kn-remainder env x b (quote %le)))
+    (else (kn-masked env x a b))))
 (define (kn-named env x e f) (-> (snfacts sym rterm snfact) snfacts)
   (cond
     ((not (pair? e)) env)
     ((%eq? (%car e) (quote %rem)) (kn-remainder env x e (quote %lt)))
-    ((%eq? (%car e) (quote %add))
-     (let ((a (kid e 1)) (b (kid e 2)))
-       (cond
-         ((and (%eq? b 1) (head-is? a (quote %rem))) (kn-remainder env x a (quote %le)))
-         ((and (%eq? a 1) (head-is? b (quote %rem))) (kn-remainder env x b (quote %le)))
-         (else (kn-masked env x a b)))))
+    ((%eq? (%car e) (quote %add)) (kn-added env x (kid e 1) (kid e 2)))
     ((%eq? (%car e) (quote %and)) (kn-masked env x 0 e))
     ((case (%car e) ((%alloc %filled) #t) (else #f)) (kn-width env x (kid e 1)))
     ((%eq? (%car e) (quote %grown)) (kn-width env x (kid e 2)))
