@@ -610,8 +610,8 @@
 (define (sym-val cx a) (-> (PCx sym) (or sym int))
   (fills cx)
   (cond
-    ((%eq? a (quote #t)) (k! (TRUE-WORD)))
-    ((%eq? a (quote #f)) (k! (FALSE-WORD)))
+    ((dyn-true? a) (k! (TRUE-WORD)))
+    ((dyn-false? a) (k! (FALSE-WORD)))
     (else
       (let ((b (env-get cx a)))
         (if b

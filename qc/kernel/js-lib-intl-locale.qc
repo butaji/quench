@@ -87,26 +87,21 @@
 (define (loc-with-kv s kv) (-> (LocaleSlots (seq (pair sym sym))) LocaleSlots)
   (match s ((LocaleSlots b lg sc rg vs tg at _ g) (LocaleSlots b lg sc rg vs tg at kv g))))
 (define (loc-apply-options s opts) (-> (LocaleSlots JSObject) LocaleSlots)
-  (let* ((s1 (loc-set-language s (intl-get-option opts "language" (quote string) (quote ()) (quote ()))))
-         (s2 (loc-set-script s1 (intl-get-option opts "script" (quote string) (quote ()) (quote ()))))
-         (s3 (loc-set-region s2 (intl-get-option opts "region" (quote string) (quote ()) (quote ()))))
+  (let* ((s1 (loc-set-language s (intl-get-text opts "language" (quote ()) (quote ()))))
+         (s2 (loc-set-script s1 (intl-get-text opts "script" (quote ()) (quote ()))))
+         (s3 (loc-set-region s2 (intl-get-text opts "region" (quote ()) (quote ()))))
          (s4 (loc-variants-opt s3 opts))
-         (s5 (loc-kw-value s4 "ca" (intl-get-option opts "calendar" (quote string) (quote ()) (quote ())) loc-type-ok?))
-         (s6
-           (loc-kw-value s5 "co" (intl-get-option opts "collation" (quote string) (quote ()) (quote ())) loc-type-ok?))
+         (s5 (loc-kw-value s4 "ca" (intl-get-text opts "calendar" (quote ()) (quote ())) loc-type-ok?))
+         (s6 (loc-kw-value s5 "co" (intl-get-text opts "collation" (quote ()) (quote ())) loc-type-ok?))
          (s7
-           (loc-kw-value s6 "hc"
-             (intl-get-option opts "hourCycle" (quote string) (quote ("h11" "h12" "h23" "h24")) (quote ()))
+           (loc-kw-value s6 "hc" (intl-get-text opts "hourCycle" (quote ("h11" "h12" "h23" "h24")) (quote ()))
              loc-any-ok?))
          (s8
-           (loc-kw-value s7 "kf"
-             (intl-get-option opts "caseFirst" (quote string) (quote ("upper" "lower" "false")) (quote ()))
+           (loc-kw-value s7 "kf" (intl-get-text opts "caseFirst" (quote ("upper" "lower" "false")) (quote ()))
              loc-any-ok?))
          (s9 (loc-numeric-opt s8 opts))
-         (s10
-           (loc-kw-value s9 "nu" (intl-get-option opts "numberingSystem" (quote string) (quote ()) (quote ()))
-             loc-type-ok?)))
-    (loc-fw-opt s10 (intl-get-option opts "firstDayOfWeek" (quote string) (quote ()) (quote ())))))
+         (s10 (loc-kw-value s9 "nu" (intl-get-text opts "numberingSystem" (quote ()) (quote ())) loc-type-ok?)))
+    (loc-fw-opt s10 (intl-get-text opts "firstDayOfWeek" (quote ()) (quote ())))))
 (define (loc-set-language s v) (-> (LocaleSlots (or sym nil)) LocaleSlots)
   (cond
     ((%null? v) s)
@@ -123,7 +118,7 @@
     ((loc-region? v) (loc-with-region s (loc-region-alias (tupper v) (locf-language s) (locf-script s))))
     (else (throw-range (quote invalid-region-option)))))
 (define (loc-variants-opt s opts) (-> (LocaleSlots JSObject) LocaleSlots)
-  (let ((v (intl-get-option opts "variants" (quote string) (quote ()) (quote ()))))
+  (let ((v (intl-get-text opts "variants" (quote ()) (quote ()))))
     (cond
       ((%null? v) s)
       ((loc-variants-ok? (intl-split (tlower v)) (quote ()))

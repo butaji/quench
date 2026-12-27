@@ -210,13 +210,13 @@
       (quote after))
     (quote after)))
 (define (nf-currency-opt opts style)
-  (let ((c (intl-get-option opts "currency" (quote string) (quote ()) (quote ()))))
+  (let ((c (intl-get-text opts "currency" (quote ()) (quote ()))))
     (cond
       ((%null? c) (if (%eq? style (quote currency)) (throw-type (quote currency-required)) c))
       ((if (%eq? (%byte-len c) 3) (intl-all? c cldr-alpha?) #f) (tupper c))
       (else (throw-range (quote invalid-currency-code))))))
 (define (nf-unit-opt opts style)
-  (let ((u (intl-get-option opts "unit" (quote string) (quote ()) (quote ()))))
+  (let ((u (intl-get-text opts "unit" (quote ()) (quote ()))))
     (cond
       ((not (%null? u)) (nf-unit-check u))
       ((%eq? style (quote unit)) (throw-type (quote unit-required)))

@@ -217,6 +217,24 @@
 (define (text-or s0 d) (let ((s (text-or-empty s0))) (if (%eq? s "") d s)))
 (define (number-or s0 d) (let ((s (text-or-empty s0))) (if (%eq? s "") d (int-in (one-in s)))))
 (define (MACHINE-PROGRAMS) 96)
+(define (packed-statics? page) (-> (int) bool)
+  (let* ((data "statics!")
+         (head
+           (%symbytes
+             (list (pack-u64 IMAGE-MAGIC) (pack-u64 0) (pack-u64 4) (pack-u64 (%byte-len data))
+               (%bytes-new (- page 32)))))
+         (body (%symbytes (list "code" (%bytes-new (- page 4)) data)))
+         (used (%symcat head body))
+         (pad (- page (%byte-len data)))
+         (image (%symcat used (%bytes-new pad)))
+         (got (%symbytes (pack-entries 1 page (list (list "a" image)) "" (quote ()))))
+         (end (- (+ page (%byte-len body)) 1)))
+    (if
+      (and (= (pack-static-end image page) (%byte-len used))
+        (= (pack-static-end (%symbytes (list used (%bytes-new (- pad 1)) 1)) page) (%byte-len image))
+        (%eq? (%slice got (- page 1) end) body) (%eq? (%slice got end (+ end 2)) "a\t"))
+      #t
+      #f)))
 (define (packed-pages? page) (-> (int) bool)
   (let* ((head (%symbytes (list (pack-u64 IMAGE-MAGIC) (%bytes-new (- START-HEAD 8)))))
          (gap (- page START-HEAD))
@@ -227,9 +245,9 @@
          (second (+ START-HEAD page))
          (ref (+ second (* 3 page))))
     (if
-      (and (= (pack-head image (- START-HEAD 1) page) 0) (= (pack-head (%symcat head code) START-HEAD page) 0)
-        (%eq? (%slice out 0 START-HEAD) head) (%eq? (%slice out START-HEAD second) code)
-        (%eq? (%slice out second (+ second page)) code)
+      (and (packed-statics? page) (= (pack-head image (- START-HEAD 1) page) 0)
+        (= (pack-head (%symcat head code) START-HEAD page) 0) (%eq? (%slice out 0 START-HEAD) head)
+        (%eq? (%slice out START-HEAD second) code) (%eq? (%slice out second (+ second page)) code)
         (%eq? (%slice out ref (+ ref page)) (pack-refer (* 2 page) page)))
       #t
       #f)))
