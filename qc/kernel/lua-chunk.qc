@@ -151,7 +151,6 @@
   (begin
     (on-nomem (fn (u) (stopped "not enough memory")))
     (if (%eq TARGET-OS OS-LINUX) (heap-on-probe! mem-probe) 0)
-    (heap-on-ready! fin-drain!)
     (let ((tree (chunk-tree (source))))
       (match tree
         ((Error m) (lua-raise m))
