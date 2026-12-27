@@ -208,7 +208,7 @@
 (rare (index-other (t val) (k val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-INDEX))))
     (if (!= h 0) (index-with t k h)
-      (says "attempt to index a " (type-name t) (if (str? k) " value" " value")))))
+      (says "attempt to index a " (type-name t) " value"))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (= (kind-of t) K-TABLE)
       (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (int-key? k))) (field-slot t k) 0))

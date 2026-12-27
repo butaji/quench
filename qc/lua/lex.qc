@@ -3,7 +3,7 @@
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
-(room P 512)
+(def PARSER-SIZE 272) (room P PARSER-SIZE)
 (def (g n) (load8 P n))
 (def (s n v) (do (store8 P n v) 0))
 (def POS 0) (def END 8) (def LINE 16) (def TOK 24) (def START 32) (def TEXT 40)

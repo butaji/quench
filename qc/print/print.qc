@@ -238,12 +238,10 @@
 (def (step-by r n) (if n (lea r r n)))
 ;; Around a call: PRINT prints the call itself. What is alive behind it is in memory already.
 (def (stepped print x)
-  (let (values (highest VALUES-USED) words (highest NATIVE-USED) bytes (if (or words (load8 FRESH-BYTES 0)) (+ (* 8 words) (load8 FRESH-BYTES 0)) 0))
-    (step-by RSP bytes)
+  (let (values (highest VALUES-USED) words (highest NATIVE-USED) bytes (+ (* 8 words) (load8 FRESH-BYTES 0)))
     (step-by R15 (* -8 values))
-    (call print x)
+    (stack-call print x bytes)
     (step-by R15 (* 8 values))
-    (step-by RSP (- 0 bytes))
     (holes values)))
 ;; The collector walks all words up to the top: one without a value must be 0.
 (def (holes top) (rec go (i 0) (if (< i top) (do (if (not (load1 (+ VALUES-USED i) 0)) (zero-place (+ VALUES i))) (go (+ i 1))))))
