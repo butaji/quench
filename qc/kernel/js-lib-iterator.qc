@@ -184,8 +184,8 @@
        (begin (iter-close rec #f) v))
       (else (ih-seek rec f (%add i 1) want)))))
 (define (ih-search this f want) (begin (ih-check this f) (ih-seek (ih-direct this) f 0 want)))
-(define (ih-some this f) (bool (not (%eq? (ih-search this f #t) DONE))))
-(define (ih-every this f) (bool (%eq? (ih-search this f #f) DONE)))
+(define (ih-some this f) (js-bool (not (%eq? (ih-search this f #t) DONE))))
+(define (ih-every this f) (js-bool (%eq? (ih-search this f #f) DONE)))
 (define (ih-find this f) (let ((v (ih-search this f #t))) (if (%eq? v DONE) (quote ()) v)))
 (define (ih-rows r)
   (list (bi1 (quote map) 1 this-any arg-any (fn (t f) (ih-with r t f (fn (d f) (HMap d f 0)))))
@@ -301,9 +301,9 @@
 (define (ih-includes-loop rec x lim i)
   (let ((v (iter-step rec #f)))
     (cond
-      ((%eq? v DONE) #f)
+      ((%eq? v DONE) #false)
       ((ih-before? i lim) (ih-includes-loop rec x lim (%add i 1)))
-      ((ary-same-zero? v x) (begin (iter-close rec #f) #t))
+      ((ary-same-zero? v x) (begin (iter-close rec #f) #true))
       (else (ih-includes-loop rec x lim i)))))
 (define (ih-includes this x k)
   (begin

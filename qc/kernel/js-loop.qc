@@ -76,7 +76,7 @@
       (def-builtins-in r P
         (list (Builtin "ref" 0 (fn (this n a b c nt) (timeout-holds! this #t)))
           (Builtin "unref" 0 (fn (this n a b c nt) (timeout-holds! this #f)))
-          (bi0 "hasRef" 0 this-timeout (fn (o) (%load (%load o 3) 3)))))
+          (bi0 "hasRef" 0 this-timeout (fn (o) (js-bool (%load (%load o 3) 3))))))
       (def-builtins-in r g
         (list (Builtin "setTimeout" 2 (listed (fn (this args nt) (timer-start P args #f))))
           (Builtin "setImmediate" 1 (listed (fn (this args nt) (timer-made P (flat (first args)) 0 (rest-of args) #f))))

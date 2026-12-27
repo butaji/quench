@@ -99,6 +99,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%said-int", |_, a| Ok(a[0])),
     ("%said-any", |_, a| Ok(a[0])),
     ("%said-float", |_, a| Ok(a[0])),
+    ("%said-bool", |_, a| Ok(a[0])),
     ("%said-below", |_, a| Ok(a[0])),
 ];
 /// The rows of all ops.
@@ -149,7 +150,7 @@ fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
 }
 
 fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
-    match w { _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)), W::TRUE => Ok(b"#t"), W::FALSE => Ok(b"#f"), _ => Err(format!("expected a symbol, got {}", show(w))) }
+    match w { _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)), W::TRUE => Ok(b"#true"), W::FALSE => Ok(b"#false"), _ => Err(format!("expected a symbol, got {}", show(w))) }
 }
 
 fn kind(m: &Mem, w: W) -> usize {

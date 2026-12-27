@@ -44,10 +44,10 @@
   (let ((o (plain-object)) (left (%sub (look-depth l) n)))
     (begin
       (def-data o (quote stylize) (native "stylize" 2 (fn (this args nt) (JSText (to-string (first args))))) 7)
-      (def-data o (quote showHidden) (look-hidden l) 7)
+      (def-data o (quote showHidden) (js-bool (look-hidden l)) 7)
       (def-data o (quote depth) left 7)
-      (def-data o (quote colors) (look-colors l) 7)
-      (def-data o (quote customInspect) (look-custom l) 7)
+      (def-data o (quote colors) (js-bool (look-colors l)) 7)
+      (def-data o (quote customInspect) (js-bool (look-custom l)) 7)
       (def-data o (quote breakLength) (look-wide l) 7)
       (def-data o (quote compact) (look-tight l) 7)
       (list left o (native "inspect" 2 (fn (this args nt) (JSText (looked-by (first args) (nth args 1)))))))))

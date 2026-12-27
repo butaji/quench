@@ -32,7 +32,7 @@
             (if (int? path)
               (file-read r (fd-bytes path) (arg-str path) coding)
               (let ((p (path-given r path))) (file-read r (%sys-read p) p coding))))))
-      (bi1 "existsSync" 1 this-any arg-str (fn (t p) (bool (path-there? p))))
+      (bi1 "existsSync" 1 this-any arg-str (fn (t p) (js-bool (path-there? p))))
       (bi1 "readdirSync" 1 this-any arg-str
         (fn (t p)
           (let ((names (folder-names p)))

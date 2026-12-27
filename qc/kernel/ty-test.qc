@@ -86,11 +86,11 @@
   (match l
     ((But _ ns) (if (mem? v ns) l (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh! st) (%cons v ns))))))
     (else (memo! st (%mul 2 (id-of l)) ti (fn () (But (fresh! st) (list1 v)))))))
-(define (falsy-lit? v) (-> (Term) truth) (if (%eq? v #f) #t (%eq? v 0)))
+(define (falsy-lit? v) (-> (Term) truth) (if (%eq? v (NO-MARK)) #t (%eq? v 0)))
 (define (falsy-parts! st m) (-> (State int) (seq Type))
   (fills st)
   (app (if (%eq (%and m 1) 0) (quote ()) (list1 (const! st 0)))
-    (if (%eq (%and m 4) 0) (quote ()) (list1 (const! st #f)))))
+    (if (%eq (%and m BOOL-KIND) 0) (quote ()) (list1 (const! st (NO-MARK))))))
 (define (kind-passed! st l m k) (-> (State Type int int) (seq Type))
   (fills st)
   (cond

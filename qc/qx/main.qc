@@ -58,7 +58,7 @@
 (define (later-recipe r)
   (cond
     ((head-is? r (quote %qx-ex))
-     (list (quote %qx-ex) (term-at r 1) (term-at r 2) (if (%eq? (term-at r 3) #t) (quote later) (quote later-raw))))
+     (list (quote %qx-ex) (term-at r 1) (term-at r 2) (if (%eq? (term-at r 3) 1) (quote later) (quote later-raw))))
     ((head-is? r (quote quote)) r)
     ((pair? r) (%cons (later-recipe (%car r)) (later-recipe (%cdr r))))
     (else r)))
@@ -69,7 +69,7 @@
             (extra (term-at r 2))
             (key (ex-key files extra))
             (exp (expansion! files extra key)))
-       (check-jobs files extra (if (%eq? (term-at r 3) #t) #t #f) key exp env)))
+       (check-jobs files extra (%eq? (term-at r 3) 1) key exp env)))
     ((head-is? r (quote quote)) (quote ()))
     ((head-is? r (quote fn)) (later-jobs (term-at r 2) (app (map term-sym (all-kids (term-at r 1))) env)))
     ((head-is? r (quote let))
@@ -147,8 +147,8 @@
 (define (secs ms) (cat (list (itos (/ ms 1000)) "." (itos (/ (%rem ms 1000) 100)) (itos (/ (%rem ms 100) 10)) " s")))
 (define (joined xs by) (cat (between xs by)))
 (define (say-steps) (if (%null? (%sys-env "QX_INNER")) (err (list "qx: " (secs (- (%sys-clock) STARTED)))) 0))
-(define (ex files extra) (list (quote %qx-ex) (files-apart files) extra #t))
-(define (ex-raw files extra) (list (quote %qx-ex) (files-apart files) extra #f))
+(define (ex files extra) (list (quote %qx-ex) (files-apart files) extra 1))
+(define (ex-raw files extra) (list (quote %qx-ex) (files-apart files) extra 0))
 (define (form-of file) (list (quote %qx-form) file))
 (define (recipe-key r)
   (cond
@@ -447,7 +447,7 @@
 (define (parser-with lang root entry) (group-with (parser-group lang) root entry))
 (define (group-with group root entry)
   (list (quote %qx-ex) (files-apart (map (fn (f) (cat (list root "/" f))) (FILES group))) (list entry)
-    (%eq? root (HOME-DIR))))
+    (if (%eq? root (HOME-DIR)) 1 0)))
 (define (joiner-ex entry) (-> (sym) Term) (group-with (quote js-joiner) (HOME-DIR) entry))
 (define (module? src name)
   (if (module-file? name)
@@ -830,7 +830,7 @@
         ".img"))))
 (define (image-in name recipe world) (image-in-on (by!) #f name recipe world))
 (define (host-image-in name recipe world) (image-in-on (by-host!) #t name recipe world))
-(define (image-in-on by host? name recipe world)
+(define (image-in-on by host? name recipe world) (-> (str truth str Term Term) str)
   (image-at by host? (image-file-for host? name (if (%null? world) recipe (list recipe (world-said world)))) recipe
     world))
 (define (world-said world)
@@ -838,7 +838,7 @@
     (if (if (%eq? (%kind texts) (quote sym)) (%lt 0 (%byte-len texts)) #f)
       (app (take (all-kids world) 4) (list1 (base-of texts)))
       world)))
-(define (image-at by host? file recipe world)
+(define (image-at by host? file recipe world) (-> (str truth str Term Term) str)
   (on-miss (step-name file) (IMAGES) file
     (fn (tmp path)
       (let* ((ships (head-is? recipe (quote %qx-shipped)))
@@ -850,7 +850,7 @@
                (mixed
                  (hashes (in-roots (app (PRELUDE) (list "qc/kernel/ready.qc" "qc/qx/parts.qc")))
                    (made-key (%symcat by "by.img")))
-                 (recipe-key (list term (world-said world) host?))))
+                 (recipe-key (list term (world-said world) (if host? 1 0)))))
              (same (keep-read "image" key)))
         (begin
           (if (if (%null? same) #f (copied? (cat (list (IMAGES) "/" same)) tmp ends))
@@ -879,7 +879,7 @@
               (list (quote begin)
                 (test-of (quote (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f))
                   (quote (let ((said (%sys-out 2 (%symcat "qx: " (%symcat (%sys-text (%cdr v)) "\n"))))) (%exit 1)))
-                  (test-of (if (%eq? done 0) (quote (%eq? v 0)) #t) done
+                  (test-of (if (%eq? done 0) (quote (%eq? v 0)) #true) done
                     (quote (let ((said (%sys-out 2 (%symcat "qx: " (%symcat (%sys-text v) "\n"))))) (%exit 1)))))
                 (quote (%exit 0))))))
         (%cons (EXE) args)))))
@@ -1407,7 +1407,7 @@
 (define (prog-sources r) (-> (Term) (seq str))
   (app (in-roots (FILES (text-or-empty (kid r 1)))) (map (fn (f) (in-root (text-or-empty f))) (all-kids (kid r 2)))))
 (define (prog-term r entries) (-> (Term Term) Term)
-  (let ((ex (list (quote %qx-ex) (files-apart (prog-sources r)) entries (prog-flag? r (quote checked)))))
+  (let ((ex (list (quote %qx-ex) (files-apart (prog-sources r)) entries (if (prog-flag? r (quote checked)) 1 0))))
     (if (prog-flag? r (quote layout)) (let-made (layout-fns) ex) ex)))
 (define (alone-tool) (-> () Term)
   (lambda-of (quote (d)) (list (list (ex (in-roots (FILES (quote alone))) (quote ())) (quote (fn (u) 0))))))
@@ -1449,7 +1449,7 @@
 (define (parser-program group) (-> (sym) Term)
   (let ((ls (fronts-read-by group)))
     (if (%null? ls)
-      #f
+      0
       (if (%null? (front-part (%car ls) (quote parts)))
         (parser-ex (%car ls) (HOME-DIR))
         (kid (with-parsers (%car ls) 0) 1)))))
@@ -1464,7 +1464,7 @@
         (else (applied-to-input tool)))
       (let ((lang (source-kind file)))
         (if (%eq? lang (quote qc))
-          (list (quote %qx-ex) (files-apart (program-files file)) (quote ()) #t)
+          (list (quote %qx-ex) (files-apart (program-files file)) (quote ()) 1)
           (bordered lang))))))
 (define (parsing p f)
   (let-made (list (list (quote p) p))

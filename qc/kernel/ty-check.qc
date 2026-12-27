@@ -206,9 +206,9 @@
   (if (%eq d 0)
     (quote ...)
     (match t
-      ((Kinds _ m) (list2 (quote kinds) m))
-      ((Open _ m) (if (%eq m EVERY-KIND) (quote any) (list2 (quote any) m)))
-      ((Const _ v) (constant v))
+      ((Kinds _ m) (list2 (quote kinds) (run-mask m)))
+      ((Open _ m) (if (%eq (run-mask m) (run-mask EVERY-KIND)) (quote any) (list2 (quote any) (run-mask m))))
+      ((Const _ v) (constant (if (bool-lit? v) (if (falsy-lit? v) 0 1) v)))
       ((But _ _) (quote other-sym))
       ((Below _ n) (list2 (quote below) n))
       ((Cell _ a b) (list3 (quote pair) (type-text a (%sub d 1)) (type-text b (%sub d 1))))
@@ -411,7 +411,7 @@
 (define (given-kind x t) (-> (sym Type) (seq (pair sym (pair int nil))))
   (match t
     ((Var _ _ _ _ _) (quote ()))
-    (else (let ((m (mask-of t))) (if (%eq m EVERY-KIND) (quote ()) (list1 (list2 x m)))))))
+    (else (let ((m (run-mask (mask-of t)))) (if (%eq m (run-mask EVERY-KIND)) (quote ()) (list1 (list2 x m)))))))
 (define (found-whole input also rows? declarations) (-> (Term (seq sym) truth (-> (Term Expr) (seq Term))) Found)
   (let ((f (faults-for (new-tally) input also rows? declarations)))
     (match f ((Found _ _ rest _) (if (%null? rest) f (found-whole input (app rest also) rows? declarations))))))

@@ -259,7 +259,7 @@
          (check-jumps (%car b) vs t2)
          (%cons
            (check-ups
-             (Func (Names ps) (if va #t #f) (ended (%car b) (tline end)) line (tline end)
+             (Func (Names ps) (if va 1 0) (ended (%car b) (tline end)) line (tline end)
                (%cons (tline end) (block-lines (%car b) (quote ())))
                (%cons (src-text (tsrc t)) (%cons (tprev t1) (tstart end))))
              cx t2)

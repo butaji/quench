@@ -1,5 +1,5 @@
-(data (UnitPart bare) (PartInt (v int)) (PartNum (v float)) (PartWord (v sym)) (PartNil (v nil)) (PartFn (v fn))
-  (PartBlock (v block)) (PartPair (v (pair UnitPart UnitPart))))
+(data (UnitPart bare) (PartInt (v (or int bool))) (PartNum (v float)) (PartWord (v sym)) (PartNil (v nil))
+  (PartFn (v fn)) (PartBlock (v block)) (PartPair (v (pair UnitPart UnitPart))))
 (data (Asked bare) (AskedOf (run (-> (Heat Value Value Value) (seq UnitPart)))))
 (data (Warm (made warm-new))
   (Warm (run Routine) (left int) (cold Routine) (unit (or nil Asked)) (make (or nil (-> () Routine)))

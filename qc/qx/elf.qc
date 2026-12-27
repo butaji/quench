@@ -189,7 +189,7 @@
          (body (ex (keep (fn (f) (not (%eq? f source))) files) (quote ())))
          (identity (%cons IMAGE-MAGIC (fingerprint-for host? tree-text))))
     (let-made
-      (list (list (quote FIXED-ENTRY) (constant fixed?))
+      (list (list (quote FIXED-ENTRY) (if fixed? 1 0))
         (list (quote starter-head) (lambda-of (quote (fd at)) (constant identity))))
       body)))
 (define (started-exe host? name files) (-> (truth str (seq str)) str)

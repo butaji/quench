@@ -158,7 +158,7 @@
 (gc-dense
   (fn (l)
     (let ((a (%word l)) (b (%word (%add l 6))) (c (%word (%add l 12))) (d (%word (%add l 18))))
-      (if (if (%lt 0xffffffffff (%and (%and a b) (%and c d))) (%lt (%or (%or a b) (%or c d)) FAR-SAID) #f)
+      (if (if (%lt 0xffffffffff (%and (%and a b) (%and c d))) (%lt (%or (%or a b) (%or c d)) FAR-SAID) 0)
         (gc-dense (%add l 24))
         l))))
 (gc-hole
@@ -166,7 +166,7 @@
     (let ((w (%word l)))
       (if (%lt 0xffffffffff w)
         (let ((v (%word (%add l 6))))
-          (if (if (%lt 0xffffffffff (%and w v)) (%lt (%or w v) FAR-SAID) #f)
+          (if (if (%lt 0xffffffffff (%and w v)) (%lt (%or w v) FAR-SAID) 0)
             (gc-hole (if (%lt 0xffffffffff (%word (%add l 30))) (gc-dense (%add l 12)) (%add l 12)))
             (gc-hole (%add l (gc-far w)))))
         (if (%eq w 0) (if (%eq (%word (%add l 6)) 0) l (gc-hole (%add l 6))) (gc-hole (%add l (gc-past w))))))))
@@ -200,7 +200,7 @@
       (%sub (%sub 4 (%shr (%sub 0xffffffff w) 48)) (%shr (%sub 0xffffffffff w) 48))
       (%sub (%sub 1 (%shr (%sub 0xff w) 48)) (%shr (%sub 0xffff w) 48)))))
 ;; Most gaps end within six lines more. The others are walked 128 lines at once, then 32, their rest six lines at once.
-(gc-free-end (fn (l le) (if (if (%lt l le) (%eq (%word l) 0) #f) (gc-free-far (%add l 6) le) (gc-free-next l le))))
+(gc-free-end (fn (l le) (if (if (%lt l le) (%eq (%word l) 0) 0) (gc-free-far (%add l 6) le) (gc-free-next l le))))
 (gc-free-far
   (fn (l le)
     (if
@@ -209,7 +209,7 @@
           (%or (%or (%or (%read 8 l) (%read 8 (%add l 8))) (%or (%read 8 (%add l 16)) (%read 8 (%add l 24))))
             (%or (%or (%read 8 (%add l 32)) (%read 8 (%add l 40))) (%or (%read 8 (%add l 48)) (%read 8 (%add l 56)))))
           0)
-        #f)
+        0)
       (if
         (%eq
           (%or (%or (%or (%read 8 (%add l 64)) (%read 8 (%add l 72))) (%or (%read 8 (%add l 80)) (%read 8 (%add l 88))))
@@ -224,7 +224,7 @@
     (if
       (if (%lt (%add l 31) le)
         (%eq (%or (%or (%read 8 l) (%read 8 (%add l 8))) (%or (%read 8 (%add l 16)) (%read 8 (%add l 24)))) 0)
-        #f)
+        0)
       (gc-free-some (%add l 32) le)
       (gc-free-next l le))))
 (gc-free-next
@@ -289,7 +289,7 @@
               (gc-grow n a)
               (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT))))
                 (gc-find-big n (if (%lt b e) e b) lo ls le)))))
-        (let ((s (if (if (%lt from le) (%eq (gc-loose (%sub (gc-st S-FRONTIER) lo)) 1) #f) (gc-set S-SLIT 1) 0)))
+        (let ((s (if (if (%lt from le) (%eq (gc-loose (%sub (gc-st S-FRONTIER) lo)) 1) 0) (gc-set S-SLIT 1) 0)))
           (gc-grow n (gc-st S-FRONTIER)))))))
 (gc-leave
   (fn (at end)
@@ -442,7 +442,7 @@
 (DULL-MOST 2)
 ;; The upper bound on the allowance for a young collection grows with the live heap.
 (YOUNG-ROOM 262144)
-(young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-own-live)) #f) 524288 YOUNG-ROOM)))
+(young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-own-live)) 0) 524288 YOUNG-ROOM)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
 ;; A large heap gets less room for what it keeps: of the work past S-WHOLE only a part counts. Each language says from
@@ -476,12 +476,12 @@
       (let ((x (gc-set S-DULL 0)))
         (if
           (if (%lt (gc-larger (%mul 2 kept) OLD-GROWN) more)
-            #t
+            1
             (if (%lt rest GROW-BYTES)
-              #t
-              (if (if (%lt (%add kept (%shl room 1)) (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO))) (%lt minors 57) #f)
-                #t
-                (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) #f))))
+              1
+              (if (if (%lt (%add kept (%shl room 1)) (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO))) (%lt minors 57) 0)
+                1
+                (if (%lt rest (%shr kept 2)) (%lt rest (%shr room 2)) 0))))
           (let ((y (gc-set S-MINORS 0))) 1)
           (let ((y (gc-set S-MINORS (%sub minors 1)))) 0))))))
 (gc-older
@@ -659,7 +659,7 @@
   (fn (p last top base lo fr lines e)
     (if (%le p last)
       (let ((came (ref-at p)) (next (%add p 8)))
-        (if (if (%le lo came) (%lt came fr) #f)
+        (if (if (%le lo came) (%lt came fr) 0)
           (let ((a (gc-turn came)) (h (%word a)))
             (if (%eq (%shr h HDR-MARK-SHIFT) e)
               (gc-trace-far next last top base lo fr lines e)
@@ -668,7 +668,7 @@
                     (off (%sub a lo))
                     (l (%shr off LINE-SHIFT))
                     (l1 (%shr (%add off n) LINE-SHIFT)))
-                (if (if (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2) #f)
+                (if (if (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2) 0)
                   (let ((m (%write 1 (%add a HDR-MARK-BYTE) e))
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
@@ -687,7 +687,7 @@
   (fn (p last top base lo fr lines e)
     (if (%le p last)
       (let ((a (ref-at p)) (next (%add p 8)))
-        (if (if (%le lo a) (%lt a fr) #f)
+        (if (if (%le lo a) (%lt a fr) 0)
           (let ((h (%word a)))
             (if (%eq (%shr h HDR-MARK-SHIFT) e)
               (gc-trace-near next last top base lo fr lines e)
@@ -696,13 +696,13 @@
                     (off (%sub a lo))
                     (l (%shr off LINE-SHIFT))
                     (l1 (%shr (%add off n) LINE-SHIFT)))
-                (if (if (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2) #f)
+                (if (if (%le k K-SCANNED-MAX) (%lt (%sub l1 l) 2) 0)
                   (let ((m (%write 1 (%add a HDR-MARK-BYTE) e))
                         (ls (%write 1 (%add lines l) e))
                         (le (%write 1 (%add lines l1) e))
                         (lp (%add (%state) (%shl S-LIVE 3)))
                         (lv (gc-more! lp (%add n 8))))
-                    (if (if (%lt last next) (%lt 0 n) #f)
+                    (if (if (%lt last next) (%lt 0 n) 0)
                       (gc-trace-near (%add a 8) (%add a n) top base lo fr lines e)
                       (let ((t (%poke top a))) (gc-trace-near next last (%add top 8) base lo fr lines e))))
                   (let ((t (gc-mark-woke a h top lo lines e))) (gc-trace-near next last t base lo fr lines e))))))
@@ -864,7 +864,7 @@
             (vp (gc-slot a (%add k 1)))
             (cl
               (if (gc-dead? kp vp mode lo fr e)
-                (let ((x (%poke kp (quote ()))) (y (%poke vp #f))) 1)
+                (let ((x (%poke kp (quote ()))) (y (%poke vp 0))) 1)
                 (gc-keep-pair kp vp ms lo fr lines e))))
         (gc-weak-pairs a (%add k 2) size mode ms lo fr lines e))
       0)))
@@ -1271,7 +1271,7 @@
       (gc-set S-BUDGET bytes))))
 (heap-small!
   (fn ()
-    (if (if (%eq (gc-st S-QUIET) 0) (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) #f)
+    (if (if (%eq (gc-st S-QUIET) 0) (%lt (%mul 8 BLOCK-BYTES) (gc-st S-FLOOR)) 0)
       (heap-budget! (%mul 8 BLOCK-BYTES))
       0)))
 (heap-on-watch! (fn (f) (%poke (gc-at S-WATCH) f)))
@@ -1294,7 +1294,7 @@
           (own (gc-set S-STEP-NEW (%add (gc-st S-STEP-NEW) (gc-larger 0 (%sub (gc-used) used)))))
           (back (gc-repaid was))
           (rel
-            (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-st S-FLOOR) MIN-BUDGET) #f)
+            (if (if (%eq (gc-st S-QUIET) 0) (%lt (gc-st S-FLOOR) MIN-BUDGET) 0)
               (if (%lt (gc-larger 131072 (%shr (gc-own-live) 2)) (%sub (gc-given-out) given)) (gc-full) 0)
               0))
           (on (if (%ptr? h) (heap-on-ready! h) 0)))

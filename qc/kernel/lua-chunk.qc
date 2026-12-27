@@ -14,7 +14,7 @@
   (FnInfo chunk start ups end (if strip (quote ()) lines) params va text strip))
 (define NO-UP-NAME "(no name)")
 (define (up-shown i u) (if (info-stripped? i) (%cons NO-UP-NAME (%cdr u)) u))
-(define (chunk-record strip names ups actives text) (info-record strip names 0 ups 0 actives #t (quote ()) text))
+(define (chunk-record strip names ups actives text) (info-record strip names 0 ups 0 actives 1 (quote ()) text))
 (define (up-locs ups csc)
   (if (%null? ups) ups (%cons (%cons (%car ups) (addr (%car ups) csc)) (up-locs (%cdr ups) csc))))
 (define (visible-cells sc es d) (-> (Scope (seq Entry) int) (seq (pair sym (pair int int))))
@@ -39,7 +39,7 @@
       (begin
         (cell-put f i (cell-in (env-up env (as-size (%car a))) (cell-no (%cdr a))))
         (capture-all env (%cdr cells) f (%add i 1))))))
-(define (not-apply v d) (bool (not (truthy? v))))
+(define (not-apply v d) (js-bool (not (truthy? v))))
 (define (cx-raise msg) (-> (sym) Act) (fn (env) (lua-raise msg)))
 (define (cx e sc)
   (match e
@@ -48,8 +48,8 @@
     ((Num _ v) (cx-const v))
     ((Const k)
      (case k
-       ((true) (cx-const #t))
-       ((false) (cx-const #f))
+       ((true) (cx-const #true))
+       ((false) (cx-const #false))
        ((vararg) (cx-first (cxm e sc)))
        (else (cx-const (quote ())))))
     ((Table is fs) (cx-table (exprs-in is) (arm Fields fs) sc))
@@ -79,7 +79,7 @@
         (let* ((own (facts-with fx 0 (stripped? sc) (%car text)))
                (root (ChunkRoot own strs (%cons name (%car text)) (quote ()) (quote ()) (quote ()) moulds))
                (in (Scope (list1 (Border)) root (quote ()) 0)))
-          (func-maker (quote ()) (fn-routine in (quote ()) #t body 0) (quote ()) #t body 0 0 lines text in in)))))))
+          (func-maker (quote ()) (fn-routine in (quote ()) 1 body 0) (quote ()) 1 body 0 0 lines text in in)))))))
 (define (nth-or xs i d) (or-else (nth xs i) d))
 (define (no-value fname this) (-> (sym (seq Level)) never)
   (lua-raise

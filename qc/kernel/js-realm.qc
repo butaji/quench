@@ -139,7 +139,7 @@
 (define (object-proto) (-> () JSObject) (let ((o (object-from NULL))) (begin (%store o 6 9) o)))
 (define (array-proto o) (-> (JSObject) JSObject) (mkobj o (quote array) (fill-with (%alloc 4) 0 HOLE)))
 (define (result-object o) (-> (JSObject) JSObject)
-  (let ((r (object-from o))) (begin (add-data r (quote value) (quote ()) 7) (add-data r (quote done) #t 7) r)))
+  (let ((r (object-from o))) (begin (add-data r (quote value) (quote ()) 7) (add-data r (quote done) #true 7) r)))
 (define (realm-new agent lex) (-> ((or Cell nil) (or LexTable nil)) Realm)
   (let* ((o (object-proto))
          (f (mkobj o (quote function) (listed (fn (this args nt) (quote ())))))
@@ -150,7 +150,7 @@
          (g (mkobj o (quote object) (quote ()))))
     (Realm g (GlobalBindings lex (js-to-dict g)) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) agent
       (fn-shapes SRC-KEY) o f (array-proto o) e (object-from e) (object-from e) (object-from e) (object-from e)
-      (object-from e) (object-from e) (object-from e) (mkobj o (quote number) 0) (mkobj o (quote boolean) #f)
+      (object-from e) (object-from e) (object-from e) (mkobj o (quote number) 0) (mkobj o (quote boolean) #false)
       (mkobj o (quote string) EMPTY) (object-from o) (object-from o) (object-from o) ai (object-from o) (object-from o)
       (object-from o) (object-from o) (object-from o) (object-from o) (object-from o) (object-from o) (object-from o)
       (object-from e) (object-from ai) it (object-from it) (object-from it) (object-from o) (object-from f)

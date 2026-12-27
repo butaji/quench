@@ -59,7 +59,7 @@
          (at (if (%null? (drop u 3)) (%cons 0 3) (tz-at (text-nth u 3)))))
     (TzUntil y m d (%car at) (%cdr at))))
 (define (tz-era ws) (-> ((seq sym)) TzEra)
-  (TzEra (tz-hms (text-nth ws 0)) (text-nth ws 1) (if (%null? (drop ws 3)) #f (tz-until (drop ws 3)))))
+  (TzEra (tz-hms (text-nth ws 0)) (text-nth ws 1) (if (%null? (drop ws 3)) (quote ()) (tz-until (drop ws 3)))))
 (define (tz-put al k v)
   (if (%null? al)
     (list (%cons k (list v)))

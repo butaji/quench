@@ -52,7 +52,7 @@
           (begin (if (wt-never? b f) (%store w 1 used) used) (wt-fill b f k v) v))))))
 (define (wt-drop! w k)
   (changes w)
-  (let* ((b (%load w 0)) (i (wt-at b k))) (if (%lt i 0) #f (begin (wt-fill b i (quote ()) #f) #t))))
+  (let* ((b (%load w 0)) (i (wt-at b k))) (if (%lt i 0) 0 (begin (wt-fill b i (quote ()) 0) 1))))
 (define (wt-mode-put! w m) (changes w) (%store (%load w 0) 0 m))
 (define (soft-kept! t k v) (begin (wt-put-at! t k v (wt-same-at (%load t 0) k) 1) v))
 (define (remember-text f)

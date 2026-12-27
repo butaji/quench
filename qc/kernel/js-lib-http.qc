@@ -25,10 +25,12 @@
            (IP (new OP0 (request-rows r CP))))
       (begin
         (def-getters SP
-          (list (Builtin "listening" 0 (listed (fn (this args nt) (not (%null? (server-wait (this-server this)))))))))
+          (list
+            (Builtin "listening" 0
+              (listed (fn (this args nt) (js-bool (not (%null? (server-wait (this-server this))))))))))
         (def-getters OP (reply-getters))
         (def-getters IP
-          (list (seen "readable" (fn (this) (not (incoming-over (this-request this)))))
+          (list (seen "readable" (fn (this) (js-bool (not (incoming-over (this-request this))))))
             (seen "connection" (fn (this) (js-get (this-request this) "socket")))))
         (def-data IP SYM-ASYNCITER
           (native-fn-in r "[Symbol.asyncIterator]" 0 (fn (this n a b c nt) (request-chunks r CP (this-request this))))
@@ -43,8 +45,8 @@
     (map (fn (name) (bi0 name 0 this-socket (fn (o) o)))
       (quote ("setTimeout" "setKeepAlive" "setNoDelay" "ref" "unref")))))
 (define (socket-getters) (-> () (seq Builtin))
-  (list (seen "readable" socket-open?) (seen "writable" socket-open?)
-    (seen "destroyed" (fn (v) (not (socket-open? v))))))
+  (list (seen "readable" (fn (v) (js-bool (socket-open? v)))) (seen "writable" (fn (v) (js-bool (socket-open? v))))
+    (seen "destroyed" (fn (v) (js-bool (not (socket-open? v)))))))
 (define (http-made r) (-> (Realm) JSObject)
   (let ((kit (kit-made r)))
     (match kit
@@ -158,10 +160,11 @@
                  (filled o request
                    (list method target version (%sub (%symbyte version 0) 48) (%sub (%symbyte version 2) 48)
                      (headers-object r fs)
-                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #f #f wire)))
+                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #false #false
+                     wire)))
                (rp (Reply (%load reply 1) c ask (quote ()) REPLY-NEW #f #f q)))
           (begin
-            (filled rp reply (list 200 (quote ()) q #t wire))
+            (filled rp reply (list 200 (quote ()) q #true wire))
             (put-field! Conn reply c rp)
             (match body
               ((BodyCame _) (request-came r kit o body))
@@ -171,7 +174,7 @@
 (define (request-lost r o) (-> (Realm JSObject) int)
   (if (if (cls? o (quote httprequest)) (incoming-over o) #t)
     0
-    (begin (def-data o "destroyed" #t 7) (over! o #t) (event-soon r o (quote close) (quote ())))))
+    (begin (def-data o "destroyed" #true 7) (over! o #t) (event-soon r o (quote close) (quote ())))))
 (define (request-came r kit o body) (-> (Realm Kit (class httprequest) AskBody) int)
   (changes o)
   (let ((p (incoming-waits o)))
@@ -182,7 +185,7 @@
         ((BodyCame s)
          (begin
            (put-field! Incoming body o s)
-           (def-data o "complete" #t 7)
+           (def-data o "complete" #true 7)
            (if (incoming-flows o) (pm-enqueue r (fn () (request-step r (kit-chunk kit) o))) 0)
            (if (%null? p) 0 (request-gives r (kit-chunk kit) o p))))
         (else
@@ -199,7 +202,7 @@
          (begin
            (obj-proto-put c (%load t 1))
            (put-field! Conn exposed c #t)
-           (filled c t (list (%cdr from) (%car from) #f))))))))
+           (filled c t (list (%cdr from) (%car from) #false))))))))
 (define (first-only? k) (-> (sym) bool)
   (case k
     ((age authorization content-length content-type etag expires from host if-modified-since if-unmodified-since
@@ -464,7 +467,7 @@
     (list (bi2 "setHeader" 2 this-reply arg-any arg-any (fn (o n v) (begin (header-set o n v) o)))
       (bi2 "appendHeader" 2 this-reply arg-any arg-any (fn (o n v) (begin (header-more o n v) o)))
       (bi1 "getHeader" 1 this-reply arg-any (fn (o n) (rows-find (fields o) (key n))))
-      (bi1 "hasHeader" 1 this-reply arg-any (fn (o n) (rows-have? (fields o) (key n))))
+      (bi1 "hasHeader" 1 this-reply arg-any (fn (o n) (js-bool (rows-have? (fields o) (key n)))))
       (bi1 "removeHeader" 1 this-reply arg-any
         (fn (o n) (begin (rows-put! o "remove" (rows-without (fields o) (key n))) (quote ()))))
       (bi0 "getHeaderNames" 0 this-reply
@@ -480,11 +483,11 @@
             (quote ()))))
       (Builtin "writeHead" 1 (listed (fn (this args nt) (reply-write-head (this-reply this) (flat-all args)))))
       (bi2 "write" 1 this-reply arg-any arg-any
-        (fn (o v coding) (reply-write r o v (if (callable? coding) (quote ()) coding))))
+        (fn (o v coding) (js-bool (reply-write r o v (if (callable? coding) (quote ()) coding)))))
       (Builtin "end" 0 (listed (fn (this args nt) (reply-end r (this-reply this) (flat-all args))))))))
 (define (reply-getters) (-> () (seq Builtin))
-  (let* ((stage (fn (v) (reply-stage (this-reply v)))) (ended (fn (v) (bool (%eq (stage v) REPLY-ENDED)))))
-    (list (seen "headersSent" (fn (v) (not (%eq (stage v) REPLY-NEW)))) (seen "writableEnded" ended)
+  (let* ((stage (fn (v) (reply-stage (this-reply v)))) (ended (fn (v) (js-bool (%eq (stage v) REPLY-ENDED)))))
+    (list (seen "headersSent" (fn (v) (js-bool (not (%eq (stage v) REPLY-NEW))))) (seen "writableEnded" ended)
       (seen "writableFinished" ended) (seen "finished" ended)
-      (seen "writable" (fn (v) (bool (%lt (stage v) REPLY-ENDED))))
+      (seen "writable" (fn (v) (js-bool (%lt (stage v) REPLY-ENDED))))
       (seen "connection" (fn (v) (js-get (this-reply v) "socket"))))))

@@ -59,7 +59,7 @@
        (if (if (%eq? a (quote none)) #t (%eq? b (quote none))) (quote none) (test-of (cadr e) a b))))
     ((if (pair? e) (%eq? (%car e) (quote let)) #f)
      (let ((a (told-ends st v t (caddr e)))) (if (%eq? a (quote none)) a (let-made (cadr e) a))))
-    (else (let ((d (decided st v t e))) (if (%eq? d (quote none)) d (lift-const st (%eq? d (quote yes))))))))
+    (else (let ((d (decided st v t e))) (if (%eq? d (quote none)) d (lift-const st (if (%eq? d (quote yes)) 1 0)))))))
 (define (named-in st v e b)
   (if (%eq? b v) e (let ((x (fresh-like st (quote r) v))) (bound-in x e (subst b (list (%cons v x)))))))
 (define (test-of? st v t)
