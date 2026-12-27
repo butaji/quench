@@ -403,7 +403,7 @@
         11 (walk t (+ i 1) to)
         5 (let (end (row-place r)) (if (cycle t i (+ i 1) end) (walk t (+ end 1) to) 0))
         6 (do (again t (open-loop t (row-place r))) 0)
-        7 (let (l (open-loop t (row-place r))) (arrive (load8 l 24)) (put-place 7 0 (load8 l 16)) 0)
+        7 (let (l (left-loop t (row-place r))) (arrive (load8 l 24)) (put-place 7 0 (load8 l 16)) 0)
         8 (deliver (load8 t 16) (value-of t a) (at-end (act-fn t) i))
         9 (called t i r a to)
         10 (let (f (value-of t a)) (if (known f) (called t i r (lo f) to) (do (forget-all) (put-call t i r 10 f) (walk t (+ i 1 (/ (+ b 2) 3)) to))))
@@ -472,6 +472,7 @@
 (def LOOP-HEAD 200)
 (def (loop-item l i) (+ l LOOP-HEAD (* 40 i)))
 (def (open-loop t place) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 0) place) (= (load8 l 8) t)) l (go (load8 l 40)))))
+(def (left-loop t end) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 8) t) (>= (load8 l 0) 0) (= (row-place (source t (load8 l 0))) end)) l (go (load8 l 40)))))
 (def (loop-value l c k)
   (let (v (load8 c 0) n (load8 l 32))
     (if v

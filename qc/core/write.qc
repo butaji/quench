@@ -74,8 +74,9 @@
           (needless (- from 1)))
       (and (idle op) (= (fact-uses (fact (row-d r))) 0)) (do (gone r) (needless (- i 1)))
       (do (if (!= op 3) (store8 ANY 0 1)) (needless (- i 1))))))
-;; Does something between from and to go to the loop that opens at from?
-(def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (= (row-place (row i)) from)) (go (+ i 1))))))
+;; Does something between from and to go to the loop that opens at from? While a function is written, a `leave` may name the `loop` row, since
+;; its `end` is not there yet; `finish` puts that right.
+(def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (let (p (row-place (row i))) (or (= p from) (= p to)))) (go (+ i 1))))))
 
 (room NEW-ROWS (<< 1 23))
 (room NEW-REGISTERS (<< 1 19))
@@ -98,7 +99,7 @@
               (if (= i m) k
                 (let (r (row-at to i) op (row-op r) new (and (writes op) (= (new-register (row-d r)) -1)))
                   (if new (store8 (+ NEW-REGISTERS (* 8 (row-d r))) 0 (+ k 1)))
-                  (renamed r op pool)
+                  (renamed to r op pool)
                   (go (+ i 1) (+ k new)))))
           facts (own (* k FACT)))
       (rec go (i 0)
@@ -108,13 +109,14 @@
             (go (+ i 1)))))
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 m) (store2 f 36 k)
       (lives f))))
-(def (renamed r op pool)
+(def (renamed to r op pool)
   (reads r named 0)
   (if (= op 0)
         (let (v (load8 (+ POOL (* 8 (pool-place r))) 0) at (own 8) n (/ (- at pool) 8))
           (store8 at 0 v) (row! r 0 (new-register (row-d r)) n (>> n 16)))
     (or (= op 4) (= op 13)) (if (= op 13) (store2 r 2 (new-register (row-d r))))
-    (or (= op 2) (= op 3) (u< (- op 5) 3)) (do (place! r (load4 (new-row (row-place r)) 0)) (if (= op 2) (store2 r 4 (new-register (row-a r)))))
+    (or (= op 2) (= op 3) (u< (- op 5) 3)) (do (place! r (load4 (new-row (row-place r)) 0)) (if (= op 2) (store2 r 4 (new-register (row-a r)))
+             (= op 7) (let (o (row-at to (row-place r))) (if (= (row-op o) 5) (place! r (row-place o))))))
     (do
       (if (or (writes op) (= op 11) (stores op)) (store2 r 2 (new-register (row-d r))))
       (if (not (or (= op 9) (= op 12) (= op 51) (= op 53))) (store2 r 4 (new-register (row-a r))))

@@ -18,7 +18,7 @@
           4 (go i)
           5 (go i)
           6 (go (+ (row-place r) 1))
-          7 (go (+ (row-place (row-at (fn-rows f) (row-place r))) 1))
+          7 (go (+ (row-place r) 1))
           8 (load8 a 0)
           9 (do (passed f i (row-b r) p top) (store8 d 0 (run (fn (row-a r)) top)) (go i))
           10 (let (g (load8 a 0) n (row-b r))

@@ -26,7 +26,7 @@
 ;;  4 end            closes the `if` or `loop` that is open
 ;;  5 loop    place  opens a loop; place is its `end`. A loop that is never repeated is a plain block
 ;;  6 again   place  back to the row behind the open `loop` at place
-;;  7 leave   place  on behind the `end` of the open `loop` at place
+;;  7 leave   place  on behind the `end` at place of an open `loop`
 ;;  8 ret   a
 ;;  9 call  d a n    a = function number (plain); its n arguments stand in the `args` rows behind it, three registers each: d a b,
 ;;                  and NONE where there is no argument any more
