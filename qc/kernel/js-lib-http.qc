@@ -87,8 +87,11 @@
 (define (reply-stage! rp n) (-> (Reply int) int) (changes rp) (begin (put-field! Reply stage rp n) 0))
 (define SYS-ERRORS
   (quote ((13 "EACCES" . "permission denied")
+          (47 "EAFNOSUPPORT" . "address family not supported")
           (97 "EAFNOSUPPORT" . "address family not supported")
+          (48 "EADDRINUSE" . "address already in use")
           (98 "EADDRINUSE" . "address already in use")
+          (49 "EADDRNOTAVAIL" . "address not available")
           (99 "EADDRNOTAVAIL" . "address not available")
           (24 "EMFILE" . "too many open files")
           (2 "ENOTFOUND" . "host name not found"))))
@@ -148,6 +151,8 @@
     (bi0 "closeAllConnections" 0 this-server (fn (o) (begin (server-shed (cur-world) o (fn (c) #t)) (quote ()))))
     (bi1 "close" 1 this-server arg-any
       (fn (o f) (begin (if (callable? f) (event-on o (quote close) f #t) o) (server-close (cur-world) o) o)))))
+(define (raw-headers fs)
+  (if (%null? fs) (quote ()) (match (%car fs) ((Field _ name v) (%cons name (%cons v (raw-headers (%cdr fs))))))))
 (define (exchange kit server c ask) (-> (Kit JSObject Conn Ask) int)
   (changes c)
   (match kit
@@ -159,9 +164,7 @@
                (q
                  (filled o request
                    (list method target version (%sub (%symbyte version 0) 48) (%sub (%symbyte version 2) 48)
-                     (headers-object r fs)
-                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #false #false
-                     wire)))
+                     (headers-object r fs) (mkarray-in r (raw-headers fs)) #false #false wire)))
                (rp (Reply (%load reply 1) c ask (quote ()) REPLY-NEW #f #f q)))
           (begin
             (filled rp reply (list 200 (quote ()) q #true wire))
@@ -247,23 +250,6 @@
      (let ((n (%mul (ty-len v) (kind-size (ty-kind v)))))
        (let ((all (ty-bytes v))) (if (if whole (%eq n (tlen all)) #f) all (tsub all (ty-off v) (%add (ty-off v) n))))))
     (else (throw-type E-NOT-CHUNK))))
-(define (utf8-name? s) (-> (sym) bool) (if (%eq? s "utf8") #t (bool (%eq? s "utf-8"))))
-(define (utf8-bytes-of-text s) (-> (sym) sym)
-  (tjoin
-    (let go ((i 0) (from 0))
-      (let ((c (%symbyte s i)))
-        (cond
-          ((%lt c 0) (list1 (tsub s from i)))
-          ((if (%eq c 237) (%le 160 (%symbyte s (%add i 1))) #f)
-           (let ((pair
-                   (if (if (%lt (%symbyte s (%add i 1)) 176) (%eq (%symbyte s (%add i 3)) 237) #f)
-                     (%le 176 (%symbyte s (%add i 4)))
-                     #f)))
-             (%cons (tsub s from i)
-               (%cons (u16-cp-str (if pair (u16-pair (u16-cp-at-byte s i 237) (u16-cp-at-byte s (%add i 3) 237)) 65533))
-                 (let ((next (%add i (if pair 6 3)))) (go next next))))))
-          (else (go (%add i (utf8-width c)) from)))))
-    EMPTY))
 (define (request-flows r CP o) (-> (Realm JSObject JSObject) int)
   (if (cls? o (quote httprequest))
     (if (if (incoming-flows o) #t (incoming-over o))
@@ -412,8 +398,8 @@
     ((Reply _ ask _ _ _ _ _)
      (match ask
        ((Ask method _ _ _ _ _) (if (%eq? method "HEAD") #f (not (bodiless? (status-in (js-get rp "statusCode"))))))))))
-(define (reply-part rp s) (-> (Reply sym) sym)
-  (cond ((not (reply-body? rp)) EMPTY) ((reply-chunked rp) (chunk-text s)) (else s)))
+(define (reply-part rp s) (-> (Reply JSValue) JSValue)
+  (cond ((not (reply-body? rp)) EMPTY) ((reply-chunked rp) (chunk-text (body-sym s))) (else s)))
 (define (reply-write r o v coding) (-> (Realm (class httpresponse) JSValue JSValue) bool)
   (let* ((stage (reply-stage o)) (s (if (nullish? v) (throw-type E-NOT-CHUNK) (chunk-bytes v coding #f))))
     (cond
@@ -422,24 +408,40 @@
       ((%eq stage REPLY-LOST) #f)
       (else
         (let* ((head (if (%eq stage REPLY-NEW) (reply-head o -1) EMPTY))
-               (sent (conn-send (cur-world) (reply-conn o) (%symcat head (reply-part o s)))))
+               (part (reply-part o s))
+               (sent
+                 (if (%eq (tlen head) 0)
+                   (conn-send (cur-world) (reply-conn o) (body-sym part))
+                   (conn-send-two (cur-world) (reply-conn o) head part))))
           (begin (if sent 0 (reply-blocked! o #t)) sent))))))
+(define (reply-joined? stage raw coding)
+  (if (%eq stage REPLY-NEW)
+    (if (joined? raw) (if (joined-ascii? raw) (if (str? coding) (utf8-name? (sp-lower (to-string coding))) #t) #f) #f)
+    #f))
+(define (reply-whole o s)
+  (let* ((head (if (%eq (reply-stage o) REPLY-NEW) (reply-head o (body-size s)) EMPTY))
+         (tail (if (reply-chunked o) (if (reply-body? o) LAST-CHUNK EMPTY) EMPTY))
+         (part (reply-part o s))
+         (body (if (%eq (tlen tail) 0) part (%symcat (body-sym part) tail))))
+    (begin
+      (reply-stage! o REPLY-ENDED)
+      (if (%eq (tlen head) 0)
+        (conn-replied (cur-world) (reply-conn o) (body-sym body))
+        (conn-replied-two (cur-world) (reply-conn o) head body))
+      0)))
 (define (reply-end r o args) (-> (Realm (class httpresponse) (seq JSValue)) JSObject)
   (let* ((stage (reply-stage o))
-         (a (flat (first args)))
+         (raw (first args))
          (b (flat (first (rest-of args))))
-         (s (if (callable? a) EMPTY (chunk-bytes a (if (callable? b) (quote ()) b) (bool (%eq stage REPLY-NEW))))))
+         (coding (if (callable? b) (quote ()) b))
+         (keep? (reply-joined? stage raw coding))
+         (s (if keep? raw (if (callable? raw) EMPTY (chunk-bytes raw coding (bool (%eq stage REPLY-NEW)))))))
     (begin
       (each (fn (x) (if (callable? x) (event-on o (quote finish) x #t) o)) args)
+      (if (%lt stage REPLY-ENDED) (reply-whole o s) 0)
       (if (%lt stage REPLY-ENDED)
-        (let* ((head (if (%eq stage REPLY-NEW) (reply-head o (tlen s)) EMPTY))
-               (tail (if (reply-chunked o) (if (reply-body? o) LAST-CHUNK EMPTY) EMPTY)))
-          (begin
-            (reply-stage! o REPLY-ENDED)
-            (conn-replied (cur-world) (reply-conn o)
-              (let ((part (reply-part o s))) (%symcat head (if (%eq (tlen tail) 0) part (%symcat part tail)))))
-            (pm-enqueue r
-              (fn () (begin (event-emit o (quote finish) (quote ())) (event-emit o (quote close) (quote ())) 0)))))
+        (pm-enqueue r
+          (fn () (begin (event-emit o (quote finish) (quote ())) (event-emit o (quote close) (quote ())) 0)))
         0)
       o)))
 (define (reply-write-head o args) (-> ((class httpresponse) (seq JSValue)) JSObject)

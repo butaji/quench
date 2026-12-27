@@ -660,6 +660,7 @@
     ((if (int? k) (str? v) #f)
      (let ((s (text-held v)))
        (if (%lt k (text-units s)) (text-part s k (%add k 1)) (obj-get (%load (cur-realm) (R-STRP)) k s))))
+    ((str? v) (obj-get (%load (cur-realm) (R-STRP)) k v))
     ((nullish? v) (nullish-at v k "read" "reading"))
     (else (obj-get (proto-of-prim v) k v))))
 (define (obj-get o k recv) (-> (JSObject JSKey JSValue) JSValue)

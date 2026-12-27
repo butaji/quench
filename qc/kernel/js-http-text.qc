@@ -151,7 +151,23 @@
       ((Field k _ v) (if (%eq? k key) (%cons v (field-values (%cdr fs) key)) (field-values (%cdr fs) key))))))
 (define (field-words fs key) (-> ((seq Field) sym) (seq sym))
   (concat-map (fn (v) (map (fn (w) (sp-lower (ttrim w blank-byte?))) (tsplit v ","))) (field-values fs key)))
-(define (says? fs key word) (-> ((seq Field) sym sym) bool) (bool (any? (fn (w) (%eq? w word)) (field-words fs key))))
+(define (value-word-is? v word)
+  (let* ((n (tlen v)) (a (tskip-start v blank-byte? 0 n)) (b (tskip-end v blank-byte? n a)))
+    (if (%eq (%sub b a) (tlen word))
+      (let go ((i a) (j 0))
+        (if (%eq i b) #t (if (%eq (lower-code (%symbyte v i)) (%symbyte word j)) (go (%add i 1) (%add j 1)) #f)))
+      #f)))
+(define (value-says? v word from)
+  (let ((i (%find v "," from)))
+    (if (%lt i 0)
+      (value-word-is? (tsub v from (tlen v)) word)
+      (if (value-word-is? (tsub v from i) word) #t (value-says? v word (%add i 1))))))
+(define (says? fs key word) (-> ((seq Field) sym sym) bool)
+  (if (%null? fs)
+    #f
+    (match (%car fs)
+      ((Field k _ v)
+       (if (%eq? k key) (if (value-says? v word 0) #t (says? (%cdr fs) key word)) (says? (%cdr fs) key word))))))
 (define (digits? s) (-> (sym) bool) (if (%lt 0 (tlen s)) (if (%lt (tlen s) 16) (all-bytes? dlp-digit? s 0) #f) #f))
 (define (frame-of version fs) (-> (sym (seq Field)) HttpFrame)
   (let ((codings (field-words fs "transfer-encoding")) (sizes (field-values fs "content-length")))
@@ -220,8 +236,18 @@
       ((%eq end at) (done (BodyCame body) (%add end 2)))
       ((field-line? (tsub b at end)) (http-trailers b start (%add end 2) body more done))
       (else (done (BodyCut) (tlen b))))))
+(define (parts-len ps n) (if (%null? ps) n (parts-len (%cdr ps) (%add n (%byte-len (%car ps))))))
+(define (parts-ascii ps) (if (%null? ps) 1 (if (%eq (str-ascii? (%car ps)) 1) (parts-ascii (%cdr ps)) 0)))
+(define (parts-copy ps t at)
+  (if (%null? ps)
+    at
+    (let* ((s (%car ps)) (len (%byte-len s)))
+      (begin (%move (%add (%addr t) (%add 24 at)) (%add (%addr s) 24) len) (parts-copy (%cdr ps) t (%add at len))))))
+(define (join-parts ps)
+  (let ((t (%bytes-new (parts-len ps 0))))
+    (begin (parts-copy ps t 0) (%write 1 (%add (%addr t) 23) (parts-ascii ps)) t)))
 (define (http-head status reason fs) (-> (int sym (seq Field)) sym)
-  (tjoin
+  (join-parts
     (%cons "HTTP/1.1 "
       (%cons (int-text status)
         (%cons " "
@@ -229,8 +255,7 @@
             (%cons CRLF
               (gather
                 (fn (f more) (match f ((Field _ name value) (%cons name (%cons ": " (%cons value (%cons CRLF more)))))))
-                fs (list CRLF)))))))
-    EMPTY))
+                fs (list CRLF)))))))))
 (define (hex-text n) (-> (int) sym)
   (let go ((n n) (acc (quote ())))
     (let ((cs (%cons (digit-char (%and n 15)) acc))) (if (%lt n 16) (%symbytes cs) (go (%shr n 4) cs)))))
