@@ -1769,7 +1769,7 @@
 (define (dispatch ws)
   (if (%null? ws)
     (fail "usage: qx build|build-dev|check|lint|run|prof|show ...")
-    (let* ((c (%car ws)) (r (%cdr ws)) (ps (if (%null? (%sys-env "QX_INNER")) (command-programs c r) (quote ()))))
+    (let* ((c (%car ws)) (r (%cdr ws)) (ps (if (%null? (%sys-env "QX_INNER")) (command-programs c r) (inner-programs r))))
       (begin
         (if (%null? ps) 0 (judged-beside! c r ps))
         (case c
