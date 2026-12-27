@@ -165,7 +165,7 @@
       ((%eq? (%kind v) (quote int)) (number-token (quote <int>) v p q e line el s))
       ((%eq? (%kind v) (quote float)) (number-token (quote <float>) v p q e line el s))
       (else (raise-near s line "malformed number" (quoted (text-in s p q)))))))
-(define (dec-numeral s a b) (let ((n (decimal-in s a b 0))) (if (%null? n) (%sym2f (text-in s a b)) n)))
+(define (dec-numeral s a b) (decimal-in s a b a #f))
 (define (hex-numeral s a b)
   (if (%eq (class-end s a (HEX)) b) (if (%lt a b) (int-in s a b 16 0) (quote ())) (hex-float s a b 0 0 0 0)))
 (define (hex-float s p b dot any m e)
