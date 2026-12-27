@@ -165,7 +165,7 @@
     (if (call-form? v) (call-kills (%load v I-NAME)) 0)))
 (define (call-kills name) (-> (sym) int)
   (case name
-    ((kq.unbox kq.int) (if (arm64?) KILLS-STATE 0))
+    ((kq.unbox kq.int) 0)
     ((kq.eq kq.eq-float kq.eq-rest kq.same-long) KILLS-STATE)
     ((kq.box kq.word kq.old) (%or KILLS-BYTES (%or KILLS-STATE KILLS-HEADS)))
     (else KILLS-ALL)))
@@ -758,15 +758,9 @@
   (let ((a (i-a v)))
     (begin
       (address! vs v)
-      (if (arm64?) (indexed-base! vs v) 0)
+      0
       (%store v I-FIXED (if (if (if (cell-place? v) (none? (i-b v)) #f) (own-start? a (i-a v)) #f) #t #f))
       0)))
-(define (indexed-base! vs v) (-> (Vs Ins) int)
-  (changes vs v)
-  (if (and (some? (i-b v)) (some? (i-a v)) (size-8? v) (%eq (i-cc v) 3) (within? (i-imm v) 1 4095))
-    (let ((base (pure! vs (quote iadd) (i-a v) (print-int! vs (i-imm v)) (%load v I-LOC))))
-      (begin (%store v I-A base) (%store v I-IMM 0) 0))
-    0))
 (define (address! vs v) (-> (Vs Ins) int)
   (changes v)
   (let ((a (i-a v)))
@@ -851,7 +845,6 @@
 (define (fconst-ins! vs bits loc) (-> (Vs int int) Ins)
   (changes vs)
   (fold! vs (quote fconst) 0 (no-in vs) (no-in vs) bits "" loc (no-in vs)))
-(define (fzero? v) (-> (Ins) truth) (if (op-is? v (quote fconst)) (%eq (i-imm v) 0) #f))
 (define (turned-fcmp cc) (-> (int) int) (case cc ((2) 7) ((7) 2) ((3) 6) ((6) 3) (else cc)))
 (define (fold-fcmp-const vs cc a b) (-> (Vs int Ins Ins) Ins)
   (changes vs)

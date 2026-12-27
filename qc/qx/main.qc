@@ -710,7 +710,7 @@
 (define (exec! argv) (-> ((seq str)) never)
   (let ((z (fn (t) (%symcat t (%symbytes (quote (0)))))))
     (begin
-      (%sys-call (if ON-ARM 221 59) (list (z (text-in argv 0)) (map z argv) (map z (os-env-list))))
+      (%sys-call 59 (list (z (text-in argv 0)) (map z argv) (map z (os-env-list))))
       (fail (%symcat "cannot start " (text-in argv 0))))))
 (define (LANGS) (-> () (seq (pair sym (pair sym (seq sym)))))
   (map

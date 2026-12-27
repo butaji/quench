@@ -8,7 +8,7 @@
   (changes g)
   (let* ((from (begin (entered-here! g) (here-at g))) (to (edge-to e)))
     (begin
-      (if (if (frame-of to) (not (frame-of p)) #f) (if (arm64?) (a64-open-frame! g frame) (alu-imm! g 5 RSP frame)) 0)
+      (if (if (frame-of to) (not (frame-of p)) #f) (alu-imm! g 5 RSP frame) 0)
       (moves! g (app (param-moves g p to (%load to B-PARAMS) (edge-args e)) (lives-moves g p to (homes-moves g p to))))
       (code-part from (here-at g)))))
 (define (homes-moves g p to) (-> (Gx Blk Blk) (seq Move))

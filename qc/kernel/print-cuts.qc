@@ -6,36 +6,9 @@
     (quote ())
     (let* ((from (cut-labels ps 0 0 0 #f least all (jumps-over ps labels) (quote ()))) (in (arr labels 0)))
       (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from)))))
-(define (split-relocs rs fn-name words slot code-rs pool-rs)
-  (-> ((seq Reloc) sym int int (seq Reloc) (seq Reloc)) (pair (seq Reloc) (seq Reloc)))
-  (if (pair? rs)
-    (let ((r (%car rs)))
-      (if (if (arm64?) (%load r 1) #f)
-        (split-relocs (%cdr rs) fn-name words (%add slot 8) (%cons (Reloc (%load r 0) #f fn-name slot 0) code-rs)
-          (%cons (Reloc slot #t (%load r 2) (%load r 3) 0) pool-rs))
-        (let ((cr (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3)) (%load r 4)) r)))
-          (split-relocs (%cdr rs) fn-name words slot (%cons cr code-rs) pool-rs))))
-    (%cons (rev code-rs) pool-rs)))
-;; Stack maps grow backwards from the literal pool. In a single piece their
-;; distance can only decrease as address pairs shrink. Allow for pool alignment.
-(define (near-maps? size maps cuts) (-> (int int (seq int)) truth)
-  (and (arm64?) (%lt 0 maps) (%null? cuts) (%lt (%add (%add size maps) 7) 1048576)))
+(define (own-reloc r fn-name words) (-> (Reloc sym int) Reloc)
+  (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3)) (%load r 4)) r))
 (define (reloc-from rs a) (-> (Relocs int) int) (first-not (fn (m) (%lt (%load (%load rs m) 0) a)) 0 (%len rs)))
-(define (map-parts rs i a b out) (-> (Relocs int int int (seq Piece)) (seq Piece))
-  (if (and (%lt i (%len rs)) (%lt (%load (%load rs i) 0) b))
-    (let* ((r (%load rs i)) (site (%load r 0)))
-      (if (stack-reloc? r)
-        (map-parts rs (%add i 1) (%add site 8) b (%cons (Piece PK-MAP site i 4) (%cons (code-part a site) out)))
-        (map-parts rs (%add i 1) a b out)))
-    (%cons (code-part a b) out)))
-(define (local-maps ps rs) (-> (Parts Relocs) Parts)
-  (block-from
-    (rev
-      (fold-int
-        (fn (i out)
-          (let* ((p (%load ps i)) (a (%load p 1)))
-            (if (%eq (%load p 0) PK-CODE) (map-parts rs (reloc-from rs a) a (%load p 2) out) (%cons p out))))
-        (quote ()) 0 (%len ps)))))
 (define JUMP-COSTS 40)
 ;; How many jumps pass over each part: a cut there makes each of them long.
 (define (jumps-over ps labels) (-> (Parts int) Ints64)
@@ -102,9 +75,7 @@
     (quote ())))
 ;; Where a long jump says how far: its last four bytes, or the branch that a test on this machine passes over.
 (define (far-reloc name here cc n to) (-> (sym int int int int) Reloc)
-  (if (arm64?)
-    (Reloc (if (%eq cc ALWAYS) here (%add here 4)) #f name to 0)
-    (Reloc (%sub (%add here n) 4) #f name (%sub to 4) 0)))
+  (Reloc (%sub (%add here n) 4) #f name (%sub to 4) 0))
 ;; Each piece of a function is linked as code of its own: the first has the function's name, the others that name and
 ;; their number. All first ones come before all others, so where no training ranks them the rare code lies behind.
 (define (cut-first ps) (-> ((pair Compiled (seq Compiled))) Compiled) (%car ps))
@@ -112,7 +83,7 @@
 (define (cut-pieces ms) (-> ((seq Compiled)) (seq Compiled))
   (let ((cut (map cut-in-two ms))) (app (map cut-first cut) (concat-map cut-rest cut))))
 (define (cut-in-two m) (-> (Compiled) (pair Compiled (seq Compiled)))
-  (let* ((c (%load m 0)) (cuts (if (arm64?) (keep (fn (x) (%eq (%and x 7) 0)) (%load c 4)) (%load c 4))))
+  (let* ((c (%load m 0)) (cuts (%load c 4)))
     (if (%null? cuts)
       (%cons m (quote ()))
       (let* ((all (%cons 0 cuts))
@@ -129,7 +100,7 @@
 ;; A place in the function is said from the start of the piece that holds it. What is far from the end of four bytes
 ;; says so by 4 less.
 (define (cut-place own r all) (-> (sym Reloc (seq int)) Reloc)
-  (let* ((less (if (if (%load r 1) #t (arm64?)) 0 4)) (at (piece-over all 0 0 0 (%add (%load r 3) less))))
+  (let* ((less (if (if (%load r 1) #t #f) 0 4)) (at (piece-over all 0 0 0 (%add (%load r 3) less))))
     (Reloc (%load r 0) (%load r 1) (cut-named own (%car at)) (%sub (%load r 3) (%cdr at)) (%load r 4))))
 (define (piece-over all k found from to) (-> ((seq int) int int int int) (pair int int))
   (if (if (pair? all) (%le (%car all) to) #f) (piece-over (%cdr all) (%add k 1) k (%car all) to) (%cons found from)))
@@ -154,35 +125,15 @@
 ;; A piece says so by the place 0 among its cuts. Only jumps enter it, so where an instruction may begin at any byte it
 ;; needs
 ;; no room before it.
-(define (jumped-to? c) (-> (Code) truth)
-  (let ((cuts (%load c 4))) (if (arm64?) #f (if (pair? cuts) (%eq (%car cuts) 0) #f))))
+(define (jumped-to? c) (-> (Code) truth) (let ((cuts (%load c 4))) (if (pair? cuts) (%eq (%car cuts) 0) #f)))
 (define (jump-need cc n far) (-> (int int int) int)
-  (cond
-    ((if (%eq far 0) (%eq n 0) #f) 0)
-    ((arm64?) (if (if (%eq cc ALWAYS) #t (if (%le -1048580 far) (%le far 1048568) #f)) 4 8))
-    ((fits-8? far) 2)
-    (else (if (%eq cc ALWAYS) 5 6))))
-;; B.cond and CBZ/CBNZ share the signed 19-bit word displacement.
-(define (a64-split cc disp) (-> (int int) int)
-  (%or (%shl (%and (%shr disp 2) 524287) 5)
-    (if (%lt cc 64)
-      (%or 1409286144 cc)
-      (%or (if (%lt cc 128) 872415232 3019898880) (%or (%shl (%and cc 1) 24) (%and (%shr cc 1) 31))))))
+  (cond ((if (%eq far 0) (%eq n 0) #f) 0) ((fits-8? far) 2) (else (if (%eq cc ALWAYS) 5 6))))
 (define (emit-jump! bytes here cc n far) (-> (sym int int int int) int)
-  (if (arm64?)
-    (let ((disp (%add far n)))
-      (cond
-        ((%eq cc ALWAYS) (put-word! bytes here (%or 335544320 (%and (%shr disp 2) 67108863)) 4))
-        ((%eq n 4) (put-word! bytes here (a64-split cc disp) 4))
-        (else
-          (begin
-            (put-word! bytes here (a64-split (%xor cc 1) 8) 4)
-            (put-word! bytes (%add here 4) (%or 335544320 (%and (%shr (%sub disp 4) 2) 67108863)) 4)))))
-    (cond
-      ((%eq n 2)
-       (begin (%byte-set bytes here (if (%eq cc ALWAYS) 235 (%or 112 cc))) (put-word! bytes (%add here 1) far 1)))
-      ((%eq cc ALWAYS) (begin (%byte-set bytes here 233) (put-word! bytes (%add here 1) far 4)))
-      (else (begin (put-word! bytes here (%or 15 (%shl (%or 128 cc) 8)) 2) (put-word! bytes (%add here 2) far 4))))))
+  (cond
+    ((%eq n 2)
+     (begin (%byte-set bytes here (if (%eq cc ALWAYS) 235 (%or 112 cc))) (put-word! bytes (%add here 1) far 1)))
+    ((%eq cc ALWAYS) (begin (%byte-set bytes here 233) (put-word! bytes (%add here 1) far 4)))
+    (else (begin (put-word! bytes here (%or 15 (%shl (%or 128 cc) 8)) 2) (put-word! bytes (%add here 2) far 4)))))
 (define (labels! at ps i here) (-> (Ints64 Parts int int) int)
   (fills at)
   (if (%lt i (%len ps))

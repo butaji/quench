@@ -124,7 +124,7 @@
 (define (fio-find-nl b i n) (if (%lt i n) (if (%eq? (tcode b i) 10) i (fio-find-nl b (%add i 1) n)) n))
 (define PIECE 65536)
 (define (in-piece) (-> () sym)
-  (let* ((b (%bytes-new PIECE)) (n (os-call (OsNo 0 63 3) (list 0 b PIECE))))
+  (let* ((b (%bytes-new PIECE)) (n (%sys-call 0 (list 0 b PIECE))))
     (cond ((%eq n -4) (in-piece)) ((%lt n 1) "") (else (tsub b 0 n)))))
 (define (in-pieces got) (-> ((seq sym)) (seq sym))
   (let ((s (in-piece))) (if (%eq? s "") (rev got) (in-pieces (%cons s got)))))

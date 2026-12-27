@@ -1113,7 +1113,7 @@
 (define (print-more-room cx bytes) (-> (PCx (or sym int)) (or sym int))
   (fills cx)
   (let ((second (state-word cx (S-SECOND))))
-    (begin (let ((p (room-in cx bytes (quote (loud))))) (begin (state-set! cx (S-SECOND) second) p)))))
+    (let ((p (room-in cx bytes (quote (loud))))) (begin (state-set! cx (S-SECOND) second) p))))
 (define (shared-body cx name code)
   (-> (PCx sym int) (-> ((seq (or int sym)) (or int sym) (or int sym) (or int sym)) (or int sym)))
   (fills cx)

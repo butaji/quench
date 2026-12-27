@@ -1,8 +1,8 @@
 ((driver qc/kernel/map-width.qc qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/lib/names.qc
-   qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/qx/text.qc
-   qc/qx/residual.qc qc/kernel/lib/asked.qc qc/kernel/activator.qc qc/qx/program.qc qc/qx/keep.qc qc/qx/guard.qc
-   qc/qx/copies.qc qc/qx/lint-print.qc qc/qx/lint.qc qc/qx/outline.qc qc/qx/parts.qc qc/qx/link.qc qc/qx/fronts-pure.qc
-   qc/qx/data.qc qc/qx/elf.qc qc/qx/by.qc qc/qx/scopes.qc qc/qx/basics.qc qc/qx/main.qc)
+   qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/kernel/lib/pack.qc qc/qx/text.qc qc/qx/residual.qc
+   qc/kernel/lib/asked.qc qc/kernel/activator.qc qc/qx/program.qc qc/qx/keep.qc qc/qx/guard.qc qc/qx/copies.qc
+   qc/qx/lint-print.qc qc/qx/lint.qc qc/qx/outline.qc qc/qx/parts.qc qc/qx/link.qc qc/qx/fronts-pure.qc qc/qx/data.qc
+   qc/qx/elf.qc qc/qx/by.qc qc/qx/scopes.qc qc/qx/basics.qc qc/qx/main.qc)
  (checker qc/kernel/fail.qc type-rules)
  (type-rules qc/kernel/lib/list.qc qc/kernel/rings.qc qc/kernel/lib/int-set.qc qc/kernel/lib/names.qc qc/kernel/tab.qc
    qc/kernel/ops.qc qc/kernel/activator.qc qc/kernel/expr.qc qc/kernel/ty.qc qc/kernel/ty-own.qc qc/kernel/ty-given.qc
@@ -24,7 +24,7 @@
    qc/kernel/image.qc)
  (print-mixed printer qc/kernel/print-mixed.qc)
  (trained qc/kernel/lib/list.qc qc/kernel/lib/sort.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc
-   qc/kernel/lib/linux.qc qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
+   qc/kernel/lib/host.qc qc/kernel/lib/run.qc qc/qx/text.qc qc/qx/trained.qc)
  (maps qc/kernel/map-width.qc qc/kernel/maps.qc)
  (core qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/table.qc qc/kernel/read.qc maps qc/kernel/term.qc
    qc/kernel/activator.qc qc/kernel/fail.qc qc/kernel/words.qc)
