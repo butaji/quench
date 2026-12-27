@@ -173,8 +173,8 @@
   (if (pair? t)
     (let ((u (map-term (fn (x) x) (fn (x) (arms-made st ms x)) t)))
       (if (if-term? u)
-        (made-before st u
-          (made-outside (names-set (binders-in (caddr u) (quote ()))) (made-on-way ms (caddr u) (quote ()))))
+        (let ((es (made-on-way ms (caddr u) (quote ()))))
+          (if (%null? es) u (made-before st u (made-outside (names-set (binders-in (caddr u) (quote ()))) es))))
         u))
     t))
 (define (made-before st t es)

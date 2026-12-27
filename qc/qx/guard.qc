@@ -70,7 +70,9 @@
   (case c
     ((check) (app (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
     ((show)
-     (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero read alone sources copies reach lowered unit-table ")
+     (if
+       (has-text? (cat (list " " (text-in ws 0) " "))
+         " zero read alone sources copies reach lowered unit-table facts analysis maker begun ")
        (quote ())
        (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
