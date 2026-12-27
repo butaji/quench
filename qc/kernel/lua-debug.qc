@@ -444,10 +444,12 @@
 (define (bit-on? b m) (if (%eq? (%and b m) 0) #f #t))
 (define (facts-with seen b strip source)
   (match seen
-    ((LuaFacts hooks cells self registered temps _ hot)
-     (LuaFacts (or2 hooks (bit-on? b 1)) (or2 cells (bit-on? b 2)) (or2 self (bit-on? b 4))
-       (or2 registered (bit-on? b 16)) (or2 temps (bit-on? b 32)) strip
-       (if (%null? hot) hot (%cons (%car hot) source))))))
+    ((LuaFacts hooks cells self registered temps old-strip hot)
+     (if (and (%eq b 0) (%eq? old-strip strip) (%null? hot))
+       seen
+       (LuaFacts (or2 hooks (bit-on? b 1)) (or2 cells (bit-on? b 2)) (or2 self (bit-on? b 4))
+         (or2 registered (bit-on? b 16)) (or2 temps (bit-on? b 32)) strip
+         (if (%null? hot) hot (%cons (%car hot) source)))))))
 (define (or2 a b) (if a #t b))
 (define (facts-of sc) (match (scope-root sc) ((ChunkRoot fx _ _ _ _ _ _) fx)))
 (define (hooked? sc) (match (facts-of sc) ((LuaFacts h _ _ _ _ _ _) h)))

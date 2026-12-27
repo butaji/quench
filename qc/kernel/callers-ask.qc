@@ -12,12 +12,18 @@
   (if (pair? e) (if (%eq? (%car e) (quote fn)) (af-asked st f (cadr e) (caddr e) t) t) t))
 (define (af-asked st f ps b t) (-> (sxb sym names rterm rlet) rterm)
   (if (pair? b) (if (%eq? (%car b) (quote if)) (if (af-splits? f (len ps) b t) (af-split st f ps b t) t) t) t))
-(define (af-splits? f n b t) (-> (sym int rif rterm) truth)
+(define (af-splits? f n b t) (-> (sym int rif rlet) truth)
   (if (if (af-asks? (cadr b)) (atom? (caddr b)) #f)
     (if (af-returns? f (cadddr b))
       #f
-      (if (%lt 0 (af-saved (af-calls f n (cadddr b)))) (%le (af-calls f n t) AF-CALLS) #f))
+      (if (%lt 0 (af-saved (af-calls f n (cadddr b))))
+        (if (%le (af-calls f n t) AF-CALLS) (af-dynamic-entry? f t) #f)
+        #f))
     #f))
+;; Keep literal entries compact for Mix. Move the test to callers only for runtime inputs.
+(define (af-dynamic-entry? f t) (-> (sym rlet) truth)
+  (if (af-dynamic? f (caddr t)) #t (any? (fn (l) (if (%eq? (%car l) f) #f (af-dynamic? f (cadr l)))) (cadr t))))
+(define (af-dynamic? f t) (-> (sym rterm) truth) (any? (fn (c) (not (all? literal? (%cdr c)))) (rd-calls f t)))
 (define (af-saved calls) (-> (int) int) (%sub calls 1))
 (define (af-calls f n t) (-> (sym int rterm) int)
   (cond
