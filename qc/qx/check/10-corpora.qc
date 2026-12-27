@@ -54,7 +54,7 @@
           (%cons (quote 13-quiet.qc) "(0 1)") (%cons (quote 14-words-handed-on.qc) "(400 1)")
           (%cons (quote 15-full-at-once.qc) "1") (%cons (quote 16-no-moves.qc) "(fn 0 0)")
           (%cons (quote 17-large-spans.qc) "(1 1 1 1 1)") (%cons (quote 18-refill-pressure.qc) "(1 1 17)")
-          (%cons (quote 19-waiting-work.qc) "(1 1 1 40)")))
+          (%cons (quote 19-waiting-work.qc) "(1 1 1 40)") (%cons (quote 20-placement.qc) "(1 1 1 1 1)")))
       (quote (run)) (quote ()) (quote ()) (quote ()))
     (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ())
       "_port = true; _soft = true;" (quote all.lua))
