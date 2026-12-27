@@ -903,6 +903,9 @@
 ;; program has written.
 (OLD-PAGE PAGE-SIZE)
 (OLD-RUN 512)
+;; Each 512 bytes of objects needs one 64-bit word of pointer bits. The weak table
+;; follows those bits and only needs word alignment, even on a partial final page.
+(PACK-ALIGN 512)
 (heap-seal! (fn () (let ((b (gc-set S-BITS 1))) (heap-full!))))
 ;; Before it is sealed the image is packed: its live objects move together, in the order they lie, so nothing between
 ;; them is saved, mapped or read. Those that a
@@ -1037,7 +1040,7 @@
           (i (%move (%add e2 8) pairs size))
           (mv (if (%lt 0 size) (gc-set-at S-MOVED e2) (gc-set S-MOVED 0)))
           (last (%add (%add e2 8) size))
-          (end (gc-up last OLD-PAGE))
+          (end (gc-up last PACK-ALIGN))
           (t (pack-tail last end))
           (y (gc-zero end fr))
           (z (gc-zero (gc-st S-LINES) (gc-line fr))))
@@ -1235,8 +1238,8 @@
             (x
               (if (%eq (%word (%add ms (%shl i 3))) 0)
                 0
-                (gc-old-page page (%add page OLD-PAGE) (gc-bits base bits page) (%add ms (%mul OLD-RUN 8)) lo fr lines
-                  e))))
+                (gc-old-page page (gc-smaller bits (%add page OLD-PAGE)) (gc-bits base bits page)
+                  (%add ms (%mul OLD-RUN 8)) lo fr lines e))))
         (gc-old-pages (%add i 1) n at base bits ms lo fr lines e))
       0)))
 (gc-old-page

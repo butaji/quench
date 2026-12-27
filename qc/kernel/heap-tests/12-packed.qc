@@ -20,7 +20,7 @@
     (if (%eq at 0)
       #f
       (let ((last (%add (%add at 8) (gc-size (%word at)))) (bits (gc-st S-BITS)))
-        (if (%eq bits (gc-up last OLD-PAGE)) (clear? last bits) #f)))))
+        (if (%eq bits (gc-up last 512)) (clear? last bits) #f)))))
 (define (told b) (-> (Held) (seq _))
   (match b
     ((Held xs hs w room key step)
