@@ -147,9 +147,15 @@
 (room FIRST-LUA 8)
 (room USER 8)              ; where the memory of the Lua program begins
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
-;; A FINISHED PROGRAM: record 0 says at 48 which function is its main one.
-(def (run-app (l val)) val (do (lua-call-list (main-closure (load8 (fn 0) 48)) (list-at l 1)) (val TRUE)))
+;; A FINISHED PROGRAM: record 0 says at 48 where its chunks stand, each a function 8 and its text 8, up to a function 0. The first is the main one, the
+;; others are what it gives to `load` as constants.
+(def (run-app (l val)) val (do (lua-call-list (main-closure (load8 (load8 (fn 0) 48) 0)) (list-at l 1)) (val TRUE)))
 (def (app sp) (do (lua-start) (lua-main sp 0 run-app)))
+(def (lib-known (f val) (s val)) val
+  (let (s (need-text 1 "load" s))
+    (rec go (p (+ (load8 (fn 0) 48) 16))
+      (if (= (load8 p 0) 0) (fail (str-text "load: this text was not known when the program was built")) (str-same (loadv p 8) s) (main-closure (load8 p 0)) (go (+ p 16))))))
+(def (app-knowing sp) (do (lua-start) (lib (loadv ROOTS R-GLOBALS) "load" lib-known 0) (lua-main sp 0 run-app)))
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do

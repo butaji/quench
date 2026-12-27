@@ -4,17 +4,20 @@
 (room EAGER 8)            ; what compiles each chunk at once, or 0
 (def (chunk p n (name val)) val
   (store8 ROOTS R-CHUNK name)
-  (let (first (made) f (parse p n))
-    (if (load8 EAGER 0) (call (load8 EAGER 0) first (made)))
-    (main-closure f)))
-(def (chunk-of (l val)) val
-  (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
-    (do (copy-bytes (+ (int s) BYTES) p n) (let (c (chunk p n (lua-pick l 1))) (do (sys 11 p (+ n 8)) (list-1 c))))))
+  (let (first (made)) (chunk-ready first (parse p n))))
+(def (chunk-ready first f) val (do (if (load8 EAGER 0) (call (load8 EAGER 0) first (made))) (main-closure f)))
+;; the function of a text
+(def (text-parsed (s val)) val
+  (let (n (str-len s) p (map-room (+ n 8)))
+    (do (copy-bytes (+ (int s) BYTES) p n)
+        (store8 ROOTS R-CHUNK (string-name s))
+        (let (f (parse p n)) (do (sys 11 p (+ n 8)) (val f))))))
+(def (chunk-of (s val)) val (let (first (made)) (list-1 (chunk-ready first (int (text-parsed s))))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
 (def (lib-load (f val) (s val)) val
-  (let (r (catch chunk-of (list-2 (need-text 1 "load" s) (string-name s))))
+  (let (r (catch chunk-of (need-text 1 "load" s)))
     (if (= (list-count r) 1) r (do (store8 (address r) 16 0) r))))
 (def (lib-require (f val) (a val)) val
   (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (raw-get loaded name))
