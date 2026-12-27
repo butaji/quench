@@ -3697,4 +3697,7 @@
  (type rdefs (seq rdef))
  (type reachmarks (block (rest (or (lits 0) (seq (pair sym int))))))
  (takes in-reach _ reachmarks names _)
- (gives unit-refs names))
+ (gives unit-refs names)
+ (type madecells (pair ratoms (pair captures valcells)))
+ (takes variant sxb madecells _ rowmap int (-> (names) rterm))
+ (gives keyed-cells (pair _ madecells)))

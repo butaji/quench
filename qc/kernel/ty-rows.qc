@@ -207,7 +207,7 @@
 (define (read-lows tr v) (-> (TypeRows Type) (seq Type))
   (if (pair? (tab-get (%load tr 8) (id-of v)))
     (keep (fn (l) (match l ((Given _ _ _ _) #f) (else #t))) (lows-of v))
-    (lows-of v)))
+    (keep (fn (l) (match l ((Given _ x _ _) (not (pair? (tab-get (%load tr 7) x)))) (else #t))) (lows-of v))))
 (define (rows-once ids seen) (-> ((seq sym) (Tab Term Term)) (seq sym))
   (fills seen)
   (concat-map (fn (x) (if (pair? (tab-get seen x)) (quote ()) (begin (tab-set seen x x) (list1 x)))) ids))

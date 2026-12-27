@@ -259,7 +259,7 @@
 (define (tally-homed! c n h x) (-> (Tally sym sym sym) int) (fills c) (tab-set (%load c C-HOMES) n (%cons h x)))
 (define (tally-bind! c f x t) (-> (Tally sym sym Type) int)
   (fills c)
-  (if (%lt (%load c C-RING) 0)
+  (if (if (%lt (%load c C-RING) 0) (not (%eq? x (quote _))) #f)
     (let* ((h (tab-get (%load c C-HOMES) f))
            (key (field-of (if (pair? h) (%car (%cdr h)) f) x))
            (e (tab-get (%load c C-BINDS) key)))
