@@ -375,6 +375,7 @@
   (cond
     ((if (ctor-name? v) (made-here? e) #f) #f)
     ((states-a-name? e) #f)
+    ((let ((w (store-in e))) (if (pair? w) (literal? (cadddr w)) #f)) #f)
     ((if (sym? b) #f (if (made-elsewhere? e) (number-named? v) #f)) #f)
     (else (first-use? v b))))
 (define (number-named? v) (-> (sym) truth) (let ((k (%car (sn-named v)))) (if (%eq k 1) #t (%eq k 2))))

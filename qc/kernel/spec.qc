@@ -393,7 +393,7 @@
     ((not (or (sym? name) (%eq? name 0) (%null? name))) (fail (quote entry-name)))
     ((not (int? line)) (fail (quote line-parameter)))
     (else line)))
-(define (given-mark? n) (-> ((or (lits 0) sym)) truth) (if (sym? n) (marked-name? n) #t))
+(define (given-mark? n) (-> ((or int sym)) truth) (if (%eq? n 0) #t (if (sym? n) (marked-name? n) #f)))
 (define (entry-line e) (-> (lament) int)
   (if (case (field-count e 0) ((9) #t) ((10 11) (given-mark? (e-gives e))) (else #f))
     (let ((line (checked-line (e-plan e) (e-line e)))) (begin (check-flags (e-whole? e) (e-result e) (e-fvs e)) line))
