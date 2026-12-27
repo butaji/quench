@@ -723,7 +723,7 @@
 (define (hole ks c kind share?)
   (let* ((more (%cdr (%cdr (%cdr (%cdr ks))))) (names (cadddr more)) (i (caddr more)))
     (if (and share? (sym? c))
-      (let ((hit (names-get names c)))
+      (let ((hit (if (%null? names) 0 (let ((h (name-key c))) (names-find names c h h)))))
         (if hit (%cons (list (quote H) (%cdr hit) kind) ks) (hole-put ks c kind (names-put names c i))))
       (hole-put ks c kind names))))
 (define (hole-put ks c kind names)
