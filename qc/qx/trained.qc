@@ -23,7 +23,7 @@
            (fn (n i)
              (begin (tbl-put! times i (+ 1 (used i))) (if (< n (tbl-get best i 1000000)) (tbl-put! best i n) 0))))
          (least (fold (fn (is n) (min-int n (len is))) 1000000 runs))
-         (z (each (fn (is) (each (fn (i) (put! (len is) i)) is)) runs))
+         (z (each (fn (is) (let ((n (len is))) (each (fn (i) (put! n i)) is))) runs))
          (tier (fn (b) (if (< b (* 3 least)) (* (- 2048 (%shr b 2)) 128) 0)))
          (score (fn (i) (let ((b (tbl-get best i 0))) (- (* (+ (used i) (tier b)) 1048576) b))))
          (ids (keep (fn (i) (< 0 (used i))) (range 0 (+ 1 (fold (fn (is n) (fold max-int n is)) 0 runs))))))
