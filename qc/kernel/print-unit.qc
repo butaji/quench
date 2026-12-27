@@ -224,7 +224,8 @@
         (let* ((fns (unit-fns cx))
                (out (if exports? (app (helper-rows cx) (print-exports-of cx t open)) (quote ())))
                (syms (syms-placed! cx imports)))
-          (laid-low cx (code-of cx fns syms) syms out (if exports? #t (pair? imports)) give))))))
+          (laid-low cx (code-of cx fns syms) syms out
+            (if exports? #t (if (pair? imports) #t (%eq (num-at cx PRINT-TYPED) 1))) give))))))
 (define (syms-placed! cx imports) (-> (PCx (seq Term)) (seq Term))
   (fills cx)
   (begin (printed! cx) (place-groups! cx) (unit-symbols cx imports)))
