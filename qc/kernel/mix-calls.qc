@@ -50,30 +50,33 @@
             (list
               (constant
                 (map (fn (d) (map (fn (p) (row-mask (name-type st p))) (cadr d)))
-                  (%car (spec-drained st ann (quote ()) 0)))))))))))
+                  (%car (spec-drained st ann (quote ()) 0))))
+              (quote ()))))))))
 (define (rows-given b) (-> (Term) (seq (pair Term (seq Term))))
   (map (fn (r) (%cons (kid r 0) (all-kids (kids-from r 1)))) (all-kids b)))
 (define (whole-mixed a names rows)
-  (let* ((typed
-           (kid
-             (%car
-               (whole-mix
-                 (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names))
-                 rows))
-             1))
-         (types (types-read (all-kids (kid typed 1)))))
-    (Mixed (fold (fn (e n) (match e ((TypeOf _ t _ _ _) (if (%eq? t (quote open)) (%add n 1) n)))) 0 types)
-      (kid typed 0) types)))
+  (let* ((made
+           (whole-mix
+             (spine-unknotted (exports-in (lone-tops (on-spine (stated-in (with-records a)) (quote ())) 0) names))
+             rows))
+         (types (map type-said (%cdr (%cdr made)))))
+    (Mixed (fold (fn (e n) (match e ((TypeOf _ t _ _ _) (if (%eq? t (quote open)) (%add n 1) n)))) 0 types) (%car made)
+      types)))
+(define (type-said e) (-> ((pair sym (pair sym (pair int (pair int (pair int nil)))))) TypeOf)
+  (let ((f (%cdr (%cdr e)))) (TypeOf (%car e) (cadr e) (%car f) (cadr f) (caddr f))))
 ;; The passes after the last names, each over the whole program, and the types of the names they made.
-(define (whole-typed st made) (-> (sxb (pair rterm nametypes)) rterm)
+(define (whole-typed st made) (-> (sxb (pair rterm nametypes)) finished)
   (let* ((t
            (all-bound
              (firsts-out (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made))))))))))
          (types (evident-types (fold export-type (%cdr made) (exports-of (%car made))) t))
          (facts (kinds-near (told-look st) t)))
-    (constant
-      (list t
-        (map (fn (x) (%cons x (type-near (names-or types x NO-TYPE) (value-fact facts x))))
+    (%cons t
+      (%cons (quote ())
+        (map
+          (fn (x)
+            (let ((e (type-near (names-or types x NO-TYPE) (value-fact facts x))))
+              (%cons x (%cons (%car e) (sn-plain (%cdr e))))))
           (names-once (binders-in t (quote ()))))))))
 (define (type-near e f) (-> ((pair sym snfact) snfact) (pair sym snfact))
   (let ((g (sn-of-kinds (rd-meet f (%cdr e)) (cadr e)))) (%cons (%car e) (if (%eq (%car g) 0) (%cdr e) g))))
@@ -116,15 +119,13 @@
                    (held-words (tidy (%cdr r)))))
                (e (results st (%car h) (%cdr h)))
                (d (if (not (twins? (%car e))) e (share-same st (%car e) (%cdr e)))))
-          (list1
-            (whole-typed st
-              (short-stated st
-                (lets-typed st
-                  (with-consts st
-                    (set-apart st
-                      (whole-made st
-                        (once-named st
-                          (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8)))))))))))))))
+          (whole-typed st
+            (short-stated st
+              (lets-typed st
+                (with-consts st
+                  (set-apart st
+                    (whole-made st
+                      (once-named st (tops-settled (clean st (tops-settled (clean st (whole-term d) 8)) 8))))))))))))))
 (define (lets-typed st t) (-> (sxb rterm) rterm) (begin (let-types st t) t))
 (define (let-types st t) (-> (sxb rterm) int)
   (cond

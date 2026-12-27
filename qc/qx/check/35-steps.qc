@@ -110,7 +110,7 @@
       (match (read-mix-output "(quote (residual (let ((x 1)) x) ((x 2))))")
         ((FromMix r)
          (match r
-           ((Residual body lines)
+           ((Residual body lines _)
             (if (and (same-data? body (quote (let ((x 1)) x))) (same-data? lines (quote ((x 2)))))
               #t
               "lost residual data"))))

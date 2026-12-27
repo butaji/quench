@@ -728,7 +728,7 @@
               (%cons
                 (constant
                   (datum (list (quote calls) (rev (%load (%car r) WHYS)) (quote lifts) (rev (%load st R-LIFTS)))))
-                (quote ())))))))))
+                (quote (()))))))))))
 (define (cval-in t) (if (pair? t) (item t 1) (quote ())))
 (define (extern-top? fx l) (sym? (extern-unit fx l)))
 (define (all-dyn-av? fx as)

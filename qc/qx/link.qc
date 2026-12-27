@@ -512,7 +512,7 @@
     (ex-raw (in-roots (FILES (quote specializer)))
       (quote ((fn (places nth pins)
                 (let ((known (fn (x) (nth (nm-get places x -1)))))
-                  (fn (table facts level) (consts-quoted (reset (spec-by known pins level table facts)))))))))))
+                  (fn (table facts level) (consts-within (reset (spec-by known pins level table facts)))))))))))
 (define (UNIT-PRINTER) (-> () Term) (let-made (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote (lower)))))
 (define (UNIT-PARTS around known pins)
   (list (mixed-recipe "unit-maker" (UNIT-MAKER) (quote ()))

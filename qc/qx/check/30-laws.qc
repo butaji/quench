@@ -46,7 +46,18 @@
   (kid (one-in (cat (list (%symbytes (quote (40 113 117 111 116 101 32))) o (%symbytes (quote (41)))))) 1))
 (define (parsed outs) (map (fn (o) (one-in o)) outs))
 (define (same-or what got want)
-  (if (%eq? got want) #t (cat (list what (shorten got) (sp) (quote want:) (shorten want)))))
+  (if (%eq? got want)
+    #t
+    (let* ((at (if (sym? got) (if (sym? want) (same-until got want 0 (%add 1 (%byte-len got))) 0) 0))
+           (from (fn (t) (if (sym? t) (shorten (%slice t (if (< at 40) 0 (- at 40)) (%byte-len t))) (shorten t)))))
+      (cat (list what (from got) (sp) (quote want:) (from want))))))
+(define (same-until a b lo hi) (-> (sym sym int int) int)
+  (if (< (- hi lo) 2)
+    lo
+    (let ((mid (/ (+ lo hi) 2)))
+      (if (if (<= mid (%byte-len b)) (%eq? (%slice a lo mid) (%slice b lo mid)) #f)
+        (same-until a b mid hi)
+        (same-until a b lo mid)))))
 (define (IN)
   (quote (%car
            (%cdr

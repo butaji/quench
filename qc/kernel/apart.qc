@@ -10,7 +10,7 @@
                  0)
                (quote c_k) (ap-sort st big #f) 0)
              (quote c_s) (map (fn (b) (%car b)) bs) 0)))
-    (%cons (%car (rn-term (let-over bs body) (%cons named (%cons 0 (sn-nothing))))) (quote ()))))
+    (%cons (%car (rn-term (let-over bs body) (%cons named (%cons 0 (sn-nothing))))) (quote (())))))
 (define AP-NUMBER 255)
 (define (ap-number st n)
   (let ((x (%symcat (quote c%) (num->sym n))))

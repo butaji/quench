@@ -221,7 +221,7 @@
                    (Law (quote mix-p1) (p1-verdict (kid (read-data p1) 1) (text-nth powers 1) (text-nth powers 2)))
                    (Law (quote mix-p2) (same-term (quote target:) target p1))
                    (Law (quote mix-p3) (same-term (quote compiler:) small-made p2))
-                   (Law (quote mix-p2-size) (size-verdict p2 (* 5 (%byte-len spec))))
+                   (Law (quote mix-p2-size) (size-verdict (%sys-show (kid (read-data p2) 1)) (* 5 (%byte-len spec))))
                    (Law (quote mix-p3-size) (size-verdict cogen (* 5 (%byte-len spec-ann))))
                    (Law (quote mix-order) (same-or (quote reversed:) (%symcat p1-reversed p2-reversed) (%symcat p1 p2)))
                    (Law (quote mix-ends) (residual? grows)) (Law (quote js-p1) (residual? js-p1))
