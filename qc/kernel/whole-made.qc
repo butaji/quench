@@ -2,12 +2,6 @@
   (if (pair? t) (case (%car t) ((quote fn let if shift) (quote ())) (else (%cdr t))) (quote ())))
 (define (each-bind f bs) (-> ((-> (rbind) rbind) (pair rbind rbinds)) (pair rbind rbinds))
   (%cons (f (%car bs)) (map f (%cdr bs))))
-(define (stated-by x) (-> (sym) sym)
-  (let ((k (%find x "%" 1)))
-    (if (%lt k 1)
-      ""
-      (let* ((e (%find x "%" (%add k 1))) (w (%slice x k (if (%lt e 0) (%byte-len x) e))))
-        (if (%eq (%car (sn-mark w)) SN-ALL) "" w)))))
 (define (said x e) (-> (sym rterm) rterm)
   (let ((w (stated-by x)))
     (cond
