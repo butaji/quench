@@ -50,6 +50,8 @@
 (define (changed-at path) (-> (sym) int)
   (let ((b (file-info path 64)) (at (if (%eq MACHINE MAC) 48 112)))
     (if (sym? b) (%add (%mul (%get64 b at) 1000) (%div (%get32 b (%add at 8)) 1000000)) -1)))
+(define (file-length path) (-> (sym) int)
+  (let ((b (file-info path 512))) (if (sym? b) (%get64 b (if (%eq MACHINE MAC) 96 40)) 0)))
 (define (file-version path) (-> (sym) (or sym nil))
   (let ((b (file-info path 961)))
     (if (and (sym? b) (%eq (%and (%get32 b (if (%eq MACHINE MAC) 4 28)) 61440) 32768))

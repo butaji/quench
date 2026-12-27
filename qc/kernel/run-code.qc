@@ -79,7 +79,7 @@
               (Calls (code-of ps h) es (place! ps "c")))))))))
 (define (run-celled rows) (-> ((seq Term)) (seq Term))
   (if (if (pair? rows) (if (pair? (%cdr rows)) (any? fn-bind? rows) #f) #f)
-    (fold (fn (b rs) (if (fn-bind? b) rs (in-cell (name-or-none (kid b 0)) rs))) rows rows)
+    (fold (fn (b rs) (in-cell (name-or-none (kid b 0)) rs)) rows rows)
     rows))
 (define (in-cell x rows) (-> (sym (seq Term)) (seq Term))
   (if (asked-early? x rows)

@@ -361,7 +361,6 @@
       (fold (fn (at m) (let ((v (map-get (%car a) at 0))) (map-put m at (if (%eq? v (map-get (%car b) at 0)) v MIXED))))
         (%car now) ats)
       (app ats (%cdr now)))))
-(define (stored-now now at v) (if (%lt at 0) now (map-put now at v)))
 (define (stored-too now at v) (if (%lt at 0) now (%cons (map-put (%car now) at v) (%cons at (%cdr now)))))
 (define (clean st t n)
   (if (%eq n 0) t (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))

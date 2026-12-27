@@ -154,11 +154,4 @@
     (let ((tree (chunk-tree (source))))
       (match tree
         ((Error m) (lua-raise m))
-        ((Chunk _ name _ _)
-         (let* ((cold (%null? (heat-of fx)))
-                (whole (if cold (lua-script tree) (quote ())))
-                (run
-                  (if (%null? whole)
-                    (whole-chunk (if cold (closed-start tree) tree) name live fx args)
-                    (num-script-run whole))))
-           (begin (run) (fin-all!) (quote ()))))))))
+        ((Chunk _ name _ _) (let ((run (whole-chunk tree name live fx args))) (begin (run) (fin-all!) (quote ()))))))))

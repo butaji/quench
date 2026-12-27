@@ -60,7 +60,7 @@
 (define (lib-tostring xs this) (-> ((seq Value) (seq Level)) Value) (tostring-of (want-any xs 0 "tostring" this)))
 (define (tostring-result r)
   (cond ((str? r) r) ((num? r) (tostr r)) (else (lua-error "'__tostring' must return a string"))))
-(define (addr-text v) (tcat "0x" (tpad-start (tint->text (if (%ptr? v) (%addr v) (%hash v)) 16) 14 "0")))
+(define (addr-text v) (tcat "0x" (tpad-start (tint->text (if (%ptr? v) (%addr (heap-still! v)) (%hash v)) 16) 14 "0")))
 (define (tostr-addr v)
   (if (if (block? v) #t (%eq? (%kind v) (quote fn)))
     (let ((nm (if (block? v) (meta-of v (quote __name)) (quote ()))))

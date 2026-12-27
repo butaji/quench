@@ -1497,8 +1497,8 @@
 ;; short ways.
 ;; Slots follow FAR-FAULT through FAR-OVERFLOW in layout.qc.
 (os-far-table
-  (fn (fault room slice symcat hash symbyte byte-len byte-set get32 get64 put32 put64 overflow)
-    (let ((b (%alloc 13))
+  (fn (fault room slice symcat hash symbyte byte-len byte-set overflow)
+    (let ((b (%alloc 9))
           (z0 (%store b 0 fault))
           (z1 (%store b 1 room))
           (z2 (%store b 2 slice))
@@ -1507,16 +1507,21 @@
           (z5 (%store b 5 symbyte))
           (z6 (%store b 6 byte-len))
           (z7 (%store b 7 byte-set))
-          (z8 (%store b 8 get32))
-          (z9 (%store b 9 get64))
-          (z10 (%store b 10 put32))
-          (z11 (%store b 11 put64))
-          (z12 (%store b 12 overflow)))
+          (z8 (%store b 8 overflow)))
       b)))
 (os-boot
   (%poke (gc-at S-FAR)
-    (os-far-table os-fault heap-made os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set os-get32 os-get64
-      os-put32 os-put64 seg-overflow)))
+    (os-far-table os-fault heap-made os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set seg-overflow)))
+(OS-INDEX-ERROR (quote "string index out of range"))
+(os-plain-fault
+  (fn (c)
+    (if (%eq c F-INDEX)
+      (quote "block index out of range")
+      (if (%eq c F-STRING-INDEX)
+        OS-INDEX-ERROR
+        (if (%eq c F-DIV)
+          (quote "division by zero")
+          (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault")))))))
 (os-fault
   (fn (code w)
     (let ((c (%and code 15)))
@@ -1527,20 +1532,14 @@
             (os-got (quote "expected a float, got ") w)
             (if (%eq c F-BLOCK)
               (os-got (quote "expected a heap block, got ") w)
-              (if (%eq c F-INDEX)
-                (quote "block index out of range")
-                (if (%eq c F-DIV)
-                  (quote "division by zero")
-                  (if (%eq c F-PAIR)
-                    (os-got (quote "expected a pair, got ") w)
-                    (if (%eq c F-FN)
-                      (os.symbytes
-                        (%cons (quote "cannot apply ")
-                          (%cons (os-shortly w)
-                            (%cons (quote " to ") (%cons (os.sys-text@int (%shr code 4)) (quote (" operands")))))))
-                      (if (%eq c F-UNBOUND)
-                        (os-got (quote "unbound ") w)
-                        (if (%eq c F-SPENT) (quote "the heap reserve is spent") (quote "fault"))))))))))))))
+              (if (%eq c F-PAIR)
+                (os-got (quote "expected a pair, got ") w)
+                (if (%eq c F-FN)
+                  (os.symbytes
+                    (%cons (quote "cannot apply ")
+                      (%cons (os-shortly w)
+                        (%cons (quote " to ") (%cons (os.sys-text@int (%shr code 4)) (quote (" operands")))))))
+                  (if (%eq c F-UNBOUND) (os-got (quote "unbound ") w) (os-plain-fault c)))))))))))
 ;; What was got is said by its text or number, and all else by its kind: a fault prints no data.
 (os-got (fn (what w) (%symcat what (os-shortly w))))
 (os-shortly
@@ -1612,25 +1611,14 @@
         (os-mixed x)
         (if (%eq? k (quote float))
           (os-mixed (if (%feq x 0.0) 0 (%add (%fbits x) (%shl FLOAT-TAG TAG-SHIFT))))
-          (if (%ptr? x) (os-mixed (%sub (os-place (%addr x)) (%state))) 0))))))
+          (if (%ptr? x) (os-mixed (%sub (os-place (gc-stay (%addr x))) (%state))) 0))))))
 (os-symbyte (fn (s i) (let ((t (os-text-in s))) (if (%lt i 0) -1 (if (%lt i (%byte-len t)) (%symbyte t i) -1)))))
 (os-byte-len (fn (s) (%byte-len (os-text-in s))))
-(os-bad-index (fn () (os-die (quote "string index out of range"))))
 (os-byte-set
   (fn (s i x)
     (if (if (%ptr? s) (if (%lt i 0) 0 (%lt i (%byte-len s))) 0)
       (let ((w (%byte-set s i (%and x 255)))) x)
-      (os-bad-index))))
-(os-get32 (fn (s i) (os-bad-index)))
-(os-get64 (fn (s i) (os-bad-index)))
-(os-whole?
-  (fn (s i n) (if (%eq? (%kind s) (quote sym)) (if (%ptr? s) (if (%lt i 0) 0 (%le i (%sub (%byte-len s) n))) 0) 0)))
-(os-put32 (fn (s i x) (if (os-whole? s i 4) (let ((w (%put32 s i (%and x OS-LOW)))) x) (os-bad-index))))
-(os-put64
-  (fn (s i x)
-    (if (os-whole? s i 8)
-      (let ((lo (%put32 s i (%and x OS-LOW))) (hi (%put32 s (%add i 4) (%and (%shr x 32) OS-LOW)))) x)
-      (os-bad-index))))
+      (os-die OS-INDEX-ERROR))))
 (os.sys-args (fn () (%peek (gc-at S-ARGV))))
 (os.sys-set-args (fn (xs) (let ((z (%poke (gc-at S-ARGV) xs))) 0)))
 (os.sys-allocated (fn () (%shr (gc-given-out) 3)))
