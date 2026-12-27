@@ -1654,10 +1654,11 @@
 (seg-limit (fn (s) (%sub s SEG-HEAD)))
 (seg-now (fn () (let ((s (gc-st S-SEG))) (if (%eq s 0) (os-die (quote "shift outside reset")) s))))
 (os.seg-run (fn (f) (os.seg-bind (%seg-ask) f)))
+;; V is put in its place on the new stack itself: until then the function that is started holds it for the collector.
 (os.seg-bind
   (fn (v f)
-    (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)) (a (%poke s v)))
-      (seg-in s (quote ()) (fn (_) (seg-leave s (f (quote ()))))))))
+    (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)))
+      (seg-in s (quote ()) (fn (_) (let ((a (%poke s v))) (seg-leave s (f (quote ())))))))))
 (seg-leave (fn (s r) (seg-ends (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
 (seg-ends (fn (at sp r) (let ((z (%seg-switch at sp r))) (os.exit 1))))
 ;; Goes on in S, from its start with GO or where it waits with V, and is back when it ends or waits again.

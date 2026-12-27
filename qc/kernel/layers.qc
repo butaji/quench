@@ -9,7 +9,6 @@
   (map (fn (b) (list (new-in new (%car b)) (renamed-in new (cadr b)))) rows))
 (define (system-rows rows inner ends) (-> ((seq WordRow) (seq WordRow) sym) (seq WordRow))
   (let ((new (layer-names rows inner ends))) (begin (tab-set new (quote %store) (quote %slot!)) (layer-rows new rows))))
-(define (new-in new x) (-> (TermTab sym) sym) (let ((e (tab-get new x))) (if (pair? e) (name-or-none (%cdr e)) x)))
 (define (renamed-in new t)
   (cond
     ((bool-val? t) t)
@@ -58,7 +57,7 @@
          (outer (system-rows (rows-in (kid d 0)) (app RESERVED-ROWS inner) "%u%layer0")))
     (let-made (app outer inner) 0)))
 (define (whole-program system program keeps)
-  (let* ((start (body-in program))
+  (let* ((start (run-body-in program))
          (rows (rows-in system))
          (user (rows-in program))
          (names (layer-names user (app RESERVED-ROWS rows) "%u%program")))
@@ -71,7 +70,7 @@
       (fail (quote not-a-program)))))
 (define (packed-again made)
   (let-made (rows-in made)
-    (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (body-in made)))) (quote (heap-held)))))
+    (let-made (list (list (quote packed%u%whole) (list (quote heap-packed) (run-body-in made)))) (quote (heap-held)))))
 (define RUN-RULES
   (quote ((ahead shape-add)
           (whole shape-put)
@@ -88,7 +87,11 @@
           (keeps heap-packed heap-held os-fault os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set os-get32
             os-get64 os-put32 os-put64 seg-overflow)
           (leaves cut%u%slot))))
-(define (made-whole d) (-> (Term) _)
+(define (made-whole d) (-> (Term) _) (if (head-is? d (quote unit)) (made-unit d) (made-whole-in d)))
+(define (made-unit d) (-> (Term) _)
+  (let ((e (reset (list (quote made) (run-whole (names-in (kid d 2)) (quote ((world open))) (kid d 1))))))
+    (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))
+(define (made-whole-in d) (-> (Term) _)
   (let* ((whole (whole-program (kid d 0) (kid d 1) (name-or-none (kid d 2))))
          (kept (run-kept-names RUN-RULES))
          (rules (%cons (%cons (quote names) (quoted-names (kid d 1) (quote ()))) RUN-RULES))
