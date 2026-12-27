@@ -37,7 +37,9 @@
 (define (facts-part lang more)
   (let ((as (parsed-as lang)))
     (if (%eq? as (quote qc))
-      (Part (kept-name "facts-mix" (list (specializer) (made-key (analyser-image)) (made-key (checker-image))))
+      (Part
+        (kept-name "facts-mix"
+          (list (types-path "specializer" (typed-recipe "specializer")) (made-key (analyser-image))))
         (fn ()
           (let* ((tt (typed-table-from "specializer" (quote typed)))
                  (own
