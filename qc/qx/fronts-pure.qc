@@ -23,7 +23,7 @@
 (define (stage-faults lang border body)
   (let* ((term (if (head-is? body (quote let)) (let-made border body) (fail "missing staged front-end body")))
          (result
-           (image-apply "checker" (checker-tool)
+           (asked-of (checker-image)
              (typed-input (stage-name lang) (bordered lang) term lang #f (quote stages) (quote ()))))
          (messages (kid result 1)))
     (if
