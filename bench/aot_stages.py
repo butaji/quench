@@ -144,6 +144,25 @@ def forms(term):
                 todo.extend(node)
 
 
+def system_inventory(path):
+    """Check that QX has resolved the system namespace and rewritten its stores before Mix."""
+    system, user, policy = parse(path.read_text())
+    if system[0] != "let" or policy not in ("named", "whole"):
+        raise ValueError("Expected the prepared system graph, program and retention policy")
+    names = {name for name, _ in system[1]}
+    if len(names) != len(system[1]) or "start%u%main" not in names:
+        raise ValueError("Duplicate system bindings or missing entry")
+    ops = collections.Counter(n[0] for n in forms(system))
+    if ops["%store"]:
+        raise ValueError("Unprepared system stores reached user specialization")
+    user_names = set()
+    while user[0] == "let":
+        user_names.update(name for name, _ in user[1])
+        user = user[2]
+    return dict(system_rows=len(names), system_slot_writes=ops["%slot!"],
+                user_rows=len(user_names), shared_names=len(names & user_names), policy=policy)
+
+
 def inventory(term, kinds=None):
     ops = collections.Counter()
     loops = {}
@@ -342,6 +361,8 @@ def main():
                   stages=stages, language=inventory(early, early_kinds),
                   printer=inventory(made, kinds), c_diagnostics=rejected, c_printer_us=c_us)
     if mode == "whole":
+        report["system_graph"] = system_inventory(dest / "asked")
+        print("QX system graph", report["system_graph"])
         page = os.sysconf("SC_PAGE_SIZE")
         _, _, raw_code, raw_statics, _, base = struct.unpack_from("<6Q", (dest / "whole.raw").read_bytes())
         code, statics = parts["code"], parts["statics"]

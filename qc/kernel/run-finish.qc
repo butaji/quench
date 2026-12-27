@@ -225,4 +225,4 @@
 (define (run-kept-names rules)
   (concat-map (fn (row) (if (%eq? (kid row 0) (quote keeps)) (names-in (kids-from row 1)) (quote ())))
     (all-kids rules)))
-(define (run-names kept t) (app kept (keep (fn (x) (starts? "os." x)) (map (fn (b) (%car b)) (rows-in t)))))
+(define (run-names kept rows) (app kept (keep (fn (x) (starts? "os." x)) (map row-name-now rows))))
