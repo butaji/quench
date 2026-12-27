@@ -1255,8 +1255,8 @@
 (os-blank
   (fn (s at)
     (let ((c (%symbyte s at)))
-      (if (%eq c 59)
-        (let ((e (%find s (quote "\n") at))) (if (%lt e 0) (%byte-len s) (os-blank s e)))
+      (if (%lt 32 c)
+        (if (%eq c 59) (let ((e (%find s (quote "\n") at))) (if (%lt e 0) (%byte-len s) (os-blank s e))) at)
         (if (os-space? c) (os-blank s (%add at 1)) at)))))
 (os-space? (fn (c) (if (%eq c 32) 1 (if (%lt 8 c) (if (%lt c 14) (if (%eq c 11) 0 1) 0) 0))))
 (os-read
@@ -1382,7 +1382,9 @@
     (let ((c (%symbyte s i)))
       (if (%lt 96 c)
         (os-atom-end s (%add i 1))
-        (if (if (%lt c 0) 1 (if (os-space? c) 1 (os-ends? c))) i (os-atom-end s (%add i 1)))))))
+        (if (if (%lt 96 c) 0 (if (%lt c 33) (if (%lt c 0) 1 (os-space? c)) (os-ends? c)))
+          i
+          (os-atom-end s (%add i 1)))))))
 (os-atom
   (fn (s at e mode)
     (let ((neg (%eq (%symbyte s at) 45)) (from (if neg (%add at 1) at)))
