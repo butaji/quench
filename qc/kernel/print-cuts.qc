@@ -1,15 +1,41 @@
 ;; Functions in pieces: where one may be cut, the long jumps between its pieces, and the pieces as code of their own.
-;; A piece has LEAST bytes at least, and so has what is left of the function behind it. The first settling says where
-;; all
-;; lies while it is one.
-(define (cut-up! at ps least) (-> (Ints64 Parts int) (seq int))
+;; Each piece and the code after the cut need at least LEAST bytes. ALL is the settled size before any cuts.
+(define (cut-up! labels ps least all) (-> (int Parts int int) (seq int))
   (changes ps)
-  (fills at)
-  (let ((all (settled! at ps)))
-    (if (%eq least 0)
-      (quote ())
-      (let* ((from (cut-labels ps 0 0 0 #f least all (jumps-over ps (%len at)) (quote ()))) (in (arr (%len at) 0)))
-        (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from))))))
+  (if (%eq least 0)
+    (quote ())
+    (let* ((from (cut-labels ps 0 0 0 #f least all (jumps-over ps labels) (quote ()))) (in (arr labels 0)))
+      (if (%null? from) from (begin (pieces-in! in ps 0 from 0) (far-jumps! in ps 0 from 0) from)))))
+(define (split-relocs rs fn-name words slot code-rs pool-rs)
+  (-> ((seq Reloc) sym int int (seq Reloc) (seq Reloc)) (pair (seq Reloc) (seq Reloc)))
+  (if (pair? rs)
+    (let ((r (%car rs)))
+      (if (if (arm64?) (%load r 1) #f)
+        (split-relocs (%cdr rs) fn-name words (%add slot 8) (%cons (Reloc (%load r 0) #f fn-name slot 0) code-rs)
+          (%cons (Reloc slot #t (%load r 2) (%load r 3) 0) pool-rs))
+        (let ((cr (if (%eq? (%load r 2) "") (Reloc (%load r 0) #f fn-name (%add words (%load r 3)) (%load r 4)) r)))
+          (split-relocs (%cdr rs) fn-name words slot (%cons cr code-rs) pool-rs))))
+    (%cons (rev code-rs) pool-rs)))
+;; Stack maps grow backwards from the literal pool. In a single piece their
+;; distance can only decrease as address pairs shrink. Allow for pool alignment.
+(define (near-maps? size maps cuts) (-> (int int (seq int)) truth)
+  (and (arm64?) (%lt 0 maps) (%null? cuts) (%lt (%add (%add size maps) 7) 1048576)))
+(define (reloc-from rs a) (-> (Relocs int) int) (first-not (fn (m) (%lt (%load (%load rs m) 0) a)) 0 (%len rs)))
+(define (map-parts rs i a b out) (-> (Relocs int int int (seq Piece)) (seq Piece))
+  (if (and (%lt i (%len rs)) (%lt (%load (%load rs i) 0) b))
+    (let* ((r (%load rs i)) (site (%load r 0)))
+      (if (stack-reloc? r)
+        (map-parts rs (%add i 1) (%add site 8) b (%cons (Piece PK-MAP site i 4) (%cons (code-part a site) out)))
+        (map-parts rs (%add i 1) a b out)))
+    (%cons (code-part a b) out)))
+(define (local-maps ps rs) (-> (Parts Relocs) Parts)
+  (block-from
+    (rev
+      (fold-int
+        (fn (i out)
+          (let* ((p (%load ps i)) (a (%load p 1)))
+            (if (%eq (%load p 0) PK-CODE) (map-parts rs (reloc-from rs a) a (%load p 2) out) (%cons p out))))
+        (quote ()) 0 (%len ps)))))
 (define JUMP-COSTS 40)
 ;; How many jumps pass over each part: a cut there makes each of them long.
 (define (jumps-over ps labels) (-> (Parts int) Ints64)
