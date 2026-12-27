@@ -133,14 +133,14 @@
 (define (map-part at size fd off) (-> (int int int int) int)
   (begin (os-map-file at size 3 MAP-FIX-FILE fd off) (%syscall SYS-MADVISE at (paged size) ADVISE-RANDOM 0 0)))
 (define (nothing-first _) (-> (int) int) 0)
-(define (starter-head exe) (-> (int) sym) (part exe (%sub PAGES (place-of (%state) S-HEADER)) (%shl HEAD-WORDS 3)))
-(define (mapped exe span args first then) (-> (int Span (seq sym) (-> (int) int) (-> (HeapWord int) never)) int)
+(define (launcher-file) (-> () int) (os-file (os-self-path) TO-READ))
+(define (mapped exe span args first then) (-> ((-> () int) Span (seq sym) (-> (int) int) (-> (HeapWord int) never)) int)
   (match span
     ((Span fd at len alone)
      (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (starter-head exe)))
        (cond
-         ((not (%eq (%get64 head 0) (%get64 own 0))) (quit "not a native image"))
-         ((not (%eq (%get64 head HEAD-OPS) (%get64 own HEAD-OPS))) (quit "the image was built for another quench"))
+         ((not (%eq (%get64 head 0) (%car own))) (quit "not a native image"))
+         ((not (%eq (%get64 head HEAD-OPS) (%cdr own))) (quit "the image was built for another quench"))
          (else
            (let* ((code (%get64 head HEAD-CODE-AT))
                   (codes (%get64 head HEAD-CODE))
