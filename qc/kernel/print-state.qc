@@ -10,6 +10,7 @@
 (define (rn! cx x v) (fills cx) (print-change cx (RnPut x v)))
 (define (env! cx x v) (fills cx) (print-change cx (EnvPut x v)))
 (define (tiny! cx x v) (fills cx) (print-change cx (TinyPut x v)))
+(define (said-kind! cx x v) (fills cx) (print-change cx (KindPut x v)))
 (define (made! cx x v) (fills cx) (print-change cx (MadePut x v)))
 (define (group! cx x v) (fills cx) (print-change cx (GroupPut x v)))
 (define (global! cx x v) (fills cx) (print-change cx (GlobalPut x v)))
