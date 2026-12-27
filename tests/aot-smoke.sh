@@ -29,6 +29,10 @@ status=0
 test "$status" = 1
 test ! -s "$T/out"
 printf '%s\n' 'quench: tests/aot.lua:1: assertion failed!' | cmp - "$T/err"
+target/quench-aot aot tests/aot-rounding.lua "$T/rounding"
+"$T/rounding" >"$T/out"
+target/quench-dev --no-jit tests/aot-rounding.lua >"$T/ref"
+cmp "$T/out" "$T/ref"
 target/quench-aot aot tests/aot-global.js "$T/global"
 "$T/global"
 target/quench-aot aot tests/aot-console.js "$T/console"
