@@ -1466,7 +1466,7 @@
  (gives fold-entry rterm)
  (takes fold-path sxb rterm)
  (gives fold-path rterm)
- (takes fold-tail sxb sym rlam rterms int)
+ (takes fold-tail sxb sym rlam rterms int int)
  (gives fold-tail rterm)
  (type unitmap (block (rest (or (lits 0) (seq (pair sym rdef))))))
  (takes rewrite sxb rterm unitmap nameroom)
