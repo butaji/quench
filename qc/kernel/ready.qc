@@ -97,5 +97,4 @@
     (if (%lt fd 0)
       (quit (%symcat file (%symcat ": " (os-error fd))))
       (let ((from (part fd 0 88)))
-        (mapped (Span fd 0 (size-of fd) 0) args (fn (base) (used-put! used base))
-          (fn (w apply) (keep from w apply)))))))
+        (mapped (Span fd 0 (size-of fd)) args (fn (base) (used-put! used base)) (fn (w apply) (keep from w apply)))))))

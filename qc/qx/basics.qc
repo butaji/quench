@@ -5,15 +5,12 @@
     (rev-onto (if (< i j) (%cons (%slice t i j) acc) acc) (quote ()))))
 (define (err xs) (%sys-out 2 (%symcat (cat xs) (nl))))
 (define (fail msg) (begin (err (list "qx: " msg)) (say-steps) (%exit 1)))
-(define (dec s i acc)
-  (let ((c (%symbyte s i))) (if (if (< 47 c) (< c 58) #f) (dec s (+ i 1) (+ (* 10 acc) (- c 48))) acc)))
 (define (merge le a b)
   (if (%null? a)
     b
     (if (%null? b)
       a
       (if (le (%car a) (%car b)) (%cons (%car a) (merge le (%cdr a) b)) (%cons (%car b) (merge le a (%cdr b)))))))
-(define (spaced ws) (cat (%cons (%car ws) (map (fn (w) (%symcat " " w)) (%cdr ws)))))
 (define (dir-of p)
   (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
 (define (base-of p) (%slice p (%byte-len (dir-of p)) (%byte-len p)))

@@ -81,15 +81,10 @@
           (let ((q (cadr rhs))) (if (sym? q) (list2 (%car k) q) (quote ())))
           (quote ())))
       (quote ()))))
-(define (hl-cold-head? h) (-> (rterm) truth)
-  (case h
-    ((early-use js-get js-less length-of u16-len layout-get site-up-get soft-math sqrt-far text-method global-getter
-       global-missed)
-     #t)
-    (else (if (sym? h) (rare-name? h) #f))))
+(define (hl-cold-head? h) (-> (rterm) truth) (if (sym? h) (rare-name? h) #f))
 (define (hl-ro-cold? h) (-> (rterm) truth)
   (case h
-    ((js-get global-getter text-method field-uncast-to put-rare set-index-loop set-index-far field-settle field-put) #f)
+    ((field-uncast-to set-index-loop set-index-far field-settle field-put) #f)
     (else (or (%eq? h (quote text?)) (hl-cold-head? h)))))
 (define (hl-cold? t d) (-> (rterm int) truth)
   (if (%le d 0)
