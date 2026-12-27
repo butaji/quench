@@ -1,8 +1,5 @@
 (define (bta-staged term snames asks)
-  (let* ((cut (cut-top term))
-         (run (facts-with COPY-ROOM cut))
-         (made (analyzed-run 1 cut snames (quote ()) run))
-         (fx (%car made)))
+  (let* ((cut (cut-top term)) (run (facts-with COPY-ROOM cut)) (made (analyzed-run 1 cut snames run)) (fx (%car made)))
     (begin
       (stage-names! fx)
       (list (%cdr made) (ids-from fx key-of-id 0 1 (ids-now fx) (quote ()))

@@ -41,7 +41,7 @@
        (all-kids a)))
     (else (%cons (quote refused) (quote "no such call of mix")))))
 (define (copies-rows a rows) (-> ((pair Term Term) (seq (pair Term (seq Term)))) rterm)
-  (let ((ann (analyzed-rows 0 a (quote ()) (quote ()) rows)))
+  (let ((ann (analyzed-rows 0 a (quote ()) rows)))
     (%car
       (spec-owned (cadddr ann) unwatched (ann-kinds ann)
         (fn (st)
@@ -66,7 +66,7 @@
 (define (open-names t types) (-> (rterm rnames) int)
   (fold (fn (x n) (if (pair? (names-get types x)) n (%add n 1))) 0 (binders-in t (quote ()))))
 (define (whole-mix a rows) (-> (rterm (seq (pair Term (seq Term)))) (pair rterm rnames))
-  (let* ((run (analyzed-with WHOLE-PROGRAM (datum a) (quote ()) (quote ()) rows))
+  (let* ((run (analyzed-with WHOLE-PROGRAM (datum a) (quote ()) rows))
          (ann (%cdr run))
          (shapes (param-shapes (%car run))))
     (spec-owned (cadddr ann) unwatched (ann-kinds ann)

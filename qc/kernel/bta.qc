@@ -1033,7 +1033,6 @@
       (int-at! fx RNS id (%load (%load fx NUMS) RSTAMP))
       (int-at! fx LINE i (%load (%load (%load fx COLS) LINE) id))
       (same-mark! fx LINED id i)
-      (same-mark! fx TYPED id i)
       i)))
 (define (born-as fx x) (-> (fxb int) int) (let ((o (%load (%load (%load fx COLS) BORN-AS) x))) (if (%eq o 0) x o)))
 (define (born-as! fx i id) (int-at! fx BORN-AS i (born-as fx id)))
