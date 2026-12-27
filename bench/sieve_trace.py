@@ -63,8 +63,12 @@ def main():
         parser.error("requires macOS, positive runs and a prime stride with at least one mark")
     batch = min(1_000_000, math.ceil(12_000_000 / marks[p]))
     slots = range(2 * p - 1, SIZE, p)
-    build_primitive("fill")
-    fill = trace("sieve-fill", 3000, SIZE, 3000 * SIZE, lambda n: [str(n * SIZE)], args.runs)
+    # Both allocate and fill. Fresh samples one rotating slot, fill scans every slot.
+    fills = {}
+    for name in ("fresh", "fill"):
+        build_primitive(name)
+        fills[name] = trace(f"sieve-{name}", 3000, SIZE, 3000 * SIZE,
+                            lambda n: [str(n * SIZE)], args.runs)
     mark = trace("sieve-mark", batch, p, batch * marks[p],
                  lambda n: [str(len(slots)), str(sum(slots))] if n else ["0", "0"], args.runs)
     full = trace("sieve", 1, 3000, 3000, lambda n: ["Sieve", "ok", str(n)], args.runs)
@@ -84,7 +88,7 @@ def main():
     build_primitive("scan")
     scan = trace("sieve-scan", scan_batch, SIZE, scan_batch * SIZE,
                  scan_expected, args.runs)
-    report = dict(host=platform.platform(), marks_by_prime=marks, fill=fill, mark=mark,
+    report = dict(host=platform.platform(), marks_by_prime=marks, **fills, mark=mark,
                   sieve=full, scan=scan)
     (OUT / f"sieve-trace-{p}.json").write_text(json.dumps(report, indent=2) + "\n")
 
