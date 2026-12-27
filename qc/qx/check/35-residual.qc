@@ -369,6 +369,12 @@
                (walk (fn (xs) (if (%null? (%cdr xs)) (mk (%car xs)) (seq (mk (%car xs)) (walk (%cdr xs))))))
                (cc (fn (fx ev run) (fn (a) (run (%add ev a))))))
               (let ((f (cc prog 0 (walk prog)))) (%cons f (f x)))))
+          (remainder-below-divisor () (if (%lt 0 x) (let ((r (%rem y x))) (if (%lt r x) r (quote outside))) 0) gone
+            outside)
+          (one-based-remainder () (if (%lt 0 x) (let ((r (%add (%rem 13 x) 1))) (if (%le r x) r (quote outside))) 0)
+            gone outside)
+          (negative-divisor () (if (%lt x 0) (let ((r (%add (%rem 13 x) 1))) (if (%le r x) r (quote outside))) 0)
+            outside)
           (same-int () (%eq x x) exact 1)
           (same-limit () (%le x x) exact 1)
           (same-strict () (%lt x x) exact 0)
@@ -1497,8 +1503,7 @@
          (got (outcome (run-one (on-image img name request)))))
     (Law name
       (same-or "residual " got
-        "(residual (let ((v%%1 (%store argv 0 8))) (%store argv 1 8)) ((v%%1 8)) ((v%%1 int 1 -2305843009213693952 \
-         2305843009213693952)))"))))
+        "(residual (let ((v%%1 (%store argv 0 8))) (%store argv 1 8)) ((v%%1 8)) ((v%%1 int 1 8 8)))"))))
 (define (mix-case-laws img)
   (app
     (list (lined-store-law img) (copies-law img)
