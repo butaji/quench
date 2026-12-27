@@ -61,10 +61,11 @@ function or its rows. These checks do not prove optimality for every program.
 
 ## Benchmark
 
-Lua 5.4 is an independent reference executable. It is only needed for the comparison.
+Lua 5.4 and LuaJIT are independent reference executables. The optional `luajit` mode runs with `-joff` and checks that JIT is disabled.
 
 ```sh
 python3 bench/awfy/compare.py --lua /path/to/lua5.4 --runs 1 sieve
+python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit --modes lua,luajit,no-jit bounce
 ```
 
 The default comparison includes Lua 5.4 and all three Quench modes. Run one job per

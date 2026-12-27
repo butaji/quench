@@ -1,4 +1,4 @@
-"""Compare independent Quench and Lua 5.4 processes on the bundled AWFY files."""
+"""Compare independent Quench, Lua 5.4 and LuaJIT processes on the bundled AWFY files."""
 import argparse
 import csv
 import os
@@ -13,10 +13,11 @@ root = Path(__file__).resolve().parents[2]
 os.chdir(root)
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--lua", default="lua5.4")
+parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
 parser.add_argument("--aot-dir", type=Path, default=Path("target/aot"))
 parser.add_argument("--source-dir", type=Path, default=Path("target/awfy"))
-parser.add_argument("--modes", default="lua,no-jit,default,aot", help="comma-separated lua,no-jit,default,aot")
+parser.add_argument("--modes", default="lua,no-jit,default,aot", help="comma-separated lua,luajit,no-jit,default,aot")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("programs", nargs="*")
 options = parser.parse_args()
@@ -25,8 +26,8 @@ programs = [line.split() for line in Path("bench/awfy/programs.txt").read_text()
 unknown = set(options.programs) - {row[0] for row in programs}
 if unknown:
     parser.error(f"unknown programs {sorted(unknown)}")
-if not set(modes) <= {"lua", "no-jit", "default", "aot"} or len(modes) != len(set(modes)):
-    parser.error("choose unique modes from lua,no-jit,default,aot")
+if not set(modes) <= {"lua", "luajit", "no-jit", "default", "aot"} or len(modes) != len(set(modes)):
+    parser.error("choose unique modes from lua,luajit,no-jit,default,aot")
 if options.runs < 1:
     parser.error("--runs must be positive")
 if "lua" in modes:
@@ -34,6 +35,11 @@ if "lua" in modes:
     if not version.startswith("Lua 5.4."):
         sys.exit(f"Expected Lua 5.4, got {version.strip()}")
     print(version.strip(), file=sys.stderr)
+
+
+if "luajit" in modes:
+    version = subprocess.check_output([options.luajit, "-joff", "-e", "assert(not jit.status()); print(jit.version)"])
+    print(version.decode().strip(), "JIT off", file=sys.stderr)
 
 
 def expired(*_):
@@ -71,6 +77,7 @@ for position, (name, title, inner, *_) in enumerate(programs):
     source = str(options.source_dir / f"{name}.lua")
     commands = {
         "lua": [options.lua, source],
+        "luajit": [options.luajit, "-joff", source],
         "no-jit": [options.quench, "--no-jit", source],
         "default": [options.quench, source],
         "aot": [str(options.aot_dir / name)],
