@@ -2,7 +2,7 @@
   (let ((fd (os-file file TO-READ)))
     (if (%lt fd 0) (quit (%symcat file (%symcat ": " (os-error fd)))) (Span fd 0 (size-of fd) 0))))
 (define (packed-span fd file ext) (-> (int (or nil sym) sym) Span)
-  (let ((span (entry-in fd (index-of fd (size-of fd)) ext 0)))
+  (let ((span (entry-in fd (index-of fd) ext 0)))
     (if (%null? span)
       (if (%null? file)
         (quit "usage: quench [--no-jit] FILE [ARGS...]")
@@ -16,7 +16,7 @@
   (begin
     (pipes-quiet!)
     (if fixed?
-      (let* ((fd (launcher-file)) (index (index-of fd (size-of fd))) (end (stop-at index 9 1 (%byte-len index))))
+      (let* ((fd (launcher-file)) (index (index-of fd)) (end (stop-at index 9 1 (%byte-len index))))
         (if (fixed-name? index end)
           (mapped (span-at fd index end 1) (alone-args (given-args)) nothing-first said)
           (quit "missing program entry")))
