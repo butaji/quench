@@ -219,7 +219,10 @@ right_results() {
     [ $rc != 0 ] || within_gate sh tests/results.sh || rc=$?
     [ $rc != 0 ] || images_link || rc=$?
   fi
-  [ $rc != 124 ] || { echo "push: stopped at the gate deadline in the result tests, nothing pushed. Finish the build with target/release/qx build-dev, then start push.sh again"; exit 1; }
+  if [ $rc = 124 ] && grep -qE 'error|refused|row-lies|row-misfit' target/push-build.log 2>/dev/null; then
+    echo "push: the build failed (qx build-dev), nothing pushed:"; grep -hE 'error|refused|row-lies|row-misfit' target/push-build.log | head -5; exit 1
+  fi
+  [ $rc != 124 ] || { echo "push: stopped at the gate deadline in the result tests, nothing pushed. Run target/release/qx build-dev by hand and read its exit code: a failed build stops here too. Then start push.sh again"; exit 1; }
   [ $rc = 0 ] || { echo "push: a program of tests/ gives a wrong result, or the binary or the image that measures compiles does not build; nothing pushed"; exit 1; }
   passed_results
 }
