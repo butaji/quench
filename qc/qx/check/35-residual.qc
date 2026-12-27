@@ -372,6 +372,15 @@
           (same-int () (%eq x x) exact 1)
           (same-limit () (%le x x) exact 1)
           (same-strict () (%lt x x) exact 0)
+          (range-false-once ()
+            (if (if (%lt 0 x) (%lt x 100) (quote #f)) 3
+              (let ((b (%alloc 2)))
+                (let ((w (%store b 0 x))) (if (if (%lt 0 x) (%lt x 100) (quote #f)) 7 (%load b 0)))))
+            tests 2)
+          (range-after-store ()
+            (if (if (%lt 0 (%load x 0)) (%lt (%load x 0) 100) (quote #f)) 3
+              (let ((w (%store x 0 y))) (if (if (%lt 0 (%load x 0)) (%lt (%load x 0) 100) (quote #f)) 7 9)))
+            tests 4)
           (distinct-limit () (%le x y) exact (%le x y))
           (bit-comparison () (if (%flt x y) 1 0) tests 0)
           (bit-equality () (if (%eq? x y) 1 0) tests 0)
