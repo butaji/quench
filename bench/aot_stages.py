@@ -185,6 +185,36 @@ def replay(dest, title, command, output):
     return row
 
 
+def launcher_end(app):
+    # The packer keeps the Mach-O load commands and appends the image after
+    # the launcher's embedded signature. The next code page must be aligned.
+    if struct.unpack_from("<I", app)[0] != 0xfeedfacf:
+        raise ValueError("Expected a 64-bit Mach-O launcher")
+    offset = 32
+    for _ in range(struct.unpack_from("<I", app, 16)[0]):
+        cmd, size = struct.unpack_from("<II", app, offset)
+        if cmd == 0x1d:  # LC_CODE_SIGNATURE
+            return sum(struct.unpack_from("<II", app, offset + 8))
+        offset += size
+    raise ValueError("Missing Mach-O launcher boundary")
+
+
+def code_spans(path, base, size):
+    # Static ranges include alignment and local tails up to the next label.
+    # Preserve repeated labels independently. They aren't execution counts.
+    labels = [(0, "<prefix>")]
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if len(fields) == 2:
+            labels.append((int(fields[0], 16) - base, fields[1]))
+    spans = []
+    for (at, label), (end, _) in zip(labels, labels[1:] + [(size, None)]):
+        if not 0 <= at <= end <= size:
+            raise ValueError(f"Invalid code range for {label} at {at}")
+        spans.append(dict(label=label, offset=at, bytes=end - at))
+    return spans
+
+
 def capture_image(dest):
     app = (dest / "app").read_bytes()
     n, magic = struct.unpack_from("<Q8s", app, len(app) - 16)
@@ -213,6 +243,17 @@ def capture_image(dest):
         raise RuntimeError("Prepared image changed during executable assembly")
     if not image.exists():
         image.write_bytes(packed)
+    _, _, code, statics, _, base = struct.unpack_from("<6Q", packed)
+    launcher = launcher_end(app)
+    header = struct.calcsize("<11Q")
+    header_pad = 0 if offset else page - header
+    tail = size - header - header_pad - code - (-code % page) - statics
+    parts = dict(launcher=launcher, alignment=start - launcher, header=header,
+                 header_padding=header_pad, code=code, code_padding=-code % page,
+                 statics=statics, image_tail=tail, index_and_footer=n + 16)
+    if min(parts.values()) < 0 or sum(parts.values()) != len(app):
+        raise ValueError("Native byte counts do not cover the executable")
+    return parts, code_spans(dest / "whole.raw.map", base, code)
 
 
 def main():
@@ -244,7 +285,7 @@ def main():
         residual = parse((dest / "made").read_text())[1]
         made, kinds = printer_input(residual, parse((dest / "whole.in").read_text()))
         print(len(kinds), "kind records verified at native printer boundary")
-        capture_image(dest)
+        parts, spans = capture_image(dest)
         jobs.extend([
             ("whole", [EXE, "run.img", "asked"], "made"),
             ("lower", [EXE, "lower.img", "whole.in"], "whole.raw"),
@@ -252,7 +293,9 @@ def main():
         ])
     stages = [replay(dest, *job) for job in jobs]
 
+    start = time.monotonic_ns()
     c = sh([QX, "show", "c", src], cwd=ROOT)
+    c_us = (time.monotonic_ns() - start) // 1000
     (dest / "printed.c").write_text(c)
     rejected = [line for line in c.splitlines() if line.startswith("// not C")]
     print(len(rejected), "C printer diagnostics")
@@ -267,13 +310,15 @@ def main():
                   driver_timeline_basis="original artifact mtime differences; approximate wall intervals",
                   driver_timeline=timeline,
                   stages=stages, language=inventory(early, early_kinds),
-                  printer=inventory(made, kinds), c_diagnostics=rejected)
+                  printer=inventory(made, kinds), c_diagnostics=rejected, c_printer_us=c_us)
     if mode == "whole":
         page = os.sysconf("SC_PAGE_SIZE")
         _, _, code, statics = struct.unpack_from("<4Q", (dest / "whole.raw").read_bytes())
         # Only code is rounded here. The executable can end partway through its last data page.
         layout = dict(code_bytes=code, static_bytes=statics, page_bytes=page,
                       code_padding_bytes=-code % page, code_cut_for_page_bytes=(code - 1) % page + 1)
+        report["executable_parts_bytes"] = parts
+        report["code_spans"] = spans
         report["native_layout"] = layout
         print("native", layout)
     (dest / "trace.json").write_text(json.dumps(report, indent=2) + "\n")
