@@ -435,7 +435,7 @@
     (effects-before st (list (cadr e)) b)
     (let ((now (kept-let e (test-of (cadr e) x y))))
       (begin
-        (if (%eq? now e) 0 (row-named! st v (row-met (name-type st v) (kind-row (quote int)))))
+        (if (%eq? now e) 0 (row-named! st v (row-met st (name-type st v) (kind-row (quote int)))))
         (branched st v now b)))))
 (define (unread-end st t)
   (cond
