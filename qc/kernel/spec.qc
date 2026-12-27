@@ -948,7 +948,7 @@
          (s (skel-row st k))
          (now (if (pair? s) s (if (pair? g) g (quote ())))))
     (%cons (%car r)
-      (%cons (row-mask r)
+      (%cons (cadr r)
         (%cons now (if (if (pair? now) (tag? k (quote H)) #f) (take-at (%car now) (cadr k)) (quote ())))))))
 (define (skel-taken ps ks x)
   (cond

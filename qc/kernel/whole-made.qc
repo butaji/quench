@@ -776,8 +776,7 @@
         (fn (e n)
           (let* ((x (%car e)) (row (name-type st x)) (w (stated-by x)))
             (names-put n (name-now m (%cdr e))
-              (%cons (if (pair? row) (%car row) (quote open))
-                (if (%eq? w "") (sn-kinds-said (%car (value-fact facts x))) (sn-mark w))))))
+              (%cons (row-said row) (if (%eq? w "") (sn-kinds-said (%car (value-fact facts x))) (sn-mark w))))))
         (quote ()) (names-pairs (%cdr r) (quote ()))))))
 (define (rows-met st s t) (-> (sxb snst rterm) snst)
   (sn-with s

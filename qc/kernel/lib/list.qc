@@ -179,6 +179,7 @@
 (define (dyn-true? v) (%eq? v #true))
 (define (dyn-false? v) (%eq? v #false))
 (define TRUTH-KINDS 5)
+(define LOOSE-KIND 16384)
 (define (bool-val? v) (if (dyn-true? v) #t (dyn-false? v)))
 (define (count-in x xs n) (if (pair? xs) (count-in x (%cdr xs) (if (%eq? x (%car xs)) (%add n 1) n)) n))
 (define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
