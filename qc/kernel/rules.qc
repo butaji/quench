@@ -1,3 +1,8 @@
+(define EX-MOST 9007199254740992)
+(define (ex-float? v)
+  (if (flt? v)
+    (if (%fle (%i2f (%sub 0 EX-MOST)) v) (if (%fle v (%i2f EX-MOST)) (%eq (%fbits (%i2f (%f2i v))) (%fbits v)) #f) #f)
+    #f))
 (define (RULES)
   (quote ((if-known (if ?c ?a ?b) (@branch ?c ?a ?b) ((const ?c)) "the test is a constant, so only one branch can run")
           (if-bit (if ?c 1 0) ?c ((bit ?c)) "the comparison already produces the requested integer bit")

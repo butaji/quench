@@ -163,7 +163,6 @@
 (define (rw-joined c a b) (list2-onto (test-of c (rw-fast a) (rw-fast b)) (test-of c (cadr a) (cadr b)) (rw-defs b)))
 (define (rw-parted j k w)
   (list2-onto (bound-in j (lambda-of (list (%car k)) (%cdr k)) (rw-fast w)) (cadr w) (rw-defs w)))
-(define (rw-leaf t k g defs) (rw-leaf-in #f t k g defs))
 (define (rw-leaf-in only? t k g defs)
   (-> (truth rterm (or nil (pair sym (or nil rterm))) names rbinds) (pair rterm (pair rterm rbinds)))
   (list2-onto (if (rw-rare-in? only? t) (rw-to g t) (rw-goes k t)) (rw-to g t) defs))
@@ -176,7 +175,6 @@
   (list2-onto (test-of (cadr e) (bound-in x (caddr e) (rw-fast w)) (rw-to gx (cadddr e))) (rw-to gx e)
     (rw-kept gx x w)))
 (define (rw-ended gx e v) (list2-onto (rw-fast v) (rw-to gx e) (rw-defs v)))
-(define (rw-walk st own t k g defs) (rw-step st #f own t k g defs))
 (define (rw-step st only? own t k g defs)
   (-> (sxb truth nameset rterm (or nil (pair sym (or nil rterm))) names rbinds) (pair rterm (pair rterm rbinds)))
   (cond
@@ -191,7 +189,6 @@
          (rw-let-in st only? own (kp-name l) (kp-value l) (rw-step st only? own (kp-body l) k g defs))
          (list2-onto t t defs))))
     (else (rw-leaf-in only? t k g defs))))
-(define (rw-let st own x e w) (rw-let-in st #f own x e w))
 (define (rw-let-in st only? own x e w)
   (-> (sxb truth nameset sym rterm (pair rterm (pair rterm rbinds))) (pair rterm (pair rterm rbinds)))
   (if (if (rw-end-in? only? e) (rw-continues? only? e) #f)

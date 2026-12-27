@@ -1,5 +1,5 @@
 (define START-ROOTS 16384)
-(define START-HEAP 1073741824)
+(define START-HEAP 1056964608)
 (define (small-u n k) (-> (int int) str) (%slice (pack-u64 n) 0 k))
 (define (arm64-u32 n) (-> (int) str) (small-u n 4))
 (define (arm64-mov64 reg val) (-> (int int) str)
