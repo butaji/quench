@@ -28,7 +28,7 @@
 ;;  9 call  d a n    a = function number (plain); its n arguments stand in the `args` rows behind it, three registers each: d a b,
 ;;                  and NONE where there is no argument any more
 ;; 10 calls d a n    the same, a = register that holds the function's number
-;;    `call` and `calls` with `ret` of the result right behind are a jump. Arguments that `calls` leaves out are 0, those too many are dropped.
+;;    `call` and `calls` with `ret` of the result right behind are a jump. What `calls` leaves out can be anything, what is too much is dropped.
 ;; 11 args
 ;; 12 sys   d n      system call; the first argument is its number
 ;; 13 fresh d k      k = a + 65536 * b bytes that nobody else knows. Each `fresh` row has its place in the function's frame
@@ -85,7 +85,7 @@
 ;;   lo 8, hi 8: what its result lies in
 ;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
 ;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
-;; Written beside a function by hand is only what can't be proven: RARE, the way to it is cold and its call stays a call.
+;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN 64)
 (def (fn-rows f) (load8 f 0))
 (def (fn-constants f) (load8 f 8))
@@ -106,6 +106,8 @@
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list
+(def VALUE 128)    ; its number is used as a value
+(def FAMILY 1024)  ; its number may be worked out from that of the first of its family
 ;; Bits 8 and 9 of the notes are the kind of the result.
 
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,

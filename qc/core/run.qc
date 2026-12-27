@@ -1,5 +1,5 @@
 ;; The interpreter. A block runs up to its delimiter, yielding 0 for
-;; fallthrough, 6 for another iteration, 7 for break or 8 for return.
+;; fallthrough, -1 for return or the destination row plus one for a jump.
 ;; The frame belongs to this invocation. Slot zero carries the return.
 (use "core/rows.qc")
 (def (reg-of at r) val (loadv (+ at (<< r 3)) 0))
@@ -12,16 +12,16 @@
   (if (>= pc stop) 0
     (let (op (row-op pc) next (+ pc ROW))
       (case op
-        8 (do (store8 at 0 (reg-of at (row-a pc))) 8)
-        (6 7) op
+        8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
+        (6 7) (+ (row-place pc) 1)
         2 (let (e (row-at (fn-rows f) (row-place pc)) other (= (row-op e) 3)
                 end (if other (row-at (fn-rows f) (row-place e)) e)
                 exit (if (int (reg-of at (row-a pc))) (run-part next e f at)
                        other (run-part (+ e ROW) end f at) 0))
             (if exit exit (run-part (+ end ROW) stop f at)))
-        5 (let (end (row-at (fn-rows f) (row-place pc))
-                exit (rec repeat-block () (let (x (run-part next end f at)) (if (= x 6) (repeat-block) x))))
-            (if (= exit 8) exit (run-part (+ end ROW) stop f at)))
+        5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3))
+                exit (rec repeat-block () (let (x (run-part next end f at)) (if (= x again) (repeat-block) x))))
+            (if (or (= exit 0) (= exit (+ 1 (row-place pc)))) (run-part (+ end ROW) stop f at) exit))
         (let (skip (perform pc f at))
           (run-part (+ next skip) stop f at))))))
 (def (perform pc f at)

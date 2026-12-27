@@ -36,6 +36,11 @@ echo "Jones, GPC and projection checks passed"
 target/qx "lua/$host.qc" target/quench
 finish target/quench quench
 target/quench tests/guards.lua
+target/quench --no-jit tests/lua.lua
+target/quench tests/lua.lua
+target/quench --mix tests/lua.lua
+target/qx tests/lua.lua target/lua-test
+target/lua-test
 bench/awfy/bundle > /dev/null
 cd target/awfy
 mkdir -p ../aot
@@ -52,8 +57,9 @@ while read -r p title count modules; do
     expected=$(cat "$p.expected")
     check_output "$p (--no-jit)" "$expected" ../quench --no-jit "$f" 1 "$inner" 1
     check_output "$p (default)" "$expected" ../quench "$f" 1 "$inner" 1
+    check_output "$p (--mix)" "$expected" ../quench --mix "$f" 1 "$inner" 1
     rm -f "../aot/$p"
     ../quench aot "$f" "../aot/$p"
     check_output "$p (aot)" "$expected" sh -c 'cd ../aot && "./$1" 1 "$2" 1' sh "$p" "$inner"
 done < ../../bench/awfy/programs.txt
-echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"
+echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes and --mix"

@@ -76,7 +76,7 @@
       (= op 4)
         (let (outer (load8 ANY 0) from (do (store8 ANY 0 0) (needless (- i 1))) o (row from))
           (if (if (= (row-op o) 2) (not (load8 ANY 0)) (not (goes from i)))
-              (do (if (= (row-op o) 2) (let (e (row (row-place o))) (if (= (row-op e) 3) (store2 e 0 GONE))) (store8 ANY 0 (or outer (load8 ANY 0))))
+              (do (if (= (row-op o) 2) (let (e (row (row-place o))) (if (= (row-op e) 3) (store2 e 0 GONE)))) (store8 ANY 0 (or outer (load8 ANY 0)))
                   (gone o) (store2 r 0 GONE))
             (store8 ANY 0 1))
           (needless (- from 1)))

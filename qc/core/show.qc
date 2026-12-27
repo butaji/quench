@@ -6,7 +6,7 @@
     (= op 6) (tell "again") (= op 7) (tell "leave") (= op 8) (tell "ret") (= op 9) (tell "call") (= op 10) (tell "calls") (= op 11) (tell "  args")
     (rec go (i 0)
       (if (< i 4096)
-        (let (found (rec in (w (load8 (+ WORDS (* 8 i)) 0)) (if (= w 0) 0 (and (= (what w) 3) (= (& (value w) 0xffff) op)) w (in (load8 w 0)))))
+        (let (found (rec in (w (load8 (+ WORDS (* 8 i)) 0)) (if (= w 0) 0 (and (= (what w) 3) (= (& (meaning w) 0xffff) op)) w (in (load8 w 0)))))
           (if found (say (load8 found 8) (load8 found 16)) (go (+ i 1))))))))
 (def (say-signed n) (if (< n 0) (do (tell "-") (say-number (- 0 n))) (say-number n)))
 (def (field r) (do (tell " ") (say-number r)))

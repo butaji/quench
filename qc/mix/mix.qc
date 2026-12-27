@@ -212,8 +212,11 @@
     (note! FLOOR from)
     (rec go (i (- (load8 ENTRY-COUNT 0) 1))
       (if (>= i from) (do (if (and (load8 (entry i) 0) (> (load8 (entry i) 24) 2) (meets base off n (entry i))) (note! (entry i) 0)) (go (- i 1)))))))
-;; The program's own memory up to its rooms never changes.
-(def (frozen p) (u< (- p (load8 PROGRAM 0)) (<< 1 31)))
+;; The program's own memory up to its rooms never changes, but for a few words of its table: where a function's code is (24) and how hot it is (44),
+;; and in record 0 what is free (8) and the innermost catch (16).
+(def (frozen p)
+  (let (at (- p (load8 PROGRAM 0)))
+    (and (u< at (<< 1 31)) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44))))))))
 (def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
 ;; A fixed, private frame can live in registers. Each store defines a slot

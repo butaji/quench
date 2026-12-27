@@ -19,14 +19,12 @@
 (def EQ 150) (def NE 151) (def LE 152) (def GE 153) (def SHL 154) (def SHR 155) (def IDIV 156) (def CONCAT 157) (def DOTS 158) (def LABEL 159)
 (def RESERVED "and break do else elseif end false for function goto if in local nil not or repeat return then true until while ")
 
-(def (names-start)
-  (do
-    (store8 ROOTS R-NAMES (new-table))
+(def (reserved-start)
     (rec go (p (+ RESERVED 8) kind AND)
       (if (= (load1 p 0) 0) 0
         (rec word (q p)
           (if (!= (load1 q 0) ' ') (word (+ q 1))
-            (do (raw-set (loadv ROOTS R-NAMES) (str-of p (- q p)) (int-word kind)) (go (+ q 1) (+ kind 1)))))))))
+            (do (raw-set (loadv ROOTS R-NAMES) (str-of p (- q p)) (int-word kind)) (go (+ q 1) (+ kind 1))))))))
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
 (def (alpha? c) (or (u< (- (| c 32) 'a') 26) (= c '_')))
@@ -34,11 +32,13 @@
 
 (def (at-line line (what val)) val
   (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
-(def (syntax what) (syntax-near what (g START) (g POS)))
-(def (syntax-near what from to)
-  (let (x (at-line (g LINE) (str-join (str-text what) (str-text " near ")))
+(def (syntax what) (syntax-near (str-text what) (g START) (g POS)))
+(def (syntax-near (what val) from to)
+  (let (x (at-line (g LINE) (str-join what (str-text " near ")))
         near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (str-of from (- to from)) (str-text "'")))))
     (int (fail (str-join x near)))))
+;; an error without a token, as lua's semantic errors
+(def (semantic (what val)) (int (fail (at-line (g LINE) what))))
 
 (def (newline)
   (let (a (peek 0) b (peek 1)) (do (s LINE (+ (g LINE) 1)) (skip (if (and (or (= b 10) (= b 13)) (!= a b)) 2 1)))))
@@ -49,21 +49,22 @@
     '-' (if (!= (peek 1) '-') 0
           (do (skip 2)
             (let (level (if (= (peek 0) '[') (long-level) -1))
-              (if (>= level 0) (do (long-end level) (blank)) (do (rest-of-line) (blank))))))
+              (if (>= level 0) (do (long-end level "unfinished long comment (starting at line ") (blank)) (do (rest-of-line) (blank))))))
     0))
 (def (rest-of-line) (if (or (= (g POS) (g END)) (= (peek 0) 10) (= (peek 0) 13)) 0 (do (skip 1) (rest-of-line))))
 ;; at [ : how many = until the second [, or -1
 (def (long-level) (rec go (n 0) (case (peek (+ n 1)) '=' (go (+ n 1)) '[' n -1)))
 ;; goes behind the closing bracket
-(def (long-end level)
-  (do (skip (+ level 2))
-    (rec go ()
-      (if (= (g POS) (g END)) (syntax-near "unfinished long string/comment" (g END) (g END))
-        (case (peek 0)
-          ']' (if (= (rec same (n 0) (if (= (peek (+ n 1)) '=') (same (+ n 1)) (if (= (peek (+ n 1)) ']') n -1))) level) (skip (+ level 2))
-                (do (skip 1) (go)))
-          (10 13) (do (newline) (go))
-          (do (skip 1) (go)))))))
+(def (long-end level what)
+  (let (line (g LINE))
+    (do (skip (+ level 2))
+      (rec go ()
+        (if (= (g POS) (g END)) (syntax-near (str-join (str-text what) (str-join (int-text line) (str-text ")"))) (g END) (g END))
+          (case (peek 0)
+            ']' (if (= (rec same (n 0) (if (= (peek (+ n 1)) '=') (same (+ n 1)) (if (= (peek (+ n 1)) ']') n -1))) level) (skip (+ level 2))
+                  (do (skip 1) (go)))
+            (10 13) (do (newline) (go))
+            (do (skip 1) (go))))))))
 (def (is-token kind (v val)) (do (store8 ROOTS R-TOKEN v) (s TOK kind)))
 (def (sign n kind) (do (skip n) (s TOK kind)))
 
@@ -88,7 +89,7 @@
           (sign 1 c))))))
 (def (long-text level)
   (let (from (+ (g POS) level 2))
-    (do (long-end level)
+    (do (long-end level "unfinished long string (starting at line ")
       ;; a line's end right behind the opening is not part of the text, and each line ends with \n
       (let (to (- (g POS) level 2) a (load1 from 0) b (load1 from 1)
             from (if (not (or (= a 10) (= a 13))) from (and (or (= b 10) (= b 13)) (!= a b)) (+ from 2) (+ from 1))
@@ -117,7 +118,8 @@
       (let (n (rec go (n 0)
                 (let (c (peek 0))
                   (if (= c end) (do (skip 1) n)
-                    (or (= c 10) (= c 13) (= (g POS) (g END))) (do (syntax-near "unfinished string" (g START) (g POS)) 0)
+                    (= (g POS) (g END)) (syntax-near (str-text "unfinished string") (g END) (g END))
+                    (or (= c 10) (= c 13)) (syntax-near (str-text "unfinished string") (g START) (g POS))
                     (!= c 92) (do (store1 (+ room n) 0 c) (skip 1) (go (+ n 1)))
                     (go (escape (+ room n) n)))))
             x (named (str-of room n)))

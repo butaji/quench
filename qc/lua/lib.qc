@@ -1,5 +1,5 @@
 ;; LUA'S LIBRARY, as much of it as the benchmarks use. A function gets itself and its arguments; a listed one gets them as a list.
-(use "lua/parse.qc")
+(use "lua/ops.qc")
 
 (def (write-text fd (s val)) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (def (bad-argument i name (v val) wanted) val
@@ -40,7 +40,8 @@
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fail (str-text "assertion failed!")) (fail (list-at l 1)))))
 (def (tried (l val)) val (lua-list-join (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
-(def (lib-pcall (f val) (l val)) val (catch tried l))
+(def (lib-pcall (f val) (l val)) val
+  (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
 
 ;; TEXTS
 (def (lib-lower (f val) (a val)) val
@@ -117,38 +118,12 @@
   (let (t (fresh 16)) (do (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
 (def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (sys 231 n) c)))
 
-;; TEXTS THAT ARE PROGRAMS
-;; A standalone program can still receive new source through load or require.
-;; Compile those functions as soon as the chunk becomes available.
-(def (chunk p n (name val)) val
-  (store8 ROOTS R-CHUNK name)
-  (let (first (made) entry (parse p n))
-    (if (load8 (fn 0) 48) (compile-live first (made)))
-    (chunk-closure entry)))
-(def (chunk-closure number) val (let (c (lua-closure number 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
-(def (chunk-of (l val)) val
-  (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
-    (do (copy-bytes (+ (int s) BYTES) p n) (let (c (chunk p n (lua-pick l 1))) (do (sys 11 p (+ n 8)) (list-1 c))))))
-(def (string-name (s val)) val
-  (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
-    (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
-(def (lib-load (f val) (s val)) val
-  (let (r (catch chunk-of (list-2 (need-text 1 "load" s) (string-name s))))
-    (if (= (list-count r) 1) r (do (store8 (address r) 16 0) r))))
 ;; the text of a file, outside the heap: START and LENGTH; 0 if there is none
 (room FILE 16)
 (def (file-read (name val))
   (let (fd (sys 2 (+ (int name) BYTES) 0 0))
     (if (< fd 0) 0
       (let (n (sys 8 fd 0 2) p (sys 9 0 (+ n 8) 1 2 fd 0)) (do (sys 3 fd) (store8 FILE 0 p) (store8 FILE 8 n) 1)))))
-(def (lib-require (f val) (a val)) val
-  (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (raw-get loaded name))
-    (if (!= known 0) known
-      (not (file-read (str-join (str-join name (str-text ".lua")) (str-text "\0"))))
-        (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
-      (let (v (lua-one-1 (chunk (load8 FILE 0) (load8 FILE 8) (str-join name (str-text ".lua"))) name) v (if (= v 0) (raw-get loaded name) v) v (if (= v 0) (val TRUE) v))
-        (do (raw-set loaded name v) v)))))
-
 (def (lib (t val) name f listed) val
   (let (c (object (if listed K-LISTED K-FN) 2 16)) (do (store8 c 8 f) (raw-set t (name-of name) c) c)))
 (def (part name) val (let (t (new-table)) (do (raw-set (loadv ROOTS R-GLOBALS) (name-of name) t) t)))
@@ -161,7 +136,6 @@
       (lib g "print" lib-print 1) (lib g "type" lib-type 0) (lib g "tostring" lib-tostring 0) (lib g "tonumber" lib-tonumber 0)
       (store8 ROOTS R-NEXT (lib g "next" lib-next 0))
       (lib g "setmetatable" lib-setmetatable 0) (lib g "error" lib-error 0) (lib g "assert" lib-assert 1) (lib g "pcall" lib-pcall 1)
-      (lib g "load" lib-load 0) (lib g "require" lib-require 0)
       (let (s (part "string") m (new-table))
         (do (lib s "lower" lib-lower 0) (lib s "sub" lib-sub 0) (lib s "format" lib-format 1) (raw-set m (name-of "__index") s) (store8 ROOTS R-STRINGS m)))
       (let (m (part "math"))
@@ -170,34 +144,31 @@
       (let (o (new-table)) (do (raw-set (part "io") (name-of "stdout") o) (lib o "write" lib-write 1)))
       (store8 ROOTS R-LOADED (new-table)) 0)))
 
-;; The collector's way to the words of the parser and of the functions it made
 (room FIRST-LUA 8)
-(def (each-function-moves x)
+(def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (runtime-start) (library) (loaders)))
+;; What the parser needs too when it runs in qx.
+(def (runtime-start)
   (do
-    (move-range LOCALS (local (g LOCAL-TOP)))
-    (move-range OPEN-POOL (+ OPEN-POOL (<< (g POOL-TOP) 3)))
-    (rec go (i (load8 FIRST-LUA 0)) (if (< i (made)) (let (f (fn i) c (fn-constants f)) (do (move-range c (+ c (* 8 (load4 f 44)))) (go (+ i 1)))) 0))))
-(def (lua-start)
-  (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made))
     (heap-start) (tables-start)
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
     (names-start)
-    (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex"))
-    (library)))
+    (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex")) 0))
+;; The table of names. Those of a finished program are known: record 0 says at 56 where they stand, a count and then each one.
+(def (names-start)
+  (let (t (new-table) known (load8 (fn 0) 56))
+    (do
+      (store8 ROOTS R-NAMES t)
+      (if (= known 0) 0
+        (rec go (i 1) (if (<= i (load8 known 0)) (let (x (loadv (+ known (<< i 3)) 0)) (do (raw-set (loadv ROOTS R-NAMES) x x) (go (+ i 1)))) 0))))))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
-;; runs the file argv[at] with the arguments behind it
-(def (lua-file sp at)
-  (if (>= at (load8 sp 0)) (do (sys 1 2 (+ "usage: quench FILE.lua ARGS..\n" 8) 30) 1)
-    (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (new-table))
-      (do
-        (rec go (i 0) (if (< i n) (do (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (do (list-add l a) (raw-set t (int-word (+ i 1)) a))) (go (+ i 1)))))
-        (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t)
-        (let (r (catch run-file (list-2 name l)))
-          (if (= r TRUE) 0
-            (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (lua-pick r 1)) (str-text "\n")))) 1)))))))
-(def (run-file (l val)) val
-  (let (name (list-at l 0))
-    (if (load8 (fn 0) 48) (do (lua-call-list (chunk-closure (load8 (fn 0) 48)) (list-at l 1)) (val TRUE))
-      (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
-      (load8 OUTPUT 0) (do (build-app (parse (load8 FILE 0) (load8 FILE 8))) (val TRUE))
-      (do (lua-call-list (chunk (load8 FILE 0) (load8 FILE 8) name) (list-at l 1)) (val TRUE)))))
+;; The main function of a chunk, number f.
+(def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
+;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
+(def (lua-main sp at run)
+  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (new-table))
+    (do
+      (rec go (i 0) (if (< i n) (do (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (do (list-add l a) (raw-set t (int-word (+ i 1)) a))) (go (+ i 1)))))
+      (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t)
+      (let (r (catch run (list-2 name l)))
+        (if (= r TRUE) 0
+          (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))

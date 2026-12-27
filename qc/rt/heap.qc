@@ -52,7 +52,6 @@
       (store8 HEAP 48 to)
       (move-range ROOTS (+ ROOTS 512))
       (move-range (load8 HEAP 32) (vals))
-      (each-function-moves 0)
       (rec go (p to)
         (if (< p (load8 HEAP 48))
           (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
