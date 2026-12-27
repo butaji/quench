@@ -95,7 +95,10 @@
 (def (return-instruction) (arm 0xd65f03c0))
 (def (restore-values) (arm 0xf85f808f))
 (def (save-values) (arm 0xf81f808f))
-(def (clear-frame) (do (arm 0x17fffffd) (arm 0xf800841f) (arm 0x54000062) (arm 0xeb0f001f)))
+;; Zero an odd first word, then pairs up to the top of the values stack.
+(def (clear-frame)
+  (do (arm 0x54ffffc3) (arm 0xeb0f001f) (arm 0xa8817c1f) (arm 0x54000082)
+      (arm 0xeb0f001f) (arm 0xf800841f) (arm 0x36180050) (arm 0xcb0001f0)))
 
 ;; A catch record holds x15, LR, the outer record, and the resume address.
 (def (catch-call x)
