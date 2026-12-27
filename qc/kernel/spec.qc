@@ -1037,7 +1037,7 @@
         (%cons (quote P) (%cons (shaped st (cadr v) (cadr d) lt) (shaped st (cddr v) (caddr d) lt)))
         v))))
 (define (unkind a) (-> (val) val) (if (%eq? (%car a) (quote R)) (unknown (cadr a) (quote none)) a))
-(define (known-kind k) (-> (sym) sym) (case k ((int float sym ptr fn) k) (else (quote none))))
+(define (known-kind k) (-> ((or sym int)) sym) (case k ((int float sym ptr fn) k) (else (quote none))))
 (define (gen-items st v lt)
   (begin
     (quote (apart lt))
