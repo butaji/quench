@@ -49,7 +49,7 @@
          (body (%car (%cdr (%cdr d))))
          (own (app ps (binders-in body (quote ()))))
          (at (numbered own))
-         (marks (fold (fn (x acc) (said-token st x (typed-token (type-base x) acc))) (quote ()) own))
+         (marks (fold (fn (x acc) (said-token x (typed-token (type-base x) acc))) (quote ()) own))
          (ts (tokens st body names at (tokens-of st ps -1 names at marks))))
     (%cons d
       (%cons (leaves-in (quote K) ts)
@@ -88,7 +88,7 @@
     ((unit? t names) (fail (list (quote unit-as-value) t)))
     (else (%cons t acc))))
 (define (typed-token base acc) (if (%eq? base (quote h)) acc (%cons base acc)))
-(define (said-token st x acc) (let ((m (row-mask (name-type st x)))) (if (%eq m 0) acc (%cons m acc))))
+(define (said-token x acc) (if (%eq (%car (sn-named x)) 255) acc (%cons (said-mark x) acc)))
 (define (tokens-of st ts place names at acc)
   (if (pair? ts)
     (let ((t (%car ts)))
