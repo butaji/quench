@@ -638,11 +638,11 @@
         (list "same-closure"
           "((sop %eq? ((let ((17 (k 42))) (lam 5 17) ()) (let ((17 (k 42))) (lam 5 17) ()))) (5 () (v 17) (17) () () 0 \
            0 0) () 0 () () ())"
-          (quote (residual (quote #t) () ())))
+          (quote (residual 1 () ())))
         (list "different-closure"
           "((sop %eq? ((let ((17 (k 42))) (lam 5 17) ()) (let ((17 (k 43))) (lam 5 17) ()))) (5 () (v 17) (17) () () 0 \
            0 0) () 0 () () ())"
-          (quote (residual (quote #f) () ())))
+          (quote (residual 0 () ())))
         (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) () ())))
         (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) () ())))
         (list "missing-mode" (modes "mcall" "(7)" "()") (quote (refused parameter-modes)))
@@ -932,9 +932,9 @@
             (missing-residual-argument "(let ((g (fn (x) 42))) (g))" (refused residual-arity))
             (extra-residual-argument "(let ((g (fn (x) 42))) (g 2 3))" (refused residual-arity))
             (nil-or-itself "(let () (out (let ((v (f x))) (if (%null? v) (quote ()) v))))" (out (f x)))
-            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v))))" (out (f x)))
-            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))"
-              (let ((v (f x))) (out (if (%eq? v (quote #f)) (quote #t) v))))
+            (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v 0) 0 v))))" (out (f x)))
+            (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v 0) 1 v))))"
+              (let ((v (f x))) (out (if (%eq? v 0) 1 v))))
             (said-of-a-proven-int
               "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \
                (%said-int v%2))))))) (h (f 1)))"
@@ -949,10 +949,16 @@
                 (all (h (f 1)) (h (f 2)))))
             (allocated-width "(let () (let ((b (%alloc n))) (if (%le n (%len b)) (keep b) (miss b))))"
               (keep (%alloc n)))
+            (filled-width "(let () (let ((b (%filled n x))) (if (%le n (%len b)) (keep b) (miss b))))"
+              (keep (%filled n x)))
             (grown-width "(let () (let ((b (%grown a n 0))) (if (%le n (%len b)) (keep b) (miss b))))"
               (keep (%grown a n 0)))
             (other-width "(let () (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))"
               (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))
+            (conditional-width "(let () (if (%le (if (%lt n m) n m) (%len b)) (keep b) (miss b)))"
+              (if (%le (if (%lt n m) n m) (%len b)) (keep b) (miss b)))
+            (conditional-size "(let () (if (%eq? (%len b) (if (%lt n m) n m)) (keep b) (miss b)))"
+              (if (%eq? (%len b) (if (%lt n m) n m)) (keep b) (miss b)))
             (masked-distance
               "(let () (let ((n (%said-int a))) (if (%le 2 n) (let ((j (%add 2 (%and (%sub n 2) 15)))) (if (%le j n) \
                (keep j) (miss j))) 0)))"

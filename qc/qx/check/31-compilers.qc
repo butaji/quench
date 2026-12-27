@@ -357,9 +357,8 @@
                      (fn (x) (%hash (%said-int x)))
                      (fn (x) (if (%eq? (%kind x) (quote int)) (%hash x) 0))
                      (fn (x) (%hash x))))))
-         (linked
-           (%sys-show
-             (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
+         (linked (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))
+         (matches? (fn (seen want) (same-lists? (fn (x y) (%eq? x y)) seen want))))
     (list (inline-branches-law img) (effect-slots-law img) (image-parts-law (quote closed-image) (quote ()) #f #f)
       (image-parts-law (quote open-image) (quote typed) #t #t)
       (image-parts-law (quote linked-image) (quote ((proven (one const 1 one)) 1347821568 2148683776 1 ())) #f #t)
@@ -369,11 +368,11 @@
                   (fn (r)
                     (if (and (ran? r) (has-text? "imul" (out-of r))) (has-text? "kq.hash" (out-of r)) (outcome r)))
                   hashes)))
-          (if (%eq? (%sys-show seen) (%sys-show (list #f #f #f #t))) #t (shorten (%sys-show seen)))))
+          (if (matches? seen (list #f #f #f #t)) #t (shorten (%sys-show seen)))))
       (Law (quote linked-index)
-        (if (%eq? linked (%sys-show (list #t #f)))
+        (if (matches? linked (list #t #f))
           #t
-          (cat (list "a linked program and a proven one test an index: " linked))))
+          (cat (list "a linked program and a proven one test an index: " (%sys-show linked)))))
       (Law (quote printed-helpers)
         (if (all? ran? rs)
           (helpers-same (concat-map (fn (r) (helpers-in (one-in (out-of r)))) rs) (quote ()))

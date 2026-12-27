@@ -19,7 +19,7 @@
     (else
       (let* ((w (map-way k)) (c (%load m w)) (c2 (map-in c i v (%shr k MAP-BITS) (%add d MAP-BITS))))
         (if (%eq? c c2) m (put-at m w c2))))))
-(define (map-node) (arr MAP-WAYS (quote ())))
+(define (map-node) (begin (quote apart) (arr MAP-WAYS (quote ()))))
 (define (map-two a b j k)
   (let ((n (map-node)) (i (map-way j)))
     (begin

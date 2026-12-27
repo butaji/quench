@@ -301,7 +301,8 @@
 (define (read-as cx kind f) (-> (PCx int (-> () (or sym int))) (or sym int))
   (fills cx)
   (begin (num! cx READS-KIND kind) (let ((v (f))) (begin (num! cx READS-KIND KIND-ANY) v))))
-;; What every end of E gives is a number, and one of them makes it: the number itself goes to the join, in no word.
+;; What every end of E gives is a number, and one of them makes it or holds it bare: the number itself goes to the join,
+;; in no word.
 (define (join-kind cx e) (-> (PCx Expr) int) (if (makes-int? cx e) (if (ends-int? cx e) RAW-INT 0) 0))
 (define (gives-int? cx f) (-> (PCx sym) truth) (%eq (%and (raw-mask (%load cx FACTS) f) 3) RAW-INT))
 (define (int-op? o) (-> (sym) truth)
@@ -321,11 +322,14 @@
     (else #f)))
 (define (makes-int? cx e) (-> (PCx Expr) truth)
   (match e
+    ((Name x) (held-raw? cx x))
     ((Op o _) (int-op? o))
     ((If _ a o) (if (makes-int? cx a) #t (makes-int? cx o)))
     ((Let bs b) (if (makes-int? cx b) #t (match (join-in bs) ((Join _ _ j) (makes-int? cx j)) (else #f))))
     ((Apply f _) (match f ((Name x) (gives-int? cx x)) (else #f)))
     (else #f)))
+(define (held-raw? cx x) (-> (PCx sym) truth)
+  (let ((b (env-get cx x))) (if b (match (%cdr b) ((EnvCap _) #f) (else (if (env-raw? cx (%cdr b)) #t #f))) #f)))
 (define (int-lit? e) (-> (Expr) truth) (%eq? (lit-kind e) (quote int)))
 (define (lit-kind e) (-> (Expr) sym)
   (match e
@@ -1019,7 +1023,6 @@
   (begin
     (check! cx (vl cx (list (quote icmp) (quote sge) n (k! least))) (F-INDEX))
     (let ((o (alloc-words cx n (K-BLOCK)))) (begin (fill-from! cx o n least) (new-word cx (K-BLOCK) o)))))
-(define (fill! cx o n) (fills cx) (fill-from! cx o n 0))
 (define (fill-from! cx o n from) (-> (PCx (or sym int) (or sym int) int) (or sym int))
   (fills cx)
   (words-put! cx o 8 (vl cx (list (quote ishl) n (k! 3))) (k! (%mul 8 from)) (fn (i off) (k! (tag-word (TAG-INT))))))

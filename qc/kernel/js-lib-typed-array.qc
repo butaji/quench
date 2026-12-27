@@ -423,7 +423,7 @@
     (if (%null? (ty-seek o 0 n 1 (fn (k v) (truthy? (js-call f ta (list v k o)))))) #false #true)))
 (define (ty-find-run o cb ta rev?)
   (let* ((n (ty-check-len o)) (f (need-fn cb)))
-    (ty-seek o (if rev? (%sub n 1) 0) (if rev? -1 n) (if rev? -1 1) (fn (k v) (js-call f ta (list v k o))))))
+    (ty-seek o (if rev? (%sub n 1) 0) (if rev? -1 n) (if rev? -1 1) (fn (k v) (truthy? (js-call f ta (list v k o)))))))
 (define (ty-find o cb ta rev?) (let ((r (ty-find-run o cb ta rev?))) (if (%null? r) (quote ()) (%cdr r))))
 (define (ty-find-index o cb ta rev?) (let ((r (ty-find-run o cb ta rev?))) (if (%null? r) -1 (%car r))))
 (define (ty-reduce o cb more rev?)

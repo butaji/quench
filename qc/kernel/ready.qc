@@ -61,10 +61,7 @@
 (define (list-of a b c d e) (-> (Part Part Part Part Part) (seq Part))
   (%cons a (%cons b (%cons c (%cons d (%cons e (quote ())))))))
 (define (kept-ready) (-> () int)
-  (begin
-    (more-room)
-    (let ((args (rest-of (given-args))))
-      (cond ((first-is? args "as") (kept-as (rest-of args))) (else (kept-of args))))))
+  (let ((args (rest-of (given-args)))) (cond ((first-is? args "as") (kept-as (rest-of args))) (else (kept-of args)))))
 (define (kept-as args) (-> ((seq sym)) int)
   (let* ((files (rest-of args)) (outs (rest-of files)))
     (cond

@@ -13,6 +13,7 @@
 (define SD-HELD 12)
 (define SD-RISKS 13)
 (define SD-WORDS 14)
+(define SD-FIXED 15)
 (define LOOP-SIZE 4000)
 (define SD-REST 300)
 (define SD-DIRTY 2)
@@ -336,9 +337,10 @@
     (let ((r (sd-loop st over me lam (%car xs) ok stores)))
       (if (pair? r) r (sd-first st over me lam (%cdr xs) ok stores)))
     (%cons (list me lam) (quote ()))))
-(define (sd-walker st x me lam it want bases fast apart ints rooms held risks)
-  (let ((w (%alloc 15)))
+(define (sd-walker st x me lam it want bases fast apart ints rooms held risks fixed)
+  (let ((w (%alloc 16)))
     (begin
+      (%store w SD-FIXED fixed)
       (%store w SD-WORDS (if (sd-computed-in? x (%cdr lam)) 0 1))
       (%store w SD-RISKS risks)
       (%store w SD-HELD held)
@@ -362,6 +364,7 @@
       (if (%lt (len (sd-reads (%load w SD-BEST))) (len (sd-reads f))) (%store w SD-BEST f) 0)
       (cond
         ((if (if (%load w SD-FAST) (sd-is? f SD-TIRED) #f) #t (not (sd-ready? w f want))) back)
+        ((any? (fn (r) (not (%eq? (sd-word w f (%car r)) (%cdr r)))) (%load w SD-FIXED)) back)
         ((%load w SD-FAST) (sd-entered w f as back))
         (else (call-of (%load w SD-IT) as))))))
 (define (sd-entered w f as back)
@@ -625,7 +628,7 @@
 (define (sd-loop st over me lam x ok stores)
   (let* ((body (caddr lam))
          (bases (sd-bases x stores (sd-owns x stores)))
-         (w (sd-walker st x me lam me NO-FACTS bases #t (quote ()) (quote ()) (quote ()) (quote ()) bases))
+         (w (sd-walker st x me lam me NO-FACTS bases #t (quote ()) (quote ()) (quote ()) (quote ()) bases (quote ())))
          (seen (sd-walk w NO-FACTS body))
          (f (%load w SD-BEST))
          (reads (keep (fn (r) (if (sd-nil? (%cdr r)) #t (%lt 0 (sd-count x (%car r) body 0)))) (sd-reads f)))
@@ -667,8 +670,10 @@
          (params (app (cadr lam) now))
          (fresh-now (names-set now))
          (walked
-           (sd-walk (sd-walker st x me lam it want bases #t (quote ()) (quote ()) (quote ()) (quote ()) risks) want
-             body))
+           (sd-bounded
+             (fn (fixed)
+               (sd-walker st x me lam it want bases #t (quote ()) (quote ()) (quote ()) (quote ()) risks fixed))
+             it want params body))
          (still (sd-steady (sd-calls it walked (quote ())) params))
          (apart (sd-differ still walked))
          (held
@@ -705,15 +710,38 @@
              (ps (cadr lam))
              (in
                (sd-entered
-                 (sd-walker st x me lam it want bases #f (sd-apart still walked (quote ())) ints rooms held risks)
+                 (sd-walker st x me lam it want bases #f (sd-apart still walked (quote ())) ints rooms held risks
+                   (quote ()))
                  NO-FACTS ps (call-of me ps))))
         (%cons
           (list me
             (lambda-of ps
-              (sd-walk (sd-walker st x me lam gate want bases #f (quote ()) (quote ()) (quote ()) held risks) NO-FACTS
-                body)))
+              (sd-walk (sd-walker st x me lam gate want bases #f (quote ()) (quote ()) (quote ()) held risks (quote ()))
+                NO-FACTS body)))
           (%cons (list gate (sd-renamed st ps in)) (%cons (%car more) (%cdr more)))))
       (quote ()))))
+(define (sd-bounded walker it want ps body)
+  (let* ((w (walker (quote ())))
+         (t (sd-walk w want body))
+         (still (sd-steady (sd-calls it t (quote ())) ps))
+         (fixed
+           (keep
+             (fn (r)
+               (let ((n (name-or-none (%cdr r)))) (if (pair? (names-get still n)) #f (sd-bound? it ps n (quote ()) t))))
+             (sd-live want))))
+    (if (%null? fixed) t (sd-walk (walker fixed) want body))))
+(define (sd-bound? it ps n trues t)
+  (cond
+    ((sd-atom? t) #f)
+    ((%eq? (%car t) (quote if))
+     (cond ((sd-bound? it ps n (sd-trues (cadr t) trues) (caddr t)) #t) (else (sd-bound? it ps n trues (cadddr t)))))
+    ((%eq? (%car t) (quote let)) (sd-bound? it ps n trues (caddr t)))
+    ((%eq? (%car t) (quote fn)) #f)
+    ((%eq? (%car t) it)
+     (if (%eq? (fold2 (fn (p a got) (if (%eq? p n) a got)) n ps (%cdr t)) n) (any? (fn (c) (sd-limits? n c)) trues) #f))
+    (else #f)))
+(define (sd-limits? n c)
+  (if (head-is? c (quote %le)) (let ((l (nth c 2))) (%eq? (if (head-is? l (quote %said-below)) (nth l 1) l) n)) #f))
 (define (sd-over over ps qs)
   (let ((was (fold2 (fn (p q m) (names-put m q p)) (quote ()) ps qs))) (fn (q) (over (names-or was q q)))))
 (define (sd-count x i t n)
