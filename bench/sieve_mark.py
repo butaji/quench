@@ -27,6 +27,13 @@ def verify(apps, stride, rounds):
             raise RuntimeError(f"{key} stride {stride} at {rounds} rounds returned {actual}, expected {expected}")
 
 
+def build_primitive(name):
+    apps = {"Quench": OUT / f"sieve-{name}", "Clang": OUT / f"c-sieve-{name}"}
+    sh([ROOT / "target/quench-aot", "aot", SRC / f"{name}.lua", apps["Quench"]], cwd=ROOT)
+    sh(["clang++", *NATIVE_FLAGS, SRC / f"{name}.cpp", "-o", apps["Clang"]])
+    return apps
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=11)
@@ -39,9 +46,7 @@ def main():
     if args.runs < 1 or not marks.get(stride):
         parser.error("use positive runs and a prime stride with at least one store")
     OUT.mkdir(parents=True, exist_ok=True)
-    apps = {"Quench": OUT / "sieve-mark", "Clang": OUT / "c-sieve-mark"}
-    sh([ROOT / "target/quench-aot", "aot", SRC / "mark.lua", apps["Quench"]], cwd=ROOT)
-    sh(["clang++", *NATIVE_FLAGS, SRC / "mark.cpp", "-o", apps["Clang"]])
+    apps = build_primitive("mark")
     build_launcher()
     rounds = min(1_000_000, math.ceil(12_000_000 / marks[stride]))
     for p in {2, 7, 31, 4999, stride}:

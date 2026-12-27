@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""macOS counters for verified Sieve and mark binaries built by aot.py and sieve_mark.py."""
+"""Trace Sieve, strided stores and fresh fill plus scan. Run after aot.py and sieve_mark.py."""
 import argparse
 import json
 import math
@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from aot import OUT
-from sieve_mark import SIZE, workload
+from sieve_mark import SIZE, build_primitive, workload
 
 FIELDS = {"instructions": "instructions retired", "cycles": "cycles elapsed",
           "rss_bytes": "maximum resident set size", "footprint_bytes": "peak memory footprint",
@@ -63,10 +63,12 @@ def main():
         parser.error("requires macOS, positive runs and a prime stride with at least one mark")
     batch = min(1_000_000, math.ceil(12_000_000 / marks[p]))
     slots = range(2 * p - 1, SIZE, p)
+    build_primitive("fill")
+    fill = trace("sieve-fill", 3000, SIZE, 3000 * SIZE, lambda n: [str(n * SIZE)], args.runs)
     mark = trace("sieve-mark", batch, p, batch * marks[p],
                  lambda n: [str(len(slots)), str(sum(slots))] if n else ["0", "0"], args.runs)
     full = trace("sieve", 1, 3000, 3000, lambda n: ["Sieve", "ok", str(n)], args.runs)
-    report = dict(host=platform.platform(), marks_by_prime=marks, mark=mark, sieve=full)
+    report = dict(host=platform.platform(), marks_by_prime=marks, fill=fill, mark=mark, sieve=full)
     (OUT / f"sieve-trace-{p}.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

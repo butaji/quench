@@ -71,7 +71,12 @@ def capture(src, dest, timeline=None):
                 raise TimeoutError("AOT compilation exceeded 50 seconds")
             for folder in dest.glob(f"quench-aot.{child.pid}.*"):
                 scratch = folder
-                for f in folder.glob("*"):
+                try:
+                    files = list(folder.iterdir())
+                except FileNotFoundError:
+                    # The driver may finish cleanup between discovery and enumeration.
+                    continue
+                for f in files:
                     try:
                         os.link(f, dest / f.name)
                     except (FileNotFoundError, FileExistsError):
