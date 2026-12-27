@@ -19,7 +19,6 @@
 (ROOT (shape-top 0 0))
 (NO-SLOTS (%alloc 0))
 (INNER (shape-top 0 T-WORDS))
-(ROOT-INSIDE (shape-top 0 O-WORDS))
 (slot-next (fn (s) (if (%lt (%load s 2) 0) (%and (%load s 3) SH-START) (%add 1 (%load s 2)))))
 (slot-first (fn (s) (%sub (slot-next s) (%load s 0))))
 (shape-count (fn (s) (%load s 0)))
@@ -60,8 +59,6 @@
       (let ((r (%load t 10))) (if (%null? r) (%store t 10 c) (if (%lt n 1) (quote ()) (kid-put r c (%sub n 1))))))))
 (shape-for (fn (s i) (if (%eq (%load s 2) i) s (shape-for (%load s 4) i))))
 (shape-root (fn (s) (if (%lt (%load s 2) 0) s (shape-root (%load s 4)))))
-(shape-replaced
-  (fn (s k fl) (if (%lt (%load s 0) SH-WIDE) (shape-replay (shape-root s) (shape-line s (quote ())) k fl) (quote ()))))
 (shape-replay
   (fn (t ss k fl)
     (if (if (%null? ss) 1 (%null? t))

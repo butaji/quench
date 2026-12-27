@@ -14,8 +14,6 @@
 ;; on, and the frame's map lies there.
 ;; kq_c: the C function at A0 with the ten words at A1: six in registers and four on the stack, which is where C looks
 ;; for them.
-;; kq_c_back: where the system's loader goes on when its program is ready. The program's name ends in the place of the
-;; stack to go back to, as kq_switch kept it.
 ;; kq_signal: what the system calls when a guard page is written to.
 (define (a64-bytes ws) (-> ((seq int)) (seq int))
   (if (pair? ws)
@@ -88,12 +86,6 @@
              3594453504
              ((2839837693 2432779263) (2839641085 2432730111))
              3596551104)
-            () ())
-          (kq_c_back
-            ((()
-              (4181723120 4181722640 3506496031 2839598067 2839665653 2839733239 2839800825 2839868411 2839935997
-                2432812031))
-             3596551104)
             () ()))))
 (define (a64-words xs mac) (-> ((seq Term) truth) (seq int))
   (if (pair? xs)
@@ -146,9 +138,7 @@
       (Printed (quote kq_c)
         (quote (85 72 137 229 72 131 228 240 255 118 72 255 118 64 255 118 56 255 118 48 73 137 251 72 139 62 72 139 86
                  16 72 139 78 24 76 139 70 32 76 139 78 40 72 139 118 8 49 192 65 255 211 201 195))
-        (quote ()) (quote ()))
-      (Printed (quote kq_c_back) (quote (72 139 68 36 8 72 139 96 8 65 95 65 94 65 93 65 92 91 93 195)) (quote ())
-        (quote ())))))
+        (quote ()) (quote ())))))
 (define (place-entry name r) (-> (sym int) sym) (%symcat name (%symcat (quote "@") (%sys-show r))))
 (define (entry-of name r) (-> (sym int) Printed)
   (let* ((high (%shr r 3))

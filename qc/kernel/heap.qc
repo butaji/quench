@@ -1074,9 +1074,7 @@
 ;; objects, the pairs for S-MOVED, the places that were hashed and the hashes they had. A reader that waits (K-KONT) has
 ;; its stack elsewhere: then nothing moves.
 ;; An image that is sealed already can be packed again, once it holds less: it is opened first, and an object keeps the
-;; hash it had. What is hashed
-;; between the two packs is noted only in an open heap: a program that makes more before the second pack opens the heap
-;; first (heap-opened!).
+;; hash it had.
 (PACK-BITS 1073741824)
 (PACK-TO 2147483648)
 (PACK-PAIRS 3221225472)
@@ -1098,7 +1096,6 @@
           (moved (if (%eq (%word (%sub bm 8)) 0) (pack-move m lo fr bm) (gc-set S-MOVED 0))))
       (heap-seal!))))
 (heap-shut-open! (fn () (if (%lt 1 (gc-st S-BITS)) (heap-open!) 0)))
-(heap-opened! (fn () (let ((o (heap-shut-open!))) (heap-full!))))
 (heap-open!
   (fn ()
     (let ((z (gc-zero (gc-st S-LINES) (gc-line (gc-st S-FRONTIER))))
@@ -1467,7 +1464,6 @@
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))
 (heap-finalize!
   (fn (o) (let ((c (%cons o (quote ()))) (l (gc-put! c PAIR-CDR (gc-new-fins)))) (%poke (gc-at S-FIN-NEW) c))))
-(heap-ready! (fn () (let ((r (gc-fins)) (z (%poke (gc-at S-FIN-READY) (quote ())))) r)))
 (heap-left! (fn (xs) (%poke (gc-at S-FIN-READY) xs)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
 (gc-pair? (fn (l) (%eq? (%kind l) (quote list))))

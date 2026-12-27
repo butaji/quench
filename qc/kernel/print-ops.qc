@@ -515,10 +515,6 @@
     (%cons (quote %bitsf) (fn (a b as name) (bits-word cx (int-of cx a))))
     (%cons (quote %fbits)
       (fn (a b as name) (raw-int cx (born cx KIND-KEPT (list (quote bitcast) (quote i64) (float-of cx a))))))
-    (%cons (quote %f32)
-      (fn (a b as name)
-        (float-word cx
-          (vl cx (list (quote fpromote) (quote f64) (vl cx (list (quote fdemote) (quote f32) (float-of cx a))))))))
     (%cons (quote %sbits)
       (fn (a b as name)
         (raw-small cx
@@ -609,7 +605,6 @@
     (%cons (quote %sig-back) (fn (a b as name) (code-address cx (quote kq_back))))
     (%cons (quote %c-call)
       (fn (a b as name) (raw-int cx (switched cx KIND-RAW (quote kq_c) (words-at cx as (quote (1 1)))))))
-    (%cons (quote %c-back) (fn (a b as name) (code-address cx (quote kq_c_back))))
     (%cons (quote %syscall)
       (fn (a b as name)
         (raw-int cx
