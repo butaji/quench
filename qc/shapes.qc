@@ -1174,6 +1174,7 @@
  (takes clean sxb rterm int)
  (type rnames (or nil (pair int (seq (pair sym sym))) (block (rest rnames))))
  (gives short-names (pair rterm rnames))
+ (type nametypes (or nil (pair int (seq (pair sym (pair sym snfact)))) (block (rest nametypes))))
  (takes nb-size int int)
  (takes nb-rooms int)
  (takes nb-main rterm)

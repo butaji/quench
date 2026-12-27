@@ -773,10 +773,24 @@
     m
     (names-put m y (%symcat "v" (%symcat w (%slice y 1 (%byte-len y)))))))
 (define (kinds-near look t) (-> (snlook rterm) snst) (spans-exact look (spans-settled look t)))
-(define (short-stated st t) (-> (sxb rterm) (pair rterm rnames))
-  (let* ((r (short-names st (kinds-near (told-look st) t) t)) (m (stated-names (%cdr r) t (quote ()))))
+(define (short-stated st t) (-> (sxb rterm) (pair rterm nametypes))
+  (let* ((facts (rows-met st (kinds-near (told-look st) t) t))
+         (r (short-names st facts t))
+         (m (stated-names (%cdr r) t (quote ()))))
     (%cons (told-names m (%car r))
-      (fold (fn (e n) (names-put n (%car e) (name-now m (%cdr e)))) (quote ()) (names-pairs (%cdr r) (quote ()))))))
+      (fold
+        (fn (e n)
+          (let* ((x (%car e)) (row (name-type st x)) (w (stated-by x)))
+            (names-put n (name-now m (%cdr e))
+              (%cons (if (pair? row) (%car row) (quote open))
+                (if (%eq? w "") (sn-kinds-said (%car (value-fact facts x))) (sn-mark w))))))
+        (quote ()) (names-pairs (%cdr r) (quote ()))))))
+(define (rows-met st s t) (-> (sxb snst rterm) snst)
+  (sn-with s
+    (fold
+      (fn (x m)
+        (let ((k (row-mask (name-type st x)))) (if (%eq k 0) m (names-put m x (fact-of-row (value-fact s x) k)))))
+      (sn-facts s) (binders-in t (quote ())))))
 (define (sent-name m x) (-> (namesyms sym) sym) (let ((v (names-or m x SENT-MANY))) (if (%eq? v SENT-MANY) x v)))
 (define (unsent-args m ps as) (-> (namesyms names rterms) rterms)
   (cond

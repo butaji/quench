@@ -29,11 +29,12 @@
       k)))
 (define (yes-or-no? x) (case x ((#t #f) #t) (else #f)))
 (define NO-ROW -1)
-(define (known-ints t open outside? room) (-> (Expr (Tab (or int sym) int) (-> (sym) truth) int) Ints)
+(define (known-ints t open outside? said room)
+  (-> (Expr (Tab (or int sym) int) (-> (sym) truth) (-> (sym) snfact) int) Ints)
   (let* ((ints (fixed-ints t (quote ())))
          (stands (tab-new room))
          (facts
-           (looked-at (%cons (fn (x) (quoted-value ints x)) sn-named) (residual t stands)
+           (looked-at (%cons (fn (x) (quoted-value ints x)) said) (residual t stands)
              (fn (x) (%eq (hm-or open x 0) 1)))))
     (ints-of t
       (fn (x)
@@ -128,10 +129,13 @@
 (define (whole-told? cx e) (-> (PCx Expr) truth)
   (match e
     ((Name x)
-     (if (%eq (%car (sn-named x)) 1)
-       #t
-       (let ((st (rn-stack cx x)) (t (counts-in cx PRINT-WHOLE)))
-         (if (%null? st) #f (let ((n (tab-get t (%car st)))) (if n (%lt 0 (%cdr n)) #f))))))
+     (let ((st (rn-stack cx x)))
+       (if (%null? st)
+         #f
+         (let ((y (%car st)))
+           (if (%eq (%car (said-kind cx y)) 1)
+             #t
+             (let ((n (tab-get (counts-in cx PRINT-WHOLE) y))) (if n (%lt 0 (%cdr n)) #f)))))))
     ((Op o _) (int-op? o))
     ((Lit _) (int-lit? e))
     ((If _ a o) (if (whole-told? cx a) (whole-told? cx o) #f))

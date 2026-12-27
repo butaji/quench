@@ -91,9 +91,9 @@
  (cut launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/cut-main.qc)
  (seen launcher qc/kernel/ready.qc qc/kernel/cut-index.qc qc/kernel/cut.qc qc/kernel/seen.qc qc/kernel/seen-main.qc)
  (js-lib objects qc/kernel/js-space.qc qc/kernel/flow.qc qc/kernel/ends.qc qc/kernel/frame.qc qc/kernel/bytes.qc
-   qc/kernel/lib/text-move.qc qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc
-   qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc
-   qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
+   qc/kernel/float-text.qc qc/kernel/lib/u16-text.qc qc/kernel/lib/lz.qc qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc
+   qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc
+   qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
  (js qc/kernel/needs.qc qc/kernel/wasm-host.qc js-lib qc/kernel/number.qc qc/kernel/js.qc qc/kernel/js-realm.qc
    qc/kernel/js-asked.qc qc/kernel/learned.qc)
  (wasm-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lib/big.qc qc/kernel/lib/hex-real.qc

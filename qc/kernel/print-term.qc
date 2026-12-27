@@ -179,8 +179,7 @@
     (begin (when-in-range! cx t (fn () (go x)) b) (start! cx b (quote ()) 1) (scoped cx no))))
 (define (never? e) (-> (Expr) truth) (match e ((Lit v) (false-lit? v)) (else #f)))
 (define (both-asked t) (-> (Expr) (or nil TestT))
-  (let ((w (match t ((If c a o) (TestOf c a o)) (else (test-expr t)))))
-    (if (%null? w) w (match w ((TestOf _ _ o) (if (never? o) w (quote ())))))))
+  (let ((w (cond-of t))) (if (%null? w) w (match w ((TestOf _ _ o) (if (never? o) w (quote ())))))))
 (define (kind-asked t) (-> (Expr) (or nil KindT))
   (match t
     ((Op o es) (if (%eq? o (quote %kindeq)) (kind-leaf (nth-expr es 0) (nth-expr es 1)) (quote ())))

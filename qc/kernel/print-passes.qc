@@ -18,19 +18,28 @@
   (if (pair? es)
     (if (pair? (%cdr es)) (Let (list (Bind (quote did) (%car es))) (done-in-turn (%cdr es))) (%car es))
     (Lit (quote ()))))
+(define (named-in! cx x) (-> (PCx sym) sym)
+  (fills cx)
+  (let ((y (print-fresh cx x)) (e (tab-get (%load cx SAID-KINDS) x)) (f (sn-named x)))
+    (begin
+      (cond
+        ((pair? e) (said-kind! cx y (%cdr e)))
+        ((%eq (%car f) SN-ALL) 0)
+        (else (said-kind! cx y (SaidKind (%car f) (cadr f) (caddr f)))))
+      y)))
 (define (rename cx e) (-> (PCx Expr) Expr)
   (fills cx)
   (match e
     ((Name x) (Name (let ((st (rn-stack cx x))) (if (%null? st) x (%car st)))))
     ((Lit _) e)
     ((Fun ps b)
-     (let ((nps (map (fn (p) (begin (kind-stated! cx p) (print-fresh cx p))) ps)))
+     (let ((nps (map (fn (p) (begin (kind-stated! cx p) (named-in! cx p))) ps)))
        (begin
          (rn-pushes! cx ps nps)
          (let ((res (Fun nps (rename cx b)))) (begin (each (fn (x) (rn-pop! cx x)) ps) res)))))
     ((Let bs b)
      (let ((xs (bind-names bs)))
-       (let ((nxs (map (fn (x) (print-fresh cx x)) xs)))
+       (let ((nxs (map (fn (x) (named-in! cx x)) xs)))
          (begin
            (rn-pushes! cx xs nxs)
            (fixed-names! cx nxs bs)
@@ -43,7 +52,7 @@
     ((Reset b)
      (let ((body (rename cx b))) (body-call cx (quote %seg-run) (list (Fun (list (print-fresh cx (quote u))) body)))))
     ((Shift k b)
-     (let ((n (begin (kind-stated! cx k) (print-fresh cx k))))
+     (let ((n (begin (kind-stated! cx k) (named-in! cx k))))
        (begin (rn-push! cx k n) (let ((res (seg-shift cx n (rename cx b)))) (begin (rn-pop! cx k) res)))))))
 ;; A call of the QC body of an operation, with what is renamed already.
 (define (body-call cx op es) (-> (PCx sym (seq Expr)) Expr) (fills cx) (Apply (rename cx (Name (body-name op))) es))
@@ -216,7 +225,9 @@
 (define (canon-name cx x)
   (fills cx)
   (let ((k (num-at cx CK)))
-    (begin (num! cx CK (%add (num-at cx CK) 1)) (%symcat (print-stated-name x) (%symcat (quote %c) (dec k))))))
+    (begin
+      (num! cx CK (%add (num-at cx CK) 1))
+      (kind-kept cx x (%symcat (print-stated-name x) (%symcat (quote %c) (dec k)))))))
 (define (gsub cx e glob) (-> (PCx Expr int) Expr)
   (fills cx)
   (match e

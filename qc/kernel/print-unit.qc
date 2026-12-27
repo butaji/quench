@@ -12,6 +12,7 @@
       (%store cx ENV (tab-new 1))
       (%store cx TINY (tab-new (%shr n 2)))
       (%store cx HOT (tab-new (%shr n 2)))
+      (%store cx SAID-KINDS (tab-new n))
       (%store cx MADE (tab-new 512))
       (%store cx PRINT-GROUPS (tab-new (%shr n 2)))
       (%store cx GTAB (tab-new (%shr n 2)))
@@ -52,7 +53,8 @@
 (define (print-init! cx t open) (-> (PCx Expr (Tab (or int sym) int)) int)
   (fills cx)
   (let ((n (%mul 4 (%len (%load cx GTAB)))))
-    (print-known! cx t (tails-nested t open n) (known-ints t open (fn (x) (imported? cx x)) n))))
+    (print-known! cx t (tails-nested t open n)
+      (known-ints t open (fn (x) (imported? cx x)) (fn (x) (said-kind cx x)) n))))
 (define (print-known! cx t joined facts) (-> (PCx Expr Expr Ints) int)
   (fills cx)
   (begin
@@ -87,7 +89,16 @@
         ((%null? w) (k (quote ()) 0 0 body))
         (else (k (all-kids w) 0 1 body))))
     (k (quote ()) 0 0 term)))
-(define (printer-room imports body) (%add 64 (%shr (atom-count imports (atom-count body 0)) 2)))
+(define (printer-room imports body) (%add 64 (%shr (atom-count imports (atom-count (untyped-body body) 0)) 2)))
+;; (typed ROWS TERM) is a program with the kind of each name: (NAME TYPE MASK LEAST MOST).
+(define (untyped-body t) (-> (Term) Term) (if (head-is? t (quote typed)) (kid t 2) t))
+(define (kinds-in! cx rows) (-> (PCx (seq Term)) int)
+  (fills cx)
+  (each
+    (fn (e)
+      (said-kind! cx (name-in-term (kid e 0))
+        (SaidKind (int-in-term (kid e 2)) (int-in-term (kid e 3)) (int-in-term (kid e 4)))))
+    rows))
 (define (print-change cx r) (-> (PCx PEdit) int)
   (fills cx)
   (match r
@@ -103,6 +114,7 @@
     ((RnPut x v) (begin (tab-set (%load cx PRINT-RN) x v) 0))
     ((EnvPut x v) (begin (tab-set (%load cx ENV) x v) 0))
     ((TinyPut x v) (begin (tab-set (%load cx TINY) x v) 0))
+    ((KindPut x v) (begin (tab-set (%load cx SAID-KINDS) x v) 0))
     ((MadePut x v) (begin (tab-set (%load cx MADE) x v) 0))
     ((GroupPut x v) (begin (tab-set (%load cx PRINT-GROUPS) x v) 0))
     ((GlobalPut x v) (begin (tab-set (%load cx GTAB) x v) 0))
@@ -158,7 +170,8 @@
     (group-open! cx (name-at cx INIT-NAME))
     (each (fn (i) (begin (import! cx i) 0)) imports)
     (num! cx KINDED (if (%eq (num-at cx PRINT-TYPED) 2) 1 0))
-    (let ((u (typed-bodies (once-run (rename cx (expr-of term printer-op?))))))
+    (if (head-is? term (quote typed)) (kinds-in! cx (all-kids (kid term 1))) 0)
+    (let ((u (typed-bodies (once-run (rename cx (expr-of (untyped-body term) printer-op?))))))
       (begin
         (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports)
         (prep cx
