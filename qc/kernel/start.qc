@@ -133,10 +133,11 @@
 (define (map-part at size fd off) (-> (int int int int) int)
   (begin (os-map-file at size 3 MAP-FIX-FILE fd off) (%syscall SYS-MADVISE at (paged size) ADVISE-RANDOM 0 0)))
 (define (nothing-first _) (-> (int) int) 0)
+(define (starter-head exe) (-> (int) sym) (part exe (%sub PAGES (place-of (%state) S-HEADER)) (%shl HEAD-WORDS 3)))
 (define (mapped exe span args first then) (-> (int Span (seq sym) (-> (int) int) (-> (HeapWord int) never)) int)
   (match span
     ((Span fd at len alone)
-     (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (part exe PAGES 88)))
+     (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (starter-head exe)))
        (cond
          ((%eq? (%eq (%get64 head 0) (%get64 own 0)) 0) (quit "not a native image"))
          ((%eq? (%eq (%get64 head HEAD-OPS) (%get64 own HEAD-OPS)) 0) (quit "the image was built for another quench"))

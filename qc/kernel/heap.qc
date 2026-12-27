@@ -66,7 +66,8 @@
     (let ((busy (gc-set S-IN-REFILL 1)) (left (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT))))
       (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
 ;; Compiled code asks for N bytes that do not fit.
-(heap-made
+(heap-made (fn (n) (let ((at (heap-space n)) (taken (gc-set-at S-CURSOR (%add at n)))) at)))
+(heap-space
   (fn (n)
     (let ((r
             (if (%eq COLLECTS 0)
@@ -75,11 +76,11 @@
           (z (if (%eq (gc-st S-ROOM) 0) 0 (seg-room-shut)))
           (at (gc-st S-CURSOR))
           (end (%add at n)))
-      (if (%le end (gc-st S-LIMIT)) (let ((c (gc-set-at S-CURSOR end))) at) (heap-not-made n (gc-st S-IN-REFILL))))))
+      (if (%le end (gc-st S-LIMIT)) at (heap-not-made n (gc-st S-IN-REFILL))))))
 (heap-not-made
   (fn (n busy)
     (if (%eq busy 0)
-      (heap-made n)
+      (heap-space n)
       (os-dies (if (%eq busy 1) (quote "the collector allocated") (quote "the heap reserve is spent"))))))
 (gc-room
   (fn (n due)
@@ -763,7 +764,7 @@
         (if (gc-empty? l after)
           (if (%lt 0 keep) (gc-release next fr after (%sub keep BLOCK-BYTES) next) (gc-release next fr after keep from))
           (let ((g (gc-give from b))) (gc-release next fr after keep next))))
-      (let ((g (gc-give from fr))) (gc-set S-FRONTIER from)))))
+      (let ((g (gc-give from fr))) (gc-set S-FRONTIER (gc-smaller from fr))))))
 (gc-give (fn (from to) (if (%lt from to) (%madvise from (%sub to from) ADVISE-GIVE) 0)))
 (gc-empty?
   (fn (l end)
@@ -883,8 +884,9 @@
   (fn ()
     (let ((look (gc-set S-LOOK 0))
           (left (gc-set-at S-CURSOR (gc-st S-LIMIT)))
-          (room (%alloc 1))
-          (taken (%poke (%add (%addr room) WORD-BYTES) 0)))
+          (second (heap-word (gc-at S-SECOND)))
+          (room (heap-space WORD-BYTES))
+          (back (%poke (gc-at S-SECOND) second)))
       0)))
 (gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-pause))))
 ;; With the collector stopped there is nothing to ask for: the room at hand would go for nothing.
@@ -1035,7 +1037,7 @@
           (i (%move (%add e2 8) pairs size))
           (mv (if (%lt 0 size) (gc-set-at S-MOVED e2) (gc-set S-MOVED 0)))
           (last (%add (%add e2 8) size))
-          (end (gc-up last BLOCK-BYTES))
+          (end (gc-up last OLD-PAGE))
           (t (pack-tail last end))
           (y (gc-zero end fr))
           (z (gc-zero (gc-st S-LINES) (gc-line fr))))

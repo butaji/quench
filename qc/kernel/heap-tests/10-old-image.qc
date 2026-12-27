@@ -27,7 +27,7 @@
     (let ((w (weak-of key)))
       (begin
         (heap-seal!)
-        (let ((lo (gc-st S-HEAP-LO)) (s0 (gc-st S-GCS)))
+        (let ((lo (gc-st S-HEAP-LO)) (s0 (gc-st S-GCS)) (first-free (gc-st S-CURSOR)))
           (let ((k (young! old w)))
             (begin
               (churn 1200)
@@ -39,5 +39,5 @@
                   (churn 1200)
                   (list (%lt (%addr old) lo) (%lt 1 (%sub (gc-st S-GCS) s0)) first held value (total (%load old 0) 0)
                     (total (%load old 70000) 0) (%eq? (heap-word (%add (%addr w) 16)) key) (total kept 0)
-                    (%lt (gc-st S-LIVE) 4000000)))))))))))
+                    (%lt (gc-st S-LIVE) 4000000) (%eq first-free lo)))))))))))
 (main)

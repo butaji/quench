@@ -16,7 +16,11 @@
     (if (%null? xs) (quote ()) (let ((h (%hash (%car xs)))) (%cons h (hashes (%cdr xs) step))))))
 (define (clear? p end) (-> (int int) truth) (if (%lt p end) (if (%eq (%word p) 0) (clear? (%add p 8) end) #f) #t))
 (define (tail-clear?) (-> () truth)
-  (let ((at (gc-st S-MOVED))) (if (%eq at 0) #f (clear? (%add (%add at 8) (gc-size (%word at))) (gc-st S-BITS)))))
+  (let ((at (gc-st S-MOVED)))
+    (if (%eq at 0)
+      #f
+      (let ((last (%add (%add at 8) (gc-size (%word at)))) (bits (gc-st S-BITS)))
+        (if (%eq bits (gc-up last OLD-PAGE)) (clear? last bits) #f)))))
 (define (told b) (-> (Held) (seq _))
   (match b
     ((Held xs hs w room key step)
