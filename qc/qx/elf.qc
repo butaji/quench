@@ -15,9 +15,17 @@
 (define (target-paged n page) (-> (int int) int) (%mul page (%div (%add n (%sub page 1)) page)))
 (define (word-put s at n) (-> (str int int) str)
   (cat (list (%slice s 0 at) (pack-u64 n) (%slice s (+ at 8) (%byte-len s)))))
+(define START-HEAD (%shl HEAD-WORDS 3))
+(define (starter-page head own page) (-> (str str int) str)
+  (cat
+    (list head (%bytes-new (- (- page START-HEAD) (%byte-len head))) (%slice own 0 START-HEAD)
+      (%slice own page (%byte-len own)))))
 (define (patch-own s heap roots at) (-> (str int int int) str)
   (let ((put (fn (t w n) (word-put t (+ at (* 8 w)) n))))
-    (put (put (put (put s S-CURSOR heap) S-LIMIT roots) S-ASKED (+ roots 16)) S-PASSED (+ roots 24))))
+    (put
+      (put (put (put (put s S-HEADER (%or (%shl TAG-INT TAG-SHIFT) START-HEAD)) S-CURSOR heap) S-LIMIT roots) S-ASKED
+        (+ roots 16))
+      S-PASSED (+ roots 24))))
 (define (elf-part how off at size room page) (-> (int int int int int int) str)
   (cat
     (list (small-u 1 4) (small-u how 4) (pack-u64 off) (pack-u64 at) (pack-u64 at) (pack-u64 size) (pack-u64 room)
@@ -44,7 +52,7 @@
          (parts (target-paged codes page))
          (heap (+ st (+ (target-paged statics page) page)))
          (roots (+ heap START-HEAP))
-         (base (- code (* 2 page)))
+         (base (- code page))
          (entry (+ base 240))
          (main (+ code (%get32 s page)))
          (at (+ page parts))
@@ -52,11 +60,11 @@
          (machine (if (%eq arch ARCH-ARM64) 183 62))
          (head
            (cat
-             (list (elf-head entry machine) (elf-part 5 0 base (+ (* 2 page) codes) (+ (* 2 page) codes) page)
-               (elf-part 6 (+ page at) st statics (- (+ roots START-ROOTS) st) page) (small-u 1685382481 4)
-               (small-u 6 4) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 16) (pack-u64 0)
+             (list (elf-head entry machine) (elf-part 5 0 base (+ page codes) (+ page codes) page)
+               (elf-part 6 at st statics (- (+ roots START-ROOTS) st) page) (small-u 1685382481 4) (small-u 6 4)
+               (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 0) (pack-u64 16) (pack-u64 0)
                (elf-start arch st main)))))
-    (cat (list head (%bytes-new (- page (%byte-len head))) own))))
+    (starter-page head own page)))
 (define (macho-seg name vm vs fo fs mx ip) (-> (str int int int int int int) str)
   (let ((pad (- 16 (%byte-len name))))
     (cat
@@ -93,11 +101,11 @@
           (cat
             (list (arm64-u32 4181721792) (arm64-u32 2432712704) (arm64-mov64 1 0) (arm64-mov64 2 0)
               (arm64-u32 3531604144) (arm64-u32 3556773889) (arm64-u32 2852127734) (arm64-mov64 0 code)
-              (arm64-mov64 1 parts) (arm64-mov64 2 5) (arm64-mov64 3 18) (arm64-u32 2853569508)
-              (arm64-mov64 5 (* 2 page)) (arm64-u32 3531610288) (arm64-u32 3556773889) (arm64-u32 2853569504)
-              (arm64-u32 3531604176) (arm64-u32 3556773889) (macho-mmap-call st data-vm 3) (macho-copy-loop 23 st-paged)
-              (arm64-mov64 19 st) (arm64-u32 (%or 4177527412 (%shl S-SPARE 10))) (arm64-mov64 16 main)
-              (arm64-u32 3594453504) (arm64-u32 3558866944)))))
+              (arm64-mov64 1 parts) (arm64-mov64 2 5) (arm64-mov64 3 18) (arm64-u32 2853569508) (arm64-mov64 5 page)
+              (arm64-u32 3531610288) (arm64-u32 3556773889) (arm64-u32 2853569504) (arm64-u32 3531604176)
+              (arm64-u32 3556773889) (macho-mmap-call st data-vm 3) (macho-copy-loop 23 st-paged) (arm64-mov64 19 st)
+              (arm64-u32 (%or 4177527412 (%shl S-SPARE 10))) (arm64-mov64 16 main) (arm64-u32 3594453504)
+              (arm64-u32 3558866944)))))
     (cat (list pre body))))
 (define (macho-commands text-vm st-paged linkedit-vm le-vmsize linkedit-off le-fsize bind entry-off sig-off sig-size)
   (-> (int int int int int int str int int int) str)
@@ -126,12 +134,11 @@
          (roots (+ heap START-HEAP))
          (data-vm (target-paged (- (+ roots START-ROOTS) st) page))
          (main (+ code (%get32 s page)))
-         (at (+ page parts))
-         (own (patch-own s heap roots at))
+         (text-vm (+ page parts))
+         (own (patch-own s heap roots text-vm))
          (entry-off 2048)
-         (text-vm (+ (* 2 page) parts))
          (linkedit-off (+ text-vm st-paged))
-         (linkedit-vm (+ 4294967296 (+ text-vm st-paged)))
+         (linkedit-vm (+ 4294967296 linkedit-off))
          (bind-raw (%symbytes (app (list 17 64 "_dlsym" 0 81 114) (app (uleb-bytes (* 8 S-C)) (list 144 0)))))
          (bind-pad (%and (+ (%byte-len bind-raw) 7) -8))
          (bind (%symbytes (list bind-raw (%bytes-new (- bind-pad (%byte-len bind-raw))))))
@@ -149,9 +156,10 @@
                (small-u (%byte-len lcs) 4) (small-u 2097285 4) (small-u 0 4))))
          (prefix
            (cat
-             (list hdr lcs (%bytes-new (- entry-off (+ (%byte-len hdr) (%byte-len lcs)))) stub
-               (%bytes-new (- page (+ entry-off (%byte-len stub)))) own bind
-               (%bytes-new (- sig-off (+ linkedit-off (%byte-len bind)))))))
+             (list
+               (starter-page (cat (list hdr lcs (%bytes-new (- entry-off (+ (%byte-len hdr) (%byte-len lcs)))) stub))
+                 own page)
+               bind (%bytes-new (- sig-off (+ linkedit-off (%byte-len bind)))))))
          (sig (macho-code-sig prefix sig-off text-vm shift page)))
     (%symbytes (list prefix sig))))
 (define (elf-target) (-> () TargetTuple)
