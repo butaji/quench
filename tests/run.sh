@@ -6,6 +6,8 @@ cargo build --release --quiet
 seed=target/release/seed
 $seed tests/seed.qc
 for f in seed read; do $seed tests/read.qc ../tests/$f.qc > /dev/null; done
+# Lua, its tables, collector and interpreter are read without a type error.
+$seed tests/read.qc lua/main.qc main > /dev/null
 # The rows give the same results as the text, before mix and after it; mix, made by mix, makes the same as mix.
 for mixed in 0 1; do
     $seed tests/run.qc ../tests/seed.qc $mixed

@@ -202,13 +202,13 @@
 
 (def (zero) (put-constant 0 INT NONE))
 (def (sugar op want)
-  (let (a (used))
+  (let (before (load8 REGISTERS 0) a (used))
     (if (< op 111) (do
           (close)
           (case op 107 (put-op 36 a (zero) want)
-            (let (k (- op 108) r (rows))
+            (let (k (- op 108))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
-              (if (and (= want NONE) (= (row-d (row-at ROWS (- r 1))) a) (!= (row-op (row-at ROWS (- r 1))) 11)) (kind! a k)
+              (if (and (= want NONE) (>= a before)) (kind! a k)
                 (let (d (into want k)) (put 1 d a 0) d)))))
       (let (b (used))
         (close)
@@ -230,15 +230,17 @@
 (def (forget mark) (if (< mark (depth)) (do (store8 (pushed (- (depth) 2)) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
 (def (names) (if (closing) (on 1) (let (w (read-word) r (used)) (bind w r) (names))))
 
-;; X (= C) A X (= C) A .. E: the first way whose test is true.
+;; X (= C) A X (= C) A .. E: the first way whose test is true; a case may name several C in brackets.
 (def (ways x to last)
   (if (closing) (do (on 1) (done (put-constant 0 INT to) to last))
     (only) (do (ex to last) (close))
-    (let (c (used) c (if (= x NONE) c (put-op 36 x c NONE)) i (put 2 0 c 0))
+    (let (c (if (= x NONE) (used) (= (skip) '(') (do (on 1) (keys x (used))) (put-op 36 x (used) NONE)) i (put 2 0 c 0))
       (ex to last)
       (other i)
       (ways x to last)
       (end))))
+;; (A B): either of them
+(def (keys x k) (let (c (put-op 36 x k NONE)) (if (closing) (do (on 1) c) (put-op 31 c (keys x (used)) NONE))))
 ;; The rows `else` and `end` close what is open: OPENED says which row waits for its place.
 (room OPENED 65536)
 (room OPENED-COUNT 8)
