@@ -1,8 +1,6 @@
 (define (name-new! st row hint) (-> (sxb trow sym) sym) (let ((x (made-name st hint))) (begin (row-named! st x row) x)))
 (define (row-named! st x row) (-> (sxb sym trow) int) (ask! st (list (quote name-row) x row)))
 (define (name-like! st hint x) (-> (sxb sym sym) sym) (name-new! st (name-type st x) (ctor-prefix x hint)))
-(define (name-part! st hint x path) (-> (sxb sym sym (seq int)) sym)
-  (name-new! st (path-row st (name-type st x) path) (ctor-prefix x hint)))
 (define (path-row st r path) (-> (sxb trow (seq int)) trow)
   (cond
     ((%null? path) r)
