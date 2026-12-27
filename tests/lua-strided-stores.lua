@@ -32,6 +32,18 @@ for n = 0, 24 do check(n) end
 for n = 4095, 4098 do check(n) end
 check(8193)
 
+-- A short array must still consult __index for every absent flag, in order.
+for _, n in ipairs({5, 6, 7, 8, 9, 4096, 4097, 4098, 8194}) do
+    local t, seen = {}, 0
+    for i = 1, n - 4 do t[i] = false end
+    setmetatable(t, {__index = function(_, i)
+        seen = seen + 1
+        assert(i == n - 4 + seen)
+        return false
+    end})
+    assert(mark(t, n) == 0 and seen == 3)
+end
+
 -- Only the constant is shared across turns. The destination swaps every turn.
 local function alternate(a, b, n)
     local k = 1
