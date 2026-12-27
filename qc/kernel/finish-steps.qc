@@ -7,11 +7,13 @@
           (spec-rounds st (fn (st ds main) (put-by st (quote begun) (ann-kinds ann) (finish-shaped st ds main))) ann
             svals 0))))))
 (define (put-by st step kinds t) (-> (sxb sym kindrows rterm) (pair rterm rnames))
+  (put-with-facts st step kinds t (quote ())))
+(define (put-with-facts st step kinds t facts) (-> (sxb sym kindrows rterm saidfacts) (pair rterm rnames))
   (let ((bad (rows-fit! st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0))
   (list
     (constant
-      (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t
-        (rows-out st t)))))
+      (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t (rows-out st t)
+        facts))))
 (define (consts-in st t s) (-> (sxb rterm (pair namesyms constrows)) (pair namesyms constrows))
   (cond
     ((sym? t)
@@ -24,7 +26,8 @@
     (else s)))
 (define (taken-on h step) (-> (halfway (-> (sxb rterm) (pair rterm rnames))) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h) (fn (st) (step st (taken-up st (caddr h) (%cdr (cddr h)))))))
-(define (taken-up st named rest-of) (-> (sxb int (pair constrows (pair rterm (pair rowtrie nil)))) rterm)
+(define (taken-up st named rest-of)
+  (-> (sxb int (pair constrows (pair rterm (pair rowtrie (pair saidfacts nil))))) rterm)
   (let ((rows (fold (fn (r m) (names-put m (%car r) (%cdr r))) (quote ()) (%car rest-of))))
     (begin
       (ask! st (list (quote names-from) named))
@@ -97,7 +100,14 @@
   (%car
     (taken-on h
       (fn (st t)
-        (begin (group-names st g) (put-by st (quote last) (cadr h) (group-again (border-of t) (last-part st t))))))))
+        (begin
+          (group-names st g)
+          (let ((r (fields-shared st (group-again (border-of t) (last-part st t)))))
+            (put-with-facts st (quote last) (cadr h) r (facts-said st r))))))))
+(define (facts-said st t) (-> (sxb rterm) saidfacts)
+  (let ((facts (sn-facts (facts-now st (fn (e) (known-const st e)) t))))
+    (fold (fn (x acc) (%cons (%cons x (fact-of-row (names-or facts x SN-ANY) (row-mask (name-type st x)))) acc))
+      (quote ()) (binders-in t (quote ())))))
 (define (spec-joined h0 hs) (-> (halfway (seq halfway)) (pair rterm rnames))
   (spec-owned 0 unwatched (cadr h0)
     (fn (st)
@@ -106,7 +116,17 @@
              (tops (concat-map (fn (t) (%car (top-fns t (quote ())))) ts))
              (rest (keep (fn (d) (not (%eq? (%car d) GROUP-MAIN))) tops))
              (main (pt-body tops GROUP-MAIN (quote ()))))
-        (begin (ask! st (list (quote names-from) most)) (borders-kept rest) (last-named st (let-over rest main)))))))
+        (begin
+          (ask! st (list (quote names-from) most))
+          (borders-kept rest)
+          (facts-taken st hs)
+          (short-named st (let-over rest main)))))))
+(define (fact-of-row f m) (-> (snfact int) snfact)
+  (if (%eq m 0) f (let ((g (sn-of-kinds f (kind-bits m)))) (if (%eq (%car g) 0) f g))))
+(define (facts-taken st hs) (-> (sxb (seq halfway)) snst)
+  (facts-kept st
+    (sn-with (sn-nothing)
+      (fold (fn (h m) (fold (fn (e m) (names-put m (%car e) (%cdr e))) m (%car (cdddr (cdddr h))))) (quote ()) hs))))
 (define (borders-kept ds) (-> (allfns) int)
   (let ((arity (fold (fn (d m) (names-put m (%car d) (len (cadr (cadr d))))) (quote ()) ds)))
     (begin (each (fn (d) (calls-fit arity (%car d) (caddr (cadr d)))) ds) 0)))
