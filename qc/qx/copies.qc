@@ -35,8 +35,8 @@
         (cat
           (list (itos (len cs)) " definitions are copies of another one (same body after renaming, " (itos (COPY-SIZE))
             " nodes or more)" (nl))))
-      (out (cat (list "copies: " (itos (+ (len cs) (+ (len gone) (len ns)))) (nl))))
-      0)))
+      (let ((n (+ (len cs) (+ (len gone) (len ns)))))
+        (if (= n 0) 0 (fail (cat (list (itos n) " definitions to remove"))))))))
 (define (names-used ds)
   (let ((t (tbl-set-of (rust-names))))
     (begin (each (fn (d) (each (fn (a) (tbl-put! t (%sys-text a) #t)) (def-uses d))) ds) t)))
