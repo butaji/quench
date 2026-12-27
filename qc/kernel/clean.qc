@@ -1590,6 +1590,7 @@
   (cond
     ((if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote quote)) 1) acc)
     ((%eq? (%car t) (quote fn)) (binders-in (caddr t) (app (cadr t) acc)))
+    ((%eq? (%car t) (quote shift)) (binders-in (caddr t) (%cons (cadr t) acc)))
     ((%eq? (%car t) (quote let)) (binders-in (caddr t) (binds-in (cadr t) acc)))
     (else (fold binders-in acc t))))
 (define (binds-in bs acc)
