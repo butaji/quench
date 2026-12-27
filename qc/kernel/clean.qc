@@ -657,7 +657,7 @@
   (cond
     ((not (pair? e)) (term-type st e))
     ((%eq? (%car e) (quote let)) (tail-row st (caddr e)))
-    ((%eq? (%car e) (quote if)) (row-met (tail-row st (caddr e)) (tail-row st (cadddr e))))
+    ((%eq? (%car e) (quote if)) (row-met st (tail-row st (caddr e)) (tail-row st (cadddr e))))
     (else (term-type st e))))
 (define (bound-row st x l es)
   (let ((r (tail-row st l))) (if (if (pair? r) #t (atom-shape? es)) r (left-row st (name-type st x) es))))
@@ -1324,7 +1324,7 @@
 (define NB-ROOM 64)
 (define (named-by-kinds st t)
   (let ((r (short-names st (%load st R-PROVEN) t)))
-    (%cons (%car r) (%cons (%cdr r) (names-stated st (%load st R-PROVEN) (%cdr r) (%car r))))))
+    (%cons (%car r) (%cons (%cdr r) (with-parts st (names-stated st (%load st R-PROVEN) (%cdr r) (%car r)))))))
 (define (names-stated st facts names t)
   (let ((old (fold name-turned (quote ()) (names-pairs names (quote ())))))
     (map (fn (y) (name-stated st facts y (names-or old y y))) (binders-in t (quote ())))))

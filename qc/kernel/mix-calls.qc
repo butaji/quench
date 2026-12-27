@@ -73,8 +73,9 @@
          (facts (kinds-near (told-look st) t)))
     (%cons t
       (%cons (quote ())
-        (map (fn (x) (type-near x (names-or types x NO-TYPE) (value-fact facts x)))
-          (names-once (binders-in t (quote ()))))))))
+        (with-parts st
+          (map (fn (x) (type-near x (names-or types x NO-TYPE) (value-fact facts x)))
+            (names-once (binders-in t (quote ())))))))))
 (define (type-near x e f) (-> (sym (pair sym snfact) snfact) (pair sym (pair sym snplain)))
   (let ((g (sn-of-kinds (rd-meet f (%cdr e)) (cadr e)))) (stated-fact x (%car e) (if (%eq (%car g) 0) (%cdr e) g))))
 (define NO-TYPE (quote (open 255 0 0)))
