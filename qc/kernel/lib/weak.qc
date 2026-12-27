@@ -11,7 +11,7 @@
 (define (wt-find b k i n) (wt-seek (fn (x y) (%eq? x y)) b k i n))
 (define (wt-at b k) (wt-find b k (wt-start b k) (wt-cap b)))
 (define (wt-same b k i n) (wt-seek same? b k i n))
-(define (wt-addr-start b k) (%and (%shr (%addr k) 4) (%sub (wt-cap b) 1)))
+(define (wt-addr-start b k) (%and (%shr (%addr (heap-still! k)) 4) (%sub (wt-cap b) 1)))
 (define (wt-start-by b k idy) (if (%eq idy 1) (wt-addr-start b k) (wt-start b k)))
 (define (wt-same-at b k) (wt-same b k (wt-addr-start b k) (wt-cap b)))
 (define (wt-free b i) (if (%null? (wt-key b i)) i (wt-free b (wt-next b i))))
