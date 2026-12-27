@@ -95,7 +95,9 @@
 (define (part-stmt parts p) (-> ((seq JoinPart) JoinPart) Stmt)
   (match p
     ((JoinPart path body _ _)
-     (let* ((gone (reassigned body)) (rows (concat-map (fn (s) (stmt-gives parts path s)) body)))
+     (let* ((gone (reassigned body))
+            (gone-set (tbl-set-of gone))
+            (rows (concat-map (fn (s) (stmt-gives parts path s)) body)))
        (begin
          (each
            (fn (r)
@@ -103,7 +105,7 @@
                ((ExportRow name value)
                 (match value
                   ((Ident local _)
-                   (if (mem? (word-text local) gone)
+                   (if (tbl-has? gone-set (word-text local))
                      (refused path
                        (list "the export " name " is assigned again, which cannot be compiled ahead of time yet"))
                      0))
@@ -183,7 +185,8 @@
       (refused path (list "two exports of one name through export * cannot be compiled ahead of time yet"))
       names)))
 (define (reassigned body) (-> ((seq Stmt)) (seq sym))
-  (let ((fixed (fold const-names (quote ()) body))) (keep (fn (n) (not (mem? n fixed))) (written-in body (quote ())))))
+  (let* ((fixed (fold const-names (quote ()) body)) (fixed-set (tbl-set-of fixed)))
+    (keep (fn (n) (not (tbl-has? fixed-set n))) (written-in body (quote ())))))
 (define (const-names s acc) (-> (Stmt (seq sym)) (seq sym))
   (match s
     ((VarDecl kind ds _) (if (%eq? (word-text kind) (quote const)) (ee-decl-pats ds acc) acc))

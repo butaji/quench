@@ -303,8 +303,9 @@
     ((2) FLOAT)
     (else
       (cond
-        ((%eq (%and k 7) 0) (if (%lt k 64) OBJECT NOT-INT))
+        ;; Nil and proven booleans are immediate, including when no numeric kind joins them.
         ((%eq (%and k 188) 0) (if (if (%eq (%and k 1) 0) #t (if (fits-word? lo) (fits-word? hi) #f)) PLAIN NOT-INT))
+        ((%eq (%and k 7) 0) (if (%lt k 64) OBJECT NOT-INT))
         (else NOT-INT)))))
 ;; The facts of a function's name are of what it gives back; the name itself is a pointer.
 (define (ints-of t level told open) (-> (Expr (-> (sym) int) (-> (sym) snfact) (Tab (or int sym) int)) Ints)
