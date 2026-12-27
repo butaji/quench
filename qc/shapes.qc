@@ -597,7 +597,7 @@
  (takes varied-call sxb fval lament vals lamtab)
  (takes dyn-arg? val)
  (takes pin-of Term pins)
- (takes spec-context int (-> (sxb rterm rterm) (seq sym)) (seq (pair sym (pair int nil))))
+ (takes spec-context int (-> (sxb (-> () rterm) (-> () rterm)) (seq sym)) (seq (pair sym (pair int nil))))
  (takes part-name sxb vname truth)
  (takes const-term nameval Term)
  (takes const-name sxb Term)
@@ -609,9 +609,10 @@
  (takes on-line sxb int aterm env lamtab)
  (takes line-from sxb int)
  (takes line-back sxb int)
- (takes unwatched sxb rterm rterm)
- (takes spec-with (-> (sxb rterm rterm) (seq sym)) annp division)
- (takes spec-named (-> (sxb rterm rterm) (seq sym)) annp division)
+ (takes unwatched sxb (-> () rterm) (-> () rterm))
+ (takes told-watch sxb (-> () rterm) (-> () rterm))
+ (takes spec-with (-> (sxb (-> () rterm) (-> () rterm)) (seq sym)) annp division)
+ (takes spec-named (-> (sxb (-> () rterm) (-> () rterm)) (seq sym)) annp division)
  (takes line-new sxb int)
  (takes unit-new sxb sym int captures)
  (takes shapes-new sxb rdefs rterm int)
@@ -1146,7 +1147,8 @@
  (type defsmain (pair rdefs rterm))
  (gives finish finished)
  (gives spec-named finished)
- (takes spec-owned int (-> (sxb rterm rterm) (seq sym)) (seq (pair sym (pair int nil))) (-> (sxb) finished))
+ (takes spec-owned int (-> (sxb (-> () rterm) (-> () rterm)) (seq sym)) (seq (pair sym (pair int nil)))
+   (-> (sxb) finished))
  (gives typed-again rterm)
  (gives held-again rterm)
  (takes told-again sxb rterm rterm int)
@@ -3147,8 +3149,8 @@
      (block (rest (or (lits 0) (seq (pair nameval kin0))))) (block (rest (or (lits 0) (seq (pair nameval kinb)))))
      (block (rest (or (lits 0) (seq (pair nameval kinb))))) int (block (rest (or (lits 0) kinrow)))
      (block (rest (or (lits 0) (seq (pair sym (or sym int)))))) (block (rest (or (lits 0) (seq (pair sym rterm)))))
-     blocks (-> (sxb rterm rterm) (seq sym)) int sym captures int memomap (-> (sask) int) natives shapemap
-     (block (rest (or (lits 0) (seq (pair sym rterm))))) namekinds tfact pins
+     blocks (-> (sxb (-> () rterm) (-> () rterm)) (seq sym)) int sym captures int memomap (-> (sask) int) natives
+     shapemap (block (rest (or (lits 0) (seq (pair sym rterm))))) namekinds tfact pins
      (block
        (rest (or (lits 0) (seq (pair sym (pair rterm (pair (block (rest (or (lits 0) (seq (pair sym inl))))) nil)))))))
      (block (rest (or (lits 0) (seq (pair sym (pair rlam (pair int (pair inl nil)))))))) int nameset snst lastfacts

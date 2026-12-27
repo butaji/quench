@@ -240,9 +240,15 @@
 (define (own-vectors rows xs)
   (matrix (hm-or xs (row-name (%car rows)) (quote ())) (map (fn (r) (hm-or xs (row-name r) (quote ()))) (%cdr rows))))
 (define (columns own consts calls xs)
-  (rev
-    (fold (fn (v vs) (if (if (same-all? v) #t (any? (fn (w) (equal? v w)) vs)) vs (%cons v vs))) (rev own)
-      (app consts (concat-map (fn (c) (call-vectors c xs)) calls)))))
+  (let* ((more (app consts (concat-map (fn (c) (call-vectors c xs)) calls)))
+         (m (hm-new (%add 1 (%add (len own) (len more))))))
+    (begin
+      (each (fn (v) (first-column? m v)) own)
+      (app own (keep (fn (v) (if (same-all? v) #f (first-column? m v))) more)))))
+(define (first-column? m v)
+  (fills m)
+  (let* ((b (bucket-index m (hkey-by v 0 31 1000000007))) (vs (rows-at m b)))
+    (if (any? (fn (w) (equal? v w)) vs) #f (begin (%store m b (%cons v vs)) #t))))
 (define (alike-extras groups)
   (let* ((many (keep (fn (g) (pair? (%cdr (%car g)))) groups))
          (xs (hm-new (rows-room (map (fn (g) (%car g)) groups))))

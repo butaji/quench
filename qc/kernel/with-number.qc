@@ -1,5 +1,10 @@
 (define (move-bytes! from at to i n) (-> (sym int sym int int) int)
-  (if (%lt 0 n) (begin (%byte-set to i (%symbyte from at)) (move-bytes! from (%add at 1) to (%add i 1) (%sub n 1))) 0))
+  (fills to)
+  (cond
+    ((%le 8 n) (begin (%put64 to i (%get64 from at)) (move-bytes! from (%add at 8) to (%add i 8) (%sub n 8))))
+    ((%le 4 n) (begin (%put32 to i (%get32 from at)) (move-bytes! from (%add at 4) to (%add i 4) (%sub n 4))))
+    ((%lt 0 n) (begin (%byte-set to i (%symbyte from at)) (move-bytes! from (%add at 1) to (%add i 1) (%sub n 1))))
+    (else 0)))
 (define (digits-in n k) (-> (int int) int) (if (%lt n 10) k (digits-in (%div n 10) (%add k 1))))
 (define (digits-put! t at n) (-> (sym int int) int)
   (fills t)
