@@ -584,21 +584,14 @@
     (quote ())))
 (define (index-seen heat s cls) (-> (Heat Shape Value) (seq _))
   (changes heat)
-  (let* ((e
-           (if (block? cls)
-             (if (dict-like? (%as-block cls)) (quote ()) (assoc-name cls (%load s SH-TWINS)))
-             (quote ())))
-         (m (shape-add INNER (quote __index) 0))
-         (mc (if (%null? m) (quote ()) (assoc-name (quote class) (%load m SH-TWINS)))))
-    (if (if (pair? e) (pair? mc) #f)
-      (let ((at (match (block-held heat m) ((HeldAt p) p))))
-        (list1
-          (list (quote seen) 0 (quote setmetatable) at -1
-            (list2
-              (Hop (block-held heat s) -1 (block-held heat (%cdr e)) -1 (block-held heat (%as-block cls))
-                (block-held heat (%cdr mc)))
-              (Answer (block-held heat m)))
-            (quote ()) (quote ()) (quote ()) 0)))
+  (let* ((n (class-shape s cls)) (mt (if (%null? n) n (%load n SH-META))))
+    (if (if (block? mt) (block? cls) #f)
+      (match (block-held heat (%as-block mt))
+        ((HeldAt at)
+         (list1
+           (list (quote seen) 0 (quote setmetatable) at -1
+             (list1 (Hop (block-held heat s) -1 (block-held heat n) -1 (block-held heat (%as-block cls)) UNPLACED))
+             (quote ()) (quote ()) (quote ()) 0))))
       (quote ()))))
 (define (name-seen heat s mt) (-> (Heat Shape Value) (seq _))
   (changes heat)
@@ -637,30 +630,7 @@
   (if (%null? seen)
     (fn (env this n a b c) (lib-setmetatable this n a b c))
     (match (%car seen)
-      ((SiteFact _ _ m _ steps _ _ _ _)
-       (if (%null? steps)
-         NO-ROUTINE
-         (if (%null? (%cdr steps))
-           (class-routine m (%car steps))
-           (index-routine m (%car steps) (%car (%cdr steps)))))))))
-(define (index-ok? a b s mr cls) (-> (LuaTable LuaTable Held Held Held) truth)
-  (if (if (shaped? a s) (shaped? b mr) #f)
-    (same? (%load (%load b T-SLOTS) (%load (%load b T-SHAPE) 2)) (match cls ((HeldAt at) (%block-at INNER at))))
-    #f))
-(define (index-routine m step ans) (-> (Held Hop Hop) Routine)
-  (match step
-    ((Hop s _ made _ cls mc)
-     (match ans
-       ((Answer mr)
-        (fn (env this n a b c)
-          (if (if (block? a) (if (block? b) (index-ok? a b s mr cls) #f) #f)
-            (begin
-              (obj-shape-put b (match mc ((HeldAt at) (%block-at INNER at))))
-              (meta-put! a b (match made ((HeldAt at) (%block-at INNER at))))
-              a)
-            (lib-setmetatable this n a b c))))
-       (else NO-ROUTINE)))
-    (else NO-ROUTINE)))
+      ((SiteFact _ _ m _ steps _ _ _ _) (if (%null? steps) NO-ROUTINE (class-routine m (%car steps)))))))
 (define (library-routine n seen) (-> (sym (seq SiteFact)) Routine)
   (case n
     ((setmetatable) (setmetatable-routine seen))
