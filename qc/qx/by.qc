@@ -158,7 +158,6 @@
   (if (%lt i (%byte-len t)) (folded (%xor (%mul h 31) (%symbyte t i)) t (%add i 1)) h))
 (define (fingerprint-for host? text-of) (-> (truth (-> (str) str)) int)
   (folded (folded IMAGE-MAGIC (layout-src-for host? text-of) 0) (text-of "ops") 0))
-(define IMAGE-MAGIC 4059512740342811473)
 (define (image-arg i)
   (op-one (quote %car)
     (let wrap ((k i) (t (quote (%cdr (%sys-args))))) (if (= k 0) t (wrap (- k 1) (op-one (quote %cdr) t))))))

@@ -15,7 +15,6 @@
 (define (target-paged n page) (-> (int int) int) (%mul page (%div (%add n (%sub page 1)) page)))
 (define (word-put s at n) (-> (str int int) str)
   (cat (list (%slice s 0 at) (pack-u64 n) (%slice s (+ at 8) (%byte-len s)))))
-(define START-HEAD (%shl HEAD-WORDS 3))
 (define (starter-page head own page) (-> (str str int) str)
   (cat
     (list head (%bytes-new (- (- page START-HEAD) (%byte-len head))) (%slice own 0 START-HEAD)
