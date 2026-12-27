@@ -86,31 +86,33 @@
       (if (if (%null? extra) (not (any? (fn (f) (< 0 (%byte-len (read-text f)))) files)) #f)
         (fail "an empty program: nothing to expand or build")
         0)
-      (let* ((infos (map (fn (u) (info-of (%car u) (kid u 1))) units))
+      (let* ((infos
+               (map one-in (expanded-texts (map (fn (u) (expand-row "info" "(%qx-info)" (%car u) (kid u 1))) units))))
              (b (%sys-show (rev (concat (map (fn (i) (kid i 0)) infos)))))
-             (binds
-               (map (fn (u) (inner (read-text (expand-text "part" (cat (list "(%qx-part " b ")")) (%car u) (kid u 1)))))
-                 units))
-             (body
-               (read-text
-                 (expand-text "body" (cat (list "(%qx-body " b ")")) (quote ())
-                   (concat (map (fn (i) (kid i 1)) infos))))))
+             (made
+               (expanded-texts
+                 (%cons
+                   (expand-row "body" (cat (list "(%qx-body " b ")")) (quote ())
+                     (concat (map (fn (i) (kid i 1)) infos)))
+                   (map (fn (u) (expand-row "part" (cat (list "(%qx-part " b ")")) (%car u) (kid u 1))) units)))))
         (%sys-write tmp
           (cat
             (list "(let ((append% (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))) "
-              (joined binds " ") ") " body ")")))))))
+              (joined (map inner (rest-of made)) " ") ") " (word-first made) ")")))))))
 (define (inner t) (%slice t 1 (- (%byte-len t) 1)))
-(define (info-of files extra) (one-in (read-text (expand-text "info" "(%qx-info)" files extra))))
+(define (expanded-texts rows) (map read-text (made-each (EXPANDER) rows)))
 (define (forms-text head files extra)
   (cat
     (app (list "(" head)
       (app (concat-map (fn (f) (list (nl) (read-text f))) files)
         (app (concat-map (fn (x) (list (nl) (%sys-show x))) (all-kids extra)) (list (nl) ")"))))))
-(define (expand-text step head files extra)
-  (memo-as step (EXPANDED)
-    (cat
-      (list step "." (itos (mixed (mixed (hashes files (%hash head)) (%hash (%sys-show extra))) (expander-key))) ".qc"))
-    (fn (tmp path) (run-io (EXPANDER) (fn (in) (wrote? in (forms-text head files extra))) tmp))))
+(define (expand-row step head files extra)
+  (list
+    (in-expanded
+      (cat
+        (list step "." (itos (mixed (mixed (hashes files (%hash head)) (%hash (%sys-show extra))) (expander-key)))
+          ".qc")))
+    (forms-text head files extra)))
 (define (ex-key files extra) (itos (mixed (mixed (hashes files 7) (%hash (%sys-show extra))) (expander-key))))
 (define (EXPANDER) (apply-image "expand" (form-of "qc/kernel/surface.qc") (quote source)))
 (define (expander-key) (mixed 7 EXPANDER-HASH))
