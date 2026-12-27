@@ -391,16 +391,7 @@
   (if (%null? ms)
     0
     (let ((r (%load (%load fx SELS) (%car ms))))
-      (if (if (pair? r) (if (%eq (cadr r) f) (same-sites? (%car r) ss) #f) #f)
-        (%car ms)
-        (read-among fx (%cdr ms) ss f)))))
-(define (same-sites? a b)
-  (cond
-    ((%eq? a b) #t)
-    ((%null? a) #f)
-    ((%null? b) #f)
-    ((%eq (%car a) (%car b)) (same-sites? (%cdr a) (%cdr b)))
-    (else #f)))
+      (if (if (pair? r) (if (%eq (cadr r) f) (equal? (%car r) ss) #f) #f) (%car ms) (read-among fx (%cdr ms) ss f)))))
 (define (read-new fx k ss f from)
   (let ((m (fx-id fx)) (r (%load (%load fx SELS) from)))
     (begin

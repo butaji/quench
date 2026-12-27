@@ -784,8 +784,6 @@
  (takes sites-key ints int int int)
  (gives read-among int)
  (takes read-among fxb ints ints int)
- (gives same-sites? truth)
- (takes same-sites? ints ints)
  (gives read-new int)
  (takes read-new fxb int ints int int)
  (gives read-told int)
