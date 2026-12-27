@@ -108,7 +108,17 @@
             (if (!= new -1) (let (f (+ facts (* new FACT))) (store8 f 0 (load8 (fact i) 0)) (store8 f 8 (load8 (fact i) 8)) (store1 f 22 (kind i))))
             (go (+ i 1)))))
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 m) (store2 f 36 k)
+      (note f (| (if (some-row f 0 owns) OWNS 0) (if (some-row f 0 passes-on) LASTS 0)))
       (lives f))))
+(def (some-row f i is) (and (< i (fn-count f)) (or (call is f i) (some-row f (+ i 1) is))))
+;; Its last call is one of another function; one of itself becomes a loop.
+(def (passes-on f i) (and (last-call f i) (let (r (row-at (fn-rows f) i)) (or (= (row-op r) 10) (!= (fn (row-a r)) f)))))
+(def (owns f i) (let (op (row-op (row-at (fn-rows f) i))) (or (= op 13) (= op 52))))
+;; The row behind the arguments of call row i, and whether it only gives the call's result back.
+(def (behind i r) (+ i 1 (/ (+ (row-b r) 2) 3)))
+(def (last-call f i)
+  (let (r (row-at (fn-rows f) i) next (behind i r))
+    (and (u< (- (row-op r) 9) 2) (< next (fn-count f)) (let (s (row-at (fn-rows f) next)) (and (= (row-op s) 8) (= (row-a s) (row-d r)))))))
 (def (renamed to r op pool)
   (reads r named 0)
   (if (= op 0)

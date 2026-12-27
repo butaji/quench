@@ -46,7 +46,6 @@
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
 (def K-LISTED 19)
-(def LISTED 2)
 (def (number-of (f val)) (load4 f 8))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 (def (lua-closure f ups) val

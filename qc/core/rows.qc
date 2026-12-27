@@ -1,11 +1,9 @@
 ;; ROWS: the one form of every program, from the parser to the machine code, for Lua and for QC itself.
-;;
 ;; A value is one 64-bit word: a whole number, the bits of a float, or an address. The core knows no more; tags are Lua's own matter.
 ;; A function is a list of rows. A row is 8 bytes, four numbers of 2 bytes:   op d a b
 ;; It means: register d = op (register a, register b). Parameters arrive in registers 0, 1, ..
 ;; An op below FIRST-OWN is a core operation. An op from FIRST-OWN on is the number of a function in the program's table, called with a and b.
 ;; So Lua's operations are functions written in QC, and nobody below the parser knows Lua.
-;;
 ;; The parser may write a register many times (a Lua local). Mix writes each register once, except the two that need more: a loop's register
 ;; (before the loop and before `again`) and the result of an `if` (once in each way). The interpreter runs both alike, which tests mix.
 (def ROW 8)
@@ -106,6 +104,9 @@
 (def DOING 2)
 (def DONE 4)
 (def STILL 8)
+(def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
+(def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
+(def LISTED 64)    ; its arguments come as one list
 ;; Bits 8 and 9 of the notes are the kind of the result.
 
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,
