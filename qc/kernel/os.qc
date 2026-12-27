@@ -1378,8 +1378,7 @@
 (os-part-into
   (fn (fd at n t off)
     (if (%eq (%syscall SYS-PREAD fd (%add (os-text t) off) n at 0) n) t (os-die (quote "a file ends too early")))))
-;; Stack segments: the body of a reset, a coroutine or a generator runs on a stack of its own, and leaves it when it
-;; ends or waits.
+;; Stack segments: the body of a reset runs on a stack of its own, and leaves it when it ends.
 ;; A segment is named by the word at its end, which holds what %seg-ask gives. The words below it are its own: what its
 ;; parent asks, the stack pointers it left and was entered from, and what is said below. Its stack lies below them, and
 ;; a guard below that.
@@ -1390,14 +1389,7 @@
 (SEG-UP-ASKED -16)
 (SEG-SP -24)
 (SEG-UP-SP -32)
-(SEG-TRY -40)
-(SEG-KONT -48)
-(SEG-GCS -56)
-(SEG-LATE -64)
 (SEG-NEXT -72)
-(SEG-WAITS -80)
-(SEG-HELD -88)
-(SEG-FRAMES -104)
 (SEG-UP-FRAMES -112)
 (TRY-OLD 1)
 (TRY-UP 2)
@@ -1413,62 +1405,30 @@
 (os.seg-bind
   (fn (v f)
     (let ((g (if (%eq (gc-st S-ALT) 0) (seg-guard) 0)) (s (seg-new)))
-      (seg-in s (quote ()) (fn (_) (let ((a (%poke s v))) (seg-leave s (f (quote ())))))))))
+      (seg-in s (fn (_) (let ((a (%poke s v))) (seg-leave s (f (quote ())))))))))
 (seg-leave (fn (s r) (seg-ends (%add s SEG-SP) (seg-of s SEG-UP-SP) r)))
 (seg-ends (fn (at sp r) (let ((z (%seg-switch at sp r))) (os.exit 1))))
-;; Goes on in S, from its start with GO or where it waits with V, and is back when it ends or waits again.
+;; Runs GO in S from its start, and is back when it ends.
 (seg-in
-  (fn (s v go)
+  (fn (s go)
     (let ((mine (gc-st S-TRY))
-          (a (gc-set S-TRY (seg-of s SEG-TRY)))
+          (a (gc-set S-TRY 0))
           (b (seg-to s SEG-NEXT (gc-st S-SEG)))
           (c (gc-set S-SEG s))
           (up (gc-st S-ASKED))
           (d (seg-to s SEG-UP-ASKED up))
           (e (gc-set-at S-ASKED s))
           (up-fr (seg-to s SEG-UP-FRAMES (gc-st S-FRAMES)))
-          (s-fr (gc-set S-FRAMES (if (%null? go) (seg-of s SEG-FRAMES) 0)))
-          (r
-            (if (%null? go)
-              (%seg-switch (%add s SEG-UP-SP) (seg-of s SEG-SP) v)
-              (%seg-start (%add s SEG-UP-SP) (seg-limit s) go 0)))
-          (my-fr (seg-to s SEG-FRAMES (gc-st S-FRAMES)))
+          (s-fr (gc-set S-FRAMES 0))
+          (r (%seg-start (%add s SEG-UP-SP) (seg-limit s) go 0))
           (r-fr (gc-set S-FRAMES (seg-of s SEG-UP-FRAMES)))
-          (f (seg-to s SEG-TRY (gc-st S-TRY)))
           (g (gc-set S-TRY mine))
           (h (gc-set S-SEG (seg-of s SEG-NEXT)))
           (i (gc-set-at S-ASKED up)))
-      (if (%eq (seg-of s SEG-WAITS) 1)
-        (let ((w (seg-to s SEG-WAITS 0)) (to (seg-given)) (empty (gc-set S-GIVEN 0)))
-          (if (%ptr? to) (to (seg-held s)) 0))
-        (let ((n (seg-to s SEG-NEXT (gc-st S-SEG-FREE)))
-              (m (gc-set S-SEG-FREE s))
-              (p (gc-set S-SPENT (gc-larger 0 (%sub (gc-st S-SPENT) SEG-TOUCH)))))
-          r)))))
-;; What a waiting segment is held by: its name, 0 once it went on.
-(os.seg-suspend
-  (fn (go)
-    (let ((s (seg-now))
-          (k (%alloc 1))
-          (a (%addr k))
-          (b (os-kind! a K-KONT))
-          (c (%poke (%add a 8) s))
-          (e (%poke (gc-at S-GIVEN) go))
-          (f (%poke (%add s SEG-HELD) k))
-          (g (seg-to s SEG-WAITS 1))
-          (h (seg-to s SEG-KONT a))
-          (i (seg-to s SEG-GCS (gc-st S-GCS)))
-          (j
-            (if (%eq (seg-of s SEG-LATE) 0)
-              (let ((l (seg-to s SEG-LATE (%add (gc-st S-SEG-LATE) 1)))) (gc-set S-SEG-LATE s))
-              0)))
-      (%seg-switch (%add s SEG-SP) (seg-of s SEG-UP-SP) 0))))
-(os.seg-resume
-  (fn (k v)
-    (let ((a (%addr k)) (s (%word (%add a 8))))
-      (if (%eq s 0)
-        (os-die (quote "a continuation was resumed twice"))
-        (let ((b (seg-to s SEG-KONT 0)) (c (%poke (%add a 8) 0))) (seg-in s v (quote ())))))))
+      (let ((n (seg-to s SEG-NEXT (gc-st S-SEG-FREE)))
+            (m (gc-set S-SEG-FREE s))
+            (p (gc-set S-SPENT (gc-larger 0 (%sub (gc-st S-SPENT) SEG-TOUCH)))))
+        r))))
 ;; F runs with V as what %seg-ask gives, and an exit in it ends here. The words of a try: what was asked before, the try
 ;; outside it and its stack pointer.
 (os.seg-mark
@@ -1494,32 +1454,16 @@
 ;; nearer.
 (seg-new
   (fn ()
-    (let ((a (gc-set S-SPENT (%add (gc-st S-SPENT) SEG-TOUCH)))
-          (b (if (%eq (gc-st S-SEG-FREE) 0) (if (%eq (gc-st S-SEG-LATE) 0) 0 (seg-swept)) 0))
-          (s (gc-st S-SEG-FREE)))
-      (seg-blank (if (%eq s 0) (seg-made 0) (let ((n (gc-set S-SEG-FREE (seg-of s SEG-NEXT)))) s))))))
-(seg-blank (fn (s) (let ((a (seg-to s SEG-TRY 0)) (b (seg-to s SEG-KONT 0)) (c (seg-to s SEG-WAITS 0))) s)))
-;; With no addresses left for a stack everything is collected once, and the stacks of dead continuations are used again.
+    (let ((a (gc-set S-SPENT (%add (gc-st S-SPENT) SEG-TOUCH))) (s (gc-st S-SEG-FREE)))
+      (if (%eq s 0) (seg-made) (let ((n (gc-set S-SEG-FREE (seg-of s SEG-NEXT)))) s)))))
 (seg-made
-  (fn (again)
+  (fn ()
     (let ((p (os-map 0 SEG-BYTES 3)))
       (if (%lt 0 p)
         (let ((a (os-shut p SEG-PAGE))) (%add p (%sub SEG-BYTES 16)))
-        (if (if (%eq COLLECTS 0) 0 (%eq again 0))
-          (let ((a (gc-set S-MINORS 0))
-                (b (gc-set S-SPENT (gc-st S-BUDGET)))
-                (c (heap-refill SEG-TOUCH))
-                (d (seg-swept))
-                (s (gc-st S-SEG-FREE)))
-            (if (%eq s 0) (seg-made 1) (let ((n (gc-set S-SEG-FREE (seg-of s SEG-NEXT)))) s)))
-          (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (os-die (quote "cannot map a stack segment"))))))))
+        (let ((h (seg-hook)) (r (if (%ptr? h) (h (quote ())) 0))) (os-die (quote "cannot map a stack segment")))))))
 (seg-hook (fn () (%peek (gc-at S-OVERFLOW))))
-(seg-given (fn () (%peek (gc-at S-GIVEN))))
-(seg-held (fn (s) (%peek (%add s SEG-HELD))))
-(seg-types
-  (quote ((sig seg-hook (-> () (or float (-> (nil) HeapWord))))
-          (sig seg-given (-> () (or float (-> (HeapWord) HeapWord))))
-          (sig seg-held (-> (int) HeapWord)))))
+(seg-types (quote ((sig seg-hook (-> () (or float (-> (nil) HeapWord)))))))
 ;; Leave the code window free for later units. Image parts through 5 belong to the loader.
 ;; The stack and segment links are signed small integers. Linux may return addresses above their range.
 (os-map-low
@@ -1536,29 +1480,6 @@
       (if 0 (os-map-low (%add (%state) (%mul 6 PART-GAP)) n how flags) (%syscall SYS-MMAP at n how flags -1)))))
 (os-guard (fn (at n how) (%syscall SYS-MPROTECT at n how 0 0)))
 (os-shut (fn (at n) (os-guard at n 0)))
-;; A segment that waits is dead when a collection since then did not mark what holds it: nothing can go on in it.
-(seg-swept
-  (fn ()
-    (let ((n (gc-st S-GCS)))
-      (if (%eq (gc-st S-SWEPT) n)
-        0
-        (let ((a (gc-set S-SWEPT n)) (s (gc-st S-SEG-LATE)) (b (gc-set S-SEG-LATE 0)))
-          (seg-sweep s n (gc-st S-EPOCH)))))))
-(seg-sweep
-  (fn (s n e)
-    (if (%eq s 0)
-      0
-      (let ((next (%sub (seg-of s SEG-LATE) 1))
-            (k (seg-of s SEG-KONT))
-            (dead (if (%eq k 0) 1 (if (%lt (seg-of s SEG-GCS) n) (if (%eq (%shr (%word k) HDR-MARK-SHIFT) e) 0 1) 0)))
-            (a
-              (if dead
-                (let ((b (seg-to s SEG-LATE 0)))
-                  (if (%eq k 0)
-                    0
-                    (let ((c (seg-to s SEG-KONT 0)) (d (seg-to s SEG-NEXT (gc-st S-SEG-FREE)))) (gc-set S-SEG-FREE s))))
-                (let ((b (seg-to s SEG-LATE (%add (gc-st S-SEG-LATE) 1)))) (gc-set S-SEG-LATE s)))))
-        (seg-sweep next n e)))))
 ;; The first segment sets the handler for a write to a guard: it runs on a stack of its own.
 (os-sig-ignore
   (fn (sig) (let ((act (os.bytes-new 32)) (w (%put64 act 0 1))) (%syscall SYS-SIGACTION sig (os-text act) 0 8 0))))

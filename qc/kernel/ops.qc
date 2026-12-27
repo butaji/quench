@@ -65,8 +65,6 @@
           (%seg-bind 2 () seg runs none os)
           (%seg-ask 0 () seg runs none)
           (%seg-exit 1 () seg runs none os)
-          (%seg-suspend 1 () seg runs none os)
-          (%seg-resume 2 () seg runs none os)
           (%seg-mark 2 () seg runs none os)
           (%here 0 () raw acts none)
           (%seg-start 4 (int int top int) any runs none)

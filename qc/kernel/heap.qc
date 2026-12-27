@@ -551,7 +551,7 @@
 (gc-leave-for
   (fn (to p a h top lo lines e)
     (let ((n (%add (gc-size h) 8)))
-      (if (if (%eq (%and h 255) K-KONT) 1 (%lt (gc-st S-TO-END) (%add to n)))
+      (if (%lt (gc-st S-TO-END) (%add to n))
         (gc-mark-new a h top lo lines e)
         (let ((c (%move to a n))
               (s (gc-set S-TO (%add to n)))
@@ -669,7 +669,7 @@
   (fn (sp at ms lo fr lines e)
     (if (%eq sp 0)
       0
-      (let ((a (gc-asked (gc-st S-ASKED) ms lo fr lines e))) (gc-frames sp at (gc-st S-SEG) 1 ms lo fr lines e)))))
+      (let ((a (gc-asked (gc-st S-ASKED) ms lo fr lines e))) (gc-frames sp at (gc-st S-SEG) ms lo fr lines e)))))
 (gc-frame-call (fn (sp) (if (%eq sp 0) 0 (%word (%sub sp 8)))))
 ;; What a frame holds, words from P to LAST. An image is sealed by the same walk: it has no LINES, and what is found
 ;; goes to its bits.
@@ -683,26 +683,26 @@
 ;; What %seg-ask gives in a segment is a root of its own, at the word the segment is named by.
 (gc-asked (fn (s ms lo fr lines e) (gc-found s s ms lo fr lines e)))
 (gc-frames
-  (fn (sp at s up ms lo fr lines e)
+  (fn (sp at s ms lo fr lines e)
     (let ((is (%read 1 at)))
       (if (%eq is MAP-CODE)
         (let ((m (%and (%word (%add at 1)) 4294967295))
               (way (%and m 3))
               (size (%add sp (%shl (%and (%shr m 2) 8191) 3))))
           (if (%eq way 2)
-            (gc-frames-up (%word (%add sp (%shl (gc-lowest (%shr m 16) 0) 3))) s up ms lo fr lines e)
+            (gc-frames-up (%word (%add sp (%shl (gc-lowest (%shr m 16) 0) 3))) s ms lo fr lines e)
             (let ((a
                     (if (%eq lines STAYING)
                       (gc-stays sp size lo fr)
                       (gc-frame-words at m (if (%eq way 1) 20 16) sp ms lo fr lines e))))
-              (gc-frames-on (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s up ms lo
-                fr lines e))))
+              (gc-frames-on (%add (if (%eq way 1) (%add (%word size) (%shl (%and (%shr m 16) 15) 3)) size) 8) s ms lo fr
+                lines e))))
         (os-dies (quote "the stack holds a frame without a map"))))))
 (gc-frame-words
   (fn (at m from sp ms lo fr lines e)
     (let ((a (gc-places (%shr (%and m 2147483647) from) sp ms lo fr lines e)))
       (if (%lt m 2147483648) 0 (gc-map-more at 1 (%add sp (%shl (%sub 31 from) 3)) ms lo fr lines e)))))
-(gc-frames-on (fn (sp s up ms lo fr lines e) (gc-frames sp (gc-frame-call sp) s up ms lo fr lines e)))
+(gc-frames-on (fn (sp s ms lo fr lines e) (gc-frames sp (gc-frame-call sp) s ms lo fr lines e)))
 (gc-map-word (fn (at i) (%and (%word (%add at (%add 1 (%mul 5 i)))) 4294967295)))
 (gc-map-more
   (fn (at i p ms lo fr lines e)
@@ -716,15 +716,15 @@
         (gc-places (%shr bits 1) (%add p 8) ms lo fr lines e)))))
 (gc-lowest (fn (bits n) (if (%eq (%and bits 1) 1) n (gc-lowest (%shr bits 1) (%add n 1)))))
 ;; Code entered from outside: it goes on in the frame that entered it, when that one lies in the same segment, and else
-;; in the one the segment was entered from. A segment that waits ends here.
+;; in the one the segment was entered from.
 (gc-frames-up
-  (fn (sp s up ms lo fr lines e)
+  (fn (sp s ms lo fr lines e)
     (if (if (%eq s 0) (%lt 0 sp) (if (%le sp (seg-limit s)) (%lt (%add (seg-stack s) SEG-PAGE) sp) 0))
-      (gc-frames-on sp s up ms lo fr lines e)
-      (if (if (%eq s 0) 1 (%eq up 0))
+      (gc-frames-on sp s ms lo fr lines e)
+      (if (%eq s 0)
         0
         (let ((a (gc-asked (seg-of s SEG-UP-ASKED) ms lo fr lines e)))
-          (gc-frames-on (%add (seg-of s SEG-UP-SP) 56) (seg-of s SEG-NEXT) 1 ms lo fr lines e))))))
+          (gc-frames-on (%add (seg-of s SEG-UP-SP) 56) (seg-of s SEG-NEXT) ms lo fr lines e))))))
 (gc-zero (fn (l end) (if (%lt l end) (gc-fill l end (%block-at 0 0)) 0)))
 (gc-fill
   (fn (l end w)
@@ -873,23 +873,8 @@
           (lv (%poke lp (%add (%word lp) (%add n 8))))
           (k (%and h 255)))
       (if (%lt K-SCANNED-MAX k)
-        (if (%le k K-STR)
-          top
-          (if (%eq k K-WEAK)
-            (let ((r (gc-weak-push a))) top)
-            (if (%eq k K-KONT) (gc-kont (%word (%add a 8)) top lo lines e) top)))
+        (if (%le k K-STR) top (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top) top))
         (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
-;; What a continuation holds is the segment that waits for it, or nothing once it went on.
-(gc-kont
-  (fn (s top lo lines e)
-    (if (%eq s 0)
-      top
-      (let ((sp (%add (seg-of s SEG-SP) 56))
-            (fr (gc-st S-FRONTIER))
-            (held (gc-set S-LIVE (%add (gc-st S-LIVE) (%add (%sub (seg-limit s) sp) SEG-TOUCH))))
-            (a (gc-asked s top lo fr lines e))
-            (b (gc-frames-on sp s 0 top lo fr lines e)))
-        top))))
 (gc-idle (fn (n k) (if (%lt K-SCANNED-MAX k) (gc-set S-IDLE (%add (gc-st S-IDLE) n)) 0)))
 (gc-lines
   (fn (l last e)
@@ -1071,8 +1056,7 @@
 ;; is cleared, as the seal writes its bits there. The hash of an object is its place: those that
 ;; have been hashed go last, and S-MOVED tells their old places. Both places are read only here and at the seal: what is
 ;; sealed stays. The room behind the marks holds, in this order, the bits of where objects start, the packed
-;; objects, the pairs for S-MOVED, the places that were hashed and the hashes they had. A reader that waits (K-KONT) has
-;; its stack elsewhere: then nothing moves.
+;; objects, the pairs for S-MOVED, the places that were hashed and the hashes they had.
 ;; An image that is sealed already can be packed again, once it holds less: it is opened first, and an object keeps the
 ;; hash it had.
 (PACK-BITS 1073741824)
@@ -1089,11 +1073,10 @@
           (x (%poke (gc-at S-KEEPS) v))
           (m (gc-st S-MARKS))
           (bm (%add m PACK-BITS))
-          (w (%poke (%sub bm 8) 0))
           (lo (gc-st S-HEAP-LO))
           (fr (gc-st S-FRONTIER))
           (t (pack-roots (%add m 8) lo fr bm))
-          (moved (if (%eq (%word (%sub bm 8)) 0) (pack-move m lo fr bm) (gc-set S-MOVED 0))))
+          (moved (pack-move m lo fr bm)))
       (heap-seal!))))
 (heap-shut-open! (fn () (if (%lt 1 (gc-st S-BITS)) (heap-open!) 0)))
 (heap-open!
@@ -1157,9 +1140,7 @@
         (if (pack-in? p lo fr)
           (let ((b (gc-bits lo bm a)) (bit (%shl 1 (%and (%shr a 3) 7))) (was (%read 1 b)))
             (if (%eq (%and was bit) 0)
-              (let ((x (%write 1 b (%or was bit)))
-                    (k (%and (%word a) 255))
-                    (wait (if (%eq k K-KONT) (%poke (%sub bm 8) 1) 0)))
+              (let ((x (%write 1 b (%or was bit))) (k (%and (%word a) 255)))
                 (if (pack-holds? k)
                   (let ((y (%poke top a))) (pack-seen next last (%add top 8) base lo fr bm))
                   (pack-seen next last top base lo fr bm)))

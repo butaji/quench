@@ -151,7 +151,7 @@
   (let ((size (%sub 0 STACK-GUARD)) (big (%and (if (%lt r 134217728) r 134217728) size)) (low (os-map 0 big 3)))
     (begin
       (os-guard low STACK-GUARD 0)
-      (%seg-start (gc-at S-SEG-LATE) (%add low big) (fn (_) (begin (gc-set-at S-SEG-LATE 0) (go 0))) 0)
+      (%seg-start (gc-at S-SPARE) (%add low big) (fn (_) (begin (gc-set-at S-SPARE 0) (go 0))) 0)
       0)))
 (define (value-of v apply) (-> (HeapWord int) HeapWord)
   (if (%eq? (%kind v) (quote fn)) (%enter-with apply v (quote ())) v))
