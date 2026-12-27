@@ -338,7 +338,6 @@
           (at! text)
           (define)
           (at! back))))))
-(def (copy to from n) (rec go (i 0) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))))))
 
 ;; Second walk: the rows of function n.
 (def (write n)
@@ -356,9 +355,9 @@
     (forget mark)
     (finish f)))
 
-;; Reads the program that starts in file NAME (a text) and everything it uses; it will lie at AT. Gives the number of its main.
-(def (read name to)
-  (program to)
+;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
+(def (read name)
+  (program (<< 1 40))
   (at! (+ NAMES 8))
   (rec go () (if (skip) (let (w (read-word) n (do (skip) (read-number)) k (do (skip) (read-number))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))
   (load name)

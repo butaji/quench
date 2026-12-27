@@ -30,8 +30,6 @@
 (def (range r l h) (and (<= l (lo r)) (<= (hi r) h)))
 (def (known r) (= (lo r) (hi r)))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
-(def (min a b) (if (< a b) a b))
-(def (max a b) (if (< a b) b a))
 ;; How a register was made: op, a, b, in 24 bytes; op NONE for parameters and for registers that are written more than once.
 (room MADE (* 65536 24))
 (def (made-op r) (load8 (+ MADE (* 24 r)) 0))
@@ -173,7 +171,7 @@
     0))
 
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
-;; Only the last 128 are asked. FLOOR: all entries before it are dead.
+;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
 (room ENTRIES (<< 1 24))
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
@@ -206,7 +204,7 @@
   (let (from (first-entry))
     (note! FLOOR from)
     (rec go (i (- (load8 ENTRY-COUNT 0) 1))
-      (if (>= i from) (do (if (and (load8 (entry i) 0) (meets base off n (entry i))) (note! (entry i) 0)) (go (- i 1)))))))
+      (if (>= i from) (do (if (and (load8 (entry i) 0) (> (load8 (entry i) 24) 2) (meets base off n (entry i))) (note! (entry i) 0)) (go (- i 1)))))))
 ;; The program's own memory up to its rooms never changes.
 (def (frozen p) (u< (- p (load8 PROGRAM 0)) (<< 1 31)))
 (def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
@@ -339,7 +337,6 @@
                 (let (h (space 40)) (copy8 h g 4) (store8 h 32 1) (store8 FLOWS 0 h) 1)))
             0))))))
 (def (turned-target g turned) (if turned (let (h (space 104)) (copy8 h g 13) (store8 h 64 (not (load8 g 64))) h) g))
-(def (copy8 to from n) (rec go (i 0) (if (< i n) (do (store8 (+ to (* 8 i)) 0 (load8 (+ from (* 8 i)) 0)) (go (+ i 1))))))
 ;; The active question of this act, and if what follows row i leads right to it.
 (room GOAL 8)
 (def (at-goal t i)
@@ -425,9 +422,13 @@
           (or (= op 51) (= op 53)) (put op new 0 0)
           (>= op FIRST-OWN) 0)
         (if (!= op 12) (set-value t d new))))))
+;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
+;; has nothing in its upper 16 bits.
+(def (movable x) (and (= (kind x) VAL) (> (hi x) 0) (<= (lo x) BELOW-TAG)))
 (def (moved x k)
   (if (= (kind x) k) x
     (known x) (const (lo x) k)
+    (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (ranged! r (lo x) (hi x)) (remember x 0 k r) r)))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
         (let (r (made! (register k) 1 x k)) (note! p (+ r 1)) (put 1 r x 0) (ranged! r (lo x) (hi x)))))))

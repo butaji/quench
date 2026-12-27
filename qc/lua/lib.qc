@@ -170,7 +170,6 @@
     (move-range LOCALS (local (g LOCAL-TOP)))
     (move-range OPEN-POOL (+ OPEN-POOL (<< (g POOL-TOP) 3)))
     (rec go (i (load8 FIRST-LUA 0)) (if (< i (made)) (let (f (fn i) c (fn-constants f)) (do (move-range c (+ c (* 8 (load4 f 44)))) (go (+ i 1)))) 0))))
-;; the finished program says in place 0 of its table how many functions it has and where its memory goes on
 (def (lua-start)
   (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made))
     (heap-start) (tables-start)
