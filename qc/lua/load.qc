@@ -1,10 +1,12 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
 (use "lua/lib.qc")
 (use "lua/parse.qc")
-;; What is done with the number of each function from FIRST on before it runs: 0 nothing.
-(room FIRST-OF-ALL 8)
-(def (prepared first) (let (end (made) to (load8 FIRST-OF-ALL 0)) (if (= to 0) 0 (rec go (n first) (if (< n end) (do (call to n) (go (+ n 1))) 0)))))
-(def (chunk p n (name val)) val (do (store8 ROOTS R-CHUNK name) (let (first (made) f (parse p n)) (do (prepared first) (main-closure f)))))
+(room EAGER 8)
+(def (chunk p n (name val)) val
+  (store8 ROOTS R-CHUNK name)
+  (let (first (made) f (parse p n))
+    (if (or (load8 EAGER 0) (load8 (fn 0) 48)) (compile-live first (made)))
+    (main-closure f)))
 (def (chunk-of (l val)) val
   (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
     (do (copy-bytes (+ (int s) BYTES) p n) (let (c (chunk p n (lua-pick l 1))) (do (sys 11 p (+ n 8)) (list-1 c))))))
@@ -25,5 +27,7 @@
 (def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (reserved-start) (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
 (def (run-file (l val)) val
   (let (name (list-at l 0))
-    (if (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
+    (if (load8 (fn 0) 48) (do (lua-call-list (main-closure (load8 (fn 0) 48)) (list-at l 1)) (val TRUE))
+      (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
+      (load8 OUTPUT 0) (do (store8 ROOTS R-CHUNK name) (build-app (parse (load8 FILE 0) (load8 FILE 8))) (val TRUE))
       (do (lua-call-list (chunk (load8 FILE 0) (load8 FILE 8) name) (list-at l 1)) (val TRUE)))))

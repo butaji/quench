@@ -144,7 +144,8 @@
       (let (o (new-table)) (do (raw-set (part "io") (name-of "stdout") o) (lib o "write" lib-write 1)))
       (store8 ROOTS R-LOADED (new-table)) 0)))
 
-(def (lua-start) (do (store8 PROGRAM 0 (functions)) (runtime-start) (library)))
+(room FIRST-LUA 8)
+(def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (runtime-start) (library) (loaders)))
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do
@@ -152,9 +153,9 @@
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
     (names-start)
     (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex")) 0))
-;; The table of names. Those of a finished program are known: record 0 says at 32 where they stand, a count and then each one.
+;; The table of names. Those of a finished program are known: record 0 says at 56 where they stand, a count and then each one.
 (def (names-start)
-  (let (t (new-table) known (load8 (fn 0) 32))
+  (let (t (new-table) known (load8 (fn 0) 56))
     (do
       (store8 ROOTS R-NAMES t)
       (if (= known 0) 0

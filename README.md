@@ -1,12 +1,74 @@
 # Quench, the minimal version
 
-Lua, defined in QC (QuenchCode), and made fast by one partial evaluator, `mix`. This branch starts from nothing and grows until the 14 Lua
-programs of [AWFY](https://github.com/smarr/are-we-fast-yet) run in all three modes. The full version is on `v2-experimental`.
+Lua, defined in QC (QuenchCode), and made fast by one partial evaluator, `mix`. The test suite checks all 14 Lua
+programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes. The full version is on `v2-experimental`.
 
-- `quench app.lua` interprets, and compiles hot functions
-- `quench --no-jit app.lua` only interprets
-- `quench aot app.lua out` writes one binary
-- `qx` builds `quench` from QC
+## Build and run
+
+Run `sh tests/run.sh` on Apple Silicon macOS or x86-64 Linux. It builds the Rust seed, bootstraps
+`target/qx`, checks that the third build matches the first, and runs the QC and AWFY tests.
+On macOS the script uses Apple's `codesign` for ad hoc signing. Sign new QC
+executables from `target/qx` with `codesign -s - OUT` before launching them.
+
+The suite uses short workloads and writes standalone programs to `target/aot`.
+Run a full workload in each mode with the counts in `bench/awfy/programs.txt`.
+
+```sh
+target/quench --no-jit target/awfy/cd.lua 1 250 1
+target/quench target/awfy/cd.lua 1 250 1
+target/quench aot target/awfy/cd.lua target/aot/cd
+target/aot/cd 1 250 1
+```
+
+`--no-jit` interprets Lua rows. The default mode compiles a function on its eighth
+entry. Subsequent calls use native code when arguments satisfy the observed tag
+intervals. A miss runs the interpreter. After eight misses the compiler widens
+the failing intervals and replaces the native entry. AOT compiles all functions
+in the source file and includes the QC runtime in the executable. Code supplied
+later through `load` or `require` is compiled when loaded. On macOS the AOT
+command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
+runs the adjacent `quench aot FILE.lua OUT`. The compatibility option `--mix`
+runs the same eager compilation in memory.
+
+## Specialization checks
+
+[tests/jones.qc](tests/jones.qc) exercises generation independently of the bootstrap.
+It specializes `mix` against itself, executes the resulting generator, runs the
+compiler it produces, and compares residual rows, constants and register facts
+with direct specialization. It also checks that the generator reproduces itself.
+
+The tests specialize the QC interpreter on small programs including a parsed Lua
+identity function. Another Lua test binds an argument to the range of tagged
+integers. All such arguments are true in Lua, so the residual of
+`if x then return x else return 123 end` must match a direct return of `x`.
+The test compares both bodies and executes the emitted code.
+
+Both JIT and AOT use [the same projection](qc/mix/project.qc). Specializing
+`mix` on itself produces a generator. Applying it to [`execute`](qc/core/run.qc),
+the entry used by `--no-jit`, produces a compiler. Applying that compiler to a
+function produces its residual rows. Static instruction addresses let `mix`
+unfold dispatch, and constant frame offsets let it replace slots with values.
+The JIT narrows a private copy of the entry facts for each guarded function.
+The tests compare every function in each AWFY bundle with direct specialization
+and reject surviving interpreter calls, frames and references to the source
+function or its rows. These checks do not prove optimality for every program.
+
+## Benchmark
+
+Lua 5.4 is an independent reference executable. It is only needed for the comparison.
+
+```sh
+python3 bench/awfy/compare.py --lua /path/to/lua5.4 --runs 1 sieve
+```
+
+The default comparison includes Lua 5.4 and all three Quench modes. Run one job per
+program to keep individual runs short. Use `--modes no-jit,default,aot` to skip Lua 5.4.
+The script checks each result and emits CSV.
+Each program gets ten fresh zero-iteration startup runs and one outer iteration per
+workload trial (three trials by default). Both use the
+inner counts in `bench/awfy/programs.txt`. Wall time includes launch and exit. Peak RSS is
+reported in MiB. Use `--quench PATH` for another build and `--modes aot --aot-dir DIR` for
+standalone executables already compiled into `DIR` under the benchmark names.
 
 The design is in [AGENTS.md](AGENTS.md), the one form of every program in [qc/core/rows.qc](qc/core/rows.qc).
 `bench/awfy/bundle` writes the AWFY programs to `target/awfy`. MIT, see [LICENSE-MIT](LICENSE-MIT).

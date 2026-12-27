@@ -1,55 +1,65 @@
-;; THE INTERPRETER of rows, one for Lua and QC alike. pc: the address of a row, at: the address of register 0, f: the function's record.
-;; Each step ends in a jump to the next one. The steps stand in a table by op, each mixed with its own; mixed with known rows they are their compiler.
+;; The interpreter. A block runs up to its delimiter, yielding 0 for
+;; fallthrough, -1 for return or the destination row plus one for a jump.
+;; The frame belongs to this invocation. Slot zero carries the return.
 (use "core/rows.qc")
-;; HEAT: how many entries and rounds make a function hot (0: nothing gets hot), and who makes code of a hot function and of a hot loop.
-(room HEAT 24)
-;; One more entry or round of f (its word 44 counts them): is it hot now?
-(def (warmer f)
-  (let (n (+ (load4 f 44) 1)) (do (store4 f 44 n) (and (= n (load8 HEAT 0)) (do (store4 f 44 0) 1)))))
-(room FRAME-AT 8)                            ; where the code of a hot loop finds the registers
 (def (reg-of at r) val (loadv (+ at (<< r 3)) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
-(def (interpret f at) val (next-step (fn-rows f) at f))
-(def (next-step pc at f) val (val (call (+ STEPS (row-op pc)) pc at f)))
-(def (goes-on pc at f (v val)) val (do (store8 (+ at (<< (row-d pc) 3)) 0 v) (next-step (+ pc ROW) at f)))
-(def (jumps pc at f to) val (next-step (+ (fn-rows f) (<< to 3)) at f))
-(def (row-step op pc at f) val
-  (if (>= op FIRST-OWN) (goes-on pc at f (val (call op (reg-of at (row-a pc)) (reg-of at (row-b pc)))))
-    (case op
-        0 (goes-on pc at f (loadv (+ (fn-constants f) (<< (| (row-a pc) (<< (row-b pc) 16)) 3)) 0))
-        2 (if (int (reg-of at (row-a pc))) (next-step (+ pc ROW) at f) (jumps pc at f (+ (row-place pc) 1)))
-        1 (goes-on pc at f (reg-of at (row-a pc)))
-        9 (calls pc at f (row-a pc))
-        39 (goes-on pc at f (loadv (+ (int (reg-of at (row-a pc))) (row-b pc)) 0))
-        4 (next-step (+ pc ROW) at f)
-        5 (if (row-a pc) (hot-round pc at f) (next-step (+ pc ROW) at f))
-        6 (let (l (row-at (fn-rows f) (row-place pc))) (do (if (warmer f) (call (load8 HEAT 16) f l)) (next-step l at f)))
-        (3 7) (jumps pc at f (+ (row-place pc) 1))
-        8 (reg-of at (row-a pc))
-        10 (calls pc at f (int (reg-of at (row-a pc))))
-        14 (goes-on pc at f (val (catch (int (reg-of at (row-a pc))) (reg-of at (row-b pc)))))
-        15 (val (throw (reg-of at (row-a pc))))
-        (let (d (int (reg-of at (row-d pc))) a (int (reg-of at (row-a pc))) p (+ a (row-b pc)))
+(def (interpret f at) val
+  (let (pc (fn-rows f))
+    (run-part pc (+ pc (* ROW (fn-count f))) f at)
+    (reg-of at 0)))
+(def (run-part pc stop f at)
+  (if (>= pc stop) 0
+    (let (op (row-op pc) next (+ pc ROW))
+      (case op
+        8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
+        (6 7) (+ (row-place pc) 1)
+        2 (let (e (row-at (fn-rows f) (row-place pc)) other (= (row-op e) 3)
+                end (if other (row-at (fn-rows f) (row-place e)) e)
+                exit (if (int (reg-of at (row-a pc))) (run-part next e f at)
+                       other (run-part (+ e ROW) end f at) 0))
+            (if exit exit (run-part (+ end ROW) stop f at)))
+        5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3))
+                exit (rec repeat-block () (let (x (run-part next end f at)) (if (= x again) (repeat-block) x))))
+            (if (or (= exit 0) (= exit (+ 1 (row-place pc)))) (run-part (+ end ROW) stop f at) exit))
+        (let (skip (perform pc f at))
+          (run-part (+ next skip) stop f at))))))
+(def (perform pc f at)
+  (let (op (row-op pc) d (row-d pc) a (row-a pc) b (row-b pc) dst (+ at (<< d 3)))
+    (if (u< (- op 20) 4)
+      (let (p (+ (int (reg-of at a)) b) x (int (reg-of at d)))
+        (case op 20 (store1 p 0 x) 21 (store2 p 0 x) 22 (store4 p 0 x) (store8 p 0 x)))
+      (store8 dst 0
+        (if (>= op FIRST-OWN) (val (call op (reg-of at a) (reg-of at b)))
           (case op
-            16 (goes-on pc at f (load1 p 0))
-            17 (goes-on pc at f (load2 p 0))
-            18 (goes-on pc at f (load4 p 0))
-            19 (goes-on pc at f (load8 p 0))
-            20 (do (store1 p 0 d) (next-step (+ pc ROW) at f))
-            21 (do (store2 p 0 d) (next-step (+ pc ROW) at f))
-            22 (do (store4 p 0 d) (next-step (+ pc ROW) at f))
-            23 (do (store8 p 0 d) (next-step (+ pc ROW) at f))
-            (goes-on pc at f (calc op a (int (reg-of at (row-b pc))))))))))
-;; one function for each op, up to the last function that may be one
-(family STEPS row-step OPS)
-;; the loop at pc has machine code
-(def (hot-round pc at f) val (do (store8 FRAME-AT 0 at) (let (to (call (row-a pc))) (if to (jumps pc at f (- to 1)) (reg-of at 0)))))
-;; the arguments stand behind the row, three each
-(def (calls pc at f g) val
+            0 (loadv (+ (fn-constants f) (<< (| a (<< b 16)) 3)) 0)
+            1 (reg-of at a)
+            9 (invoke pc at a)
+            10 (invoke pc at (int (reg-of at a)))
+            14 (val (catch (int (reg-of at a)) (reg-of at b)))
+            15 (val (throw (reg-of at a)))
+            (let (x (int (reg-of at a)) p (+ x b))
+              (case op
+                39 (loadv p 0)
+                16 (val (load1 p 0)) 17 (val (load2 p 0))
+                18 (val (load4 p 0)) 19 (val (load8 p 0))
+                (val (calc op x (int (reg-of at b))))))))))
+    (if (u< (- op 9) 2) (* ROW (/ (+ b 2) 3)) 0)))
+(def (invoke pc at g) val
   (let (n (row-b pc) p (+ pc ROW) x (arg-of at (row-d p)) y (arg-of at (row-a p)) z (arg-of at (row-b p)))
-    (if (<= n 3) (gives pc at f (+ p (if n ROW 0)) (val (call g x y z)))
+    (if (<= n 3) (val (call g x y z))
       (let (p (+ p ROW) u (arg-of at (row-d p)) v (arg-of at (row-a p)) w (arg-of at (row-b p)))
-        (if (<= n 6) (gives pc at f (+ p ROW) (val (call g x y z u v w)))
+        (if (<= n 6) (val (call g x y z u v w))
           (let (p (+ p ROW))
-            (gives pc at f (+ p ROW) (val (call g x y z u v w (arg-of at (row-d p)) (arg-of at (row-a p)))))))))))
-(def (gives pc at f next (v val)) val (do (store8 (+ at (<< (row-d pc) 3)) 0 v) (next-step next at f)))
+            (val (call g x y z u v w (arg-of at (row-d p)) (arg-of at (row-a p))))))))))
+;; Entry for the register calling convention. The first argument is the
+;; program, followed by the seven values of a call.
+(def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
+  (let (n (fn-registers f) at (frame (if (< n 7) 7 n)))
+    (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)
+    (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)
+    (interpret f at)))
+
+;; Run a unary function before it has machine code.
+(def (apply-one n arg)
+  (int (execute (fn n) (val arg) (val 0) (val 0) (val 0) (val 0) (val 0) (val 0))))

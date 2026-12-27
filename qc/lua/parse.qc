@@ -537,7 +537,7 @@
         (do (next) (hide from n) (values r n) (unhide from n))
         (do (rec go (i 0) (if (< i n) (do (constant (+ r i) (val 0)) (go (+ i 1))))) (s LOCAL-TOP (+ from n))))
       (s F-FREE (+ r n)) (s F-FRESH (+ r n)))
-    (rec go (i 0) (if (< i n) 
+    (rec go (i 0) (if (< i n)
         (let (l (local (+ from i)))
           (store8 l 8 (+ first i))
           (if (= (load8 l 32) CLOSE) (emit-op lua-open-var (+ first i) (constant (reg) (loadv l 0)) -1))

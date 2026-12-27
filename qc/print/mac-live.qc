@@ -1,0 +1,8 @@
+(use "print/arm64.qc")
+(use "print/mac-exec.qc")
+(use "qx/macho.qc")
+(use "print/print.qc")
+(def (begin-app first)
+  (let (size (load8 (fn 0) 32))
+    (store8 SHIPPED-COUNT 0 first)
+    (copy8 (code-space size) (fn-code (fn FIRST-OWN)) (>> size 3))))
