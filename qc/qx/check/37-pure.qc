@@ -1088,8 +1088,15 @@
 (define (projection-contracts img maker) (-> (sym sym) (seq Law))
   (concat
     (list (static-op-laws img) (series-laws) (list1 (job-deadline-law)) (release-laws) (chain-laws) (key-contracts)
-      (kind-laws maker) (joined-range-laws maker) (pin-laws maker) (free-row-laws maker) (binding-laws maker)
-      (top-cell-laws maker) (operand-laws maker) (entry-laws maker)
+      (kind-laws maker) (joined-range-laws maker)
+      (maker-examples maker "joined"
+        (list
+          (list "joined-pair-kind"
+            "(quote (half () 0 ((c%1 quote (3 . 4))) (let ((m%group (fn () c%1))) ()) (leaf) ()))"
+            (quote (residual (let ((v%%1 (quote (3 . 4)))) v%%1) () ((v%%1 list 8 0 0))))))
+        "")
+      (pin-laws maker) (free-row-laws maker) (binding-laws maker) (top-cell-laws maker) (operand-laws maker)
+      (entry-laws maker)
       (maker-examples maker "unknown" (quote ((unknown-request "(let () 42)" (refused unknown-maker-request)))) "()")
       (input-laws img maker) (pair-origin-laws maker) (branch-laws maker) (nested-branch-laws maker)
       (early-branch-laws maker))))

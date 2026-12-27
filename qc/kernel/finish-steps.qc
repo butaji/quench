@@ -127,7 +127,11 @@
 (define (facts-taken st hs) (-> (sxb (seq halfway)) snst)
   (facts-kept st
     (sn-with (sn-nothing)
-      (fold (fn (h m) (fold (fn (e m) (names-put m (%car e) (%cdr e))) m (%car (cdddr (cdddr h))))) (quote ()) hs))))
+      (fold
+        (fn (h m)
+          (let ((known (fold (fn (e m) (names-put m (%car e) (sn-static (cval st (%car e))))) m (cadddr h))))
+            (fold (fn (e m) (names-put m (%car e) (%cdr e))) known (%car (cdddr (cdddr h))))))
+        (quote ()) hs))))
 (define (borders-kept ds) (-> (allfns) int)
   (let ((arity (fold (fn (d m) (names-put m (%car d) (len (cadr (cadr d))))) (quote ()) ds)))
     (begin (each (fn (d) (calls-fit arity (%car d) (caddr (cadr d)))) ds) 0)))

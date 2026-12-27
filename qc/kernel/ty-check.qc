@@ -372,7 +372,7 @@
   (concat-map
     (fn (x)
       (let ((g (tab-get globals x)))
-        (if (pair? g) (match (%cdr g) ((Scheme t _) (list1 (typed-row! tr x t)))) (quote ()))))
+        (if (pair? g) (match (%cdr g) ((Scheme t _) (list1 (TypedRow x (top-row! tr t))))) (quote ()))))
     xs))
 (define (typed-row-text tr r) (-> (TypeRows TypedRow) Term)
   (match r ((TypedRow x t) (%cons x (%cons t (%cons (row-mask-at tr t) (gives-row tr t)))))))
