@@ -405,18 +405,18 @@
                 (fn (a b n)
                   (if (%lt 0 n) (let ((x (f a b (%sub n 1)))) (%cons (%cons x a) (%cons (%store b 1 x) n)))
                     (%cons n n)))))
-             (f (%sys-args) (%alloc 3) 9)))))
+             (f (%cons 1 2) (%alloc 3) 9)))))
 (define (ONE-WAY) (-> () Term)
   (quote (world typed
-           (let
-             ((f
-                (fn (p%float%1 p%int%2)
-                  (let ((r%int%7 (if (%lt p%int%2 -1022) -1022 p%int%2)))
-                    (let ((r%int%3 (%add r%int%7 1023)))
-                      (let ((r%int%4 (%shl r%int%3 52)))
-                        (let ((r%float%5 (%bitsf r%int%4))) (%fmul p%float%1 r%float%5)))))))
-              (x (f 3.0 (%len (%sys-args)))))
-             x))))
+           (fn (n%int%1)
+             (let
+               ((f
+                  (fn (p%float%1 p%int%2)
+                    (let ((r%int%7 (if (%lt p%int%2 -1022) -1022 p%int%2)))
+                      (let ((r%int%3 (%add r%int%7 1023)))
+                        (let ((r%int%4 (%shl r%int%3 52)))
+                          (let ((r%float%5 (%bitsf r%int%4))) (%fmul p%float%1 r%float%5))))))))
+               (f 3.0 n%int%1))))))
 (define (refused-as? how said) (-> (sym sym) (or bool sym))
   (if
     (case how
