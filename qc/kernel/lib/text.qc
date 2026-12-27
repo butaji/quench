@@ -2,7 +2,7 @@
 (define (tfrom codes) (%symbytes codes))
 (define (tcat a b) (%symcat a b))
 (define (tlen s) (%byte-len s))
-(define (tbuild acc) (%symbytes (rev-onto acc '())))
+(define (tbuild acc) (os.revbytes acc))
 (define (tpush-range s a b acc) (if (<= b a) acc (%cons (if (if (= a 0) (= b (%byte-len s)) #f) s (%slice s a b)) acc)))
 (define (clean-to s i end a b) (-> (sym int int int int) int)
   (if (%lt i end) (if (clean4? (%get32 s i) a b) (clean-to s (%add i 4) end a b) i) i))
@@ -29,7 +29,7 @@
     ""
     (begin
       (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 TEXT-MOST)
-      (tsym-tree (if (%eq (%byte-len sep) 0) xs (rev-onto (tjoin-acc xs sep '()) '()))))))
+      (if (%eq (%byte-len sep) 0) (tsym-tree xs) (os.revbytes (tjoin-acc xs sep '()))))))
 (define (trep s n sep lim)
   (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep))))
     ""
@@ -59,7 +59,7 @@
                  (if (< k n)
                    (let ((c (%symbyte s k)))
                      (begin (%byte-set t k (if (<= lo c) (if (<= c hi) (+ c d) c) c)) (put (+ k 1))))
-                   t))))
+                   (os-mark-ascii t n)))))
         (put 0)))))
 (define (tupper s) (tcase s 97 122 -32))
 (define (tlower s) (tcase s 65 90 32))
@@ -83,7 +83,7 @@
           ((< 0 m) (treplace-go s pat rep m (+ f m) acc2 all?))
           ((< f n) (treplace-go s pat rep m (+ f 1) (%cons (tsub s f (+ f 1)) acc2) all?))
           (else acc2))))))
-(define (treplace s pat rep all?) (tsym-tree (rev-onto (treplace-go s pat rep (%byte-len pat) 0 '() all?) '())))
+(define (treplace s pat rep all?) (os.revbytes (treplace-go s pat rep (%byte-len pat) 0 '() all?)))
 (define (tsplit-bytes s k acc) (if (< k 0) acc (tsplit-bytes s (- k 1) (%cons (tsub s k (+ k 1)) acc))))
 (define (tsplit-go s sep m pos acc)
   (let ((k (tfind s sep pos)))

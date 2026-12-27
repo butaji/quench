@@ -10,7 +10,10 @@
 (define (sp-find s p k)
   (cond
     ((= (%byte-len p) 0) k)
-    ((if (str-ascii? s) (str-ascii? p) #f) (%find s p k))
+    ((if (if (%eq (%read 1 (%add (%addr s) 23)) 255) (str-ascii? s) (%eq (%read 1 (%add (%addr s) 23)) 1))
+       (if (%eq (%read 1 (%add (%addr p) 23)) 255) (str-ascii? p) (%eq (%read 1 (%add (%addr p) 23)) 1))
+       #f)
+     (%find s p k))
     (else
       (if (sp-has-surrogate? p)
         (sp-find-units s p k (- (sp-len s) (sp-len p)) (sp-len p))

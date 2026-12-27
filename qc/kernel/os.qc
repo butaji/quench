@@ -135,11 +135,32 @@
       (let ((x (%car xs)))
         (if (%eq? (%kind x) (quote sym))
           (let ((n (%byte-len x)) (m (os-move x 0 to at n))) (os-pour (%cdr xs) to (%add at n)))
-          (let ((ok (if (%lt x 0) 0 (%lt x 256)))
-                (b (if ok (%byte-set to at x) (os-die (quote "symbol byte out of range")))))
-            (os-pour (%cdr xs) to (%add at 1)))))
+          (if (if (%lt x 0) 0 (%lt x 256))
+            (let ((b (%write 1 (%add (os-text to) at) x))) (os-pour (%cdr xs) to (%add at 1)))
+            (os-die (quote "symbol byte out of range")))))
       to)))
-(os.symbytes (fn (xs) (let ((n (os-size xs 0))) (os-pour xs (%blank n) 0))))
+(os-revbytes
+  (fn (xs to at)
+    (if (%eq? (%kind xs) (quote list))
+      (let ((x (%car xs)))
+        (if (%eq? (%kind x) (quote sym))
+          (let ((n (%byte-len x)))
+            (let ((pos (%sub at n))) (let ((m (os-move x 0 to pos n))) (os-revbytes (%cdr xs) to pos))))
+          (if (if (%lt x 0) 0 (%lt x 256))
+            (let ((pos (%sub at 1))) (let ((b (%write 1 (%add (os-text to) pos) x))) (os-revbytes (%cdr xs) to pos)))
+            (os-die (quote "symbol byte out of range")))))
+      at)))
+(os-ascii-at
+  (fn (at end)
+    (if (%lt (%add at 4) end)
+      (if (%eq (%and (%read 4 at) 2155905152) 0) (os-ascii-at (%add at 4) end) 0)
+      (if (%lt at end) (if (%eq (%and (%read 1 at) 128) 0) (os-ascii-at (%add at 1) end) 0) 1))))
+(os-mark-ascii
+  (fn (t n) (if (os-ascii-at (%addr t) (%add (%addr t) n)) (let ((z (%write 1 (%add (%addr t) 23) 1))) t) t)))
+(os.symbytes
+  (fn (xs) (let ((n (os-size xs 0))) (let ((t (%blank n))) (let ((m (os-pour xs t 0))) (os-mark-ascii t n))))))
+(os.revbytes
+  (fn (xs) (let ((n (os-size xs 0))) (let ((t (%blank n))) (let ((m (os-revbytes xs t n))) (os-mark-ascii t n))))))
 (os-real (fn (s) (if (%ptr? s) s (if (%eq? s (quote #t)) (quote "#t") (quote "#f")))))
 ;; Eight bytes are asked at once which of them is the first byte of the word, and the search goes on at that one.
 (os.find
