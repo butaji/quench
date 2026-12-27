@@ -1,7 +1,4 @@
-(define (bare? ss sc) (-> ((seq Stmt) Scope) truth)
-  (if (if (hooked? sc) #t (if (self-on? sc) #t (if (temps-on? sc) #t (if (cells-now sc) #t (closure-in? ss)))))
-    #f
-    (plain-list? ss)))
+(define (bare? ss sc) (-> ((seq Stmt) Scope) truth) (if (if (cells-now sc) #t (closure-in? ss)) #f (plain-list? ss)))
 (define (plain-list? ss) (-> ((seq Stmt)) truth)
   (if (%null? ss)
     #t
@@ -78,10 +75,8 @@
 (define (return-now xs sc) (-> ((seq Expr) Scope) LastAct)
   (if (one? xs)
     (match (%car xs)
-      ((Call f as line)
-       (if (trace-needed? sc) (value-of (cs-return xs sc)) (cx-call f (exprs-in as) line sc (fn (r) r))))
-      ((Method o n as line)
-       (if (trace-needed? sc) (value-of (cs-return xs sc)) (cx-method o n (exprs-in as) line sc (fn (r) r))))
+      ((Call f as line) (cx-call f (exprs-in as) line sc (fn (r) r)))
+      ((Method o n as line) (cx-method o n (exprs-in as) line sc (fn (r) r)))
       ((Const k) (if (%eq? k (quote vararg)) (value-of (cs-return xs sc)) (cx (%car xs) sc)))
       (else (cx (%car xs) sc)))
     (let ((vs (cx-list xs sc cxm))) (fn (env) (results (vs env))))))

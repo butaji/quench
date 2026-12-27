@@ -1,4 +1,4 @@
--- known local functions, unfolded at their calls
+require "tests.lib.rest" -- known local functions, unfolded at their calls
 local function two(a) return a + 1, a + 2 end
 local function none() end
 local function va(...) return select('#', ...) end
@@ -27,5 +27,3 @@ print(table.concat(out, '\n'))
 local s1, f1 = mk(3); local s2, f2 = mk(10); print(s1, s2, f1(1), f2(1))
 local function loop(n) local ok, m; for i = 1, n do ok, m = pcall(function() local z = err({}) end) end return ok, (tostring(m):gsub('^.-:', '')) end
 print(loop(3000))
-local co = coroutine.wrap(function() local function y(v) return coroutine.yield(v), v end; local s = 0; for i = 1, 500 do local a, b = y(i); s = s + a + b end return 'done', s end)
-local v = co(); local k = 0; while v ~= 'done' do k = k + 1; v = co(k) end; print(v, k)

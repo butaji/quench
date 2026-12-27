@@ -1,4 +1,4 @@
--- Named parameters may end before, at, or after the three direct arguments.
+require "tests.lib.rest" -- Named parameters may end before, at, or after the three direct arguments.
 local function f0(...) return ... end
 local function f1(a, ...) return ... end
 local function f2(a, b, ...) return ... end

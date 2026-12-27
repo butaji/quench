@@ -1,4 +1,4 @@
--- Arithmetic and order over every pair of kinds, by loops that turn hot: the short paths and the long one agree.
+require "tests.lib.rest" -- Arithmetic and order over every pair of kinds, by loops that turn hot: the short paths and the long one agree.
 local inf, nan = math.huge, 0/0
 local vs = {0, 1, -1, 3, 7, 64, -5, 1 << 53, math.maxinteger, math.mininteger, 0.0, -0.0, 0.5, 2.0, -2.5, 7.25, 1e300, 2^53, inf, -inf, nan, '10', '0x10', '2.5'}
 local ops = {

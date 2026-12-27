@@ -5,10 +5,8 @@
   (Recorded kss (if (%null? kss) (fn () (moulds-new 0)) (let ((b (moulds-new (len kss)))) (fn () b)))))
 (define (keys-in r) (-> (Recorded) (seq (seq sym))) (match r ((Recorded kss _) kss)))
 (define (moulds-at sc) (-> (Scope) (-> () Moulds)) (match (root-moulds sc) ((Recorded _ b) b)))
-(define (moulds-for fx body) (-> (LuaFacts Block) (seq (seq sym)))
-  (if (match fx ((LuaFacts _ _ self _ _ _ hot) (if self #f (%null? hot))))
-    (records-of (%cdr body) (quote ()))
-    (quote ())))
+(define (moulds-for fx body) (-> (Heating Block) (seq (seq sym)))
+  (if (%null? fx) (records-of (%cdr body) (quote ())) (quote ())))
 (define (records-of ts got) (-> ((seq Term) (seq (seq sym))) (seq (seq sym)))
   (fold
     (fn (x more)

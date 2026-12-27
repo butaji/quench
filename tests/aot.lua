@@ -1,6 +1,6 @@
 assert(arg[0]:match("aot%.lua$") and arg[1] == "x.img" and arg[2] == "two words" and #arg == 2)
 local ok, e = pcall(function() local t = nil; return t.x end)
-assert(not ok and e:find("aot.lua:2:", 1, true), e)
+assert(not ok and e:match("aot%.lua:2:"), e)
 assert(load("return 6 * 7")() == 42)
 local t = setmetatable({}, { __index = function(_, k) return k * 2 end })
 t[1] = 5
@@ -43,7 +43,7 @@ local wide = carry(n, 140737488355328 + n, -140737488355329)
 assert(wide[1] == -140737488355329 and wide[2] == 140737488355337 and wide[3] == 8)
 assert(tostring(n / 7) == "1.2857142857143" and tostring(n + 0.99999999999999) == "10.0")
 -- Look up both a captured closure and a library function after the image has moved.
-local callbacks = { [arg[1]] = function(i) return arg[i] .. n end, [arg[2]] = string.upper }
+local callbacks = { [arg[1]] = function(i) return arg[i] .. n end, [arg[2]] = string.format }
 collectgarbage("collect")
-assert(callbacks["x.img"](2) == "two words9" and callbacks["two words"](arg[1]) == "X.IMG")
+assert(callbacks["x.img"](2) == "two words9" and callbacks["two words"](arg[1]) == "x.img")
 print("aot lua ok")

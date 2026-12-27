@@ -12,7 +12,7 @@
      (match body
        ((Written text _ sc)
         (let ((src (%car text)))
-          (if (if (%eq? source src) #t (plain-callee? sc))
+          (if #t
             (let* ((same? (%eq? source src))
                    (root? (if same? (same-file? path) #f))
                    (at (%car (%cdr text)))
@@ -94,18 +94,13 @@
 (define (strs-kept n)
   (if (%null? n) 0 (begin (%sys-keep (%car n)) (strs-kept (%car (%cdr (%cdr n)))) (strs-kept (%cdr (%cdr (%cdr n)))))))
 (define (func-routine sc ps va body start)
-  (maybe-traced (level-run (push (Border) sc) ps va body (fn (lsc) (cblock (stmts-in body) (mark-cells #f lsc)))) start
-    ps sc))
+  (level-run (push (Border) sc) ps va body (fn (lsc) (cblock (stmts-in body) (mark-cells #f lsc)))))
 (define (fn-routine sc ps va body start) (-> (Scope (seq sym) int Block int) Routine)
   (if (bare? (stmts-in body) sc)
     (level-run (push (Border) sc) ps va body (fn (lsc) (value-stmts (stmts-in body) (mark-cells #f lsc))))
     (kept-routine sc ps va body start)))
 (define (kept-routine sc ps va body start) (-> (Scope (seq sym) int Block int) Routine)
-  (let ((run (func-routine sc ps va body start)))
-    (if (self-on? sc) (pended run) (fn (env this n a b c) (returned (run env this n a b c))))))
-(define (pend! r) (-> (Done) int) (changes prog) (begin (%store (prog) S-PENDING r) 0))
-(define (pended run) (-> (DoneRun) Routine) (fn (env this n a b c) (begin (pend! (run env this n a b c)) (quote ()))))
-(define (frame-seen? sc) (-> (Scope) truth) (if (self-on? sc) #t (registered? sc)))
+  (let ((run (func-routine sc ps va body start))) (fn (env this n a b c) (returned (run env this n a b c)))))
 (define (made-late w make)
   (fills w)
   (let ((stub (unmade w)))
@@ -152,7 +147,7 @@
      (match body
        ((Written text sites sc)
         (let ((src (%car text)))
-          (if (if (%eq? source src) #t (plain-callee? sc))
+          (if #t
             (let* ((same? (%eq? source src))
                    (root? (if same? (same-file? path) #f))
                    (ftree (if same? tree (tree-again heat src)))
@@ -186,8 +181,6 @@
 (define (last-is? xs x) (-> ((seq int) int) truth)
   (if (%null? xs) #f (if (%null? (%cdr xs)) (%eq (%car xs) x) (last-is? (%cdr xs) x))))
 (define (same-file? xs) (-> ((seq int)) truth) (all? (fn (x) (%le -1 x)) xs))
-(define (plain-callee? sc) (-> (Scope) truth)
-  (match (facts-of sc) ((LuaFacts h c s r t st _) (if h #f (if c #f (if s #f (if r #f (if t #f (not st)))))))))
 (define (tree-again heat source)
   (changes heat)
   (read-once heat source (fn () (literals-known (chunk-tree ((%load (prog) S-PARSE) source EMPTY (quote script)))))))
@@ -251,9 +244,7 @@
 (define (slot-kinds env) (-> ((or Frame nil)) (-> ((seq int)) (seq (or sym nil))))
   (fn (fr) (if (if (%null? env) #t (%null? fr)) (quote ()) (map (fn (at) (asked-kind (env-get env at))) (%cdr fr)))))
 (define (unit-with t es ks fr ws seen sc)
-  (match (scope-root sc)
-    ((ChunkRoot fx strs names _ _ _ _)
-     (match fx ((LuaFacts a b c d e f _) (%cons strs (list es strs names a b c d e f ks fr ws seen t)))))))
+  (match (scope-root sc) ((ChunkRoot fx strs names _ _ _ _) (%cons strs (list es strs names ks fr ws seen t)))))
 (define (entry w) (fn (env this n a b c) ((%load w 0) env this n a b c)))
 (define (node-at t from)
   (cond
@@ -295,42 +286,12 @@
 (define (float-frame-names es ats ws got) (-> ((seq Entry) (seq int) (seq (or sym nil)) StrTree) StrTree)
   (let ((fs (float-slot-nums ats ws (quote ()))))
     (if (%null? fs) got (float-slots es (tbl-filled fs (fn (t x) (tbl-put! t x x))) got))))
-(define (unit-scope es strs names a b c d e f ks seen t seed own)
-  (->
-    ((seq Entry)
-     StrTree
-     (pair sym sym)
-     bool
-     bool
-     bool
-     bool
-     bool
-     bool
-     (seq Known)
-     (seq SiteFact)
-     Stmt
-     StrTree
-     (-> (int Routine) Routine))
-    Scope)
+(define (unit-scope es strs names ks seen t seed own)
+  (-> ((seq Entry) StrTree (pair sym sym) (seq Known) (seq SiteFact) Stmt StrTree (-> (int Routine) Routine)) Scope)
   (scope-of es
-    (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (float-names t (float-names t seed))
-      (moulds-of (quote ())) own)))
-(define (unit-fn es strs names a b c d e f ks fr ws seen t)
-  (->
-    ((seq Entry)
-     StrTree
-     (pair sym sym)
-     bool
-     bool
-     bool
-     bool
-     bool
-     bool
-     (seq Known)
-     (seq int)
-     (seq (or sym nil))
-     (seq SiteFact)
-     Stmt)
+    (known-root ks (quote ()) strs names seen (float-names t (float-names t seed)) (moulds-of (quote ())) own)))
+(define (unit-fn es strs names ks fr ws seen t)
+  (-> ((seq Entry) StrTree (pair sym sym) (seq Known) (seq int) (seq (or sym nil)) (seq SiteFact) Stmt)
     (-> (Routine) Routine))
   (match t
     ((LocalFn _ g _)
@@ -339,8 +300,7 @@
         (let* ((at (%car (%cdr text)))
                (late (made-new 1))
                (sc
-                 (unit-scope es strs names a b c d e f ks seen t
-                   (float-params (names-in ps) ws (float-fields seen (quote ())))
+                 (unit-scope es strs names ks seen t (float-params (names-in ps) ws (float-fields seen (quote ())))
                    (fn (x run) (if (%eq x at) ((of-kinds ws run) (made-run late 0)) run))))
                (i (made-index at sc)))
           (if (%lt i 0)
@@ -348,25 +308,11 @@
             (let ((run (known-run i sc))) (fn (cold) (begin (%store late 0 cold) run))))))
        (else (of-kinds ws NO-ROUTINE))))
     (else (of-kinds ws NO-ROUTINE))))
-(define (unit-loop es strs names a b c d e f ks fr ws seen t)
-  (->
-    ((seq Entry)
-     StrTree
-     (pair sym sym)
-     bool
-     bool
-     bool
-     bool
-     bool
-     bool
-     (seq Known)
-     (seq int)
-     (seq (or sym nil))
-     (seq SiteFact)
-     Stmt)
+(define (unit-loop es strs names ks fr ws seen t)
+  (-> ((seq Entry) StrTree (pair sym sym) (seq Known) (seq int) (seq (or sym nil)) (seq SiteFact) Stmt)
     (-> (DoneRun) DoneRun))
   (let ((sc
-          (unit-scope es strs names a b c d e f ks seen t
+          (unit-scope es strs names ks seen t
             (float-frame-names es (if (pair? fr) (%cdr fr) (quote ())) ws (float-fields seen (quote ())))
             (fn (x run) run))))
     (match t
@@ -444,8 +390,7 @@
         (turn-in code env)))))
 (define (walk-routine go) (-> (Walk) DoneRun) (fn (env this n f st ctl) (go f st ctl (more-in n) env)))
 (define (forin-round names body line sc) (-> ((seq sym) Block int Scope) Rounds)
-  (level-loopn sc body (if (temps-on? sc) (app FOR-STATES names) names)
-    (fn (lsc) (loop-end-point (cblock (stmts-in body) lsc) lsc (pos-at line sc)))))
+  (level-loopn sc body names (fn (lsc) (cblock (stmts-in body) lsc))))
 (define (walk-of b before sc) (-> (Rounds int Scope) Walk)
   (let* ((here (%cons (pos-at before sc) FOR-ITER-NAME)))
     (fn (f st ctl vs env) (forin-loop f st ctl vs b env here (%cons here (caller-of env))))))
@@ -455,7 +400,7 @@
 (define (walk-spot heat p go b before sc) (-> (Heat Spot Walk Rounds int Scope) Walk)
   (changes heat sc b go)
   (fills p)
-  (walking heat p (walk-of (marked-walk heat p b (if (temps-on? sc) 2 0)) before sc) (walk-routine go)))
+  (walking heat p (walk-of (marked-walk heat p b 0) before sc) (walk-routine go)))
 (define (marked-walk heat p b at) (-> (Heat Spot Rounds int) Rounds)
   (changes heat)
   (fills p)

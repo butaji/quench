@@ -1,4 +1,4 @@
--- Every arithmetic operator on whole numbers, floats, numeral texts and wrong kinds, at a site with a literal, a site without and a site whose name was given a float: the same answers cold and compiled.
+require "tests.lib.rest" -- Every arithmetic operator on whole numbers, floats, numeral texts and wrong kinds, at a site with a literal, a site without and a site whose name was given a float: the same answers cold and compiled.
 local vals = { 0, 1, -1, 7, -7, 3, -3, 5.5, -5.5, 0.0, 2.0, math.maxinteger, math.mininteger, "10", "0x10", "x", {}, true, 1e308 }
 local ops = { "+", "-", "*", "/", "%", "//", "^", "&", "|", "~", "<<", ">>", "<", "<=", ">", ">=", "==", "~=" }
 local function show(ok, v)

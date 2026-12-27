@@ -25,16 +25,6 @@
     (begin
       (tsize (+ (tlens xs 0) (* (tlen sep) (- (len xs) 1))) 1 TEXT-MOST)
       (if (%eq (%byte-len sep) 0) (tsym-tree xs) (os.revbytes (tjoin-acc xs sep '()))))))
-(define (trep s n sep)
-  (let* ((ls (%byte-len s)) (lp (%byte-len sep)) (unit (%add ls lp)))
-    (if (if (< n 1) #t (%eq unit 0))
-      ""
-      (let ((size (- (tsize n unit 2147483647) lp)))
-        (if (= n 1)
-          s
-          (let ((t (%bytes-new size)))
-            (begin (copy-up t 0 s 0 ls) (copy-up t ls sep 0 lp) (text-spread t 0 unit size) t)))))))
-(define (treverse s) (tbuild (tcodes s 0 (%byte-len s))))
 (define (lower-code c) (-> (int) int) (if (%lt c 65) c (if (%lt 90 c) c (%add c 32))))
 (define (tcase-from s k lo hi)
   (let ((c (%symbyte s k))) (if (< c 0) -1 (if (if (<= lo c) (<= c hi) #f) k (tcase-from s (+ k 1) lo hi)))))
@@ -51,7 +41,6 @@
                    (os-mark-ascii t n)))))
         (put 0)))))
 (define (tupper s) (tcase s 97 122 -32))
-(define (tlower s) (tcase s 65 90 32))
 (define (tfind s pat start)
   (let ((k (if (< start 0) 0 start))) (if (= 0 (%byte-len pat)) (if (<= k (%byte-len s)) k -1) (%find s pat k))))
 (define (tascii-space? c) (if (= c 32) #t (if (<= 9 c) (if (<= c 13) #t #f) #f)))

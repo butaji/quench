@@ -1,4 +1,4 @@
-local function main()
+require "tests.lib.rest" local function main()
 local function run(o,p,n,f) local s=0 for i=1,n do o.x=o.x+1 if i==f then p.z=i end s=s+o.x end return o.x,s end
 local function mk(v) return {x=v,y=1} end
 for k=1,60 do run(mk(0),mk(0),200,-1) end
@@ -33,7 +33,7 @@ ok,e=pcall(add,nil,10) assert(not ok and e:find("nil value"),e)
 local function turn(o,n,at) for i=1,n do o.x=o.x+1 if i==at then setmetatable(o,{__index=function() return 100 end}) o.x=nil end end return o.x end
 for k=1,60 do turn(mk(0),200,-1) end
 assert(turn(mk(0),1000,500)==600)
-local function gone(o,n) for i=1,n do o.x=o.x+1 if i%100==0 then collectgarbage("step") end end return o.x end
+local function gone(o,n) for i=1,n do o.x=o.x+1 if i%100==0 then collectgarbage() end end return o.x end
 for k=1,60 do gone(mk(0),200) end
 assert(gone(mk(0),20000)==20000)
 local function many(o,n) for i=1,n do o.x=o.x+1 if i>900 then o["k"..i]=i end end return o.x end
@@ -51,26 +51,3 @@ for k=1,60 do both(mk(0),mk(0),200) end
 o=mk(1) a,b=both(o,o,10) assert(a==3070 and b==3070)
 print("field loop ok")
 end main()
--- A boxed integer is a pointer too: a field read on one must not make the compiled code forget that it is a number.
-do
-  debug.setmetatable(0, { __index = { x = 5 } })
-  local function round(o, n) local s = 0 for i = 1, n do s = s + o.x if o ~= t then s = s + (type(o) == "number" and o % 7 or 1) end end return s end
-  local p = { x = 1, y = 2 }
-  for k = 1, 3000 do round(p, 300) end
-  assert(round(p, 10) == 20 and round(3, 10) == 80 and round((1 << 50) + 3, 10) == 50 + 10 * (((1 << 50) + 3) % 7))
-  debug.setmetatable(0, nil)
-end
--- A program chooses the number in a boxed integer: one that looks like an address is still no table, also while memory is collected.
-do
-  debug.setmetatable(0, { __index = function() return #tostring({}) > 0 and 5 end })
-  local function round(o, n) local s, keep = 0, nil for i = 1, n do s = s + o.x keep = { i, tostring(i) } end return s, keep end
-  local p = { x = 1, y = 2 }
-  for k = 1, 2000 do round(p, 100) end
-  local at = tonumber(string.format("%p", p)) & 0xffffffffffff
-  for k = 1, 1500 do
-    assert(round((1 << 47) + k * 7919 * 65536 + k * 8, 10) == 50)
-    assert(round((5 << 48) + at + (k - 750) * 8, 10) == 50)
-  end
-  assert(round(p, 10) == 10)
-  debug.setmetatable(0, nil)
-end

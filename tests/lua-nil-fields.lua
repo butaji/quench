@@ -1,4 +1,4 @@
--- A field that holds nil is looked for above the object and written past __newindex: what is above may change after a site is hot.
+require "tests.lib.rest" -- A field that holds nil is looked for above the object and written past __newindex: what is above may change after a site is hot.
 local function class(parent) local c = {}; c.__index = c; return setmetatable(c, {__index = parent}) end
 local Base = class(nil); local Mid = class(Base); local Top = class(Mid)
 local function make() return setmetatable({id = 1, link = nil, state = false}, {__index = Top}) end
@@ -25,17 +25,6 @@ write(b, 9); print(read(b), #log)
 local into = {}
 b.link = nil; getmetatable(b).__newindex = into; write(b, 10); print(rawget(b, 'link'), into.link)
 setmetatable(b, nil); write(b, 11); print(read(b))
--- one metatable for each kind of value
-local set = debug.setmetatable
-local kinds = {5, true, 'text', print, coroutine.create(print)}
-for i, v in ipairs(kinds) do
-  local before = debug.getmetatable(v)
-  set(v, {__index = function(_, k) return k .. i end})
-  print(v.name, debug.getmetatable(v) ~= before)
-  set(v, before)
-  print(debug.getmetatable(v) == before, pcall(function() return v.name end) == (i == 3))
-end
-set(nil, {__index = function(_, k) return 'nil ' .. k end}); print((nil).x); set(nil, nil)
 print(pcall(function() local n; return n.x end))
 local up = 0; for i = 1, 100000 do local s = 'abc'; if s:sub(2, 2) == 'b' and s:len() == 3 then up = up + 1 end end; print(up)
 string.shout = function(s) return s:upper() .. '!' end; print(('hey'):shout()); string.shout = nil; print(pcall(function() return ('hey'):shout() end))

@@ -1,6 +1,5 @@
 (data (LuaFn bare) (LuaFnIs (v (-> ((seq Level) (or int (seq Value)) Value Value Value) Results Answer))))
 (data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v LuaFn))
-  (ThreadValue (v (or (pair Coroutine nil) (pair (lits lua-info) (pair FnInfo (or nil Frame))))))
   (TableValue (v LuaTable)))
 (data (Results bare) (ResultsAre (v (or Value (pair (lits results) (seq Value))))))
 (data (LuaTable (made table0 inner-table index-meta))
@@ -36,20 +35,11 @@
         (pair (lits goto) (pair int int))))))
 (data (Outcome bare) (OutcomeIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown)))))
 (data (Pending state) (Pending (done Done)))
-(sig within (-> (LuaRun (-> () (seq Value) Answer)) (seq Value)))
 (data (Loc bare) (LocAt (at (or nil (pair int int)))))
-(data FnInfo
-  (FnInfo (chunk (pair sym sym)) (start int) (ups (seq (pair sym Loc))) (end int) (lines (seq int)) (params (seq sym))
-    (vararg int) (text (pair sym (pair int int))) (stripped bool info-stripped?)))
-(data (Answer bare)
-  (AnswerIs
-    (v
-      (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown)
-        (pair (lits yield) (pair (seq Value) (-> ((-> () (seq Value) Answer)) Answer Answer)))))))
+(data (Answer bare) (AnswerIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown)))))
 (sig raises (-> () Answer))
 (sig exits (-> () (pair (lits error) Thrown)))
 (sig guarded (-> ((-> () (seq Value) Answer)) Outcome))
-(sig dbg-getmetatable (-> ((seq Value) (seq Level)) Value))
 (sig own-pos (-> (LuaTable Value) int))
 (sig own-vals (-> (LuaTable) (or Slots (SlotsOf DictItem))))
 (data (Ending bare) (Finished (text sym)) (Failed (of (pair (lits error) Thrown))))

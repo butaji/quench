@@ -1,4 +1,4 @@
-local function fill(n)
+require "tests.lib.rest" local function fill(n)
     local a = {}
     for i = 1, n do a[i] = false end
     return a

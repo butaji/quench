@@ -1,4 +1,4 @@
-local function calc(a, b)
+require "tests.lib.rest" local function calc(a, b)
     return a + b, a - b, a <= b
 end
 local sum, diff, le = calc(12, 3)

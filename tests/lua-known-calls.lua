@@ -1,4 +1,4 @@
--- Calls between local functions that are written only once are compiled as one piece. The answers are those of Lua 5.4.
+require "tests.lib.rest" -- Calls between local functions that are written only once are compiled as one piece. The answers are those of Lua 5.4.
 local out = {}
 local expected = [[
 3628800 120.0 true false false

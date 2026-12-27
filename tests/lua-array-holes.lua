@@ -1,4 +1,4 @@
--- Arrays with holes, removals while walking, shrinking ends and metatables, before and after the code is compiled.
+require "tests.lib.rest" -- Arrays with holes, removals while walking, shrinking ends and metatables, before and after the code is compiled.
 local said = {}
 local function print(...) local p = table.pack(...) for i = 1, p.n do p[i] = tostring(p[i]) end said[#said + 1] = table.concat(p, '\t') .. '\n' end
 local function dump(t) local s={} for k,v in pairs(t) do s[#s+1]=tostring(k)..'='..tostring(v) end table.sort(s) return table.concat(s,',') end

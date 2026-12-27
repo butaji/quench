@@ -11,21 +11,17 @@ out=$(mktemp -d /tmp/quench.results.XXXXXX); trap 'rm -rf "$out"' EXIT; trap 'ex
     echo "jit 6 $name $inner"; echo "--no-jit 1 $name $inner"
   done < bench/awfy/programs.txt
   for f in tests/*.lua; do
-    # "-hot-function", "-hot-loop" and "-hot-method" ask for compiled code, no-jit.lua for none.
-    case $f in *-hot-function.* | *-hot-loop.* | *-hot-method.*) modes=jit;; tests/no-jit.lua) modes=--no-jit;; *) modes="jit --no-jit";; esac
-    for m in $modes; do echo "$m 0 $f 0"; done
+    for m in jit --no-jit; do echo "$m 0 $f 0"; done
   done
 } | xargs -P "${QX_RESULTS_AT_ONCE:-4}" -n 4 sh -c '
   q=$1; out=$2; m=$3; rounds=$4; name=$5; inner=$6; s=$out/$$; no=$m; want=; [ "$m" != jit ] || no=
   if [ "$rounds" = 0 ]; then
-    f=$name; from=/dev/null; set --
+    f=$name; set --
     case $f in
       tests/lua-args.lua) set -- one "two words";;
       tests/aot.lua) set -- x.img "two words";;
-      tests/lua-finalizers.lua) set -- leave;;
-      tests/lua-stdin.lua) from=$s.in; "$q" "$f" input > "$from";;
     esac
-    timeout 50 "$q" $no "$f" "$@" > "$s" 2>&1 < "$from"; r=$?
+    timeout 50 "$q" $no "$f" "$@" > "$s" 2>&1 < /dev/null; r=$?
   else
     f=target/awfy/$name.lua
     timeout 55 "$q" $no "$f" "$rounds" "$inner" 1 > "$s" 2>&1 < /dev/null; r=$?

@@ -1,4 +1,4 @@
--- A compiled loop runs a copy made for whole numbers; a value of another kind, or a wide one, goes on in the general loop with the same answers.
+require "tests.lib.rest" -- A compiled loop runs a copy made for whole numbers; a value of another kind, or a wide one, goes on in the general loop with the same answers.
 local function check(name, run, want)
   for _ = 1, 4 do
     local got = run()

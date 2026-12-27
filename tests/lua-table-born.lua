@@ -1,4 +1,4 @@
--- A table whose fields are set right after it is made behaves as the statements say, whatever the values are.
+require "tests.lib.rest" -- A table whose fields are set right after it is made behaves as the statements say, whatever the values are.
 local function room(n) local t = {}; t.n = n; return t end
 local function own(n) local t = {a = 1}; t.b = t.a + n; t.c = n; return t end
 local function twice(n) local t = {}; t.a = n; t.a = n + 1; return t end

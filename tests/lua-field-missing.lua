@@ -1,4 +1,4 @@
-local n = 0
+require "tests.lib.rest" local n = 0
 local t = setmetatable({}, {__index = function(_, key)
     n = n + 1
     return key .. "?"

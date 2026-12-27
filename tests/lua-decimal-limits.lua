@@ -1,4 +1,4 @@
-assert(00000000000000000000042 == 42)
+require "tests.lib.rest" assert(00000000000000000000042 == 42)
 assert(9223372036854775807 == math.maxinteger)
 assert(math.type(9223372036854775807) == "integer")
 assert(math.type(9223372036854775808) == "float")

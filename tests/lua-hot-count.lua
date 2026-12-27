@@ -1,10 +1,10 @@
--- What compiling a function takes is not the program's memory: the count grows by little when a compile falls into the call that asks for it.
+require "tests.lib.rest" -- What compiling a function takes is not the program's memory: the count grows by little when a compile falls into the call that asks for it.
 local other = {}
 for i = 1, 3000 do other[i] = "do local a, b = {}, " .. i .. " a.x = b + 1 end" end
 local run = assert(load(table.concat(other, "\n") .. [[
 
 local function used() local s = 0 for i = 1, 50 do s = s + i % 3 end return collectgarbage("count"), s end
-collectgarbage() collectgarbage("stop")
+collectgarbage()
 local most, last = 0, used()
 for k = 1, 30000 do
   local now = used()
@@ -27,7 +27,6 @@ for k = 1, 30000 do
   last = now
 end
 return most]]))
-collectgarbage("restart")
 most = busy()
 assert(most < 16, most)
 print("count ok")

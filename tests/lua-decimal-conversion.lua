@@ -1,4 +1,4 @@
--- Runtime conversion must agree with literals, including both sides of the signed range.
+require "tests.lib.rest" -- Runtime conversion must agree with literals, including both sides of the signed range.
 local function integer(s, want)
   local n = tonumber(s)
   assert(math.type(n) == "integer" and n == want, s)

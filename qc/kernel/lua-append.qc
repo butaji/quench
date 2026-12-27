@@ -3,7 +3,7 @@
   (let* ((own (if (coll-off? s sc) (quote ()) (coll-keep (coll-names s (quote ())) s sc)))
          (run (f (fold (fn (e r) (push (Collected (%car e) (%cdr e)) r)) sc own))))
     (if (%null? own) run (fn (env) (let ((r (run env))) (begin (coll-join env own) r))))))
-(define (coll-off? s sc) (if (plain? sc) (makes-closure? s) #t))
+(define (coll-off? s sc) (makes-closure? s))
 (define (hd t) (if (pair? t) (%car t) (quote ())))
 (define (coll-names t acc)
   (if (pair? t)

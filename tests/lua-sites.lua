@@ -1,4 +1,4 @@
--- A constant right operand still permits coercions and metamethods on the left.
+require "tests.lib.rest" -- A constant right operand still permits coercions and metamethods on the left.
 local calls = 0
 local function fallback(_, b) calls = calls + 1; return b end
 local obj = setmetatable({}, {__add=fallback, __mul=fallback, __sub=fallback})

@@ -1,4 +1,4 @@
--- Consecutive stack overflows caught by pcall must recover cleanly without SIGILL.
+require "tests.lib.rest" -- Consecutive stack overflows caught by pcall must recover cleanly without SIGILL.
 local function f(n) return f(n + 1) + 1 end
 for i = 1, 3 do
   local ok, e = pcall(f, 0)

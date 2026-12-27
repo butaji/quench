@@ -66,10 +66,6 @@
     (quote ())
     (let ((x (%load r a)) (z (%load r (%add a 1))))
       (%cons (cond ((%eq z NO) (quote ())) ((%lt z 0) x) (else (%cons x z))) (re-caps r (%add a 2) end)))))
-(define (re-at prog s i)
-  (match prog
-    ((ReProgOf step n r)
-     (let ((e (step s i (re-clean r 0)))) (if (%lt e 0) (quote ()) (%cons e (re-caps r 0 (%mul 2 n))))))))
 (define (re-run prog s start anchored last)
   (match prog ((ReProgOf step n r) (re-scan step (%mul 2 n) (re-clean r 0) s start anchored last))))
 (define (re-scan step end r s i anchored last)
@@ -188,5 +184,3 @@
       ((re-err? prog) prog)
       ((if (< init 1) 0 (< (%symbyte s (- init 1)) 0)) (quote ()))
       (else (re-run prog s init (lua-anchored? pat) -1)))))
-(define (pat-gmatch-next s pat pos last)
-  (let ((prog (lua-pat-at pat 0))) (if (re-err? prog) prog (re-run prog s pos #f last))))

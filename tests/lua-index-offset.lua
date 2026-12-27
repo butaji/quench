@@ -1,4 +1,4 @@
--- Local keys combined with integer literals must keep normal Lua arithmetic
+require "tests.lib.rest" -- Local keys combined with integer literals must keep normal Lua arithmetic
 -- and indexing semantics, including when the key is not a plain number.
 local values = { [4] = "four", [5] = "five", [6] = "six" }
 local key = 5

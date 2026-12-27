@@ -1,4 +1,4 @@
--- A name that held a fraction once says nothing of its value here: whole numbers stay whole, also next to fractions
+require "tests.lib.rest" -- A name that held a fraction once says nothing of its value here: whole numbers stay whole, also next to fractions
 local x = { b = 0.5 }
 local function mul(o, k) return o.b * k end
 local function add(o, k) return k + o.b end

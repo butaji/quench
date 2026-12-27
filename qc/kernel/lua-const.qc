@@ -1,7 +1,5 @@
 (define (literals-known t) (-> (Chunk) Term)
-  (if (%eq (%and (%car (tree-bits t NO-BITS)) 55) 0)
-    (let ((ls (once-bound (bindings t (quote ()))))) (if (%null? ls) t (with-literals (tbl-of ls) t)))
-    t))
+  (let ((ls (once-bound (bindings t (quote ()))))) (if (%null? ls) t (with-literals (tbl-of ls) t))))
 (define (once-bound bs) (-> ((seq (pair _ _))) (seq (pair _ _)))
   (let ((times (tbl-groups bs)))
     (keep (fn (b) (if (pair? (%cdr b)) (%null? (tl (tbl-get times (%car b) (quote ())))) #f)) bs)))

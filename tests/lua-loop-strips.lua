@@ -1,4 +1,4 @@
--- A loop whose bounds and step are known runs in strips of 4096 rounds; the count and the last value are right at the ends of the integers.
+require "tests.lib.rest" -- A loop whose bounds and step are known runs in strips of 4096 rounds; the count and the last value are right at the ends of the integers.
 local function told(n, last, sum, want) assert(n == want[1] and last == want[2] and sum == want[3], n .. " " .. tostring(last) .. " " .. sum) end
 local n, last, sum
 n, sum = 0, 0; for i = 1, 4095 do n = n + 1; last = i; sum = sum + i end; told(n, last, sum, {4095, 4095, 8386560})

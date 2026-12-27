@@ -1,4 +1,4 @@
-local A = {} A.__index = A function A:hi() return "A" end function A:who() return "whoA" end
+require "tests.lib.rest" local A = {} A.__index = A function A:hi() return "A" end function A:who() return "whoA" end
 local B = setmetatable({}, {__index = A}) B.__index = B function B:hi() return "B" end
 local C = setmetatable({}, {__index = B}) C.__index = C
 local by_name = setmetatable({}, {__index = function(t, k) return function() return "fn " .. k end end})

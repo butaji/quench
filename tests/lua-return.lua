@@ -6,8 +6,6 @@ local function p(x) local r=0 if x then r=1 else return 'no' end r=r+1 return r 
 local function q(x) if x==1 then return 'a' end if x==2 then return 'b' end x=x+1 if x>5 then x=x*2 end return x end assert(q(1)=='a' and q(2)=='b' and q(3)==4 and q(9)==20)
 local function r(t) for i=1,#t do if t[i]==3 then return i end end return nil,'none' end assert(r{1,3}==2) assert(select(2,r{1})=='none')
 local function n2() return 'normal' end assert(n2()=='normal') local function s() local t=n2() return t end assert(s()=='normal')
-local co=coroutine.wrap(function(x) local y=coroutine.yield(x+1) return y end) assert(co(1)==2 and co('z')=='z')
-local function th() return coroutine.create(function() end) end assert(type(th())=='thread')
 local function deep(n) return 1+deep(n+1) end assert(not pcall(deep,1))
 local function one(...) return (...) end assert(select('#',one(1,2))==1)
 local function k(x) if x then local y=x*2 return y end end assert(k(2)==4 and k()==nil and select('#',k())==0)

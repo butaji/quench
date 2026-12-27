@@ -1,4 +1,4 @@
--- a write at a place known only at run time may hit an item or a field that was read before
+require "tests.lib.rest" -- a write at a place known only at run time may hit an item or a field that was read before
 local function items (t, i, v)
   local a = t[1]
   if a == 1 then t[i] = v end

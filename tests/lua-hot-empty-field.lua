@@ -1,4 +1,4 @@
--- Compiled code answers a field that is empty from what it learned about the metatable, until a write changes that metatable.
+require "tests.lib.rest" -- Compiled code answers a field that is empty from what it learned about the metatable, until a write changes that metatable.
 local function main()
   local C, log = {}, {}
   C.__index = C
@@ -25,7 +25,7 @@ local function main()
   put(a, nil) setmetatable(a, nil) assert(get(a) == nil)
   put(a, 10) assert(get(a) == 10)
   assert(get("text") == nil)
-  for _, v in ipairs { 1, 2.5, true, print, coroutine.create(print), 2 ^ 53, math.maxinteger } do
+  for _, v in ipairs { 1, 2.5, true, print, 2 ^ 53, math.maxinteger } do
     assert(not pcall(get, v) and not pcall(put, v, 1))
   end
   print("ok")

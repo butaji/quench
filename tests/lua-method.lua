@@ -1,4 +1,4 @@
-local function eq(a,b,m) if a~=b then error((m or '')..' got '..tostring(a)..' want '..tostring(b),2) end end
+require "tests.lib.rest" local function eq(a,b,m) if a~=b then error((m or '')..' got '..tostring(a)..' want '..tostring(b),2) end end
 local A={} A.__index=A function A.new() return setmetatable({v=1},A) end
 function A:f() return 'Af' end function A:g() return 'Ag' end function A:h() return 'Ah' end
 local B=setmetatable({}, {__index=A}) B.__index=B

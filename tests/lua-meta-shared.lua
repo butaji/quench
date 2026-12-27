@@ -20,7 +20,7 @@ for round = 1, 3000 do
   is("no event", (pcall(function() return b + 1 end)), false)
   is("fresh", rawget(getmetatable(new(3)), "__add"), nil)
   is("moved", put(a, B):hi(), "B1")
-  is("debug", debug.getmetatable(b).__index, A)
+  is("debug", getmetatable(b).__index, A)
   local c = put({n = 5}, nil)
   is("nil class", c.hi, nil)
   is("nil table", next(getmetatable(c)), nil)

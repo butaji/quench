@@ -1,4 +1,4 @@
-local Box = {}
+require "tests.lib.rest" local Box = {}
 Box.__index = Box
 local function maker(k) return function(self) return self.n + k end end
 local function other(k) return function(self) return self.n - k end end

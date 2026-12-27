@@ -1,4 +1,4 @@
--- Shifts by any count, and int beside float, in code that runs often enough to be compiled.
+require "tests.lib.rest" -- Shifts by any count, and int beside float, in code that runs often enough to be compiled.
 local function shl(a, b) return a << b end
 local function shr(a, b) return a >> b end
 local function mixed(a, b) return a + b, a - b, a * b, a / b end

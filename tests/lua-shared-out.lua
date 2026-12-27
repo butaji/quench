@@ -1,4 +1,4 @@
--- Quotients and remainders by known numbers, of numbers never below zero, against repeated subtraction of powers.
+require "tests.lib.rest" -- Quotients and remainders by known numbers, of numbers never below zero, against repeated subtraction of powers.
 local function slow(x, d)
   local q, p, m = 0, d, 1
   while p <= x - p do p = p + p; m = m + m end

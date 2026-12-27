@@ -1,4 +1,4 @@
-local function alias(o,p,n) local s=0 for i=1,n do s=s+o.b p.b=i end return s end
+require "tests.lib.rest" local function alias(o,p,n) local s=0 for i=1,n do s=s+o.b p.b=i end return s end
 local function swap(o,p,n) local s=0 for i=1,n do s=s+o.b o,p=p,o end return s end
 local function call(o,f,n) local s=0 for i=1,n do s=s+o.b f(o,i) end return s end
 local function kinds(o,n) local s=0 for i=1,n do s=s+o.b if i==50 then o.b=1.5 end if i==70 then o.b="3" end end return s end

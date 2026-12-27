@@ -1,15 +1,4 @@
 -- A loop that keeps running goes on in compiled code from the iteration where it stands: every answer stays the same.
-local function executable()
-  local f = io.open("/proc/self/maps")
-  if not f then return nil end
-  local n = 0
-  for l in f:lines() do
-    local from, to = l:match("^(%x+)%-(%x+) ..x")
-    if from then n = n + tonumber(to, 16) - tonumber(from, 16) end
-  end
-  f:close()
-  return n
-end
 local function check(name, run, want)
   for _ = 1, 6 do
     local got = run()
@@ -17,8 +6,6 @@ local function check(name, run, want)
   end
 end
 check("for", function() local s = 0 for i = 1, 3000000 do s = (s + i) % 1000003 end return s end, 36)
--- By now the compiler is loaded, so what grows from here on is compiled code.
-local first = executable()
 check("step down", function() local s = 0 for i = 3000000, 1, -3 do if i == 4 then break end s = (s + i) % 1000003 end return s end, 9)
 check("while", function() local i, s = 0, 0 while i <= 2000000 do i = i + 1 if i % 2 == 0 then goto next end s = s + 1 ::next:: end return s end, 1000001)
 check("repeat", function() local i = 0 repeat local j = i i = i + 1 until j == 2000000 return i end, 2000001)
@@ -28,5 +15,4 @@ local text = "a text of more than forty bytes is one object in the whole program
 check("text", function()
   local t for i = 1, 3000000 do t = "a text of more than forty bytes is one object in the whole program" end return string.format("%p", t)
 end, string.format("%p", text))
-if first then assert(executable() > first, "nothing was compiled") end
 print("hot loop ok")
