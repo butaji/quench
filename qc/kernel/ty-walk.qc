@@ -439,9 +439,6 @@
               (case op
                 ((%poke)
                  (begin (word-fits! st e (state-word st (first-of es) env) (%car more)) (row-type! st e op ts es env)))
-                ((%block-at)
-                 (let ((r (row-type! st e op ts es env)))
-                   (match r ((Const _ v) (if (if (int? v) (%eq v (K-STR)) #f) (kinds! st 4) r)) (else r))))
                 ((%cons) (constructed! st t (%car more)))
                 ((%seg-mark)
                  (let ((a (raised! st)) (r (var! st (quote marked))))

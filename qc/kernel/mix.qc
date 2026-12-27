@@ -75,7 +75,7 @@
       (fn (e)
         (let ((k (%car e)))
           (if (sym? k)
-            (if (if (%eq (%symbyte k 0) 35) #t (pair? (tab-get outside k)))
+            (if (if (case (%symbyte k 0) ((35 61) #t) (else #f)) #t (pair? (tab-get outside k)))
               (list1 (%cons k (row-of (%cdr e))))
               (quote ()))
             (quote ()))))

@@ -2011,9 +2011,9 @@
             (let ((at (os-set-down x))
                   (a (%poke (%add at 8) (os-literal (%car x))))
                   (d (%poke (%add at 16) (os-literal (%cdr x)))))
-              (%block-at K-PAIR at))
+              (%block-at (quote (0)) at))
             (if (%eq kind K-INT64)
-              (let ((at (os-set-down x)) (_ (%move (%add at 8) (%add (%addr x) 8) 8))) (%block-at K-INT64 at))
+              (let ((at (os-set-down x)) (_ (%move (%add at 8) (%add (%addr x) 8) 8))) (%block-at 0 at))
               (os-die (quote "a literal is no data"))))))
       x)))
 ;; The program's own text, whose place stands before a copy of it that the program shares.
@@ -2025,7 +2025,7 @@
               1
               (if (%le (gc-st S-HEAP-LO) at) (%lt at (gc-st S-HEAP-HI)) 0)))
           (from (if own 0 (%word (%sub at 8)))))
-      (if (%eq from 0) t (%block-at K-STR from)))))
+      (if (%eq from 0) t (%block-at (quote "") from)))))
 (os-zero-tail (fn (p end) (if (%lt p end) (let ((w (%write 1 p 0))) (os-zero-tail (%add p 1) end)) 0)))
 (os-text-down
   (fn (x)
@@ -2038,7 +2038,7 @@
           (c (os-words (%add b 8) (%add at 8) (%add b (%shl (%add 1 sz) 3))))
           (z (os-zero-tail (%add data n) end)))
       (os-text-at at))))
-(os-text-at (fn (at) (%block-at K-STR at)))
+(os-text-at (fn (at) (%block-at (quote "") at)))
 (os-block-size (fn (x) (%and (%shr (%word (%addr x)) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
 ;; The place for a copy of X past the literals there are, with its head.
 (os-set-down

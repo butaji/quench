@@ -19,6 +19,7 @@
 (define (key-addr-lt a b) (bool (%lt (%addr a) (%addr b))))
 (define (level-of n) (if (%null? n) 0 (match n ((AvlNode _ _ _ _ lv) lv))))
 (define (tree-find n k same lt miss)
+  (-> ((or Avl nil) DictKey (-> (DictKey DictKey) truth) (-> (DictKey DictKey) truth) int) int)
   (if (%null? n)
     miss
     (match n ((AvlNode nk i l r _) (if (same nk k) i (tree-find (if (lt k nk) l r) k same lt miss))))))

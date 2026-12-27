@@ -1454,12 +1454,12 @@
   (let ((t (target-tuple))) (map (fn (b) (layout-form b t)) (forms-in "qc/kernel/layout.qc"))))
 (define (target-bindings target) (-> (TargetTuple) (seq Term))
   (keep (fn (b) (target-name? (let-name b))) (layout-forms-for target)))
+(define (target-name? x) (-> (sym) truth) (any? (fn (s) (starts? s x)) (quote ("TARGET-" "ARCH-" "OS-"))))
 (define (on-target t)
   (let ((at (tbl-new 0)))
     (begin
-      (each (fn (b) (target-put! at b)) (app (target-bindings (elf-target)) (forms-in "qc/kernel/os.qc")))
+      (each (fn (b) (target-put! at b)) (app (layout-forms-for (elf-target)) (forms-in "qc/kernel/os.qc")))
       (names-changed at t))))
-(define (target-name? x) (-> (sym) truth) (any? (fn (s) (starts? s x)) (quote ("TARGET-" "ARCH-" "OS-"))))
 (define (target-put! at b)
   (fills at)
   (let ((v (known-int at (kid b 1)))) (if (%null? v) 0 (begin (tbl-put! at (kid b 0) v) 0))))
@@ -1622,7 +1622,8 @@
 (define (alone-job path file r term finish)
   (let ((inp
           (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
-            (if (program-of file) (quote places) (quote typed)) (quote ()))))
+            (if (if (program-of file) (not (ends? "-parser" (%sys-text file))) #f) (quote places) (quote typed))
+            (quote ()))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
         (begin

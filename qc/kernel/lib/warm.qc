@@ -387,7 +387,7 @@
   (if (%lt at (area-at a A-TOP))
     (let ((h (area-at at 8)))
       (begin
-        (if (if (%eq (%and h 255) K-STR) (not (%eq (%word at) 0)) #f) (text-kept (%block-at K-STR (%add at 8))) 0)
+        (if (if (%eq (%and h 255) K-STR) (not (%eq (%word at) 0)) #f) (text-kept (%block-at "" (%add at 8))) 0)
         (names-own a (%add at (%shl (%add 2 (block-words h)) 3)))))
     0))
 (define (block-words h) (-> (int) int) (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK))
@@ -476,10 +476,10 @@
       ((not (if (sym? x) #t (%ptr? x))) x)
       ((its-own? a (%addr x)) x)
       ((if (sym? x) (%le (%byte-len x) NAME-MOST) #f)
-       (let ((name (%sys-keep x))) (if (its-own? a (%addr name)) name (piece-moved a (%addr (heap-still! name)) #t))))
-      (else (piece-moved a (%addr x) #f)))))
-(define (piece-moved a p name) (-> (int int truth) _)
-  (%block-at (%and (%word p) 255) (copy-at a p name (row-first a p))))
+       (let ((name (%sys-keep x))) (if (its-own? a (%addr name)) name (piece-moved a (%addr (heap-still! name)) x #t))))
+      (else (piece-moved a (%addr x) x #f)))))
+(define (piece-moved a p x name) (-> (int int UnitPart truth) UnitPart)
+  (%block-at x (copy-at a p name (row-first a p))))
 (define (its-own? a p) (-> (int int) truth)
   (if (if (%le (state-of S-HEAP-LO) p) (%lt p (state-of S-HEAP-HI)) #f)
     #f
@@ -601,7 +601,7 @@
   (if (%lt at end)
     (let ((h (%word at)))
       (begin
-        (if (%eq (%and h 255) K-STR) (text-kept (%block-at K-STR at)) 0)
+        (if (%eq (%and h 255) K-STR) (text-kept (%block-at "" at)) 0)
         (texts-kept (%add at (%shl (%add 1 (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK)) 3)) end)))
     0))
 (define (text-kept x) (if (sym? x) (begin (%sys-keep x) 0) 0))

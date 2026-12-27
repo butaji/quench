@@ -326,7 +326,7 @@
              (said-takes (said-in (said-results (%load counts C-GLOBALS) declared) (types-in st SAID-BLOCKS))
                (%load counts C-GLOBALS) (declared-takes st (map term-name (tab-keys (%load st S-FNS)))))))
          (globals (%load counts C-GLOBALS))
-         (xs (map term-name (tab-keys (%load st S-FNS))))
+         (xs (keep (fn (x) (not (%eq? x (quote _)))) (map term-name (tab-keys (%load st S-FNS)))))
          (g (generic-ids! tr globals xs))
          (rows (typed-rows tr globals xs))
          (said (said-gives tr declared))
