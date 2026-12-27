@@ -211,8 +211,9 @@
       (says "attempt to index a " (type-name t) (if (str? k) " value" " value")))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (= (kind-of t) K-TABLE)
-      (let (k (key-of k))
-        (if (or (= (meta-of t) 0) (!= (raw-get t k) 0) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
+      (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (int-key? k))) (field-slot t k) 0))
+        (if (and slot (load8 slot 0)) (do (store8 slot 0 v) (val 0))
+          (or (= (meta-of t) 0) (and (int-key? k) (!= (raw-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
             (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) (val 0)))
           (set-further t k v)))
     (set-further t k v)))
