@@ -482,17 +482,6 @@
     (float-held v6) (float-held v7) (int-held i7) (int-held i6) (int-held i5) (int-held i4) (int-held i3) (int-held i2)
     (int-held i1) (int-held i0)))
 (define NO-CELLS (cells-new))
-(define (num-script-run m) (-> (NumScript) (-> () nil))
-  (match m
-    ((NumScript cells step prog)
-     (let ((at (blocks-of prog)))
-       (fn ()
-         (let ((g (if cells (cells-new) NO-CELLS)))
-           (begin
-             (num-run step at g (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0) (float-held 0.0)
-               (float-held 0.0) (float-held 0.0) (float-held 0.0) (int-held 0) (int-held 0) (int-held 0) (int-held 0)
-               (int-held 0) (int-held 0) (int-held 0) (int-held 0))
-             (quote ()))))))))
 (define (truth-int t) (-> (NumTest) IntEx)
   (match (tested t)
     ((IntSame a b)
