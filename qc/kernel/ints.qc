@@ -1,7 +1,8 @@
 (data FnAt (FnAt (name sym fn-name) (params (seq sym)) (body Term)))
 (data FnIn (FnIn (name sym) (params (seq sym)) (body Expr)))
 (data Ints
-  (Ints (level (-> (sym) int)) (quiet (Tab (or int sym) int)) (raw (Tab (or int sym) int)) (gives (-> (sym) int))
+  (Ints (level (-> (sym) int)) (quiet (Tab (or int sym) int)) (raw (pair (Tab (or int sym) int) (Tab (or int sym) int)))
+    (gives (-> (sym) int))
     (told (-> (sym) (pair int (pair int (pair int (or nil (pair (or nil sym) (or nil (pair (seq sym) nil)))))))))))
 (data Calls (Loud) (Quiet (names (seq sym))))
 ;; What the printer knows of a name: a number of some width, a value that never points into the heap, one that always
@@ -102,8 +103,8 @@
     ((Op _ es) (over let-fns acc es))
     ((Apply h es) (over let-fns (let-fns h acc) es))
     (else acc)))
-(data CallAt (CallAt (from sym) (to sym) (args (seq Expr))))
-(data Noted (Noted (given (seq sym)) (counted (seq sym)) (made (seq sym)) (calls (seq CallAt)) (in sym)))
+(data CallAt (CallAt (to sym) (args (seq Expr))))
+(data Noted (Noted (given (seq sym)) (counted (seq sym)) (calls (seq CallAt))))
 (define (counts? e) (-> (Expr) truth)
   (match e
     ((Lit v) (int? v))
@@ -121,10 +122,7 @@
     (else (counts? e))))
 (define (raw-noted named wide? n e) (-> ((Tab (or int sym) int) (-> (sym) bool) Noted Expr) Noted)
   (match e
-    ((Name x)
-     (if (marked? named x)
-       (match n ((Noted given counted made calls in) (Noted (%cons x given) counted made calls in)))
-       n))
+    ((Name x) (if (marked? named x) (match n ((Noted given counted calls) (Noted (%cons x given) counted calls))) n))
     ((Let bs b) (raw-noted named wide? (raw-noted-binds named wide? n bs) b))
     ((Fun _ b) (raw-noted named wide? n b))
     ((If c a o) (raw-noted named wide? (raw-noted named wide? (raw-noted named wide? n c) a) o))
@@ -132,44 +130,23 @@
     ((Apply h es)
      (raw-noted-all named wide?
        (match h
-         ((Name f)
-          (match n ((Noted given counted made calls in) (Noted given counted made (%cons (CallAt in f es) calls) in))))
+         ((Name f) (match n ((Noted given counted calls) (Noted given counted (%cons (CallAt f es) calls)))))
          (else (raw-noted named wide? n h)))
        es))
     ((Op op es)
      (raw-noted-all named wide?
        (if (mem? op (PREFIX-OPS))
          (match n
-           ((Noted given counted made calls in)
+           ((Noted given counted calls)
             (let ((now (over (fn (a out) (match a ((Name x) (if (wide? x) (%cons x out) out)) (else out))) counted es)))
-              (if (%eq? now counted) n (Noted given now made calls in)))))
+              (if (%eq? now counted) n (Noted given now calls)))))
          n)
        es))
     (else n)))
 (define (raw-noted-all named wide? n es) (-> ((Tab (or int sym) int) (-> (sym) bool) Noted (seq Expr)) Noted)
   (if (%null? es) n (raw-noted-all named wide? (raw-noted named wide? n (%car es)) (%cdr es))))
-(define (noted-where n) (-> (Noted) sym) (match n ((Noted _ _ _ _ in) in)))
-(define (noted-in n x) (-> (Noted sym) Noted)
-  (match n ((Noted given counted made calls _) (Noted given counted made calls x))))
 (define (raw-noted-binds named wide? n bs) (-> ((Tab (or int sym) int) (-> (sym) bool) Noted (seq Bind)) Noted)
-  (if (%null? bs)
-    n
-    (match (%car bs)
-      ((Bind x v)
-       (let ((new
-               (match v
-                 ((Fun _ _) (noted-in (raw-noted named wide? (noted-in n x) v) (noted-where n)))
-                 (else (raw-noted named wide? n v)))))
-         (raw-noted-binds named wide?
-           (if (if (counts? v) (wide? x) #f)
-             (match new ((Noted given counted made calls in) (Noted given counted (%cons x made) calls in)))
-             new)
-           (%cdr bs)))))))
-(define (words-to ps as raw acc) (-> ((seq sym) (seq Expr) (Tab (or int sym) int) (seq sym)) (seq sym))
-  (if (if (%null? ps) #t (%null? as))
-    acc
-    (words-to (%cdr ps) (%cdr as) raw
-      (if (match (%car as) ((Name x) (marked? raw x)) (else #t)) acc (%cons (%car ps) acc)))))
+  (over (fn (b acc) (raw-noted named wide? acc (bind-value b))) n bs))
 (define (mark-syms! t xs) (-> ((Tab (or int sym) int) (seq sym)) int)
   (changes t)
   (if (%null? xs) 0 (begin (tab-set t (%car xs) 1) (mark-syms! t (%cdr xs)))))
@@ -180,7 +157,7 @@
           (over
             (fn (c out)
               (match c
-                ((CallAt _ to es)
+                ((CallAt to es)
                  (let ((e (tab-get at to))) (if (pair? e) (counted-args (%cdr e) es wide? used out) out)))))
             (quote ()) calls)))
     (if (%null? more) used (begin (mark-syms! used more) (print-counted-step at wide? calls used)))))
@@ -196,58 +173,13 @@
       (if (marked? used (%car ps))
         (match (%car as) ((Name a) (if (marked? used a) acc (if (wide? a) (%cons a acc) acc))) (else acc))
         acc))))
-(define (raw-counted fns closed? wide? n)
-  (-> ((seq FnIn) (-> (sym) truth) (-> (sym) bool) Noted) (Tab (or int sym) int))
-  (match n
-    ((Noted _ counted made calls _)
-     (let* ((at (params-table fns)) (used (print-counted-on at wide? calls counted)))
-       (settled-raws at (calls-in-rings calls) made
-         (over
-           (fn (f acc) (match f ((FnIn x ps body) (if (closed? x) (app (keep (fn (p) (marked? used p)) ps) acc) acc))))
-           (quote ()) fns))))))
+;; Count integer uses back through direct calls. A boxed input is opened on its edge.
+;; Its representation does not change the type of a parameter shared by other callers.
+(define (raw-counted fns wide? n) (-> ((seq FnIn) (-> (sym) bool) Noted) (Tab (or int sym) int))
+  (match n ((Noted _ counted calls) (print-counted-on (params-table fns) wide? calls counted))))
 (define (params-table fns) (-> ((seq FnIn)) (Tab (or int sym) (seq sym)))
   (let ((t (tab-new (len-from fns 0))))
     (begin (over (fn (f _) (match f ((FnIn x ps _) (begin (tab-set t x ps) 0)))) 0 fns) t)))
-(define (goes-round? xs called) (-> ((seq sym) (-> (sym) (seq sym))) truth)
-  (cond ((%null? xs) #f) ((%null? (%cdr xs)) (mem? (%car xs) (called (%car xs)))) (else #t)))
-;; A loop is entered once and goes round often: a word that is given at its entry is opened there, and only the calls
-;; inside the loop say whether its numbers stay raw.
-(define (calls-in-rings calls) (-> ((seq CallAt)) (seq CallAt))
-  (let* ((n (len-from calls 0)) (next (tab-new n)) (ring (tab-new n)) (called (fn (x) (tab-list next x))))
-    (begin
-      (over (fn (c _) (match c ((CallAt from to _) (begin (tab-set next from (%cons to (called from))) 0)))) 0 calls)
-      (over
-        (fn (xs i)
-          (begin (if (goes-round? xs called) (over (fn (x _) (begin (tab-set ring x i) 0)) 0 xs) 0) (%add i 1)))
-        1 (rings-by n (map (fn (c) (match c ((CallAt from _ _) from))) calls) called))
-      (keep
-        (fn (c)
-          (match c ((CallAt from to _) (let ((r (hm-or ring to 0))) (if (%eq r 0) #t (%eq r (hm-or ring from 0)))))))
-        calls))))
-(define (settled-filter! raw words mine acc)
-  (-> ((Tab (or int sym) int) (Tab (or int sym) int) (seq sym) (seq sym)) (seq sym))
-  (changes raw)
-  (if (%null? mine)
-    acc
-    (let ((p (%car mine)))
-      (if (marked? words p)
-        (begin (tab-lose raw p) (settled-filter! raw words (%cdr mine) acc))
-        (settled-filter! raw words (%cdr mine) (%cons p acc))))))
-(define (settled-raws-step at calls raw mine)
-  (-> ((Tab (or int sym) (seq sym)) (seq CallAt) (Tab (or int sym) int) (seq sym)) (Tab (or int sym) int))
-  (changes raw)
-  (let* ((words
-           (marked
-             (over
-               (fn (c out)
-                 (match c
-                   ((CallAt _ to es) (let ((e (tab-get at to))) (if (pair? e) (words-to (%cdr e) es raw out) out)))))
-               (quote ()) calls)))
-         (left (settled-filter! raw words mine (quote ()))))
-    (if (%eq (len-from left 0) (len-from mine 0)) (marked left) (settled-raws-step at calls raw left))))
-(define (settled-raws at calls made mine)
-  (-> ((Tab (or int sym) (seq sym)) (seq CallAt) (seq sym) (seq sym)) (Tab (or int sym) int))
-  (settled-raws-step at calls (marked (app mine made)) mine))
 (define (raw-kind l) (-> (int) int) (case l ((1 2 5 6 7) 1) ((3) 2) (else 0)))
 (define (raw-fns fns level closed? used)
   (-> ((seq FnIn) (-> (sym) int) (-> (sym) truth) (Tab (or int sym) int)) (Tab (or int sym) int))
@@ -275,15 +207,18 @@
              (%cons (%cons x (tail-calls body (quote ()))) acc)
              acc))))
       (quote ()) fns)))
-(define (raw-by fns level open n) (-> ((seq FnIn) (-> (sym) int) (Tab (or int sym) int) Noted) (Tab (or int sym) int))
-  (let* ((given (match n ((Noted given _ _ _ _) (marked given))))
+(define (raw-by fns level open n)
+  (-> ((seq FnIn) (-> (sym) int) (Tab (or int sym) int) Noted) (pair (Tab (or int sym) int) (Tab (or int sym) int)))
+  (let* ((given (match n ((Noted given _ _) (marked given))))
          (closed? (fn (x) (if (marked? open x) #f (not (marked? given x))))))
-    (raw-fns fns level closed? (raw-counted fns closed? (fn (x) (if (%eq (raw-kind (level x)) 1) #t #f)) n))))
+    (let ((used (raw-counted fns (fn (x) (if (%eq (raw-kind (level x)) 1) #t #f)) n)))
+      (%cons (raw-fns fns level closed? used) used))))
+(define (param-kind p level used) (-> (sym (-> (sym) int) (Tab (or int sym) int)) int)
+  (let ((k (raw-kind (level p)))) (if (if (%eq k 1) (marked? used p) #t) k 0)))
 (define (raw-digits ps level used unit) (-> ((seq sym) (-> (sym) int) (Tab (or int sym) int) int) int)
   (if (if (%null? ps) #t (%lt 4398046511104 unit))
     0
-    (%add (%mul unit (let ((k (raw-kind (level (%car ps))))) (if (if (%eq k 1) (marked? used (%car ps)) #t) k 0)))
-      (raw-digits (%cdr ps) level used (%shl unit 2)))))
+    (%add (%mul unit (param-kind (%car ps) level used)) (raw-digits (%cdr ps) level used (%shl unit 2)))))
 (define (tail-calls e acc) (-> (Expr (seq sym)) (seq sym))
   (match e
     ((Let _ b) (tail-calls b acc))
@@ -315,13 +250,13 @@
         (if
           (any? (fn (f) (match f ((FnIn x ps _) (any? (fn (n) (if (%eq (raw-kind (level n)) 0) #f #t)) (%cons x ps)))))
             own)
-          (raw-by own level open
-            (raw-noted named wide? (Noted (quote ()) (quote ()) (quote ()) (quote ()) (quote main)) t))
-          (tab-new 1)))
+          (raw-by own level open (raw-noted named wide? (Noted (quote ()) (quote ()) (quote ())) t))
+          (let ((empty (tab-new 1))) (%cons empty empty))))
       level told)))
 (define (int-level i x) (-> (Ints sym) int) (match i ((Ints level _ _ _ _) (level x))))
 (define (told-of i x) (-> (Ints sym) snfact) (match i ((Ints _ _ _ _ told) (told x))))
 (define (gives-level i f) (-> (Ints sym) int) (match i ((Ints _ _ _ gives _) (gives f))))
-(define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at _ _) (hm-or at x 0))))
+(define (raw-mask i x) (-> (Ints sym) int) (match i ((Ints _ _ at _ _) (hm-or (%car at) x 0))))
+(define (raw-param i x) (-> (Ints sym) int) (match i ((Ints level _ at _ _) (param-kind x level (%cdr at)))))
 (define (int-fact? l) (-> (int) truth) (case l ((1 2 4 5 6 7) #t) (else #f)))
 (define (small-level? l) (-> (int) truth) (case l ((2 5 6) #t) (else #f)))
