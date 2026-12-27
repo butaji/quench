@@ -63,9 +63,18 @@
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
   (fn (n)
-    (let ((busy (gc-set S-IN-REFILL 1)) (left (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT))))
-      ;; Decide before reserving the span, while objects from the previous request can still be reclaimed.
-      (let ((need (%add (gc-st S-SPENT) n))) (gc-room n (if (%lt need (gc-st S-LOOK)) 0 (gc-due need)))))))
+    (let ((busy (gc-set S-IN-REFILL 1))
+          (left (gc-left))
+          (need (%add (gc-st S-SPENT) n))
+          (due (if (%lt need (gc-st S-LOOK)) 0 (gc-due need)))
+          (open (gc-set S-IN-REFILL 0))
+          (told (gc-ready due))
+          (shut (gc-set S-IN-REFILL 1))
+          (again (gc-left)))
+      (gc-room n))))
+;; What waits for a collection runs before the span is reserved: what it makes would lie in the span, and N would not
+;; fit any more.
+(gc-left (fn () (let ((at (gc-st S-CURSOR)) (left (gc-leave at (gc-st S-LIMIT)))) (gc-set-at S-LIMIT at))))
 ;; Compiled code asks for N bytes that do not fit.
 (heap-made (fn (n) (let ((at (heap-space n)) (taken (gc-set-at S-CURSOR (%add at n)))) at)))
 (heap-space
@@ -84,14 +93,14 @@
       (heap-space n)
       (os-dies (if (%eq busy 1) (quote "the collector allocated") (quote "the heap reserve is spent"))))))
 (gc-room
-  (fn (n due)
+  (fn (n)
     (let ((lo (gc-st S-HEAP-LO))
           (ls (gc-st S-LINES))
           (scan (gc-st S-SCAN))
           (fr (gc-st S-FRONTIER))
           (le (%add ls (%shr (%sub fr lo) LINE-SHIFT)))
           (ok (gc-find n (%add ls (%shr (%sub scan lo) LINE-SHIFT)) lo ls le)))
-      (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-short n)))))
+      (if ok (gc-set S-IN-REFILL 0) (gc-short n)))))
 (gc-due
   (fn (need)
     (let ((spent (gc-st S-SPENT)) (most (gc-st S-BUDGET)) (quiet (gc-st S-QUIET)))
@@ -442,9 +451,9 @@
           (sw (gc-set S-SLIT (gc-loose (%sub (gc-st S-FRONTIER) lo)))))
       (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS)))))
         (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (if (%eq? (gc-fins) ready) 1 0))))))
-;; Survivors of nearly empty blocks move together in a full collection, so their blocks are free as a whole. The room
-;; for
-;; them lies behind the frontier, and one that finds no place there stays. A byte for each block says how it stands:
+;; Survivors of nearly empty blocks move together in a full collection, so their blocks are free as a whole. They go to
+;; the first empty blocks above the search for room, or behind the frontier, and one that finds no place there stays. A
+;; byte for each block says how it stands:
 ;; what was asked for its address stays where it is, with its block, until that is empty; so does what a frame holds. In
 ;; place of an object that left stands its new place, marked, as a header of kind K-GONE.
 (FREE-TO-GO 0)
@@ -463,8 +472,9 @@
     (if (gc-may-spread?)
       (let ((base (gc-up (gc-larger (gc-st S-START) lo) BLOCK-BYTES))
             (n (gc-leaving base fr (gc-line base) 0))
-            (from (gc-up fr BLOCK-BYTES))
             (room (gc-up (%add (%shl (%and n 4294967295) LINE-SHIFT) BLOCK-BYTES) BLOCK-BYTES))
+            (past (gc-up (gc-larger base (gc-larger (gc-st S-SCAN) (gc-st S-BIG))) BLOCK-BYTES))
+            (from (gc-room-from past past (gc-line past) (%add past room) (gc-up fr BLOCK-BYTES)))
             (won (%sub (%mul (%shr n 32) BLOCK-BYTES) room)))
         (if (if (%lt won (gc-larger LEAVE-LEAST (%shr (%sub fr lo) 3))) 1 (%lt (gc-st S-HEAP-HI) (%add from room)))
           (let ((s (gc-staying base fr))) fr)
@@ -473,8 +483,20 @@
                 (s (gc-stack sp at 0 lo fr STAYING 0))
                 (a (gc-set S-TO from))
                 (b (gc-set S-TO-END (%add from room))))
-            (gc-set S-FRONTIER (%add from room)))))
+            (gc-set S-FRONTIER (gc-larger (gc-st S-FRONTIER) (%add from room))))))
       fr)))
+;; The first empty blocks in a row that reach from FROM to END, else the end of the heap. What was made since the last
+;; collection lies below the place where the search for room stands, so an empty block above it holds nothing.
+(gc-room-from
+  (fn (from b l end fr)
+    (if (%le end b)
+      from
+      (if (%le fr b)
+        from
+        (let ((next (%add b BLOCK-BYTES)) (after (%add l LINES-PER-BLOCK)))
+          (if (gc-empty? l after)
+            (gc-room-from from next after end fr)
+            (gc-room-from next next after (%add next (%sub end from)) fr)))))))
 (gc-may-spread?
   (fn ()
     (if (%eq (gc-st S-STILL) 0)
