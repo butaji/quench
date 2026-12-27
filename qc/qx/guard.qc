@@ -77,7 +77,8 @@
        (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
-(define (inner-programs ws) (keep (fn (w) (ends? ".qc" w)) (file-programs ws)))
+(define (inner-programs c ws)
+  (if (if (%eq? c "show") (%eq? (text-in ws 0) "value") #f) (keep (fn (w) (ends? ".qc" w)) (file-programs ws)) (quote ())))
 (define (refused ls head)
   (if (%null? ls)
     ls
