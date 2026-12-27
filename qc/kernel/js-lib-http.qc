@@ -91,11 +91,12 @@
           (24 "EMFILE" . "too many open files")
           (2 "ENOTFOUND" . "host name not found"))))
 (define (listen-error r n host port) (-> (Realm int JSValue int) JSObject)
-  (let* ((row
+  (let* ((code (if ON-MAC (case n ((47) 97) ((48) 98) ((49) 99) (else n)) n))
+         (row
            (let find-in ((rs SYS-ERRORS))
              (cond
                ((%null? rs) (%cons "EINVAL" "invalid argument"))
-               ((%eq? (%car (%car rs)) n) (%cdr (%car rs)))
+               ((%eq? (%car (%car rs)) code) (%cdr (%car rs)))
                (else (find-in (%cdr rs))))))
          (e
            (make-error (%load r (R-ERRP))
