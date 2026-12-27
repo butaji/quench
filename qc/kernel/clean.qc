@@ -106,7 +106,7 @@
       (if
         (and (positive-index? lo) (head-is? hi (quote %le)) (%eq? (kid hi 1) (kid lo 2))
           (head-is? (kid hi 2) (quote %said-below)) (sym? (kid (kid hi 2) 1)) (int? (kid (kid hi 2) 2))
-          (equal? (cadddr t) (quote (quote #f))))
+          (equal? (cadddr t) (quote (quote #false))))
         (let* ((n (kid hi 2))
                (y (name-new! st (term-type st n) (quote limit)))
                (c (test-of (op-two (quote %le) (kid hi 1) y) lo (cadddr t))))
@@ -116,7 +116,8 @@
 (define (test-only t) (-> (rterm) rterm)
   (if (if-term? t)
     (let ((a (caddr t)) (b (cadddr t)))
-      (if (and (no-const? b) (if (pair? a) (and (%eq? (%car a) (quote quote)) (%eq? (cadr a) (quote #t))) (%eq? a 1)))
+      (if
+        (and (no-const? b) (if (pair? a) (and (%eq? (%car a) (quote quote)) (%eq? (cadr a) (quote #true))) (%eq? a 1)))
         (cadr t)
         (let ((x (test-only a)) (y (test-only b))) (if (and (%eq? a x) (%eq? b y)) t (test-of (cadr t) x y)))))
     t))

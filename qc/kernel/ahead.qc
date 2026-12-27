@@ -169,7 +169,7 @@
 (define (ah-upper? b) (-> (ahbound) truth) (%lt 0 (%car b)))
 (define (ah-known? w c) (-> (AhLoop rterm) truth) (not (%eq (%car (ah-bound w c)) 0)))
 (define (ah-both? c) (-> (rterm) truth)
-  (if (pair? c) (if (%eq? (%car c) (quote if)) (equal? (cadddr c) (quote (quote #f))) #f) #f))
+  (if (pair? c) (if (%eq? (%car c) (quote if)) (equal? (cadddr c) (quote (quote #false))) #f) #f))
 (define (ah-places p t got) (-> (sym rterm nameset) nameset)
   (cond
     ((not (pair? t)) got)
@@ -221,10 +221,10 @@
   (cond
     ((ah-both? c)
      (let ((a (ah-rest w (cadr c))) (b (ah-rest w (caddr c))))
-       (cond ((ah-yes? a) b) ((ah-yes? b) a) (else (test-of a b (quote (quote #f)))))))
-    ((ah-known? w c) (quote (quote #t)))
+       (cond ((ah-yes? a) b) ((ah-yes? b) a) (else (test-of a b (quote (quote #false)))))))
+    ((ah-known? w c) (quote (quote #true)))
     (else c)))
-(define (ah-yes? c) (-> (rterm) truth) (equal? c (quote (quote #t))))
+(define (ah-yes? c) (-> (rterm) truth) (equal? c (quote (quote #true))))
 (define (ah-stepped w a) (-> (AhLoop rterm) rterm)
   (if (sym? a) (if (mem? a (%load w AH-NEXT)) (%load w AH-S) 0) (ah-step (%load w AH-P) (%load w AH-INTS) a)))
 (define (ah-kept? w bs ps as) (-> (AhLoop (seq ahbound) names rterms) truth)
@@ -286,9 +286,9 @@
         (%cons (op-two (quote %le) p m) (if (ah-from? w s 1) (quote ()) (list1 (op-two (quote %lt) 0 s))))))))
 (define (ah-all cs) (-> (rterms) rterm)
   (cond
-    ((%null? cs) (quote (quote #t)))
+    ((%null? cs) (quote (quote #true)))
     ((%null? (%cdr cs)) (%car cs))
-    (else (test-of (%car cs) (ah-all (%cdr cs)) (quote (quote #f))))))
+    (else (test-of (%car cs) (ah-all (%cdr cs)) (quote (quote #false))))))
 (define (ah-most w ps as bs) (-> (AhLoop names rterms (seq ahbound)) rterms)
   (fold
     (fn (b got)

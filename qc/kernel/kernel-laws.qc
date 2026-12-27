@@ -103,7 +103,7 @@
               (not (%fle (%fdiv 0.0 0.0) (%i2f i)))))))
       (law (quote float-kind) (lq-each (fn (i) (%eq? (%kind (%i2f i)) (quote float)))))
       (law (quote if-truth) (lq-each (fn (i) (= (if (- i 0) 1 2) (if (= i 0) 2 1)))))
-      (law (quote if-symbols) (and (= (if (quote ()) 1 2) 1) (= (if (quote #f) 1 2) 2))))))
+      (law (quote if-symbols) (and (= (if (quote ()) 1 2) 1) (= (if (quote #false) 1 2) 2))))))
 (define (lq-ops-g4)
   (concat
     (list

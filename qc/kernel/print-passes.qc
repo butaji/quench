@@ -268,7 +268,7 @@
        (else (If c a o))))
     (else (If c a o))))
 (define (lit-is? e yes) (match e ((Lit v) (if yes (yes-lit? v) (false-lit? v))) (else #f)))
-(define (yes-lit? v) (match v ((Word-of x) (%eq? x (quote #t))) ((Number i) (%eq? i 1)) (else #f)))
+(define (yes-lit? v) (match v ((Word-of x) (%eq? x (quote #true))) ((Number i) (%eq? i 1)) (else #f)))
 (define (bare? e)
   (match e
     ((Name _) #t)
@@ -329,7 +329,7 @@
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
 (define (free-sym x p) (-> (sym (-> (sym) int)) (seq sym))
-  (if (mem? x (quote (#t #f))) (quote ()) (if (p x) (list x) (quote ()))))
+  (if (mem? x (quote (#true #false))) (quote ()) (if (p x) (list x) (quote ()))))
 (define (free-list-p es p) (-> ((seq Expr) (-> (sym) int)) (seq sym))
   (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 (define (emit! cx i) (fills cx) (code! cx PRINT-CUR (%cons i (code-at cx PRINT-CUR))))

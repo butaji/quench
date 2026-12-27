@@ -76,7 +76,7 @@
 (define (ux-inner-guard? c kp sz-p lets) (-> (rterm sym sym (seq (pair sym rterm))) truth)
   (if (if-term? c)
     (let ((c1s (ux-op2-pair (cadr c) (quote %lt))) (ds (ux-op2-pair (caddr c) (quote %le))))
-      (if (if (pair? c1s) (if (pair? ds) (equal? (cadddr c) (quote (quote #f))) #f) #f)
+      (if (if (pair? c1s) (if (pair? ds) (equal? (cadddr c) (quote (quote #false))) #f) #f)
         (let ((lo (%car (%car c1s))) (lhs1 (%cdr (%car c1s))) (lhs2 (%car (%car ds))) (rhs (%cdr (%car ds))))
           (if (if (int? lo) (%le lo 0) #f)
             (if (if (ux-var-offset? lhs1 kp -1 0 lets) (ux-var-offset? lhs2 kp -1 0 lets) #f) (ux-sz-rhs? rhs sz-p) #f)
@@ -361,7 +361,7 @@
     (let* ((size (kp-value n)) (test (kp-body n)) (j (kp-name l)) (y (kp-name n)))
       (if
         (and (if-term? test) (head-is? size (quote %said-below)) (mem? (kid size 1) (%cdr ps)) (int? (kid size 2))
-          (equal? (cadr test) (test-of (op-two (quote %le) j y) (op-two (quote %lt) 0 j) (quote (quote #f)))))
+          (equal? (cadr test) (test-of (op-two (quote %le) j y) (op-two (quote %lt) 0 j) (quote (quote #false)))))
         (ux-range-tail st b ps hi done l n test (lone-let (caddr test)))
         b))
     b))
@@ -392,7 +392,7 @@
          (lim (name-like! st (quote limit) y))
          (last (%sub hi 1))
          (cap (test-of (op-two (quote %le) y last) y last))
-         (check (test-of (op-two (quote %lt) i lim) (op-two (quote %le) 0 i) (quote (quote #f))))
+         (check (test-of (op-two (quote %lt) i lim) (op-two (quote %le) 0 i) (quote (quote #false))))
          (step (ux-unroll-steps st loop arr val (term-type st val) stride i 1))
          (leave
            (bound-in k (op-two (quote %add) i 2)

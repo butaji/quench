@@ -1393,9 +1393,9 @@
           (let ((t (%slice s at e)) (x (os-number t (if neg 1 0)))) (if (%null? x) t x)))
         (let ((t (%slice s at e)))
           (if (if (%eq? t (quote "#t")) #t (%eq? t (quote "#true")))
-            (quote #t)
+            (quote #true)
             (if (if (%eq? t (quote "#f")) #t (%eq? t (quote "#false")))
-              (quote #f)
+              (quote #false)
               (if (if (%eq mode 0) 0 (%eq? t (quote "nil"))) (quote ()) t))))))))
 ;; Digits alone, as V holds them below 0; what has no room as a whole number is a float.
 (os-told-int
