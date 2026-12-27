@@ -57,7 +57,8 @@
 (define (room-starts binds) (-> ((seq Bind)) (seq JSValue))
   (if (%null? binds)
     (quote ())
-    (if (tdz-kind? (sc-kind (%car binds))) (map start-of binds) (room-starts (%cdr binds)))))
+    (let ((rest (room-starts (%cdr binds))))
+      (if (if (%null? rest) (not (tdz-kind? (sc-kind (%car binds)))) #f) rest (%cons (start-of (%car binds)) rest)))))
 (define (start-of b) (-> (Bind) JSValue) (if (tdz-kind? (sc-kind b)) TDZ (quote ())))
 (define (env-in room env) (-> (Room Env) Env)
   (match room
