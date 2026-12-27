@@ -54,7 +54,7 @@
                   (or (load8 before 16) (= (& k 6) 6) (and cold (= (its-op open) 5))))))
           (= op 6) (do (noted (row-place r) REPEATS) (go (+ i 1) open calls cold))
           (= op 13) (do (store8 FRESH-BYTES 0 (+ (load8 FRESH-BYTES 0) (& (+ (pool-place r) 7) -8))) (go (+ i 1) open calls cold))
-          (= op 52) (do (store8 FRAMED 0 1) (go (+ i 1) open calls cold))
+          (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open calls cold))
           (go (+ i 1) open (or calls (u< (- op 9) 2) (= op 12) (= op 14) (>= op FIRST-OWN))
             (or cold (= op 15) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op)))))))))
 (def (rare f) (& (fn-notes (fn f)) RARE))
