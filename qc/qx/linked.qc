@@ -45,7 +45,7 @@
 (define (run-linked p) (let ((r (((%sys-link p))))) (if (%eq? r "") r (linked-end r))))
 (define (no-needs) (quote ()))
 (define (cut-ready p needs)
-  (let* ((start ((%sys-link p))) (go (alone-fn (fn (_) (ran (start))))))
+  (let* ((start ((%sys-link p))) (go (alone-fn (fn () (ran (start))))))
     (%cons go (%cons (fn () (begin (heap-opened!) (heap-packed go))) (needs)))))
 (define (cut-asked)
   (let ((as (%cdr (%sys-args))))
