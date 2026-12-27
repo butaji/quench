@@ -153,6 +153,12 @@ def capture_image(dest):
         if offset + header != page or len(packed) < header:
             raise ValueError("Misaligned native image")
         packed = packed[:header] + bytes(offset) + packed[header:]
+        if len(packed) % page:
+            _, _, code, statics, _, _, _, _, heap, lines, _ = struct.unpack_from("<11Q", packed)
+            end = page + code + (-code % page) + statics
+            if heap or lines or len(packed) != end or start + size != len(app) - 16 - n:
+                raise ValueError("Unexpected short native image")
+            packed += bytes(-end % page)
     image = dest / "whole.img"
     if image.exists() and image.read_bytes() != packed:
         raise RuntimeError("Prepared image changed during executable assembly")
