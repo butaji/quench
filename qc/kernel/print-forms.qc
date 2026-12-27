@@ -565,7 +565,6 @@
           (cut? (fn (w) (some? (cut-of (arg-at (edge-args (%cdr w)) n))))))
       (if (if (all? cut? usual) (any? (fn (w) (not (cut? w))) rare) #f) (%cons (%car ps) more) more))
     (quote ())))
-(define (size-of bs) (-> ((seq Blk)) int) (fold (fn (b n) (len-from (%load b B-BODY) n)) 0 bs))
 ;; What B leads to, nearest first: TODO is next, and LATER, newest first, comes after it.
 (define (led-from! todo later done size) (-> ((seq Blk) (seq Blk) (seq Blk) int) (pair int (seq Blk)))
   (changes todo later)
@@ -602,34 +601,13 @@
          (own (if small (own-only! f b all) all)))
     (begin
       (each (fn (o) (begin (%store o B-SEEN #f) 0)) all)
-      (if (if small (if (any? (fn (w) (mem? (%car w) own)) ways) #f (%le (size-of own) (%mul 5 MOST))) #f)
-        (let ((same (same-in own bad)))
-          (if
-            (any?
-              (fn (o)
-                (any? (fn (v) (case (i-op v) ((iadd isub) (if (mem? (i-a v) same) #t (mem? (i-b v) same))) (else #f)))
-                  (%load o B-BODY)))
-              own)
-            (copy-ways! f b own rare #t)
-            0))
+      ;; Keep the split local. Copying a dominated successor for one arithmetic use duplicates its whole continuation.
+      (if
+        (and small (one? own) (not (any? (fn (w) (%eq? (%car w) b)) ways))
+          (any? (fn (v) (case (i-op v) ((iadd isub) (or (mem? (i-a v) bad) (mem? (i-b v) bad))) (else #f)))
+            (%load b B-BODY)))
+        (copy-ways! f b own rare #t)
         0))))
-(define (same-in own same) (-> ((seq Blk) (seq Ins)) (seq Ins))
-  (let ((now
-          (fold
-            (fn (o acc)
-              (fold
-                (fn (e acc)
-                  (if (one? (%load (edge-to e) B-PREDS))
-                    (same-params (%load (edge-to e) B-PARAMS) (edge-args e) acc)
-                    acc))
-                acc (%load o B-SUCC)))
-            same own)))
-    (if (%eq (len now) (len same)) same (same-in own now))))
-(define (same-params ps xs same) (-> ((seq Ins) (seq Ins) (seq Ins)) (seq Ins))
-  (if (if (pair? ps) (pair? xs) #f)
-    (same-params (%cdr ps) (%cdr xs)
-      (if (if (mem? (%car xs) same) (not (mem? (%car ps) same)) #f) (%cons (%car ps) same) same))
-    same))
 (define (new-of v) (-> (Ins) Ins) (or-else (%load v I-NEW) v))
 (define (new-block-of b) (-> (Blk) Blk) (or-else (%load b B-NEW) b))
 (define (copy-ways! f b own rare cold) (-> (Fn Blk (seq Blk) (seq (pair Blk PrintEdge)) truth) int)
