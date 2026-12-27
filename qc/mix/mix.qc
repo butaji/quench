@@ -652,7 +652,7 @@
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
 ;; steps disappear that at most this many rows are left. One that calls itself is not opened for its first round alone.
-(def MOST-LEFT 24)
+(def MOST-LEFT 48)
 (def (called t i r g to)
   (let (f (fn g) last (last-call (act-fn t) i)
         facts (call-facts t i r f) static (= facts 2) previous (on-the-way t f))
