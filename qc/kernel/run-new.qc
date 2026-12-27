@@ -58,15 +58,16 @@
   (keep (fn (p) (row-of? x (%car p))) (names-pairs (%load cx CX-FLOW) (quote ()))))
 (define (same-rows? as bs) (-> ((seq (pair sym RVal)) (seq (pair sym RVal))) truth)
   (if (%eq (len as) (len bs))
-    (all?
-      (fn (p)
-        (any?
-          (fn (q)
-            (if (%eq? (%car p) (%car q))
-              (if (%eq? (%cdr p) (%cdr q)) #t (if (unseen? (%cdr p)) #f (run-same-val? (%cdr p) (%cdr q))))
-              #f))
-          bs))
-      as)
+    (let ((now (fold (fn (q m) (names-put m (%car q) (%cdr q))) (quote ()) bs)))
+      (all?
+        (fn (p)
+          (let ((e (names-get now (%car p))))
+            (cond
+              ((not (pair? e)) #f)
+              ((%eq? (%cdr p) (%cdr e)) #t)
+              ((unseen? (%cdr p)) #f)
+              (else (run-same-val? (%cdr p) (%cdr e))))))
+        as))
     #f))
 (define (new-rows m) (-> (ValMap) ValMap)
   (let ((rows (names-pairs m (quote ()))))
