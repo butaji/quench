@@ -21,7 +21,7 @@
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-INT 13)
-(def (kind-of (v val)) (if (= v 0) 0 (= (tag-of v) 0) (load1 v 0) 0))
+(def (kind-of (v val)) (if (u< (- (int v) 1) LOW-48) (load1 v 0) 0))
 (def (size-of (v val)) (>> (load8 v 0) 16))
 (def PLAIN 255)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
