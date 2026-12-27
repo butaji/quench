@@ -23,7 +23,7 @@
             (end xs (quote ())))))
       (rev (fn (xs acc) (if (pair? xs) (rev (%cdr xs) (%cons (%car xs) acc)) (end xs acc))))
       (mem? (fn (x xs) (if (pair? xs) (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs))) (end xs 0))))
-      (assq (fn (k al) (if (%null? al) 0 (if (%eq? (hd (%car al)) k) (%car al) (assq k (%cdr al))))))
+      (assq (fn (k al) (if (%null? al) #f (if (%eq? (hd (%car al)) k) (%car al) (assq k (%cdr al))))))
       (pow2 (fn (n k) (if (%lt k n) (pow2 n (%mul k 2)) k)))
       (bucket (fn (t k) (let ((b (%load t (%and (%hash k) (%sub (%len t) 1))))) (if (pair? b) b (quote ())))))
       (alen (fn (xs n) (if (%null? xs) n (alen (%cdr xs) (%add n 1)))))
@@ -46,16 +46,16 @@
       (root
         (fn (xs) (%cons (%cons (names-in (keep sym? xs)) (types-in (keep pair? xs))) (%cons (quote ()) (quote ())))))
       (boxed-names (fn (bx) (%car (%car bx))))
-      (typed (fn (bx k) (let ((en (lookup (%cdr (%cdr (%car bx))) k))) (if en (tl en) 0))))
+      (typed (fn (bx k) (let ((en (lookup (%cdr (%cdr (%car bx))) k))) (if en (tl en) #f))))
       (types-of (fn (bx) (%car (%cdr (%car bx)))))
       (flag
         (fn (tr i)
           (if (%null? tr)
-            1
+            #t
             (if (%eq i 1) (%car tr) (flag (if (%eq (%and i 1) 0) (%car (%cdr tr)) (%cdr (%cdr tr))) (%shr i 1))))))
       (flagged
         (fn (tr i v)
-          (let ((own (if (%null? tr) 1 (%car tr)))
+          (let ((own (if (%null? tr) #t (%car tr)))
                 (l (if (%null? tr) tr (%car (%cdr tr))))
                 (r (if (%null? tr) tr (%cdr (%cdr tr)))))
             (if (%eq i 1)
@@ -167,10 +167,11 @@
                   (let ((_ (mark-all (keep (fn (en) (if (pure? (%car (%cdr en))) 0 1)) ens))))
                     (map (fn (en) (l2 (%car en) (%car (%cdr en))))
                       (keep (fn (en) (%eq (%load used (%cdr (%cdr en))) 1)) ens)))))))))
-      (boxed? (fn (bx x) (let ((en (lookup (boxed-names bx) x))) (if en (flag (%car (%cdr bx)) (%cdr en)) 0))))
+      (boxed?
+        (fn (bx x) (let ((en (lookup (boxed-names bx) x))) (if en (if (flag (%car (%cdr bx)) (%cdr en)) #t #f) #f))))
       (scope
         (fn (bx xs body)
-          (let ((ys (keep (fn (x) (if (sym? x) (if (lookup (boxed-names bx) x) 1 0) 0)) xs)))
+          (let ((ys (keep (fn (x) (if (sym? x) (if (lookup (boxed-names bx) x) #t #f) #f)) xs)))
             (if (%null? ys)
               bx
               (%cons (%car bx)
@@ -179,7 +180,7 @@
         (fn (bx tr xs st)
           (if (pair? xs)
             (let ((en (lookup (boxed-names bx) (%car xs))))
-              (shadow bx (if en (flagged tr (%cdr en) (if (lookup st (%car xs)) 1 0)) tr) (%cdr xs) st))
+              (shadow bx (if en (flagged tr (%cdr en) (if (lookup st (%car xs)) #t #f)) tr) (%cdr xs) st))
             (end xs tr))))
       (var
         (fn (bx x)
@@ -188,7 +189,7 @@
         (fn (bx xs ys)
           (if (if (pair? xs) (pair? ys) #f)
             (called
-              (if (if (%eq? (%car xs) (%car ys)) (assq (%car xs) (%cdr (%cdr bx))) #t)
+              (if (if (%eq? (%car xs) (%car ys)) (if (assq (%car xs) (%cdr (%cdr bx))) #t #f) #t)
                 (%cons (%car bx) (%cons (%car (%cdr bx)) (%cons (%cons (%car xs) (%car ys)) (%cdr (%cdr bx)))))
                 bx)
               (%cdr xs) (%cdr ys))
@@ -269,14 +270,14 @@
               (if (if (%eq (len cs) 1) (%eq (len (hd cs)) 2) 0) (nth (hd cs) 1) 0)))))
       (boxed-pairs
         (fn (bx xs ys)
-          (if (if (pair? xs) (pair? ys) 0)
-            (if (if (%eq? (%car xs) (%car ys)) 0 (boxed? bx (%car xs)))
+          (if (if (pair? xs) (pair? ys) #f)
+            (if (if (%eq? (%car xs) (%car ys)) #f (boxed? bx (%car xs)))
               (%cons (l2 (%car xs) (%car ys)) (boxed-pairs bx (%cdr xs) (%cdr ys)))
               (boxed-pairs bx (%cdr xs) (%cdr ys)))
             (quote ()))))
       (types-given
         (fn (body)
-          (if (if (pair? body) (if (pair? (hd body)) (%eq? (hd (hd body)) (quote ->)) 0) 0)
+          (if (if (pair? body) (if (pair? (hd body)) (%eq? (hd (hd body)) (quote ->)) #f) #f)
             (nth (hd body) 1)
             (quote ()))))
       (form
