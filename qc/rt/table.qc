@@ -86,8 +86,10 @@
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (let (slot (field-slot t k)) (if slot (loadv slot 0) (val 0))))
+(def (first-place (l val) h)
+  (- (load4 (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)) 8) 1))
 (def (field-slot (t val) (k val))
-  (let (l (layout-of t) h (if (str? k) (load8 k 16) 0) p (- (load4 (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)) 8) 1))
+  (let (l (layout-of t) h (if (str? k) (load8 k 16) 0) p (first-place l h))
     (if (= h 0) (field-search t k)
       (< p 0) 0
       (and (< p (keys-count l)) (= (at (keys-of l) p) k)) (+ (int (slots-of t)) 8 (<< p 3))

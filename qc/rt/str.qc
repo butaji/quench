@@ -16,11 +16,12 @@
     (do (copy-bytes (+ (int a) BYTES) (+ (int r) BYTES) n) (copy-bytes (+ (int b) BYTES) (+ (int r) BYTES n) m) r)))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
 (def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
+(def (hash-word h word) (scrambled (^ h word)))
 (def (str-hash (s val))
   (let (h (load8 s 16))
     (if h h
       (let (end (+ (int s) (size-of s))
-            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (scrambled (^ h (load8 p 0)))) (if h h 1))))
+            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (if h h 1))))
         (do (store8 s 16 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)))))
