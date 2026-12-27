@@ -38,6 +38,6 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
 ## Rules
 
 - Everything stands once. No second form, no caches, no code that nobody can name a need for.
-- Push through `bash push.sh`, only to `v2-minimal`, no force push. `tests/run.sh` checks all that works so far, and what works only grows:
+- Push often, with plain `git push`, only to `v2-minimal`, no force push. Run `sh tests/run.sh` before: it checks all that works so far, and what works only grows:
   the same results in all three modes, and the Jones test.
 - No job runs longer than 60 seconds.
