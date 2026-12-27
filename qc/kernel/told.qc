@@ -174,8 +174,6 @@
     #f))
 (define (sn-least? env x n) (-> (snfacts sym int) truth)
   (let ((f (names-or env x SN-ANY))) (if (%eq (%car f) 1) (%le n (cadr f)) #f)))
-(define (sn-is-true? env c) (-> (snfacts rterm) truth)
-  (let ((f (kn-of env c))) (if (pair? f) (if (%eq (%car f) 1) (%eq (cadr f) 1) #f) #f)))
 (define (sn-holds? env t)
   (let ((x (item (%cdr t) 0)) (k (item (%cdr t) 1)))
     (if (if (sym? x) (%eq? (%kind k) (quote int)) #f)

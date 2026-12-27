@@ -205,10 +205,12 @@
          (js-overflow!)
          (%seg-bind (RunRec r p w program engine) (fn (u) (begin (%store got 0 (js-run-in w body)) (Ended (quote ())))))
          (%load got 0))))))
+(define (pace-asked) (-> () int)
+  (let ((v (%sys-env "QUENCH_PACE"))) (if (%null? v) 8 (if (%eq (%byte-len v) 0) 8 (digits-int v 0 0)))))
 (define (js-overflow!) (-> () int)
   (begin
     (heap-small!)
-    (heap-pace! 1 33554432)
+    (heap-pace! (pace-asked) 33554432)
     (on-overflow (fn (u) (rethrow (%cons (GuestTrap STACK-FULL) (quote ())))))
     0))
 (define (js-run-in w body) (-> (World (-> () (or JSObject nil))) Said)

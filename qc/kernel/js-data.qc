@@ -24,6 +24,7 @@
   (if (%eq? (%kind v) (quote sym))
     (if (dyn-true? v) #f (not (dyn-false? v)))
     (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f)))
+(define (sym-text? v) (if (%eq? (%kind v) (quote sym)) (if (dyn-true? v) #f (if (dyn-false? v) #f #t)) #f))
 (class object nil)
 (class array Dense)
 (class string sym)
@@ -101,7 +102,8 @@
   (PropSeen (obj JSObject) (key JSKey) (shape (or Shape nil)) (slot int) (raw JSValue) (word (or JSValue Getset))))
 (data IterHeld
   (IterHeld (species PropSeen) (iter PropSeen) (step PropSeen) (layouts (seq LayoutSeen)) (arr JSObject) (str JSObject)
-    (map JSObject) (set JSObject) (live Link)))
+    (map JSObject) (set JSObject) (live Link) (miter (or PropSeen nil)) (siter (or PropSeen nil))
+    (mnext (or PropSeen nil)) (snext (or PropSeen nil)) (sp JSObject) (sti PropSeen) (stn PropSeen)))
 (data GlobalBindings (GlobalBindings (lex (or LexTable nil) bindings-lex) (dict Dict bindings-dict)))
 (data (Realm state)
   (Realm (global (class object)) (bindings GlobalBindings realm-bindings) (eval (or JSObject nil))

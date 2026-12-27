@@ -154,34 +154,49 @@
         (fn (r)
           (if (%lt r 16) (if (in-set? (g-num g GN-CLOB) r) #t (if (arm64?) #f (if (%eq r RBP) (not leaf) #f))) #f))
         REG-ORDER))))
+(data A64Frame (A64Frame (bytes int) (lr (or bool int))))
+;; Keep the frame plan's descending slots. STP/LDP name the lower word first.
 (define (a64-regs-at g store rs off) (-> (Gx int (seq int) int) int)
   (changes g)
-  (if (pair? rs)
-    (begin (a64-mem-imm! g store 8 (a64-reg (%car rs)) 31 off) (a64-regs-at g store (%cdr rs) (%sub off 8)))
-    0))
-(data A64Frame (A64Frame (bytes int) (lr int) (regs int)))
+  (cond
+    ((%null? rs) 0)
+    ((if (%le off 512) (pair? (%cdr rs)) #f)
+     (let ((op (if (%eq store 1) 2835349504 2839543808)) (low (%sub off 8)))
+       (begin
+         (a64-rr g (%or op (%or (%shl (%shr low 3) 15) (%shl (%car rs) 10))) (cadr rs) 31)
+         (a64-regs-at g store (%cdr (%cdr rs)) (%sub off 16)))))
+    (else (begin (a64-mem-imm! g store 8 (%car rs) 31 off) (a64-regs-at g store (%cdr rs) (%sub off 8))))))
+(define (a64-frame! g store p saves) (-> (Gx int A64Frame (seq int)) int)
+  (changes g)
+  (let ((total (%load p 0)) (lr (%load p 1)))
+    (cond
+      ((%eq total 0) 0)
+      ;; The link register alone occupies a 16-byte frame. Update SP with the access.
+      ((if lr (%eq total 16) #f) (a64-emit! g (if (%eq store 1) 4162785278 4165011454)))
+      (else
+        (begin
+          (if (%eq store 1) (a64-add-imm! g 31 31 (%sub 0 total)) 0)
+          (a64-regs-at g store (if lr (%cons 30 saves) saves) (%sub total 16))
+          (if (%eq store 0) (a64-add-imm! g 31 31 total) 0))))))
 (define (a64-open-frame! g frame) (-> (Gx int) int)
   (changes g)
-  (begin (a64-add-imm! g 31 31 (%sub 0 (%add frame 16))) (a64-mem-imm! g 1 8 30 31 frame)))
+  (a64-frame! g 1 (A64Frame (%add frame 16) #t) (quote ())))
 (define (a64-frame-plan way needs framed frame saves) (-> (int truth truth int (seq int)) A64Frame)
   (let ((k (len saves)))
     (case way
-      ((2) (let ((t (%add frame 64))) (A64Frame t (%sub t 16) (%sub t 24))))
+      ((2) (A64Frame (%add frame 64) #t))
       ((1)
        (if needs
-         (let ((t (%add frame (%mul 8 (%and (%add k 5) -2))))) (A64Frame t (%sub t 16) (%sub t 24)))
-         (let ((t (if (if (%eq k 0) (%eq frame 0) #f) 0 (%add frame (%mul 8 (%and (%add k 2) -2))))))
-           (A64Frame t -1 (%sub t 16)))))
-      (else (A64Frame (if framed (%add frame 16) (if (if needs #f (%lt 0 frame)) frame 0)) (if framed frame -1) -1)))))
+         (A64Frame (%add frame (%mul 8 (%and (%add k 5) -2))) #t)
+         (A64Frame (if (if (%eq k 0) (%eq frame 0) #f) 0 (%add frame (%mul 8 (%and (%add k 2) -2)))) #f)))
+      (else (A64Frame (if framed (%add frame 16) (if (if needs #f (%lt 0 frame)) frame 0)) framed)))))
 (define (start-code! g way needs chain framed frame saves) (-> (Gx int truth truth truth int (seq int)) int)
   (changes g)
   (begin
     (if (arm64?)
       (let* ((p (a64-frame-plan way needs framed frame saves)) (total (%load p 0)))
         (begin
-          (if (%lt 0 total) (a64-add-imm! g 31 31 (%sub 0 total)) 0)
-          (if (%le 0 (%load p 1)) (a64-mem-imm! g 1 8 30 31 (%load p 1)) 0)
-          (a64-regs-at g 1 saves (%load p 2))
+          (a64-frame! g 1 p saves)
           (if chain
             (begin (a64-add-imm! g 16 31 (%sub total (%mul 8 (%add (len saves) 2)))) (a64-mem-imm! g 1 8 16 31 frame))
             0)
@@ -202,11 +217,7 @@
   (changes g)
   (begin
     (if (arm64?)
-      (let* ((p (a64-frame-plan way needs framed frame saves)) (total (%load p 0)))
-        (begin
-          (a64-regs-at g 0 saves (%load p 2))
-          (if (%le 0 (%load p 1)) (a64-mem-imm! g 0 8 30 31 (%load p 1)) 0)
-          (if (%lt 0 total) (a64-add-imm! g 31 31 total) 0)))
+      (a64-frame! g 0 (a64-frame-plan way needs framed frame saves) saves)
       (begin
         (if chain (mov! g RSP (slot-loc (%shr frame 3))) (if (if framed (%lt 0 frame) #f) (alu-imm! g 0 RSP frame) 0))
         (each (fn (r) (stack-reg! g 88 r)) (rev saves))))
@@ -219,7 +230,8 @@
          (chain (if (%eq way 1) needs #f))
          (slots (g-num g GN-SLOTS))
          (frame (%mul 8 (if (if (%eq way 1) #t (arm64?)) (%and (%add slots 1) -2) (%or slots 1))))
-         (saves (saved-regs g way (not needs)))
+         (logical (saved-regs g way (not needs)))
+         (saves (if (arm64?) (map a64-reg logical) logical))
          (ks (range 0 n)))
     (begin
       (each-block (fn (b) (begin (%store b B-FRAMED (not (%eq way 0))) (%store b B-SAME (%load b B-N)))) f)

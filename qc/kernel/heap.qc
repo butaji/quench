@@ -51,7 +51,7 @@
 (gc-watch (fn () (%peek (gc-at S-WATCH))))
 (gc-types
   (quote ((data (HeapWord bare) (WordText (v sym)) (WordInt (v int)) (WordNum (v float)) (WordFn (v fn))
-            (WordNil (v nil)) (WordBlock (v block)) (WordPair (v (pair HeapWord HeapWord))))
+            (WordTruth (v truth)) (WordNil (v nil)) (WordBlock (v block)) (WordPair (v (pair HeapWord HeapWord))))
           (sig heap-word (-> (int) HeapWord))
           (sig ref-at (-> (int) int))
           (sig gc-hook (-> () (or float (-> () int))))
@@ -916,10 +916,15 @@
         (gc-empty? (%add l 32) end)
         0)
       1)))
-(gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1) 8))))
-(gc-weak-push
-  (fn (a) (let ((c (gc-weak-cnt)) (n (%word c)) (s (%poke (%sub c (%shl (%add n 1) 3)) a))) (%poke c (%add n 1)))))
-(gc-weak-at (fn (i) (%word (%sub (gc-weak-cnt) (%shl (%add i 1) 3)))))
+;; The log and trace stack start one word past S-MARKS. Keep the count in that header so a collection
+;; touches the far end of the arena only when it actually encounters a weak object.
+(gc-weak-cnt (fn () (gc-st S-MARKS)))
+(gc-weak-slot
+  (fn (i)
+    (let ((end (%add (gc-st S-MARKS) (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1))))
+      (%sub end (%shl (%add i 1) 3)))))
+(gc-weak-push (fn (a) (let ((c (gc-weak-cnt)) (n (%word c)) (s (%poke (gc-weak-slot n) a))) (%poke c (%add n 1)))))
+(gc-weak-at (fn (i) (%word (gc-weak-slot i))))
 (gc-weak-size (fn (a) (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
 (gc-slot (fn (a j) (%add a (%shl (%add j 1) 3))))
 (gc-marked? (fn (a lo fr e) (if (%lt a lo) 1 (if (%lt a fr) (%eq (%shr (%word a) HDR-MARK-SHIFT) e) 1))))
@@ -1329,7 +1334,7 @@
           (s2 (gc-set S-FRONTIER young))
           (s3 (gc-set S-SCAN young))
           (s4 (gc-set S-BIG young))
-          (s5 (heap-budget! (gc-smaller SMALL-ROOM (%mul 2 (%sub young lo)))))
+          (s5 (heap-budget! (gc-smaller SMALL-ROOM (%sub young lo))))
           (s6 (gc-set S-LIVE 0))
           (si (gc-set S-IDLE 0))
           (s8 (gc-set S-KEPT 0))

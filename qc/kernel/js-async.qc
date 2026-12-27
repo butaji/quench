@@ -14,10 +14,10 @@
 (define YSTARM (%cons (quote ystarm) 0))
 (define (pm-enqueue r go) (-> (Realm (-> () _)) int)
   (changes cur-world)
-  (let ((w (cur-world)) (a (%load r (R-AGENT))) (job (fn () (begin (go) (quote ())))))
+  (let ((w (cur-world)) (a (%load r (R-AGENT))))
     (begin
       (%store w (W-JOBS)
-        (%cons (if (%null? a) job (fn () (begin (ag-step w a (fn () (Ended (job)))) (quote ())))) (%load w (W-JOBS))))
+        (%cons (if (%null? a) go (fn () (begin (ag-step w a (fn () (Ended (go)))) (quote ())))) (%load w (W-JOBS))))
       0)))
 (define (jobs-put! w due jobs) (changes w) (begin (%store w (W-DUE) due) (%store w (W-JOBS) jobs) 0))
 (define (kept-put! w ks) (changes w) (%store w (W-KEPT) ks))
