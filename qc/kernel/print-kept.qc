@@ -30,7 +30,7 @@
           (Was (int-of 0) (int-of 1) (int-of 2) (all-of 3) (all-of 4) (all-of 5) (all-of 6) (all-of 7) (all-of 8)
             (all-of 9) (all-of 10) (kid h 11))
           code)))))
-(define (row-of store k all make) (-> (Store FormKey (Tab (or int sym) int) (-> () Built)) Row)
+(define (kept-row-of store k all make) (-> (Store FormKey (Tab (or int sym) int) (-> () Built)) Row)
   (let ((e (was-read store k)))
     (if (if (pair? e) (%eq (%load (%car (%car e)) 0) (%load k FK-G)) #f)
       (row-found k (%car (%car e)) (%cdr (%car e)) make)
@@ -65,7 +65,7 @@
              (g (%load b 0))
              (z (if (less-handed! names g reads) (sweep! g) 0))
              (c (Compiled (compiled g state calm PIECE-LEAST) (%load b 1) (%load b 2))))
-        (begin (row-kept! store r info c) c)))))
+        (begin (kept-row-kept! store r info c) c)))))
 (define (turn-told t) (-> (Turn) (seq int)) (match t ((Turn from n) (list2 from n))))
 (define (turn-again t) (-> (Term) Turn) (Turn (int-in-term (kid t 0)) (int-in-term (kid t 1))))
 (define (row-again r was) (-> (Row Was) Compiled)
@@ -82,7 +82,7 @@
            (map (fn (x) (Run (int-in-term (kid x 0)) (int-in-term (kid x 1)))) runs) (map int-in-term cuts)
            (turn-again turn))
          (named-again ns lets) (named-again ns ops))))))
-(define (row-kept! store r info c) (-> (Store Row int Compiled) int)
+(define (kept-row-kept! store r info c) (-> (Store Row int Compiled) int)
   (let ((k (%load r ROW-FORM)) (code (%load c 0)))
     (row-saved! store r info
       (list
@@ -109,7 +109,7 @@
   (let ((all (marked names)))
     (map
       (fn (f)
-        (row-of store (key-of-form all names-after (name-in-term (kid f 1)) (all-kids (kids-from f 2)) state) all
+        (kept-row-of store (key-of-form all names-after (name-in-term (kid f 1)) (all-kids (kids-from f 2)) state) all
           (fn () (simplified cx f state))))
       fs)))
 (define (row-name-of r) (-> (Row) sym) (%load (%load r ROW-READ) 0))

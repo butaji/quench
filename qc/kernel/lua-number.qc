@@ -40,7 +40,7 @@
 (define (locals-fit? vs) (-> (LuaVars) truth) (match vs ((LuaVars i f _) (if (%le i 8) (%le f 8) #f))))
 (define (kind-joined a b) (-> (sym sym) sym)
   (cond ((%eq? a (quote none)) b) ((%eq? b (quote none)) a) ((%eq? a b) a) (else (quote bad))))
-(define (kind-of x) (-> (LuaEx) sym)
+(define (lua-kind-of x) (-> (LuaEx) sym)
   (match x
     ((LuaInt _) (quote int))
     ((LuaFloat _) (quote float))
@@ -49,7 +49,7 @@
     ((LuaBad) (quote bad))))
 (define (real-of x) (-> (LuaEx) NumEx)
   (match x ((LuaFloat e) e) ((LuaInt e) (match e ((IntLit v) (NumLit (%i2f v))) (else (NumOf e)))) (else (NumLit 0.0))))
-(define (whole-of x) (-> (LuaEx) IntEx) (arm LuaInt x (IntLit 0)))
+(define (lua-whole-of x) (-> (LuaEx) IntEx) (arm LuaInt x (IntLit 0)))
 (define (whole-literal x none) (-> (LuaEx int) int) (match x ((LuaInt e) (arm IntLit e none)) (else none)))
 (define (sig-seen n vs vw) (-> (sym LuaVars LuaView) (or LuaSig nil))
   (match vw
@@ -75,7 +75,7 @@
        ((and) (lua-truth-of (kinds-met (lua-ex a vs vw) (lua-ex b vs vw)) e vs vw))
        ((or)
         (let ((y (lua-ex b vs vw)))
-          (case (kind-of y) ((bool) (lua-truth-of (lua-ex a vs vw) e vs vw)) (else (lua-chosen a y vs vw)))))
+          (case (lua-kind-of y) ((bool) (lua-truth-of (lua-ex a vs vw) e vs vw)) (else (lua-chosen a y vs vw)))))
        ((< > <= >= == ~=) (lua-truth-of (kinds-met (lua-ex a vs vw) (lua-ex b vs vw)) e vs vw))
        (else (lua-arith op (lua-ex a vs vw) (lua-ex b vs vw) (spot-of line vw)))))
     ((Call f args _) (lua-asked f (exprs-in args) vs vw))
@@ -127,14 +127,14 @@
     (else (LuaBad))))
 (define (not-number? k) (-> (sym) truth) (case k ((bad bool) #t) (else #f)))
 (define (lua-arith op a b at) (-> (sym LuaEx LuaEx sym) LuaEx)
-  (case (kind-joined (kind-of a) (kind-of b))
+  (case (kind-joined (lua-kind-of a) (lua-kind-of b))
     ((none) a)
     ((bool) (match a ((LuaNone) a) (else (match b ((LuaNone) b) (else (LuaBad))))))
     ((int) (match a ((LuaInt x) (match b ((LuaInt y) (lua-ints op x y b at)) (else b))) (else a)))
     (else
       (cond
-        ((if (not-number? (kind-of a)) #t (not-number? (kind-of b))) (LuaBad))
-        ((if (%eq? (kind-of a) (quote none)) #t (%eq? (kind-of b) (quote none))) (LuaNone))
+        ((if (not-number? (lua-kind-of a)) #t (not-number? (lua-kind-of b))) (LuaBad))
+        ((if (%eq? (lua-kind-of a) (quote none)) #t (%eq? (lua-kind-of b) (quote none))) (LuaNone))
         (else (lua-reals op (real-of a) (real-of b)))))))
 (define (lua-reals op x y) (-> (sym NumEx NumEx) LuaEx)
   (case op
@@ -180,7 +180,7 @@
            ((LuaSig _ _ kinds gives)
             (cond
               ((not (%eq (len kinds) (len xs))) (LuaBad))
-              ((any? (fn (x) (%eq? (kind-of x) (quote none))) xs) (LuaNone))
+              ((any? (fn (x) (%eq? (lua-kind-of x) (quote none))) xs) (LuaNone))
               ((any? (fn (k) (%eq? k (quote none))) kinds) (LuaNone))
               ((not (same-kinds? kinds xs)) (LuaBad))
               (else
@@ -194,7 +194,7 @@
 (define (same-kinds? ks xs) (-> ((seq sym) (seq LuaEx)) truth)
   (if (%null? ks)
     #t
-    (if (%null? xs) #f (if (%eq? (%car ks) (kind-of (%car xs))) (same-kinds? (%cdr ks) (%cdr xs)) #f))))
+    (if (%null? xs) #f (if (%eq? (%car ks) (lua-kind-of (%car xs))) (same-kinds? (%cdr ks) (%cdr xs)) #f))))
 (define (reals-in xs) (-> ((seq LuaEx)) (seq NumEx))
   (if (%null? xs)
     (quote ())
@@ -206,8 +206,8 @@
       (match (%car xs) ((LuaInt e) (%cons e more)) ((LuaTruth t) (%cons (truth-int t) more)) (else more)))))
 (define (lua-math n xs) (-> (sym (seq LuaEx)) LuaEx)
   (cond
-    ((any? (fn (x) (%eq? (kind-of x) (quote none))) xs) (LuaNone))
-    ((if (%null? xs) #t (any? (fn (x) (not-number? (kind-of x))) xs)) (LuaBad))
+    ((any? (fn (x) (%eq? (lua-kind-of x) (quote none))) xs) (LuaNone))
+    ((if (%null? xs) #t (any? (fn (x) (not-number? (lua-kind-of x))) xs)) (LuaBad))
     ((%null? (%cdr xs)) (lua-math-one n (%car xs)))
     ((%null? (%cdr (%cdr xs)))
      (case n
@@ -259,7 +259,7 @@
 (define (small-literal? x) (-> (LuaEx) truth)
   (let ((v (whole-literal x 9007199254740993))) (if (%lt -9007199254740993 v) (%lt v 9007199254740993) #f)))
 (define (lua-compared op a b) (-> (sym LuaEx LuaEx) (or NumTest nil))
-  (case (kind-of a)
+  (case (lua-kind-of a)
     ((bool)
      (match a
        ((LuaTruth t)
@@ -268,12 +268,12 @@
           (else (quote ()))))
        (else (quote ()))))
     ((int)
-     (case (kind-of b)
-       ((int) (whole-compared op (whole-of a) (whole-of b)))
+     (case (lua-kind-of b)
+       ((int) (whole-compared op (lua-whole-of a) (lua-whole-of b)))
        ((float) (if (small-literal? a) (real-compared op (real-of a) (real-of b)) (quote ())))
        (else (quote ()))))
     ((float)
-     (case (kind-of b)
+     (case (lua-kind-of b)
        ((float) (real-compared op (real-of a) (real-of b)))
        ((int) (if (small-literal? b) (real-compared op (real-of a) (real-of b)) (quote ())))
        (else (quote ()))))
@@ -305,7 +305,7 @@
 (define (lua-bound ns es vs vw) (-> ((seq sym) (seq Expr) LuaVars LuaView) LuaVars)
   (match vw
     ((LuaView _ _ _ top fars _)
-     (locals-bound ns (map (fn (e) (kind-of (lua-ex e vs vw))) es) (if top fars (quote ())) vs))))
+     (locals-bound ns (map (fn (e) (lua-kind-of (lua-ex e vs vw))) es) (if top fars (quote ())) vs))))
 (define (locals-bound ns ks fars vs) (-> ((seq sym) (seq sym) (NameMap LuaVar) LuaVars) LuaVars)
   (if (if (%null? ns) #t (%null? ks))
     vs
@@ -332,7 +332,7 @@
                s))))
          (else s))))))
 (define (loop-kind from to vs vw) (-> (Expr Expr LuaVars LuaView) sym)
-  (let ((a (kind-of (lua-ex from vs vw))) (b (kind-of (lua-ex to vs vw))))
+  (let ((a (lua-kind-of (lua-ex from vs vw))) (b (lua-kind-of (lua-ex to vs vw))))
     (if (%eq? (kind-joined a b) (quote bad)) (if (%eq? a (quote float)) a (quote bad)) a)))
 (define (asks-in e vs vw sigs) (-> (Expr LuaVars LuaView (NameMap LuaSig)) (NameMap LuaSig))
   (match e
@@ -353,7 +353,7 @@
                    (nm-put in n
                      (LuaSig low #t
                        (if (%eq (len kinds) (len (exprs-in args)))
-                         (map2 kind-joined kinds (map (fn (a) (kind-of (lua-ex a vs vw))) (exprs-in args)))
+                         (map2 kind-joined kinds (map (fn (a) (lua-kind-of (lua-ex a vs vw))) (exprs-in args)))
                          kinds)
                        gives))))))))
          (else in))))
@@ -384,7 +384,7 @@
         (sig-gives me
           (if (%null? (exprs-in es))
             (quote void)
-            (if (one? (exprs-in es)) (kind-of (lua-one (exprs-in es) vs vw)) (quote bad)))
+            (if (one? (exprs-in es)) (lua-kind-of (lua-one (exprs-in es) vs vw)) (quote bad)))
           (asks-all (exprs-in es) vs vw sigs)))))
     ((While t b _ _) (scan-all (stmts-in b) vs vw (asks-in t vs vw sigs)))
     ((Repeat b t _ _ _) (asks-in t (locals-after (stmts-in b) vs vw) vw (scan-all (stmts-in b) vs vw sigs)))
@@ -485,7 +485,7 @@
 (define (spec-bit how c x) (-> (sym int LuaEx) NumBit)
   (case c
     ((100 105 120 88 111) (match x ((LuaInt e) (BitWhole how e)) (else (BitBad))))
-    ((101 102 103 69 71) (case (kind-of x) ((int float) (BitReal how (real-of x))) (else (BitBad))))
+    ((101 102 103 69 71) (case (lua-kind-of x) ((int float) (BitReal how (real-of x))) (else (BitBad))))
     ((115) (if (%eq? how "%s") (plain-bit x) (BitBad)))
     (else (BitBad))))
 (define (lua-told bs free? vs then prog) (-> ((seq NumBit) truth LuaVars NumStep NumProg) (or NumMade nil))
@@ -710,7 +710,7 @@
 (define (lua-for n a b e step ss vs vw then prog)
   (-> (sym LuaEx LuaEx Expr LuaEx (seq Stmt) LuaVars LuaView NumStep NumProg) (or NumMade nil))
   (let* ((kind
-           (if (%eq? (kind-of a) (quote int)) (if (%eq? (kind-of b) (quote int)) (quote int) (quote bad)) (kind-of a)))
+           (if (%eq? (lua-kind-of a) (quote int)) (if (%eq? (lua-kind-of b) (quote int)) (quote int) (quote bad)) (lua-kind-of a)))
          (by (whole-literal step 0))
          (still (still-limit? b e by ss))
          (in (with-local (loop-room kind (if still #t (near-limit? b)) vs) n kind #f)))
@@ -720,7 +720,7 @@
          (match (lua-shared ss then prog)
            ((NumMade then2 prog2)
             (case kind
-              ((int) (whole-for a (near-limit? b) still (whole-of b) by i ss in vw then2 prog2))
+              ((int) (whole-for a (near-limit? b) still (lua-whole-of b) by i ss in vw then2 prog2))
               ((float) (real-for (real-of a) b (%i2f by) f ss in vw then2 prog2))
               (else (quote ())))))))
       (quote ()))))
@@ -734,7 +734,7 @@
     (cond
       ((if near? (if (%lt -4611686018427387904 by) (%lt by 4611686018427387904) #f) #f)
        (let ((m (lua-cycle prog (fn (go more) (lua-headed (within b) (lua-steps ss in vw then (next go) more) then)))))
-         (if (%null? m) m (match m ((NumMade step more) (NumMade (IntPut at (whole-of a) step) more))))))
+         (if (%null? m) m (match m ((NumMade step more) (NumMade (IntPut at (lua-whole-of a) step) more))))))
       ((not near?)
        (match (num-shared (NumMade then prog))
          ((NumMade out more)
@@ -746,7 +746,7 @@
               (match m
                 ((NumMade step more)
                  (NumMade
-                   (IntPut at (whole-of a)
+                   (IntPut at (lua-whole-of a)
                      (if still?
                        (NumWhen (within b) step out)
                        (IntPut i b (NumWhen (within (IntSlot i)) (last-put at i by step) out))))
@@ -765,7 +765,7 @@
   (let* ((at (%add f 1))
          (more (fn (go) (NumPut at (NumArith (quote +) (NumSlot at) (NumLit by)) go)))
          (t (if (%flt 0.0 by) (NumMost (NumSlot at) (NumSlot f)) (NumMost (NumSlot f) (NumSlot at)))))
-    (case (kind-of b)
+    (case (lua-kind-of b)
       ((int float)
        (let ((m (lua-cycle prog (fn (go last) (lua-headed t (lua-steps ss in vw then (more go) last) then)))))
          (if (%null? m) m (match m ((NumMade step last) (NumMade (NumPut at a (NumPut f (real-of b) step)) last))))))

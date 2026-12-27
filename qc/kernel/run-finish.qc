@@ -27,7 +27,7 @@
 (define (bound-name! w x) (-> (Own1 sym) sym)
   (changes w)
   (let ((n (unnumbered x))) (next-name! w (%symcat (if (%eq (%symbyte n 0) 99) (%symcat "y" n) n) "%u%"))))
-(define (called-as w x) (-> (Own1 sym) rterm)
+(define (own-called w x) (-> (Own1 sym) rterm)
   (changes w)
   (let ((e (tab-get (%load w 1) x)))
     (if (pair? e) (let ((ps (fresh-names w (%cdr e)))) (lambda-of ps (call-of (head-now w x) ps))) (value-now w x))))
@@ -44,7 +44,7 @@
   (changes w)
   (cond
     ((bool-val? t) t)
-    ((sym? t) (let ((e (assoc-name t env))) (if (pair? e) (%cdr e) (called-as w t))))
+    ((sym? t) (let ((e (assoc-name t env))) (if (pair? e) (%cdr e) (own-called w t))))
     ((int? t) t)
     ((flt? t) t)
     ((not (pair? t)) (constant t))
@@ -100,7 +100,7 @@
       (lambda-of (list "z%u%r")
         (let-made (list (list g (op-one (quote %car) ROOTS)))
           (let-made
-            (list (list "r%is8%u%r" (call-of g (app (map (fn (x) (called-as w x)) roots) (globals-of w inputs)))))
+            (list (list "r%is8%u%r" (call-of g (app (map (fn (x) (own-called w x)) roots) (globals-of w inputs)))))
             (apart-term w (quote ()) (kid main 2))))))))
 (define (globals-of w inputs) (-> (Own1 (seq (pair sym (pair Term nil)))) rterms)
   (map (fn (b) (value-now w (row-name-now b))) inputs))

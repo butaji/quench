@@ -344,8 +344,8 @@
         (if (%null? (%load p 0)) (begin (spent heat p no-loop (home-in env)) 0) (begin (refueled heat) 0))
         (let ((code (%load p 0))) (if (%null? code) (run env) (go code env)))))))
 (define (unit-of u) (-> (Unit) (seq _)) (list1 u))
-(define (unit-routine u) (-> (Unit) (-> (Routine) Routine)) (let ((run (unit-run u))) (fn (other) run)))
-(define (unit-run u) (-> (Unit) Routine)
+(define (unit-routine u) (-> (Unit) (-> (Routine) Routine)) (let ((run (wasm-unit-run u))) (fn (other) run)))
+(define (wasm-unit-run u) (-> (Unit) Routine)
   (match u
     ((FuncUnit n body) (func-routine n body (unit-how) #t))
     ((PartUnit size types labels ss) (part-routine size (zeros-of types) (zeros-of labels) ss))))
