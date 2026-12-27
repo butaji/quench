@@ -365,7 +365,8 @@
 (define (entry-for rm n reset flags) (-> (Realm sym bool int) Entry)
   (let* ((g (realm-g rm))
          (d (bindings-dict (realm-bindings rm)))
-         (i (dict-at d n))
+         (p (dict-start n))
+         (i (probe d n p -1))
          (e (if (%lt i 0) (quote ()) (%load (%load d DICT-VALS) i))))
     (cond
       ((block? e)
@@ -374,7 +375,7 @@
          (if (if reset (has-flag? e 4) #f) (entry-install! g e (quote ()) flags (quote ())) 0)
          e))
       ((%null? e)
-       (let ((fresh (new-entry n (quote ()) flags))) (begin (entry-seq! g fresh) (dict-set-at d i n fresh) fresh)))
+       (let ((fresh (new-entry n (quote ()) flags))) (begin (entry-seq! g fresh) (dict-set-at d i n fresh p) fresh)))
       (else (throw-type E-GLOBAL-DECLARE)))))
 (define (make-htmldda) (mkfn (quote htmldda) (fn (this args nt) NULL) (quote IsHTMLDDA) 0))
 (define (global-lex-check ns rm) (-> ((seq Bind) Realm) int)
