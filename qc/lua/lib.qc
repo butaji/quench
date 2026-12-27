@@ -1,4 +1,7 @@
 ;; LUA'S LIBRARY, as much of it as the benchmarks use. A function gets itself and its arguments; a listed one gets them as a list.
+(use "mix/once.qc")
+(use "mix/mix.qc")
+(use "print/print.qc")
 (use "lua/parse.qc")
 
 (def (write-text fd (s val)) (sys 1 fd (+ (int s) BYTES) (str-len s)))
@@ -118,7 +121,12 @@
 (def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (sys 231 n) c)))
 
 ;; TEXTS THAT ARE PROGRAMS
-(def (chunk p n (name val)) val (do (store8 ROOTS R-CHUNK name) (let (c (lua-closure (parse p n) 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c))))
+;; All functions from FIRST on go through mix and the printer before they run.
+(room MIXES 8)
+(def (compile first)
+  (rec go (n first) (if (< n (made)) (do (once (fn n)) (mixed n) (print n) (go (+ n 1)))))
+  (link))
+(def (chunk p n (name val)) val (do (store8 ROOTS R-CHUNK name) (let (first (made) c (lua-closure (parse p n) 1)) (do (if (load8 MIXES 0) (compile first)) (store8 c 16 (loadv ROOTS R-GLOBALS)) c))))
 (def (chunk-of (l val)) val
   (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
     (do (copy-bytes (+ (int s) BYTES) p n) (let (c (chunk p n (lua-pick l 1))) (do (sys 11 p (+ n 8)) (list-1 c))))))
@@ -163,15 +171,8 @@
       (let (o (new-table)) (do (raw-set (part "io") (name-of "stdout") o) (lib o "write" lib-write 1)))
       (store8 ROOTS R-LOADED (new-table)) 0)))
 
-;; The collector's way to the words of the parser and of the functions it made
-(room FIRST-LUA 8)
-(def (each-function-moves x)
-  (do
-    (move-range LOCALS (local (g LOCAL-TOP)))
-    (move-range OPEN-POOL (+ OPEN-POOL (<< (g POOL-TOP) 3)))
-    (rec go (i (load8 FIRST-LUA 0)) (if (< i (made)) (let (f (fn i) c (fn-constants f)) (do (move-range c (+ c (* 8 (load4 f 44)))) (go (+ i 1)))) 0))))
 (def (lua-start)
-  (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made))
+  (do (store8 PROGRAM 0 (functions))
     (heap-start) (tables-start)
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
     (names-start)

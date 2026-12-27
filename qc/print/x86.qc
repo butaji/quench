@@ -9,24 +9,24 @@
 (def VALUES 0x20000)
 
 ;; Two texts: the usual way, and the rare ways that will lie behind it. Each grows downwards.
-(def TEXT (<< 1 24))
-(room HOT TEXT)
-(room COLD TEXT)
+(def TEXT-SIZE (<< 1 24))
+(room HOT TEXT-SIZE)
+(room COLD TEXT-SIZE)
 (room TEXT-AT 16)        ; where each begins now
 (room SIDE 8)            ; which one is written: 0 or 8
 (def (here-at) (load8 (+ TEXT-AT (load8 SIDE 0)) 0))
 
-(room BYTES 32)
+(room CODE-BYTES 32)
 (room LENGTH 8)
-(def (b x) (let (n (load8 LENGTH 0)) (store1 (+ BYTES n) 0 x) (store8 LENGTH 0 (+ n 1))))
-(def (b4 x) (let (n (load8 LENGTH 0)) (store4 (+ BYTES n) 0 x) (store8 LENGTH 0 (+ n 4))))
+(def (b x) (let (n (load8 LENGTH 0)) (store1 (+ CODE-BYTES n) 0 x) (store8 LENGTH 0 (+ n 1))))
+(def (b4 x) (let (n (load8 LENGTH 0)) (store4 (+ CODE-BYTES n) 0 x) (store8 LENGTH 0 (+ n 4))))
 (def (b8 x) (do (b4 x) (b4 (>> x 32))))
 ;; The instruction is complete: it goes in front. Gives where it begins.
 (def (put-text)
   (let (n (load8 LENGTH 0) at (- (here-at) n))
     (store8 LENGTH 0 0)
     (store8 (+ TEXT-AT (load8 SIDE 0)) 0 at)
-    (rec go (i 0) (if (< i n) (do (store1 (+ at i) 0 (load1 (+ BYTES i) 0)) (go (+ i 1)))))
+    (rec go (i 0) (if (< i n) (do (store1 (+ at i) 0 (load1 (+ CODE-BYTES i) 0)) (go (+ i 1)))))
     (let (w (load8 UNPLACED 0)) (if w (do (store8 w 0 (+ (load8 w 0) at)) (store8 UNPLACED 0 0))))
     at))
 
@@ -110,7 +110,7 @@
     (b4 0)))
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (b (| 5 (<< (& r 7) 3))) (far kind to 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
-(def (same-text l) (and (label-at l) (u< (- (label-at l) (+ (if (load8 SIDE 0) COLD HOT) 1)) TEXT)))
+(def (same-text l) (and (label-at l) (u< (- (label-at l) (+ (if (load8 SIDE 0) COLD HOT) 1)) TEXT-SIZE)))
 ;; CC: the condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, as long as nothing stands in front of it.
 (def ALWAYS 16)
 (room JUMP-AT 8)
