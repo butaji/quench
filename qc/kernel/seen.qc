@@ -350,7 +350,7 @@
     (if (%lt fd 0)
       (quit (%symcat run (%symcat ": " (os-error fd))))
       (let ((from (part fd 0 88)))
-        (mapped launcher-file (Span fd 0 (size-of fd) 0) (rest-of (rest-of args)) nothing-first
+        (mapped (Span fd 0 (size-of fd) 0) (rest-of (rest-of args)) nothing-first
           (fn (w apply)
             (let ((go (fn () (said w apply))))
               (if (%eq? own HEAP-ONLY) (used-in out from go) (seen-in out from (whole-file own) go)))))))))
