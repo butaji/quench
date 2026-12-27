@@ -83,3 +83,12 @@ do
   t.x, t[1] = 9, 10
   assert(t.x == nil and t[1] == nil and writes.x == 9 and writes[1] == 10)
 end
+
+-- Array positions must include the integer tag when comparing with a key.
+do
+  local t = {11, 22}
+  t[0], t[-1], t[false], t[true], t[1.5] = 1, 2, 3, 4, 5
+  t[3.0] = 33
+  assert(#t == 3 and t[1] == 11 and t[2] == 22 and t[3] == 33)
+  assert(t[0] == 1 and t[-1] == 2 and t[false] == 3 and t[true] == 4 and t[1.5] == 5)
+end

@@ -80,9 +80,11 @@
 
 (def (int-key? (k val)) (= (tag-of k) T-INT))
 (def (int48 (k val)) (>>> (<< (int k) 16) 16))
+;; List indices are the consecutive words from tagged 1 through tagged count.
+(def (list-index (k val)) (- (int k) (int (int-word 1))))
 (def (raw-get (t val) (k val)) val
-  (let (i (- (int48 k) 1))
-    (if (and (int-key? k) (u< i (count-of t))) (at (list-of t) i) (field-get t k))))
+  (let (i (list-index k))
+    (if (u< i (count-of t)) (at (list-of t) i) (field-get t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (let (slot (field-slot t k)) (if slot (loadv slot 0) (val 0))))
@@ -98,9 +100,8 @@
   (let (p (place-of (layout-of t) k)) (if (< p 0) 0 (+ (int (slots-of t)) 8 (<< p 3)))))
 
 (def (raw-set (t val) (k val) (v val))
-  (let (i (- (int48 k) 1) n (count-of t))
-    (if (not (int-key? k)) (field-set t k v)
-      (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
+  (let (i (list-index k) n (count-of t))
+    (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (and (= i n) (!= v 0)) (list-push t v)
       (field-set t k v))))
 (def (list-ends (t val) n)
@@ -163,7 +164,7 @@
 (def (place-value (t val) i) val (let (n (count-of t)) (if (< i n) (at (list-of t) i) (at (slots-of t) (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there
 (def (place-after (t val) (k val))
-  (let (i (- (int48 k) 1) n (count-of t))
+  (let (i (list-index k) n (count-of t))
     (if (= k 0) 0
-      (and (int-key? k) (u< i n)) (+ i 1)
+      (u< i n) (+ i 1)
       (let (p (place-of (layout-of t) k)) (if (< p 0) -1 (+ n p 1))))))
