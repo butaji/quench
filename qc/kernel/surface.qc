@@ -587,7 +587,8 @@
       (h-arm (fn (bx e) (h-match bx (one-arm (nth e 2) (l2 (l2 (nth e 1) (quote arm%)) (quote arm%)) (drop e 3)))))
       (h-arm?
         (fn (bx e)
-          (h-match bx (one-arm (nth e 2) (l2 (%cons (nth e 1) (blanks bx (nth e 1))) (quote #t)) (l1 (quote #f))))))
+          (h-match bx
+            (one-arm (nth e 2) (l2 (%cons (nth e 1) (blanks bx (nth e 1))) (quote #true)) (l1 (quote #false))))))
       (blanks (fn (bx k) (let ((c (typed bx k))) (if c (blanks-to (wanted c)) (quote ())))))
       (blanks-to (fn (n) (if (%eq n 0) (quote ()) (%cons (quote _) (blanks-to (%sub n 1))))))
       (one-arm

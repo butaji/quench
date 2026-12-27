@@ -195,7 +195,7 @@
 (define (lab env encl line st t)
   (cond
     ((%eq? (%kind t) (quote sym))
-     (if (if (%eq? t (quote #t)) 1 (%eq? t (quote #f)))
+     (if (if (%eq? t (quote #true)) 1 (%eq? t (quote #false)))
        (%cons (list (quote K) t) st)
        (let ((r (resolve env line st t))) (%cons (list (quote V) (%car r)) (%cdr r)))))
     ((%eq? (%kind t) (quote list)) (lab-list env encl line st t))

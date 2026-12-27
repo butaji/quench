@@ -181,7 +181,7 @@
     ((if (sym? fa) (if (%eq? fa fb) (not (%eq? fa (quote none))) #f) #f) fa)
     ((if (%eq? b 0)
        #t
-       (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) (quote #f)) #f) (%eq? b (quote #f))))
+       (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) (quote #false)) #f) (%eq? b (quote #false))))
      (list (quote yes) (app (kinds-if fa) (kinds-if f))))
     (else (quote none))))
 (define (dif-term st c f yes no lt)
@@ -831,7 +831,7 @@
     (else
       (%rem (%add (%mul h m) (if (flt? x) (%add 4 (atom-hash x)) (let ((n (%hash x))) (if (%eq n 0) (const-code x) n))))
         p))))
-(define (const-code x) (if (%eq? x (quote #t)) 1 (if (%eq? x (quote #f)) 2 (if (%null? x) 3 0))))
+(define (const-code x) (if (%eq? x (quote #true)) 1 (if (%eq? x (quote #false)) 2 (if (%null? x) 3 0))))
 (define (key-name base key h) (hashes-name base h (hkey-by key 0 131 998244353)))
 (define (hashes-name base h g) (%symbytes (%cons base (digits-on h (%cons 37 (digits-on g (quote ())))))))
 (define DIFFER 0)

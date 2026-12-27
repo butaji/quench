@@ -756,6 +756,9 @@
 (define (joined-range-laws maker) (-> (sym) (seq Law))
   (projection-examples maker
     (list
+      (list "grown-block-size"
+        (kind-probe "(let ((4 (dop %grown ((v 1) (k 7) (k 0))))) (dop %cons ((v 4) (v 4))) ())" "()")
+        (quote (residual (let ((v%%1 (%grown x 7 0))) (%cons v%%1 v%%1)) () ((v%%1 ptr 16 7 0)))))
       (list "joined-integer-range" (kind-probe "(let ((4 (dif (v 1) (k 3) (k 4)))) (dop %cons ((v 4) (v 4))) ())" "()")
         (quote (residual (let ((v%%1 (if x 3 4))) (%cons v%%1 v%%1)) () ((v%%1 int 1 3 4)))))
       (list "joined-mixed-range"

@@ -1111,9 +1111,13 @@
             (byte-write cx a b c (fn () (shared-call cx (quote kq.byteset) (list (bx cx a) (bx cx b) (bx cx c))))))))
       (%cons (quote %hash)
         (fn (a b as name)
-          (let ((w (bx cx a)))
-            (let ((slow (fn () (payload cx (shared-call cx (quote kq.hash) (list w))))))
-              (hash-raw cx w (fn (p) (slow)) slow))))))))
+          (let ((i (int-known cx a)))
+            (cond
+              ((pair? i) (raw-small cx (mix-word cx (%car i))))
+              ((%eq (raw-kind (word-fact cx a)) 1) (raw-small cx (mix-word cx (int-of cx a))))
+              (else
+                (let ((slow (fn () (payload cx (shared-call cx (quote kq.hash) (list a))))))
+                  (hash-raw cx a (fn (p) (slow)) slow))))))))))
 (define (third-word as)
   (if (pair? as) (if (pair? (%cdr as)) (let ((r (%cdr (%cdr as)))) (if (pair? r) (%car r) 0)) 0) 0))
 ;; What runs when room was made may give two results itself, so the second half of one that is on its way is held here.

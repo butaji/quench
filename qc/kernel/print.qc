@@ -625,7 +625,7 @@
        (k! (%or (%and i (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT))))
        (int-word cx (wide-lit cx i))))
     ((Real f) (k! (%add (%fbits f) (tag-word (FLOAT-TAG)))))
-    ((Word-of x) (if (mem? x (quote (#t #f))) (sym-val cx x) (print-static cx x)))
+    ((Word-of x) (if (mem? x (quote (#true #false))) (sym-val cx x) (print-static cx x)))
     ((Nothing _) (k! (NIL-WORD)))
     ((Both p) (print-static cx p))))
 (define (group-open! cx g)

@@ -331,18 +331,45 @@
       (if (and (ran? r) (<= 0 first) (<= 0 (%find s write (+ first 1))) (not (has-text? "(%sym g:_" s)))
         #t
         (shorten s)))))
+(define (inline-branches-law img)
+  (let* ((term
+           (quote (let
+                    ((big (fn (x) (if (%lt x 1) x (%add 1 (big (%sub x 1))))))
+                     (left (fn (x) (if (%lt x 5) x (big (%add 1 x)))))
+                     (right (fn (x) (if (%lt x 5) (big (%add 1 x)) x)))
+                     (small (fn (x) (if (%lt x 5) (%add 1 x) (%sub x 1)))))
+                    (fn (a b) (%add (small (left a)) (right b))))))
+         (r (run-one (on-image img "inline-branches" term)))
+         (s (outcome r)))
+    (Law (quote inline-branches)
+      (if (and (ran? r) (has-text? "(func left " s) (has-text? "(func right " s) (not (has-text? "(func small " s)))
+        #t
+        (shorten s)))))
 (define (helper-laws)
   (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all
            (fn (ps)
              (run-all (map (fn (p) (on-image img (%symcat (quote helpers-) (itos (%hash (%sys-show p)))) p)) ps))))
          (rs (print-all (HELPER-PROGRAMS)))
+         (hashes
+           (print-all
+             (quote ((fn (x) (%hash (%add x 1)))
+                     (fn (x) (%hash (%said-int x)))
+                     (fn (x) (if (%eq? (%kind x) (quote int)) (%hash x) 0))
+                     (fn (x) (%hash x))))))
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list (effect-slots-law img) (image-parts-law (quote closed-image) (quote ()) #f #f)
+    (list (inline-branches-law img) (effect-slots-law img) (image-parts-law (quote closed-image) (quote ()) #f #f)
       (image-parts-law (quote open-image) (quote typed) #t #t)
       (image-parts-law (quote linked-image) (quote ((proven (one const 1 one)) 1347821568 2148683776 1 ())) #f #t)
+      (Law (quote hash-input-kinds)
+        (let ((seen
+                (map
+                  (fn (r)
+                    (if (and (ran? r) (has-text? "imul" (out-of r))) (has-text? "kq.hash" (out-of r)) (outcome r)))
+                  hashes)))
+          (if (%eq? (%sys-show seen) "(#f #f #f #t)") #t (shorten (%sys-show seen)))))
       (Law (quote linked-index)
         (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)

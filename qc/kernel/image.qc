@@ -88,8 +88,8 @@
   (cond
     ((pair? v) (let ((a (still! s (%car v)))) (still-pair! s a (still! s (%cdr v)))))
     ((%null? v) (const-word (C-NIL)))
-    ((%eq? v #f) (const-word (C-FALSE)))
-    ((%eq? v #t) (const-word (C-TRUE)))
+    ((dyn-false? v) (const-word (C-FALSE)))
+    ((dyn-true? v) (const-word (C-TRUE)))
     ((%eq? (%kind v) (quote int)) (still-int! s v))
     ((%eq? (%kind v) (quote float)) (%add (%fbits v) (%shl (FLOAT-TAG) (TAG-SHIFT))))
     (else (still-text! s (sym-of v)))))

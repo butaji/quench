@@ -22,7 +22,10 @@
 (define (leaf-tests st v t a)
   (cond
     ((const? st a)
-     (case (verdict st (told st v t a)) ((yes) (quote (quote #t))) ((no) (quote (quote #f))) (else (quote none))))
+     (case (verdict st (told st v t a))
+       ((yes) (quote (quote #true)))
+       ((no) (quote (quote #false)))
+       (else (quote none))))
     ((not (pair? a)) (quote none))
     ((%eq? (%car a) (quote let))
      (let ((r (leaf-tests st v t (caddr a)))) (if (%eq? r (quote none)) r (let-made (cadr a) r))))

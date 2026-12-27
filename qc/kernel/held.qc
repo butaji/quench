@@ -108,7 +108,7 @@
   (let ((f (%car st)) (p (%car (%cdr st))) (ts (%cdr (%cdr st))))
     (cond
       ((not (pair? c)) st)
-      ((if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) #f) (equal? (cadddr c) (quote (quote #f)))) #f)
+      ((if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) #f) (equal? (cadddr c) (quote (quote #false)))) #f)
        (hl-true-on (hl-true-on (%cons f (%cons p (%cons c ts))) (cadr c)) (caddr c)))
       (else
         (let ((ki (hl-kind-info c)))
@@ -235,7 +235,7 @@
   (cond
     ((cr-guard-ok? inv nptrs unk ptrs c th el) (cr-add-uniq c gs))
     ((if (pair? c)
-       (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) #f) (equal? (cadddr c) (quote (quote #f)))) #f)
+       (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) #f) (equal? (cadddr c) (quote (quote #false)))) #f)
        #f)
      (cr-guard-pick inv nptrs unk ptrs (cadr c) th el gs))
     (else gs)))
@@ -279,8 +279,8 @@
   (-> (sym sym names (seq (pair rterm sym)) nameset nameset rterms rterm rterm rterm) rterm)
   (let ((c (cr-apply f fast hvars hmap flts ptrs ts c0)))
     (cond
-      ((or (%eq? c #t) (equal? c (quote (quote #t)))) (cr-apply f fast hvars hmap flts ptrs ts th0))
-      ((or (%eq? c #f) (equal? c (quote (quote #f)))) (cr-apply f fast hvars hmap flts ptrs ts el0))
+      ((or (%eq? c #t) (equal? c (quote (quote #true)))) (cr-apply f fast hvars hmap flts ptrs ts th0))
+      ((or (%eq? c #f) (equal? c (quote (quote #false)))) (cr-apply f fast hvars hmap flts ptrs ts el0))
       (else (test-of c (cr-apply f fast hvars hmap flts ptrs ts th0) (cr-apply f fast hvars hmap flts ptrs ts el0))))))
 (define (cr-apply-let f fast hvars hmap flts ptrs ts bs b0)
   (-> (sym sym names (seq (pair rterm sym)) nameset nameset rterms rbinds rterm) rterm)
