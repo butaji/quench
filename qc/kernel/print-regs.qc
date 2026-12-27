@@ -585,10 +585,12 @@
              (from (if (pair? warm) (fullest warm (first-of warm)) (last-one ways)))
              (loop (%load b B-LOOP))
              (exit (%load (%car from) B-EXIT))
-             (taken (if (%eq loop 1) (loop-takes g k (last-way-back (%load b B-PREDS) k)) 0)))
+             (taken (if (%eq loop 1) (loop-takes g k (last-way-back (%load b B-PREDS) k)) 0))
+             (_
+               (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g
+                 b))
+             (inner (if (%lt 0 loop) (loop-reads! g b k) #f)))
         (begin
-          (each-live (fn (v far) (begin (%store v I-REG NO-REG) (%store v I-SAVED #t) (%store v I-FAR far) 0)) g b)
-          (if (%lt 0 loop) (loop-reads! g b k) 0)
           (each (fn (h) (keep-held! g h ways warm loop)) exit)
           (if (%eq taken 0) 0 (loop-clears! g 0 taken))
           (if (%eq loop 1)
@@ -597,7 +599,7 @@
             0)
           (if (%eq loop 1)
             (let ((ps (%load b B-PARAMS)))
-              (loop-wants! g (lsort (soon-live g b (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?)
+              (loop-wants! g (lsort (soon-live g b inner (%sub (%len (%load b B-LIVE)) 1) (quote ())) sooner?)
                 (len (keep (fn (p) (float-form? p)) ps)) (len (keep (fn (p) (not (float-form? p))) ps)) taken))
             0)
           (enter-params! g (%load b B-PARAMS) (edge-args (%cdr from)) exit taken)
@@ -626,26 +628,30 @@
 ;; A live value that no block of the loop reads is as far as one behind a call: a way out may read it soon, the rounds
 ;; do not.
 (define OUTSIDE 16777216)
-(define (loop-reads! g b k) (-> (Gx Blk int) int)
+(define (loop-reads! g b k) (-> (Gx Blk int) truth)
   (changes g b)
   (let ((mark (%sub -2 k)) (f (%load g G-F)))
-    (begin
-      (%store b B-SAME mark)
-      (loop-marked! mark
-        (fold (fn (w acc) (if (%le k (%load (%car w) B-AT)) (%cons (%car w) acc) acc)) (quote ()) (%load b B-PREDS)))
-      (each-ordered (fn (c) (if (if (%eq (%load c B-SAME) mark) (not (%load c B-COLD)) #f) (block-reads! g c mark) 0))
-        f)
-      (each-live (fn (v far) (begin (%store v I-FAR (if (%lt (%load v I-FAR) 0) far (%add far OUTSIDE))) 0)) g b))))
-(define (loop-marked! mark todo) (-> (int (seq Blk)) int)
+    (let* ((_ (%store b B-SAME mark))
+           (inner
+             (loop-marked! mark #t
+               (fold (fn (w acc) (if (%le k (%load (%car w) B-AT)) (%cons (%car w) acc) acc)) (quote ())
+                 (%load b B-PREDS)))))
+      (begin
+        (each-ordered (fn (c) (if (if (%eq (%load c B-SAME) mark) (not (%load c B-COLD)) #f) (block-reads! g c mark) 0))
+          f)
+        (each-live (fn (v far) (begin (%store v I-FAR (if (%lt (%load v I-FAR) 0) far (%add far OUTSIDE))) 0)) g b)
+        inner))))
+(define (loop-marked! mark inner todo) (-> (int truth (seq Blk)) truth)
   (changes todo)
   (if (pair? todo)
     (let ((b (%car todo)))
       (if (if (%eq (%load b B-SAME) mark) #t (%lt (%load b B-AT) 0))
-        (loop-marked! mark (%cdr todo))
+        (loop-marked! mark inner (%cdr todo))
         (begin
           (%store b B-SAME mark)
-          (loop-marked! mark (fold (fn (w acc) (%cons (%car w) acc)) (%cdr todo) (%load b B-PREDS))))))
-    0))
+          (loop-marked! mark (and inner (%eq (%load b B-LOOP) 0))
+            (fold (fn (w acc) (%cons (%car w) acc)) (%cdr todo) (%load b B-PREDS))))))
+    inner))
 (define (block-reads! g b mark) (-> (Gx Blk int) int)
   (changes b)
   (begin
@@ -655,15 +661,18 @@
 (define (read-inside! x) (-> (Ins) int)
   (changes x)
   (if (if (none? x) #t (%eq (%load x I-FAR) PRINT-NEVER)) 0 (begin (%store x I-FAR -1) 0)))
-(define (soon-live g b k soon) (-> (Gx Blk int (seq Live)) (seq Live))
+;; A fixed word is loaded from the state. Avoid tying up its register across a nested loop.
+(define (loop-worth-keeping? g inner v) (-> (Gx truth Ins) truth)
+  (case (i-op v)
+    ((const) (and inner (%le 0 (fixed-word (i-imm v)))))
+    ((fconst) (arm64?))
+    (else (not (print-remade? g v)))))
+(define (soon-live g b inner k soon) (-> (Gx Blk truth int (seq Live)) (seq Live))
   (if (%lt k 0)
     soon
     (let* ((v (%load (%load g G-BY) (%shr (%load (%load b B-LIVE) k) FAR-BITS))) (far (%load v I-FAR)))
-      (soon-live g b (%sub k 1)
-        (if
-          (if (%lt far PRINT-FAR)
-            (if (has-reg? v) #f (if (print-remade? g v) (if (arm64?) (op-is? v (quote fconst)) #f) #t))
-            #f)
+      (soon-live g b inner (%sub k 1)
+        (if (and (%lt far PRINT-FAR) (not (has-reg? v)) (loop-worth-keeping? g inner v))
           (%cons (Live v far) soon)
           soon)))))
 ;; What a loop never reads leaves its register before the loop when registers are few: it stays in memory for all
