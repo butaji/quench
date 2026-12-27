@@ -916,7 +916,7 @@
             (nil-or-itself "(let () (out (let ((v (f x))) (if (%null? v) (quote ()) v))))" (out (f x)))
             (false-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #f) v))))" (out (f x)))
             (true-or-itself "(let () (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))"
-              (out (let ((v (f x))) (if (%eq? v (quote #f)) (quote #t) v))))
+              (let ((v (f x))) (out (if (%eq? v (quote #f)) (quote #t) v))))
             (said-of-a-proven-int
               "(let ((h (fn (x%1) (let ((v%2 (%add x%1 1))) (if (%lt v%2 5) (out (%said-int v%2) (g v%2)) (h \
                (%said-int v%2))))))) (h (f 1)))"
@@ -933,13 +933,13 @@
             (one-body-two-types
               "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 \
                l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
-              (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1)))))
-                (let ((b (fn (v%k%193) (let ((r (%store m 2 v%k%193))) (%load m 1)))))
+              (let ((a (fn (v%k1%129) (let ((q (%store m 2 v%k1%129))) (%load m 1)))))
+                (let ((b (fn (v%k8%193) (let ((r (%store m 2 v%k8%193))) (%load m 1)))))
                   (out (a x) (a y) (b (f z)) (b (f w))))))
             (one-body-one-type
               "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%int) (let ((r (%store m 2 \
                l%int))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
-              (let ((a (fn (v%k%129) (let ((q (%store m 2 v%k%129))) (%load m 1)))))
+              (let ((a (fn (v%k1%129) (let ((q (%store m 2 v%k1%129))) (%load m 1)))))
                 (out (a x) (a y) (a (f z)) (a (f w)))))
             (exact-residual-argument "(let ((g (fn (x) 42))) (g 2))" 42)
             (fold-alias-loop
@@ -954,7 +954,7 @@
               "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) (%add a 2))))) (step (fn (n b) (if (%lt n 1) b (step \
                (%sub n 1) (%add b 2)))))) (out (w (f x)) (w (g y))))"
               (let ((step (fn (n b) (if (%lt n 1) b (step (%sub n 1) (%add b 2))))))
-                (out (let ((v%k%1 (f x))) (step v%k%1 v%k%1)) (let ((v%k%2 (g y))) (step v%k%2 v%k%2)))))
+                (let ((v%k%1 (f x))) (out (step v%k%1 v%k%1) (let ((v%k%2 (g y))) (step v%k%2 v%k%2))))))
             (keep-different-loop
               "(let ((w (fn (a) (if (%lt a 1) a (step (%sub a 1) 3)))) (step (fn (n b) (if (%lt n 1) b (step (%sub n \
                1) (%add b 2)))))) (out (w x) (w y)))"
