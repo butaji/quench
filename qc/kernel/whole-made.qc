@@ -771,13 +771,20 @@
   (let* ((facts (rows-met st (kinds-near (told-look st) t) t))
          (r (short-names st facts t))
          (m (stated-names (%cdr r) t (quote ()))))
-    (%cons (told-names m (%car r))
-      (fold
-        (fn (e n)
-          (let* ((x (%car e)) (row (name-type st x)) (w (stated-by x)))
-            (names-put n (name-now m (%cdr e))
-              (%cons (row-said row) (if (%eq? w "") (sn-kinds-said (%car (value-fact facts x))) (sn-mark w))))))
-        (quote ()) (names-pairs (%cdr r) (quote ()))))))
+    (begin
+      (short-rowed st m (names-pairs (%cdr r) (quote ())))
+      (%cons (told-names m (%car r))
+        (fold
+          (fn (e n)
+            (let* ((x (%car e)) (row (name-type st x)) (w (stated-by x)))
+              (names-put n (name-now m (%cdr e))
+                (%cons (row-said row) (if (%eq? w "") (sn-kinds-said (%car (value-fact facts x))) (sn-mark w))))))
+          (quote ()) (names-pairs (%cdr r) (quote ())))))))
+(define (short-rowed st m names) (-> (sxb namesyms (seq (pair sym sym))) int)
+  (begin
+    (each (fn (e) (row-named! st (%car e) (%cdr e)))
+      (map (fn (e) (%cons (name-now m (%cdr e)) (name-type st (%car e)))) names))
+    0))
 (define (rows-met st s t) (-> (sxb snst rterm) snst)
   (sn-with s
     (fold
