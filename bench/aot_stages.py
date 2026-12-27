@@ -13,6 +13,7 @@ import argparse
 import collections
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import struct
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import time
 
+import aot_parts
 from aot import OUT, ROOT, sh
 from sieve_trace import parse_counters
 
@@ -374,6 +376,13 @@ def main():
                       code_padding_bytes=parts["code_padding"],
                       code_cut_for_page_bytes=(code - 1) % page + 1)
         report["executable_parts_bytes"] = parts
+        if platform.machine() == "arm64" and raw_code != code:
+            functions = aot_parts.inventory(dest)
+            report["native_functions"] = functions
+            for label, group in (("kept", [f for f in functions if not f["may_be_removed"]]),
+                                 ("removed", [f for f in functions if not f["sealed_offsets"]]),
+                                 ("ambiguous", [f for f in functions if f["may_be_removed"] and f["sealed_offsets"]])):
+                print(label, len(group), "parts,", sum(f["size"] for f in group), "raw bytes")
         report["printer_code_spans"] = code_spans(dest / "whole.raw.map", base, raw_code)
         operations = operation_bytes(dest / "whole.raw.map", base, raw_code)
         report["printer_operation_bytes"] = operations
