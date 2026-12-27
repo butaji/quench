@@ -3,7 +3,7 @@
   (let* ((run (word-at args 0)) (out (word-at args 1)) (fd (os-file run TO-READ)))
     (if (%lt fd 0)
       (quit (%symcat run (%symcat ": " (os-error fd))))
-      (mapped launcher-file (Span fd 0 (size-of fd) 0)
+      (mapped (Span fd 0 (size-of fd) 0)
         (%cons out (%cons ".aot-cut" (%cons (word-at args 3) (%cons (word-at args 6) (quote ()))))) nothing-first
         (fn (w apply)
           (let ((v (value-of w apply)))

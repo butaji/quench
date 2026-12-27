@@ -23,6 +23,6 @@
             (let* ((direct (if image #t (starts-with? ext "aot-")))
                    (words (if (%eq alone 1) (alone-args args) (if direct (rest-of args) args)))
                    (sp (initial-stack)))
-              (mapped (fn () (if image (launcher-file) fd)) span words nothing-first
+              (mapped span words nothing-first
                 (fn (w apply) (launch-result sp alone direct (value-of w apply))))))))))))
 (started)

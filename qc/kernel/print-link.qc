@@ -247,7 +247,7 @@
         (rank-bfs by-name used first (quote ()) (quote ()) (app (by-names by-name codes) ms) (quote ()))))))
 ;; The unit's main runs once, before all else: it lies behind all else.
 (define (main-last ms) (-> ((seq Compiled)) (seq Compiled)) (app (keep (fn (m) (not (main? m))) ms) (keep main? ms)))
-(define (main? m) (-> (Compiled) truth) (%eq? (compiled-name m) (quote main)))
+(define (main? m) (-> (Compiled) truth) (case (compiled-name m) ((main kq.main) #t) (else #f)))
 (define (aligned n to) (-> (int int) int) (%and (%add n (%sub to 1)) (%sub 0 to)))
 (define (own-of-piece x) (-> (sym) sym) (let ((i (%find x "~" 0))) (if (%lt i 0) x (%slice x 0 i))))
 (define (repeats? c) (-> (Code) truth)
