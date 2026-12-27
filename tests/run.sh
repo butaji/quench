@@ -1,24 +1,27 @@
 #!/bin/sh
-# All that works so far. It only grows.
+# Builds all from nothing into target/ and checks it. It only grows.
 set -eu
 cd "$(dirname "$0")/.."
 cargo build --release --quiet
 seed=target/release/seed
 $seed tests/seed.qc
-for f in seed read; do $seed tests/read.qc ../tests/$f.qc > /dev/null; done
-# Lua with its tables, collector and interpreter is read without a type error.
-$seed tests/read.qc lua/main.qc main > /dev/null
-echo "print: itself, from the rows as read and from those that mix makes"
-$seed tests/print.qc ../tests/print.qc
-# The rows give the same results as the text, before mix and after it; mix, made by mix, makes the same as mix.
-for mixed in 0 1; do
-    $seed tests/run.qc ../tests/seed.qc $mixed
-    $seed tests/run.qc ../tests/mix.qc $mixed ../tests/seed.qc test 2> target/mix.$mixed
+# qx made by the seed's interpreter, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
+# lies at other addresses, because its maker already lies where it would.)
+$seed qc/qx/main.qc qx/main.qc target/qx
+target/qx qx/main.qc target/qx.2
+target/qx.2 qx/main.qc target/qx.3
+cmp target/qx target/qx.3
+# What the forms of QC mean is the same in machine code.
+target/qx ../tests/seed.qc target/seed-test
+target/seed-test
+target/qx lua/main.qc target/quench
+[ -d target/awfy ] || bench/awfy/bundle > /dev/null
+cd target/awfy
+for f in *.lua; do
+    p=${f%.lua}
+    case $p in cd) inner=10 ;; *) inner=1 ;; esac
+    (../quench "$f" 1 $inner 1 2>&1 | tail -1 | grep -q " ok " || { echo "$p: wrong"; exit 1; }) &
+    jobs="${jobs-} $!"
 done
-$seed tests/mix.qc ../tests/seed.qc test 2> target/mix
-# Where the program lies is no difference.
-for f in target/mix target/mix.0 target/mix.1; do sed -i "s/= 1[0-9]\{12\}$/= an address/" $f; done
-cmp target/mix target/mix.0
-cmp target/mix target/mix.1
-echo "mix: rows of all of mix, before and after"
-$seed tests/mix.qc ../tests/mix.qc
+for j in $jobs; do wait "$j"; done
+echo "qx $(stat -c %s ../qx) bytes, quench $(stat -c %s ../quench) bytes, 14 AWFY programs right"
