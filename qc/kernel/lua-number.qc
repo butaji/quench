@@ -30,7 +30,6 @@
   (if (%eq? how "%.14g") (tostr x) (lib-format (list2 how x) (quote ()))))
 (define (tell-value before after t) (-> (sym sym Value) int)
   (begin (if (str? t) (out (%symcat before (%symcat t after))) 0) 0))
-(define (no-locals) (-> () LuaVars) (LuaVars 0 0 (quote ())))
 (define (local-of n vs) (-> (sym LuaVars) (or LuaVar nil)) (match vs ((LuaVars _ _ at) (nm-get at n (quote ())))))
 (define (with-local vs n kind open) (-> (LuaVars sym sym bool) LuaVars)
   (match vs
@@ -332,8 +331,6 @@
                (Local (Names (map (fn (t) (arm Var t "")) items)) es (quote ()))
                s))))
          (else s))))))
-(define (locals-with ns ks vs) (-> ((seq sym) (seq sym) LuaVars) LuaVars)
-  (if (if (%null? ns) #t (%null? ks)) vs (locals-with (%cdr ns) (%cdr ks) (with-local vs (%car ns) (%car ks) #t))))
 (define (loop-kind from to vs vw) (-> (Expr Expr LuaVars LuaView) sym)
   (let ((a (kind-of (lua-ex from vs vw))) (b (kind-of (lua-ex to vs vw))))
     (if (%eq? (kind-joined a b) (quote bad)) (if (%eq? a (quote float)) a (quote bad)) a)))
@@ -812,143 +809,7 @@
       (if (%null? d)
         (defs-in (%cdr ss) sees (if late #t (not (plain-start? (%car ss)))))
         (%cons d (defs-in (%cdr ss) (seen-after (%car ss) sees) late))))))
-(define (fars-in ss used own late seen) (-> ((seq Stmt) (NameMap bool) (NameMap bool) bool LuaVars) (or LuaVars nil))
-  (if (%null? ss)
-    seen
-    (let ((next
-            (match (%car ss)
-              ((Local ns es _) (fars-with (names-in ns) (exprs-in es) used own seen))
-              ((Assign ts es _ _)
-               (if (not late)
-                 (fars-with
-                   (concat-map
-                     (fn (t) (match t ((Var n) (if (%null? (local-of n seen)) (list1 n) (quote ()))) (else (quote ()))))
-                     (arm Targets ts))
-                   (exprs-in es) used own seen)
-                 seen))
-              (else seen))))
-      (if (%null? next)
-        next
-        (fars-in (%cdr ss) used own
-          (if late #t (if (plain-start? (%car ss)) #f (if (%null? (stmt-def (%car ss) (quote ()) #f)) #t #f))) next)))))
-(define (fars-with ns es used own vs) (-> ((seq sym) (seq Expr) (NameMap bool) (NameMap bool) LuaVars) (or LuaVars nil))
-  (cond
-    ((%null? ns) vs)
-    ((if (nm-has? own (%car ns)) #t (not (nm-has? used (%car ns)))) (fars-with (%cdr ns) (rest-of es) used own vs))
-    ((if (%null? es) #t (if (%null? (local-of (%car ns) vs)) (not (scalar-literal? (%car es))) #t)) (quote ()))
-    (else
-      (match vs
-        ((LuaVars i f m)
-         (let ((kind (kind-of (lua-ex (%car es) (no-locals) (LuaView (quote ()) "" (quote ()) #f (quote ()) "")))))
-           (case kind
-             ((int bool)
-              (fars-with (%cdr ns) (%cdr es) used own
-                (LuaVars (%add i 1) f (nm-put m (%car ns) (LuaVar kind i #t #t)))))
-             ((float)
-              (fars-with (%cdr ns) (%cdr es) used own
-                (LuaVars i (%add f 1) (nm-put m (%car ns) (LuaVar kind f #t #t)))))
-             (else (quote ())))))))))
-(define (far-start fars) (-> (LuaVars) LuaVars) (match fars ((LuaVars _ _ m) (LuaVars 0 0 m))))
-(define (twice? ds seen) (-> ((seq LuaDef) (NameMap LuaSig)) truth)
-  (if (%null? ds)
-    #f
-    (match (%car ds)
-      ((LuaDef n _ open _ _ _)
-       (if (%null? (nm-get seen n (quote ())))
-         (twice? (%cdr ds) (nm-put seen n (LuaSig open #f (quote ()) (quote none))))
-         #t)))))
-(define (asked-sig d sigs) (-> (LuaDef (NameMap LuaSig)) (or LuaSig nil))
-  (match d
-    ((LuaDef n _ _ _ _ _)
-     (let ((sig (nm-get sigs n (quote ()))))
-       (if (%null? sig) sig (match sig ((LuaSig _ asked _ _) (if asked sig (quote ())))))))))
-(define (scan-round ds rest fars sigs) (-> ((seq LuaDef) (seq Stmt) LuaVars (NameMap LuaSig)) (NameMap LuaSig))
-  (fold
-    (fn (d m)
-      (let ((sig (asked-sig d m)))
-        (if (%null? sig)
-          m
-          (match sig
-            ((LuaSig _ _ kinds _)
-             (match d
-               ((LuaDef n sees _ _ ps body)
-                (let ((got
-                        (scan-all body (locals-with ps kinds (far-start fars)) (LuaView m n sees #f (quote ()) "") m)))
-                  (if (ends-given? body) got (sig-gives n (quote void) got))))))))))
-    (scan-all rest (no-locals) (main-view sigs fars "") sigs) ds))
-(define (main-view sigs fars file) (-> ((NameMap LuaSig) LuaVars sym) LuaView)
-  (LuaView sigs "" (quote ()) #t (match fars ((LuaVars _ _ m) m)) file))
 (define (spot-of line vw) (-> (int LuaView) sym)
   (match vw ((LuaView _ _ _ _ _ file) (%symcat (%symcat file ":") (%symcat (%symbytes (int-codes line)) ": ")))))
-(define (sigs-same? ds a b) (-> ((seq LuaDef) (NameMap LuaSig) (NameMap LuaSig)) truth)
-  (all?
-    (fn (d)
-      (match d
-        ((LuaDef n _ _ _ _ _)
-         (let ((x (nm-get a n (quote ()))) (y (nm-get b n (quote ()))))
-           (if (if (%null? x) #t (%null? y))
-             #f
-             (match x
-               ((LuaSig _ p ks g)
-                (match y
-                  ((LuaSig _ q js h)
-                   (if (%eq? p q)
-                     (if (%eq? g h)
-                       (if (%eq (len ks) (len js)) (all? (fn (p) (%eq? (%car p) (%cdr p))) (zip ks js)) #f)
-                       #f)
-                     #f))))))))))
-    ds))
 (define (rounds-of ds) (-> ((seq LuaDef)) (seq sym))
   (concat-map (fn (d) (match d ((LuaDef n _ _ _ ps _) (%cons n (%cons n (%cons n (app ps ps))))))) ds))
-(define (sigs-settled rounds ds rest fars sigs)
-  (-> ((seq sym) (seq LuaDef) (seq Stmt) LuaVars (NameMap LuaSig)) (NameMap LuaSig))
-  (let ((next (scan-round ds rest fars sigs)))
-    (if (%null? rounds) next (if (sigs-same? ds sigs next) next (sigs-settled (%cdr rounds) ds rest fars next)))))
-(define (def-blocks ds sigs fars file prog) (-> ((seq LuaDef) (NameMap LuaSig) LuaVars sym NumProg) (or NumProg nil))
-  (if (%null? ds)
-    prog
-    (let ((sig (asked-sig (%car ds) sigs)))
-      (if (%null? sig)
-        (def-blocks (%cdr ds) sigs fars file prog)
-        (match sig
-          ((LuaSig _ _ kinds gives)
-           (match (%car ds)
-             ((LuaDef n sees _ _ ps body)
-              (let ((vs (locals-with ps kinds (far-start fars))))
-                (if
-                  (if (locals-fit? vs)
-                    (if (all? (fn (k) (case k ((int float bool) #t) (else #f))) kinds)
-                      (case gives ((int float bool void) #t) (else #f))
-                      #f)
-                    #f)
-                  (let ((m
-                          (lua-steps body vs (LuaView sigs n sees #f (quote ()) file) (NumGive (NumLit 0.0))
-                            (NumGive (NumLit 0.0)) prog)))
-                    (if (%null? m)
-                      m
-                      (match m ((NumMade step more) (def-blocks (%cdr ds) sigs fars file (num-block more n step))))))
-                  (quote ())))))))))))
-(define (named-bare? s n) (-> (Stmt sym) truth)
-  (match s ((Local ns es _) (if (%null? (exprs-in es)) (mem? n (names-in ns)) #f)) (else #f)))
-(define (bare-spot ss n) (-> ((seq Stmt) sym) int)
-  (if (%null? ss) 0 (if (named-bare? (%car ss) n) 0 (%add 1 (bare-spot (%cdr ss) n)))))
-(define (set-soon? ss n) (-> ((seq Stmt) sym) truth)
-  (if (%null? ss)
-    #f
-    (let ((d (stmt-def (%car ss) (quote ()) #f)))
-      (if (%null? d)
-        (if (plain-start? (%car ss)) (if (named-bare? (%car ss) n) #f (set-soon? (%cdr ss) n)) #f)
-        (match d
-          ((LuaDef m _ _ _ _ _)
-           (if (%eq? m n) (not (any? (fn (s) (named-bare? s n)) (%cdr ss))) (set-soon? (%cdr ss) n))))))))
-(define (closed-real e x) (-> (Expr sym) (or NumEx nil))
-  (match e
-    ((Num _ v) (if (flt? v) (NumLit v) (quote ())))
-    ((Name n) (if (%eq? n x) (NumSlot 0) (quote ())))
-    ((Paren a) (closed-real a x))
-    ((Bin op a b _ _)
-     (case op
-       ((+ - * /)
-        (let* ((u (closed-real a x)) (v (closed-real b x))) (if (%null? u) u (if (%null? v) v (NumArith op u v)))))
-       (else (quote ()))))
-    (else (quote ()))))
