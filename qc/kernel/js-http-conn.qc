@@ -19,37 +19,57 @@
 (define ASK-MS 300000)
 (define SEND-FLAGS 16448)
 (define RECV-FLAGS 64)
-(define EAGAIN -11)
+(define EAGAIN (if ON-MAC -35 -11))
 (define EINTR -4)
-(define (socket-at family address port) (-> (int sym int) (pair int int))
-  (let ((fd (on-linux SYS-SOCKET (list family 524289 0))) (size (tlen address)))
-    (if (%lt fd 0)
-      (%cons fd 0)
-      (let* ((made
-               (if (%lt (on-linux SYS-SETSOCKOPT (list fd 1 2 ONE 4)) 0)
-                 -92
-                 (begin
-                   (if (%eq family INET6) (on-linux SYS-SETSOCKOPT (list fd 41 26 OFF 4)) 0)
-                   (let ((r (on-linux SYS-BIND (list fd address size))))
-                     (if (%lt r 0) r (on-linux SYS-LISTEN (list fd 511))))))))
-        (if (%lt made 0) (begin (host-close fd) (%cons made 0)) (%cons fd (port-of fd)))))))
+(define EAFNOSUPPORT (if ON-MAC -47 -97))
 (define ONE (%symbytes (quote (1 0 0 0))))
 (define OFF (%symbytes (quote (0 0 0 0))))
 (define INET 2)
-(define INET6 10)
+(define INET6 (if ON-MAC 30 10))
+(define (conn-opt fd level option value) (-> (int int int sym) int)
+  (%sys-call SYS-SETSOCKOPT (list fd level option value 4)))
+(define (mac-fd fd) (-> (int) int)
+  (begin
+    (if (%lt (%sys-call SYS-FCNTL (list fd 4 (%or (%sys-call SYS-FCNTL (list fd 3 0)) 4))) 0) 0 0)
+    (if (%lt (%sys-call SYS-FCNTL (list fd 2 1)) 0) 0 0)
+    fd))
+(define (socket-open family) (-> (int) int)
+  (if ON-MAC
+    (let ((fd (%sys-call SYS-SOCKET (list family 1 0))))
+      (if (%lt fd 0)
+        fd
+        (begin
+          (conn-opt fd 65535 4 ONE)
+          (conn-opt fd 65535 4130 ONE)
+          (if (%eq family INET6) (conn-opt fd 41 27 OFF) 0)
+          (mac-fd fd))))
+    (%sys-call SYS-SOCKET (list family 526337 0))))
+(define (socket-at family address port) (-> (int sym int) (pair int int))
+  (let ((fd (socket-open family)) (size (tlen address)))
+    (if (%lt fd 0)
+      (%cons fd 0)
+      (let* ((made
+               (if (%lt (if ON-MAC (conn-opt fd 65535 4 ONE) (conn-opt fd 1 2 ONE)) 0)
+                 -92
+                 (begin
+                   (if (%eq family INET6) (conn-opt fd 41 (if ON-MAC 27 26) OFF) 0)
+                   (let ((r (%sys-call SYS-BIND (list fd address size))))
+                     (if (%lt r 0) r (%sys-call SYS-LISTEN (list fd 511))))))))
+        (if (%lt made 0) (begin (host-close fd) (%cons made 0)) (%cons fd (port-of fd)))))))
 (define (port-of fd) (-> (int) int)
   (let ((at (%bytes-new 28)) (size (%bytes-new 4)))
     (begin
       (byte-put size 0 28)
-      (on-linux SYS-GETSOCKNAME (list fd at size))
+      (%sys-call SYS-GETSOCKNAME (list fd at size))
       (%add (%mul (%symbyte at 2) 256) (%symbyte at 3)))))
+(define (sa-family at) (-> (sym) int) (if ON-MAC (%symbyte at 1) (%symbyte at 0)))
 (define (peer-of fd) (-> (int) (pair int sym))
   (let ((at (%bytes-new 28)) (size (%bytes-new 4)))
     (begin
       (byte-put size 0 28)
-      (on-linux SYS-GETPEERNAME (list fd at size))
+      (%sys-call SYS-GETPEERNAME (list fd at size))
       (%cons (%add (%mul (%symbyte at 2) 256) (%symbyte at 3))
-        (if (%eq (%symbyte at 0) INET)
+        (if (%eq (sa-family at) INET)
           (dotted at 4)
           (if (%eq? (tsub at 8 20) MAPPED) (%symcat "::ffff:" (dotted at 20)) (hex-groups at)))))))
 (define MAPPED (%symbytes (quote (0 0 0 0 0 0 0 0 0 0 255 255))))
@@ -64,10 +84,15 @@
           (quote ())))
       ":")))
 (define (inet-address parts port) (-> ((seq int) int) sym)
-  (%symbytes (app (list INET 0 (%shr port 8) (%and port 255)) (app parts (quote (0 0 0 0 0 0 0 0))))))
+  (%symbytes
+    (app (if ON-MAC (list 16 INET (%shr port 8) (%and port 255)) (list INET 0 (%shr port 8) (%and port 255)))
+      (app parts (quote (0 0 0 0 0 0 0 0))))))
 (define (inet6-address last port) (-> (int int) sym)
   (%symbytes
-    (app (list INET6 0 (%shr port 8) (%and port 255) 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 last) (quote (0 0 0 0)))))
+    (app
+      (list (if ON-MAC 28 INET6) (if ON-MAC INET6 0) (%shr port 8) (%and port 255) 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+        last)
+      (quote (0 0 0 0)))))
 (define (ip-parts host) (-> (sym) (seq int))
   (let ((ps (tsplit host ".")))
     (if (if (%eq (len ps) 4) (all? (fn (p) (if (digits? p) (%lt (dec-int p 0 (tlen p) 0) 256) #f)) ps) #f)
@@ -78,7 +103,7 @@
   (cond
     ((%null? host)
      (let ((r (socket-at INET6 (inet6-address 0 port) port)))
-       (if (%eq (%car r) -97) (socket-at INET (inet-address (list 0 0 0 0) port) port) r)))
+       (if (%eq (%car r) EAFNOSUPPORT) (socket-at INET (inet-address (list 0 0 0 0) port) port) r)))
     ((%eq? host "localhost") (socket-at INET (inet-address (list 127 0 0 1) port) port))
     ((%eq? host "::") (socket-at INET6 (inet6-address 0 port) port))
     ((%eq? host "::1") (socket-at INET6 (inet6-address 1 port) port))
@@ -99,9 +124,14 @@
       at)))
 (define (server-hears sv what rp) (-> (Server sym (or Reply nil)) int)
   (match sv ((Server _ _ _ _ hear _ _) (hear what rp))))
+(define (conn-accept fd) (-> (int) int)
+  (if ON-MAC
+    (let ((new (%sys-call SYS-ACCEPT (list fd 0 0))))
+      (if (%lt new 0) new (begin (conn-opt new 65535 4130 ONE) (mac-fd new))))
+    (%sys-call SYS-ACCEPT (list fd 0 0 526336))))
 (define (server-accept w sv) (-> (World Server) int)
   (changes sv)
-  (let* ((l (server-wait sv)) (fd (if (%null? l) -1 (on-linux SYS-ACCEPT (list (%load l 0) 0 0 524288)))))
+  (let* ((l (server-wait sv)) (fd (if (%null? l) -1 (conn-accept (%load l 0)))))
     (if (%lt fd 0)
       0
       (let* ((slot (ConnSlot (quote ())))
@@ -109,11 +139,7 @@
                (wait-new w fd WAIT-IN (%add (ag-now) ASK-MS)
                  (fn (got) (let ((c (%load slot 0))) (if (%null? c) 0 (conn-turn w c got))))))
              (c (Conn (quote ()) t sv (quote ()) 0 1 (quote ()) (quote ()) 0 (quote ()) #t #f)))
-        (begin
-          (on-linux SYS-SETSOCKOPT (list fd 6 1 ONE 4))
-          (%store slot 0 c)
-          (conns-put! sv (%cons c (server-conns sv)))
-          0)))))
+        (begin (conn-opt fd 6 1 ONE) (%store slot 0 c) (conns-put! sv (%cons c (server-conns sv))) 0)))))
 (data (ConnSlot state) (ConnSlot (conn (or Conn nil))))
 (define (conns-put! sv cs) (-> (Server (seq Conn)) int) (changes sv) (begin (put-field! Server conns sv cs) 0))
 (define (conn-idle? c) (-> (Conn) bool)
@@ -158,10 +184,14 @@
 (define (conn-holds! c parts have need) (-> (Conn (seq sym) int int) int)
   (changes c)
   (begin (put-field! Conn parts c parts) (put-field! Conn have c have) (put-field! Conn need c need) 0))
+(define (conn-recv fd buf len) (-> (int sym int) int)
+  (if ON-MAC (%sys-call 29 (list fd buf len 0 0 0)) (%sys-call SYS-RECV (list fd buf len RECV-FLAGS))))
+(define (conn-send-bytes fd buf len) (-> (int sym int) int)
+  (if ON-MAC (%sys-call 133 (list fd buf len 0 0 0)) (%sys-call SYS-SEND (list fd buf len SEND-FLAGS))))
 (define (conn-read w c) (-> (World Conn) int)
   (match c
     ((Conn t sv parts have need _ _ _ _ _ _)
-     (let* ((room (server-room sv)) (n (on-linux SYS-RECV (list (%load t 0) room READ-ROOM RECV-FLAGS))))
+     (let* ((room (server-room sv)) (n (conn-recv (%load t 0) room READ-ROOM)))
        (cond
          ((%lt 0 n)
           (begin
@@ -231,7 +261,7 @@
   (changes c)
   (begin (put-field! Conn stays c #f) (conn-holds! c (quote ()) 0 1) (conn-send w c s) 0))
 (define (conn-puts c s) (-> (Conn sym) int)
-  (match c ((Conn t _ _ _ _ _ _ _ _ _ _) (on-linux SYS-SEND (list (%load t 0) s (tlen s) SEND-FLAGS)))))
+  (match c ((Conn t _ _ _ _ _ _ _ _ _ _) (conn-send-bytes (%load t 0) s (tlen s)))))
 (define (conn-send w c s) (-> (World Conn sym) bool)
   (changes c)
   (match c

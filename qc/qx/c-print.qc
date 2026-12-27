@@ -122,6 +122,11 @@
 (define (name-in? t) (if (%eq? (%kind t) (quote sym)) #t #f))
 (define (text-quote? t) (-> (Term) bool)
   (if (head-in? t "text-lit") #t (if (head-in? t (quote quote)) (if (%eq? (%kind (kid t 1)) (quote sym)) #t #f) #f)))
+(define (bytes-lit? t) (-> (Term) bool)
+  (if (head-in? t (quote %symbytes))
+    (if (head-in? (kid t 1) (quote quote)) (all? (fn (x) (%eq? (%kind x) (quote int))) (bare (kid t 1))) #f)
+    #f))
+(define (bytes-lit-c t) (-> (Term) sym) (cat (list "\"" (printed-text (%symbytes (bare (kid t 1)))) "\"")))
 (define (text-lit-in t) (-> (Term) Term)
   (cond
     ((head-in? t "text-lit") t)
@@ -298,6 +303,7 @@
 (define (not-c t env fs) (-> (Term CWords (seq CFn)) sym)
   (cond
     ((head-in? t "text-lit") "")
+    ((bytes-lit? t) "")
     ((head-in? t (quote quote))
      (if (truth-in? (kid t 1))
        ""
@@ -389,6 +395,7 @@
     ((%eq? (%car t) (quote quote)) (if (%eq? (%kind (kid t 1)) (quote float)) "double" "int64_t"))
     ((%eq? (%car t) (quote let)) (type-of (kid t 2) ty))
     ((%eq? (%car t) (quote if)) (joined-type (type-of (kid t 2) ty) (type-of (kid t 3) ty)))
+    ((bytes-lit? t) "const char *")
     (else
       (case (text-or-empty (%car t))
         ((text-lit) "const char *")
@@ -425,6 +432,7 @@
 (define (expr-c t top? fs ty) (-> (Term bool (seq CFn) CWords) sym)
   (cond
     ((head-in? t "text-lit") (cat (list "\"" (plain-text (text-or-empty (bare (kid t 1)))) "\"")))
+    ((bytes-lit? t) (bytes-lit-c t))
     ((head-in? t (quote quote)) (c-number (kid t 1)))
     ((truth-in? t) (c-number t))
     ((%eq? (%kind t) (quote sym)) (c-name t))

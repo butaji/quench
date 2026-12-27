@@ -85,8 +85,11 @@
 (define (reply-stage! rp n) (-> (Reply int) int) (changes rp) (begin (put-field! Reply stage rp n) 0))
 (define SYS-ERRORS
   (quote ((13 "EACCES" . "permission denied")
+          (47 "EAFNOSUPPORT" . "address family not supported")
           (97 "EAFNOSUPPORT" . "address family not supported")
+          (48 "EADDRINUSE" . "address already in use")
           (98 "EADDRINUSE" . "address already in use")
+          (49 "EADDRNOTAVAIL" . "address not available")
           (99 "EADDRNOTAVAIL" . "address not available")
           (24 "EMFILE" . "too many open files")
           (2 "ENOTFOUND" . "host name not found"))))
