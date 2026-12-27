@@ -31,3 +31,29 @@ end
 for n = 0, 24 do check(n) end
 for n = 4095, 4098 do check(n) end
 check(8193)
+
+-- Only the constant is shared across turns. The destination swaps every turn.
+local function alternate(a, b, n)
+    local k = 1
+    while k <= n do
+        a[k] = false
+        a[k + 1] = true
+        a[k + 2] = false
+        a[k + 3] = k
+        a, b = b, a
+        k = k + 4
+    end
+end
+
+for _, n in ipairs({0, 4, 8, 12, 4096}) do
+    local a, b = {}, {}
+    for j = 1, n do a[j], b[j] = j, j end
+    alternate(a, b, n)
+    for k = 1, n, 4 do
+        local changed, other = a, b
+        if k % 8 == 5 then changed, other = b, a end
+        assert(changed[k] == false and changed[k + 1] == true)
+        assert(changed[k + 2] == false and changed[k + 3] == k)
+        for j = k, k + 3 do assert(other[j] == j) end
+    end
+end
