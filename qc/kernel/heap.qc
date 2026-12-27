@@ -436,7 +436,7 @@
           (sc (gc-set S-SCAN start))
           (sw (gc-set S-SLIT (gc-loose (%sub (gc-st S-FRONTIER) lo)))))
       (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS)))))
-        (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (%eq? (gc-fins) ready))))))
+        (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (if (%eq? (gc-fins) ready) 1 0))))))
 (DULL-MOST 2)
 ;; The most that a program gets for what little it keeps, eight times that at the pace of Lua, and the most that two
 ;; young collections lie apart while a
