@@ -15,4 +15,14 @@ for i = 1, #keys do
 end
 t[keys[52]], t[keys[53]] = 7, 8
 assert(t[keys[52]] == 7 and t[keys[53]] == 8 and t[keys[54]] == nil)
+-- Mix inline and boxed integer keys across a resize, including both edges of the signed payload.
+local wide = {-9223372036854775807, -140737488355329, -140737488355328,
+              140737488355327, 140737488355328, 9223372036854775807}
+for i = 1, #wide do t[wide[i]] = i end
+for i = 1, 500 do t[-20000 - i] = i end
+for i = 1, #wide do
+  assert(t[wide[i]] == i)
+  t[wide[i]] = nil
+  assert(t[wide[i]] == nil)
+end
 print("dictionary misses ok")
