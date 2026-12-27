@@ -955,7 +955,9 @@
  (type namerows (seq (pair (or sym int) trow)))
  (type namerowmap (or nil (pair int (seq (pair sym trow))) (block (rest namerowmap))))
  (type rowtrie (or (pair (lits leaf) namerows) (pair rowtrie rowtrie)))
- (type halfway (pair (lits half) (pair kindrows (pair int (pair constrows (pair rterm (pair rowtrie nil)))))))
+ (type halfway
+   (pair (lits half) (pair kindrows (pair int (pair constrows (pair rterm (pair rowtrie (pair saidfacts nil))))))))
+ (type saidfacts (seq (pair sym snfact)))
  (type annp (pair aterm (pair lamtab annrest)))
  (takes tabled (pair aterm (pair trie annrest)))
  (gives tabled annp)
