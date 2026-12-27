@@ -1634,8 +1634,15 @@
           (t (if (%null? h) h (if (%null? f) (os-part-of fd (%car h) (%cdr h)) (os-packed-part fd (%car f) (%cdr f)))))
           (c (os-close fd)))
       t)))
-(os-count-in
-  (fn (t i n) (if (os-digit? (%symbyte t i)) (os-count-in t (%add i 1) (%add (%mul n 10) (%sub (%symbyte t i) 48))) n)))
+(os-index-span (fn (t i at) (os-index-digits t i (%byte-len t) at 0)))
+(os-index-digits
+  (fn (t i end at n)
+    (if (%lt i end)
+      (let ((c (%read 1 (%add (os-text t) i))))
+        (if (os-digit? c)
+          (os-index-digits t (%add i 1) end at (%add (%mul n 10) (%sub c 48)))
+          (if (%eq c 9) (os-index-digits t (%add i 1) end (%add at n) 0) (%cons at n))))
+      (os-die (quote "incomplete image index")))))
 (os-own-in
   (fn (fd size part name) (let ((e (os-entry fd 0 size part))) (if (%null? e) e (os-entry fd (%car e) (%cdr e) name)))))
 (os-packed-part
@@ -1654,15 +1661,14 @@
 (os-part-into
   (fn (fd at n t off)
     (if (%eq (%syscall SYS-PREAD fd (%add (os-text t) off) n at 0) n) t (os-die (quote "a file ends too early")))))
-(os-entry
-  (fn (fd at n name)
+(os-index-of
+  (fn (fd at n)
     (if (%lt n 16)
-      (quote ())
-      (let ((tail (os-part-of fd (%add at (%sub n 16)) 16)))
-        (if (%eq (%get64 tail 8) PACK-MAGIC)
-          (let ((m (%get64 tail 0)) (index (os-part-of fd (%add at (%sub (%sub n 16) m)) m)))
-            (os-entry-in index 0 (os.symbytes (%cons 32 (%cons name (quote (" "))))) at))
-          (quote ()))))))
+      (quote "")
+      (let ((end (%add at (%sub n 16))) (tail (os-part-of fd end 16)))
+        (if (%eq (%get64 tail 8) PACK-MAGIC) (let ((m (%get64 tail 0))) (os-part-of fd (%sub end m) m)) (quote ""))))))
+(os-entry
+  (fn (fd at n name) (os-entry-in (os-index-of fd at n) 0 (os.symbytes (%cons 32 (%cons name (quote (" "))))) at)))
 (os-entry-in
   (fn (t from name at)
     (if (%lt from (%byte-len t))
@@ -1673,8 +1679,7 @@
             (if (%lt tab end)
               (%le 0 (%find (os.symbytes (%cons 32 (%cons (%slice t from tab) (quote (" "))))) name 0))
               0))
-          (let ((next (%find t (quote "\t") (%add tab 1))))
-            (%cons (%add at (os-count-in t (%add tab 1) 0)) (os-count-in t (%add next 1) 0)))
+          (os-index-span t (%add tab 1) at)
           (os-entry-in t (%add end 1) name at)))
       (quote ()))))
 ;; Stack segments: the body of a reset, a coroutine or a generator runs on a stack of its own, and leaves it when it

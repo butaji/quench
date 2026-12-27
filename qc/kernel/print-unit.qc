@@ -36,6 +36,7 @@
     (begin
       (%store (%load cx PRINT-NUMS) NCTR 0)
       (%store (%load cx PRINT-NUMS) CK 0)
+      (%store (%load cx PRINT-NUMS) HOLED 0)
       (%store (%load cx NAMES) FMARK (quote %p))
       (%store (%load cx CODE) BLOCKS (quote ()))
       (%store (%load cx CODE) PRINT-CUR (quote ()))

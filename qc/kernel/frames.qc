@@ -362,8 +362,10 @@
         (%car now) ats)
       (app ats (%cdr now)))))
 (define (stored-too now at v) (if (%lt at 0) now (%cons (map-put (%car now) at v) (%cons at (%cdr now)))))
-(define (clean st t n)
-  (if (%eq n 0) t (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean st t2 (%sub n 1))))))
+(define MIXED-ROUNDS 2)
+(define (clean st t n) (clean-on st t (if (%lt 0 (%load st R-LEVEL)) (min-int n MIXED-ROUNDS) n)))
+(define (clean-on st t n)
+  (if (%eq n 0) t (let ((t2 (cleaned-once st t))) (if (same-code? st t2 t) t (clean-on st t2 (%sub n 1))))))
 (define (same-code? st a b) (-> (sxb rterm rterm) truth)
   (if (if (%eq? a b) #t (equal? a b))
     #t

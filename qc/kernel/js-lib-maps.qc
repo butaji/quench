@@ -10,33 +10,6 @@
                (if (if (%lt i OM-PLACES) (%eq (%addr (%load ents (%mul 2 i))) kr) #f)
                  i
                  (seek (om-after idx w) (%sub n 1)))))))))))
-(data (Walk state) (Walk (gen (or OmG nil)) (at int) (key JSValue) (val JSValue)))
-(define (walk-new h) (-> (OmH) Walk) (Walk (om-cur h) 0 (quote ()) (quote ())))
-(define (walk-next! w) (-> (Walk) truth)
-  (changes w)
-  (match w
-    ((Walk g i _ _)
-     (if (%null? g)
-       #f
-       (match g
-         ((OmGen _ ents used _ nx _)
-          (if (match nx ((Current) #t) (else #f))
-            (if (%lt i used)
-              (let ((k (%load ents (%mul 2 i))))
-                (if (%eq? k HOLE)
-                  (walk-take! w g (om-next-live g i))
-                  (begin
-                    (%store w 1 (%add i 1))
-                    (%store w 2 (if (%eq? k TDZ) NOTNUM k))
-                    (%store w 3 (%load ents (%add 1 (%mul 2 i))))
-                    #t)))
-              (begin (%store w 0 (quote ())) #f))
-            (let* ((c (om-settle g i)) (ng (%car c))) (walk-take! w ng (om-next-live ng (%cdr c)))))))))))
-(define (walk-take! w g j)
-  (changes w)
-  (if (%lt j 0)
-    (begin (%store w 0 (quote ())) #f)
-    (begin (%store w 0 g) (%store w 1 (%add j 1)) (%store w 2 (om-key-out g j)) (%store w 3 (om-val-at g j)) #t)))
 (define (om-simple-hash k)
   (if (%eq? (%kind k) (quote sym))
     (%add 1 (%and (%hash k) U32-MAX))
