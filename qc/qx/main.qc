@@ -1196,9 +1196,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|made-compiler|compiler-open|open-names|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|\
-         jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|nati\
-         ve|roots|kinds FILE [ARGS...]"))))
+         iler|made-compiler|compiler-open|open-names|compiler-image|asked-compiler|p1-image|p1-value|jones|jones-places\
+         |jones-checked|jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|v\
+         alue|image|native|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1305,6 +1305,7 @@
       ((compiler-open) (say (list "open names: " (itos (compiler-open lang)))))
       ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
       ((compiler-image) (say (list (compiler-image lang))))
+      ((asked-compiler) (say (list (asked-compiler-image file))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))
       ((p1-value) (exec! (%cons (STARTER) (linked-image lang file args))))
       ((printed)

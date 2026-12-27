@@ -69,7 +69,7 @@
       (residual-term made))))
 (define (STAMP)
   (itos (+ 100000000000000 (+ (* (%rem (%sys-clock) 1073741824) 32768) (%rem (dec (process-number) 0 0) 32768)))))
-(define (native-image lang pre file args) (image-in "qc" (file-term! lang pre file args) (quote ())))
+(define (native-image lang pre file args) (program-image #f "qc" (file-term! lang pre file args)))
 (define (p1-run ws)
   (let ((f (text-in ws 0)))
     (if (%eq? (lang-of f) (quote qc))

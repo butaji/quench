@@ -341,15 +341,28 @@
                DRIVER-KEY))))
     (shared-images! path image-ready? (fn () (made-compiler-image host? name made by)))))
 (define (made-compiler-image host? name made by)
+  (printed-compiler host? name (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1) (quote data)
+    (fn (t) (let-made (list (list (quote clean-up) (clean-up by))) (lambda-of (quote (svals)) t)))))
+(define (printed-compiler host? name typed out entry) (-> (truth str Term (lits data code) (-> (Term) Term)) str)
   (image-in-on (if host? (by-host!) (by!)) host? name
     (shipped-on host?
-      (kinds-over (kid (one-in (cat (list "(quote " (read-text made) ")"))) 1)
-        (fn (whole)
-          (applying
-            (beneath (in-pieces (outlined (whole-consts whole)))
-              (fn (t) (let-made (list (list (quote clean-up) (clean-up by))) (lambda-of (quote (svals)) t))))
-            (quote data)))))
+      (kinds-over typed (fn (whole) (applying (beneath (in-pieces (outlined (whole-consts whole))) entry) out))))
     (quote ())))
+(define (asked-compiler-image made) (-> (str) str)
+  (printed-compiler #t "asked-compiler" (one-in (typed-text made)) (quote code)
+    (fn (t)
+      (let-made
+        (list
+          (list (quote clean-up-for)
+            (mixed-recipe "clean-up-asked" (ex-raw (in-roots (FILES (quote specializer))) (list CLEAN-UP-FOR))
+              (quote ()))))
+        (lambda-of (quote (asked))
+          (let-made (quote ((clean-up (clean-up-for (%cdr asked))) (svals (%cons (%car asked) (quote ()))))) t))))))
+(define CLEAN-UP-FOR
+  (quote (fn (how)
+           (if (%null? how) finish
+             (if (%eq? (%car how) (quote begun))
+               (fn (st ds main) (put-by st (quote begun) (quote ()) (finish-shaped st ds main))) code-apart)))))
 (define (set-value? v)
   (cond
     ((not (pair? v)) #t)

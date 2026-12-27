@@ -937,9 +937,10 @@
                     (%load st R-PENDING))))
               (emit st (call-of g sites)))))))))
 (define (made-row how r) (-> (sym trow) trow)
-  (if (if (%eq? how (quote L)) (pair? r) #f)
-    (%cons (quote maker) (%cons (kind-bit (quote fn)) (%cons r (quote ()))))
-    r))
+  (cond
+    ((not (pair? r)) r)
+    ((%eq? how (quote L)) (%cons (quote maker) (%cons (kind-bit (quote fn)) (%cons r (quote ())))))
+    (else (%cons (%car r) (%cons (row-mask r) (%cons (caddr r) (quote ())))))))
 (define (spec-unit st u)
   (begin
     (ask! st (list (quote unit) (%car u) (cadddr u) (nth4 u)))

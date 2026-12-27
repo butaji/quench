@@ -43,9 +43,7 @@
           "))")))
     (quote ())))
 (define (cogen-job cogen) (-> (sym) (seq (or sym int)))
-  (native-job
-    (offline-file (quote comp-cogen) (FILES (quote specializer))
-      (%sys-show (compiler-main (kid (read-data cogen) 1))))))
+  (list (qx) (quote show) (quote asked-compiler) (written (quote comp-cogen) cogen)))
 (define (same-part got want)
   (if (residual-output? want #f) (same-or (quote compiler:) got want) (%symcat (quote not-a-residual:) (shorten want))))
 (define (GROWS)
@@ -126,10 +124,10 @@
            (let* ((t
                     (projection-jobs
                       (list (part-job maker (quote comp-part-js) spec-ann js-ann)
-                        (text-job cogen (quote comp-made-js) (apart-input js-ann))
-                        (text-job cogen (quote comp-made-lua) (apart-input lua-ann))
-                        (text-job cogen (quote comp-made-self) (apart-input spec-ann))
-                        (text-job cogen (quote off-made) (ann-input ann))
+                        (maker-job cogen (quote comp-made-js) (apart-input js-ann))
+                        (maker-job cogen (quote comp-made-lua) (apart-input lua-ann))
+                        (maker-job cogen (quote comp-made-self) (apart-input spec-ann))
+                        (maker-job cogen (quote off-made) (ann-input ann))
                         (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT)))))))
                   (c (finish-projection 2 cs)))
              (Made (image-of (text-nth c 0)) (image-of (text-nth c 1)) (text-nth t 0) (text-nth t 3) (text-nth t 2)
@@ -191,9 +189,9 @@
             (img (image-of (text-nth (projection-jobs (list (cogen-job cogen))) 0)))
             (g
               (projection-jobs
-                (list (text-job img (quote comp-begun-js) (begun-input js-ann))
-                  (text-job img (quote comp-begun-lua) (begun-input lua-ann))
-                  (text-job img (quote comp-cleaned-self) (ann-input spec-ann)))))
+                (list (maker-job img (quote comp-begun-js) (begun-input js-ann))
+                  (maker-job img (quote comp-begun-lua) (begun-input lua-ann))
+                  (maker-job img (quote comp-cleaned-self) (ann-input spec-ann)))))
             (want (finish-projection 2 begun)))
        (begin
          (drop-images (list img))
