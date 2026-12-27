@@ -9,9 +9,14 @@
 ;; The interpreter may still be in the rows of f, so what is compiled has a record of its own.
 (rare (hot-function f) (let (n (function)) (copy8 (fn n) f (/ FN 8)) (compile n) (store8 f 24 (fn-code (fn n))) 0))
 
-;; A hot loop is a function of its own: it takes all registers from the frame, goes round, and puts those that it wrote back. It gives 0 when
-;; the function goes on behind the loop, or 1 when the function returns: then register 0 of the frame holds the value.
+;; A hot loop is a function of its own: it takes all registers from the frame, goes round, and puts those that it wrote back. It gives 1 + the row
+;; where the function goes on, or 0 when the function returns: then register 0 of the frame holds the value.
 (rare (hot-loop f at) (do (store2 at 4 (compile (loop-alone f (/ (- at (fn-rows f)) ROW)))) 0))
+;; Behind the loop in rows from..to, or out of a loop around it: the k registers go back.
+(def (goes-on-at old from to k at)
+  (rec go (r 0) (if (< r k) (do (if (rec any (i from) (and (< i to) (or (let (w (row-at old i)) (and (writes (row-op w)) (= (row-d w) r))) (any (+ i 1))))) (put 23 r k (* 8 r))) (go (+ r 1)))))
+  (put-const (+ k 1) (+ at 1))
+  (put 8 0 (+ k 1) 0))
 (def (loop-alone f from)
   (let (old (fn-rows f) to (row-place (row-at old from)) k (fn-registers f) x (+ k 1) moved (own (* 4 (+ (- to from) 1))) n (function) g (fn n))
     (start)
@@ -25,7 +30,8 @@
             (store4 (+ moved (* 4 (- i from))) 0 (rows))
             (case (row-op r)
               0 (put-const (row-d r) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
-              8 (do (put 23 (row-a r) k 0) (put-const x 1) (put 8 0 x 0))
+              8 (do (put 23 (row-a r) k 0) (put-const x 0) (put 8 0 x 0))
+              (6 7) (let (p (row-place r)) (if (and (>= p from) (<= p to)) (put (row-op r) (row-d r) (row-a r) (row-b r)) (goes-on-at old from to k (+ p (= (row-op r) 7)))))
               (put (row-op r) (row-d r) (row-a r) (row-b r)))
             (go (+ i 1)))))
       (rec go (i first)
@@ -33,9 +39,7 @@
           (let (r (row i))
             (if (u< (- (row-op r) 2) 6) (if (!= (row-op r) 4) (place! r (load4 (+ moved (* 4 (- (row-place r) from))) 0))))
             (go (+ i 1))))))
-    (rec go (r 0) (if (< r k) (do (if (rec any (i from) (and (< i to) (or (let (w (row-at old i)) (and (writes (row-op w)) (= (row-d w) r))) (any (+ i 1))))) (put 23 r k (* 8 r))) (go (+ r 1)))))
-    (put-const x 0)
-    (put 8 0 x 0)
+    (goes-on-at old from to k (+ to 1))
     (let (count (rows) made (own (* ROW count)) pool (own (* 8 (load8 POOL-COUNT 0))))
       (copy8 made ROWS count)
       (copy8 pool POOL (load8 POOL-COUNT 0))

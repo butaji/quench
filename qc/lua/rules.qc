@@ -91,19 +91,20 @@
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.
 (def (op-name k)
   (case k 0 "__add" 1 "__sub" 2 "__mul" 3 "__mod" 4 "__idiv" 5 "__div" 6 "__pow" 7 "__band" 8 "__bor" 9 "__bxor" 10 "__shl" 11 "__shr" 12 "__unm" "__bnot"))
+(def (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (mod-of a b) (let (r (% a b)) (if (and (!= r 0) (< (^ r b) 0)) (+ r b) r)))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arith k (a val) (b val)) val
-  (let (x (as-number a) y (as-number b) bits (or (u< (- k 7) 5) (= k 13)))
-    (if (or (= x 0) (= y 0) (and bits (or (str? a) (str? b)) (!= (either-method a b (op-name k)) 0))) (arith-meta k a b x bits)
+  (let (bits (or (u< (- k 7) 5) (= k 13)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
+    (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
       bits (int-val (bits-op k (as-int x k) (as-int y k)))
       (and (whole? x) (whole? y) (!= k 5) (!= k 6)) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
 (def (bits-op k a b) (case k 7 (& a b) 8 (| a b) 9 (^ a b) 10 (shifted a b) 11 (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
   (case k 0 (+ a b) 1 (- a b) 2 (* a b) 12 (- 0 a)
-    (if (= b 0) (int (fail (str-text (if (= k 3) "attempt to perform 'n%%0'" "attempt to perform 'n//0'"))))
+    (if (= b 0) (int (fail (str-text (if (= k 3) "attempt to perform 'n%0'" "attempt to divide by zero"))))
       (= b -1) (if (= k 3) 0 (- 0 a))
       (= k 3) (mod-of a b)
       (idiv-of a b))))
@@ -160,8 +161,10 @@
 (def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
     (if (!= m 0) (lua-first (lua-call-2 m a b))
-      (let (bad (if (or (= x 0) (and bits (not (number? a)))) a b))
-        (says (if (and bits (number? bad)) "number has no integer representation" bits "attempt to perform bitwise operation on a " "attempt to perform arithmetic on a ") (type-name bad) " value")))))
+      bits (says "attempt to perform bitwise operation on a " (type-name (if (number? a) b a)) " value")
+      (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
+        (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
+      (says "attempt to perform arithmetic on a " (type-name (if (= x 0) a b)) " value"))))
 
 ;; COMPARING
 (def NAN-WORD (+ 0x7ff8000000000000 ONE-TAG))
@@ -224,26 +227,29 @@
 
 ;; COUNTING LOOPS. The first value of i, or nil if there is no round; the last one; the one behind i, or nil behind the last.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
-(def (loop-number (v val) what) val
-  (let (n (if (str? v) (val 0) (as-number v))) (if (= n 0) (says "'for' " (str-text what) " must be a number") n)))
+(def (loop-number (v val) text) val
+  (let (n (as-number v)) (if (= n 0) (says text (type-name v) ")") n)))
+;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (a val) (b val) (c val)) val
-  (let (a (loop-number a "initial value") b (loop-number b "limit") c (loop-number c "step"))
-    (if (loop-ints? a c)
-      (let (step- (int-of c) i (int-of a))
-        (if (= step- 0) (fail (str-text "'for' step is zero"))
-          (and (float? b) (not (f= (num-of b) (num-of b)))) (val 0)
-          (if (> step- 0) (<= i (limit-of b 1)) (>= i (limit-of b 0))) a (val 0)))
+  (if (loop-ints? a c)
+    (let (step- (int-of c))
+      (if (= step- 0) (fail (str-text "'for' step is zero"))
+        (let (b (loop-number b "bad 'for' limit (number expected, got ") i (int-of a))
+          (if (and (float? b) (not (f= (num-of b) (num-of b)))) (val 0)
+            (if (> step- 0) (<= i (limit-of b 1)) (>= i (limit-of b 0))) a (val 0)))))
+    (let (b (loop-number b "bad 'for' limit (number expected, got ") c (loop-number c "bad 'for' step (number expected, got ") a (loop-number a "bad 'for' initial value (number expected, got "))
       (let (x (to-num a) z (to-num c) y (to-num b))
         (if (f= z 0.0) (fail (str-text "'for' step is zero"))
           (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0))))))
 (def (limit-of (b val) up)
   (if (whole? b) (int-of b)
     (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) (- (<< 1 63) 1) (f< x (num 0xc3e0000000000000)) (<< 1 63) up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
-(def (lua-for-last (a val) (b val) (c val)) val
-  (if (not (loop-ints? a c)) (num-val (to-num b))
-    (and (float? b) (not (f= (num-of b) (num-of b)))) b
-    (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
-      (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-)))))))))
+(def (lua-for-last (a val) (raw val) (c val)) val
+  (let (b (as-number raw))
+    (if (not (loop-ints? a c)) (num-val (to-num b))
+      (and (float? b) (not (f= (num-of b) (num-of b)))) b
+      (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
+        (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
 (def (lua-for-next (i val) (last val) (c val)) val
   (if (whole? i) (if (= (int-of i) (int-of last)) (val 0) (int-val (+ (int-of i) (int-of c))))
@@ -256,3 +262,15 @@
   (let (i (place-after t (key-of k)))
     (if (< i 0) (fail (str-text "invalid key to 'next'"))
       (let (p (next-place t i)) (if (< p 0) (val 0) (list-2 (place-key t p) (place-value t p)))))))
+
+;; TO BE CLOSED. Each variable <close> is on the list R-OPEN from its declaration on, the last one first: header, its depth, its value, the one
+;; below. A block closes as many as it opened; pcall and the main program close down to the depth they started with, and pass the error.
+(def R-OPEN 96)
+(def (open-depth) (let (top (loadv ROOTS R-OPEN)) (if (= top 0) 0 (load8 top 8))))
+(def (closed-one (err val)) val
+  (let (top (loadv ROOTS R-OPEN) v (loadv top 16))
+    (do (store8 ROOTS R-OPEN (loadv top 24)) (if (lua-truth v) (lua-call-2 (meta-method v "__close") v err)) TRUE)))
+;; An error while closing takes the place of the one before.
+(def (unwound depth (err val)) val
+  (if (<= (open-depth) depth) err
+    (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (lua-pick r 1))))))

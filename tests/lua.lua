@@ -21,3 +21,54 @@ for r = 1, 4 do
   local x, y = repeats(3000)
   assert(i == 4001 and s == 24000 and x == 5 and y == 4)
 end
+
+-- Messages as lua5.4 has them (the position in front is not compared)
+local function ends(m, want) return m and m:sub(-#want) == want end
+local function fails(src, want)
+  local f, m = load(src)
+  if f then local ok, e = pcall(f) return not ok and ends(e, want) end
+  return ends(m, want)
+end
+local x, y, z = load("return ~0, ~5, ~2.0")()
+assert(x == -1 and y == -6 and z == -3 and ~setmetatable({}, {__bnot = function() return "bn" end}) == "bn")
+assert(fails("return ~3.5", "number has no integer representation") and fails("return ~{}", "bitwise operation on a table value"))
+assert(fails("return 1//0", "attempt to divide by zero") and fails("return 1%0", "attempt to perform 'n%0'"))
+assert(fails("return 'a' + 1", "attempt to add a 'string' with a 'number'") and fails("for i = 'a', 3 do end", "(number expected, got string)"))
+assert(fails("local a <const> = 5 return function() a = 6 end", "attempt to assign to const variable 'a'"))
+assert(fails("local a <foo> = 5", "unknown attribute 'foo'") and fails("(a) = 1", "syntax error near '='"))
+assert(fails("return 1 2", "<eof> expected near '2'") and fails("break", "break outside loop at line 1"))
+assert(fails("--[[ x", "unfinished long comment (starting at line 1) near <eof>") and fails("return 'abc", "unfinished string near <eof>"))
+
+-- goto: on, back, out of loops that are hot, with new locals each round
+local function walk(n)
+  local total, i = 0, 0
+  ::again::
+  i = i + 1
+  for j = 1, i do if j * i > n then goto out end total = total + 1 end
+  if i < 1500 then goto again end
+  do return -1 end
+  ::out::
+  return total * 100 + i
+end
+local function skips(n) local s = 0 for i = 1, n do if i % 3 == 0 then goto on end s = s + i ::on:: end return s end
+local fs = {}
+do local i = 1 ::l:: local x = i fs[i] = function() return x end i = i + 1 if i <= 3 then goto l end end
+assert(walk(50) == 3408 and walk(100000) == 5040417 and skips(3000) == 3000000 and fs[1]() == 1 and fs[3]() == 3)
+assert(fails("goto x", "no visible label 'x' for <goto> at line 1") and fails("::a:: ::a::", "label 'a' already defined on line 1"))
+assert(fails("do goto x end local a ::x:: return a", "<goto x> at line 1 jumps into the scope of local 'a'"))
+
+-- <close>: the last one first, out of loops, returns, gotos and errors; an error while closing takes the place of the one before
+local seq = 0
+local function mark(d, bad) return setmetatable({}, {__close = function(o, e) seq = seq * 10 + d if bad then error("new", 0) end end}) end
+local function closes(n)
+  local a <close> = mark(1)
+  for i = 1, n do local b <close> = mark(2) if i == 2 then break end end
+  do local d <close> = mark(4) goto on end
+  ::on::
+  local c <close> = mark(3)
+  return n
+end
+assert(closes(5) == 5 and seq == 22431)
+seq = 0
+local ok, e = pcall(function() local a <close> = mark(4, true) local b <close> = mark(5, true) error("first", 0) end)
+assert(not ok and e == "new" and seq == 54 and fails("local t <close> = 3", "variable 't' got a non-closable value"))

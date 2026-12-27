@@ -40,7 +40,8 @@
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fail (str-text "assertion failed!")) (fail (list-at l 1)))))
 (def (tried (l val)) val (lua-list-join (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
-(def (lib-pcall (f val) (l val)) val (catch tried l))
+(def (lib-pcall (f val) (l val)) val
+  (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
 
 ;; TEXTS
 (def (lib-lower (f val) (a val)) val
@@ -169,4 +170,4 @@
       (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t)
       (let (r (catch run (list-2 name l)))
         (if (= r TRUE) 0
-          (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (lua-pick r 1)) (str-text "\n")))) 1))))))
+          (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))

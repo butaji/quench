@@ -43,7 +43,7 @@
 ;; one function for each op, up to the last function that may be one
 (family STEPS row-step OPS)
 ;; the loop at pc has machine code
-(def (hot-round pc at f) val (do (store8 FRAME-AT 0 at) (if (call (row-a pc)) (reg-of at 0) (jumps pc at f (+ (row-place pc) 1)))))
+(def (hot-round pc at f) val (do (store8 FRAME-AT 0 at) (let (to (call (row-a pc))) (if to (jumps pc at f (- to 1)) (reg-of at 0)))))
 ;; the arguments stand behind the row, three each
 (def (calls pc at f g) val
   (let (n (row-b pc) p (+ pc ROW) x (arg-of at (row-d p)) y (arg-of at (row-a p)) z (arg-of at (row-b p)))

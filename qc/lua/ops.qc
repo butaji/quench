@@ -67,6 +67,12 @@
 (def (lua-list n) val (list-room n))
 (def (lua-list-put (l val) (v val)) val (list-add l v))
 (def (lua-list-join (l val) (x val)) val (let (r (list-room (+ (list-count l) (count-in x)))) (do (part-to r l 0) (part-to r x 0))))
+;; a variable <close> is declared; the last n of them are closed
+(def (lua-open-var (v val) (name val)) val
+  (do (if (lua-truth v) (if (= (meta-method v "__close") 0) (says "variable '" name "' got a non-closable value")))
+    (let (o (object K-VALS 2 32))
+      (do (store8 o 8 (+ (open-depth) 1)) (store8 o 16 v) (store8 o 24 (loadv ROOTS R-OPEN)) (store8 ROOTS R-OPEN o) (val 0)))))
+(def (lua-close-vars (n val)) val (rec go (n (int n)) (if (= n 0) (val 0) (do (closed-one (val 0)) (go (- n 1))))))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.
 (kin (lua-one-0 (f val)) val (lua-first (lua-call-0 f)))
 (kin (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (list-args f (lua-nothing))))
