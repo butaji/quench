@@ -173,7 +173,7 @@
       (begin
         (let ((w (%get64 (%load s STILL-BYTES) (%sub (%and at -4) (%load s 2)))) (to (%add IMAGE-PAGE site)))
           (cond
-            ((if (mac?) #t (%lt 0 (%and at 2))) (%put64 out to w))
+            ((%lt 0 (%and at 2)) (%put64 out to w))
             ((%eq (%shr w 32) 0) (%put32 out to w))
             (else (fail (list (quote not-an-address) w)))))
         (words-in! out s (%cdr xs))))

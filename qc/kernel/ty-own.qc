@@ -351,12 +351,11 @@
   (let ((i (id-of t)))
     (if (id-stays? c i)
       0
-      (begin
-        (match t
-          ((Var _ _ _ _ _) (tally-stays! c i))
-          ((Union _ _ _) (tally-stays! c i))
-          ((Words _ _ _ every _) (begin (tally-stays! c i) (tally-root! c every)))
-          (else (begin (%store (%load c C-ROOTED) (%sub i (%load c C-RING)) 1) (tally-inside! c t))))))))
+      (match t
+        ((Var _ _ _ _ _) (tally-stays! c i))
+        ((Union _ _ _) (tally-stays! c i))
+        ((Words _ _ _ every _) (begin (tally-stays! c i) (tally-root! c every)))
+        (else (begin (%store (%load c C-ROOTED) (%sub i (%load c C-RING)) 1) (tally-inside! c t)))))))
 (define (tally-inside! c t) (-> (Tally Type) int)
   (fills c)
   (match t
