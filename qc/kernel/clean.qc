@@ -353,10 +353,11 @@
       (let ((env2
               (fold-bound (fn (x m) (if (pair? (names-get d x)) (names-put m x (fresh-like st (quote r) x)) m)) env t)))
         (map-term (fn (x) (names-or env2 x x)) (fn (x) (renewed st d env2 x)) t)))))
-(define (watched st t t2) (begin ((%load st R-AGREE) st t t2) t2))
+(define (watched st t t2) (begin (told-watch st (fn () t) (fn () t2)) t2))
+(define (told-watch st before after) ((%load st R-AGREE) st before after))
 (define (knots-tied st t n) (-> (sxb rterm int) rterm)
   (let* ((u (tied st t)) (k (watched st u (entered st u)))) (if (%eq? k t) t (typed-again st (clean st k 8) n))))
-(define (cleaned st f d) (let ((d2 (f d))) (begin (watched st (whole-term d) (whole-term d2)) d2)))
+(define (cleaned st f d) (let ((d2 (f d))) (begin (told-watch st (fn () (whole-term d)) (fn () (whole-term d2))) d2)))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (let-made fs (%cdr d)))))
 (define (held-again st t s n)
   (if (loops-inside? t)

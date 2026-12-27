@@ -916,7 +916,7 @@
   (let* ((issues (%alloc 1))
          (check
            (fn (st before after)
-             (let ((r (agreed st before after)))
+             (let ((r (agreed st (before) (after))))
                (begin
                  (if (%null? r)
                    0

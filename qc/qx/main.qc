@@ -100,7 +100,11 @@
             (list "(let ((append% (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))) "
               (joined (map inner (rest-of made)) " ") ") " (word-first made) ")")))))))
 (define (inner t) (%slice t 1 (- (%byte-len t) 1)))
-(define (expanded-texts rows) (map read-text (made-each (EXPANDER) rows)))
+(define (expanded-texts rows)
+  (begin
+    (make-dir (EXPANDED))
+    (in-turn (in-expanded "rows") (fn () (made-each (EXPANDER) rows)))
+    (map (fn (r) (read-text (%car r))) rows)))
 (define (forms-text head files extra)
   (cat
     (app (list "(" head)

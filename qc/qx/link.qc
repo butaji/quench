@@ -285,7 +285,8 @@
   (quote (%car
            (%cdr (%car (%sys-parse (%symcat (quote "(quote ") (%symcat (%sys-read (%car (%cdr a))) (quote ")")))))))))
 (define (READ-CODE) (quote (%car (%sys-parse (%sys-read (%car (%cdr a)))))))
-(define (writes-out out made) (let-made (list (ROOMY)) (writes-ended out (reset-of made) 0)))
+(define (writes-out out made)
+  (let-made (list (ROOMY) (quote (pace (heap-pace! 3 1073741824)))) (writes-ended out (reset-of made) 0)))
 (define (writes-ended out r end)
   (let-made
     (list
