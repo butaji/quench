@@ -532,8 +532,8 @@
       (Law (quote open-linked) "missing link implementation"))))
 (define (pin-laws maker) (-> (sym) (seq Law))
   (let* ((cases
-           (quote ((pair-pin (k (%cons (quote a) 0)) (residual 42 ()))
-                   (record-pin (k (%rec 1 (quote (x)) (quote name))) (residual 42 ()))
+           (quote ((pair-pin (k (%cons (quote a) 0)) (residual 42 () ()))
+                   (record-pin (k (%rec 1 (quote (x)) (quote name))) (residual 42 () ()))
                    (pin-not-a-constant (%cons (quote a) 0) (refused invalid-pin))
                    (pin-extra-constant (k (%cons (quote a) 0) 0) (refused invalid-pin))
                    (pin-extra-quote (k (%cons (quote a b) 0)) (refused invalid-pin))
@@ -562,7 +562,7 @@
   (let ((scope (fn (bs) (cat (list "((let " bs " (k 8) ()) (-1 () (k 0) () () 0 0 0 0) () 0 () () ())"))))
         (bad (quote (refused invalid-binding))))
     (projection-examples maker
-      (list (list "bindings-valid" (scope "((1 (k 11)) (2 (k 22)))") (quote (residual 8 ())))
+      (list (list "bindings-valid" (scope "((1 (k 11)) (2 (k 22)))") (quote (residual 8 () ())))
         (list "bindings-duplicate" (scope "((1 (k 11)) (1 (k 22)))") (quote (refused duplicate-entry-id)))
         (list "bindings-dotted" (scope "((1 (k 11)) . tail)") (quote (refused invalid-bindings)))
         (list "binding-bad-id" (scope "((x (k 11)))") bad) (list "binding-extra-field" (scope "((1 (k 11) extra))") bad)
@@ -576,7 +576,7 @@
                 ") (-1 () (k 0) () () 0 0 0 0) ((9 outer 0)) 0 () () ())"))))
         (missing (quote (refused missing-top-cell))))
     (projection-examples maker
-      (list (list "top-subset" (scope "(1 3)") (quote (residual 33 ()))) (list "top-missing" (scope "(4)") missing)
+      (list (list "top-subset" (scope "(1 3)") (quote (residual 33 () ()))) (list "top-missing" (scope "(4)") missing)
         (list "top-outside-scope" (scope "(9)") missing) (list "top-repeated" (scope "(1 1)") missing)
         (list "top-out-of-order" (scope "(3 1)") missing)
         (list "top-dotted" (scope "(1 . 2)") (quote (refused invalid-top-list))))
@@ -591,16 +591,16 @@
         (list "arity-before-evaluation" (probe "(dop %add ((v 777)))") arity)
         (list "dynamic-long" (probe "(dop %store ((k 0) (k 1) (k 2) (k 3)))") arity)
         (list "improper-operands" (probe "(dop %car ((k 1) . bad))") arity)
-        (list "zero-operand-effect" (probe "(dop %clock ())") (quote (residual (%clock) ())))
-        (list "named-allocation" (probe "(alloc unit ((k 2)))") (quote (residual (%alloc 2) ())))
+        (list "zero-operand-effect" (probe "(dop %clock ())") (quote (residual (%clock) () ())))
+        (list "named-allocation" (probe "(alloc unit ((k 2)))") (quote (residual (%alloc 2) () ())))
         (list "allocation-before-evaluation" (probe "(alloc unit ((v 99) (k 3)))") arity)
         (list "improper-allocation" (probe "(alloc unit ((k 1) . tail))") arity)
         (list "improper-before-unknown" (probe "(sop %bogus ((k 1) . tail))") arity)
         (list "allocation-short" (probe "(alloc 0 ())") arity)
         (list "record-short" (probe "(sop %rec ((k 2) (k ())))") arity)
         (list "unknown-operation" (probe "(sop %bogus ((k 1)))") (quote (refused (unknown-operation %bogus))))
-        (list "fault-load-operands" (probe "(sop %load ((k 2) (k 7)))") (quote (residual ((quote %load) 2 7) ())))
-        (list "fault-store-operands" (probe "(sop %store ((k 2) (k 7) (k 9)))") (quote (residual (%store 2 7 9) ())))
+        (list "fault-load-operands" (probe "(sop %load ((k 2) (k 7)))") (quote (residual ((quote %load) 2 7) () ())))
+        (list "fault-store-operands" (probe "(sop %store ((k 2) (k 7) (k 9)))") (quote (residual (%store 2 7 9) () ())))
         (list "call-unary-short" "((dcall (v 1) ()) (-1 () (k 0) () () 0 0 0 0) ((1 %car 0)) 0 () () ())" arity)
         (list "call-binary-short" "((dcall (v 1) ((k 1))) (-1 () (k 0) () () 0 0 0 0) ((1 %cons 0)) 0 () () ())" arity)
         (list "call-ternary-long"
@@ -634,17 +634,17 @@
          (local (fn (term) (cat (list "(" term " (5 () (k 42) () () () 0 0 0) () 0 () () ())"))))
          (lookup (fn (id tree) (cat (list "((sop %kind ((lam " id "))) " tree " () 0 () () ())")))))
     (projection-examples maker
-      (list (list "selected-body" (dispatch "ucall" "((4 5) (5 4))") (quote (residual 11 ())))
+      (list (list "selected-body" (dispatch "ucall" "((4 5) (5 4))") (quote (residual 11 () ())))
         (list "same-closure"
           "((sop %eq? ((let ((17 (k 42))) (lam 5 17) ()) (let ((17 (k 42))) (lam 5 17) ()))) (5 () (v 17) (17) () () 0 \
            0 0) () 0 () () ())"
-          (quote (residual (quote #t) ())))
+          (quote (residual (quote #t) () ())))
         (list "different-closure"
           "((sop %eq? ((let ((17 (k 42))) (lam 5 17) ()) (let ((17 (k 43))) (lam 5 17) ()))) (5 () (v 17) (17) () () 0 \
            0 0) () 0 () () ())"
-          (quote (residual (quote #f) ())))
-        (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) ())))
-        (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) ())))
+          (quote (residual (quote #f) () ())))
+        (list "selected-owner" (dispatch "mcall" "((5 4))") (quote (residual (foo) () ())))
+        (list "selected-self" (dispatch "mcall" "((5 5))") (quote (residual (foo) () ())))
         (list "missing-mode" (modes "mcall" "(7)" "()") (quote (refused parameter-modes)))
         (list "invalid-mode" (modes "ucall" "(7)" "(3)") (quote (refused parameter-modes)))
         (list "negative-mode" (modes "mcall" "(7)" "(-1)") (quote (refused parameter-modes)))
@@ -654,22 +654,22 @@
         (list "captured-order"
           "((let ((17 (k 47)) (18 (k 5))) (ucall (lam 5 17 18) ((5 4)) ()) ()) ((4 () (sop %sub ((v 17) (v 18))) (17 \
            18) () bar 1 0 0) 5 () (k 11) (17 18) () foo 1 0 0) () 0 () () ())"
-          (quote (residual 42 ())))
-        (list "captured-ucall" (captures "ucall" "(17)") (quote (residual 42 ())))
-        (list "captured-mcall" (captures "mcall" "(17)") (quote (residual (foo) ())))
+          (quote (residual 42 () ())))
+        (list "captured-ucall" (captures "ucall" "(17)") (quote (residual 42 () ())))
+        (list "captured-mcall" (captures "mcall" "(17)") (quote (residual (foo) () ())))
         (list "redirect-layout"
           "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 18 17) ((5 4)) ()) ()) ((4 () (sop %sub ((v 17) (v 18))) (18 \
            17) () 0 0 0 0) 5 () (k 11) (18 17) () 0 0 0 0) () 0 () () ())"
-          (quote (residual 42 ())))
+          (quote (residual 42 () ())))
         (list "nested-layout"
           "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5) ((5 5)) ((lam 4 18 17))) ()) ((4 () (sop %sub ((v 17) (v \
            18))) (18 17) () 0 0 0 0) 5 (7) (ucall (v 7) ((4 4)) ()) () (0) 0 0 0 0) () 0 () () ())"
-          (quote (residual 42 ())))
+          (quote (residual 42 () ())))
         (list "sibling-layouts"
           "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5) ((5 5)) ((lam 4 18 17) (lam 6 17 18))) ()) (((4 () (v 17) (18 \
            17) () 0 0 0 0) 6 () (v 18) (17 18) () 0 0 0 0) 5 (7 8) (sop %sub ((ucall (v 7) ((4 4)) ()) (ucall (v 8) \
            ((6 6)) ()))) () (0 0) 0 0 0 0) () 0 () () ())"
-          (quote (residual 42 ())))
+          (quote (residual 42 () ())))
         (list "redirect-reordered"
           "((let ((17 (k 47)) (18 (k 5))) (mcall (lam 5 18 17) ((5 4)) ()) ()) ((4 () (sop %sub ((v 17) (v 18))) (17 \
            18) () 0 0 0 0) 5 () (k 11) (18 17) () 0 0 0 0) () 0 () () ())"
@@ -678,10 +678,10 @@
         (list "changed-capture-mcall" (captures "mcall" "(18)") (quote (refused candidate-captures)))
         (list "dropped-capture-ucall" (captures "ucall" "()") (quote (refused candidate-captures)))
         (list "dropped-capture-mcall" (captures "mcall" "()") (quote (refused candidate-captures)))
-        (list "exact-ucall" (arity "ucall" "((k 1))") (quote (residual 42 ())))
+        (list "exact-ucall" (arity "ucall" "((k 1))") (quote (residual 42 () ())))
         (list "short-ucall" (arity "ucall" "()") (quote (refused missing-argument)))
         (list "long-ucall" (arity "ucall" "((k 1) (k 2))") (quote (refused extra-argument)))
-        (list "exact-captured-call" (captured-call "((k 1))") (quote (residual 1 ())))
+        (list "exact-captured-call" (captured-call "((k 1))") (quote (residual 1 () ())))
         (list "short-captured-call" (captured-call "()") (quote (refused missing-argument)))
         (list "long-captured-call" (captured-call "((k 1) (k 2))") (quote (refused extra-argument)))
         (list "short-mcall" (arity "mcall" "()") (quote (refused missing-argument)))
@@ -698,13 +698,13 @@
         (list "candidate-symbol" (dispatch "ucall" "((x 4) (5 5))") (quote (refused invalid-candidate)))
         (list "candidate-result" (dispatch "mcall" "((5 x))") (quote (refused invalid-candidate)))
         (list "candidate-tail" (dispatch "ucall" "((5 5) (4))") (quote (refused invalid-candidate)))
-        (list "candidate-after-other" (dispatch "ucall" "((4 4) (5 5))") (quote (residual 42 ())))
+        (list "candidate-after-other" (dispatch "ucall" "((4 4) (5 5))") (quote (residual 42 () ())))
         (list "missing-owner" (dispatch "ucall" "((4 5))") (quote (refused no-candidate)))
         (list "missing-body" (dispatch "mcall" "((5 7))") (quote (refused (no-lambda 7))))
         (list "duplicate-parameter" (lookup "5" "(5 (7 7) (v 7) () (0 0) foo 1 0 0)")
           (quote (refused duplicate-entry-id)))
         (list "shared-id-bits" (lookup "5" "(5 (0 1048576 -1 1 -1048576) (k 42) () (0 0 0 0 0) foo 1 0 0)")
-          (quote (residual (quote fn) ())))
+          (quote (residual (quote fn) () ())))
         (list "deep-duplicate-id" (lookup "5" "(5 (0 1048576 -1048576 0) (k 42) () (0 0 0 0) foo 1 0 0)")
           (quote (refused duplicate-entry-id)))
         (list "duplicate-capture" (lookup "5" "(5 () (v 7) (7 7) () foo 1 0 0)") (quote (refused duplicate-entry-id)))
@@ -715,10 +715,11 @@
         (list "parameter-atom" (lookup "5" "(5 7 (k 42) () (0) foo 1 0 0)") (quote (refused invalid-entry-id)))
         (list "capture-atom" (lookup "5" "(5 () (k 42) 7 () foo 1 0 0)") (quote (refused invalid-entry-id)))
         (list "mode-atom" (lookup "5" "(5 (7) (k 42) () 1 foo 1 0 0)") (quote (refused parameter-modes)))
-        (list "lift-unit" "((lam 5) (5 () (k 42) () () foo 0 0 0) () 0 () () ())" (quote (residual foo ())))
-        (list "lift-anonymous" "((lam 5) (5 () (k 42) () () 0 0 0 0) () 0 () () ())" (quote (residual (fn () 42) ())))
-        (list "local-call" (local "(ucall (lam 5) ((5 5)) ())") (quote (residual 42 ())))
-        (list "local-memo" (local "(mcall (lam 5) ((5 5)) ())") (quote (residual 42 ())))
+        (list "lift-unit" "((lam 5) (5 () (k 42) () () foo 0 0 0) () 0 () () ())" (quote (residual foo () ())))
+        (list "lift-anonymous" "((lam 5) (5 () (k 42) () () 0 0 0 0) () 0 () () ())"
+          (quote (residual (fn () 42) () ())))
+        (list "local-call" (local "(ucall (lam 5) ((5 5)) ())") (quote (residual 42 () ())))
+        (list "local-memo" (local "(mcall (lam 5) ((5 5)) ())") (quote (residual 42 () ())))
         (list "local-escape" (local "(lam 5)") (quote (refused unplanned-lift)))
         (list "local-code" (local "(code (lam 5))") (quote (refused unplanned-lift)))
         (list "local-operand" (local "(dop %cons ((lam 5) (k 0)))") (quote (refused unplanned-lift)))
@@ -732,7 +733,7 @@
         (list "uncalled-mode" (lookup "5" "(5 (7) (k 42) () () foo 1 0 0)") (quote (refused parameter-modes)))
         (list "line-negative" (lookup "5" "(5 (7) (k 42) () (0) foo 1 -1 0)") (quote (refused line-parameter)))
         (list "line-outside" (lookup "5" "(5 (7) (k 42) () (0) foo 1 2 0)") (quote (refused line-parameter)))
-        (list "line-last" (lookup "5" "(5 (7 8) (k 42) () (0 2) foo 6 2 1)") (quote (residual (quote fn) ())))
+        (list "line-last" (lookup "5" "(5 (7 8) (k 42) () (0 2) foo 6 2 1)") (quote (residual (quote fn) () ())))
         (list "whole-reserved" (lookup "5" "(5 () (k 42) () () foo 3 0 0)") (quote (refused whole-mode)))
         (list "whole-high" (lookup "5" "(5 () (k 42) () () foo 16 0 0)") (quote (refused whole-mode)))
         (list "result-invalid" (lookup "5" "(5 () (k 42) () () foo 1 0 2)") (quote (refused result-mode)))
@@ -746,7 +747,7 @@
         (list "redirect-result"
           "((ucall (lam 5) ((5 4)) ()) ((4 () (k 11) () () bar 1 0 2) 5 () (k 42) () () foo 1 0 0) () 0 () () ())"
           (quote (refused result-mode)))
-        (list "valid-leaf" (lookup "5" fork) (quote (residual (quote fn) ())))
+        (list "valid-leaf" (lookup "5" fork) (quote (residual (quote fn) () ())))
         (list "missing-leaf" (lookup "6" leaf) (quote (refused (no-lambda 6))))
         (list "missing-prefix" (lookup "7" fork) (quote (refused (no-lambda 7)))))
       "()")))
@@ -760,32 +761,38 @@
            "(let ((4 (dop %eq? ((dop %kind ((dcall (v 2) ((v 1))))) (dop %kind ((dcall (v 3) ((v 1))))))))) (k 42) \
             ())"))
     (projection-examples maker
-      (list (list "op-kind" (probe add "()") (quote (residual 42 ())))
-        (list "known-head" (probe "(dop %car ((k (3 . 4))))" "()") (quote (residual 3 ())))
-        (list "known-tail" (probe "(dop %cdr ((k (3 . 4))))" "()") (quote (residual 4 ())))
-        (list "keep-empty-head" (probe "(dop %car ((k ())))" "()") (quote (residual (%car (quote ())) ())))
-        (list "keep-unknown-tail" (probe "(dop %cdr ((v 1)))" "()") (quote (residual (%cdr x) ())))
-        (list "known-zero" (probe "(dop %mul ((k 0) (k 3)))" "()") (quote (residual 0 ())))
-        (list "known-negative" (probe "(dop %sub ((k 0) (k 3)))" "()") (quote (residual -3 ())))
-        (list "keep-wrong-int" (probe "(dop %add ((k abc) (k 3)))" "()") (quote (residual (%add (quote abc) 3) ())))
-        (list "keep-zero-divisor" (probe "(dop %div ((k 3) (k 0)))" "()") (quote (residual (%div 3 0) ())))
-        (list "equality-kind" (probe "(dop %kind ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual (quote int) ())))
-        (list "equality-null" (probe "(dop %null? ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual 0 ())))
+      (list (list "op-kind" (probe add "()") (quote (residual 42 () ())))
+        (list "known-head" (probe "(dop %car ((k (3 . 4))))" "()") (quote (residual 3 () ())))
+        (list "known-tail" (probe "(dop %cdr ((k (3 . 4))))" "()") (quote (residual 4 () ())))
+        (list "keep-empty-head" (probe "(dop %car ((k ())))" "()") (quote (residual (%car (quote ())) () ())))
+        (list "keep-unknown-tail" (probe "(dop %cdr ((v 1)))" "()") (quote (residual (%cdr x) () ())))
+        (list "known-zero" (probe "(dop %mul ((k 0) (k 3)))" "()") (quote (residual 0 () ())))
+        (list "known-negative" (probe "(dop %sub ((k 0) (k 3)))" "()") (quote (residual -3 () ())))
+        (list "keep-wrong-int" (probe "(dop %add ((k abc) (k 3)))" "()") (quote (residual (%add (quote abc) 3) () ())))
+        (list "keep-zero-divisor" (probe "(dop %div ((k 3) (k 0)))" "()") (quote (residual (%div 3 0) () ())))
+        (list "equality-kind" (probe "(dop %kind ((dop %eq? ((v 1) (k 7)))))" "()")
+          (quote (residual (quote int) () ())))
+        (list "equality-null" (probe "(dop %null? ((dop %eq? ((v 1) (k 7)))))" "()") (quote (residual 0 () ())))
         (list "equality-effect" (probe "(dop %kind ((dop %eq? ((dcall (v 2) ((v 1))) (k 7)))))" "()")
-          (quote (residual (let ((v%%1 (run x))) (quote int)) ())))
+          (quote (residual (let ((v%%1 (run x))) (quote int)) ()
+                   ((v%%1 open 255 -2305843009213693952 2305843009213693952)))))
         (list "equality-arm" (probe "(dif (dop %eq? ((dop %kind ((v 1))) (k int))) (dop %kind ((v 1))) (k miss))" "()")
-          (quote (residual (if (%eq? (%kind x) (quote int)) (quote int) (quote miss)) ())))
+          (quote (residual (if (%eq? (%kind x) (quote int)) (quote int) (quote miss)) () ())))
         (list "op-override" (probe add "((%add 4))") (quote (refused reserved-kind-name)))
         (list "duplicate-kind" (probe call "((run 4) (run 1))") (quote (refused duplicate-kind-name)))
         (list "bad-kind-mask" (probe call "((run 2))") (quote (refused invalid-kind-mask)))
         (list "bad-kind-row" (probe call "((run 1 4))") (quote (refused invalid-kind-row)))
-        (list "known-call-kind" (probe call "((run 4))") (quote (residual (let ((v%%1 (run x))) 17) ())))
-        (list "unknown-call-kind" (probe call "()") (quote (residual (if (%eq? (%kind (run x)) (quote int)) 42 17) ())))
+        (list "known-call-kind" (probe call "((run 4))")
+          (quote (residual (let ((v%%1 (run x))) 17) () ((v%%1 open 255 -2305843009213693952 2305843009213693952)))))
+        (list "unknown-call-kind" (probe call "()")
+          (quote (residual (if (%eq? (%kind (run x)) (quote int)) 42 17) () ())))
         (list "discard-in-order" (probe unused "()")
-          (quote (residual (let ((v%%1 (run x))) (let ((v%%2 (next x))) 42)) ()))))
+          (quote (residual (let ((v%%1 (run x))) (let ((v%%2 (next x))) 42)) ()
+                   ((v%%2 open 255 -2305843009213693952 2305843009213693952)
+                    (v%%1 open 255 -2305843009213693952 2305843009213693952))))))
       "()")))
 (define (early-branch-laws maker) (-> (sym) (seq Law))
-  (let ((answer (quote (residual 42 ()))))
+  (let ((answer (quote (residual 42 () ()))))
     (projection-examples maker
       (list
         (list "static-test-needs-fact"
@@ -812,8 +819,8 @@
       "((src (alive x) syntax))")))
 (define (free-row-laws maker) (-> (sym) (seq Law))
   (let ((cases
-          (quote ((free-dynamic "((1 src 0))" (residual src ()))
-                  (free-static "((1 src 1))" (residual 42 ()))
+          (quote ((free-dynamic "((1 src 0))" (residual src () ()))
+                  (free-static "((1 src 1))" (residual 42 () ()))
                   (free-negative-mode "((1 src -1))" (refused invalid-input-mode))
                   (free-extra-mode "((1 src 2))" (refused invalid-input-mode))
                   (free-symbol-mode "((1 src late))" (refused invalid-input-mode))
@@ -869,7 +876,7 @@
            (projection-jobs
              (map (fn (c) (spec-job maker (name-in c) "spec-given" (text-or-empty (kid c 1)) (text-or-empty (kid c 2))))
                bad)))
-         (answer (quote (residual (quote (1 2)) ())))
+         (answer (quote (residual (quote (1 2)) () ())))
          (field (ann "(sop %car ((sop %cdr ((v 1)))))")))
     (app (map (fn (p) (refused-syntax (name-in (%car p)) (%cdr p))) (zip bad outs))
       (app
@@ -882,7 +889,7 @@
             (projection-examples maker
               (list
                 (list "byte-tail" (ann "(sop %symbytes ((sop %cons ((k 65) (v 1)))))")
-                  (quote (residual (quote ABC) ()))))
+                  (quote (residual (quote ABC) () ()))))
               "((src (66 67) syntax))")))))))
 (define (branch-laws maker) (-> (sym) (seq Law))
   (let* ((ann
@@ -926,6 +933,20 @@
               "(let ((h (fn (x%1) (let ((v%2 (g x%1))) (out (%said-int v%2) (g v%2)))))) (all (h (f 1)) (h (f 2))))"
               (let ((h (fn (v%%449) (let ((v%%450 (g v%%449))) (out (%said-int v%%450) (g v%%450))))))
                 (all (h (f 1)) (h (f 2)))))
+            (allocated-width "(let () (let ((b (%alloc n))) (if (%le n (%len b)) (keep b) (miss b))))"
+              (keep (%alloc n)))
+            (grown-width "(let () (let ((b (%grown a n 0))) (if (%le n (%len b)) (keep b) (miss b))))"
+              (keep (%grown a n 0)))
+            (other-width "(let () (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))"
+              (let ((b (%grown a n 0))) (if (%le m (%len b)) (keep b) (miss b))))
+            (masked-distance
+              "(let () (let ((n (%said-int a))) (if (%le 2 n) (let ((j (%add 2 (%and (%sub n 2) 15)))) (if (%le j n) \
+               (keep j) (miss j))) 0)))"
+              (let ((n (%said-int a))) (if (%le 2 n) (keep (%add 2 (%and (%sub n 2) 15))) 0)))
+            (negative-distance
+              "(let () (let ((n (%said-int a))) (let ((j (%add 2 (%and (%sub n 2) 15)))) (if (%le j n) (keep j) (miss \
+               j)))))"
+              (let ((n (%said-int a))) (let ((j (%add 2 (%and (%sub n 2) 15)))) (if (%le j n) (keep j) (miss j)))))
             (one-body-two-types
               "(let ((a (fn (p%int) (let ((q (%store m 2 p%int))) (%load m 1)))) (b (fn (l%is8) (let ((r (%store m 2 \
                l%is8))) (%load m 1))))) (out (a x) (a y) (b (f z)) (b (f w))))"
