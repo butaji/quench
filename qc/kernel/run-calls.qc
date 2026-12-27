@@ -17,6 +17,22 @@
       (let ((_ (%add (roomy! r cx l vs) (wants! r cx l vs))) (v (made-ahead r cx f l vs)))
         (if (gone? v) (calls-known r cx f l vs last) v)))))
 (define (up-open? cx scope) (-> (Cx int) truth) (let ((up (%load cx CX-UP))) (if (block? up) (inside-of? up scope) #f)))
+;; Clearing flow alone leaves the initial words of known arguments available to load!
+;; An indirect call without a bounded write set can replace those words before the next load.
+(define (call-writes! r cx vs ws) (-> (Run Cx (seq RVal) (seq sym)) int)
+  (changes r cx)
+  (begin
+    (if (mem? "all" ws)
+      (each
+        (fn (v)
+          (match v
+            ((Ob o)
+             (let ((k (%load o 0)))
+               (each-int (fn (i) (begin (late! r k (idx i)) (grow! r k (idx i) (list1 RK-ALL)))) 0 (%len (%load o 2)))))
+            (else 0)))
+        vs)
+      0)
+    (wrote! r cx ws)))
 (define (calls-some r cx f vs) (-> (Run Cx RVal (seq RVal)) RVal)
   (changes r cx)
   (let* ((k (fact-of r cx f))
@@ -27,10 +43,13 @@
     (begin
       (if open (each (fn (c) (passes! r c fs)) cs) (passes-each! r cx f vs cs fs))
       (if open
-        (begin (passes! r "c*" fs) (let ((v (emit! r cx t (list1 RK-ALL)))) (begin (wrote! r cx (list "all")) v)))
+        (begin
+          (passes! r "c*" fs)
+          (let ((v (emit! r cx t (list1 RK-ALL)))) (begin (call-writes! r cx vs (list "all")) v)))
         (let ((g (fold (fn (c got) (fact-join-now got (fact-at (%load r RN-GIVES) c))) NEVER-HERE cs))
               (ws (fold (fn (c got) (added got (writes-of r c))) (quote ()) cs)))
-          (let ((v (emit! r cx t g))) (begin (wrote! r cx ws) (if (nothing? g) (Gone) (known-now r cx v)))))))))
+          (let ((v (emit! r cx t g)))
+            (begin (call-writes! r cx vs ws) (if (nothing? g) (Gone) (known-now r cx v)))))))))
 (define (goes-further? r cx at vs n) (-> (Run Cx sym (seq RVal) int) truth)
   (changes r cx)
   (cond
