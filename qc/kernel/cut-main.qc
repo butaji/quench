@@ -2,7 +2,7 @@
 (define (cut-asked args) (-> ((seq sym)) int)
   (if (first-is? args "sealed")
     (let* ((file (word-at args 1)) (out (word-at args 2)) (sites (whole-file (%symcat file ".parts"))))
-      (kept-by file (quote ("ready.img")) (quote ())
+      (kept-by file (quote ("ready.img"))
         (fn (from w apply)
           (let ((base (%get64 from HEAD-STATICS-AT)))
             (if (if (%eq? (%kind w) (quote fn)) (%eq (%addr w) (place-of base S-KEEPS)) #f)

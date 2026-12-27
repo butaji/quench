@@ -106,7 +106,7 @@
     (Reloc (if (%eq cc ALWAYS) here (%add here 4)) #f name to 0)
     (Reloc (%sub (%add here n) 4) #f name (%sub to 4) 0)))
 ;; Each piece of a function is linked as code of its own: the first has the function's name, the others that name and
-;; their number. All first ones come before all others, so where no training ranks them the rare code lies behind.
+;; their number. All first ones come before all others, so the rare code lies behind.
 (define (cut-first ps) (-> ((pair Compiled (seq Compiled))) Compiled) (%car ps))
 (define (cut-rest ps) (-> ((pair Compiled (seq Compiled))) (seq Compiled)) (%cdr ps))
 (define (cut-pieces ms) (-> ((seq Compiled)) (seq Compiled))

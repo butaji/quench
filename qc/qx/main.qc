@@ -667,31 +667,6 @@
 (define (target-page) (-> () int) (match (elf-target) ((TargetTuple _ _ page _) page)))
 (define (has-node?) (-> () truth) (pair? (folder-names (in-root "tests/node/lib"))))
 (define (node-files) (map (fn (n) (in-root (%symcat "node/" n))) (folder-names (in-root "node"))))
-(define (NODE-FIRST) (-> () (seq str))
-  (in-roots (list "qc/qx/first/node-main.hello.js" "qc/qx/first/node-main.common.js" "qc/qx/first/node-main.ts")))
-(define (node-packed! raw tmp) (-> (str str) int)
-  (let* ((none (%symcat tmp ".use0"))
-         (used (%symcat tmp ".use1"))
-         (outs (map (fn (f) (cat (list tmp ".used." (base-of f)))) (NODE-FIRST)))
-         (pack! (fn (use) (ran-well! (list (ready-exe) "as" "node" raw tmp use)))))
-    (begin
-      (wrote? none "")
-      (pack! none)
-      (if (words-watched?)
-        (begin
-          (each (fn (r) (if (= (status-of r) 0) 0 (fail (%symcat "a first run of Node's image failed: " (err-of r)))))
-            (ran-each (map-pair (fn (f out) (list (seen-exe) tmp "heap" out "--no-jit" f)) (NODE-FIRST) outs)
-              (HANG-MS)))
-          (ran-well! (app (list (seen-exe) "merged" used) outs))
-          (pack! used)
-          (each remove-file (%cons used outs)))
-        0)
-      (remove-file none)
-      0)))
-(define (words-watched?) (-> () truth)
-  (if (host-target?)
-    (match (elf-target) ((TargetTuple arch os _ _) (if (%eq os OS-MAC) #t (if (%eq arch 0) (%eq os OS-LINUX) #f))))
-    #f))
 (define (main-image lang) (-> (str) str)
   (if (%eq? lang "node") (main-image-made lang) (images-again "main" lang (fn () (list (main-image-made lang))))))
 (define (main-image-made lang) (-> (str) str)
@@ -701,16 +676,13 @@
     (memo (IMAGES)
       (cat
         (list lang "-main."
-          (itos
-            (mixed (%hash (base-of raw))
-              (hashes (%cons (ready-exe) (if node (%cons (seen-exe) (app (NODE-FIRST) (node-files))) (quote ()))) 7)))
-          ".img"))
+          (itos (mixed (%hash (base-of raw)) (hashes (%cons (ready-exe) (if node (node-files) (quote ()))) 7))) ".img"))
       (fn (tmp path)
         (begin
           (if (if node (%null? (folder-names (in-root "tests/node/lib"))) #f)
             (fail "no Node sources: run git submodule update --init tests/node")
             0)
-          (if node (node-packed! raw tmp) (ran-well! (list (ready-exe) raw tmp)))
+          (ran-well! (if node (list (ready-exe) "as" "node" raw tmp) (list (ready-exe) raw tmp)))
           (keep-text! (%symcat path MIX-MARK) "")
           (if (copied? raw path (LINK-ENDS)) 0 (fail (%symcat "cannot write " path))))))))
 (define (LINK-ENDS) (-> () (seq str)) (list ".map" ".links" ".parts"))
@@ -721,21 +693,16 @@
     (else (list "" ".map"))))
 (define (raw-image lang later world) (-> (sym bool sym) str)
   (runtime-image lang (raw-image-file lang world) (if later (later-recipe (main-recipe lang)) (main-recipe lang))
-    (called-names lang) world (training-of lang)))
+    (called-names lang) world))
 (define (raw-image-file lang world) (-> (sym sym) str)
   (cat
     (list (%sys-text lang) "-raw."
       (itos
         (mixed (recipe-key (list (main-recipe lang) (called-names lang) world))
-          (mixed (hashes (app (list (own-prelude) (ready-exe) (seen-exe)) (training-of lang)) 7)
-            (mixed (made-key (mixer-image)) (made-key (print-mixed-image))))))
+          (mixed (hashes (list (own-prelude)) 7) (mixed (made-key (mixer-image)) (made-key (print-mixed-image))))))
       ".img")))
 (define (mixed-printer-recipe target) (-> (TargetTuple) Term)
-  (let-made (list (list (quote trained) (ex-raw (in-roots (FILES (quote trained))) (quote (trained)))))
-    (let-made
-      (app (layout-fns-for target)
-        (list (list (quote print-mixed) (ex-raw (in-roots (FILES (quote print-mixed))) (quote (print-mixed))))))
-      (quote (fn (ask) (print-mixed trained ask))))))
+  (let-made (layout-fns-for target) (ex-raw (in-roots (FILES (quote print-mixed))) (quote (print-mixed)))))
 (define (print-mixed-for host?) (-> (truth) str)
   (first-tool "print-mixed" (mixed-printer-recipe (if host? (host-target) (elf-target))) (quote data)))
 (define (print-mixed-image) (-> () str) (print-mixed-for #f))
@@ -766,50 +733,21 @@
       (let ((r
               (run-image (print-mixed-for host?)
                 (list (mixed-tool name whole) world (fingerprint-for host? tree-text) (one-in (read-text prelude))
-                  (printed-dir! (if host? (by-host!) (by!))) tmp (quote ()) (quote ()) (quote ())
-                  (one-in (read-text (%symcat prelude KINDS-END)))))))
+                  (printed-dir! (if host? (by-host!) (by!))) tmp (one-in (read-text (%symcat prelude KINDS-END)))))))
         (if (%eq? r 0)
           (begin
             (keep-text! (%symcat path MIX-MARK) "")
             (if (rename-file (%symcat tmp ".map") (%symcat path ".map")) 0 (fail (%symcat "cannot write " path))))
           (fail (%symcat "error: " (%sys-show r))))))))
-(define (training-of lang) (-> (sym) (seq str))
-  (let* ((driven (fn (f) (%symcat (%slice f 0 (%find f "." 0)) ".py")))
-         (alone (fn (f) (if (< (%find f "-hot-" 0) 0) (%null? (%sys-read (in-root (driven f)))) #f)))
-         (in (fn (dir like) (in-roots (keep alone (globbed dir (list like))))))
-         (shown
-           (fn (tests)
-             (if (%null? tests)
-               (fail (cat (list "no program shows what a run enters, for " (%sys-text lang))))
-               (app (in "qc/qx/first" (cat (list (%sys-text lang) "-main*"))) tests)))))
-    (case lang ((lua) (shown (in "tests" "lua-*.lua"))) ((js) (shown (in "tests" "js-*.js"))) (else (quote ())))))
-(define SEEN-AT-ONCE 24)
-(define (seen-jobs runs) (-> ((seq (seq str))) (seq (seq str)))
-  (map (fn (rs) (%cons (seen-exe) (concat rs))) (dealt runs (+ 1 (%div (len runs) SEEN-AT-ONCE)))))
-(define (runtime-image lang file recipe names world training)
+(define (runtime-image lang file recipe names world)
   (memo (IMAGES) file
     (fn (tmp path)
-      (let* ((empty (%symcat tmp ".empty"))
-             (train? (pair? training))
-             (_ (if train? (wrote? empty "") 0))
-             (ways
-               (if train?
-                 (app (list (list empty) (list "--no-jit" empty))
-                   (concat-map (fn (f) (list (list f) (list "--no-jit" f))) training))
-                 (quote ())))
-             (outs (map (fn (i) (cat (list tmp ".seen." (itos i)))) (range 0 (len ways))))
-             (shown (%symcat tmp ".ready"))
-             (prelude (one-in (read-text (own-prelude))))
-             (r
-               (run-image (print-mixed-image)
-                 (list (mixed-file (step-name file) recipe names lang) world (fingerprint-for #f tree-text) prelude
-                   (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
-                   (seen-jobs
-                     (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
-                       outs))
-                   (one-in (read-text (%symcat (own-prelude) KINDS-END)))))))
+      (let ((r
+              (run-image (print-mixed-image)
+                (list (mixed-file (step-name file) recipe names lang) world (fingerprint-for #f tree-text)
+                  (one-in (read-text (own-prelude))) (printed-dir! (by!)) tmp
+                  (one-in (read-text (%symcat (own-prelude) KINDS-END)))))))
         (begin
-          (each remove-file (%cons shown (if train? (%cons empty outs) outs)))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
           (each
             (fn (end) (if (rename-file (%symcat tmp end) (%symcat path end)) 0 (fail (%symcat "cannot write " path))))
