@@ -4,8 +4,8 @@
 (cells Q COPIED CALLS LOOSE OWN AGAIN IDS-SIZE)
 (cells ENCL LINE SINCE INQ OWNER SCORE THREAD CLASH CYCLIC GROUP LINED TYPED WALKS STAGES DOORS USE-COUNT IDLE FL RVIS
   VIS NS BNS WHY SELF GIVES RAISES HEEDS HOLDS WANTS LEAVES GROWS FIXED CELLI LEAF COPY-OF MADE-AT FIRST-OF DSTAMP SLEAF
-  WORLD RN RNS TOPS BY-NAME WHOLE BORN-AS COLS-SIZE)
-(cells DEPS EQS RESETS EDGES REV LEANS MEMBERS LEADS ROWS-SIZE)
+  WORLD RN RNS TOPS BY-NAME WHOLE BORN-AS READERS COLS-SIZE)
+(cells DEPS EQS RESETS EDGES REV LEANS MEMBERS LEADS READS ROWS-SIZE)
 (cells A1 A2 AVS-SIZE)
 (define (told! fx r) ((%load fx TOLD) r))
 (define (int! fx f v) (told! fx (list (quote int) f v)))
@@ -43,6 +43,7 @@
       (%store t RESETS (arr 0 (quote ())))
       (%store t MEMBERS (arr 0 (quote ())))
       (%store t LEADS (arr 0 (quote ())))
+      (%store t READS (arr m (quote ())))
       (%store t EDGES (arr m (quote ())))
       (%store t REV (arr m (quote ())))
       (%store t LEANS (arr 0 (quote ())))

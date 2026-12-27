@@ -65,3 +65,6 @@
 (define (placed-run argv) (-> ((seq sym)) (seq sym))
   (app (list "sh" "-c" (%symcat (HELD-SH) "held \"$@\"") "held") argv))
 (define (text-before mark s) (-> (str str) str) (let ((at (%find s mark 0))) (if (< at 0) s (%slice s 0 at))))
+(define (every-nth xs n k)
+  (if (%null? xs) xs (if (= k 0) (%cons (%car xs) (every-nth (%cdr xs) n (- n 1))) (every-nth (%cdr xs) n (- k 1)))))
+(define (dealt xs n) (keep (fn (h) (not (%null? h))) (map (fn (i) (every-nth xs n i)) (range 0 n))))

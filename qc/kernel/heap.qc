@@ -430,7 +430,7 @@
           (st (if (%eq made 0) 0 (gc-set S-STEPS (gc-within (%sub (gc-st S-LIVE) (%sub was (gc-st S-STEPS))) made))))
           (sn (gc-set S-STEP-NEW 0))
           (sk (gc-set S-LOOK 0))
-          (sb2 (gc-set S-BIG start))
+          (sb2 (gc-set S-BIG (if all start (gc-larger start (gc-st S-BIG)))))
           (s2 (gc-set S-SECOND 0))
           (s3 (gc-set S-RESULT 0))
           (sc (gc-set S-SCAN start))
@@ -493,13 +493,17 @@
       (if (%lt 0 n)
         (let ((x (gc-set S-ALONE (%sub n 1))) (y (gc-set S-MINORS 0))) 1)
         (let ((y (gc-set S-MINORS MINORS-MOST))) 0)))))
+;; The search for room for a large block goes on after a young collection where the first large block since the last one
+;; lay: what it walked past before has no such room until everything is collected, so all searches between two full
+;; collections walk the heap once. The gaps it passes over because they are too short go to small objects.
 (gc-big-free
   (fn (p end)
     (if (%lt p end)
       (let ((a (%word p)))
         (if (%eq (%and a LOG-BIG) 0)
           (gc-big-free (%add p 8) end)
-          (let ((z (gc-line-run (gc-line (%sub a LOG-BIG)) (gc-line (%word (%add p 8))) 0)))
+          (let ((z (gc-line-run (gc-line (%sub a LOG-BIG)) (gc-line (%word (%add p 8))) 0))
+                (b (gc-set S-BIG (gc-smaller (gc-st S-BIG) (%sub a LOG-BIG)))))
             (gc-big-free (%add p 16) end))))
       0)))
 (gc-changed
