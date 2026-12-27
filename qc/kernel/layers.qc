@@ -94,6 +94,6 @@
          (rules (%cons (%cons (quote names) (quoted-names (kid d 1) (quote ()))) RUN-RULES))
          (e
            (reset
-             (let ((made (finished-whole (only-read (run-whole kept rules whole) kept) kept)))
+             (let ((made (finished-whole (only-read (run-whole kept rules whole) kept))))
                (list (quote made) (list (quote residual) (packed-again (%car made)) (quote ()) (%cdr made)))))))
     (if (head-is? e (quote made)) (cadr e) e)))
