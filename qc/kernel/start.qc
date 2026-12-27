@@ -222,4 +222,4 @@
 (define (ended t) (-> (sym) never) (begin (%sys-out 1 t) (%exit 0)))
 (define (pipes-quiet!) (-> () int) (os-sig-ignore 13))
 (define (alone-args args) (-> ((seq sym)) (seq sym)) (if (%null? args) args (%cons (%car args) (%cons "" (%cdr args)))))
-(define (place-of base i) (-> (int int) int) (%and (%word (%add base (%shl i 3))) 281474976710655))
+(define (place-of base i) (-> (int int) int) (%and (os-word-at base i) (%sub (%shl 1 TAG-SHIFT) 1)))
