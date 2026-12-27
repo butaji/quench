@@ -39,7 +39,6 @@
   (let* ((l (learning)) (room (%load l 2)) (hs (if (%lt 0 room) (%load l 0) (keep hot-alive? (%load l 0)))))
     (begin (%store l 2 (if (%lt 0 room) (%sub room 1) (%add HOTS-SWEPT (len hs)))) (%store l 0 (%cons h hs)) 0)))
 (define NOTED-AFTER 100)
-(define NOTED-EVERY 3000)
 (define (armed heat w run) (-> (Heat Warm Routine) Warm)
   (changes heat)
   (fills w)
@@ -48,7 +47,7 @@
   (changes heat learning)
   (fills w)
   (begin
-    (%store w 1 (min-int (due heat) NOTED-EVERY))
+    (%store w 1 (due heat))
     (%store w 0 (sampled heat w))
     (if (%null? (%load w 3)) 0 (hot-kept (hot-new anchor body env)))))
 (define (hot-held v) (-> (Value) (or nil Hot))
