@@ -4,16 +4,23 @@
       (fn (st)
         (begin
           (rows-in! st (ann-rows ann))
-          (spec-rounds st (fn (st ds main) (put-by st (quote begun) (ann-kinds ann) (finish-shaped st ds main))) ann
-            svals 0))))))
+          (spec-rounds st (fn (st ds main) (put-groups st (ann-kinds ann) (finish-shaped st ds main))) ann svals 0))))))
 (define (put-by st step kinds t) (-> (sxb sym kindrows rterm) finished) (put-with-facts st step kinds t (quote ())))
 (define (put-with-facts st step kinds t facts) (-> (sxb sym kindrows rterm saidfacts) finished)
-  (let ((bad (rows-fit! st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0))
-  (list
-    (constant
-      (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t (rows-out st t)
-        facts))
-    (quote ())))
+  (begin (rows-kept! st step t) (list (constant (half-of st kinds t facts)) (quote ()))))
+(define (rows-kept! st step t) (-> (sxb sym rterm) int)
+  (let ((bad (rows-fit! st t))) (if (pair? bad) (fail (%cons (quote row-misfit) (%cons step bad))) 0)))
+(define (half-of st kinds t facts) (-> (sxb kindrows rterm saidfacts) halfway)
+  (list (quote half) kinds (%load st R-NCTR) (%cdr (consts-in st t (%cons (quote ()) (quote ())))) t (rows-out st t)
+    facts))
+(define (put-groups st kinds t) (-> (sxb kindrows rterm) finished)
+  (begin
+    (rows-kept! st (quote begun) t)
+    (list
+      (constant
+        (%cons (quote groups)
+          (concat-map (fn (g) (list GROUP-MARK (half-of st kinds g (quote ())))) (group-terms COMPILER-GROUPS t))))
+      (quote ()))))
 (define (consts-in st t s) (-> (sxb rterm (pair namesyms constrows)) (pair namesyms constrows))
   (cond
     ((sym? t)
@@ -57,37 +64,38 @@
         (else (fail (quote unknown-constant)))))))
 (define GROUP-LINE 1000000)
 (define (group-names st g) (-> (sxb int) int) (begin (ask! st (list (quote line) (%add GROUP-LINE g))) 0))
-(define (names-told ms t acc)
+(define (names-across homes g t acc)
   (cond
-    ((sym? t) (if (%eq (%symbyte t 0) 37) acc (if (pair? (tab-get ms t)) (%cons t acc) acc)))
+    ((sym? t) (let ((h (hm-or homes t g))) (if (%eq h g) acc (%cons t acc))))
     ((not (pair? t)) acc)
     ((quoted? t) acc)
-    (else (fold-term (fn (x a) (names-told ms x a)) acc t))))
+    (else (fold-term (fn (x a) (names-across homes g x a)) acc t))))
+(define COMPILER-GROUPS 4)
+(define GROUP-MARK (quote %group))
 (define GROUP-MAIN (quote m%group))
-(define (group-term g k t) (-> (int int rterm) (pair allfns rterm))
+(define (group-terms k t) (-> (int rterm) (seq rterm))
   (let* ((a (top-fns t (quote ())))
          (ds (rev (%car a)))
-         (plan (group-plan ds k))
-         (main (if (%eq g 0) (list1 (list GROUP-MAIN (lambda-of (quote ()) (%cdr a)))) (quote ())))
-         (mine (app main (keep (fn (d) (%eq (hm-or plan (%car d) 0) g)) ds)))
-         (ms (name-set (map (fn (d) (%car d)) mine)))
-         (outside (keep (fn (d) (not (%eq (hm-or plan (%car d) 0) g))) ds))
-         (seen
-           (fold (fn (d acc) (names-told ms (cadr d) acc)) (if (%eq g 0) (quote ()) (names-told ms (%cdr a) (quote ())))
-             outside))
-         (said (names-set (if (%eq g 0) (%cons GROUP-MAIN seen) seen)))
-         (border (keep (fn (d) (pair? (names-get said (%car d)))) mine)))
-    (%cons border (let-over mine (pt-refs border)))))
+         (homes (group-plan ds k))
+         (main (list GROUP-MAIN (lambda-of (quote ()) (%cdr a))))
+         (across
+           (names-set
+             (fold (fn (d acc) (names-across homes (hm-or homes (%car d) 0) (cadr d) acc)) (list1 GROUP-MAIN)
+               (%cons main ds)))))
+    (map
+      (fn (g)
+        (let ((mine (keep (fn (d) (%eq (hm-or homes (%car d) 0) g)) (%cons main ds))))
+          (let-over mine (pt-refs (keep (fn (d) (pair? (names-get across (%car d)))) mine)))))
+      (range 0 k))))
 (define (group-again border t) (-> (allfns rterm) rterm)
   (let ((r (top-fns t (quote ())))) (let-over (pt-made border (%cdr r) (rev (%car r))) (pt-refs border))))
-(define (spec-typed-in g k h) (-> (int int halfway) rterm)
+(define (spec-typed-in g h) (-> (int halfway) rterm)
   (%car
     (taken-on h
       (fn (st t)
-        (let ((b (group-term g k t)))
-          (begin
-            (group-names st g)
-            (put-by st (quote typed) (cadr h) (group-again (%car b) (finish-typed st (%cdr b))))))))))
+        (begin
+          (group-names st g)
+          (put-by st (quote typed) (cadr h) (group-again (border-of t) (finish-typed st t))))))))
 (define (border-of t) (-> (rterm) allfns)
   (let ((r (top-fns t (quote ()))))
     (let ((ds (pt-table (%car r)))) (map (fn (x) (list x (border-fn (names-get ds x) x))) (border-names (%cdr r))))))
