@@ -122,7 +122,7 @@
             (a (%addr b))
             (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3)))))
         c)
-      (%grown b (%len b) (quote ())))))
+      (if (%eq? (%kind b) (quote list)) (%cons (%car b) (%cdr b)) (%grown b (%len b) (quote ()))))))
 (os-move (fn (from i to j n) (%move (%add (os-text to) j) (%add (os-text from) i) n)))
 (os-size
   (fn (xs n)
