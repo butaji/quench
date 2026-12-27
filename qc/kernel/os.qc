@@ -231,8 +231,7 @@
 (os-error
   (fn (r)
     (let ((n (%sub 0 r)))
-      (os.symbytes
-        (%cons (os-reason n OS-ERRORS) (%cons (quote " (os error ") (%cons (os.sys-text@int n) (quote (")")))))))))
+      (%symcat (os-reason n OS-ERRORS) (%symcat (quote " (os error ") (%symcat (os.sys-text@int n) (quote ")")))))))
 (os-ok (fn (r) (%lt -1 r)))
 (os.sys-clock
   (fn ()
