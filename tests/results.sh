@@ -1,7 +1,7 @@
 #!/bin/sh
-# Every AWFY program and every program of tests/, with and without the JIT, on the binary that qx build-dev made: sh tests/results.sh [BINARY], in the root.
+# Every AWFY program and every program of tests/, with and without the JIT, on the binary that qx build made: sh tests/results.sh [BINARY], in the root.
 # An AWFY program says itself whether each round is right; its last line is compared too. With the JIT it runs long enough to meet compiled code.
-q=$(realpath "${1:-target/quench-dev}")
+q=$(realpath "${1:-target/quench}")
 [ -x "$q" ] || { echo "results FAIL no binary $q"; exit 1; }
 bench/awfy/bundle || exit 1
 out=$(mktemp -d /tmp/quench.results.XXXXXX); trap 'rm -rf "$out"' EXIT; trap 'exit 143' TERM INT
