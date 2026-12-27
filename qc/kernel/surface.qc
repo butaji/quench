@@ -167,8 +167,7 @@
                   (let ((_ (mark-all (keep (fn (en) (if (pure? (%car (%cdr en))) 0 1)) ens))))
                     (map (fn (en) (l2 (%car en) (%car (%cdr en))))
                       (keep (fn (en) (%eq (%load used (%cdr (%cdr en))) 1)) ens)))))))))
-      (boxed?
-        (fn (bx x) (let ((en (lookup (boxed-names bx) x))) (if en (if (flag (%car (%cdr bx)) (%cdr en)) 1 0) 0))))
+      (boxed? (fn (bx x) (let ((en (lookup (boxed-names bx) x))) (if en (if (flag (%car (%cdr bx)) (%cdr en)) 1 0) 0))))
       (scope
         (fn (bx xs body)
           (let ((ys (keep (fn (x) (if (sym? x) (if (lookup (boxed-names bx) x) 1 0) 0)) xs)))
@@ -182,11 +181,7 @@
             (let ((en (lookup (boxed-names bx) (%car xs))))
               (shadow bx (if en (flagged tr (%cdr en) (if (lookup st (%car xs)) 1 0)) tr) (%cdr xs) st))
             (end xs tr))))
-      (var
-        (fn (bx x)
-          (if (bool-mark? x)
-            (l2 (quote %said-bool) (if (%eq? x yes-mark) 1 0))
-            (named-var bx x))))
+      (var (fn (bx x) (if (bool-mark? x) (l2 (quote %said-bool) (if (%eq? x yes-mark) 1 0)) (named-var bx x))))
       (said-yes (l2 (quote %said-bool) 1))
       (said-no (l2 (quote %said-bool) 0))
       (yes-mark (%symbytes (quote (35 116))))
@@ -577,8 +572,7 @@
                   (ex bx (if (%eq? m (quote match%)) (l3 (quote let) (l1 (l2 m s)) body) body))))))))
       (h-arm (fn (bx e) (h-match bx (one-arm (nth e 2) (l2 (l2 (nth e 1) (quote arm%)) (quote arm%)) (drop e 3)))))
       (h-arm?
-        (fn (bx e)
-          (h-match bx (one-arm (nth e 2) (l2 (%cons (nth e 1) (blanks bx (nth e 1))) said-yes) (l1 said-no)))))
+        (fn (bx e) (h-match bx (one-arm (nth e 2) (l2 (%cons (nth e 1) (blanks bx (nth e 1))) said-yes) (l1 said-no)))))
       (blanks (fn (bx k) (let ((c (typed bx k))) (if c (blanks-to (wanted c)) (quote ())))))
       (blanks-to (fn (n) (if (%eq n 0) (quote ()) (%cons (quote _) (blanks-to (%sub n 1))))))
       (one-arm
@@ -956,20 +950,21 @@
       (boxes (fn (prog) (root (nth (hd prog) 1))))
       (expand
         (fn (prog)
-          (unmarked (if (%eq? (mode prog) (quote %qx-info))
-            (l2 (shared (tl prog)) (keep notdef (tl prog)))
-            (if (%eq? (mode prog) (quote %qx-part))
-              (bind-list (boxes prog) (rev (defs (boxes prog) (tl prog) (quote ())) (quote ())))
-              (if (%eq? (mode prog) (quote %qx-body))
-                (seqx (boxes prog) (tl prog))
-                (let ((bx (root (shared prog))))
-                  (let ((body (seqx bx (keep notdef prog))))
-                    (binds bx
-                      (prune
-                        (%cons
-                          (l2 (quote append%)
-                            (quote (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))))
-                          (rev (defs bx prog (quote ())) (quote ())))
-                        body)
-                      body))))))))))
+          (unmarked
+            (if (%eq? (mode prog) (quote %qx-info))
+              (l2 (shared (tl prog)) (keep notdef (tl prog)))
+              (if (%eq? (mode prog) (quote %qx-part))
+                (bind-list (boxes prog) (rev (defs (boxes prog) (tl prog) (quote ())) (quote ())))
+                (if (%eq? (mode prog) (quote %qx-body))
+                  (seqx (boxes prog) (tl prog))
+                  (let ((bx (root (shared prog))))
+                    (let ((body (seqx bx (keep notdef prog))))
+                      (binds bx
+                        (prune
+                          (%cons
+                            (l2 (quote append%)
+                              (quote (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))))
+                            (rev (defs bx prog (quote ())) (quote ())))
+                          body)
+                        body))))))))))
   expand)

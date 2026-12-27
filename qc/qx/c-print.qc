@@ -227,7 +227,9 @@
     ((%eq? (%car t) (quote quote)) acc)
     ((%eq? (%car t) (quote let))
      (fold cells-bound
-       (fold (fn (b acc) (if (head-in? (kid b 1) (quote cells-new)) (let ((k (text-or-empty (kid b 0)))) (with-word acc k k)) acc))
+       (fold
+         (fn (b acc)
+           (if (head-in? (kid b 1) (quote cells-new)) (let ((k (text-or-empty (kid b 0)))) (with-word acc k k)) acc))
          acc (kid t 1))
        (kids-from t 1)))
     (else (fold cells-bound acc (all-kids t)))))
@@ -355,9 +357,7 @@
         (let ((k (text-or-empty (kid (kid bs 0) 0))))
           (not-c-let (kids-from bs 1) body
             (with-word env k
-              (if (head-in? (kid (kid bs 0) 1) (quote fn))
-                (if (< (arity-of fs k) 0) (quote jump) (quote ()))
-                k))
+              (if (head-in? (kid (kid bs 0) 1) (quote fn)) (if (< (arity-of fs k) 0) (quote jump) (quote ())) k))
             fs))
         why))))
 (define (not-c-bound x v rest env fs)
@@ -1041,7 +1041,9 @@
          (kinds
            (with-proven facts
              (fold (fn (f ty) (with-word ty (jump-word (cfn-name f)) (list (cfn-params f))))
-               (fold (fn (f ty) (if (has-word? tell (cfn-name f)) (let ((k (%symcat "tells " (cfn-name f)))) (with-word ty k k)) ty))
+               (fold
+                 (fn (f ty)
+                   (if (has-word? tell (cfn-name f)) (let ((k (%symcat "tells " (cfn-name f)))) (with-word ty k k)) ty))
                  start fs)
                inner)))
          (ty (with-starts fs calls kinds))

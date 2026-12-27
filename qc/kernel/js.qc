@@ -828,7 +828,9 @@
   (let ((ok (obj-delete o k)))
     (if ok
       #true
-      (if strict (throw-type (tjoin (list "Cannot delete property '" (key-said k) "' of " (value-said o)) EMPTY)) #false))))
+      (if strict
+        (throw-type (tjoin (list "Cannot delete property '" (key-said k) "' of " (value-said o)) EMPTY))
+        #false))))
 (define (obj-delete o k) (-> (JSObject JSKey) (or int bool))
   (cond
     ((%eq? (%load o 2) (quote proxy)) (px-delete (%load o 3) k))

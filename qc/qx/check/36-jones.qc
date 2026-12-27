@@ -214,15 +214,13 @@
       (match total
         ((JonesCost s u w k)
          (list (row (quote syntax) s) (row (quote untyped) u) (row (quote work) w) (row (quote tests) k)))))))
-(define (raw-verdict c) (-> (JonesCost) (or sym bool))
-  (if (raw-ok? c) #t (raw-problem c)))
+(define (raw-verdict c) (-> (JonesCost) (or sym bool)) (if (raw-ok? c) #t (raw-problem c)))
 (define (raw-ok? c) (-> (JonesCost) truth)
   (if (bad-cost? c) #f (match c ((JonesCost s u _ _) (if (= s 0) (= u 0) #f)))))
 (define (raw-problem c) (-> (JonesCost) sym)
   (if (bad-cost? c)
     "invalid Jones measurement"
-    (match c
-      ((JonesCost s u _ _) (cat (list "residual syntax " (itos s) " untyped " (itos u)))))))
+    (match c ((JonesCost s u _ _) (cat (list "residual syntax " (itos s) " untyped " (itos u)))))))
 (define (raw-laws lang names ext rows) (-> (sym (seq sym) sym (seq JonesCost)) (seq Law))
   (if (if (< (len names) 2) #t (not (= (len names) (len rows))))
     (list (Law (%symcat lang "complete") "missing Jones measurement"))

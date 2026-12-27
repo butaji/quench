@@ -438,7 +438,8 @@
   (def-builtins W
     (list
       (bi1 "validate" 1 this-any arg-any
-        (fn (t v) (match ((%load (wasm-engine) E-COMPILE) (source-bytes v)) ((Compiled _) #true) ((NotCompiled _) #false))))
+        (fn (t v)
+          (match ((%load (wasm-engine) E-COMPILE) (source-bytes v)) ((Compiled _) #true) ((NotCompiled _) #false))))
       (bi1 "compile" 1 this-any arg-any
         (fn (t v) (JSRef (async-start (fn () (JSRef (module-made api (%load api A-MODULE) v)))))))
       (bi2 "instantiate" 1 this-any arg-any arg-any (fn (t v i) (JSRef (wasm-instantiate api v i)))))))

@@ -195,21 +195,22 @@
       (let ((c (cx init sc2))) (fn (env) (begin (c env) NORMAL))))))
 (define (cs-for s sc labels) (-> (Tree Scope (seq sym)) (-> (Env) Completion))
   (for-scope s sc (fn (room sc2 sc3 fresh) (for-chosen s sc labels room sc2 sc3 fresh))))
-(define (for-chosen s sc labels room sc2 sc3 fresh) (-> (Tree Scope (seq sym) Room Scope Scope truth) (-> (Env) Completion))
-      (let* ((init (kid s 1))
-             (use? (if (%null? init) #f (using-stmt? init)))
-             (unit? (if fresh #f (if (in-unit? sc) (not use?) #f)))
-             (outer? (if unit? (has-loop? (kid s 4)) #f))
-             (ms (if (if unit? (not outer?) #f) (loop-marks s sc) (quote ()))))
-        (cond
-          (outer?
-            (for-parts s sc3
-              (fn (t u b)
-                (let ((i (for-init init sc2)))
-                  (fn (env)
-                    (let ((env2 (env-in room env))) (begin (i env2) (loop-for t u b env2 labels #f (quote ())))))))))
-          ((%null? ms) (for-parts s sc3 (fn (t u b) (for-made s sc labels room sc2 t u b fresh))))
-          (else (for-held-made s sc2 sc3 labels room ms)))))
+(define (for-chosen s sc labels room sc2 sc3 fresh)
+  (-> (Tree Scope (seq sym) Room Scope Scope truth) (-> (Env) Completion))
+  (let* ((init (kid s 1))
+         (use? (if (%null? init) #f (using-stmt? init)))
+         (unit? (if fresh #f (if (in-unit? sc) (not use?) #f)))
+         (outer? (if unit? (has-loop? (kid s 4)) #f))
+         (ms (if (if unit? (not outer?) #f) (loop-marks s sc) (quote ()))))
+    (cond
+      (outer?
+        (for-parts s sc3
+          (fn (t u b)
+            (let ((i (for-init init sc2)))
+              (fn (env)
+                (let ((env2 (env-in room env))) (begin (i env2) (loop-for t u b env2 labels #f (quote ())))))))))
+      ((%null? ms) (for-parts s sc3 (fn (t u b) (for-made s sc labels room sc2 t u b fresh))))
+      (else (for-held-made s sc2 sc3 labels room ms)))))
 (define (slots-direct ns sc kind) (-> ((seq sym) Scope (-> (sym) int)) (seq (pair int int)))
   (if (%null? ns)
     (quote ())

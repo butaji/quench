@@ -25,7 +25,9 @@
            (IP (new OP0 (request-rows r CP))))
       (begin
         (def-getters SP
-          (list (Builtin "listening" 0 (listed (fn (this args nt) (js-bool (not (%null? (server-wait (this-server this))))))))))
+          (list
+            (Builtin "listening" 0
+              (listed (fn (this args nt) (js-bool (not (%null? (server-wait (this-server this))))))))))
         (def-getters OP (reply-getters))
         (def-getters IP
           (list (seen "readable" (fn (this) (js-bool (not (incoming-over (this-request this))))))
@@ -158,7 +160,8 @@
                  (filled o request
                    (list method target version (%sub (%symbyte version 0) 48) (%sub (%symbyte version 2) 48)
                      (headers-object r fs)
-                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #false #false wire)))
+                     (mkarray-in r (concat-map (fn (f) (match f ((Field _ name v) (list name v)))) fs)) #false #false
+                     wire)))
                (rp (Reply (%load reply 1) c ask (quote ()) REPLY-NEW #f #f q)))
           (begin
             (filled rp reply (list 200 (quote ()) q #true wire))

@@ -175,7 +175,8 @@
       (if (asked? (quote isTTY))
         (begin
           (def-accessor S (quote isTTY)
-            (native-fn (quote isTTY) 0 (fn (this n a b c nt) (if (%lt -1 (tty-cols fd)) #true (quote ())))) (quote ()) 6)
+            (native-fn (quote isTTY) 0 (fn (this n a b c nt) (if (%lt -1 (tty-cols fd)) #true (quote ())))) (quote ())
+            6)
           0)
         0)
       (if (asked? (quote columns))

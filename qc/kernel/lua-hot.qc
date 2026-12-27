@@ -293,7 +293,8 @@
       ((Bound n slot) (float-slots (%cdr es) fset (if (tbl-has? fset slot) (str-note got n) got)))
       (else (float-slots (%cdr es) fset got)))))
 (define (float-frame-names es ats ws got) (-> ((seq Entry) (seq int) (seq (or sym nil)) StrTree) StrTree)
-  (let ((fs (float-slot-nums ats ws (quote ())))) (if (%null? fs) got (float-slots es (tbl-filled fs (fn (t x) (tbl-put! t x x))) got))))
+  (let ((fs (float-slot-nums ats ws (quote ()))))
+    (if (%null? fs) got (float-slots es (tbl-filled fs (fn (t x) (tbl-put! t x x))) got))))
 (define (unit-scope es strs names a b c d e f ks seen t seed own)
   (->
     ((seq Entry)

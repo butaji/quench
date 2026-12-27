@@ -79,8 +79,7 @@
     (else 0)))
 (define (ee-default t v cx) (begin (ee-pat t cx) (ee-expr v cx)))
 (define (ee-each f xs cx) (if (%null? xs) 0 (begin (f (%car xs) cx) (ee-each f (%cdr xs) cx))))
-(define (ee-pat-item x cx) (-> ((or nil Target) Early) int)
-  (if (%null? x) 0 (ee-pat x cx)))
+(define (ee-pat-item x cx) (-> ((or nil Target) Early) int) (if (%null? x) 0 (ee-pat x cx)))
 (define (ee-pat-opt x cx) (if (%null? x) 0 (ee-pat x cx)))
 (define (ee-prop-pat p cx)
   (match p

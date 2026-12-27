@@ -419,7 +419,8 @@
       (if (any? (fn (x) (fr-token? x tok)) xs)
         (begin (wt-fill b i (wt-key b i) (fr-holder (fr-drop xs tok))) (fr-unreg-block! b tok (%add i 1) #true))
         (fr-unreg-block! b tok (%add i 1) found)))))
-(define (fr-unregister st tok) (match st ((FinReg _ w) (match w ((WeakBox b) (fr-unreg-block! (wt-body b) tok 0 #false))))))
+(define (fr-unregister st tok)
+  (match st ((FinReg _ w) (match w ((WeakBox b) (fr-unreg-block! (wt-body b) tok 0 #false))))))
 (define (fr-call x)
   (match x
     ((FinRec st held _ dropped)
