@@ -652,7 +652,7 @@
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
 ;; steps disappear that at most this many rows are left. One that calls itself is not opened for its first round alone.
-(def OPENED 48)
+(def MOST-LEFT 48)
 (def (called t i r g to)
   (let (f (fn g) last (last-call (act-fn t) i)
         facts (call-facts t i r f) static (= facts 2) previous (on-the-way t f))
@@ -667,7 +667,7 @@
             asks (if (and static (not last)) 0 (flow t next d)) flows (load8 FLOWS 0))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and (< k (arity r)) (< k (fn-params f))) (+ (argument t i k) 1) 0)) (go (+ k 1)))))
         (store8 result 0 0)
-        (if (not static) (store8 LIMIT 0 (min limit (+ before OPENED))))
+        (if (not static) (store8 LIMIT 0 (min limit (+ before MOST-LEFT))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 (if static (load8 t 40) 0))
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks)
