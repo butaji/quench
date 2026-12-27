@@ -196,6 +196,7 @@
       (room-after lo heap whole)
       (room-after (%add base (%mul 3 PART-GAP)) lines (%shr whole LINE-SHIFT))
       (reserved (%add base (%mul 4 PART-GAP)) (%shr space 1))
+      (state-set! base S-STILL (reserved (%add (%add base (%mul 3 PART-GAP)) STILL-AT) STILL-ROOM))
       (state-set! (%add base PART-GAP) 2 (quote ()))
       (state-set! base S-FRAMES 0)
       (no-segments base S-SEG)

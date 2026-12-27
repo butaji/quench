@@ -157,7 +157,7 @@
              (%cons
                (list (quote seen) line name (shape-held heat c) (slot-no c) (steps-met heat c line)
                  (callee-at look got (%car (%car ns)) (value-at c)) (kind-of-site c) (others-met heat c line name)
-                 (%addr at))
+                 (%addr (heap-still! at)))
                got))))))))
 (define (callee-at look got cost f) (-> (Look (seq _) int Value) _)
   (if (%eq (%and cost 1) 0)
@@ -186,7 +186,7 @@
       (let ((body (%load h 2)) (env (%load h 3)))
         (if (if (%null? env) #t (%null? body))
           (quote ())
-          (callee-from look body (HeldAt (%addr (fn-held h f))) env))))))
+          (callee-from look body (HeldAt (%addr (heap-still! (fn-held h f)))) env))))))
 (define (shape-held heat c) (-> (Heat Cache) Held) (changes heat) (block-held heat (shape-now c)))
 (define (shape-from sh) (-> (Shape) Shape)
   (let ((from (%load (shape-root sh) SH-FROM)))

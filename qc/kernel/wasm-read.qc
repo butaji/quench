@@ -1,6 +1,7 @@
 (data (Rd state) (Rd (at int) (end int) (base int) (text sym)))
 (define (wasm-bad msg) (-> (sym) never) (raise-with (%cons (quote bad) msg)))
-(define (rd-new text) (-> (sym) (new Rd)) (Rd 0 (%byte-len text) (%add (%addr text) (%shl STR-BYTES 3)) text))
+(define (rd-new text) (-> (sym) (new Rd))
+  (Rd 0 (%byte-len text) (%add (%addr (heap-still! text)) (%shl STR-BYTES 3)) text))
 (define R-END 1)
 (define (rd-end r) (%load r R-END))
 (define (rd-more? r) (%lt (%load r 0) (rd-end r)))
