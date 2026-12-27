@@ -33,4 +33,6 @@ local self = {}
 for i = 1, 5 do self[i] = self end
 for i = 1, 5 do self[i][i] = false end
 assert(self[1] == false and self[2] == false and self[5] == false and not pcall(mark, 5, 2, 1, 3))
+local n = #arg[2]
+assert(tostring(n / 7) == "1.2857142857143" and tostring(n + 0.99999999999999) == "10.0")
 print("aot lua ok")
