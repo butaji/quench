@@ -337,7 +337,7 @@
     (rec go (i 1) (if (<= i n) (do (register (fact-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
     (push (put-constant k INT NONE))
     (rec go (i 0) (if (< i n) (do (push i) (go (+ i 1)))))
-    (let (d (register (>> (fn-notes whole) 8)))
+    (let (d (register (& (>> (fn-notes whole) 8) 3)))
       (put 9 d of (+ n 1))
       (put-arguments (+ n 1))
       (put 8 0 d 0))
