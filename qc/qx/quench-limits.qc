@@ -30,7 +30,7 @@
  (open-names-lua 3906)
  (open-names-js 11023)
  (compiler-open-lua 145)
- (compiler-open-js 160)
+ (compiler-open-js 158)
  (hand-numbered-cells 0)
  (jones-js-start-empty 1670)
  (jones-lua-start-empty 1696)
