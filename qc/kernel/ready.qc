@@ -88,11 +88,6 @@
             (let ((v (value-of w apply)))
               (if (%eq? (%kind v) (quote fn)) (kept-again (%car rest) from (%addr v)) (told v)))))))))
 (define READY-USAGE "usage: ready [as WORD] IMAGE OUT [USED]")
-(define (read-at fd at n off) (-> (int int int int) int)
-  (if (%eq n 0)
-    0
-    (let ((k (%syscall SYS-PREAD fd at n off 0)))
-      (if (%lt 0 k) (read-at fd (%add at k) (%sub n k) (%add off k)) (quit "cannot read what the first runs used")))))
 (define (used-put! used base) (-> ((seq sym) int) int)
   (if (%null? used)
     0
