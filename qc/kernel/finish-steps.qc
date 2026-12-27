@@ -105,7 +105,7 @@
           (let ((r (fields-shared st (group-again (border-of t) (last-part st t)))))
             (put-with-facts st (quote last) (cadr h) r (facts-said st r))))))))
 (define (facts-said st t) (-> (sxb rterm) saidfacts)
-  (let ((facts (sn-facts (facts-now st (fn (e) (known-const st e)) t))))
+  (let ((facts (sn-facts (facts-now st (told-look st) t))))
     (fold (fn (x acc) (%cons (%cons x (fact-of-row (names-or facts x SN-ANY) (row-mask (name-type st x)))) acc))
       (quote ()) (binders-in t (quote ())))))
 (define (spec-joined h0 hs) (-> (halfway (seq halfway)) (pair rterm rnames))

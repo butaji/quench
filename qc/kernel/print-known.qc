@@ -32,7 +32,9 @@
 (define (known-ints t open outside? room) (-> (Expr (Tab (or int sym) int) (-> (sym) truth) int) Ints)
   (let* ((ints (fixed-ints t (quote ())))
          (stands (tab-new room))
-         (facts (looked-at (fn (x) (quoted-value ints x)) (residual t stands) (fn (x) (%eq (hm-or open x 0) 1)))))
+         (facts
+           (looked-at (%cons (fn (x) (quoted-value ints x)) sn-named) (residual t stands)
+             (fn (x) (%eq (hm-or open x 0) 1)))))
     (ints-of t
       (fn (x)
         (let ((f (names-or facts x (quote ()))))

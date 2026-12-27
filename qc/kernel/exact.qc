@@ -4,7 +4,7 @@
   (let ((asks (ex-reckoned? t)))
     (if (not asks)
       t
-      (let* ((known (fn (e) (known-const st e)))
+      (let* ((known (told-look st))
              (fns (ex-fns t (quote ())))
              (told (ex-walk fns t (%cons (quote ()) (quote ()))))
              (xs (uniq (concat-map (fn (g) g) (%cdr told))))
@@ -104,7 +104,7 @@
     (if (%fle (%i2f (%sub 0 EX-MOST)) v) (if (%fle v (%i2f EX-MOST)) (%eq (%fbits (%i2f (%f2i v))) (%fbits v)) #f) #f)
     #f))
 (define (ex-whole? known on e) (-> (snlook exmarks rterm) truth)
-  (let ((c (known e)))
+  (let ((c (look-const known e)))
     (cond
       ((pair? c) (ex-float? (%car c)))
       ((sym? e) (ex-on? on e))
@@ -131,7 +131,7 @@
     (else (quote %eq))))
 (define (ex-ints? w x) (-> (exwork sym) truth) (ex-on? (cadddr w) x))
 (define (ex-all-whole? w es) (-> (exwork rterms) truth) (all? (fn (x) (ex-whole? (cadr w) (cadddr w) x)) es))
-(define (ex-look w e) (-> (exwork rterm) (or nil (pair _ nil))) ((cadr w) e))
+(define (ex-look w e) (-> (exwork rterm) (or nil (pair _ nil))) (look-const (cadr w) e))
 (define (ex-params w h) (-> (exwork rterm) names) (if (sym? h) (names-or (caddr w) h (quote ())) (quote ())))
 (define (ex-given? w h) (-> (exwork rterm) truth) (ex-fn? (caddr w) h))
 (define (ex-named w e) (-> (exwork rterm) rterm) (let ((x (fresh-like (%car w) (quote v) (quote v)))) (bound-in x e x)))
