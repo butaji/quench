@@ -53,9 +53,9 @@
 (data (LuaProgram (made program-new))
   (LuaProgram (loading (seq sym)) (parse (-> (sym sym sym) Chunk Answer)) (final-numbers LuaTable)
     (final-order LuaTable) (final-last int) (final-now bool) (loaded LuaTable) (package LuaTable) (globals LuaTable)
-    (type-metas LuaTable) (learned (or nil Learning)) (pending Done) (arguments LuaTable) (held (seq Cache))
+    (text-meta LuaTable) (learned (or nil Learning)) (pending Done) (arguments LuaTable) (held (seq Cache))
     (holds bool)))
-(cells S-LOADING S-PARSE S-FIN-SEQ S-FIN-ORDER S-FIN-LAST S-FIN-NOW S-LOADED S-PKG S-G S-TYPE-MTS S-LEARNED S-PENDING
+(cells S-LOADING S-PARSE S-FIN-SEQ S-FIN-ORDER S-FIN-LAST S-FIN-NOW S-LOADED S-PKG S-G S-TEXT-META S-LEARNED S-PENDING
   S-ARGS S-HELD S-HOLDS S-WORDS)
 (define (program-new parse)
   (let* ((loaded (mktable))
@@ -63,7 +63,7 @@
          (order (weak-table MODE-VALUES))
          (pkg (mktable))
          (g (mktable))
-         (mts (type-metas))
+         (text (mktable))
          (args (mk-table (list (%cons 0 EMPTY))))
          (st (%alloc S-WORDS)))
     (begin
@@ -76,7 +76,7 @@
       (%store st S-LOADED loaded)
       (%store st S-PKG pkg)
       (%store st S-G g)
-      (%store st S-TYPE-MTS mts)
+      (%store st S-TEXT-META text)
       (%store st S-LEARNED (quote ()))
       (%store st S-PENDING (quote ()))
       (%store st S-ARGS args)

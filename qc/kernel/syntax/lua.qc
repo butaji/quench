@@ -209,7 +209,7 @@
         (if (%null? s)
           plain
           (let ((c (parsed-as (%symcat (blanks (tstart t)) s) (chunk-id s) 0)))
-            (match c ((Chunk _ _ _ _) (Loaded c)) (else plain))))))))
+            (match c ((Chunk _ _ _) (Loaded c)) (else plain))))))))
 (define (const-loaded e) (-> (Expr) (or nil sym))
   (match e
     ((Call f as _)
@@ -259,14 +259,9 @@
          (check-jumps (%car b) vs t2)
          (%cons
            (check-ups
-             (Func (Names ps) (if va 1 0) (ended (%car b) (tline end)) line (tline end)
-               (%cons (tline end) (block-lines (%car b) (quote ())))
-               (%cons (src-text (tsrc t)) (%cons (tprev t1) (tstart end))))
-             cx t2)
+             (Func (Names ps) (if va 1 0) (%car b) line (%cons (src-text (tsrc t)) (%cons (tprev t1) (tstart end)))) cx
+             t2)
            t2))))))
-(define (ended b line) (Block (with-end (stmts-in b) line)))
-(define (with-end ss line)
-  (if (%null? ss) (list (Jump (quote endline) (quote endline) line)) (%cons (%car ss) (with-end (%cdr ss) line))))
 (define (params t acc) (if (tk? t RP) (Params (rev acc) 0 t) (params-more t acc)))
 (define (params-more t acc)
   (case (tkind t)
@@ -279,7 +274,7 @@
     (if (%lt (%find src "load" 0) 0)
       t
       (let ((u (parsed-as src chunk (%add 1 said))))
-        (match u ((Chunk body _ _ _) (if (closed-names? body) u t)) (else t))))))
+        (match u ((Chunk body _ _) (if (closed-names? body) u t)) (else t))))))
 (define (parsed-as src chunk loads) (-> (sym sym int) Chunk)
   (parse-run
     (fn ()
@@ -290,4 +285,4 @@
         (begin
           (want t (quote <eof>))
           (check-jumps b (quote ()) t)
-          (Chunk (ended b (tline-before t)) chunk (block-lines b (quote ())) (%cons src (%cons 0 (src-end s)))))))))
+          (Chunk b chunk (%cons src (%cons 0 (src-end s)))))))))

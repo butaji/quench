@@ -1,7 +1,6 @@
 (define (knowable? sc) (-> (Scope) truth)
   (cond ((not (watchable? sc)) #f) ((cells-now sc) #f) (else (%null? (visible-cells sc (entries sc) 0)))))
-(define (watchable? sc) (-> (Scope) truth) (if (%null? (hot-of sc)) #f (steady? sc)))
-(define (steady? sc) (-> (Scope) truth) #t)
+(define (watchable? sc) (-> (Scope) truth) (not (%null? (hot-of sc))))
 (define (private-in? es) (-> ((seq Entry)) bool)
   (if (%null? es) #f (match (%car es) ((Private) #t) ((LevelStart) #f) (else (private-in? (%cdr es))))))
 (define (kept-slots t es names)
@@ -67,7 +66,7 @@
   (if (%null? ss)
     sc
     (match (%car ss)
-      ((LocalFn n f _) (if (steady? sc) (mark-known n f (knowable? sc) (%eq (writes n ss) 0) sc) sc))
+      ((LocalFn n f _) (mark-known n f (knowable? sc) (%eq (writes n ss) 0) sc))
       ((Local ns _ _)
        (if (if (made-next? (%cdr ss)) (knowable? sc) #f)
          (known-group (%sub (next-slot (entries sc)) (len (names-in ns))) (%cdr ss) sc)
@@ -91,7 +90,7 @@
 (define (new-slot? a base) (-> ((pair int int) int) truth) (if (%eq (%car a) 0) (%le base (%cdr a)) #f))
 (define (mark-known n f here kept sc) (-> (sym Expr truth truth Scope) Scope)
   (match f
-    ((Func ps va _ _ _ _ text)
+    ((Func ps va _ _ text)
      (let ((most (if (if kept (not va) #f) (len (names-in ps)) -1)))
        (if (if here #t (%le 0 most)) (push (KnownFn n (if here (%car (%cdr text)) -1) most) sc) sc)))
     (else sc)))
@@ -208,7 +207,7 @@
   (match kn
     ((Known _ f es)
      (match f
-       ((Func ps va body start _ _ _) (fn-routine (scope-of es root) (names-in ps) va body start))
+       ((Func ps va body start _) (fn-routine (scope-of es root) (names-in ps) va body start))
        (else NO-ROUTINE)))))
 (define (made-index at sc) (-> (int Scope) int)
   (match (scope-root sc) ((ChunkRoot _ _ _ known _ _ _) (if (%null? known) -1 (at-index at (%car known) 0)))))

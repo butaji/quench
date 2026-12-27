@@ -37,7 +37,7 @@
        ((vararg) (cx-first (cxm e sc)))
        (else (cx-const (quote ())))))
     ((Table is fs) (cx-table (exprs-in is) (arm Fields fs) sc))
-    ((Func ps va body start _ _ text) (cx-func (names-in ps) va body start text sc))
+    ((Func ps va body start text) (cx-func (names-in ps) va body start text sc))
     ((Index o k line) (cx-index o k line sc))
     ((Paren x) (cx x sc))
     ((Loaded c) (cx-loaded c sc))
@@ -57,7 +57,7 @@
 (define (cx-loaded c sc) (-> (Chunk Scope) Code)
   (match c
     ((Error m) (fn (env) (lua-raise m)))
-    ((Chunk body name lines text)
+    ((Chunk body name text)
      (match (scope-root sc)
        ((ChunkRoot fx strs _ _ _ _ moulds)
         (let* ((own (heated fx (%car text)))
@@ -76,7 +76,7 @@
         (pkg (%load st S-PKG))
         (lib (make-lib strs)))
     (begin
-      (type-meta-put (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
+      (set-own (%load st S-TEXT-META) (quote __index) strs)
       (fill-kv g lib)
       (fill-kv loaded (%cons (%cons (quote _G) g) (keep (fn (x) (block? (%cdr x))) lib)))
       (set-own pkg (quote path) PKG-PATH)
@@ -86,7 +86,7 @@
       (set-own g (quote package) pkg)
       (set-own g (quote _G) g)
       (set-own g (quote arg) (%load st S-ARGS)))))
-(define (chunk-source tree) (match tree ((Chunk _ _ _ text) (%car text)) ((Error _) "")))
+(define (chunk-source tree) (match tree ((Chunk _ _ text) (%car text)) ((Error _) "")))
 (changes program-end run)
 (define (program-end run body) (-> (LuaRun (-> () nil Answer)) Ending) (%seg-mark run (fn (u) (begin (body) EMPTY))))
 (define (stopped why) (begin (heap-on-ready! fin-drain!) (raise why)))
@@ -97,7 +97,7 @@
     (begin
       (%store live S-HEATING fx)
       (match tree
-        ((Chunk body name _ text)
+        ((Chunk body name text)
          (chunk-fn-at body name text (%cdr seen) (if (%null? src) (%symcat (quote "@") name) src) envarg fx
            (%car seen)))
         ((Error m) (lua-raise m))))))
@@ -146,4 +146,4 @@
     (let ((tree (chunk-tree (source))))
       (match tree
         ((Error m) (lua-raise m))
-        ((Chunk _ name _ _) (let ((run (whole-chunk tree name live fx args))) (begin (run) (fin-all!) (quote ()))))))))
+        ((Chunk _ name _) (let ((run (whole-chunk tree name live fx args))) (begin (run) (fin-all!) (quote ()))))))))
