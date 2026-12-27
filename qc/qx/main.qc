@@ -1579,8 +1579,6 @@
 (define (jones-tool root) (prog-term (prog-row "jones") (list root)))
 (define (checker-tool) (program-of "checker"))
 (define (checker-image) (first-tool "checker" (checker-tool) (quote data)))
-(define (kept-path file)
-  (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (made-key (checker-image)))) ".kept"))))
 (define (typed-table-from file want) (-> (str (lits typed rows)) Term)
   (let ((r (typed-recipe file)))
     (kid
@@ -1625,19 +1623,12 @@
       (list (kid b 0) (lambda-of (kid e 1) (let-made (quote ((edited-here 1))) (kid e 2))))
       (list (kid b 0) (let-made (quote ((edited-here 1))) e)))))
 (define (alone-job path file r term finish)
-  (let* ((own (kept-path file))
-         (was (%sys-read own))
-         (inp
-           (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
-             (if (program-of file) (quote places) (quote typed))
-             (list
-               (if (if (%null? was) #t (not (program-of file)))
-                 (quote ())
-                 (kid (one-in (cat (list "(quote " was ")"))) 1))))))
+  (let ((inp
+          (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
+            (if (program-of file) (quote places) (quote typed)) (quote ()))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
         (begin
-          (if (%null? (kid found 1)) 0 (memo-done! own (fn (tmp) (keep-text! tmp (%sys-show (kid found 1))))))
           (memo-done! (typed-table-path path) (fn (tmp) (keep-text! tmp (%sys-show (kid found 2)))))
           (finish (map (fn (l) (%sys-text l)) (kid found 0))))))))
 (define (file-facts f)
