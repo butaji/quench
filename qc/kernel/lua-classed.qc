@@ -73,7 +73,7 @@
       (if (pair? e) (if (%null? (%load (%cdr e) SH-META)) (quote ()) (%cdr e)) (quote ())))
     (quote ())))
 (define (index-meta h items) (-> (Value Items) LuaTable)
-  (let* ((sh (if (%null? h) (quote ()) (record-shape INNER (list1 (quote __index)) 0)))
+  (let* ((sh (if (%null? h) (quote ()) (record-shape INNER (list1 (quote __index)))))
          (t (if (%null? sh) (table0) (inner-table 1))))
     (begin
       (%store t T-ARRAY items)

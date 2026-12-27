@@ -7,12 +7,6 @@
   (if (%null? a)
     a
     (let ((r (big-norm (%cdr a)))) (if (if (%null? r) (= (%car a) 0) #f) (quote ()) (%cons (%car a) r)))))
-(define (big-add-c a b c) (-> ((seq int) (seq int) int) (seq int))
-  (if (if (%null? a) (%null? b) #f)
-    (if (= c 0) (quote ()) (%cons c (quote ())))
-    (let ((s (+ (+ (first-or a 0) (first-or b 0)) c)))
-      (%cons (%and s big-mask) (big-add-c (rest-of a) (rest-of b) (%shr s 28))))))
-(define (big-add a b) (-> ((seq int) (seq int)) (seq int)) (big-add-c a b 0))
 (define (big-sub-b a b br) (-> ((seq int) (seq int) int) (seq int))
   (if (%null? a)
     (quote ())

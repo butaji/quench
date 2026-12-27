@@ -40,7 +40,7 @@
   (cond
     ((str? v) v)
     ((int? v) (int-text v))
-    ((flt? v) (fmt-g v 14 #f))
+    ((flt? v) (fmt-g v 14))
     (else (bad-arg d fname (%symcat "string expected, got " (type-name v)) this))))
 (define (write-values st f xs fname d this)
   (if (%null? xs)

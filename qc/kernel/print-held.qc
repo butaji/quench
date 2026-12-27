@@ -57,9 +57,9 @@
       (fn (w k)
         (if (%lt (%load (%car w) B-AT) 0) k (kind-join k (kind-now cs (arg-at (edge-args (%cdr w)) (i-imm p))))))
       HELD-NONE (%load b B-PREDS))))
-(define (kind-put! cs v k changed) (-> (Ints64 Ins int bool) bool)
+(define (kind-put! cs v k) (-> (Ints64 Ins int) bool)
   (fills cs)
-  (if (%eq (%load cs (%load v I-N)) k) changed (begin (%store cs (%load v I-N) k) #t)))
+  (if (%eq (%load cs (%load v I-N)) k) #f (begin (%store cs (%load v I-N) k) #t)))
 (define (kind-param cs b p) (-> (Ints64 Blk Ins) int) (held-kind-of p (kind-given cs b p)))
 ;; Every value stands behind what it is made of, but for what a loop hands back to its head: only there can a round
 ;; leave work.
@@ -69,8 +69,8 @@
     (each-ordered
       (fn (b)
         (begin
-          (each (fn (p) (begin (kind-put! cs p (kind-param cs b p) #f) 0)) (%load b B-PARAMS))
-          (each (fn (v) (begin (kind-put! cs v (held-kind-of v (kind-made cs v)) #f) 0)) (%load b B-BODY))))
+          (each (fn (p) (begin (kind-put! cs p (kind-param cs b p)) 0)) (%load b B-PARAMS))
+          (each (fn (v) (begin (kind-put! cs v (held-kind-of v (kind-made cs v))) 0)) (%load b B-BODY))))
       f)
     (if
       (any-int?
