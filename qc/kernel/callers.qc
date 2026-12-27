@@ -33,7 +33,7 @@
 (define (met-row st t) (-> (sxb rterm) trow)
   (cond
     ((fn-term? t) (arrow-met st (cadr t) (result-met st (quote none) (caddr t))))
-    ((tag? t (quote %store)) (met-row st (kid t 3)))
+    ((met-write? t) (let ((r (met-row st (kid t 3)))) (if (loose-row? r) (slot-type st (rd-args t)) r)))
     ((tag? t (quote %grown)) (met-row st (kid t 1)))
     (else (term-type st t))))
 (define (let-row st x t) (-> (sxb sym rterm) trow)
@@ -87,7 +87,8 @@
   (if (sym? x) (if (%eq? (row-id (name-type st x)) (quote ptr)) #t (pair? (names-get own x))) #f))
 (define (met-stored st own t w) (-> (sxb metsites rterm metwork) metwork)
   (let ((x (met-target t))) (if (needs-type? st own x) (met-let st x t w) w)))
-(define (met-target t) (-> (Term) Term) (if (tag? t (quote %store)) (kid t 3) 0))
+(define (met-write? t) (-> (Term) truth) (if (pair? t) (writes-slot? (%car t)) #f))
+(define (met-target t) (-> (Term) Term) (if (met-write? t) (kid t 3) 0))
 (define (met-let st x t w) (-> (sxb sym rterm metwork) metwork)
   (if (still-loose? st x) (%cons (%cons (list2 x t) (%car w)) (%cdr w)) w))
 (define (met-call st fns own ps as w) (-> (sxb rdfns metsites names rterms metwork) metwork)

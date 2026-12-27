@@ -104,12 +104,12 @@
           (else (if (hl-cold-head? (%car t)) #t (any? (fn (a) (hl-cold? a d1)) (rd-args t)))))))))
 (define (hl-put-kind m v q want) (-> (nameset rterm sym sym) nameset)
   (if (if (sym? v) (%eq? q want) #f) (names-put m v 1) m))
+(define (hl-and? c) (-> (rterm) truth) (if (if-term? c) (no-const? (cadddr c)) #f))
 (define (hl-true-on st c) (-> ((pair nameset (pair nameset rterms)) rterm) (pair nameset (pair nameset rterms)))
   (let ((f (%car st)) (p (%car (%cdr st))) (ts (%cdr (%cdr st))))
     (cond
       ((not (pair? c)) st)
-      ((if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) 0) (equal? (cadddr c) (quote (quote 0)))) #f)
-       (hl-true-on (hl-true-on (%cons f (%cons p (%cons c ts))) (cadr c)) (caddr c)))
+      ((hl-and? c) (hl-true-on (hl-true-on (%cons f (%cons p (%cons c ts))) (cadr c)) (caddr c)))
       (else
         (let ((ki (hl-kind-info c)))
           (if (pair? ki)
@@ -224,6 +224,8 @@
         0))
     0))
 (define (cr-add-uniq x xs) (-> (rterm rterms) rterms) (if (any? (fn (y) (equal? x y)) xs) xs (%cons x xs)))
+(define (cr-require c gs) (-> (rterm rterms) rterms)
+  (if (hl-and? c) (cr-require (caddr c) (cr-require (cadr c) gs)) (cr-add-uniq c gs)))
 (define (cr-guard-ok? inv nptrs unk ptrs c th el) (-> (nameset nameset truth nameset rterm rterm rterm) truth)
   (if (if (cr-inv-only? inv c) (fits? c 30) #f)
     (if (if (if unk (says-name? (quote %load) c) #f) #f (cr-guard-safe? ptrs nptrs c))
@@ -234,8 +236,7 @@
   (-> (nameset nameset truth nameset rterm rterm rterm rterms) rterms)
   (cond
     ((cr-guard-ok? inv nptrs unk ptrs c th el) (cr-add-uniq c gs))
-    ((if (pair? c) (if (%eq? (%car c) (quote if)) (or (%eq? (cadddr c) 0) (equal? (cadddr c) (quote (quote 0)))) #f) #f)
-     (cr-guard-pick inv nptrs unk ptrs (cadr c) th el gs))
+    ((hl-and? c) (cr-guard-pick inv nptrs unk ptrs (cadr c) th el gs))
     (else gs)))
 (define (cr-inv-only? inv t) (-> (nameset rterm) truth)
   (cond

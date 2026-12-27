@@ -420,10 +420,6 @@
 (define (cr-top-fns bs m) (-> (rbinds rdfns) rdfns)
   (fold (fn (b m) (let ((e (cadr b))) (if (if (pair? e) (%eq? (%car e) (quote fn)) #f) (names-put m (%car b) e) m))) m
     bs))
-(define (cr-and-guards gs) (-> (rterms) rterm)
-  (if (pair? gs)
-    (if (pair? (%cdr gs)) (test-of (%car gs) (cr-and-guards (%cdr gs)) (constant 0)) (%car gs))
-    (constant 1)))
 (define (cr-hoist-one st tops f e) (-> (sxb rdfns sym rlam) rbinds)
   (let* ((ps (cadr e))
          (body (caddr e))
@@ -450,7 +446,8 @@
                      (call-orig (call-of orig ps))
                      (call-fast (call-of fast hps))
                      (with-hs (to-given hvars hs call-fast))
-                     (wrap (lambda-of ps (test-of (cr-and-guards gs) with-hs call-orig))))
+                     (wrap
+                       (lambda-of ps (test-of (all-tests (rev (fold cr-require (quote ()) gs))) with-hs call-orig))))
                 (list3 (list2 orig e) (list2 fast (lambda-of hps fbody)) (list2 f wrap)))))))
       (list1 (list2 f e)))))
 (define (cr-same-bs? bs1 bs2) (-> (rbinds rbinds) truth)

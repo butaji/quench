@@ -675,13 +675,11 @@
   (cond
     ((%null? as)
      (let ((xs (rev got)))
-       (test-of (let ((al (zip ps xs))) (ct-all (map (fn (x) (subst x al)) tests))) (call-of c xs) (call-of f xs))))
+       (test-of (let ((al (zip ps xs))) (all-tests (map (fn (x) (subst x al)) tests))) (call-of c xs) (call-of f xs))))
     ((if (atom? (%car as)) #t #f) (ct-named-args f c ps tests (%cdr as) (%cons (%car as) got)))
     (else
       (let ((x (%symcat c (%sys-text (len got)))))
         (bound-in x (%car as) (ct-named-args f c ps tests (%cdr as) (%cons x got)))))))
-(define (ct-all tests)
-  (if (pair? tests) (if (pair? (%cdr tests)) (test-of (%car tests) (ct-all (%cdr tests)) 0) (%car tests)) 1))
 (define (ct-tests facts f ps b)
   (let ((calls (rd-calls f b)))
     (if (%null? calls)
