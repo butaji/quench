@@ -97,7 +97,7 @@ impl Writer<'_> {
         use std::fmt::Write;
         if w.is_small() { let _ = write!(self.out, "{}", w.small_of()); return }
         if w.is_float() { return self.out.push_str(&float_text(w.as_float())) }
-        if w == W::FALSE || w == W::TRUE { return self.out.push_str(if w == W::TRUE { "#t" } else { "#f" }) }
+        if w == W::FALSE || w == W::TRUE { return self.out.push_str(if w == W::TRUE { "#true" } else { "#false" }) }
         if !w.is_ptr() { return self.out.push_str("()") }
         match mem::kind_of(w) {
             K_PAIR => {

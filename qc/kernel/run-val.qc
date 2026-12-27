@@ -1,5 +1,5 @@
 (define NIL (Atom (quote ())))
-(define (truth-val b) (-> (truth) RVal) (Atom (if b #t #f)))
+(define (truth-val b) (-> (truth) RVal) (Atom (if b #true #false)))
 (define (datum-kind d)
   (cond
     ((%null? d) RK-NIL)

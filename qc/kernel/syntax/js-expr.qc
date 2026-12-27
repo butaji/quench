@@ -460,7 +460,7 @@
     (%cons (rev out) rest)
     (let ((x (%car xs)))
       (match x
-        ((Hole) (elems-go cx pat (%cdr xs) (%cons (quote #false) out) rest))
+        ((Hole) (elems-go cx pat (%cdr xs) (%cons (quote ()) out) rest))
         ((Spread e comma)
          (if (plain-last? (%cdr xs) comma e) (elems-go cx pat (%cdr xs) out (elem-conv cx pat e)) (unexpected)))
         (else (elems-go cx pat (%cdr xs) (%cons (elem-conv cx pat x) out) rest))))))

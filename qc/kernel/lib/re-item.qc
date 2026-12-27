@@ -34,7 +34,7 @@
 (sig re-backref-in? (-> (ReNode) truth))
 (sig re-trie-sub (-> ((seq (pair int ReTrie)) int) (or (lits 0) ReTrie)))
 (sig re-trie (-> (ReCanon ReTrie sym int int ReStep ReRegs ReMemos) int))
-(sig re-at (-> (ReProg sym int) (or (lits #f) (pair int (seq (or nil ReSpan))))))
+(sig re-at (-> (ReProg sym int) (or nil (pair int (seq (or nil ReSpan))))))
 (sig re-scan (-> (ReStep int ReRegs ReMemos sym int truth int int ReStarts) ReFound))
 (sig re-heads (-> (ReNode) (pair (or (lits 0) (seq ReNode)) bool)))
 (sig lp-cls (-> (int) (or (lits 0) sym)))

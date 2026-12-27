@@ -269,13 +269,13 @@
     (app (native-laws)
       (map (fn (p) (Law (cat (list (quote printed) (sp) (%car p))) (same-print (%car (%cdr p)) (%cdr (%cdr p)))))
         (zip (PRINTED) (zip (take rs n) (drop rs n)))))))
-(define (same-print interpreted compiled) (-> (Ran Ran) (or bool sym))
+(define (same-print interpreted compiled) (-> (Ran Ran) (or (lits 1) sym))
   (cond
     ((not (ran? interpreted)) (%symcat "interpreter failed: " (shorten (outcome interpreted))))
     ((not (ran? compiled)) (%symcat "P1 failed: " (shorten (outcome compiled))))
     (else
       (let ((want (outcome interpreted)) (got (outcome compiled)))
-        (if (%eq? want got) #t (cat (list "interpreted: " (shorten want) ", compiled: " (shorten got))))))))
+        (if (%eq? want got) 1 (cat (list "interpreted: " (shorten want) ", compiled: " (shorten got))))))))
 (define (program-job file) (list "sh" "-c" (cat (list (starter) " $(" (qx) " show native " file ")"))))
 (define (native-laws)
   (let ((rs (run-all (list (program-job "qc/qx/check/prof/loops.qc") (program-job "qc/qx/check/prof/many-values.qc")))))

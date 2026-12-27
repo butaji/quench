@@ -56,7 +56,7 @@
         (let* ((b (ym-slots t)) (c (pd-cal-of b)) (y (pd-year-of b)))
           (- (cal-to-days c (+ y 1) 1 1) (cal-to-days c y 1 1)))))
     (inst-getter P "monthsInYear" (fn (t) (let ((b (ym-slots t))) (cal-miy (pd-cal-of b) (pd-year-of b)))))
-    (inst-getter P "inLeapYear" (fn (t) (let ((b (ym-slots t))) (cal-in-leap? (pd-cal-of b) (pd-year-of b)))))
+    (inst-getter P "inLeapYear" (fn (t) (let ((b (ym-slots t))) (js-bool (cal-in-leap? (pd-cal-of b) (pd-year-of b))))))
     P))
 (define (ym-codes b)
   (match b ((PlainDate iso _) (match iso ((Ymd y m _) (app (year-codes y) (%cons 45 (digits-codes m 2 (quote ())))))))))
@@ -142,7 +142,7 @@
     (bi1 "equals" 1 this-any arg-any
       (fn (t v)
         (let ((x (ym-slots t)) (w (ym-from-value v (quote ()))))
-          (bool (if (= 0 (ym-cmp x w)) (%eq? (pd-cal-of x) (pd-cal-of w)) #f)))))
+          (js-bool (if (= 0 (ym-cmp x w)) (%eq? (pd-cal-of x) (pd-cal-of w)) #f)))))
     (bi1 "toString" 0 this-any arg-any
       (fn (t o) (let ((b (ym-slots t))) (ym-text b (cal-suffix (pd-cal-of b) (options-of o))))))
     (bi0 "toJSON" 0 this-any (fn (t) (let ((b (ym-slots t))) (ym-text b (cal-suffix-for (pd-cal-of b) (quote auto))))))

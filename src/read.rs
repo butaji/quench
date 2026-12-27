@@ -123,8 +123,6 @@ impl Reader<'_, '_> {
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
         Ok(match text {
             "nil" if self.data => W::NIL,
-            "#t" => W::TRUE,
-            "#f" => W::FALSE,
             "#true" => W::TRUE,
             "#false" => W::FALSE,
             _ => match number(text) {

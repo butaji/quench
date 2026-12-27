@@ -98,7 +98,7 @@
     (bi1 "equals" 1 this-any arg-any
       (fn (t v)
         (let ((a (datetime-slots t)) (b (datetime-from-value v (quote ()))))
-          (bool (if (= 0 (dt-cmp a b)) (%eq? (dt-cal a) (dt-cal b)) #f)))))
+          (js-bool (if (= 0 (dt-cmp a b)) (%eq? (dt-cal a) (dt-cal b)) #f)))))
     (bi1 "toString" 0 this-any arg-any (fn (t o) (dt-to-string (datetime-slots t) o)))
     (bi0 "toJSON" 0 this-any
       (fn (t) (let ((d (datetime-slots t))) (dt-text d DIGITS-AUTO (cal-suffix-for (dt-cal d) (quote auto))))))

@@ -179,7 +179,7 @@
              (block-room ns at))))
     (k room sc2 (live-sc (live-names ns sc2 (quote ())) sc2) (if (%eq at NO-SLOT) (loop-fresh? ns s) #f))))
 (define (for-parts s sc k)
-  (k (if (%null? (kid s 2)) (cx-const #t) (cx (kid s 2) sc)) (cx-step (kid s 3) sc) (cstmt-opt (kid s 4) sc)))
+  (k (if (%null? (kid s 2)) (cx-const #true) (cx (kid s 2) sc)) (cx-step (kid s 3) sc) (cstmt-opt (kid s 4) sc)))
 (define (has-loop? t) (-> ((or Tree nil)) Truth)
   (if (not (pair? t))
     #f
@@ -194,8 +194,8 @@
       (cstmt init sc2)
       (let ((c (cx init sc2))) (fn (env) (begin (c env) NORMAL))))))
 (define (cs-for s sc labels) (-> (Tree Scope (seq sym)) (-> (Env) Completion))
-  (for-scope s sc
-    (fn (room sc2 sc3 fresh)
+  (for-scope s sc (fn (room sc2 sc3 fresh) (for-chosen s sc labels room sc2 sc3 fresh))))
+(define (for-chosen s sc labels room sc2 sc3 fresh) (-> (Tree Scope (seq sym) Room Scope Scope truth) (-> (Env) Completion))
       (let* ((init (kid s 1))
              (use? (if (%null? init) #f (using-stmt? init)))
              (unit? (if fresh #f (if (in-unit? sc) (not use?) #f)))
@@ -209,7 +209,7 @@
                   (fn (env)
                     (let ((env2 (env-in room env))) (begin (i env2) (loop-for t u b env2 labels #f (quote ())))))))))
           ((%null? ms) (for-parts s sc3 (fn (t u b) (for-made s sc labels room sc2 t u b fresh))))
-          (else (for-held-made s sc2 sc3 labels room ms)))))))
+          (else (for-held-made s sc2 sc3 labels room ms)))))
 (define (slots-direct ns sc kind) (-> ((seq sym) Scope (-> (sym) int)) (seq (pair int int)))
   (if (%null? ns)
     (quote ())
@@ -298,7 +298,7 @@
       (if (%null? held)
         (let ((run (do-turn s sc labels))) (fn (env) (run env (quote ()))))
         (let ((b (cstmt-opt (kid s 1) sc)) (c (cx (kid s 2) sc)))
-          (loop-met (cx-const #t) (turn-held b labels (fn (env) (if (truthy? (c env)) GO NORMAL))) held again))))))
+          (loop-met (cx-const #true) (turn-held b labels (fn (env) (if (truthy? (c env)) GO NORMAL))) held again))))))
 (define (for-turns s sc labels fresh held again)
   (-> (Tree Scope (seq sym) truth (seq (pair int int)) (seq (pair int int))) (-> (Env) Completion))
   (for-parts s sc

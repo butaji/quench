@@ -635,6 +635,7 @@
           (begin (state-set! cx (S-SECOND) (k! 0)) w))))
     (%cons (quote %addr) (fn (a b as name) (raw-int cx (vl cx (list (quote iadd) (bx cx a) (k! 0))))))
     (%cons (quote %said-int) (fn (a b as name) a))
+    (%cons (quote %said-bool) (fn (a b as name) (bx cx a)))
     (%cons (quote %said-float) (fn (a b as name) (let ((w (bx cx a))) (begin (word-has! cx w FLOAT) w))))
     (%cons (quote %said-any) (fn (a b as name) a))
     (%cons (quote %block-at) (fn (a b as name) (vl cx (list (quote iadd) (int-of cx b) (k! 0)))))

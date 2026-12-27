@@ -165,9 +165,9 @@
       (def-fn S "write" 1
         (fn (this n a b c nt)
           (cond
-            ((str? a) (begin (host-out fd (to-string a)) #t))
+            ((str? a) (begin (host-out fd (to-string a)) #true))
             ((cls? a (quote typed))
-             (begin (host-out fd (utf8-read (ty-bytes a) (ty-off a) (%add (ty-off a) (ty-len a)))) #t))
+             (begin (host-out fd (utf8-read (ty-bytes a) (ty-off a) (%add (ty-off a) (ty-len a)))) #true))
             (else
               (js-throw
                 (error-coded (make-error (%load r (R-TYPEERRP)) "The \"chunk\" argument must be of type string")
@@ -175,7 +175,7 @@
       (if (asked? (quote isTTY))
         (begin
           (def-accessor S (quote isTTY)
-            (native-fn (quote isTTY) 0 (fn (this n a b c nt) (if (%lt -1 (tty-cols fd)) #t (quote ())))) (quote ()) 6)
+            (native-fn (quote isTTY) 0 (fn (this n a b c nt) (if (%lt -1 (tty-cols fd)) #true (quote ())))) (quote ()) 6)
           0)
         0)
       (if (asked? (quote columns))
@@ -236,7 +236,9 @@
             (map wasi-word (drop args 2))))))))
 (define (wasi-word v) (-> (JSValue) int) (if (big? v) (big-int64 (to-big v)) (to-int32 v)))
 (define (host-promise p) (-> (JSValue) JSValue)
-  (if (cls? p (quote promise)) (match p ((Promise state v _ handled _) (mkarray (list state v handled)))) (quote ())))
+  (if (cls? p (quote promise))
+    (match p ((Promise state v _ handled _) (mkarray (list state v (js-bool handled)))))
+    (quote ())))
 (define (host-entry f) (-> (JSValue) JSValue)
   (let ((run (fn (_) (begin (js-call f (quote ()) (quote ())) 0))))
     (mkarray

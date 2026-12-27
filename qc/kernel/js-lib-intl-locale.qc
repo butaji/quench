@@ -193,7 +193,7 @@
 (define (loc-g-collation t) (-> (JSValue) JSValue) (loc-kw (loc-slots-of t) "co"))
 (define (loc-g-hour-cycle t) (-> (JSValue) JSValue) (loc-kw (loc-slots-of t) "hc"))
 (define (loc-g-case-first t) (-> (JSValue) JSValue) (loc-kw (loc-slots-of t) "kf"))
-(define (loc-g-numeric t) (-> (JSValue) JSValue) (loc-numeric (loc-slots-of t)))
+(define (loc-g-numeric t) (-> (JSValue) JSValue) (js-bool (loc-numeric (loc-slots-of t))))
 (define (loc-g-numbering t) (-> (JSValue) JSValue) (loc-kw (loc-slots-of t) "nu"))
 (define (loc-g-first-day t) (-> (JSValue) JSValue) (loc-kw (loc-slots-of t) "fw"))
 (define (loc-g-variants t) (-> (JSValue) JSValue) (locf-variants (loc-slots-of t)))

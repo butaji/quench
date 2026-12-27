@@ -149,9 +149,11 @@
            ((Bound _ _ body env2) (if (pair? body) (settled (%car body) env2 (%sub fuel 1)) (Seen e env))))
          (Seen e env))))
     (else (Seen e env))))
-(define (lit? e v) (match (bare e) ((Lit x) (%eq? x v)) (else #f)))
-(define (yes-lit? e) (if (lit? e #t) #t (lit? e 1)))
-(define (no-lit? e) (if (lit? e #f) #t (lit? e 0)))
+;; (%said-bool 1) and (%said-bool 0) are the written #t and #f.
+(define (lit? e v) (match (bare e) ((Lit x) (%eq? x v)) ((Op o es) (if (%eq? o (quote %said-bool)) (%eq? (said-lit es) v) #f)) (else #f)))
+(define (said-lit es) (-> ((seq Expr)) Term) (match (bare (first-of es)) ((Lit v) (if (falsy-lit? v) (NO-MARK) (YES-MARK))) (else 0)))
+(define (yes-lit? e) (if (lit? e (YES-MARK)) #t (lit? e 1)))
+(define (no-lit? e) (if (lit? e (NO-MARK)) #t (lit? e 0)))
 (define (narrow! st t yes env facts fuel) (-> (State Expr truth Env Facts int) (seq Facts))
   (fills st)
   (cond
