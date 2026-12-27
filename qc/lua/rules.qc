@@ -1,21 +1,21 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
-(def (lua-one-2 (f val) (a val) (b val)) val (lua-first (lua-call-2 f a b)))
-(def (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (list-args f (list-2 a b))))
-(def (lua-one-3 (f val) (a val) (b val) (c val)) val (lua-first (lua-call-3 f a b c)))
-(def (lua-call-3 (f val) (a val) (b val) (c val)) val
+(kin (lua-one-2 (f val) (a val) (b val)) val (lua-first (lua-call-2 f a b)))
+(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (list-args f (list-2 a b))))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (lua-first (lua-call-3 f a b c)))
+(kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (list-args f (list-3 a b c))))
-(def (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
-(def (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
+(kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
-(def (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
-(def (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
+(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
+(kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
-(def (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (lua-call-6 f a b c d e g)))
-(def (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (lua-call-6 f a b c d e g)))
+(kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d e g) (list-args f (lua-list-join (list-3 a b c) (list-3 d e g)))))
-(def (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
-(def (lua-call-list (f val) (l val)) val (list-args f l))
+(kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
+(kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
 (use "core/run.qc")
 (use "rt/table.qc")
@@ -63,7 +63,7 @@
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val) (h val)) val
-  (if (warmer (fn (number-of f))) (do (hot-function (fn (number-of f))) (enters f a b c d e g)) (runs f a b c d e g)))
+  (if (warmer (fn (number-of f))) (do (call (load8 HEAT 8) (fn (number-of f))) (enters f a b c d e g)) (runs f a b c d e g)))
 (def (runs (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (r (fn (number-of f)) n (fn-registers r) at (frame (if (< n 8) 8 n)))
     (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)

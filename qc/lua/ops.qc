@@ -68,9 +68,9 @@
 (def (lua-list-put (l val) (v val)) val (list-add l v))
 (def (lua-list-join (l val) (x val)) val (let (r (list-room (+ (list-count l) (count-in x)))) (do (part-to r l 0) (part-to r x 0))))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.
-(def (lua-one-0 (f val)) val (lua-first (lua-call-0 f)))
-(def (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (list-args f (lua-nothing))))
-(def (lua-one-1 (f val) (a val)) val (lua-first (lua-call-1 f a)))
-(def (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (list-args f (list-1 a))))
+(kin (lua-one-0 (f val)) val (lua-first (lua-call-0 f)))
+(kin (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (list-args f (lua-nothing))))
+(kin (lua-one-1 (f val) (a val)) val (lua-first (lua-call-1 f a)))
+(kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (list-args f (list-1 a))))
 (def OPS (+ lua-call-1 1))
 (use "lua/rules.qc")

@@ -19,14 +19,12 @@
 (def EQ 150) (def NE 151) (def LE 152) (def GE 153) (def SHL 154) (def SHR 155) (def IDIV 156) (def CONCAT 157) (def DOTS 158) (def LABEL 159)
 (def RESERVED "and break do else elseif end false for function goto if in local nil not or repeat return then true until while ")
 
-(def (names-start)
-  (do
-    (store8 ROOTS R-NAMES (new-table))
+(def (reserved-start)
     (rec go (p (+ RESERVED 8) kind AND)
       (if (= (load1 p 0) 0) 0
         (rec word (q p)
           (if (!= (load1 q 0) ' ') (word (+ q 1))
-            (do (raw-set (loadv ROOTS R-NAMES) (str-of p (- q p)) (int-word kind)) (go (+ q 1) (+ kind 1)))))))))
+            (do (raw-set (loadv ROOTS R-NAMES) (str-of p (- q p)) (int-word kind)) (go (+ q 1) (+ kind 1))))))))
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
 (def (alpha? c) (or (u< (- (| c 32) 'a') 26) (= c '_')))

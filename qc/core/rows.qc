@@ -107,6 +107,8 @@
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list
+(def VALUE 128)    ; its number is used as a value
+(def FAMILY 1024)  ; its number may be worked out from that of the first of its family
 ;; Bits 8 and 9 of the notes are the kind of the result.
 
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,

@@ -2,10 +2,8 @@
 (use "mix/once.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
-(room HEAT 8)                                ; how many entries and rounds make a function hot; 0: nothing gets hot
-;; One more entry or round of f (its word 44 counts them): is it hot now?
-(def (warmer f)
-  (let (n (+ (load4 f 44) 1)) (do (store4 f 44 n) (and (= n (load8 HEAT 0)) (do (store4 f 44 0) 1)))))
+;; With this, the interpreter calls them once a function was entered N times or went round as often.
+(def (heats n) (do (store8 HEAT 0 n) (store8 HEAT 8 hot-function) (store8 HEAT 16 hot-loop) 0))
 (def (compile n)
   (let (kept (load8 OWN-AT 0)) (once (fn n)) (mixed n) (print n) (link) (store4 (fn n) 32 0) (store8 OWN-AT 0 kept) n))
 ;; The interpreter may still be in the rows of f, so what is compiled has a record of its own.
@@ -13,7 +11,6 @@
 
 ;; A hot loop is a function of its own: it takes all registers from the frame, goes round, and puts those that it wrote back. It gives 0 when
 ;; the function goes on behind the loop, or 1 when the function returns: then register 0 of the frame holds the value.
-(room FRAME-AT 8)
 (rare (hot-loop f at) (do (store2 at 4 (compile (loop-alone f (/ (- at (fn-rows f)) ROW)))) 0))
 (def (loop-alone f from)
   (let (old (fn-rows f) to (row-place (row-at old from)) k (fn-registers f) x (+ k 1) moved (own (* 4 (+ (- to from) 1))) n (function) g (fn n))
