@@ -330,7 +330,7 @@
 (define (e-plan e) (cadr (%cdr (%cdr (%cdr (%cdr e))))))
 (define (e-whole? e) (cadddr (%cdr (%cdr (%cdr e)))))
 (define (e-line e) (nth7 e))
-(define (pick kept? st f cs as lt)
+(define (spec-pick kept? st f cs as lt)
   (begin
     (quote (apart kept? cs as lt))
     (if (%eq? (%car f) (quote F)) (pick-on kept? st f cs as lt) (call-raw st f as lt (quote not-a-function)))))
@@ -1333,7 +1333,7 @@
   (let* ((cs (caddr t))
          (f (sp st (cadr t) env lt))
          (as (if (%null? (cadddr t)) (quote ()) (sp-all st (cadddr t) env lt))))
-    (if (%null? cs) (call-raw st f as lt (quote no-candidate)) (pick kept? st f cs as lt))))
+    (if (%null? cs) (call-raw st f as lt (quote no-candidate)) (spec-pick kept? st f cs as lt))))
 (define (call-raw st f as lt why)
   (begin (quote (apart lt)) (if (%eq? (%car f) (quote S)) (emit-call st (lift st f lt) as lt) (fail why))))
 (define (take-inputs st frees svals)
