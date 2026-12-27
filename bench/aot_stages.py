@@ -230,16 +230,23 @@ def capture_image(dest):
     packed = app[start:start + size]
     page = os.sysconf("SC_PAGE_SIZE")
     offset = start % page
-    if offset:
-        # The header can share the page before code. Restore the original
-        # image layout for byte-for-byte comparison and stage replay.
-        header = struct.calcsize("<11Q")
-        if offset + header != page or len(packed) < header:
-            raise ValueError("Misaligned native image")
+    header = struct.calcsize("<11Q")
+    _, _, code, statics, _, _, _, _, heap, lines, _ = struct.unpack_from("<11Q", packed)
+    code_pad = -code % page
+    front = page - offset - header if offset else 0
+    if front:
+        # A small final static region can precede the page-aligned code.
+        if (front != statics or heap or lines or len(packed) != header + front + code
+                or start + size != len(app) - 16 - n):
+            raise ValueError("Unexpected native image prefix")
+        data = packed[header:header + front]
+        packed = (packed[:header] + bytes(page - header) + packed[header + front:]
+                  + bytes(code_pad) + data + bytes(-statics % page))
+        code_pad = 0
+    elif offset:
         packed = packed[:header] + bytes(offset) + packed[header:]
         if len(packed) % page:
-            _, _, code, statics, _, _, _, _, heap, lines, _ = struct.unpack_from("<11Q", packed)
-            end = page + code + (-code % page) + statics
+            end = page + code + code_pad + statics
             if heap or lines or len(packed) != end or start + size != len(app) - 16 - n:
                 raise ValueError("Unexpected short native image")
             packed += bytes(-end % page)
@@ -248,13 +255,11 @@ def capture_image(dest):
         raise RuntimeError("Prepared image changed during executable assembly")
     if not image.exists():
         image.write_bytes(packed)
-    _, _, code, statics = struct.unpack_from("<4Q", packed)
     launcher = launcher_end(app)
-    header = struct.calcsize("<11Q")
     header_pad = 0 if offset else page - header
-    tail = size - header - header_pad - code - (-code % page) - statics
+    tail = size - header - header_pad - code - code_pad - statics
     parts = dict(launcher=launcher, alignment=start - launcher, header=header,
-                 header_padding=header_pad, code=code, code_padding=-code % page,
+                 header_padding=header_pad, code=code, code_padding=code_pad,
                  statics=statics, image_tail=tail, index_and_footer=n + 16)
     if min(parts.values()) < 0 or sum(parts.values()) != len(app):
         raise ValueError("Native byte counts do not cover the executable")
@@ -328,9 +333,10 @@ def main():
         report["printer_layout"] = dict(code_bytes=raw_code, static_bytes=raw_statics,
                                         code_removed=raw_code - code, static_removed=raw_statics - statics)
         print("before compaction", report["printer_layout"])
-        # Only code is rounded here. The executable can end partway through its last data page.
+        # With statics in the prefix every byte removed from code shrinks the file.
         layout = dict(code_bytes=code, static_bytes=statics, page_bytes=page,
-                      code_padding_bytes=-code % page, code_cut_for_page_bytes=(code - 1) % page + 1)
+                      code_padding_bytes=parts["code_padding"],
+                      code_cut_for_page_bytes=(code - 1) % page + 1)
         report["executable_parts_bytes"] = parts
         report["printer_code_spans"] = code_spans(dest / "whole.raw.map", base, raw_code)
         report["native_layout"] = layout

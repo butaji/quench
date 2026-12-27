@@ -178,6 +178,7 @@
 (define (bool c) (if c #t #f))
 (define (js-bool c) (if c #true #false))
 (define (dyn-true? v) (%eq? v #true))
+(define (no-const? e) (if (pair? e) (if (%eq? (%car e) (quote quote)) (%eq? (%car (%cdr e)) 0) #f) (%eq? e 0)))
 (define (dyn-false? v) (%eq? v #false))
 (define LOOSE-KIND 16384)
 (define (bool-val? v) (if (dyn-true? v) #t (dyn-false? v)))

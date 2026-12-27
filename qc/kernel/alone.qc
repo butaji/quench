@@ -1,8 +1,8 @@
 (define (alone-room!) (-> () int)
   (let* ((base (%state)) (lo (%add base (%mul 2 PART-GAP))) (heap (%sub (place-of base S-FRONTIER) lo)) (r (room)))
     (begin
-      (spaced base (%sub (place-of base S-STATICS) base) (%add heap BLOCK-BYTES)
-        (%add (paged (%shr heap LINE-SHIFT)) PAGES) r)
+      (room-after base (%sub (place-of base S-STATICS) base) STATIC-RESERVE)
+      (spaced base (%add heap BLOCK-BYTES) (%add (paged (%shr heap LINE-SHIFT)) PAGES) r)
       (pipes-quiet!)
       (state-set! base S-ARGV (alone-args (given-args)))
       r)))
