@@ -1,7 +1,4 @@
 ;; LUA'S LIBRARY, as much of it as the benchmarks use. A function gets itself and its arguments; a listed one gets them as a list.
-(use "mix/once.qc")
-(use "mix/mix.qc")
-(use "print/print.qc")
 (use "lua/parse.qc")
 
 (def (write-text fd (s val)) (sys 1 fd (+ (int s) BYTES) (str-len s)))
@@ -123,10 +120,8 @@
 ;; TEXTS THAT ARE PROGRAMS
 ;; All functions from FIRST on go through mix and the printer before they run.
 (room MIXES 8)
-(def (compile first)
-  (rec go (n first) (if (< n (made)) (do (once (fn n)) (mixed n) (print n) (go (+ n 1)))))
-  (link))
-(def (chunk p n (name val)) val (do (store8 ROOTS R-CHUNK name) (let (first (made) c (lua-closure (parse p n) 1)) (do (if (load8 MIXES 0) (compile first)) (store8 c 16 (loadv ROOTS R-GLOBALS)) c))))
+(def (compile-all first) (let (end (made)) (rec go (n first) (if (< n end) (do (compile n) (go (+ n 1)))))))
+(def (chunk p n (name val)) val (do (store8 ROOTS R-CHUNK name) (let (first (made) c (lua-closure (parse p n) 1)) (do (if (load8 MIXES 0) (compile-all first)) (store8 c 16 (loadv ROOTS R-GLOBALS)) c))))
 (def (chunk-of (l val)) val
   (let (s (list-at l 0) n (str-len s) p (map-room (+ n 8)))
     (do (copy-bytes (+ (int s) BYTES) p n) (let (c (chunk p n (lua-pick l 1))) (do (sys 11 p (+ n 8)) (list-1 c))))))

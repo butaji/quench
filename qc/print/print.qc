@@ -592,7 +592,7 @@
 (def (print n)
   (let (f (fn n) rows (fn-count f) params (fn-params f))
     (store8 PRINTED 0 f)
-    (store8 TEXT-AT 0 (+ HOT TEXT-SIZE)) (store8 TEXT-AT 8 (+ COLD TEXT-SIZE)) (store8 SIDE 0 0)
+    (store8 TEXT-AT 0 (+ HOT TEXT-SIZE)) (store8 TEXT-AT 8 (+ COLD TEXT-SIZE)) (store8 SIDE 0 0) (store8 JUMP-AT 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0)
     (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
     (shape rows)

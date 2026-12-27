@@ -63,6 +63,8 @@
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val) (h val)) val
+  (if (warmer (fn (number-of f))) (do (hot-function (fn (number-of f))) (enters f a b c d e g)) (runs f a b c d e g)))
+(def (runs (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (r (fn (number-of f)) n (fn-registers r) at (frame (if (< n 8) 8 n)))
     (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
       (interpret r at))))

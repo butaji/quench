@@ -17,8 +17,9 @@ target/seed-test
 target/qx lua/main.qc target/quench
 [ -d target/awfy ] || bench/awfy/bundle > /dev/null
 cd target/awfy
-# Interpreted, and with every function of the program through mix and the printer first.
-for how in "" --mix; do
+# Interpreted, with hot code compiled while it runs, and with everything compiled first.
+for how in --no-jit "" --mix; do
+    ../quench $how ../../tests/lua.lua || { echo "tests/lua.lua $how: wrong"; exit 1; }
     jobs=
     for f in *.lua; do
         p=${f%.lua}
@@ -28,4 +29,4 @@ for how in "" --mix; do
     done
     for j in $jobs; do wait "$j"; done
 done
-echo "qx $(stat -c %s ../qx) bytes, quench $(stat -c %s ../quench) bytes, 14 AWFY programs right, interpreted and mixed"
+echo "qx $(stat -c %s ../qx) bytes, quench $(stat -c %s ../quench) bytes, 14 AWFY programs right in all three ways"

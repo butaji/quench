@@ -19,8 +19,8 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
 ## Three modes, one definition
 
 - `--no-jit` runs the definition.
-- The default mixes a hot function once, in full quality. Its facts start from what the run saw. If one breaks, the interpreter goes on, and the
-  function is compiled wider if that happens often.
+- The default mixes a hot function or loop once, in full quality ([qc/core/hot.qc](qc/core/hot.qc)). Planned, after `aot`: its facts start from
+  what the run saw; if one breaks, the interpreter goes on, and the function is compiled wider if that happens often.
 - `aot` mixes the whole program from its entry.
 
 ## qx and quench

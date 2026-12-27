@@ -1,6 +1,7 @@
 ;; THE INTERPRETER of rows, one for Lua and QC alike. pc: the address of a row, at: the address of register 0, f: the function's record.
 ;; Each step ends in a jump to the next one. The steps stand in a table by op, each mixed with its own; mixed with known rows they are their compiler.
 (use "core/rows.qc")
+(use "core/hot.qc")
 (def (reg-of at r) val (loadv (+ at (<< r 3)) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
 (def (interpret f at) val (next-step (fn-rows f) at f))
@@ -15,8 +16,10 @@
         1 (goes-on pc at f (reg-of at (row-a pc)))
         9 (calls pc at f (row-a pc))
         39 (goes-on pc at f (loadv (+ (int (reg-of at (row-a pc))) (row-b pc)) 0))
-        (4 5) (next-step (+ pc ROW) at f)
-        (3 6 7) (jumps pc at f (+ (row-place pc) 1))
+        4 (next-step (+ pc ROW) at f)
+        5 (if (row-a pc) (hot-round pc at f) (next-step (+ pc ROW) at f))
+        6 (let (l (row-at (fn-rows f) (row-place pc))) (do (if (warmer f) (hot-loop f l)) (next-step l at f)))
+        (3 7) (jumps pc at f (+ (row-place pc) 1))
         8 (reg-of at (row-a pc))
         10 (calls pc at f (int (reg-of at (row-a pc))))
         14 (goes-on pc at f (val (catch (int (reg-of at (row-a pc))) (reg-of at (row-b pc)))))
@@ -34,6 +37,8 @@
             (goes-on pc at f (calc op a (int (reg-of at (row-b pc))))))))))
 ;; one function for each op, up to the last function that may be one
 (family STEPS row-step OPS)
+;; the loop at pc has machine code
+(def (hot-round pc at f) val (do (store8 FRAME-AT 0 at) (if (call (row-a pc)) (reg-of at 0) (jumps pc at f (+ (row-place pc) 1)))))
 ;; the arguments stand behind the row, three each
 (def (calls pc at f g) val
   (let (n (row-b pc) p (+ pc ROW) x (arg-of at (row-d p)) y (arg-of at (row-a p)) z (arg-of at (row-b p)))

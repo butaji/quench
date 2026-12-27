@@ -450,7 +450,7 @@
     (let (r (reserve n))
       (if (= (g TOK) '=')
         (do (next) (hide from n) (values r n) (unhide from n))
-        (rec go (i 0) (if (< i n) (do (constant (+ r i) (val 0)) (go (+ i 1))))))
+        (do (rec go (i 0) (if (< i n) (do (constant (+ r i) (val 0)) (go (+ i 1))))) (s LOCAL-TOP (+ from n))))
       (s F-FREE (+ r n)) (s F-FRESH (+ r n)))
     (rec go (i 0) (if (< i n) (do (store8 (local (+ from i)) 8 (+ first i)) (born (+ from i)) (go (+ i 1)))))))
 ;; new locals wait above the ones that functions inside their values will open: they are moved out of the way
