@@ -1,4 +1,4 @@
-(data (TruthSlots bare) (TruthWords (words (block (rest (or nil (pair (or int sym) (lits #t))))))))
+(data (TruthSlots bare) (TruthWords (words (block (rest (or nil (pair (or int sym) (or int sym))))))))
 (data (TruthTable bare) (TruthsIn (words (block int TruthSlots))))
 (define (TBL-LOAD-NUM) 3)
 (define (TBL-LOAD-DEN) 4)
