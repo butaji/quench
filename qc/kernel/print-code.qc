@@ -529,7 +529,9 @@
   (let ((k (imm-of v x)) (w (if (konst? x) (fixed-word (i-imm x)) -1)))
     (cond
       ((not (%eq k NO-IMM)) (AtImm k))
-      ((%le 0 w) (state-place w))
+      ((and (%le 0 w) (not (has-reg? x))
+         (or (not (arm64?)) (used-once-soon? (%load x I-NEXT) (%add (g-num g GN-POS) LOOP-NEAR))))
+       (state-place w))
       ((if (op-is? x (quote fconst)) (not (has-reg? x)) #f) (AtWord (i-imm x)))
       ((if (folded? x) (op-is? x (quote load)) #f) (place-of! g x))
       ((spilled-soon? g x) (slot-place (slot-loc (slot-of! g x))))
