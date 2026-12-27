@@ -34,7 +34,7 @@
 ;;    `call` and `calls` with `ret` of the result right behind are a jump. Arguments that `calls` leaves out are 0, those too many are dropped.
 ;; 11 args
 ;; 12 sys   d n      system call; the first argument is its number
-;; 13 fresh d k      k = a + 65536 * b bytes that nobody else knows; they live until the function returns
+;; 13 fresh d k      k = a + 65536 * b bytes that nobody else knows. Each `fresh` row has its place in the function's frame
 ;; 14 catch d a b    d = function (in register a) called with b, or the value of a `throw` inside it
 ;; 15 throw a
 ;; 16 load1  17 load2  18 load4  19 load8     d a n   d = memory at a + n; short ones are filled up with 0
@@ -83,12 +83,13 @@
 ;; The kind of what an operation gives.
 (def (result op) (if (= op 39) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
 
-;; A FUNCTION is 48 bytes in the program's table; used as a value it is its number there.
-;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 4, name 4
+;; A FUNCTION is 64 bytes in the program's table; used as a value it is its number there.
+;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 4, name 4,
+;;   lo 8, hi 8: what its result lies in
 ;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
 ;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE, the way to it is cold and its call stays a call.
-(def FN 48)
+(def FN 64)
 (def (fn-rows f) (load8 f 0))
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))
@@ -97,14 +98,21 @@
 (def (fn-registers f) (load2 f 36))
 (def (fn-params f) (load2 f 38))
 (def (fn-notes f) (load4 f 40))
+(def (fn-lo f) (load8 f 48))
+(def (fn-hi f) (load8 f 56))
+(def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
+;; Found by mix: it is being mixed, it is mixed, it changes nothing that anybody can see.
+(def DOING 2)
+(def DONE 4)
+(def STILL 8)
 ;; Bits 8 and 9 of the notes are the kind of the result.
 
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its table, how many functions it has, and where its memory goes on.
 (room PROGRAM 24)
 (def (fn n) (+ (load8 PROGRAM 0) (* n FN)))
 (def (made) (load8 PROGRAM 8))
-(def (function) (let (n (made)) (store8 PROGRAM 8 (+ n 1)) n))
+(def (function) (let (n (made)) (store8 PROGRAM 8 (+ n 1)) (store8 (fn n) 48 LOWEST) (store8 (fn n) 56 HIGHEST) n))
 (def (take n) (let (at (load8 PROGRAM 16)) (store8 PROGRAM 16 (+ at (& (+ n 7) -8))) at))
 ;; A program is made at the addresses it will have when it runs, so nothing is ever moved: AT is the start, its table comes first.
 (def (program at)

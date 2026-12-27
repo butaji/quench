@@ -32,9 +32,6 @@
 (def LOOP (<< 1 32))
 (room WORDS 32768)
 (room WORD 8)
-(room OWN (<< 1 28))                         ; the reader's own memory; the program's memory holds only what the program needs
-(room OWN-AT 8)
-(def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a n)) (+ OWN a)))
 (def (same p q n) (or (= n 0) (and (= (load1 p 0) (load1 q 0)) (same (+ p 1) (+ q 1) (- n 1)))))
 (def (hash p n) (rec go (i 0 h 5381) (if (= i n) (& h 4095) (go (+ i 1) (& (^ (* h 33) (load1 (+ p i) 0)) 0xffffffff)))))
 (def (word p n)
@@ -197,8 +194,8 @@
         (= n 1) (do (close) (put-op op a 0 want))
         (rec go (a a b (used)) (if (closing) (do (on 1) (put-op op a b want)) (go (put-op op a b NONE) (used))))))))
 ;; What is added to an address: a small number stands in the row, anything else in a register (then from bit 16 on, plus 1).
-(def (offset) (let (c (skip) p (at)) (if (known) (let (v (constant)) (if (u< v 65536) v (do (at! p) (<< (+ (used) 1) 16)))) (<< (+ (used) 1) 16))))
-(def (known)
+(def (offset) (let (c (skip) p (at)) (if (constant-next) (let (v (constant)) (if (u< v 65536) v (do (at! p) (<< (+ (used) 1) 16)))) (<< (+ (used) 1) 16))))
+(def (constant-next)
   (or (numeric) (= (here) 39)
     (and (!= (here) '(') (let (p (at) w (read-word)) (at! p) (and (= (local w) 0) (= (what w) 2))))))
 (def (memory op d a o) (do (if (u< o 65536) (put op d a o) (put op d (put-op 24 a (- (>> o 16) 1) NONE) 0)) d))

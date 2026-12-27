@@ -1,0 +1,11 @@
+;; mix FILE FUNCTION: what mix makes of a function. With no function: rows before and after of the whole program.
+(use "core/show.qc")
+(use "mix/mix.qc")
+(def (length p) (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n)))
+(def (text p) (let (n (length p) t (own (+ n 8))) (store8 t 0 n) (copy (+ t 8) p n) t))
+(def (total) (rec go (n FIRST-OWN s 0) (if (< n (made)) (go (+ n 1) (+ s (fn-count (fn n)))) s)))
+(def (main sp)
+  (let (m (read (text (load8 sp 16)) (<< 1 40)))
+    (if (> (load8 sp 0) 2) (let (p (load8 sp 24) n (value (word p (length p)))) (mixed n) (show n))
+      (do (say-number (total)) (tell " -> ") (rec go (n FIRST-OWN) (if (< n (made)) (do (mixed n) (go (+ n 1))))) (say-number (total)) (tell "\n")))
+    0))

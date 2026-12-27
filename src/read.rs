@@ -199,10 +199,6 @@ impl Scope<'_> {
             Form::List(l, line) => (l, *line),
         };
         let Some((Form::Word(head, _), rest)) = l.split_first() else { return self.bad(line, "a list starts with a name") };
-        if let Some(&(f, params)) = self.names.functions.get(head) {
-            if rest.len() != params { return self.bad(line, &format!("{head} takes {params}")) }
-            return Ok(Node::Call(f, self.inside(rest)?, last));
-        }
         if let Some(at) = self.loops.iter().rposition(|r| r.name == *head) {
             let (slots, depth) = (self.loops[at].slots.clone(), self.loops[at].depth);
             if slots.len() != rest.len() { return self.bad(line, &format!("{head} takes {}", slots.len())) }
@@ -212,6 +208,10 @@ impl Scope<'_> {
             let mut sets: Vec<_> = self.inside(rest)?.into_iter().enumerate().map(|(i, v)| (from + i, v)).collect();
             sets.extend(slots.iter().enumerate().map(|(i, s)| (*s, Node::Var(from + i))));
             return Ok(Node::Let(sets, Box::new(Node::Again(depth))));
+        }
+        if let Some(&(f, params)) = self.names.functions.get(head) {
+            if rest.len() != params { return self.bad(line, &format!("{head} takes {params}")) }
+            return Ok(Node::Call(f, self.inside(rest)?, last));
         }
         match (head.as_str(), rest) {
             ("int" | "num" | "val", [x]) => self.one(x, last),

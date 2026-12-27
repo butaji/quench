@@ -6,3 +6,13 @@ cargo build --release --quiet
 seed=target/release/seed
 $seed tests/seed.qc
 for f in seed read; do $seed tests/read.qc ../tests/$f.qc > /dev/null; done
+# The rows give the same results as the text, before mix and after it; mix, made by mix, makes the same as mix.
+for mixed in 0 1; do
+    $seed tests/run.qc ../tests/seed.qc $mixed
+    $seed tests/run.qc ../tests/mix.qc $mixed ../tests/seed.qc test 2> target/mix.$mixed
+done
+$seed tests/mix.qc ../tests/seed.qc test 2> target/mix
+cmp target/mix target/mix.0
+cmp target/mix target/mix.1
+echo "mix: rows of all of mix, before and after"
+$seed tests/mix.qc ../tests/mix.qc

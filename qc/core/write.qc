@@ -1,6 +1,11 @@
 ;; The function that is being written, by a parser or by mix, and how it is finished.
 (use "core/rows.qc")
 
+;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
+(room OWN (<< 1 30))
+(room OWN-AT 8)
+(def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (& (+ n 7) -8))) (+ OWN a)))
+
 (room ROWS (<< 1 24))
 (room ROW-COUNT 8)
 (room POOL (<< 1 22))
@@ -82,20 +87,20 @@
     (rec go (i 0) (if (< i registers) (do (store8 (fact i) 16 (<< (kind i) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
     (rec go (i 0) (if (< i n) (do (reads (row i) uses! 1) (go (+ i 1)))))
     (needless (- n 1))
-    (let (to (take 0)
+    (let (to (own 0)
           m (rec go (i 0 m 0)
               (if (= i n) m
                 (do (store4 (new-row i) 0 m)
                     (if (= (row-op (row i)) GONE) (go (+ i 1) m)
                       (do (store8 (row-at to m) 0 (load8 (row i) 0)) (go (+ i 1) (+ m 1)))))))
-          pool (do (take (* 8 m)) (take 0))
+          pool (do (own (* 8 m)) (own 0))
           k (rec go (i 0 k params)
               (if (= i m) k
                 (let (r (row-at to i) op (row-op r) new (and (writes op) (= (new-register (row-d r)) -1)))
                   (if new (store8 (+ NEW-REGISTERS (* 8 (row-d r))) 0 (+ k 1)))
                   (renamed r op pool)
                   (go (+ i 1) (+ k new)))))
-          facts (take (* k FACT)))
+          facts (own (* k FACT)))
       (rec go (i 0)
         (if (< i registers)
           (let (new (new-register i))
@@ -105,7 +110,7 @@
       (lives f))))
 (def (renamed r op pool)
   (if (= op 0)
-        (let (v (load8 (+ POOL (* 8 (pool-place r))) 0) at (take 8) n (/ (- at pool) 8))
+        (let (v (load8 (+ POOL (* 8 (pool-place r))) 0) at (own 8) n (/ (- at pool) 8))
           (store8 at 0 v) (row! r 0 (new-register (row-d r)) n (>> n 16)))
     (or (= op 4) (= op 13)) (if (= op 13) (store2 r 2 (new-register (row-d r))))
     (or (= op 2) (= op 3) (u< (- op 5) 3)) (do (place! r (load4 (new-row (row-place r)) 0)) (if (= op 2) (store2 r 4 (new-register (row-a r)))))
