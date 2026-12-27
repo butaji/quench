@@ -422,8 +422,11 @@
   (match t
     ((Arrow _ _ r a)
      (let ((ls (lows-of r)))
-       (and (arm? Var r) (one? ls) (plain-low? (%car ls)) (not (open-low? (%car ls))) (arm? Var a)
-         (%null? (lows-of a)))))
+       (if (arm? Var r)
+         (if (one? ls)
+           (if (plain-low? (%car ls)) (if (not (open-low? (%car ls))) (if (arm? Var a) (%null? (lows-of a)) #f) #f) #f)
+           #f)
+         #f)))
     (else #f)))
 (define (open-vars c root made) (-> (Tally Type (seq Made)) (seq Type))
   (fills c)

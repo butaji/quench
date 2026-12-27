@@ -1452,7 +1452,7 @@
       (Law (quote agree-right) (agree-verdict (quote " refused: ") right rs #t))
       (Law (quote agree-wrong) (agree-verdict (quote " confirmed: ") wrong (kids-from rs (len (all-kids right))) #f)))))
 (define (agree-verdict what cases rs right?)
-  (let ((bad (keep (fn (p) (%eq? (%null? (%cdr p)) (if right? 0 1))) (zip (map name-in cases) (all-kids rs)))))
+  (let ((bad (keep (fn (p) (if right? (pair? (%cdr p)) (%null? (%cdr p)))) (zip (map name-in cases) (all-kids rs)))))
     (if (%null? bad) #t (cat (%cons (itos (len bad)) (%cons what (map (fn (p) (%symcat (%car p) (sp))) bad)))))))
 (define (extern-law img name term expected)
   (let ((got (outcome (run-one (on-image img name (list (quote mix-extern) term (quote ())))))))

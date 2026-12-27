@@ -21,7 +21,7 @@
         (let ((now (sn-settled st (sn-unsaid st s ended begun (if main (%cdr a) 0) (if main (%cdr b) 0) t))))
           (sn-base (sn-facts (if (sn-guessed? now) (spans-narrowed st now) now)) now))))))
 (define (near-whole? now begun main main0) (-> (allfns allfns truth rterm) truth)
-  (or (%lt (len now) (%mul NEAR-PART (len begun))) (and main (pair? (loops-in main0)))))
+  (if (%lt (len now) (%mul NEAR-PART (len begun))) #t (if main (pair? (loops-in main0)) #f)))
 (define (sn-unsaid st s ended begun main0 main1 t) (-> (snlook snst allfns allfns rterm rterm rterm) snst)
   (let* ((few (sn-few s ended begun))
          (kept (names-set (map (fn (d) (%car d)) begun)))

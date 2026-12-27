@@ -139,8 +139,8 @@
     ((Span fd at len alone)
      (let* ((head (if (%lt len 88) (quit "not a native image") (part fd at 88))) (own (starter-head exe)))
        (cond
-         ((%eq? (%eq (%get64 head 0) (%get64 own 0)) 0) (quit "not a native image"))
-         ((%eq? (%eq (%get64 head HEAD-OPS) (%get64 own HEAD-OPS)) 0) (quit "the image was built for another quench"))
+         ((not (%eq (%get64 head 0) (%get64 own 0))) (quit "not a native image"))
+         ((not (%eq (%get64 head HEAD-OPS) (%get64 own HEAD-OPS))) (quit "the image was built for another quench"))
          (else
            (let* ((code (%get64 head HEAD-CODE-AT))
                   (codes (%get64 head HEAD-CODE))

@@ -86,7 +86,7 @@
     (radix-value s (+ k 1) end radix (js-add-num (js-mul-num acc radix) (tdigit (%symbyte s k) radix)))))
 (define (hex-prefix? s p)
   (if (= (%symbyte s p) 48) (if (= (%symbyte s (+ p 1)) 120) #t (= (%symbyte s (+ p 1)) 88)) #f))
-(define (parse-int-digits s neg base p2 end) (-> (str int int int int) (or int float))
+(define (parse-int-digits s neg base p2 end) (-> (str truth int int int) (or int float))
   (cond
     ((if (< base 2) #t (< 36 base)) NOTNUM)
     ((= end p2) NOTNUM)

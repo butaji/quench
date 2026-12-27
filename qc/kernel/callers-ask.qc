@@ -88,6 +88,6 @@
   (if (pair? t)
     (if (sym? (%car t))
       (let ((r (op-row (%car t))))
-        (if (if (%eq? (kid r 4) (quote total)) (%eq? (kid r 3) (quote bit)) #f) (all-atoms? (%cdr t)) #f))
+        (if (if (%eq? (kid r 4) (quote total)) (%eq? (kid r 3) (quote bit)) #f) (if (all-atoms? (%cdr t)) #t #f) #f))
       #f)
     #f))

@@ -1,6 +1,8 @@
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
-    (if (%eq? (%kind b) (quote list)) (if (%eq? a b) 1 (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0)) 0)
+    (if (%eq? (%kind b) (quote list))
+      (if (%eq? a b) #t (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) #f))
+      #f)
     (same-atom? a b)))
 (define (atom-hash x) (%hash (if (flt? x) (%fbits x) x)))
 (define (spec-context xn agree kinds)
@@ -300,7 +302,7 @@
 (define (held-row env) (-> (valcells) (pair vcell valcells))
   (begin (quote apart) (if (%null? env) (fail (quote missing-capture)) env)))
 (define (known-truth v)
-  (begin (quote apart) (case (%car v) ((S) (truthy-k (cadr v))) ((R) (fail (quote dynamic-test))) (else 1))))
+  (begin (quote apart) (case (%car v) ((S) (qc-true? (cadr v))) ((R) (fail (quote dynamic-test))) (else #t))))
 (define (truthy-k v) (if (qc-true? v) 1 0))
 (define ID-BITS 1099511627775)
 (define (entry l lt) (entry-at l (%and l ID-BITS) (%cdr lt)))
@@ -423,7 +425,7 @@
     (case (%car t)
       ((k) 0)
       ((lam)
-       (if (%eq (equal? (e-fvs (entry (id-in (kid t 1) (quote invalid-entry-id)) lt)) (told-held t)) 1)
+       (if (equal? (e-fvs (entry (id-in (kid t 1) (quote invalid-entry-id)) lt)) (told-held t))
          0
          (fail (quote lam-captures))))
       ((ucall mcall)
@@ -1231,7 +1233,7 @@
   (fills es)
   (if (%null? bs)
     0
-    (let* ((b (%car bs)) (now? (%eq (lam-node? (cadr b)) fns)))
+    (let* ((b (%car bs)) (now? (if (lam-node? (cadr b)) (%eq fns 1) (%eq fns 0))))
       (cond
         ((top-bind? b tops)
          (begin
@@ -1257,7 +1259,7 @@
     (quote (apart lt))
     (cond
       ((%eq? (%car v) (quote R)) (dif-term st (cadr v) (caddr v) yes no lt))
-      ((%eq (known-truth v) 0) (no))
+      ((not (known-truth v)) (no))
       (else (yes)))))
 (define (lifted-term st f lt) (begin (quote (apart lt)) (scope-term st (fn () (lift st (f) lt)))))
 (define (sp-ctl st t env lt)
@@ -1267,7 +1269,7 @@
        (let ((v (sp st (cadr t) env lt)))
          (cond
            ((%eq? h (quote dif)) (branch-on st lt v (fn () (sp st (caddr t) env lt)) (fn () (sp st (cadddr t) env lt))))
-           ((%eq (known-truth v) 0) (sp st (cadddr t) env lt))
+           ((not (known-truth v)) (sp st (cadddr t) env lt))
            (else (sp st (caddr t) env lt)))))
       ((%eq? h (quote reset)) (emit st (reset-of (sp-term st (cadr t) env lt))))
       ((%eq? h (quote shift))

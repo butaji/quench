@@ -252,7 +252,7 @@
   (if (%eq? a b)
     #t
     (match a
-      ((Atom x) (match b ((Atom y) (same-atom? x y)) (else #f)))
+      ((Atom x) (match b ((Atom y) (if (same-atom? x y) #t #f)) (else #f)))
       ((Ob x) (match b ((Ob y) (%eq? x y)) (else #f)))
       ((Un x _ _ _ _) (match b ((Un y _ _ _ _) (%eq? x y)) (else #f)))
       (else #f))))

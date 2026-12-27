@@ -17,7 +17,7 @@
     (if (tab-get t (%car xs)) (minus-tab (%cdr xs) t) (%cons (%car xs) (minus-tab (%cdr xs) t)))))
 (define (tab-of ys) (tab-fill (tab-new (len ys)) ys))
 (define (tab-fill t xs) (fills t) (if (%null? xs) t (begin (tab-set t (%car xs) 1) (tab-fill t (%cdr xs)))))
-(define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
+(define (head? t s) (if (pair? t) (%eq? (%car t) s) #f))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 (cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN PRINT-TYPED STATE TABLE LOOPS COLD GIVES-RAW GIVES-LEVEL GC-TURN CODE-AT KINDED
   ROOM-USED CUR-COLD READS-KIND PRINT-NUMS-SIZE)
@@ -206,9 +206,9 @@
 (define (gc-turn! cx) (fills cx) (num! cx GC-TURN (%add (num-at cx GC-TURN) 1)))
 (define (either cx yes no) (-> (PCx (-> () int) (-> () int)) int) (begin (yes) (no)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fills cx) (fact! cx YOUNG p (num-at cx GC-TURN)))
-(define (young? cx p) (-> (PCx (or sym int)) int)
+(define (young? cx p) (-> (PCx (or sym int)) truth)
   (let ((e (tab-get (words-in cx YOUNG) p)))
-    (if e (if (%eq? (%cdr e) STILL-THERE) 1 (%eq? (%cdr e) (num-at cx GC-TURN))) 0)))
+    (if e (if (%eq? (%cdr e) STILL-THERE) #t (%eq? (%cdr e) (num-at cx GC-TURN))) #f)))
 (define STILL-THERE -1)
 (define (no-pointer? cx w)
   (cond
