@@ -20,7 +20,7 @@
   (let (h (load8 s 16))
     (if h h
       (let (end (+ (int s) (size-of s))
-            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (scrambled (^ h (load8 p 0)))) (| h 1))))
+            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (scrambled (^ h (load8 p 0)))) (if h h 1))))
         (do (store8 s 16 h) h)))))
 (def (str-same (a val) (b val))
   (if (= a b) 1

@@ -105,10 +105,10 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
     let text = std::fs::read(&path).map_err(|e| format!("{file}: {e}"))?;
     seen.push(path);
     for form in forms(&file, &text)? {
-        let Form::List(mut l, line) = form else { return Err(format!("{file}: only (def ..), (room ..) and (use ..) stand outside")) };
+        let Form::List(mut l, line) = form else { return Err(format!("{file}: only (def ..), (family ..), (room ..) and (use ..) stand outside")) };
         let bad = |why: &str| format!("{file}:{line}: {why}");
         let rest = l.split_off(1.min(l.len()));
-        let Some(Form::Word(head, _)) = l.first() else { return Err(bad("no def, room or use")) };
+        let Some(Form::Word(head, _)) = l.first() else { return Err(bad("no def, family, room or use")) };
         let mut rest = rest.into_iter();
         let (what, body) = (rest.next().ok_or_else(|| bad("an empty form"))?, rest.collect::<Vec<_>>());
         match (head.as_str(), what) {
@@ -118,19 +118,32 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
                 once(names, &n).map_err(|e| bad(&e))?;
                 names.constants.insert(n, crate::run::room(size));
             }
+            // n functions, one behind the other; number k is the function with k as its first value.
+            ("family", Form::Word(n, _)) => {
+                let Some(Form::Word(of, _)) = body.first() else { return Err(bad("a family is made of a function")) };
+                let &(_, params) = names.functions.get(of).ok_or_else(|| bad("a family is made of a function"))?;
+                let (of, count) = (of.clone(), constant(&body[1..], names, &file)?);
+                once(names, &n).map_err(|e| bad(&e))?;
+                names.constants.insert(n.clone(), defs.len() as u64);
+                for k in 0..count {
+                    let params: Vec<_> = (1..params).map(|i| Form::Word(format!("{i}th"), line)).collect();
+                    let call = [Form::Word(of.clone(), line), Form::Number(k)].into_iter().chain(params.iter().cloned()).collect();
+                    defs.push(Def { name: format!("{n} {k}"), file: file.clone(), params, body: vec![Form::List(call, line)] });
+                }
+            }
             ("def", Form::Word(n, _)) => {
                 let v = constant(&body, names, &file)?;
                 once(names, &n).map_err(|e| bad(&e))?;
                 names.constants.insert(n, v);
             }
-            ("def", Form::List(mut l, _)) => {
+            ("def" | "rare", Form::List(mut l, _)) => {
                 let params = l.split_off(1.min(l.len()));
                 let Some(Form::Word(n, _)) = l.pop() else { return Err(bad("a function has a name")) };
                 once(names, &n).map_err(|e| bad(&e))?;
                 names.functions.insert(n.clone(), (defs.len(), params.len()));
                 defs.push(Def { name: n, file: file.clone(), params, body });
             }
-            _ => return Err(bad("no def, room or use")),
+            _ => return Err(bad("no def, family, room or use")),
         }
     }
     Ok(())

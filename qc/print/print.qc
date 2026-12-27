@@ -254,10 +254,11 @@
 (def (table) (load8 PROGRAM 0))
 (def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
-;; rax = number of the function; rdx is free
-(def (call-table ext) (do (b 0xff) (b (| 0x44 (<< ext 3))) (b 0x02) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 RAX 6)))
-(def (call-far x) (call-table 2))
-(def (missing n) (rec go (k n) (if (< k 8) (do (load-word (argument-place k) 0) (go (+ k 1))))))
+;; rax = number of the function less N; rdx is free
+(def (call-table ext n)
+  (let (at (+ (* FN n) 24))
+    (b 0xff) (b (| (if (small at) 0x44 0x84) (<< ext 3))) (b 0x02) (if (small at) (b at) (b4 at)) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 RAX 6)))
+(def (call-far n) (call-table 2 n))
 
 (def (print-call i tail)
   (let (r (its-row i) op (row-op r) d (row-d r))
@@ -268,9 +269,10 @@
           (if (> n 0) (passed-over (row-a r) (argument-place 0) ARGUMENT-BITS))
           (if (> n 1) (passed-over (row-b r) (argument-place 1) ARGUMENT-BITS)))
       (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
-      (do (if tail (call-table 4) (stepped call-far 0))
-          (missing (row-b r))
-          (passed-over (row-a r) RAX ARGUMENT-BITS)
+      ;; what is only added to the number is added to the address
+      (let (at (sum-of (row-a r) i) s (its-row at) plus (and (>= at 0) (= (row-op s) 24) (fixed (row-b s)) (u< (constant-of (row-b s)) 65536)) n (if plus (constant-of (row-b s)) 0))
+          (if tail (call-table 4 n) (stepped call-far n))
+          (passed-over (row-a (if plus s r)) RAX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place ARGUMENT-BITS)))))
 
 (def (print-system i)
@@ -333,7 +335,7 @@
       (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
       (do (jump (if when 5 4) l) (let (p (find c RAX -1 0 0)) (rr 0x85 p p) (ready c p RAX))))))
 (def (only-constants from to) (rec go (i (+ from 1)) (or (>= i to) (and (or (= (its-op i) 0) (idle-test i)) (go (+ i 1))))))
-(def (idle-test i) (let (op (its-op i)) (or (whole-test op) (float-test op))))
+(def (idle-test i) (let (op (its-op i)) (or (and (= op 5) (not (& (opener i) REPEATS))) (whole-test op) (float-test op))))
 
 ;; OPERATIONS
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
@@ -530,12 +532,12 @@
         (let (usual (do (if two (do (print-rows (- end 1) place) (unmade open))) (keep)) l (label))
           (rare-way (- place 1) open s behind usual l open)
           (print-branch c 1 l open))
-      (let (other (if two (do (print-rows (- end 1) place) (unmade open) (keep)) s) l (label-new))
+      (let (other (if two (do (print-rows (- end 1) place) (unmade open) (keep)) s) second (here-at) l (label-new))
         (if two (do (back-to s) (if (not (stops (- place 1))) (jump ALWAYS behind))))
         (print-rows (- place 1) open)
         (unmade open)
         (agree other)
-        (if (only-jump (label-at l)) (print-branch c 1 (take-back-jump) open) (print-branch c 0 l open))))
+        (if (only-jump second) (print-branch c 1 (take-back-jump) open) (print-branch c 0 l open))))
     (store8 KEPT-AT 0 (- s KEPT))
     open))
 (def (rare-way from stop s behind usual l open)

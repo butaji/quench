@@ -88,7 +88,14 @@
 (def (raw-get (t val) (k val)) val
   (let (i (- (int48 k) 1))
     (if (and (int-key? k) (u< i (count-of t))) (at (list-of t) i) (field-get t k))))
+;; The first look into the index nearly always decides: nothing there, or the same key.
 (def (field-get (t val) (k val)) val
+  (let (l (layout-of t) h (if (str? k) (load8 k 16) 0) p (- (load4 (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)) 8) 1))
+    (if (= h 0) (field-search t k)
+      (< p 0) (val 0)
+      (and (< p (keys-count l)) (= (at (keys-of l) p) k)) (at (slots-of t) p)
+      (field-search t k))))
+(rare (field-search (t val) (k val)) val
   (let (p (place-of (layout-of t) k)) (if (< p 0) (val 0) (at (slots-of t) p))))
 
 (def (raw-set (t val) (k val) (v val))

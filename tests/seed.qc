@@ -35,8 +35,11 @@
     14 (and (= (trunc 2.9) 2) (f= (floor -0.5) -1.0) (f= (float 3) 3.0) (f= (fsqrt 9.0) 3.0))
     15 (let (t "a\nb") (and (= (load8 t 0) 3) (= (load1 t 9) 10)))
     16 (= (kept) 11)
+    18 (and (= (call (+ KINDS 1) 5) 6) (= (call (+ KINDS 2) 5) 7))
     17 (= (load2 (do (store4 COUNT 0 0x12345678) COUNT) 2) 0x1234)
     2))
+(def (plus a b) (+ a b))
+(family KINDS plus 3)
 
 (def (main sp)
   (rec go (n 0)

@@ -3,9 +3,7 @@
 ;; Register 0 is the function itself, for its upvalues; then come its parameters, its locals and values on the way. A local that a function
 ;; inside catches is copied into it; only when somebody also assigns to it, it lives in a cell. That is known only at the end of the
 ;; text, so a text with such locals is parsed twice (CAUGHT keeps what was learned).
-(use "core/rows.qc")
 (use "lua/lex.qc")
-(use "lua/ops.qc")
 (def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
 (def O-ARGS 11) (def O-LOADV 39) (def O-STORE8 23)
 
@@ -76,10 +74,12 @@
             X-UP (emit-op O-LOADV 0 (up-word a) to)
             X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
             X-INDEX (emit-op lua-index a b to)
-            X-CALL (do (store2 (row-of a) 4 (+ (row-a (row-of a)) ONE-RESULT)) (if (< to 0) b (do (store2 (row-of a) 2 to) to)))
+            X-CALL (do (one-result (row-of a)) (if (< to 0) b (do (store2 (row-of a) 2 to) to)))
             X-MANY (emit-op lua-first a 0 to)
             0))
     (settle r to)))
+;; the function that gives only the first result stands right before the one that gives all
+(def (one-result r) (if (= (row-op r) O-CALL) (store2 r 4 (- (row-a r) 1)) (store2 r 0 (- (row-op r) 1))))
 ;; r's value to reg `to`; if the row-of before made it just for this, it makes it there
 (def (settle r to)
   (if (or (< to 0) (= r to)) r
@@ -214,8 +214,8 @@
         (let (l (list-of-args (+ from 1) n open)) (s ARG-TOP (+ from 1)) (arg! l)))
       (let (k (if (or open (> n MOST-ARGS)) CALL-LIST n) m (- (g ARG-TOP) from))
         (s F-FREE mark)
-        (let (d (reg) at (emit O-CALL d (+ lua-call-0 k) m))
-          (rec go (i 0) (if (< i m) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
+        (let (d (reg) call (+ lua-call-0 (* 2 k)) short (<= call lua-call-1) at (if short (emit call d (arg from) (if (> m 1) (arg (+ from 1)) 0)) (emit O-CALL d call m)))
+          (rec go (i 0) (if (and (not short) (< i m)) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
           (s ARG-TOP from)
           (seen X-CALL at d))))))
 ;; n registers from ARGS as single list; `open`: the last single is a list itself, or its only value
