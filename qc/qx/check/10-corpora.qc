@@ -39,7 +39,7 @@
             "((1023 4503599627370496 4503599627370496 140737488355328 -1) (1024 6755399441055744 6755399441055744 \
              140737488355328 -1))")
           (%cons (quote 49-extended-comparisons.qc) "((1 1 0) (0 1 0) (0 1 0) (0 0 1) (0 0 0))")
-          (%cons (quote 50-native-arguments.qc) "(5 0 3)")))
+          (%cons (quote 50-native-arguments.qc) "(5 0 3)") (%cons (quote 51-register-cycles.qc) "(4 5 1 2 3 7 6)")))
       (quote (run)) (quote ()) (quote ()) (quote ()))
     (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc)
       (WantTable

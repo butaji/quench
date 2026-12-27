@@ -489,10 +489,14 @@
     (else (a64-mem! g 1 9 31 (slot-place r)))))
 (define (find-move dst ms) (-> (int (seq Move)) Move)
   (if (pair? ms) (if (%eq (%load (%car ms) 0) dst) (%car ms) (find-move dst (%cdr ms))) (fail (quote no-cycle))))
-(define (a64-cycle! g d0 cur ms) (-> (Gx int int (seq Move)) (seq Move))
+;; With no free destination the remaining moves are disjoint cycles. Rotate each through one scratch.
+;; A stack-to-stack move uses x16 itself, so keep mixed cycles in d31.
+(define (a64-cycle! g d0 cur ms ints) (-> (Gx int int (seq Move) truth) (seq Move))
   (changes g)
   (let* ((m (find-move cur ms)) (src (%load m 1)) (rest (keep (fn (x) (not (%eq? x m))) ms)))
-    (if (%eq src d0) (begin (a64-load-d31! g cur) rest) (begin (mov! g cur src) (a64-cycle! g d0 src rest)))))
+    (if (%eq src d0)
+      (begin (if ints (a64-mov-hw! g (a64-reg cur) 16) (a64-load-d31! g cur)) rest)
+      (begin (mov! g cur src) (a64-cycle! g d0 src rest ints)))))
 (define (moves-now! g ms) (-> (Gx (seq Move)) int)
   (changes g)
   (if (pair? ms)
@@ -501,14 +505,15 @@
         (let ((m (first-of (drop ms k)))) (begin (mov! g (%load m 0) (%load m 1)) (moves-now! g (swap-remove ms k))))
         (let ((d (%load (%car ms) 0)) (s (%load (%car ms) 1)))
           (cond
+            ((arm64?)
+             (let ((ints (all? (fn (m) (%lt (%load m 0) 16)) ms)))
+               (begin
+                 (if ints (a64-mov-hw! g 16 (a64-reg d)) (a64-save-d31! g d))
+                 (moves-now! g (a64-cycle! g d d ms ints)))))
             ((if (%lt d 16) (%lt s 16) #f)
              (begin
-               (if (arm64?)
-                 (let ((hd (a64-reg d)) (hs (a64-reg s)))
-                   (begin (a64-mov-hw! g 16 hd) (a64-mov-hw! g hd hs) (a64-mov-hw! g hs 16)))
-                 (enc-reg! g 0 #t 135 d s))
+               (enc-reg! g 0 #t 135 d s)
                (moves-now! g (sources (swap-remove ms 0) (fn (x) (cond ((%eq x d) s) ((%eq x s) d) (else x)))))))
-            ((arm64?) (begin (a64-save-d31! g d) (moves-now! g (a64-cycle! g d d ms))))
             (else (begin (mov! g SWAP-REG d) (moves-now! g (sources ms (fn (x) (if (%eq x d) SWAP-REG x))))))))))
     0))
 (define (place-of! g v) (-> (Gx Ins) Rm)
