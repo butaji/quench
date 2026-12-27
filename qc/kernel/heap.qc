@@ -64,7 +64,8 @@
 (heap-refill
   (fn (n)
     (let ((busy (gc-set S-IN-REFILL 1)) (left (gc-leave (gc-st S-CURSOR) (gc-st S-LIMIT))))
-      (if (%lt (gc-st S-SPENT) (gc-st S-LOOK)) (gc-room n 0) (gc-room n (gc-due))))))
+      ;; Decide before reserving the span, while objects from the previous request can still be reclaimed.
+      (let ((need (%add (gc-st S-SPENT) n))) (gc-room n (if (%lt need (gc-st S-LOOK)) 0 (gc-due need)))))))
 ;; Compiled code asks for N bytes that do not fit.
 (heap-made (fn (n) (let ((at (heap-space n)) (taken (gc-set-at S-CURSOR (%add at n)))) at)))
 (heap-space
@@ -92,9 +93,9 @@
           (ok (gc-find n (%add ls (%shr (%sub scan lo) LINE-SHIFT)) lo ls le)))
       (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-short n)))))
 (gc-due
-  (fn ()
+  (fn (need)
     (let ((spent (gc-st S-SPENT)) (most (gc-st S-BUDGET)) (quiet (gc-st S-QUIET)))
-      (if (%lt spent most)
+      (if (%lt need most)
         (gc-look (%add spent LOOK-BYTES) most quiet)
         (let ((full (if (%eq quiet 0) (gc-exact) 0)))
           (gc-look (%add (gc-st S-SPENT) LOOK-BYTES) (gc-st S-BUDGET) quiet))))))
@@ -439,27 +440,21 @@
       (let ((n (gc-set S-GCS (%add 1 (gc-st S-GCS)))))
         (if all (if (%eq (gc-st S-BITS) 1) (gc-seal) 1) (if (%eq? (gc-fins) ready) 1 0))))))
 (DULL-MOST 2)
-;; The most that a program gets for what little it keeps, eight times that at the pace of Lua, and the most that two
-;; young collections lie apart while a
-;; heap is small. So the collector's part of the time is about the same for every small heap, and one that keeps next to
-;; nothing stays small.
+;; The upper bound on the allowance for a young collection grows with the live heap.
 (YOUNG-ROOM 262144)
 (young-limit (fn () (if (if (%lt 32 (gc-st S-GCS)) (%le YOUNG-ROOM (gc-own-live)) #f) 524288 YOUNG-ROOM)))
 (gc-larger (fn (a b) (if (%lt a b) b a)))
 (gc-smaller (fn (a b) (if (%lt a b) a b)))
-(gc-few (fn (work) (%add (%mul 4 work) SMALL-ROOM)))
 (ROOM-WHOLE 33554432)
 ;; A large heap gets less room for what it keeps: of the work past ROOM-WHOLE only a part counts.
 (gc-paced (fn (work) (if (%lt work ROOM-WHOLE) work (%add ROOM-WHOLE (%shr (%sub work ROOM-WHOLE) 2)))))
 (PACE-SHIFT 4)
-;; Rounds of tracing per kept byte that the room pays for, whole ones; S-PACE counts sixteenths of one.
-(gc-pace (fn () (%shr (gc-st S-PACE) PACE-SHIFT)))
-;; The heap grows to what a full collection would let it grow to: what young ones left behind is taken from the room,
-;; which is its REST.
+;; A packed heap starts with a floor proportional to its image. Allow twice that space for new objects,
+;; up to the young limit. Tracing the live bytes at the requested pace can require more.
 (gc-full-room
   (fn (kept)
     (gc-larger (gc-paced (%shr (%mul kept (gc-st S-PACE)) PACE-SHIFT))
-      (if (%lt 32 (gc-st S-GCS)) (young-limit) (gc-smaller YOUNG-ROOM (gc-few (%mul kept (gc-pace))))))))
+      (gc-smaller (young-limit) (%mul 2 (gc-st S-FLOOR))))))
 ;; Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long
 ;; each time,
 ;; after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new,
