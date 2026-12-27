@@ -138,7 +138,7 @@
 (define (px-fn? v) (-> (JSObject) Truth) (if (%eq? (%load v 2) (quote proxy)) (%lt 0 (%load v 5)) #f))
 (define (callable? v) (if (obj? v) (if (%eq? (%load v 2) (quote function)) #t (px-fn? v)) #f))
 (define (dda? v) (if (obj? v) (if (%eq? (%load v 5) FN-HTMLDDA) (%eq? (%load v 2) (quote function)) #f) #f))
-(define (truthy? v) (if (%eq? v #t) #t (if (%eq? v #f) #f (truth-of v))))
+(define (truthy? v) (if (dyn-true? v) #t (if (dyn-false? v) #f (truth-of v))))
 (define (str-truth v) (if (joined? v) #t (if (%lt (%symbyte v 0) 0) #f #t)))
 (define (truth-of v)
   (cond

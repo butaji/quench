@@ -16,7 +16,7 @@
 (define NOSITE (%cons NO-POS EMPTY))
 (define (frame-pos this i) (-> ((seq Level) int) sym)
   (let ((r (nth this i))) (if (%null? r) EMPTY (if (c-pos? (%car r)) EMPTY (pos-text (%car r))))))
-(define (truthy? v) (if (%null? v) #f (if (%eq? v #f) #f #t)))
+(define (truthy? v) (if (%null? v) #f (not (dyn-false? v))))
 (define (fn? v) (%eq? (%kind v) (quote fn)))
 (define (type-name v) (-> (Value) sym) (lib-type-name v))
 (define (by-type v to)
