@@ -98,5 +98,5 @@
  (whole-start-js 32395)
  (whole-start-mjs 41389)
  (lint-hand-made-code 0)
- (compiler-kinds-lua 11858)
- (compiler-kinds-js 22528))
+ (compiler-kinds-lua 11849)
+ (compiler-kinds-js 22526))
