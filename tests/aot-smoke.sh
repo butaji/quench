@@ -4,7 +4,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 for lang in lua js ts; do
     target/quench-aot aot "tests/aot.$lang" "$T/$lang"
-    (cd "$T" && "./$lang" x.lua 'two words')
+    (cd "$T" && "./$lang" x.img 'two words')
 done
 target/quench-aot aot tests/aot-global.js "$T/global"
 "$T/global"

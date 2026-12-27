@@ -1,3 +1,4 @@
+(define FIXED-ENTRY #f)
 (define (starter-head fd at) (-> (int int) (pair int int))
   (let* ((fresh (and (%eq at 0) (%null? (%peek (gc-at S-REST)))))
          (exe (cond (fresh (os-file (os-self-path) TO-READ)) ((%eq at 0) (launcher-file)) (else fd)))
