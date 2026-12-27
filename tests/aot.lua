@@ -34,6 +34,13 @@ for i = 1, 5 do self[i] = self end
 for i = 1, 5 do self[i][i] = false end
 assert(self[1] == false and self[2] == false and self[5] == false and not pcall(mark, 5, 2, 1, 3))
 local n = #arg[2]
+-- Carry wide integers unchanged through a loop, then use both as numbers and table values.
+local function carry(k, x, y)
+  while k > 0 do x, y, k = y, x, k - 1 end
+  return {x, y, x + y}
+end
+local wide = carry(n, 140737488355328 + n, -140737488355329)
+assert(wide[1] == -140737488355329 and wide[2] == 140737488355337 and wide[3] == 8)
 assert(tostring(n / 7) == "1.2857142857143" and tostring(n + 0.99999999999999) == "10.0")
 -- Look up both a captured closure and a library function after the image has moved.
 local callbacks = { [arg[1]] = function(i) return arg[i] .. n end, [arg[2]] = string.upper }

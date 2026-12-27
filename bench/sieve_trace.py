@@ -68,7 +68,24 @@ def main():
     mark = trace("sieve-mark", batch, p, batch * marks[p],
                  lambda n: [str(len(slots)), str(sum(slots))] if n else ["0", "0"], args.runs)
     full = trace("sieve", 1, 3000, 3000, lambda n: ["Sieve", "ok", str(n)], args.runs)
-    report = dict(host=platform.platform(), marks_by_prime=marks, fill=fill, mark=mark, sieve=full)
+    scan_batch = math.ceil(12_000_000 / SIZE)
+
+    def scan_expected(rounds):
+        # Each sweep clears a prefix, then the next sweep restores it.
+        count = total = 0
+        for r in range(rounds):
+            sweep, slot = divmod(r, SIZE)
+            prefix = slot + 1
+            subtotal = prefix * (prefix + 1) // 2
+            count += prefix if sweep % 2 else SIZE - prefix
+            total += subtotal if sweep % 2 else SIZE * (SIZE + 1) // 2 - subtotal
+        return [str(count), str(total)]
+
+    build_primitive("scan")
+    scan = trace("sieve-scan", scan_batch, SIZE, scan_batch * SIZE,
+                 scan_expected, args.runs)
+    report = dict(host=platform.platform(), marks_by_prime=marks, fill=fill, mark=mark,
+                  sieve=full, scan=scan)
     (OUT / f"sieve-trace-{p}.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
