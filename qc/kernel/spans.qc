@@ -935,7 +935,6 @@
 (define (sn-is-true? env c) (-> (snfacts rterm) truth)
   (let ((f (kn-of env c))) (if (pair? f) (if (%eq (%car f) 1) (%eq (cadr f) 1) #f) #f)))
 (define (sn-le st s env m n)
-  ;; The strict bound also proves that the successor cannot wrap.
   (if
     (and (sym? n) (head-is? m (quote %add)) (%eq? (kid m 2) 1) (sym? (kid m 1))
       (sn-is-true? env (op-two (quote %lt) (kid m 1) n)))
