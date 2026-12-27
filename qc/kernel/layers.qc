@@ -88,6 +88,6 @@
          (rules (%cons (%cons (quote names) (quoted-names (kid d 2) (quote ()))) RUN-RULES))
          (e
            (reset
-             (list (quote made)
-               (packed-again (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept))))))
-    (if (head-is? e (quote made)) (list (quote residual) (cadr e) (quote ())) e)))
+             (let ((made (finished-whole (only-read (run-whole (run-names kept whole) rules whole) kept) kept)))
+               (list (quote made) (list (quote residual) (packed-again (%car made)) (quote ()) (%cdr made)))))))
+    (if (head-is? e (quote made)) (cadr e) e)))

@@ -18,7 +18,7 @@
                 ((reversed) (spec-reversed (proven-ann (nth in 1)) (spec-givens (nth in 2))))
                 ((spec-given) (spec-lined finish (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
                 ((reversed-given) (spec-reversed (proven-ann (tabled (nth in 1))) (spec-givens (nth in 2))))
-                ((clean) (finish-apart (nth in 1))) (else (fail (quote unknown-maker-request)))))))))
+                ((clean) (%car (finish-apart (nth in 1)))) (else (fail (quote unknown-maker-request)))))))))
 (define (numbered-in i) (list (quote offset-named) (constant (layout-forms)) (list (quote nth) (quote in) i)))
 (define (analyser)
   (ex-raw (in-roots (FILES (quote mix)))
