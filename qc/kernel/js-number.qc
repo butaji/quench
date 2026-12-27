@@ -881,9 +881,7 @@
   (match (num-steps own (no-vars (quote ()) (quote none) (quote ())) NO-EXITS (NumGive (NumSlot i)) (program-of sc))
     ((NumMade step prog)
      (let* ((put (cx-init n sc)) (at (blocks-of prog)) (folded (num-fold-span step at i (quote ()))))
-       (cond
-         ((not (%null? folded)) (fn (env) (begin (put env folded) NORMAL)))
-         (else (cstmts own sc)))))))
+       (cond ((not (%null? folded)) (fn (env) (begin (put env folded) NORMAL))) (else (cstmts own sc)))))))
 (define (script-words ss sc) (-> ((seq Tree) Scope) (NameMap int))
   (cond
     ((callers? sc) (quote ()))

@@ -80,8 +80,7 @@
 (define (fixed-names fs t) (-> ((seq Fixed) (NameMap Fixed)) (NameMap Fixed))
   (if (%null? fs) t (let ((f (%car fs))) (match f ((Fixed n _ _) (fixed-names (%cdr fs) (nm-put t n f)))))))
 (define (lean-here sc) (-> (Scope) (or LeanTarget nil)) (if (%null? sc) (quote ()) (arm LeanAt (%car sc) (quote ()))))
-(define (fixed-fns ss sc callers run) (-> ((seq Tree) Scope Tree UseFixed) Said)
-  (run sc (quote ()) NO-ROWS))
+(define (fixed-fns ss sc callers run) (-> ((seq Tree) Scope Tree UseFixed) Said) (run sc (quote ()) NO-ROWS))
 (define (repeated ns seen twice) (-> ((seq sym) (NameMap bool) (NameMap bool)) (NameMap bool))
   (if (%null? ns)
     twice

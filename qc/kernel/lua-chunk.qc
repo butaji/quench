@@ -154,5 +154,4 @@
     (let ((tree (chunk-tree (source))))
       (match tree
         ((Error m) (lua-raise m))
-        ((Chunk _ name _ _)
-         (let ((run (whole-chunk tree name live fx args))) (begin (run) (fin-all!) (quote ()))))))))
+        ((Chunk _ name _ _) (let ((run (whole-chunk tree name live fx args))) (begin (run) (fin-all!) (quote ()))))))))
