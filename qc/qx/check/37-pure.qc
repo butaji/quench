@@ -437,9 +437,9 @@
          (blocked
            (fn (name a b)
              (Law name (if (verified-step? (reproduced-by name a "()" b)) "accepted incomplete projection" #t))))
-         (compiler "(residual (quote (residual 42 ())) ())")
+         (compiler "(residual (quote (residual 42 () ())) () ())")
          (code (verified-output compiler yes))
-         (target "(residual 42 ())"))
+         (target "(residual 42 () ())"))
     (list (linked-evidence-law) (detail-law)
       (Law (quote projection-whole-report)
         (if
@@ -469,13 +469,13 @@
       (blocked "failed-reproduction" code (verified-output target (OpenStep "different output"))))))
 (define (reproduction-laws) (-> () (seq Law))
   (let* ((name "same-target")
-         (got (run-one (compiled-by name "(residual (quote (residual 42 ())) ())" "()")))
-         (same (reproduction-state name got "(residual 42 ())")))
+         (got (run-one (compiled-by name "(residual (quote (residual 42 () ())) () ())" "()")))
+         (same (reproduction-state name got "(residual 42 () ())")))
     (list (Law (quote exact-projection) (if (verified-step? same) #t (step-text same)))
       (Law (quote different-projection)
         (cond
           ((not (verified-step? same)) "missing verified reference")
-          ((verified-step? (reproduction-state name got "(residual 43 ())")) "accepted different target")
+          ((verified-step? (reproduction-state name got "(residual 43 () ())")) "accepted different target")
           (else #t))))))
 (define (WRONGS) (-> () (seq sym))
   (concat-map (fn (stage) (map (fn (p) (%symcat stage (%car p))) (syntax-probes))) (list "p1-" "p2-")))
@@ -899,7 +899,7 @@
          (bad (text-nth outs 1)))
     (list
       (Law (quote eliminated-escape)
-        (if (if (residual-output? good #t) (same-data? (read-data good) (quote (residual 42 ()))) #f)
+        (if (if (residual-output? good #t) (same-data? (read-data good) (quote (residual 42 () ()))) #f)
           #t
           (shorten good)))
       (refused-syntax "reachable-escape" bad))))

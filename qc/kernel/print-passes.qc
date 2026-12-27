@@ -7,11 +7,7 @@
     (quote ())))
 ;; Every value that mix hands over says its kind; one that does not stops the printing.
 (define (kind-stated! cx x) (-> (PCx sym) int)
-  (if (%eq (num-at cx KINDED) 1) (if (states-kind? x) 0 (fail (list (quote value-without-a-kind) x))) 0))
-(define (states-kind? x) (-> (sym) truth)
-  (if (if (%eq (%symbyte x 2) 107) (%eq (%symbyte x 1) 37) #f)
-    #t
-    (if (%lt 0 (%find x "%k" 1)) #t (not (%eq (%car (sn-named x)) SN-ALL)))))
+  (if (%eq (num-at cx KINDED) 1) (if (pair? (kinds-in-force cx x)) 0 (fail (list (quote value-without-a-kind) x))) 0))
 (define (bind-stated! cx c) (-> (PCx Bind) int)
   (match (bind-value c) ((Fun _ _) 0) ((Lit _) 0) (else (kind-stated! cx (bind-name c)))))
 (define (done-in-turn es) (-> ((seq Expr)) Expr)
@@ -20,13 +16,24 @@
     (Lit (quote ()))))
 (define (named-in! cx x) (-> (PCx sym) sym)
   (fills cx)
-  (let ((y (print-fresh cx x)) (e (tab-get (%load cx SAID-KINDS) x)) (f (sn-named x)))
-    (begin
-      (cond
-        ((pair? e) (said-kind! cx y (%cdr e)))
-        ((%eq (%car f) SN-ALL) 0)
-        (else (said-kind! cx y (SaidKind (%car f) (cadr f) (caddr f)))))
-      y)))
+  (let ((y (print-fresh cx x)) (gs (kinds-in-force cx x))) (begin (if (pair? gs) (said-kind! cx y (%car gs)) 0) y)))
+(define (kinds-in-force cx x) (-> (PCx sym) (seq SaidKind)) (tab-list (%load cx GIVEN-KINDS) x))
+;; (%typed (quote ROWS) TERM) is a program with the kind of each name: (NAME TYPE MASK LEAST MOST). It may stand inside
+;; another one: its rows hold for its own names, and no longer than it lasts.
+(define (rename-typed cx rows e) (-> (PCx (seq Term) Expr) Expr)
+  (fills cx)
+  (begin
+    (each
+      (fn (r)
+        (let ((x (name-in-term (kid r 0))))
+          (given! cx x
+            (%cons (SaidKind (int-in-term (kid r 2)) (int-in-term (kid r 3)) (int-in-term (kid r 4)))
+              (kinds-in-force cx x)))))
+      rows)
+    (let ((res (rename cx e)))
+      (begin
+        (each (fn (r) (let ((x (name-in-term (kid r 0)))) (given! cx x (rest-of (kinds-in-force cx x))))) rows)
+        res))))
 (define (rename cx e) (-> (PCx Expr) Expr)
   (fills cx)
   (match e
@@ -47,7 +54,11 @@
              (begin (each (fn (x) (rn-pop! cx x)) xs) res))))))
     ((If c a o) (let ((c2 (rename cx c))) (let ((a2 (rename-told cx c2 a))) (sized-if cx c2 a2 (rename cx o)))))
     ((Do es) (rename cx (done-in-turn es)))
-    ((Op op es) (if (body-op? op) (rename cx (Apply (Name (body-for cx op es)) es)) (rename-op cx op es)))
+    ((Op op es)
+     (cond
+       ((%eq? op (quote %typed)) (rename-typed cx (all-kids (lit-of (nth-expr es 0))) (nth-expr es 1)))
+       ((body-op? op) (rename cx (Apply (Name (body-for cx op es)) es)))
+       (else (rename-op cx op es))))
     ((Apply f es) (let ((f2 (rename cx f))) (Apply f2 (rename-es cx es))))
     ((Reset b)
      (let ((body (rename cx b))) (body-call cx (quote %seg-run) (list (Fun (list (print-fresh cx (quote u))) body)))))
@@ -225,9 +236,7 @@
 (define (canon-name cx x)
   (fills cx)
   (let ((k (num-at cx CK)))
-    (begin
-      (num! cx CK (%add (num-at cx CK) 1))
-      (kind-kept cx x (%symcat (print-stated-name x) (%symcat (quote %c) (dec k)))))))
+    (begin (num! cx CK (%add (num-at cx CK) 1)) (kind-kept cx x (%symcat (base-name x) (%symcat (quote %c) (dec k)))))))
 (define (gsub cx e glob) (-> (PCx Expr int) Expr)
   (fills cx)
   (match e

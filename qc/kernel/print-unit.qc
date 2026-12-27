@@ -13,6 +13,7 @@
       (%store cx TINY (tab-new (%shr n 2)))
       (%store cx HOT (tab-new (%shr n 2)))
       (%store cx SAID-KINDS (tab-new n))
+      (%store cx GIVEN-KINDS (tab-new n))
       (%store cx MADE (tab-new 512))
       (%store cx PRINT-GROUPS (tab-new (%shr n 2)))
       (%store cx GTAB (tab-new (%shr n 2)))
@@ -90,13 +91,6 @@
         (else (k (all-kids w) 0 1 body))))
     (k (quote ()) 0 0 term)))
 (define (printer-room imports body) (%add 64 (%shr (atom-count imports (atom-count (kinds-off body) 0)) 2)))
-(define (kinds-in! cx rows) (-> (PCx (seq Term)) int)
-  (fills cx)
-  (each
-    (fn (e)
-      (said-kind! cx (name-in-term (kid e 0))
-        (SaidKind (int-in-term (kid e 2)) (int-in-term (kid e 3)) (int-in-term (kid e 4)))))
-    rows))
 (define (print-change cx r) (-> (PCx PEdit) int)
   (fills cx)
   (match r
@@ -113,6 +107,7 @@
     ((EnvPut x v) (begin (tab-set (%load cx ENV) x v) 0))
     ((TinyPut x v) (begin (tab-set (%load cx TINY) x v) 0))
     ((KindPut x v) (begin (tab-set (%load cx SAID-KINDS) x v) 0))
+    ((GivenPut x v) (begin (tab-set (%load cx GIVEN-KINDS) x v) 0))
     ((MadePut x v) (begin (tab-set (%load cx MADE) x v) 0))
     ((GroupPut x v) (begin (tab-set (%load cx PRINT-GROUPS) x v) 0))
     ((GlobalPut x v) (begin (tab-set (%load cx GTAB) x v) 0))
@@ -168,8 +163,7 @@
     (group-open! cx (name-at cx INIT-NAME))
     (each (fn (i) (begin (import! cx i) 0)) imports)
     (num! cx KINDED (if (%eq (num-at cx PRINT-TYPED) 2) 1 0))
-    (kinds-in! cx (all-kids (kinds-of-names term)))
-    (let ((u (typed-bodies (once-run (rename cx (expr-of (kinds-off term) printer-op?))))))
+    (let ((u (typed-bodies (once-run (rename cx (expr-of term printer-op?))))))
       (begin
         (each (fn (i) (begin (rn-pop! cx (name-in-term (kid i 0))) 0)) imports)
         (prep cx

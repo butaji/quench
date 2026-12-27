@@ -641,6 +641,10 @@
 (define (mix-ahead lang) (raw-ahead "runtime-mixed" lang))
 (define (names-open file) (-> (str) str)
   (let* ((s (read-text file)) (from (+ (%find s "(" 0) 1))) (%slice s from (%find s " " from))))
+(define (compiler-open lang) (-> (sym) int)
+  (match (read-mix-output (cat (list "(quote " (read-text (made-compiler lang)) ")")))
+    ((FromMix r) (len (keep (fn (row) (%eq? (kid row 1) (quote open))) (all-kids (residual-kinds r)))))
+    ((RejectedMix why) (fail why))))
 (define (runtime-mixed lang) (-> (sym) str)
   (mixed-file (cat (list (%sys-text lang) "-raw")) (later-recipe (main-recipe lang)) (called-names lang) lang))
 (define (lower-ahead lang) (raw-ahead "lowered" lang))
@@ -742,7 +746,8 @@
       (let ((r
               (run-image (print-mixed-image)
                 (list (mixed-tool name whole) world (fingerprint-for host? tree-text) (one-in (read-text prelude))
-                  (printed-dir! (if host? (by-host!) (by!))) tmp (quote ()) (quote ()) (quote ())))))
+                  (printed-dir! (if host? (by-host!) (by!))) tmp (quote ()) (quote ()) (quote ())
+                  (one-in (read-text (%symcat prelude KINDS-END)))))))
         (if (%eq? r 0)
           (begin
             (keep-text! (%symcat path MIX-MARK) "")
@@ -781,7 +786,8 @@
                    (printed-dir! (by!)) tmp (list (ready-exe) tmp shown) outs
                    (seen-jobs
                      (map-pair (fn (way out) (app (list shown (%symcat tmp ".parts") out) (app way (list "--")))) ways
-                       outs))))))
+                       outs))
+                   (one-in (read-text (%symcat (own-prelude) KINDS-END)))))))
         (begin
           (each remove-file (%cons shown (if train? (%cons empty outs) outs)))
           (if (%eq? r 0) 0 (fail (%symcat "error: " (%sys-show r))))
@@ -1117,9 +1123,13 @@
          (from (text-in made 1)))
     (memo (EXPANDED) (cat (list "prelude-bound." (itos (hashes (list from) 7)) ".qc"))
       (fn (tmp path)
-        (keep-text! tmp
-          (%sys-show
-            (keep (fn (b) (not (%eq? (kid b 0) (quote KEPT)))) (all-kids (kid (one-in (read-text from)) 1)))))))))
+        (let ((whole (one-in (read-text from))))
+          (begin
+            (keep-text! (%symcat path KINDS-END) (%sys-show (kinds-of-names whole)))
+            (keep-text! tmp
+              (%sys-show
+                (keep (fn (b) (not (%eq? (kid b 0) (quote KEPT)))) (all-kids (kid (kinds-off whole) 1)))))))))))
+(define KINDS-END ".kinds")
 (define (aot-image)
   (mixed-image "aot" (aot-term (parser-with (quote lua) (HOME-DIR) (quote lua-parse)) (joiner-ex (quote js-planned)))
     (quote ())))
@@ -1182,9 +1192,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|made-compiler|open-names|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|jones-detail|j\
-         ones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds\
-         \x20FILE [ARGS...]"))))
+         iler|made-compiler|compiler-open|open-names|compiler-image|p1-image|p1-value|jones|jones-places|jones-checked|\
+         jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-unit|typed|typed-table|forms|value|image|nati\
+         ve|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1288,6 +1298,7 @@
       ((begun-compiler) (say (list (begun-compiler lang))))
       ((runtime-mixed) (begin (runtime-inputs! lang) (say (list (runtime-mixed lang)))))
       ((made-compiler) (say (list (made-compiler lang))))
+      ((compiler-open) (say (list "open names: " (itos (compiler-open lang)))))
       ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))

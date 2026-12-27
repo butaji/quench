@@ -1480,7 +1480,9 @@
                     ((tree 8)))))
          (got (outcome (run-one (on-image img name request)))))
     (Law name
-      (same-or "residual " got "(residual (let ((v%k1%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k1%1 8)))"))))
+      (same-or "residual " got
+        "(residual (let ((v%k1%1 (%store argv 0 8))) (%store argv 1 8)) ((v%k1%1 8)) ((v%k1%1 int 1 \
+         -2305843009213693952 2305843009213693952)))"))))
 (define (mix-case-laws img)
   (app
     (list (lined-store-law img) (copies-law img)

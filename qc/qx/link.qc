@@ -156,17 +156,16 @@
       (kept "-half-mixed" by
         (fn (tmp path)
           (keep-text! tmp
-            (%sys-show
-              (kid
-                (kid
-                  (datum-of
-                    (compiler-stages img (made-key img) (quote last)
-                      (kept "-begun" by
-                        (fn (tmp path)
-                          (unfailed
-                            (run-io img (fn (in) (wrote? in (cat (list "(begun " (read-text made) " ())")))) tmp))))))
-                  1)
-                1))))))))
+            (typed-text
+              (compiler-stages img (made-key img) (quote last)
+                (kept "-begun" by
+                  (fn (tmp path)
+                    (unfailed
+                      (run-io img (fn (in) (wrote? in (cat (list "(begun " (read-text made) " ())")))) tmp))))))))))))
+(define (typed-text made) (-> (str) str)
+  (match (read-mix-output (cat (list "(quote " (read-text made) ")")))
+    ((FromMix r) (%sys-show (residual-typed r)))
+    ((RejectedMix why) (fail why))))
 (define (analyser-image) (first-tool "analyser" (analyser) (quote code)))
 (define (maker-image) (first-tool "compiler-maker" (compiler-maker) (quote code)))
 (define (made-facts lang more) (-> (sym (seq sym)) str)
@@ -250,11 +249,7 @@
       (map (fn (r) (%car r)) rows))))
 (define (compiler lang) (-> (sym) str) (compiler-alone (cat (list "compiler-" (%sys-text lang))) (made-compiler lang)))
 (define (compiler-alone name made) (-> (str str) str)
-  (memo (EXPANDED) (kept-name name (list (file-hash made)))
-    (fn (tmp path)
-      (match (read-mix-output (cat (list "(quote " (read-text made) ")")))
-        ((FromMix r) (wrote? tmp (%sys-show (residual-typed r))))
-        ((RejectedMix why) (fail why))))))
+  (memo (EXPANDED) (kept-name name (list (file-hash made))) (fn (tmp path) (keep-text! tmp (typed-text made)))))
 (define (made-by-text img parts out) (-> (str (seq str) str) str)
   (unfailed (run-io img (fn (in) (wrote? in (cat parts))) out)))
 (define (kept-name name of) (cat (list name "." (itos (recipe-key of)) ".qc")))

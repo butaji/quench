@@ -29,7 +29,7 @@
     ((whole-in-file)
      (%sys-write (name-in-term (kid b 0))
        (mixed-text (whole-mixed a (texts-in (all-kids (kid b 1))) (rows-given (kid b 2))))))
-    ((whole) (match (whole-mixed a (texts-in b) (quote ())) ((Mixed _ t _) t)))
+    ((whole) (match (whole-mixed a (texts-in b) (quote ())) ((Mixed _ t types) (typed-program (map type-row types) t))))
     ((why) (let ((rows (call-givens b))) (list (mix a rows) (mix-why a rows))))
     ((agree-ranged) (map (fn (p) (if (ag-ranged? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (Sides (kid p 1) (kid p 2))) 1 0)) (all-kids a)))
