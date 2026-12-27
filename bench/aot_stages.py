@@ -28,10 +28,41 @@ EXE = ROOT / "target/quench-aot"
 QX = ROOT / "target/release/qx"
 
 
-def capture(src, dest):
+def driver_timeline(dest, start_ns, finish_ns):
+    """Estimate driver intervals from the original stage files' mtimes."""
+    steps = [("driver setup, parse and input preparation", "in"),
+             ("language specialization and concurrent setup", "out")]
+    if (dest / "program.img.in").is_file():
+        steps.extend([("linked graph construction", "program.img.in"),
+                      ("lowering", "program.img"),
+                      ("runtime assembly and packing", "app")])
+    else:
+        steps.extend([("whole graph construction", "asked"),
+                      ("whole specialization", "made"),
+                      ("native printer input construction", "whole.in"),
+                      ("lowering", "whole.raw")])
+        if (dest / "whole.img").is_file():
+            steps.extend([("image preparation", "whole.img"), ("executable assembly", "app")])
+        else:
+            steps.append(("image preparation and executable assembly", "app"))
+    steps.append(("driver cleanup and polling", "driver_finish"))
+    rows = []
+    previous, left = "driver_start", start_ns
+    for label, name in steps:
+        artifact = None if name == "driver_finish" else (dest / name).stat()
+        right = artifact.st_mtime_ns if artifact else finish_ns
+        rows.append(dict(stage=label, from_artifact=previous, to_artifact=name,
+                         output_bytes=artifact.st_size if artifact else None,
+                         wall_us=(right - left) // 1000 if right >= left else None))
+        previous, left = name, right
+    return rows
+
+
+def capture(src, dest, timeline=None):
     # Hard links in this private build directory survive driver cleanup.
     scratch = None
     start = time.monotonic_ns()
+    start_wall = time.time_ns()
     with subprocess.Popen([EXE, "aot", src, dest / "app"], cwd=ROOT,
                           env=dict(os.environ, TMPDIR=str(dest))) as child:
         while child.poll() is None:
@@ -48,6 +79,8 @@ def capture(src, dest):
             time.sleep(.002)
         if child.returncode:
             raise RuntimeError(f"AOT failed with status {child.returncode}")
+    finish_wall = time.time_ns()
+    elapsed = (time.monotonic_ns() - start) // 1000
     required = ["in", "out", "lower.img"]
     if (dest / "program.img.in").exists():
         required.extend(["program.img", "program.img.map", "texts"])
@@ -59,7 +92,9 @@ def capture(src, dest):
     missing = [f for f in required if not (dest / f).is_file()]
     if missing:
         raise RuntimeError(f"Missing stage files {missing} in {dest}")
-    return (time.monotonic_ns() - start) // 1000
+    if timeline is not None:
+        timeline.extend(driver_timeline(dest, start_wall, finish_wall))
+    return elapsed
 
 
 def parse(text):
@@ -191,7 +226,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     dest = Path(tempfile.mkdtemp(prefix=src.stem + "-stages-", dir=OUT))
     print(dest)
-    wall = capture(src, dest)
+    timeline = []
+    wall = capture(src, dest, timeline)
     reference = sh([ROOT / "target/quench-dev", "--no-jit", src, *args.args], cwd=ROOT)
     if sh([dest / "app", *args.args], cwd=ROOT) != reference:
         raise RuntimeError("AOT result differs from interpreter")
@@ -227,7 +263,10 @@ def main():
         if sh([dest / "printed", *args.args], cwd=ROOT) != reference:
             raise RuntimeError("Printed C result differs from interpreter")
     report = dict(source=str(src), args=args.args, stdout=reference, c_verified=not rejected, capture_us=wall,
-                  mode=mode, executable_bytes=(dest / "app").stat().st_size, stages=stages, language=inventory(early, early_kinds),
+                  mode=mode, executable_bytes=(dest / "app").stat().st_size,
+                  driver_timeline_basis="original artifact mtime differences; approximate wall intervals",
+                  driver_timeline=timeline,
+                  stages=stages, language=inventory(early, early_kinds),
                   printer=inventory(made, kinds), c_diagnostics=rejected)
     if mode == "whole":
         page = os.sysconf("SC_PAGE_SIZE")
