@@ -2740,6 +2740,8 @@
  (gives sd-lose sdfacts)
  (type sdheld (seq (pair rterm bool)))
  (takes sd-walker sxb sym sym rlam sym sdfacts slotkeys bool sdpairs names sdrooms sdheld slotkeys)
+ (takes call-owned int sxb fval lament int vals lamtab)
+ (gives call-owned val)
  (takes call-entry int sxb fval lament lament vals lamtab)
  (gives call-entry val)
  (takes call-mark? lterm)
