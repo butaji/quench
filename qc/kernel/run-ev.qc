@@ -389,18 +389,21 @@
     ((Facts1 a)
      (match y
        ((Facts1 b)
-        (let ((rows
-                (concat-map
-                  (fn (n)
-                    (if (pair? (assoc-name n b))
-                      (list (%cons n (fact-join-now (way-fact a n) (way-fact b n))))
-                      (quote ())))
-                  (uniq (map (fn (p) (%car p)) a)))))
+        (let* ((as (way-facts a))
+               (bs (way-facts b))
+               (rows
+                 (concat-map
+                   (fn (n)
+                     (let ((e (names-get bs n)))
+                       (if (pair? e)
+                         (list (%cons n (fact-join-now (names-or as n (list1 RK-ALL)) (%cdr e))))
+                         (quote ()))))
+                   (once-each (map (fn (p) (%car p)) a)))))
           (if (pair? rows) (Facts1 rows) (Quiet))))
        (else y)))
     (else x)))
-(define (way-fact rows n) (-> ((seq (pair sym RFact)) sym) RFact)
-  (fold (fn (p got) (if (%eq? (%car p) n) (fact-meet got (%cdr p)) got)) (list1 RK-ALL) rows))
+(define (way-facts rows) (-> ((seq (pair sym RFact))) FactMap)
+  (fold (fn (p m) (names-put m (%car p) (fact-meet (names-or m (%car p) (list1 RK-ALL)) (%cdr p)))) (quote ()) rows))
 (define (told-both x y) (-> (Tells Tells) Tells)
   (match x
     ((Facts1 a) (match y ((Facts1 b) (Facts1 (app a b))) (else x)))
