@@ -54,7 +54,7 @@
 (def (number-in p q) val
   (let (neg (= (load1 p 0) '-') p (if (or neg (= (load1 p 0) '+')) (+ p 1) p))
     (if (>= p q) (val 0)
-      (and (= (load1 p 0) '0') (= (| (load1 p 1) 32) 'x')) (hex-in (+ p 2) q neg)
+      (and (< (+ p 1) q) (= (load1 p 0) '0') (= (| (load1 p 1) 32) 'x')) (hex-in (+ p 2) q neg)
       (decimal-in p q neg))))
 (def (hex-at p q) (if (>= p q) -1 (let (c (load1 p 0)) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))))
 (def (signed-num neg (x num)) val (num-val (if neg (num (^ (int x) (<< 1 63))) x)))
