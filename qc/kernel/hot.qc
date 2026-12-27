@@ -1,14 +1,14 @@
 (define (unit-compiler spec lower table names links helpers)
   (->
-    ((-> ((seq Term) (seq (seq Term)) int) Term)
+    ((-> ((seq Term) (seq (seq Term))) Term)
      (-> (Term int int int (seq sym)) Term)
      (seq Term)
      (seq (pair sym (seq sym)))
      (NameMap (seq (seq Term)))
      (seq (seq Term)))
-    (-> ((seq Term) (-> () int) (-> () int) int) Term))
-  (fn (unit next code-at level)
-    (let ((code (spec table (unit-facts names unit) level)))
+    (-> ((seq Term) (-> () int) (-> () int)) Term))
+  (fn (unit next code-at)
+    (let ((code (spec table (unit-facts names unit))))
       (if (head-is? code (quote refused))
         (quote ())
         (let* ((from (code-at))
@@ -20,7 +20,7 @@
                      code)
                    (%state) at from (quote ()))))
           (entered low (%eq at (next))
-            (fn () ((unit-compiler spec lower table names links helpers) unit next code-at level))))))))
+            (fn () ((unit-compiler spec lower table names links helpers) unit next code-at))))))))
 ;; Code is made for the place where it will lie. Where other code took that place meanwhile, the unit is made anew: its
 ;; program is not kept for that, because it would lie there while its code is printed.
 ;; A value without a kind is a fault of ours: the program stops and says which, it doesn't go on without the code.

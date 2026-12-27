@@ -37,46 +37,6 @@
   (changes heat)
   (fills w)
   (fn (env this n a b c) ((ticked heat w a b c) env this n a b c)))
-(define (grew-hot!) (-> () int) 0)
-(define (ask-now made ask) (-> (UnitAt (-> () (seq UnitPart))) (seq UnitPart)) (parts-kept made))
-(define (called-once! w go) (-> (Warm (-> (Value Value Value) int)) int)
-  (fills w)
-  (let ((run (%load w 0)))
-    (begin (%store w 0 (fn (env this n a b c) (begin (%store w 0 run) (go a b c) (run env this n a b c)))) 0)))
-(define (turned-once! p go) (-> (Spot (-> ((or Frame nil)) int)) int)
-  (fills p)
-  (let ((run (%load p 0)))
-    (if (%null? run)
-      0
-      (begin (%store p 0 (fn (env this n a b c) (begin (%store p 0 run) (go env) (run env this n a b c)))) 0))))
-(define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int)
-  (fills w)
-  (let ((run (%load w 0)))
-    (begin
-      (%store w 0
-        (fn (env this n a b c)
-          (let ((left (%sub (%load w 1) 1)) (was (%load w 0)))
-            (begin
-              (%store w 1 (if (%lt 0 left) left TIER1-POLL))
-              (if (%lt 0 left) 0 (if (tick) 0 (if (%eq? (%load w 0) was) (begin (%store w 0 run) 0) 0)))
-              (let ((cur (%load w 0))) ((if (if (%eq? cur was) #t (%null? cur)) run cur) env this n a b c))))))
-      0)))
-(define (tier1-spot-wrap! p tick) (-> (Spot (-> () bool)) int)
-  (fills p)
-  (let ((run (%load p 0)))
-    (if (%null? run)
-      0
-      (begin
-        (%store p 0
-          (fn (env this n a b c)
-            (let ((was (%load p 0)))
-              (begin
-                (if (tick) 0 (if (%eq? (%load p 0) was) (begin (%store p 0 run) 0) 0))
-                (let ((cur (%load p 0)))
-                  (if (%eq? cur was)
-                    (run env this n a b c)
-                    (if (%null? cur) (run env this n a b c) (cur env this n a b c))))))))
-        0))))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine)
   (changes heat)
   (entry (called heat cold (fn (heat a b c) (unit heat (quote ()) (quote ()) (quote ()))))))
@@ -128,7 +88,7 @@
        (let ((tree (tree-again heat (%car text))))
          (let ((f (func-in tree text)))
            (kept-unit heat
-             (unit-of (Look heat tree (%car text) (heat-room heat) (list1 (%car (%cdr text)))) sites f
+             (unit-of (Look heat tree (%car text) INLINE-ROOM (list1 (%car (%cdr text)))) sites f
                (entries (inner-scope sc)) sc (fn (ats) (list (asked-kind a) (asked-kind b) (asked-kind c)))
                (param-reader (kid (kid f 2) 1) a b c
                  (env-reader (inner-scope sc) (noted-env body (%load (learning) 0))))))))))))
@@ -154,15 +114,16 @@
                  (rest (if (%lt (times-in mark path) SELF-LEVELS) (less-nodes f left) 0)))
             (if (%lt 0 rest)
               (let* ((in (Look heat ftree src rest (%cons mark path)))
-                     (was (room-enough! heat))
+                     (was (%load heat 4))
+                     (_ (short! heat #f))
                      (seen
                        (globals-seen in (mentioned f (quote ()))
                          (calls-seen in (env-reader (inner-scope sc) env) (called-names f (quote ()))
                            (mould-seen heat (%load sites 0) sc
                              (seen-of in (%load sites 0) (site-uses f (quote ())) f)))))
-                     (short (room-short? heat)))
+                     (short (%load heat 4)))
                 (begin
-                  (room-again! heat was)
+                  (if was (short! heat #t) 0)
                   (if short
                     (quote ())
                     (list (quote callee) fa (env-kept heat env) (list (quote code) (entries (inner-scope sc)) f)
@@ -334,7 +295,7 @@
     (fn (env)
       (let* ((tree (tree-again heat (%cdr hot))) (t (node-at tree (%car span))))
         (kept-unit heat
-          (unit-of (Look heat tree (%cdr hot) (heat-room heat) (list1 NO-FN)) sites t (entries sc) sc (slot-kinds env)
+          (unit-of (Look heat tree (%cdr hot) INLINE-ROOM (list1 NO-FN)) sites t (entries sc) sc (slot-kinds env)
             (env-reader sc env)))))))
 (define (loop-spot hot span sc) (-> ((pair Heat sym) (pair int int) Scope) Spot)
   (let* ((heat (%car hot)) (sites (sites-now))) (spot-new heat (loop-asked hot span sc sites))))
