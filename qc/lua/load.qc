@@ -2,9 +2,12 @@
 (use "lua/lib.qc")
 (use "lua/parse.qc")
 (room EAGER 8)            ; what compiles each chunk at once, or 0
-(def (chunk p n (name val)) val
+(def (file-parsed (name val))
   (store8 ROOTS R-CHUNK name)
-  (let (first (made)) (chunk-ready first (parse p n))))
+  (let (p (load8 FILE 0) n (load8 FILE 8) f (parse p n))
+    (sys 11 p (+ n 8))
+    f))
+(def (chunk (name val)) val (let (first (made)) (chunk-ready first (file-parsed name))))
 (def (chunk-ready first f) val (do (if (load8 EAGER 0) (call (load8 EAGER 0) first (made))) (main-closure f)))
 ;; the function of a text
 (def (text-parsed (s val)) val
@@ -24,7 +27,7 @@
     (if (!= known 0) known
       (not (file-read (str-join (str-join name (str-text ".lua")) (str-text "\0"))))
         (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
-      (let (v (lua-one-1 (chunk (load8 FILE 0) (load8 FILE 8) (str-join name (str-text ".lua"))) name) v (if (= v 0) (raw-get loaded name) v) v (if (= v 0) (val TRUE) v))
+      (let (v (lua-one-1 (chunk (str-join name (str-text ".lua"))) name) v (if (= v 0) (raw-get loaded name) v) v (if (= v 0) (val TRUE) v))
         (do (raw-set loaded name v) v)))))
 
 (def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (reserved-start) (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
@@ -32,5 +35,5 @@
 (def (run-file (l val)) val
   (let (name (list-at l 0))
     (if (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
-      (load8 OUTPUT 0) (do (store8 ROOTS R-CHUNK name) (build-app (parse (load8 FILE 0) (load8 FILE 8))) (val TRUE))
-      (do (lua-call-list (chunk (load8 FILE 0) (load8 FILE 8) name) (list-at l 1)) (val TRUE)))))
+      (load8 OUTPUT 0) (do (build-app (file-parsed name)) (val TRUE))
+      (do (lua-call-list (chunk name) (list-at l 1)) (val TRUE)))))
