@@ -99,4 +99,6 @@
  (whole-start-mjs 41389)
  (lint-hand-made-code 0)
  (compiler-kinds-lua 7633)
- (compiler-kinds-js 15973))
+ (compiler-kinds-js 15973)
+ (compiler-parts-lua 1466)
+ (compiler-parts-js 2028))

@@ -282,7 +282,7 @@
 (define (term-at f v) (if (same-all? v) (%car v) (column-name f v)))
 (define (column-param st f v)
   (let ((x (column-name f v)))
-    (begin (row-named! st x (fold (fn (y r) (row-met r (term-type st y))) (term-type st (%car v)) (%cdr v))) x)))
+    (begin (row-named! st x (fold (fn (y r) (row-met st r (term-type st y))) (term-type st (%car v)) (%cdr v))) x)))
 (define (alike-def st d own consts calls xs reps names)
   (let ((f (%car d)))
     (list f (app (%car (%cdr d)) (map (fn (v) (column-param st f v)) own))
