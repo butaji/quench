@@ -84,8 +84,8 @@
           (itself cache-miss)
           (empties gc-fins)
           (feeds heap-finalize!)
-          (keeps heap-packed heap-held os-fault os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set os-get32
-            os-get64 os-put32 os-put64 seg-overflow)
+          (keeps heap-packed heap-held os-fault os-slice os-symcat os-hash os-symbyte os-byte-len os-byte-set
+            seg-overflow)
           (leaves cut%u%slot))))
 (define (made-whole d) (-> (Term) _) (if (head-is? d (quote unit)) (made-unit d) (made-whole-in d)))
 (define (made-unit d) (-> (Term) _)

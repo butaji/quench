@@ -156,18 +156,15 @@
          (cap (tbl-capacity (len lex)))
          (slots (if (%null? lex) (%load (run-lex program) 1) (tbl-body cap)))
          (table (if (%null? lex) (run-lex program) (tbl-with-body slots))))
-    (let ((whole (if (%eq? (said-of parsed) 0) (num-script body top) (quote ()))))
-      (if (not (%null? whole))
-        (js-run-with ready (JSProgram NO-ROWS (callers-parse callers parse) path table) (num-script-run whole))
-        (fixed-fns body top callers
-          (fn (scope fixed rows)
-            (js-run-with ready (JSProgram rows (callers-parse callers parse) path table)
-              (fn ()
-                (begin
-                  (let ((heat (heat-of top))) (if (%null? heat) 0 (heat-set! (cur-world) heat)))
-                  (script-run (run-prim ready) scope (body-of (tree)) (quote ()) callers vars fixed rows table lex
-                    (lex-installer lex table slots cap))
-                  (quote ()))))))))))
+    (fixed-fns body top callers
+      (fn (scope fixed rows)
+        (js-run-with ready (JSProgram rows (callers-parse callers parse) path table)
+          (fn ()
+            (begin
+              (let ((heat (heat-of top))) (if (%null? heat) 0 (heat-set! (cur-world) heat)))
+              (script-run (run-prim ready) scope (body-of (tree)) (quote ()) callers vars fixed rows table lex
+                (lex-installer lex table slots cap))
+              (quote ()))))))))
 (define READS-CODE (quote (eval Function ShadowRealm $262 load loadString runString)))
 (define (js-ready parse said) (-> ((-> (sym sym Goal) ParseOut) (or sym nil)) (new RunRec))
   (let* ((r (realm-new (quote ()) (quote ())))

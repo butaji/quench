@@ -198,7 +198,7 @@
          ((if (sym? x) (scope-open? r cx x) #f) x)
          ((if (%lt 0 n) (%null? fs) (not (passed-none? r k))) (idle-fn n))
          (else
-           (let* ((_ (all-shown! r cx)) (c (cx-new r #f cx #t)))
+           (let* ((_ (all-shown! r cx)) (y (result-name! r cx (of-one k))) (_ (%store own 0 y)) (c (cx-new r #f cx #t)))
              (begin
                (%store c CX-FLOW (quote ()))
                (%store c CX-STACK (%cons (%load l 4) (%load cx CX-STACK)))
@@ -211,8 +211,8 @@
                       (_ (frames-caught! r cx (%car z))))
                  (begin
                    (if (gone? (%cdr z)) 0 (gives! r k (fact-of r c (%cdr z))))
-                   (let ((y (un-name (emit! r cx (lambda-of ps (%car z)) (of-one k)))))
-                     (begin (%store own 0 y) y))))))))))
+                   (row! cx y (lambda-of ps (%car z)))
+                   y))))))))
     (else (quote (quote ())))))
 (define (frames-caught! r cx t) (-> (Run Cx Term) int)
   (changes r)

@@ -30,18 +30,22 @@
              files changes the answer: "
             said))))))
 (define (PLACES-TEST-SH) (-> () sym)
-  "d=$(mktemp -d /tmp/qx.places.XXXXXX); export QX_PLACES=$d/p; dd if=/dev/zero of=$d/2 bs=1000000 count=6 \
-   2>/dev/null; dd if=/dev/zero of=$d/1 bs=1000000 count=2 2>/dev/null; : > $d/0; : > $d/log\nprintf '#!/bin/sh\\nns() \
-   { v=$(date +%%s%%N 2>/dev/null); case $v in *[!0-9]*|\"\") python3 -c \"import time; print(time.time_ns())\";; *) \
-   echo \"$v\";; esac; }\\nn=${2##*/}; echo \"$(ns) $n\" >> %s/log; sleep 0.05; echo \"$(ns) -$n\" >> %s/log; exit \
-   $n\\n' $d $d > $d/tool; chmod +x $d/tool\nfor n in 2 1 1 0 2 1 2 0 1 1 2 1; do sh -c \"$0 held \\\"\\$@\\\"\" held \
+  "d=$(mktemp -d /tmp/qx.places.XXXXXX); export QX_PLACES=$d/p; : > $d/log\nprintf '#!/bin/sh\\nns() { v=$(date \
+   +%%s%%N 2>/dev/null); case $v in *[!0-9]*|\"\") python3 -c \"import time; print(time.time_ns())\";; *) echo \
+   \"$v\";; esac; }\\nn=${2##*/}; echo \"$(ns) $n\" >> %s/log; sleep 0.05; echo \"$(ns) -$n\" >> %s/log; exit $n\\n' \
+   $d $d > $d/tool; chmod +x $d/tool\nfor n in 2 1 1 0 2 1 2 0 1 1 2 1; do sh -c \"$0 held \\\"\\$@\\\"\" held $n \
    $d/tool $d/by.img $d/$n; [ $? = $n ] || echo \"status of $n\"; done & for n in 1 2 1 2 1 1; do sh -c \"$0 held \
-   \\\"\\$@\\\"\" held $d/tool $d/by.img $d/$n & done; wait\nsort -n $d/log | awk '{ n += $2; if (n > 4) over = 1 } \
+   \\\"\\$@\\\"\" held $n $d/tool $d/by.img $d/$n & done; wait\nsort -n $d/log | awk '{ n += $2; if (n > 4) over = 1 } \
    END { print NR / 2, n + 0, over + 0 }'; rm -r /tmp/qx.places.\"${d#/tmp/qx.places.}\"")
+(define (weights-right?) (-> () bool)
+  (let ((is (fn (img size weight) (= (held-weight img size) weight))))
+    (all? (fn (right) right)
+      (list (is "a/by.img" 1000000 0) (is "a/by.img" 2000000 1) (is "a/by.img" 5000000 1) (is "a/by.img" 6000000 2)
+        (is "a/b.img" 6000000 1)))))
 (define (at-once-places-law) (-> () Law)
   (let ((said (outcome (run-one (list "sh" "-c" (PLACES-TEST-SH) (HELD-SH))))))
     (Law (quote places-four)
-      (if (%eq? said "18 0 0\n")
+      (if (if (%eq? said "18 0 0\n") (weights-right?) #f)
         #t
         (%symcat "programs run, places in use at the end, more than four at once: " said)))))
 (define (at-once-run lang which) (-> (sym int) (seq sym)) (at-once-as (quote qx-at-once-) lang which))

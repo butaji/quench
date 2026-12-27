@@ -70,7 +70,7 @@
          (statics (le-word s 24))
          (st (le-word s 48))
          (parts (target-paged codes page))
-         (heap (+ st (* 2 PART-GAP)))
+         (heap (+ st (+ PART-GAP (* 4 START-HEAP))))
          (roots (+ st (+ (target-paged statics page) page)))
          (base (- code page))
          (entry (+ base 296))

@@ -67,20 +67,22 @@ fn seeded(exe: &str, root: &str, by: &Path) -> Result<(), String> {
         let text = std::fs::read(at(from)).map_err(|e| e.to_string())?;
         std::fs::write(at(to), expanded(&text_of(&text)?)?).map_err(|e| e.to_string())?;
     }
+    step("values")?;
+    walk(&std::fs::read_to_string(at("values.qc")).map_err(|e| e.to_string())?, Vec::new())?;
     step("inputs")?;
     let lowerer = std::fs::read_to_string(at("by.qc")).map_err(|e| e.to_string())?;
     // Each walk has its own heap and thread-local arguments. Only the source is shared.
-    let image = |name: &str| walk(&lowerer, vec!["by".into(), at(&format!("{name}.in")), at(&format!("{name}.img"))]);
+    let image = |name: &str, to: &str| walk(&lowerer, vec!["by".into(), at(&format!("{name}.in")), at(&format!("{to}.img"))]);
+    let names: Vec<String> = (0..).map(|i| format!("part{i}")).take_while(|n| Path::new(&at(&format!("{n}.in"))).exists()).chain(["start".into()]).collect();
+    // Keep one heap at a time when the address-space limit constrains the seed.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let walks = || { while let Some(n) = names.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { image(n, n)? } Ok::<(), String>(()) };
+    let most = if mem::room() == mem::HEAP_RESERVE { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
     std::thread::scope(|scope| {
-        // Keep one heap at a time when the address-space limit constrains the seed.
-        let starter = || image("start");
-        let start = (mem::room() == mem::HEAP_RESERVE).then(|| seed_thread().spawn_scoped(scope, starter).ok()).flatten();
-        let printer = image("by");
-        match start {
-            Some(job) => { job.join().map_err(|_| "the starter walk panicked")??; printer }
-            None => { printer?; starter() }
-        }
+        let jobs = (0..most).map(|_| seed_thread().spawn_scoped(scope, walks).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
+        jobs.into_iter().try_for_each(|job| job.join().map_err(|_| "a walk of the seed panicked")?)
     })?;
+    image("joined", "by")?;
     step("tools")?;
     std::fs::write(at("rows.qc"), [ops::ROWS, mem::LAYOUT].concat()).map_err(|e| e.to_string())?;
     let _ = std::fs::rename(by, by.with_file_name(format!("qx-by.old.{}", std::process::id())));

@@ -1,9 +1,12 @@
 (define (gone-rows c) (-> (Cx) Term)
-  (let ((rows (%load c CX-ROWS))) (if (pair? rows) (rows-around (%cdr rows) (cadr (%car rows))) (constant (quote ())))))
+  (let ((rows (%load c CX-ROWS))) (if (pair? rows) (rows-around rows (%car (%car rows))) (constant (quote ())))))
 (define (rows-around rows t) (-> ((seq (pair sym (pair Term nil))) Term) Term)
   (if (%null? rows)
     t
-    (let ((b (%car rows))) (rows-around (%cdr rows) (if (%eq? t (%car b)) (cadr b) (let-made (list1 b) t))))))
+    (let* ((b (%car rows))
+           (v (cadr b))
+           (inline (and (%eq? t (%car b)) (not (and (fn-term? v) (mem? (%car b) (names-of-term v (quote ()))))))))
+      (rows-around (%cdr rows) (if inline v (let-made (list1 b) t))))))
 (define (asked-only t used) (-> (Term MarkTab) Term)
   (fills used)
   (cond
