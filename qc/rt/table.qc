@@ -1,10 +1,11 @@
 ;; TABLES: a list part and a layout.
 ;;
 ;; The list holds the values of the keys 1..count, and the last of them is never nil, so count is a border.
-;; All other keys stand in the layout, which says at which place of `slots` the value of a key lies. Tables that got the same keys in the
-;; same order share one layout, so one comparison says where all their fields are. A table with other keys than strings, or with many, has a
-;; layout of its own (MAP): that is a hash with its keys in the order they came.
-;; A layout and those that go on from it share keys and index as long as they are one line; a place from `count` on belongs to a later one.
+;; All other keys stand in the layout, which says at which place of `slots` the value of a key lies. Tables that got the same names of the
+;; program as keys in the same order share one layout, so one comparison says where all their fields are. A table with other keys, or with many,
+;; has a layout of its own: that is a hash with its keys in the order they came.
+;; Shared layouts lie in the program's memory. They never move, and what one says of a key never changes: so mix can know it.
+;; Those that go on from one another share keys and index as long as they are one line; a place from `count` on belongs to a later one.
 (use "rt/str.qc")
 ;; table: header, count + identity * 2^32, layout, slots, list, metatable
 (def (count-of (t val)) (load4 t 8))
@@ -14,7 +15,7 @@
 (def (list-of (t val)) val (loadv t 32))
 (def (meta-of (t val)) val (loadv t 40))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
-;; layout: header, count, mask of the index, MAP, keys, index (4 bytes each: place + 1), next ones (a layout, or a table from key to layout)
+;; layout: header, count, mask of the index, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
 (def (keys-count (l val)) (load8 l 8))
 (def (own? (l val)) (load8 l 24))
 (def (keys-of (l val)) val (loadv l 32))
@@ -24,8 +25,10 @@
 (def (at-set (b val) i (v val)) (store8 (+ (int b) (<< i 3)) 8 v))
 (def R-EMPTY 0)
 (def R-LAST-ID 8)
+(def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 (def (new-layout count room own) val
-  (let (size (rec go (n 8) (if (< n (* 2 room)) (go (* 2 n)) n)) keys (vals-block room) index (bytes-block (* 4 size)) l (object K-LAYOUT 4 56))
+  (let (size (rec go (n 8) (if (< n (* 2 room)) (go (* 2 n)) n))
+        keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 64 own))
     (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (let (t (object K-TABLE 2 48)) (do (store8 t 16 (loadv ROOTS R-EMPTY)) t)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
@@ -60,28 +63,20 @@
   (let (r (new-layout n room own) from (keys-of l))
     (rec go (i 0) (if (< i n) (do (key-put r i (at from i)) (go (+ i 1))) r))))
 
-;; the layout behind l when k comes next
+;; The shared layout behind l when k comes next; 0 if there is none and k is no name of the program, or if too many go on from l.
+;; A name of the program stands there only once, so its address says enough.
 (def (layout-with (l val) (k val)) val
-  (let (n (keys-count l) known (next-known l k n))
-    (if known known
-      (let (keys (keys-of l) room (block-room keys)
-            r (if (and (< n room) (= (at keys n) 0))
-                (let (r (object K-LAYOUT 4 56))
-                  (do (store8 r 16 (load8 l 16)) (store8 r 32 (keys-of l)) (store8 r 40 (index-of l)) r))
-                (layout-copy l n (* 2 (+ n 1)) 0)))
-        (do (store8 r 8 (+ n 1)) (key-put r n k) (next-put l r) r)))))
-(def (next-known (l val) (k val) n) val
-  (let (x (loadv l 48))
-    (if (= x 0) x
-      (table? x) (raw-get x k)
-      (same-key (at (keys-of x) n) k) x
-      (val 0))))
-(def (next-put (l val) (r val))
-  (let (x (loadv l 48))
-    (if (= x 0) (do (store8 l 48 r) 0)
-      (table? x) (raw-set x (at (keys-of r) (keys-count l)) r)
-      (let (t (new-table))
-        (do (own-layout t) (store8 l 48 t) (next-put l x) (next-put l r))))))
+  (let (n (keys-count l) name (lasts? k))
+    (rec go (x (loadv l 48) many 0)
+      (if (= x 0) (if (and name (< n MOST-SHARED) (< many MOST-SHARED)) (layout-new l n k) x)
+        (let (key (at (keys-of x) n)) (or (= key k) (and (not name) (same-key key k)))) x
+        (go (loadv x 56) (+ many 1))))))
+(rare (layout-new (l val) n (k val)) val
+  (let (keys (keys-of l)
+        r (if (and (< n (block-room keys)) (= (at keys n) 0))
+            (let (r (room-for K-LAYOUT 4 64 0)) (do (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
+            (layout-copy l n (* 2 (+ n 1)) 0)))
+    (do (store8 r 8 (+ n 1)) (key-put r n k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 
 (def (int-key? (k val)) (= (tag-of k) T-INT))
 (def (int48 (k val)) (>>> (<< (int k) 16) 16))
@@ -130,9 +125,9 @@
       (= v 0) 0
       (let (n (keys-count l))
         (if (own? l) (map-add t k v)
-          (and (str? k) (< n MOST-SHARED))
-            (let (r (layout-with l k)) (do (slots-for t (+ n 1)) (store8 t 16 r) (at-set (slots-of t) n v) 0))
-          (do (own-layout t) (map-add t k v)))))))
+          (let (r (if (str? k) (layout-with l k) (val 0)))
+            (if (= r 0) (do (own-layout t) (map-add t k v))
+              (do (slots-for t (+ n 1)) (store8 t 16 r) (at-set (slots-of t) n v) 0))))))))
 (def (slots-for (t val) n)
   (let (room (block-room (slots-of t)))
     (if (<= n room) 0 (do (store8 t 24 (block-grown (slots-of t) (if (< n 4) 4 (* 2 room)) room)) 0))))

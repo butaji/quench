@@ -23,8 +23,9 @@
             h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (scrambled (^ h (load8 p 0)))) (if h h 1))))
         (do (store8 s 16 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
+(def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)))))
 (def (lasting (v val)) val
-  (if (or (= v 0) (!= (tag-of v) 0) (not (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)))) v
+  (if (lasts? v) v
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy-bytes (int v) p n) (val p)))))
 (def (str-same (a val) (b val))
   (if (= a b) 1
