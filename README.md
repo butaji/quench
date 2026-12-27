@@ -79,3 +79,7 @@ standalone executables already compiled into `DIR` under the benchmark names.
 
 The design is in [AGENTS.md](AGENTS.md), the one form of every program in [qc/core/rows.qc](qc/core/rows.qc).
 `bench/awfy/bundle` writes the AWFY programs to `target/awfy`. MIT, see [LICENSE-MIT](LICENSE-MIT).
+
+For a breakdown of Bounce, run `bench/awfy/bounce-primitives.lua` with each interpreter.
+It checks the result and reports process CPU milliseconds per million updates.
+These diagnostic loops are separate from the full AWFY comparison.

@@ -11,13 +11,12 @@
 (def (run-part pc stop f at)
   (if (>= pc stop) 0
     (let (op (row-op pc) next (+ pc ROW))
-      (if (or (>= op FIRST-OWN) (< op 2))
-        (let (a (row-a pc) b (row-b pc))
-          (store8 (+ at (<< (row-d pc) 3)) 0
-            (if (= op 0) (loadv (+ (fn-constants f) (<< (| a (<< b 16)) 3)) 0)
-                (= op 1) (reg-of at a)
-                (val (call op (reg-of at a) (reg-of at b)))))
-          (run-part next stop f at))
+      (if (not (u< (- op 2) (- FIRST-OWN 2)))
+        (do (store8 (+ at (<< (row-d pc) 3)) 0
+              (if (>= op FIRST-OWN) (val (call op (reg-of at (row-a pc)) (reg-of at (row-b pc))))
+                  (= op 0) (loadv (+ (fn-constants f) (<< (load4 pc 4) 3)) 0)
+                  (reg-of at (row-a pc))))
+            (run-part next stop f at))
         (case op
           8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
           (6 7) (+ (row-place pc) 1)
