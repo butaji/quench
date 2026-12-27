@@ -478,7 +478,7 @@
 (define (lit-of e sc)
   (match e
     ((Str t) (list1 (const-str t sc)))
-    ((Const k) (case k ((vararg) (quote ())) ((true) (list1 #t)) ((false) (list1 #f)) (else (list1 (quote ())))))
+    ((Const k) (case k ((vararg) (quote ())) ((true) (list1 #true)) ((false) (list1 #false)) (else (list1 (quote ())))))
     (else (quote ()))))
 (define (lit-for op e sc) (if (if (plain? sc) (case op ((== ~=) #t) (else #f)) #f) (lit-of e sc) (quote ())))
 (define (nil-lit? e) (-> (Expr) bool) (match e ((Const k) (case k ((vararg true false) #f) (else #t))) (else #f)))
