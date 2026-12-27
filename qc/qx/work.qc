@@ -39,8 +39,13 @@
           (else
             (match acc
               ((ResidualCost w t)
-               (let ((next (ResidualCost (+ w 1) (if (%eq? h (quote if)) (+ t 1) t))))
-                 (if (%eq? h (quote fn)) (count-term (kid v 2) next) (count-terms v #f next)))))))))))
+               (if (%eq? h (quote if))
+                 (let ((test (count-term (kid v 1) (ResidualCost (+ w 1) (+ t 1)))))
+                   (longer-run (count-term (kid v 2) test) (count-term (kid v 3) test)))
+                 (let ((next (ResidualCost (+ w 1) t)))
+                   (if (%eq? h (quote fn)) (count-term (kid v 2) next) (count-terms v #f next))))))))))))
+(define (longer-run a b) (-> (ResidualCost ResidualCost) ResidualCost)
+  (match a ((ResidualCost w t) (match b ((ResidualCost v s) (ResidualCost (if (< w v) v w) (if (< t s) s t)))))))
 (define (box-kind h)
   (case h
     ((%kind %kindeq %eq? %null? %ptr?) (quote test))

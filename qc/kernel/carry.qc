@@ -288,7 +288,7 @@
   (cond
     ((pair? step) (let-made (list (%car step)) (cr-go st w (%cdr step) (kp-body l))))
     (small (cr-split st w now l (quote ()) e))
-    (else (cr-shared st w now l (%symcat x "%j") (%symcat x "%c")))))
+    (else (cr-shared st w now l (name-like! st (quote j) x) (name-like! st (quote c) x)))))
 (define (cr-shared st w now l hot cold)
   (let ((x (kp-name l)) (in (map (fn (k) (name-new! st (term-type st k) (quote s))) now)))
     (bound-in hot (lambda-of (%cons x in) (cr-go st w in (kp-body l)))

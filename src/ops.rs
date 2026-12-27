@@ -115,7 +115,18 @@ pub fn find(name: &str) -> Option<usize> { OPS.iter().position(|(n, _)| *n == ow
 
 fn int(m: &Mem, w: W) -> Result<i64, String> { m.int(w).ok_or_else(|| fault_text(const { layout("F-INT") }, w)) }
 
-fn addr(m: &Mem, w: W) -> Result<u64, String> { Ok(int(m, w)? as u64) }
+// Linux on ARM64 can map the seed above bit 47. An address uses all payload bits.
+fn addr(m: &Mem, w: W) -> Result<u64, String> {
+    if w.is_small() { Ok(w.payload()) } else { Ok(int(m, w)? as u64) }
+}
+
+#[test]
+fn address_payload_round_trips() {
+    let m = Mem::new();
+    for p in [0, 1 << 47, (1 << 48) - 1] {
+        assert_eq!(addr(&m, W::uint(p)), Ok(p));
+    }
+}
 
 fn flt(w: W) -> Result<f64, String> { if w.is_float() { Ok(w.as_float()) } else { Err(fault_text(const { layout("F-FLOAT") }, w)) } }
 
