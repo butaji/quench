@@ -110,7 +110,7 @@
   (changes live)
   (let* ((bs (tree-bits tree NO-BITS)) (b (%car bs)) (fx (facts-with seen b strip (chunk-source tree))))
     (begin
-      (%store live S-FACTS fx)
+      (if (%eq? fx seen) 0 (begin (%store live S-FACTS fx) 0))
       (match tree
         ((Chunk body name lines text)
          (chunk-fn-at body name lines text (%cdr bs) (if (%null? src) (%symcat (quote "@") name) src) envarg fx
@@ -123,8 +123,7 @@
 (define (lua-start st fx source args) (-> (LuaProgram LuaFacts (-> () Chunk Answer) (seq sym)) Ending)
   (begin
     (on-overflow (fn (u) (stopped "stack overflow")))
-    (program-over st
-      (let ((live (LuaSession NO-FACTS 0))) (in-program st live (fn () (lua-main live fx source args)))))))
+    (program-over st (let ((live (LuaSession fx 0))) (in-program st live (fn () (lua-main live fx source args)))))))
 (define (program-over st end) (-> (LuaProgram Ending) Ending)
   (begin
     (quote apart)
