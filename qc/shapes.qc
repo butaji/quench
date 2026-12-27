@@ -619,7 +619,7 @@
  (takes unit-new sxb sym int captures)
  (takes shapes-new sxb rdefs rterm int)
  (takes simp-new sxb int)
- (type native (or (lits 0) (-> (list) Term)))
+ (type native (or (lits 0) (-> ((seq plain)) Term)))
  (type natives (-> (nameval) native))
  (type knowns (seq (pair sym (pair int nil))))
  (takes e-plan lament)
@@ -772,7 +772,7 @@
  (gives targets-at! int)
  (takes grown! (seq (pair int int)))
  (gives grown! int)
- (takes whys! fxb list)
+ (takes whys! fxb whys)
  (gives whys! int)
  (takes lams! fxb (seq lament))
  (gives lams! int)
@@ -3142,8 +3142,8 @@
    (block int (seq rbind) sym mades int tallies (block (rest (or (lits 0) (seq (pair sym rterm)))))
      (block (rest (or (lits 0) (seq (pair sym inl))))) (block (rest (or (lits 0) (seq (pair nameval shape)))))
      (block (rest (or (lits 0) (seq (pair nameval shape))))) memomap hdefs (seq pending)
-     (block (rest (or (lits 0) (seq (pair sym known))))) list (block (rest (or (lits 0) (seq (pair int vcell))))) int
-     int memomap (block (rest (or (lits 0) (seq (pair sym (pair Term rterm))))))
+     (block (rest (or (lits 0) (seq (pair sym known))))) liftrows (block (rest (or (lits 0) (seq (pair int vcell)))))
+     int int memomap (block (rest (or (lits 0) (seq (pair sym (pair Term rterm))))))
      (block (rest (or (lits 0) (seq (pair sym (pair rterm rterm))))))
      (block (rest (or (lits 0) (seq (pair nameval (seq udef))))))
      (block (rest (or (lits 0) (seq (pair sym (pair names (pair rterm Term)))))))
@@ -3211,7 +3211,7 @@
    (block (block (times NUMS-SIZE int)) (block (times IDS-SIZE ints)) (block (times COLS-SIZE (block (rest int))))
      (block (times ROWS-SIZE (block (rest ints)))) (block (times AVS-SIZE (block (rest av))))
      (block (rest (or (lits 0) lterm))) (block (rest info)) (block (rest (or int sym))) (seq (pair sym int))
-     (block (rest int)) (seq letnode) (block (rest callnode)) list (block (rest (or (lits 0) (pair Term nil))))
+     (block (rest int)) (seq letnode) (block (rest callnode)) whys (block (rest (or (lits 0) (pair Term nil))))
      (block (rest (or (lits 0) ints))) (block (rest (seq (pair ints int)))) (block (rest tgts)) (block (rest seen-sel))
      (seq lament) (-> (aedit) int) (or nil lastb)))
  (type aedit
@@ -3226,7 +3226,7 @@
      (pair (lits home-at) (pair int (pair ints nil)))
      (pair (lits copies-at) (pair int (pair (seq (pair ints int)) nil)))
      (pair (lits targets-at) (pair int (pair tgts nil))) (pair (lits sel-at) (pair int (pair seen-sel nil)))
-     (pair (lits whys) (pair list nil)) (pair (lits lams) (pair (seq lament) nil))))
+     (pair (lits whys) (pair whys nil)) (pair (lits lams) (pair (seq lament) nil))))
  (type lament
    (pair int
      (pair ints
@@ -3298,6 +3298,8 @@
  (gives un-let int)
  (takes un-args LoopSeen readstate int names rterms)
  (gives un-args int)
+ (type liftrows (seq (pair (or int sym) (pair (seq (lits S D X I)) nil))))
+ (type whys (seq (pair (or int sym) (pair (or (lits D) (seq (or int sym))) (pair (seq (lits S D P)) nil)))))
  (type sask
    (or (pair (lits ungiven) (pair shapemap nil)) (pair (lits aside) (pair sym nil)) (pair (lits rest) (pair sym nil))
      (pair (lits pins) (pair pins nil)) (pair (lits tick) nil) (pair (lits name-row) (pair sym (pair trow nil)))
@@ -3306,7 +3308,7 @@
      (pair (lits here) (pair namekinds nil)) (pair (lits said) (pair tfact nil))
      (pair (lits buf) (pair (seq rbind) nil)) (pair (lits unit) (pair sym (pair int (pair captures nil))))
      (pair (lits line) (pair int nil)) (pair (lits captures) (pair captures nil)) (pair (lits defs) (pair hdefs nil))
-     (pair (lits pending) (pair (seq pending) nil)) (pair (lits drained) nil) (pair (lits lifts) (pair list nil))
+     (pair (lits pending) (pair (seq pending) nil)) (pair (lits drained) nil) (pair (lits lifts) (pair liftrows nil))
      (pair (lits memo) (pair memomap nil)) (pair (lits const-keys) (pair memomap nil))
      (pair (lits made) (pair vcell nil)) (pair (lits known) (pair sym (pair known nil)))
      (pair (lits const) (pair sym (pair (pair Term rterm) nil)))
