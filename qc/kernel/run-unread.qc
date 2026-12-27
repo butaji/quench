@@ -55,7 +55,6 @@
     ((%eq? (%car t) (quote quote)) t)
     ((if (own-store? w t) (not (word-live? w t)) #f) (stores-read w (kid t 3)))
     (else (map (fn (x) (stores-read w x)) (all-kids t)))))
-;; An atomic initializer has no effect of its own. Only the destination word or the store result can demand it.
 (define (init-store? w v) (-> (WordsRead Term) truth) (and (own-store? w v) (atom? (kid v 3))))
 (define (row-read? w b) (-> (WordsRead (pair sym (pair Term nil))) truth)
   (let ((v (cadr b)) (x (row-name-now b)))
@@ -67,12 +66,11 @@
       (else #t))))
 (define (only-read made kept) (-> (Term (seq sym)) ReadProgram)
   (let* ((rows (rows-in made))
-         (main (body-in made))
+         (main (run-body-in made))
          (w (WordsRead (tab-for rows) (tab-for rows) (tab-for rows) (tab-for rows))))
     (begin
       (each (fn (b) (if (block-row? b) (mark1! (%load w 0) (row-name-now b)) 0)) rows)
       (each (fn (x) (needed! w x)) kept)
-      ;; A function body can only demand a word once the function itself is reached.
       (each
         (fn (b)
           (let ((v (cadr b)) (x (row-name-now b)))

@@ -25,9 +25,19 @@
   (let ((c (clean st t 8))) (if (%eq (%load st R-LEVEL) 0) (typed-on st c TYPED-ROUNDS #f) c)))
 (define (finish-last st t0) (-> (sxb rterm) finished) (last-named st (last-part st t0)))
 (define (last-part st t0) (-> (sxb rterm) rterm)
-  (let* ((t (if (first-level? st) t0 (first-split st (typed-late st t0 TYPED-ROUNDS))))
-         (b (once-named st (sunk-conses (at-once st (watched st t (trim-units (direct-units st t))))))))
+  (let* ((t
+           (cond
+             ((first-level? st) t0)
+             ((%eq (%load st R-LEVEL) 1)
+              (typed-apart st (clean st (watched st t0 (once-named st (unit-run st t0))) 8) TYPED-ROUNDS))
+             (else (first-split st (typed-late st t0 TYPED-ROUNDS)))))
+         (b
+           (once-named st
+             (sunk-conses
+               (at-once st (watched st t (trim-units (direct-units st (if (first-level? st) t (groups-out t))))))))))
     (watched st b (carried-late st (loop-slots st (loops-seen b) b 1)))))
+(define (typed-apart st t n) (-> (sxb rterm int) rterm)
+  (typed-again st (tails-same (ways-apart st (placed-on st (typed-on st t n #f) n))) n))
 (define (first-split st t) (-> (sxb rterm) rterm)
   (let ((a (callers-ask st t)))
     (if (%eq? a t) t (told-again st t (whole-again st (watched st t (once-named st a))) TYPED-ROUNDS))))

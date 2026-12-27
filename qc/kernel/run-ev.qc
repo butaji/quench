@@ -5,8 +5,9 @@
     (match c
       ((Plain v) v)
       ((Named x) (settled-case r cx (known-now r cx (value-named r env x))))
-      ((Bound bs e) (let ((now (bound-in-now r cx env bs))) (if (%eq? now (quote gone)) (Gone) (ev r cx now e last))))
-      ((Made l) (Fun l env "" (%load cx CX-ID) (own-new)))
+      ((RunBound bs e)
+       (let ((now (bound-in-now r cx env bs))) (if (%eq? now (quote gone)) (Gone) (ev r cx now e last))))
+      ((RunMade l) (Fun l env "" (%load cx CX-ID) (own-new)))
       ((Asks a b d) (ev-asks r cx env a b d last))
       ((Shifts k e) (ev-shift r cx env k e))
       ((Resets e) (ev-reset r cx env e))
@@ -26,7 +27,11 @@
   (let ((e (names-get env x)))
     (if (pair? e)
       (%cdr e)
-      (let ((g (tab-get (%load r RN-TOPS) x))) (if (pair? g) (%cdr g) (fail (list (quote unbound-while-run) x)))))))
+      (let ((g (tab-get (%load r RN-TOPS) x)))
+        (cond
+          ((pair? g) (%cdr g))
+          ((%load r RN-OPEN) (Un x (list1 RK-ALL) (Quiet) (Quiet) -1))
+          (else (fail (list (quote unbound-while-run) x))))))))
 (define (ev-each r cx env es) (-> (Run Cx RunEnv (seq Code)) (or (lits gone) (seq RVal)))
   (changes r cx)
   (if (pair? es)
@@ -45,7 +50,9 @@
     env))
 (define (ev-bound r cx env x e) (-> (Run Cx RunEnv sym Code) RVal)
   (changes r cx)
-  (match e ((Made l) (Fun l env (if (mem? x (%load l 2)) x "") (%load cx CX-ID) (own-new))) (else (ev r cx env e #f))))
+  (match e
+    ((RunMade l) (Fun l env (if (mem? x (%load l 2)) x "") (%load cx CX-ID) (own-new)))
+    (else (ev r cx env e #f))))
 (define (env-of v) (-> (RVal) RunEnv)
   (match v ((Fun _ env self _ _) (if (%eq? self "") env (names-put env self v))) (else (quote ()))))
 (define (run-body r cx v args) (-> (Run Cx RVal (seq RVal)) RVal) (changes r cx) (run-last r cx v args #f))
@@ -81,7 +88,7 @@
          (x (new-name! r c "k"))
          (z (within r c (fn () (ev r c (names-put env k (Un x (list1 RK-FN) (Quiet) (Quiet) -1)) e #f)))))
     (begin
-      (if (gone? (%cdr z)) 0 (gives! r SHOT (fact-of r c (%cdr z))))
+      (if (gone? (%cdr z)) 0 (begin (lets-out! r (fact-of r c (%cdr z))) (gives! r SHOT (fact-of r c (%cdr z)))))
       (if (mem? k (needed e (quote ())))
         (begin
           (wrote! r cx (list "all"))
@@ -91,7 +98,7 @@
 (define (gives-back r c v) (-> (Run Cx RVal) RFact) (changes r) (if (gone? v) NEVER-HERE (fact-of r c v)))
 (define (comes-back r c v) (-> (Run Cx RVal) RFact)
   (changes r)
-  (fact-join-now (gives-back r c v) (fact-at (%load r RN-GIVES) SHOT)))
+  (fact-joined! r (gives-back r c v) (fact-at (%load r RN-GIVES) SHOT)))
 (define (back-of r c v) (-> (Run Cx RVal) RFact)
   (changes r)
   (let ((f (comes-back r c v))) (if (nothing? f) (list1 RK-ALL) f)))
@@ -271,7 +278,7 @@
          (two (if (arm-ends? b) xs (if (arm-ends? a) ys ys)))
          (same (map2 (fn (x y) (if (run-same-val? x y) (if (whole-now? x) #t (in-sight? r cx x)) #f)) one two))
          (all (all? (fn (s) s) same))
-         (fs (map2 fact-join-now (arm-facts r a one) (arm-facts r b two)))
+         (fs (facts-joined! r (arm-facts r a one) (arm-facts r b two)))
          (j (joined-ways r cx t v (arm-brings a same) (arm-brings b same) all)))
     (if (gone? j) j (calls r cx way (args-back r cx one same fs j (len-differ same 0)) last))))
 (define (arm-facts r a none) (-> (Run Arm (seq RVal)) (seq RFact))
@@ -322,7 +329,8 @@
          (code (fn (value?) (test-of t (arm-term1 r a value?) (arm-term1 r b value?)))))
     (cond
       ((not (arm-live? a)) (if (arm-live? b) (only-way r cx b code) (gone! r cx (code #t))))
-      ((arm-live? b) (met-ways r cx cv a b code))
+      ((arm-live? b)
+       (let ((ks (fields-apart r a b))) (if (pair? ks) (met-with r cx t cv a b ks) (met-ways r cx cv a b code))))
       (else (only-way r cx a code)))))
 (define (keeps-way r cx v code) (-> (Run Cx RVal (-> (truth) Term)) RVal)
   (changes r cx)
@@ -345,7 +353,7 @@
     ((Arm ca va)
      (match b
        ((Arm cb vb)
-        (let ((f (fact-join-now (fact-of r ca va) (fact-of r cb vb))) (ta (truth-of r ca va)) (tb (truth-of r cb vb)))
+        (let ((f (fact-joined! r (fact-of r ca va) (fact-of r cb vb))) (ta (truth-of r ca va)) (tb (truth-of r cb vb)))
           (begin
             (news-met! r ca cb)
             (%store cx CX-FLOW (flows-joined r ca cb))
