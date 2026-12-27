@@ -106,7 +106,7 @@
 (define (loaded-chunk tree src envarg strip)
   (let ((live (session))) (main-chunk tree src envarg live (%load live S-FACTS) strip)))
 (define (main-chunk tree src envarg live seen strip)
-  (-> (Chunk (or nil sym) (seq Value) LuaSession LuaFacts bool) Value)
+  (-> (Chunk (or nil sym) (seq Value) LuaSession LuaFacts bool) LuaFn)
   (changes live)
   (let* ((bs (tree-bits tree NO-BITS)) (b (%car bs)) (fx (facts-with seen b strip (chunk-source tree))))
     (begin
@@ -145,7 +145,7 @@
 (define (stopped why) (begin (heap-on-ready! fin-drain!) (raise why)))
 (define (whole-chunk tree name live fx args) (-> (Chunk sym LuaSession LuaFacts (seq sym)) (-> () nil))
   (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-    (fn () (begin (fill-args! name args) (call-value chunk (quote ()) args) (quote ())))))
+    (fn () (begin (fill-args! name args) (spread (fn (n a b c) (chunk (quote ()) n a b c)) args) (quote ())))))
 (define (lua-main live fx source args)
   (changes live prog)
   (begin

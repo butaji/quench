@@ -1,5 +1,5 @@
-(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym))
-  (FnValue (v (-> ((seq Level) (or int (seq Value)) Value Value Value) Results Answer)))
+(data (LuaFn bare) (LuaFnIs (v (-> ((seq Level) (or int (seq Value)) Value Value Value) Results Answer))))
+(data (Value bare) (NilValue (v nil)) (IntValue (v int)) (FloatValue (v float)) (WordValue (v sym)) (FnValue (v LuaFn))
   (ThreadValue (v (or (pair Coroutine nil) (pair (lits lua-info) (pair FnInfo (or nil Frame))))))
   (TableValue (v LuaTable)))
 (data (Results bare) (ResultsAre (v (or Value (pair (lits results) (seq Value))))))

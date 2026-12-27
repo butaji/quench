@@ -916,7 +916,7 @@
   (let* ((issues (%alloc 1))
          (check
            (fn (st before after)
-             (let ((r (agreed st before after)))
+             (let ((r (agreed st (before) (after))))
                (begin
                  (if (%null? r)
                    0
@@ -1125,8 +1125,8 @@
               (if (if (sym? x) (if (ag-kind-test? c x) (any? (fn (v) (%eq? (excluded-name v) x)) facts) #f) #f)
                 (%cons (ExcludedKind (name-or-none x) c) facts)
                 facts)))
-       (test-of (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) (quote (quote #false)) c)
-         (ag-excluded (kid t 2) facts) (ag-excluded (kid t 3) more))))
+       (test-of (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) 0 c) (ag-excluded (kid t 2) facts)
+         (ag-excluded (kid t 3) more))))
     ((if (ag-exact? t (quote let) 3) (all? (fn (b) (%eq (len (all-kids b)) 2)) (all-kids (kid t 1))) #f)
      (let ((fs (if (ag-one-let? t) (ag-exclusions t) (quote ()))))
        (let-made (map (fn (b) (list2 (kid b 0) (ag-excluded (kid b 1) (if (%null? fs) facts fs)))) (all-kids (kid t 1)))

@@ -476,7 +476,7 @@
           (equality-same-read 0 (if (%eq 7 (%slot x 0)) (if (%eq (%load x 0) 7) 1 2) 3) tests 1)
           (order-matters 0 (if (%lt x 7) 11 (if (%lt 7 x) 12 13)) tests 2)
           (changing-slot 0 (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) tests
-            3)
+            2)
           (true-miss 0
             (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #t)) 1
               (if (%eq? (%kind x) (quote ptr)) 2 3))
@@ -932,7 +932,7 @@
           (dropped-effect-product (%mul x (let ((_ (emit x))) 1)) x)
           (arbitrary-word-bit (if x 1 0) x)
           (arithmetic-bit (if (%add x 1) 1 0) (%add x 1))
-          (symbolic-boolean (if (%lt x y) (quote #t) (quote #f)) (%lt x y))
+          (symbolic-boolean (if (%lt x y) (quote #true) (quote #false)) (%lt x y))
           (inverted-bit (if (%lt x y) 0 1) (%lt x y))
           (other-branch (if 1 (f x) (g x)) (g x))
           (lost-in-reset
@@ -953,7 +953,7 @@
               (let ((_ (b x))) (a x))))
           (kept-not (if (if (p x) 0 1) (f x) (g x)) (if (p x) (f x) (g x)))
           (lost-test (if (p x) (f x) (f x)) (f x))
-          (symbol-for-one (%cons (%eq? x x) y) (%cons (quote #t) y))
+          (symbol-for-one (%cons (%eq? x x) y) (%cons (quote #true) y))
           (other-half (%car (%cons x y)) y)
           (lost-effect (%cdr (%cons (f x) y)) y)
           (lost-store (let ((_ (%store b 0 x))) (f x)) (f x))
@@ -1499,6 +1499,7 @@
 (define (mix-case-laws img)
   (app
     (list (lined-store-law img) (copies-law img)
+      (extern-law img (quote mix-said-bool-gone) (quote ((fn (x) (if x (%said-bool 1) (%said-bool 0))) x)) "(if x 1 0)")
       (extern-law img (quote mix-held-ordered)
         (quote ((fn (x) (let ((q (%store x 3 8))) (use (%load x 3) (%slot! x 3 11) (%load x 3)))) x))
         "(let ((v%%1 (%slot! x 3 11))) (use 8 11 11))")

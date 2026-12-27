@@ -522,7 +522,7 @@
 (define (load-name s nm) (-> (sym (or nil sym)) sym) (chunk-id (if (%null? nm) s nm)))
 (define (chunk-fn t src envarg) (-> (Chunk sym (seq Value)) Value) (loaded-chunk t src envarg #f))
 (define (chunk-fn-at body name lines text strs src envarg fx env?)
-  (-> (Block sym (seq int) (pair sym (pair int int)) StrTree sym (seq Value) LuaFacts bool) Value)
+  (-> (Block sym (seq int) (pair sym (pair int int)) StrTree sym (seq Value) LuaFacts bool) LuaFn)
   (let ((names (%cons name src)))
     (if (not-null? envarg)
       (env-chunk-fn body lines text strs names (%car envarg) fx)
@@ -559,7 +559,7 @@
       (if env? (env-first (chunk-run sc (list1 ENV-NAME) body)) (chunk-run sc (quote ()) body)))))
 (define (env-first run) (-> (DoneRun) DoneRun)
   (fn (env this n a b c) (run env this (case n ((0) 1) ((1) 2) ((2) 3) (else (%cons c (more-in n)))) (globals) a b)))
-(define (chunk-closure fx info ev run) (-> (LuaFacts FnInfo Frame DoneRun) Value)
+(define (chunk-closure fx info ev run) (-> (LuaFacts FnInfo Frame DoneRun) LuaFn)
   (match fx
     ((LuaFacts _ _ self registered _ _ _)
      (cond

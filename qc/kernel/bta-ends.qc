@@ -93,15 +93,15 @@
 (define (known-result? fx a)
   (if (if (%eq (any-bot? (list1 a)) 1) #t (%eq (fixed-av? fx a) 0))
     0
-    (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) (if (holds-record? fx a) 0 1))))
+    (if (holds-record? fx a) (begin (int! fx VISIT (%add (%load (%load fx NUMS) VISIT) 1)) 0) 1)))
 (define (holds-record? fx a) (any? (fn (s) (record-at? fx s)) (caddr a)))
 (define (record-at? fx s)
   (cond
-    ((%eq (%load (%load (%load fx COLS) DSTAMP) s) (%load (%load fx NUMS) VISIT)) #f)
+    ((%lt (%load (%load fx NUMS) VISIT) (%load (%load (%load fx COLS) DSTAMP) s)) #f)
     ((bit? fx s REC) #t)
     (else
       (begin
-        (int-at! fx DSTAMP s (%load (%load fx NUMS) VISIT))
+        (int-at! fx DSTAMP s (%add (%load (%load fx NUMS) VISIT) 1))
         (if (holds-record? fx (rd fx (%load (%load fx AVS) A1) s))
           #t
           (holds-record? fx (rd fx (%load (%load fx AVS) A2) s)))))))
