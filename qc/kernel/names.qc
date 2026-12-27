@@ -92,6 +92,7 @@
 (define (const-type x) (-> (Term) trow)
   (cond
     ((int? x) (kind-row (quote int)))
+    ((case x ((#t #f) #t) (else #f)) (%cons (quote truth) (%cons TRUTH-KINDS (%cons (quote ()) (quote ())))))
     ((sym? x) (kind-row (quote sym)))
     ((pair? x) (kind-row (quote list)))
     ((%null? x) (kind-row "nil"))
