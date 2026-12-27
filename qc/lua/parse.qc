@@ -64,7 +64,6 @@
 
 (def (into to) (if (< to 0) (reg) to))
 (def (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
-(def (put-args3 a b c) (emit O-ARGS a b c))
 (def (up-word n) (+ 16 (<< n 3)))
 ;; its value in a reg: in `to`, or wherever it is if to is -1
 (def (single to)

@@ -30,8 +30,7 @@
       (let (v (lua-one-1 (chunk (str-join name (str-text ".lua"))) name) v (if (= v 0) (raw-get loaded name) v) v (if (= v 0) (val TRUE) v))
         (do (raw-set loaded name v) v)))))
 
-(def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (reserved-start) (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
-(def (app-loading sp) (do (lua-start) (loaders) (lua-main sp 0 run-app)))
+(def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
 (def (run-file (l val)) val
   (let (name (list-at l 0))
     (if (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))

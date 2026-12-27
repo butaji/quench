@@ -176,7 +176,6 @@
           (go (+ i 1))))))
 (def (fit is wanted) (or (= is wanted) (and (= is INT) (= wanted VAL))))
 
-(def (literal) (and (digit (skip-blank)) (only) (let (p (text-at) n (number-read)) (at! p) (u< n 65536))))
 (def (operation op n want)
   (case op
     10 (let (n (arguments) f (pushed (- (depth) n)) d (made-in want INT))

@@ -42,21 +42,24 @@
       (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (val p))
       (do (collect bytes) (object kind first bytes)))))
 (def (vals-block n) val (object K-VALS 1 (+ 8 (* 8 n))))
-(def (bytes-block n) val (object K-BYTES PLAIN (& (+ 15 n) -8)))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
 
+;; Copies all that ROOTS and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
+(def (survivors to stack)
+  (do
+    (store8 HEAP 48 to)
+    (move-range ROOTS (+ ROOTS 512))
+    (move-range stack (vals))
+    (rec go (p to)
+      (if (< p (load8 HEAP 48))
+        (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
+          (do (if (= first PLAIN) 0 (move-range (+ p (* 8 first)) q)) (go q)))
+        p))))
 ;; a new space gets the survivors; its size leaves as much free as survived, so a word is copied about once for each word object
 (def (collect want)
   (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) to (map-room size))
     (do
-      (store8 HEAP 48 to)
-      (move-range ROOTS (+ ROOTS 512))
-      (move-range (load8 HEAP 32) (vals))
-      (rec go (p to)
-        (if (< p (load8 HEAP 48))
-          (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
-            (do (if (= first PLAIN) 0 (move-range (+ p (* 8 first)) q)) (go q)))
-          0))
+      (survivors to (load8 HEAP 32))
       (sys 11 from (load8 HEAP 24))
       (let (top (load8 HEAP 48) live (- top to))
         (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (if (< live SPARE) SPARE live))) (store8 HEAP 16 to) (store8 HEAP 24 size)

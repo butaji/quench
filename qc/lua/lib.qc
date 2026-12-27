@@ -148,28 +148,29 @@
 (room USER 8)              ; where the memory of the Lua program begins
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
 ;; A FINISHED PROGRAM: record 0 says at 48 where its chunks stand, each a function 8 and its text 8, up to a function 0. The first is the main one, the
-;; others are what it gives to `load` as constants.
+;; others are what it gives to `load` as constants. At 56 it says where the state is that it starts from: ROOTS 512, the end of the objects 8, and then
+;; the objects. So its start is a collection that copies them into the heap.
+(def STATE-OBJECTS 520)
+(def (resumed)
+  (do
+    (store8 PROGRAM 0 (functions))
+    (let (state (load8 (fn 0) 56) from (+ state STATE-OBJECTS) end (load8 state 512))
+      (do (copy8 ROOTS state 64) (store8 HEAP 0 end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)) (store8 HEAP 32 (vals)) (collect 0)))))
 (def (run-app (l val)) val (do (lua-call-list (main-closure (load8 (load8 (fn 0) 48) 0)) (list-at l 1)) (val TRUE)))
-(def (app sp) (do (lua-start) (lua-main sp 0 run-app)))
+(def (app sp) (do (resumed) (lua-main sp 0 run-app)))
 (def (lib-known (f val) (s val)) val
   (let (s (need-text 1 "load" s))
     (rec go (p (+ (load8 (fn 0) 48) 16))
       (if (= (load8 p 0) 0) (fail (str-text "load: this text was not known when the program was built")) (str-same (loadv p 8) s) (main-closure (load8 p 0)) (go (+ p 16))))))
-(def (app-knowing sp) (do (lua-start) (lib (loadv ROOTS R-GLOBALS) "load" lib-known 0) (lua-main sp 0 run-app)))
+;; stands for each function of the library that the program doesn't name
+(def (lib-unnamed (f val)) val (fail (str-text "this library function was not named when the program was built")))
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do
     (heap-start) (tables-start)
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
-    (names-start)
+    (store8 ROOTS R-NAMES (new-table))
     (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex")) 0))
-;; The table of names. Those of a finished program are known: record 0 says at 56 where they stand, a count and then each one.
-(def (names-start)
-  (let (t (new-table) known (load8 (fn 0) 56))
-    (do
-      (store8 ROOTS R-NAMES t)
-      (if (= known 0) 0
-        (rec go (i 1) (if (<= i (load8 known 0)) (let (x (loadv (+ known (<< i 3)) 0)) (do (raw-set (loadv ROOTS R-NAMES) x x) (go (+ i 1)))) 0))))))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))

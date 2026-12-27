@@ -25,7 +25,6 @@
           (go end))))))
 ;; WHAT THE PROGRAM REACHES, from its first function on: only those blocks go into the file, one behind the other.
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
-(room VALUED 65536)        ; 1: a function that is used as a value, so that its record is needed too
 (room CODE-TO 8)
 (def (lies-at n) (load8 (+ PLACES (* 8 n)) 0))
 (def (block-behind b) (+ b BLOCK (* 8 (load4 b 20))))
@@ -36,13 +35,15 @@
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 (load8 CODE-TO 0)) (store8 CODE-TO 0 (+ (load8 CODE-TO 0) (load4 b 16)))))
       (store8 (+ PLACES (* 8 n)) 0 (load8 b 8))
-      (if new (each-need b visit-need 0))
-      (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
-(def (visit-kin n) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (visit n)))
+      (if new (each-need b visit-need 0)))))
+(def (visit-kin n) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (visit-value n)))
 (def (each-need b f x)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (& (load4 p 0) 3) (>> (load4 p 0) 2) (load4 p 4) x) (go (+ p 8))))))
-(def (visit-value n) (do (store1 (+ VALUED n) 0 1) (visit n)))
-(def (visit-need kind at to x) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to)))
+;; A number from which others of its family may be worked out needs them all.
+(def (visit-value n)
+  (if (not (load1 (+ VALUED n) 0))
+    (do (store1 (+ VALUED n) 0 1) (visit n) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
+(def (visit-need kind at to x) (case kind TO-VALUE (visit-value to) TO-NUMBER (if (not (load8 NO-ROWS 0)) (visit-value to)) TO-FUNCTION (visit to)))
 ;; The list of blocks that goes with the program names their new places.
 (def (ship-blocks)
   (let (to (load8 (fn 1) 8))
@@ -57,7 +58,7 @@
     (rec go (p (+ b BLOCK))
       (if (< p (block-behind b))
         (let (kind (& (load4 p 0) 3) to (load4 p 4))
-          (if (!= kind TO-VALUE) (reach (+ at (>> (load4 p 0) 2)) (+ d (if (= kind TO-ADDRESS) (+ (table) to) (lies-at to)))))
+          (if (or (= kind TO-ADDRESS) (= kind TO-FUNCTION)) (reach (+ at (>> (load4 p 0) 2)) (+ d (if (= kind TO-ADDRESS) (+ (table) to) (lies-at to)))))
           (go (+ p 8)))))))
 
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
@@ -67,7 +68,7 @@
         first (pages (- gap memory)) rest (- (pages end) after) code (+ after rest))
     (store8 CODE-TO 0 code)
     (visit main)
-    (rec go (p (load8 (fn 0) 48)) (if p (if (load8 p 0) (do (visit-value (load8 p 0)) (go (+ p 16))))))
+    (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ VALUED n) 0) (visit n)) (go (+ n 1)))))
     (ship-blocks)
     (let (bytes (- (load8 CODE-TO 0) code) text (own bytes))
       (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (moved-block b (- text code))) (go (block-behind b)))))
