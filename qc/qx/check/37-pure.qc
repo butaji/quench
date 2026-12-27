@@ -763,7 +763,7 @@
         (quote (residual (let ((v%%1 (if x 3 4))) (%cons v%%1 v%%1)) () ((v%%1 int 1 3 4)))))
       (list "joined-mixed-range"
         (kind-probe "(let ((4 (dif (v 1) (k 3) (k symbol)))) (dop %cons ((v 4) (v 4))) ())" "()")
-        (quote (residual (let ((v%%1 (if x 3 (quote symbol)))) (%cons v%%1 v%%1)) () ((v%%1 open 5 3 3))))))
+        (quote (residual (let ((v%%1 (if x 3 (quote symbol)))) (%cons v%%1 v%%1)) () ((v%%1 met 5 3 3))))))
     "()"))
 (define (kind-laws maker) (-> (sym) (seq Law))
   (let* ((call "(dif (dop %eq? ((dop %kind ((dcall (v 2) ((v 1))))) (k int))) (k 42) (k 17))")
