@@ -2722,6 +2722,7 @@
  (takes lift-at sxb fval int plantree lamtab)
  (gives lift-at sym)
  (gives pick-on val)
+ (takes spec-pick int sxb val (pair (pair int (pair int nil)) tgts) vals lamtab)
  (gives hkey-by int)
  (gives text-len int)
  (gives len-from int)
