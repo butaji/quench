@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+for lang in lua js ts; do
+    target/quench-aot aot "tests/aot.$lang" "$T/$lang"
+    (cd "$T" && "./$lang" x.lua 'two words')
+done
+target/quench-aot aot tests/aot-global.js "$T/global"
+"$T/global"
+target/quench-aot aot tests/aot-console.js "$T/console"
+"$T/console" >"$T/out" 2>"$T/err"
+target/quench-dev tests/aot-console.js >"$T/ref" 2>"$T/ref-err"
+cmp "$T/out" "$T/ref"
+cmp "$T/err" "$T/ref-err"
+echo aot console ok
+small=0
+while IFS= read -r line; do
+    printf %s "$line" >"$T/log.js"
+    target/quench-aot aot "$T/log.js" "$T/log"
+    "$T/log" >"$T/out" 2>&1
+    NODE_OPTIONS=--no-deprecation target/quench-dev "$T/log.js" >"$T/ref" 2>&1
+    cmp "$T/out" "$T/ref"
+    if [ "$(wc -c <"$T/log")" -lt 20000000 ]; then small=$((small + 1)); fi
+done <tests/aot-logs.txt
+echo aot logs 0 "$small"
+target/quench-aot aot tests/aot-node.js "$T/node"
+cd "$T"
+status=0
+printf 'one\nquit\n' | ./node --version x || status=$?
+echo aot node exit "$status"

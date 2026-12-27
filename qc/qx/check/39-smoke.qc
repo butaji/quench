@@ -8,15 +8,6 @@
     (ShowWord (quote p1-image) (quote qc/qx/check/prof/loop.lua))
     (ShowWord (quote p1-image) (quote qc/qx/check/prof/loop.js))))
 (define (show-job w) (match w ((ShowWord k f) (list (qx) (quote show) k f))))
-(define (AOT-SMOKE) (-> () sym)
-  " && T=$(mktemp -d) && for l in lua js ts; do target/quench-aot aot tests/aot.$l $T/$l && (cd $T && ./$l x.lua 'two \
-   words'); done; target/quench-aot aot tests/aot-global.js $T/global && $T/global; target/quench-aot aot \
-   tests/aot-console.js $T/console && [ \"$($T/console 2>/dev/null)\" = \"$(target/quench-dev tests/aot-console.js \
-   2>/dev/null)\" ] && echo aot console ok; W=0; N=0; while IFS= read -r L; do printf %s \"$L\" > $T/log.js; \
-   target/quench-aot aot $T/log.js $T/log && [ \"$($T/log 2>&1)\" = \"$(NODE_OPTIONS=--no-deprecation \
-   target/quench-dev $T/log.js 2>&1)\" ] || W=1; [ $(wc -c < $T/log | tr -d ' ') -lt 20000000 ] && N=$((N+1)); done < \
-   tests/aot-logs.txt; echo aot logs $W $N; target/quench-aot aot tests/aot-node.js $T/node && (cd $T && printf \
-   'one\nquit\n' | ./node --version x; echo aot node exit $?); rm -r $T")
 (define (SMOKE-PROGRAMS) (-> () (seq sym))
   (list "sh" "-c" (cat (list (qx) " build-dev && sh tests/smoke-programs.sh"))))
 (define (SMOKE-JOBS) (-> () (seq (seq sym)))
@@ -130,29 +121,35 @@
         (if (= seen 7) #t (%symcat "missing source lines in " path)))
       (outcome r))))
 (define (stream-of r at) (if (%eq? at (quote err)) (err-of r) (out-of r)))
-(define (aot-rows r) (-> (Ran) (seq Law))
-  (list (smoke (quote aot-lua-runs-alone) r (quote "aot lua ok") (quote out))
-    (smoke (quote aot-js-runs-alone) r (quote "aot js ok") (quote out))
-    (smoke (quote aot-node-runs-alone) r (quote "> ONE --version,x\n> aot node ok\naot node exit 3") (quote out))
-    (smoke (quote aot-prints-as-node-does) r (quote "aot console ok") (quote out))
-    (smoke (quote aot-logs-as-node-does-and-none-needs-node) r (quote "aot logs 0 8") (quote out))
-    (smoke (quote aot-node-globals-run-alone) r (quote "aot global ok") (quote out))
-    (smoke (quote js-readline-answers-as-node-does) r (quote "js readline ok") (quote out))
-    (smoke (quote aot-ts-modules-run-alone) r (quote "aot ts ok") (quote out))
-    (smoke (quote js-other-folder) r (quote "other folder ok") (quote out))
-    (smoke (quote js-homes-answer-alike) r (quote "js homes ok") (quote out))
-    (smoke (quote js-many-modules) r (quote "many modules ok") (quote out))
-    (smoke (quote js-own-data) r (quote "own data ok\nown data ok") (quote out))))
+(define (aot-rows rs) (-> ((seq Ran)) (seq Law))
+  (list (smoke (quote aot-lua-runs-alone) (ran-nth rs 0) (quote "aot lua ok") (quote out))
+    (smoke (quote aot-js-runs-alone) (ran-nth rs 0) (quote "aot js ok") (quote out))
+    (smoke (quote aot-node-runs-alone) (ran-nth rs 0) (quote "> ONE --version,x\n> aot node ok\naot node exit 3")
+      (quote out))
+    (smoke (quote aot-prints-as-node-does) (ran-nth rs 0) (quote "aot console ok") (quote out))
+    (smoke (quote aot-logs-as-node-does-and-none-needs-node) (ran-nth rs 0) (quote "aot logs 0 8") (quote out))
+    (smoke (quote aot-node-globals-run-alone) (ran-nth rs 0) (quote "aot global ok") (quote out))
+    (smoke (quote js-readline-answers-as-node-does) (ran-nth rs 5) (quote "js readline ok") (quote out))
+    (smoke (quote aot-ts-modules-run-alone) (ran-nth rs 0) (quote "aot ts ok") (quote out))
+    (smoke (quote js-home-servers) (ran-nth rs 4) "servers answer the same" (quote out))
+    (smoke (quote js-other-folder) (ran-nth rs 2) (quote "other folder ok") (quote out))
+    (smoke (quote js-homes-answer-alike) (ran-nth rs 3) (quote "js homes ok") (quote out))
+    (smoke (quote js-many-modules) (ran-nth rs 1) (quote "many modules ok") (quote out))
+    (smoke (quote js-native-addons) (ran-nth rs 6) "libuv ok\naddon ok" (quote out))
+    (smoke (quote js-own-data) (ran-nth rs 1) (quote "own data ok\nown data ok") (quote out))))
 (define (aot-laws) (-> () (seq Law))
-  (aot-rows
-    (run-one
-      (list "sh" "-c"
-        (cat
-          (list (qx)
-            " build-dev && target/release/qx build-dev aot && sh tests/js-packages.sh && sh tests/js-other-folder.sh \
-             && sh tests/js-homes.sh && python3 tests/js-home.py target/quench-aot && python3 tests/js-readline.py \
-             target/quench-aot"
-            (AOT-SMOKE)))))))
+  (let ((build (run-one (list "sh" "-c" "\"$0\" build-dev && \"$0\" build-dev aot" (qx)))))
+    (if (ran? build)
+      (aot-rows
+        (run-all
+          (quote ((sh tests/aot-smoke.sh)
+                  (sh tests/js-packages.sh)
+                  (sh tests/js-other-folder.sh)
+                  (sh tests/js-homes.sh)
+                  (python3 tests/js-home.py target/quench-aot)
+                  (python3 tests/js-readline.py target/quench-aot)
+                  (sh tests/js-addons.sh)))))
+      (list (Law (quote aot-build) (outcome build))))))
 (define (smoke name r needle at) (-> (sym Ran sym sym) Law)
   (Law name
     (if (if (ran? r) (if (< 0 (%byte-len (text-or-empty (stream-of r at)))) (has-text? needle (stream-of r at)) #f) #f)
