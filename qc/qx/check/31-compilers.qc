@@ -320,6 +320,16 @@
         (if (and (ran? r) (%eq? (out-of r) "0") (%eq? (%sys-show present) (%sys-show (list #t #t open linked))))
           #t
           (cat (list "image, map, links and parts: " (%sys-show present) " " (shorten (outcome r)))))))))
+(define (effect-slots-law img)
+  (let* ((term (quote (let ((b (%alloc 2)) (a (%store b 0 19)) (c (%store b 1 23))) (%load b 1))))
+         (r (run-one (on-image img "effect-slots" term)))
+         (s (outcome r))
+         (write "(store (trusted cells)")
+         (first (%find s write 0)))
+    (Law (quote effects-without-global-slots)
+      (if (and (ran? r) (<= 0 first) (<= 0 (%find s write (+ first 1))) (not (has-text? "(%sym g:_" s)))
+        #t
+        (shorten s)))))
 (define (helper-laws)
   (let* ((img (image-of (text-nth (run-jobs (list (native-job (quote printer)))) 0)))
          (print-all
@@ -329,7 +339,7 @@
          (linked
            (%sys-show
              (map (fn (r) (if (ran? r) (tests-index? (out-of r)) (outcome r))) (print-all (LINKED-PROGRAMS))))))
-    (list (image-parts-law (quote closed-image) (quote ()) #f #f)
+    (list (effect-slots-law img) (image-parts-law (quote closed-image) (quote ()) #f #f)
       (image-parts-law (quote open-image) (quote typed) #t #t)
       (image-parts-law (quote linked-image) (quote ((proven (one const 1 one)) 1347821568 2148683776 1 ())) #f #t)
       (Law (quote linked-index)
