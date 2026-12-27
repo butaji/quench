@@ -27,7 +27,7 @@
 (cells INTS FLOATS BOOLS KCONSTS UNBOXED HDRS SIZES CHECKED-SLOTS FETCHED LOADS ORIGIN TRIMMED PCONSTS YOUNG WORDS-SIZE)
 (cells OBJS TESTS OBJS-SIZE)
 (cells PRINT-NUMS NAMES CODE LISTS COUNTS WORDS OBJECTS PRINT-RN ENV TINY MADE PRINT-GROUPS GTAB GFN UNPRINTED HOLES
-  UNDO FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB HOT FIELDS)
+  UNDO FACTS PENDING SHARED-Q LOOP-FLAGS OPTAB HOT SAID-KINDS FIELDS)
 (define (num-at cx i) (%load (%load cx PRINT-NUMS) i))
 (define (name-at cx i) (%load (%load cx NAMES) i))
 (define (code-at cx i) (%load (%load cx CODE) i))
@@ -36,6 +36,12 @@
 (define (words-in cx i) (%load (%load cx WORDS) i))
 (define (objs-in cx i) (%load (%load cx OBJECTS) i))
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t "%" 0))) (if (%lt i 0) x (%slice t 0 i)))))
+(define (said-kind cx x) (-> (PCx sym) snfact)
+  (let ((e (tab-get (%load cx SAID-KINDS) x))) (if (pair? e) (match (%cdr e) ((SaidKind m a z) (list m a z))) SN-ANY)))
+;; A new name for what an old one names: it has the kind of the old one.
+(define (kind-kept cx x y) (-> (PCx sym sym) sym)
+  (fills cx)
+  (let ((e (tab-get (%load cx SAID-KINDS) x))) (begin (if (pair? e) (said-kind! cx y (%cdr e)) 0) y)))
 (define (print-stated-name x) (-> (sym) sym)
   (if (%eq (%car (sn-named x)) 7)
     (base-name x)
