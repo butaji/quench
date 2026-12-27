@@ -48,7 +48,7 @@
       (begin (each-int (fn (k) (%store ends k (block-code! g (order-at f k) k))) 0 n) (laid-out! g f ends)))))
 (define (run-from! g loc) (-> (Gx int) int)
   (changes g)
-  (begin (%store g G-RUNS (%cons (Run (here-at g) loc) (%load g G-RUNS))) 0))
+  (begin (g-num! g GN-PAIR-AT -1) (%store g G-RUNS (%cons (Run (here-at g) loc) (%load g G-RUNS))) 0))
 ;; A block that only jumps on passes the wishes of where it jumps to.
 (define (hint-way! e depth) (-> (PrintEdge int) int)
   (let ((to (edge-to e)))
@@ -161,10 +161,9 @@
   (cond
     ((%null? rs) 0)
     ((if (%le off 512) (pair? (%cdr rs)) #f)
-     (let ((op (if (%eq store 1) 2835349504 2839543808)) (low (%sub off 8)))
-       (begin
-         (a64-rr g (%or op (%or (%shl (%shr low 3) 15) (%shl (%car rs) 10))) (cadr rs) 31)
-         (a64-regs-at g store (%cdr (%cdr rs)) (%sub off 16)))))
+     (begin
+       (a64-emit! g (a64-stack-pair store (%sub (%shr off 3) 1) (cadr rs) (%car rs)))
+       (a64-regs-at g store (%cdr (%cdr rs)) (%sub off 16))))
     (else (begin (a64-mem-imm! g store 8 (%car rs) 31 off) (a64-regs-at g store (%cdr rs) (%sub off 8))))))
 (define (a64-frame! g store p saves) (-> (Gx int A64Frame (seq int)) int)
   (changes g)
