@@ -300,7 +300,7 @@
             (%cons
               (list (%car (%car bs)) (test-of (loads cx cells now test i stop 0) (unspine (%car a)) (unspine (%car b))))
               done))
-          (let* ((f (name-new! st (quote open) (quote f)))
+          (let* ((f (name-new! st (kind-row (quote fn)) (quote f)))
                  (joined (joined-now now (%cdr a) (%cdr b)))
                  (r
                    (split-spine cx cells (%cdr bs) j 1 stop (%cons (named-ats (%car joined) ats ys) (%cdr joined))

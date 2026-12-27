@@ -62,7 +62,25 @@
            (all-bound
              (firsts-out
                (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made)))))))))))
-    (Mixed (open-names t (%cdr made)) t (names-pairs (%cdr made) (quote ())))))
+    (let ((types (evident-types (fold export-type (%cdr made) (exports-of (%car made))) t)))
+      (Mixed (open-names t types) t (names-pairs types (quote ()))))))
+(define (export-type x types) (-> ((pair sym rterm) rnames) rnames)
+  (let ((r (if (sym? (%cdr x)) (names-get types (%cdr x)) (quote ()))))
+    (if (pair? r) (names-put types (%car x) (%cdr r)) types)))
+(define (evident-types types t) (-> (rnames rterm) rnames)
+  (cond
+    ((not (pair? t)) types)
+    ((quoted? t) types)
+    ((%eq? (%car t) (quote let))
+     (evident-types (fold (fn (b types) (evident-types (evident-type types (%car b) (cadr b)) (cadr b))) types (cadr t))
+       (caddr t)))
+    (else (fold-term (fn (x types) (evident-types types x)) types t))))
+(define (evident-type types x e) (-> (rnames sym rterm) rnames)
+  (cond
+    ((pair? (names-get types x)) types)
+    ((fn-term? e) (names-put types x (quote fn)))
+    ((quoted? e) (names-put types x (bit-name KIND-NAMES (sn-kind-bit (%kind (cadr e))) 1)))
+    (else types)))
 (define (open-names t types) (-> (rterm rnames) int)
   (fold (fn (x n) (if (pair? (names-get types x)) n (%add n 1))) 0 (binders-in t (quote ()))))
 (define (whole-mix a rows) (-> (rterm (seq (pair Term (seq Term)))) (pair rterm rnames))
