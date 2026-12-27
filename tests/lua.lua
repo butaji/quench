@@ -5,6 +5,15 @@ local function counter() local n, m n = 2 m = n return function() n = n + 1 retu
 local n, m = counter()()
 assert(a == 1 and b == nil and n == 3 and m == 2 and _G.a == nil and _G.n == nil)
 
+-- The right side can capture its own target. A loop can write again after a capture.
+local function captures()
+  local f, x, read
+  f = function() return f end
+  for i = 1, 3 do x = i if i == 1 then read = function() return x end end end
+  assert(f() == f and read() == 3)
+end
+captures()
+
 local function returns(n) local i = 0 while true do i = i + 1 if i > n then return i end end end
 local function breaks(n)
   local i, s = 0, 0
