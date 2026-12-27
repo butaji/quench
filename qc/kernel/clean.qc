@@ -128,7 +128,11 @@
           (let ((y (%car (%car (cadr l)))))
             (let-made (cadr l) (shared-fields st (field-alias (caddr l) (%car q) (cadr q) y))))
           (let* ((y (field-name st t)) (u (field-alias t (%car q) (cadr q) y))) (bound-in y q (shared-fields st u))))
-        (let ((u (map-term (fn (v) v) (fn (a) (shared-fields st a)) t)))
+        (let* ((go (fn (a) (shared-fields st a)))
+               (u
+                 (if (head-is? t (quote let))
+                   (let-mapped t (cadr t) (caddr t) (fn (b) (ux-range-bind st (rebind identity go b))) go)
+                   (map-term identity go t))))
           (if (if-term? u)
             (let ((c (test-only (cadr u))))
               (if (%eq? c (cadr u)) (range-first st u c) (test-of c (caddr u) (cadddr u))))
