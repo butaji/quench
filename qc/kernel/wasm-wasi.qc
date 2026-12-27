@@ -88,7 +88,8 @@
     (or sym (pair (lits error) sym)))
   (match p
     ((WBroken why) (%cons (quote error) (%symcat "CompileError: " why)))
-    ((WProgram text units) (ready text (Grants (%car (%sys-args)) (quote ()) (quote ()) args) (map wasm-unit-run units)))))
+    ((WProgram text units)
+     (ready text (Grants (%car (%sys-args)) (quote ()) (quote ()) args) (map wasm-unit-run units)))))
 (define (module-ran src g h ready) (-> (sym Grants Hot (seq Routine)) (or sym (pair (lits error) sym)))
   (begin
     (on-overflow (fn (u) (trap "call stack exhausted")))

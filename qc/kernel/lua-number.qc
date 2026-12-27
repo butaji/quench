@@ -710,7 +710,9 @@
 (define (lua-for n a b e step ss vs vw then prog)
   (-> (sym LuaEx LuaEx Expr LuaEx (seq Stmt) LuaVars LuaView NumStep NumProg) (or NumMade nil))
   (let* ((kind
-           (if (%eq? (lua-kind-of a) (quote int)) (if (%eq? (lua-kind-of b) (quote int)) (quote int) (quote bad)) (lua-kind-of a)))
+           (if (%eq? (lua-kind-of a) (quote int))
+             (if (%eq? (lua-kind-of b) (quote int)) (quote int) (quote bad))
+             (lua-kind-of a)))
          (by (whole-literal step 0))
          (still (still-limit? b e by ss))
          (in (with-local (loop-room kind (if still #t (near-limit? b)) vs) n kind #f)))
