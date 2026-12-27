@@ -123,3 +123,5 @@
   " 63))) (%byte-set w 1 (%add 48 (%and " 1 " 63))) (%byte-set w 2 65) (%symcat " 2 " w)))")
 (2 num (num num) "(let ((w (%bytes-new 16))) (begin (%put64 w 0 " 0 ") (%put64 w 8 " 1
   ") (%xor (%get64 w 0) (%get32 w 8))))")
+(2 num (num num) "(let ((w (%bytes-new 13))) (begin (%put32 w 1 " 0 ") (%put64 w 5 " 1
+  ") (%xor (%get32 w 1) (%get64 w 5))))")

@@ -218,6 +218,7 @@ pub fn fault_text(code: u64, w: W) -> String {
         c if c == const { layout("F-INT") } => format!("expected an int, got {}", show(w)),
         c if c == const { layout("F-FLOAT") } => format!("expected a float, got {}", show(w)),
         c if c == const { layout("F-BLOCK") } => format!("expected a heap block, got {}", show(w)),
+        c if c == const { layout("F-STRING-INDEX") } => "string index out of range".into(),
         c if c == const { layout("F-INDEX") } => "block index out of range".into(),
         c if c == const { layout("F-DIV") } => "division by zero".into(),
         c if c == const { layout("F-PAIR") } => format!("expected a pair, got {}", show(w)),
