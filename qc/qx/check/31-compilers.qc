@@ -369,9 +369,11 @@
                   (fn (r)
                     (if (and (ran? r) (has-text? "imul" (out-of r))) (has-text? "kq.hash" (out-of r)) (outcome r)))
                   hashes)))
-          (if (%eq? (%sys-show seen) "(#f #f #f #t)") #t (shorten (%sys-show seen)))))
+          (if (%eq? (%sys-show seen) (%sys-show (list #f #f #f #t))) #t (shorten (%sys-show seen)))))
       (Law (quote linked-index)
-        (if (%eq? linked "(#t #f)") #t (cat (list "a linked program and a proven one test an index: " linked))))
+        (if (%eq? linked (%sys-show (list #t #f)))
+          #t
+          (cat (list "a linked program and a proven one test an index: " linked))))
       (Law (quote printed-helpers)
         (if (all? ran? rs)
           (helpers-same (concat-map (fn (r) (helpers-in (one-in (out-of r)))) rs) (quote ()))
