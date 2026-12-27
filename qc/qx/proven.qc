@@ -1,3 +1,14 @@
+(define (sn-named x) (let ((w (said-mark x))) (if (%eq (%byte-len w) 0) SN-ANY (sn-mark w))))
+(define (said-mark x) (-> (sym) sym)
+  (let ((k (percent-from x 1)))
+    (if (%lt k 1)
+      ""
+      (case (%symbyte x (%add k 1))
+        ((98 102 105 111) (let ((e (percent-from x (%add k 1)))) (%slice x k (if (%lt e 0) (%byte-len x) e))))
+        ((107) (let ((e (percent-from x (%add k 1)))) (if (%lt (%add k 2) e) (%slice x k e) "")))
+        (else "")))))
+(define (percent-from x i) (-> (sym int) int)
+  (if (%lt i (%byte-len x)) (if (%eq (%symbyte x i) 37) i (percent-from x (%add i 1))) -1))
 (define (proven-of t)
   (let* ((facts
            (sn-facts

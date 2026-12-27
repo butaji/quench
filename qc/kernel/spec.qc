@@ -1375,7 +1375,7 @@
           (ask! st (list (quote level) (if (%lt 0 level) 1 -1)))
           (ask! st (list (quote pins) pins))
           (spec-pinned st finish ann svals 0))))))
-(define (as-typed r) (applied (quote typed) (list (constant (%cdr (%cdr r))) (%car r))))
+(define (as-typed r) (applied (quote %typed) (list (constant (%cdr (%cdr r))) (%car r))))
 (define (ann-kinds ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann))))))))
 (define (ann-rows ann) (%car (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr ann)))))))))
 (define (spec-named agree ann svals)

@@ -320,10 +320,10 @@
 (data Placing (Placing (world Term) (print int) (dir sym) (out sym) (shown (or nil (-> () (seq int))))))
 (define IN-TURN (quote (0)))
 (define IN-BFS (quote (-1)))
-(define (mixed-image! at under program)
+(define (mixed-image! at under kinds program)
   (match program
     ((Mixed _ t types)
-     (image-written at (Printable (list (quote typed) (constant (map type-row types)) (let-made under t)))))))
+     (image-written at (Printable (typed-program kinds (let-made under (typed-program (map type-row types) t))))))))
 (define (image-file! in out) (-> (sym sym) _)
   (let ((asked (kid (%sys-parse (file-text in)) 0)) (dir (word-first (kids-from (%sys-args) 3))))
     (if (head-is? (kid asked 3) (quote print-part))

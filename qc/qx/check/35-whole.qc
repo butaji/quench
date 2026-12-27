@@ -433,8 +433,8 @@
             (let
               ((new
                  (fn (k)
-                   (let ((=Row%k16 (%alloc 2)))
-                     (let ((_ (%store =Row%k16 0 k))) (let ((_ (%store =Row%k16 1 (quote shared)))) =Row%k16)))))
+                   (let ((=Row%1 (%alloc 2)))
+                     (let ((_ (%store =Row%1 0 k))) (let ((_ (%store =Row%1 1 (quote shared)))) =Row%1)))))
                (put
                  (fn (t k r)
                    (let ((_ (quote apart)))

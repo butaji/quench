@@ -11,6 +11,7 @@
 (define (env! cx x v) (fills cx) (print-change cx (EnvPut x v)))
 (define (tiny! cx x v) (fills cx) (print-change cx (TinyPut x v)))
 (define (said-kind! cx x v) (fills cx) (print-change cx (KindPut x v)))
+(define (given! cx x v) (fills cx) (print-change cx (GivenPut x v)))
 (define (made! cx x v) (fills cx) (print-change cx (MadePut x v)))
 (define (group! cx x v) (fills cx) (print-change cx (GroupPut x v)))
 (define (global! cx x v) (fills cx) (print-change cx (GlobalPut x v)))
@@ -24,3 +25,20 @@
 (define (flags! cx v) (fills cx) (print-change cx (FlagsPut v)))
 (define (fn-open! cx n) (fills cx) (print-change cx (FnOpen n)))
 (define (env-open! cx n) (fills cx) (print-change cx (EnvOpen n)))
+(define (kinds-in-force cx x) (-> (PCx sym) (seq SaidKind)) (tab-list (%load cx GIVEN-KINDS) x))
+;; (%typed (quote ROWS) TERM) is a program with the kind of each name: (NAME TYPE MASK LEAST MOST). It may stand inside
+;; another one: its rows hold for its own names, and no longer than it lasts.
+(define (rename-typed cx rows e) (-> (PCx (seq Term) Expr) Expr)
+  (fills cx)
+  (begin
+    (each
+      (fn (r)
+        (let ((x (name-in-term (kid r 0))))
+          (given! cx x
+            (%cons (SaidKind (int-in-term (kid r 2)) (int-in-term (kid r 3)) (int-in-term (kid r 4)))
+              (kinds-in-force cx x)))))
+      rows)
+    (let ((res (rename cx e)))
+      (begin
+        (each (fn (r) (let ((x (name-in-term (kid r 0)))) (given! cx x (rest-of (kinds-in-force cx x))))) rows)
+        res))))

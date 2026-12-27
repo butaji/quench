@@ -29,6 +29,8 @@
  (programs-past-mix 26)
  (open-names-lua 9968)
  (open-names-js 29947)
+ (compiler-open-lua 20731)
+ (compiler-open-js 35314)
  (hand-numbered-cells 0)
  (jones-js-start-empty 1670)
  (jones-lua-start-empty 1696)
