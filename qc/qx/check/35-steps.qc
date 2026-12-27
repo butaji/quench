@@ -106,6 +106,8 @@
         "wrong count of unproved links"))
     (rejected-mix-law (quote erased-frame-store) "(quote (residual (let () (if x (%slot! 0 4 v) v)) () ()))")
     (rejected-mix-law (quote erased-frame-read) "(quote (residual (let () (%load (quote 0) 4)) () ()))")
+    (rejected-mix-law (quote erased-proven-read) "(quote (residual (let () (%at 0 i)) () ()))")
+    (rejected-mix-law (quote missing-proven-value) "(quote (residual (let () (%at! frame i)) () ()))")
     (rejected-mix-law (quote missing-store-value) "(quote (residual (let () (%store frame 4)) () ()))")
     (Law (quote compiler-output-lined)
       (match (read-mix-output "(quote (residual (let ((x 1)) x) ((x 2)) ((x int 1 1 1))))")

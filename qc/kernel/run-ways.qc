@@ -7,7 +7,7 @@
       (%eq (%cdr e) 1)
       (begin (tab-set t k 0) (let ((q (asks-in? r (%load l 1)))) (begin (tab-set t k (if q 1 0)) q))))))
 (define (loads-first? h es) (-> (sym (seq Code)) truth)
-  (if (if (%eq? h (quote %load)) (if (pair? es) (pair? (%cdr es)) #f) #f)
+  (if (if (case h ((%load %slot %at) #t) (else #f)) (if (pair? es) (pair? (%cdr es)) #f) #f)
     (match (cadr es) ((Plain v) (match v ((Atom d) (if (int? d) (%eq d 0) #f)) (else #f))) (else #f))
     #f))
 (define (asker? r f) (-> (Run Code) truth)

@@ -143,7 +143,7 @@
   (changes r cx)
   (if (pair? steps)
     (if (pair? (%cdr steps))
-      (read-back! r cx (load-some! r cx u (%car steps) (int-of (%car steps))) (%cdr steps) v)
+      (read-back! r cx (load-some! r cx (quote %load) u (%car steps) (int-of (%car steps))) (%cdr steps) v)
       (begin (ref-told! r cx u (%car steps) v) 0))
     0))
 (define (hole-no key) (-> (sym) int) (int-of (%slice key 1 (key-dot key))))
@@ -176,7 +176,7 @@
   (changes r cx)
   (match u
     ((Un x _ _ _ _)
-     (let ((v (load-some! r cx u ONE-OF 0)))
+     (let ((v (load-some! r cx (quote %load) u ONE-OF 0)))
        (match v
          ((Un n _ _ _ _) (ways-from r cx f vs (field-of x ONE-OF) n (%cdr (fact-of r cx v))))
          (else (calls r cx f vs #f)))))
