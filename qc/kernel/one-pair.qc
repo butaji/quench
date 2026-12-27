@@ -1,4 +1,3 @@
-(define MO-IN (quote %once))
 (define (one-pair st t) (-> (sxb rterm) rterm)
   (if (says-name? (quote %cons) t) (each-loop (fn (defs f e t2) (mo-loop st f e t2)) t) t))
 (define (mo-loop st f e t) (-> (sxb sym rlam rterm) rterm)

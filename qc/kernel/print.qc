@@ -66,7 +66,6 @@
   (fills cx)
   (if (pair? xs) (if (pair? nxs) (begin (rn-push! cx (%car xs) (%car nxs)) (rn-pushes! cx (%cdr xs) (%cdr nxs))) 0) 0))
 ;; A kind stands alone, or before the least and the most of the number.
-(define (kind-stated k) (int-in-term (if (pair? k) (kid k 0) k)))
 (define (int-in-term d) (if (%eq? (%kind d) (quote int)) d (fail (list (quote not-a-number) d))))
 (define (const-in d) (if (pair? d) (kid d 1) d))
 (define (start! cx label params cold) (-> (PCx sym (seq Term) int) int)

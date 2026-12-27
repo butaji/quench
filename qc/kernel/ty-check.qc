@@ -423,4 +423,3 @@
       (match done ((Found fs _ _ _) (list2 (quote stage-evidence) fs)))
       (found-term done))))
 (define (checked-types input) (-> (Term) Term) (checked-as input #t))
-(define (type-faults input) (-> (Term) Term) (kid (checked-as input #f) 0))

@@ -116,8 +116,6 @@
 (data Passed (Passed (place int) (to sym) (as int)))
 (data PrintRead (PrintRead (name sym) (places int) (passed (seq Passed))))
 (data (Unit bare) (InUnit (words (block (rest Fn)))))
-(define (unit-named fs) (-> (Unit) (Tab (or int sym) int))
-  (let ((t (tab-new (%len fs)))) (begin (each-int (fn (k) (tab-set t (%load (%load fs k) F-NAME) k)) 0 (%len fs)) t)))
 ;; What a function reads of what it is given, and what it only hands on, says all that others need to know of it.
 (define (read-of known f) (-> ((Tab (or int sym) int) Fn) PrintRead)
   (let* ((own (PrintOwn 0)) (passed (operands-read! known f own))) (PrintRead (%load f F-NAME) (%load own 0) passed)))

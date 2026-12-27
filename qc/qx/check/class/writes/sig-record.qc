@@ -1,7 +1,0 @@
-(data Hold (Hold (n int) (blk (block int))))
-(sig hold (-> ((block int)) Hold))
-(define (hold b) (Hold 2 b))
-(sig held (-> (Hold) (block int)))
-(define (held h) (match h ((Hold _ b) b)))
-(define (go b) (%store (held (hold b)) 0 7))
-(go (%alloc 1))

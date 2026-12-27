@@ -43,7 +43,6 @@
     (else #f)))
 (data Residual (Residual (term Term) (lines Term) (kinds Term)))
 (define (residual-term r) (-> (Residual) Term) (match r ((Residual term _ _) term)))
-(define (residual-lines r) (-> (Residual) Term) (match r ((Residual _ lines _) lines)))
 (define (residual-kinds r) (-> (Residual) Term) (match r ((Residual _ _ kinds) kinds)))
 (data MixOutput (FromMix (result Residual)) (RejectedMix (reason sym)))
 (data ImageOutput (QuotedOutput (payload Term)) (MalformedOutput))

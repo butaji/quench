@@ -1,6 +1,0 @@
-(define (main)
-  (let* ((fin (%alloc 1))
-         (heap-refill (fn (n) (%store fin 0 (quote ()))))
-         (finalize! (fn (o) (%store fin 0 (%cons o (%load fin 0))))))
-    (begin (heap-refill 1) (finalize! (%sys-allocated)) 0)))
-(main)

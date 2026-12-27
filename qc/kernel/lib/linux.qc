@@ -3,7 +3,3 @@
 (define MAC 2)
 (define MACHINE (if (%eq TARGET-OS OS-MAC) MAC (if (%eq TARGET-ARCH ARCH-ARM64) ARM X64)))
 (define ON-ARM (%eq MACHINE ARM))
-(define ON-MAC (%eq MACHINE MAC))
-(define ON-ARM64 (%eq TARGET-ARCH ARCH-ARM64))
-(define (on-linux no args) (-> (int (seq Term)) int) (if ON-MAC -38 (%sys-call no args)))
-(define (host-close fd) (-> (int) int) (%sys-call SYS-CLOSE (list fd)))

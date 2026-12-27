@@ -10,8 +10,6 @@
 (cells NOT-INT SOME-INT SMALL-INT FLOAT NEVER-SEEN SHORT-INT PLUS-SMALL PLUS-INT PLAIN OBJECT)
 (define SHORT-MOST 2147483647)
 (define OPEN-ABOVE 2305843009213693952)
-(define (items-from d n) (-> (Term int) (seq Term))
-  (if (%eq n 0) (all-kids d) (if (pair? d) (items-from (%cdr d) (%sub n 1)) (quote ()))))
 (define (one-name d) (-> (Term) (seq sym))
   (if (if (%eq? (%kind d) (quote sym)) (not (if (dyn-true? d) #t (dyn-false? d))) #f) (%cons d (quote ())) (quote ())))
 (define (names-of ds) (-> ((seq Term)) (seq sym))
