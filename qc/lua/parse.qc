@@ -48,7 +48,7 @@
     (store8 (+ OPEN-POOL (<< (g POOL-TOP) 3)) 0 v) (s POOL-TOP (+ (g POOL-TOP) 1))
     (emit O-CONST d n (>> n 16))
     d))
-(def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (row-a r) (<< (row-b r) 16)) 3)) 0))
+(def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (pool-place r)) 3)) 0))
 (def (plain-constant n) (constant (reg) (val n)))
 
 ;; EXPRESSIONS. What was just read is described, not yet fetched, so that it can also be assigned to, tested or called:
