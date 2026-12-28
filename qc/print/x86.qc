@@ -16,14 +16,19 @@
     at))
 
 (def (small v) (= (>>> (<< v 56) 56) v))
-(def (rex w r m) (b (| 0x40 (<< w 3) (<< (& (>> r 3) 1) 2) (& (>> m 3) 1))))
+;; The prefix says nothing if it has no bits, but for the lowest byte of registers 4 to 7.
+(def (rex-bits bits byte) (if (or bits byte) (b (| 0x40 bits))))
+(def (rex w r m) (rex-bits (| (<< w 3) (<< (& (>> r 3) 1) 2) (& (>> m 3) 1)) 0))
 (def (code op) (do (if (> op 255) (b 15)) (b op)))
 (def (pair r m) (b (| 0xc0 (<< (& r 7) 3) (& m 7))))
 (def (memory-at r base disp)
-  (let (m (& base 7) short (small disp))
-    (b (| (if short 0x40 0x80) (<< (& r 7) 3) m))
+  (let (m (& base 7))
+    (b (| (distance-form base disp) (<< (& r 7) 3) m))
     (if (= m 4) (b 0x24))
-    (if short (b disp) (b4 disp))))
+    (distance base disp)))
+;; How far behind the base: nothing, which can't be said of registers 5 and 13, one byte or four.
+(def (distance-form base disp) (if (= disp 0) (if (= (& base 7) 5) 0x40 0) (small disp) 0x40 0x80))
+(def (distance base disp) (case (distance-form base disp) 0 0 0x40 (b disp) (b4 disp)))
 ;; op r, m    op above 255: behind 0x0f
 (def (rr op r m) (do (rex 1 r m) (code op) (pair r m) (put-text)))
 (def (rm w op r base disp) (do (rex w r base) (code op) (memory-at r base disp) (put-text)))
@@ -37,10 +42,10 @@
   (do (b (| 0x48 (<< (& (>> r 3) 1) 2) (<< (& (>> index 3) 1) 1) (& (>> base 3) 1)))
       (b 0x8d) (indexed r base index scale disp) (put-text)))
 (def (indexed r base index scale disp)
-  (let (short (small disp))
-    (b (| (if short 0x44 0x84) (<< (& r 7) 3)))
+  (do
+    (b (| 4 (distance-form base disp) (<< (& r 7) 3)))
     (b (| (<< scale 6) (<< (& index 7) 3) (& base 7)))
-    (if short (b disp) (b4 disp))))
+    (distance base disp)))
 (def (load-word r v) (if (near v) (lea-far r TO-ADDRESS v) (load-number r v)))
 (def (load-number r v)
   (do
@@ -81,13 +86,25 @@
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
-  (let (way (- (label-at l) (here-at)))
-    (if (and (same-text l) (< way 128)) (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (b way))
-      (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l 0)))
+  (let (way (- (label-at l) (here-at)) n (load8 JUMPS 0) near (and (same-text l) (< way 128)))
+    (store8 JUMPS 0 (+ n 1))
+    (if (or near (load1 (+ SHORT n) 0)) (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (if (not near) (waits TO-NEAR l 0)) (b way))
+      (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
     (put-text)))
+;; A jump back is printed before the place that it goes to. So the first print of a function tells which of them are SHORT, by their number, and the
+;; second one prints those in 2 bytes. Gives 1 if there are any.
+(room SHORT 65536)
+(def (short-jumps)
+  (rec go (i 0 some 0)
+    (if (= i (load8 WAITING-COUNT 0)) some
+      (let (w (+ WAITING (* 32 i)) short (and (= (load8 w 8) TO-LABEL) (comes-short (load8 w 0) (label-at (load8 w 16)))))
+        (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (| some short)))))))
+(def (comes-short from to) (and (= (text-with to) (text-with from)) (small (- to (+ from 4)))))
+(def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
+(def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (+ WAITING (* 32 (- (load8 WAITING-COUNT 0) 1))) 0) (+ (here-at) 1))))
 (def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) (if (= (load1 (here-at) 0) 0xeb) 2 5)))))
 (def (take-back-jump)
-  (do (if (= (load1 (here-at) 0) 0xe9) (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1)))
+  (do (if (waits-here) (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1)))
       (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) (if (= (load1 (here-at) 0) 0xeb) 2 5)))
       (load8 JUMP-TO 0)))
 
@@ -97,12 +114,12 @@
     (if (= base NOWHERE) (do (b (| 5 (<< (& r 7) 3))) (far TO-ADDRESS disp behind))
       (= index NOWHERE) (memory-at r base disp)
       (indexed r base index (load8 MEMORY 16) disp))))
-(def (mem w op r behind) (do (b (| 0x40 (<< w 3) (memory-bits r))) (code op) (memory-form r behind)))
+(def (mem w op r behind) (do (rex-bits (| (<< w 3) (memory-bits r)) (and (= op 0x88) (> r 3))) (code op) (memory-form r behind)))
 ;; vmovsd: 0x10 from memory, 0x11 to it
 (def (vmem op r)
   (let (bits (memory-bits r)) (b 0xc4) (b (| (<< (^ bits 7) 5) 1)) (b 0x7b) (b op) (memory-form r 0) (put-text)))
 
-(def (stack-call print x bytes) (do (step-by RSP bytes) (call print x) (step-by RSP (- 0 bytes))))
+(def (stack-call print x bytes) (do (if bytes (ri 0 RSP bytes)) (call print x) (if bytes (ri 0 RSP (- 0 bytes)))))
 (def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
 ;; rax = number of the function; rdx is free
@@ -134,13 +151,17 @@
 
 ;; CONDITIONS: number of the machine's condition, + 32: the two operands change places, + 64: also not when they can't be ordered.
 (def (condition op) (case op 36 4 37 12 38 2 46 39 47 35 45 68 -1))
+;; A constant stands second, where it needs no register.
+(def (constant-first a b) (and (fixed a) (word-4 (constant-of a)) (not (fixed b))))
+(def (condition-of op a b) (if (and (whole-test op) (constant-first a b)) (case op 36 4 37 15 7) (condition op)))
 
 ;; An operation of register r and the word v, which lies behind the code.
 (def (with-word op r v) (do (rex 1 r 0) (code op) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 ;; Compares a and b for test op; flags are set.
 (def (compare op a b)
   (if (whole-test op)
-      (if (and (fixed b) (word-4 (constant-of b)))
+      (if (constant-first a b) (compare op b a)
+        (and (fixed b) (word-4 (constant-of b)))
           (let (p (find-place a RAX -1 0 0)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
         (and (fixed b) (not (is-kept (constant-of b)))) (let (p (find-place a RAX -1 0 0)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
@@ -161,7 +182,7 @@
   (if (highest-bits op r i)
       (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
-    (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
+    (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r)) (not when)) l) (compare op (row-a r) (row-b r)))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r)))
     (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
@@ -234,7 +255,7 @@
   (let (to (goal d RAX))
     (if (= op 45) (do (rr 0x23 to RDX) (rex 1 RDX RDX) (code 0x1b6) (pair RDX RDX) (put-text) (rex 0 0 RDX) (code 0x19b) (pair 0 RDX) (put-text)))
     (rex 1 to RAX) (code 0x1b6) (pair to RAX) (put-text)
-    (rex 0 0 RAX) (code (+ 0x190 (& (condition op) 15))) (pair 0 RAX) (put-text)
+    (rex 0 0 RAX) (code (+ 0x190 (& (condition-of op a b) 15))) (pair 0 RAX) (put-text)
     (compare op a b)))
 (def (print-floats op d a b)
   (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0) q (find-place b (+ FLOATS 1) -1 (bit to) (bit-of a)))

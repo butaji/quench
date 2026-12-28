@@ -35,16 +35,15 @@
 ;; by the same walk: a block says which of them it needs, and an object which others it leads to.
 ;; A program that can still mix is open: its rows may name any text, so all texts stay, where they are.
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
-;; The file's memory in lines of 64 bytes. A block of code begins where the processor fetches a whole line, so the speed of its loops doesn't hang on
-;; what lies in front of it. The free lines of the head and of the table are filled first.
-(room FREE-LINES 65536)
+;; The file's memory in lines of 16 bytes. The free ones of the head and of the table are filled first.
+(room FREE-LINES (<< 1 20))
 (room FREE-FROM 8)         ; all from here on is free
-(def (free-line at) (+ FREE-LINES (>> (- at (behind-table)) 6)))
+(def (free-line at) (+ FREE-LINES (>> (- at (behind-table)) 4)))
 (def (room-in-file bytes)
-  (let (n (>> (+ bytes 63) 6) free (load8 FREE-FROM 0) end (free-line free))
+  (let (n (>> (+ bytes 15) 4) free (load8 FREE-FROM 0) end (free-line free))
     (rec go (p FREE-LINES k 0)
-      (if (= k n) (do (clear-bytes (- p n) n) (+ (behind-table) (<< (- p n FREE-LINES) 6)))
-        (>= p end) (do (store8 FREE-FROM 0 (+ free (<< n 6))) free)
+      (if (= k n) (do (clear-bytes (- p n) n) (+ (behind-table) (<< (- p n FREE-LINES) 4)))
+        (>= p end) (do (store8 FREE-FROM 0 (+ free (<< n 4))) free)
         (go (+ p 1) (if (load1 p 0) (+ k 1) 0))))))
 (def (lies-at n) (load8 (+ PLACES (* 8 n)) 0))
 (def (block-behind b) (+ b BLOCK (* 8 (load4 b 20))))
@@ -133,7 +132,7 @@
           start-at (+ 64 (* 56 (+ (load2 HEAD 56) (if open 5 3)))) entry (+ base start-at) stub (+ HEAD start-at) head-bytes (+ start-at 40))   ; behind the names of all segments
       (store8 FREE-FROM 0 (if open code (+ memory PAGE table-bytes)))
       (if (not open)
-        (do (rec go (i (>> (+ head-bytes 63) 6)) (if (< (<< i 6) (+ PAGE table-bytes)) (do (let (f (+ shared (- (<< i 6) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 6) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
+        (do (rec go (i (>> (+ head-bytes 15) 4)) (if (< (<< i 4) (+ PAGE table-bytes)) (do (let (f (+ shared (- (& (<< i 4) (- 0 FN)) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 4) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       (place-code)
       (ship-blocks)

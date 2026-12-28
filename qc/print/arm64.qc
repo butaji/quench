@@ -166,3 +166,5 @@
   (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
     (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
     (ready a p s)))
+(def (short-jumps) 0)
+(def (first-print) 0)
