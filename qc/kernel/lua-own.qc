@@ -38,5 +38,5 @@
   (changes b)
   (if (%null? ss)
     0
-    (begin (dict-set d (%load (%car ss) 1) (slot-taken b (%load (%car ss) 2))) (dict-fill d (%cdr ss) b))))
-(define (slot-taken b i) (changes b) (let ((v (%load b i))) (begin (%store b i (quote ())) v)))
+    (let ((i (%load (%car ss) 2)))
+      (begin (dict-set d (%load (%car ss) 1) (load-at b i)) (%store b i (quote ())) (dict-fill d (%cdr ss) b)))))
