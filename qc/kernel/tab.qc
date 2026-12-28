@@ -2,7 +2,7 @@
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
 (define (tab-new n) (%alloc (pow2-ge n TAB-MIN)))
 (define (tab-for rows) (tab-new (len rows)))
-(define (tab-bucket t x) (rows-at t (hash-slot t x)))
+(define (tab-bucket t x) (all k v) (-> ((Tab k v) k) (seq (pair k v))) (rows-at t (hash-slot t x)))
 (define (tab-at t x) (all v) (-> ((Tab Term v) Term) v) (at-key x (tab-bucket t x)))
 (define (tab-list t x) (let ((e (tab-get t x))) (if e (%cdr e) (quote ()))))
 (define (at-key x al)

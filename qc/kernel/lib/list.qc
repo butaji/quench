@@ -2,7 +2,7 @@
   (A-code (code (-> (Leaf) Leaf))))
 (data ((Tab k v) bare) (InTab (words (block (rest (or (lits 0) (seq (pair k v))))))))
 (define (cadr x) (all a b c) (-> ((pair a (pair b c))) b) (%car (%cdr x)))
-(define (caddr x) (%car (%cdr (%cdr x))))
+(define (caddr x) (all a b c d) (-> ((pair a (pair b (pair c d)))) c) (%car (%cdr (%cdr x))))
 (define (cadddr x) (all a b c d e) (-> ((pair a (pair b (pair c (pair d e))))) d) (%car (%cdr (%cdr (%cdr x)))))
 (define (nth4 x) (all a b c d e f) (-> ((pair a (pair b (pair c (pair d (pair e f)))))) e) (cadddr (%cdr x)))
 (define (nth5 x) (all a b c d e f g) (-> ((pair a (pair b (pair c (pair d (pair e (pair f g))))))) f) (nth4 (%cdr x)))

@@ -18,10 +18,10 @@
 (define (drain-all fx root) (drain-with fx (fn (u) (run-unit fx u root))))
 (define (settled? fx) (if (%null? (%load (%load fx IDS) Q)) (%null? (%load (%load fx IDS) AGAIN)) #f))
 (define (bta term snames) (%cdr (analyzed 0 (with-records term) snames)))
-(define (external-analysis term snames) (analyzed 1 (cut-top term) snames))
+(define (external-analysis term snames) (-> (Term syms) (pair fxb annp)) (analyzed 1 (cut-top term) snames))
 (define (bta-extern term snames) (%cdr (external-analysis term snames)))
 (define (with-kinds ann kinds rows) (app (take ann 6) (list kinds rows)))
-(define (mix-costs term division)
+(define (mix-costs term division) (-> (Term (seq (pair sym Term))) (seq Term))
   (let* ((fx (%car (external-analysis term (heads division))))
          (sizes (%load (%load fx COLS) WHOLE))
          (named (keep (fn (e) (sym? (e-plan e))) (%load fx LT))))
@@ -91,8 +91,9 @@
       e
       (list (%car e) (e-pids e) (e-body e) (e-fvs e) (e-pdyn e) (e-plan e) (e-whole? e) (e-line e) (e-result e)
         (%cons gives ks)))))
-(define (analyzed how term snames) (analyzed-run how term snames (facts-with COPY-ROOM term)))
-(define (analyzed-run how term snames run)
+(define (analyzed how term snames) (-> (int Term syms) (pair fxb annp))
+  (analyzed-run how term snames (facts-with COPY-ROOM term)))
+(define (analyzed-run how term snames run) (-> (int Term syms (pair lterm fxb)) (pair fxb annp))
   (changes run)
   (let ((fx (heard (%cdr run))))
     (%cons fx
@@ -168,6 +169,8 @@
        (fail (quote invalid-input-marker))))
     (else (fail (quote invalid-input-marker)))))
 (define (read-givens rows key)
+  (all k)
+  (-> (Term (-> (Term) k)) (seq (pair k (seq Term))))
   (let ((go
           (fn (d seen)
             (cond
@@ -181,4 +184,5 @@
                     (%cons (%cons k (given-tail (%cdr (%car d)))) (go (%cdr d) (nm-put seen k 1))))))))))
     (go rows (quote ()))))
 (define (call-givens d) (read-givens d (fn (k) (if (sym? k) k (fail (quote invalid-input-name))))))
-(define (spec-givens d) (read-givens d (fn (k) (if (if (sym? k) #t (int? k)) k (fail (quote invalid-input-name))))))
+(define (spec-givens d) (-> (Term) (seq (pair Term (seq Term))))
+  (read-givens d (fn (k) (if (if (sym? k) #t (int? k)) k (fail (quote invalid-input-name))))))
