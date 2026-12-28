@@ -109,7 +109,7 @@
 ;; NUMBERS
 (def (lib-sqrt (f val) (x val)) val (num-val (fsqrt (need-number 1 "sqrt" x))))
 (def (lib-abs (f val) (x val)) val
-  (if (whole? x) (let (n (int-of x)) (int-val (if (< n 0) (- 0 n) n))) (num-val (magnitude (need-number 1 "abs" x)))))
+  (if (whole? x) (let (n (int-of x) sign (>>> n 63)) (int-val (^ (+ n sign) sign))) (num-val (magnitude (need-number 1 "abs" x)))))
 (def (lib-floor (f val) (x val)) val
   (if (whole? x) (int-val (int-of x)) (let (y (num-val (floor (need-number 1 "floor" x))) w (whole-of y)) (if (= w 0) y w))))
 (def (lib-max (f val) (l val)) val
