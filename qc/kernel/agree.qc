@@ -540,7 +540,7 @@
     ((Known c) (if (pair? c) (list2 (Known (%car c)) (Known (%cdr c))) (quote ())))
     (else (quote ()))))
 (define (ag-always? v w) (-> (Val Val) truth) (match w ((Known c) (ag-is? v c)) (else (ag-twin? v w))))
-(define (ag-is? v c)
+(define (ag-is? v c) (-> (Val rtree) truth)
   (match v
     ((Known w) (ag-equal? w c))
     ((Two _ a b) (if (pair? c) (if (ag-is? a (%car c)) (ag-is? b (%cdr c)) #f) #f))
