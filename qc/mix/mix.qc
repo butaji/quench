@@ -955,7 +955,7 @@
 ;; steps disappear that at most this many rows that do something are left. One that calls itself is not opened for its first round alone.
 (def MOST-LEFT 16)
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
-(def MOST-IN-ROUND 28)   ; in a loop of the bound program
+(def MOST-OPEN 28)   ; system code and loops of a bound program
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (lo (argument t i 0)) (argument t i 1) (argument t i 2)) -1))
@@ -975,7 +975,7 @@
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n))
             asks (if (and static (not last)) 0 (flow t next d)) flows (load8 FLOWS 0))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and (< k (arity r)) (< k (fn-params f))) (+ (argument t i k) 1) 0)) (go (+ k 1)))))
-        (if (not static) (store8 LIMIT 0 (min limit (+ work (load8 PROVING 0) (if (and (load8 FORMS 0) (in-round)) MOST-IN-ROUND MOST-LEFT)))))
+        (if (not static) (store8 LIMIT 0 (min limit (+ work (load8 PROVING 0) (if (or (not (load8 FORMS 0)) (in-round)) MOST-OPEN MOST-LEFT)))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 (if static (load8 t 40) 0))
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks to end)
