@@ -34,11 +34,11 @@
 (def CALLS 1)
 (def COLD-FIRST 2)
 (def COLD-SECOND 4)
-(def RARE-ONE 16)       ; that one is rare; without it, it only calls something and the other doesn't
+(def RARE-ONE 16)       ; that one is rare; otherwise only a layout choice
 (def REPEATS 8)
 (def MAY-CALL 32)       ; one of its ways that isn't rare calls something
 ;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1; he may go elsewhere before
-;; that end, 4: known from the last row to the first.
+;; that end, 4. The straight part stores at least once, 8, or at least twice, 16.
 (room COLD-FROM (<< 1 20))
 (def (cold-from i) (load1 (+ COLD-FROM i) 0))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
@@ -52,7 +52,8 @@
       (store1 (+ COLD-FROM i) 0
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay (+ i 1) i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
-          (| behind (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (last-call (load8 PRINTED 0) i)) 0))))
+          (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
+             (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (last-call (load8 PRINTED 0) i)) 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (room CALLED-FROM (<< 1 20))
@@ -79,7 +80,14 @@
           (let (m (+ MADE-ROW (* 4 (row-d r)))) (if (load4 m 0) (store1 (+ MADE-MORE (row-d r)) 0 1) (store4 m 0 (+ i 1))))
           (writes op) (store1 (+ MADE-MORE (row-d r)) 0 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
-                (store4 (+ OPENER (* 4 i)) 0 (if (= op 5) 0 (let (x (& (cold-from (+ i 1)) 3) y (& (cold-from (+ p 1)) 3)) (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND 0) (if (& (| x y) 2) RARE-ONE 0))))) (go (+ i 1) i))
+                ;; Keep the shorter path straight past a group of stores, unless calls decide the layout.
+                (store4 (+ OPENER (* 4 i)) 0
+                  (if (= op 5) 0
+                    (let (a (cold-from (+ i 1)) x (& a 3) y (& (cold-from (+ p 1)) 3))
+                      (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND
+                           (and (= x 0) (>= open 0) (& a 16) (> (- p i) (- (closed-by i) p))) COLD-FIRST 0)
+                         (if (& (| x y) 2) RARE-ONE 0)))))
+                (go (+ i 1) i))
           (= op 4)
             (do (if (& (opener open) (if (= (its-op open) 5) REPEATS 0)) (do (store1 (+ CALLED-FROM i) 0 1) (find-calls (- i 1) open i)))
               (store4 (+ OPENER (* 4 i)) 0 open)
