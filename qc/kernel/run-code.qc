@@ -58,7 +58,7 @@
   (changes ps)
   (cond
     ((bool-val? t) (Plain (Atom t)))
-    ((sym? t) (Named (name-or-none t)))
+    ((%name? t) (Named (name-or-none t)))
     ((not (pair? t)) (Plain (Atom t)))
     (else
       (case (%car t)

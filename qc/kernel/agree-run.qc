@@ -344,7 +344,7 @@
     (let ((x (kid (%car bs) 0)) (e (kid (%car bs) 1)))
       (ag-ahead j (%cdr bs)
         (cond
-          ((not (sym? x)) env)
+          ((not (%name? x)) env)
           ((ag-fn? (%car bs)) (put-name env x (Late (ag-next j) (syms-in (kid e 1)) (kid e 2))))
           (else (put-name env x (Unset))))))))
 (define (ag-binds j bs body env k known)

@@ -24,7 +24,7 @@
 (define (values-seen! w t) (-> (Params Term) int)
   (changes w)
   (cond
-    ((sym? t) (if (pair? (tab-list (%load w 0) t)) (mark1! (%load w 1) t) 0))
+    ((%name? t) (if (pair? (tab-list (%load w 0) t)) (mark1! (%load w 1) t) 0))
     ((not (pair? t)) 0)
     ((%eq? (%car t) (quote quote)) 0)
     ((%eq? (%car t) (quote let))
@@ -64,9 +64,11 @@
     (else
       (let* ((ps (made-call w t)) (xs (all-kids (%cdr t))) (c (ParamCall ps xs)))
         (begin
-          (if (pair? ps) (each (fn (x) (if (sym? x) (begin (tab-set users x (%cons c (tab-list users x))) 0) 0)) xs) 0)
+          (if (pair? ps)
+            (each (fn (x) (if (%name? x) (begin (tab-set users x (%cons c (tab-list users x))) 0) 0)) xs)
+            0)
           (fold (fn (x more) (calls-made w users x more)) (if (pair? ps) (%cons c got) got) xs))))))
-(define (given-text w x) (-> (Params Term) sym) (if (sym? x) (same-as w x) (%symcat "=" (%sys-show x))))
+(define (given-text w x) (-> (Params Term) sym) (if (%name? x) (same-as w x) (%symcat "=" (%sys-show x))))
 (define (split-by! w ps xs met moved) (-> (Params (seq sym) (seq sym) (seq (pair sym sym)) (seq sym)) (seq sym))
   (changes w)
   (if (if (pair? ps) (pair? xs) #f)
@@ -82,7 +84,7 @@
     moved))
 (define (as-same w t) (-> (Params Term) Term)
   (cond
-    ((sym? t) (same-as w t))
+    ((%name? t) (same-as w t))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     ((%eq? (%car t) (quote let))
@@ -97,7 +99,7 @@
 (define (uses-seen! w t) (-> (Params Term) int)
   (changes w)
   (cond
-    ((sym? t) (param-lives! w t))
+    ((%name? t) (param-lives! w t))
     ((not (pair? t)) 0)
     ((%eq? (%car t) (quote quote)) 0)
     ((%eq? (%car t) (quote let))
@@ -111,7 +113,7 @@
 (define (passed-seen! w p x) (-> (Params sym Term) int)
   (changes w)
   (cond
-    ((sym? x)
+    ((%name? x)
      (if (marked1? (%load w 3) p) (param-lives! w x) (tab-set (%load w 4) p (%cons x (tab-list (%load w 4) p)))))
     ((pure-term? x) (if (pair? x) (uses-seen! w x) 0))
     (else (begin (param-lives! w p) (uses-seen! w x)))))

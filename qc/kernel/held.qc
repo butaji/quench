@@ -240,7 +240,7 @@
     (else gs)))
 (define (cr-inv-only? inv t) (-> (nameset rterm) truth)
   (cond
-    ((sym? t) (pair? (names-get inv t)))
+    ((%name? t) (pair? (names-get inv t)))
     ((not (pair? t)) #t)
     ((%eq? (%car t) (quote quote)) #t)
     ((case (%car t) ((let fn shift) #t) (else #f)) #f)
@@ -311,8 +311,8 @@
     (if (pair? ki)
       (let ((v (%car ki)) (q (cadr ki)))
         (cond
-          ((if (sym? v) (pair? (names-get flts v)) #f) (constant (if (%eq? q (quote float)) 1 0)))
-          ((if (sym? v) (pair? (names-get ptrs v)) #f) (constant (if (%eq? q (quote ptr)) 1 0)))
+          ((if (%name? v) (pair? (names-get flts v)) #f) (constant (if (%eq? q (quote float)) 1 0)))
+          ((if (%name? v) (pair? (names-get ptrs v)) #f) (constant (if (%eq? q (quote ptr)) 1 0)))
           (else u)))
       u)))
 (define (cr-apply-op f fast hvars hmap flts ptrs ts t)
@@ -324,6 +324,6 @@
        (let ((as (rd-args u)))
          (if (pair? as)
            (let ((v (%car as)))
-             (if (if (sym? v) (if (pair? (names-get flts v)) #t (pair? (names-get ptrs v))) #f) (constant 0) u))
+             (if (if (%name? v) (if (pair? (names-get flts v)) #t (pair? (names-get ptrs v))) #f) (constant 0) u))
            u)))
       (else u))))

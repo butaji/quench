@@ -39,12 +39,12 @@
   (if (%lt 0 n) (let ((x (next-name! w "e%u%"))) (%cons x (fresh-names w (%sub n 1)))) (quote ())))
 (define (apart-head w env h)
   (changes w)
-  (if (sym? h) (let ((e (assoc-name h env))) (if (pair? e) (%cdr e) (head-now w h))) (apart-term w env h)))
+  (if (%name? h) (let ((e (assoc-name h env))) (if (pair? e) (%cdr e) (head-now w h))) (apart-term w env h)))
 (define (apart-term w env t) (-> (Own1 localnames Term) rterm)
   (changes w)
   (cond
     ((bool-val? t) t)
-    ((sym? t) (let ((e (assoc-name t env))) (if (pair? e) (%cdr e) (own-called w t))))
+    ((%name? t) (let ((e (assoc-name t env))) (if (pair? e) (%cdr e) (own-called w t))))
     ((int? t) t)
     ((flt? t) t)
     ((not (pair? t)) (constant t))
@@ -125,7 +125,7 @@
 (define (back-in to fns t)
   (cond
     ((bool-val? t) t)
-    ((sym? t) (let ((e (tab-get to t))) (if (pair? e) (%cdr e) t)))
+    ((%name? t) (let ((e (tab-get to t))) (if (pair? e) (%cdr e) t)))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     ((if (%eq? (%car t) (quote %store)) (not (int? (kid t 2))) #f)
@@ -144,7 +144,7 @@
   (changes calls is to)
   (let ((y (back-in (tab-new 8) fns v)))
     (begin
-      (if (sym? y) (tab-set calls x y) (begin (tab-set is x v) (if (marked1? fns x) (tab-set to x (own-name x)) 0)))
+      (if (%name? y) (tab-set calls x y) (begin (tab-set is x v) (if (marked1? fns x) (tab-set to x (own-name x)) 0)))
       0)))
 (define (row-back to fns b) (-> (TermTab MarkTab (pair sym (pair Term nil))) Term)
   (let ((v (cadr b)) (x (name-or-none (names-by to (row-name-now b)))))
@@ -168,7 +168,7 @@
               (fns (tab-for done))
               (_ (each (fn (b) (if (made-fn? (cadr b)) (mark1! fns (row-name-now b)) 0)) done))
               (_
-                (map2 (fn (b v) (if (if (sym? v) (not (pair? (tab-get to v))) #f) (tab-set to v (row-name-now b)) 0))
+                (map2 (fn (b v) (if (if (%name? v) (not (pair? (tab-get to v))) #f) (tab-set to v (row-name-now b)) 0))
                   inputs (kids-from vs n)))
               (is (tab-for roots))
               (calls (tab-for rows))

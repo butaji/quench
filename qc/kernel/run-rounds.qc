@@ -233,7 +233,7 @@
   (fills from to)
   (cond
     ((bool-val? e) 0)
-    ((sym? e)
+    ((%name? e)
      (if (marked1? is e)
        (begin (tab-set from e (%cons own (tab-list from e))) (tab-set to own (%cons e (tab-list to own))) 0)
        0))
@@ -315,7 +315,7 @@
 (define (named-with r t) (if (%load r RN-OPEN) t (named-in-now (%load r RN-FACTS) t)))
 (define (named-in-now facts t)
   (cond
-    ((sym? t) (let ((e (tab-get facts t))) (if (pair? e) (told-name t (kinds-of-fact (%cdr e))) t)))
+    ((%name? t) (let ((e (tab-get facts t))) (if (pair? e) (told-name t (kinds-of-fact (%cdr e))) t)))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     (else (%cons (named-in-now facts (%car t)) (named-in-now facts (%cdr t))))))

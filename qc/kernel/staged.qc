@@ -17,7 +17,7 @@
 (define (id-row-of fx lm x acc)
   (fills fx)
   (let ((nm (%load (%load fx NAMEOF) (born-as fx x))))
-    (if (sym? nm)
+    (if (%name? nm)
       (let ((e (tab-get lm nm))) (if (pair? e) (%cons (%cons (lasted-id fx x) (row-of (%cdr e))) acc) acc))
       acc)))
 (define (nr-pairs es)
@@ -105,7 +105,7 @@
   (if (reached? fx l)
     0
     (let ((n (%load (%load fx NAMEOF) (allocation-origin fx l))))
-      (if (if (sym? n) (mem? n asks) #f)
+      (if (if (%name? n) (mem? n asks) #f)
         0
         (begin (int-at! fx RVIS l (%load (%load fx NUMS) RWALK)) (run-level fx asks (body-of fx l)))))))
 (define (word-op? h) (case h ((%load %store) #t) (else #f)))

@@ -63,7 +63,7 @@
              (hd-functions e (if (ag-fn? b) (put-name in (ag-bound b) (Late 0 (syms-in (kid e 1)) 0)) in))))
          fs (all-kids (kid t 1)))))
     (else (fold hd-functions fs t))))
-(define (hd-params fs h) (if (sym? h) (match (at-name fs h) ((Late _ ps _) ps) (else (quote ()))) (quote ())))
+(define (hd-params fs h) (if (%name? h) (match (at-name fs h) ((Late _ ps _) ps) (else (quote ()))) (quote ())))
 (define (hd-joined t fs names)
   (cond
     ((not (pair? t)) names)

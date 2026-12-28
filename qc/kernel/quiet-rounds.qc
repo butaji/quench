@@ -311,10 +311,10 @@
     (else #f)))
 (define (qr-valued w e) (if (pair? e) (if (qr-stores? w e) (nth (rd-args e) 2) e) e))
 (define (qr-stores? w e) (if (pair? e) (if (writes-slot? (%car e)) (qr-put? w e) #f) #f))
-(define (qr-goes? w joins h) (if (sym? h) (if (%eq? h (%load w QR-ME)) #t (pair? (names-get joins h))) #f))
+(define (qr-goes? w joins h) (if (%name? h) (if (%eq? h (%load w QR-ME)) #t (pair? (names-get joins h))) #f))
 (define (qr-fixed? w busy t)
   (cond
-    ((sym? t) (if (pair? (names-get (%load w QR-FIXED) t)) (not (pair? (names-get busy t))) #f))
+    ((%name? t) (if (pair? (names-get (%load w QR-FIXED) t)) (not (pair? (names-get busy t))) #f))
     ((not (pair? t)) #t)
     ((quoted? t) #t)
     ((case (%car t) ((let fn %cons %alloc %block-at) #t) (else #f))
@@ -577,7 +577,7 @@
       (quote no))))
 (define (qr-at-entry? w t)
   (cond
-    ((sym? t) (if (mem? t (%load w QR-PS)) #t (pair? (names-get (%load w QR-FIXED) t))))
+    ((%name? t) (if (mem? t (%load w QR-PS)) #t (pair? (names-get (%load w QR-FIXED) t))))
     ((not (pair? t)) #t)
     ((quoted? t) #t)
     (else (all? (fn (a) (qr-at-entry? w a)) (rd-args t)))))

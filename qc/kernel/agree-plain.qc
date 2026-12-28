@@ -31,7 +31,7 @@
         (kid e 2) ps))))
 (define (plain-constants st t r)
   (cond
-    ((sym? t)
+    ((%name? t)
      (match (at-name r t) ((Absent) (put-name r t (if (const? st t) (Ending (Only (cval st t))) (Absent)))) (else r)))
     ((not (pair? t)) r)
     ((%eq? (%car t) (quote quote)) r)
@@ -227,7 +227,7 @@
              (else (as-is 0))))
           (else (as-is 0))))
       (as-is 0))))
-(define (plain-asked? r x) (if (sym? x) (arm? Unset (at-name r x)) #t))
+(define (plain-asked? r x) (if (%name? x) (arm? Unset (at-name r x)) #t))
 (data PlainMatch (PlainEqual) (PlainTerms (left Term) (right Term)))
 (data PlainSide (PlainMoves (term Term)) (PlainStill (term Term)))
 (define (plain-term x) (-> (PlainSide) Term) (match x ((PlainMoves t) t) ((PlainStill t) t)))
