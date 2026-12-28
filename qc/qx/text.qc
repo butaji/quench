@@ -42,7 +42,7 @@
       (%rem (+ (* h 31) (%hash (text-or-empty (%sys-read (cat (list root "/" (%sys-text f))))))) 140737488355327))
     7 (kids-from (kid rows 0) 1)))
 (define (ROOMY) (list (quote room) (list (quote heap-budget!) (FIRST-ROOM))))
-(define (FIRST-ROOM) 33554432)
+(define (FIRST-ROOM) 67108864)
 (define (text-in d i) (%sys-text (kid d i)))
 (define (leaves t) (if (%eq? (%kind t) (quote list)) (+ (leaves (%car t)) (leaves (%cdr t))) 1))
 (define (wrote? file text) (if (%eq? 0 (%sys-write file text)) #t #f))
