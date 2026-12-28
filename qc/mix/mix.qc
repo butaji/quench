@@ -1019,7 +1019,7 @@
 (def (asked-for r k) (if (= r k) (store8 ASKED-FOR 0 1)))
 (def (put-call t i r op f)
   (let (n (arity r) m (if (= op 9) (plainer f) 0) args (space (* 8 (+ n 3))) d (fresh-register (source-kind t (row-d r))) i (/ (- r (fn-rows (act-fn t))) ROW))
-    (rec go (k 0) (if (< k n) (do (let (is (source-kind t (argument-register t i k))) (store8 (+ args (* 8 k)) 0 (if (and (= op 9) (not (read-by (fn f) k))) NONE (passed-as (argument t i k) is (if m (fact-kind (+ (fn-facts (fn m)) (* k FACT))) is))))) (go (+ k 1)))))
+    (rec go (k 0) (if (< k n) (do (let (is (source-kind t (argument-register t i k))) (store8 (+ args (* 8 k)) 0 (if (or (= (argument-register t i k) NONE) (and (= op 9) (not (read-by (fn f) k)))) NONE (passed-as (argument t i k) is (if m (fact-kind (+ (fn-facts (fn m)) (* k FACT))) is))))) (go (+ k 1)))))
     (put op d (if m m f) n)
     (rec go (k 0) (if (< k n) (do (put 11 (load8 args (* 8 k)) (if (< (+ k 1) n) (load8 args (* 8 (+ k 1))) NONE) (if (< (+ k 2) n) (load8 args (* 8 (+ k 2))) NONE)) (go (+ k 3)))))
     (set-value t (row-d r) d)
