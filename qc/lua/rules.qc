@@ -204,7 +204,9 @@
 ;; TABLES
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
-(rare (index-away (t val) (k val)) val (if (table? t) (let (v (if (str? k) (slot-get (hash-slot t k)) (nonstring-get t (key-of k)))) (if v v (index-missed t k))) (index-other t k)))
+(rare (index-away (t val) (k val)) val
+  (let (v (if (float? k) (nonstring-get t (float-key k)) (slot-get (hash-slot t k))))
+    (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-of t))
     (if (= m 0) m
@@ -216,12 +218,12 @@
     (if (!= h 0) (index-with t k h)
       (says "attempt to index a " (type-name t) " value"))))
 (def (lua-set-index (t val) (k val) (v val)) val
-  (if (int? k) (if (and (table? t) (= (meta-of t) 0)) (do (list-set t (- (int-of k) 1) k v) v) (set-away t k v))
+  (if (not (table? t)) (set-further t k v)
+    (and (int? k) (= (meta-of t) 0)) (do (list-set t (- (int-of k) 1) k v) v)
     (let (slot (if (str? k) (home-slot t k) 0))
-      (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v) (set-away t k v)))))
-(rare (set-away (t val) (k val) (v val)) val (if (table? t) (set-field t k v) (set-further t k v)))
-(def (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
+      (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v) (set-field t k v)))))
+(rare (set-field (t val) (k val) (v val)) val
+  (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
       (or (= (meta-of t) 0) (and (int? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
