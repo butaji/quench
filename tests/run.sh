@@ -26,11 +26,12 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc
         cargo build --release --quiet
         # The slow seed leaves mix out; the qx that it writes makes the real one.
         target/release/seed "qc/$driver" "$driver" target/qx.0 plain
-        finish target/qx.0 qx
-        target/qx.0 "$driver" target/qx.new
     else
-        target/qx "$driver" target/qx.new
+        # Rebuild twice so quick edits keep the same addresses as a clean build.
+        target/qx "$driver" target/qx.0
     fi
+    finish target/qx.0 qx
+    target/qx.0 "$driver" target/qx.new
     finish target/qx.new qx
     mv target/qx.new target/qx
 fi
