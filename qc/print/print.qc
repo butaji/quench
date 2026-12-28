@@ -599,10 +599,20 @@
     (store8 SIDE 0 (text-for open))
     (way-to from stop (closed-by open) behind s v)
     (unmade open)
+    (made-late usual open)
     (agree usual (not (looping)))
     (label-here l)
     (store8 SIDE 0 side)))
 
+;; A plain number that only the way at hand needs, not the usual one in state S, is made at its start.
+(def (made-late s open)
+  (rec go (i 0)
+    (if (< i (load8 ALIVE-COUNT 0))
+      (let (r (nth-alive i) k (if (made-once r) (made-row r) -1))
+        (if (and (>= k 0) (whole-sum? (its-row k)) (same-since (row-a (its-row k)) k open) (rec new (j 0) (or (= j (load8 s 0)) (and (!= (kept-register (kept-value s j)) r) (new (+ j 1))))))
+              (do (print-rows k (- k 1)) (go 0))
+          (go (+ i 1)))))))
+(def (whole-sum? r) (and (u< (- (row-op r) 24) 12) (= (its-kind (row-d r)) INT) (fixed (row-b r))))
 (def (looping) (rec go (i 0) (and (< i (load8 LOOP-COUNT 0)) (or (& (opener (load8 (+ OPEN-LOOPS (* 48 i)) 0)) REPEATS) (go (+ i 1))))))
 ;; The state at a loop's start must be known at each `again`, before its rows are walked: all that is made before the loop and read in it or
 ;; behind it. With a call on its usual way they lie in memory there, else in registers as far as they go.
