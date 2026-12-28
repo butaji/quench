@@ -221,7 +221,9 @@
               (%store seen i stamp)
               (match l
                 ((Var _ _ _ _ _)
-                 (if (%eq (%load (%load tr 4) i) 1) (list1 l) (known-or-hollow tr l low (leaves-of tr l low stamp))))
+                 (if (%eq (%load (%load tr 4) i) 1)
+                   (if (if low (never-made? tr l i) #f) (quote ()) (list1 l))
+                   (known-or-hollow tr l low (leaves-of tr l low stamp))))
                 (else (list1 l)))))))
       (if low (read-lows tr v) (ups-of v)))))
 (define (said-lows ls) (-> ((seq Type)) (seq Type)) (if (all? hollow? ls) (quote ()) ls))
