@@ -98,7 +98,7 @@
         (go (+ i 32))))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
-;; The next one comes after new objects of three quarters of the bytes that are alive, but no earlier than ever before: those pages are ours.
+;; Reuse the allocation budget across collections. Grow it with live data only once that spans three spare blocks.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -108,11 +108,12 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            least (if (< live (>> INITIAL 2)) INITIAL SPARE))
+            least (if (< live (>> INITIAL 2)) INITIAL SPARE)
+            growth (if (>= live (* 3 SPARE)) (- live (>> live 2)) 0))
         (do
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
-          (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ (- live (>> live 2)) want))))))))
+          (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
 (def (carried p)
   (let (h (load8 p 0))
     (if (= (& h 1) 0) h
