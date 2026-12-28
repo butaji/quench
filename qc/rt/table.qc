@@ -42,13 +42,12 @@
     (K-TABLE K-FN) (let (id (load4 k 12)) (scrambled (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 k 12 n) n)))))
     K-INT (scrambled (load8 k 8))
     (scrambled (int k))))
-;; Insertion and lookup have both hashed their keys before comparing them.
-(def (same-key (a val) (b val))
-  (if (= a b) 1
-    (case (kind-of a)
-      K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
-      K-INT (if (= (kind-of b) K-INT) (= (load8 a 8) (load8 b 8)) 0)
-      0)))
+;; Distinct words can still be equal strings or boxed integers. Both keys have already been hashed.
+(rare (same-contents (a val) (b val))
+  (case (kind-of a)
+    K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
+    K-INT (if (= (kind-of b) K-INT) (= (load8 a 8) (load8 b 8)) 0)
+    0))
 (def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)))
 (def (bucket-word (l val) h) (load4 (bucket l h) 8))
 ;; A bucket filled by a later layout was empty when this layout was made.
@@ -56,7 +55,7 @@
   (rec go (h (hash-of k))
     (let (i (- (bucket-word l h) 1))
       (if (not (u< i (keys-count l))) -1
-        (same-key (at (keys-of l) i) k) i
+        (let (key (at (keys-of l) i)) (or (= key k) (same-contents key k))) i
         (go (+ h 1))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
@@ -74,7 +73,7 @@
   (let (n (keys-count l) name (lasts? k))
     (rec go (x (loadv l 48) many 0)
       (if (= x 0) (if (and name (< n MOST-SHARED) (< many MOST-SHARED)) (layout-new l k) x)
-        (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-key key k)))) x
+        (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
         (go (loadv x 56) (+ many 1))))))
 ;; The first shared layout gives a name its preferred slot. Later layouts use it if free and nearby.
 (rare (layout-new (l val) (k val)) val
