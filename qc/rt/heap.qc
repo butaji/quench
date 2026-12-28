@@ -91,8 +91,7 @@
         (go (+ i 32))))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
-;; Leave as much free as survived, and SPARE even when almost nothing moves, so temporary objects can accumulate between collections:
-;; with 8 KiB in its place programs that keep little take up to a third longer.
+;; Leave room for the request and as much again as survived. Small heaps fit in the pages we keep.
 (def (collect want)
   (only-at-run)
   (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
@@ -105,7 +104,7 @@
       (clear-ahead from (min used SPARE))
       (if (> used SPARE) (emptied (+ from SPARE) (- (load8 HEAP 24) SPARE)))
       (let (top (load8 HEAP 48) live (- top to))
-        (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (max live SPARE))) (store8 HEAP 16 to) (store8 HEAP 24 size)
+        (do (store8 HEAP 0 top) (store8 HEAP 8 (+ to (max SPARE (+ live live want)))) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 ;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
 (def (emptied at bytes)
