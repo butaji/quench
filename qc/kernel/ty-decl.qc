@@ -29,7 +29,7 @@
     ((sym str) (list1 (kinds! st 4)))
     ((name) (list1 (kinds! st NAME-KIND)))
     ((nil) (list1 (kinds! st 64)))
-    ((atom) (list1 (open! st (%add 69 FLOAT-KIND))))
+    ((atom) (list1 (open! st (%add (%add 69 NAME-KIND) FLOAT-KIND))))
     ((scalar) (list1 (open! st (%add 65 FLOAT-KIND))))
     ((block) (list1 (open! st 16)))
     ((list) (list1 (open! st 72)))

@@ -344,7 +344,7 @@
 (define (plain-block? t) (-> (Type) truth) (match t ((Record _ c _ _ _) (%eq? c (quote block))) (else #f)))
 (define (cell? t) (-> (Type) truth) (arm? Cell t))
 (define (arrow? t) (-> (Type) truth) (arm? Arrow t))
-(define (open-mask t) (-> (Type) int) (match t ((Open _ m) (%and m EVERY-KIND)) ((Kinds _ m) m) (else 0)))
+(define (open-mask t) (-> (Type) int) (match t ((Open _ m) (if (%eq m -1) EVERY-KIND m)) ((Kinds _ m) m) (else 0)))
 (define (open-of? t k) (-> (Type int) truth) (%eq (%and (open-mask t) k) k))
 (define (fits-but? l ns) (-> (Type (seq Term)) truth)
   (match l
