@@ -2866,7 +2866,7 @@
  (takes split-end splitting cellmap nows sym rterm int int)
  (takes split-joined splitting cellmap nows spine ints int int int rbinds)
  (gives split-joined (pair rbinds nows))
- (takes arm-to sxb sym (pair rbinds nows) ints)
+ (takes arm-to sxb name (pair rbinds nows) ints)
  (gives arm-to rterm)
  (takes named-ats nowmap ints names)
  (gives named-ats nowmap)
