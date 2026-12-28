@@ -127,11 +127,13 @@
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store4 k 12 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
 (def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
-(def (last-place k to) (if (or (load8 to 16) (belongs? (load8 to 8) k 0)) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
+(def (last-place k to) (if (or (load8 to 16) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 (def (stands k l) (if (and (<= (home-of (val k)) (keys-count (val l))) (= (at (keys-of (val l)) (- (home-of (val k)) 1)) 0)) (key-put (val l) (- (home-of (val k)) 1) (val k))))
 (def (places) (places-with (own-fact)))
 ;; Table t gets each name's home as its place, and behind them what else it has.
-(def (last-home m x) (do (store8 x 0 0) (store8 x 8 m) (store8 x 16 0) (each-name m a-method x) (each-name m last-place x) (load8 x 0)))
+;; What it only might get has a place too if all of that lies within a line.
+(def (last-home m x) (let (n (last-with 1 m x)) (if (> n ONE-LINE) (last-with 0 m x) n)))
+(def (last-with all m x) (do (store8 x 0 0) (store8 x 8 m) (store8 x 16 0) (store8 x 24 all) (each-name m a-method x) (each-name m last-place x) (load8 x 0)))
 (def (given-alone k) (- -1 k))
 (def (given? m k) (or (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
 (def (at-home (t val) n m)
@@ -376,16 +378,32 @@
         (if (and (one-of m) (is-function m)) (one-called p t i n all (>> m 8))
           (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
         (go (+ k 1))))))
+;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
+(def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
+(def (may-be-function? q f) (rec go (i 0) (and (< i (many-in (being-in q))) (or (let (m (being-at (being-in q) i)) (if (one-of m) (and (is-function m) (= (>> m 8) f)) (callable? m) 1 (= m K-FN))) (go (+ i 1))))))
+(def (method-name-at t) ; of the call at its row, or 0
+  (let (pc (lo (value-of t 0)) in (bound-to t) wide (= (row-op pc) O-CALL) at (last-put in (if wide (row-d (+ pc ROW)) (row-a pc)) pc)
+        name (if (and at (= (row-op at) lua-index) (= (row-a at) (if wide (row-a (+ pc ROW)) (row-b pc)))) (last-put in (row-b at) at) 0))
+    (if (and name (= (row-op name) O-CONST)) (load8 (+ (fn-constants in) (* 8 (pool-place name))) 0) 0)))
+(def (self-for t i f) ; 0: it's no method call, -1: no object has it
+  (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
+(def (having s k f)
+  (let (to (+ SETS (load8 SETS-TOP 0)) found (| (<< to 8) (& s 255)))
+    (store8 to 0 0)
+    (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i) q (own-fact)) (do (join-under! q m k) (if (may-be-function? q f) (added m found)) (go (+ i 1))))))
+    (case (load8 to 0) 0 -1 1 (load8 to 8) (the-same found))))
 (def (one-called p t i n all f)
-  (if (< f (load8 FIRST-LUA 0)) (library-called p t i n all f)
-    (let (from (gives f))
-      (if (away? f) (args-away t i n)
-       ;; it wants all in one list
-       (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
-       (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (<= k n) (join-value! (gets f k) (argument t i k)) (join! (gets f k) 0 0 NIL)) (go (+ k 1))))))
-      (join-value! (gets f 0) (argument t i 0))
-      ;; only the first of several
-      (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))
+  (let (from (gives f) lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i f) 0))
+    (if (not lua) (library-called p t i n all f)
+      (!= self -1)
+      (do
+        (if (away? f) (args-away t i n)
+         ;; it wants all in one list
+         (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
+         (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument t i k))) (go (+ k 1))))))
+        (join-value! (gets f 0) (argument t i 0))
+        ;; only the first of several
+        (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0))))))
 (def (methods-known?) (not (some? (fact-of-both OPEN METHODS))))
 ;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
 (def (at-birth? m pc)

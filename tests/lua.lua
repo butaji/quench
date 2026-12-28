@@ -238,3 +238,14 @@ do
   local function count(n, k) if n == 0 then return k end return count(n - 1, id(k + 1)) end
   assert(count(300000, 0) == 300000)
 end
+-- a method gets the object that it is taken from, whatever else gets it in another way
+do
+  local A = {}; A.__index = A
+  function A:get() return self.x end
+  local B = {}; B.__index = B
+  function B:get() return self.n end
+  local l = {setmetatable({x = 1}, A), setmetatable({n = 2, x = 3}, B), "text"}
+  assert(l[1]:get() == 1 and l[2]:get() == 2 and l[2].get(l[1]) == nil and A.get(l[2]) == 3 and A.get({x = 5}) == 5)
+  B.get = A.get; assert(l[2]:get() == 3)
+  l[1].get = function(self, z) return self.x + z end; assert(l[1]:get(4) == 5)
+end
