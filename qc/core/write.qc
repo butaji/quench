@@ -206,7 +206,7 @@
 
 (def (check-name r x) (if (= (new-register r) -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1))))
 
-;; Uses and last readers. What is made before a loop and read inside lives until the loop's end.
+;; Uses and last readers. What is made before a loop that repeats and read inside lives until the loop's end.
 (room AT-ROW 8)
 (room OF-FACTS 8)
 (def (fact-of r) (+ (load8 OF-FACTS 0) (* r FACT)))
@@ -222,12 +222,13 @@
         (let (r (row-at rows i) made (made-at (row-d r)))
           (store8 AT-ROW 0 i)
           (reads r read-at 0)
+          (case (row-op r) 5 (store4 (new-row i) 0 0) 6 (store4 (new-row (row-place r)) 0 1) 0)
           (if (and (writes (row-op r)) (< i (load8 made 0))) (store8 made 0 i))
           (go (+ i 1)))))
     (rec go (i (- n 1))
       (if (>= i 0)
         (let (r (row-at rows i))
-          (if (= (row-op r) 5)
+          (if (and (= (row-op r) 5) (load4 (new-row i) 0))
             (do (store8 AT-ROW 0 (row-place r))
                 (rec in (j i) (if (< j (row-place r)) (do (reads (row-at rows j) read-in i) (in (+ j 1)))))))
           (go (- i 1)))))
