@@ -39,8 +39,8 @@
 ;; collection has emptied, all zeros, and its bytes. SPARE of them keep their pages, and as
 ;; many more as the next copying needs again, if the program has already had as many pages at once
 ;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive;
-;; the most bytes that both spaces have held at once
-(room HEAP 96)
+;; the most bytes that both spaces have held at once, and that one of them was filled with: it may be filled as far again
+(room HEAP 104)
 (def INITIAL (<< 1 17))
 (def SPARE (* 2 INITIAL))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
@@ -96,7 +96,7 @@
 ;; leave three quarters of the live size for new objects instead of the full live size.
 (def (collect want)
   (only-at-run)
-  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
+  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) filled (max used (load8 HEAP 96)) size (& (+ (* 3 filled) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
         to (if again (load8 HEAP 56) (map-room size)) size (if again (load8 HEAP 64) size) room (fresh 4096))
     (do
       (store8 room 0 0)
@@ -105,12 +105,12 @@
       (store8 HEAP 56 from) (store8 HEAP 64 (load8 HEAP 24))
       (let (top (load8 HEAP 48) live (- top to)
             least (if (< live (>> INITIAL 2)) INITIAL SPARE)
-            extra (if (> (+ used live) (<< 1 25)) (- live (>> live 2)) live) full (max least (+ live extra want)) most (max (load8 HEAP 88) (+ used live))
+            extra (if (> (+ used live) (<< 1 25)) (- live (>> live 2)) live) full (max (max least filled) (+ live extra want)) most (max (load8 HEAP 88) (+ used live))
             kept (& (max SPARE (min live (- most full))) (- 0 0x4000)))
         (do
           (clear-ahead from (min used kept))
           (if (> used kept) (emptied from kept (- (load8 HEAP 24) kept)))
-          (store8 HEAP 0 top) (store8 HEAP 8 (+ to full)) (store8 HEAP 88 most) (store8 HEAP 16 to) (store8 HEAP 24 size)
+          (store8 HEAP 0 top) (store8 HEAP 8 (+ to full)) (store8 HEAP 88 most) (store8 HEAP 96 filled) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 ;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
 (def (emptied from kept bytes)
