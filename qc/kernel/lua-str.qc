@@ -214,7 +214,7 @@
       (lua-error (%cdr prog))
       (match (gsub-loop prog s repl (lua-anchored? p) len maxn 0 -1 0 (quote ()) #f)
         ((Replaced at n acc chg) (list2 (if chg (tbuild (tpush-range s at len acc)) s) n))))))
-(define (repl-arg xs this)
+(define (repl-arg xs this) (-> ((seq Value) (seq Level)) Value)
   (let ((v (nth xs 2)))
     (if (if (str? v) #t (if (num? v) #t (if (block? v) #t (fn? v))))
       v
@@ -222,6 +222,7 @@
 (define (gsub-loop prog s repl anchor len maxn src last n acc chg)
   (if (not (< n maxn)) (Replaced src n acc chg) (gsub-step prog s repl anchor len maxn src last n acc chg)))
 (define (gsub-step prog s repl anchor len maxn src last n acc chg)
+  (-> (ReProg sym Value bool int int int int int (seq (or int sym)) bool) Replaced)
   (let ((r (re-at prog s src)))
     (cond
       ((if (pair? r) (not (= (%car r) last)) #f)
@@ -232,6 +233,7 @@
       ((< src len) (gsub-on prog s repl anchor len maxn (+ src 1) last n (%cons (tcode s src) acc) chg))
       (else (Replaced src n acc chg)))))
 (define (gsub-on prog s repl anchor len maxn src last n acc chg)
+  (-> (ReProg sym Value bool int int int int int (seq (or int sym)) bool) Replaced)
   (if anchor (Replaced src n acc chg) (gsub-loop prog s repl anchor len maxn src last n acc chg)))
 (define (gsub-piece s a e raw repl acc)
   (cond

@@ -709,7 +709,7 @@
             (if (%lt 0 main)
               (turned-twice heat p main (other-loop heat cold unit) unit made way)
               (begin (%store p 0 cold) 0))))))))
-(define (turned-twice heat p main other unit made way)
+(define (turned-twice heat p main other unit made way) (-> (Heat Spot int Turn Looked UnitAt int) int)
   (changes heat)
   (fills p)
   (let ((wider
@@ -730,7 +730,7 @@
             (fn (main) (if (%lt 0 main) (begin (entered p main other) (wider)) 0)))
           (tier1-spot-wrap! p (fn () (tier1-tick heat)))
           (begun heat))))))
-(define (turned-wide heat p other unit)
+(define (turned-wide heat p other unit) (-> (Heat Spot Turn Looked) int)
   (changes heat)
   (fills p)
   (turned-once! p

@@ -107,7 +107,7 @@
         ((iand) (fold (fn (items w) (%and w (re-items-word items from))) RE-ALL (%cdr it)))
         ((idiff) (%and (re-items-word (%car (%cdr it)) from) (%sub RE-ALL (re-items-word (%cdr (%cdr it)) from))))
         (else (%sub RE-ALL (re-class-word (%cdr it) from)))))))
-(define (re-bit? t c) (%eq (%and (%shr (%load t (%shr c 5)) (%and c 31)) 1) 1))
+(define (re-bit? t c) (-> ((block (rest int)) int) bool) (%eq (%and (%shr (%load t (%shr c 5)) (%and c 31)) 1) 1))
 (define KEPT-SIZE 48)
 (define (re-kept-new n) (-> (int) (block (rest int)))
   (let ((t (%alloc n))) (begin (each-int (fn (w) (%store t w NO)) 0 n) t)))

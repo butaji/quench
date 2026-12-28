@@ -14,7 +14,7 @@
 (define (forget-slots env xs) (-> (Frame (seq int)) int)
   (if (%null? xs) 0 (begin (env-put env (%car xs) (quote ())) (forget-slots env (%cdr xs)))))
 (define (block-free own ss) (map (fn (e) (%cdr e)) (uncaught-items ss own #f)))
-(define (uncaught t own in-fn)
+(define (uncaught t own in-fn) (-> (Term (seq Own) bool) (seq Own))
   (cond
     ((%null? own) own)
     ((not (pair? t)) own)

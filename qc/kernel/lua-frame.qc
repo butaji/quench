@@ -160,6 +160,9 @@
     ((3) (more-in n))
     (else (drop (more-in n) (%sub k 3)))))
 (define (level-run sc names va b body)
+  (all a)
+  (-> (Scope (seq sym) (or int bool) Block (-> (Scope) (-> (Frame) a)))
+    (-> (Frame (seq Level) (or int (seq Value)) Value Value Value) a))
   (let* ((own (if (cells-on? sc) #t (keeps-cells? b)))
          (lsc (fold bind1 (frame-level sc own) names))
          (k (len names))
@@ -176,6 +179,8 @@
           (let ((f (frame-at size env this (extra-new m (quote ()))))) (begin (put-args f k n a b c) (code f)))))
       (else (plain-run k size code)))))
 (define (plain-run k size code)
+  (all a)
+  (-> (int Size (-> (Frame) a)) (-> (Frame (seq Level) (or int (seq Value)) Value Value Value) a))
   (case k
     ((0) (fn (env this n a b c) (code (frame-at size env this NO-EXTRA))))
     ((1) (fn (env this n a b c) (let ((f (frame-at size env this NO-EXTRA))) (begin (env-put f 0 a) (code f)))))
