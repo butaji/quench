@@ -139,11 +139,13 @@
 (def (small-test op a) (and (whole-test op) (fixed a) (u< (constant-of a) 4096)))
 (def (right-place b t avoid locked)
   (if (fixed b)
-      (let (p (fixed-cached (constant-of b) (if (= (its-kind b) NUM) 1 0) t))
-        (if (>= p 0) p
-          (if (= t RDX)
-              (if (= (constant-of b) FIRST-OWN) 23 (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t))
-              (find-place b t -1 avoid locked))))
+      (let (fr (fixed-reg (constant-of b)))
+        (if (and (>= fr 0) (< t FLOATS)) fr
+          (let (p (fixed-cached (constant-of b) (if (= (its-kind b) NUM) 1 0) t))
+            (if (>= p 0) p
+              (if (= t RDX)
+                  (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t)
+                  (find-place b t -1 avoid locked))))))
       (find-place b t -1 avoid locked)))
 ;; CMP takes an immediate on the right. Reverse the condition with the operands.
 (def (compare op x y to when l)
@@ -157,7 +159,7 @@
         (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
       (ready a p s))))
 ;; x24 through x28 are available to QC. Calls already save every live value.
-(def FREE-WORDS 0x1f005feb)
+(def FREE-WORDS 0x0f005feb)
 (def SPARE-WORDS 0x400a)
 (def KEEPS-CONSTANT 0)
 (def (is-kept v) 0)

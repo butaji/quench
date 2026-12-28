@@ -246,11 +246,16 @@
 ;; The place in which the row at hand finds r. SCRATCH: it has no register of the class that is needed; (ready r p scratch), printed in
 ;; front of the row, brings it there.
 (def (class p) (u< (- p FLOATS) FLOATS))
+(def (fixed-reg v)
+  (let (k (load8 (fn 0) 24))
+    (if (= v (- k 1)) 23 (= v (- k 2)) 28 -1)))
 (def (find-place r scratch hint avoid locked)
   (if (fixed r)
-      (let (p (fixed-cached (constant-of r) (if (= (its-kind r) NUM) 1 0) scratch))
-        (if (>= p 0) p
-          (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)))
+      (let (fr (fixed-reg (constant-of r)))
+        (if (and (>= fr 0) (< scratch FLOATS)) fr
+          (let (p (fixed-cached (constant-of r) (if (= (its-kind r) NUM) 1 0) scratch))
+            (if (>= p 0) p
+              (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)))))
       (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (liked r) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
         (if (= (class p) (class scratch)) p scratch))))
 (def (ready r p scratch)
@@ -521,8 +526,9 @@
   (let (m (memory-of d))
     (and (< (register-of d) 0) (not (alive a)) (= (its-kind d) (its-kind a)) (do (dies d) (give-memory a m) 1))))
 (def (print-constant d i)
-  (let (v (load8 (constant-at i) 0) float (and (= (its-kind d) NUM) (>= (register-of d) 0)) to (goal d (if float FLOATS RAX)))
-    (if (= v 0) (zero-place to) float (vload-far to v) (load-word to v))))
+  (let (v (load8 (constant-at i) 0) float (and (= (its-kind d) NUM) (>= (register-of d) 0)) to (goal d (if float FLOATS RAX)) fr (if float -1 (fixed-reg v)))
+    (if (>= fr 0) (copy-place to fr)
+      (if (= v 0) (zero-place to) float (vload-far to v) (load-word to v)))))
 (def (print-fresh d i)
   (let (before (rec go (j 0 n (if (load8 FRAMED 0) 8 0)) (if (> j i) n (go (+ j 1) (if (= (its-op j) 13) (+ n (& (+ (pool-place (its-row j)) 7) -8)) n)))) to (goal d RAX))
     (lea to RSP (- 0 before))))
