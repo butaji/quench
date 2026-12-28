@@ -163,7 +163,7 @@
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b)
     (let (to (goal d RAX) k (if (fixed b) (constant-of b) LOWEST) p (find-place a RAX to 0 0))
-      (if (and (word-4 k) (< (row-op-size op k) 1))
+      (if (word-4 k)
           (do
             (if (and (= op 24) (!= to p)) (lea to p k)
               (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
@@ -176,7 +176,6 @@
             (do (rr (whole-code op) to q) (copy-place to p)))
           (ready b q RDX)
           (ready a p RAX))))))
-(def (row-op-size op k) 0)
 (def (print-shift op d a b)
   (let (to (goal d RAX) p (find-place a RAX to 0 0))
     (if (fixed b) (do (shift (case op 33 4 34 5 7) to (& (constant-of b) 63)) (copy-place to p))

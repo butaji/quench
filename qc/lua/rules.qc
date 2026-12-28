@@ -79,9 +79,6 @@
       (if (= m 0) (says "attempt to call a " (type-name f) " value")
         (list-args m (lua-list-join (list-1 f) l))))))
 
-;; TRUTH
-
-;; METATABLES
 (def (meta (v val)) val (if (= (kind-of v) K-TABLE) (meta-of v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 (def (name-of t) val (named (str-text t)))
 (def R-NAMES 16)

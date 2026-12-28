@@ -587,7 +587,7 @@
   (rec go (i 0)
     (expression 0)
     (let (mark (+ r n))
-      (if (= (g TOK) ',') (do (if (< i n) (single (+ r i)) (single -1)) (s F-FREE (if (< (g F-FREE) mark) mark mark)) (next) (go (+ i 1)))
+      (if (= (g TOK) ',') (do (if (< i n) (single (+ r i)) (single -1)) (s F-FREE mark) (next) (go (+ i 1)))
         (>= i n) (do (single -1) 0)
         (and (several) (< (+ i 1) n))
           (let (l (all-results))

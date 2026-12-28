@@ -317,12 +317,9 @@
               (let (w (read-word) n (read-constant)) (means w 2 (roomed n)) (close)))
         'f' (family)
         'k' (do (skip-blank) (declare) (note (fn (- (made) 1)) FAMILY))
-        'o' (do (close) (store8 OPEN 0 1))
         'd' (if (= (skip-blank) '(') (declare) (let (w (read-word)) (means w 2 (read-constant)) (close)))
-        (wrong "no def, rare, kin, family, open, room or use"))
+        (wrong "no def, rare, kin, family, room or use"))
       (define))))
-;; (open): the program mixes its own functions while it runs, so all of them come with their rows.
-(room OPEN 8)
 ;; (family NAME F n): n functions, one behind the other; number k is F with k as its first value. NAME is the number of the first.
 (def (family)
   (let (w (read-word) of (meaning (read-word)) n (read-constant))
