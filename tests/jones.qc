@@ -37,6 +37,7 @@
 (def (sum-sign k x y)
   (let (a (& x 255) b (- (& y 255) 128) s (+ a b))
     (if (> s 255) (> b 0) (< s 0) (< b 0) 1)))
+(def (above-both k x) (+ (if (< k x) 2 0) (u< k x)))
 (def (ordered x y) (if (< x y) 7 2))
 (def (relations op x y)
   (if (< x y) (if (or (= y (+ x op)) (< y (+ x op))) 3 7) 2))
@@ -220,6 +221,8 @@
       (check (same-body n direct) "Jones mismatch\n")
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
   (check-guards)
+  (let (f (native (project (fn above-both) 4095)))
+    (check (and (= (call f -1) 1) (= (call f 4095) 0) (= (call f 4096) 3)) "reversed comparison failed\n"))
   ;; A row number can occupy all 16 low bits, even though a register cannot.
   (let (g (space 40))
     (start) (store8 ROW-COUNT 0 65535) (store8 g 32 65535)
