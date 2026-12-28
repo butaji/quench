@@ -86,7 +86,7 @@
       (do (between op a b)
           (if (= (load8 LOW 0) (load8 HIGH 0)) (const (load8 LOW 0) (result op))
             (let (p (equal-place op a b))
-              (if (load8 p 0) (- (load8 p 0) 1)
+              (if (load8 p 0) (let (r (- (load8 p 0) 1)) (do (narrow r (load8 LOW 0) (load8 HIGH 0)) r))   ; a and b may be known better by now
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
                   (put op r a b)
