@@ -246,7 +246,6 @@
                (extra (if (pair? sites) (list1 (%cons (quote writes-at) (map short-expr sites))) (quote ())))
                (head (if (name-flow-fault? l u) (list3 (quote name-flow) op i) (list2 op i))))
           (told-text f (%sys-show (app (list head n (type-text l 2) (type-text u 2) (short-expr e)) extra)))))))))
-;; A name where a sym is declared: accepted by the checker, counted as a name flow (qx show name-flows).
 (define (flow-texts c) (-> (Tally) (seq sym)) (map fault-text (rev (%load c C-FLOWS))))
 (define (name-flow-fault? l u) (-> (Type Type) truth) (sym-flow? l (mask-of u)))
 (define (raises-reached rows program) (-> ((seq Term) Expr) (seq Term))

@@ -72,8 +72,7 @@
     ((show)
      (if
        (has-text? (cat (list " " (text-in ws 0) " "))
-         " zero name-flows read alone sources copies reach lowered unit-table table-of facts typed-facts analysis \
-          maker begun ")
+         " zero read alone sources copies reach lowered unit-table table-of facts typed-facts analysis maker begun ")
        (quote ())
        (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
@@ -118,6 +117,7 @@
         (must-read-whole fs)
         (each (fn (p) (out (part-line p (keep (fn (f) (%eq? (part-of f) p)) fs) us))) (PARTS))
         (each (fn (f) (out (cat (list f ": in no checked program, and no checked program reads it" (nl))))) lone)
+        (show-name-flows)
         (let ((n (+ (sum-of us fs 0) (int-in (tbl-get us "program" 0)))) (k (len-from lone 0)))
           (if (if (= n 0) (= k 0) #f)
             0

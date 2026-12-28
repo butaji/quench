@@ -381,7 +381,7 @@
     (Law limit (shrink-verdict limit (if (ran? n) (number-after "open names: " (out-of n)) -1)))))
 (define (copies-laws) (-> () (seq Law))
   (list (told-law (quote written-twice) (quote copies) (quote "copies: "))
-    (told-law (quote name-flows) (quote name-flows) (quote "name flows: "))
+    (told-law (quote name-flows) (quote zero) (quote "name flows: "))
     (told-law (quote programs-past-mix) (quote sealed) (quote "programs past mix: "))
     (sealed-law (quote stage-types-sealed) (quote ()) 0)
     (sealed-law (quote made-elsewhere-refused) (list "qc/qx/check/class/made-elsewhere.qc") 2)
