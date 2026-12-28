@@ -130,8 +130,7 @@
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 (def (logic k)
   (let (raw (= (e-kind) X-TRUTH) v (if raw (e-a) (single -1)))
-    (let (d (reg) t (if raw v (emit-op lua-truth v 0 -1))
-          copy (emit (if raw lua-bool O-MOVE) d v 0)
+    (let (d (reg) copy (emit (if raw lua-bool O-MOVE) d v 0) t (if raw v (emit-op lua-truth v 0 -1))
           i (emit O-IF 0 t 0) other (if (= k OR) (emit O-ELSE 0 0 0) i))
       (if (= k OR) (aim! i other))
       (next)
