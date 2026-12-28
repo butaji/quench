@@ -124,7 +124,7 @@
             (if (f< x y) x
               (go (f- x (rec big (n (- (& (>> (int x) 52) 2047) (& (>> (int y) 52) 2047))) (let (z (f* y (two-to n))) (if (f<= z x) z (big (- n 1))))))))))
     (if (or minus (and (f= r 0.0) (< (int a) 0))) (num (^ (int r) (<< 1 63))) r)))
-(def (two-to n) num (if (> n 1023) (f* (two-to 1023) (two-to (- n 1023))) (< n -1022) (f* (two-to -1022) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
+(def (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
 (def (magnitude (x num)) num (num (& (int x) (- (<< 1 63) 1))))
 (def (power-of (a num) (b num)) num
   (let (n (trunc b))
@@ -211,7 +211,7 @@
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
     (if (= m 0) m
-      (let (h (field-get m (loadv ROOTS R-INDEX))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))
+      (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (no-index (t val)) val (says "attempt to index a " (type-name t) " value"))

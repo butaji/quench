@@ -57,7 +57,11 @@
 (def (place-in (t val) (k val))
   (let (p (facts-say 0 k t)) (if (>= p 0) p (home-place t k))))
 ;; its metatable, 0 at once if the facts say that it never gets one
-(def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (meta-of t)))
+(def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
+;; What stands under name k in t itself, with what the facts say of it. (Facts keep the metatable under 3.)
+(def (under (t val) (k val)) val
+  (let (p (facts-say 0 k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
+(def (under-key k) (+ (<< k 1) 1))
 (def (lua-table (layout val)) val (table-with layout))
 (def (lua-cell (v val)) val (let (c (vals-block 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val

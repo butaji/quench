@@ -976,13 +976,14 @@
   (let (v (value-of previous 0))
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
-;; steps disappear that at most this many rows that do something are left. One that calls itself is not opened for its first round alone.
+;; steps disappear that at most this many rows that do something are left. Inside another opening it then counts as the one
+;; call that it replaces. One that calls itself is not opened for its first round alone.
 (def MOST-LEFT 16)
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 (def MOST-OPEN 28)   ; system code and loops of a bound program
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
-  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (lo (argument t i 0)) (argument t i 1) (argument t i 2)) -1))
+  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (def (call-made t i r g to end)
@@ -1000,7 +1001,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             stop (if (or asks static (< (fn-lo f) 0) (> (fn-hi f) 1)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and (< k (arity r)) (< k (fn-params f))) (+ (argument t i k) 1) 0)) (go (+ k 1)))))
-        (if (not static) (store8 LIMIT 0 (min limit (+ work (load8 PROVING 0) (if (or (not (load8 FORMS 0)) (in-round)) MOST-OPEN MOST-LEFT)))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or (not (load8 FORMS 0)) (in-round)) MOST-OPEN MOST-LEFT))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 (if static (load8 t 40) 0))
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks to end)
@@ -1009,6 +1010,7 @@
           (store8 inner 16 target)
           (enter inner)
           (store8 LIMIT 0 limit)
+          (if (not static) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
           (if (load8 TOO-MANY 0)
               (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
                   (store8 LOOPS 0 loops) (store8 SPACE-AT 0 at)

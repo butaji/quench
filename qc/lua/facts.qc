@@ -292,14 +292,19 @@
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
-  (let (op (if (> pc 2) (row-op pc) 0) s (seen-what base))
-    (if (= pc 0) (const (place-of-all s (key-in v)) INT)
+  (let (op (if (and (> pc 3) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+    (if (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (join! x 0 0 NIL) (each-under x s (>> pc 1)) (as-known x v)) v)
+      (= pc 0) (const (place-of-all s (key-in v)) INT)
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
       (= pc 2) (const (number-seen? v) INT)
+      (= pc 3) (const (int (loadv ROOTS R-INDEX)) VAL)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))
+;; Tables that this program makes, and nobody else can write to.
+(def (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
+(def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.
 (def (lacks? s k)
