@@ -30,12 +30,14 @@
 (def (news! p) (rec go (l (load8 p 40)) (if l (do (store1 (+ TO-WALK (load8 l 0)) 0 1) (go (load8 l 8))))))
 ;; After a walk: what it learned that is still true at its end is news for all who asked. A fact that wasn't there is one more place, too.
 (def (spread)
-  (let (n (- (load8 SAID-AT 0) 1) at (- (load8 (+ SAID (* 16 n)) 0) KNOWN))
+  (let (n (- (load8 SAID-AT 0) 1))
     (if (>= n 0)
-      (do (if (u< at (* FACT-COUNT 56))
-            (let (p (+ KNOWN (* 56 (/ at 56))))
-              (do (news! p) (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 (+ SAID (* 16 n)) 8) 0)) (news! (fact-place (load8 p 0) EVERY))))))
-          (store8 SAID-AT 0 n) (spread)))))
+      (let (change (+ SAID (* 16 n)) at (- (load8 change 0) KNOWN))
+        (if (u< at (* FACT-COUNT 56))
+          (let (p (+ KNOWN (* 56 (/ at 56))))
+            (news! p)
+            (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0)) (news! (fact-place (load8 p 0) EVERY)))))
+        (store8 SAID-AT 0 n) (spread)))))
 (def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
 (def (fact-place a b)
   (rec go (i (& (^ (* a 0x9e3779b1) (* b 0x85ebca6b) (>> a 20) (>> b 13)) (- FACT-COUNT 1)))
@@ -408,8 +410,9 @@
     ANY-KEY))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
-(def (gets n i) (fact-of-both (+ GETS n) (+ i 16)))
-(def (gives n) (fact-of-both (+ GETS n) GIVES))
+;; A writer contributes a fact. Only its readers subscribe to changes.
+(def (gets n i) (fact-place (+ GETS n) (+ i 16)))
+(def (gives n) (fact-place (+ GETS n) GIVES))
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 (def (witness t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0))
@@ -440,7 +443,7 @@
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
 (def (called-away s k)
-  (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-of-both s ANY-KEY))
+  (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place s ANY-KEY))
     (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
 (def (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
@@ -474,7 +477,7 @@
     (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i) q (own-fact)) (do (join-under! q m k) (if (may-be-function? q f) (added m found)) (go (+ i 1))))))
     (case (load8 to 0) 0 -1 1 (load8 to 8) (the-same found))))
 (def (one-called p t i n all f)
-  (let (from (gives f) lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i f) 0))
+  (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i f) 0))
     (if (not lua) (library-called p t i n all f)
       (!= self -1)
       (do
@@ -484,7 +487,7 @@
          (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument t i k))) (go (+ k 1))))))
         (join-value! (gets f 0) (argument t i 0))
         ;; only the first of several
-        (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0))))))
+        (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
 (def (methods-known?) (not (some? (fact-of-both OPEN METHODS))))
 ;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
 (def (at-birth? m pc)
@@ -624,7 +627,7 @@
       (if (< i 7)
         (let (p (param-range f (+ i 1)))
           (store8 x 32 0)
-          (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (gets n i)))
+          (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (asked (gets n i))))
           (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24)))
               (let (g (if (load8 BARE 0) (certain (being-in x)) 0)) (if g (let (small (and (= (plain-kind g) INT) (> (load8 x 24) (load8 x 16)) (>= (load8 x 16) AT-HAND) (< (load8 x 24) 0))) (do (store8 p 0 (if small (int48 (loadv x 16)) LOWEST)) (store8 p 8 (if small (int48 (loadv x 24)) HIGHEST)))))))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))
