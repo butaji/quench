@@ -204,7 +204,7 @@
 ;; TABLES
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
-(rare (index-away (t val) (k val)) val (if (table? t) (let (v (if (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k)))) (if v v (index-missed t k))) (index-other t k)))
+(rare (index-away (t val) (k val)) val (if (table? t) (let (v (if (str? k) (slot-get (hash-slot t k)) (nonstring-get t (key-of k)))) (if v v (index-missed t k))) (index-other t k)))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-of t))
     (if (= m 0) m

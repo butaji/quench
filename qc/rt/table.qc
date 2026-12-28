@@ -49,15 +49,13 @@
       0)))
 (def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)))
 (def (bucket-word (l val) h) (load4 (bucket l h) 8))
-(def (place-of (l val) (k val))
-  (let (h (hash-of k)) (probe-key l k h (bucket-word l h))))
 ;; A bucket filled by a later layout was empty when this layout was made.
-(def (probe-key (l val) (k val) h p)
-  (rec go (h h p p)
-    (let (i (- p 1))
+(def (place-of (l val) (k val))
+  (rec go (h (hash-of k))
+    (let (i (- (bucket-word l h) 1))
       (if (not (u< i (keys-count l))) -1
         (same-key (at (keys-of l) i) k) i
-        (go (+ h 1) (bucket-word l (+ h 1)))))))
+        (go (+ h 1))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
   (rec go (h (hash-of k))
@@ -91,13 +89,13 @@
 (def (nonstring-get (t val) (k val)) val (list-get t (list-index k) k))
 ;; What stands at k, whose place in the list would be i.
 (def (list-get (t val) i (k val)) val
-  (if (u< i (count-of t)) (at (list-of t) i) (slot-get (missed-slot t k 0 0))))
+  (if (u< i (count-of t)) (at (list-of t) i) (slot-get (hash-slot t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
 (def (field-slot (t val) (k val))
-  (if (str? k) (string-slot t k) (missed-slot t k 0 0)))
+  (if (str? k) (string-slot t k) (hash-slot t k)))
 ;; A missing hint, including zero folded before the first insertion, always permits a full lookup.
 (def (home-slot (t val) (k val))
   (let (p (home-of k))
@@ -105,12 +103,11 @@
 (def (string-slot (t val) (k val))
   (let (l (layout-of t) home (home-of k))
     (if (key-at? l k home) (+ (int (slots-of t)) (<< home 3))
-      (let (h (stored-hash k) p (bucket-word l h))
-        (if (key-at? l k p) (+ (int (slots-of t)) (<< p 3)) (missed-slot t k h p))))))
+      (hash-slot t k))))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
 (def (key-at? (l val) (k val) p) (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
-(rare (missed-slot (t val) (k val) h p)
-  (let (l (layout-of t) i (if h (probe-key l k h p) (place-of l k)))
+(rare (hash-slot (t val) (k val))
+  (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (+ (int (slots-of t)) 8 (<< i 3)))))
 
 (def (raw-set (t val) (k val) (v val)) (list-set t (list-index k) k v))
