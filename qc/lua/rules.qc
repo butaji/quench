@@ -82,7 +82,9 @@
 (def (name-of t) val (named (str-text t)))
 (def R-NAMES 16)
 (def (named (x val)) val
-  (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (let (x (lasting x)) (do (raw-set (loadv ROOTS R-NAMES) x x) x)))))
+  (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
+(def (add-name (x val)) val
+  (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
 (def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (field-get m (name-of t)))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
