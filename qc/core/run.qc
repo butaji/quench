@@ -92,7 +92,7 @@
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
 (room FUEL 8)
-(def (counted) (let (n (load8 FUEL 0)) (if n (if (> n 1) (store8 FUEL 0 (- n 1)) (only-at-run)))))
+(def (counted) (let (n (load8 FUEL 0)) (if n (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))))
 (def (only-at-run) (if (load8 FUEL 0) (do (store8 FUEL 0 1) (throw 0))))
 (def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 (def (invoke-later p at n k)
