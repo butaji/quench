@@ -3,6 +3,7 @@
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
 ;; The entry keeps AT-HAND, its complement, the table, the rooms and FIRST-OWN in x19 through x23.
 (use "print/places.qc")
+(def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
 (room CODE-SIZE 8)
 (def (code-space n)
@@ -102,10 +103,10 @@
 (def (return-instruction) (arm 0xd65f03c0))
 (def (restore-values) (arm 0xf85f808f))
 (def (save-values) (arm 0xf81f808f))
-;; Zero an odd first word, then pairs up to the top of the values stack.
+;; From x13 to x15, zero an odd first word, then pairs up to the top of the values stack.
 (def (clear-frame)
-  (do (arm 0x54ffffc3) (arm 0xeb0f001f) (arm 0xa8817c1f) (arm 0x54000082)
-      (arm 0xeb0f001f) (arm 0xf800841f) (arm 0x36180050) (arm 0xcb0001f0)))
+  (do (arm 0x54ffffc3) (arm 0xeb0f01bf) (arm 0xa8817dbf) (arm 0x54000082)
+      (arm 0xeb0f01bf) (arm 0xf80085bf) (arm 0x36180050) (arm 0xcb0d01f0)))
 
 ;; A catch record holds x15, LR, the outer record, and the resume address.
 (def (catch-call x)
@@ -120,7 +121,7 @@
     (arm 0xa9be788f) (missing 1)))
 (def (print-throw r)
   (do (all-die) (arm 0xd61f0200) (arm 0xf9400c90) (arm 0xf9400aa4)
-      (passed-over (row-a r) RAX 0)))
+      (passed-over (row-a r) RESULT 0)))
 
 ;; Integer and floating tests use the same flags for branches and cset.
 ;; MI and LS exclude unordered floating-point pairs.
@@ -135,8 +136,8 @@
       (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
       (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
     (ready a p s)))
-(def FREE-WORDS 0x7fea)
-(def SPARE-WORDS 0x6008)
+(def FREE-WORDS 0x5feb)
+(def SPARE-WORDS 0x400a)
 (def KEEPS-CONSTANT 0)
 (def (is-kept v) 0)
 ;; A low mask keeps bits 0 through its highest one. TST and UBFM encode the same end bit.
