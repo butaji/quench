@@ -57,7 +57,7 @@
         (if (feeds pc next 2)
           (if live (continue-at next f at (not (int (put-result pc at x y z))))
             (past next f at (if (int (put-result pc at x y z)) (way next f at 1) (way next f at 0))))
-          (and (feeds pc next 8) live) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
+          (and live (gives-back pc next f)) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
           (do (put-result pc at x y z) (run-part (after-row pc f at) f at live))))
       (< op 2)
         (do (transfer pc f at) (run-part (after-row pc f at) f at live))
@@ -68,7 +68,7 @@
       (case op
         2 (past pc f at (if (int (reg-of at (row-a pc))) (way pc f at 1) (way pc f at 0)))
         (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))) behind (+ next (* ROW (/ (+ (row-b pc) 2) 3))))
-                 (if (and live (feeds pc behind 8)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
+                 (if (and live (gives-back pc behind f)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
                    (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at g) (val 0)))
                        (run-part behind f at live))))
         8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
@@ -121,6 +121,8 @@
 (def (counted) (let (n (load8 FUEL 0)) (if n (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))))
 (def (only-at-run) (if (load8 FUEL 0) (do (store8 FUEL 0 1) (throw 0))))
 (def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
+;; Nothing is left to do behind a call but to give back what it gave.
+(def (gives-back pc r f) (case (row-op r) 8 (= (row-a r) (row-d pc)) 3 (gives-back pc (+ (row-at (fn-rows f) (row-place r)) ROW) f) 4 (gives-back pc (+ r ROW) f) 0))
 (def (invoke-later p at n k)
   (if (< k n)
     (let (q (+ p (* ROW (/ k 3))))

@@ -65,7 +65,7 @@
 (def X-UP-CELL 4)    ; in the cell in upvalue a
 (def X-INDEX 5)      ; table a, key b
 (def X-CALL 6)       ; the call at row-of a, whose results stand in reg b
-(def X-MANY 7)       ; a list in reg a
+(def X-MANY 7)       ; a list or one value in reg a, b: it's from a call
 (def X-PAREN 8)      ; (e): a value, not a variable, so it can't be assigned to
 
 (def (into to) (if (< to 0) (reg) to))
@@ -227,15 +227,21 @@
                   (close-of ')' '(' line)
                   open))))
           n (- (g ARG-TOP) from 1))
-      (if (or open (> n MOST-ARGS))
-        ;; f and single list
-        (let (l (list-of-args (+ from 1) n open)) (s ARG-TOP (+ from 1)) (arg! l)))
-      (let (k (if (or open (> n MOST-ARGS)) CALL-LIST n) m (- (g ARG-TOP) from))
-        (s F-FREE mark)
-        (let (d (reg) call (+ lua-call-0 (* 2 k)) short (<= call lua-call-1) at (if short (emit call d (arg from) (if (> m 1) (arg (+ from 1)) 0)) (emit O-CALL d call m)))
-          (rec go (i 0) (if (and (not short) (< i m)) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
-          (s ARG-TOP from)
-          (seen X-CALL at d))))))
+      (if (or (not open) (> n MOST-ARGS)) (let (at (call-of from n open mark)) (seen X-CALL at (row-d (row-of at))))
+        ;; only the run can tell if the last one is one value, as it mostly is, or a list
+        (let (i (emit O-IF 0 (emit-op one? (arg (+ from n)) 0 -1) 0) free (g F-FREE) d (row-d (row-of (call-of from n 0 mark))) e (emit O-ELSE 0 0 0))
+          (s F-FREE free) (aim! i e) (call-of from n 1 mark) (aim! e (emit O-END 0 0 0))
+          (seen X-MANY d 1)))
+      (s ARG-TOP from))))
+;; The call of the first one from FROM with the n behind it. Gives its row.
+(def (call-of from n open mark)
+  (let (all (or open (> n MOST-ARGS)) l (if all (list-of-args (+ from 1) n open)))
+    (if all (do (s ARG-TOP (+ from 1)) (arg! l)))
+    (s F-FREE mark)
+    (let (k (if all CALL-LIST n) m (if all 2 (+ n 1)) d (reg) call (+ lua-call-0 (* 2 k)) short (<= call lua-call-1)
+          at (if short (emit call d (arg from) (if (> m 1) (arg (+ from 1)) 0)) (emit O-CALL d call m)))
+      (rec go (i 0) (if (and (not short) (< i m)) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
+      at)))
 ;; n registers from the argument stack as single list; `open`: the last single is a list itself, or its only value
 (def (list-of-args from n open)
   (let (l (emit-op lua-list (plain-constant (- n open)) 0 -1))
@@ -673,7 +679,7 @@
                 (if (>= i 0)
                   (let (at (+ from (* 3 i))) (assign-to (arg at) (arg (+ at 1)) (arg (+ at 2)) (+ r i)) (go (- i 1)))))
               (s ARG-TOP from)))))
-      (if (= (e-kind) X-CALL) (single -1) (syntax "syntax error")))))
+      (case (e-kind) X-CALL (single -1) X-MANY (if (not (e-b)) (syntax "syntax error")) (syntax "syntax error")))))
 (def (target)
   (let (kind (e-kind) a (e-a) b (e-b) safe (= kind X-INDEX))
     (if (not-target? kind) (syntax "syntax error"))

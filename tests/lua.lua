@@ -219,3 +219,15 @@ do
   assert(some().get == nil and either(false).get == nil)
   assert(setmetatable(a, nil).get == nil and a.x == 1)
 end
+-- the last argument is a call: one value, several or none, and a last call stays one
+do
+  local function some(...) local t = {...} return #t, ... end
+  local function id(n) return n end
+  local function two(a, b) return a, b end
+  local n, a, b, c = some(1, two(2, 3)); assert(n == 3 and a == 1 and b == 2 and c == 3)
+  n, a, b = some(1, id(2)); assert(n == 2 and a == 1 and b == 2)
+  n, a = some(7, (function() end)()); assert(n == 1 and a == 7)
+  n = some(1, 2, 3, 4, 5, 6, two(7, 8)); assert(n == 8)
+  local function count(n, k) if n == 0 then return k end return count(n - 1, id(k + 1)) end
+  assert(count(300000, 0) == 300000)
+end

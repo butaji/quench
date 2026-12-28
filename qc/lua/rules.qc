@@ -46,6 +46,7 @@
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
 (def K-LIST 17)
 (def (list? (v val)) (if (no-object? v) 0 (= (tag-of v) T-MANY)))
+(def (one? (v val)) (not (list? v)))
 (def (list-room n) val (let (l (object K-LIST 2 (+ 16 (<< n 3)))) (val (| (int l) (<< T-MANY TAG)))))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
