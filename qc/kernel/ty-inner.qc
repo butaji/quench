@@ -41,7 +41,7 @@
               (%store seen i stamp)
               (match l
                 ((Var _ _ _ _ _) (needs-of tr l stamp))
-                ((Viewed _ x) (if (known-need? x) (list1 x) (quote ())))
+                ((Viewed _ x) (if (if (known-need? x) #t (written-form? x)) (list1 x) (quote ())))
                 (else (if (known-need? l) (list1 l) (quote ()))))))))
       (ups-of v))))
 (define (known-need? t) (-> (Type) truth)
@@ -49,8 +49,6 @@
     ((Union _ n _) (case n ((part or lits) #f) (else #t)))
     ((Cell _ _ _) #t)
     ((Record _ _ _ _ _) #t)
-    ((Words _ _ _ _ _) #t)
-    ((Arrow _ _ _ _) #t)
     ((Kinds _ m) (if (plain-mask? m) (%eq (%and m 64) 0) #f))
     (else #f)))
 (define (narrowest ts) (-> ((pair Type (seq Type))) Type) (fold narrower (%car ts) (%cdr ts)))
@@ -61,3 +59,4 @@
 (define (lows-within lows) (-> ((seq Type)) (seq Type))
   (let ((own (keep (fn (l) (not (handed-low? l))) lows))) (if (pair? own) own lows)))
 (define (handed-low? l) (-> (Type) truth) (match l ((Given _ x _ _ _) (%eq? x (quote handed))) (else #f)))
+(define (written-form? t) (-> (Type) truth) (match t ((Words _ _ _ _ _) #t) ((Arrow _ _ _ _) #t) (else #f)))
