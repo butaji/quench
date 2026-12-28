@@ -69,6 +69,17 @@ cmp target/qx target/qx.3
 target/qx ../tests/seed.qc target/seed-test
 finish target/seed-test seed-test
 target/seed-test
+# Loop constants must survive when more floats are live than there are registers.
+awk 'BEGIN {
+    print "(use \"core/rows.qc\") (room A 256) (rare (work p n) (rec go (j 0) (if (< j n) (let ("
+    for (i=0; i<32; i++) printf "x%d (f+ (num (load8 p %d)) 1.25)\n", i, i*8
+    print ")"
+    for (i=0; i<32; i++) printf "(store8 p %d (int (f* x%d 2.0)))\n", i*8, i
+    print "(go (+ j 1)))))) (def (main sp) (work A 3) (rec check (p A) (if (= p (+ A 256)) 0 (f= (num (load8 p 0)) 17.5) (check (+ p 8)) 1)))"
+}' >target/spill.qc
+target/qx ../target/spill.qc target/spill
+finish target/spill spill
+target/spill
 ) & jobs=$!
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 target/qx ../target/jones.qc target/jones
