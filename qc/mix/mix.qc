@@ -90,14 +90,20 @@
 (def (equal-now a b) (or (= a b) (holds 36 a b) (holds 36 b a)))
 ;; RULES give 1 + the register, or 0.
 (def (rule-one op a) (if (and (= op 49) (= (made-op a) 48) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53))) (+ (made-a a) 1) 0))
+;; A common addend cancels modulo a word. Signed order also needs both sums to fit.
+(def (sums-fit a b) (and (sum-fits (lo a) (lo b)) (sum-fits (hi a) (hi b))))
+(def (cancel-addend op a b)
+  (if (and (= (made-op a) 24) (= (made-op b) 24) (= (made-b a) (made-b b))
+           (or (!= op 37) (and (sums-fit (made-a a) (made-b a)) (sums-fit (made-a b) (made-b b)))))
+    (+ (make op (made-a a) (made-a b)) 1) 0))
 (def (rule op a b)
   (case op
-    25 (if (= (base-of a) (base-of b)) (+ (int-const (- (added-of a) (added-of b))) 1) 0)
+    25 (if (= (base-of a) (base-of b)) (+ (int-const (- (added-of a) (added-of b))) 1) (cancel-addend op a b))
     32 (if (= a b) (no) 0)
     (30 31) (if (= a b) (+ a 1) 0)
     36 (if (equal-now a b) (yes)
-         (or (< (hi a) (lo b)) (< (hi b) (lo a)) (holds 37 a b) (holds 37 b a) (holds 38 a b) (holds 38 b a)) (no) 0)
-    37 (if (or (equal-now a b) (holds 37 b a)) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no) 0)
+         (or (< (hi a) (lo b)) (< (hi b) (lo a)) (holds 37 a b) (holds 37 b a) (holds 38 a b) (holds 38 b a)) (no) (cancel-addend op a b))
+    37 (if (or (equal-now a b) (holds 37 b a)) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no) (cancel-addend op a b))
     38 (if (or (equal-now a b) (holds 38 b a)) (no)
          (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
@@ -148,7 +154,7 @@
   (let (al (lo a) ah (hi a) bl (if (two op) (lo b) 0) bh (if (two op) (hi b) 0) k (= bl bh))
     (if (and (>= op 36) (!= op 40) (or (< op 39) (u< (- op 45) 3))) (both 0 1)
       (case op
-        24 (if (and (sum-fits al bl) (sum-fits ah bh)) (both (+ al bl) (+ ah bh)) (all))
+        24 (if (sums-fit a b) (both (+ al bl) (+ ah bh)) (all))
         25 (if (and (!= bl LOWEST) (sum-fits al (- 0 bh)) (sum-fits ah (- 0 bl))) (both (- al bh) (- ah bl)) (all))
         26 (if (and (>= al 0) (>= bl 0) (< ah (<< 1 31)) (< bh (<< 1 31))) (both (* al bl) (* ah bh)) (all))
         27 (if (and (>= al 0) (> bl 0)) (both 0 ah) (all))
@@ -186,7 +192,7 @@
           (and (two op) (known b))
             (let (v (lo b))
               (case op
-                24 (if (and (sum-fits (lo a) v) (sum-fits (hi a) v)) (narrow a (- nl v) (- nh v)))
+                24 (if (sums-fit a b) (narrow a (- nl v) (- nh v)))
                 34 (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))
                 0)))))))
 (def (learn r truth)
