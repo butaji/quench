@@ -162,7 +162,7 @@
               (do (slots-for t (keys-count r)) (store8 t 8 r) (at-set (slots-of t) (added-at r) v) 0))))))))
 (def (slots-for (t val) n)
   (let (room (block-room (slots-of t)))
-    (if (<= n room) 0 (slots-set t (block-grown K-SLOTS (slots-of t) (if (< n 2) 2 (< n (* 2 room)) (* 2 room) n))))))
+    (if (<= n room) 0 (slots-set t (block-grown K-SLOTS (slots-of t) (max n (* 2 room)))))))
 (def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (store8 t 8 r) 0)))
 (def (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
