@@ -109,7 +109,7 @@
   (let (n (count-of t))
     (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (and (= i n) (!= v 0)) (list-push t v)
-      (field-set t k v))))
+      (field-set t k v (field-slot t k)))))
 (rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list (- n 1)) 0)) (go (- n 1)) (do (count-set t n) 0)))))
 (def (block-grown (b val) room used) val
@@ -129,8 +129,8 @@
       (if (< p 0) 0
         (let (v (at (slots-of t) p)) (if (= v 0) 0 (do (at-set (slots-of t) p (val 0)) (list-push t v))))))))
 
-(def (field-set (t val) (k val) (v val))
-  (let (l (layout-of t) slot (field-slot t k))
+(def (field-set (t val) (k val) (v val) slot)
+  (let (l (layout-of t))
     (if slot (do (store8 slot 0 v) 0)
       (= v 0) 0
       (let (n (keys-count l))

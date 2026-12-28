@@ -217,7 +217,8 @@
   (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
       (or (= (meta-of t) 0) (and (int? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
-        (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) v))
+        (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
+          (do (if (int? k) (raw-set t k v) (field-set t k v slot)) v))
       (set-further t k v))))
 (def (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
