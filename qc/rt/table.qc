@@ -101,7 +101,7 @@
     (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (and (= i n) (!= v 0)) (list-push t v)
       (field-set t k v))))
-(def (list-ends (t val) n)
+(rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list (- n 1)) 0)) (go (- n 1)) (do (count-set t n) 0)))))
 (def (block-grown (b val) room used) val
   (let (r (vals-block room)) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 used)) r)))

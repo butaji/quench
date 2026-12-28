@@ -10,6 +10,9 @@
 (def (interpret f at) val
   (run-part (fn-rows f) f at 0)
   (reg-of at 0))
+;; On leaving a block, consume a following constant or move before dispatching again.
+(def (after-block end f at)
+  (let (pc (+ end ROW)) (if (< (row-op pc) 2) (transfer pc f at) pc)))
 (def (run-part pc f at live)
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
@@ -17,16 +20,13 @@
         (if (and live (last-row pc next)) (do (store8 LATER 0 op) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
           (do (store8 (reg-slot at (row-d pc)) 0 (val (call op x y z)))
               (run-part next f at live))))
-      (< op 2)
-      (do (store8 (reg-slot at (row-d pc)) 0
-            (if op (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (load4 pc 4) 3)) 0)))
-          (run-part next f at live))
+      (< op 2) (run-part (transfer pc f at) f at live)
       (case op
         2 (let (e (row-at (fn-rows f) (row-place pc)) other (= (row-op e) 3)
                 end (if other (row-at (fn-rows f) (row-place e)) e)
                 exit (if (int (reg-of at (row-a pc))) (run-part next f at live)
                        other (run-part (+ e ROW) f at live) 0))
-            (if exit exit (run-part (+ end ROW) f at live)))
+            (if exit exit (run-part (after-block end f at) f at live)))
         (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))) behind (+ next (* ROW (/ (+ (row-b pc) 2) 3))))
                  (if (and live (last-row pc behind)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
                    (do (store8 (reg-slot at (row-d pc)) 0 (invoke pc at g))
@@ -36,8 +36,12 @@
         (6 7) (+ (row-place pc) 1)
         5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3)) leave (+ 1 (row-place pc))
                 exit (rec repeat-block () (let (x (run-part next f at live)) (if (= x again) (repeat-block) (= x leave) 0 x))))
-            (if exit exit (run-part (+ end ROW) f at live)))
+            (if exit exit (run-part (after-block end f at) f at live)))
         (do (perform pc at) (run-part next f at live))))))
+(def (transfer pc f at)
+  (store8 (reg-slot at (row-d pc)) 0
+    (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (load4 pc 4) 3)) 0)))
+  (+ pc ROW))
 (def (perform pc at)
   (let (op (row-op pc) d (row-d pc) a (row-a pc) b (row-b pc) dst (reg-slot at d))
     (if (u< (- op 20) 4)

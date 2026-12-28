@@ -2,7 +2,7 @@
 (def (check b msg) (if (not b) (wrong msg)))
 (def (unresolved f i)
   (let (g (callee (row-at (fn-rows f) i)))
-    (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part)
+    (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part) (= g after-block) (= g transfer)
         (= g perform) (= g invoke) (= g reg-of) (= g arg-of) (= g calc) (= g increment))))
 (def (emit-checked n source)
   (check (not (some-row (fn n) 0 unresolved)) "residual delegates to interpreter or mix\n")
