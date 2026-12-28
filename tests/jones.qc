@@ -1,4 +1,8 @@
 (use "lua/compiler.qc")
+;; The three projections, one behind the other.
+(def (generator) (let (m (fn mix)) (mix m m)))
+(def (project-with gen interpreter program) (apply-one (apply-one gen interpreter) program))
+(def (project interpreter program) (project-with (generator) interpreter program))
 (def (check b msg) (if (not b) (wrong msg)))
 (def (unresolved f i)
   (let (g (callee (row-at (fn-rows f) i)))

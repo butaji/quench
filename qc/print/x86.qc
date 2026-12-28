@@ -226,12 +226,10 @@
 (def (float-word d a i)
   (let (float (and (= (its-kind d) NUM) (!= (its-kind a) NUM)) at (if float (stepped-from a i) -1) r (its-row at) x (come-from (if (< at 0) a (row-a r)) i)
         from (if float (loaded-for x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
-    (and (or (>= at 0) loaded)
+    (and loaded
       (let (to (goal d FLOATS))
         (if (>= at 0) (add-far to to (constant-of (row-b r))))
-        (if loaded
-            (do (choose-address (row-a (its-row from)) (row-b (its-row from)) i 0) (vmem 0x10 to) (address-ready))
-          (let (p (find-place x RAX -1 0 0)) (copy-place to p) (ready x p RAX)))
+        (choose-address (row-a (its-row from)) (row-b (its-row from)) i 0) (vmem 0x10 to) (address-ready)
         1))))
 (def (word-float d a b i)
   (let (x (if (fixed b) (come-from a i) a))
