@@ -41,7 +41,7 @@
       (%store t T-N 0)
       (%store t T-SLOTS NO-SLOTS)
       (heap-inner! t T-SLOTS))))
-(define (inner-put t i v) (changes t) (%store t (%add T-WORDS i) v))
+(define (inner-put t i v) (-> (LuaTable int Value) Value) (changes t) (%store t (%add T-WORDS i) v))
 (define (record-done c ks t)
   (let ((sh (record-known c ks)))
     (if (%null? sh) (record-spread ks (inner-values t (len ks) (quote ()))) (begin (obj-shape-put t sh) t))))

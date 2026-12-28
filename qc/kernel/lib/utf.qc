@@ -2,8 +2,10 @@
 (define (utf8-2 a b) (%or (%shl (%and a 31) 6) (%and b 63)))
 (define (utf8-3 a b c) (%or (%shl (%and a 15) 12) (%or (%shl (%and b 63) 6) (%and c 63))))
 (define (utf8-4 a b c d) (%or (%shl (%and a 7) 18) (%or (%shl (%and b 63) 12) (%or (%shl (%and c 63) 6) (%and d 63)))))
-(define (utf8-more cp acc) (%cons (%or 128 (%and cp 63)) acc))
+(define (utf8-more cp acc) (all a) (-> (int (seq (or a int))) (seq (or a int))) (%cons (%or 128 (%and cp 63)) acc))
 (define (utf8-push cp acc)
+  (all a)
+  (-> (int (seq (or a int))) (seq (or a int)))
   (cond
     ((%lt cp 128) (%cons cp acc))
     ((%lt cp 2048) (utf8-more cp (%cons (%or 192 (%shr cp 6)) acc)))

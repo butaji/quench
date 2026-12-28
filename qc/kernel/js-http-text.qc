@@ -104,7 +104,7 @@
   (changes t)
   (begin (if (%lt (%load t 0) FIELD-NAMES-ROOM) (tbl-put! t n key) t) key))
 (define (target-byte? c) (-> (int) Truth) (if (%lt 32 c) (not (%eq c 127)) #f))
-(define (blank-byte? c) (-> (int) Truth) (if (%eq c 32) #t (%eq c 9)))
+(define (blank-byte? c) (-> (int) bool) (if (%eq c 32) #t (%eq c 9)))
 (define (latin-text s) (-> (sym) sym)
   (if (%eq (str-ascii? s) 1) s (tbuild (fold utf8-push (quote ()) (tcodes s 0 (tlen s))))))
 (define (latin-bytes s) (-> (sym) (or sym nil))

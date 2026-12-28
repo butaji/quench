@@ -12,6 +12,9 @@
 (data (DictKey bare) (KeyIs (v Value)))
 (data (DictItem bare) (ItemIs (v Value)))
 (data (WeakItem bare) (WeakIs (v Value)))
+(data (Outer bare) (OuterIs (v Frame)))
+(data (Shaped bare) (ShapedIs (v LuaTable)))
+(data (VarRef bare) (VarRefIs (v int)))
 (data (ShapeKey bare) (ShapeKeyIs (v Value)))
 (data (ShapeSide bare) (ShapeSideIs (weak WeakTab)))
 (data (Getset bare) (NoGetset (v nil)))
@@ -29,13 +32,13 @@
 (sig tostr (-> (Value) sym))
 (sig truthy? (-> (Value) bool))
 (data (Thrown bare) (ThrownIs (v (or Value (pair (lits xp-handled) Value)))))
-(data (Done bare)
-  (DoneIs
+(data (Completion bare)
+  (CompletionIs
     (v
       (or nil sym (pair (lits return) Results) (pair (lits tailq) (-> () Results Answer))
         (pair (lits goto) (pair int int))))))
 (data (Outcome bare) (OutcomeIs (v (or (pair (lits ok) (seq Value)) (pair (lits error) Thrown)))))
-(data (Pending state) (Pending (done Done)))
+(data (Pending state) (Pending (done Completion)))
 (sig within (-> (LuaRun (-> () (seq Value) Answer)) (seq Value)))
 (data (Loc bare) (LocAt (at (or nil (pair int int)))))
 (data FnInfo
@@ -58,7 +61,7 @@
 (sig cx-var (-> (sym Scope) Code))
 (data (Pairwise bare) (PairwiseIs (run (-> (Value Value) Value Answer))))
 (sig cx-field (-> (Field Scope) (-> (LuaTable Frame) Value Answer)))
-(sig settled (-> (Done) Done))
+(sig settled (-> (Completion) Completion))
 (sig cblock (-> ((seq Stmt) Scope) Act))
 (sig cstmt (-> (Stmt Scope Scope) Act))
 (sig close-chain (-> ((seq Level)) (seq Level)))

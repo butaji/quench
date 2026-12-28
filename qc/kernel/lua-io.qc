@@ -3,7 +3,7 @@
     (stdin LuaTable) (stdout LuaTable) (stderr LuaTable) (parse (-> (sym sym sym) Chunk Answer)) (random Rng)
     (gc-mode str) (gc-on bool) (final-numbers LuaTable) (final-order LuaTable) (final-last int) (final-now bool)
     (loaded LuaTable) (package LuaTable) (registry LuaTable) (light LuaTable) (globals LuaTable) (type-metas LuaTable)
-    (functions LuaTable) (main Coroutine) (learned (or nil Learning)) (pending Done) (arguments LuaTable)
+    (functions LuaTable) (main Coroutine) (learned (or nil Learning)) (pending Completion) (arguments LuaTable)
     (held (seq Cache)) (holds bool) (warns bool)))
 (define (fill-kv t ps) (-> (LuaTable (seq (pair Value Value))) LuaTable)
   (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))

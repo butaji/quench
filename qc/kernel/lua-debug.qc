@@ -338,6 +338,8 @@
   (begin (tset (%load (prog) S-FNS) made (%cons LUA-INFO (%cons info env))) made))
 (define (fn-entry f) (raw-get (%load (prog) S-FNS) f))
 (define (dbg-of f part)
+  (all a)
+  (-> (Value (-> ((pair FnInfo (or nil Frame))) a)) (or a nil))
   (let ((r (fn-entry f))) (if (pair? r) (if (%eq? (%car r) LUA-INFO) (part (%cdr r)) (quote ())) (quote ()))))
 (define (dbg-info f) (-> (Value) (or nil FnInfo)) (dbg-of f (fn (r) (%car r))))
 (define (dbg-env f) (-> (Value) (or nil Frame)) (dbg-of f (fn (r) (%cdr r))))
@@ -592,7 +594,7 @@
   (changes frames)
   (let* ((r (%car (frames))) (ts (%load r FRAME-TEMPS))) (begin (%store r FRAME-TEMPS (%cdr ts)) (%car ts))))
 (define (frame-call-fn f run env this n a b c)
-  (-> (Value Routine Frame (seq Level) (or int (seq Value)) Value Value Value) Done)
+  (-> (Value Routine Frame (seq Level) (or int (seq Value)) Value Value Value) Completion)
   (let ((r (%seg-ask)) (fr (frame-new)) (out (Pending (quote ()))))
     (begin
       (%store fr FRAME-FN f)

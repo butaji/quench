@@ -6,3 +6,17 @@
       (cond ((%eq? f (quote off)) f) ((%eq? f (quote on)) (flow-seq (%cdr ss) so)) (else (flow-seq (%cdr ss) f))))))
 (define (labeled b l)
   (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r))))
+(define (env-up e n) (-> (Frame int) Frame)
+  (if (%lt n 2) (if (%eq n 0) e (%load e F-UP)) (env-up (%load (%load e F-UP) F-UP) (%sub n 2))))
+(define (slot-reader h i)
+  (case h
+    ((0) (fn (env) (%load env (%add F-SLOTS i))))
+    ((1) (fn (env) (%load (%load env F-UP) (%add F-SLOTS i))))
+    ((2) (fn (env) (%load (%load (%load env F-UP) F-UP) (%add F-SLOTS i))))
+    ((3) (fn (env) (%load (%load (%load (%load env F-UP) F-UP) F-UP) (%add F-SLOTS i))))
+    (else (fn (env) (%load (env-up env h) (%add F-SLOTS i))))))
+(define (slot-writer h i)
+  (case h
+    ((0) (fn (env v) (env-put env i v)))
+    ((1) (fn (env v) (env-put (%load env F-UP) i v)))
+    (else (fn (env v) (env-put (env-up env h) i v)))))

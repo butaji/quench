@@ -261,7 +261,7 @@
   (let* ((vals (match-values s a e raw))
          (v (if (block? repl) (index repl (first vals)) (first (lib-call repl (quote ()) vals)))))
     (if (if (%null? v) #t (dyn-false? v)) (Kept) (Put (gsub-text v acc)))))
-(define (gsub-text v acc)
+(define (gsub-text v acc) (-> (Value (seq (or int sym))) (seq (or int sym)))
   (cond
     ((str? v) (tpush v acc))
     ((num? v) (tpush (tostr v) acc))

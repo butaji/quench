@@ -49,7 +49,7 @@
       (tail-call-any callee args line sc)
       (cx-classed of callee args line sc (tail-call-this sc (list1 (%cons (pos-at line sc) TAIL-NAME))) return-with
         (fn (run) (%cons TAILQ run))))))
-(define (return-with t) (-> (LuaTable) Done) (%cons RET t))
+(define (return-with t) (-> (LuaTable) Completion) (%cons RET t))
 (define (tail-known kn callee args line sc) (-> (int Expr (seq Expr) int Scope) Act)
   (let ((up-to (as-size (known-depth callee sc)))
         (this-of (tail-call-this sc (list1 (%cons (pos-at line sc) TAIL-NAME))))

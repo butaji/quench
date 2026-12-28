@@ -364,7 +364,7 @@
 (define NONE (%cons MANY (quote ())))
 (define (tailq? r) (tag? r TAILQ))
 (define (tail-answer go) (-> ((-> () Results)) Results) (go))
-(define (returned r) (-> (Done) Results)
+(define (returned r) (-> (Completion) Results)
   (if (pair? r) (cond ((%eq? (%car r) RET) (%cdr r)) ((%eq? (%car r) TAILQ) (tail-answer (%cdr r))) (else NONE)) NONE))
 (define (settled r) (if (tailq? r) (%cons RET (tail-answer (%cdr r))) r))
 (define (cxm e sc) (-> (Expr Scope) Codes)

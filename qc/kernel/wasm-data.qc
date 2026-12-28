@@ -1,3 +1,4 @@
+(data (Outer bare) (OuterIs (v Inst)))
 (data (WVal bare) (AnInt (v int)) (AFloat (v float)) (ANull (v nil)) (AnObj (v Obj)) (AVec (v (pair int int))))
 (data (Obj (made obj-new func-new)) (Obj (type int) (run (or nil Routine)) (home (or nil Frame)) (rest items WVal)))
 (data (Frame (made frame-new root-frame)) (Frame (inst Inst) (tail (or nil Obj)) (rest slots WVal)))
