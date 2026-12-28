@@ -22,6 +22,8 @@
 
 (def K-STR 1)
 (def K-VALS 3)
+(def K-INSIDE 15)         ; the slots that were made with a table: they lie in it, INSIDE bytes from its start, and move with it
+(def INSIDE 48)
 (def K-BYTES 5)
 (def K-TABLE 7)
 (def K-LAYOUT 9)
@@ -107,10 +109,12 @@
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 (def (carried p)
   (let (h (load8 p 0))
-    (if (& h 1)
+    (if (= (& h 255) K-INSIDE) (+ (carried (- p INSIDE)) INSIDE)
+      (& h 1)
       (let (to (load8 HEAP 48) n (>> h 16))
         (store8 HEAP 48 (+ to n))
         (copy-ahead to p n)
+        (if (and (> n INSIDE) (= (load8 to 24) (+ p INSIDE))) (store8 to 24 (+ to INSIDE)))   ; only a table points into itself
         (store8 p 0 to)
         to)
       h)))

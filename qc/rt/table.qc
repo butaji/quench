@@ -33,7 +33,9 @@
     (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (let (n (keys-count l) slots (if n (vals-block n) (val 0)) t (object K-TABLE 2 48)) (do (store8 t 16 l) (store8 t 24 slots) t)))
+  (let (n (keys-count l) bytes (if n (+ 8 (* 8 n)) 0) t (object K-TABLE 2 (+ INSIDE bytes)))
+    (do (store8 t 16 l) (if n (do (store8 t INSIDE (header K-INSIDE 1 bytes)) (store8 t 24 (+ (int t) INSIDE)))) t)))
+(def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (clear-bytes (+ (int old) 8) (* 8 (block-room old))) (store8 t 24 to) 0)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 
 (def (hash-of (k val))
@@ -100,7 +102,7 @@
 ;; Positions start at one. Zero means no verified slot, so a stale hint still permits a lookup.
 (def (home-place (t val) (k val))
   (if (str? k) (checked-place (layout-of t) k) 0))
-(def (slot-at (t val) p) (+ (int (slots-of t)) (<< p 3)))
+(def (slot-at (t val) p) (let (fixed (facts-say 10 (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) INSIDE) (int (slots-of t))) (<< p 3))))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
 (def (checked-place (l val) (k val))
   (let (p (home-of k)) (if (> p (keys-count l)) 0 (!= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) 0 p)))
@@ -144,7 +146,7 @@
               (do (slots-for t (keys-count r)) (store8 t 16 r) (at-set (slots-of t) (added-at r) v) 0))))))))
 (def (slots-for (t val) n)
   (let (room (block-room (slots-of t)))
-    (if (<= n room) 0 (do (store8 t 24 (block-grown (slots-of t) (if (< n 4) 4 (< n (* 2 room)) (* 2 room) n) room)) 0))))
+    (if (<= n room) 0 (slots-set t (block-grown (slots-of t) (if (< n 4) 4 (< n (* 2 room)) (* 2 room) n) room)))))
 (def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (store8 t 16 r) 0)))
 (def (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
@@ -162,7 +164,7 @@
         (if (= i n) (do (store4 r 8 c) 0)
           (and (>= i kept) (= (at slots i) 0)) (go (+ i 1) c)
           (do (if (at keys i) (key-put r c (at keys i))) (at-set to c (at slots i)) (go (+ i 1) (+ c 1)))))
-      (store8 t 16 r) (store8 t 24 to) 0)))
+      (store8 t 16 r) (slots-set t to))))
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (def (next-place (t val) i)

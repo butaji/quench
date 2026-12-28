@@ -59,7 +59,7 @@
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
       (let (r (put-const (register k) v)) (made! r 0 v k) (note! p (+ r 1)) (ranged! r v v)))))
-(def (simple r) (if (and (known r) (!= (made-op r) 0)) (const (lo r) (kind r)) r))
+(def (simple r) (if (and (known r) (!= (made-op r) 0)) (let (c (const (lo r) (kind r))) (if (and (being r) (not (being c))) (being! c (being r)) c)) r))
 (def (int-const v) (const v INT))
 
 ;; MAKE: a value from an operation without memory.

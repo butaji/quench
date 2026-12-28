@@ -135,7 +135,7 @@
         (let (k (at (keys-of old) i) v (at (slots-of t) i) p (if v (place-of l k) 0))
           (if v (at-set slots (if (< p 0) (let (c (keys-count l)) (store4 l 8 (+ c 1)) (key-put l c k) c) p) v))
           (go (+ i 1)))))
-    (store8 t 16 l) (store8 t 24 slots)))
+    (store8 t 16 l) (slots-set t slots)))
 (def (no-homes (names val))
   (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (at (slots-of names) i)) (do (if (and (str? k) (> (home-of k) 4)) (store4 k 12 0)) (go (+ i 1)))))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
@@ -195,7 +195,7 @@
       (rec go (i 0)
         (if (< i (load8 KNOWN-COUNT 0))
           (let (m (load8 (fact-at i) 0))
-            (do (if (and (= (load8 (fact-at i) 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (and n (<= n MOST-SHARED)) (at-home (val (>> m 8)) n m))))
+            (do (if (and (= (load8 (fact-at i) 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (and n (<= n MOST-SHARED)) (do (at-home (val (>> m 8)) n m) (store8 (fact-place m BIRTH) 16 1)))))
                 (go (+ i 1))))))
       (rec go (n (load8 FIRST-LUA 0))
         (if (< n (made))
@@ -397,7 +397,7 @@
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
-  (let (op (if (and (> pc 8) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc 10) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (never-nil? s (>> pc 1))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
@@ -405,6 +405,7 @@
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= pc 3) (const (int (loadv ROOTS R-INDEX)) VAL)
       (= pc 8) (const (if (methods-known?) 0 -1) INT)
+      (= pc 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (>> s 8) 24)) (some-of s from-before?) -1 0) INT)
       (= pc 6) (let (o (one-behind s (key-in v))) (if (= o -1) (const -1 INT) (settled o INT)))
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
@@ -416,6 +417,10 @@
     (rec go (i 0) (if (< i (many-in s)) (do (if (and (table-being (being-at s i)) (not (some? (fact-of-both (being-at s i) (made-with k))))) (join! (fact-place (being-at s i) k) 0 0 NIL)) (go (+ i 1)))))))
 ;; Tables that this program makes, and nobody else can write to.
 (def (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
+;; Each of them has a place for all that it will ever hold from the start, so its slots stay where they are.
+(def (never-moves? s)
+  (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i))
+    (and (load8 (fact-of-both m BIRTH) 16) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m ELEMENT))) (go (+ i 1))))))))
 (def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.
@@ -432,9 +437,10 @@
   (if (or (not (load8 OBJECTS 0)) (not (one-of s)) (!= (many-in s) 1)) -1
     (let (at (if (is-function s) (let (p (fact-place (+ GETS (>> s 8)) WHICH)) (if (and (some? p) (= (load8 p 16) (load8 p 24))) (load8 p 16) 0))
                (from-before? s) (>> s 8)
-               (table-being s) (let (p (fact-place s BIRTH)) (if (some? p) (load8 p 24) 0)) 0)
-          to (if at (load8 at 0) 1))
-      (if (& to 1) -1 to))))
+               (table-being s) (let (p (fact-place s BIRTH)) (if (some? p) (load8 p 24) 0)) 0))
+      (to-now at))))
+;; Where the object that was at AT is now, -1 if it hasn't moved to its last place.
+(def (to-now at) (let (to (if at (load8 at 0) 1)) (if (& to 1) -1 to)))
 (def (settled s kind) (being! (const (where-now s) kind) s))
 ;; What a lookup of name k gives that has come to the metatables s: which object, or -1.
 (def (one-behind s k)
@@ -483,7 +489,7 @@
         (let (p (param-range f (+ i 1)))
           (store8 x 32 0)
           (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (gets n i)))
-          (if (some? x) (do (store8 p 0 (load8 x 16)) (store8 p 8 (load8 x 24))))
+          (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24))))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))
           (go (+ i 1)))))
     f))
