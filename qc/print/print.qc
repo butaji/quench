@@ -36,6 +36,7 @@
 (def COLD-SECOND 4)
 (def RARE-ONE 16)       ; that one is rare; without it, it only calls something and the other doesn't
 (def REPEATS 8)
+(def MAY-CALL 32)       ; one of its ways that isn't rare calls something
 ;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1: known from the last row
 ;; to the first.
 (room COLD-FROM (<< 1 20))
@@ -59,6 +60,7 @@
 (def (find-calls i open end)
   (if (= i open) (if (called-from (+ i 1)) (noted open CALLS))
     (let (r (its-row i) op (row-op r) p (row-place r))
+      (if (and (or (u< (- op 9) 2) (>= op FIRST-OWN)) (not (& (cold-from i) 2))) (noted open MAY-CALL))
       (store1 (+ CALLED-FROM i) 0
         (case op 2 (and (called-from (+ i 1)) (called-from (+ p 1))) 3 (called-from (+ p 1)) 5 (or (& (opener i) CALLS) (called-from (+ i 1))) 6 (!= p open) 7 (or (>= p end) (called-from (+ p 1)))
           (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
@@ -653,7 +655,7 @@
         (if (< r (fn-registers f))
           (do (if (and (not (and calls (alive r))) (wanted-in r open end))
                 (let (had (- (load1 (+ PREFERRED r) 0) 1) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
-                  (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r))) (its-memory r))))
+                  (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1)))))
       (let (start (keep) top (label))
         (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind)
