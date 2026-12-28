@@ -275,7 +275,7 @@
 ;; Table m was made with something under k, and nil never comes there.
 (def (made-with k) (- 0 k))
 (def (always-there? m k)
-  (and (> k ANY-KEY) (table-being m) (some? (fact-of-both m (made-with k))) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
+  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m (made-with k))) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (def (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
@@ -380,12 +380,26 @@
       ;; only the first of several
       (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))
 (def (methods-known?) (not (some? (fact-of-both OPEN METHODS))))
+;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
+(def (at-birth? m pc)
+  (let (f (fn (load8 WALKED 0)) i (/ (- (>> m 8) (fn-rows f)) ROW) end (/ (- pc (fn-rows f)) ROW))
+    (and (load8 WALKED 0) (table-being m) (not (is-set m)) (not (from-before? m)) (>= i 0) (< i end)
+      (rec go (r (row-d (>> m 8)) i (+ i 1))
+        (let (u (first-use f r i (+ end 3)) at (row-at (fn-rows f) u) op (row-op at))
+          (if (or (= u end) (and (> u end) (= op O-ARGS))) 1
+            (< u 0) 0
+            (and (= op lua-field) (= (row-a at) r) (!= (row-b at) r)) (go r (+ u 1))
+            (and (= op O-MOVE) (< (first-use f r (+ u 1) (fn-count f)) 0) (go (row-d at) (+ u 1))))))
+      (rec go (i (+ i 1) depth 0)
+        (let (op (row-op (row-at (fn-rows f) i)))
+          (if (= i end) (= depth 0) (or (= op O-IF) (= op O-LOOP)) (go (+ i 1) (+ depth 1)) (= op O-END) (and (> depth 0) (go (+ i 1) (- depth 1))) (or (> depth 0) (!= op O-ELSE)) (go (+ i 1) depth) 0))))))
 ;; What a library function gets it only looks at, all but these, as long as no table has a method that it may call.
 (def (only-looks? f) (and (methods-known?) (case f (0 lib-next lib-pcall lib-error lib-load lib-require) 0 1)))
 (def (library-called p t i n all f)
   (if (= f lib-setmetatable)
         (let (o (argument t i 1) m (argument t i 2))
           (put-under (seen-what o) META p join-value! m)
+          (if (at-birth? (seen-what o) (load8 p 0)) (join! (fact-place (seen-what o) (made-with META)) 0 0 NIL))
           (if (some-of (seen-what m) methods?) (join! (fact-place OPEN METHODS) 0 0 NIL))
           (join-value! p o))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
@@ -473,7 +487,10 @@
 (def (as-known p v)
   (if (not (some? p)) NEVER
     (formed v) v
-    (known v) (if (and (= (being v) 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p)) v)
+    (known v) (let (one (one-of (being v)))
+                (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
+                  ;; which function it is stands in the object itself
+                  (and (= one 0) (= (kind v) VAL) (is-function (kind-of (val (lo v))))) (being! v (being-of (val (lo v)))) v))
     (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
         (let (s (if (= (being-in p) PLAIN-VALUE) NO-OBJECT (being-in p))) (if s (being! v (what-with s (what-of v)))))

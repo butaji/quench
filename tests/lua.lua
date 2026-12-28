@@ -206,3 +206,16 @@ do
   C.__call = function(self, x) return self.n * x end
   assert(add(c, 1) == 4 and c(5) == 15)
 end
+
+-- Objects that get their metatable where they are made, on one way only, or lose it again.
+do
+  local C = {} C.__index = C
+  function C:get() return self.x or "none" end
+  local function on(x) local o = {x = x}; return setmetatable(o, C) end
+  local function some(x) local o = {x = x}; if x then setmetatable(o, C) end; return o end
+  local function either(x) local o = {x = x}; if x then return setmetatable(o, C) else return o end end
+  local a = on(1)
+  assert(a:get() == 1 and on():get() == "none" and some(2):get() == 2 and either(3):get() == 3)
+  assert(some().get == nil and either(false).get == nil)
+  assert(setmetatable(a, nil).get == nil and a.x == 1)
+end
