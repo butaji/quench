@@ -172,7 +172,7 @@
       #f ps steps)
     #f))
 (define RD-NEVER (%cons RD-FAR (%sub 0 RD-FAR)))
-(define (rounds-told st s0 fs wide)
+(define (rounds-told st s0 fs wide) (-> (snlook snst names truth) snst)
   (let* ((hs (rd-heads-of s0 fs))
          (ms (map (fn (f) (%cons f (rd-mutual hs f))) fs))
          (again

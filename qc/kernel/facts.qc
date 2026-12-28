@@ -332,5 +332,5 @@
       (deep-onto (%cdr ns)
         (if (tag? n (quote L)) (deep-onto (rev (body-nodes (cadddr n))) (%cons n acc)) (%cons n acc))))))
 (define (deep-nodes t) (deep-onto (rev (body-nodes t)) (quote ())))
-(define (lam? e) (tag? e (quote L)))
+(define (lam? e) (-> (Compared) truth) (tag? e (quote L)))
 (define (lam-of fx id) (let ((e (%load (%load fx INITN) id))) (if (lam? e) e (fail (list (quote not-a-function) id)))))

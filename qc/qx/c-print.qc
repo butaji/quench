@@ -372,7 +372,7 @@
      (not-c (kid v 2) (with-word (all-words (names-given (kid v 1)) env) x (quote jump)) fs))
     (else "makes a function")))
 (define (number-in? t) (-> (Term) truth) (case (%kind t) ((int float) #t) (else #f)))
-(define (term-shown t) (%sys-show t))
+(define (term-shown t) (-> (Term) str) (%sys-show t))
 (define (why-not f fs) (-> (CFn (seq CFn)) sym)
   (not-c (cfn-body f) (all-words (names-given (cfn-params f)) (NoWords)) fs))
 (define (c-functions fs) (-> ((seq CFn)) (seq CFn))

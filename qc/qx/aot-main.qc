@@ -5,7 +5,7 @@
   (let ((ls (keep (fn (l) (any? (fn (e) (ends? (%symcat "." e) f)) (%cdr l))) aot-langs)))
     (if (%null? ls) (fail (%symcat f ": not a Lua, JS or TS file")) (%car (%car ls)))))
 (define (without-ending f) (let go ((n (- (%byte-len f) 1))) (if (= (%symbyte f n) 46) (%slice f 0 n) (go (- n 1)))))
-(define (error-in v what) (if (if (pair? v) (%eq? (%car v) what) #f) (%sys-text (%cdr v)) ""))
+(define (error-in v what) (-> (Term sym) sym) (if (if (pair? v) (%eq? (%car v) what) #f) (%sys-text (%cdr v)) ""))
 (define (parsed tree) (let ((e (error-in tree (quote error)))) (if (%eq? e "") tree (fail e))))
 (define (word-of w) (list (quote str) w))
 (define (node-script tree)

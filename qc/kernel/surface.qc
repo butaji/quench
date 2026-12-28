@@ -23,7 +23,7 @@
             (end xs (quote ())))))
       (rev (fn (xs acc) (if (pair? xs) (rev (%cdr xs) (%cons (%car xs) acc)) (end xs acc))))
       (mem? (fn (x xs) (if (pair? xs) (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs))) (end xs 0))))
-      (assq (fn (k al) (if (%null? al) 0 (if (%eq? (hd (%car al)) k) (%car al) (assq k (%cdr al))))))
+      (assq (fn (k al) (if (%null? al) 0 (if (%eq? (%car (%car al)) k) (%car al) (assq k (%cdr al))))))
       (pow2 (fn (n k) (if (%lt k n) (pow2 n (%mul k 2)) k)))
       (bucket (fn (t k) (let ((b (%load t (%and (%hash k) (%sub (%len t) 1))))) (if (pair? b) b (quote ())))))
       (alen (fn (xs n) (if (%null? xs) n (alen (%cdr xs) (%add n 1)))))
@@ -112,10 +112,10 @@
       (split-if (fn (key it l r) (l4 (quote if) (l3 (quote %lt) key (hd it)) l r)))
       (chain
         (fn (es n)
-          (if (%null? es)
-            n
+          (if (pair? es)
             (l4 (quote if) (l3 (quote %eq?) (quote case%) (l2 (quote quote) (nth (%car es) 1))) (nth (%car es) 2)
-              (chain (%cdr es) n)))))
+              (chain (%cdr es) n))
+            n)))
       (splice? (fn (x) (if (pair? x) (%eq? (%car x) (quote unquote-splicing)) 0)))
       (lone-arrow
         (fn (f)
@@ -361,7 +361,7 @@
         (fn (bx e)
           (let ((bs (nth e 1)) (body (drop e 2)))
             (if (%null? bs)
-              (ex bx (append2 (quote (let ())) body))
+              (seqx bx body)
               (ex bx (l3 (quote let) (l1 (hd bs)) (%cons (quote let*) (%cons (tl bs) body))))))))
       (h-begin (fn (bx e) (seqx bx (drop e 1))))
       (h-if
@@ -494,7 +494,7 @@
             acc
             (%cons
               (%cons (ctor-name (hd cs))
-                (list5 (ctor-name (hd cs)) (%cons own (%cons layout tag)) (ctor-heads (hd cs)) (tl (hd cs)) head))
+                (l5 (ctor-name (hd cs)) (%cons own (%cons layout tag)) (ctor-heads (hd cs)) (tl (hd cs)) head))
               (ctor-entries (tl cs) own layout tag head acc)))))
       (c-own (fn (c) (hd (nth c 1))))
       (c-layout (fn (c) (hd (tl (nth c 1)))))
@@ -504,7 +504,6 @@
       (c-fields (fn (c) (nth c 3)))
       (c-head (fn (c) (nth c 4)))
       (head-size (fn (c) (if (%null? (c-head c)) 0 (%sub (len (c-head c)) 2))))
-      (list5 (fn (a b c d e) (%cons a (l4 b c d e))))
       (rest? (fn (f) (%eq? (hd f) (quote rest))))
       (headed?
         (fn (c) (if (%eq? (c-layout c) (quote bare)) 0 (if (%eq? (c-layout c) (quote list)) 1 (%lt -1 (c-tag c))))))
@@ -875,7 +874,7 @@
         (fn (t twice r)
           (let ((vs (uq-un-all (map (fn (b) (nth b 1)) (nth t 1)) twice (%car r) (%car (%cdr r)))))
             (let ((b (uq-un-all (drop t 2) twice (%car r) (%cdr vs))))
-              (%cons (%cons (%car t) (%cons (uq-binds (%cdr (%cdr r)) (%car vs)) (%car b))) (%cdr b))))))
+              (%cons (%cons (hd t) (%cons (uq-binds (%cdr (%cdr r)) (%car vs)) (%car b))) (%cdr b))))))
       (uq-un-all
         (fn (xs twice env n)
           (if (pair? xs)

@@ -138,5 +138,6 @@
   (all k)
   (-> ((seq k) k int) int)
   (if (pair? ks) (if (%eq? (%car ks) k) b (bit-in (%cdr ks) k (%add b b))) 0))
-(define (bit-name ks m b) (if (pair? ks) (if (%eq m b) (%car ks) (bit-name (%cdr ks) m (%add b b))) (quote none)))
+(define (bit-name ks m b) (-> (names int int) sym)
+  (if (pair? ks) (if (%eq m b) (%car ks) (bit-name (%cdr ks) m (%add b b))) (quote none)))
 (define (sn-kind-bit v) (if (%null? v) SN-NIL (let ((b (kind-bit v))) (if (%eq b 0) 128 b))))

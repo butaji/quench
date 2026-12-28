@@ -134,6 +134,8 @@
 (define (piece-over all k found from to) (-> ((seq int) int int int int) (pair int int))
   (if (if (pair? all) (%le (%car all) to) #f) (piece-over (%cdr all) (%add k 1) k (%car all) to) (%cons found from)))
 (define (split-while in? xs got)
+  (all x)
+  (-> ((-> (x) truth) (seq x) (seq x)) (pair (seq x) (seq x)))
   (if (if (pair? xs) (in? (%car xs)) #f) (split-while in? (%cdr xs) (%cons (%car xs) got)) (%cons (rev got) xs)))
 (define (run-before us) (-> ((seq Run)) (seq Run)) (fold (fn (u _) (list1 u)) (quote ()) us))
 (define (code-piece c k from end rs us) (-> (Code int int int (seq Reloc) (seq Run)) Code)

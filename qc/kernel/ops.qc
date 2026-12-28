@@ -124,7 +124,7 @@
           (%sys-keep 1 (sym) sym runs text os)
           (%exit 1 (int) never acts none os))))
 (define LIFTS (quote ((%lift 1 () same total none) (%runs 1 () same total none))))
-(define (plain-slot h) (case h ((%slot) (quote %load)) ((%slot!) (quote %store)) (else h)))
+(define (plain-slot h) (-> (sym) sym) (case h ((%slot) (quote %load)) ((%slot!) (quote %store)) (else h)))
 (define (ops-where ok? rows) (-> ((-> (Term) truth) (seq Term)) (seq sym))
   (map (fn (r) (name-or-none (kid r 0))) (keep ok? (all-kids rows))))
 (define (ops-making rows) (-> ((seq Term)) (seq sym)) (ops-where (fn (r) (not (%eq? (kid r 5) (quote none)))) rows))

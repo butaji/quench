@@ -37,7 +37,7 @@
   (if (pair? d)
     (%cons (Bind (term-name (kid (%car d) 0)) (expr-of (kid (%car d) 1) op?)) (expr-binds (%cdr d) op?))
     (quote ())))
-(define (bind-value b) (match b ((Bind _ e) e)))
+(define (bind-value b) (-> (Bind) Expr) (match b ((Bind _ e) e)))
 (define (bind-names bs) (map bind-name bs))
 (define (fun? e) (arm? Fun e))
 (define (params-of e) (match e ((Fun ps _) ps) (else (quote ()))))
