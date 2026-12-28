@@ -76,14 +76,14 @@
     (store4 start 144 0x8b0a0000)  ; add	x0, x0, x10
     (store4 start 148 0xf9000d80)  ; str	x0, [x12, #0x18]
     (store4 start 152 0x9101018c)  ; add	x12, x12, #0x40
-    (store4 start 156 0xd100056b)  ; sub	x11, x11, #0x1
-    (store4 start 160 0xf100017f)  ; cmp x11, #0
-    (store4 start 164 0x54ffff48)  ; b.hi	0x8c <fn>
-    (store4 start 168 0xd2b8000f)  ; mov	x15, #0xc0000000
-    (store4 start 172 0x8b0f010f)  ; add	x15, x8, x15
-    (store4 start 176 0x910001e4)  ; add	x4, x15, #0x0
-    (store4 start 180 0xd2a80000)  ; mov	x0, #0x40000000
-    (store4 start 184 0x8b000084)  ; add	x4, x4, x0
+    (store4 start 156 0xf100056b)  ; subs x11, x11, #1
+    (store4 start 160 0x54ffff68)  ; b.hi 0x8c <fn>
+    (store4 start 164 0xf9400d13)  ; ldr x19, [x8, #24]
+    (store4 start 168 0xd2b8000f)  ; mov x15, #0xc0000000
+    (store4 start 172 0x8b0f010f)  ; add x15, x8, x15
+    (store4 start 176 0xaa3303f4)  ; mvn x20, x19
+    (store4 start 180 0xd2a80000)  ; mov x0, #0x40000000
+    (store4 start 184 0x8b0001e4)  ; add x4, x15, x0
     (store4 start 188 0x580001f0)  ; ldr	x16, 0xf8 <main>
     (store4 start 192 0x8b0a0210)  ; add	x16, x16, x10
     (store4 start 196 0xd63f0200)  ; blr	x16
