@@ -193,3 +193,16 @@ do
   for _, m in next, {A, B, C} do sum = sum + setmetatable({x = 2}, m):get() end
   assert(sum == 18)
 end
+
+-- What a metatable has: a protected one, a method for a call, and an operator that comes later.
+do
+  local P = {__metatable = "mine"}
+  assert(not pcall(setmetatable, setmetatable({}, P), {}))
+  local C = {}
+  local function add(a, b) return a + b end
+  local c = setmetatable({n = 3}, C)
+  assert(not pcall(add, c, 1) and not pcall(c, 1))
+  C.__add = function(a, b) return a.n + b end
+  C.__call = function(self, x) return self.n * x end
+  assert(add(c, 1) == 4 and c(5) == 15)
+end

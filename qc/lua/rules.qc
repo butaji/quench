@@ -80,15 +80,16 @@
       (if (= m 0) (says "attempt to call a " (type-name f) " value")
         (list-args m (lua-list-join (list-1 f) l))))))
 
-(def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-of v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
-(def (name-of t) val (named (str-text t)))
+(def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
+;; The name with text t. Facts may know already which one that is.
+(def (name-of t) val (let (k (facts-say 3 t t)) (if (= k -1) (named (str-text t)) (val k))))
 (def R-NAMES 16)
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (def (add-name (x val)) val
   (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
 (def (meta-method (v val) t) val (if (= (meta v) 0) (val 0) (method-named v (name-of t))))
-(def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (field-get m k))))
+(def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.

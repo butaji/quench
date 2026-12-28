@@ -405,14 +405,21 @@
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
-      (= pc 3) (const (int (loadv ROOTS R-INDEX)) VAL)
+      (= pc 3) (let (k (if (known v) (name-with (lo v)) (int (loadv ROOTS R-INDEX)))) (if k (const k VAL) (const -1 INT)))
       (= pc 8) (const (if (methods-known?) 0 -1) INT)
       (= pc 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (>> s 8) 24)) (some-of s from-before?) -1 0) INT)
       (= pc 6) (object-behind s v)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (= (seen-what v) 0) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v))))
+;; The name with text t, 0: there is none yet
+(def (name-with t)
+  (let (names (layout-of (loadv ROOTS R-NAMES)) n (load8 t 0))
+    (rec go (i 0)
+      (if (= i (keys-count names)) 0
+        (let (k (at (keys-of names) i))
+          (if (and (!= k 0) (= (str-len k) n) (rec same (j 0) (or (= j n) (and (= (str-byte k j) (load1 (+ t j) 8)) (same (+ j 1)))))) (int k) (go (+ i 1))))))))
 ;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.
 (def (asked-in s k)
   (if (and (load8 PROVING 0) (> (many-in s) 1) (> k ANY-KEY) (not (lacks? s k)))
