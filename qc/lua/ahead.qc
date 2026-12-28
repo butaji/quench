@@ -97,10 +97,10 @@
           (let (c (row-constant (fn m) i)) (or (= c (int g)) (and (= c (int arg)) (!= m n)) (go m (+ i 1)))))))))
 ;; Gives the main function N of a program, with all done that can be.
 (def (run-ahead n) val
-  (let (f (fn n) regs (fn-registers f) at (frame regs) base (load8 HEAP 16) free (load8 HEAP 0) limit (load8 HEAP 8) size (- free base) kept (map-room (+ size 520)))
+  (let (f (fn n) regs (fn-registers f) at (frame regs) limit (do (collect 0) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) kept (map-room (+ size 520)))
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS 64) (copy8 (+ kept 512) base (>> size 3))
-    (store8 HEAP 8 (- (+ base (load8 HEAP 24)) SPARE))
+    (store8 HEAP 8 (- (+ free (>> (load8 HEAP 24) 1)) SPARE))
     (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") (new-table))
     (if (< (fn-count f) 65536)
       (do (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
@@ -110,7 +110,7 @@
             (let (stop (done-ahead 0 (fn-count f)) stop (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1))
               (store8 FUEL 0 0)
               (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
-                (do (clear-bytes base (- (load8 HEAP 0) base)) (copy8 ROOTS kept 64) (copy8 base (+ kept 512) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))
+                (do (clear-bytes free (- (load8 HEAP 0) free)) (copy8 ROOTS kept 64) (copy8 base (+ kept 512) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))
     (sys 11 kept (+ size 520))
     (clear-bytes REG-KNOWN (<< 1 16))
     (let (c (if (< (fn-count f) 65536) (main-with (marked-values (- (fn-count f) 1) 0 0)) (main-closure n)))

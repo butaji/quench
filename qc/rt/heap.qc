@@ -35,21 +35,22 @@
 (def PLAIN 255)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
-;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying; the space that the last
-;; collection has emptied, all zeros, and its bytes. SPARE of them keep their pages, and as
-;; many more as the next copying needs again, if the program has already had as many pages at once
-;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive;
-;; the most bytes that both spaces have held at once, and that one of them was filled with: it may be filled as far again
+;; THE HEAP is three spaces of the same size, one behind the other. New objects are made in the middle one. A collection copies what is alive of them
+;; and of the older ones, which lie on one side of it, to the other side. So the same pages are used again and again, and Linux is asked for none twice.
+;; Free, limit, where the two spaces with objects begin and their bytes, bottom of the stack of values, number of collections, new free while
+;; copying; where the older objects begin and end; the first and the end of the objects that a finished program starts from: they stay where they
+;; are, and all that they lead to is alive; where the three spaces begin, how many bytes of new objects bring the next collection.
 (room HEAP 104)
 (def INITIAL (<< 1 17))
 (def SPARE (* 2 INITIAL))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
-(def (map-room bytes) (map-at 0 bytes))
-(def (map-at at bytes) (sys 9 at bytes 3 0x4022 -1 0))
-(def (heap-start)
-  (let (size (<< 1 26) p (map-room size))
-    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p INITIAL)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
+(def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
+(def (heap-start) (do (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
+(def (spaces! at size old end bytes)
+  (let (new (+ at size))
+    (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
+    (store8 HEAP 56 old) (store8 HEAP 64 end) (store8 HEAP 88 at) (store8 HEAP 96 bytes) 0))
 
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
@@ -92,33 +93,21 @@
         (go (+ i 32))))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
-(def (three-quarters n) (- n (>> n 2)))
-;; Leave more room when most bytes survive, less when the two spaces together exceed 32 MiB.
+;; The next one comes after new objects of three quarters of the bytes that are alive, but no earlier than ever before: those pages are ours.
 (def (collect want)
   (only-at-run)
-  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) filled (max used (load8 HEAP 96)) size (& (+ (* 3 filled) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
-        to (if again (load8 HEAP 56) (map-room size)) size (if again (load8 HEAP 64) size) room (fresh 4096))
+  (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
+        needs (+ (* 3 used) (load8 HEAP 96) want want SPARE) more (> needs size)
+        size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (* 3 size-then)) at)
+        to (if (or more (!= old at)) at-then (+ new size)) room (fresh 4096))
     (do
       (store8 room 0 0)
-      (if (not again) (if (load8 HEAP 64) (sys 11 (load8 HEAP 56) (load8 HEAP 64))))
-      (clear-ahead (survivors to (load8 HEAP 32)) 32)
-      (store8 HEAP 56 from) (store8 HEAP 64 (load8 HEAP 24))
-      (let (top (load8 HEAP 48) live (- top to)
-            least (if (< live (>> INITIAL 2)) INITIAL SPARE)
-            extra (if (> (+ used live) (<< 1 25)) (three-quarters live)
-                    (and (> live SPARE) (> live (three-quarters used))) (+ live live) live)
-            full (max (max least filled) (+ live extra want)) most (max (load8 HEAP 88) (+ used live))
-            kept (& (max SPARE (min live (- most full))) (- 0 0x4000)))
+      (let (end (survivors to (load8 HEAP 32)) live (- end to)
+            least (if (< live (>> INITIAL 2)) INITIAL SPARE))
         (do
-          (clear-ahead from (min used kept))
-          (if (> used kept) (emptied from kept (- (load8 HEAP 24) kept)))
-          (store8 HEAP 0 top) (store8 HEAP 8 (+ to full)) (store8 HEAP 88 most) (store8 HEAP 96 filled) (store8 HEAP 16 to) (store8 HEAP 24 size)
-          (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
-;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
-(def (emptied from kept bytes)
-  (let (at (+ from kept))
-    (do (sys 11 at bytes)
-        (let (p (map-at at bytes)) (if (!= p at) (do (sys 11 p bytes) (sys 11 from kept) (store8 HEAP 64 0)))))))
+          (if more (sys 11 at (* 3 size)) (clear-ahead new made))
+          (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
+          (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ (- live (>> live 2)) want))))))))
 (def (carried p)
   (let (h (load8 p 0))
     (if (= (& h 1) 0) h

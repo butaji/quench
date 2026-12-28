@@ -44,9 +44,10 @@
   (at-rest)
   (each-object valued))
 ;; From now on the objects don't move.
-(def (at-rest) (collect 0) (store8 HEAP 8 (+ (load8 HEAP 16) (load8 HEAP 24))))
+;; From then on there is room for as many new objects as a space holds.
+(def (at-rest) (do (collect 0) (store8 HEAP 8 (+ (load8 HEAP 0) (>> (load8 HEAP 24) 1)))))
 (def (each-object f)
-  (let (end (load8 HEAP 0)) (rec go (p (load8 HEAP 16)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
+  (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
 (def (live-object p) (if (is-function (kind-of (val p))) (live (load8 p 8))))
 (def (valued p) (if (is-function (kind-of (val p))) (store1 (+ VALUED (load8 p 8)) 0 1)))
 (room UNNAMED 8)
