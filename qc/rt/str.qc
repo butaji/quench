@@ -35,8 +35,14 @@
   (if (= a b) 1
     (!= (load8 a 0) (load8 b 0)) 0
     (!= (str-len a) (str-len b)) 0
-    (let (n (size-of a))
-      (rec go (i BYTES) (if (>= i n) 1 (= (load8 (+ (int a) i) 0) (load8 (+ (int b) i) 0)) (go (+ i 8)) 0)))))
+    (let (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
+      (rec go (p p q q)
+        (if (<= (+ p 32) end)
+          (if (= (| (| (^ (load8 p 0) (load8 q 0)) (^ (load8 p 8) (load8 q 8)))
+                     (| (^ (load8 p 16) (load8 q 16)) (^ (load8 p 24) (load8 q 24)))) 0)
+            (go (+ p 32) (+ q 32)) 0)
+          (rec tail (p p q q)
+            (if (>= p end) 1 (= (load8 p 0) (load8 q 0)) (tail (+ p 8) (+ q 8)) 0)))))))
 (def (str-less (a val) (b val))
   (let (n (str-len a) m (str-len b))
     (rec go (i 0)

@@ -125,7 +125,8 @@
     (store4 start 316 0xf9400d13)  ; ldr x19, [x8, #24]
     (store4 start 320 0xd1000677)  ; sub x23, x19, #1 (false)
     (store4 start 324 0xd1000a7c)  ; sub x28, x19, #2 (true)
-    (store4 start 328 0x17ffffd7)  ; b 164
+    (store4 start 328 0x9341fe7d)  ; asr x29, x19, #1 (int zero)
+    (store4 start 332 0x17ffffd6)  ; b 164
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (image-header (+ start 336))

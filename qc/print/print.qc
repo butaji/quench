@@ -233,7 +233,7 @@
 (def (class p) (u< (- p FLOATS) FLOATS))
 (def (fixed-reg v)
   (let (k (load8 (fn 0) 24))
-    (if (= v (- k 1)) 23 (= v (- k 2)) 28 -1)))
+    (if (= v (- k 1)) 23 (= v (- k 2)) 28 (= v (>>> k 1)) 29 -1)))
 (def (find-place r scratch hint avoid locked)
   (if (fixed r)
       (let (fr (fixed-reg (constant-of r)))
