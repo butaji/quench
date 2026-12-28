@@ -158,10 +158,10 @@
         to (rec go (i n) (if (and (> i from) (white (str-byte s (- i 1)))) (go (- i 1)) i)))
     (if (= to from) (val 0) (number-in (+ b from) (+ b to)))))
 (def (white c) (or (= c 32) (u< (- c 9) 5)))
-;; the whole number that a float is, or the number itself, or nil
+;; the whole number that a float is, or the number itself, or nil. One processor makes the highest number of all that are too large: no float is that one.
 (def (whole-of (v val)) val
   (if (whole? v) v
-    (float? v) (let (x (num-of v)) (if (and (f<= (num 0xc3e0000000000000) x) (f< x (num 0x43e0000000000000)) (f= (floor x) x)) (int-val (trunc x)) (val 0)))
+    (float? v) (let (x (num-of v) n (trunc x)) (if (and (f= (float n) x) (!= n (- (<< 1 63) 1))) (int-val n) (val 0)))
     (val 0)))
 (def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fail (str-text "number has no integer representation"))) (int-of w))))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
