@@ -30,7 +30,7 @@
 (def K-INT 13)
 ;; Known at mix time already: v is a number or nil.
 (def (no-object? (v val)) (= (facts-say 2 v v) 1))
-(def (kind-of (v val)) (if (no-object? v) 0 (and v (= (tag-of v) 0)) (load1 v 0) 0))
+(def (kind-of (v val)) (if (no-object? v) 0 (u< (- (int v) 1) LOW-48) (load1 v 0) 0))   ; one test: two make two ways, and what follows is mixed for both
 (def (size-of (v val)) (>> (load8 v 0) 16))
 (def PLAIN 255)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
