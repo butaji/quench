@@ -171,6 +171,7 @@
 ;; The number of the highest bit of v that is set; 0 for 0. At 62 the mask 2 << 62 - 1 is still the highest number.
 (def (top-bit v) (rec go (n 62) (if (or (= n 0) (& (>> v n) 1)) n (go (- n 1)))))
 
+(def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it.
 (def (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
@@ -180,6 +181,7 @@
         (note! (+ f 8) nh)
         (if (and (= nl nh) (u< (- op 36) 3)) (learned op a b nl)
           (= op 1) (narrow a nl nh)
+          (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
           (and (= op 30) (< nh 0)) (do (narrow a nl -1) (narrow b nl -1))
           (and (two op) (known b))
             (let (v (lo b))
@@ -220,13 +222,20 @@
 (def (remember base off op v)
   (let (n (load8 ENTRY-COUNT 0) e (entry n))
     (note! ENTRY-COUNT (+ n 1))
-    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) v) (note! e 1)))
+    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! e 1)))
+;; Which entry says what a value at base + off is, if it may get another one? A loop has to see that what it began with is gone.
+(def (written-over base off)
+  (rec go (i (- (load8 ENTRY-COUNT 0) 1) from (max (first-entry) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (load8 l 16) (load8 l 56) (go (load8 l 40))))))
+    (if (< i from) 0
+      (let (e (entry i))
+        (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) 39)) e (go (- i 1) from))))))
+(def (value-cell? p n) (and (u< (- p ENTRIES) (* 40 n)) (= (% (- p ENTRIES) 40) 32) (load8 (- p 32) 0) (= (load8 (- p 8) 0) 39)))
 (def (recall base off op)
   (let (from (first-entry))
     (rec go (i (- (load8 ENTRY-COUNT 0) 1))
       (if (< i from) 0
         (let (e (entry i))
-          (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) (+ (load8 e 32) 1) (go (- i 1))))))))
+          (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) (load8 e 32) (go (- i 1))))))))
 ;; Can n bytes at base + off and those of entry e be the same memory?
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
@@ -330,9 +339,14 @@
 ;; The number in x, + 1, if x has form g for certain.
 (def (plain x g)
   (if (formed x) (if (= (made-b x) g) (+ (made-a x) 1) 0)
-    (= (being x) (of-form g)) (let (n (applied (+ g 2) x)) (do (if n (let (p (equal-place 1 (as-form g (- n 1)) VAL)) (if (not (load8 p 0)) (note! p (+ x 1))))) n))
+    (= (being x) (of-form g)) (let (n (applied (+ g 2) x)) (do (if n (let (p (equal-place 1 (as-form g (- n 1)) VAL)) (if (not (load8 p 0)) (note! p (+ x 1))))) (if n n (+ (taken-apart x (+ g 2)) 1))))
     (not (known x)) 0
     (let (is (applied (+ g 1) x)) (if (and is (known (- is 1)) (lo (- is 1))) (applied (+ g 2) x) 0))))
+;; What it was made of, by the third function G of its form.
+(def (taken-apart x g)
+  (let (p (equal-place g x 0))
+    (if (load8 p 0) (- (load8 p 0) 1)
+      (let (y (made! (register (plain-kind (- g 2))) g x 0) work (load8 WORK 0)) (put g y x 0) (store8 WORK 0 work) (note! p (+ y 1)) y))))
 (def (form-of x) (rec go (p FORMS) (let (g (load8 p 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
@@ -351,7 +365,7 @@
     1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1)
         (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
         (do (if (not (or (known x) (object? x))) (wish x (- g 1))) 0))
-    2 (if (formed x) (plain x (- g 2)) 0)
+    2 (if (or (formed x) (= (being x) (of-form (- g 2)))) (plain x (- g 2)) 0)
     0))
 
 ;; A loop first believes that its rounds leave a slot alone; if not, that they keep its form and that a number stays above 0, or that they keep
@@ -470,9 +484,11 @@
         as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) is (if (formed w) w v) old (recall base at as))
     (if private (note! (slot base at) (+ (moved v VAL) 1))
       (!= old (+ is 1))
-      (do (put-memory op v (place-of-base a base) at)
-          (overwritten base at (size op))
-          (if (or (= op 23) (range v 0 (narrower as))) (remember base at as is))))))
+      (let (e (if (= as 39) (written-over base at) 0))
+        (put-memory op v (place-of-base a base) at)
+        (overwritten base at (size op))
+        (if e (do (note! e 1) (note! (+ e 32) (+ is 1)))
+          (or (= op 23) (range v 0 (narrower as))) (remember base at as is))))))
 
 ;; JOINS. A place that several ways reach: mark 8 (of the trail), row 8 (where it was opened), its landings 8, bound 8, how many values 8, the row
 ;; that every way comes by 8; then for each value where mix keeps it 8 and its kind 8. All ways land at one place. In bound code a known number is a
@@ -543,11 +559,13 @@
 (def PENDING (<< 1 31))
 (def (arrive k)
   (let (items (load8 k 32) values (space (* VALUE-OF items)) mark (load8 k 0) at (load8 ARRIVED-AT 0) n (- (trail) mark)
-        ;; the slots that it has changed
+        ;; how many entries there were when the join was opened
+        known (rec go (i 0) (if (= i n) (load8 ENTRY-COUNT 0) (= (load8 (+ TRAIL (* 16 (+ mark i))) 0) ENTRY-COUNT) (load8 (+ TRAIL (* 16 (+ mark i))) 8) (go (+ i 1))))
+        ;; the slots, and values that stand in an object, that it has changed
         m (rec go (i 0 m items)
             (if (= i n) m
               (let (p (load8 (+ TRAIL (* 16 (+ mark i))) 0))
-                (if (and (slot? p) (rec new (j items) (or (= j m) (and (!= (load8 (+ values (* VALUE-OF j)) 0) p) (new (+ j 1))))))
+                (if (and (or (slot? p) (value-cell? p known)) (rec new (j items) (or (= j m) (and (!= (load8 (+ values (* VALUE-OF j)) 0) p) (new (+ j 1))))))
                     (do (store8 (space VALUE-OF) 0 p) (go (+ i 1) (+ m 1)))
                   (go (+ i 1) m))))))
     (rec go (i 0) (if (< i items) (do (value! (+ values (* VALUE-OF i)) (load8 (join-item k i) 0)) (go (+ i 1)))))
@@ -639,6 +657,7 @@
       x (note! cell x)
       kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) (over g e least-of HIGHEST 40) (over g e most-of LOWEST 48))) 1))
       (do (if (over g e needs-room 0 0) (forget-all))
+          (let (one (over g e one-or-nil -1 0)) (if (> one 0) (made! (load8 e 16) ONE-OR-NIL one 0)))
           (note! cell (+ (being! (ranged! (load8 e 16) (over g e least-of HIGHEST 16) (over g e most-of LOWEST 24)) (over g e met-what NOT-SEEN 0)) 1))))))
 ;; Folds f over the values that item e gets.
 (def (over g e f start at)
@@ -663,6 +682,7 @@
   (let (x (load8 v 8))
     (if (or (= x 0) (= best 0)) 0 (or (= best -1) (= best x) (known (- best 1))) x (known (- x 1)) best 0)))
 (def (all-plain v best at) (and best (load8 v 32) 1))
+(def (one-or-nil v best at) (let (l (load8 v 16)) (if (or (!= l (load8 v 24)) (not best)) 0 (or (= l 0) (= l best)) best (= best -1) l 0)))
 (def (none v best at) (or best (= (load8 v 8) 0)))
 (def (needs-room v best at) (or best (let (x (- (load8 v 8) 1)) (and (formed x) (not (& (fn-notes (fn (made-b x))) STILL))))))
 (def (met-what v best at) (what-both best (load8 v 56)))
@@ -703,7 +723,8 @@
 ;; TARGETS: where a value goes that a way ends with. The first word says which:
 ;;   0 the function returns it. JOIN: join 8, where mix keeps it 8.
 ;;   TEST: it is only asked whether it is 0, so each way goes on where its answer leads and keeps what it knows:
-;;   join if so 8, join if not 8, what comes behind 8, row of the `if` 8, turned 8, outer goal 8, act 8, register 8, its row 8.
+;;   join if so 8, join if not 8, what comes behind 8, row of the `if` 8, turned 8, outer goal 8, act 8, register 8, its row 8,
+;;   + 1 the constant that the value is compared with, if it isn't asked whether it is 0 8.
 ;;   APART: the answer, 0 or 1, is in a register too, and each way goes on with its own up to the end of that `if`.
 ;;   CARRIED: the same for any value: the way that has one goes on with it and what is known of it.
 (def JOIN 1)
@@ -711,7 +732,7 @@
 (def (deliver g x)
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
-    (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (cell (load8 g 56) (load8 g 64)) (+ x 1))) (ask g (if (made-by-form? x) (int-const 1) (tested x)) 0))
+    (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (cell (load8 g 56) (load8 g 64)) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
     (do (put 8 0 (written-as x VAL) 0) (store8 RESULT-WHAT 0 (what-both (load8 RESULT-WHAT 0) (seen-what x))) (store8 RESULT-LO 0 (min (load8 RESULT-LO 0) (lo x))) (store8 RESULT-HI 0 (max (load8 RESULT-HI 0) (hi x)))))
   0)
 (def (ask g x turned)
@@ -728,29 +749,39 @@
     (answer g turned)
     (place! (row (row-place (row from))) (put 4 0 0 0))))
 (def (answer g yes)
-  (if (= (load8 g 0) APART) (note! (cell (load8 g 56) (load8 g 64)) (+ (const yes INT) 1)))
+  (if (= (load8 g 0) APART) (note! (cell (load8 g 56) (load8 g 64)) (+ (const (!= yes (load8 g 40)) INT) 1)))
   (arrive (load8 g (if (!= yes (load8 g 40)) 8 16))))
 
 ;; Where does register d go from row i on, if nothing else needs it? 0: it needs a value here. 1: to the target FLOWS. Else a question here:
 ;; 2 * the row of the `if`, + 1 if it is turned around.
+;; AGAINST: + 1 the constant that it is compared with there, or 0.
 (room FLOWS 8)
+(room AGAINST 8)
 (def (flow t i d to)
-  (rec go (i i d d zero NONE turned 0)
+  (store8 AGAINST 0 0)
+  (rec go (i i d d turned 0)
     (let (g (at-goal t i))
-      (if (and g (= d (load8 g 64))) (do (store8 FLOWS 0 (turned-target g turned)) 1)
+      (if (and g (= d (load8 g 64))) (flows-to g turned)
         (= i to) 0
-        (let (r (source t i) op (row-op r))
-          (if (and (= op 0) (= (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0) 0)) (go (+ i 1) d (row-d r) turned)
-            (or (= op 0) (!= (source-last t d) i)) 0
-            (and (= op 36) (= (row-a r) d) (= (row-b r) zero)) (go (+ i 1) (row-d r) zero (not turned))
-            (and (= op 1) (= (source-kind t (row-d r)) (source-kind t d))) (go (+ i 1) (row-d r) zero turned)
+        (let (r (source t i) op (row-op r) w (row-d r) r2 (+ r ROW))
+          (if (= op 0)
+              ;; a constant that only the next row reads, which compares d with it
+              (let (value (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0))
+                (if (or (!= (row-op r2) 36) (!= (row-a r2) d) (!= (row-b r2) w) (!= (source-last t w) (+ i 1)) (!= (source-last t d) (+ i 1))) 0
+                  (= value 0) (go (+ i 2) (row-d r2) (not turned))
+                  (or turned (load8 AGAINST 0) (< value 0)) 0
+                  (do (store8 AGAINST 0 (+ value 1)) (go (+ i 2) (row-d r2) 0))))
+            (!= (source-last t d) i) 0
+            (and (= op 1) (= (source-kind t w) (source-kind t d))) (go (+ i 1) w turned)
             (and (= op 2) (= (row-a r) d)) (+ i i turned)
             (= op 8) (let (g (load8 t 16))
-              (if (= (load8 g 0) TEST) (do (store8 FLOWS 0 (turned-target g turned)) 1)
-                turned 0
+              (if (= (load8 g 0) TEST) (flows-to g turned)
+                (or turned (load8 AGAINST 0)) 0
                 (do (store8 FLOWS 0 g) 1)))
             0))))))
-(def (turned-target g turned) (if turned (let (h (space 80)) (copy8 h g 10) (store8 h 40 (not (load8 g 40))) h) g))
+(def (flows-to g turned)
+  (if (and (load8 g 80) (or turned (load8 AGAINST 0))) 0
+    (do (store8 FLOWS 0 (if (or turned (load8 AGAINST 0)) (let (h (space 88)) (copy8 h g 11) (if turned (store8 h 40 (not (load8 g 40)))) (if (load8 AGAINST 0) (store8 h 80 (load8 AGAINST 0))) h) g)) 1)))
 ;; The active question of this act, and if what follows row i leads right to it.
 (room GOAL 8)
 (def (at-goal t i)
@@ -763,18 +794,18 @@
       0)))
 ;; Opens a question about register d of rows from..until, asked at `if` row Q / 2.
 (def (question t from until d q to end)
-  (let (i (>> q 1) behind (after t i (if-end t i) to end) yes (join t))
+  (let (against (load8 AGAINST 0) i (>> q 1) behind (after t i (if-end t i) to end) yes (join t))
     (written t from until i yes)
     (let (no (join t))
       (written t from until i no)
       (let (g (split-by TEST yes no behind i t d until))
-        (store8 g 40 (& q 1))
+        (store8 g 40 (& q 1)) (store8 g 80 against)
         (store8 GOAL 0 g)
         g))))
 (def (split-by how yes no behind i t d until)
-  (let (g (space 80))
+  (let (g (space 88))
     (store8 g 0 how) (store8 g 8 yes) (store8 g 16 no) (store8 g 24 behind) (store8 g 32 i) (store8 g 40 0) (store8 g 48 (load8 GOAL 0))
-    (store8 g 56 t) (store8 g 64 d) (store8 g 72 until)
+    (store8 g 56 t) (store8 g 64 d) (store8 g 72 until) (store8 g 80 0)
     g))
 ;; A value that is 0 or 1 and is told on or stored before it is tested, in rows next..: where what follows that test begins, or 0.
 ;; Such a call gets a way for 0 and one for 1, and each of them decides the test by itself.
@@ -1149,13 +1180,13 @@
     (rec go (k 0) (if (< k n) (do (set-value t k (load8 (+ args (* 8 k)) 0)) (go (+ k 1)))))
     (again t (load8 t 32))))
 
-;; MIXED: function n is mixed after all that it calls.
+;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
 (def (mixed n)
   (let (f (fn n))
     (if (not (& (fn-notes f) (| DOING DONE)))
       (do
         (note f DOING)
-        (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (mixed (callee r))) (go (+ i 1)))))
+        (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
         (residual f f 0 0)))))
 
 ;; What function n is printed from: X gets its rows with the forms opened.
