@@ -18,6 +18,8 @@
 (define (parser-here) (-> () (-> (sym sym Goal) ParseOut))
   (begin (quote apart) (run-parse (run-program (seg-run-rec)))))
 (define (parsed-named m src name goal take)
+  (all a)
+  (-> (sym sym sym Goal (-> ((seq Tree) int Types) a)) a)
   (let ((r (realm-here m)))
     (match ((parser-here) src name goal)
       ((ParseErr why) (throw-parse r name why))

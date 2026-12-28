@@ -1120,7 +1120,7 @@
   (if (if (obj? f) (has-own-name-slot? f) #f) (def-data f (quote name) (fn-name-of k prefix) 4) 0))
 (define (has-own-name-slot? f)
   (let ((e (own-entry f (quote name)))) (if (%null? e) #t (if (accessor? e) #f (%eq? (%load e 1) (quote %dyn))))))
-(define (copy-data-props o v skip)
+(define (copy-data-props o v skip) (-> (JSObject JSValue (seq JSKey)) int)
   (cond
     ((nullish? v) 0)
     ((%null? skip) (shown-each (to-object v) (fn (k n x w) (placed-def o k n x))))
@@ -1141,4 +1141,4 @@
     (fn (env acc) acc)
     (let ((h (template-part (%car parts) sc)) (more (template-more (%cdr parts) sc)))
       (fn (env acc) (more env (str-cat acc (h env)))))))
-(define (to-text v) (if (str? v) v (to-string v)))
+(define (to-text v) (-> (JSValue) AnyText) (if (str? v) v (to-string v)))

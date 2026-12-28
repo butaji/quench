@@ -16,9 +16,7 @@
 (define W-IO 29)
 (define W-NAMETOOLONG 37)
 (define W-NOSYS 52)
-(define W-NOTSUP 58)
 (define W-OVERFLOW 61)
-(define W-PERM 63)
 (define W-NOTCAPABLE 76)
 (define WASI-ERRNOS
   (%symbytes
@@ -65,7 +63,6 @@
   (let ((f (%sys-call -1 (list name)))) (if (%lt 0 f) (%sys-call f args) -78)))
 (define OUTSIDE -76)
 (define ZERO-BYTE (%symbytes (quote (0))))
-(define FT-CHAR 2)
 (define FT-DIR 3)
 (define FT-FILE 4)
 (define (file-type-of mode) (-> (int) int)
@@ -97,8 +94,6 @@
 (define R-SYMLINK 16777216)
 (define R-RMDIR 33554432)
 (define R-UNLINK 67108864)
-(define R-POLL 134217728)
-(define R-SHUTDOWN 268435456)
 (define R-ACCEPT 536870912)
 (define R-ALL 1073741823)
 (define RS-SEEK 36)

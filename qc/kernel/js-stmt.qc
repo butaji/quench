@@ -256,6 +256,8 @@
     (begin (if (%lt i (%sub (%len e) F-SLOTS)) (env-put e i (quote ())) 0) (clear-inside! e (%add i 1) end))
     0))
 (define (for-run room i run fresh sc s)
+  (all a)
+  (-> (Room (-> (Env) a) (-> (Env) Completion) bool Scope Tree) (-> (Env) Completion))
   (let* ((base (if (if fresh #t (not (compiled? sc))) NO-SLOT (next-inside sc)))
          (count (if (%eq base NO-SLOT) 0 (blocks-in s))))
     (if (%eq count 0)
@@ -717,6 +719,8 @@
     (let ((t (%car (%car rows))) (next (switch-seek (%cdr rows) (%add i 1))))
       (if (%null? t) next (fn (v env) (if (t v env) i (next v env)))))))
 (define (switch-go rows n none)
+  (all k a)
+  (-> ((seq (pair k (-> (Env) a))) int (-> (Env) a)) (-> (int Env) a))
   (cond
     ((%null? rows) (fn (i env) (none env)))
     ((%lt n 2) (let ((r (%cdr (%car rows)))) (fn (i env) (r env))))

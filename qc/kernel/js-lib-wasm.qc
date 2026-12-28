@@ -35,7 +35,6 @@
 (define GT-EXN 339)
 (define GT-ANY 349)
 (define G-EXTERN -3)
-(define G-EXN -2)
 (define (wasm-engine) (-> () Engine) (match (seg-run-rec) ((RunRec _ _ _ _ engine) (engine))))
 (data (EngineSeat state) (EngineSeat (engine (or Engine nil))))
 (define (once-made make) (-> ((-> () Engine)) (-> () Engine))

@@ -11,7 +11,6 @@
 (define H-ANY -18)
 (define H-EQ -19)
 (define H-I31 -20)
-(define H-STRUCT -21)
 (define H-ARRAY -22)
 (define H-EXN -23)
 (define H-BOTTOM -30)

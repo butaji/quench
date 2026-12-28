@@ -146,7 +146,6 @@
     ((finf? x) x)
     ((%lt (ahi x) 0x3ca00000) x)
     (else (log1p-core (log1p-split x)))))
-(define TWO53 9007199254740992.0)
 (define (not-zero? v) (if (%eq v 0) 0 1))
 (define SIN-S1 -1.66666666666666324348e-01)
 (define SIN-S2 8.33333333332248946124e-03)

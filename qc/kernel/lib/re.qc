@@ -466,8 +466,9 @@
     (let ((z (%load r (%add a 1))))
       (%cons (cond ((%eq z NO) (quote ())) ((%lt z 0) (%load r a)) (else (%cons (%load r a) z)))
         (re-caps r (%add a 2) end)))))
-(define (re-run prog s start anchored last) (re-run-from prog s 0 start anchored last))
-(define (re-run-from prog s base start anchored last)
+(define (re-run prog s start anchored last) (-> (ReProg sym int bool int) ReFound)
+  (re-run-from prog s 0 start anchored last))
+(define (re-run-from prog s base start anchored last) (-> (ReProg sym int int bool int) ReFound)
   (match prog
     ((ReProgOf step _ n r memos u starts _ _)
      (let ((e
@@ -564,7 +565,7 @@
     ((ReNamed _ body _) (re-looks-back? body))
     ((ReAhead _ body) (re-looks-back? body))
     (else #f)))
-(define (re-exec prog s start anchored) (re-run prog s start anchored -1))
+(define (re-exec prog s start anchored) (-> (ReProg sym int bool) ReFound) (re-run prog s start anchored -1))
 (define (re-err? r) (if (pair? r) (%eq? (%kind (%car r)) (quote sym)) #f))
 (define LP-CLASSES
   (quote ((97 alpha)

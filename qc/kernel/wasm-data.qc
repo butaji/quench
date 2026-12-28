@@ -39,7 +39,6 @@
 (define I-DATAS 8)
 (define I-TEXT 9)
 (define I-EXPORTS 10)
-(define I-MOD 11)
 (define I-DEEP 12)
 (define O-TYPE 0)
 (define O-RUN 1)

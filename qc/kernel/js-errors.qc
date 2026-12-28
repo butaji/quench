@@ -20,7 +20,6 @@
 (define E-READONLY "Cannot assign to read only property")
 (define E-NON-CONFIGURABLE "Cannot delete or redefine a non-configurable property.")
 (define E-NOT-EXTENSIBLE "Cannot add property, object is not extensible")
-(define E-TDZ "Cannot access a binding before it is initialized.")
 (define E-THIS-UNBOUND
   "Must call super constructor in derived class before accessing 'this' or returning from derived constructor")
 (define E-SUPER-TWICE "Super constructor may only be called once")

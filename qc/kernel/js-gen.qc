@@ -228,7 +228,10 @@
        (if (nullish? ret)
          NORMAL
          (let ((r (js-call ret it (quote ())))) (begin (if async (await-value r) r) NORMAL)))))))
-(define (closing rec go) (attempt go (fn (v) v) (fn (why) (begin (iter-close-quiet rec #f) (rethrow why)))))
+(define (closing rec go)
+  (all a)
+  (-> (IterRec (-> () a)) a)
+  (attempt go (fn (v) v) (fn (why) (begin (iter-close-quiet rec #f) (rethrow why)))))
 (define (iterate-list v) (-> (JSValue) (seq JSValue)) (iterate-by v (iter-method v)))
 (define (iterate-by v m) (-> (JSValue JSValue) (seq JSValue))
   (if (if (arr-held? v) (dense? v) #f) (arr-list v) (iter-all (iterator-by v m))))
