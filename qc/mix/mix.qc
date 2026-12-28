@@ -68,7 +68,7 @@
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
-      (and ka (or (= op 24) (= op 26) (u< (- op 30) 3) (= op 36))) (made-new op b a)
+      (and ka (or (= op 24) (= op 26) (u< (- op 30) 3) (= op 36) (= op 40) (= op 42))) (made-new op b a)
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
 (def (made-new op a b)
   (let (r (if (one op) (rule-one op a) (known b) (or-else (rule-known op a b (lo b)) op a b) (rule op a b)))
@@ -111,6 +111,7 @@
       24 (if (= v 0) (+ a 1) (and deep (= inner 24)) (+ (make 24 ia (int-const (+ (lo ib) v))) 1) 0)
       25 (+ (make 24 a (int-const (- 0 v))) 1)
       26 (if (= v 1) (+ a 1) (= v 0) (no) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
+      42 (if (= v 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
       27 (if (= v 1) (+ a 1) (>= (lo a) 0) (let (n (power v)) (if n (+ (make 34 a (int-const n)) 1) 0)) 0)
       28 (if (and (>= (lo a) 0) (or (= v 1) (power v))) (+ (make 30 a (int-const (- v 1))) 1) 0)
       30 (if (= v 0) (no)
