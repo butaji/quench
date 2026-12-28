@@ -94,11 +94,14 @@ target/qx tests/lua.lua target/lua-test
 target/lua-test
 target/quench aot tests/ahead.lua target/ahead
 target/ahead
-# A finished program that loads texts keeps the parser and the interpreter; one that asks for functions by a name it makes gets them from _G.
-echo 'local t = "return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)" print(load(t)("a"), _G["ty" .. "pe"](1))' > target/loads.lua
-target/quench aot target/loads.lua target/loads
-loaded=$(target/loads)
-[ "$loaded" = "$(target/quench target/loads.lua)" ] && [ "$loaded" = "4 a	number" ] || { echo "loads (aot): wrong output" >&2; exit 1; }
+# A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
+finds() {
+    echo "$2" > target/$1.lua
+    target/quench aot target/$1.lua target/$1
+    [ "$(target/$1)" = "$3" ] && [ "$(target/quench target/$1.lua)" = "$3" ] || { echo "$1: wrong output" >&2; exit 1; }
+}
+finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
+finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
 ) & jobs="$jobs $!"
 bench/awfy/bundle > /dev/null
 cd target/awfy

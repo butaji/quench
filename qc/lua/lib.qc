@@ -163,8 +163,6 @@
     (let (state (load8 (fn 0) 56)) (do (copy8 ROOTS (+ state 8) 64) (store8 HEAP 72 (+ state STATE-OBJECTS)) (store8 HEAP 80 (load8 (fn 0) 48)) 0))))
 (def (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (def (app sp) (do (resumed) (lua-main sp 0 run-app)))
-;; stands for each function of the library that the program doesn't name
-(def (lib-unnamed (f val)) val (fails "this library function was not named when the program was built"))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
 ;; What the parser needs too when it runs in qx.

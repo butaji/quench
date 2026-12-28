@@ -11,7 +11,8 @@
 (room TO-WALK 65536)      ; 1 for each function that hasn't seen all news
 (room ASKERS (<< 1 24))   ; who asked: the function 8, the next one 8
 (room ASKERS-TOP 8)
-(room GIVEN-UP 8)         ; the program can ask for any name
+(room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
+(def (any-name? f) (case f (lib-next lib-load lib-require) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (def (fact-of-both a b) (asked (fact-place a b)))
 ;; The last one that asked stands first.
@@ -24,6 +25,8 @@
             (!= (load8 l 0) n) (go (+ l 8))
             (!= at (+ p 40)) (do (store8 at 0 (load8 l 8)) (store8 l 8 (load8 p 40)) (store8 p 40 l))))))
     p))
+;; Does a row of the program ask for this?
+(def (asked-for? a b) (load8 (fact-place a b) 40))
 (def (news! p) (rec go (l (load8 p 40)) (if l (do (store1 (+ TO-WALK (load8 l 0)) 0 1) (go (load8 l 8))))))
 (def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
 (def (fact-place a b)
@@ -88,7 +91,7 @@
 (def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
 (def (one-away s x)
   (let (n (>> s 8))
-    (if (and (one-of s) (is-function s)) (do (join! (fact-place (+ GETS n) GOT-AWAY) 0 0 NIL) (if (= n lib-next) (store8 GIVEN-UP 0 1)))
+    (if (and (one-of s) (is-function s)) (do (join! (fact-place (+ GETS n) GOT-AWAY) 0 0 NIL) (any-name? n))
       (and (or (table-being s) (list-being s)) (not (lost? s)))
         (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1))
             (join! (fact-place s GOT-AWAY) 0 0 NIL) (news! (fact-place 0 EVERY))))))
@@ -431,7 +434,7 @@
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (> n 0) (join-value! p (argument t i 1)) all (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (do (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (join! p (fn-lo (fn f)) (fn-hi (fn f)) (what-given (fn f))))
-        (if (= f lib-next) (store8 GIVEN-UP 0 1))
+        (any-name? f)
         (if (not (only-looks? f)) (args-away t i n)))))
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
