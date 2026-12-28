@@ -130,7 +130,7 @@
                                     (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 l))))))
                         (row (+ i 1))))))
               (go (+ n 1)))))))
-(def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (key-at? l k (home-of k))))))
+(def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (> (checked-place l k) 0)))))
 (def (layout-in m) val (let (at (>> m 8)) (if (>= at (+ (functions) (<< 1 29))) (val (load8 (fact-of-both m BIRTH) 16)) (layout-of (val at)))))
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
 (def (place-of-all s k)
