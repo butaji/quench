@@ -73,7 +73,7 @@
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
-      (= op 0) (let (v (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v)))
+      (= op 0) (let (v (loadv (row-at (if live f (fn-constants f)) (pool-place pc)) 0)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v)))
       (= op 1) (let (v (reg-of at (row-a pc))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v)))
       (= op 9) (let (g (if live (& then 0xffff) (row-a pc)) n (if live (& (>> then 16) 0xffff) (row-b pc)) then (>> then 32))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (invoke-later (+ pc ROW) at n 0) GONE-ON)
@@ -83,7 +83,7 @@
       (and live (< op 8))
         (do (if (= op 6) (counted))
             (if (and (= op 2) (int (operand ops pc at FED-A last))) (go-on-with then (+ pc ROW) at f live (val 0))
-              (go-on-with 0 (row-at (fn-rows f) (row-place pc)) at f live (val 0))))
+              (go-on-with 0 (row-at f (row-place pc)) at f live (val 0))))
       (case op
         2 (past pc f at (if (int (reg-of at (row-a pc))) (way pc f at 1) (way pc f at 0)))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc)) (val 0)))

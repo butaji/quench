@@ -69,6 +69,17 @@ cmp target/qx target/qx.3
 target/qx ../tests/seed.qc target/seed-test
 finish target/seed-test seed-test
 target/seed-test
+# Loop constants must survive when more floats are live than there are registers.
+awk 'BEGIN {
+    print "(use \"core/rows.qc\") (room A 256) (rare (work p n) (rec go (j 0) (if (< j n) (let ("
+    for (i=0; i<32; i++) printf "x%d (f+ (num (load8 p %d)) 1.25)\n", i, i*8
+    print ")"
+    for (i=0; i<32; i++) printf "(store8 p %d (int (f* x%d 2.0)))\n", i*8, i
+    print "(go (+ j 1)))))) (def (main sp) (work A 3) (rec check (p A) (if (= p (+ A 256)) 0 (f= (num (load8 p 0)) 17.5) (check (+ p 8)) 1)))"
+}' >target/spill.qc
+target/qx ../target/spill.qc target/spill
+finish target/spill spill
+target/spill
 ) & jobs=$!
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 target/qx ../target/jones.qc target/jones
@@ -89,6 +100,9 @@ echo "Jones, GPC and projection checks passed"
 without=$([ "$host" = mac ] && echo no-overflow) || true
 target/quench tests/guards.lua $without
 target/quench --no-jit tests/guards.lua $without
+# A function can have more rows than the 16-bit register count.
+awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
+target/quench --no-jit target/long.lua
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test

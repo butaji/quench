@@ -138,15 +138,10 @@
 ;; MI and LS exclude unordered floating-point pairs.
 (def (small-test op a) (and (whole-test op) (fixed a) (u< (constant-of a) 4096)))
 (def (right-place b t avoid locked)
-  (if (fixed b)
-      (let (fr (fixed-reg (constant-of b)))
-        (if (and (>= fr 0) (< t FLOATS)) fr
-          (let (p (fixed-cached (constant-of b) (if (= (its-kind b) NUM) 1 0) t))
-            (if (>= p 0) p
-              (if (= t RDX)
-                  (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t)
-                  (find-place b t -1 avoid locked))))))
-      (find-place b t -1 avoid locked)))
+  (let (q (find-place b t -1 avoid locked))
+    (if (and (= q RDX) (= t RDX) (fixed b))
+      (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 q)
+      q)))
 ;; CMP takes an immediate on the right. Reverse the condition with the operands.
 (def (compare op x y to when l)
   (let (swap (small-test op x) a (if swap y x) b (if swap x y)
