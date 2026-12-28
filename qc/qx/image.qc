@@ -14,13 +14,13 @@
     (store4 p 0 1) (store4 p 4 rights) (store8 p 8 (load8 FILE-SIZE 0)) (store8 p 16 to) (store8 p 24 to) (store8 p 32 bytes) (store8 p 40 size) (store8 p 48 PAGE)
     (out from bytes)
     (store8 FILE-SIZE 0 (+ (load8 FILE-SIZE 0) bytes))))
-;; The table without its empty pages.
-(def (empty p) (rec go (i 0) (or (= i PAGE) (and (= (load8 (+ p i) 0) 0) (go (+ i 8))))))
+;; The table without its empty pages, but for the last one: new functions come behind it.
+(def (empty p end) (and (< (+ p PAGE) end) (rec go (i 0) (or (= i PAGE) (and (= (load8 (+ p i) 0) 0) (go (+ i 8)))))))
 (def (table-segments records size)
   (rec go (i 0)
     (if (< i size)
-      (if (empty (+ records i)) (go (+ i PAGE))
-        (let (end (rec go (k i) (if (or (= k size) (empty (+ records k))) k (go (+ k PAGE)))) n (- end i))
+      (if (empty (+ records i) (+ records size)) (go (+ i PAGE))
+        (let (end (rec go (k i) (if (or (= k size) (empty (+ records k) (+ records size))) k (go (+ k PAGE)))) n (- end i))
           (segment (+ records i) n (+ (table) i) (if (= end size) (- TABLE i) n) 7)
           (go end))))))
 ;; WHAT THE PROGRAM REACHES, from its first function on: only those blocks go into the file, one behind the other.
