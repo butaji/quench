@@ -107,7 +107,7 @@
 (def RARE 1)
 (def PART 64)              ; an object of kind k + PART may lie in one of kind k, behind its first INSIDE bytes; apart from that, those of two kinds share no memory
 (def MOVED-OUT 32)         ; and who asks for a k + PART may get one of kind k + PART + MOVED-OUT, which lies in none
-(def INSIDE 40)
+(def INSIDE 32)
 ;; Found by mix: it is being mixed, it is mixed, it changes nothing that anybody can see.
 (def DOING 2)
 (def DONE 4)

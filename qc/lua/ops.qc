@@ -58,7 +58,7 @@
         p (let (v (field-at t k p)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
         (not (int? k)) (index-away t k)
-        (let (i (list-index k) list (list-of t) v (if (u< i (count-of t)) (told (under-key ELEMENT) (at list i) t) (beside t k))) (if v v (index-missed t k)))))))
+        (let (i (list-index k) list (list-of t) v (if (u< i (count-of t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats.
 (def (number-place (t val) known) (- (+ (int t) INSIDE) (& known -8)))

@@ -2,7 +2,7 @@
 ;;
 ;; A word: 0 is nil. The upper 16 bits are the tag: 0 an address, 1..0xfff9 a float (its bits + 2^48), and the ones below.
 ;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16; from word `first` on all words are values, those before are
-;; plain; first = PLAIN: all are plain; first = NUMBERS + n: values from word 2 on, and the last n words are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
+;; plain; first = PLAIN: all are plain; first = NUMBERS + n: values from word 1 on, and the last n words are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
 (def TAG 48)
 (def T-BOOL 0xfffe)
 (def T-INT 0xffff)
@@ -29,6 +29,7 @@
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-INT 13)
+(def K-ARRAY 15)
 (def K-SLOTS (+ K-INSIDE MOVED-OUT))   ; the slots of a table that has outgrown those
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
@@ -67,7 +68,7 @@
 (born (known-as kind (v val)) val v)
 (def (word-block kind n) val (object kind 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
-(def (roomy? (b val) n) (and (!= b 0) (<= (<< (+ n 2) 19) (load8 b 0))))   ; n is below its room: one look at the header
+(def (roomy? (b val) n) (<= (<< (+ n 2) 19) (load8 b 0)))   ; n is below its room: one look at the header
 
 ;; Copies all that ROOTS, the objects that stay and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
 (def (survivors to stack)
@@ -91,7 +92,7 @@
           (let (h (load8 q 0) next (+ q (>> h 16)) first (load1 q 1))
             (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
               (= first PLAIN) (go next next next)
-              (go (+ q 16) (- next (* 8 (- first NUMBERS))) next)))
+              (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
         q))))
 ;; 32 bytes at a time, so a few bytes behind the N are written too.
 (def (copy-ahead to from n)
