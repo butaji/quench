@@ -15,7 +15,7 @@
 (def (list-of (t val)) val (known-as K-VALS (loadv t 24)))
 (def (meta-of (t val)) val (loadv t 32))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
-;; layout: header, count 4 and where its last key stands 4, mask of the index, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
+;; layout: header, count 4 and where its last key stands 4, mask of the index 4, how many plain numbers a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
 (def (keys-count (l val)) (load4 l 8))
 (def (added-at (l val)) (load4 l 12))
 (def (own? (l val)) (load8 l 24))
@@ -33,8 +33,8 @@
     (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (let (bytes (+ 8 (* 8 (keys-count l))) t (object K-TABLE 2 (+ INSIDE bytes)))
-    (do (store8 t 16 l) (store4 t 8 0) (store8 t 24 (val 0)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
+  (let (bytes (+ 8 (* 8 (keys-count l))) numbers (load4 l 20) t (object K-TABLE 2 (+ INSIDE bytes (<< numbers 3))))
+    (do (if numbers (store1 t 1 (+ NUMBERS numbers))) (store8 t 16 l) (store4 t 8 0) (store8 t 24 (val 0)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
 (def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (if (!= old to) (clear-bytes (+ (int old) 8) (* 8 (block-room old)))) (store8 t INSIDE to) 0)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 
@@ -50,7 +50,7 @@
     K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
     K-INT (if (boxed? b) (= (load8 a 8) (load8 b 8)) 0)
     0))
-(def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)))
+(def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load4 l 16)) 2)))
 (def (bucket-word (l val) h) (load4 (bucket l h) 8))
 ;; A bucket filled by a later layout was empty when this layout was made.
 (def (place-of (l val) (k val)) (place-for l k (hash-of k)))

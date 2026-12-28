@@ -39,7 +39,7 @@
 (def (being-in p) (- (load8 p 32) 1))
 ;; second keys: what a function gets as argument i, what it gives, what a row gives, the metatable; and in place of a name: a place in the list, a
 ;; key that may be any
-(def GETS 16) (def GIVES 1) (def WHICH 6) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5)
+(def GETS 16) (def GIVES 1) (def WHICH 6) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5) (def READ-AT-LARGE 7)
 ;; first keys that are no object
 (def OPEN 1)              ; its fact: what isn't there yet counts as nil by now
 (def METHODS 3)           ;  and this: some table may have a method for an operator
@@ -118,7 +118,9 @@
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (call g (fact-of-both m k) x) (may-be-table m) (call g (fact-of-both UNSEEN k) x)) (go (+ i 1)))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
 (room TAKEN 65536)        ; the name that a place was last refused to
-(def (each-name m f x) (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (and (> (load8 q 8) 65535) (some? q)) (call f (load8 q 8) x)) (go (load8 q 48))))))
+(def (each-name m f x) (each-that m 0 f x))
+(def (each-that m number f x)
+  (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (and (> (load8 q 8) 65535) (some? q) (= (!= (number-under m (load8 q 8)) 0) number)) (call f (load8 q 8) x)) (go (load8 q 48))))))
 ;; A table's own names come first, then those that it might get, then the names of functions. Only names that are as much a table's own keep each other off.
 ;; If a table might get more than a cache line of them, its own are those that are given to it where it is made, or where nothing else can be meant.
 (def ONE-LINE 8)
@@ -152,6 +154,40 @@
     (store8 t 16 l) (slots-set t slots)))
 (def (no-homes (names val))
   (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (at (slots-of names) i)) (do (if (str? k) (store4 k 12 0)) (go (+ i 1)))))))
+;; PLAIN NUMBERS. A field stands as a plain number behind the slots of its table if it always holds the same kind of number, and if all who ask for it know
+;; that. SEEN: a set of tables was asked for name k. NUMBER of a table and a name: 0 or how far, as `number-place` wants it.
+(def (seen-with k) (| (<< k 8) K-BYTES))
+(def (number-fact m k) (fact-place m (- (- 0 k) (<< 1 56))))
+(def (number-under m k) (load8 (number-fact m k) 16))
+(def (at-large s) (each-of s one-at-large 0))
+(def (one-at-large m x) (if (table-being m) (join! (fact-place m READ-AT-LARGE) 0 0 NIL)))
+(def (each-field f x)
+  (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (table-being (load8 q 0)) (> (load8 q 8) 65535) (some? q)) (call f (load8 q 0) (load8 q 8) x)) (go (+ i 1)))))))
+(def (number-first m k x)
+  (let (q (fact-of-both m k) g (certain (being-in q)))
+    (store8 (number-fact m k) 16
+      (if (and g (!= (load8 q 16) (load8 q 24)) (not (from-before? m)) (not (lost? m)) (always-there? m k) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
+        (if (= (plain-kind g) NUM) 1 2) 0))))
+;; One among them that has no such number: then none of them has.
+(def (all-or-none m k x)
+  (rec go (q (load8 (fact-of-both (seen-with k) EVERY) 48))
+    (if q
+      (let (s (load8 q 8) n (number-under m k))
+        (do (if (and n (among m s) (rec any (i 0) (and (< i (many-in s)) (or (!= (number-under (being-at s i) k) n) (any (+ i 1)))))) (do (store8 (number-fact m k) 16 0) (store8 x 0 1)))
+            (go (load8 q 48)))))))
+(def (farther k x) (store8 x 8 (max (load8 x 8) (>> (- 0 (& (number-under (load8 x 0) k) -8)) 3))))
+(def (farthest m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-that m 1 farther x) (load8 x 8)))
+;; A name has the same place in all tables: behind all that any of them has so far.
+(def (behind-all m k x) (if (and (= k (load8 x 0)) (number-under m k)) (store8 x 8 (max (load8 x 8) (max (farthest m) (last-home m (+ x 16)))))))
+(def (put-behind m k x) (if (and (= k (load8 x 0)) (number-under m k)) (store8 (number-fact m k) 16 (+ (* -8 (+ (load8 x 8) 1)) (= (number-under m k) 1)))))
+(def (number-placed m k x) (if (> (number-under m k) 0) (do (store8 x 0 k) (store8 x 8 0) (each-field behind-all x) (each-field put-behind x))))
+;; A header has room for so many (NUMBERS). A table with more, or with more slots than a layout is made for, keeps its numbers in slots.
+(def (too-wide m k x)
+  (let (far (farthest m) c (last-home m x))
+    (if (and far (or (> c MOST-SHARED) (> (- far c) 126))) (do (store8 (fact-place m READ-AT-LARGE) 32 1) (store8 x 32 1)))))
+(def (numbers x)
+  (do (each-field number-first 0)
+      (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
 (def FIRST-SHARED (+ R-ARG 8))
@@ -201,11 +237,17 @@
     at))
 (def (places-with x)
   (do (no-homes (loadv ROOTS R-NAMES))
+      (numbers x)
       (rec go (i 0 level 0)
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i) m (load8 q 0) k (load8 q 8))
-            (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level)))
+            (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (= (number-under m k) 0) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level)))
           (if (< level 2) (go 0 (+ level 1)))))
+      (each-field number-placed (fresh 48))
+      (store8 x 32 0) (each-field too-wide x)
+      (if (load8 x 32) (places-with x) (places-made x))))
+(def (places-made x)
+  (do
       (rec go (i 0)
         (if (< i (load8 KNOWN-COUNT 0))
           (let (m (load8 (fact-at i) 0))
@@ -217,9 +259,9 @@
                 (if (< i (fn-count (fn n)))
                   (let (pc (row-at (fn-rows (fn n)) i) m (| K-TABLE (<< pc 8)))
                     (do (if (= (row-op pc) lua-table)
-                          (let (c (last-home m x))
-                              (if (and c (<= c MOST-SHARED))
-                                (let (l (new-layout c c 0)) (do (each-name m stands (int l)) (store8 (fact-of-both m BIRTH) 16 l)
+                          (let (c (last-home m x) far (farthest m))
+                              (if (or far (and c (<= c MOST-SHARED)))
+                                (let (l (new-layout c c 0)) (do (if far (store4 l 20 (- far c))) (each-name m stands (int l)) (store8 (fact-of-both m BIRTH) 16 l)
                                     ;; the constant of the row stands right before it
                                     (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 (if (one-is-enough? (fn n) i m x) (one-for-all pc m l x) (int l))))))))
                         (row (+ i 1))))))
@@ -229,8 +271,9 @@
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
 (def (layout-in m) val (let (at (>> m 8)) (if (from-before? m) (layout-of (val at)) (val (load8 (fact-of-both m BIRTH) 16)))))
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
+;; below -1: it stands as a number behind the slots of each
 (def (place-of-all s k)
-  (if (<= k ANY-KEY) -1 (lacks? s k) 0
+  (if (<= k ANY-KEY) -1 (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-under (being-at s 0) k) (lacks? s k) 0
       (or (= (many-in s) 0) (rec go (i 0) (and (< i (many-in s)) (or (not (home-in? (being-at s i) (val k))) (go (+ i 1)))))) -1
     (home-of (val k))))
 ;; LISTS of values, by the row that makes them. The puts stand right behind it. What comes from another list or call may be in any place behind those.
@@ -297,11 +340,13 @@
 (def (table-id (t val)) (| K-TABLE (<< (int t) 8)))
 (def (join-lacking p t k)
   (let (m (fact-of-both t META))
+    (if (some? m) (at-large (being-in m)))
     (if (some? m) (rec go (i 0) (if (< i (many-in (being-in m))) (do (join-index p (being-at (being-in m) i) k) (go (+ i 1))))))))
 ;; M is the metatable.
 (def (join-index p m k)
   (if (table-being m)
         (let (index (fact-of-both m (int (loadv ROOTS R-INDEX))))
+          (if (some? index) (at-large (being-in index)))
           (if (some? index)
             (rec go (i 0)
               (if (< i (many-in (being-in index)))
@@ -336,11 +381,13 @@
 ;; WITNESS: the program is about to do row PC, which calls g.
 (def (gets n i) (fact-of-both (+ GETS n) (+ i 16)))
 (def (gives n) (fact-of-both (+ GETS n) GIVES))
+(def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 (def (witness t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0))
     (case g
-      lua-index (let (k (key-in (argument t i 1))) (do (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
+      lua-index (let (k (key-in (argument t i 1))) (do (lookup-seen (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (k (key-in (argument t i 1)) v (argument t i 2))
+        (lookup-seen (seen-what x) k)
         (join-value! p v)
         (if (= g lua-field) (join! (fact-place (seen-what x) (made-with k)) 0 0 NIL))
         (if (= (many-in (seen-what x)) 1) (join! (fact-place (seen-what x) (given-alone k)) 0 0 NIL))

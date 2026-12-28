@@ -2,7 +2,7 @@
 ;;
 ;; A word: 0 is nil. The upper 16 bits are the tag: 0 an address, 1..0xfff9 a float (its bits + 2^48), and the ones below.
 ;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16; from word `first` on all words are values, those before are
-;; plain; first = PLAIN: all are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
+;; plain; first = PLAIN: all are plain; first = NUMBERS + n: values from word 2 on, and the last n words are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
 (def TAG 48)
 (def T-BOOL 0xfffe)
 (def T-INT 0xffff)
@@ -38,6 +38,7 @@
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (size-of (v val)) (>> (load8 v 0) 16))
 (def PLAIN 255)
+(def NUMBERS 128)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
 ;; THE HEAP is three spaces of the same size, one behind the other. New objects are made in the middle one. A collection copies what is alive of them
@@ -80,15 +81,17 @@
 ;; Lists carry a tag. A number may look like an address below its tag.
 (def (updated at q end)
   (let (from (load8 HEAP 16) size (load8 HEAP 24))
-    (rec go (at at q q)
-      (if (< at q)
+    (rec go (at at end-of q q q)
+      (if (< at end-of)
         (let (w (load8 at 0) p (& w LOW-48))
           (if (u< (- p from) size)
             (let (tag (- w p)) (if (or (= tag 0) (= tag (<< T-MANY TAG))) (store8 at 0 (| tag (carried p))))))
-          (go (+ at 8) q))
+          (go (+ at 8) end-of q))
         (and end (< q (load8 end 0)))
           (let (h (load8 q 0) next (+ q (>> h 16)) first (load1 q 1))
-            (if (= first PLAIN) (go next next) (go (+ q (* 8 first)) next)))
+            (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
+              (= first PLAIN) (go next next next)
+              (go (+ q 16) (- next (* 8 (- first NUMBERS))) next)))
         q))))
 ;; 32 bytes at a time, so a few bytes behind the N are written too.
 (def (copy-ahead to from n)
