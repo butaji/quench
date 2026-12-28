@@ -115,7 +115,7 @@
   (if (%eq? (%load o 1) p) (if (dict? o) #f (%eq (shape-count (%load o T-SHAPE)) 0)) #f))
 (define (arr-held? v) (-> (JSValue) Truth)
   (if (cls? v (quote array)) (let ((r (cur-realm))) (if (bare-of? v (%load r (R-ARRP))) (arr-iter-held? r) #f)) #f))
-(define (held-prop? p) (if (%null? p) #f (prop-held? p)))
+(define (held-prop? p) (-> ((or PropSeen nil)) (or bool Truth)) (if (%null? p) #f (prop-held? p)))
 (define (no-return-in? o) (if (obj? o) (if (%null? (find o (quote return))) (no-return-in? (get-proto o)) #f) #t))
 (define (map-iter-ok? r)
   (let ((h (%load r (R-ITERS))))

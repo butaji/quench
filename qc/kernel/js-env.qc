@@ -80,7 +80,8 @@
 (define (late-put e i v name) (-> (Env int JSValue sym) JSValue) (begin (late-get e i name) (env-put e i v)))
 (define (sc-name x) (-> (Bind) sym) (if (pair? x) (%car x) x))
 (define (sc-kind x) (-> (Bind) VarKind) (if (pair? x) (%cdr x) (quote var)))
-(define (tdz-kind? k) (case (if (pair? k) (quote none) k) ((let const class soft-let soft-const) #t) (else #f)))
+(define (tdz-kind? k) (-> (VarKind) bool)
+  (case (if (pair? k) (quote none) k) ((let const class soft-let soft-const) #t) (else #f)))
 (define (level-names t binds i) (-> ((NameMap VarRef) (seq Bind) int) (NameMap VarRef))
   (if (%null? binds)
     t

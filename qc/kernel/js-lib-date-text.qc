@@ -38,7 +38,7 @@
     (else (tcat "+" (date-pad y DT-EXT-YEAR-DIGITS)))))
 (define (date-day-name wd) (tsub DT-DAY-NAMES (%mul DT-NAME-WIDTH wd) (%mul DT-NAME-WIDTH (%add wd 1))))
 (define (date-month-name m) (tsub DT-MONTH-NAMES (%mul DT-NAME-WIDTH m) (%mul DT-NAME-WIDTH (%add m 1))))
-(define (date-clock f)
+(define (date-clock f) (-> ((block int int int int int int int)) sym)
   (tjoin
     (list (date-pad (%load f DT-HOUR) DT-PAIR-DIGITS) (date-pad (%load f DT-MINUTE) DT-PAIR-DIGITS)
       (date-pad (%load f DT-SECOND) DT-PAIR-DIGITS))

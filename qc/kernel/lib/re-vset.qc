@@ -30,7 +30,7 @@
 (define (vset-minus vs)
   (%cons (vset-minus-strs (%car (%car vs)) (vset-keys (concat-map (fn (x) (%car x)) (%cdr vs))))
     (list (%cons (quote idiff) (%cons (%cdr (%car vs)) (concat-map (fn (x) (%cdr x)) (%cdr vs)))))))
-(define (vset-key cps) (%symbytes (re-cp-bytes cps)))
+(define (vset-key cps) (-> ((seq int)) sym) (%symbytes (re-cp-bytes cps)))
 (define (vset-keys strs) (tbl-set-of (map vset-key strs)))
 (define (vset-meet-strs ss vs)
   (if (%null? vs)

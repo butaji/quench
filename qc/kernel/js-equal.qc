@@ -2,7 +2,7 @@
 (define (loose-any a b) (-> (JSValue JSValue) Truth) (if (nullish? b) (if (nullish? a) #t (dda? a)) (js-eq a b)))
 (define (num-seq a b) (-> ((or int float) (or int float)) Truth)
   (if (if (int? a) (int? b) #f) (%eq a b) (bool (%feq (tofloat a) (tofloat b)))))
-(define (js-seq a b) (if (if (int? a) (int? b) #f) (%eq a b) (seq-other a b)))
+(define (js-seq a b) (-> (JSValue JSValue) (or int bool)) (if (if (int? a) (int? b) #f) (%eq a b) (seq-other a b)))
 (define (seq-other a b) (if (if (nullish? a) #t (if (num? b) #f (atom? b))) (%eq? a b) (js-seq-any a b)))
 (define (text-seq v t) (-> (JSValue JSValue) Truth) (if (%eq? (%kind v) (quote sym)) (%eq? v t) (js-seq-any v t)))
 (define (text-loose v t) (-> (JSValue JSValue) Truth)

@@ -26,7 +26,7 @@
 (define (sl-is-cap-i? c) (if (%eq? c 73) #t #f))
 (define (sl-is-dot-above? c) (if (%eq? c 775) #t #f))
 (define (sl-is-above-230? c) (if (%eq? (ucd-ccc c) 230) #t #f))
-(define (sl-holds? when before rest)
+(define (sl-holds? when before rest) (-> (sym (seq int) (seq int)) bool)
   (case when
     ((After_I) (sl-next-is? before sl-is-cap-i?))
     ((Not_Before_Dot) (not (sl-next-is? rest sl-is-dot-above?)))

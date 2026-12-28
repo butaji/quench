@@ -4,7 +4,7 @@
          (run (f (fold (fn (e r) (push (Collected (%car e) (%cdr e)) r)) sc own))))
     (if (%null? own) run (fn (env) (let ((r (run env))) (begin (coll-join env own) r))))))
 (define (coll-off? s sc) (-> (Stmt Scope) bool) (if (plain? sc) (makes-closure? s) #t))
-(define (hd t) (if (pair? t) (%car t) (quote ())))
+(define (hd t) (all a) (-> ((or (seq a) Leaf)) (or nil a)) (if (pair? t) (%car t) (quote ())))
 (define (coll-names t acc) (-> (Term (seq sym)) (seq sym))
   (if (pair? t)
     (coll-names (%cdr t)

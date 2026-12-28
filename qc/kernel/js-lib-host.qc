@@ -45,7 +45,7 @@
   (fn (this n a b c nt) (out-line st fd (if (if (%eq? n 1) (str? a) #f) (to-string a) (say fd (args-list n a b c))))))
 (define (spaced-flat fd xs) (-> (int (seq JSValue)) sym) (join-text " " (map log-text xs)))
 (define (logged-on fd xs) (-> (int (seq JSValue)) sym) (formatted xs (log-colors? fd)))
-(define (host-def-logs C log names)
+(define (host-def-logs C log names) (-> (JSObject JSFn (seq sym)) JSObject)
   (if (%null? names)
     C
     (begin

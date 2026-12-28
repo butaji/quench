@@ -1,4 +1,4 @@
-(define (suppressed-new P args nt)
+(define (suppressed-new P args nt) (-> (JSObject (seq JSValue) (or JSObject nil)) JSObject)
   (let ((o (mkobj (if (%null? nt) P (proto-from-slot nt (R-SUPPERRP))) (quote error) (quote ()))))
     (begin
       (if (%null? (arg args 2)) 0 (def-data o (quote message) (to-string (arg args 2)) 5))

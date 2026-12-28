@@ -2,7 +2,7 @@
 (define (tfrom codes) (%symbytes codes))
 (define (tcat a b) (%symcat a b))
 (define (tlen s) (%byte-len s))
-(define (tbuild acc) (os.revbytes acc))
+(define (tbuild acc) (-> ((seq (or int sym))) sym) (os.revbytes acc))
 (define (tpush-range s a b acc) (if (<= b a) acc (%cons (if (if (= a 0) (= b (%byte-len s)) #f) s (%slice s a b)) acc)))
 (define (clean-to s i end a b) (-> (sym int int int int) int)
   (if (%lt i end) (if (clean4? (%get32 s i) a b) (clean-to s (%add i 4) end a b) i) i))
