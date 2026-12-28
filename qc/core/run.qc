@@ -11,7 +11,7 @@
 (def (run-part pc f at)
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
-      (do (store8 (reg-slot at (row-d pc)) 0 (val (call op (reg-of at (row-a pc)) (reg-of at (row-b pc)))))
+      (do (store8 (reg-slot at (row-d pc)) 0 (val (call op (reg-of at (row-a pc)) (reg-of at (row-b pc)) (reg-of at (row-d pc)))))
           (run-part next f at))
       (< op 2)
       (do (store8 (reg-slot at (row-d pc)) 0

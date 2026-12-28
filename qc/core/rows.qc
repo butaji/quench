@@ -1,8 +1,8 @@
 ;; ROWS: the one form of every program, from the parser to the machine code, for Lua and for QC itself.
 ;; A value is one 64-bit word: a whole number, the bits of a float, or an address. The core knows no more; tags are Lua's own matter.
 ;; A function is a list of rows. A row is 8 bytes, four numbers of 2 bytes:   op d a b
-;; It means: register d = op (register a, register b). Parameters arrive in registers 0, 1, ..
-;; An op below FIRST-OWN is a core operation. An op from FIRST-OWN on is the number of a function in the program's table, called with a and b.
+;; Parameters arrive in registers 0, 1, .. An op below FIRST-OWN is a core operation.
+;; Higher ops call a function in the program table. Its arguments are a, b, d up to its arity (at most three), and its result replaces d.
 ;; So Lua's operations are functions written in QC, and nobody below the parser knows Lua.
 ;; A register can be written more than once for locals, loop variables, branch results and virtual frame slots.
 (def ROW 8)

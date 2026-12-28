@@ -212,18 +212,18 @@
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (= (kind-of t) K-TABLE)
       (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (int-key? k))) (field-slot t k) 0))
-        (if (and slot (load8 slot 0)) (do (store8 slot 0 v) (val 0))
+        (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
           (or (= (meta-of t) 0) (and (int-key? k) (!= (raw-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
-            (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) (val 0)))
+            (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) v))
           (set-further t k v)))
     (set-further t k v)))
 (def (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
     (if (= h 0) (says "attempt to index a " (type-name t) " value")
-      (lua-function? h) (lua-call-3 h t k v)
+      (lua-function? h) (do (lua-call-3 h t k v) v)
       (lua-set-index h k v))))
 (def (lua-append (t val) (k val) (l val)) val
-  (let (n (count-in l) from (int48 k)) (rec go (i 0) (if (< i n) (do (raw-set t (int-word (+ from i)) (lua-pick l i)) (go (+ i 1))) (val 0)))))
+  (let (n (count-in l) from (int48 k)) (rec go (i 0) (if (< i n) (do (raw-set t (int-word (+ from i)) (lua-pick l i)) (go (+ i 1))) l))))
 
 ;; TEXT
 (def (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
@@ -233,7 +233,7 @@
 (def (loop-number (v val) text) val
   (let (n (as-number v)) (if (= n 0) (says text (type-name v) ")") n)))
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
-(def (lua-for-first (a val) (b val) (c val)) val
+(def (lua-for-first (b val) (c val) (a val)) val
   (if (loop-ints? a c)
     (let (step- (int-of c))
       (if (= step- 0) (fail (str-text "'for' step is zero"))
@@ -247,14 +247,14 @@
 (def (limit-of (b val) up)
   (if (whole? b) (int-of b)
     (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) (- (<< 1 63) 1) (f< x (num 0xc3e0000000000000)) (<< 1 63) up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
-(def (lua-for-last (a val) (raw val) (c val)) val
+(def (lua-for-last (a val) (c val) (raw val)) val
   (let (b (as-number raw))
     (if (not (loop-ints? a c)) (num-val (to-num b))
       (and (float? b) (not (f= (num-of b) (num-of b)))) b
       (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
         (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
-(def (lua-for-next (i val) (last val) (c val)) val
+(def (lua-for-next (last val) (c val) (i val)) val
   (if (whole? i) (if (= (int-of i) (int-of last)) (val 0) (int-val (+ (int-of i) (int-of c))))
     (let (z (to-num c) x (f+ (num-of i) z) y (num-of last)) (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))))
 

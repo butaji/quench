@@ -651,7 +651,7 @@
 ;; CALLS
 (def (argument-register t i n)
   (let (r (source t i))
-    (if (>= (row-op r) FIRST-OWN) (if n (row-b r) (row-a r))
+    (if (>= (row-op r) FIRST-OWN) (case n 0 (row-a r) 1 (row-b r) (row-d r))
       (let (p (+ r ROW (* ROW (/ n 3)))) (case (% n 3) 0 (row-d p) 1 (row-a p) (row-b p))))))
 (def (argument t i n) (value-of t (argument-register t i n)))
 (def (put-call t i r op f)
