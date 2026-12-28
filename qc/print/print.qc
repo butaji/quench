@@ -326,6 +326,18 @@
     (or (>= i to)
       (let (op (its-op i))
         (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1)))))))
+;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
+(def (come-from a i)
+  (let (at (made-row a) from (row-a (its-row at)))
+    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (not (fixed from)) (same-since from at i)) (come-from from i) a)))
+;; The row of a + constant that gives a and that only row i needs, or -1.
+(def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
+;; The row that loads a for row i alone, if the same still stands there, or -1.
+(def (loaded-for a i)
+  (let (at (made-row a) r (its-row at))
+    (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (same-since (row-a r) at i)
+          (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (u< (- op 9) 2) (= op 12) (= op 14) (>= op FIRST-OWN))) (go (+ k 1)))))))
+        at -1)))
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
@@ -392,12 +404,12 @@
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (= op 0) (print-constant d i)
-            (= op 1) (if (fixed a) (print-constant d (made-row a)) (same-word d a) 0 (let (to (goal d (if (= (its-kind a) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
+            (= op 1) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind a) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
             (= op 13) (print-fresh d i)
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED)) (lea to R15 (* 8 top)) (holes top))
             (= op 53) (let (to (goal d RAX)) (lea-far to TO-ADDRESS (table)))
             (loads op) (print-load op d a (row-b r) i)
-            (two op) (print-two op d a (row-b r))
+            (two op) (if (not (and (= op 24) (word-float d a (row-b r) i))) (print-two op d a (row-b r)))
             (print-one op d a))
           (print-rows (- i 1) stop))))))
 ;; d lies in memory only and is what a is, which nobody behind this row reads: a takes its word, and nothing moves.

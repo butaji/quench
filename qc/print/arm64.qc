@@ -143,6 +143,8 @@
   (case op 24 0x8b000000 25 0xcb000000 26 0x9b007c00 27 0x9ac00c00 29 0x9b407c00
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800
     40 0x1e602800 41 0x1e603800 42 0x1e600800 43 0x1e601800 (wrong "unknown binary operation")))
+(def (float-word d a i) 0)
+(def (word-float d a b i) 0)
 (def (print-two op d a b)
   (if (or (whole-test op) (float-test op))
     (let (to (goal d RAX)) (arm (| 0x9a9f07e0 (<< (^ (condition op) 1) 12) to)) (compare op a b))

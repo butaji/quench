@@ -69,10 +69,11 @@
       (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
         (do (if (= first PLAIN) 0 (move-range (+ p (* 8 first)) q)) (go q)))
       p)))
-;; A new space gets the survivors. As much is left free as was looked through, so that each new word costs one that is copied or read.
+;; A new space gets the survivors. As much is left free as survived, so that a word is copied about once for each new one; more would leave the
+;; processor's nearest memory more often.
 (def (collect want)
   (only-at-run)
-  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) stays (- (load8 HEAP 80) (load8 HEAP 72)) size (& (+ (* 3 used) stays want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
+  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
         to (if again (load8 HEAP 56) (map-room size)) size (if again (load8 HEAP 64) size) room (fresh 4096))
     (do
       (store8 room 0 0)
@@ -81,7 +82,7 @@
       (store8 HEAP 56 from)
       (if (<= used SMALL-SPACE) (do (store8 HEAP 64 (load8 HEAP 24)) (clear-bytes from used))
         (do (store8 HEAP 64 0) (sys 11 from (load8 HEAP 24))))
-      (let (top (load8 HEAP 48) live (+ (- top to) stays))
+      (let (top (load8 HEAP 48) live (- top to))
         (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (if (< live SPARE) SPARE live))) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 (def (move-range start end)
