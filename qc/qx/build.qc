@@ -3,6 +3,7 @@
 (use "mix/mix.qc")
 (use "print/print.qc")
 (def (each-function f) (rec go (n FIRST-OWN) (if (< n (made)) (do (call f n) (go (+ n 1))))))
+(def (mixed-and-printed n) (do (mixed n) (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (def (print-opened n)
   (let (f (fn n) mark (load8 OWN-AT 0) kept (own FN) x (own FN))
@@ -15,7 +16,7 @@
     (store8 OWN-AT 0 mark)))
 (def (shipped n) (ship (fn n)))
 ;; Programs that its mix makes may call the three functions of a form, though none of its own code does.
-(def (form-kept n) (if (part? n) (store1 (+ VALUED n) 0 1)))
+(def (form-kept n) (if (part? n) (store1 (+ AS-VALUE n) 0 1)))
 ;; Keep one AOT implementation for both command lines.
 (def (main sp)
   (let (name (text (load8 sp 16)) n (load8 name 0))
@@ -32,15 +33,14 @@
 
 ;; BEST: 0 leaves mix out. So the slow seed only has to write a qx that works, and that one makes the real one.
 (def (build name out-name best)
-  (let (m (read name) gap (do (if best (each-function mixed)) (take 0)))
-    (each-function (if best print-opened print))
-    (link)
+  (let (m (read name) gap (take 0))
+    (each-function form-kept)
+    (demand m (if best mixed-and-printed print) gap 0 0 0)
     (let (after (pages (take 0)))
       (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
       (each-function shipped)
-      (each-function form-kept)
       (blocks-kept)
       ;; Keep new allocations off the last page of deferred compiler data.
       (store8 (fn 0) 8 (pages (take 0)))
-      (image (text out-name) (load8 ROOMS 0) m gap after (take 0) (take 0) 0))
+      (image (text out-name) (load8 ROOMS 0) m gap after (take 0) (take 0)))
     0))

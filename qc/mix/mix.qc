@@ -336,7 +336,7 @@
 ;; The form that s says for certain, or 0.
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
-;; calls goes there. BARE: the function that mix gets is one of those.
+;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
 (room PLAINER (* 4 65536))
 (room BARE 8)
 (def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))

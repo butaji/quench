@@ -45,7 +45,7 @@
   (let (p (+ HEAT n) hits (load1 p 0))
     (observe-entry n at hits)
     (store1 p 0 (+ hits 1))
-    (if (= hits 7) (compile-live n (+ n 1)))))
+    (if (= hits 7) (compile-live n))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (def (guard-miss n at)
@@ -59,7 +59,7 @@
                 (if (or (< v (load8 b 0)) (> v (load8 b 8)))
                   (do (store8 b 0 LOWEST) (store8 b 8 HIGHEST)))
                 (go (+ i 1)))))
-          (compile-live n (+ n 1))))))
+          (compile-live n)))))
 
 (def (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (at (frame 7))

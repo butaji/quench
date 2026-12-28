@@ -1,7 +1,7 @@
 (use "core/write.qc")
 (def TABLE (* 65536 FN))
 (room FD 8)
-(room VALUED 65536)        ; 1: a function that is used as a value, so that its record is needed too
+(room AS-VALUE 65536)         ; 1: a function that is asked for as a value, so that its record is needed too
 
 ;; Move compiler state into the finished program's address space.
 ;; Only parameters that are read and not already exact can carry new facts.
@@ -12,7 +12,7 @@
       (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
         (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1)))))))
 (def (ship f)
-  (if (open-block f) (ship-open f)
+  (if (and (fn-code f) (open-block f)) (ship-open f)
     (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 0))))
 (def (ship-open f)
   (let (n (fn-count f) rows (moved-in (fn-rows f) (* ROW n)))

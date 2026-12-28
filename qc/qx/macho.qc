@@ -10,7 +10,9 @@
 (def (mach-path p cmd size offset path)
   (store4 p 0 cmd) (store4 p 4 size) (store4 p 8 offset)
   (copy (+ p offset) (+ path 8) (load8 path 0)))
-(def (image name rooms main gap after start end rules)
+;; Here all functions are made, asked for or not.
+(def (demand main make gap after start rules) (do (rec go (n FIRST-OWN) (if (< n (made)) (do (call make n) (go (+ n 1))))) (link)))
+(def (image name rooms main gap after start end)
   (let (at (table) h (own MACHO-PAGE) start (+ h 1024) base (<< 1 32)
         table-size (pages (* FN (made))) memory (+ at TABLE)
         bytes (pages (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)

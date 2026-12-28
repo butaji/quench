@@ -85,7 +85,7 @@
 (def (away? n) (some? (fact-of-both (+ GETS n) GOT-AWAY)))
 (def (lost? s) (some? (fact-of-both s GOT-AWAY)))
 (def (is-function s) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED)))
-(def (away s) (each-of s one-away 0))
+(def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
 (def (one-away s x)
   (let (n (>> s 8))
     (if (and (one-of s) (is-function s)) (do (join! (fact-place (+ GETS n) GOT-AWAY) 0 0 NIL) (if (= n lib-next) (store8 GIVEN-UP 0 1)))
@@ -93,8 +93,10 @@
         (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1))
             (join! (fact-place s GOT-AWAY) 0 0 NIL) (news! (fact-place 0 EVERY))))))
 (def (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
+;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (def (joined! p l h s)
-  (if (not (some? p))
+  (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
+    (not (some? p))
       (do (store8 p 16 l) (store8 p 24 h) (store8 p 32 (+ s 1)) (news! p)
           (if (> (load8 p 8) META) (news! (fact-place (load8 p 0) EVERY))))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
@@ -531,7 +533,7 @@
     (if (< n end)
       (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i 7) (or (certain (being-in (gets n i))) (any (+ i 1))))))
             (let (m (function) facts (own (facts-size 7 7)))
-              (store2 (fn m) 38 7) (store8 (fn m) 16 facts)
+              (store2 (fn m) 38 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
               (rec each (i 0) (if (< i 7) (let (g (if i (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store4 (+ PLAINER (<< n 2)) 0 m)))
           (go (+ n 1) end)))))

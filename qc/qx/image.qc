@@ -15,6 +15,7 @@
         (store2 HEAD 56 (+ n 1))
         (store4 p 0 1) (store4 p 4 rights) (store8 p 8 lies) (store8 p 16 to) (store8 p 24 to) (store8 p 32 bytes) (store8 p 40 size) (store8 p 48 PAGE)))))
 ;; The table without its empty pages. Two pages whose functions lie at different places share one page of the file: nobody asks for the others.
+;; Not in an open program: its mix looks through all records.
 (def (every-word p q f) (rec go (i 0) (or (= i PAGE) (and (call f (+ p i) (+ q i)) (go (+ i 8))))))
 (def (may-share p q) (or (= (load8 p 0) 0) (= (load8 q 0) 0) (= (load8 p 0) (load8 q 0))))
 (def (zero-word p q) (= (load8 p 0) 0))
@@ -24,7 +25,7 @@
 (def (table-segments records size lies shared)
   (rec go (i 0 n 0)
     (if (= i size) n
-      (let (p (+ records i) at (rec fit (k 0) (if (or (= k n) (every-word p (+ shared k) may-share)) k (fit (+ k PAGE)))) end (+ i PAGE))
+      (let (p (+ records i) at (rec fit (k 0) (if (or (= k n) (and (load8 RULES 0) (every-word p (+ shared k) may-share))) k (fit (+ k PAGE)))) end (+ i PAGE))
         (if (and (< end size) (every-word p p zero-word)) (go end n)
           (do (every-word p (+ shared at) put-in)
               (store4 (+ PAGE-PLACE (>> i 10)) 0 at)
@@ -77,13 +78,19 @@
 (def (put-object p n d) (do (copy8 (+ (moved-to p) d) p (>> n 3)) (ask-rules MOVED-TO p (+ (moved-to p) d)) d))
 (room SEEN-BLOCKS (* 4 65536))  ; in the order of their first call
 (room SEEN-COUNT 8)
+;; MAKE gives a function its code, when it is first asked for: so mix and the printer work only for what the program reaches.
+(room MAKE 8)
 (def (visit n)
-  (if (and (fn-code (fn n)) (not (lies-at n)))
+  (if (not (lies-at n)) (do (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n)))))
+(def (visit-code n)
     (let (b (block-of (fn-code (fn n)))
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store4 (+ SEEN-BLOCKS (* 4 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
       (store8 (+ PLACES (* 8 n)) 0 b)
-      (if new (each-need b visit-need)))))
+      (if new (each-need b visit-need))
+      (if (and (not (load8 RULES 0)) (open-block (fn n))) (visit-rows (fn n) 0))))
+;; What a program that can still mix makes of the rows calls what they call.
+(def (visit-rows f i) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if g (visit g)) (visit-rows f (+ i 1))))))
 (def (place-code)
   (rec go (i 0)
     (if (< i (load8 SEEN-COUNT 0))
@@ -94,8 +101,8 @@
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
 (def (visit-value n)
-  (if (not (load1 (+ VALUED n) 0))
-    (do (store1 (+ VALUED n) 0 1) (visit n) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
+  (if (not (load1 (+ AS-VALUE n) 0))
+    (do (store1 (+ AS-VALUE n) 0 1) (visit n) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
 ;; The list of blocks that goes with the program names their new places.
 (def (ship-blocks)
@@ -115,17 +122,24 @@
             TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to)))) 0)
           (go (+ p 8)))))))
 
+;; Makes all that function MAIN leads to and what is used as a value already. RULES: what the language says of its objects, which lie from AFTER on, and
+;; START of those that change; 0 for an open program, whose rows may name any text.
+(def (demand main make gap after start rules)
+  (store8 MAKE 0 make)
+  (store8 RULES 0 rules)
+  (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
+  (visit main)
+  (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (visit n)) (go (+ n 1)))))
+  (if rules (ask-rules ALL-SEEN start 0)))
+
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
 ;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
-(def (image name rooms main gap after start end rules)
-  (let (at (table) open (= rules 0) memory (behind-table) size (pages (* FN (made))) records (own-clear size) shared (own-clear size)
+(def (image name rooms main gap after start end)
+  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (made))) records (own-clear size) shared (own-clear size)
         first (pages (- gap memory)) rest (- (pages end) after) base (if open (- at PAGE) memory))
-    (store8 RULES 0 rules)
-    (if open (copy8 records at (/ size 8)) (do (copy8 records at (/ (* 2 FN) 8)) (clear-bytes VALUED 65536) (items-in memory gap text-bytes) (items-in after end object-bytes)))
-    (visit main)
-    (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ VALUED n) 0) (visit n)) (go (+ n 1)))))
-    (if (not open) (do (ask-rules ALL-SEEN start 0) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ VALUED n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
+    (copy8 records at (/ (if open size (* 2 FN)) 8))
+    (if (not open) (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE base PAGE 5))
     (let (table-bytes (table-segments records size PAGE shared) code (+ after rest)
@@ -136,7 +150,7 @@
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       (place-code)
       (ship-blocks)
-      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (load1 (+ VALUED n) 0)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
+      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (load1 (+ AS-VALUE n) 0)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
       (let (from (if open code memory) bytes (- (load8 FREE-FROM 0) from) text (own-clear bytes) d (- text from))
         (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (moved-block b d)) (go (block-behind b)))))
         (store8 shared 8 (pages (load8 FREE-FROM 0)))
