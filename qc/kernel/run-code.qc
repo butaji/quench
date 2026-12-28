@@ -91,7 +91,7 @@
     ((%eq? (kid (%car rows) 0) x) #f)
     ((if (fn-bind? (%car rows)) (says-name? x (kid (%car rows) 1)) #f) #t)
     (else (asked-early? x (%cdr rows)))))
-(define (from-cell x cell rows) (-> (sym sym (seq Term)) (seq Term))
+(define (from-cell x cell rows) (-> (sym sym (seq rtree)) (seq rtree))
   (if (%null? rows)
     rows
     (let ((b (%car rows)))
