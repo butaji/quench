@@ -23,11 +23,14 @@
 ;; FROM names the register just written, or -1. Keep the write for other uses and collection.
 (def (compact pc f at live from (v val))
   (let (next (+ pc ROW) op (row-op pc) y (if (= from (row-b pc)) v (reg-of at (row-b pc))) x (reg-of at (row-a pc)) z (reg-of at (row-d pc)))
-    (if (and live (last-row pc next)) (do (store8 LATER 0 op) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
-      (let (tests (& (= (row-op next) 2) (= (row-a next) (row-d pc))) v (told pc (val (call op x y z)) (val 0)))
-        (store8 (reg-slot at (row-d pc)) 0 v)
-        (let (exit (if tests (if (int v) (way next f at live 1) (way next f at live 0)) 0))
-          (if tests (past next f at live exit) (run-part next f at live)))))))
+    (if (and live (feeds pc next 8)) (do (store8 LATER 0 op) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
+      (feeds pc next 2)
+        (let (v (put-result pc at x y z) exit (if (int v) (way next f at live 1) (way next f at live 0)))
+          (past next f at live exit))
+      (do (put-result pc at x y z) (run-part next f at live)))))
+(def (put-result pc at (x val) (y val) (z val)) val
+  (let (v (told pc (val (call (row-op pc) x y z)) (val 0)))
+    (store8 (reg-slot at (row-d pc)) 0 v) v))
 ;; One way of the `if` at pc, and what comes behind both, unless that way jumped.
 (def (way pc f at live yes)
   (let (e (row-at (fn-rows f) (row-place pc)))
@@ -49,7 +52,7 @@
       (case op
         2 (past pc f at live (if (int (reg-of at (row-a pc))) (way pc f at live 1) (way pc f at live 0)))
         (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))) behind (+ next (* ROW (/ (+ (row-b pc) 2) 3))))
-                 (if (and live (last-row pc behind)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
+                 (if (and live (feeds pc behind 8)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
                    (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at g) (val 0)))
                        (run-part behind f at live))))
         8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
@@ -93,7 +96,7 @@
   (store8 at 32 a) (store8 at 40 b) (store8 at 48 c))
 ;; A call that is left for later: the function, or 0, and its values. Nothing is allocated before it is made.
 (room LATER 72)
-(def (last-row pc behind) (and (= (row-op behind) 8) (= (row-a behind) (row-d pc))))
+(def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 (def (invoke-later p at n k)
   (if (< k n)
     (let (q (+ p (* ROW (/ k 3))))
