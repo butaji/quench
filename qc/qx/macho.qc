@@ -16,7 +16,7 @@
         bytes (pages (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         end (+ data table-size bytes) dyld (+ h 320))
-    (rec clear (i 0) (if (< i MACHO-PAGE) (do (store8 (+ h i) 0 0) (clear (+ i 8)))))
+    (clear-bytes h MACHO-PAGE)
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
     (store4 h 16 11) (store4 h 20 576) (store4 h 24 0x200085)
     (mach-segment (+ h 32) "__PAGEZERO" 0 base 0 0 0)

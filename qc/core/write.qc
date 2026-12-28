@@ -6,6 +6,7 @@
 (room OWN-AT 8)
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (& (+ n 7) -8))) (+ OWN a)))
 (def (copy to from n) (rec go (i 0) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))))))
+(def (clear-bytes p n) (rec go (i 0) (if (< i n) (do (store8 (+ p i) 0 0) (go (+ i 8))))))
 (def (copy8 to from n) (rec go (i 0) (if (< i n) (do (store8 (+ to (* 8 i)) 0 (load8 (+ from (* 8 i)) 0)) (go (+ i 1))))))
 ;; Bytes at p up to a 0, as a text that ends in 0 too.
 (def (text p)

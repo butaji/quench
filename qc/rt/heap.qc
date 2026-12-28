@@ -77,7 +77,7 @@
       (survivors to (load8 HEAP 32))
       (if (not again) (if (load8 HEAP 64) (sys 11 (load8 HEAP 56) (load8 HEAP 64))))
       (store8 HEAP 56 from)
-      (if (<= used SMALL-SPACE) (do (store8 HEAP 64 (load8 HEAP 24)) (rec go (p from) (if (< p (+ from used)) (do (store8 p 0 0) (go (+ p 8))))))
+      (if (<= used SMALL-SPACE) (do (store8 HEAP 64 (load8 HEAP 24)) (clear-bytes from used))
         (do (store8 HEAP 64 0) (sys 11 from (load8 HEAP 24))))
       (let (top (load8 HEAP 48) live (- top to))
         (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (if (< live SPARE) SPARE live))) (store8 HEAP 16 to) (store8 HEAP 24 size)
