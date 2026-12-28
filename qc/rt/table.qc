@@ -27,7 +27,7 @@
 (def R-LAST-ID 8)
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 (def (new-layout count room own) val
-  (let (size (rec go (n 16) (if (< n (* 2 room)) (go (* 2 n)) n))
+  (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 64 own))
     (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (let (t (object K-TABLE 2 48)) (do (store8 t 16 (loadv ROOTS R-EMPTY)) t)))
