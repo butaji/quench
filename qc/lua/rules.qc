@@ -30,6 +30,8 @@
 (def R-NEXT 80)
 (def R-LOADED 88)
 (def R-OVERFLOW 104)       ; what is thrown where the stack ends
+(def R-EQ 112)
+(def R-LEN 120)
 
 (def (number? (v val)) (or (small? v) (float? v) (= (kind-of v) K-INT)))
 (def (u<= a b) (= (u< b a) 0))
@@ -85,7 +87,8 @@
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (def (add-name (x val)) val
   (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
-(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (field-get m (name-of t)))))
+(def (meta-method (v val) t) val (if (= (meta v) 0) (val 0) (method-named v (name-of t))))
+(def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (field-get m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.

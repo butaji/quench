@@ -31,7 +31,7 @@
         (if (!= m 0) (lua-first (lua-call-2 m a b)) (says "attempt to concatenate a " (type-name (if (= x 0) a b)) " value"))))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
-    (let (m (meta-method v "__len"))
+    (let (m (method-named v (loadv ROOTS R-LEN)))
       (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (count-of v)) (says "attempt to get length of a " (type-name v) " value")))))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (and (!= v 0) (!= v FALSE)))
@@ -42,7 +42,7 @@
   (if (ints? a b) (= (int-of a) (int-of b))
     (= a b) (!= a NAN-WORD)
     (raw-equal a b) 1
-    (and (table? a) (table? b)) (let (m (either-method a b "__eq")) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b)))))
+    (and (table? a) (table? b)) (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b)))))
     0))
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
