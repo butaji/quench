@@ -151,6 +151,13 @@ do
   assert(t[0] == 1 and t[-1] == 2 and t[false] == 3 and t[true] == 4 and t[1.5] == 5)
 end
 
+-- Unary minus must leave a preceding local constant alone.
+do
+  local x = 3
+  local y = -x - 1
+  assert(x == 3 and y == -4)
+end
+
 -- The tag covers the high bits even when the payload is negative.
 do
   local lo, hi = -140737488355328, 140737488355327

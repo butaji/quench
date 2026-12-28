@@ -152,7 +152,7 @@
     (case (g TOK)
       '-' (do (next) (expression UNARY)
             (let (last (row-of (- (row-count) 1)) a (e-a))
-              (if (and (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (= (row-op last) O-CONST) (= (row-d last) a) (number? (last-constant last)))
+              (if (and (>= a mark) (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (= (row-op last) O-CONST) (= (row-d last) a) (number? (last-constant last)))
                 (do (s ROW-TOP (- (g ROW-TOP) 1)) (constant a (lua-unm (last-constant last))) 0)
                 (unary lua-unm mark X-VALUE))))
       NOT (do (next) (expression UNARY)
