@@ -36,6 +36,7 @@
 ;; truth: 0 or not
 (def (lua-truth (v val)) (and (!= v 0) (!= v FALSE)))
 (def (lua-flip t) (= t 0))
+(def (lua-not (v val)) (lua-flip (lua-truth v)))
 (def (lua-bool t) val (val (if t TRUE FALSE)))
 (def (lua-some (v val)) (!= v 0))
 (def (lua-eq (a val) (b val))
