@@ -7,18 +7,20 @@
     (sys 11 p (+ n 8))
     f))
 (def (chunk (name val)) val (main-closure (file-parsed name)))
-;; the function of a text
-(def (text-parsed (s val)) val
-  (let (n (str-len s) p (map-room (+ n 8)))
-    (do (copy-bytes (+ (int s) BYTES) p n)
-        (store8 ROOTS R-CHUNK (string-name s))
-        (let (f (parse p n)) (do (sys 11 p (+ n 8)) (val f))))))
-(def (chunk-of (s val)) val (list-1 (main-closure (int (text-parsed s)))))
+(def (chunk-of (s val)) val
+  (store8 ROOTS R-CHUNK (string-name s))
+  (list-1 (main-closure (parse (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
+(def LOCAL-TEXT 256)
 (def (lib-load (f val) (s val)) val
-  (let (r (catch chunk-of (need-text 1 "load" s)))
+  ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
+  ;; Release larger copies even when a syntax error unwinds the parser.
+  (let (s (need-text 1 "load" s) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
+        text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
+        r (catch chunk-of text))
+    (if big (sys 11 (int text) n))
     (if (= (list-count r) 1) r (do (store8 (address r) 16 0) r))))
 (def (lib-require (f val) (a val)) val
   (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
