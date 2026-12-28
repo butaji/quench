@@ -12,7 +12,7 @@
 (def (printed body program mark)
   (let (open (function))
     (forms-opened body (fn open))
-    (print-code open program) (link)
+    (print-code open program)
     (let (code (fn-code (fn open)))
       (forgotten mark)
       code)))
