@@ -11,7 +11,7 @@
 (def (known-now? r) (load1 (+ REG-KNOWN r) 0))
 (def (knows! r yes) (store1 (+ REG-KNOWN r) 0 yes))
 (def (now-in-reg r) val (loadv (load8 MAIN 8) (<< r 3)))
-(def (row-behind i) (let (r (main-row i)) (if (= (row-op r) O-CALL) (+ i 1 (/ (+ (row-b r) 2) 3)) (+ i 1))))
+(def (row-behind i) (+ i (row-width (main-row i))))
 (room UNKNOWN 8)
 (def (unknown-read r x) (if (not (known-now? r)) (store8 UNKNOWN 0 1)))
 ;; A call reads what the rows behind it say.
@@ -45,7 +45,7 @@
     (let (r (main-row i) op (row-op r) known (all-known? i))
       (if (= i (load8 MAIN 16)) i
         (= op O-IF)
-          (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (if else (row-place (main-row e)) e))
+          (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (branch-end (fn-rows (load8 MAIN 0)) i))
             (if (not known) (if (computes-all? i stop) (done-ahead (+ stop 1) end) i)
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
                 (do (left-out i from) (left-out to (+ stop 1))

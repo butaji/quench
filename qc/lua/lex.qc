@@ -8,8 +8,8 @@
 (def (s n v) (do (store8 P n v) 0))
 (def POS 0) (def END 8) (def LINE 16) (def TOK 24) (def START 32)
 ;; values among the roots
-(def R-TOKEN 24)
-(def R-CHUNK 32)
+(def R-TOKEN R-LUA)
+(def R-CHUNK (+ R-LUA 8))
 (def (token) val (loadv ROOTS R-TOKEN))
 
 (def EOF 0) (def NAME 1) (def NUMBER 2) (def STRING 3)
@@ -158,7 +158,6 @@
                     (go (escape (+ room n) n)))))
             token (string-token room n))
         (do (sys 11 room size) token)))))
-(def (hex-digit c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))
 (def (bad-escape what n) (do (skip n) (syntax what)))
 ;; at \ : writes what it means to p and gives the new length
 (def (escape p n)

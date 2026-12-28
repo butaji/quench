@@ -4,7 +4,7 @@
 ;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
 (room OWN (<< 1 28))
 (room OWN-AT 8)
-(def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (& (+ n 7) -8))) (+ OWN a)))
+(def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (copy to from n)
   (rec go (i 0) (if (<= (+ i 8) n) (do (store8 (+ to i) 0 (load8 (+ from i) 0)) (go (+ i 8)))
     (rec one (i i) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (one (+ i 1))) 0)))))
@@ -57,7 +57,7 @@
 ;; WHERE: the place in the row that names it instead.
 (def (operands r g x where)
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) 0))
-    (if (or (= op 11) (u< (- op 20) 4) (> n 2)) (read1 (+ r 2) g x where))
+    (if (or (= op 11) (stores op) (> n 2)) (read1 (+ r 2) g x where))
     (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op GONE)) (> n 0))
         (read1 (+ r 4) g x where))
     (if (or (= op 11) (= op 14) (two op) (> n 1)) (read1 (+ r 6) g x where))))
@@ -97,7 +97,7 @@
           (if (writes op) (take-out (row-d r) now))
           (if (and i (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (in-set now (made-before rows i))))
           (if (!= op 11) (reads r put-into now))
-          (if (or (= op 9) (= op 10) (>= op FIRST-OWN))
+          (if (is-call op)
             (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) 11)) (do (reads (row-at rows k) put-into now) (more (+ k 1))))))
           (go (- i 1)))))
     ;; What the next round reads is read later too.
@@ -113,7 +113,6 @@
 
 ;; FINISH. A row that nobody needs goes, from the last to the first, and so do ways and loops that are empty then. What stays gets its
 ;; numbers without gaps. Then every register learns how often and where it is read last.
-(def GONE 63)
 (def (uses! r by) (let (f (fact r)) (store2 f 4 (+ (fact-uses f) by))))
 (def (gone r) (do (reads r uses! -1) (store2 r 0 GONE)))
 ;; From row i backward to the opening of what ends behind it: gives the opening row. ANY: a row that does something stands in between.
@@ -246,7 +245,7 @@
 ;; A compact call holds the target in op and its operands in the row.
 (def (callee r) (let (op (row-op r)) (if (>= op FIRST-OWN) op (= op 9) (row-a r) 0)))
 (def (arity r) (if (>= (row-op r) FIRST-OWN) (fn-params (fn (row-op r))) (row-b r)))
-(def (behind i r) (+ i 1 (if (>= (row-op r) FIRST-OWN) 0 (/ (+ (row-b r) 2) 3))))
+(def (behind i r) (+ i 1 (if (>= (row-op r) FIRST-OWN) 0 (arg-rows (row-b r)))))
 (def (last-call f i)
   (let (r (row-at (fn-rows f) i) next (behind i r))
     (and (or (callee r) (= (row-op r) 10)) (< next (fn-count f)) (let (s (row-at (fn-rows f) next)) (and (= (row-op s) 8) (= (row-a s) (row-d r)))))))

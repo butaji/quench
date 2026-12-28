@@ -4,8 +4,6 @@
 ;; inside catches is copied into it. If a write can reach a capture again, they share a cell.
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
-(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9) (def O-SITE 55)
-(def O-ARGS 11) (def O-LOADV 39) (def O-STORE8 23)
 
 ;; The arguments grow down from the rows, the locals down from the capture flags.
 ;; Start inside a page so the first entries of each pair share it.
@@ -393,7 +391,7 @@
               (if loop (store2 r 4 (named-ends f inside (load8 (nth sets i) 0))))))
           (go (+ i 1)))))
     (store8 OWN-AT 0 mark)))
-(def (last-of f r) (let (e (row-place r)) (if (= (row-op (row-at (fn-rows f) e)) O-ELSE) (row-place (row-at (fn-rows f) e)) e)))
+(def (last-of f r) (branch-end (fn-rows f) (/ (- r (fn-rows f)) ROW)))
 (def (named-ends f inside later)
   (rec go (d 1 n 0)
     (if (= d (fn-registers f)) n

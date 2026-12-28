@@ -1,4 +1,6 @@
 (use "print/places.qc")
+(def PAGE 4096)
+(def (flush-exec from size) 0)
 (def FLOATS 16)
 (def RAX RESULT)
 ;; X86-64-V3: one instruction at a time, written in front of the one before, because the printer walks from the last row to the first.
@@ -9,10 +11,8 @@
 (def (b8 x) (do (b4 x) (b4 (>> x 32))))
 ;; The instruction is complete: it goes in front. Gives where it begins.
 (def (put-text)
-  (let (n (load8 LENGTH 0) at (- (here-at) n))
+  (let (n (load8 LENGTH 0) at (advance-text n))
     (store8 LENGTH 0 0)
-    (store8 JUMP-AT 0 0)
-    (store8 (+ TEXT-AT (load8 SIDE 0)) 0 at)
     (rec go (i 0) (if (< i n) (do (store1 (+ at i) 0 (load1 (+ INS-BYTES i) 0)) (go (+ i 1)))))
     (let (w (load8 UNPLACED 0)) (if w (do (store8 w 0 (+ (load8 w 0) at)) (store8 UNPLACED 0 0))))
     at))
@@ -51,7 +51,7 @@
 (def (load-number r v)
   (do
     (if (= v 0) (do (rex 0 r r) (b 0x33) (pair r r))
-      (small (- v (load8 (fn 0) 24))) (lea r KEEPS-CONSTANT (- v (load8 (fn 0) 24)))
+      (small (- v (kept-constant))) (lea r KEEPS-CONSTANT (- v (kept-constant)))
       (= (>> v 32) 0) (do (rex 0 0 r) (b (+ 0xb8 (& r 7))) (b4 v))
       (word-4 v) (do (rex 1 0 r) (b 0xc7) (pair 0 r) (b4 v))
       (do (rex 1 0 r) (b (+ 0xb8 (& r 7))) (waits TO-WHOLE v 0) (b8 v)))
@@ -80,10 +80,7 @@
 ;; The next 4 bytes of the instruction at hand are the way from its end to there; BEHIND bytes follow them.
 (room UNPLACED 8)
 (def (far kind to behind) (do (waits kind to behind) (b4 0)))
-(def (waits kind to behind)
-  (let (n (load8 WAITING-COUNT 0) w (+ WAITING (* 32 n)))
-    (store8 w 0 (load8 LENGTH 0)) (store8 w 8 kind) (store8 w 16 to) (store8 w 24 behind)
-    (store8 WAITING-COUNT 0 (+ n 1)) (store8 UNPLACED 0 w)))
+(def (waits kind to behind) (store8 UNPLACED 0 (add-wait (load8 LENGTH 0) kind to behind)))
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (b (| 5 (<< (& r 7) 3))) (far kind to 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
@@ -103,12 +100,8 @@
         (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (| some short)))))))
 (def (comes-short from to) (and (= (text-with to) (text-with from)) (small (- to (+ from 4)))))
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
+(def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
 (def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (+ WAITING (* 32 (- (load8 WAITING-COUNT 0) 1))) 0) (+ (here-at) 1))))
-(def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) (if (= (load1 (here-at) 0) 0xeb) 2 5)))))
-(def (take-back-jump)
-  (do (if (waits-here) (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1)))
-      (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) (if (= (load1 (here-at) 0) 0xeb) 2 5)))
-      (load8 JUMP-TO 0)))
 
 (def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 0) NOWHERE) 0 (| (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (& (>> (load8 MEMORY 0) 3) 1)))))
 (def (memory-form r behind)
@@ -182,7 +175,7 @@
 (def KEEPS-CONSTANT 14)
 (def (cheap-constant v) (u< (if (< v 0) (- 0 v) v) 2147483648))
 (def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT -1))
-(def (is-kept v) (= v (load8 (fn 0) 24)))
+(def (is-kept v) (= v (kept-constant)))
 ;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
 (def (highest-bits op r i)
   (and (= op 36) (fixed (row-b r)) (not (fixed (row-a r)))

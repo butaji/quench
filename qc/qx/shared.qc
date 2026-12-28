@@ -1,5 +1,4 @@
 (use "core/write.qc")
-(def TABLE (* 65536 FN))
 (room FD 8)
 (room AS-VALUE 65536)         ; 1: a function that is asked for as a value, so that its record is needed too
 

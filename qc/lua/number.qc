@@ -60,7 +60,10 @@
     (if (>= p q) (val 0)
       (and (< (+ p 1) q) (= (load1 p 0) '0') (= (| (load1 p 1) 32) 'x')) (hex-in (+ p 2) q neg)
       (decimal-in p q neg))))
-(def (hex-at p q) (if (>= p q) -1 (let (c (load1 p 0)) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))))
+(def F-NAN (num 0x7ff8000000000000))
+(def F-INF (num 0x7ff0000000000000))
+(def (hex-digit c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))
+(def (hex-at p q) (if (>= p q) -1 (hex-digit (load1 p 0))))
 (def (signed-num neg (x num)) val (num-val (if neg (fneg x) x)))
 ;; behind an e or p: the whole exponent, or a number too large for any when it is none
 (def NO-POWER (<< 1 40))
@@ -104,7 +107,7 @@
 
 ;; |x| * 10^p, rounded to a whole number
 (def (decimals b (x num) p)
-  (let (w (& (int x) (- (<< 1 63) 1)) e (>> w 52) m (& w (- (<< 1 52) 1)))
+  (let (w (& (int x) HIGHEST) e (>> w 52) m (& w (- (<< 1 52) 1)))
     (do (big-start b (if e (+ m (<< 1 52)) m)) (big-scaled b (- (max e 1) 1075) p))))
 ;; its digits, ending before `end`; gives where they start
 (def (big-digits b end)
@@ -135,7 +138,7 @@
 ;; the first p digits of x to those before `end`, and the power of ten of the first one
 (def (digits-of (x num) p end)
   (if (f= x 0.0) (rec go (i p) (if i (do (store1 (- end i) 0 '0') (go (- i 1))) 0))
-    (let (b (fresh BIG) w (& (int x) (- (<< 1 63) 1)) e (- (>> w 52) 1023) e (if (= e -1023) (- (bits-of w) 1075) e))
+    (let (b (fresh BIG) w (& (int x) HIGHEST) e (- (>> w 52) 1023) e (if (= e -1023) (- (bits-of w) 1075) e))
       (rec go (g (- (/ (* e 30103) 100000) 1))
         (do (decimals b x (- p 1 g))
           (if (> (- end (big-digits b end)) p) (go (+ g 1)) g))))))

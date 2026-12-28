@@ -30,15 +30,14 @@
 (def R-EMPTY 0)
 (def R-LAST-ID 8)
 (def R-EMPTY-ARRAY 16)
-(def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 (def (new-layout count room own) val
   (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (let (bytes (+ 8 (* 8 (keys-count l))) numbers (load4 l 20) t (object K-TABLE 1 (+ INSIDE bytes (<< numbers 3))))
-    (do (if numbers (store1 t 1 (+ NUMBERS numbers))) (store8 t 8 l) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
+  (let (bytes (+ 8 (* 8 (keys-count l))) numbers (load4 l 20) t (object K-TABLE (if numbers (+ NUMBERS numbers) 1) (+ INSIDE bytes (<< numbers 3))))
+    (do (store8 t 8 l) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
 (def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (if (!= old to) (clear-bytes (+ (int old) 8) (* 8 (block-room old)))) (store8 t INSIDE to) 0)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
@@ -138,9 +137,8 @@
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (count-set t n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
 (def (block-grown kind (b val) room) val
-  (let (had (if (= (kind-of b) kind) (size-of b) 0) end (+ (int b) had) more (- (* 8 (+ room 1)) had))
-    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
-      (do (store8 HEAP 0 (+ end more)) (store8 b 0 (+ (load8 b 0) (<< more 16))) b)
+  (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
+    (if (grow-object b had more) b
       (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy (+ (int r) 8) (+ (int b) 8) (* 8 (block-room b))) r)))))
 (def (list-push (t val) (v val))
   (let (n (count-of t))

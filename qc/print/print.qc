@@ -54,7 +54,7 @@
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay (+ i 1) i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
-             (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (last-call (load8 PRINTED 0) i)) 0))))
+             (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (is-call op) (not (last-call (load8 PRINTED 0) i)) 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (room CALLED-FROM (<< 1 20))
@@ -62,7 +62,7 @@
 (def (find-calls i open end)
   (if (= i open) (if (called-from (+ i 1)) (noted open CALLS))
     (let (r (its-row i) op (row-op r) p (row-place r))
-      (if (and (or (u< (- op 9) 2) (>= op FIRST-OWN)) (not (& (cold-from i) 2))) (noted open MAY-CALL))
+      (if (and (is-call op) (not (& (cold-from i) 2))) (noted open MAY-CALL))
       (store1 (+ CALLED-FROM i) 0
         (case op 2 (and (called-from (+ i 1)) (called-from (+ p 1))) 3 (called-from (+ p 1)) 5 (or (& (opener i) CALLS) (called-from (+ i 1))) 6 (!= p open) 7 (or (>= p end) (called-from (+ p 1)))
           (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
@@ -105,7 +105,7 @@
 (room FRAMED 8)
 
 ;; A collector updates a value, never a plain copy of its address.
-(def (may-move op) (or (u< (- op 9) 2) (= op 14) (>= op FIRST-OWN)))
+(def (may-move op) (or (is-call op) (= op 14)))
 ;; Only read a plain copy at its source while the source stays put.
 (def (read-at-source n)
   (rec go (i 0)
@@ -228,12 +228,12 @@
   (if (>= i end) 0
     (let (op (its-op i) r (its-row i))
       (if (or (= op 12) (= op 14)
-              (and (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (cold-call? r)))) 1
+              (and (is-call op) (not (cold-call? r)))) 1
         (loop-calls (+ i 1) end)))))
 (def (loop-some-call i end)
   (if (>= i end) 0
     (let (op (its-op i))
-      (if (or (= op 9) (= op 10) (= op 12) (= op 14) (>= op FIRST-OWN)) 1 (loop-some-call (+ i 1) end)))))
+      (if (or (is-call op) (= op 12) (= op 14)) 1 (loop-some-call (+ i 1) end)))))
 (def (scan-fixed i end)
   (if (load8 FIXED-SAFE 0)
     (scan-fixed-deep i end 0)
@@ -390,7 +390,6 @@
 (def (argument-of i k) (let (r (its-row (+ i 1 (/ k 3)))) (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r))))
 (def (pass-all i n place bits)
   (rec go (k 0) (if (< k n) (do (passed-over (argument-of i k) (call place k) bits) (go (+ k 1))))))
-(def (table) (load8 PROGRAM 0))
 (def (call-far x) (call-table 2 CALL-INDEX))
 (def (missing n) (rec go (k n) (if (< k 8) (do (load-word (argument-place k) 0) (go (+ k 1))))))
 
@@ -518,7 +517,7 @@
         (= op 6) (let (l (loop-of (row-place r))) (back-to (load8 l 8)) (jump-to (load8 l 24)) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
         (do
-          (if (or (u< (- op 9) 2) (>= op FIRST-OWN)) (print-call i 0)
+          (if (is-call op) (print-call i 0)
             (= op 12) (print-system i)
             (= op 14) (print-catch r)
             (= op 15) (do (never-behind) (print-throw r))
@@ -552,7 +551,7 @@
     (if (or (= op GONE) (= op 11)) (return-from (- i 1) v stop)
       (= op 1) (return-from (- i 1) (if (= (row-d r) v) (row-a r) v) stop)
       (= op 4) (print-rows (- (print-end i v) 1) stop)
-      (and (or (u< (- op 9) 2) (>= op FIRST-OWN)) (= (row-d r) v) (not (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)))) (do (print-call i 1) (print-rows (- i 1) stop))
+      (and (is-call op) (= (row-d r) v) (not (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)))) (do (print-call i 1) (print-rows (- i 1) stop))
       (do (print-return v) (print-rows i stop)))))
 ;; Prints what `end` i closes, and gives the row that opens it. If the function returns v behind it, v is no NONE.
 (def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (print-if open i v))))

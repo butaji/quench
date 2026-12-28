@@ -119,7 +119,6 @@
           (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next)))
           (go (- i 1) (if (nothing-row r) next (just (row-op r)))))))))
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
-(def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (/ (+ (row-b r) 2) 3)) 1))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
 ;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
 (def (steps-made f)

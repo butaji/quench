@@ -212,7 +212,7 @@
       (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
-(def FIRST-SHARED (+ R-LETTERS 8))
+(def FIRST-SHARED (+ R-NAMES 8))
 (room SHARED 8)            ; how many bytes they take
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
@@ -430,7 +430,7 @@
     (if (< i n)
       (let (r (row-at from i) loop (= (row-op r) O-LOOP))
         (if (or loop (= (row-op r) O-IF))
-          (let (e (row-place r) e (if (= (row-op (row-at from e)) O-ELSE) (row-place (row-at from e)) e) old (row-at from e) new (row-at to e)
+          (let (e (branch-end from i) old (row-at from e) new (row-at to e)
                 count (+ (row-a old) (if loop (row-a r) 0)) at (row-room (* 8 count)) by (- at new))
             (copy at (+ old (row-place old)) (* 8 count))
             (store2 new 2 by) (store2 new 6 (>> by 16))))

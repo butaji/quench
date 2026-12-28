@@ -1,8 +1,6 @@
 ;; A position-independent Mach-O with a fixed QC arena. Only the entry and the machine
 ;; instructions are executable. Rows and the table remain writable.
 (use "qx/shared.qc")
-(def MACHO-PAGE 16384)
-(def (pages n) (& (+ n (- MACHO-PAGE 1)) (- 0 MACHO-PAGE)))
 (def (mach-segment p name addr size off bytes prot)
   (store4 p 0 0x19) (store4 p 4 72) (copy (+ p 8) (+ name 8) (load8 name 0))
   (store8 p 24 addr) (store8 p 32 size) (store8 p 40 off) (store8 p 48 bytes)
@@ -29,13 +27,13 @@
 (def (image name rooms main gap after state end)
   (store8 CODE-SIZE 0 0)
   (place-code)
-  (let (at (table) h (own-clear (* 2 MACHO-PAGE)) start (+ h 1024) base (<< 1 32)
+  (let (at (table) h (own-clear (* 2 PAGE)) start (+ h 1024) base (<< 1 32)
         table-size (if (load8 RULES 0) 0 (* FN (- (made) FIRST-OWN))) memory (behind-table)
         entries (own (* 16 (+ 1 (- (made) FIRST-OWN))))
         source (if table-size memory (packed gap after state end)) used (image-table entries)
         first (& (+ (- (if table-size gap (load8 at 48)) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
-        code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
+        code-size (pages (load8 CODE-SIZE 0)) data (+ PAGE code-size)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad) dyld (+ h 320)
         from (own-clear code-size) d (- from code))
     (put-code d)
@@ -44,7 +42,7 @@
     (mach-segment (+ h 32) "__PAGEZERO" 0 base 0 0 0)
     (mach-segment (+ h 104) "__TEXT" base data 0 data 5)
     (mach-segment (+ h 176) "__DATA" (+ base data) (- end data) data (- end data) 3)
-    (mach-segment (+ h 248) "__LINKEDIT" (+ base end) MACHO-PAGE end 16 1)
+    (mach-segment (+ h 248) "__LINKEDIT" (+ base end) PAGE end 16 1)
     (store4 dyld 0 0x80000022) (store4 dyld 4 48)
     (store4 dyld 48 2) (store4 dyld 52 24) (store4 dyld 56 end) (store4 dyld 64 end)
     (store4 dyld 72 11) (store4 dyld 76 80)
@@ -134,7 +132,7 @@
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out from code-size) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h 2048) (+ pad 16))))
+    (out h PAGE) (out from code-size) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h 2048) (+ pad 16))))
 
 ;; Open programs also keep the rows and facts in the original records.
 (def (image-table entries)

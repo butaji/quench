@@ -111,7 +111,7 @@
 (def (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
 (def (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
 (def (turned (x num) quarter) num
-  (if (odd-num x) (num 0x7ff8000000000000)
+  (if (odd-num x) F-NAN
     (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
           r (f- a w) e (f- (f- a r) w) q (+ (trunc n) quarter) z (f* r r)
           y (if (& q 1)
@@ -157,8 +157,6 @@
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
 ;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from, and at 48 where that ends: a block with ROOTS, and then the
 ;; objects. They stay where they are. One of the roots is its main function.
-(def R-MAIN 128)
-(def R-ARG 136)
 (def STATE-OBJECTS 520)
 (def (resumed)
   (do

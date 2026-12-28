@@ -21,7 +21,7 @@
 (def YES -2)
 (def NO -3)
 (def (end-of pc f)
-  (let (e (row-at (fn-rows f) (row-place pc))) (if (= (row-op e) 3) (row-at (fn-rows f) (row-place e)) e)))
+  (row-at (fn-rows f) (branch-end (fn-rows f) (/ (- pc (fn-rows f)) ROW))))
 (def (way pc f at yes)
   (let (e (row-at (fn-rows f) (row-place pc))
         exit (if yes (run-part (+ pc ROW) at f)
@@ -62,7 +62,7 @@
     (int (call (row-op pc) pc at f))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
-(def (behind-call pc n) (+ pc ROW (* ROW (/ (+ n 2) 3))))
+(def (behind-call pc n) (+ pc ROW (* ROW (arg-rows n))))
 (def (run-row pc ops op at f live (last val))
   (let (then (>> ops 16))
     (if (>= op FIRST-OWN)
