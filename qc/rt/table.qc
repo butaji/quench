@@ -117,7 +117,12 @@
 (def (raw-set (t val) (k val) (v val))
   (let (i (list-index k) n (count-of t))
     (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
+      (list-grows t i k v))))
+(late (list-grows (t val) i (k val) (v val))
+  (let (n (count-of t))
+    (if (and (= i n) (!= v 0) (< n (block-room (list-of t))) (not (own? (layout-of t)))) (list-end t n v)
       (list-beyond t i k v))))
+(def (list-end (t val) n (v val)) (do (at-set (list-of t) n v) (count-set t (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))
   (if (and (= i (count-of t)) (!= v 0)) (list-push t v) (field-set t k v (field-slot t k))))
 (rare (list-ends (t val) n)
@@ -128,8 +133,7 @@
   (let (n (count-of t))
     (do
       (if (= n (block-room (list-of t))) (do (store8 t 32 (block-grown (list-of t) (if n (* 2 n) 4) n)) 0) 0)
-      (at-set (list-of t) n v)
-      (count-set t (+ n 1))
+      (list-end t n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (own? (layout-of t)) (list-takes t (+ n 1)) 0))))
 (def (list-takes (t val) n)
