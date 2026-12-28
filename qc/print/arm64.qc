@@ -120,12 +120,15 @@
   (do (all-die) (arm 0xd61f0200) (arm 0xf9400c90) (arm 0xf9400a04)
       (load-word 16 (table)) (passed-over (row-a r) RAX 0)))
 
+;; The entry keeps AT-HAND in x19 and its complement in x20.
 ;; Integer and floating tests use the same flags for branches and cset.
 ;; MI and LS exclude unordered floating-point pairs.
 (def (condition op) (case op 36 0 37 11 38 3 45 0 46 4 47 9 -1))
 (def (compare op a b)
   (let (fp (float-test op) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
-        p (find-place a s -1 0 0) q (find-place b t -1 0 (bit-of a)))
+        p (find-place a s -1 0 0)
+        q (if (and (not fp) (fixed b)) (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t)
+            (find-place b t -1 0 (bit-of a))))
     (if (and (not fp) (fixed b) (u< (constant-of b) 4096))
       (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
       (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
