@@ -259,7 +259,7 @@
 (def (lua-for-more (last val) (c val) (i val))
   (if (ints? i last) (!= (int-of i) (int-of last))
     (whole? i) (!= (int-of i) (int-of last))
-    (let (z (to-num c) x (f+ (num-of i) z) y (num-of last)) (if (f< 0.0 z) (f<= x y) (f<= y x)))))
+    (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last)) (if (f< 0.0 z) (f<= x y) (f<= y x)))))
 
 ;; one round of a loop over f, s, c
 (def (lua-each (f val) (s val) (c val)) val
