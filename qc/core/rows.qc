@@ -120,6 +120,7 @@
 (def TOLD-OF 4096) ; `told`: what it gives is what it gets, and a language may say to mix what it knows of that
 (def LATE 32768)   ; `late`: qx leaves the call as it is; what a program knows there decides if it is opened
 (def FAMILY 1024)  ; its number may be worked out from that of the first of its family
+(def SELFLESS 65536) ; it never reads its first argument
 (def MAKES 8192)    ; `born`: a new object of the kind that its first argument says
 ;; Bits 8 and 9 of the notes are the kind of the result.
 

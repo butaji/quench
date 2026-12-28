@@ -80,7 +80,7 @@
     (rec go (q (if (= first PLAIN) next (+ p (* 8 first)))) (if (< q next) (do (call f q (- q p) x) (go (+ q 8)))))))
 (def (address-in w) (let (tag (>> w TAG)) (if (or (= tag 0) (= tag T-MANY)) (& w LOW-48) 0)))
 (def (seen-word q i x) (visit-item (address-in (load8 q 0))))
-(def (moved-word q i to) (let (w (load8 q 0) p (address-in w)) (if (and p (item-at p)) (store8 (+ to i) 0 (+ w (- (moved-to p) p))))))
+(def (moved-word q i to) (let (w (load8 q 0) p (address-in w)) (if (and p (item-at p)) (store8 (+ to i) 0 (if (place-now (item-at p)) (+ w (- (moved-to p) p)) 0)))))
 (def (kept-layout l) (if (= l 0) l (place-now l) (moved-to l) (kept-layout (load8 l 56))))
 (def (layouts-seen l)
   (rec go (x (load8 l 48) any 0)
@@ -89,7 +89,7 @@
   (case what
     SIZE-OF (& (+ (size-of (val p)) 7) -8)
     FAR (let (k (- p ROOTS)) (if (u< k 512) (do (store1 (+ ROOT-USED (>> k 3)) 0 1) (seen-word (+ (load8 STATE 0) 8 k) 0 0)) (visit-item p)))
-    LEADS-TO (if (>= p (load8 USER 0)) (do (if (is-function (kind-of (val p))) (visit-value (load4 p 8))) (words-of p seen-word 0)))
+    LEADS-TO (if (>= p (load8 USER 0)) (let (g (if (is-function (kind-of (val p))) (load4 p 8) 0)) (do (if g (visit-value g)) (if (and g (or (= (fn-code (fn g)) 0) (& (fn-notes (fn g)) SELFLESS))) 0 (words-of p seen-word 0)))))
     ALL-SEEN (do (visit-item p) (layouts-seen (load8 (+ p 8) R-EMPTY)))
     (do (words-of p moved-word to)
         (if (= (kind-of (val p)) K-LAYOUT) (do (store8 to 48 (kept-layout (load8 p 48))) (store8 to 56 (kept-layout (load8 p 56))))

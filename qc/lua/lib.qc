@@ -145,7 +145,8 @@
         (do (lib m "sqrt" lib-sqrt 0) (lib m "abs" lib-abs 0) (lib m "floor" lib-floor 0) (lib m "max" lib-max 1) (lib m "sin" lib-sin 0) (lib m "cos" lib-cos 0)))
       (let (o (part "os")) (do (lib o "clock" lib-clock 0) (lib o "exit" lib-exit 0)))
       (let (o (new-table)) (do (raw-set (part "io") (name-of "stdout") o) (lib o "write" lib-write 1)))
-      (store8 ROOTS R-LOADED (new-table)) 0)))
+      (arg-made) (store8 ROOTS R-LOADED (new-table)) 0)))
+(def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
 (room FIRST-LUA 8)
 (room USER 8)              ; where the memory of the Lua program begins
@@ -153,6 +154,7 @@
 ;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from, and at 48 where that ends: a block with ROOTS, and then the
 ;; objects. They stay where they are. One of the roots is its main function.
 (def R-MAIN 128)
+(def R-ARG 136)
 (def STATE-OBJECTS 520)
 (def (resumed)
   (do
@@ -182,11 +184,9 @@
 (room STACK-TOP 8)
 (def (overflowed signal info)
   (if (u< (- (load8 STACK-TOP 0) (load8 info 16)) (+ STACK-SIZE STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
-(def (arguments) val
-  (let (g (loadv ROOTS R-GLOBALS) k (name-of "arg") t (field-get g k)) (if (!= t 0) t (do (raw-set g k (new-table)) (field-get g k)))))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (def (lua-main sp at run)
-  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (arguments))
+  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (rec go (i 0) (if (< i n) (do (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (do (list-add l a) (raw-set t (int-word (+ i 1)) a))) (go (+ i 1)))))

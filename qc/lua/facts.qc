@@ -594,7 +594,7 @@
   (let (g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind) (store8 PROVING 0 12)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS))) (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
-    (join! (fact-of-both (table-id (arguments)) ELEMENT) 1 BELOW-TAG K-STR)
+    (join! (fact-of-both (table-id (loadv ROOTS R-ARG)) ELEMENT) 1 BELOW-TAG K-STR)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store1 (+ TO-WALK n) 0 1) (go (+ n 1)))))
     (rec round ()
       (if (load8 GIVEN-UP 0) 0
