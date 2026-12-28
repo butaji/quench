@@ -12,13 +12,48 @@ esac
 finish() {
     if [ "$driver" = qx/mac.qc ]; then codesign -fs - -i "$2" "$1"; fi
 }
-cargo build --release --quiet
-seed=target/release/seed
-$seed tests/seed.qc
+# Quick runs reuse current executables. The full suite always builds both from source.
+mode=${1-}
+rebuild() {
+    out=$1
+    shift
+    [ "$mode" != quick ] || [ ! -f "$out" ] || ! newer=$(find "$@" -newer "$out" -print -quit) || [ -n "$newer" ]
+}
+if rebuild target/qx Cargo.toml Cargo.lock src qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc qc/core/write.qc; then
+    if rebuild target/qx Cargo.toml Cargo.lock src; then
+        cargo build --release --quiet
+        target/release/seed "qc/$driver" "$driver" target/qx.new
+    else
+        target/qx "$driver" target/qx.new
+    fi
+    finish target/qx.new qx
+    mv target/qx.new target/qx
+fi
+if rebuild target/quench target/qx qc; then
+    target/qx "lua/$host.qc" target/quench.new
+    finish target/quench.new quench
+    mv target/quench.new target/quench
+fi
+short_run() {
+    case $1 in cd) inner=10 ;; towers) inner=100 ;; *) inner=1 ;; esac   # towers: until the collector has run
+}
+if [ "$mode" = quick ]; then
+    shift
+    if [ "$#" = 0 ]; then set -- tests/lua.lua; fi
+    case $1 in
+        *.lua|*/*) ;;
+        *) short_run "$1"
+           file=target/awfy/$1.lua
+           if rebuild "$file" bench/awfy; then bench/awfy/bundle "$1"; fi
+           set -- "$file" 1 "${2-$inner}" 1 ;;
+    esac
+    exec target/quench --no-jit "$@"
+fi
+
+(
+target/release/seed tests/seed.qc
 # qx made by the seed's interpreter, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
-$seed "qc/$driver" "$driver" target/qx
-finish target/qx qx
 target/qx "$driver" target/qx.2
 finish target/qx.2 qx
 target/qx.2 "$driver" target/qx.3
@@ -28,9 +63,11 @@ cmp target/qx target/qx.3
 target/qx ../tests/seed.qc target/seed-test
 finish target/seed-test seed-test
 target/seed-test
+) & jobs=$!
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 target/qx ../target/jones.qc target/jones
 finish target/jones jones
+(
 target/jones
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
@@ -41,8 +78,8 @@ reject call 'call outside the bound program'
 reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
-target/qx "lua/$host.qc" target/quench
-finish target/quench quench
+) & jobs="$jobs $!"
+(
 without=$([ "$host" = mac ] && echo no-overflow) || true
 target/quench tests/guards.lua $without
 target/quench --no-jit tests/guards.lua $without
@@ -55,6 +92,7 @@ target/lua-test
 echo 'local t = "return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)" print(load(t)("a"), _G["ty" .. "pe"](1))' > target/loads.lua
 target/quench aot target/loads.lua target/loads
 [ "$(target/loads)" = "$(target/quench target/loads.lua)" ] && [ "$(target/loads)" = "4 a	number" ] || { echo "loads (aot): wrong output" >&2; exit 1; }
+) & jobs="$jobs $!"
 bench/awfy/bundle > /dev/null
 cd target/awfy
 mkdir -p ../aot
@@ -65,11 +103,10 @@ check_output() {
     [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
 }
 # The programs and the ways to run them don't depend on each other, so they run side by side.
-jobs=
 check() { check_output "$@" & jobs="$jobs $!"; }
 while read -r p title count modules; do
     f=$p.lua
-    case $p in cd) inner=10 ;; towers) inner=100 ;; *) inner=1 ;; esac   # towers: until the collector has run
+    short_run "$p"
     ../jones "$f"
     expected=$(cat "$p.expected")
     rm -f "../aot/$p"
@@ -79,7 +116,9 @@ while read -r p title count modules; do
     check "$p (--mix)" "$expected" ../quench --mix "$f" 1 "$inner" 1
     check "$p (aot)" "$expected" "../aot/$p" 1 "$inner" 1
 done < ../../bench/awfy/programs.txt
-for job in $jobs; do wait "$job"; done
+status=0
+for job in $jobs; do wait "$job" || status=1; done
+[ "$status" = 0 ] || exit 1
 # A finished program holds only what it reaches: neither the parser nor mix.
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes and --mix"

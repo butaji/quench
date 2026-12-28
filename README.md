@@ -5,6 +5,16 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 
 ## Build and run
 
+For a quick edit and test cycle, run one no-JIT check from the repository root.
+The first run builds what it needs. Later runs reuse up-to-date executables.
+
+```sh
+sh tests/run.sh quick                     # Lua regression tests
+sh tests/run.sh quick bounce              # short verified AWFY run
+sh tests/run.sh quick bounce 1500         # full Bounce workload
+sh tests/run.sh quick path/to/file.lua 42 # pass arguments to a Lua file
+```
+
 Run `sh tests/run.sh` on Apple Silicon macOS or x86-64 Linux. It builds the Rust seed, bootstraps
 `target/qx`, checks that the third build matches the first, and runs the QC and AWFY tests.
 On macOS the script uses Apple's `codesign` for ad hoc signing. Sign new QC
