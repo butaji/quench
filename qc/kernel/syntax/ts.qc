@@ -392,7 +392,7 @@
     r
     (match (%car r)
       ((TsDecl _ _ _ ty) (%cons (shape-of ty) (%cdr r)))
-      ((TsSpace name made) (%cons (ts-space-node name made (NoNames (quote ()))) (%cdr r)))
+      ((TsSpace name made) (%cons (ts-space-node name made (NoKeys (quote ()))) (%cdr r)))
       (else r))))
 (define (ts-returns cx pr) (-> (int (pair (seq Target) Token)) (pair (seq Target) Token))
   (if (ts? (%cdr pr)) (let ((a (ts-annot cx (%cdr pr)))) (%cons (with-ret (%car pr) (%car a)) (%cdr a))) pr))

@@ -16,7 +16,8 @@
     ((%eq? k (quote length)) (arr-length-define o k d))
     ((int? k) (arr-index-define o k d))
     (else (ord-define o k d))))
-(define (arr-length-define o k d) (if (desc-has? d 16) (arr-length-value o k d) (arr-length-ord o k d)))
+(define (arr-length-define o k d) (-> (JSObject JSKey Desc) bool)
+  (if (desc-has? d 16) (arr-length-value o k d) (arr-length-ord o k d)))
 (define (arr-length-value o k d)
   (let ((n (to-uint32 (%load d 0))))
     (if (not (same-value-num n (to-number (%load d 0))))
@@ -81,7 +82,7 @@
     ((if (desc-has? d 128) (desc-has? d 1) #f) #f)
     ((if (desc-has? d 16) (not (same-value (%load d 0) (%load cur 1))) #f) #f)
     (else #t)))
-(define (ord-define o k d)
+(define (ord-define o k d) (-> (JSObject JSKey Desc) bool)
   (let ((cur (own-entry o k)))
     (cond
       ((%null? cur)

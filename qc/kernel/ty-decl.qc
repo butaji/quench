@@ -68,6 +68,8 @@
       (list1 (%cdr own))
       (let ((all (row-named (%load st S-GIVES) (quote raises)))) (if (pair? all) (list1 (%cdr all)) (quote ()))))))
 (define (raises-key n) (%symcat "raises " n))
+(define (names-of-types st n) (-> (State sym) (seq sym))
+  (let ((row (row-named (%load st S-ROWS) (%symcat "all " n)))) (if (pair? row) (term-names (%cdr row)) (quote ()))))
 (define (own-key n) (%symcat "own raises " n))
 (define (own-raises! st n make) (-> (State sym (-> () Type)) Type)
   (fills st)
@@ -92,6 +94,7 @@
          (keep-type! st k
            (Arrow (fresh! st) ps r (if (%null? (kids-from t 3)) (raised! st) (type-of-term! st (kid t 3))))))))
     ((new) (type-of-term! st (kid t 1)))
+    ((same) (keep-type! st k (Same (fresh! st) (%symcat (term-name (kid t 1)) (%symcat " " (term-name (kid t 2)))))))
     ((class) (let ((c (class-at st (kid t 1)))) (if (pair? c) (%car c) (unknown-type! st k))))
     (else (if (%eq? (%car t) (quote quote)) (kinds! st 64) (applied-type! st k t)))))
 (define (applied-type! st k t) (-> (State sym (pair Term Term)) Type)
@@ -187,6 +190,7 @@
           ((type)
            (cond
              ((%eq? k (quote type)) (list1 (%cons n (kid r 2))))
+             ((%eq? k (quote all)) (list1 (%cons (%symcat "all " n) (kids-from r 2))))
              ((generic? r) (list1 (%cons (data-named r) r)))
              (else (quote ()))))
           ((takes)
@@ -259,7 +263,7 @@
                (first (new? (%symcat (%sys-text (kid d 0)) (%symcat " " n))))
                (other (new? (%sys-show d))))
           (cond
-            ((mem? (term-name (kid d 0)) (quote (fills changes))) (quote ()))
+            ((mem? (term-name (kid d 0)) (quote (all fills changes))) (quote ()))
             (first (quote ()))
             ((not other) (quote ()))
             ((if (%eq? n (quote raises)) (pair? (kid (kid d 2) 1)) #f) (quote ()))

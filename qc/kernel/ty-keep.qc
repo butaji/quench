@@ -310,7 +310,7 @@
 (define (types-key rows by-name bs) (-> ((seq Term) (Tab Term Term) (seq Bind)) int)
   (let ((all
           (list3 TYPES-OF-THE-CHECKER (word-readers bs)
-            (keep (fn (r) (case (term-name (kid r 0)) ((type sig takes gives fills changes) #f) (else #t))) rows))))
+            (keep (fn (r) (case (term-name (kid r 0)) ((type sig all takes gives fills changes) #f) (else #t))) rows))))
     (text-key (list2 all (types-told by-name (tab-new 1024) all)))))
 (define (word-readers bs) (-> ((seq Bind)) Term)
   (concat-map

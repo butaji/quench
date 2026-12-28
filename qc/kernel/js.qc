@@ -58,7 +58,7 @@
     (begin (%store e 0 k) (%store e 1 v) (%store e 2 flags) (%store e 3 place) (%store e 4 pair) (%store e 5 run) e)))
 (define (view? e) (%lt (%load e 3) 0))
 (define (shape-views o ss) (map (fn (s) (view o s (%load s 1))) ss))
-(define (entry-commit o e)
+(define (entry-commit o e) (-> (JSObject Entry) (or Shape Getset (or nil int)))
   (begin
     (link-moved o)
     (cond
@@ -69,7 +69,7 @@
   (if (%null? r)
     0
     (begin (entry-put-value r (%load e 1)) (entry-put-flags r (%load e 2)) (entry-put-pair r (%load e 4)))))
-(define (shape-commit o e s)
+(define (shape-commit o e s) (-> (JSObject Entry Shape) (or Shape (or Getset (or nil int))))
   (if (%eq (%and (%load s 3) SH-KEPT) 0) (slot-commit o e s) (begin (obj-loosen o) (entry-commit o e))))
 (define (obj-loosen o) (-> (JSObject) int)
   (changes o)
@@ -447,7 +447,8 @@
   (if (int? k) (if (%eq? (%load o 2) (quote array)) (%lt k (%len (%load o 3))) #f) #f))
 (define (arr-grew o k) (-> (JSObject JSKey) int)
   (if (if (int? k) (%eq? (%load o 2) (quote array)) #f) (if (%le (%load o 5) k) (obj-len-put o (%add k 1)) 0) 0))
-(define (arr-slow o) (let ((d (dense-of o))) (begin (obj-data-put o NO-DENSE) (arr-move-out o d 0 (%len d)))))
+(define (arr-slow o) (-> (JSObject) int)
+  (let ((d (dense-of o))) (begin (obj-data-put o NO-DENSE) (arr-move-out o d 0 (%len d)))))
 (define (arr-move-out o d i n)
   (if (%lt i n) (begin (if (%eq? (%load d i) HOLE) 0 (add-data o i (%load d i) 7)) (arr-move-out o d (%add i 1) n)) 0))
 (define (mkarray-in r vs) (-> (Realm (seq JSValue)) (new JSObject))

@@ -96,7 +96,12 @@
   (cond
     ((%eq k 0) (quote ()))
     ((%eq k (mask-of l)) (list1 l))
-    (else (match l ((Open _ _) (list1 (open! st k))) (else (list1 (kinds! st k)))))))
+    (else
+      (match l
+        ((Open _ _) (list1 (open! st k)))
+        ((Same _ _) (list1 (if (kind-alone? (%sub (mask-of l) k)) l (kinds! st k))))
+        (else (list1 (kinds! st k)))))))
+(define (kind-alone? m) (-> (int) truth) (case m ((1 2 4 8 16 32 64 128 132 15360) #t) (else #f)))
 (define (any-passed! st l ts acc) (-> (State Type (seq Test) (seq Type)) (seq Type))
   (fills st)
   (if (%null? ts)

@@ -50,7 +50,9 @@
 (define (rows-bettered st asks) (-> (sxb rowasks) int)
   (let ((left (keep (fn (a) (still-loose? st (%car a))) asks)))
     (if (%eq (fold (fn (a n) (%add n (better-row st (%car a) ((%cdr a))))) 0 left) 0) 0 (rows-bettered st left))))
-(define (still-loose? st x) (-> (sxb sym) truth) (let ((r (name-type st x))) (if (loose-row? r) #t (never-row? r))))
+(define (still-loose? st x) (-> (sxb sym) truth)
+  (let ((r (name-type st x))) (cond ((loose-row? r) #t) ((never-row? r) #t) (else (generic-row? r)))))
+(define (generic-row? r) (-> (trow) truth) (if (pair? r) (%eq (%and (cadr r) GENERIC-KIND) GENERIC-KIND) #f))
 (define (ungiven-fn? st f) (-> (sxb sym) truth)
   (let ((r (name-type st f)))
     (cond ((loose-row? r) #t) ((%eq? (row-id r) (quote maker)) #t) (else (not (pair? (row-gives r)))))))
@@ -59,6 +61,7 @@
   (let ((old (name-type st x)))
     (cond
       ((if (pair? old) (loose-row? r) (not (pair? r))) 0)
+      ((if (generic-row? r) (not (loose-row? old)) #f) 0)
       ((if (pair? old) (%eq (%and (row-mask old) (row-mask r)) 0) #f) 0)
       (else (begin (row-named! st x r) 1)))))
 (define (met-row st fns t) (-> (sxb rdfns rterm) trow)

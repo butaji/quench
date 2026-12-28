@@ -94,6 +94,7 @@
     ((Const _ _) #t)
     ((But _ _) #t)
     ((Below _ _) #t)
+    ((Same _ _) #t)
     ((Record _ _ _ _ _) #t)
     ((Runs _ _) #t)
     ((Union _ n _) (not (%eq? n (quote part))))

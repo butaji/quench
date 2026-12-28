@@ -90,7 +90,7 @@
 (define (first-bad xs) (cond ((%null? xs) #f) ((%car xs) (%car xs)) (else (first-bad (%cdr xs)))))
 (define (header-check s off want why)
   (cond ((%lt (%byte-len s) (%add off (len want))) DUMP-TRUNC) ((bytes-at? s off want) #f) (else why)))
-(define (bytes-at? s off want)
+(define (bytes-at? s off want) (-> (sym int (seq int)) bool)
   (if (%null? want) #t (if (%eq? (%symbyte s off) (%car want)) (bytes-at? s (%add off 1) (%cdr want)) #f)))
 (define (undump-payload s envarg)
   (let* ((nd (dump-digits s DUMP-HEAD-LEN 0)) (p (%car nd)) (n (%cdr nd)))

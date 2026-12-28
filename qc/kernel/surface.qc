@@ -263,8 +263,10 @@
             (quote ()))))
       (types-given
         (fn (body)
-          (if (if (pair? body) (if (pair? (hd body)) (%eq? (hd (hd body)) (quote ->)) 0) 0)
-            (nth (hd body) 1)
+          (if (if (pair? body) (pair? (hd body)) 0)
+            (if (%eq? (hd (hd body)) (quote ->))
+              (nth (hd body) 1)
+              (if (%eq? (hd (hd body)) (quote all)) (types-given (tl body)) (quote ())))
             (quote ()))))
       (form
         (fn (bx e)
@@ -274,9 +276,9 @@
                 (if f
                   ((%cdr f) bx e)
                   (let ((op (lookup op-table h))) (if op (opx bx e op) (applied bx e (typed bx h))))))
-              (app bx e)))))
-      (applied (fn (bx e c) (if c (made bx e c) (app bx e))))
-      (app (fn (bx e) (exs bx e)))
+              (called-form bx e)))))
+      (applied (fn (bx e c) (if c (made bx e c) (called-form bx e))))
+      (called-form (fn (bx e) (exs bx e)))
       (opx
         (fn (bx e op)
           (if (if (pair? (drop e 3)) (nth op 3) 0)
@@ -662,19 +664,23 @@
       (kinds-of
         (fn (t x acc)
           (if (pair? x)
-            (if (%eq? (hd x) (quote or))
-              (kinds-in t (tl x) acc)
-              (let ((_ (type-named t x)) (r (lookup form-kinds (hd x))))
-                (if r
-                  (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc))
-                  (kinds-named t (hd x) (lookup t (hd x)) acc))))
+            (if (%eq? (hd x) (quote same))
+              (join-kinds kind-rows acc)
+              (if (%eq? (hd x) (quote or))
+                (kinds-in t (tl x) acc)
+                (let ((_ (type-named t x)) (r (lookup form-kinds (hd x))))
+                  (if r
+                    (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc))
+                    (kinds-named t (hd x) (lookup t (hd x)) acc)))))
             (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
       (names-none?
         (fn (h)
           (if (if (%eq? h (quote lits)) 1 (%eq? h (quote below)))
             1
-            (if (%eq? h (quote quote)) 1 (if (%eq? h (quote class)) 1 (%eq? h (quote class-name)))))))
+            (if (%eq? h (quote quote))
+              1
+              (if (%eq? h (quote class)) 1 (if (%eq? h (quote same)) 1 (%eq? h (quote class-name))))))))
       (type-named
         (fn (t x)
           (if (pair? x)
@@ -782,7 +788,11 @@
                                                     (%cons (form-row (quote put-field!) h-put)
                                                       (quote ())))))))))))))))))))))))))
       (form-table (hashed forms))
-      (fact? (fn (h) (if (%eq? h (quote ->)) 1 (if (%eq? h (quote changes)) 1 (%eq? h (quote fills))))))
+      (fact?
+        (fn (h)
+          (if (%eq? h (quote ->))
+            1
+            (if (%eq? h (quote changes)) 1 (if (%eq? h (quote all)) 1 (%eq? h (quote fills)))))))
       (past-facts
         (fn (es) (if (if (pair? es) (if (pair? (%car es)) (fact? (%car (%car es))) 0) 0) (past-facts (%cdr es)) es)))
       (uq

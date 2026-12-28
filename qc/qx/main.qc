@@ -1710,7 +1710,7 @@
     (keep
       (fn (d)
         (case (kid d 0)
-          ((sig changes fills)
+          ((all sig changes fills)
            (if linked
              (not (tbl-has? names (kid d 1)))
              (case (kid d 1) ((lua-parse js-parse js-regex-parse wast-parse) #t) (else #f))))
@@ -1733,7 +1733,7 @@
     ((pair? r) (app (sources-in (%car r)) (sources-in (%cdr r))))
     (else (quote ()))))
 (define (types-in d)
-  (if (case (kid d 0) ((data sig class) #t) (else #f))
+  (if (case (kid d 0) ((all data sig class) #t) (else #f))
     (list d)
     (if (ends? "-types" (%sys-text (kid d 0))) (all-kids (kid (kid d 1) 1)) (quote ()))))
 (define (forms-in f) (all-kids (one-in (cat (list "(" (read-text (in-root f)) ")")))))
