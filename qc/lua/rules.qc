@@ -250,20 +250,22 @@
   (if (loop-ints? a c)
     (let (step- (int-of c))
       (if (= step- 0) (fail (str-text "'for' step is zero"))
-        (let (b (loop-number b "bad 'for' limit (number expected, got ") i (int-of a))
-          (if (and (float? b) (not (f= (num-of b) (num-of b)))) (val 0)
-            (if (> step- 0) (<= i (limit-of b 1)) (>= i (limit-of b 0))) a (val 0)))))
+        (let (b (loop-number b "bad 'for' limit (number expected, got ") i (int-of a) up (> step- 0))
+          ;; Up needs i <= b, down rejects i < b. They differ for an unordered limit.
+          (if (if (float? b) (= (int-num i (num-of b) up) up)
+                up (<= i (int-of b)) (>= i (int-of b))) a (val 0)))))
     (let (b (loop-number b "bad 'for' limit (number expected, got ") c (loop-number c "bad 'for' step (number expected, got ") a (loop-number a "bad 'for' initial value (number expected, got "))
       (let (x (to-num a) z (to-num c) y (to-num b))
         (if (f= z 0.0) (fail (str-text "'for' step is zero"))
-          (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0))))))
+          (if (f< 0.0 z) (f< y x) (f< x y)) (val 0) (num-val x))))))
 (def (limit-of (b val) up)
   (if (whole? b) (int-of b)
-    (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) (- (<< 1 63) 1) (f< x (num 0xc3e0000000000000)) (<< 1 63) up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
+    (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) (- (<< 1 63) 1) (not (f< (num 0xc3e0000000000000) x)) (<< 1 63) up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
+;; The first counter already has the loop type. With unit stride an integer limit is the last counter.
 (def (lua-for-last (a val) (c val) (raw val)) val
   (let (b (as-number raw))
-    (if (not (loop-ints? a c)) (num-val (to-num b))
-      (and (float? b) (not (f= (num-of b) (num-of b)))) b
+    (if (float? a) (num-val (to-num b))
+      (and (whole? b) (= c (int-word 1))) b
       (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
         (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
