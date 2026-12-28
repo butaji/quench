@@ -1632,7 +1632,7 @@
 (define (file-facts f)
   (let ((t (read-text f)))
     (one-in
-      (kept-or! "facts" (keep-key t (quote ()) 3)
+      (kept-or! "facts" (keep-key t (quote ()) 4)
         (fn ()
           (let ((ds (concat-map stated (one-in (cat (list "(" t ")"))))))
             (%sys-show

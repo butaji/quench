@@ -2,7 +2,7 @@
 (data HLeft (LeftCounted (n int)) (LeftEndless))
 (data HGather (GatherOn (count int) (items (seq JSValue))) (GatherDone))
 (data HOpener (HOpener (item JSValue) (method JSValue)))
-(data (IterCtorCell state) (IterCtorCell (ctor (or JSObject nil))))
+(data (IterCtorCell state) (IterCtorCell (ctor (or JSObject nil) _ ih-ctor-known!)))
 (data HKind (HMap (under IterRec) (mapper JSValue) (index int)) (HFilter (under IterRec) (pred JSValue) (index int))
   (HTake (under IterRec) (left HLeft)) (HDrop (under IterRec) (left HLeft))
   (HFlat (under IterRec) (mapper JSValue) (index int) (inner (or IterRec nil)))
@@ -368,7 +368,7 @@
          (CT (IterCtorCell (quote ())))
          (I (def-ctor g (bc0 (quote Iterator) 0 IP (fn (nt) (ih-construct CT nt))))))
     (begin
-      (ih-set-state! CT I)
+      (ih-ctor-known! CT I)
       (for-asked (quote (Iterator)) (fn () (iterator-proto! r IP I)))
       (def-builtins I (iterator-statics r I))
       (for-asked (quote (Iterator)) (fn () (iterator-helpers! r)))
