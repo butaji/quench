@@ -2,13 +2,9 @@
 (use "mix/mix.qc")
 (use "print/print.qc")
 
-(def (generator) (let (m (fn mix)) (mix m m)))
-(def (project-with gen interpreter program) (apply-one (apply-one gen interpreter) program))
-(def (project interpreter program) (project-with (generator) interpreter program))
-
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
-  (let (mark (made)) (printed (project interpreter program) program mark)))
+  (let (mark (made)) (printed (mix interpreter program) program mark)))
 (def (printed body program mark)
   (let (open (function))
     (forms-opened body (fn open))

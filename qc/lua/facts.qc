@@ -634,9 +634,9 @@
           (go (+ i 1)))))
     f))
 (def (closure-of n) (| (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN) (<< n 8)))
-(def (walked n gen)
+(def (walked n)
   (let (mark (made) kept (load8 OWN-AT 0))
-    (project-with gen (entry-with-facts n (fn execute)) (fn n))
+    (mix (entry-with-facts n (fn execute)) (fn n))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (forgotten mark)
@@ -677,9 +677,8 @@
       (let (p (fact-at i) m (load8 p 0))
         (or (and (= (load8 p 8) META) (or (= m UNSEEN) (table-being m)) (some? p) (some-of (being-in p) methods?))
             (go (+ i 1)))))))
-;; The generator depends only on mix. Make it before gathering facts and discard it before adding plain entries.
 (def (program-seen)
-  (let (end (made) kept (load8 OWN-AT 0) gen (generator) g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
+  (let (end (made) kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind) (store8 PROVING 0 12)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS))) (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (join! (fact-of-both (table-id (loadv ROOTS R-ARG)) ELEMENT) 1 BELOW-TAG K-STR)
@@ -689,7 +688,7 @@
       (if (load8 GIVEN-UP 0) 0
         (rec go (n (load8 FIRST-LUA 0) any 0)
           (if (>= n end) any
-            (and (load1 (+ TO-WALK n) 0) (reached? n)) (do (store1 (+ TO-WALK n) 0 0) (store8 WALKED 0 n) (walked n gen) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
+            (and (load1 (+ TO-WALK n) 0) (reached? n)) (do (store1 (+ TO-WALK n) 0 0) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
         (and (methods-known?) (has-methods?)) (do (join! (fact-place OPEN METHODS) 0 0 NIL) (round))

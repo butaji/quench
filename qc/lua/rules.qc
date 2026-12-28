@@ -73,10 +73,14 @@
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (let (n (number-of f))
+  (let (n (number-of f) body (fn n))
+    (if (not (steps-of body))
+      (do (steps-made body) (if (not (load8 JIT 0)) (store8 body 24 (code-of lua-walk)))))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
-      (execute-live (fn n) f a b c d e g))))
+      (execute-live f a b c d e g body))))
+;; The same where nothing is compiled while the program runs.
+(def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (execute-live f a b c d e g (fn (number-of f))))
 
 ;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
 (def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))

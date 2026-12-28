@@ -322,3 +322,9 @@ do
   local function power(n, x) if n == 7 then return x end return power(n + 1, x * 3) end
   assert(down(6, {1, 1, 1, 1, 1, 1}) == 29 and up(1, {1, 2, 3, 4, 5, 6, 7, 8}) == false and power(0, 1) == 2187 and power(-40, 1) == 7056148742039409131 and power(1, 1 << 40) == 801543976648704)
 end
+-- A skipped row can put a multi-row call on top of its own arguments during compaction.
+do
+  local function digits(a,b,c,d,e,f) return a*100000+b*10000+c*1000+d*100+e*10+f end
+  local function pick(x) if x then return 0 end return digits(1,2,3,4,5,6) end
+  for i=1,20 do assert(pick(false)==123456 and pick(true)==0) end
+end

@@ -800,12 +800,24 @@
 ;;   + 1 the constant that the value is compared with, if it isn't asked whether it is 0 8, what comes behind 8.
 ;;   APART: the answer, 0 or 1, is in a register too, and each way goes on with its own up to the end of that `if`.
 ;;   CARRIED: the same for any value: the way that has one goes on with it and what is known of it.
+;;   EACH-ON: each way walks by itself all that comes behind the call: act 8, cell of the result 8, the frames of who asks 8, row 8, up to which 8, what
+;;   comes behind that 8, loops 8, outer goal 8, limit 8.
 (def JOIN 1)
-(def TEST 2) (def APART 3) (def CARRIED 4)
+(def TEST 2) (def APART 3) (def CARRIED 4) (def EACH-ON 5)
+(def (ahead-of t d next to end)
+  (let (g (space 80))
+    (store8 g 0 EACH-ON) (store8 g 8 t) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) (store8 g 32 next) (store8 g 40 to) (store8 g 48 end)
+    (store8 g 56 (load8 LOOPS 0)) (store8 g 64 (load8 GOAL 0)) (store8 g 72 (load8 LIMIT 0)) g))
+(def (goes-ahead g)
+  (let (loops (load8 LOOPS 0) goal (load8 GOAL 0) limit (load8 LIMIT 0))
+    (store8 LOOPS 0 (load8 g 56)) (store8 GOAL 0 (load8 g 64)) (store8 LIMIT 0 (load8 g 72))
+    (walk (load8 g 8) (load8 g 32) (load8 g 40) (load8 g 48))
+    (store8 LOOPS 0 loops) (store8 GOAL 0 goal) (store8 LIMIT 0 limit)))
 (def (deliver g x)
   (if (load8 g 0) (note! HELD (load8 g 24)))   ; the frames of those who are left are gone
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
+    EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (cell (load8 g 56) (load8 g 64)) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
     (do (put 8 0 (written-as x VAL) 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo x))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi x)))))
   0)
@@ -1257,9 +1269,11 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
+        (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
         (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-LEFT) MOST-ENTERED) MOST-OPEN))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
         (let (target (if (= asks 1) flows
+                       parts parts
                        asks (question t i i d asks to end)
                        stop (apart (if truth APART CARRIED) t next d stop to end)
                        (let (g (space 32) k (join t)) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g)))
@@ -1274,9 +1288,9 @@
               (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
                   (store8 LOOPS 0 loops) (store8 BELIEFS 0 beliefs) (store8 SPACE-AT 0 at) (store8 UNPARTED 0 unparted) (moves-on unparted)
                   (closed t i r g to end static))
-            (= asks 1) 0
+            (or parts (= asks 1)) 0
             (or asks stop) (answered target)
-            (go-on (load8 target 8) t next to end)))))))
+            (go-on (load8 target 8) t next to end))))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
 (def (frames f i) (= (row-op (row-at (fn-rows f) i)) 52))
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
