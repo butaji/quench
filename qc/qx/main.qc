@@ -1158,9 +1158,9 @@
       (show-step step pre (text-in r 0) (%cdr r))
       (fail
         "usage: qx show zero|alone|stages|stage-types|tree|qc|free|residual|why|p1|c|analysis|maker|compiler|begun-comp\
-         iler|made-compiler|compiler-open|compiler-kinds|compiler-parts|open-names|compiler-image|asked-compiler|p1-ima\
-         ge|p1-value|jones|jones-places|jones-checked|jones-detail|jones-residual|reasons|asked|told|asked-unit|rounds-\
-         unit|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
+         iler|made-compiler|compiler-open|compiler-kinds|compiler-parts|open-names|open-functions|compiler-image|asked-\
+         compiler|p1-image|p1-value|jones|jones-places|jones-checked|jones-detail|jones-residual|reasons|asked|told|ask\
+         ed-unit|rounds-unit|typed|typed-table|forms|value|image|native|roots|kinds FILE [ARGS...]"))))
 (define (file-term! lang pre file args)
   (case lang
     ((qc) (expand-in! (program-files file) (quote ()) #t (quote (%open))))
@@ -1267,6 +1267,7 @@
       ((compiler-kinds) (say (names-with bare-kind? lang)))
       ((compiler-parts) (say (names-with loose-type? lang)))
       ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
+      ((open-functions) (say (list "open functions: " (itos (open-functions (typed-table-from file (quote rows)))))))
       ((compiler-image) (say (list (compiler-image lang))))
       ((asked-compiler) (say (list (asked-compiler-image file))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))
@@ -1582,6 +1583,13 @@
       (asked-of (checker-image)
         (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) #f want (quote ())))
       2)))
+(define (open-functions table) (-> (Term) int)
+  (let ((arrows
+          (tbl-set-of
+            (map (fn (r) (kid r 0)) (keep (fn (r) (%eq? (kid (kid r 1) 0) (quote ->))) (all-kids (kid table 1)))))))
+    (len (keep (fn (r) (if (tbl-has? arrows (kid r 1)) (open-function? r) #f)) (all-kids (kid table 2))))))
+(define (open-function? r) (-> (Term) truth)
+  (if (starts? "#" (%sys-text (kid r 0))) #f (%lt 0 (%and (%or (int-or-0 (kid r 2)) (int-or-0 (kid r 4))) LOOSE-KIND))))
 (define (kept-types-of file seed) (-> (str int) int)
   (let* ((r (typed-recipe file))
          (term
