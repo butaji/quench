@@ -83,7 +83,6 @@
 (def (quench sp)
   (let (cmd (do (lua-start) (if (> (load8 sp 0) 1) (c-text (load8 sp 16)) (str-text ""))))
     (if (str-same cmd (str-text "--no-jit")) (lua-file sp 2)
-      (str-same cmd (str-text "--mix")) (do (store8 EAGER 0 compile-live) (lua-file sp 2))
       (str-same cmd (str-text "aot"))
         (if (= (load8 sp 0) 4)
           (do (store8 OUTPUT 0 (load8 sp 32)) (store8 ROWS-AT 0 (+ (functions) (<< 1 29))) (reserved-start) (lua-main sp 2 run-file))

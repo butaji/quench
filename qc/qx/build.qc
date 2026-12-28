@@ -16,9 +16,11 @@
         (store8 args 16 (load8 sp 16)) (store8 args 24 (load8 sp 24)) (store8 args 32 0)
         (sys 59 bin args (+ args 32))
         (wrong "cannot start quench beside qx"))
-      (build name (load8 sp 24)))))
-(def (build name out-name)
-  (let (m (read name) gap (do (each-function mixed) (take 0)))
+      (build name (load8 sp 24) (= (load8 sp 0) 3)))))
+
+;; BEST: 0 leaves mix out. So the slow seed only has to write a qx that works, and that one makes the real one.
+(def (build name out-name best)
+  (let (m (read name) gap (do (if best (each-function mixed)) (take 0)))
     (each-function print)
     (link)
     (let (after (pages (take 0)))

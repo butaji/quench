@@ -1,14 +1,13 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
 (use "lua/lib.qc")
 (use "lua/parse.qc")
-(room EAGER 8)            ; what compiles each chunk at once, or 0
 (def (file-parsed (name val))
   (store8 ROOTS R-CHUNK name)
   (let (p (load8 FILE 0) n (load8 FILE 8) f (parse p n))
     (sys 11 p (+ n 8))
     f))
 (def (chunk (name val)) val (let (first (made)) (chunk-ready first (file-parsed name))))
-(def (chunk-ready first f) val (do (if (load8 EAGER 0) (call (load8 EAGER 0) first (made))) (main-closure f)))
+(def (chunk-ready first f) val (main-closure f))
 ;; the function of a text
 (def (text-parsed (s val)) val
   (let (n (str-len s) p (map-room (+ n 8)))

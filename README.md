@@ -37,8 +37,7 @@ the failing intervals and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
-runs the adjacent `quench aot FILE.lua OUT`. The compatibility option `--mix`
-runs the same eager compilation in memory.
+runs the adjacent `quench aot FILE.lua OUT`.
 
 ## Specialization checks
 

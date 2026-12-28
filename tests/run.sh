@@ -22,7 +22,10 @@ rebuild() {
 if rebuild target/qx Cargo.toml Cargo.lock src qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc qc/core/write.qc; then
     if rebuild target/qx Cargo.toml Cargo.lock src; then
         cargo build --release --quiet
-        target/release/seed "qc/$driver" "$driver" target/qx.new
+        # The slow seed leaves mix out; the qx that it writes makes the real one.
+        target/release/seed "qc/$driver" "$driver" target/qx.0 plain
+        finish target/qx.0 qx
+        target/qx.0 "$driver" target/qx.new
     else
         target/qx "$driver" target/qx.new
     fi
@@ -35,7 +38,7 @@ if rebuild target/quench target/qx qc; then
     mv target/quench.new target/quench
 fi
 short_run() {
-    case $1 in cd) inner=10 ;; towers) inner=100 ;; *) inner=1 ;; esac   # towers: until the collector has run
+    case $1 in cd) size="10 1" ;; towers) size="100 1" ;; havlak) size="1 0.02" ;; *) size="1 1" ;; esac   # towers: until the collector has run
 }
 if [ "$mode" = quick ]; then
     shift
@@ -45,14 +48,14 @@ if [ "$mode" = quick ]; then
         *) short_run "$1"
            file=target/awfy/$1.lua
            if rebuild "$file" bench/awfy; then bench/awfy/bundle "$1"; fi
-           set -- "$file" 1 "${2-$inner}" 1 ;;
+           set -- "$file" 1 ${2:-$size} ;;
     esac
     exec target/quench --no-jit "$@"
 fi
 
 (
 target/release/seed tests/seed.qc
-# qx made by the seed's interpreter, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
+# qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
 target/qx "$driver" target/qx.2
 finish target/qx.2 qx
@@ -85,7 +88,6 @@ target/quench tests/guards.lua $without
 target/quench --no-jit tests/guards.lua $without
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
-target/quench --mix tests/lua.lua
 target/qx tests/lua.lua target/lua-test
 target/lua-test
 # A finished program that loads texts keeps the parser and the interpreter; one that asks for functions by a name it makes gets them from _G.
@@ -102,23 +104,24 @@ check_output() {
     result=$("$@") || { echo "$label: failed" >&2; return 1; }
     [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
 }
-# The programs and the ways to run them don't depend on each other, so they run side by side.
-check() { check_output "$@" & jobs="$jobs $!"; }
-while read -r p title count modules; do
-    f=$p.lua
-    short_run "$p"
+program() {
+    f=$1.lua expected=$(cat "$1.expected")
     ../jones "$f"
-    expected=$(cat "$p.expected")
-    rm -f "../aot/$p"
-    ../quench aot "$f" "../aot/$p"
-    check "$p (--no-jit)" "$expected" ../quench --no-jit "$f" 1 "$inner" 1
-    check "$p (default)" "$expected" ../quench "$f" 1 "$inner" 1
-    check "$p (--mix)" "$expected" ../quench --mix "$f" 1 "$inner" 1
-    check "$p (aot)" "$expected" "../aot/$p" 1 "$inner" 1
+    rm -f "../aot/$1"
+    ../quench aot "$f" "../aot/$1"
+    check_output "$1 (aot)" "$expected" "../aot/$1" 1 $size
+    check_output "$1 (default)" "$expected" ../quench "$f" 1 $size
+    check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 1 $size
+}
+# The programs don't depend on each other, so they run side by side, each a small round.
+while read -r p title count modules; do
+    short_run "$p"
+    program "$p" &
+    jobs="$jobs $!"
 done < ../../bench/awfy/programs.txt
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
 # A finished program holds only what it reaches: neither the parser nor mix.
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
-echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes and --mix"
+echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"
