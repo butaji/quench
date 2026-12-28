@@ -401,7 +401,7 @@
     (made-steady st (fn (x) (sn-over? (names-or (sn-facts s) x SN-NONE))) (still-named st v (counted s v)))))
 (define (made-steady st over t) (still-named st t (wholes (steady st over t))))
 (define (loops-inside? t) (loops-any? (fn (b) #t) t))
-(define (says-one-of-binds? own bs)
+(define (says-one-of-binds? own bs) (-> (nameset rbinds) truth)
   (if (pair? bs)
     (if (if (says-one-of? own (%car (%car bs))) #t (says-one-of? own (cadr (%car bs))))
       #t
@@ -415,7 +415,7 @@
     (else (let loop ((xs e)) (if (pair? xs) (if (says-one-of? own (%car xs)) #t (loop (%cdr xs))) #f)))))
 (define (says-one-of? own e)
   (cond ((sym? e) (pair? (names-get own e))) ((not (pair? e)) #f) (else (says-one-of-pair? own e))))
-(define (loops-here? want bs own)
+(define (loops-here? want bs own) (-> ((-> (rterm) truth) rbinds nameset) truth)
   (if (pair? bs)
     (if
       (let ((v (cadr (%car bs))))
@@ -825,7 +825,7 @@
 (define (tup-val? s) (if (atom-shape? s) #t (if (tup? s) #t (case s ((int float) #t) (else #f)))))
 (define (tup-like? s) (if (tup? s) #t (pairs? s)))
 (define (leaf-shape s) (if (tup? s) (quote list) s))
-(define (as-tup s)
+(define (as-tup s) (-> (shape) tupshape)
   (if (tup? s)
     s
     (let ((p (parts-of s)))
@@ -1171,7 +1171,7 @@
        (if (pair? (leaf-shape (result-shape st (kin-seen st t)))) 0 (plain-last st lams (caddr t)))
        (plain-in st lams (caddr t))))
     (else (each (fn (x) (plain-in st lams x)) t))))
-(define (plain-last st lams t)
+(define (plain-last st lams t) (-> (sxb rdfns rterm) int)
   (cond
     ((not (pair? t)) 0)
     ((quoted? t) 0)
@@ -1269,7 +1269,7 @@
       (else
         (let* ((r (name-new! st (bound-row st x l es) (quote r))) (bs (opened-shape st x es r)))
           (let-past st r l (nest-lets bs (leaf st b s))))))))
-(define (let-past st x e b)
+(define (let-past st x e b) (-> (sxb sym rterm rterm) rterm)
   (cond
     ((if (if-term? e) (if (atom? (cadddr e)) (no-way-back? st (caddr e)) #f) #f)
      (test-of (cadr e) (caddr e) (bound-in x (cadddr e) b)))
@@ -1414,7 +1414,7 @@
         (fn (b s)
           (lasting-name st s (%car b) (if (%eq (map-get many (own b) 0) 1) (own b) (content-hash shallow (cadr b) 0))))
         (%cons (quote ()) (quote ())) bs))))
-(define (lasting-name st s x h)
+(define (lasting-name st s x h) (-> (sxb (pair namesyms2 (IntMap int)) sym int) (pair namesyms2 (IntMap int)))
   (let* ((n (map-get (%cdr s) h 0))
          (y (%symcat (quote f_) (num->sym h)))
          (z (if (%eq n 0) y (%symcat y (%symcat (quote _) (num->sym n))))))
@@ -1441,7 +1441,7 @@
   (let* ((n (%add (%car (%cdr s)) 1)) (y (with-number (ctor-prefix x (quote v%%)) "" n)))
     (%cons y (%cons (names-put (%car s) x y) (%cons n (%cdr (%cdr s)))))))
 (define (value-fact p x) (if (pair? (names-get (sn-defs p) x)) SN-A-FN (names-or (sn-facts p) x SN-ANY)))
-(define (made-fact p v)
+(define (made-fact p v) (-> (snst rterm) snfact)
   (cond
     ((sym? v) (value-fact p v))
     ((not (pair? v)) (sn-static v))

@@ -51,7 +51,7 @@
     ((sd-slot? x t) (sd-was-read f (sd-slot x t) t))
     ((%eq? (%car t) (quote if)) (sd-read x f (cadr t)))
     (else (fold (fn (a g) (sd-read x g a)) f (%cdr t)))))
-(define (sd-kind-of c)
+(define (sd-kind-of c) (-> (rterm) (or int (pair sym Term)))
   (if (if (pair? c) (%eq? (%car c) (quote %eq?)) #f)
     (let ((k (nth c 1)) (q (nth c 2)))
       (if (if (if (pair? k) (%eq? (%car k) (quote %kind)) #f) (quoted? q) #f)
@@ -212,7 +212,7 @@
       ((sd-straight? (cadddr i))
        (sd-unless w (sd-now w f (cadr i)) (sd-walk w (sd-otherwise x f (cadr i)) (bound-in v (cadddr i) rest))))
       (else (sd-leave w)))))
-(define (sd-stepped w rest)
+(define (sd-stepped w rest) (-> (sdwork rterm) nameset)
   (fold
     (fn (as m)
       (if (%null? as)
@@ -308,7 +308,7 @@
     ((%eq? (%car t) me) (fold (fn (a got) (sd-calls me a got)) (%cons (%cdr t) acc) (%cdr t)))
     (else (fold (fn (a got) (sd-calls me a got)) acc t))))
 (define (sd-steady calls ps) (sd-still calls ps (quote ())))
-(define (sd-still calls ps moved)
+(define (sd-still calls ps moved) (-> ((seq rterms) names nameset) nameset)
   (cond
     ((%null? calls) (names-set (keep (fn (p) (not (pair? (names-get moved p)))) ps)))
     ((%null? (%car calls)) (quote ()))
