@@ -144,13 +144,11 @@
       (vrr 1 1 0 0x2e p 0 q) (ready x p FLOATS) (ready y q (+ FLOATS 1)))))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
-(def (print-branch c when l i)
-  (let (at (made-row c) r (if (>= at 0) (its-row at) 0) op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (only-constants at i)) (row-op r) 0))
-    (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l at)
-      (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
-      (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r)))
-      (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
-      (do (jump (if when 5 4) l) (let (p (find-place c RAX -1 0 0)) (rr 0x85 p p) (ready c p RAX))))))
+(def (branch-on c when l r op)
+  (if (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
+    (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r)))
+    (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
+    (do (jump (if when 5 4) l) (let (p (find-place c RAX -1 0 0)) (rr 0x85 p p) (ready c p RAX)))))
 
 ;; OPERATIONS
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))

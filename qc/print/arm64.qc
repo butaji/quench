@@ -63,13 +63,13 @@
   (let (s (if (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) FLOATS RDX) q (find-place d s -1 0 0))
     (choose-address a n i (bit-of d)) (access-row 1 (- op 20) q) (address-ready) (ready d q s)))
 
-;; Branch fixups are relative to the instruction itself, in words.
+;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
 (def (arm-target op kind to)
   (let (n (load8 WAITING-COUNT 0) w (+ WAITING (* 32 n)))
     (store8 w 0 (arm op)) (store8 w 8 kind) (store8 w 16 to)
     (store8 WAITING-COUNT 0 (+ n 1))))
 (def (reach from to)
-  (let (op (load4 from 0) delta (>>> (- to from) 2) cond (= (>> op 24) 0x54) bits (if cond 19 26))
+  (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
     (store4 from 0 (| (& op (if cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
 (def (jump cc l)
@@ -132,12 +132,13 @@
       (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
       (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
     (ready a p s)))
-(def (print-branch c when l i)
-  (let (at (made-row c) r (its-row at)
-        op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (only-constants at i)) (row-op r) 0))
-    (if (or (whole-test op) (float-test op))
-      (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
-      (do (jump when l) (let (p (find-place c RAX -1 0 0)) (ins 0xf1000000 31 p 0) (ready c p RAX))))))
+(def (branch-on c when l r op)
+  (if (or (whole-test op) (float-test op))
+    (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
+    ;; A spill restores its register between the test and the branch. Only fuse adjacent instructions.
+    (let (branch (do (jump when l) (here-at)) p (find-place c RAX -1 0 0))
+      (if (= branch (here-at)) (store4 branch 0 (| 0xb4000000 (<< when 24) p)) (ins 0xf1000000 31 p 0))
+      (ready c p RAX))))
 (def (binary-code op)
   (case op 24 0x8b000000 25 0xcb000000 26 0x9b007c00 27 0x9ac00c00 29 0x9b407c00
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800
