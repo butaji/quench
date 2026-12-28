@@ -320,11 +320,10 @@
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 (def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))
 (def (entry-with-facts n entry)
-  (let (f (own FN) bytes (* FACT (fn-registers entry)) facts (own bytes) all (or (away? n) (not (reached? n))) x (own-fact))
-    (copy8 f entry (/ FN 8)) (copy8 facts (fn-facts entry) (/ bytes 8)) (store8 f 16 facts)
+  (let (f (copy-entry entry) all (or (away? n) (not (reached? n))) x (own-fact))
     (rec go (i 0)
       (if (< i 7)
-        (let (p (+ facts (* (+ i 1) FACT)))
+        (let (p (param-range f (+ i 1)))
           (store8 x 32 0)
           (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (gets n i)))
           (if (some? x) (do (store8 p 0 (load8 x 16)) (store8 p 8 (load8 x 24))))

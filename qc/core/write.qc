@@ -19,6 +19,8 @@
 (room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
 (room POOL (<< 1 22))
 (room POOL-COUNT 8)
+(room RANGES (* 65536 16))
+(def (range-at r) (+ RANGES (* r 16)))
 (room FACTS (* 65536 FACT))
 (room REGISTERS 8)
 (def UNWRITTEN 3)
@@ -40,12 +42,12 @@
 
 (def (fact r) (+ FACTS (* r FACT)))
 (def (kind r) (fact-kind (fact r)))
-(def (kind! r k) (do (store1 (fact r) 22 k) r))
+(def (kind! r k) (do (store1 (fact r) 6 k) r))
 (def (register k)
-  (let (r (load8 REGISTERS 0) f (fact r))
+  (let (r (load8 REGISTERS 0) f (range-at r))
     (store8 REGISTERS 0 (+ r 1))
-    (store8 f 0 LOWEST) (store8 f 8 HIGHEST) (store8 f 16 0)
-    (kind! r k)))
+    (store8 f 0 LOWEST) (store8 f 8 HIGHEST)
+    (store8 (fact r) 0 (<< k 48)) r))
 
 ;; Calls g with each register that row r reads, and x.
 (def (reads r g x)
@@ -67,7 +69,7 @@
 ;; FINISH. A row that nobody needs goes, from the last to the first, and so do ways and loops that are empty then. What stays gets its
 ;; numbers without gaps. Then every register learns how often and where it is read last.
 (def GONE 63)
-(def (uses! r by) (let (f (fact r)) (store2 f 20 (+ (fact-uses f) by))))
+(def (uses! r by) (let (f (fact r)) (store2 f 4 (+ (fact-uses f) by))))
 (def (gone r) (do (reads r uses! -1) (store2 r 0 GONE)))
 ;; From row i backward to the opening of what ends behind it: gives the opening row. ANY: a row that does something stands in between.
 (room ANY 8)
@@ -101,7 +103,7 @@
 
 (def (finish f)
   (let (n (rows) params (fn-params f) registers (load8 REGISTERS 0))
-    (rec go (i 0) (if (< i registers) (do (store8 (fact i) 16 (<< (kind i) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
+    (rec go (i 0) (if (< i registers) (do (store8 (fact i) 0 (<< (kind i) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
     (rec go (i 0) (if (< i n) (do (reads (row i) uses! 1) (go (+ i 1)))))
     (needless (- n 1))
     (let (to (own 0)
@@ -117,11 +119,12 @@
                   (if new (store8 (+ NEW-REGISTERS (* 8 (row-d r))) 0 (+ k 1)))
                   (recheck-name to r op pool)
                   (go (+ i 1) (+ k new)))))
-          facts (own (* k FACT)))
+          facts (own (facts-size k params)))
+      (copy8 (+ facts (* k FACT)) RANGES (* params 2))
       (rec go (i 0)
         (if (< i registers)
           (let (new (new-register i))
-            (if (!= new -1) (let (f (+ facts (* new FACT))) (store8 f 0 (load8 (fact i) 0)) (store8 f 8 (load8 (fact i) 8)) (store8 f 16 (<< (kind i) 48))))
+            (if (!= new -1) (store8 (+ facts (* new FACT)) 0 (<< (kind i) 48)))
             (go (+ i 1)))))
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 m) (store2 f 36 k)
       (note f (| (if (some-row f 0 owns) OWNS 0) (if (some-row f 0 passes-on) LASTS 0)))
@@ -157,8 +160,8 @@
 (room OF-FACTS 8)
 (def (fact-of r) (+ (load8 OF-FACTS 0) (* r FACT)))
 (def (made-at r) (+ NEW-REGISTERS (* 8 r)))
-(def (read-at r x) (let (f (fact-of r)) (store4 f 16 (load8 AT-ROW 0)) (store2 f 20 (+ (fact-uses f) 1))))
-(def (read-in r start) (if (< (load8 (made-at r) 0) start) (let (f (fact-of r)) (if (< (fact-last f) (load8 AT-ROW 0)) (store4 f 16 (load8 AT-ROW 0))))))
+(def (read-at r x) (let (f (fact-of r)) (store4 f 0 (load8 AT-ROW 0)) (store2 f 4 (+ (fact-uses f) 1))))
+(def (read-in r start) (if (< (load8 (made-at r) 0) start) (let (f (fact-of r)) (if (< (fact-last f) (load8 AT-ROW 0)) (store4 f 0 (load8 AT-ROW 0))))))
 (def (lives f)
   (let (n (fn-count f) rows (fn-rows f))
     (store8 OF-FACTS 0 (fn-facts f))
