@@ -180,12 +180,12 @@
     (or (whole-test op) (float-test op)) (compare op (row-a r) (row-b r) -1 when l i)
     (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r))) (test-branch (row-a r) when l (constant-of (row-b r)))
     (test-branch c when l 0)))
-;; A sign test or bit-zero test can branch directly within the same text.
+;; A sign test or bit-zero test can branch directly across texts if the entire function fits.
 ;; A spill between the test and branch may restore a register, so keep those separate.
 (def (test-branch a when l mask)
-  (let (branch (do (jump when l) (here-at)) p (find-place a RAX -1 0 0) to (label-at l)
+  (let (branch (do (jump when l) (here-at)) p (find-place a RAX -1 0 0)
         sign (= mask 0x8000000000000000))
-    (if (and (= branch (here-at)) (or (not mask) (and (or sign (= mask 1)) (u< (- to branch) 32768) (= (text-with to) (load8 SIDE 0)))))
+    (if (and (= branch (here-at)) (or (not mask) (and (or sign (= mask 1)) (not (load8 LONG-BRANCHES 0)))))
       (store4 branch 0 (| (if sign 0xb6f80000 mask 0x36000000 0xb4000000) (<< when 24) p))
       (ins (if sign 0xf2410000 mask (| 0xf2400000 (<< (top-bit mask) 10)) 0xf1000000) 31 p 0))
     (ready a p RAX)))
@@ -223,5 +223,7 @@
   (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
     (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
     (ready a p s)))
-(def (short-jumps) 0)
-(def (first-print) 0)
+;; A signed 14-bit displacement reaches 8191 instructions forward. Reprint larger functions with long tests.
+(room LONG-BRANCHES 8)
+(def (short-jumps) (if (>= (texts-below (+ RAREST 8)) 32768) (do (store8 LONG-BRANCHES 0 1) 1) 0))
+(def (first-print) (store8 LONG-BRANCHES 0 0))
