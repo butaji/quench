@@ -10,10 +10,12 @@
 (def TRUE (+ FALSE 1))
 (def ONE-TAG (<< 1 TAG))
 (def LOW-48 (- ONE-TAG 1))
+;; The wide constant that is needed most often: a machine with a register to spare keeps it there.
+(def AT-HAND (<< T-INT TAG))
 (def (tag-of (v val)) (>> (int v) TAG))
 ;; T-INT sets every tag bit. The low 48 bits hold the signed payload.
 (def (small? (v val)) (= (tag-of v) T-INT))
-(def (int-word n) val (val (| (<< T-INT TAG) n)))
+(def (int-word n) val (val (| AT-HAND n)))
 (def (int48 (v val)) (>>> (<< (int v) 16) 16))
 (def (address (v val)) (& (int v) LOW-48))
 

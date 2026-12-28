@@ -132,7 +132,6 @@
 
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; was asked for longest ago, but none of LOCKED; that value is loaded again behind the row at hand.
-(def FREE-WORDS 0x7fea)
 (def (choices kind) (if (= kind NUM) 0xfffc0000 FREE-WORDS))
 (def (free-in bits) (rec go (p 0) (if (= p 32) -1 (and (& (>> bits p) 1) (= (owner p) -1)) p (go (+ p 1)))))
 (def (pick kind hint avoid locked)
@@ -150,7 +149,7 @@
 ;; front of the row, brings it there.
 (def (class p) (>> p 4))
 (def (find-place r scratch hint avoid locked)
-  (if (fixed r) scratch
+  (if (fixed r) (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)
     (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (- (load1 (+ PREFERRED r) 0) 1) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
       (if (= (class p) (class scratch)) p scratch))))
 (def (ready r p scratch)
@@ -313,14 +312,14 @@
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
         op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
-    (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l at)
-      (branch-on c when l r op))))
+    (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
+      (branch-on c when l r op i))))
 
 ;; ADDRESSES: register a + n at row i. A sum that only this row needs is worked out by the instruction itself, as long as what it adds is
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (u< (- (its-op at) 24) 10) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
+    (if (and (>= at 0) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (u< (- (its-op at) 24) 11) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
 (def (same-since r from to)
   (rec go (i (+ from 1))
     (or (>= i to)
@@ -506,7 +505,7 @@
       (rec go (r 0)
         (if (< r (fn-registers f))
           (do (if (and (not (and calls (alive r))) (wanted-in r open end))
-                (let (had (- (load1 (+ PREFERRED r) 0) 1) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ 0x6008 -1)))))
+                (let (had (- (load1 (+ PREFERRED r) 0) 1) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                   (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r))) (its-memory r))))
               (go (+ r 1)))))
       (let (start (keep) top (label))

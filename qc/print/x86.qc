@@ -143,13 +143,26 @@
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
     (let (over (!= op 45) x (if over b a) y (if over a b) p (find-place x FLOATS -1 0 0) q (find-place y (+ FLOATS 1) -1 0 (bit-of x)))
       (vrr 1 1 0 0x2e p 0 q) (ready x p FLOATS) (ready y q (+ FLOATS 1)))))
+(def FREE-WORDS 0x3fea)
+(def SPARE-WORDS 0x3008)
+;; This register always holds the program's AT-HAND, (fn 0) 24.
+(def KEEPS-CONSTANT 14)
+(def (is-kept v) (= v (load8 (fn 0) 24)))
+;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
+(def (highest-bits op r i)
+  (and (= op 36) (fixed (row-b r)) (not (fixed (row-a r)))
+    (let (at (sum-of (row-a r) i) s (its-row at)) (and (>= at 0) (= (row-op s) 34) (fixed (row-b s)) (= (constant-of (row-b r)) (>> -1 (constant-of (row-b s))))))))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
-(def (branch-on c when l r op)
-  (if (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
+(def (branch-on c when l r op i)
+  (if (highest-bits op r i)
+      (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
+        (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
+    (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r)))
     (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
-    (do (jump (if when 5 4) l) (let (p (find-place c RAX -1 0 0)) (rr 0x85 p p) (ready c p RAX)))))
+    (let (s (its-row (sum-of c i)) high (and (>= (sum-of c i) 0) (= (row-op s) 34) (fixed (row-b s)) (is-kept (<< -1 (constant-of (row-b s))))) x (if high (row-a s) c))
+      (jump (if when 5 4) l) (let (p (find-place x RAX -1 0 0)) (rr 0x85 p (if high KEEPS-CONSTANT p)) (ready x p RAX)))))
 
 ;; OPERATIONS
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
@@ -169,12 +182,13 @@
               (= op 26) (do (rex 1 to p) (b 0x69) (pair to p) (b4 k) (put-text))
               (do (ri (number-form op) to k) (copy-place to p)))
             (ready a p RAX))
+        (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
         (let (q (find-place b RDX -1 (bit to) (bit-of a)))
           (if (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0 0)
             (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
             (do (rr (whole-code op) to q) (copy-place to p)))
           (ready b q RDX)
-          (ready a p RAX))))))
+          (ready a p RAX)))))))
 ;; A float and the word that holds it differ by a constant: it is added where floats lie. to = p + v, both of them there.
 (def (add-far to p v) (do (vex 1 1 0 to p 0) (b 0xd4) (b (| 5 (<< (& to 7) 3))) (far TO-WORD v 0) (put-text)))
 (def (float-word d a i)

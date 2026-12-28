@@ -389,4 +389,5 @@
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))
   (load name)
   (rec go (n FIRST-OWN) (if (< n (made)) (do (if (= (fn-count (fn n)) 0) (write n)) (go (+ n 1)))))
+  (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
   (let (w (word (+ "main" 8) 4)) (if (= (what w) 1) (meaning w) (wrong "no main"))))

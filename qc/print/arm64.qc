@@ -132,7 +132,11 @@
       (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
       (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
     (ready a p s)))
-(def (branch-on c when l r op)
+(def FREE-WORDS 0x7fea)
+(def SPARE-WORDS 0x6008)
+(def KEEPS-CONSTANT 0)
+(def (is-kept v) 0)
+(def (branch-on c when l r op i)
   (if (or (whole-test op) (float-test op))
     (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
     ;; A spill restores its register between the test and the branch. Only fuse adjacent instructions.
