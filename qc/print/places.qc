@@ -7,12 +7,16 @@
 (def NATIVE 0x10000)
 (def VALUES 0x20000)
 
-;; Two texts: the usual way, and the rare ways that will lie behind it. Each grows downwards.
+;; Three texts: the usual way, behind it the ways that call something where the others don't, and last the rare ones. Each grows downwards.
 (def TEXT-SIZE (<< 1 24))
-(room HOT TEXT-SIZE)
-(room COLD TEXT-SIZE)
-(room TEXT-AT 16)        ; where each begins now
-(room SIDE 8)            ; which one is written: 0 or 8
+(def CALLING 8)
+(def COLD 16)
+(room TEXTS (* 3 TEXT-SIZE))
+(room TEXT-AT 24)        ; where each begins now
+(room SIDE 8)            ; which one is written: 0, CALLING or COLD
+(def (text-end side) (+ TEXTS (* (+ side 8) (/ TEXT-SIZE 8))))
+(def (text-size side) (- (text-end side) (load8 (+ TEXT-AT side) 0)))
+(def (text-with p) (<< (/ (- p TEXTS 1) TEXT-SIZE) 3))
 (def (here-at) (load8 (+ TEXT-AT (load8 SIDE 0)) 0))
 
 (room FRESH-BYTES 8)     ; the lowest words of the frame: `fresh` rows and the saved r15
@@ -24,7 +28,7 @@
 (room LABEL-COUNT 8)
 (def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
 (def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
-(def (label-here l) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
+(def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
 (room WAITING (<< 1 22))
 (room WAITING-COUNT 8)
 (def TO-LABEL 0)
