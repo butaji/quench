@@ -11,9 +11,7 @@
     (and (< i (fn-params f))
       (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
         (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1)))))))
-(def (ship f)
-  (if (open-block f) (ship-open f)
-    (gone-rows f)))
+(def (ship f) (if (open-block f) (ship-open f) (gone-rows f)))
 (def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 0)))
 (def (ship-open f)
   (let (n (fn-count f) rows (moved-in (fn-rows f) (* ROW n)))
@@ -29,3 +27,18 @@
 (def (blocks-again) (do (open-rows) (store8 BLOCKS-SIZE 0 (load8 (fn 1) 16)) (copy8 BLOCKS (load8 (fn 1) 8) (>> (load8 (fn 1) 16) 3)) (store8 (fn 1) 8 0)))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
 (def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at n)) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
+
+;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
+;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
+;; them it is open: it can still mix, so it takes along the rows that new facts can improve, and the list of its blocks.
+(def (finished name rooms main make gap after start rules)
+  (let (end (take 0))
+    (demand main make gap after start rules)
+    (if rules (image name rooms main gap after start end)
+      (let (after (pages (take 0)))
+        (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
+        (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (fn-code f) (ship f) (gone-rows f)) (go (+ n 1))))))
+        (blocks-kept)
+        ;; Keep new allocations off the last page of deferred compiler data.
+        (store8 (fn 0) 8 (pages (take 0)))
+        (image name rooms main gap after (take 0) (take 0))))))

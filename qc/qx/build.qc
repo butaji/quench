@@ -2,7 +2,6 @@
 (use "core/read.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
-(def (each-function f) (rec go (n FIRST-OWN) (if (< n (made)) (do (call f n) (go (+ n 1))))))
 (def (mixed-and-printed n) (do (mixed n) (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (def (print-opened n)
@@ -14,7 +13,6 @@
     (store8 kept 24 (fn-code f)) (store8 kept 48 (fn-lo f)) (store8 kept 56 (fn-hi f))
     (copy8 f kept (/ FN 8))
     (store8 OWN-AT 0 mark)))
-(def (shipped n) (let (f (fn n)) (if (fn-code f) (ship f) (gone-rows f))))
 ;; Keep one AOT implementation for both command lines.
 (def (main sp)
   (let (name (text (load8 sp 16)) n (load8 name 0))
@@ -31,13 +29,4 @@
 
 ;; BEST: 0 leaves mix out. So the slow seed only has to write a qx that works, and that one makes the real one.
 (def (build name out-name best)
-  (let (m (read name) gap (take 0))
-    (demand m (if best mixed-and-printed print) gap 0 0 0)
-    (let (after (pages (take 0)))
-      (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
-      (each-function shipped)
-      (blocks-kept)
-      ;; Keep new allocations off the last page of deferred compiler data.
-      (store8 (fn 0) 8 (pages (take 0)))
-      (image (text out-name) (load8 ROOMS 0) m gap after (take 0) (take 0)))
-    0))
+  (let (m (read name)) (do (finished (text out-name) (load8 ROOMS 0) m (if best mixed-and-printed print) (take 0) 0 0 0) 0)))
