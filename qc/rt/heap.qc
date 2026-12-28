@@ -47,7 +47,7 @@
 (def (map-at at bytes) (sys 9 at bytes 3 0x4022 -1 0))
 (def (heap-start)
   (let (size (<< 1 26) p (map-room size))
-    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
+    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p (>> SPARE 1))) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
 
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
