@@ -9,13 +9,13 @@
        (fold
          (fn (b in)
            (live-functions (kid b 1) k
-             (if (if (ag-fn? b) (not (plain-asked? k (plain-escape-key (ag-bound b)))) #f)
+             (if (if (ag-fn? b) (not (plain-asked-kin? k (ag-bound b) KIN-ESCAPE)) #f)
                (put-name in (ag-bound b) (Own (syms-in (kid (kid b 1) 1))))
                (if (head-is? (kid b 1) (quote %alloc)) (put-name in (ag-bound b) (Mate 0)) in))))
          fs (all-kids (kid t 1)))))
     (else (fold (fn (x in) (live-functions x k in)) fs t))))
-(define (live-called-key f) (-> (sym) sym) (%symcat "called " f))
 (define (live-mark x r) (if (plain-asked? r x) r (put-name r x (Unset))))
+(define (live-mark-kin x c r) (-> (sym int Tree) Tree) (if (plain-asked-kin? r x c) r (put-kin r x c (Unset))))
 (define (live-marks t fs r)
   (let ((r2 (live-asked t #t fs r))) (if (%eq (live-size r) (live-size r2)) r2 (live-marks t fs r2))))
 (define (live-size r) (-> (Tree) int)
@@ -37,8 +37,7 @@
   (let ((x (ag-bound b)) (e (kid b 1)))
     (if (ag-fn? b)
       (match (at-name fs x)
-        ((Own _)
-         (if (plain-asked? r (live-called-key x)) (live-asked (kid e 2) (plain-asked? r (plain-result-key x)) fs r) r))
+        ((Own _) (if (plain-asked-kin? r x KIN-CALLED) (live-asked (kid e 2) (plain-asked-kin? r x KIN-RESULT) fs r) r))
         (else (live-asked e (plain-asked? r x) fs r)))
       (live-asked e (plain-asked? r x) fs r))))
 (define (live-lost? t fs r)
@@ -51,8 +50,8 @@
   (match (if (sym? (kid t 0)) (at-name fs (name-or-none (kid t 0))) (Absent))
     ((Own ps)
      (let ((r2
-             (live-mark (live-called-key (name-or-none (kid t 0)))
-               (if on (live-mark (plain-result-key (name-or-none (kid t 0))) r) r))))
+             (live-mark-kin (name-or-none (kid t 0)) KIN-CALLED
+               (if on (live-mark-kin (name-or-none (kid t 0)) KIN-RESULT r) r))))
        (if (%eq (len ps) (len (ag-rest t)))
          (fold
            (fn (p in)
@@ -76,11 +75,11 @@
   (let* ((x (ag-bound b)) (e (kid b 1)))
     (match (if (ag-fn? b) (at-name fs x) (Absent))
       ((Own ps)
-       (if (plain-asked? r (live-called-key x))
+       (if (plain-asked-kin? r x KIN-CALLED)
          (let ((body (live-kept (kid e 2) fs r)))
            (list1
              (list2 x
-               (lambda-of (live-args x ps fs r) (if (plain-asked? r (plain-result-key x)) body (live-dropped body))))))
+               (lambda-of (live-args x ps fs r) (if (plain-asked-kin? r x KIN-RESULT) body (live-dropped body))))))
          (quote ())))
       (else
         (cond

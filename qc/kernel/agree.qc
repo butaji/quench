@@ -958,7 +958,7 @@
   (let ((defs (all-kids (kid t 1))))
     (if (all? (fn (d) (if (ag-fn? d) (if (%eq? (ag-bound d) f) #t (not (says-name? f d))) #f)) defs)
       (if (if (names-once? t) (says-name? f (kid t 2)) #f)
-        (if (plain-asked? (plain-escapes t (Bare)) (plain-escape-key f))
+        (if (plain-asked-kin? (plain-escapes t (Bare)) f KIN-ESCAPE)
           #f
           (match (level-binders (kid t 2) (Binders (Bare) 0)) ((Binders names _) (ag-disjoint? defs names))))
         #f)
