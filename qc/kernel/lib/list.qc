@@ -81,7 +81,6 @@
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (a-name? x) (%name? x))
 (define (name-said x) (-> (name) sym) (%name-text x))
-(define (marker-name m) (-> (sym) name) (%said-name m))
 (define (nm-said-of x) (-> ((or name sym)) sym) (if (a-name? x) (name-said x) x))
 (define (within? c lo hi) (if (%le lo c) (%le c hi) #f))
 (define (int-to? n hi) (if (int? n) (within? n 0 hi) #f))
