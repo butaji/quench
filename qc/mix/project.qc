@@ -21,7 +21,7 @@
     (rec go (i 0) (if (< i n) (do (store8 (+ args (* 8 i)) 0 (let (k (fact-kind (+ (fn-facts (fn m)) (* i FACT)))) (if (= k VAL) i (let (d (register k)) (do (put (+ (form-for k) 2) d i 0) d))))) (go (+ i 1)))))
     (let (d (register VAL))
       (put 9 d m n)
-      (rec go (i 0) (if (< i n) (do (put 11 (load8 args (* 8 i)) (if (< (+ i 1) n) (load8 args (* 8 (+ i 1))) NONE) (if (< (+ i 2) n) (load8 args (* 8 (+ i 2))) NONE)) (go (+ i 3)))))
+      (put-args args n)
       (put 8 0 d 0))
     (finish f)
     (printed w 0 mark)))

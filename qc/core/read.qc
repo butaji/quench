@@ -72,7 +72,7 @@
     0 (wrong "the text ends too early")
     (do (read-word) 0)))
 (def (hex c) (if (digit c) (- c '0') (u< (- c 'a') 6) (- c 87) 99))
-(def (digits base) (rec go (n 0) (if (< (hex (here)) base) (let (d (hex (here))) (on 1) (go (+ (* n base) d))) n)))
+(def (digits base n) (let (d (hex (here))) (if (< d base) (do (on 1) (digits base (+ (* n base) d))) n)))
 (def (tens-of n) (rec go (n n x 1.0) (if (= n 0) x (go (- n 1) (f* x 10.0)))))
 ;; A number and its kind. Floats have at most 15 digits, so one division gives the nearest one.
 (room KIND-READ 8)
@@ -82,9 +82,9 @@
     (store8 KIND-READ 0 INT)
     (let (hexed (and (= (here) '0') (= (load1 (text-at) 1) 'x')))
       (if hexed (on 2))
-      (let (n (digits (if hexed 16 10)))
+      (let (n (digits (if hexed 16 10) 0))
         (if (= (here) '.')
-            (let (from (do (on 1) (text-at)) m (rec go (n n) (if (digit (here)) (let (d (hex (here))) (on 1) (go (+ (* n 10) d))) n)))
+            (let (from (do (on 1) (text-at)) m (digits 10 n))
               (store8 KIND-READ 0 NUM)
               (let (x (f/ (float m) (num (tens-of (- (text-at) from))))) (if minus (^ (int x) (<< 1 63)) (int x))))
           minus (- 0 n)
@@ -201,11 +201,12 @@
 (def (memory op d a o) (do (if (u< o 65536) (put op d a o) (put op d (put-op 24 a (- (>> o 16) 1) NONE) 0)) d))
 
 (def (zero) (put-constant 0 INT NONE))
+(def (put-not r want) (put-op 36 r (zero) want))
 (def (sugar op want)
   (let (before (load8 REGISTERS 0) a (used))
     (if (< op 111) (do
           (close)
-          (case op 107 (put-op 36 a (zero) want)
+          (case op 107 (put-not a want)
             (let (k (- op 108))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
               (if (and (= want NONE) (>= a before)) (kind! a k)
@@ -214,9 +215,9 @@
         (close)
         (case op
           111 (put-op 37 b a want)
-          112 (put-op 36 (put-op 37 b a NONE) (zero) want)
-          113 (put-op 36 (put-op 37 a b NONE) (zero) want)
-          (put-op 36 (put-op 36 a b NONE) (zero) want))))))
+          112 (put-not (put-op 37 b a NONE) want)
+          113 (put-not (put-op 37 a b NONE) want)
+          (put-not (put-op 36 a b NONE) want))))))
 
 (def (control op to last)
   (case op
@@ -288,9 +289,10 @@
 
 ;; DEFINITIONS, first walk
 (def (type w) (if (= w (word (+ "val" 8) 3)) VAL (= w (word (+ "int" 8) 3)) INT (= w (word (+ "num" 8) 3)) NUM NONE))
-(def (declare)
-  (let (w (do (on 1) (read-word)) n (function) f (fn n) params (text-at))
-    (means w 1 n)
+(def (declare flag)
+  (do (skip-blank)
+    (let (w (do (on 1) (read-word)) n (function) f (fn n) params (text-at))
+      (means w 1 n)
     (let (kinds (own 256)
           n (rec go (n 0)
               (if (closing) (do (on 1) n)
@@ -303,9 +305,9 @@
       ;; Where the text of its parameters and of its body starts waits where its constants and rows will be.
       (store8 f 8 params)
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
-        (store4 f 40 (<< (if (= k NONE) (do (at! p) INT) k) 8))
+        (store4 f 40 (| flag (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
-      (rec go () (if (closing) (on 1) (do (pass) (go)))))))
+      (rec go () (if (closing) (on 1) (do (pass) (go))))))))
 
 (def (define)
   (case (skip-blank)
@@ -313,14 +315,14 @@
     (let (w (do (open) (read-word)) c (load1 (load8 w 8) 0))
       (case c
         'u' (do (skip-blank) (load (own-text)) (close))
-        'r' (if (= (load1 (load8 w 8) 1) 'a') (do (skip-blank) (declare) (note (fn (- (made) 1)) RARE))     ; rare: a function whose call stands on a cold way
+        'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
               (let (w (read-word) n (read-constant)) (means w 2 (roomed n)) (close)))
-        'f' (if (= (load1 (load8 w 8) 1) 'o') (do (skip-blank) (declare) (note (fn (- (made) 1)) FORM)) (family))
-        'k' (do (skip-blank) (declare) (note (fn (- (made) 1)) FAMILY))
-        't' (do (skip-blank) (declare) (note (fn (- (made) 1)) TOLD-OF))
-        'l' (do (skip-blank) (declare) (note (fn (- (made) 1)) LATE))
-        'b' (do (skip-blank) (declare) (note (fn (- (made) 1)) MAKES))
-        'd' (if (= (skip-blank) '(') (declare) (let (w (read-word)) (means w 2 (read-constant)) (close)))
+        'f' (if (= (load1 (load8 w 8) 1) 'o') (declare FORM) (family))
+        'k' (declare FAMILY)
+        't' (declare TOLD-OF)
+        'l' (declare LATE)
+        'b' (declare MAKES)
+        'd' (if (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (read-constant)) (close)))
         (wrong "no def, rare, form, told, born, late, kin, family, room or use"))
       (define))))
 ;; (family NAME F n): n functions, one behind the other; number k is F with k as its first value. NAME is the number of the first.

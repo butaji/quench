@@ -12,6 +12,16 @@ esac
 finish() {
     if [ "$host" = mac ]; then codesign -fs - -i "$2" "$1"; fi
 }
+build() {
+    target/qx "$1" "$2"
+    finish "$2" "${3:-${2##*/}}"
+}
+check_output() {
+    label=$1 expected=$2
+    shift 2
+    result=$("$@") || { echo "$label: failed" >&2; return 1; }
+    [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
+}
 # Quick runs reuse current executables. The full suite always builds both from source.
 mode=${1-}
 rebuild() {
@@ -36,8 +46,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc
     mv target/qx.new target/qx
 fi
 if rebuild target/quench target/qx qc; then
-    target/qx "lua/$host.qc" target/quench.new
-    finish target/quench.new quench
+    build "lua/$host.qc" target/quench.new quench
     mv target/quench.new target/quench
 fi
 short_run() {
@@ -60,14 +69,12 @@ fi
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
-target/qx "$driver" target/qx.2
-finish target/qx.2 qx
+build "$driver" target/qx.2 qx
 target/qx.2 "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
 # What the forms of QC mean is the same in machine code.
-target/qx ../tests/seed.qc target/seed-test
-finish target/seed-test seed-test
+build ../tests/seed.qc target/seed-test
 target/seed-test
 # Loop constants must survive when more floats are live than there are registers.
 awk 'BEGIN {
@@ -77,13 +84,11 @@ awk 'BEGIN {
     for (i=0; i<32; i++) printf "(store8 p %d (int (f* x%d 2.0)))\n", i*8, i
     print "(go (+ j 1)))))) (def (main sp) (work A 3) (rec check (p A) (if (= p (+ A 256)) 0 (f= (num (load8 p 0)) 17.5) (check (+ p 8)) 1)))"
 }' >target/spill.qc
-target/qx ../target/spill.qc target/spill
-finish target/spill spill
+build ../target/spill.qc target/spill
 target/spill
 ) & jobs=$!
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
-target/qx ../target/jones.qc target/jones
-finish target/jones jones
+build ../target/jones.qc target/jones
 (
 target/jones
 reject() {
@@ -118,12 +123,14 @@ target/quench aot tests/ahead.lua target/ahead
 target/ahead
 echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >target/capture.lua
 target/quench aot target/capture.lua target/capture
-[ "$(target/capture x)" = "7	x" ] && [ "$(target/capture y)" = "7	y" ] || exit 1
+check_output "capture (x)" "7	x" target/capture x
+check_output "capture (y)" "7	y" target/capture y
 # A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
 finds() {
     echo "$2" > target/$1.lua
     target/quench aot target/$1.lua target/$1
-    [ "$(target/$1)" = "$3" ] && [ "$(target/quench target/$1.lua)" = "$3" ] || { echo "$1: wrong output" >&2; exit 1; }
+    check_output "$1 (aot)" "$3" "target/$1"
+    check_output "$1 (default)" "$3" target/quench "target/$1.lua"
 }
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
@@ -132,12 +139,6 @@ finds wide "local function f(a) return {$(seq -s ', ' -f 'w%g = a' 200)} end loc
 bench/awfy/bundle > /dev/null
 cd target/awfy
 mkdir -p ../aot
-check_output() {
-    label=$1 expected=$2
-    shift 2
-    result=$("$@") || { echo "$label: failed" >&2; return 1; }
-    [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
-}
 program() {
     f=$1.lua expected=$(cat "$1.expected")
     # one search for loops in place of 50

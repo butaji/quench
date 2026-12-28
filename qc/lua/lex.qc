@@ -40,27 +40,29 @@
 ;; an error without a token, as lua's semantic errors
 (rare (semantic (what val)) (int (fail (at-line (g LINE) what))))
 
+(def (eol? c) (or (= c 10) (= c 13)))
+(def (eol-step a b) (if (and (eol? b) (!= a b)) 2 1))
 (def (newline)
-  (let (a (peek 0) b (peek 1)) (do (s LINE (+ (g LINE) 1)) (skip (if (and (or (= b 10) (= b 13)) (!= a b)) 2 1)))))
+  (let (a (peek 0) b (peek 1)) (do (s LINE (+ (g LINE) 1)) (skip (eol-step a b)))))
 ;; Leave POS at the next token and return its first byte, or zero at the end.
 (def (blank)
   (let (end (g END))
     (rec go (p (g POS))
       (let (c (if (< p end) (load1 p 0) 0))
         (if (= c 32) (go (+ p 1))
-          (u< (- c 9) 5) (if (or (= c 10) (= c 13)) (do (s POS p) (newline) (go (g POS))) (go (+ p 1)))
+          (u< (- c 9) 5) (if (eol? c) (do (s POS p) (newline) (go (g POS))) (go (+ p 1)))
           (do (s POS p)
             (if (and (= c '-') (= (peek 1) '-'))
               (do (skip 2)
-                (let (level (if (= (peek 0) '[') (long-level) -1))
+                (let (level (if (= (peek 0) '[') (long-level '[') -1))
                   (if (>= level 0) (long-end level "unfinished long comment (starting at line ") (rest-of-line)))
                 (go (g POS))) c)))))))
 (def (rest-of-line)
   (let (end (g END))
     (rec go (p (g POS))
-      (if (or (= p end) (= (load1 p 0) 10) (= (load1 p 0) 13)) (s POS p) (go (+ p 1))))))
-;; at [ : how many = until the second [, or -1
-(def (long-level) (rec go (n 0) (case (peek (+ n 1)) '=' (go (+ n 1)) '[' n -1)))
+      (if (or (= p end) (eol? (load1 p 0))) (s POS p) (go (+ p 1))))))
+;; at delim ('[' or ']'): how many = until the second delim, or -1
+(def (long-level delim) (rec go (n 0) (let (c (peek (+ n 1))) (if (= c '=') (go (+ n 1)) (= c delim) n -1))))
 ;; goes behind the closing bracket
 (def (long-end level what)
   (let (line (g LINE))
@@ -68,7 +70,7 @@
       (rec go ()
         (if (= (g POS) (g END)) (syntax-near (str-join (str-text what) (str-join (int-text line) (str-text ")"))) (g END) (g END))
           (case (peek 0)
-            ']' (if (= (rec same (n 0) (if (= (peek (+ n 1)) '=') (same (+ n 1)) (if (= (peek (+ n 1)) ']') n -1))) level) (skip (+ level 2))
+            ']' (if (= (long-level ']') level) (skip (+ level 2))
                   (do (skip 1) (go)))
             (10 13) (do (newline) (go))
             (do (skip 1) (go))))))))
@@ -101,7 +103,7 @@
         (case c
           0 (if (= (g POS) (g END)) (s TOK EOF) (do (skip 1) (syntax "unexpected symbol")))
           ('"' 39) (quoted c)
-          '[' (let (n (long-level)) (if (< n 0) (sign 1 c) (long-text n)))
+          '[' (let (n (long-level '[')) (if (< n 0) (sign 1 c) (long-text n)))
           '=' (if (= d '=') (sign 2 EQ) (sign 1 c))
           '~' (if (= d '=') (sign 2 NE) (sign 1 c))
           '<' (case d '=' (sign 2 LE) '<' (sign 2 SHL) (sign 1 c))

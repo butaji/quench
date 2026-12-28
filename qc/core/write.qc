@@ -36,6 +36,8 @@
 (def (put op d a b) (let (n (rows)) (row! (row n) op d a b) (store8 ROW-COUNT 0 (+ n 1)) (store8 WORK 0 (+ (load8 WORK 0) (does op))) n))
 (def (place! r to) (store2 r 2 to) (store2 r 6 (>> to 16)))
 (def (put-place op a to) (let (n (put op 0 a 0)) (place! (row n) to) n))
+(def (put-args args n)
+  (rec go (k 0) (if (< k n) (do (put O-ARGS (load8 args (* 8 k)) (if (< (+ k 1) n) (load8 args (* 8 (+ k 1))) NONE) (if (< (+ k 2) n) (load8 args (* 8 (+ k 2))) NONE)) (go (+ k 3))))))
 (def (put-const d v)
   (let (n (load8 POOL-COUNT 0))
     (store8 (+ POOL (* 8 n)) 0 v)

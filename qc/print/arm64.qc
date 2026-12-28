@@ -173,7 +173,7 @@
 (def (kept-low op b) (and (= op 30) (fixed b) (constant-of b) (low-mask (constant-of b))))
 (def (branch-on c when l r op i)
   (if (and (= op 37) (fixed-zero (row-b r))) (test-branch (row-a r) when l 0x8000000000000000)
-    (or (whole-test op) (float-test op)) (compare op (row-a r) (row-b r) -1 when l i)
+    (tests-again op) (compare op (row-a r) (row-b r) -1 when l i)
     (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r))) (test-branch (row-a r) when l (constant-of (row-b r)))
     (test-branch c when l 0)))
 ;; A sign test or bit-zero test can branch directly across texts if the entire function fits.
@@ -195,7 +195,7 @@
   (let (kept (kept-constant) hi (>>> kept 1) lo (>> (^ kept -1) 1))
     (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 (= v lo) 0x8b540400 0)))
 (def (print-two op d a b i)
-  (if (or (whole-test op) (float-test op))
+  (if (tests-again op)
     (compare op a b (goal d RAX) 0 0 i)
     (or (and (u< (- op 33) 3) (fixed b)) (kept-low op b))
     (let (to (goal d RAX) p (find-place a RAX to 0 0) n (& (constant-of b) 63)
