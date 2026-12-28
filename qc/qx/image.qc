@@ -25,6 +25,7 @@
           (go end))))))
 ;; WHAT THE PROGRAM REACHES, from its first function on: only those blocks go into the file, one behind the other.
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
+;; each block starts at a 32-byte edge, as the processor fetches code: a hot loop costs the same wherever its block lands
 (room CODE-TO 8)
 (def (lies-at n) (load8 (+ PLACES (* 8 n)) 0))
 (def (block-behind b) (+ b BLOCK (* 8 (load4 b 20))))
@@ -33,7 +34,7 @@
   (if (and (fn-code (fn n)) (not (lies-at n)))
     (let (b (block-of (fn-code (fn n)))
           new (= (load8 b 8) 0))
-      (if new (do (store8 b 8 (load8 CODE-TO 0)) (store8 CODE-TO 0 (+ (load8 CODE-TO 0) (load4 b 16)))))
+      (if new (let (to (& (+ (load8 CODE-TO 0) 31) -32)) (store8 b 8 to) (store8 CODE-TO 0 (+ to (load4 b 16)))))
       (store8 (+ PLACES (* 8 n)) 0 (load8 b 8))
       (if new (each-need b visit-need 0)))))
 (def (visit-kin n) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (visit-value n)))
