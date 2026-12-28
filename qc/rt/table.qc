@@ -141,7 +141,7 @@
   (let (had (if (= (kind-of b) kind) (size-of b) 0) end (+ (int b) had) more (- (* 8 (+ room 1)) had))
     (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
       (do (store8 HEAP 0 (+ end more)) (store8 b 0 (+ (load8 b 0) (<< more 16))) b)
-      (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 (block-room b))) r)))))
+      (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy (+ (int r) 8) (+ (int b) 8) (* 8 (block-room b))) r)))))
 (def (list-push (t val) (v val))
   (let (n (count-of t))
     (do

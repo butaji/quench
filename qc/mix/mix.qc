@@ -163,7 +163,7 @@
 (def (sum-fits a b) (let (s (+ a b)) (>= (& (^ a s) (^ b s)) 0)))
 (def (between op a b)
   (let (al (lo a) ah (hi a) bl (if (two op) (lo b) 0) bh (if (two op) (hi b) 0) k (= bl bh))
-    (if (and (>= op 36) (!= op 40) (or (< op 39) (u< (- op 45) 3))) (both 0 1)
+    (if (or (u< (- op 36) 3) (u< (- op 45) 3)) (both 0 1)
       (case op
         24 (if (sums-fit a b) (both (+ al bl) (+ ah bh)) (all))
         25 (if (and (!= bl LOWEST) (sum-fits al (- 0 bh)) (sum-fits ah (- 0 bl))) (both (- al bh) (- ah bl)) (all))
@@ -1098,7 +1098,7 @@
     (let (beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
-      (rec go (i 0) (if (< i 19) (do (store8 (+ l 48 (* 8 i)) 0 0) (go (+ i 1)))))
+      (clear-bytes (+ l 48) (* 19 8))
       (store8 l 200 (load8 HELD 0)) (store8 l 208 beliefs) (store8 l 216 g) (store8 l 224 from) (store8 l 232 to)
       (if (< place 0) (changing t l) (rec go (i from) (if (< i to) (let (r (source t i) d (row-d r)) (if (and (writes (row-op r)) (> (source-last t d) place)) (loop-value l (cell t d) (source-kind t d))) (go (+ i 1))))))
       (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (do (store8 p 40 (seen-what (now-in (load8 p 0)))) (go (+ i 1))))))
@@ -1359,7 +1359,7 @@
 (def (forms-opened n x)
   (store8 BARE 0 0)
   (copy8 x (fn n) (/ FN 8))
-  (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))
+  (clear-bytes GIVEN 64)
   (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.

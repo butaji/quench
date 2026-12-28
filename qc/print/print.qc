@@ -113,7 +113,7 @@
       (let (r (its-row i) d (row-d r) a (row-a r))
         (operands r at-source i 1)
         (if (and (= (row-op r) 1) (made-once d) (made-once a))
-          (let (a (row-a r) k (its-kind d) from (its-kind a) f (its-fact a))
+          (let (k (its-kind d) from (its-kind a) f (its-fact a))
             (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
               (do (store4 (+ STANDS-AT (* 4 d)) 0 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
         (go (+ i 1))))))
@@ -658,13 +658,12 @@
 (def (knows r) (rec go (k (- (load8 KNOWS-COUNT 0) 1)) (if (< k 0) 0 (let (e (+ KNOWS (* 32 k))) (if (= (load8 e 0) r) e (go (- k 1)))))))
 (def (know r from l h)
   (let (e (+ KNOWS (* 32 (load8 KNOWS-COUNT 0)))) (store8 KNOWS-COUNT 0 (+ (load8 KNOWS-COUNT 0) 1)) (store8 e 0 r) (store8 e 8 from) (store8 e 16 l) (store8 e 24 h) e))
-(def ANY-LOW (<< 1 63))
 ;; Of a register that this way doesn't make, only what holds whenever it was made. DEEP: how many rows back.
 (def (known-of r deep)
   (let (e (knows r) i (made-row r))
     (if e e
         (and deep (made-once r) (>= i 0) (lasts (its-row i))) (work-out i (- deep 1))
-        (know r r ANY-LOW (- ANY-LOW 1)))))
+        (know r r LOWEST HIGHEST))))
 (def (lasts k)
   (let (op (row-op k)) (or (= op 0) (and (or (= op 1) (u< (- op 24) 15)) (made-once (row-a k)) (or (= op 1) (made-once (row-b k)))))))
 (def (work-out i deep)
@@ -675,7 +674,7 @@
       (and (= op 34) one (= (< (load8 a 16) 0) (< (load8 a 24) 0))) (know d d (>> (load8 a 16) v) (>> (load8 a 24) v))
       (and (= op 36) (or (< (load8 a 24) v) (> (load8 a 16) (load8 b 24)))) (know d d 0 0)
       (and (= op 36) one (= (load8 a 16) (load8 a 24))) (know d d 1 1)
-      (know d d ANY-LOW (- ANY-LOW 1)))))
+      (know d d LOWEST HIGHEST))))
 ;; What a test that everybody at row i has passed said of register r: 0: it isn't 0, 1: it is, 2: there was none. If one way of an `if` stops, who
 ;; stands behind it came by the other.
 (def (said-of r i)
@@ -826,7 +825,7 @@
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
 (room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on and calls of the system?
 (def (passed-on f from to without)
-  (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (+ PASSED-ON r) 0 0) (go (+ r 1)))))
+  (clear-bytes PASSED-ON (fn-registers f))
   (rec go (i from)
     (if (< i to)
       (let (r (row-at (fn-rows f) i)) (if (not (u< (- (row-op r) 24) without)) (reads r passes 0)) (go (if (= (row-op r) 12) (behind i r) (+ i 1)))))))
@@ -863,7 +862,7 @@
         (= op 23) (if (= rr (row-d row)) 0 (store8 PROMOTE 0 1))
         (store8 PROMOTE 0 1)))
     0))
-(def (promotable rows r)
+(def (promotable r)
   (if (< r (fn-params (load8 PRINTED 0))) 0
     (do (store8 PROMOTE-R 0 r) (store8 PROMOTE 0 0) (store8 PROMOTE-A 0 0)
         (rec go (i 0 wrote 0)
@@ -881,7 +880,7 @@
   (let (f (load8 PRINTED 0))
     (rec go (r 0)
       (if (< r (fn-registers f))
-        (do (if (and (= (its-kind r) INT) (promotable (fn-rows f) r))
+        (do (if (and (= (its-kind r) INT) (promotable r))
                 (store1 (+ PRINTED-FACTS (* r FACT)) 6 NUM))
             (go (+ r 1)))))))
 (def (print-text f rows params source)

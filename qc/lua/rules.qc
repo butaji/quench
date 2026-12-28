@@ -35,7 +35,6 @@
 (def R-LEN 120)
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(def (u<= a b) (= (u< b a) 0))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
@@ -121,7 +120,7 @@
 (def (arith k (a val) (b val)) val
   (let (bits (or (u< (- k 7) 5) (= k 13)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
-      bits (int-val (bits-op k (as-int x k) (as-int y k)))
+      bits (int-val (bits-op k (as-int x) (as-int y)))
       (and (whole? x) (whole? y) (!= k 5) (!= k 6)) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
 (def (bits-op k a b) (case k 7 (& a b) 8 (| a b) 9 (^ a b) 10 (shifted a b) 11 (shifted a (- 0 b)) (^ a -1)))
@@ -132,7 +131,7 @@
       (= k 3) (mod-of a b)
       (idiv-of a b))))
 (def (num-op k (a num) (b num)) num
-  (case k 0 (f+ a b) 1 (f- a b) 2 (f* a b) 3 (float-mod a b) 4 (floor (f/ a b)) 5 (f/ a b) 6 (power-of a b) (f- 0.0 a)))
+  (case k 0 (f+ a b) 1 (f- a b) 2 (f* a b) 3 (float-mod a b) 4 (floor (f/ a b)) 5 (f/ a b) 6 (power-of a b) (fneg a)))
 (def (float-mod (a num) (b num)) num
   (if (or (not (f= a a)) (not (f= b b)) (f= b 0.0) (odd-num a)) (num 0x7ff8000000000000)
     (odd-num b) (if (or (f= a 0.0) (= (f< a 0.0) (f< b 0.0))) a b)
@@ -179,7 +178,7 @@
   (if (whole? v) v
     (float? v) (let (x (num-of v) n (trunc x)) (if (and (f= (float n) x) (!= n (- (<< 1 63) 1))) (int-val n) (val 0)))
     (val 0)))
-(def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
+(def (as-int (v val)) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
   (if bits (blames "attempt to perform bitwise operation on a " (if (number? a) b a) " value")
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types

@@ -24,7 +24,7 @@
 (def (lua-shl (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (int-of b))) (arith 10 a b)))
 (def (lua-shr (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (- 0 (int-of b)))) (arith 11 a b)))
 (def (lua-unm (a val)) val
-  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (num (^ (int (num-of a)) (<< 1 63)))) (arith 12 a a)))
+  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (fneg (num-of a))) (arith 12 a a)))
 (def (lua-bnot (a val)) val (if (int? a) (int-val (^ (int-of a) -1)) (arith 13 a a)))
 ;; text and size
 (def (lua-concat (a val) (b val)) val

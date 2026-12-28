@@ -66,6 +66,6 @@
     (if (str-same cmd (str-text "--no-jit")) (lua-file sp 2)
       (str-same cmd (str-text "aot"))
         (if (= (load8 sp 0) 4)
-          (do (store8 OUTPUT 0 (load8 sp 32)) (reserved-start) (loaders) (lua-main sp 2 run-file))
+          (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong "usage: quench aot FILE.lua OUT\n"))
       (do (store8 JIT 0 hot) (lua-file sp 1)))))

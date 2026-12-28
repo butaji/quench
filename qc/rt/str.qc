@@ -6,9 +6,6 @@
 (def (str-len (s val)) (load4 s 8))
 (def (home-of (s val)) (load4 s 12))
 (def (str-room n) val (let (s (object K-STR PLAIN (& (+ BYTES 7 n) -8))) (do (store8 s 8 n) s)))
-(def (copy-bytes from to n)
-  (rec go (i 0) (if (<= (+ i 8) n) (do (store8 (+ to i) 0 (load8 (+ from i) 0)) (go (+ i 8)))
-    (rec one (i i) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (one (+ i 1))) 0)))))
 ;; A TEXT OF ONE BYTE is there from the start, once for each byte, and nobody makes another. So two of them are equal only if they are the same.
 (def R-LETTERS 152)
 (def (letter c) val (loadv (+ (int (loadv ROOTS R-LETTERS)) (<< c 3)) 16))
@@ -18,14 +15,14 @@
         (rec go (c 0) (if (< c 256) (let (s (take 32)) (do (store8 s 0 (header K-STR PLAIN 32)) (store8 s 8 1) (store8 s BYTES c) (str-hash (val s)) (store8 (+ all (<< c 3)) 16 s) (go (+ c 1))))))
         (store8 ROOTS R-LETTERS all))))
 ;; bytes outside the heap
-(def (str-of p n) val (if (= n 1) (letter (load1 p 0)) (let (s (str-room n)) (do (copy-bytes p (+ (int s) BYTES) n) s))))
+(def (str-of p n) val (if (= n 1) (letter (load1 p 0)) (let (s (str-room n)) (do (copy (+ (int s) BYTES) p n) s))))
 (def (str-text t) val (str-of (+ t 8) (load8 t 0)))
-(def (str-part (s val) from n) val (if (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (copy-bytes (+ (int s) BYTES from) (+ (int r) BYTES) n) r))))
+(def (str-part (s val) from n) val (if (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (copy (+ (int r) BYTES) (+ (int s) BYTES from) n) r))))
 (def (str-join (a val) (b val)) val
   (let (n (str-len a) m (str-len b))
     (if (= n 0) b (= m 0) a
       (let (r (str-room (+ n m)))
-        (do (copy-bytes (+ (int a) BYTES) (+ (int r) BYTES) n) (copy-bytes (+ (int b) BYTES) (+ (int r) BYTES n) m) r)))))
+        (do (copy (+ (int r) BYTES) (+ (int a) BYTES) n) (copy (+ (int r) BYTES n) (+ (int b) BYTES) m) r)))))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
 (def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
@@ -40,7 +37,7 @@
 (def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (or (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)) (and (>= (int v) (load8 HEAP 72)) (< (int v) (load8 HEAP 80)))))))
 (def (lasting (v val)) val
   (if (lasts? v) v
-    (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy-bytes (int v) p n) (val p)))))
+    (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
 (def (str-same (a val) (b val))
   (if (= a b) 1
     (!= (load8 a 0) (load8 b 0)) 0

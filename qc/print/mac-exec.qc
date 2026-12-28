@@ -11,23 +11,16 @@
 
 ;; execve replaces quench with codesign.  Arguments are C strings and path is
 ;; already a raw C string supplied by the image writer.
-(def CODESIGN (+ "/usr/bin/codesign\0" 8))
-(def SIGN-S (+ "-fs\0" 8))
-(def SIGN-DASH (+ "-\0" 8))
-(def SIGN-I (+ "-i\0" 8))
-(def SIGN-ID (+ "quench\0" 8))
-(room SIGN-ARGV 56)
-(room SIGN-ENV 8)
 (def (signed path)
-  (do
-    (store8 SIGN-ARGV 0 CODESIGN)
-    (store8 SIGN-ARGV 8 SIGN-S)
-    (store8 SIGN-ARGV 16 SIGN-DASH)
-    (store8 SIGN-ARGV 24 SIGN-I)
-    (store8 SIGN-ARGV 32 SIGN-ID)
-    (store8 SIGN-ARGV 40 path)
-    (store8 SIGN-ARGV 48 0)
-    (sys 59 CODESIGN SIGN-ARGV SIGN-ENV)))
+  (let (args (fresh 56) code (+ "/usr/bin/codesign\0" 8))
+    (store8 args 0 code)
+    (store8 args 8 (+ "-fs\0" 8))
+    (store8 args 16 (+ "-\0" 8))
+    (store8 args 24 (+ "-i\0" 8))
+    (store8 args 32 (+ "quench\0" 8))
+    (store8 args 40 path)
+    (store8 args 48 0)
+    (sys 59 code args (+ args 48))))
 
 (def (code-align)
   (let (size (pages (load8 CODE-SIZE 0)))

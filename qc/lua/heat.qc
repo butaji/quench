@@ -35,12 +35,11 @@
 ;; An alias is a closed function. Keep the guarded entry stable across
 ;; recompilation and reuse its slot. AOT needs no guard.
 (def (published n code)
-  (if (not (load8 JIT 0)) code
-    (let (id (if (alias-of n) (alias-of n) (function)) a (fn id))
-      (store2 a 38 (fn-params (fn n)))
-      (store8 a 24 code)
-      (store8 (+ ALIASES (* n 8)) 0 id)
-      (code-of lua-enter))))
+  (let (old (alias-of n) id (if old old (function)) a (fn id))
+    (store2 a 38 (fn-params (fn n)))
+    (store8 a 24 code)
+    (store8 (+ ALIASES (* n 8)) 0 id)
+    (code-of lua-enter)))
 (def (heat n at)
   (let (p (+ HEAT n) hits (load1 p 0))
     (observe-entry n at hits)
