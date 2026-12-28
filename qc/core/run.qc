@@ -17,8 +17,8 @@
 (def (transfer pc f at)
   (store8 (reg-slot at (row-d pc)) 0
     (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0))))
-(def (put-result pc at (x val) (y val) (z val)) val
-  (let (v (told pc (val (call (row-op pc) x y z)) (val 0)))
+(def (put-result op pc at (x val) (y val) (z val)) val
+  (let (v (told pc (val (call op x y z)) (val 0)))
     (store8 (reg-slot at (row-d pc)) 0 v) v))
 ;; One way of the `if` at pc, and what comes behind both, unless that way jumped. If another `if` comes right behind, each way answers it by itself:
 ;; what it knows may tell.
@@ -56,13 +56,14 @@
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
       (let (y (reg-of at (row-b pc)) x (reg-of at (row-a pc)) z (reg-of at (row-d pc)))
-        (if (feeds pc next 2)
-          (if live (run-part (continue-at next f (not (int (put-result pc at x y z)))) at f live)
-            (past next f at (if (int (put-result pc at x y z)) (way next f at 1) (way next f at 0))))
-          ;; Only else, end and return (3, 4, 8) can finish a call. Reject the rest outside that range together.
-          (and (u< (- (row-op next) 3) 6) live (gives-back pc next f))
+        ;; Only rows from if through return can take the result as a test or end the call.
+        (if (not (u< (- (row-op next) 2) 7)) (do (put-result op pc at x y z) (resume next at f live))
+          (feeds pc next 2)
+            (if live (run-part (continue-at next f (not (int (put-result op pc at x y z)))) at f live)
+              (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
+          (and live (gives-back pc next f))
             (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
-          (do (put-result pc at x y z) (resume next at f live))))
+          (do (put-result op pc at x y z) (run-part next at f live))))
       ;; A known opcode lets mix drop the move test in transfer.
       (= op 0)
         (do (transfer pc f at)
