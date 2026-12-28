@@ -42,7 +42,7 @@
               (past next f at live exit))
           (do (put-result pc at x y z) (run-part (after-row pc f at) f at live))))
       (< op 2)
-        (do (transfer pc f at) (run-part next f at live))
+        (do (transfer pc f at) (run-part (after-row pc f at) f at live))
       (case op
         2 (past pc f at live (if (int (reg-of at (row-a pc))) (way pc f at live 1) (way pc f at live 0)))
         (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))) behind (+ next (* ROW (/ (+ (row-b pc) 2) 3))))
