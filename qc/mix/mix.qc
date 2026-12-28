@@ -195,6 +195,7 @@
          (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
     38 (if (>= (lo b) 0)
          (if truth (let (h (hi b)) (narrow a 0 (- h 1)) (narrow b (+ (lo a) 1) HIGHEST))
+           (< (hi a) (lo b)) (narrow a LOWEST -1)
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
          (and (not truth) (< (hi b) 0)) (narrow a (lo b) -1))
     0))
@@ -279,7 +280,8 @@
         (case op
           2 (let (c (value-of t (row-a r))) (if (not (known c)) 0 (lo c) (go (+ i 1)) (let (e (row-place r)) (go (+ e 1)))))
           3 (go (row-place r))
-          4 (go (+ i 1))
+          7 (go (+ (row-place r) 1))
+          (4 5) (go (+ i 1))
           8 (+ (value-of t (row-a r)) 1)
           (if (or (= op 1) (= op 0) (two op) (one op) (loads op)) (do (step t r op (row-a r) (row-b r)) (go (+ i 1))) 0))))))
 (def (as-form g n)
@@ -302,7 +304,7 @@
         (let (g (made-b x) n (made-a x) y (applied g n))
           (if y (note! p y)
             (do (if (not (& (fn-notes (fn g)) STILL)) (forget-all))
-                (let (y (fresh-register VAL)) (put g y n 0) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (note! p (+ y 1)))))))
+                (let (y (fresh-register VAL) work (load8 WORK 0)) (put g y n 0) (store8 WORK 0 work) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (note! p (+ y 1)))))))
       (moved (- (load8 p 0) 1) k))))
 ;; A call of one of the three: gives the result + 1, or 0.
 (def (form-call g x)
@@ -563,10 +565,32 @@
 ;; What is known at a landing. If only one way came, all it knew still holds.
 (def (landed g)
   (if (= (load8 g 0) 1)
-      (let (way (load8 g 8)) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
+      (knows-again (load8 g 8))
     (do
       (rec ways (way (load8 g 8)) (if way (do (still-dead way (load8 ENTRY-COUNT 0)) (ways (load8 way 0)))))
+      (all-know (load8 g 8))
       (rec go (e (load8 g 40)) (if e (do (landed-item g e) (go (load8 e 40))))))))
+;; What every way has learned of a register still holds: the widest of its ranges, what object it is, and the rows that all have made.
+(def (all-know first)
+  (do
+    (rec ways (way (load8 first 0))
+      (if way
+        (let (mark (trail))
+          (knows-again way)
+          (rec go (i 0)
+            (if (< i (load8 first 8))
+              (let (e (+ first WAY (* 16 i)) p (load8 e 0) v (load8 e 8) now (if p (load8 p 0) 0))
+                (if (and p (!= v now))
+                  (if (u< (- p RANGES) (* 65536 16)) (store8 e 8 (if (& (- p RANGES) 8) (max v now) (min v now))) (store8 e 0 0)))
+                (go (+ i 1)))))
+          (undo mark)
+          (ways (load8 way 0)))))
+    (rec go (i 0)
+      (if (< i (load8 first 8))
+        (let (e (+ first WAY (* 16 i)) p (load8 e 0))
+          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) (* 65536 16))) (note! p (load8 e 8)))
+          (go (+ i 1)))))))
+(def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
 ;; The same register from all, a form that all have, or a new register in what all lie in.
 (def (landed-item g e)
   (let (cell (load8 e 0) x (over g e all-same -1 0) kinds (over g e all-plain 1 0))
