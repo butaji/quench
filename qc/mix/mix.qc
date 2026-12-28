@@ -236,10 +236,15 @@
     (rec go (i (- (load8 ENTRY-COUNT 0) 1))
       (if (>= i from) (do (if (and (load8 (entry i) 0) (> (load8 (entry i) 24) 2) (meets base off n (entry i))) (note! (entry i) 0)) (go (- i 1)))))))
 ;; The program's own memory up to its rooms never changes, but for a few words of its table: where a function's code is (24) and how hot it is (44),
-;; and in record 0 what is free (8) and the innermost catch (16).
+;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
+;; IN-STONE: 1 for each word of theirs that never changes.
+(room OBJECTS 16)
+(def MOST-STONE (<< 1 16))
+(room IN-STONE (/ MOST-STONE 8))
+(def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
 (def (frozen p)
   (let (at (- p (load8 PROGRAM 0)))
-    (and (u< at (<< 1 31)) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44))))))))
+    (and (u< at (<< 1 31)) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (load1 (stone p) 0))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44))))))))
 (def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
 ;; A fixed, private frame can live in registers: a slot is a cell that says what is in it now, + 1, as the registers of an act are.
@@ -631,14 +636,14 @@
 (def (what-both a b)
   (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
-    (>= a 0) (if (kept-what b) (objects-both a 0) a)
+    (>= a 0) (if (or (not (kept-what b)) (= (| b 1) (| NO-OBJECT 1))) a (objects-both a b))
     (= b NIL) (what-both b a)
     (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| SOME-FORM (& (| a b) 1)) NO-OBJECT)
     (kept-what a) NO-OBJECT PLAIN-VALUE))
-(def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (= (& a 255) (& b 255)) (& a 255) 0))
+(def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
   (if (formed x) (of-form (made-b x))
-    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (what-of x) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
+    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x))) (load1 (lo x) 0) (what-of x)) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.

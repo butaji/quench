@@ -36,7 +36,7 @@
 (def (being-in p) (- (load8 p 32) 1))
 ;; second keys: what a function gets as argument i, what it gives, what a row gives, the metatable; and in place of a name: a place in the list, a
 ;; key that may be any
-(def GETS 16) (def GIVES 1) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5)
+(def GETS 16) (def GIVES 1) (def WHICH 6) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5)
 ;; first keys that are no object
 (def OPEN 1)              ; its fact: what isn't there yet counts as nil by now
 (def METHODS 3)           ;  and this: some table may have a method for an operator
@@ -57,7 +57,8 @@
 (def (all-among a b) (rec go (i 0) (or (= i (many-in a)) (and (among (being-at a i) b) (go (+ i 1))))))
 (def (added m to) (if (not (among m to)) (let (n (load8 (>> to 8) 0)) (do (store8 (+ (>> to 8) (* 8 n)) 8 m) (store8 (>> to 8) 0 (+ n 1))))))
 (def (either a b)
-  (if (or (= a ANYTHING) (= b ANYTHING) (> (+ (many-in a) (many-in b)) MOST-IN-SET)) (do (away a) (away b) ANYTHING)
+  (if (< b 0) (if (= (| b 1) (| (of-form num-val) 1)) a (either a K-INT))   ; a whole number may be an object too
+    (or (= a ANYTHING) (= b ANYTHING) (> (+ (many-in a) (many-in b)) MOST-IN-SET)) (do (away a) (away b) ANYTHING)
     (all-among a b) b
     (all-among b a) a
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (if (= (& a 255) (& b 255)) (& a 255) 0)))
@@ -179,7 +180,9 @@
 (def (one-for-all pc m (l val) x)
   (let (at (+ ROOTS FIRST-SHARED (load8 SHARED 0)))
     (store8 SHARED 0 (+ (load8 SHARED 0) 8))
-    (store8 at 0 (table-with l)) (store8 x 0 (load8 at 0)) (each-name m filled x)
+    (store8 at 0 (table-with l))
+    (let (p (fact-place m BIRTH)) (do (store8 p 24 (load8 at 0)) (store8 p 32 1)))
+    (store8 x 0 (load8 at 0)) (each-name m filled x)
     (row! pc O-LOADV (row-d pc) (row-a pc) 0)
     at))
 (def (places-with x)
@@ -335,7 +338,7 @@
       lua-list-put (do (put-in-list (seen-what x) (+ FIRST-ITEM (- (/ (- pc (>> (seen-what x) 8)) ROW) 1)) (argument t i 1)) (join-value! p x))
       lua-list-join (do (put-in-list (seen-what x) REST (argument t i 1)) (join-value! p x))
       (lua-first lua-pick) (join-pick! p (seen-what x) (if (formed x) LOWEST (lo x)) (if (formed x) HIGHEST (hi x)) (if (= g lua-pick) (lo (argument t i 1)) 0))
-      lua-closure (join! p 1 BELOW-TAG (| (if (& (fn-notes (fn (lo x))) LISTED) K-LISTED K-FN) (<< (lo x) 8)))
+      lua-closure (do (joined! (fact-place (+ GETS (lo x)) WHICH) LOWEST HIGHEST NIL) (join! p 1 BELOW-TAG (| (if (& (fn-notes (fn (lo x))) LISTED) K-LISTED K-FN) (<< (lo x) 8))))
       lua-table (join! p 1 BELOW-TAG (| K-TABLE (<< pc 8)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< pc 8))) (join-value! (word-in (| K-VALS (<< pc 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
@@ -393,13 +396,14 @@
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
-  (let (op (if (and (> pc 4) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc 6) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (never-nil? s (>> pc 1))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= pc 3) (const (int (loadv ROOTS R-INDEX)) VAL)
+      (= pc 6) (let (o (one-behind s (key-in v))) (if (= o -1) (const -1 INT) (settled o INT)))
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (>= op lua-add) (<= op lua-bnot) (= (seen-what v) 0) (methods-known?)) (being! v SOME-FORM) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
@@ -420,9 +424,36 @@
         (and (table-being m) (not (lost? m)) (not (holds? m k)) (not (some? (fact-of-both m ANY-KEY))) (go (+ i 1))))))))
 (def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (word-in (being-at s i) at)) (go (+ i 1))))))
 (def (word-in s at) (fact-of-both s (+ at 0x100000000)))
+;; THE OBJECTS that the finished program starts from have their last addresses when it is compiled, so one that the facts know is a constant.
+(def (some-nil? p) (<= (load8 p 16) 0))
+(def (where-now s)
+  (if (or (not (load8 OBJECTS 0)) (not (one-of s)) (!= (many-in s) 1)) -1
+    (let (at (if (is-function s) (let (p (fact-place (+ GETS (>> s 8)) WHICH)) (if (and (some? p) (= (load8 p 16) (load8 p 24))) (load8 p 16) 0))
+               (from-before? s) (>> s 8)
+               (table-being s) (let (p (fact-place s BIRTH)) (if (some? p) (load8 p 24) 0)) 0)
+          to (if at (load8 at 0) 1))
+      (if (& to 1) -1 to))))
+(def (settled s kind) (being! (const (where-now s) kind) s))
+;; What a lookup of name k gives that has come to the metatables s: which object, or -1.
+(def (one-behind s k)
+  (if (or (not (load8 OBJECTS 0)) (<= k ANY-KEY)) -1
+    (rec go (i 0 all -1)
+      (if (= i (many-in s)) all
+        (let (x (stands-behind (being-at s i) k 0)) (if (or (= x -1) (and (!= all -1) (!= all x))) -1 (go (+ i 1) x)))))))
+(def (stands-behind m k depth)
+  (let (index (int (loadv ROOTS R-INDEX)) o (if (settled-with? m index) (being-in (fact-of-both m index)) 0))
+    (if (or (> depth 8) (= (where-now o) -1) (not (table-being o))) -1
+      (settled-with? o k) (let (s (being-in (fact-of-both o k))) (if (= (where-now s) -1) -1 s))
+      (and (lacks? o k) (settled-with? o META)) (stands-behind (being-in (fact-of-both o META)) k (+ depth 1)) -1)))
+;; Object m is there from the start with something under k, and never gets anything else there but the same.
+(def (settled-with? m k)
+  (and (!= (where-now m) -1) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY)))
+    (let (p (fact-of-both m k)) (and (some? p) (not (some-nil? p)) (or (= k META) (some? (fact-of-both m (made-with k))))))))
 (def (as-known p v)
   (if (not (some? p)) NEVER
-    (or (formed v) (known v)) v
+    (formed v) v
+    (known v) (if (and (= (being v) 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p)) v)
+    (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
         (if (kept-what (being-in p)) (being! v (what-with (being-in p) (what-of v))))
         (simple v))))
@@ -461,6 +492,7 @@
 (def OBJECT-SEEN -3)
 (def (object-seen (v val))
   (let (k (kind-of v) s (being-of v) p (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN))
+    (if (and (is-function k) (not (some? p))) (joined! (fact-place (+ GETS (>> s 8)) WHICH) (int v) (int v) NIL))
     (if (list? v) (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1)))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)

@@ -34,7 +34,8 @@
 
 ;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying; the space that the last
 ;; collection has emptied, all zeros, and its bytes: new pages would cost more than the copying
-(room HEAP 72)
+;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive
+(room HEAP 88)
 (def SMALL-SPACE (<< 1 18))
 (def SPARE (<< 1 15))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
@@ -52,17 +53,20 @@
 (def (vals-block n) val (object K-VALS 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
 
-;; Copies all that ROOTS and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
+;; Copies all that ROOTS, the objects that stay and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
 (def (survivors to stack)
   (do
     (store8 HEAP 48 to)
     (move-range ROOTS (+ ROOTS 512))
     (move-range stack (vals))
-    (rec go (p to)
-      (if (< p (load8 HEAP 48))
-        (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
-          (do (if (= first PLAIN) 0 (move-range (+ p (* 8 first)) q)) (go q)))
-        p))))
+    (moved-behind (load8 HEAP 72) 80)
+    (moved-behind to 48)))
+(def (moved-behind p end)
+  (rec go (p p)
+    (if (< p (load8 HEAP end))
+      (let (h (load8 p 0) q (+ p (>> h 16)) first (& (>> h 8) 255))
+        (do (if (= first PLAIN) 0 (move-range (+ p (* 8 first)) q)) (go q)))
+      p)))
 ;; a new space gets the survivors; its size leaves as much free as survived, so a word is copied about once for each word object
 (def (collect want)
   (only-at-run)

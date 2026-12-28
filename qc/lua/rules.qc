@@ -211,7 +211,9 @@
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
     (if (or (= m 0) (= (facts-say 4 k t) 0)) (val 0)
-      (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))
+      (let (one (facts-say 6 k m))
+        (if (!= one -1) (val one)
+          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (no-index (t val)) val (says "attempt to index a " (type-name t) " value"))
