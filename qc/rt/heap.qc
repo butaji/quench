@@ -94,13 +94,11 @@
               (= first PLAIN) (go next next next)
               (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
         q))))
-;; 32 bytes at a time, so a few bytes behind the N are written too.
+;; Every object has a header. Copy at least one 32-byte block, including any padding past its end.
 (def (copy-ahead to from n)
   (rec go (q to p from end (+ from n))
-    (if (< p end)
-      (do
-        (store8 q 0 (load8 p 0)) (store8 q 8 (load8 p 8)) (store8 q 16 (load8 p 16)) (store8 q 24 (load8 p 24))
-        (go (+ q 32) (+ p 32) end)))))
+    (store8 q 0 (load8 p 0)) (store8 q 8 (load8 p 8)) (store8 q 16 (load8 p 16)) (store8 q 24 (load8 p 24))
+    (if (< (+ p 32) end) (go (+ q 32) (+ p 32) end))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
 ;; Reuse the allocation budget across collections. Grow it with live data only once that spans three spare blocks.
@@ -121,11 +119,13 @@
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
 ;; Forward an embedded slot block through its table. A forwarding address is even, so it cannot look like K-INSIDE.
 (def (carried p)
-  (let (offset (if (= (load1 p 0) K-INSIDE) INSIDE 0) p (- p offset) h (load8 p 0))
-    (+ offset
-      (if (= (& h 1) 0) h
-        (let (to (load8 HEAP 48) n (>> h 16))
-          (store8 HEAP 48 (+ to n))
-          (copy-ahead to p n)
-          (store8 p 0 to)
-          to)))))
+  (let (h (load8 p 0))
+    (if (= (& h 255) K-INSIDE) (inside-carried (- p INSIDE)) (forwarded p h))))
+(rare (inside-carried p) (+ INSIDE (forwarded p (load8 p 0))))
+(def (forwarded p h)
+  (if (= (& h 1) 0) h
+    (let (to (load8 HEAP 48) n (>> h 16))
+      (store8 HEAP 48 (+ to n))
+      (copy-ahead to p n)
+      (store8 p 0 to)
+      to)))
