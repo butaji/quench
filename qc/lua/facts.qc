@@ -455,7 +455,7 @@
     (known v) (if (and (= (being v) 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p)) v)
     (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
-        (if (kept-what (being-in p)) (being! v (what-with (being-in p) (what-of v))))
+        (let (s (if (= (being-in p) PLAIN-VALUE) NO-OBJECT (being-in p))) (if (kept-what s) (being! v (what-with s (what-of v)))))
         (simple v))))
 ;; Both hold: the one that says more.
 (def (what-with a b) (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) a))
