@@ -27,7 +27,7 @@
     (if (= i size) n
       (let (p (+ records i) at (rec fit (k 0) (if (or (= k n) (and (load8 RULES 0) (every-word p (+ shared k) may-share))) k (fit (+ k PAGE)))) end (+ i PAGE))
         (if (and (< end size) (every-word p p zero-word)) (go end n)
-          (do (every-word p (+ shared at) put-in)
+          (do (if (= at n) (clear-bytes (+ shared at) PAGE)) (every-word p (+ shared at) put-in)
               (store4 (+ PAGE-PLACE (>> i 10)) 0 at)
               (lies-in-file (+ lies at) PAGE (+ (table) i) (if (= end size) (- TABLE i) PAGE) 7)
               (go end (max n (+ at PAGE)))))))))
@@ -136,10 +136,9 @@
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
 ;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
 (def (image name rooms main gap after start end)
-  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (made))) records (own-clear size) shared (own-clear size)
+  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (made))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after) base (if open (- at PAGE) memory))
-    (copy8 records at (/ (if open size (* 2 FN)) 8))
-    (if (not open) (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
+    (if (not open) (do (copy8 records at (/ (* 2 FN) 8)) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE base PAGE 5))
     (let (table-bytes (table-segments records size PAGE shared) code (+ after rest)
