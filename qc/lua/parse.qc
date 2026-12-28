@@ -673,7 +673,7 @@
                 (if (>= i 0)
                   (let (at (+ from (* 3 i))) (assign-to (arg at) (arg (+ at 1)) (arg (+ at 2)) (+ r i)) (go (- i 1)))))
               (s ARG-TOP from)))))
-      (if (= (e-kind) X-CALL) 0 (syntax "syntax error")))))
+      (if (= (e-kind) X-CALL) (single -1) (syntax "syntax error")))))
 (def (target)
   (let (kind (e-kind) a (e-a) b (e-b) safe (= kind X-INDEX))
     (if (not-target? kind) (syntax "syntax error"))

@@ -1,6 +1,7 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
-(kin (lua-one-2 (f val) (a val) (b val)) val (lua-first (lua-call-2 f a b)))
+(kin (lua-one-2 (f val) (a val) (b val)) val
+  (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
 (kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (list-args f (list-2 a b))))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (lua-first (lua-call-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
@@ -72,6 +73,8 @@
       (val (call (alias-of n) f a b c d e g))
       (execute-live (fn n) f a b c d e g))))
 
+;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
+(def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))
 (def (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)
