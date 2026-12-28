@@ -143,7 +143,7 @@
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            0)
       ;; Only one number of those a can be is not below.
-      38 (if (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
+      38 (if (= v 0) (no) (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0)))
 
 ;; BETWEEN: what the result of an operation lies in, into LOW and HIGH.
@@ -1109,12 +1109,17 @@
         (if (> (hi x) h0) (do (store8 p 24 (if (<= (hi x) (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)) (store8 l 48 (| (load8 l 48) 1))))
         (goes-round (load8 p 8) x)
         (go (+ i 1)))))
+  ;; What no longer stands there is left out from now on, but a walk with a wrong guess doesn't tell.
+  (if (not (load8 l 48))
+    (rec go (i (load8 l 64) less 0)
+      (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 less)
+        (or (load8 (entry i) 0) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
+        (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
   (if (> (load8 FLOOR 0) (load8 l 64))
       (if (> (load8 l 56) (load8 l 64)) (store8 l 48 2))
     (rec go (i (load8 l 64))
       (if (< i (load8 l 56))
-        (do (if (not (load8 (entry i) 0)) (let (p (+ l 72 (& i 127))) (if (not (load1 p 0)) (do (store1 p 0 1) (store8 l 48 (| (load8 l 48) 1)))))
-                (!= (load8 (entry i) 32) (load8 (+ (load8 l 240) (* 8 (& i 127))) 0)) (brings-along l (+ (entry i) 32))) (go (+ i 1))))))
+        (do (if (and (load8 (entry i) 0) (!= (load8 (entry i) 32) (load8 (+ (load8 l 240) (* 8 (& i 127))) 0))) (brings-along l (+ (entry i) 32))) (go (+ i 1))))))
   ;; A new value that is the register of another one is saved first.
   (rec go (p ROUND)
     (if (< p (+ ROUND (* 16 (load8 ROUND-COUNT 0))))

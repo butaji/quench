@@ -34,7 +34,7 @@
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
   (let (bytes (+ 8 (* 8 (keys-count l))) t (object K-TABLE 2 (+ INSIDE bytes)))
-    (do (store8 t 16 l) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
+    (do (store8 t 16 l) (store4 t 8 0) (store8 t 24 (val 0)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
 (def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (if (!= old to) (clear-bytes (+ (int old) 8) (* 8 (block-room old)))) (store8 t INSIDE to) 0)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 

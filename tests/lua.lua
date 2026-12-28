@@ -256,6 +256,23 @@ do
   local small, big = new(1), new(9)
   assert(both(small, small, "b") == 157 and both(big, big, "b") == 157 and both(small, big, "a") == 81 and both(big, small, "a") == 81)
 end
+-- a loop that fills a list keeps its length and block at hand: others may write the same list meanwhile, end it, or put another in its place
+do
+  local function fill(a, b, n)
+    for i = 1, n do
+      a[#a + 1] = i
+      if i % 5 == 0 then b[#b] = nil elseif i % 7 == 0 then b[#b + 1] = -i end
+      if i % 50 == 0 then a = {a[1]} end
+    end
+    return a, b
+  end
+  local x, y = {}, {} for i = 1, 40 do y[i] = i end
+  local a, b = fill(x, y, 120) assert(#x == 50 and #a == 21 and a[21] == 120 and #b == 40 + 14 - 24 and b[#b] == 30)
+  local a = fill(x, x, 40) assert(a == x and #x == 86 and x[86] == 39)
+  local t = {} for i = 1, 300 do t[i] = i t[i + 1] = -i if i == 100 then t[i + 1] = nil end end
+  local s = 0 for i = 1, 301 do s = s + t[i] end assert(#t == 301 and s == 300 * 301 // 2 - 300)
+  local h = {[4] = "four", [6] = "six"} for i = 1, 3 do h[i] = i end assert(#h == 4 and h[4] == "four") h[5] = 5 assert(#h == 6)
+end
 -- numbers from text and back, at the edges of what a float holds
 do
   for _, t in next, {{"5e-324", "4.9406564584124654e-324"}, {"2e-324", "0"}, {"0x1p-1075", "0"}, {"1.7976931348623158e308", "1.7976931348623157e+308"}, {"1e400", "inf"},

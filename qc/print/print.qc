@@ -37,8 +37,8 @@
 (def RARE-ONE 16)       ; that one is rare; without it, it only calls something and the other doesn't
 (def REPEATS 8)
 (def MAY-CALL 32)       ; one of its ways that isn't rare calls something
-;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1: known from the last row
-;; to the first.
+;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1; he may go elsewhere before
+;; that end, 4: known from the last row to the first.
 (room COLD-FROM (<< 1 20))
 (def (cold-from i) (load1 (+ COLD-FROM i) 0))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
@@ -50,8 +50,8 @@
   (if (>= i 0)
     (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
       (store1 (+ COLD-FROM i) 0
-        (case op 2 (| (& behind (cold-from (+ p 1))) (& (cold-from (+ (closed-by i) 1)) 1))
-              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| behind (& (cold-from (+ p 1)) (if (all-stay (+ i 1) i p) 3 1))) 7 (& (cold-from (+ p 1)) 2) (6 8) 0
+        (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
+              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay (+ i 1) i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) 1 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
@@ -79,7 +79,7 @@
           (let (m (+ MADE-ROW (* 4 (row-d r)))) (if (load4 m 0) (store1 (+ MADE-MORE (row-d r)) 0 1) (store4 m 0 (+ i 1))))
           (writes op) (store1 (+ MADE-MORE (row-d r)) 0 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
-                (store4 (+ OPENER (* 4 i)) 0 (if (= op 5) 0 (let (x (cold-from (+ i 1)) y (cold-from (+ p 1))) (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND 0) (if (& (| x y) 2) RARE-ONE 0))))) (go (+ i 1) i))
+                (store4 (+ OPENER (* 4 i)) 0 (if (= op 5) 0 (let (x (& (cold-from (+ i 1)) 3) y (& (cold-from (+ p 1)) 3)) (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND 0) (if (& (| x y) 2) RARE-ONE 0))))) (go (+ i 1) i))
           (= op 4)
             (do (if (& (opener open) (if (= (its-op open) 5) REPEATS 0)) (do (store1 (+ CALLED-FROM i) 0 1) (find-calls (- i 1) open i)))
               (store4 (+ OPENER (* 4 i)) 0 open)
@@ -378,14 +378,14 @@
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
 (def (choose-address a n i locked)
-  (let (at (sum-of a i) r (its-row at))
-    (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (word-4 (+ n (constant-of (row-b r))))) (choose-address (row-a r) (+ n (constant-of (row-b r))) at locked)
-      (and (>= at 0) (= (row-op r) 24) (fixed (row-a r)) (not (fixed (row-b r))) (word-4 (+ n (constant-of (row-a r))))) (choose-address (row-b r) (+ n (constant-of (row-a r))) at locked)
+  (let (a (come-from a i) at (sum-of a i) r (its-row at))
+    (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (word-4 (+ n (constant-of (row-b r))))) (choose-address (row-a r) (+ n (constant-of (row-b r))) i locked)
+      (and (>= at 0) (= (row-op r) 24) (fixed (row-a r)) (not (fixed (row-b r))) (word-4 (+ n (constant-of (row-a r))))) (choose-address (row-b r) (+ n (constant-of (row-a r))) i locked)
       (fixed a) (if (near (+ (constant-of a) n)) (addressed NONE NONE 0 (+ (constant-of a) n) locked) (addressed a NONE 0 n locked))
-      (and (>= at 0) (= (row-op r) 24)) (if (fixed (row-b r)) (indexed-by (row-b r) (row-a r) n at locked) (indexed-by (row-a r) (row-b r) n at locked))
+      (and (>= at 0) (= (row-op r) 24)) (if (fixed (row-b r)) (indexed-by (row-b r) (row-a r) n i locked) (indexed-by (row-a r) (row-b r) n i locked))
       (addressed a NONE 0 n locked))))
-(def (indexed-by a b n at locked)
-  (let (x (sum-of b at) s (its-row x) k (if (and (>= x 0) (= (row-op s) 33) (fixed (row-b s))) (constant-of (row-b s)) 0))
+(def (indexed-by a b n i locked)
+  (let (a (come-from a i) x (sum-of b i) s (its-row x) k (if (and (>= x 0) (= (row-op s) 33) (fixed (row-b s))) (constant-of (row-b s)) 0))
     (if (u< (- k 1) 3) (addressed a (row-a s) k n locked) (addressed a b 0 n locked))))
 (def (addressed a x scale n locked)
   (let (p (if (= a NONE) NOWHERE (find-place a RAX -1 0 locked)) q (if (= x NONE) NOWHERE (find-place x RDX -1 0 (| locked (if (= a NONE) 0 (bit-of a))))))
