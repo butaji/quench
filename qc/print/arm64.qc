@@ -3,6 +3,7 @@
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
 ;; The entry keeps AT-HAND, its complement, the table, the rooms and FIRST-OWN in x19 through x23.
 (use "print/places.qc")
+(def FLOATS 32)
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
 (room CODE-SIZE 8)
@@ -15,7 +16,7 @@
 (def (arm word)
   (let (p (- (here-at) 4))
     (store8 (+ TEXT-AT (load8 SIDE 0)) 0 p) (store8 JUMP-AT 0 0) (store4 p 0 word) p))
-(def (ins op d a b) (arm (| op d (<< a 5) (<< b 16))))
+(def (ins op d a b) (arm (| op (& d 31) (<< (& a 31) 5) (<< (& b 31) 16))))
 (def (load-word r v)
   ;; MOVZ and MOVN leave the other halfwords all zero or all one.
   (let (p (address-of-word v))
@@ -32,7 +33,7 @@
         (if (or (= i 0) (not (<< bits (- 64 shift))))
           (arm (| (if inv 0x92800000 0xd2800000) (<< i 21) (<< k 5) r))
           (do (if k (arm (| 0xf2800000 (<< i 21) (<< (& (>> v shift) 65535) 5) r))) (go (- i 1))))))))
-(def (vload-far r v) (arm-target (| 0x5c000000 r) TO-WORD v))
+(def (vload-far r v) (arm-target (| 0x5c000000 (& r 31)) TO-WORD v))
 (def (lea-far r kind to) (load-word r to))
 (def (lea r base n)
   (if (u< n 4096) (ins (| 0x91000000 (<< n 10)) r base 0)
@@ -150,7 +151,8 @@
         (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
         (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
       (ready a p s))))
-(def FREE-WORDS 0x5feb)
+;; x24 through x28 are available to QC. Calls already save every live value.
+(def FREE-WORDS 0x1f005feb)
 (def SPARE-WORDS 0x400a)
 (def KEEPS-CONSTANT 0)
 (def (is-kept v) 0)
@@ -182,7 +184,7 @@
     (or (and (u< (- op 33) 3) (fixed b)) (kept-low op b))
     (let (to (goal d RAX) p (find-place a RAX to 0 0) n (& (constant-of b) 63)
           shift (if (= op 30) 0 (= op 33) (& (- 0 n) 63) n) end (if (= op 30) (top-bit (constant-of b)) (= op 33) (- 63 n) 63))
-      (ins (| (if (= op 35) 0x93400000 0xd3400000) (<< end 10)) to p shift) (ready a p RAX))
+      (ins (| (if (= op 35) 0x93400000 0xd3400000) (<< end 10) (<< shift 16)) to p 0) (ready a p RAX))
     (and (or (= op 24) (= op 25)) (fixed b) (u< (+ (constant-of b) 4095) 8191))
     (let (to (goal d RAX) p (find-place a RAX to 0 0) n (constant-of b))
       (lea to p (if (= op 24) n (- 0 n))) (ready a p RAX))

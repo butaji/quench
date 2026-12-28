@@ -124,8 +124,9 @@
 (room ALIVE-AT (* 4 65536))
 (room REGISTER-OF 65536)
 (room MEMORY-OF (* 4 65536))
-(room OWNER (* 8 32))
-(room TOUCHED (* 8 32))
+(def PLACE-COUNT (* 2 FLOATS))
+(room OWNER (* 8 PLACE-COUNT))
+(room TOUCHED (* 8 PLACE-COUNT))
 (room TIME 8)
 (room PREFERRED 65536)    ; the register that a value had last, + 1: both ways of an `if` give it the same one
 (room WANTED (* 4 65536))  ; and the word in memory
@@ -168,26 +169,27 @@
 
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; was asked for longest ago, but none of LOCKED; that value is loaded again behind the row at hand.
-(def (choices kind) (if (= kind NUM) 0xfffc0000 FREE-WORDS))
+;; Each register bank has FLOATS places. The first two float registers are scratch.
+(def (choices kind) (if (= kind NUM) (<< (- (<< 1 FLOATS) 4) FLOATS) FREE-WORDS))
 ;; The registers that the other way of an `if`, printed already, or a loop has at its start: what only this way makes keeps clear of them, or it stands in the
 ;; way of what both need.
 (room ELSEWHERE 8)
 (def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (rec go (i 0 bits old) (if (= i (load8 s 0)) bits (let (p (register-in (kept-value s i))) (go (+ i 1) (if (>= p 0) (| bits (<< 1 p)) bits)))))) old)))
-(def (free-in bits) (rec go (p 0) (if (= p 32) -1 (and (& (>> bits p) 1) (= (owner p) -1)) p (go (+ p 1)))))
+(def (free-in bits) (rec go (p 0) (if (= p PLACE-COUNT) -1 (and (& (>> bits p) 1) (= (owner p) -1)) p (go (+ p 1)))))
 (def (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
           (let (p (rec go (p 0 best -1)
-                    (if (= p 32) best
+                    (if (= p PLACE-COUNT) best
                       (and (& (>> all p) 1) (not (& (>> locked p) 1)) (or (= best -1) (< (load8 (+ TOUCHED (* 8 p)) 0) (load8 (+ TOUCHED (* 8 best)) 0)))) (go (+ p 1) p)
                       (go (+ p 1) best))))
             (memory-only (owner p))
             p))))))
 ;; The place in which the row at hand finds r. SCRATCH: it has no register of the class that is needed; (ready r p scratch), printed in
 ;; front of the row, brings it there.
-(def (class p) (>> p 4))
+(def (class p) (u< (- p FLOATS) FLOATS))
 (def (find-place r scratch hint avoid locked)
   (if (fixed r) (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)
     (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (liked r) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
@@ -249,7 +251,7 @@
           (if (= left 0) done
             (= i n) (if found (go 0 left done 0)
               ;; Only circles are left: the first one is opened over a free register.
-              (let (m (rec any (m MOVES) (if (>= (load8 m 0) 0) m (any (+ m 16)))) from (load8 m 8) over (if (u< (- from FLOATS) 16) FLOATS RAX))
+              (let (m (rec any (m MOVES) (if (>= (load8 m 0) 0) m (any (+ m 16)))) from (load8 m 8) over (if (class from) FLOATS RAX))
                 (in-order done over from)
                 (rec all (j 0) (if (< j n) (let (o (+ MOVES (* 16 j))) (if (= (load8 o 8) from) (store8 o 8 over)) (all (+ j 1)))))
                 (go 0 left (+ done 1) 0)))
@@ -680,7 +682,7 @@
     (if (alive r) (and (< (register-of r) 0) (load1 (+ PASSED-ON r) 0)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end))))
 ;; Are there too few free registers for what the loop reads and 3 values that it makes?
 (def (crowded kind open end)
-  (let (left (rec go (p 0 n -3) (if (= p 32) n (go (+ p 1) (if (and (& (>> (choices kind) p) 1) (= (owner p) -1)) (+ n 1) n)))))
+  (let (left (rec go (p 0 n -3) (if (= p PLACE-COUNT) n (go (+ p 1) (if (and (& (>> (choices kind) p) 1) (= (owner p) -1)) (+ n 1) n)))))
     (rec go (r 0 left left)
       (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (load1 (+ PASSED-ON r) 0) (wanted-in r open end)) (- left 1) left)))))))
 (def (print-repeated open end v)
