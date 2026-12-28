@@ -1246,8 +1246,11 @@
   (let (r (row-at (fn-rows f) i))
     (and (= (fn (callee r)) f) (not (last-call f i)))))
 (def (enter t)
-  (let (n (fn-count (act-fn t)))
-    (if (and (not (fn-code (act-fn t))) (not (some-row (act-fn t) 0 nested-self)) (not (& (fn-notes (act-fn t)) OWNS)) (rec go (i 0) (and (< i n) (or (self-call t i) (go (+ i 1)))))) (cycle t -1 0 n 0 0)
+  (let (f (act-fn t) n (fn-count f))
+    ;; Opening for print leaves the rows intact, so even branching recursion can loop on its tail calls.
+    (if (and (not (fn-code f)) (or (load8 OPENING 0) (not (some-row f 0 nested-self))) (not (& (fn-notes f) OWNS))
+             (rec go (i 0) (and (< i n) (or (self-call t i) (go (+ i 1))))))
+      (cycle t -1 0 n 0 0)
       (do (store8 t 32 0) (walk t 0 n 0)))))
 (def (changing t l)
   (store8 t 32 l)
