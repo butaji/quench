@@ -31,6 +31,7 @@
  (open-names-js 5)
  (open-functions-lua 166)
  (open-functions-js 259)
+ (open-functions-mix 854)
  (compiler-open-lua 1)
  (compiler-open-js 1)
  (hand-numbered-cells 0)

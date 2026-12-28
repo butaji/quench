@@ -1172,6 +1172,7 @@
   (cond
     ((%eq? step "alone") (out (typed-list file)))
     ((%eq? step "typed-table") (show-data (typed-table-from file (quote rows))))
+    ((if (%eq? step "open-functions") (program-of file) #f) (open-functions-said file))
     ((%eq? step "checker-in") (checker-input! file))
     ((%eq? step "kept-types") (kept-types-of file (sources-key file)))
     ((%eq? step "kept-remade") (say (list (remade-said))))
@@ -1267,7 +1268,7 @@
       ((compiler-kinds) (say (names-with bare-kind? lang)))
       ((compiler-parts) (say (names-with loose-type? lang)))
       ((open-names) (begin (runtime-inputs! lang) (say (list "open names: " (names-open (runtime-mixed lang))))))
-      ((open-functions) (say (list "open functions: " (itos (open-functions (typed-table-from file (quote rows)))))))
+      ((open-functions) (open-functions-said file))
       ((compiler-image) (say (list (compiler-image lang))))
       ((asked-compiler) (say (list (asked-compiler-image file))))
       ((images) (say (list (images-again step lang (fn () (program-images (%sys-text lang)))))))
@@ -1583,6 +1584,8 @@
       (asked-of (checker-image)
         (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) #f want (quote ())))
       2)))
+(define (open-functions-said file)
+  (say (list "open functions: " (itos (open-functions (typed-table-from file (quote rows)))))))
 (define (open-functions table) (-> (Term) int)
   (let ((arrows
           (tbl-set-of
