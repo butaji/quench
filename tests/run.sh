@@ -40,7 +40,7 @@ if rebuild target/quench target/qx qc; then
     mv target/quench.new target/quench
 fi
 short_run() {
-    case $1 in cd) size="10 1" ;; towers) size="100 1" ;; havlak) size="1 0.02" ;; *) size="1 1" ;; esac   # towers: until the collector has run
+    case $1 in cd) size="10 1" ;; towers) size="100 1" ;; *) size="1 1" ;; esac   # towers: until the collector has run
 }
 if [ "$mode" = quick ]; then
     shift
@@ -111,6 +111,8 @@ check_output() {
 }
 program() {
     f=$1.lua expected=$(cat "$1.expected")
+    # one search for loops in place of 50
+    if [ "$1" = havlak ]; then f=havlak-short.lua; sed 's/inner_iterations, 50,/inner_iterations, 1,/' havlak.lua > "$f"; fi
     ../jones "$f"
     rm -f "../aot/$1"
     ../quench aot "$f" "../aot/$1"

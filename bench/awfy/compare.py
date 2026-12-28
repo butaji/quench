@@ -83,7 +83,7 @@ for position, (name, title, inner, *_) in enumerate(programs):
         "aot": [str(options.aot_dir / name)],
     }
     for count, trials in [(0, 10), (1, options.runs)]:
-        args = [str(count), inner, "1"]
+        args = [str(count), inner]
         expected = f"{title} ok {count}\n".encode()
         for trial in range(trials):
             first = (trial + position) % len(modes)
