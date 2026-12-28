@@ -87,7 +87,6 @@
                 (= how 1) (row! r O-MOVE 0 0 0))
               (go (+ i 1) (+ k keep))))))
     c))
-(def (clear-bytes p n) (rec go (i 0) (if (< i n) (do (store8 (+ p i) 0 0) (go (+ i 8))))))
 (def (row-constant f i) (let (r (row-at (fn-rows f) i)) (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0)))
 ;; Something may look at the arguments of the command line that this can't see.
 (def (peeks? n)

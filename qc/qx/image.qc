@@ -75,7 +75,7 @@
       (copy8 records at (/ size 8))
       (rec go (n FIRST-OWN) (if (< n (made)) 
           (let (f (+ records (* FN n)))
-            (if (or (load1 (+ VALUED n) 0) (load8 (fn 1) 8)) (store8 f 24 (lies-at n)) (rec clear (i 0) (if (< i FN) (do (store8 (+ f i) 0 0) (clear (+ i 8))))))
+            (if (or (load1 (+ VALUED n) 0) (load8 (fn 1) 8)) (store8 f 24 (lies-at n)) (clear-bytes f FN))
             (go (+ n 1)))))
       (store8 records 8 (pages (load8 CODE-TO 0)))
       (store8 records 40 rooms)

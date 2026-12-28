@@ -15,6 +15,5 @@
       (forgotten mark)
       code)))
 (def (forgotten mark)
-  (rec clear (p (fn mark))
-    (if (< p (fn (made))) (do (store8 p 0 0) (clear (+ p 8)))))
+  (clear-bytes (fn mark) (- (fn (made)) (fn mark)))
   (store8 (fn 0) 0 mark))

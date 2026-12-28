@@ -332,7 +332,7 @@
     (if known (+ known 24)
      (let (n (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (load8 f 8))) n)) b (space (+ 24 (* BELIEF n))))
       (if pc (do (store8 b 0 (load8 BELIEFS 0)) (store8 b 8 pc) (store8 BELIEFS 0 b)))
-      (rec clear (i 0) (if (< i (* BELIEF n)) (do (store8 (+ b i) 24 0) (clear (+ i 8)))))
+      (clear-bytes (+ b 24) (* BELIEF n))
       (store8 b 16 (* BELIEF n))
       (+ b 24)))))
 ;; Loops within one that knows more now start from better values: what they and it believed is asked again.
