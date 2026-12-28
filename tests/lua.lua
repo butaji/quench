@@ -273,6 +273,19 @@ do
   local s = 0 for i = 1, 301 do s = s + t[i] end assert(#t == 301 and s == 300 * 301 // 2 - 300)
   local h = {[4] = "four", [6] = "six"} for i = 1, 3 do h[i] = i end assert(#h == 4 and h[4] == "four") h[5] = 5 assert(#h == 6)
 end
+-- a value tested again behind ways that met: what the way that came said of it counts, and only that
+do
+  local function f(t, k, stop)
+    local v, out = t[k], ""
+    if v then out = out .. "a" if stop == 1 then return out end else out = out .. "b" if stop == 2 then return out end end
+    for i = 1, 2 do if v == nil then out = out .. "n" elseif stop == i then break end if v then out = out .. "v" end end
+    if not v then if v == nil then out = out .. "N" else out = out .. "F" end end
+    return out
+  end
+  local t = {x = 1, no = false}
+  assert(f(t, "x", 0) == "avv" and f(t, "x", 1) == "a" and f(t, "x", 2) == "av" and f(t, "no", 0) == "bF" and f(t, "no", 1) == "bF" and f(t, "no", 2) == "b")
+  assert(f(t, "z", 0) == "bnnN" and f(t, "z", 1) == "bnnN" and f(t, "z", 2) == "b")
+end
 -- numbers from text and back, at the edges of what a float holds
 do
   for _, t in next, {{"5e-324", "4.9406564584124654e-324"}, {"2e-324", "0"}, {"0x1p-1075", "0"}, {"1.7976931348623158e308", "1.7976931348623157e+308"}, {"1e400", "inf"},

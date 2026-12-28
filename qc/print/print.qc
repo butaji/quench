@@ -493,11 +493,22 @@
   (never-behind)
   (if (!= (label-at l) (here-at))
     (do (jump ALWAYS l) (store8 JUMP-AT 0 (here-at)) (store8 JUMP-TO 0 l))))
+;; If the usual way of the `if` in front already tells how the test at OPEN ends, only the rare one needs that test: it stands in the other text,
+;; as do the rows in front of it up to that `if`.
+(room DETOUR 8)
+(def (home-again) (do (let (home (load8 DETOUR 0)) (if home (do (store8 DETOUR 0 0) (store8 SIDE 0 (- home 1))))) (load8 SIDE 0)))
+(def (for-the-rare open)
+  (let (k (rec go (k (- open 1)) (if (and (>= k 0) (or (u< (its-op k) 2) (u< (- (its-op k) 24) 15))) (go (- k 1)) k)) by (if (and (>= k 0) (= (its-op k) 4)) (opener k) -1))
+    (if (and (>= by 0) (= (its-op by) 2) (!= (row-place (its-row by)) k) (& (opener by) (| COLD-FIRST COLD-SECOND)) (< (load8 SIDE 0) (text-for by)))
+      (let (last (- (if (& (opener by) COLD-SECOND) (row-place (its-row by)) k) 1) to (if (stops last) 0 (decided last (+ k 1))))
+        (if (and to (= (label-at (load8 to 0)) (here-at)))
+          (do (store8 DETOUR 0 (+ (load8 SIDE 0) 1)) (store8 SIDE 0 (text-for by)) (jump-to (load8 to 0))))))))
+(def (parted-at c when l open) (if (all-straight (- open 1)) (all-die) (do (for-the-rare open) (print-branch c when l open))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is there already stays there: a rare way in a rare way has no third text to go to.
 ;; Gives the row that opens it.
 (def (print-if open end v)
-  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) side (load8 SIDE 0) about (if (< side (text-for open)) (opener open) 0) behind (label-new) s (keep) c (row-a (its-row open))
+  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (< side (text-for open)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
     (if cold-second
@@ -505,13 +516,13 @@
           (begins open 0 (label-new))
           (rare-way (- end 1) place s behind usual l open v)
           (begins open 1 l)
-          (print-branch c 0 l open))
+          (parted-at c 0 l open))
       cold-first
         (let (usual (do (if two (do (way-to (- end 1) place end NONE s v) (unmade open))) (keep)) l (label))
           (begins open 1 (label-new))
           (rare-way (- place 1) open s behind usual l open v)
           (begins open 0 l)
-          (print-branch c 1 l open))
+          (parted-at c 1 l open))
       (let (other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (keep)) s) start (here-at) l (label-new))
         (begins open 1 l)
         (if two (way-to (- place 1) open end behind s v) (print-rows (- place 1) open))
@@ -526,11 +537,11 @@
               (let (l2 (label-new))
                 (begins open 1 l2)
                 (store8 SIDE 0 side)
-                (print-branch c 0 l2 open)))
+                (parted-at c 0 l2 open)))
           (do
             (agree other (not (looping)))
             (begins open 0 (label-new))
-            (if (all-straight (- open 1)) (all-die) (only-jump start) (print-branch c 1 (take-back-jump) open) (print-branch c 0 l open))))))
+            (if (and (not (all-straight (- open 1))) (only-jump start)) (print-branch c 1 (take-back-jump) open) (parted-at c 0 l open))))))
     (store8 KEPT-AT 0 (- s KEPT))
     open))
 ;; The way whose last row is i goes on behind row END, where the state is S and the label BEHIND, or NONE if it lies right behind.
@@ -574,6 +585,18 @@
       (and (= op 36) (or (< (load8 a 24) v) (> (load8 a 16) (load8 b 24)))) (know d d 0 0)
       (and (= op 36) one (= (load8 a 16) (load8 a 24))) (know d d 1 1)
       (know d d ANY-LOW (- ANY-LOW 1)))))
+;; What a test that everybody at row i has passed said of register r: 0: it isn't 0, 1: it is, 2: there was none. If one way of an `if` stops, who
+;; stands behind it came by the other.
+(def (said-of r i)
+  (if (not (made-once r)) 2
+    (rec go (k i n 64)
+      (if (or (= n 0) (<= k (made-row r))) 2
+        (let (op (its-op k) open (case op 2 k 3 (opener (row-place (its-row k))) 4 (opener k) -1))
+          (if (or (< open 0) (= (its-op open) 5)) (go (- (if (= op 4) open k) 1) (- n 1))
+            (let (c (row-a (its-row open)) at (made-row c) t (if (and (>= at 0) (made-once c)) (its-row at) 0)
+                  same (if (= c r) 0 (and t (= (row-op t) 36) (= (row-a t) r) (fixed (row-b t)) (= (constant-of (row-b t)) 0)) 1 2)
+                  place (row-place (its-row open)) way (case op 2 0 3 1 (if (= place k) 2 (stops (- k 1)) 0 (stops (- place 1)) 1 2)))
+              (if (and (< same 2) (< way 2)) (^ same way) (go (- open 1) (- n 1))))))))))
 ;; The start of the way that is taken for sure by whoever comes from row i to row j, or 0. PASSED: the rows on the way there. TESTED: the two
 ;; ways are open, and this comparison, made in front of j, tells them apart; else NONE.
 (room TESTED 8)
@@ -590,7 +613,7 @@
           (or (= op 4) (= op GONE) (only-block j)) (go (+ j 1) n to)
           (or (u< op 2) (u< (- op 24) 15)) (do (work-out j 4) (store8 (+ PASSED (* 8 n)) 0 j) (go (+ j 1) (+ n 1) to))
           (= op 2)
-            (let (x (known-of (row-a r) 4) l (load8 x 16) h (load8 x 24) side (if (or (> l 0) (< h 0) (= (load8 x 8) c)) 0 (and (= l 0) (= h 0)) 1 2))
+            (let (x (known-of (row-a r) 4) l (load8 x 16) h (load8 x 24) side (if (or (> l 0) (< h 0) (= (load8 x 8) c)) 0 (and (= l 0) (= h 0)) 1 (said-of (load8 x 8) i)))
               (if (= side 2) (let (t (load8 x 8) at (made-row t))
                                (if (and (made-once t) (>= at 0) (tests-again (its-op at)) (!= t c) (<= at i) (same-since (row-a (its-row at)) at (+ i 1)) (same-since (row-b (its-row at)) at (+ i 1)))
                                  (do (store8 PASSED-COUNT 0 n) (store8 TESTED 0 t) (beginning j 0)) to))
