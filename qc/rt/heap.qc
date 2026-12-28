@@ -74,10 +74,10 @@
     (store8 HEAP 48 to)
     (updated ROOTS (+ ROOTS 512) 0)
     (updated stack (vals) 0)
-    (let (p (load8 HEAP 72)) (updated p p 80))
-    (updated to to 48)))
-;; Every address of a word from AT up to Q becomes the new one, and those of the objects from Q on, up to what HEAP says at END: that may grow
-;; meanwhile. A list of several values has a tag, and a number may look like an address below its tag.
+    (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
+    (updated to to (+ HEAP 48))))
+;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
+;; Lists carry a tag. A number may look like an address below its tag.
 (def (updated at q end)
   (let (from (load8 HEAP 16) size (load8 HEAP 24))
     (rec go (at at q q)
@@ -86,17 +86,17 @@
           (if (u< (- p from) size)
             (let (tag (- w p)) (if (or (= tag 0) (= tag (<< T-MANY TAG))) (store8 at 0 (| tag (carried p))))))
           (go (+ at 8) q))
-        (and end (< q (load8 (+ HEAP end) 0)))
-          (let (h (load8 q 0) next (+ q (>> h 16)) first (& (>> h 8) 255))
+        (and end (< q (load8 end 0)))
+          (let (h (load8 q 0) next (+ q (>> h 16)) first (load1 q 1))
             (if (= first PLAIN) (go next next) (go (+ q (* 8 first)) next)))
         q))))
 ;; 32 bytes at a time, so a few bytes behind the N are written too.
 (def (copy-ahead to from n)
-  (rec go (i 0)
-    (if (< i n)
-      (let (q (+ to i) p (+ from i))
+  (rec go (q to p from end (+ from n))
+    (if (< p end)
+      (do
         (store8 q 0 (load8 p 0)) (store8 q 8 (load8 p 8)) (store8 q 16 (load8 p 16)) (store8 q 24 (load8 p 24))
-        (go (+ i 32))))))
+        (go (+ q 32) (+ p 32) end)))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
 ;; Reuse the allocation budget across collections. Grow it with live data only once that spans three spare blocks.
@@ -115,12 +115,13 @@
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
+;; Forward an embedded slot block through its table. A forwarding address is even, so it cannot look like K-INSIDE.
 (def (carried p)
-  (let (h (load8 p 0))
-    (if (= (& h 1) 0) h
-      (= (& h 255) K-INSIDE) (+ (carried (- p INSIDE)) INSIDE)
-      (let (to (load8 HEAP 48) n (>> h 16))
-        (store8 HEAP 48 (+ to n))
-        (copy-ahead to p n)
-        (store8 p 0 to)
-        to))))
+  (let (offset (if (= (load1 p 0) K-INSIDE) INSIDE 0) p (- p offset) h (load8 p 0))
+    (+ offset
+      (if (= (& h 1) 0) h
+        (let (to (load8 HEAP 48) n (>> h 16))
+          (store8 HEAP 48 (+ to n))
+          (copy-ahead to p n)
+          (store8 p 0 to)
+          to)))))
