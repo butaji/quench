@@ -28,11 +28,11 @@
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
-        (if (!= m 0) (lua-first (lua-call-2 m a b)) (says "attempt to concatenate a " (type-name (if (= x 0) a b)) " value"))))))
+        (if (!= m 0) (lua-first (lua-call-2 m a b)) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (let (m (method-named v (loadv ROOTS R-LEN)))
-      (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (count-of v)) (says "attempt to get length of a " (type-name v) " value")))))
+      (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (count-of v)) (blames "attempt to get length of a " v " value")))))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (and (!= v 0) (!= v FALSE)))
 (def (lua-flip t) (= t 0))

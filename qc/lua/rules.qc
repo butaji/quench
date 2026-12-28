@@ -43,6 +43,7 @@
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
 (def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE "table" "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
+(rare (blames text (v val) more) val (says text (type-name v) more))
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
 (def K-LIST 17)
@@ -87,7 +88,7 @@
     K-LISTED (enters f l 0 0 0 0 0)
     K-FN (let (n (list-count l)) (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
     (let (m (meta-method f "__call"))
-      (if (= m 0) (says "attempt to call a " (type-name f) " value")
+      (if (= m 0) (blames "attempt to call a " f " value")
         (list-args m (lua-list-join (list-1 f) l))))))
 
 (def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
@@ -174,10 +175,10 @@
     (val 0)))
 (def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
-  (if bits (says "attempt to perform bitwise operation on a " (type-name (if (number? a) b a)) " value")
+  (if bits (blames "attempt to perform bitwise operation on a " (if (number? a) b a) " value")
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
       (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
-    (says "attempt to perform arithmetic on a " (type-name (if (= x 0) a b)) " value")))
+    (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
 (def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
     (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
@@ -194,6 +195,9 @@
         (whole? a) (let (w (whole-of b)) (and (!= w 0) (= (int-of w) (int-of a))))
         (raw-equal b a))
     0))
+(rare (less-fails (a val) (b val)) val
+  (let (s (type-name a) t (type-name b))
+    (if (str-same s t) (says "attempt to compare two " s " values") (says "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
@@ -202,9 +206,7 @@
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (lua-first (lua-call-2 m a b)))
-          (let (s (type-name a) t (type-name b))
-            (int (if (str-same s t) (says "attempt to compare two " s " values")
-              (says "attempt to compare " (str-join s (str-join (str-text " with ") t)) "")))))))))
+          (int (less-fails a b)))))))
 ;; i < x, i <= x
 (def (int-num i (x num) or-same)
   (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 1 (f< x (num 0xc3e0000000000000)) 0
@@ -231,7 +233,7 @@
           (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
-(rare (no-index (t val)) val (says "attempt to index a " (type-name t) " value"))
+(rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
 (def (beyond-index (t val) (k val)) val
@@ -270,7 +272,7 @@
 ;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
 (def (loop-number (v val) text) val
-  (let (n (as-number v)) (if (= n 0) (says text (type-name v) ")") n)))
+  (let (n (as-number v)) (if (= n 0) (blames text v ")") n)))
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
   (if (loop-ints? a c)

@@ -3,9 +3,6 @@
 (use "qx/shared.qc")
 
 (def PAGE 4096)
-(def ENTRY 0x2e0)          ; behind the names of twelve segments
-(def HEAD-END (+ ENTRY 40))
-(def HEAD-LINES (/ (+ HEAD-END 63) 64))
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
 (room HEAD PAGE)
 ;; `bytes` of the file from place `lies` on will be seen at address `to`, and zeros behind them up to `size`. What goes on where the segment
@@ -124,7 +121,7 @@
 ;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
 (def (image name rooms main gap after start end rules)
   (let (at (table) open (= rules 0) memory (behind-table) size (pages (* FN (made))) records (own-clear size) shared (own-clear size)
-        first (pages (- gap memory)) rest (- (pages end) after) base (if open (- at PAGE) memory) entry (+ base ENTRY) stub (+ HEAD ENTRY))
+        first (pages (- gap memory)) rest (- (pages end) after) base (if open (- at PAGE) memory))
     (store8 RULES 0 rules)
     (if open (copy8 records at (/ size 8)) (do (copy8 records at (/ (* 2 FN) 8)) (clear-bytes VALUED 65536) (items-in memory gap text-bytes) (items-in after end object-bytes)))
     (visit main)
@@ -132,10 +129,11 @@
     (if (not open) (do (ask-rules ALL-SEEN start 0) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ VALUED n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE base PAGE 5))
-    (let (table-bytes (table-segments records size PAGE shared) code (+ after rest))
+    (let (table-bytes (table-segments records size PAGE shared) code (+ after rest)
+          start-at (+ 64 (* 56 (+ (load2 HEAD 56) (if open 5 3)))) entry (+ base start-at) stub (+ HEAD start-at) head-bytes (+ start-at 40))   ; behind the names of all segments
       (store8 FREE-FROM 0 (if open code (+ memory PAGE table-bytes)))
       (if (not open)
-        (do (rec go (i HEAD-LINES) (if (< (<< i 6) (+ PAGE table-bytes)) (do (let (f (+ shared (- (<< i 6) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 6) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
+        (do (rec go (i (>> (+ head-bytes 63) 6)) (if (< (<< i 6) (+ PAGE table-bytes)) (do (let (f (+ shared (- (<< i 6) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 6) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       (place-code)
       (ship-blocks)
@@ -159,5 +157,5 @@
         (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
         (if open (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest))
           (do (each-item memory gap text-bytes put-text-item d) (each-item after end object-bytes put-object d)
-              (copy8 text HEAD (/ HEAD-END 8)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))))
+              (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))))
         (out text bytes)))))
