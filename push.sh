@@ -142,7 +142,7 @@ submodules_kept() {
 # lua-image-bytes: user 12-25 04:10, the Lua runtime through mix, up to 2.05 MB.
 # hot-units-compile-asked: user 12-25 18:01, the repairs of wrong results, up to 0.2%, for two pushes together.
 # open-functions-mix: user 12-28 14:54, a correction: 593 was measured wrongly, 691 is the true count.
-ALLOWED="lua-image-bytes 1611716 2050000; hot-units-compile-asked 62036504 62160577; open-functions-mix 593 691"
+ALLOWED="lua-image-bytes 1611716 2050000; hot-units-compile-asked 62036504 62160577"
 # The limits of the tip. A count of 0 in a hot-units row says that nothing was measured: the last real number stands.
 tip_limits() {
   local row n c was
