@@ -102,15 +102,17 @@
   (rec go (i 0)
     (if (< i n)
       (let (r (its-row i) d (row-d r) a (row-a r))
-        (operands r at-source 0 1)
+        (operands r at-source i 1)
         (if (and (= (row-op r) 1) (made-once d) (made-once a))
           (let (a (row-a r) k (its-kind d) from (its-kind a) f (its-fact a))
-            (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM) (same-since a i (fact-last (its-fact d))))))
+            (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
               (do (store4 (+ STANDS-AT (* 4 d)) 0 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
         (go (+ i 1))))))
 (room STANDS-AT (* 4 65536)) ; + 1, 0 where it is itself
 (def (made-once r) (not (load1 (+ MADE-MORE r) 0)))
-(def (at-source p x) (let (a (load4 (+ STANDS-AT (* 4 (load2 p 0))) 0)) (if a (store2 p 0 (- a 1)))))
+(def (at-source p i)
+  (let (d (load2 p 0) a (- (load4 (+ STANDS-AT (* 4 d)) 0) 1))
+    (if (and (>= a 0) (or (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.
 (def (fixed r) (and (not (load1 (+ MADE-MORE r) 0)) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
@@ -361,7 +363,9 @@
   (rec go (i (+ from 1))
     (or (>= i to)
       (let (op (its-op i))
-        (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (may-move op) (= (its-kind r) VAL))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1)))))))
+        ;; A read inside the second arm cannot follow the first.
+        (if (and (= op 2) (< (row-place (its-row i)) to) (< to (closed-by i))) (go (+ (row-place (its-row i)) 1))
+          (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (may-move op) (= (its-kind r) VAL))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
   (let (at (made-row a) from (row-a (its-row at)))
