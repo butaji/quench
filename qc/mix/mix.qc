@@ -354,7 +354,7 @@
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL)))
         (if (not (within q y)) (believe q (load8 q 40) LOWEST HIGHEST))
         (put 1 j y 0)
-        (ranged! j (load8 q 16) (load8 q 24)) (let (s (kept-what (slot-what q x))) (if (not n) (being! j s)))
+        (ranged! j (load8 q 16) (load8 q 24)) (let (s (slot-what q x)) (if (not n) (being! j s)))
         (store8 q 48 j)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
@@ -603,7 +603,7 @@
       x (note! cell x)
       kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) (over g e least-of HIGHEST 40) (over g e most-of LOWEST 48))) 1))
       (do (if (over g e needs-room 0 0) (forget-all))
-          (note! cell (+ (being! (ranged! (load8 e 16) (over g e least-of HIGHEST 16) (over g e most-of LOWEST 24)) (kept-what (over g e met-what NOT-SEEN 0))) 1))))))
+          (note! cell (+ (being! (ranged! (load8 e 16) (over g e least-of HIGHEST 16) (over g e most-of LOWEST 24)) (over g e met-what NOT-SEEN 0)) 1))))))
 ;; Folds f over the values that item e gets.
 (def (over g e f start at)
   (rec go (way (load8 g 8) best start)
@@ -631,8 +631,9 @@
 (def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
 (def (of-form g) (- -8 (* 2 g)))
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
-;; What a finished function gives.
-(def (what-given g) (if (& (fn-notes (fn g)) FORM) (of-form g) (- 0 (>> (fn-notes (fn g)) 16))))
+;; What a finished function gives; what it gives when its first argument is KIND.
+(def (what-given g) (if (& (fn-notes (fn g)) FORM) (of-form g) (- 0 (>>> (<< (fn-notes (fn g)) 32) 48))))
+(def (what-born g kind) (if (and (& (fn-notes (fn g)) MAKES) (known kind)) (lo kind) (what-given g)))
 (def (what-both a b)
   (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
@@ -787,7 +788,8 @@
         5 (cycle t i (+ i 1) (row-place r) to end)
         6 (again t (open-loop t (row-place r)))
         7 (arrive (load8 (left-loop t (row-place r)) 24))
-        8 (deliver (load8 t 16) (value-of t a))
+        ;; Its rows may have been mixed before, so what was known in them then is said again.
+        8 (let (x (value-of t a)) (do (if (= (seen-what x) 0) (being! x (what-born (/ (- (act-fn t) (fn 0)) FN) (value-of t 0)))) (deliver (load8 t 16) x)))
         10 (let (f (written-as (value-of t a) INT))
              (if (< (load8 t 40) 0) (check-target t f))
              (if (known f) (called t i r (lo f) to end)
@@ -906,7 +908,7 @@
           (if (< i (load8 l 32))
             (let (p (loop-item l i) j (fresh-register (load8 p 32)))
               (put 1 j (written-as (now-in (load8 p 0)) (load8 p 32)) 0)
-              (being! (ranged! j (load8 p 16) (load8 p 24)) (kept-what (load8 p 40)))
+              (being! (ranged! j (load8 p 16) (load8 p 24)) (load8 p 40))
               (store8 p 8 j)
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (note! (load8 p 0) (+ (load8 p 8) 1)) (go (+ i 1)))))
@@ -1055,7 +1057,7 @@
 (def (closed t i r g f to end static)
   (if static (wrong "static call escaped specialization\n"))
   (if (not (& (fn-notes f) STILL)) (forget-all))
-  (let (d (put-call t i r 9 g)) (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) (kept-what (what-given g))))   ; a language may say more of it later
+  (let (what (if (arity r) (what-born g (argument t i 0)) (what-given g)) d (put-call t i r 9 g)) (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
     (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end))))
 (room RESULT-LO 8)
 (room RESULT-HI 8)
@@ -1127,7 +1129,7 @@
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
   (finish out)
   (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
-  (note out (| DONE (if (quiet out) STILL 0) (if (< (load8 RESULT-WHAT 0) NOT-SEEN) (<< (- 0 (load8 RESULT-WHAT 0)) 16) 0))))
+  (note out (| DONE (if (quiet out) STILL 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))
 (def (quiet f)
   (rec go (i 0)
     (or (= i (fn-count f))

@@ -45,7 +45,7 @@
   (let (size (<< 1 26) p (map-room size))
     (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
 
-(def (object kind first bytes) val
+(born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
     (if (<= q (load8 HEAP 8))
       (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (val p))

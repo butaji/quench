@@ -407,7 +407,7 @@
       (= pc 6) (let (o (one-behind s (key-in v))) (if (= o -1) (const -1 INT) (settled o INT)))
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (>= op lua-add) (<= op lua-bnot) (= (seen-what v) 0) (methods-known?)) (being! v SOME-FORM) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (= (seen-what v) 0) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))
 ;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.
 (def (asked-in s k)
@@ -456,7 +456,7 @@
     (known v) (if (and (= (being v) 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p)) v)
     (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
-        (let (s (if (= (being-in p) PLAIN-VALUE) NO-OBJECT (being-in p))) (if (kept-what s) (being! v (what-with s (what-of v)))))
+        (let (s (if (= (being-in p) PLAIN-VALUE) NO-OBJECT (being-in p))) (if s (being! v (what-with s (what-of v)))))
         (simple v))))
 ;; Both hold: the one that says more.
 (def (what-with a b) (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) a))
@@ -471,7 +471,7 @@
           (store8 x 32 0)
           (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (gets n i)))
           (if (some? x) (do (store8 p 0 (load8 x 16)) (store8 p 8 (load8 x 24))))
-          (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (kept-what (being-in x)) 0))
+          (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))
           (go (+ i 1)))))
     f))
 (def (closure-of n) (| (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN) (<< n 8)))
