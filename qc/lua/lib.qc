@@ -169,7 +169,7 @@
   (do
     (heap-start) (tables-start)
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
-    (store8 ROOTS R-NAMES (new-table))
+    (let (names (new-table)) (map-again names 256) (store8 ROOTS R-NAMES names))
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex")) 0))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
