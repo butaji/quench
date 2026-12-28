@@ -741,8 +741,11 @@
 (def (of-form g) (- -8 (* 2 g)))
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives; what it gives when its first argument is KIND.
-(def (what-given g) (if (& (fn-notes (fn g)) FORM) (of-form g) (- 0 (>>> (<< (fn-notes (fn g)) 32) 48))))
-(def (what-born g kind) (if (and (& (fn-notes (fn g)) MAKES) (known kind)) (lo kind) (what-given g)))
+;; An entry can be a copy with narrower facts. Only forms in the function table have a number.
+(def (what-given f)
+  (let (notes (fn-notes f) at (- f (fn 0)))
+    (if (and (& notes FORM) (u< at (* (made) FN))) (of-form (/ at FN)) (- 0 (>>> (<< notes 32) 48)))))
+(def (what-born f kind) (if (and (& (fn-notes f) MAKES) (known kind)) (lo kind) (what-given f)))
 (def (what-both a b)
   (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
@@ -917,7 +920,7 @@
         6 (again t (open-loop t (row-place r)))
         7 (arrive (load8 (left-loop t (row-place r)) 24))
         ;; Its rows may have been mixed before, so what was known in them then is said again.
-        8 (let (x (value-of t a)) (deliver (load8 t 16) (holding x (what-born (/ (- (act-fn t) (fn 0)) FN) (value-of t 0)))))
+        8 (let (x (value-of t a)) (deliver (load8 t 16) (holding x (what-born (act-fn t) (value-of t 0)))))
         10 (let (f (written-as (value-of t a) INT))
              (if (< (load8 t 40) 0) (check-target t f))
              (if (known f) (called t i r (lo f) to end)
@@ -1230,7 +1233,7 @@
 (def (closed t i r g to end static)
   (if static (wrong "static call escaped specialization\n"))
   (if (not (restores? g)) (changed-by g))
-  (let (f (fn g) what (if (arity r) (what-born g (argument t i 0)) (what-given g)) d (put-call t i r 9 g)) (if (restores? g) (restored)) (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
+  (let (f (fn g) what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (put-call t i r 9 g)) (if (restores? g) (restored)) (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
     (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end))))
 (room RESULT-LO 8)
 (room RESULT-HI 8)
