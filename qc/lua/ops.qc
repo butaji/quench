@@ -42,9 +42,11 @@
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
     (= a b) (not (nan-word? a))
-    (raw-equal a b) 1
-    (and (table? a) (table? b)) (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b)))))
+    (not (table? a)) (raw-equal a b)
+    (facts-say 8 a a) (and (table? b) (tables-equal a b))
     0))
+(def (tables-equal (a val) (b val))
+  (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b))))))
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells

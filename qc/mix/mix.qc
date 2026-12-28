@@ -1150,6 +1150,8 @@
 (def (loops-here f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 (def MOST-OPEN 28)   ; system code and loops of a bound program
+;; The code of a function that asks what a language knows was made before that knew the program.
+(def (asks-more f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) TOLD-OF))))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
@@ -1163,7 +1165,7 @@
           (and (not entered) (not (load8 FORMS 0)) (!= (part? g) (load8 OPENING 0)))
           (and previous (not (and (arity r) (call (if static advances another?) previous (argument t i 0)))))
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
-          (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g to end static)
+          (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (not (some-row f 0 asks-more)) (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g to end static)
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) outer (load8 ENTERED 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n)) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
