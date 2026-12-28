@@ -8,9 +8,10 @@
 
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
-  (let (mark (made) body (project interpreter program))
-    (print-code body program) (link)
-    (let (code (fn-code (fn body)))
+  (let (mark (made) body (project interpreter program) open (function))
+    (forms-opened body (fn open))
+    (print-code open program) (link)
+    (let (code (fn-code (fn open)))
       (forgotten mark)
       code)))
 (def (forgotten mark)

@@ -64,7 +64,7 @@
 
 ;; MAKE: a value from an operation without memory.
 (def (make op a0 b0)
-  (if (and (= op 36) (known b0) (or (formed a0) (and (< (being a0) 0) (= (& (being a0) 1) 0))) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
+  (if (and (= op 36) (known b0) (made-by-form? a0) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
@@ -820,8 +820,10 @@
         (let (r (copied x k)) (do (note! p (+ r 1)) r))))))
 
 ;; IF
+;; Was v made by a form? Then it isn't nil.
+(def (made-by-form? v) (or (formed v) (and (< (being v) PLAIN-VALUE) (= (& (being v) 1) 0))))
 (def (branch t i r to end)
-  (let (e (row-place r) stop (if-end t i) c (written-as (value-of t (row-a r)) INT) other (if (= e stop) e (+ e 1)))
+  (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (made-by-form? v) (int-const 1) (written-as v INT)) other (if (= e stop) e (+ e 1)))
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if (and (known c) (= (lo c) 0)) (walk t other stop behind) (walk t (+ i 1) e behind)))
       (let (turned (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0))
@@ -1086,6 +1088,7 @@
 ;; What function n is printed from: X gets its rows with the forms opened.
 (def (forms-opened n x)
   (copy8 x (fn n) (/ FN 8))
+  (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))
   (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.

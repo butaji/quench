@@ -246,7 +246,7 @@
       (if (= (g TOK) '}') 0
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
-                (if (and (= (g TOK) NAME) (assigns)) (let (k (field-key (take-name))) (next) (set t k (value)) n)
+                (if (and (= (g TOK) NAME) (assigns)) (let (k (field-key (take-name))) (next) (emit lua-field (value) t k) n)
                   (do (expression 0)
                     (if (and (several) (= (g TOK) '}')) (let (l (all-results) k (constant (reg) (int-word n))) (emit lua-append l t k) n)
                       (let (v (single -1) k (constant (reg) (int-word n))) (set t k v) (+ n 1)))))))
