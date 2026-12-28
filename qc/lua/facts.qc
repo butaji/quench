@@ -536,5 +536,7 @@
           (round)
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)
-    (if (= (load8 GIVEN-UP 0) 0) (do (places) (plain-selves))
+    (if (= (load8 GIVEN-UP 0) 0) 
+      (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (do (store8 (fn n) 48 (load8 p 16)) (store8 (fn n) 56 (load8 p 24)))) (go (+ n 1))))))
+          (places) (plain-selves))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))
