@@ -58,7 +58,7 @@
 (def (lua-closure f ups) val
   (let (c (object (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)))) (do (store8 c 8 f) c)))
 ;; counting
-(def (lua-for-up (i val) (last val)) val (if (= i last) (val 0) (small? i) (int-val (+ (int48 i) 1)) (lua-for-next i last (int-word 1))))
+(def (lua-for-up (i val) (last val)) val (if (= i last) (val 0) (small? i) (int-val (+ (int48 i) 1)) (lua-for-next last (int-word 1) i)))
 ;; lists: none or several values as one word
 (def (lua-nothing) val (loadv ROOTS R-NOTHING))
 (def (lua-first (x val)) val (if (list? x) (if (list-count x) (list-at x 0) (val 0)) x))

@@ -48,11 +48,11 @@
 
 ;; Calls g with each register that row r reads, and x.
 (def (reads r g x)
-  (let (op (row-op r))
-    (if (or (= op 11) (u< (- op 20) 4)) (read1 (row-d r) g x))
-    (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op GONE)) (and (>= op FIRST-OWN) (> (fn-params (fn op)) 0)))
+  (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) 0))
+    (if (or (= op 11) (u< (- op 20) 4) (> n 2)) (read1 (row-d r) g x))
+    (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op GONE)) (> n 0))
         (read1 (row-a r) g x))
-    (if (or (= op 11) (= op 14) (two op) (and (>= op FIRST-OWN) (> (fn-params (fn op)) 1))) (read1 (row-b r) g x))))
+    (if (or (= op 11) (= op 14) (two op) (> n 1)) (read1 (row-b r) g x))))
 (def (read1 r g x) (if (!= r NONE) (call g r x)))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (>= op 24) (< op 48) (!= op 39) (!= op 44)))
@@ -129,7 +129,7 @@
 ;; Its last call is one of another function; one of itself becomes a loop.
 (def (passes-on f i) (and (last-call f i) (!= (fn (callee (row-at (fn-rows f) i))) f)))
 (def (owns f i) (let (op (row-op (row-at (fn-rows f) i))) (or (= op 13) (= op 52))))
-;; A compact call holds the target in op and its two operands in the row.
+;; A compact call holds the target in op and its operands in the row.
 (def (callee r) (let (op (row-op r)) (if (>= op FIRST-OWN) op (= op 9) (row-a r) 0)))
 (def (arity r) (if (>= (row-op r) FIRST-OWN) (fn-params (fn (row-op r))) (row-b r)))
 (def (behind i r) (+ i 1 (if (>= (row-op r) FIRST-OWN) 0 (/ (+ (row-b r) 2) 3))))
