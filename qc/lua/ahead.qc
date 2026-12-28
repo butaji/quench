@@ -51,6 +51,9 @@
                 (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
         (or (u< (- op O-ELSE) 6) (= op 15)) i
+        ;; A closure is immutable only after all its captures have been stored.
+        (and (= op O-STORE8) (not known) (known-now? (row-a r)) (is-function (kind-of (now-in-reg (row-a r)))))
+          (let (f (load8 MAIN 0)) (/ (- (last-put f (row-a r) r) (fn-rows f)) ROW))
         (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (knows! (row-d r) 0) (done-ahead (row-behind i) end)) i)
         (and (= (catch do-row (val r)) TRUE) (> (load8 FUEL 0) 1))
           (do (done! i) (if (writes op) (do (knows! (row-d r) 1) (store8 (saved-row i) 0 (now-in-reg (row-d r))))) (done-ahead (row-behind i) end))

@@ -94,6 +94,9 @@ target/qx tests/lua.lua target/lua-test
 target/lua-test
 target/quench aot tests/ahead.lua target/ahead
 target/ahead
+echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >target/capture.lua
+target/quench aot target/capture.lua target/capture
+[ "$(target/capture x)" = "7	x" ] && [ "$(target/capture y)" = "7	y" ] || exit 1
 # A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
 finds() {
     echo "$2" > target/$1.lua
