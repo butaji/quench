@@ -48,7 +48,7 @@
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
-  (if (not (table? t)) (index-other t k)
+  (if (not (table? t)) (beyond-index t k)
     (let (p (place-in t k))
       (if (= p 0) (index-missed t k)
         (> p 0) (let (v (loadv (slot-at t p) 0)) (if v v (index-missed t k)))

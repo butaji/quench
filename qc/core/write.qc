@@ -16,17 +16,18 @@
 
 (room ROWS (<< 1 24))
 (room ROW-COUNT 8)
+(room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
 (room POOL (<< 1 22))
 (room POOL-COUNT 8)
 (room FACTS (* 65536 FACT))
 (room REGISTERS 8)
 (def UNWRITTEN 3)
 
-(def (start) (store8 ROW-COUNT 0 0) (store8 POOL-COUNT 0 0) (store8 REGISTERS 0 0))
+(def (start) (store8 ROW-COUNT 0 0) (store8 WORK 0 0) (store8 POOL-COUNT 0 0) (store8 REGISTERS 0 0))
 (def (rows) (load8 ROW-COUNT 0))
 (def (row i) (row-at ROWS i))
 (def (row! r op d a b) (store2 r 0 op) (store2 r 2 d) (store2 r 4 a) (store2 r 6 b))
-(def (put op d a b) (let (n (rows)) (row! (row n) op d a b) (store8 ROW-COUNT 0 (+ n 1)) n))
+(def (put op d a b) (let (n (rows)) (row! (row n) op d a b) (store8 ROW-COUNT 0 (+ n 1)) (store8 WORK 0 (+ (load8 WORK 0) (and (!= op 11) (or (= op 2) (> op 8))))) n))
 (def (place! r to) (store2 r 2 to) (store2 r 6 (>> to 16)))
 (def (put-place op a to) (let (n (put op 0 a 0)) (place! (row n) to) n))
 (def (put-const d v)

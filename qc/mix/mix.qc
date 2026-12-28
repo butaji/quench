@@ -725,7 +725,7 @@
 ;; Walks rows i up to `to`, then what comes behind them.
 (def (walk t i to end)
   (if (>= i to) (ended end)
-    (> (rows) (load8 LIMIT 0)) (do (store8 TOO-MANY 0 1) 0)
+    (> (load8 WORK 0) (load8 LIMIT 0)) (do (store8 TOO-MANY 0 1) 0)
     (let (r (source t i) op (row-op r) a (row-a r) b (row-b r))
       (case op
         2 (branch t i r to end)
@@ -839,7 +839,7 @@
       (walk t from to (rest 0 k 0 t next until end))
       (store8 LOOPS 0 (load8 l 40))
       (go-on k t next until end))
-    (let (beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) mark (trail) before (rows) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
+    (let (beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
       (rec go (i 0) (if (< i 19) (do (store8 (+ l 48 (* 8 i)) 0 0) (go (+ i 1)))))
       (store8 l 200 (load8 HELD 0)) (store8 l 208 beliefs) (store8 l 216 g) (store8 l 224 from) (store8 l 232 to)
@@ -871,7 +871,7 @@
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (do (if (= limit 2) (store8 l 48 2))
                   (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt beliefs))
-                  (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
+                  (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
                   (round))
             (do (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end)))))))))
@@ -952,10 +952,10 @@
   (let (v (value-of previous 0))
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
-;; steps disappear that at most this many rows are left. One that calls itself is not opened for its first round alone.
-(def MOST-LEFT 64)
+;; steps disappear that at most this many rows that do something are left. One that calls itself is not opened for its first round alone.
+(def MOST-LEFT 16)
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
-(def MOST-IN-ROUND 100)   ; in a loop of the bound program
+(def MOST-IN-ROUND 28)   ; in a loop of the bound program
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (lo (argument t i 0)) (argument t i 1) (argument t i 2)) -1))
@@ -970,12 +970,12 @@
           (and previous (not (and static (arity r) (advances previous (argument t i 0)))))
           (and (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g f to end static)
-      (let (mark (trail) before (rows) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
+      (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n))
             asks (if (and static (not last)) 0 (flow t next d)) flows (load8 FLOWS 0))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and (< k (arity r)) (< k (fn-params f))) (+ (argument t i k) 1) 0)) (go (+ k 1)))))
-        (if (not static) (store8 LIMIT 0 (min limit (+ before (load8 PROVING 0) (if (and (load8 FORMS 0) (in-round)) MOST-IN-ROUND MOST-LEFT)))))
+        (if (not static) (store8 LIMIT 0 (min limit (+ work (load8 PROVING 0) (if (and (load8 FORMS 0) (in-round)) MOST-IN-ROUND MOST-LEFT)))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 (if static (load8 t 40) 0))
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks to end)
@@ -984,7 +984,7 @@
           (enter inner)
           (store8 LIMIT 0 limit)
           (if (load8 TOO-MANY 0)
-              (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
+              (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
                   (store8 LOOPS 0 loops) (store8 SPACE-AT 0 at)
                   (closed t i r g f to end static))
             (= asks 1) 0

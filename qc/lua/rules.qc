@@ -214,12 +214,15 @@
       (let (h (field-get m (loadv ROOTS R-INDEX))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
+(rare (no-index (t val)) val (says "attempt to index a " (type-name t) " value"))
+;; What is no table: nil fails at once, so what comes behind knows that t was none.
+(def (beyond-index (t val) (k val)) val (if (= t 0) (no-index t) (index-other t k)))
 (rare (index-other (t val) (k val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-INDEX))))
     (if (!= h 0) (index-with t k h)
-      (says "attempt to index a " (type-name t) " value"))))
+      (no-index t))))
 (def (lua-set-index (t val) (k val) (v val)) val
-  (if (not (table? t)) (set-further t k v)
+  (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k v))
     (and (int? k) (= (meta-in t) 0)) (do (list-set t (- (int-of k) 1) k v) v)
     (let (p (place-in t k))
       (if (and (> p 0) (or (load8 (slot-at t p) 0) (= (meta-in t) 0)))
@@ -233,7 +236,7 @@
       (set-further t k v))))
 (def (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
-    (if (= h 0) (says "attempt to index a " (type-name t) " value")
+    (if (= h 0) (no-index t)
       (lua-function? h) (do (lua-call-3 h t k v) v)
       (lua-set-index h k v))))
 (def (lua-append (t val) (k val) (l val)) val

@@ -353,7 +353,7 @@
   (join! (fact-of-both s k) l h what))
 (def (program-seen)
   (let (g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 PROVING 0 256)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 PROVING 0 12)
     (put-seen s (int (name-of "arg")) 1 BELOW-TAG K-TABLE)
     (tables-seen g) (tables-seen (loadv ROOTS R-STRINGS))
     (put-seen UNSEEN ELEMENT 1 BELOW-TAG K-STR)
