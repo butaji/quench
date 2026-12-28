@@ -61,7 +61,7 @@
       ;; A known opcode lets mix drop the move test in transfer. Take a second constant when present.
       (= op 0)
         (do (transfer pc f at)
-            (if (= (row-op next) 0)
+            (if (and live (= (row-op next) 0))
               (do (transfer next f at) (run-part (+ next ROW) at f live))
               (run-part next at f live)))
       (= op 1) (do (transfer pc f at) (run-part next at f live))
