@@ -135,7 +135,8 @@
 (define (spined t) (celled (late-named (flat-block t (Bare) (proof-name "t")))))
 (define (names-once? t) (match (level-binders t (Binders (Bare) 0)) ((Binders names n) (%eq (live-size names) n))))
 (data LateSlot (LateSlot (owner sym) (size int) (slot int) (name sym)))
-(define (late-free? x t) (if (pair? t) (if (late-free? x (%car t)) (late-free? x (%cdr t)) #f) (not (%eq? t x))))
+(define (late-free? x t) (-> (sym rtree) truth)
+  (if (pair? t) (if (late-free? x (%car t)) (late-free? x (%cdr t)) #f) (not (%eq? t x))))
 (define (late-lift? both) (-> (Sides) truth)
   (match both
     ((Sides a b)
@@ -268,7 +269,7 @@
          ((%null? more) (if (ag-equal? (kid e 3) q) (late-tail slot (kid a 2) rest) #f))
          ((if first (late-capture? x i z e q) (late-other? slot e q)) (late-chain slot (kid a 2) more rest #f))
          (else #f))))))
-(define (late-capture? x i z a b)
+(define (late-capture? x i z a b) (-> (sym int sym rtree rtree) truth)
   (cond
     ((%eq? b z)
      (if (if (late-op? a (quote %load)) (%eq (len (all-kids a)) 3) #f)

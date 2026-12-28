@@ -251,7 +251,7 @@
     (else
       (fold (fn (x in) (hd-touched x of? op in))
         (if (late-block? t) (if (late-op? t op) (if (of? (kid t 1)) (%cons (ag-place t 2) acc) acc) acc) acc) t))))
-(define (hd-named? t old new)
+(define (hd-named? t old new) (-> (rtree Tree Tree) truth)
   (cond
     ((sym? t) (if (plain-asked-late? new t) (plain-asked-late? old t) #t))
     ((pair? t) (if (hd-named? (%car t) old new) (hd-named? (%cdr t) old new) #f))
