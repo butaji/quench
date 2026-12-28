@@ -143,3 +143,12 @@ do
   assert(lo - 1 < lo and lo < hi and hi < hi + 1 and lo <= lo)
   assert((lo & hi) == 0 and (lo | hi) == -1 and (lo ~ -1) == hi)
 end
+
+-- Equal keyword strings can have separate addresses and different preferred slots.
+do
+  local function put(t) t["end"] = 2 end
+  local t = {["end"] = 1}
+  put({})
+  put(t)
+  assert(t["end"] == 2 and next(t, "end") == nil)
+end

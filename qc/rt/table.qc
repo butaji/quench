@@ -15,11 +15,10 @@
 (def (list-of (t val)) val (loadv t 32))
 (def (meta-of (t val)) val (loadv t 40))
 (def (table? (v val)) (and (u< (- (int v) 1) LOW-48) (= (load1 v 0) K-TABLE)))
-;; layout: header, count 4 and where its last key stands 4, mask of the index, own 4 and does a key stand elsewhere than at its home 4, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
+;; layout: header, count 4 and where its last key stands 4, mask of the index, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
 (def (keys-count (l val)) (load4 l 8))
 (def (added-at (l val)) (load4 l 12))
-(def (own? (l val)) (load4 l 24))
-(def (strays? (l val)) (load4 l 28))
+(def (own? (l val)) (load8 l 24))
 (def (keys-of (l val)) val (loadv l 32))
 (def (index-of (l val)) val (loadv l 40))
 (def MOST-SHARED 128)
@@ -31,7 +30,7 @@
 (def (new-layout count room own) val
   (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 64 own))
-    (do (store8 l 8 count) (store8 l 16 (- size 1)) (store4 l 24 own) (store4 l 28 own) (store8 l 32 keys) (store8 l 40 index) l)))
+    (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (let (t (object K-TABLE 2 48)) (do (store8 t 16 (loadv ROOTS R-EMPTY)) t)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 
@@ -77,13 +76,15 @@
       (if (= x 0) (if (and name (< n MOST-SHARED) (< many MOST-SHARED)) (layout-new l k) x)
         (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-key key k)))) x
         (go (loadv x 56) (+ many 1))))))
-;; The key goes to its home if that is free and not far off, else behind the others.
+;; The first shared layout gives a name its preferred slot. Later layouts use it if free and nearby.
 (rare (layout-new (l val) (k val)) val
-  (let (keys (keys-of l) n (keys-count l) h (- (home-of k) 1) p (if (or (< h 0) (> h (+ n 8)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
+  (let (keys (keys-of l) n (keys-count l)
+        h (if (home-of k) (- (home-of k) 1) (do (store4 k 12 (+ n 1)) n))
+        p (if (or (> h (+ n 8)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 64 0)) (do (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
-    (do (store4 r 8 count) (store4 r 12 p) (store4 r 28 (or (strays? l) (!= p h))) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
+    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (- (int k) (int (int-word 1))))
@@ -97,19 +98,17 @@
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
 (def (field-slot (t val) (k val))
   (if (str? k) (string-slot t k) (missed-slot t k 0 0)))
-;; An empty bucket reads the odd header at word zero, which cannot match a string address.
-;; A later layout may share these keys, so its words still need the count check.
-;; What table T has under name K, if K stands at its home there; else nil.
-(def (home-get (t val) (k val)) val
+;; A missing hint, including zero folded before the first insertion, always permits a full lookup.
+(def (home-slot (t val) (k val))
   (let (p (home-of k))
-    (if (and p (table? t) (key-at? (layout-of t) k p)) (loadv (+ (int (slots-of t)) (<< p 3)) 0) (val 0))))
+    (if (and p (table? t) (key-at? (layout-of t) k p)) (+ (int (slots-of t)) (<< p 3)) 0)))
 (def (string-slot (t val) (k val))
   (let (l (layout-of t) home (home-of k))
     (if (key-at? l k home) (+ (int (slots-of t)) (<< home 3))
-      (and home (not (strays? l))) 0
       (let (h (stored-hash k) p (bucket-word l h))
         (if (key-at? l k p) (+ (int (slots-of t)) (<< p 3)) (missed-slot t k h p))))))
-(def (key-at? (l val) (k val) p) (and (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) (<= p (keys-count l))))
+;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
+(def (key-at? (l val) (k val) p) (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 (rare (missed-slot (t val) (k val) h p)
   (let (l (layout-of t) i (if h (probe-key l k h p) (place-of l k)))
     (if (< i 0) 0 (+ (int (slots-of t)) 8 (<< i 3)))))
