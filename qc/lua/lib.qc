@@ -50,10 +50,22 @@
 (def (lib-lower (f val) (a val)) val
   (let (s (need-text 1 "lower" a) n (str-len s) r (str-part s 0 n))
     (rec go (i 0) (if (< i n) (let (c (str-byte r i)) (do (if (u< (- c 'A') 26) (store1 (+ (int r) i) BYTES (+ c 32))) (go (+ i 1)))) r))))
+(rare (one-text-miss c) val
+  (do
+    (if (= (loadv ROOTS R-ONES) 0) (store8 ROOTS R-ONES (object K-ARRAY 2 (+ 16 (* 8 256)))) 0)
+    (let (r (str-room 1))
+      (store1 (+ (int r) BYTES) 0 c)
+      (at-set (loadv ROOTS R-ONES) (+ c 1) r)
+      r)))
 (def (lib-sub (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c))
         i (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)) j (if (> j n) n (>= j 0) j (+ n j 1)))
-    (if (> i j) (str-text "") (str-part s (- i 1) (- (+ j 1) i)))))
+    (if (> i j) (str-text "")
+      (let (len (- (+ j 1) i))
+        (if (= len 1)
+          (let (c (str-byte s (- i 1)) ones (loadv ROOTS R-ONES) r (if (= ones 0) 0 (at ones (+ c 1))))
+            (if (= r 0) (one-text-miss c) r))
+          (str-part s (- i 1) len))))))
 (def (padded (s val) width left zero) val
   (let (n (str-len s) more (- width n))
     (if (<= more 0) s

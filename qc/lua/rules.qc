@@ -97,6 +97,7 @@
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say 3 t t)) (if (= k -1) (str-text t) (val k))))
 (def R-NAMES 144)
+(def R-ONES 152)         ; one-character texts, made once, for string.sub
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (def (add-name (x val)) val
