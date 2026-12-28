@@ -40,12 +40,16 @@
 (room COLD-FROM (<< 1 20))
 (def (cold-from i) (load1 (+ COLD-FROM i) 0))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
+;; Does nobody in rows i..end of the loop from OPEN go anywhere but behind it?
+(def (all-stay i open end)
+  (or (= i end)
+    (let (r (its-row i) op (row-op r)) (and (!= op 8) (or (!= op 6) (>= (row-place r) open)) (or (!= op 7) (<= (row-place r) end)) (all-stay (+ i 1) open end)))))
 (def (find-cold i)
   (if (>= i 0)
     (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
       (store1 (+ COLD-FROM i) 0
         (case op 2 (| (& behind (cold-from (+ p 1))) (& (cold-from (+ (closed-by i) 1)) 1))
-              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| behind (& (cold-from (+ p 1)) 1)) 7 (& (cold-from (+ p 1)) 2) (6 8) 0
+              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| behind (& (cold-from (+ p 1)) (if (all-stay (+ i 1) i p) 3 1))) 7 (& (cold-from (+ p 1)) 2) (6 8) 0
           (| behind (if (or (= op 15) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) 1 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
