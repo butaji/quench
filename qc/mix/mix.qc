@@ -130,6 +130,8 @@
            ;; An equality cannot put bits back that a mask removed.
            (and deep (= inner 30) (!= (& v (lo ib)) v)) (no)
            (and deep (= inner 31) (!= (| v (lo ib)) v)) (no)
+           ;; Whose upper bits are v lies in one piece, above or below all that ia can be.
+           (and deep (= inner 34) (= (>> (<< v (lo ib)) (lo ib)) v) (let (l (<< v (lo ib))) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 (lo ib)) 1)))))) (no)
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            0)
       ;; Only one number of those a can be is not below.
