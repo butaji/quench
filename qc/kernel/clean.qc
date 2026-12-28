@@ -1714,7 +1714,7 @@
     (tidy body)
     (let ((x (%car (%car bs))) (e (tidy (%car (%cdr (%car bs))))))
       (if (if (%null? (%cdr bs)) (%eq? body x) 0) e (bound-in x e (tidy-let (%cdr bs) body))))))
-(define (occ x t)
+(define (occ x t) (-> (atom rtree) int)
   (cond
     ((%eq? (%kind t) (quote sym)) (if (%eq? t x) 1 0))
     ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))

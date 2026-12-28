@@ -11,6 +11,7 @@
  (type aliases (or (lits 0) namesyms2))
  (type field-read (or nil (pair (lits %car %cdr) (pair sym nil))))
  (type rterm (or atom rnode))
+ (type rtree (or atom (pair rtree rtree)))
  (takes consts-quoted rterm)
  (gives consts-quoted rterm)
  (takes whole-let rbinds rterm)
