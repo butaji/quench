@@ -24,7 +24,7 @@
     (ins 0x9b00ac00 11 13 12) (ins 0x8b000000 10 10 13)
     (ins 0x9ac00c00 13 11 12) (load-word 12 1000000)
     (ins 0x8b000000 11 11 13) (ins 0x8b000000 10 10 12)
-    (arm 0xb9401fed) (arm 0xf9400bec) (arm 0xb9400beb) (arm 0xf94003ea)
+    (arm 0xb9401bed) (arm 0xf9400bec) (arm 0xb9400beb) (arm 0xf94003ea)
     (bsd 117) (arm 0x910003e1) (load-word 0 0) (arm 0xd10283ff)))
 
 ;; Clean the data cache and invalidate instructions for the newly written pages.
