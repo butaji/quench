@@ -135,11 +135,14 @@
 ;; CONDITIONS: number of the machine's condition, + 32: the two operands change places, + 64: also not when they can't be ordered.
 (def (condition op) (case op 36 4 37 12 38 2 46 39 47 35 45 68 -1))
 
+;; An operation of register r and the word v, which lies behind the code.
+(def (with-word op r v) (do (rex 1 r 0) (code op) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 ;; Compares a and b for test op; flags are set.
 (def (compare op a b)
   (if (whole-test op)
       (if (and (fixed b) (word-4 (constant-of b)))
           (let (p (find-place a RAX -1 0 0)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
+        (and (fixed b) (not (is-kept (constant-of b)))) (let (p (find-place a RAX -1 0 0)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
     (let (over (!= op 45) x (if over b a) y (if over a b) p (find-place x FLOATS -1 0 0) q (find-place y (+ FLOATS 1) -1 0 (bit-of x)))
       (vrr 1 1 0 0x2e p 0 q) (ready x p FLOATS) (ready y q (+ FLOATS 1)))))
@@ -188,7 +191,7 @@
             (ready a p RAX))
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
         (and (fixed b) (!= p KEEPS-CONSTANT) (not (is-kept k)))
-          (do (rex 1 to 0) (code (whole-code op)) (b (| 5 (<< (& to 7) 3))) (far TO-WORD k 0) (put-text) (copy-place to p) (ready a p RAX))
+          (do (with-word (whole-code op) to k) (copy-place to p) (ready a p RAX))
         (let (q (find-place b RDX -1 (bit to) (bit-of a)))
           (if (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0 0)
             (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
