@@ -126,6 +126,7 @@ do
   assert(rounds(0, nan, 1) == 0 and rounds(0, nan, 1.0) == 1)
   assert(rounds(0, nan, -1) == 4 and rounds(nan, 1, 1) == 1)
   assert(rounds(min + 3, -0x1p63, -1) == 4 and rounds(min, -1/0, 1) == 0)
+  assert(rounds(min + 5, min, -2) == 3 and rounds(~min - 5, ~min, 2) == 3)
 end
 
 -- A freshly built key compares by contents, even after another lookup has hashed it.
