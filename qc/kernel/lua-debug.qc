@@ -92,7 +92,8 @@
       ((FnInfo chunk start _ end _ _ _ _ _)
        (app (dbg-lua-rows chunk start)
          (list2 (%cons (quote linedefined) start) (%cons (quote lastlinedefined) end)))))))
-(define (dbg-line-set t ls) (if (%null? ls) t (begin (tset t (%car ls) #true) (dbg-line-set t (%cdr ls)))))
+(define (dbg-line-set t ls) (-> (LuaTable (seq int)) LuaTable)
+  (if (%null? ls) t (begin (tset t (%car ls) #true) (dbg-line-set t (%cdr ls)))))
 (define (dbg-fn-lines i)
   (if (%null? i)
     (quote ())
@@ -141,7 +142,7 @@
 (define (tb-skip k)
   (%symcat NL
     (%symcat (tab-text) (%symcat "..." (%symcat (tab-text) (%symcat "(skipping " (%symcat (tostr k) " levels)")))))))
-(define (tb-cat ls) (if (%null? ls) EMPTY (%symcat (%car ls) (tb-cat (%cdr ls)))))
+(define (tb-cat ls) (-> ((seq sym)) sym) (if (%null? ls) EMPTY (%symcat (%car ls) (tb-cat (%cdr ls)))))
 (define (dbg-level-text this rest fs k)
   (let ((nm (rec-name (nth rest 1))))
     (dbg-line-text (%car (%car rest))

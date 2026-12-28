@@ -610,7 +610,7 @@
 (define (cx-logical-private t rhs sc go?)
   (let* ((o (cx (kid t 1) sc)) (m (private-site t sc)) (read (private-reader t m sc)) (write (private-writer t m sc)))
     (fn (env) (let* ((ov (o env)) (old (read ov env))) (if (go? old) (write ov env (rhs env)) old)))))
-(define (cx-logical-assign t rhs-e sc go?)
+(define (cx-logical-assign t rhs-e sc go?) (-> (Tree Tree Scope (-> (JSValue) bool)) (-> (Env) JSValue))
   (let ((rhs (if (name-rhs? t rhs-e) (cx-named rhs-e (name-of (kid t 1)) sc) (cx rhs-e sc))))
     (cond
       ((%eq? (tag t) (quote Ident))
@@ -624,7 +624,7 @@
           (fn (env)
             (let* ((ov (o env)) (kv (k env)) (oc (coercible ov)) (kk (key kv)) (old (js-get oc kk)))
               (if (go? old) (js-put ov kk (rhs env) strict) old))))))))
-(define (cx-store t v sc)
+(define (cx-store t v sc) (-> (Tree (-> (Env) JSValue) Scope) (-> (Env) JSValue))
   (let ((tt (tag t)))
     (cond
       ((%eq? tt (quote Member))
@@ -716,7 +716,8 @@
         (if (if (cls? v (quote rawargs)) (%eq? f (%load r (R-APPLY))) #f)
           (js-call this x (args-now (%load v 3)))
           (call-direct f this 2 x (args-read r v) (quote ())))))))
-(define (cx-arg es i sc) (if (%lt i (len es)) (cx (kid es i) sc) (fn (env) (quote ()))))
+(define (cx-arg es i sc) (-> ((seq Tree) int Scope) (-> (Env) JSValue))
+  (if (%lt i (len es)) (cx (kid es i) sc) (fn (env) (quote ()))))
 (define (inline-arrow? t) (-> (Tree) Truth)
   (if (%eq? (tag t) (quote Arrow))
     (if (flag? (kid t 4))

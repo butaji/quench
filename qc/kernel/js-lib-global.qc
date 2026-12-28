@@ -63,7 +63,7 @@
     ((< c 256) (hex-push c 2 (%cons 37 acc)))
     (else (hex-push c 4 (%cons 117 (%cons 37 acc))))))
 (define (esc-go us acc) (if (%null? us) (tbuild acc) (esc-go (%cdr us) (esc-unit (%car us) acc))))
-(define (hexn xs n acc)
+(define (hexn xs n acc) (-> ((seq int) int int) int)
   (if (= n 0)
     acc
     (if (%null? xs) -1 (let ((d (tdigit (%car xs) 16))) (if (< d 0) -1 (hexn (%cdr xs) (- n 1) (+ (* acc 16) d)))))))
@@ -72,7 +72,7 @@
     ((%null? us) acc)
     ((= (%car us) 37) (unesc-pct (%cdr us) acc))
     (else (unesc-go (%cdr us) (%cons (%car us) acc)))))
-(define (unesc-pct r acc)
+(define (unesc-pct r acc) (-> ((seq int) (seq int)) (seq int))
   (let ((v4 (if (%null? r) -1 (if (= (%car r) 117) (hexn (%cdr r) 4 0) -1))))
     (if (<= 0 v4)
       (unesc-go (drop r 5) (%cons v4 acc))

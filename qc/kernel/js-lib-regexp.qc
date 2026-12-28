@@ -412,7 +412,7 @@
     (else (rx-subst-go tpl (%add i 1) n ctx (%cons "$" acc)))))
 (define (rx-after-match ctx)
   (let ((s (sc-str ctx))) (u16-slice s (%add (sc-pos ctx) (u16-len (sc-matched ctx))) (u16-len s))))
-(define (rx-subst-number tpl i n d ctx acc)
+(define (rx-subst-number tpl i n d ctx acc) (-> (sym int int int SubCtx (seq sym)) (seq sym))
   (let* ((m (sc-ncap ctx)) (d2 (%symbyte tpl (%add i 2))) (two (%add (%mul (%sub d 48) 10) (%sub d2 48))))
     (cond
       ((if (re-in? d2 48 57) (if (%lt 0 two) (%le two m) 0) 0)
