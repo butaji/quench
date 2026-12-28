@@ -2,7 +2,7 @@
 ;; Home is 1 + the place where a name of the program most likely stands in a layout, 0: none.
 (use "rt/heap.qc")
 (def BYTES 24)
-(def (str? (v val)) (is-kind v K-STR))
+(def (str? (v val)) (= (kind-of v) K-STR))
 (def (str-len (s val)) (load4 s 8))
 (def (home-of (s val)) (load4 s 12))
 (def (str-room n) val (let (s (object K-STR PLAIN (& (+ BYTES 7 n) -8))) (do (store8 s 8 n) s)))
