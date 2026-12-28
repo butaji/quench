@@ -458,7 +458,7 @@
 ;; once for each. Slots that a way has changed are values too.
 ;; A landing: how many came 8, the last way 8, its join 8, the landing before it 8, its row 8, the last of its items 8.
 ;; An item: where mix keeps it 8, its kind 8, the register it lands in 8, the one for its plain number 8, its form 8 (0 none yet, -1 none), the item
-;; before it 8, and what a slot was before the join, if not every way has changed it 8.
+;; before it 8, what a slot was before the join, if not every way has changed it 8, and the register that is right on every way + 1 8.
 ;; A way: the way before it 8, how many notes 8, its values 8, how many 8, the landing's last item before it 8, then address and value of each note.
 ;; A value: its item 8, register + 1 8, lo 8, hi 8, plain number + 1 8, lo 8, hi 8.
 (def JOINED 48)
@@ -470,7 +470,7 @@
     (rec go (i 0)
       (if (= i n) (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ n 1)))
         (!= (load8 (join-item k i) 0) cell) (go (+ i 1))))))
-(def ITEM 56)
+(def ITEM 64)
 (def VALUE-OF 64)
 (def WAY 40)
 (def (item-of g cell of)
@@ -585,6 +585,7 @@
   (if (= (load8 g 0) 1)
       (knows-again (load8 g 8))
     (do
+      (rec go (e (load8 g 40)) (if e (do (store8 e 56 (right-on-all g e)) (go (load8 e 40)))))
       (rec ways (way (load8 g 8)) (if way (do (still-dead way (load8 ENTRY-COUNT 0)) (ways (load8 way 0)))))
       (all-know (load8 g 8))
       (rec go (e (load8 g 40)) (if e (do (landed-item g e) (go (load8 e 40))))))))
@@ -611,7 +612,7 @@
 (def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
 ;; The same register from all, a form that all have, or a new register in what all lie in.
 (def (landed-item g e)
-  (let (cell (load8 e 0) x (over g e all-same -1 0) kinds (over g e all-plain 1 0))
+  (let (cell (load8 e 0) x (load8 e 56) kinds (over g e all-plain 1 0))
     (if (over g e none 0 0) (note! cell 0)
       x (note! cell x)
       kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) (over g e least-of HIGHEST 40) (over g e most-of LOWEST 48))) 1))
@@ -623,7 +624,22 @@
     (if way (let (v (way-value way e)) (go (load8 way 0) (if v (call f v best at) best)))
       (load8 e 48) (call f (load8 e 48) best at)
       best)))
-(def (all-same v best at) (if (or (= best -1) (= best (load8 v 8))) (load8 v 8) 0))
+;; 1 + the register that is right on every way: it brings that one, or a number that is all this register can be there. 0: none.
+(def (right-on-all g e)
+  (let (x (over g e all-same -1 0))
+    (if (= x 0) 0
+      (rec go (way (load8 g 8))
+        (if (not way) x
+          (let (v (way-value way e) v (if v v (load8 e 48)))
+            (if (or (= (load8 v 8) x) (and (!= (kind (- x 1)) NUM) (= (load8 v 16) (load8 v 24)) (known-there way (range-at (- x 1)) (load8 v 16)))) (go (load8 way 0)) 0)))))))
+;; Only a way that has learned it knows it: the register may be made on another one.
+(def (known-there way at n)
+  (let (l (way-note way at) h (way-note way (+ at 8)))
+    (and (or l h) (= (if l (load8 l 0) (load8 at 0)) n) (= (if h (load8 h 0) (load8 at 8)) n))))
+(def (way-note way at) (rec go (i 0) (if (= i (load8 way 8)) 0 (= (load8 (+ way WAY (* 16 i)) 0) at) (+ way (+ WAY 8) (* 16 i)) (go (+ i 1)))))
+(def (all-same v best at)
+  (let (x (load8 v 8))
+    (if (or (= x 0) (= best 0)) 0 (or (= best -1) (= best x) (known (- best 1))) x (known (- x 1)) best 0)))
 (def (all-plain v best at) (and best (load8 v 32) 1))
 (def (none v best at) (or best (= (load8 v 8) 0)))
 (def (needs-room v best at) (or best (let (x (- (load8 v 8) 1)) (and (formed x) (not (& (fn-notes (fn (made-b x))) STILL))))))
