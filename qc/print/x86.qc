@@ -161,8 +161,12 @@
     (whole-test op) (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r)))
     (and (= op 45) (not when)) (do (jump 5 l) (jump 10 l) (compare op (row-a r) (row-b r)))
-    (let (s (its-row (sum-of c i)) high (and (>= (sum-of c i) 0) (= (row-op s) 34) (fixed (row-b s)) (is-kept (<< -1 (constant-of (row-b s))))) x (if high (row-a s) c))
-      (jump (if when 5 4) l) (let (p (find-place x RAX -1 0 0)) (rr 0x85 p (if high KEEPS-CONSTANT p)) (ready x p RAX)))))
+    (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
+          high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c))
+      (jump (if when 5 4) l)
+      (let (p (find-place x RAX -1 0 0))
+        (if bits (do (rex 1 0 p) (b 0xf7) (pair 0 p) (b4 n) (put-text)) (rr 0x85 p (if high KEEPS-CONSTANT p)))
+        (ready x p RAX)))))
 
 ;; OPERATIONS
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
