@@ -80,6 +80,7 @@
 (room TOUCHED (* 8 32))
 (room TIME 8)
 (room PREFERRED 65536)    ; the register that a value had last, + 1: both ways of an `if` give it the same one
+(room WANTED (* 4 65536))  ; and the word in memory
 (room NATIVE-USED 65536)
 (room VALUES-USED 65536)
 (def (alive r) (load4 (+ ALIVE-AT (* 4 r)) 0))
@@ -94,7 +95,7 @@
 (def (give-register r p) (do (lives-now r) (store1 (+ PREFERRED r) 0 (+ p 1)) (store1 (+ REGISTER-OF r) 0 (+ p 1)) (store8 (+ OWNER (* 8 p)) 0 (+ r 1)) (touch p)))
 (def (touch p) (let (t (+ (load8 TIME 0) 1)) (store8 TIME 0 t) (store8 (+ TOUCHED (* 8 p)) 0 t) p))
 (def (no-register r) (let (p (register-of r)) (if (>= p 0) (do (store8 (+ OWNER (* 8 p)) 0 0) (store1 (+ REGISTER-OF r) 0 0)))))
-(def (give-memory r p) (do (lives-now r) (store4 (+ MEMORY-OF (* 4 r)) 0 (+ p 1)) (store1 (used-at p) 0 1) p))
+(def (give-memory r p) (do (lives-now r) (store4 (+ WANTED (* 4 r)) 0 (+ p 1)) (store4 (+ MEMORY-OF (* 4 r)) 0 (+ p 1)) (store1 (used-at p) 0 1) p))
 (def (no-memory r) (let (p (memory-of r)) (if (>= p 0) (do (store1 (used-at p) 0 0) (store4 (+ MEMORY-OF (* 4 r)) 0 0)))))
 (def (dies r)
   (let (at (alive r) n (load8 ALIVE-COUNT 0) end (nth-alive (- n 1)))
@@ -105,7 +106,7 @@
 ;; A word in memory for r, the one it has or a new one.
 (def (its-memory r)
   (if (>= (memory-of r) 0) (memory-of r)
-    (let (from (if (= (its-kind r) VAL) VALUES NATIVE)) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p))))))
+    (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (+ WANTED (* 4 r)) 0) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Every value in memory only: a call is about to run in front of the rows behind.
 (def (to-memory)
   (rec go (i 0)
@@ -374,7 +375,7 @@
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (= op 0) (print-constant d i)
-            (= op 1) (if (fixed a) (print-constant d (made-row a)) (let (to (goal d (if (= (its-kind a) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
+            (= op 1) (if (fixed a) (print-constant d (made-row a)) (same-word d a) 0 (let (to (goal d (if (= (its-kind a) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
             (= op 13) (print-fresh d i)
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED)) (lea to R15 (* 8 top)) (holes top))
             (= op 53) (let (to (goal d RAX)) (lea-far to TO-ADDRESS (table)))
@@ -382,6 +383,10 @@
             (two op) (print-two op d a (row-b r))
             (print-one op d a))
           (print-rows (- i 1) stop))))))
+;; d lies in memory only and is what a is, which nobody behind this row reads: a takes its word, and nothing moves.
+(def (same-word d a)
+  (let (m (memory-of d))
+    (and (< (register-of d) 0) (not (alive a)) (= (its-kind d) (its-kind a)) (do (dies d) (give-memory a m) 1))))
 (def (print-constant d i)
   (let (v (load8 (constant-at i) 0) float (and (= (its-kind d) NUM) (>= (register-of d) 0)) to (goal d (if float FLOATS RAX)))
     (if (= v 0) (zero-place to) float (vload-far to v) (load-word to v))))
@@ -508,7 +513,7 @@
     (store8 PRINTED 0 f)
     (store8 TEXT-AT 0 (+ HOT TEXT-SIZE)) (store8 TEXT-AT 8 (+ COLD TEXT-SIZE)) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0)
-    (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
+    (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store4 (+ WANTED (* 4 r)) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
     (shape rows source)
     (if (load8 FRAMED 0) (store8 FRESH-BYTES 0 (+ 8 (load8 FRESH-BYTES 0))))
     (print-rows (- rows 1) -1)
