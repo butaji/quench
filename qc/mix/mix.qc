@@ -865,8 +865,10 @@
 ;; IF
 ;; Was v made by a form? Then it isn't nil.
 (def (made-by-form? v) (or (formed v) (and (< (being v) PLAIN-VALUE) (= (& (being v) 1) 0))))
-;; What is 0 exactly when v is: a copy tells no more than what it was made from.
-(def (tested v) (let (c (written-as v INT)) (rec go (c c) (if (= (made-op c) 1) (go (made-a c)) c))))
+;; What is 0 exactly when v is: what a copy was made from, or the answer, if it is known.
+(def (tested v)
+  (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
+    (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 (def (branch t i r to end)
   (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (made-by-form? v) (int-const 1) (tested v)) other (if (= e stop) e (+ e 1)))
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))
