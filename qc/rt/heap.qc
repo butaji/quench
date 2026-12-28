@@ -50,6 +50,8 @@
     (if (<= q (load8 HEAP 8))
       (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (val p))
       (do (collect bytes) (object kind first bytes)))))
+;; v is nil or an object of this kind.
+(born (known-as kind (v val)) val v)
 (def (vals-block n) val (object K-VALS 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
 

@@ -10,9 +10,9 @@
 ;; table: header, count + identity * 2^32, layout, slots, list, metatable
 (def (count-of (t val)) (load4 t 8))
 (def (count-set (t val) n) (store4 t 8 n))
-(def (layout-of (t val)) val (loadv t 16))
-(def (slots-of (t val)) val (loadv t 24))
-(def (list-of (t val)) val (loadv t 32))
+(def (layout-of (t val)) val (known-as K-LAYOUT (loadv t 16)))
+(def (slots-of (t val)) val (known-as K-VALS (loadv t 24)))
+(def (list-of (t val)) val (known-as K-VALS (loadv t 32)))
 (def (meta-of (t val)) val (loadv t 40))
 (def (table? (v val)) (is-kind v K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
