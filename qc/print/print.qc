@@ -88,7 +88,6 @@
           (= op 13) (do (store8 FRESH-BYTES 0 (+ (load8 FRESH-BYTES 0) (& (+ (pool-place r) 7) -8))) (go (+ i 1) open))
           (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open))
           (go (+ i 1) open))))))
-(def (rare f) (& (fn-notes (fn f)) RARE))
 (def (noted open bits) (let (o (+ OPENER (* 4 open))) (store4 o 0 (| (load4 o 0) bits))))
 (room SHAPES (<< 1 18))
 (room SHAPE-COUNT 8)

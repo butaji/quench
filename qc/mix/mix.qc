@@ -1269,7 +1269,7 @@
             (go-on (load8 target 8) t next to end)))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
 (def (frames f i) (= (row-op (row-at (fn-rows f) i)) 52))
-(def (restores? g) (and (& (fn-notes (fn g)) RARE) (not (load8 OPENING 0))))   ; once: then they are values of the rows
+(def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 (def (closed t i r g to end static)
   (if static (wrong "static call escaped specialization\n"))
   (if (not (restores? g)) (changed-by g))
