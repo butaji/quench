@@ -7,6 +7,8 @@
       (let (protected (sys 10 start (- end start) 5))
         (if (< protected 0) protected (sys 0x80000000 from size))))))
 
+(def (stack-guarded handler bytes) 0)
+
 ;; execve replaces quench with codesign.  Arguments are C strings and path is
 ;; already a raw C string supplied by the image writer.
 (def CODESIGN (+ "/usr/bin/codesign\0" 8))

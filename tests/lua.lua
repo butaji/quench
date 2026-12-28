@@ -63,6 +63,18 @@ local function skips(n) local s = 0 for i = 1, n do if i % 3 == 0 then goto on e
 local fs = {}
 do local i = 1 ::l:: local x = i fs[i] = function() return x end i = i + 1 if i <= 3 then goto l end end
 assert(walk(50) == 3408 and walk(100000) == 5040417 and skips(3000) == 3000000 and fs[1]() == 1 and fs[3]() == 3)
+-- goto into the round of another one
+local function rounds(m)
+  local s, n = "", 0
+  if m == 1 then goto b elseif m == 2 then goto c end
+  ::a:: s = s .. "a" n = n + 1
+  ::b:: s = s .. "b" n = n + 1
+  if n < 5 then goto a end
+  ::c:: s = s .. "c" n = n + 1
+  if n < 9 then goto b end
+  return s
+end
+assert(rounds(0) == "abababcbc" and rounds(1) == "bababcbcbc" and rounds(2) == "cbababcbc")
 assert(fails("goto x", "no visible label 'x' for <goto> at line 1") and fails("::a:: ::a::", "label 'a' already defined on line 1"))
 assert(fails("do goto x end local a ::x:: return a", "<goto x> at line 1 jumps into the scope of local 'a'"))
 
@@ -78,6 +90,14 @@ local function closes(n)
   return n
 end
 assert(closes(5) == 5 and seq == 22431)
+local function each(how)
+  for i in function(s, c) if c < 3 then return c + 1 end end, nil, 0, mark(5) do
+    if how == i then break elseif how == i + 10 then return i elseif how == i + 20 then error("x") end
+  end
+  seq = seq * 10 + 6
+end
+seq = 0 each(0) each(2) each(12) pcall(each, 22)
+assert(seq == 565655)
 seq = 0
 local ok, e = pcall(function() local a <close> = mark(4, true) local b <close> = mark(5, true) error("first", 0) end)
 assert(not ok and e == "new" and seq == 54 and fails("local t <close> = 3", "variable 't' got a non-closable value"))

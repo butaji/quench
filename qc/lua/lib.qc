@@ -170,14 +170,21 @@
     (heap-start) (tables-start)
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
     (store8 ROOTS R-NAMES (new-table))
+    (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex")) 0))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
+;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
+(def STACK-SIZE (<< 1 26))
+(room STACK-TOP 8)
+(def (overflowed signal info)
+  (if (u< (- (load8 STACK-TOP 0) (load8 info 16)) (+ STACK-SIZE STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (def (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (new-table))
     (do
+      (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (rec go (i 0) (if (< i n) (do (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (do (list-add l a) (raw-set t (int-word (+ i 1)) a))) (go (+ i 1)))))
       (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t)
       (let (r (catch run (list-2 name l)))

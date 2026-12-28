@@ -29,6 +29,7 @@
 (def R-NEWINDEX 72)
 (def R-NEXT 80)
 (def R-LOADED 88)
+(def R-OVERFLOW 104)       ; what is thrown where the stack ends
 
 (def (small? (v val)) (= (tag-of v) T-INT))
 (def (number? (v val)) (or (>= (tag-of v) T-INT) (float? v) (= (kind-of v) K-INT)))
@@ -69,7 +70,7 @@
   (let (n (number-of f))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
-      (execute (fn n) f a b c d e g))))
+      (execute-live (fn n) f a b c d e g))))
 
 (def (list-args (f val) (l val)) val
   (case (kind-of f)

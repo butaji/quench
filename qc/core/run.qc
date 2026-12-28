@@ -1,38 +1,43 @@
 ;; The interpreter. A block runs up to its delimiter, yielding 0 for
 ;; fallthrough, -1 for return or the destination row plus one for a jump.
 ;; The frame belongs to this invocation. Slot zero carries the return.
+;; LIVE: 1 if this interpreter itself runs the program. Its frame has to go before a last call, so that call is left for `execute-live`.
+;; In what mix makes of it a last call is a jump anyway.
 (use "core/rows.qc")
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
 (def (interpret f at) val
-  (run-part (fn-rows f) f at)
+  (run-part (fn-rows f) f at 0)
   (reg-of at 0))
-(def (run-part pc f at)
+(def (run-part pc f at live)
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
-      (do (store8 (reg-slot at (row-d pc)) 0 (val (call op (reg-of at (row-a pc)) (reg-of at (row-b pc)))))
-          (run-part next f at))
+      (if (and live (last-row pc next))
+            (do (store8 LATER 0 op) (store8 LATER 8 (reg-of at (row-a pc))) (store8 LATER 16 (reg-of at (row-b pc))) -1)
+        (do (store8 (reg-slot at (row-d pc)) 0 (val (call op (reg-of at (row-a pc)) (reg-of at (row-b pc)))))
+            (run-part next f at live)))
       (< op 2)
       (do (store8 (reg-slot at (row-d pc)) 0
             (if op (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (load4 pc 4) 3)) 0)))
-          (run-part next f at))
+          (run-part next f at live))
       (case op
         2 (let (e (row-at (fn-rows f) (row-place pc)) other (= (row-op e) 3)
                 end (if other (row-at (fn-rows f) (row-place e)) e)
-                exit (if (int (reg-of at (row-a pc))) (run-part next f at)
-                       other (run-part (+ e ROW) f at) 0))
-            (if exit exit (run-part (+ end ROW) f at)))
-        (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))))
-                 (store8 (reg-slot at (row-d pc)) 0 (invoke pc at g))
-                 (run-part (+ next (* ROW (/ (+ (row-b pc) 2) 3))) f at))
+                exit (if (int (reg-of at (row-a pc))) (run-part next f at live)
+                       other (run-part (+ e ROW) f at live) 0))
+            (if exit exit (run-part (+ end ROW) f at live)))
+        (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))) behind (+ next (* ROW (/ (+ (row-b pc) 2) 3))))
+                 (if (and live (last-row pc behind)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
+                   (do (store8 (reg-slot at (row-d pc)) 0 (invoke pc at g))
+                       (run-part behind f at live))))
         8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
         (3 4) 0
         (6 7) (+ (row-place pc) 1)
         5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3)) leave (+ 1 (row-place pc))
-                exit (rec repeat-block () (let (x (run-part next f at)) (if (= x again) (repeat-block) (= x leave) 0 x))))
-            (if exit exit (run-part (+ end ROW) f at)))
-        (do (perform pc at) (run-part next f at))))))
+                exit (rec repeat-block () (let (x (run-part next f at live)) (if (= x again) (repeat-block) (= x leave) 0 x))))
+            (if exit exit (run-part (+ end ROW) f at live)))
+        (do (perform pc at) (run-part next f at live))))))
 (def (perform pc at)
   (let (op (row-op pc) d (row-d pc) a (row-a pc) b (row-b pc) dst (reg-slot at d))
     (if (u< (- op 20) 4)
@@ -58,10 +63,31 @@
 ;; Entry for the register calling convention. The first argument is the
 ;; program, followed by the seven values of a call.
 (def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
-  (let (n (fn-registers f) at (frame (if (< n 7) 7 n)))
-    (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)
-    (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)
+  (let (at (frame (frame-size f)))
+    (entered at w x y z a b c)
     (interpret f at)))
+(def (frame-size f) (let (n (fn-registers f)) (if (< n 7) 7 n)))
+(def (entered at (w val) (x val) (y val) (z val) (a val) (b val) (c val))
+  (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)
+  (store8 at 32 a) (store8 at 40 b) (store8 at 48 c))
+;; A call that is left for later: the function, or 0, and its values. Nothing is allocated before it is made.
+(room LATER 72)
+(def (last-row pc behind) (and (= (row-op behind) 8) (= (row-a behind) (row-d pc))))
+(def (invoke-later p at n k)
+  (if (< k n)
+    (let (q (+ p (* ROW (/ k 3))))
+      (store8 (+ LATER 8 (* 8 k)) 0 (arg-of at (case (% k 3) 0 (row-d q) 1 (row-a q) (row-b q))))
+      (invoke-later p at n (+ k 1)))))
+(def (execute-live f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
+  (let (v (run-live f w x y z a b c) g (load8 LATER 0))
+    (if (not g) v
+      (do (store8 LATER 0 0)
+          (val (call g (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64)))))))
+(def (run-live f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
+  (let (at (frame (frame-size f)))
+    (entered at w x y z a b c)
+    (run-part (fn-rows f) f at 1)
+    (reg-of at 0)))
 
 ;; Run a unary function before it has machine code.
 (def (apply-one n arg)

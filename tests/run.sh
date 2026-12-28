@@ -43,7 +43,9 @@ reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 target/qx "lua/$host.qc" target/quench
 finish target/quench quench
-target/quench tests/guards.lua
+without=$([ "$host" = mac ] && echo no-overflow) || true
+target/quench tests/guards.lua $without
+target/quench --no-jit tests/guards.lua $without
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/quench --mix tests/lua.lua

@@ -356,7 +356,8 @@
     number))
 
 ;; BLOCKS, LABELS AND GOTO. A `goto` to a label further on leaves a loop that never goes round and ends at the label; one to a label before it goes
-;; round a loop from the label to the end of its block. Which labels need them is learned, so a text with a `goto` is parsed twice too.
+;; round a loop from the label to the end of its block. One that would enter such a round goes to its label, and from there on: a register says so.
+;; Which labels need what is learned, so a text with a `goto` is parsed again too.
 ;; An open block: its number, and what was there before it: locals, free register, fresh registers, waiting gotos.
 (room FRAMES 16384)
 (def FRAME-TOP 112) (def BLOCK-COUNT 120)
@@ -366,6 +367,12 @@
   (let (b (open-at (g FRAME-TOP)) n (g BLOCK-COUNT))
     (store8 b 0 n) (store8 b 8 (g LOCAL-TOP)) (store8 b 16 (g F-FREE)) (store8 b 24 (g F-FRESH)) (store8 b 32 (g WAITING-TOP))
     (s FRAME-TOP (+ (g FRAME-TOP) 1)) (s BLOCK-COUNT (+ n 1))
+    (rec go (i 0)
+      (if (< i (g SEEN-LABELS-KNOWN))
+        (let (l (lua-label i))
+          (if (= (load8 l 8) n)
+            (do (store8 l 40 0) (if (& (load8 l 32) INTO) (do (store8 l 56 (constant (reg) (val 0))) (s F-FRESH (g F-FREE))))))
+          (go (+ i 1)))))
     (ahead n 0)))
 (def (leave-block)
   (let (b (inner-block) n (load8 b 0))
@@ -388,11 +395,12 @@
   (let (n (rec go (i level n 0) (if (< i (g LOCAL-TOP)) (go (+ i 1) (+ n (= (load8 (local i) 32) CLOSE))) n)))
     (if n (emit-op lua-close-vars (plain-constant n) 0 -1))))
 
-;; Labels in the order of the text: name, block, how many locals they see, line, who goes there (AHEAD, BACK), and 1 + the rows of both loops.
+;; Labels in the order of the text: name, block, how many locals they see, line, who goes there (AHEAD, BACK, INTO a round), 1 + the rows of
+;; both loops, and the register that says that it is on the way there.
 (room SEEN-LABELS (<< 1 22))
 (def lua-LABEL-COUNT 248) (def SEEN-LABELS-KNOWN 256)
-(def AHEAD 1) (def BACK 2)
-(def (lua-label i) (+ SEEN-LABELS (* 56 i)))
+(def AHEAD 1) (def BACK 2) (def INTO 4)
+(def (lua-label i) (+ SEEN-LABELS (* 64 i)))
 ;; the gotos that no label was found for yet: name (0: found), line, locals
 (room lua-WAITING (<< 1 20))
 (def WAITING-TOP 264)
@@ -409,6 +417,12 @@
     (let (l (lua-label i) mine (= (load8 l 8) n))
       (if (not (and mine (& (load8 l 32) BACK))) (ahead n (+ i 1)))
       (if (and mine (& (load8 l 32) AHEAD)) (store8 l 40 (+ (loop-row) 1))))))
+;; Leaves for label l, which comes behind label i - 1: straight, or by the first label in between that starts a round.
+(def (go-ahead l i)
+  (let (to (if (load8 l 40) l (rec go (i i) (let (a (lua-label i)) (if (and (= (load8 a 8) (load8 l 8)) (& (load8 a 32) BACK)) a (go (+ i 1)))))))
+    (constant (load8 l 56) (if (= to l) (val 0) TRUE))
+    (goes-there to AHEAD)
+    (emit-to O-LEAVE 0 (- (load8 to 40) 1))))
 (def (goes-there l how) (if (& (load8 l 32) how) 0 (do (store8 l 32 (| (load8 l 32) how)) (s LEARNED -1))))
 (def (label-statement line)
   (next)
@@ -430,14 +444,25 @@
                   (store8 w 0 0) (goes-there l AHEAD)))
             (go (+ k 1)))))
       (if (load8 l 40) (ends-at (- (load8 l 40) 1)))
-      (if (& (load8 l 32) BACK) (do (store8 l 48 (+ (loop-row) 1)) (ahead (load8 b 0) (+ i 1)))))))
+      (if (& (load8 l 32) BACK) 
+        (do (store8 l 48 (+ (loop-row) 1)) (ahead (load8 b 0) (+ i 1))
+            (rec go (k (+ i 1))
+              (if (< k (g SEEN-LABELS-KNOWN))
+                (let (to (lua-label k))
+                  (if (and (= (load8 to 8) (load8 b 0)) (& (load8 to 32) INTO))
+                    (let (on (emit O-IF 0 (load8 to 56) 0)) (go-ahead to (+ i 1)) (aim! on (emit O-END 0 0 0))))
+                  (go (+ k 1))))))))))
 (def (goto-statement line)
   (next)
   (let (name (take-name) n (g lua-LABEL-COUNT) back (label-seen name 0 n) l (if back back (label-seen name n (g SEEN-LABELS-KNOWN))) row (if l (load8 l (if back 48 40)) 0))
     (if back (goes-there l BACK)
       (let (w (waiting (g WAITING-TOP))) (store8 w 0 name) (store8 w 8 line) (store8 w 16 (g LOCAL-TOP)) (s WAITING-TOP (+ (g WAITING-TOP) 1))))
-    (if row (do (close-from (load8 l 16)) (emit-to (if back O-AGAIN O-LEAVE) 0 (- row 1)))
-      (and l (not back)) (semantic (str-join (str-text "not there yet: a goto into the round of another one, to label ") name)))))
+    (if l
+      (do (close-from (load8 l 16))
+          (if row (emit-to (if back O-AGAIN O-LEAVE) 0 (- row 1))
+            back 0
+            (& (load8 l 32) INTO) (go-ahead l n)
+            (goes-there l INTO))))))
 
 ;; STATEMENTS
 (def (block-ends) (case (g TOK) (EOF END- ELSE ELSEIF UNTIL) 1 0))
@@ -649,16 +674,18 @@
       (ends-at l)
       (aim! skip- (emit O-END 0 0 0)))
     (close-of END- FOR line)))
-;; for a, b in f, s, c
+;; for a, b in f, s, c, v: v is a variable <close> around the loop
 (def (each-loop (x val) line)
-  (let (from (g LOCAL-TOP) kept (g F-FRESH) free (g F-FREE)
+  (let (state (new-local (name-of "(for state)") 0) from (g LOCAL-TOP) kept (g F-FRESH) free (g F-FREE)
         n (do (new-local x 0) (rec go (n 1) (if (= (g TOK) ',') (do (next) (new-local (take-name) 0) (go (+ n 1))) n)))
         r (do (need IN "'in' expected") (hide from n) (reserve 4)))
     (values r 4)
     (unhide from n)
     (s F-FREE (+ r 4)) (s F-FRESH (+ r 4))
     (need DO "'do' expected")
-    (let (l (loop-row) first (reserve n) all- (+ r 3) t (reg))
+    (store8 (local state) 32 CLOSE)
+    (emit-op lua-open-var (+ r 3) (constant (reg) (loadv (local state) 0)) -1)
+    (let (l (loop-row) first (reserve n) all- (reg) t (reg))
       (s F-LOOP l)
       (emit O-CALL all- lua-each 3) (emit O-ARGS r (+ r 1) (+ r 2))
       (emit lua-first first all- 0)
@@ -673,17 +700,19 @@
         (emit-to O-AGAIN 0 l)
         (aim! i (emit O-END 0 0 0)))
       (ends-at l))
-    (s LOCAL-TOP from) (s F-FREE free) (s F-FRESH kept)
+    (close-from state)
+    (s LOCAL-TOP state) (s F-FREE free) (s F-FRESH kept)
     (close-of END- FOR line)))
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (def (parse p n)
   (rec go (i (g BORN)) (if (>= i 0) (do (store1 (+ CAUGHT i) 0 0) (go (- i 1)))))
-  (s LEARNED 0) (s SEEN-LABELS-KNOWN 0)
-  (let (first (made) f (parse-once p n))
-    (if (g LEARNED)
-      (do (store8 (fn 0) 0 first) (s LEARNED 0) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (parse-once p n))
-      f)))
+  (s SEEN-LABELS-KNOWN 0)
+  (let (first (made))
+    (rec again ()
+      (s LEARNED 0)
+      (let (f (parse-once p n))
+        (if (g LEARNED) (do (store8 (fn 0) 0 first) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f)))))
 (def (parse-once p n)
   (s TEXT p) (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (s ROW-TOP 0) (s POOL-TOP 0) (s LOCAL-TOP 0) (s UP-TOP 0) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
