@@ -120,15 +120,16 @@
   (do (all-die) (arm 0xd61f0200) (arm 0xf9400c90) (arm 0xf9400a04)
       (load-word 16 (table)) (passed-over (row-a r) RAX 0)))
 
-;; The entry keeps AT-HAND in x19 and its complement in x20.
 ;; Integer and floating tests use the same flags for branches and cset.
 ;; MI and LS exclude unordered floating-point pairs.
 (def (condition op) (case op 36 0 37 11 38 3 45 0 46 4 47 9 -1))
+;; The entry keeps AT-HAND in x19 and its complement in x20.
+(def (right-place b t avoid locked)
+  (if (and (= t RDX) (fixed b)) (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t)
+    (find-place b t -1 avoid locked)))
 (def (compare op a b)
   (let (fp (float-test op) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
-        p (find-place a s -1 0 0)
-        q (if (and (not fp) (fixed b)) (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t)
-            (find-place b t -1 0 (bit-of a))))
+        p (find-place a s -1 0 0) q (right-place b t 0 (bit-of a)))
     (if (and (not fp) (fixed b) (u< (constant-of b) 4096))
       (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
       (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
@@ -161,7 +162,7 @@
     (let (to (goal d RAX) p (find-place a RAX to 0 0) n (constant-of b))
       (lea to p (if (= op 24) n (- 0 n))) (ready a p RAX))
     (let (fp (>= op 40) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
-          to (goal d s) p (find-place a s to 0 0) q (find-place b t -1 (bit to) (bit-of a)))
+          to (goal d s) p (find-place a s to 0 0) q (right-place b t (bit to) (bit-of a)))
       (if (= op 28) (do (ins (| 0x9b008000 (<< p 10)) to 16 q) (ins 0x9ac00c00 16 p q))
         (ins (binary-code op) to p q))
       (ready b q t) (ready a p s))))
