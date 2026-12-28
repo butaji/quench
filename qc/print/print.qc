@@ -34,11 +34,11 @@
 (def CALLS 1)
 (def COLD-FIRST 2)
 (def COLD-SECOND 4)
-(def RARE-ONE 16)       ; that one is rare; without it, it only calls something and the other doesn't
+(def RARE-ONE 16)       ; that one is rare; otherwise only a layout choice
 (def REPEATS 8)
 (def MAY-CALL 32)       ; one of its ways that isn't rare calls something
 ;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1; he may go elsewhere before
-;; that end, 4: known from the last row to the first.
+;; that end, 4. The straight part stores at least once, 8, or at least twice, 16.
 (room COLD-FROM (<< 1 20))
 (def (cold-from i) (load1 (+ COLD-FROM i) 0))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
@@ -52,7 +52,8 @@
       (store1 (+ COLD-FROM i) 0
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay (+ i 1) i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
-          (| behind (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (last-call (load8 PRINTED 0) i)) 0))))
+          (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
+             (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (last-call (load8 PRINTED 0) i)) 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (room CALLED-FROM (<< 1 20))
@@ -79,7 +80,14 @@
           (let (m (+ MADE-ROW (* 4 (row-d r)))) (if (load4 m 0) (store1 (+ MADE-MORE (row-d r)) 0 1) (store4 m 0 (+ i 1))))
           (writes op) (store1 (+ MADE-MORE (row-d r)) 0 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
-                (store4 (+ OPENER (* 4 i)) 0 (if (= op 5) 0 (let (x (& (cold-from (+ i 1)) 3) y (& (cold-from (+ p 1)) 3)) (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND 0) (if (& (| x y) 2) RARE-ONE 0))))) (go (+ i 1) i))
+                ;; Keep the shorter path straight past a group of stores, unless calls decide the layout.
+                (store4 (+ OPENER (* 4 i)) 0
+                  (if (= op 5) 0
+                    (let (a (cold-from (+ i 1)) x (& a 3) y (& (cold-from (+ p 1)) 3))
+                      (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND
+                           (and (= x 0) (>= open 0) (& a 16) (> (- p i) (- (closed-by i) p))) COLD-FIRST 0)
+                         (if (& (| x y) 2) RARE-ONE 0)))))
+                (go (+ i 1) i))
           (= op 4)
             (do (if (& (opener open) (if (= (its-op open) 5) REPEATS 0)) (do (store1 (+ CALLED-FROM i) 0 1) (find-calls (- i 1) open i)))
               (store4 (+ OPENER (* 4 i)) 0 open)
@@ -183,17 +191,53 @@
         (if (>= p 0) p
           (let (p (rec go (p 0 best -1)
                     (if (= p PLACE-COUNT) best
-                      (and (& (>> all p) 1) (not (& (>> locked p) 1)) (or (= best -1) (< (load8 (+ TOUCHED (* 8 p)) 0) (load8 (+ TOUCHED (* 8 best)) 0)))) (go (+ p 1) p)
+                      (and (& (>> all p) 1) (not (& (>> locked p) 1)) (>= (owner p) 0) (or (= best -1) (< (load8 (+ TOUCHED (* 8 p)) 0) (load8 (+ TOUCHED (* 8 best)) 0)))) (go (+ p 1) p)
                       (go (+ p 1) best))))
             (memory-only (owner p))
             p))))))
+;; A call-free loop can hold constants in unused registers. Owner -2 is reserved, never a spill candidate.
+;; Limit the whole nest so the innermost row can still get its operands.
+(def FIXED-LIMIT 4)
+(room FIXED-ENTRIES (* 16 FIXED-LIMIT))
+(room FIXED-COUNT 8)
+(def (fixed-entry i) (+ FIXED-ENTRIES (* 16 i)))
+(def (fixed-place v bank)
+  (rec go (i (- (load8 FIXED-COUNT 0) 1))
+    (if (< i 0) -1
+      (let (e (fixed-entry i) p (load8 e 8))
+        (if (and (= (load8 e 0) v) (= (class p) bank)) p (go (- i 1)))))))
+(def (hold-fixed r x)
+  (if (and (< (load8 FIXED-COUNT 0) FIXED-LIMIT) (fixed r) (or (= (its-kind r) NUM) (= (its-kind r) VAL)))
+    (let (k (its-kind r) v (constant-of r) p (free-in (& (choices k) (^ SPARE-WORDS -1))))
+      (if (and v (>= p 0) (< (fixed-place v (= k NUM)) 0))
+        (let (i (load8 FIXED-COUNT 0) e (fixed-entry i))
+          (store8 e 0 v) (store8 e 8 p) (store8 (+ OWNER (* 8 p)) 0 -1)
+          (store8 FIXED-COUNT 0 (+ i 1)))))))
+(def (loop-calls i end)
+  (if (>= i end) 0
+    (let (op (its-op i))
+      (if (or (= op 9) (= op 10) (= op 12) (= op 14) (>= op FIRST-OWN)) 1 (loop-calls (+ i 1) end)))))
+(def (scan-fixed i end)
+  (if (and (< i end) (< (load8 FIXED-COUNT 0) FIXED-LIMIT))
+    (if (= (its-op i) 5) (scan-fixed (+ (closed-by i) 1) end)
+      (do (reads (its-row i) hold-fixed 0) (scan-fixed (+ i 1) end)))))
+(def (emit-fixed old)
+  (rec go (i old)
+    (if (< i (load8 FIXED-COUNT 0))
+      (let (e (fixed-entry i) p (load8 e 8) v (load8 e 0))
+        (if (class p) (vload-far p v) (load-word p v))
+        (store8 (+ OWNER (* 8 p)) 0 0) (go (+ i 1)))))
+  (store8 FIXED-COUNT 0 old))
 ;; The place in which the row at hand finds r. SCRATCH: it has no register of the class that is needed; (ready r p scratch), printed in
 ;; front of the row, brings it there.
 (def (class p) (u< (- p FLOATS) FLOATS))
 (def (find-place r scratch hint avoid locked)
-  (if (fixed r) (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)
-    (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (liked r) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
-      (if (= (class p) (class scratch)) p scratch))))
+  (if (fixed r)
+      (let (p (fixed-place (constant-of r) (class scratch)))
+        (if (>= p 0) p
+          (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)))
+      (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (liked r) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
+        (if (= (class p) (class scratch)) p scratch))))
 (def (ready r p scratch)
   (if (!= p scratch) 0
     (fixed r) (if (< scratch FLOATS) (load-word scratch (constant-of r))
@@ -686,7 +730,7 @@
     (rec go (r 0 left left)
       (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (load1 (+ PASSED-ON r) 0) (wanted-in r open end)) (- left 1) left)))))))
 (def (print-repeated open end v)
-  (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (+ OPEN-LOOPS (* 48 (load8 LOOP-COUNT 0))))
+  (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (+ OPEN-LOOPS (* 48 (load8 LOOP-COUNT 0))) old (load8 FIXED-COUNT 0))
     (passed-on f open end 0)
     (rec go (i 0)
       (if (< i (load8 ALIVE-COUNT 0))
@@ -701,6 +745,7 @@
                 (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                   (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1) read))))
+      (if (and (not calls) (not (loop-calls (+ open 1) end))) (scan-fixed (+ open 1) end))
       (let (start (keep) top (label) before (elsewhere start))
         (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind)
         (store8 LOOP-COUNT 0 (+ (load8 LOOP-COUNT 0) 1))
@@ -709,6 +754,7 @@
         (unmade open)
         (agree start 0)
         (label-here top)
+        (emit-fixed old)
         (store8 LOOP-COUNT 0 (- (load8 LOOP-COUNT 0) 1))
         (store8 KEPT-AT 0 (- s KEPT))
         open))))
@@ -769,12 +815,47 @@
     (print-text f rows params source)
     (if (short-jumps) (print-text f rows params source))
     (placed f source)))
+(room PROMOTE 8)
+(room PROMOTE-R 8)
+(room PROMOTE-A 8)
+(def (float-read-op op) (or (and (>= op 40) (<= op 47)) (= op 49) (= op 50)))
+(def (read-promote-ok rr row)
+  (if (= rr (load8 PROMOTE-R 0))
+    (let (op (row-op row))
+      (if (float-read-op op)
+          (do (store8 PROMOTE-A 0 1) 0)
+        (= op 1) (if (= (its-kind (row-d row)) NUM) 0 (store8 PROMOTE 0 1))
+        (= op 23) (if (= rr (row-d row)) 0 (store8 PROMOTE 0 1))
+        (store8 PROMOTE 0 1)))
+    0))
+(def (promotable rows r)
+  (if (< r (fn-params (load8 PRINTED 0))) 0
+    (do (store8 PROMOTE-R 0 r) (store8 PROMOTE 0 0) (store8 PROMOTE-A 0 0)
+        (rec go (i 0 wrote 0)
+          (if (= i (fn-count (load8 PRINTED 0))) (and wrote (= (load8 PROMOTE-A 0) 1) (= (load8 PROMOTE 0) 0))
+            (let (row (row-at (fn-rows (load8 PRINTED 0)) i) op (row-op row) wr (and (writes op) (= (row-d row) r)))
+              (if wr
+                  (if (= op 19)
+                      (do (reads row read-promote-ok row) (if (= (load8 PROMOTE 0) 0) (go (+ i 1) 1) 0))
+                      (if (and (= op 1) (= (its-kind (row-a row)) NUM))
+                          (do (store8 PROMOTE-A 0 1) (reads row read-promote-ok row) (if (= (load8 PROMOTE 0) 0) (go (+ i 1) 1) 0))
+                          0))
+                  (do (reads row read-promote-ok row)
+                      (if (= (load8 PROMOTE 0) 0) (go (+ i 1) wrote) 0)))))))))
+(def (promote-floats)
+  (let (f (load8 PRINTED 0))
+    (rec go (r 0)
+      (if (< r (fn-registers f))
+        (do (if (and (= (its-kind r) INT) (promotable (fn-rows f) r))
+                (store1 (+ PRINTED-FACTS (* r FACT)) 6 NUM))
+            (go (+ r 1)))))))
 (def (print-text f rows params source)
   (do
     (store8 PRINTED 0 PRINTED-FN)
     (copy8 PRINTED-FN f (/ FN 8))
     (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
+    (promote-floats)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0)
     (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store4 (+ WANTED (* 4 r)) 0 0) (store4 (+ STANDS-AT (* 4 r)) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))

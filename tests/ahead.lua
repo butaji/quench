@@ -66,3 +66,16 @@ do
   end
   do local function up(o) return function() o.k = o.k + 1 return o.k end end local f = up({k = 1 << 62}) for i = 1, 5 do f() end assert(f() == (1 << 62) + 6) end
 end
+-- The entry guard holds, but the step can skip the limit. Keep the exit test.
+do
+  local a = {}
+  for i = 1, 6 do a[i] = i end
+  local n, j = #a, 1
+  if n >= 1 then
+    repeat
+      if n < j then break end
+      j = (j + 2) & 65535
+    until j == n or j == 9
+  end
+  assert(j == 7)
+end
