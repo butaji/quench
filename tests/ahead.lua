@@ -8,3 +8,11 @@ for i = 1, 2 do
   t[i] = i
   assert(sink[i] == i and t[i] == nil)
 end
+
+-- Each name prefers the first slot. The second write can grow the pair.
+local a, b = {left=0}, {right=0}
+local function pair(x)
+  local t = {left=x, right=x+1}
+  return t.left + t.right
+end
+for i=1,100 do assert(pair(i)==2*i+1) end
