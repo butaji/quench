@@ -106,7 +106,7 @@
       (met-lets st fns (if (still-loose? st x) (names-put own x (quote ())) own) (%cdr bs) body
         (met-let st x t (met-in st fns own t w))))
     (met-in st fns own body w)))
-(define (needs-type? st own x) (-> (sxb metsites Term) truth)
+(define (needs-type? st own x) (-> (sxb metsites rtree) truth)
   (if (sym? x) (if (%eq? (row-id (name-type st x)) (quote ptr)) #t (pair? (names-get own x))) #f))
 (define (met-stored st own t w) (-> (sxb metsites rterm metwork) metwork)
   (let ((x (met-target t))) (if (needs-type? st own x) (met-let st x t w) w)))

@@ -23,7 +23,7 @@
     (in-row (if (%eq (%and h 1) 0) (%car t) (%cdr t)) (%shr h 1) x)))
 (define (leaf-row x es) (-> ((or sym int) namerows) trow)
   (if (pair? es) (if (%eq? (%car (%car es)) x) (%cdr (%car es)) (leaf-row x (%cdr es))) (quote open)))
-(define (term-type st e) (-> (sxb Term) trow)
+(define (term-type st e) (-> (sxb rtree) trow)
   (cond
     ((%name? e) (name-type st e))
     ((int? e) (kind-row (quote int)))
