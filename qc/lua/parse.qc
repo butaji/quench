@@ -249,12 +249,13 @@
         open (emit lua-list-join l l (arg (+ from i)))))
     l))
 
-;; The constructor owns its layout constant. Add each distinct name as it is read.
+;; The constructor owns two constants: how many elements it lists, and its layout. Add each distinct name as it is read.
 (def (constructor)
-  (let (line (g LINE) at (pool-top) t (emit-op lua-table (own-constant (reg) (loadv ROOTS R-EMPTY)) 0 -1) mark (g F-FREE))
+  (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (pool-top) many (own-constant (reg) empty) at (pool-top) t (emit-op lua-table (own-constant (reg) empty) many -1) mark (g F-FREE))
     (next)
     (rec go (n 1)
       (s F-FREE mark)
+      (store8 many-at 0 (- n 1))
       (if (= (g TOK) '}') 0
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
@@ -264,8 +265,8 @@
                     (next) (emit lua-field (value) t k) n)
                   (do (expression 0)
                     (if (and (several) (= (g TOK) '}')) (let (l (all-results) k (constant (reg) (int-word n))) (emit lua-append l t k) n)
-                      (let (v (single -1) k (constant (reg) (int-word n))) (set t k v) (+ n 1)))))))
-          (if (or (= (g TOK) ',') (= (g TOK) ';')) (do (next) (go n))))))
+                      (let (v (single -1) k (constant (reg) (int-word n))) (emit lua-field v t k) (+ n 1)))))))
+          (if (or (= (g TOK) ',') (= (g TOK) ';')) (do (next) (go n)) (store8 many-at 0 (- n 1))))))
     (close-of '}' '{' line)
     (s F-FREE mark)
     (seen X-VALUE t 0)))

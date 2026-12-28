@@ -307,3 +307,18 @@ do
   end
   assert(tonumber("0xffffffffffffffffff") == -1 and tonumber("-9223372036854775808") == 0x8000000000000000 and string.format("%.0f %.0f %.3f", 0.5, 1.5, 2.0005) == "0 2 2.001")
 end
+-- lists that lose elements, never had some, or are only as long as they were made; loops and calls that count to an end
+do
+  local function sum(t, n) local s = 0 for i = 1, n do s = s + (t[i] or 100) end return s end
+  local a, b, c, e, m = {1, 2, 3}, {1, nil, 3}, {1, 2, 3, 4}, {nil, nil}, setmetatable({1, 2}, {__index = function(_, i) return i * 1000 end})
+  assert(sum(a, 3) == 6 and sum(a, 5) == 206 and sum(b, 3) == 104 and e[1] == nil and #e == 0 and m[2] == 2 and m[3] == 3000)
+  c[4] = nil c[3] = nil assert(#c == 2 and c[2] == 2 and c[3] == nil and sum(c, 4) == 203)
+  local function put(t, i, v) t[i] = v end put(a, 2, nil) assert(a[1] == 1 and a[2] == nil and a[3] == 3)
+  local function count(from, to, by) local n, last = 0 for i = from, to, by do n = n + 1 last = i end return n * 1000 + (last or 0) end
+  assert(count(3, 1, -1) == 3001 and count(1, 0, 1) == 0 and count(5, 5, 1) == 1005 and count(1, 10, 4) == 3009 and count(10, 1, -4) == 3002 and count(1.0, 2.0, 0.5) == 3002.0)
+  assert(count(0x7ffffffffffffffe, 0x7fffffffffffffff, 1) == 2000 + 0x7fffffffffffffff and count(-0x7fffffffffffffff, -0x7fffffffffffffff - 1, -1) == 2000 - 0x7fffffffffffffff - 1)
+  local function down(n, t) if n == 0 then return t[1] end t[n] = t[n] + n return down(n - 1, t) + t[n] end
+  local function up(i, t) if i == 9 then return t[8] end t[i] = false return up(i + 1, t) end
+  local function power(n, x) if n == 7 then return x end return power(n + 1, x * 3) end
+  assert(down(6, {1, 1, 1, 1, 1, 1}) == 29 and up(1, {1, 2, 3, 4, 5, 6, 7, 8}) == false and power(0, 1) == 2187 and power(-40, 1) == 7056148742039409131 and power(1, 1 << 40) == 801543976648704)
+end

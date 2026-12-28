@@ -248,7 +248,7 @@
       (if (< known -1) (do (number-put t known v) v)
         (and p (or (field-at t k p) (= (meta-in t) 0) (= (facts-say 8 k t) 0)))
         (do (store8 (slot-at t p) 0 v) v)
-        (and (int? k) (= (meta-in t) 0)) (do (raw-set t k v) v)
+        (and (int? k) (= (meta-in t) 0)) (do (set-in t k v (count-known t)) v)
         (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
@@ -305,7 +305,8 @@
   (if (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
-    (if (= (int-of i) (int-of last)) (val 0) (int-val (+ (int-of i) (int-of c))))))
+    ;; the same as whether they are equal, but it also says where I ends
+    (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 
 ;; one round of a loop over f, s, c
 (def (lua-each (f val) (s val) (c val)) val

@@ -103,14 +103,24 @@
       (do (store8 p 16 l) (store8 p 24 h) (store8 p 32 (+ s 1)) (news! p)
           (if (> (load8 p 8) META) (news! (fact-place (load8 p 0) EVERY))))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
-      (if (< l l0) (store8 p 16 (if (>= l (tag l0)) (tag l0) LOWEST)))
-      (if (> h h0) (store8 p 24 (if (<= h (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)))
+      (if (< l l0) (store8 p 16 (if (>= l (tag l0)) (widened (tag l0) l0 l) LOWEST)))
+      (if (> h h0) (store8 p 24 (if (<= h (| h0 BELOW-TAG)) (widened (| h0 BELOW-TAG) h0 h) HIGHEST)))
       (store8 p 32 (+ both 1))
       (if (or (< l l0) (> h h0) (!= both s0)) (news! p)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
-;; x is a register of mix. A number that isn't a value yet can be any.
-(def (join-value! p x) (if (formed x) (join! p LOWEST HIGHEST (seen-what x)) (join! p (lo x) (hi x) (seen-what x))))
+;; A bound that moves goes on to the next number that the program compares something with, and from there to END.
+(def (widened end from x)
+  (rec go (n (load8 FIRST-LUA 0) i 1 best end)
+    (if (= n (made)) best
+      (>= i (fn-count (fn n))) (go (+ n 1) 1 best)
+      (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r)
+            c (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k)))) (row-constant (fn n) (- i 1)) end))
+        (if (and (= c from) (!= c end)) end (go n (+ i 1) (if (if (< end x) (and (<= c x) (> c best)) (and (>= c x) (< c best))) c best)))))))
+;; x is a register of mix. A whole number that isn't a value yet has the word that it would have.
+(def (join-value! p x)
+  (let (n (if (formed x) (made-a x) x) by (if (= n x) 0 (and (= (kind n) INT) (range n (- 0 HALF) (- HALF 1))) HALF -1))
+    (if (< by 0) (join! p LOWEST HIGHEST (seen-what x)) (join! p (- (lo n) by) (- (hi n) by) (seen-what x)))))
 
 ;; NAMES
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
@@ -335,6 +345,18 @@
   (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m (made-with k))) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (def (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
+;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
+(def (least-count s)
+  (rec go (i 0 n BELOW-TAG)
+    (if (= i (many-in s)) n
+      (let (m (being-at s i))
+        (if (and (table-being m) (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY)) (go (+ i 1) (min n (made-count m))) 0)))))
+(def MADE-WITH -7)
+(def (made-count m) (if (from-before? m) (count-of (val (>> m 8))) (load8 (fact-of-both m MADE-WITH) 16)))
+;; Key x of a table of s stands in its list for certain.
+(def (in-list? s x)
+  (let (n (if (formed x) (made-a x) x) one (if (= n x) (- 1 HALF) 1) least (least-count s))
+    (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
 (def (join-strings p k) (join-asked p (table-id (at (slots-of (loadv ROOTS R-STRINGS)) 0)) k))
 (def (table-id (t val)) (| K-TABLE (<< (int t) 8)))
@@ -385,7 +407,7 @@
 (def (witness t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0))
     (case g
-      lua-index (let (k (key-in (argument t i 1))) (do (lookup-seen (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
+      lua-index (let (k (key-in (argument t i 1))) (do (lookup-seen (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (k (key-in (argument t i 1)) v (argument t i 2))
         (lookup-seen (seen-what x) k)
         (join-value! p v)
@@ -401,7 +423,7 @@
       lua-list-join (do (put-in-list (seen-what x) REST (argument t i 1)) (join-value! p x))
       (lua-first lua-pick) (join-pick! p (seen-what x) (if (formed x) LOWEST (lo x)) (if (formed x) HIGHEST (hi x)) (if (= g lua-pick) (lo (argument t i 1)) 0))
       lua-closure (do (joined! (fact-place (+ GETS (lo x)) WHICH) LOWEST HIGHEST NIL) (join! p 1 BELOW-TAG (| (if (& (fn-notes (fn (lo x))) LISTED) K-LISTED K-FN) (<< (lo x) 8))))
-      lua-table (join! p 1 BELOW-TAG (| K-TABLE (<< pc 8)))
+      lua-table (let (m (| K-TABLE (<< pc 8)) n (lo (argument t i 1))) (do (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< pc 8))) (join-value! (word-in (| K-VALS (<< pc 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
@@ -488,11 +510,12 @@
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
-  (let (op (if (and (> pc 10) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc 12) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (or (= (>> pc 1) ELEMENT) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
+      (= pc 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= pc 3) (let (k (if (known v) (name-with (lo v)) (int (loadv ROOTS R-INDEX)))) (if k (const k VAL) (const -1 INT)))
@@ -595,7 +618,8 @@
         (let (p (param-range f (+ i 1)))
           (store8 x 32 0)
           (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (gets n i)))
-          (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24))))))
+          (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24)))
+              (let (g (if (load8 BARE 0) (certain (being-in x)) 0)) (if g (let (small (and (= (plain-kind g) INT) (> (load8 x 24) (load8 x 16)) (>= (load8 x 16) AT-HAND) (< (load8 x 24) 0))) (do (store8 p 0 (if small (int48 (loadv x 16)) LOWEST)) (store8 p 8 (if small (int48 (loadv x 24)) HIGHEST)))))))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))
           (go (+ i 1)))))
     f))

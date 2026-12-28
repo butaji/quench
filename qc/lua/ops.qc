@@ -58,7 +58,7 @@
         p (let (v (field-at t k p)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
         (not (int? k)) (index-away t k)
-        (let (i (list-index k) list (list-of t) v (if (u< i (count-of t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
+        (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats.
 (def (number-place (t val) known) (- (+ (int t) INSIDE) (& known -8)))
@@ -74,8 +74,13 @@
 ;; What stands under name k in t itself, with what the facts say of it. (Facts keep the metatable under 3.)
 (def (under (t val) (k val)) val
   (let (p (facts-say 0 k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
+;; Facts may say that a list has at least so many elements, from when it is made on.
+(def (count-known (t val)) (int (told 12 (val (count-of t)) t)))
 (def (under-key k) (+ (<< k 1) 1))
-(def (lua-table (layout val)) val (table-with layout))
+;; A table for that many elements. A list is made before the table that gets it.
+(def (lua-table (layout val) (many val)) val
+  (if (= many 0) (table-with layout)
+    (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
 (def (lua-cell (v val)) val (let (c (word-block K-VALS 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (c (object (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)))) (do (store8 c 8 f) c)))

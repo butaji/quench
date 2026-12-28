@@ -454,6 +454,14 @@
             (if (not (within q y)) (believe q g LOWEST HIGHEST))
             (goes-round (load8 q 48) y)))))))
 
+;; Once a guess holds, the ends that the rounds really reach may be nearer: that is tried once.
+(def (slot-nearer c q l)
+  (if (= (load8 q 0) 1)
+    (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (if (> g 0) (plain (- (load8 q 8) 1) g) 0))
+      (if (and n m)
+        (let (low (min (lo (- n 1)) (lo (- m 1))) high (max (hi (- n 1)) (hi (- m 1))))
+          (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 1))))))))
+
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose
 ;; rounds start with those tests, and within it, if all hold, one that knows them. A round that breaks a wish goes on in the general one.
 (room GENERAL 8)
@@ -1109,6 +1117,7 @@
         (if (> (hi x) h0) (do (store8 p 24 (if (<= (hi x) (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)) (store8 l 48 (| (load8 l 48) 1))))
         (goes-round (load8 p 8) x)
         (go (+ i 1)))))
+  (if (and (load8 t 40) (not (load8 l 48))) (guesses l slot-nearer))
   ;; What no longer stands there is left out from now on, but a walk with a wrong guess doesn't tell.
   (if (not (load8 l 48))
     (rec go (i (load8 l 64) less 0)
@@ -1318,7 +1327,7 @@
       (if (< i registers)
         (let (x (if (< i (fn-params f))
                   (let (g (+ (fn-facts f) (* i FACT)) b (param-range f i) s (load8 (+ GIVEN (<< i 3)) 0))
-                    (+ (if (and (load8 BARE 0) (certain s)) (fresh-register (plain-kind (certain s))) (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) s)) 1)) 0))
+                    (+ (if (and (load8 BARE 0) (certain s)) (ranged! (fresh-register (plain-kind (certain s))) (fact-lo b) (fact-hi b)) (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) s)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
           (go (+ i 1)))))
     (rec go (i 0) (if (< i 8) (do (if (and (load8 BARE 0) (certain (load8 (+ GIVEN (<< i 3)) 0))) (store8 (+ cells (* 8 i)) 0 (+ (as-form (certain (load8 (+ GIVEN (<< i 3)) 0)) (- (load8 (+ cells (* 8 i)) 0) 1)) 1))) (go (+ i 1)))))
