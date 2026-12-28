@@ -91,7 +91,7 @@
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
 (def (integer-get (t val) (k val)) val
-  (let (i (list-index k)) (if (u< i (count-of t)) (at (list-of t) i) (beside t k))))
+  (let (i (list-index k) list (list-of t)) (if (u< i (count-of t)) (at list i) (beside t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
@@ -113,8 +113,8 @@
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
 (def (raw-set (t val) (k val) (v val))
-  (let (i (list-index k) n (count-of t))
-    (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
+  (let (i (list-index k) n (count-of t) list (list-of t))   ; loaded before the ways part, so all of them know it
+    (if (u< i n) (do (at-set list i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
   (let (n (count-of t))
