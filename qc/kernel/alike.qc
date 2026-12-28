@@ -218,6 +218,8 @@
          (firsts (fold (fn (r firsts) (place-row m r (key-of r) firsts)) (quote ()) rows)))
     (map (fn (f) (group-rows (bin-of (%cdr f) (rows-at m (%car f))))) (rev firsts))))
 (define (group-rows bin)
+  (all r)
+  (-> ((or (pair (seq rtree) (pair r (seq r))) nil)) (seq r))
   (if (pair? bin) (let ((v (%cdr bin))) (%cons (%car v) (rev (%cdr v)))) (fail (quote no-group))))
 (define (keys-hash ks) (-> ((seq rtree)) int)
   (fold (fn (k h) (key-cut (%add (%mul (%and h 4294967295) 31) (name-key k)))) 7 ks))

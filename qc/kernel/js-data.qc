@@ -147,7 +147,7 @@
 (sig kid (-> (Tree int) Tree))
 (sig quote-body (-> (Tree) Tree))
 (sig no-const? (-> (Tree) truth))
-(sig kids (-> (Tree int) (seq Tree)))
+(sig kids-at (-> (Tree int) (seq Tree)))
 (sig flag? (-> (Tree) Truth))
 (sig name-of (-> (Tree) sym))
 (sig ag-step (-> (World Cell (-> () (JSRun AgentAsk))) int))

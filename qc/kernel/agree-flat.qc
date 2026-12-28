@@ -124,7 +124,7 @@
   (match r
     ((Binders names n)
      (if (%eq? x (quote gone)) r (Binders (put-name names x (Late 0 (quote ()) (level-name n))) (%add n 1))))))
-(define (level-binders t r)
+(define (level-binders t r) (-> (Compared Binders) Binders)
   (cond
     ((not (pair? t)) r)
     ((%eq? (%car t) (quote quote)) r)

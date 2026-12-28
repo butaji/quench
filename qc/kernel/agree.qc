@@ -974,7 +974,7 @@
     (else #f)))
 (define (ag-without ps p xs) (-> ((seq sym) sym (seq Term)) (seq Term))
   (map (fn (q) (%cdr q)) (keep (fn (q) (not (%eq? (%car q) p))) (zip ps xs))))
-(define (ag-final-site? f ps p slot owner a b)
+(define (ag-final-site? f ps p slot owner a b) (-> (sym (seq sym) sym Term sym Term Term) truth)
   (cond
     ((not (pair? a)) #f)
     ((not (pair? b)) #f)
@@ -1072,9 +1072,9 @@
                #f))
            #f))
        #f))))
-(define (ag-one-let? t) (if (ag-exact? t (quote let) 3) (%eq (len (all-kids (kid t 1))) 1) #f))
-(define (ag-binding t) (kid (kid t 1) 0))
-(define (ag-rhs t) (kid (ag-binding t) 1))
+(define (ag-one-let? t) (-> (Term) truth) (if (ag-exact? t (quote let) 3) (%eq (len (all-kids (kid t 1))) 1) #f))
+(define (ag-binding t) (-> (Term) Term) (kid (kid t 1) 0))
+(define (ag-rhs t) (-> (Term) Term) (kid (ag-binding t) 1))
 (define (ag-slot-at t p op)
   (cond
     ((not (late-block? t)) -1)
@@ -1082,7 +1082,7 @@
     ((not (%eq? (kid t 1) p)) -1)
     ((%eq (len (all-kids t)) (if (%eq? op (quote %load)) 3 4)) (ag-place t 2))
     (else -1)))
-(define (ag-exact? e h n) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
+(define (ag-exact? e h n) (-> (Term sym int) truth) (if (head-is? e h) (%eq (len (all-kids e)) n) #f))
 (data ExcludedKind (ExcludedKind (parameter sym excluded-name) (test Term excluded-test)))
 (define (ag-kind-test? c x)
   (cond
