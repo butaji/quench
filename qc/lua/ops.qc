@@ -44,6 +44,8 @@
 (def (lua-some (v val)) (!= v 0))
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
+    ;; facts say that it is no object, so it costs nothing to ask first
+    (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
     (not (table? a)) (raw-equal a b)
     (facts-say 8 a a) (and (table? b) (tables-equal a b))

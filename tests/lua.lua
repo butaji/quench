@@ -354,3 +354,10 @@ do
   assert(string.format('%1s', '') == ' ' and string.format('%1s', '') ~= '' and s:sub(4, 4) == 'A' and string.lower(s:sub(4, 4)) == 'a')
   local z = string.format('%c', 0) assert(#z == 1 and z ~= '' and z == ('x\0'):sub(2, 2) and tostring(7) == '7' and 7 ~= '7')
 end
+-- floats known to be floats compare as such
+do
+  local function same(a, b) local p = {x = a + 0.0} local q = {x = b + 0.0} return p.x == q.x, p.x ~= q.x end
+  local nan = 0.0 / 0.0
+  local e, n = same(1, 1) assert(e and not n) e, n = same(0.0, -0.0) assert(e and not n)
+  e, n = same(nan, nan) assert(not e and n) e, n = same(1, 2) assert(not e and n)
+end
