@@ -2820,7 +2820,7 @@
  (takes us-lives ownnames rterm rbinds)
  (takes us-lifted rterm rbinds)
  (gives us-lifted (seq names))
- (takes buf-bind sxb sym rterm)
+ (takes buf-bind sxb name rterm)
  (gives buf-bind sym)
  (takes named-v sxb rterm)
  (gives named-v sym)

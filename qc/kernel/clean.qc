@@ -104,7 +104,7 @@
     ((sym? t) (if (pair? (names-get seen t)) seen (names-put seen t 1)))
     ((pair? t) (fold-term field-names seen t))
     (else seen)))
-(define (unused-field-name st seen) (-> (sxb nameset) sym)
+(define (unused-field-name st seen) (-> (sxb nameset) name)
   (let ((y (name-new! st (quote open) (quote part)))) (if (pair? (names-get seen y)) (unused-field-name st seen) y)))
 (define (field-name st t) (-> (sxb rterm) sym)
   (let ((y (name-new! st (quote open) (quote part))))
