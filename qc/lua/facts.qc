@@ -135,6 +135,51 @@
     (store8 t 16 l) (store8 t 24 slots)))
 (def (no-homes (names val))
   (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (at (slots-of names) i)) (do (if (and (str? k) (> (home-of k) 4)) (store4 k 12 0)) (go (+ i 1)))))))
+;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
+;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
+(def FIRST-SHARED 136)
+(room SHARED 8)            ; how many bytes they take
+(def (same-value q) val
+  (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
+(def (unlike k x) (if (and (holds? (load8 x 8) k) (= (same-value (fact-of-both (load8 x 8) k)) 0)) (store8 x 0 1)))
+(def (only-behind? m)
+  (rec go (i 0 behind 0)
+    (if (= i (load8 KNOWN-COUNT 0)) behind
+      (let (q (fact-at i))
+        (if (or (not (some? q)) (not (one-of (being-in q))) (not (among m (being-in q))) (and (= (load8 q 0) (>> m 8)) (= (load8 q 8) ROW-GIVES))) (go (+ i 1) behind)
+          (and (= (load8 q 8) META) (go (+ i 1) 1)))))))
+(def (one-is-enough? f i m x)
+  (do (store8 x 0 0) (store8 x 8 m) (each-name m unlike x)
+      (and (= (load8 x 0) 0) (not (lost? m)) (not (some? (fact-of-both m ELEMENT))) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m META)))
+        (< (load8 SHARED 0) (- 512 FIRST-SHARED)) (only-behind? m)
+        (let (r (row-d (row-at (fn-rows f) i)))
+          (and (rec go (k 0) (or (= k i) (and (or (!= (row-op (row-at (fn-rows f) k)) O-LOOP) (< (first-use f r (+ k 1) i) 0)) (go (+ k 1)))))
+               (given-once? f r (+ i 1)))))))
+;; The first of rows i..end that reads register r before it surely gets another value, or -1.
+(def (is-it r x) (if (= r (load8 x 0)) (store8 x 8 1)))
+(def (first-use f r i end)
+  (let (x (fresh 16))
+    (store8 x 0 r) (store8 x 8 0)
+    (rec go (i i depth 0)
+      (if (>= i end) -1
+        (let (at (row-at (fn-rows f) i) op (row-op at))
+          (do (reads at is-it x)
+              (if (load8 x 8) i
+                (and (<= depth 0) (writes op) (= (row-d at) r)) -1
+                (go (+ i 1) (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-ELSE) (max depth 1) (= op O-END) (- depth 1) depth)))))))))
+;; It gets its fields, goes into one call and is read no more. The fields need no rows then.
+(def (given-once? f r i)
+  (let (u (first-use f r i (fn-count f)) at (row-at (fn-rows f) u))
+    (and (>= u 0)
+      (if (and (= (row-op at) lua-field) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)) (and (given-once? f r (+ u 1)) (do (row! at O-MOVE 0 0 0) 1))
+        (and (!= (row-op at) O-MOVE) (< (first-use f r (+ u 1) (fn-count f)) 0))))))
+(def (filled k t) (if (holds? (load8 t 8) k) (lua-field (val (load8 t 0)) (val k) (same-value (fact-of-both (load8 t 8) k)))))
+(def (one-for-all pc m (l val) x)
+  (let (at (+ ROOTS FIRST-SHARED (load8 SHARED 0)))
+    (store8 SHARED 0 (+ (load8 SHARED 0) 8))
+    (store8 at 0 (table-with l)) (store8 x 0 (load8 at 0)) (each-name m filled x)
+    (row! pc O-LOADV (row-d pc) (row-a pc) 0)
+    at))
 (def (places-with x)
   (do (no-homes (loadv ROOTS R-NAMES))
       (rec go (i 0 methods 0)
@@ -157,7 +202,7 @@
                               (if (and c (<= c MOST-SHARED))
                                 (let (l (new-layout c c 0)) (do (each-name m stands (int l)) (store8 (fact-of-both m BIRTH) 16 l)
                                     ;; the constant of the row stands right before it
-                                    (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 l))))))
+                                    (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 (if (one-is-enough? (fn n) i m x) (one-for-all pc m l x) (int l))))))))
                         (row (+ i 1))))))
               (go (+ n 1)))))))
 (def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (> (checked-place l k) 0)))))
@@ -353,7 +398,7 @@
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= pc 3) (const (int (loadv ROOTS R-INDEX)) VAL)
-      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) v)
+      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (>= op lua-add) (<= op lua-bnot) (= (seen-what v) 0) (methods-known?)) (being! v SOME-FORM) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))
