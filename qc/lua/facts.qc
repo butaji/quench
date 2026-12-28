@@ -149,7 +149,7 @@
   (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (at (slots-of names) i)) (do (if (str? k) (store4 k 12 0)) (go (+ i 1)))))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
-(def FIRST-SHARED 136)
+(def FIRST-SHARED (+ R-ARG 8))
 (room SHARED 8)            ; how many bytes they take
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))

@@ -116,11 +116,11 @@ program() {
     ../jones "$f"
     rm -f "../aot/$1"
     ../quench aot "$f" "../aot/$1"
-    check_output "$1 (aot)" "$expected" "../aot/$1" 1 $size
-    check_output "$1 (default)" "$expected" ../quench "$f" 1 $size
-    check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 1 $size
+    check_output "$1 (aot)" "$expected" "../aot/$1" 2 $size
+    check_output "$1 (default)" "$expected" ../quench "$f" 2 $size
+    check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 2 $size
 }
-# The programs don't depend on each other, so they run side by side, each a small round.
+# The programs run side by side: two small rounds each, so that one that misses its arguments, and runs one, fails.
 while read -r p title count modules; do
     short_run "$p"
     program "$p" &

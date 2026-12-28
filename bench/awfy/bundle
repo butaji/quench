@@ -43,6 +43,6 @@ awk -v dir="$new" -v rev="$(printf '%.12s' "$at")" '
     for (i = $4 == "bit" ? 5 : 4; i <= NF; i++) module($i)
     module($1)
     print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal bench = require(\047" $1 "\047)\nfor _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
-    print $2 " ok 1" > (dir "/" $1 ".expected")
+    print $2 " ok 2" > (dir "/" $1 ".expected")
   }' "$programs"
 mv -f "$new"/*.lua "$new"/*.expected target/awfy/
