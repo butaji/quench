@@ -95,7 +95,9 @@
 (def (pop-shape) (do (store8 SHAPE-COUNT 0 (- (load8 SHAPE-COUNT 0) 1)) (load8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0)))
 (room FRAMED 8)
 
-;; What is only a copy, as another kind of word maybe, of what stays the same is read where that stands. A plain word isn't read for a value.
+;; A collector updates a value, never a plain copy of its address.
+(def (may-move op) (or (u< (- op 9) 2) (= op 14) (>= op FIRST-OWN)))
+;; Only read a plain copy at its source while the source stays put.
 (def (read-at-source n)
   (rec go (i 0)
     (if (< i n)
@@ -103,7 +105,7 @@
         (operands r at-source 0 1)
         (if (and (= (row-op r) 1) (made-once d) (made-once a))
           (let (a (row-a r) k (its-kind d) from (its-kind a) f (its-fact a))
-            (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
+            (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM) (same-since a i (fact-last (its-fact d))))))
               (do (store4 (+ STANDS-AT (* 4 d)) 0 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
         (go (+ i 1))))))
 (room STANDS-AT (* 4 65536)) ; + 1, 0 where it is itself
@@ -359,18 +361,18 @@
   (rec go (i (+ from 1))
     (or (>= i to)
       (let (op (its-op i))
-        (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1)))))))
+        (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (may-move op) (= (its-kind r) VAL))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1)))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
   (let (at (made-row a) from (row-a (its-row at)))
-    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (not (fixed from)) (same-since from at i)) (come-from from i) a)))
+    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
 (def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
 ;; The row that loads a for row i alone, if the same still stands there, or -1.
 (def (loaded-for a i)
   (let (at (made-row a) r (its-row at))
     (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (same-since (row-a r) at i)
-          (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (u< (- op 9) 2) (= op 12) (= op 14) (>= op FIRST-OWN))) (go (+ k 1)))))))
+          (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1)))))))
         at -1)))
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.

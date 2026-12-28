@@ -216,12 +216,19 @@
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
   (check-guards)
   ;; Only a value slot moves with its table. Identical bits in a string are plain bytes.
-  (let (t (table-with (new-layout 1 1 0)) s (str-room 32) bits (+ (int s) INSIDE))
-    (store8 s BYTES bits)
+  (let (t (table-with (new-layout 1 1 0)) s (str-room 32) p (fresh 8) raw (int s) bits (+ raw INSIDE) roots (frame 2))
+    (store8 p 0 raw) (store8 s BYTES bits)
     (store8 (slots-of t) 8 s)
+    ;; Visit the embedded slots before their owner, then after it.
+    (store8 roots 0 (slots-of t)) (store8 roots 8 t)
     (collect 0)
-    (check (= (slots-of t) (+ (int t) INSIDE)) "inline slots lost their table\n")
-    (check (= (load8 (loadv (slots-of t) 8) BYTES) bits) "collector changed string bytes\n"))
+    (check (= (load8 roots 0) (+ (load8 roots 8) INSIDE)) "slots lost their owner\n")
+    (store8 roots 0 t) (store8 roots 8 (slots-of t))
+    (collect 0)
+    (check (= (load8 roots 8) (+ (load8 roots 0) INSIDE)) "owner lost its slots\n")
+    (check (= (loadv (slots-of t) 8) s) "slot lost its child\n")
+    (check (= raw (load8 p 0)) "plain address moved\n")
+    (check (= (load8 s BYTES) bits) "collector changed string bytes\n"))
   ;; Writing an argument does not make the caller a reader. Only committed changes wake readers.
   (store8 PROVING 0 1) (store8 SAID-AT 0 0)
   (store8 WALKED 0 1)
