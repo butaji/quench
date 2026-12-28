@@ -623,11 +623,11 @@
 ;;   TEST: it is only asked whether it is 0, so each way goes on where its answer leads and keeps what it knows:
 ;;   join if so 8, join if not 8, what comes behind 8, row of the `if` 8, turned 8, outer goal 8, act 8, register 8, its row 8.
 (def JOIN 1)
-(def TEST 2)
+(def TEST 2) (def APART 3)
 (def (deliver g x)
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
-    TEST (ask g (written-as x INT) 0)
+    (TEST APART) (ask g (written-as x INT) 0)
     (do (put 8 0 (written-as x VAL) 0) (store8 RESULT-WHAT 0 (what-both (load8 RESULT-WHAT 0) (seen-what x))) (store8 RESULT-LO 0 (min (load8 RESULT-LO 0) (lo x))) (store8 RESULT-HI 0 (max (load8 RESULT-HI 0) (hi x)))))
   0)
 (def (ask g x turned)
@@ -643,16 +643,18 @@
     (learn c 0)
     (answer g turned)
     (place! (row (row-place (row from))) (put 4 0 0 0))))
-(def (answer g yes) (arrive (load8 g (if (!= yes (load8 g 40)) 8 16))))
+(def (answer g yes)
+  (if (= (load8 g 0) APART) (note! (cell (load8 g 56) (load8 g 64)) (+ (const yes INT) 1)))
+  (arrive (load8 g (if (!= yes (load8 g 40)) 8 16))))
 
 ;; Where does register d go from row i on, if nothing else needs it? 0: it needs a value here. 1: to the target FLOWS. Else a question here:
 ;; 2 * the row of the `if`, + 1 if it is turned around.
 (room FLOWS 8)
-(def (flow t i d)
+(def (flow t i d to)
   (rec go (i i d d zero NONE turned 0)
     (let (g (at-goal t i))
       (if (and g (= d (load8 g 64))) (do (store8 FLOWS 0 (turned-target g turned)) 1)
-        (>= i (fn-count (act-fn t))) 0
+        (= i to) 0
         (let (r (source t i) op (row-op r))
           (if (and (= op 0) (= (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0) 0)) (go (+ i 1) d (row-d r) turned)
             (or (= op 0) (!= (source-last t d) i)) 0
@@ -677,20 +679,42 @@
       0)))
 ;; Opens a question about register d of rows from..until, asked at `if` row Q / 2.
 (def (question t from until d q to end)
-  (let (i (>> q 1) g (space 80) stop (if-end t i) behind (after t i stop to end) yes (join t))
+  (let (i (>> q 1) behind (after t i (if-end t i) to end) yes (join t))
     (written t from until i yes)
-    (let (no (join t))
+    (let (no (join t) g (split-by TEST yes no behind i t d until))
       (written t from until i no)
-      (store8 g 0 TEST) (store8 g 8 yes) (store8 g 16 no) (store8 g 24 behind) (store8 g 32 i) (store8 g 40 (& q 1))
-      (store8 g 48 (load8 GOAL 0)) (store8 g 56 t) (store8 g 64 d) (store8 g 72 until)
+      (store8 g 40 (& q 1))
       (store8 GOAL 0 g)
       g)))
+(def (split-by how yes no behind i t d until)
+  (let (g (space 80))
+    (store8 g 0 how) (store8 g 8 yes) (store8 g 16 no) (store8 g 24 behind) (store8 g 32 i) (store8 g 40 0) (store8 g 48 (load8 GOAL 0))
+    (store8 g 56 t) (store8 g 64 d) (store8 g 72 until)
+    g))
+;; A value that is 0 or 1 and is told on or stored before it is tested, in rows next..: where what follows that test begins, or 0.
+;; Such a call gets a way for 0 and one for 1, and each of them decides the test by itself.
+(def (tested-later t next first)
+  (rec go (i next d first stop 0)
+    (if (= i (fn-count (act-fn t))) 0
+      (let (r (source t i) op (row-op r) g (callee r))
+        (if (= op 2) (let (stop (if stop stop (+ (if-end t i) 1))) (if (!= (row-a r) d) (go (+ i 1) d stop) (>= (source-last t first) stop) 0 stop))
+          (and g (& (fn-notes (fn g)) TOLD-OF)) (go (behind i r) (if (= (argument-register t i 1) d) (row-d r) d) stop)
+          (or (< op 2) (u< (- op 16) (- FIRST-OWN 16))) (go (+ i 1) (if (and (= op 1) (= (row-a r) d)) (row-d r) (and (writes op) (= (row-d r) d)) NONE d) stop)
+          0)))))
+(def (apart t next d stop to end)
+  (let (behind (after t next (- stop 1) to end) yes (join t))
+    (joins yes (cell t d) (source-kind t d))
+    (let (no (join t))
+      (joins no (cell t d) (source-kind t d))
+      (split-by APART yes no behind next t d stop))))
 ;; All ways have answered: walks what follows each answer, then what is behind both.
 (def (answered g)
-  (let (t (load8 g 56) i (load8 g 32) behind (load8 g 24) e (row-place (source t i)) stop (if-end t i))
+  (let (t (load8 g 56) i (load8 g 32) behind (load8 g 24) until (load8 g 72))
     (store8 GOAL 0 (load8 g 48))
-    (go-on (load8 g 8) t (+ i 1) e behind)
-    (go-on (load8 g 16) t (if (= e stop) e (+ e 1)) stop behind)
+    (if (= (load8 g 0) APART) (do (go-on (load8 g 8) t i until behind) (go-on (load8 g 16) t i until behind))
+      (let (e (row-place (source t i)) stop (if-end t i))
+        (go-on (load8 g 8) t (+ i 1) e behind)
+        (go-on (load8 g 16) t (if (= e stop) e (+ e 1)) stop behind)))
     (closed-ways behind)))
 (def (if-end t i) (let (e (row-place (source t i)) r (source t e)) (if (= (row-op r) 3) (row-place r) e)))
 
@@ -698,7 +722,7 @@
 ;; leads there; then register 8, act 8, row 8, up to which it is walked 8, and what comes behind that 8.
 ;; Forward integer conditions only. A tagged value must survive the join intact.
 (def (after t i stop to end)
-  (let (d (asked-behind t i stop) q (if (or (= d NONE) (!= (source-kind t d) INT)) 0 (flow t (+ stop 1) d)) flows (load8 FLOWS 0))
+  (let (d (asked-behind t i stop) q (if (or (= d NONE) (!= (source-kind t d) INT)) 0 (flow t (+ stop 1) d to)) flows (load8 FLOWS 0))
     (rest (min q 2) (case q 0 (let (k (join t)) (written t i stop stop k) k) 1 flows (question t i (+ stop 1) d q to end)) d t (+ stop 1) to end)))
 (def (rest how where d t next to end)
   (let (c (space 56)) (store8 c 0 how) (store8 c 8 where) (store8 c 16 d) (store8 c 24 t) (store8 c 32 next) (store8 c 40 to) (store8 c 48 end) c))
@@ -973,12 +997,14 @@
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n))
-            asks (if (and static (not last)) 0 (flow t next d)) flows (load8 FLOWS 0))
+            asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
+            stop (if (or asks static (< (fn-lo f) 0) (> (fn-hi f) 1)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and (< k (arity r)) (< k (fn-params f))) (+ (argument t i k) 1) 0)) (go (+ k 1)))))
         (if (not static) (store8 LIMIT 0 (min limit (+ work (load8 PROVING 0) (if (and (load8 FORMS 0) (in-round)) MOST-IN-ROUND MOST-LEFT)))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 (if static (load8 t 40) 0))
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks to end)
+                       stop (apart t next d stop to end)
                        (let (g (space 24) k (join t)) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) g)))
           (store8 inner 16 target)
           (enter inner)
@@ -988,7 +1014,7 @@
                   (store8 LOOPS 0 loops) (store8 SPACE-AT 0 at)
                   (closed t i r g f to end static))
             (= asks 1) 0
-            asks (answered target)
+            (or asks stop) (answered target)
             (go-on (load8 target 8) t next to end)))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
 (def (frames f i) (= (row-op (row-at (fn-rows f) i)) 52))
