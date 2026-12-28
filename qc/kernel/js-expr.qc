@@ -286,7 +286,7 @@
 (define (cx-raw-int e at sc) (-> (Tree Tree Scope) Raw)
   (if (if (if (sum? e) (int-tree? at) #f) (compiled? sc) #f) (raw-any (cx-sum sum32 e sc)) (cx-raw e sc)))
 (define (key-fix t) (-> (Tree) (-> (JSValue) JSKey))
-  (if (%eq? (kid t 3) 1) to-key (let ((k (name-key (kid t 2)))) (fn (_) k))))
+  (if (%eq? (kid t 3) 1) to-key (let ((k (name-key (kid t 2)))) (fn (v) k))))
 (define (cx-member e sc)
   (cond
     ((%eq? (tag (kid e 1)) (quote Super)) (cx-super-get e sc))

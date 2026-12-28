@@ -262,6 +262,7 @@
     (if (%eq (map-get m (%car xs) 0) 1)
       (unmarked (%cdr xs) m)
       (%cons (%car xs) (unmarked (%cdr xs) (map-put m (%car xs) 1))))))
+(define (line-said? x) (-> (sym) truth) (case x ((line line%int) #t) (else (%eq (%find x "line%l" 0) 0))))
 (define (facts-with grows term)
   (let* ((run (lab (quote ()) 0 0 (pass-start) term))
          (st (%cdr run))
@@ -278,7 +279,7 @@
         (fn (p)
           (begin
             (%store (%load fx NAMEOF) (%car p) (%cdr p))
-            (if (case (%cdr p) ((line line%int) #t) (else #f)) (%store (%load (%load fx COLS) LINED) (%car p) 1) 0)))
+            (if (line-said? (%cdr p)) (%store (%load (%load fx COLS) LINED) (%car p) 1) 0)))
         (st-names st))
       (each (fn (p) (%store (%load fx INITN) (%car p) (%cdr p))) (st-inits st))
       (each (fn (p) (%store (%load fx INFO) (%car p) (%cdr p))) (st-infos st))

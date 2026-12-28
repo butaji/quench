@@ -136,7 +136,7 @@
     (begin (own-back! env was) (let-made bs2 body))))
 (define (own-bind! ow top env p)
   (fills ow env)
-  (if (if (sym? p) (if (sym? top) (case p ((_ line) #f) (else #t)) #f) #f)
+  (if (if (sym? p) (if (sym? top) (not (%eq? p (quote _))) #f) #f)
     (let* ((was (tbl-get env p (quote ())))
            (n (%load ow 2))
            (u (%symcat p (%symcat "%l" (%sys-text n))))
