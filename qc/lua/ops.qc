@@ -64,37 +64,38 @@
         (= known 0) (index-missed t k)
         (not (int? k)) (index-away t k)
         (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
-;; The interpreter remembers at the place of a name what it found under it last time: + 8 the layout of a table that has it and + 16 where,
-;; + 24 the layout of a table without it whose metatable led to one that has it, + 32 the layout of that one and + 40 where.
-;; Only shared layouts are remembered: what one says of a key never changes.
-(def SITE-WORDS 7)
+;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
+;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
+;; The byte at 20 counts learning attempts.
+(def SITE-WORDS 5)
 (def LEARNS 16)
-(def (at-offset (t val) far) val (loadv (+ (int (slots-of t)) far) 0))
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
+(def (remember-name site (t val) p) (store8 site 8 (layout-of t)) (store2 site 16 p))
 (def (lua-index-at (t val) site) val
-  (if (and (object-word? t) (= (load8 t 8) (load8 site 8)))
-    (let (v (at-offset t (load8 site 16))) (if v v (index-missed t (loadv site 0))))
+  (if (and (table? t) (= (load8 t 8) (load8 site 8)))
+    (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v v (index-missed t (loadv site 0))))
     (index-behind t site)))
 (rare (index-behind (t val) site) val
-  (if (and (object-word? t) (= (load8 t 8) (load8 site 24)))
-    (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) v (if (and (object-word? h) (= (load8 h 8) (load8 site 32))) (at-offset h (load8 site 40)) (val 0)))
+  (if (and (table? t) (= (load8 t 8) (load8 site 24)))
+    (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v v (index-learnt t site)))
     (index-learnt t site)))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
     (do
-      (if (and (< (load8 site 48) LEARNS) (table? t) (str? k))
-        (let (more (store8 site 48 (+ (load8 site 48) 1)) p (name-place t k))
-          (if p (do (store8 site 8 (layout-of t)) (store8 site 16 (<< p 3)))
+      (if (and (< (load1 site 20) LEARNS) (table? t) (str? k))
+        (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
+          (if p (remember-name site t p)
             (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) q (name-place h k))
-              (if (and q (not (own? (layout-of t)))) (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store8 site 40 (<< q 3))))))))
+              (if (and q (not (own? (layout-of t)))) (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)))))))
       (lua-index t k))))
 (def (lua-set-at (t val) site (v val)) val
-  (if (and (object-word? t) (= (load8 t 8) (load8 site 8)) (at-offset t (load8 site 16))) (do (store8 (+ (int (slots-of t)) (load8 site 16)) 0 v) v)
+  (if (and (table? t) (= (load8 t 8) (load8 site 8)))
+    (let (p (slot-at t (load2 site 16))) (if (loadv p 0) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
-    (do (if p (do (store8 site 8 (layout-of t)) (store8 site 16 (<< p 3)))) (lua-set-index t k v))))
+    (do (if p (remember-name site t p)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats.
 (def (number-place (t val) known) (- (+ (int t) INSIDE) (& known -8)))
