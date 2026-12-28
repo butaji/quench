@@ -141,7 +141,7 @@
   (let* ((g (realm-g rm)) (e (gopd g n)))
     (cond
       ((%null? e) (add-data g n (quote ()) 7))
-      ((has-flag? e 4) (entry-put! g e (quote ()) 7 (quote ())))
+      ((has-flag? e 4) (entry-install! g e (quote ()) 7 (quote ())))
       (else 0))))
 (define (global-home? n sc) (-> (sym Scope) bool) (arm? GlobalHome (var-home n sc)))
 (define (declare-eval-var n sc env) (-> (sym Scope Env) _)

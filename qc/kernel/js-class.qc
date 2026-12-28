@@ -97,7 +97,7 @@
         (let ((acc (%load e 4)))
           (if (%null? acc)
             (if (has-flag? e 1)
-              (begin (entry-put-value e v) (if (obj? o) (entry-commit o e) 0) v)
+              (begin (entry-put-plain e v) (if (obj? o) (entry-commit o e) 0) v)
               (throw-type E-READONLY))
             (let ((s (%load acc 1)))
               (if (callable? s) (begin (js-call s o (list1 v)) v) (throw-type E-PRIVATE-ACCESSOR)))))))))

@@ -102,18 +102,18 @@
     (cond
       ((accessor-desc? d)
        (begin
-         (if (%null? p) (begin (entry-put-value e (quote ())) (entry-put-flags e (%and (%load e 2) (%or 2 4)))) 0)
+         (if (%null? p) (begin (entry-put-plain e (quote ())) (entry-put-flags e (%and (%load e 2) (%or 2 4)))) 0)
          (entry-put-pair e (desc-pair d p))
          (apply-desc-bits e d)))
       ((if (data-desc? d) (not (%null? p)) #f)
        (begin
-         (entry-put-value e (%load d 0))
+         (entry-put-plain e (%load d 0))
          (entry-put-flags e (%and (%load e 2) (%or 2 4)))
          (entry-put-pair e (quote ()))
          (apply-desc-bits e d)))
       (else
         (begin
-          (if (desc-has? d 16) (begin (entry-put-value e (%load d 0)) (entry-put-flags e (%and (%load e 2) 15))) 0)
+          (if (desc-has? d 16) (begin (entry-put-plain e (%load d 0)) (entry-put-flags e (%and (%load e 2) 15))) 0)
           (apply-desc-bits e d))))))
 (define (desc-pair d p) (-> (Desc (or nil Getset)) Getset)
   (getset (if (desc-has? d 32) (%load d 1) (if (%null? p) (quote ()) (%load p 0)))

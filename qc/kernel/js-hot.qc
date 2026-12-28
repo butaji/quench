@@ -11,7 +11,7 @@
     0
     (let ((name (%load e 1))) (if (sym? name) (entry-refreshed f (find (realm-g (home-realm)) name)) 0))))
 (define (entry-refreshed f e) (-> (JSObject (or Entry nil)) int)
-  (if (%null? e) 0 (if (%eq? (%load e 1) f) (begin (entry-put-value e f) 0) 0)))
+  (if (%null? e) 0 (if (%eq? (%load e 1) f) (begin (entry-put-plain e f) 0) 0)))
 (define (fn-run-put f run) (-> (JSObject JSFn) int)
   (changes f)
   (if (cls? f (quote function)) (begin (%store f 3 run) 0) 0))
@@ -31,7 +31,7 @@
 (define (item-of-names x ns) (-> (ScopeItem (NameMap bool)) ScopeItem)
   (match x
     ((Level t binds) (Level (nm-only ns t) (keep (fn (b) (nm-has? ns (sc-name b))) binds)))
-    ((TopLevel t fs) (TopLevel (nm-only ns t) (nm-only ns fs)))
+    ((TopLevel t) (TopLevel (nm-only ns t)))
     ((Live t) (Live (nm-only ns t)))
     (else x)))
 (define (ctor-home? home) (case home ((%home-ctor %home-dctor) #t) (else #f)))

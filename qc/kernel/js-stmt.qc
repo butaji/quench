@@ -108,17 +108,8 @@
       run)))
 (define (csk-funcdecl s sc)
   (let* ((name (name-of (kid s 1))) (r (resolve name sc)))
-    (if (%eq? (ref-kind r) (quote entry))
-      (let ((fx (fixed-of name sc)))
-        (if (and (fixed-decl? s) (or (not (%null? fx)) (nm-has? (numbers-of sc) name)))
-          (let ((f
-                  (cx-func-at (fn-decl-as-expr s) (%cons (LeanAt (if (%null? fx) (NumTarget name) (RowTarget fx))) sc)
-                    (public-name (kid s 1)) (ref-slot r))))
-            (fn (env) (begin (f env) NORMAL)))
-          (csk-funcdecl-any s sc (entry-bind (%null? fx) (ref-slot r) #f object-run))))
-      (if (and (%eq? (ref-kind r) (quote global)) (nm-has? (closed-nums-of sc) name))
-        (fn (env) NORMAL)
-        (csk-funcdecl-any s sc (cx-init name sc))))))
+    (csk-funcdecl-any s sc
+      (if (%eq? (ref-kind r) (quote entry)) (entry-bind (ref-slot r) #f object-run) (cx-init name sc)))))
 (define (csk-funcdecl-any s sc s1)
   (all a)
   (-> (Tree Scope (-> (Env JSValue) a)) (-> (Env) Completion))
@@ -682,7 +673,7 @@
   (if (%null? sc)
     #f
     (match (%car sc)
-      ((TopLevel names _) (%eq? (bare-kind (ref-kind (nm-get names n (quote ())))) (quote const)))
+      ((TopLevel names) (%eq? (bare-kind (ref-kind (nm-get names n (quote ())))) (quote const)))
       ((Live _) (top-const? n (%cdr sc)))
       ((WithObj _) #f)
       (else (if (%null? (level-find (%car sc) n)) (top-const? n (%cdr sc)) #f)))))

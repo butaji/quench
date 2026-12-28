@@ -894,10 +894,7 @@
        (raw-any
          (let ((ref (cx-call-ref n sc)) (send (cx-send callee es sc)))
            (fn (env) (let* ((p (ref env)) (this (%cdr p))) (send env (%car p) this))))))
-      ((and (not (any-spread? es))
-         (or (%eq? (ref-kind r) (quote entry))
-           (and (%eq? (ref-kind r) (quote global)) (nm-has? (closed-nums-of sc) n))))
-       (cx-call-known n (ref-slot r) es sc))
+      ((and (not (any-spread? es)) (%eq? (ref-kind r) (quote entry))) (raw-any (cx-call-entry (ref-slot r) es sc)))
       (else
         (raw-any
           (let ((f (cx-var n sc)) (send (cx-send callee es sc)))
@@ -939,31 +936,6 @@
         (fn (env)
           (let ((fv (f env)) (r (realm-here rm)))
             (if (%eq? fv (%load r (R-REQUIRE))) (process-here r) (js-call fv (quote ()) (as env)))))))))
-(define (cx-call-known name i es sc) (-> (sym int (seq Tree) Scope) Raw)
-  (let ((f (fixed-of name sc)))
-    (if (%null? f)
-      (let ((g (nm-or-nil (numbers-of sc) name)))
-        (if (%null? g)
-          (raw-any (cx-call-entry i es sc))
-          (match g
-            ((NumFn n ps _ _)
-             (if (%eq (len ps) (len es))
-               (cx-call-number n (blocks-of (program-of sc)) i es sc)
-               (raw-any (cx-call-entry i es sc)))))))
-      (raw-any (cx-call-fixed f i es sc)))))
-(define (cx-call-fixed f i es sc)
-  (match f
-    ((Fixed _ p at)
-     (if (not (%eq? (len es) p))
-       (cx-call-entry i es sc)
-       (let ((a (cx-arg es 0 sc)) (b (cx-arg es 1 sc)) (c (cx-arg es 2 sc)))
-         (fn (env)
-           (let ((rows (rows-of env)))
-             (case p
-               ((0) ((%load (%load rows 0) at)))
-               ((1) (let* ((run (%load (%load rows 1) at)) (x (a env))) (run x)))
-               ((2) (let* ((run (%load (%load rows 2) at)) (x (a env)) (y (b env))) (run x y)))
-               (else (let* ((run (%load (%load rows 3) at)) (x (a env)) (y (b env)) (z (c env))) (run x y z)))))))))))
 (define (cx-call-entry i es sc) (-> (int (seq Tree) Scope) (-> (Env) JSValue))
   (let ((n (len es)) (a (cx-arg es 0 sc)) (b (cx-arg es 1 sc)) (c (cx-arg es 2 sc)) (more (cx-args (drop es 3) sc)))
     (fn (env)

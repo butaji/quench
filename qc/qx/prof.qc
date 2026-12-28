@@ -637,7 +637,7 @@
     (Step "parsing" (quote ()) (list "syntax/" "lua-tree"))
     (Step "scope work" (quote ()) (list "lua-locals" "lua-free" "js-scope" "js-early"))
     (Step "preparing functions" (quote ())
-      (list "lua-chunk" "lua-load" "lua-known" "lua-require" "js-fixed" "js-func" "js-goal" "js-module"))
+      (list "lua-chunk" "lua-load" "lua-known" "lua-require" "js-func" "js-goal" "js-module"))
     (Step "watching for hot code" (quote ()) (list "lua-hot" "js-hot" "hot.qc" "lib/warm" "idle"))
     (Step "specializing" (quote ())
       (list "mix" "bta" "spec" "descent" "grow" "facts" "frames" "move" "kin" "part" "paths" "read" "rounds" "rules"

@@ -70,9 +70,7 @@
 (data RunRec
   (RunRec (realm Realm) (prim Realm run-prim) (world World run-world) (program JSProgram run-program)
     (engine (-> () Engine))))
-(data JSProgram
-  (JSProgram (rows Rows run-rows) (parse (-> (sym sym Goal) ParseOut) run-parse) (path sym run-path)
-    (lex LexTable run-lex)))
+(data JSProgram (JSProgram (parse (-> (sym sym Goal) ParseOut) run-parse) (path sym run-path) (lex LexTable run-lex)))
 (data (LexSlots bare) (LexWords (words (block (rest (or nil (pair sym GlobalLex)))))))
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody (made sym-tbl-zero)) (SymBody (rest items (or nil JSSymbol))))
