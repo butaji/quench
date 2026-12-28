@@ -289,8 +289,10 @@
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))
-;; The runtime calls what stands under __name. A table under __index is only asked.
-(def (called-away s k) (if (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
+;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
+(def (called-away s k)
+  (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-of-both s ANY-KEY))
+    (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
 (def (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
 (def (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
@@ -414,7 +416,10 @@
                 (rec go (i 0)
                   (if (< i (keys-count l))
                     (let (key (at (keys-of l) i) k (if (str? key) (int (named key)) ELEMENT) x (at (slots-of v) i))
-                      (if (and key x) (do (stands-at (fact-of-both s k) x) (if (!= k ELEMENT) (join! (fact-place s (made-with k)) 0 0 NIL))))
+                      (if (and key x)
+                        (do (stands-at (fact-of-both s k) x)
+                            (if (method-name? k) (called-away (being-of x) k))
+                            (if (!= k ELEMENT) (join! (fact-place s (made-with k)) 0 0 NIL))))
                       (go (+ i 1)))))))))))
 (def (program-seen)
   (let (g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
