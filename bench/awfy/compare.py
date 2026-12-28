@@ -1,4 +1,5 @@
-"""Compare independent Quench, Lua 5.4 and LuaJIT processes on the bundled AWFY files."""
+"""Compare independent Quench, Lua 5.4, LuaJIT and C++ processes on the AWFY programs. For C++, build the harness first:
+cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
 import csv
 import os
@@ -15,9 +16,10 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--lua", default="lua5.4")
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
+parser.add_argument("--cpp", default="target/harness")
 parser.add_argument("--aot-dir", type=Path, default=Path("target/aot"))
 parser.add_argument("--source-dir", type=Path, default=Path("target/awfy"))
-parser.add_argument("--modes", default="lua,no-jit,default,aot", help="comma-separated lua,luajit,no-jit,default,aot")
+parser.add_argument("--modes", default="lua,no-jit,default,aot", help="comma-separated lua,luajit,no-jit,default,aot,cpp")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("programs", nargs="*")
 options = parser.parse_args()
@@ -26,8 +28,8 @@ programs = [line.split() for line in Path("bench/awfy/programs.txt").read_text()
 unknown = set(options.programs) - {row[0] for row in programs}
 if unknown:
     parser.error(f"unknown programs {sorted(unknown)}")
-if not set(modes) <= {"lua", "luajit", "no-jit", "default", "aot"} or len(modes) != len(set(modes)):
-    parser.error("choose unique modes from lua,luajit,no-jit,default,aot")
+if not set(modes) <= {"lua", "luajit", "no-jit", "default", "aot", "cpp"} or len(modes) != len(set(modes)):
+    parser.error("choose unique modes from lua,luajit,no-jit,default,aot,cpp")
 if options.runs < 1:
     parser.error("--runs must be positive")
 if "lua" in modes:
@@ -63,7 +65,7 @@ def run(command, args, expected):
         elapsed = (time.perf_counter_ns() - start) / 1e6
         output.seek(0)
         actual = output.read()
-        if status or actual != expected:
+        if status or (expected is not None and actual != expected):
             raise RuntimeError((command, args, status, actual, expected))
         return elapsed, usage.ru_maxrss / (1048576 if sys.platform == "darwin" else 1024)
 
@@ -81,6 +83,7 @@ for position, (name, title, inner, *_) in enumerate(programs):
         "no-jit": [options.quench, "--no-jit", source],
         "default": [options.quench, source],
         "aot": [str(options.aot_dir / name)],
+        "cpp": [options.cpp, title],
     }
     for count, trials in [(0, 10), (1, options.runs)]:
         args = [str(count), inner]
@@ -88,6 +91,8 @@ for position, (name, title, inner, *_) in enumerate(programs):
         for trial in range(trials):
             first = (trial + position) % len(modes)
             for mode in modes[first:] + modes[:first]:
-                ms, rss = run(commands[mode], args, expected)
+                if mode == "cpp" and count == 0:
+                    continue  # its harness divides by the number of rounds
+                ms, rss = run(commands[mode], args, None if mode == "cpp" else expected)  # the C++ harness prints its own report
                 writer.writerow([name, count, inner, trial, mode, ms, rss])
                 sys.stdout.flush()

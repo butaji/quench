@@ -313,7 +313,7 @@
 (def (pass-all i n place bits)
   (rec go (k 0) (if (< k n) (do (passed-over (argument-of i k) (call place k) bits) (go (+ k 1))))))
 (def (table) (load8 PROGRAM 0))
-(def (call-far x) (call-table 2))
+(def (call-far x) (call-table 2 CALL-INDEX))
 (def (missing n) (rec go (k n) (if (< k 8) (do (load-word (argument-place k) 0) (go (+ k 1))))))
 
 (def (print-call i tail)
@@ -326,7 +326,10 @@
           (if (> n 1) (passed-over (row-b r) (argument-place 1) ARGUMENT-BITS))
           (if (> n 2) (passed-over d (argument-place 2) ARGUMENT-BITS)))
       (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
-      (do (if tail (call-table 4) (stepped call-far 0))
+      (and tail (not (fixed (row-a r))) (or (< (register-of (row-a r)) 0) (not (& ARGUMENT-BITS (bit-of (row-a r))))))
+        (let (a (row-a r) p (find-place a RAX -1 ARGUMENT-BITS ARGUMENT-BITS))
+          (do (call-table 4 p) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))
+      (do (if tail (call-table 4 CALL-INDEX) (stepped call-far 0))
           (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))))
 
