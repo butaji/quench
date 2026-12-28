@@ -285,6 +285,19 @@ do
   local t = {x = 1, no = false}
   assert(f(t, "x", 0) == "avv" and f(t, "x", 1) == "a" and f(t, "x", 2) == "av" and f(t, "no", 0) == "bF" and f(t, "no", 1) == "bF" and f(t, "no", 2) == "b")
   assert(f(t, "z", 0) == "bnnN" and f(t, "z", 1) == "bnnN" and f(t, "z", 2) == "b")
+  local function g(x, y, z, l)
+    local n = 0
+    for i = 1, 3 do
+      local less = x < y
+      z = z + 1 l[i] = z
+      if less then n = n + 1 elseif l[i] == z then n = n + 10 end
+      if less then x = x + 2 else y = y + 1 end
+    end
+    return n, x, y, z
+  end
+  local n, x, y, z = g(1, 4, 5, {}) assert(n == 12 and x == 5 and y == 5 and z == 8)
+  local n, x, y, z = g(9, 4, 1 << 47, {}) assert(n == 30 and y == 7 and z == (1 << 47) + 3)
+  local n, x, y, z = g(1.5, 2, -(1 << 47) - 2, {}) assert(n == 21 and x == 3.5 and y == 4 and z == 1 - (1 << 47))
 end
 -- numbers from text and back, at the edges of what a float holds
 do
