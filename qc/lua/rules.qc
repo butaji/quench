@@ -39,6 +39,7 @@
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
+(rare (fails text) val (fail (str-text text)))
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
 (def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE "table" "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
@@ -112,7 +113,7 @@
 (def (bits-op k a b) (case k 7 (& a b) 8 (| a b) 9 (^ a b) 10 (shifted a b) 11 (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
   (case k 0 (+ a b) 1 (- a b) 2 (* a b) 12 (- 0 a)
-    (if (= b 0) (int (fail (str-text (if (= k 3) "attempt to perform 'n%0'" "attempt to divide by zero"))))
+    (if (= b 0) (int (fails (if (= k 3) "attempt to perform 'n%0'" "attempt to divide by zero")))
       (= b -1) (if (= k 3) 0 (- 0 a))
       (= k 3) (mod-of a b)
       (idiv-of a b))))
@@ -164,7 +165,7 @@
   (if (whole? v) v
     (float? v) (let (x (num-of v) n (trunc x)) (if (and (f= (float n) x) (!= n (- (<< 1 63) 1))) (int-val n) (val 0)))
     (val 0)))
-(def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fail (str-text "number has no integer representation"))) (int-of w))))
+(def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
   (if bits (says "attempt to perform bitwise operation on a " (type-name (if (number? a) b a)) " value")
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
@@ -267,14 +268,14 @@
 (def (lua-for-first (b val) (c val) (a val)) val
   (if (loop-ints? a c)
     (let (step- (int-of c))
-      (if (= step- 0) (fail (str-text "'for' step is zero"))
+      (if (= step- 0) (fails "'for' step is zero")
         (let (b (loop-number b "bad 'for' limit (number expected, got ") i (int-of a) up (> step- 0))
           ;; Up needs i <= b, down rejects i < b. They differ for an unordered limit.
           (if (if (float? b) (= (int-num i (num-of b) up) up)
                 up (<= i (int-of b)) (>= i (int-of b))) a (val 0)))))
     (let (b (loop-number b "bad 'for' limit (number expected, got ") c (loop-number c "bad 'for' step (number expected, got ") a (loop-number a "bad 'for' initial value (number expected, got "))
       (let (x (to-num a) z (to-num c) y (to-num b))
-        (if (f= z 0.0) (fail (str-text "'for' step is zero"))
+        (if (f= z 0.0) (fails "'for' step is zero")
           (if (f< 0.0 z) (f< y x) (f< x y)) (val 0) (num-val x))))))
 (def (limit-of (b val) up)
   (if (whole? b) (int-of b)
@@ -300,7 +301,7 @@
   (if (and (= f (loadv ROOTS R-NEXT)) (table? s)) (next-pair s c) (lua-call-2 f s c)))
 (def (next-pair (t val) (k val)) val
   (let (i (place-after t (key-of k)))
-    (if (< i 0) (fail (str-text "invalid key to 'next'"))
+    (if (< i 0) (fails "invalid key to 'next'")
       (let (p (next-place t i)) (if (< p 0) (val 0) (list-2 (place-key t p) (place-value t p)))))))
 
 ;; TO BE CLOSED. Each variable <close> is on the list R-OPEN from its declaration on, the last one first: header, its depth, its value, the one

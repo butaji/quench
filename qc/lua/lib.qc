@@ -20,7 +20,7 @@
   (if (= v 0) (str-text "nil") (= v TRUE) (str-text "true") (= v FALSE) (str-text "false")
     (or (str? v) (number? v)) (text-of v)
     (let (m (meta-method v "__tostring"))
-      (if (!= m 0) (let (r (lua-first (lua-call-1 m v))) (if (str? r) r (fail (str-text "'__tostring' must return a string"))))
+      (if (!= m 0) (let (r (lua-first (lua-call-1 m v))) (if (str? r) r (fails "'__tostring' must return a string")))
         (str-join (str-join (type-name v) (str-text ": 0x")) (hex-text (do (hash-of v) (+ 0x55550000 (* 32 (load4 v 12)))) 0 14))))))
 
 (def (lib-print (f val) (l val)) val
@@ -35,13 +35,13 @@
 (def (lib-setmetatable (f val) (t val) (m val)) val
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
     (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
-    (!= (meta-method t "__metatable") 0) (fail (str-text "cannot change a protected metatable"))
+    (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
     (do (store8 t 32 m) t)))
 
 ;; ERRORS. What is thrown is what pcall gives: false and the error.
 (def (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
-  (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fail (str-text "assertion failed!")) (fail (list-at l 1)))))
+  (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
 (def (tried (l val)) val (lua-list-join (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (def (lib-pcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
@@ -92,7 +92,7 @@
     'c' (let (b (fresh 8)) (do (store1 b 0 (need-int arg "format" v)) (str-of b 1)))
     'f' (let (b (fresh 2048) n (fixed-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (str-of b n))
     'g' (let (b (fresh 2048) n (short-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (str-of b n))
-    (fail (str-text "invalid conversion to 'format'"))))
+    (fails "invalid conversion to 'format'")))
 
 ;; NUMBERS
 (def (lib-sqrt (f val) (x val)) val (num-val (fsqrt (need-number 1 "sqrt" x))))
@@ -162,7 +162,7 @@
 (def (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (def (app sp) (do (resumed) (lua-main sp 0 run-app)))
 ;; stands for each function of the library that the program doesn't name
-(def (lib-unnamed (f val)) val (fail (str-text "this library function was not named when the program was built")))
+(def (lib-unnamed (f val)) val (fails "this library function was not named when the program was built"))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
 ;; What the parser needs too when it runs in qx.
