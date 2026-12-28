@@ -22,7 +22,7 @@
     (store8 BLOCKS-SIZE 0 0)
     (open-rows)
     (store8 (fn n) 24 (published n (compile-now n)))
-    (link)
+    (link BLOCKS 0)
     (if (< (publish from (- (code-align) from)) 0) (wrong "cannot publish machine code"))))
 ;; From now on the objects don't move.
 ;; From then on there is room for as many new objects as a space holds.

@@ -84,12 +84,12 @@
 (def (take-back-jump)
   (do (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1))
       (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) 4)) (load8 JUMP-TO 0)))
-;; dyld may place a previously built block beyond BL range. Refer to its
-;; table entry so the same call also survives relocation in a new image.
+;; A fixed target outside this code region needs an indirect branch.
 (def (arm-call n tail)
-  (if (and (fn-code (fn n)) (not (u< (- (fn-code (fn n)) (code-base)) (<< 1 28))))
-    (do (indirect tail) (arm-target (| 0xd2800000 (<< n 5) CALL-INDEX) TO-INDEX n))
-    (arm-target (if tail 0x14000000 0x94000000) TO-FUNCTION n)))
+  (let (to (fn-code (fn n)))
+    (if (and (not (relocating)) to (not (u< (- to (code-base)) (<< 1 28))))
+      (do (indirect tail) (load-word CALL-INDEX n))
+      (arm-target (if tail 0x14000000 0x94000000) TO-FUNCTION n))))
 ;; Save LR and step over the live words in one pre-indexed store. Catch saves its own LR.
 (def (stack-call print x bytes)
   (let (extra (if (or (= print catch-call) (>= bytes 248)) bytes 0) step (+ 8 (- bytes extra)))

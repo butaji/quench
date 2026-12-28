@@ -7,7 +7,7 @@
         (= g perform) (= g invoke) (= g reg-of) (= g arg-of) (= g calc) (= g increment))))
 (def (emit-checked n source)
   (check (not (some-row (fn n) 0 unresolved)) "residual delegates to interpreter or mix\n")
-  (print-code n source) (link))
+  (link (print-code n source) 0))
 (def (native n) (native-code n 0))
 (def (native-code n source)
   (let (from (code-align))

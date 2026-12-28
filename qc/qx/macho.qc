@@ -30,7 +30,7 @@
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad) dyld (+ h 320)
         from (own-clear code-size) d (- from code))
-    (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (moved-block b d)) (go (block-behind b)))))
+    (put-code d)
     (clear-bytes h (* 2 MACHO-PAGE))
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
     (store4 h 16 11) (store4 h 20 576) (store4 h 24 0x200085)

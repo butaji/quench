@@ -36,6 +36,7 @@
 (room SEEN-COUNT 8)
 ;; MAKE gives a function its code, when it is first asked for: so mix and the printer work only for what the program reaches.
 (room MAKE 8)
+(def (relocating) (load8 MAKE 0))
 (def (visit n)
   (if (not (lies-at n)) (do (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n)))))
 (def (visit-code n)
@@ -60,14 +61,17 @@
   (if (not (load1 (+ AS-VALUE n) 0))
     (do (store1 (+ AS-VALUE n) 0 1) (visit n) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
-;; The code at its new place, seen D bytes further on while it is written.
-(def (moved-block b d)
-  (let (at (+ (load8 b 8) d))
-    (copy at (load8 b 0) (block-bytes b))
+(def (put-code d)
+  (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (link b d)) (go (block-behind b))))))
+;; Resolve each reference once at its final address. A block placed in a file is written D bytes further on.
+(def (link b d)
+  (let (place (load8 b 8) at (if place (+ place d) (load8 b 0)))
+    (if place (copy at (load8 b 0) (block-bytes b)))
     (rec go (p (+ b BLOCK))
       (if (< p (block-behind b))
         (let (to (load4 p 4) from (+ at (need-at p)))
-          (case (need-kind p) TO-ADDRESS (reach from (+ d (- (moved-to (+ (table) to)) (need-behind p)))) TO-FUNCTION (reach from (+ d (lies-at to)))
+          (case (need-kind p) TO-ADDRESS (reach from (+ d (- (moved-to (+ (table) to)) (need-behind p))))
+            TO-FUNCTION (reach from (if place (+ d (lies-at to)) (fn-code (fn to))))
             TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to)))) 0)
           (go (+ p 8)))))))
 

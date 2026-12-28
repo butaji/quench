@@ -60,7 +60,7 @@
       (place-code)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (load1 (+ AS-VALUE n) 0)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
       (let (from (if open code memory) bytes (- (load8 FREE-FROM 0) from) text (own-clear bytes) d (- text from))
-        (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (moved-block b d)) (go (block-behind b)))))
+        (put-code d)
         (store8 shared 8 (pages (load8 FREE-FROM 0)))
         (store8 shared 40 rooms)
         (store8 HEAD 0 0x00010102464c457f)
