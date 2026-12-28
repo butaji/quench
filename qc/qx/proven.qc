@@ -24,7 +24,7 @@
          (told (fn (is?) (keep (fn (x) (is? (names-or facts x SN-NONE))) xs))))
     (list (told never-less?) (told (fn (f) (%eq (%car f) 2)))
       (ints-used t (told (fn (f) (not (%eq (%and (%car f) 3) 3))))))))
-(define (ints-used t acc)
+(define (ints-used t acc) (-> (rterm names) names)
   (cond
     ((not (pair? t)) acc)
     ((%eq? (%car t) (quote quote)) acc)
@@ -33,7 +33,7 @@
     (else
       (fold (fn (x acc) (ints-used x acc))
         (if (sym? (%car t)) (int-operands (kid (op-row (%car t)) 2) (%cdr t) acc) acc) t))))
-(define (int-operands ks as acc)
+(define (int-operands ks as acc) (-> (Term (seq Compared) names) names)
   (if (if (pair? ks) (pair? as) #f)
     (int-operands (%cdr ks) (%cdr as)
       (if (if (%eq? (%car ks) (quote int)) (sym? (%car as)) #f) (%cons (%car as) acc) acc))

@@ -5,7 +5,9 @@
         (itos
           (mixed (mixed (recipe-key r) (%hash w))
             (mixed (recipe-key (checker-tool))
-              (hashes (%cons (in-root "qc/shapes.qc") (if (program-of w) (quote ()) (border-files (source-kind w))))
+              (hashes
+                (%cons (in-root "qc/shapes.qc")
+                  (app (sources-in r) (if (program-of w) (quote ()) (border-files (source-kind w)))))
                 (%hash (LOWERER))))))))))
 (define (types-job w r path term)
   (alone-job path w r term

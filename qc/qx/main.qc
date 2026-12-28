@@ -1623,7 +1623,9 @@
 (define (alone-job path file r term finish)
   (let ((inp
           (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
-            (if (if (program-of file) (not (ends? "-parser" (%sys-text file))) #f) (quote places) (quote typed))
+            (if (if (program-of file) (not (or (closed? file) (ends? "-parser" (%sys-text file)))) #f)
+              (quote places)
+              (quote typed))
             (quote ()))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
@@ -1632,7 +1634,7 @@
           (finish
             (map (fn (l) (%sys-text l))
               (app (all-kids (kid found 0)) (if (closed? file) (open-lines (kid (kid found 2) 5)) (quote ()))))))))))
-(define (closed? file) (mem? file (quote ("x.js" "x.lua"))))
+(define (closed? file) (mem? file (quote ("x.js" "x.lua" "agree" "run" "mix" "specializer" "proven"))))
 (define (open-lines names) (-> (Term) (seq Term))
   (map (fn (n) (%sys-show (list (list (quote open-function) 0) n (quote open) (quote closed) n))) (all-kids names)))
 (define (file-facts f)
