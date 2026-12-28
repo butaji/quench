@@ -258,7 +258,8 @@
 (def (holes top) (rec go (i 0) (if (< i top) (do (if (not (load1 (+ VALUES-USED i) 0)) (zero-place (+ VALUES i))) (go (+ i 1))))))
 ;; r is wanted in register `to`, one of BITS, which are all filled in front of the row at hand.
 (def (passed-over r to bits)
-  (if (fixed r) (load-word to (constant-of r))
+  (if (= r NONE) 0
+    (fixed r) (load-word to (constant-of r))
     (and (< (register-of r) 0) (!= (its-kind r) NUM) (& (>> FREE-WORDS to) 1) (= (owner to) -1)) (give-register r to)
     (do (find-place r RAX -1 bits bits) (copy-place to (register-of r)))))
 (def (argument-of i k) (let (r (its-row (+ i 1 (/ k 3)))) (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r))))
