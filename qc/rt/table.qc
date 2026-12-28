@@ -100,10 +100,11 @@
   (let (p (home-place t k)) (if (> p 0) (slot-at t p) (hash-slot t k))))
 ;; Only a verified position is usable. An unset or stale hint still permits a full lookup.
 (def (home-place (t val) (k val))
-  (if (str? k) (let (p (home-of k)) (if (key-at? (layout-of t) k p) p -1)) -1))
+  (if (str? k) (checked-place (layout-of t) k) -1))
 (def (slot-at (t val) p) (+ (int (slots-of t)) (<< p 3)))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
-(def (key-at? (l val) (k val) p) (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
+(def (checked-place (l val) (k val))
+  (let (p (home-of k)) (if (> p (keys-count l)) -1 (!= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) -1 p)))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
