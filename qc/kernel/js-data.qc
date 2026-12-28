@@ -145,6 +145,8 @@
 (data (Looked bare) (LookedOf (run (-> (Env) (seq UnitPart)))))
 (data (Shell bare) (ShellOf (run (-> ((or nil Warm)) Routine))))
 (sig kid (-> (Tree int) Tree))
+(sig quote-body (-> (Tree) Tree))
+(sig no-const? (-> (Tree) truth))
 (sig kids (-> (Tree int) (seq Tree)))
 (sig flag? (-> (Tree) Truth))
 (sig name-of (-> (Tree) sym))

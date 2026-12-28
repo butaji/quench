@@ -69,6 +69,8 @@
   (let ((p (linked-program)))
     (if (%null? p) (let ((q (cut-asked))) (if (%null? q) (ran (asked go)) (cut-ready q needs))) (run-linked p))))
 (define (in-file argv usage go)
+  (all a)
+  (-> ((seq sym) sym (-> (sym sym (seq sym)) a)) (or a (pair sym sym)))
   (if (%null? argv)
     (%cons (quote error) (%symcat "usage: quench " usage))
     (let ((src (%sys-read (%car argv))))

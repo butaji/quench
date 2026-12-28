@@ -46,9 +46,10 @@
     (if (%null? ne) tail (ReAlt (ReTrieAt canon (vset-trie ne d)) tail))))
 (define (vset-trie strs d)
   (fold (fn (x t) (vset-trie-put t (let ((bs (re-cp-bytes x))) (if (< d 0) (rev bs) bs)))) (%cons 0 (quote ())) strs))
-(define (vset-trie-put t bs)
+(data (VTrie bare) (VTrieAt (v (pair int (seq (pair int VTrie))))))
+(define (vset-trie-put t bs) (-> (VTrie (seq int)) VTrie)
   (if (%null? bs) (%cons 1 (%cdr t)) (%cons (%car t) (vset-trie-alist (%cdr t) (%car bs) (%cdr bs)))))
-(define (vset-trie-alist al b bs)
+(define (vset-trie-alist al b bs) (-> ((seq (pair int VTrie)) int (seq int)) (seq (pair int VTrie)))
   (cond
     ((%null? al) (list (%cons b (vset-trie-put (%cons 0 (quote ())) bs))))
     ((%eq (%car (%car al)) b) (%cons (%cons b (vset-trie-put (%cdr (%car al)) bs)) (%cdr al)))

@@ -16,6 +16,7 @@
 (define (sl-text s rules upper?)
   (str-of-cps (rev (sl-go (rev (sp-cps-of s 0 (quote ()))) (quote ()) rules upper? (quote ())))))
 (define (sl-go cps before rules upper? acc)
+  (-> ((seq int) (seq int) (HashTable int (pair sym (pair (seq int) (pair (seq int) nil)))) Truth (seq int)) (seq int))
   (if (%null? cps)
     acc
     (let* ((c (%car cps)) (rest (%cdr cps)) (rule (tbl-get rules c (quote ()))))
