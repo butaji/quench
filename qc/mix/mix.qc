@@ -203,7 +203,9 @@
 (def (sure r) (do (if (= (made-op r) 1) (sure (made-a r))) (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))))
 (def (learned op a b truth)
   (case op
-    36 (if truth (let (l (lo a) h (hi a)) (narrow a (lo b) (hi b)) (narrow b l h))
+    36 (if truth (let (l (lo a) h (hi a) x (made-a a))
+         (do (narrow a (lo b) (hi b)) (narrow b l h)
+             (if (and (= (made-op a) 16) (= (made-b a) 0) (known b) (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0)) (being! x (call (load8 OF-KIND 0) (being x) (lo b))))))
          (known b) (do (if (= (lo b) 0) (sure a)) (if (= (lo a) (lo b)) (narrow a (+ (lo b) 1) HIGHEST) (= (hi a) (lo b)) (narrow a LOWEST (- (lo b) 1)))))
     37 (if truth (let (l (lo a)) (narrow a LOWEST (- (hi b) 1)) (narrow b (+ l 1) HIGHEST))
          (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
@@ -1082,6 +1084,7 @@
 (room WITNESS 8)
 (room HEARD 8)
 (room EITHER 8)            ; what object it is if it is one of two
+(room OF-KIND 8)           ; and if it is of this kind
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
 (def (argument-register t i n)

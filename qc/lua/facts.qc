@@ -63,11 +63,18 @@
     (all-among b a) a
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (if (= (& a 255) (& b 255)) (& a 255) 0)))
       (store8 at 0 0) (each-of a added to) (each-of b added to)
-      (the-same to (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) 0x9e3779b97f4a7c15) 32))) sum))))))
+      (the-same to))))
+;; Those of set s that are of this kind: it is known to be one of them.
+(def (of-kind s kind)
+  (if (not (is-set s)) s
+    (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) kind))
+      (store8 at 0 0)
+      (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (or (= m 0) (= (& m 255) kind)) (added (if m m kind) to)) (go (+ i 1))))))
+      (case (load8 at 0) 0 kind 1 (load8 at 8) (the-same to)))))
 ;; The set that was made first with what is in TO, the newest one.
 (room SETS-MADE (<< 1 19))
-(def (the-same to sum)
-  (rec go (i (& sum 65535))
+(def (the-same to)
+  (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) 0x9e3779b97f4a7c15) 32))) sum)) 65535))
     (let (place (+ SETS-MADE (<< i 3)) s (load8 place 0))
       (if (= s 0) (do (store8 place 0 to) (store8 SETS-TOP 0 (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) to)
         (and (= (many-in s) (many-in to)) (all-among s to)) s
@@ -561,7 +568,7 @@
 (room OF-TEXTS 8)             ; the metatable of texts, where it was when the facts were found
 (def (program-seen)
   (let (g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 PROVING 0 12)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind) (store8 PROVING 0 12)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS))) (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (join! (fact-of-both (table-id (arguments)) ELEMENT) 1 BELOW-TAG K-STR)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store1 (+ TO-WALK n) 0 1) (go (+ n 1)))))
@@ -577,4 +584,4 @@
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (do (store8 (fn n) 48 (load8 p 16)) (store8 (fn n) 56 (load8 p 24)))) (go (+ n 1))))))
           (places) (plain-selves))
-      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))
+      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))
