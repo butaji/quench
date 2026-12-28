@@ -132,6 +132,8 @@
            (and deep (= inner 31) (!= (| v (lo ib)) v)) (no)
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            0)
+      ;; Only one number of those a can be is not below.
+      38 (if (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0)))
 
 ;; BETWEEN: what the result of an operation lies in, into LOW and HIGH.
