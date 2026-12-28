@@ -22,10 +22,11 @@
   (store8 CODE-SIZE 0 0)
   (place-code)
   (let (at (table) h (own (* 2 MACHO-PAGE)) start (+ h 1024) base (<< 1 32)
-        count (- (made) FIRST-OWN) table-size (* FN count) memory (+ at TABLE)
+        table-size (if (load8 RULES 0) 0 (* FN (- (made) FIRST-OWN))) memory (behind-table)
+        entries (own (* 16 (+ 1 (- (made) FIRST-OWN)))) used (image-table entries)
         ;; As in ELF, the two ranges keep their addresses without storing the gap.
         first (& (+ (- gap memory) 15) -16) rest (& (+ (- end after) 15) -16)
-        bytes (+ first rest) code (+ at 0x30000000)
+        bytes (+ used first rest) code (code-base)
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad) dyld (+ h 320)
         from (own-clear code-size) d (- from code))
@@ -66,24 +67,23 @@
     (store4 start 60 (| 0xd2800017 (<< FIRST-OWN 5)))  ; mov x23, FIRST-OWN
     (store4 start 64 0x5800050a)  ; ldr	x10, 0xe0 <codesize>
     (store4 start 68 0x8b0a012b)  ; add	x11, x9, x10
-    (store4 start 72 0x580007cc)  ; ldr x12, 0x140 <first function>
+    (store4 start 72 (if table-size 0x580007cc 0x14000006))  ; ldr x12, first function or skip the table
     (store4 start 76 0x580004ed)  ; ldr	x13, 0xe8 <tablesize>
     (copy-loop (+ start 80))
-    (store4 start 96 0x9150010c)  ; add x12, x8, #0x400, lsl #12
-    (store4 start 100 (if first 0x5800046d 0x14000005))  ; ldr x13, texts, or skip empty texts
-    (copy-loop (+ start 104))
-    ;; Record 1 names deferred rows. Otherwise restore the second range now.
-    (store4 start 120 0x58000a8c)  ; ldr x12, after
-    (store4 start 124 (if (and rest (not (load8 (fn 1) 8))) 0x1400004c 0x14000057))  ; b copy or defer
-    (store4 start 128 0xcb0a012a)  ; sub x10, x9, x10
-    (store4 start 132 0x5800062b)  ; ldr x11, 0x148 <count>
-    (store4 start 136 0x580005cc)  ; ldr x12, 0x140 <first function>
-    (store4 start 140 0xf9400d80)  ; ldr	x0, [x12, #0x18]
-    (store4 start 144 0x8b0a0000)  ; add	x0, x0, x10
-    (store4 start 148 0xf9000d80)  ; str	x0, [x12, #0x18]
-    (store4 start 152 0x9101018c)  ; add	x12, x12, #0x40
-    (store4 start 156 0xf100056b)  ; subs x11, x11, #1
-    (store4 start 160 0x54ffff68)  ; b.hi 0x8c <fn>
+    ;; Restore code pointers from offsets relative to the mapped text.
+    (store4 start 96 0x28c10560)   ; ldp w0, w1, [x11], #8
+    (store4 start 100 0xf8408562)  ; ldr x2, [x11], #8
+    (store4 start 104 0x340000e0)  ; cbz w0, texts
+    (store4 start 108 0x8b00190c)  ; add x12, x8, x0, lsl #6
+    (store4 start 112 0x8b020122)  ; add x2, x9, x2
+    (store4 start 116 0xf9000d82)  ; str x2, [x12, #24]
+    (store4 start 120 0xb9002981)  ; str w1, [x12, #40]
+    (store4 start 124 0x17fffff9)  ; b 96
+    (store4 start 132 0x9150010c)  ; add x12, x8, #0x400, lsl #12
+    (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
+    (copy-loop (+ start 140))
+    (store4 start 156 0x5800096c)  ; ldr x12, after
+    (store4 start 160 (if (and rest (not table-size)) 0x14000043 0x1400004e))  ; b copy or defer
     (store4 start 164 0xf9400d13)  ; ldr x19, [x8, #24]
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
@@ -91,33 +91,31 @@
     (store4 start 180 0x8b0006cf)  ; add x15, x22, x0, lsl #1
     (store4 start 184 0x8b0001e4)  ; add x4, x15, x0
     (store4 start 188 0x580001f0)  ; ldr	x16, 0xf8 <main>
-    (store4 start 192 0x8b0a0210)  ; add	x16, x16, x10
+    (store4 start 192 0x8b090210)  ; add	x16, x16, x9
     (store4 start 196 0xd63f0200)  ; blr	x16
     (store4 start 200 0x14000002)  ; b	0xd0 <exit>
     (store4 start 204 0xd2800fa0)  ; mov	x0, #0x7d
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 code-size) (store8 start 232 table-size)
-    (store8 start 240 first) (store8 start 248 (lies-at main))
-    (store8 start 256 code)
+    (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
     ;; The arena now owns the table and texts. Release their original whole pages.
     (store4 start 264 0x8b0a0120)  ; add x0, x9, x10
     (store4 start 268 0xcb000161)  ; sub x1, x11, x0
     (store4 start 272 0x9272c421)  ; and x1, x1, #-16384
     (store4 start 276 0xd2800930)  ; mov x16, #73 (munmap)
     (store4 start 280 0xd4001001)  ; svc #0x80
-    (store4 start 284 0x58ffff2a)  ; ldr x10, 0x100 <code>
     ;; The two bookkeeping records precede a gap up to FIRST-OWN. Only their first 88 bytes
     ;; come from the image. The startup code above has already installed the open row pointers.
-    (store4 start 288 0x1000018b)  ; adr x11, 0x150 <records>
-    (store4 start 292 0xaa0803ec)  ; mov x12, x8
-    (store4 start 296 0xd2800b0d)  ; mov x13, #88
-    (store4 start 300 0xf8408560)  ; ldr x0, [x11], #8
-    (store4 start 304 0xf8008580)  ; str x0, [x12], #8
-    (store4 start 308 0xf10021ad)  ; subs x13, x13, #8
-    (store4 start 312 0x54ffffa1)  ; b.ne 0x12c
-    (store4 start 316 0x17ffffd1)  ; b 0x80
-    (store8 start 320 (fn FIRST-OWN)) (store8 start 328 count)
+    (store4 start 284 0x100001ab)  ; adr x11, 0x150 <records>
+    (store4 start 288 0xaa0803ec)  ; mov x12, x8
+    (store4 start 292 0xd2800b0d)  ; mov x13, #88
+    (store4 start 296 0xf8408560)  ; ldr x0, [x11], #8
+    (store4 start 300 0xf8008580)  ; str x0, [x12], #8
+    (store4 start 304 0xf10021ad)  ; subs x13, x13, #8
+    (store4 start 308 0x54ffffa1)  ; b.ne 0x128
+    (store4 start 312 0x17ffffdb)  ; b 0xa4
+    (store8 start 320 (fn FIRST-OWN))
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (copy8 (+ start 336) at 11)
@@ -128,10 +126,14 @@
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out from code-size) (out (image-table (fn FIRST-OWN) table-size) table-size) (out memory first) (out after rest) (out (+ h 2048) (+ pad 16))))
-(def (image-table at size)
-  (let (t (own size))
-    (copy8 t at (>> size 3))
-    (rec go (i FIRST-OWN)
-      (if (< i (made)) (do (store8 (+ t (* FN (- i FIRST-OWN))) 24 (lies-at i)) (go (+ i 1)))))
-    t))
+    (out h MACHO-PAGE) (out from code-size) (out (fn FIRST-OWN) table-size) (out entries used) (out memory first) (out after rest) (out (+ h 2048) (+ pad 16))))
+
+;; Open programs also keep the rows and facts in the original records.
+(def (image-table entries)
+  (rec go (n FIRST-OWN p entries)
+    (if (= n (made)) (do (store8 p 0 0) (store8 p 8 0) (+ (- p entries) 16))
+      (let (f (fn n))
+        (store8 f 24 0)
+        (if (and (lies-at n) (or (not (load8 RULES 0)) (load1 (+ AS-VALUE n) 0)))
+          (do (store4 p 0 n) (store4 p 4 (fn-notes f)) (store8 p 8 (- (lies-at n) (code-base))) (go (+ n 1) (+ p 16)))
+          (go (+ n 1) p))))))

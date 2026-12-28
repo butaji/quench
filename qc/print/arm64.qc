@@ -6,11 +6,12 @@
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
 (room CODE-SIZE 8)
+(def (code-base) (+ (table) 0x30000000))
 (def (code-space n)
   (let (old (load8 CODE-SIZE 0))
     (if (> (+ old n) (<< 1 28)) (wrong "too much code"))
     (store8 CODE-SIZE 0 (+ old n))
-    (+ (table) 0x30000000 old)))
+    (+ (code-base) old)))
 (def (arm word)
   (let (p (- (here-at) 4))
     (store8 (+ TEXT-AT (load8 SIDE 0)) 0 p) (store8 JUMP-AT 0 0) (store4 p 0 word) p))
@@ -86,7 +87,7 @@
 ;; dyld may place a previously built block beyond BL range. Refer to its
 ;; table entry so the same call also survives relocation in a new image.
 (def (arm-call n tail)
-  (if (and (fn-code (fn n)) (not (u< (- (fn-code (fn n)) (+ (table) 0x30000000)) (<< 1 28))))
+  (if (and (fn-code (fn n)) (not (u< (- (fn-code (fn n)) (code-base)) (<< 1 28))))
     (do (indirect tail) (arm-target (| 0xd2800000 (<< n 5) CALL-INDEX) TO-INDEX n))
     (arm-target (if tail 0x14000000 0x94000000) TO-FUNCTION n)))
 ;; Save LR and step over the live words in one pre-indexed store. Catch saves its own LR.

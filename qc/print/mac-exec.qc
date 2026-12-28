@@ -32,4 +32,4 @@
 (def (code-align)
   (let (size (pages (load8 CODE-SIZE 0)))
     (store8 CODE-SIZE 0 size)
-    (+ (table) 0x30000000 size)))
+    (+ (code-base) size)))
