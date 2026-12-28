@@ -45,6 +45,7 @@
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
     (= a b) (not (nan-word? a))
+    (or (one-letter? a) (one-letter? b)) 0
     (not (table? a)) (raw-equal a b)
     (facts-say 8 a a) (and (table? b) (tables-equal a b))
     0))

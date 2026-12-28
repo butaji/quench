@@ -37,7 +37,7 @@
   (let (bytes (+ 8 (* 8 (keys-count l))) numbers (load4 l 20) t (object K-TABLE 1 (+ INSIDE bytes (<< numbers 3))))
     (do (if numbers (store1 t 1 (+ NUMBERS numbers))) (store8 t 8 l) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
 (def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (if (!= old to) (clear-bytes (+ (int old) 8) (* 8 (block-room old)))) (store8 t INSIDE to) 0)))
-(def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
+(def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (def (identity-of (k val))

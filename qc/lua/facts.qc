@@ -212,7 +212,7 @@
       (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
-(def FIRST-SHARED (+ R-ONES 8))
+(def FIRST-SHARED (+ R-LETTERS 8))
 (room SHARED 8)            ; how many bytes they take
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
@@ -596,10 +596,12 @@
         (if (not (only-looks? f)) (args-away t i n)))))
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
+;; V is known, and a text of one byte.
+(def (letter-known? v) (and (known v) (= (kind v) VAL) (let (x (val (lo v))) (and (= (raw-kind x) K-STR) (= (str-len x) 1)))))
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
-  (let (op (if (and (> pc 14) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc 16) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (or (= (>> pc 1) ELEMENT) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
@@ -609,6 +611,7 @@
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= pc 3) (let (k (if (known v) (name-with (lo v)) (int (loadv ROOTS R-INDEX)))) (if k (const k VAL) (const -1 INT)))
+      (= pc 16) (const (letter-known? v) INT)
       (= pc 8) (const (if (methods-known?) 0 -1) INT)
       (= pc 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (>> s 8) INSIDE)) (some-of s from-before?) -1 0) INT)
       (= pc 6) (object-behind s v)
@@ -709,7 +712,7 @@
           (store8 x 32 0)
           (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (asked (gets n i))))
           (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24)))
-              (let (g (if (load8 BARE 0) (certain (being-in x)) 0)) (if g (let (small (and (= (plain-kind g) INT) (> (load8 x 24) (load8 x 16)) (>= (load8 x 16) AT-HAND) (< (load8 x 24) 0))) (do (store8 p 0 (if small (int48 (loadv x 16)) LOWEST)) (store8 p 8 (if small (int48 (loadv x 24)) HIGHEST)))))))))
+              (let (g (if (load8 BARE 0) (certain (being-in x)) 0)) (if g (let (small (and (= (plain-kind g) INT) (>= (load8 x 24) (load8 x 16)) (>= (load8 x 16) AT-HAND) (< (load8 x 24) 0))) (do (store8 p 0 (if small (int48 (loadv x 16)) LOWEST)) (store8 p 8 (if small (int48 (loadv x 24)) HIGHEST)))))))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))
           (go (+ i 1)))))
     f))

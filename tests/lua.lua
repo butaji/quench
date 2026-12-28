@@ -345,3 +345,12 @@ do
   a:put('x', 2.5) assert(a:sum(function (v) return v end) == 17.5)
   local n = 0 for _ in next, {p = nil, q = 1} do n = n + 1 end assert(n == 1)
 end
+-- a text of one byte is the same text, however it was made
+do
+  local s, seen = 'abcA', {}
+  local made = {s:sub(1, 1), string.format('%c', 97), string.lower('A'), 'a' .. '', '' .. 'a', string.format('%s', 'a'), string.sub('xa', 2)}
+  for i = 1, #made do assert(made[i] == 'a' and made[i] ~= 'b' and made[i] ~= 'aa' and #made[i] == 1) seen[made[i]] = i end
+  assert(seen.a == #made and next(seen, 'a') == nil and seen['b'] == nil)
+  assert(string.format('%1s', '') == ' ' and string.format('%1s', '') ~= '' and s:sub(4, 4) == 'A' and string.lower(s:sub(4, 4)) == 'a')
+  local z = string.format('%c', 0) assert(#z == 1 and z ~= '' and z == ('x\0'):sub(2, 2) and tostring(7) == '7' and 7 ~= '7')
+end
