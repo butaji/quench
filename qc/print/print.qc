@@ -165,9 +165,13 @@
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; was asked for longest ago, but none of LOCKED; that value is loaded again behind the row at hand.
 (def (choices kind) (if (= kind NUM) 0xfffc0000 FREE-WORDS))
+;; The registers that the other way of an `if`, printed already, has at its start: what only this way makes keeps clear of them, or it stands in the
+;; way of what both need.
+(room ELSEWHERE 8)
+(def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (rec go (i 0 bits 0) (if (= i (load8 s 0)) bits (let (p (register-in (kept-value s i))) (go (+ i 1) (if (>= p 0) (| bits (<< 1 p)) bits)))))) old)))
 (def (free-in bits) (rec go (p 0) (if (= p 32) -1 (and (& (>> bits p) 1) (= (owner p) -1)) p (go (+ p 1)))))
 (def (pick kind hint avoid locked)
-  (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (free-in kept)))
+  (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
@@ -604,9 +608,10 @@
 (def (goes-straight i end) (or (stops i) (and (= (its-op i) 4) (all-straight i)) (!= (decided i (+ end 1)) 0)))
 (def (text-for open) (if (& (opener open) RARE-ONE) COLD CALLING))
 (def (rare-way from stop s behind usual l open v)
-  (let (side (load8 SIDE 0))
+  (let (side (load8 SIDE 0) before (elsewhere usual))
     (store8 SIDE 0 (text-for open))
     (way-to from stop (closed-by open) behind s v)
+    (store8 ELSEWHERE 0 before)
     (unmade open)
     (made-late usual open)
     (agree usual (not (looping)))

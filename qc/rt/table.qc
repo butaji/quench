@@ -118,7 +118,7 @@
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
   (let (n (count-of t))
-    (if (and (= i n) (!= v 0) (< n (block-room (list-of t))) (not (own? (layout-of t)))) (list-end t n v)
+    (if (and (= i n) (!= v 0) (roomy? (list-of t) n) (not (own? (layout-of t)))) (list-end t n v)
       (list-beyond t i k v))))
 (def (list-end (t val) n (v val)) (do (at-set (list-of t) n v) (count-set t (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))

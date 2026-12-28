@@ -6,12 +6,13 @@
 (def TAG 48)
 (def T-BOOL 0xfffe)
 (def T-INT 0xffff)
-(def FALSE (<< T-BOOL TAG))
-(def TRUE (+ FALSE 1))
 (def ONE-TAG (<< 1 TAG))
 (def LOW-48 (- ONE-TAG 1))
 ;; The wide constant that is needed most often: a machine with a register to spare keeps it there.
 (def AT-HAND (<< T-INT TAG))
+;; Right below it, so that one short step from there makes them.
+(def FALSE (- AT-HAND 1))
+(def TRUE (- AT-HAND 2))
 (def (tag-of (v val)) (>> (int v) TAG))
 ;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
 (def HALF (<< 1 47))
@@ -64,6 +65,7 @@
 (born (known-as kind (v val)) val v)
 (def (vals-block n) val (object K-VALS 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
+(def (roomy? (b val) n) (and (!= b 0) (<= (<< (+ n 2) 19) (load8 b 0))))   ; n is below its room: one look at the header
 
 ;; Copies all that ROOTS, the objects that stay and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
 (def (survivors to stack)

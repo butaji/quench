@@ -49,6 +49,7 @@
 (def (load-number r v)
   (do
     (if (= v 0) (do (rex 0 r r) (b 0x33) (pair r r))
+      (small (- v (load8 (fn 0) 24))) (lea r KEEPS-CONSTANT (- v (load8 (fn 0) 24)))
       (= (>> v 32) 0) (do (rex 0 0 r) (b (+ 0xb8 (& r 7))) (b4 v))
       (word-4 v) (do (rex 1 0 r) (b 0xc7) (pair 0 r) (b4 v))
       (do (rex 1 0 r) (b (+ 0xb8 (& r 7))) (waits TO-WHOLE v 0) (b8 v)))
