@@ -1,26 +1,44 @@
 ;; FACTS OF THE WHOLE PROGRAM. A program that nothing is added to while it runs says by itself what each function gets and gives and what stands under
-;; each name. Mix walks its functions with what is known by now and tells what they pass on, until nothing new turns up.
-;; A fact: two keys 16, lo 8, hi 8, what object 8 (as in rows.qc), + 1 each time; all 0: no value has come there yet.
+;; each name. Mix walks its functions with what is known by now and tells what they pass on. A function that asked for a fact is walked again when
+;; the fact changes, until nothing new turns up.
+;; A fact: two keys 16, lo 8, hi 8, what object 8 (as in rows.qc), + 1 each time, 0: no value has come there yet; who asked for it 8,
+;; the next fact of the same object 8.
 (def FACT-COUNT 131072)
-(room KNOWN (* FACT-COUNT 40))
+(room KNOWN (* FACT-COUNT 56))
 (room KNOWN-COUNT 8)
 (room WHERE-KNOWN (* FACT-COUNT 4))
-(room NEWS 8)             ; something turned up in this round
+(room WALKED 8)           ; the function that is walked now
+(room TO-WALK 65536)      ; 1 for each function that hasn't seen all news
+(room ASKERS (<< 1 24))   ; who asked: the function 8, the next one 8
+(room ASKERS-TOP 8)
 (room GIVEN-UP 8)         ; the program can ask for any name
-(room OPEN 8)             ; what isn't there yet counts as nil by now
-(def (fact-at i) (+ KNOWN (* 40 i)))
-(def (fact-of-both a b)
+(def (fact-at i) (+ KNOWN (* 56 i)))
+(def (fact-of-both a b) (asked (fact-place a b)))
+;; The last one that asked stands first.
+(def (asked p)
+  (let (n (load8 WALKED 0) top (+ ASKERS (load8 ASKERS-TOP 0)))
+    (if n
+      (rec go (at (+ p 40))
+        (let (l (load8 at 0))
+          (if (= l 0) (do (store8 ASKERS-TOP 0 (+ (load8 ASKERS-TOP 0) 16)) (store8 top 0 n) (store8 top 8 (load8 p 40)) (store8 p 40 top))
+            (!= (load8 l 0) n) (go (+ l 8))
+            (!= at (+ p 40)) (do (store8 at 0 (load8 l 8)) (store8 l 8 (load8 p 40)) (store8 p 40 l))))))
+    p))
+(def (news! p) (rec go (l (load8 p 40)) (if l (do (store1 (+ TO-WALK (load8 l 0)) 0 1) (go (load8 l 8))))))
+(def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
+(def (fact-place a b)
   (rec go (i (& (^ (* a 0x9e3779b1) (* b 0x85ebca6b) (>> a 20) (>> b 13)) (- FACT-COUNT 1)))
     (let (place (+ WHERE-KNOWN (* 4 i)) n (load4 place 0) p (fact-at (- n 1)))
-      (if (= n 0) (let (new (load8 KNOWN-COUNT 0) q (fact-at new)) (do (store8 KNOWN-COUNT 0 (+ new 1)) (store4 place 0 (+ new 1)) (store8 q 0 a) (store8 q 8 b) q))
+      (if (= n 0) (let (new (load8 KNOWN-COUNT 0) q (fact-at new)) (do (store8 KNOWN-COUNT 0 (+ new 1)) (store4 place 0 (+ new 1)) (store8 q 0 a) (store8 q 8 b) (if (> b META) (let (all (fact-place a EVERY)) (do (store8 (if (load8 all 16) (load8 all 16) all) 48 q) (store8 all 16 q)))) q))
         (and (= (load8 p 0) a) (= (load8 p 8) b)) p
         (go (& (+ i 1) (- FACT-COUNT 1)))))))
 (def (some? p) (load8 p 32))
 (def (being-in p) (- (load8 p 32) 2))
 ;; second keys: what a function gets as argument i, what it gives, what a row gives, the metatable; and in place of a name: a place in the list, a
 ;; key that may be any
-(def GETS 16) (def GIVES 1) (def ROW-GIVES 2) (def META 3) (def ELEMENT 4) (def ANY-KEY 5)
+(def GETS 16) (def GIVES 1) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def PLACED -2) (def ELEMENT 4) (def ANY-KEY 5)
 ;; first keys that are no object
+(def OPEN 1)              ; its fact: what isn't there yet counts as nil by now
 (def UNSEEN 2)            ; put there through a table that isn't known
 ;; One of several objects is a set of them: how many 8, each 8. Its place stands where that of one object would, its kind is the one that all have, or 0.
 ;; Among them may be 0, an object that nothing is known of, and a kind alone.
@@ -52,23 +70,29 @@
       (if (= s 0) (do (store8 place 0 to) (store8 SETS-TOP 0 (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) to)
         (and (= (many-in s) (many-in to)) (all-among s to)) s
         (go (& (+ i 1) 65535))))))
-;; 1: nobody follows where the function goes, so it may get anything
-(room AWAY 65536)
+;; GOT-AWAY: of a function: nobody follows where it goes, so it may get anything; of a table: only the run can tell where it goes. LOST: those tables.
+(room LOST 65536)
+(room LOST-COUNT 8)
+(def (away? n) (some? (fact-of-both (+ GETS n) GOT-AWAY)))
+(def (lost? s) (some? (fact-of-both s GOT-AWAY)))
 (def (is-function s) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED)))
 (def (away s) (each-of s one-away 0))
 (def (one-away s x)
   (let (n (>> s 8))
-    (if (and (one-of s) (is-function s) (not (load1 (+ AWAY n) 0)))
-      (do (store1 (+ AWAY n) 0 1) (store8 NEWS 0 1)
-          (if (= n lib-next) (store8 GIVEN-UP 0 1)))
-      (and (or (table-being s) (list-being s)) (not (lost? s))) (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1)) (store8 NEWS 0 1)))))
+    (if (and (one-of s) (is-function s)) (do (join! (fact-place (+ GETS n) GOT-AWAY) 0 0 -1) (if (= n lib-next) (store8 GIVEN-UP 0 1)))
+      (and (or (table-being s) (list-being s)) (not (lost? s)))
+        (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1))
+            (join! (fact-place s GOT-AWAY) 0 0 -1) (news! (fact-place 0 EVERY))))))
 (def (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
 (def (joined! p l h s)
-  (if (not (some? p)) (do (store8 p 16 l) (store8 p 24 h) (store8 p 32 (+ s 2)) (store8 NEWS 0 1))
+  (if (not (some? p))
+      (do (store8 p 16 l) (store8 p 24 h) (store8 p 32 (+ s 2)) (news! p)
+          (if (> (load8 p 8) META) (news! (fact-place (load8 p 0) EVERY))))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
-      (if (< l l0) (do (store8 p 16 (if (>= l (tag l0)) (tag l0) LOWEST)) (store8 NEWS 0 1)))
-      (if (> h h0) (do (store8 p 24 (if (<= h (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)) (store8 NEWS 0 1)))
-      (if (!= both s0) (do (store8 p 32 (+ both 2)) (store8 NEWS 0 1))))))
+      (if (< l l0) (store8 p 16 (if (>= l (tag l0)) (tag l0) LOWEST)))
+      (if (> h h0) (store8 p 24 (if (<= h (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)))
+      (store8 p 32 (+ both 2))
+      (if (or (< l l0) (> h h0) (!= both s0)) (news! p)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
 ;; x is a register of mix. A number that isn't a value yet can be any, unless it is small enough.
@@ -80,7 +104,6 @@
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (call g (fact-of-both m k) x) (may-be-table m) (call g (fact-of-both UNSEEN k) x)) (go (+ i 1)))))))
 ;; Every name gets a place that no other name of the first tables that it is put into has: s are those. A name whose place is taken there
 ;; stands behind the others.
-(def PLACED 0)
 (def (settled s k)
   (if (= (home-of (val k)) 0) (store4 k 12 (+ (rec go (i 0 most 0) (if (< i (many-in s)) (go (+ i 1) (max most (load8 (fact-of-both (being-at s i) PLACED) 16))) most)) 1)))
   (rec go (i 0)
@@ -159,16 +182,12 @@
     (!= m -1) (do (join-every p k) (join-any! p))))
 ;; What stands under k in any table that got lost joins p.
 (def (join-every p k)
-  (do (join-asked p UNSEEN k)
+  (do (join-asked p UNSEEN k) (fact-of-both 0 EVERY)
       (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1)))))))
 ;; What stands under k in s itself.
 (def (one-under p s k)
   (if (!= k ANY-KEY) (do (join-fact! p (fact-of-both s k)) (join-fact! p (fact-of-both s ANY-KEY)))
-    (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (= (load8 q 0) s) (> (load8 q 8) META)) (join-fact! p q)) (go (+ i 1))))))))
-;; LOST: a table of which only the run can tell where it goes.
-(room LOST 65536)
-(room LOST-COUNT 8)
-(def (lost? s) (rec go (i 0) (and (< i (load8 LOST-COUNT 0)) (or (= (load8 (+ LOST (<< i 3)) 0) s) (go (+ i 1))))))
+    (rec go (q (load8 (fact-of-both s EVERY) 48)) (if q (do (join-fact! p (asked q)) (go (load8 q 48)))))))
 ;; What a key is, as far as x says
 (def (key-in x)
   (if (formed x) ELEMENT
@@ -183,7 +202,7 @@
 (def (witness t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0))
     (case g
-      lua-index (let (k (key-in (argument t i 1))) (do (join-under! p (seen-what x) k) (if (or (some? p) (load8 OPEN 0)) (join! p 0 0 -1))))
+      lua-index (let (k (key-in (argument t i 1))) (do (join-under! p (seen-what x) k) (if (or (some? p) (some? (fact-of-both OPEN GIVES))) (join! p 0 0 -1))))
       lua-set-index (let (k (key-in (argument t i 1)) v (argument t i 2))
         (join-value! p v)
         (if (> k ANY-KEY) (settled (seen-what x) k))
@@ -235,7 +254,7 @@
 (def (heard pc v base)
   (let (op (if pc (row-op pc) 0) s (seen-what base))
     (if (= pc 0) (if (lacks? s (key-in v)) (const 0 INT) v)
-      (= op 39) (if (one-of s) (let (x (own 40)) (store8 x 32 0) (quietly x s (row-b pc)) (as-known x v)) v)
+      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (as-known (fact-of-both pc ROW-GIVES) v)
       v)))
@@ -245,11 +264,7 @@
     (rec go (i 0) (or (= i (many-in s))
       (let (m (being-at s i))
         (and (table-being m) (not (lost? m)) (not (some? (fact-of-both m k))) (not (some? (fact-of-both m ANY-KEY))) (go (+ i 1))))))))
-;; An own fact that is no news.
-(def (quietly x s at)
-  (let (news (load8 NEWS 0))
-    (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (word-in (being-at s i) at)) (go (+ i 1)))))
-    (store8 NEWS 0 news)))
+(def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (word-in (being-at s i) at)) (go (+ i 1))))))
 (def (word-in s at) (fact-of-both s (+ at 0x100000000)))
 (def (as-known p v)
   (if (not (some? p)) NEVER
@@ -260,10 +275,10 @@
 (def (what-with a b) (if (and (one-of b) (not (is-set b))) b a))
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
-(def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (load1 (+ AWAY n) 0)))
-(def (gets-any? n) (or (load1 (+ AWAY n) 0) (& (fn-notes (fn n)) LISTED)))
+(def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))
+(def (gets-any? n) (or (away? n) (& (fn-notes (fn n)) LISTED)))
 (def (entry-with-facts n entry)
-  (let (f (own FN) bytes (* FACT (fn-registers entry)) facts (own bytes) all (or (gets-any? n) (not (reached? n))) x (own 40) news (load8 NEWS 0))
+  (let (f (own FN) bytes (* FACT (fn-registers entry)) facts (own bytes) all (or (gets-any? n) (not (reached? n))) x (own-fact))
     (copy8 f entry (/ FN 8)) (copy8 facts (fn-facts entry) (/ bytes 8)) (store8 f 16 facts)
     (rec go (i 0)
       (if (< i 7)
@@ -273,13 +288,12 @@
           (if (some? x) (do (store8 p 0 (load8 x 16)) (store8 p 8 (load8 x 24))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (max 0 (being-in x)) 0))
           (go (+ i 1)))))
-    (store8 NEWS 0 news)
     f))
 (def (closure-of n) (| (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN) (<< n 8)))
 (def (walked n)
   (let (mark (made) kept (load8 OWN-AT 0) body (project (entry-with-facts n (fn execute)) (fn n)))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
-      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)) (if (load1 (+ AWAY n) 0) (away (load8 RESULT-WHAT 0)))))
+      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (forgotten mark)
     (store8 OWN-AT 0 kept)))
 (def (tables-seen (t val))
@@ -304,9 +318,13 @@
     (rec go (i 0)
       (if (< i (load8 CHUNK-COUNT 0))
         (let (n (load8 (+ CHUNKS (* 16 i)) 0)) (do (away (closure-of n)) (join! (word-in (closure-of n) 16) 1 BELOW-TAG s) (go (+ i 1))))))
+    (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store1 (+ TO-WALK n) 0 1) (go (+ n 1)))))
     (rec round ()
-      (store8 NEWS 0 0)
-      (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (if (reached? n) (walked n)) (go (+ n 1)))))
-      (if (load8 GIVEN-UP 0) (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1))))))
-        (load8 NEWS 0) (round)
-        (not (load8 OPEN 0)) (do (store8 OPEN 0 1) (round))))))
+      (if (load8 GIVEN-UP 0) 0
+        (rec go (n (load8 FIRST-LUA 0) any 0)
+          (if (>= n (made)) any
+            (and (load1 (+ TO-WALK n) 0) (reached? n)) (do (store1 (+ TO-WALK n) 0 0) (store8 WALKED 0 n) (walked n) (store8 WALKED 0 0) (go (+ n 1) 1))
+            (go (+ n 1) any)))
+          (round)
+        (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 -1) (round))))
+    (if (load8 GIVEN-UP 0) (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))

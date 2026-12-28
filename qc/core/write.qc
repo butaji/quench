@@ -120,7 +120,7 @@
       (rec go (i 0)
         (if (< i registers)
           (let (new (new-register i))
-            (if (!= new -1) (let (f (+ facts (* new FACT))) (store8 f 0 (load8 (fact i) 0)) (store8 f 8 (load8 (fact i) 8)) (store1 f 22 (kind i))))
+            (if (!= new -1) (let (f (+ facts (* new FACT))) (store8 f 0 (load8 (fact i) 0)) (store8 f 8 (load8 (fact i) 8)) (store8 f 16 (<< (kind i) 48))))
             (go (+ i 1)))))
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 m) (store2 f 36 k)
       (note f (| (if (some-row f 0 owns) OWNS 0) (if (some-row f 0 passes-on) LASTS 0)))
