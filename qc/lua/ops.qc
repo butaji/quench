@@ -49,15 +49,14 @@
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
-    (let (p (place-in t k))
-      (if (= p 0) (index-missed t k)
-        (> p 0) (let (v (field-at t k p)) (if v v (index-missed t k)))
+    (let (known (facts-say 0 k t) p (place-in t k known))
+      (if p (let (v (field-at t k p)) (if v v (index-missed t k)))
+        (= known 0) (index-missed t k)
         (let (v (list-hit t k)) (if v v (index-away t k)))))))
 ;; What stands at place p of t, which is that of name k, with what the facts say of it.
 (def (field-at (t val) (k val) p) val (told (under-key (int k)) (loadv (slot-at t p) 0) t))
-;; A proven absence is 0, a proven or checked position is positive, and -1 still needs a lookup.
-(def (place-in (t val) (k val))
-  (let (p (facts-say 0 k t)) (if (>= p 0) p (home-place t k))))
+(def (place-in (t val) (k val) known)
+  (if (>= known 0) known (home-place t k)))
 ;; its metatable, 0 at once if the facts say that it never gets one
 (def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
 ;; What stands under name k in t itself, with what the facts say of it. (Facts keep the metatable under 3.)
