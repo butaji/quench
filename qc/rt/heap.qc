@@ -97,7 +97,7 @@
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
-        needs (+ (* 3 used) (load8 HEAP 96) want want SPARE) more (> needs size)
+        needs (+ used want SPARE) more (> needs size)
         size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (* 3 size-then)) at)
         to (if (or more (!= old at)) at-then (+ new size)) room (fresh 4096))
     (do
