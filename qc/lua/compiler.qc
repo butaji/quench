@@ -6,6 +6,7 @@
 
 (def (compile-range first end)
   (open-rows)
+  (store8 RUNS-BOUND 0 execute)
   (let (mark (load8 OWN-AT 0))
     (rec go (n first)
       (if (< n end)

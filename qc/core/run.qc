@@ -101,12 +101,14 @@
 ;; program, followed by the seven values of a call.
 (def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (at (frame (frame-size f)))
-    (entered at w x y z a b c)
+    (store8 at 0 w)
+    (entered f at x y z a b c)
     (interpret f at)))
 (def (frame-size f) (let (n (fn-registers f)) (if (< n 7) 7 n)))
-(def (entered at (w val) (x val) (y val) (z val) (a val) (b val) (c val))
-  (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)
-  (store8 at 32 a) (store8 at 40 b) (store8 at 48 c))
+(def (entered f at (x val) (y val) (z val) (a val) (b val) (c val))
+  (given f at 8 x) (given f at 16 y) (given f at 24 z)
+  (given f at 32 a) (given f at 40 b) (given f at 48 c))
+(def (given f at i (x val)) (store8 (+ at i) 0 (told (+ f i) x (val 0))))
 ;; A call that is left for later: the function, or 0, and its values. Nothing is allocated before it is made.
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
@@ -127,7 +129,8 @@
 (def (run-live f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (at (frame (frame-size f)))
     (counted)
-    (entered at w x y z a b c)
+    (store8 at 0 w)
+    (entered f at x y z a b c)
     (run-part (fn-rows f) f at 1)
     (reg-of at 0)))
 

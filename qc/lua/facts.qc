@@ -397,6 +397,7 @@
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
+  (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (let (op (if (and (> pc 10) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (never-nil? s (>> pc 1))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
@@ -410,7 +411,7 @@
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (= (seen-what v) 0) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
-      v)))
+      v))))
 ;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.
 (def (asked-in s k)
   (if (and (load8 PROVING 0) (> (many-in s) 1) (> k ANY-KEY) (not (lacks? s k)))

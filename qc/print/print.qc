@@ -457,6 +457,12 @@
 (def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (print-if open i v))))
 (def (stops i) (let (op (its-op i)) (or (u< (- op 6) 3) (= op 15))))
 
+;; How many more of the values that both want the way at hand wants in registers than state S does.
+(def (loaded-by s)
+  (rec go (i 0 n 0)
+    (if (= i (load8 s 0)) n
+      (let (e (kept-value s i) r (kept-register e))
+        (go (+ i 1) (+ n (if (alive r) (- (>= (register-of r) 0) (>= (register-in e) 0)) 0)))))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is there already stays there: a rare way in a rare way has no third text to go to.
 ;; Gives the row that opens it.
@@ -482,9 +488,21 @@
         (if two (leads-on (- place 1) end behind s v))
         (way-to (- place 1) open v)
         (unmade open)
-        (agree other (not (looping)))
-        (begins open 0 (label-new))
-        (if (all-straight (- open 1)) (all-die) (only-jump start) (print-branch c 1 (take-back-jump) open) (print-branch c 0 l open))))
+        (if (and (not (load8 SIDE 0)) (> (loaded-by other) 0))
+            (let (mine (keep) l2 (label))
+              (begins open 0 (label-new))
+              (store8 SIDE 0 8)
+              (back-to other)
+              (jump ALWAYS l)
+              (agree mine (not (looping)))
+              (label-here l2)
+              (begins open 1 l2)
+              (store8 SIDE 0 0)
+              (print-branch c 0 l2 open))
+          (do
+            (agree other (not (looping)))
+            (begins open 0 (label-new))
+            (if (all-straight (- open 1)) (all-die) (only-jump start) (print-branch c 1 (take-back-jump) open) (print-branch c 0 l open))))))
     (store8 KEPT-AT 0 (- s KEPT))
     open))
 ;; The way whose last row is i goes on behind row END, where the state is S and the label BEHIND, or NONE if it lies right behind.
