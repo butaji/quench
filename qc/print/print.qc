@@ -471,13 +471,11 @@
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
-(def TO-NUMBER 3)          ; the same, but only for a program that runs rows
 (def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
 (def (needs b at kind to)
   (store4 (block-end) 0 (+ (* 4 at) kind)) (store4 (block-end) 4 to)
   (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
-;; A function's number as a constant is a need if it is used as a value somewhere, and so is the address of its record. A number that is only
-;; calculated with and compared here may be one that goes into a row: a need only of programs that run rows.
+;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
 (room PASSED-ON 65536)     ; of each register: is it read by anything else than arithmetic?
 (def (passed-on f)
   (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (+ PASSED-ON r) 0 0) (go (+ r 1)))))
@@ -491,7 +489,7 @@
     (if (< i (fn-count f))
       (let (r (row-at (fn-rows f) i) v (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0) k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
-          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (& (fn-notes (fn v)) VALUE)) (needs b 0 (if (or (load1 (+ PASSED-ON (row-d r)) 0) (& (fn-notes (fn v)) FAMILY)) TO-VALUE TO-NUMBER) v))
+          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (& (fn-notes (fn v)) VALUE) (or (load1 (+ PASSED-ON (row-d r)) 0) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Machine code for function n, into the program's memory. Calls of functions that have no code yet wait in LINKS.

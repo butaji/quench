@@ -3,7 +3,6 @@
 (def VALUES-AT (<< 1 30))
 (def ROOMS-AT (<< 1 31))
 (room FD 8)
-(room NO-ROWS 8)            ; 1: the finished program has no interpreter
 (room VALUED 65536)        ; 1: a function that is used as a value, so that its record is needed too
 
 ;; Move compiler state into the finished program's address space.

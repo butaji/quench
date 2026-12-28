@@ -43,7 +43,7 @@
 (def (visit-value n)
   (if (not (load1 (+ VALUED n) 0))
     (do (store1 (+ VALUED n) 0 1) (visit n) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
-(def (visit-need kind at to x) (case kind TO-VALUE (visit-value to) TO-NUMBER (if (not (load8 NO-ROWS 0)) (visit-value to)) TO-FUNCTION (visit to)))
+(def (visit-need kind at to x) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to)))
 ;; The list of blocks that goes with the program names their new places.
 (def (ship-blocks)
   (let (to (load8 (fn 1) 8))

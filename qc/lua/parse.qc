@@ -336,9 +336,9 @@
         (if listed TAKES-LIST (+ n 1))))))
 (def (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
-;; The rows of functions lie with the program's memory, or where ROWS-AT says: a finished program doesn't need them.
+;; The rows of functions lie apart from the program's memory: a finished program doesn't need them.
 (room ROWS-AT 8)
-(def (row-room n) (let (at (load8 ROWS-AT 0)) (if at (do (store8 ROWS-AT 0 (+ at n)) at) (take n))))
+(def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 29) at))))
 ;; Once a second walk is needed, only it should commit the remaining functions.
 (def (function-end n)
   (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
