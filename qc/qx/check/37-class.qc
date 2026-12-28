@@ -90,7 +90,9 @@
     (CkAloneWrong (quote sig-wrong.qc) "a result outside its signature was not reported")
     (CkAloneWrong (quote arrow/arrow-any.qc) "a function in a field of type fn was still called with typed arguments")
     (CkOpen (quote unknown-origin.qc) (quote (use-joined.x use-item.x use-read.x walk.ts))
-      (list1 (%cons "use-same.x" 4)))))
+      (list1 (%cons "use-same.x" 4)))
+    (CkOpen (quote unknown-ways.qc) (quote (pick-or.a use-pick.v use-made.v use-by.f deep-in.x turn-one.x turn-two.y))
+      (list1 (%cons "use-by.n" 1)))))
 (define (class-file c)
   (match c
     ((CkAlone f) f)

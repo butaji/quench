@@ -226,7 +226,11 @@
   (match l
     ((Given _ x _ _ part)
      (let ((as (tab-get (%load tr 7) x)))
-       (cond ((not (pair? as)) (list1 l)) ((%eq? part (quote given)) (list1 (%cdr as))) (else (quote ())))))
+       (cond
+         ((unproven? x) (quote ()))
+         ((not (pair? as)) (list1 l))
+         ((%eq? part (quote given)) (list1 (%cdr as)))
+         (else (quote ())))))
     (else (list1 l))))
 (define (rows-once ids seen) (-> ((seq sym) (Tab Term Term)) (seq sym))
   (fills seen)
