@@ -35,7 +35,7 @@
 (def (table-with (l val)) val
   (let (bytes (+ 8 (* 8 (keys-count l))) t (object K-TABLE 2 (+ INSIDE bytes)))
     (do (store8 t 16 l) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
-(def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (clear-bytes (+ (int old) 8) (* 8 (block-room old))) (store8 t INSIDE to) 0)))
+(def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (if (!= old to) (clear-bytes (+ (int old) 8) (* 8 (block-room old)))) (store8 t INSIDE to) 0)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 
 (def (hash-of (k val))
@@ -125,8 +125,12 @@
   (if (and (= i (count-of t)) (!= v 0)) (list-push t v) (field-set t k v (field-slot t k))))
 (rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list (- n 1)) 0)) (go (- n 1)) (do (count-set t n) 0)))))
+;; The newest object only gets longer: nothing lies behind it yet.
 (def (block-grown (b val) room used) val
-  (let (r (vals-block room)) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 used)) r)))
+  (let (had (if (= (kind-of b) K-VALS) (size-of b) 0) end (+ (int b) had) more (- (* 8 (+ room 1)) had))
+    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
+      (do (store8 HEAP 0 (+ end more)) (store8 b 0 (+ (load8 b 0) (<< more 16))) b)
+      (let (r (vals-block room)) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 used)) r)))))
 (def (list-push (t val) (v val))
   (let (n (count-of t))
     (do
