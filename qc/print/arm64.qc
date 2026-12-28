@@ -1,7 +1,7 @@
 ;; AArch64. The shared places 0..15 name x0..x15, 16..31 name d16..d31.
 ;; x4 is the downward QC stack, x15 the upward values stack. x16 and x17
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
-;; The entry keeps AT-HAND, its complement, the table, the rooms and FIRST-OWN in x19 through x23.
+;; The entry keeps AT-HAND, its complement, the table and the rooms in x19 through x22.
 (use "print/places.qc")
 (def FLOATS 32)
 (def RAX 13)  ; scratch, leaving x0 free for the result
@@ -153,11 +153,11 @@
         (ins (| 0xf1000000 (<< (constant-of b) 10)) 31 p 0)
         (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
       (ready a p s))))
-;; x24 through x28 are available to QC. Calls already save every live value.
+;; x24 through x27 are available to QC. Calls already save every live value.
 (def FREE-WORDS 0x0f005feb)
 (def SPARE-WORDS 0x400a)
-(def KEEPS-CONSTANT 0)
-(def (is-kept v) 0)
+;; The Mach-O entry also keeps the two words below AT-HAND.
+(def (fixed-reg v) (case (- (load8 (fn 0) 24) v) 1 23 2 28 -1))
 ;; A low mask keeps bits 0 through its highest one. TST and UBFM encode the same end bit.
 (def (kept-low op b) (and (= op 30) (fixed b) (constant-of b) (low-mask (constant-of b))))
 (def (branch-on c when l r op i)
