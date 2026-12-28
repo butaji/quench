@@ -111,6 +111,10 @@ do
   t.x, t[1] = nil, nil
   t.x, t[1] = 9, 10
   assert(t.x == nil and t[1] == nil and writes.x == 9 and writes[1] == 10)
+  local s = setmetatable({false, 3}, {__index = writes})
+  assert(s[1.0] == false)
+  s[1] = nil
+  assert(s[1.0] == 10 and s[2] == 3)
 end
 
 do

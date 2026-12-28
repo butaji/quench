@@ -207,7 +207,7 @@
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 (rare (index-away (t val) (k val)) val
-  (let (v (if (float? k) (nonstring-get t (float-key k)) (slot-get (hash-slot t k))))
+  (let (key (key-of k) v (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))
     (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
@@ -236,7 +236,7 @@
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
-      (or (= (meta-of t) 0) (and (int? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
+      (or (= (meta-of t) 0) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (field-set t k v slot)) v))
       (set-further t k v))))
