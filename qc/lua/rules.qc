@@ -228,7 +228,7 @@
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (rare (index-away (t val) (k val)) val
-  (let (v (if (and (str? k) (not (bucket-word (layout-of t) (str-hash k)))) (val 0)
+  (let (v (if (and (str? k) (not (perhaps-in? (layout-of t) k))) (val 0)
              (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
     (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
@@ -236,7 +236,7 @@
     (if (or (= m 0) (= (facts-say 4 k t) 0)) (val 0)
       (let (one (facts-say 6 k m))
         (if (!= one -1) (val one)
-          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))))
+          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say 0 k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
@@ -311,6 +311,7 @@
   (if (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
+    (and (int? i) (int? c) (= (facts-say 2 i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
     ;; the same as whether they are equal, but it also says where I ends
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 

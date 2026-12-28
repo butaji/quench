@@ -19,6 +19,11 @@
 ;; What was read before a write through an address that nobody knows is not what stands there behind it.
 (def (through w) (let (old (load8 COUNT 0)) (do (store8 (load8 w 0) 0 (+ old 7)) (- (load8 COUNT 0) old))))
 
+;; Conditional increments must keep the old value when the comparison fails.
+(rare (bump n x)
+  (rec go (i 0 sum x)
+    (if (< i n) (let (t (if (< i 6) (+ sum 1) sum)) (if (= t -100) t (go (+ i 1) t))) sum)))
+
 (def (test n)
   (case n
     0 (= (add3 1 2 3) 6)
@@ -41,6 +46,7 @@
     18 (and (= (call (+ KINDS 1) 5) 6) (= (call (+ KINDS 2) 5) 7))
     17 (= (load2 (do (store4 COUNT 0 0x12345678) COUNT) 2) 0x1234)
     19 (= (through (let (m (fresh 8)) (do (store8 m 0 COUNT) m))) 7)
+    20 (and (= (bump 10 7) 13) (= (bump 3 -102) -100) (= (bump 12 0x7fffffffffffffff) 0x8000000000000005))
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)

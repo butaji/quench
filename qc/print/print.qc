@@ -36,6 +36,7 @@
 (def COLD-SECOND 4)
 (def RARE-ONE 16)       ; that one is rare; otherwise only a layout choice
 (def REPEATS 8)
+(def PREDICATED 64)     ; its first instruction needs the flags, so no way can jump past its test
 (def MAY-CALL 32)       ; one of its ways that isn't rare calls something
 ;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1; he may go elsewhere before
 ;; that end, 4. The straight part stores at least once, 8, or at least twice, 16.
@@ -702,7 +703,7 @@
         (if (= op 3) (go (+ (row-place r) 1) n to)
           (or (= op 4) (= op GONE) (only-block j)) (go (+ j 1) n to)
           (or (u< op 2) (u< (- op 24) 15)) (do (work-out j 4) (store8 (+ PASSED (* 8 n)) 0 j) (go (+ j 1) (+ n 1) to))
-          (= op 2)
+          (and (= op 2) (not (& (opener j) PREDICATED)))
             (let (x (known-of (row-a r) 4) l (load8 x 16) h (load8 x 24) side (if (or (> l 0) (< h 0) (= (load8 x 8) c)) 0 (and (= l 0) (= h 0)) 1 (said-of (load8 x 8) i)))
               (if (= side 2) (let (t (load8 x 8) at (made-row t))
                                (if (and (made-once t) (>= at 0) (tests-again (its-op at)) (!= t c) (<= at i) (same-since (row-a (its-row at)) at (+ i 1)) (same-since (row-b (its-row at)) at (+ i 1)))

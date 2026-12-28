@@ -13,6 +13,7 @@
 (def (with-if op) (two-rows (just op) (as-a O-IF)))
 ;; Joined steps are not listed one by one. A row that makes a value cheaply pays most where the next one takes it at once: then it isn't stored, read
 ;; and tested again. So there is a step for every such maker with every taker, a comparison always with its IF.
+(def (row-meant op) (case op O-SITE O-CONST lua-index-at lua-index lua-set-at lua-set-index op))
 (def MAKERS 8)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (two-rows (just O-CONST) (as-b lua-index)) 2 (just O-LOADV) 3 (just O-MOVE) 4 (just lua-index) 5 (just lua-add) 6 (just lua-mul) (just lua-sub)))
@@ -22,7 +23,8 @@
     8 (as-b lua-sub) 9 (as-a lua-sub) 10 (as-b lua-mul) 11 (as-a lua-mul) 12 (just lua-mul) 13 (as-a O-LOADV) 14 (as-a O-RET) 15 (as-d lua-set-index) 16 (as-a lua-one-1)
     17 (as-b lua-one-1) 18 (two-rows (as-a lua-truth) (as-a O-IF)) 19 (two-rows (as-b lua-eq) (as-a O-IF)) 20 (two-rows (as-b lua-ne) (as-a O-IF))
     21 (two-rows (as-b lua-lt) (as-a O-IF)) (two-rows (as-b lua-le) (as-a O-IF))))
-(def PRODUCTS 101)            ; the first of them
+(def NAMELESS 103)            ; those before this one take constants that are no names
+(def PRODUCTS 104)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (case k 0 (just O-CONST) 1 (just O-MOVE) 2 (just O-IF) 3 (just O-ELSE) 4 (just O-AGAIN) 5 (just O-LEAVE) 6 (just O-RET) 7 (just O-LOADV) 8 (just O-STORE8)
@@ -41,11 +43,20 @@
     80 (ends-with lua-call-4 5) 81 (ends-with lua-one-5 6) 82 (ends-with lua-call-5 6) 83 (ends-with lua-one-6 7) 84 (ends-with lua-call-6 7)
     85 (ends-with lua-one-list 2) 86 (ends-with lua-call-list 2)
     87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-AGAIN))
-    94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-CONST) (as-b lua-set-index))
+    94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-MOVE) (just O-MOVE))
     97 (three-rows (just O-CONST) (as-b lua-add) (just O-AGAIN)) 98 (two-rows (just lua-set-index) (just O-CONST)) 99 (two-rows (just lua-field) (just O-CONST))
     100 (three-rows (just lua-truth) (just O-MOVE) (just O-IF))
+    101 (two-rows (just O-CONST) (as-b lua-index)) 102 (two-rows (just O-CONST) (as-b lua-set-index)) 103 (two-rows (just O-CONST) (as-b lua-set-index))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (>> m 16) 32 16))))))
-(def (lua-step k pc at f) (run-step (ops-of k) pc at f (val 0)))
+;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
+(def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
+(def (with-sites ops)
+  (if (= ops 0) 0
+    (let (next (& (>> ops 16) 0xffff) to (sited (item-op next)))
+      (if (and (= (& ops 0xffff) (just O-CONST)) (= (fed next) FED-B) (!= to (item-op next))) (| (two-rows (just O-SITE) (as-b to)) (<< (with-sites (>> ops 32)) 32))
+        (| (& ops 0xffff) (<< (with-sites (>> ops 16)) 16))))))
+(def (items-of k) (if (< k NAMELESS) (ops-of k) (with-sites (ops-of k))))
+(def (lua-step k pc at f) (run-step (items-of k) pc at f (val 0)))
 (family STEPS lua-step STEP-COUNT)
 ;; The steps that begin with an operation, the longest first: each link holds the next index + 1 and the remaining items of this step.
 (room FIRST-STEP (* 2 (+ 64 (- FED-D FIRST-OWN))))
@@ -60,11 +71,11 @@
   (let (old (load2 p 0) h (if (> old STEP-COUNT) old (+ STEP-COUNT 1 (/ (- k PRODUCTS) TAKERS))))
     (if (!= h old)
       (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
-    (step-bucket h (>> ops 16))))
+    (step-bucket h (just (row-meant (item-op (>> ops 16)))))))
 (def (steps-start)
   (rec go (k (if (load2 FIRST-STEP 0) STEP-COUNT 0))
     (if (< k STEP-COUNT)
-      (let (ops (ops-of k) p (first-place (item-op ops)) p (if (< k PRODUCTS) p (product-place p k ops)))
+      (let (ops (items-of k) p (first-place (row-meant (item-op ops))) p (if (< k PRODUCTS) p (product-place p k ops)))
         (store8 (+ NEXT-STEP (<< k 3)) 0 (| (& ops -65536) (load2 p 0))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (def (goes-with ops r f sets d)
@@ -72,8 +83,10 @@
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
       (and (nothing-row r) (= (fed ops) 0)) (goes-with ops (+ r ROW) f sets d)
-      (and (= (row-op r) (item-op ops)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (>> ops 16) (+ r ROW) f sets (row-d r))
+      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (>> ops 16) (+ r ROW) f sets (row-d r))
       0)))
+;; Is the constant in front of row r a name?
+(def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
 (def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Only operand W of row r reads d.
 (def (takes? w r d)
@@ -108,7 +121,7 @@
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 (def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (/ (+ (row-b r) 2) 3)) 1))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
-;; Both targets and constants are ROW-sized offsets from f, so each step already has their base.
+;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
 (def (steps-made f)
   (steps-start)
   (let (mark (load8 OWN-AT 0) sets (reads-later f) n (fn-count f) plan (own (* 8 (+ n 1))) rows (fn-rows f) from (if (keeps-rows) (row-room 0) rows) base (/ (- from f) ROW) pool (/ (- (fn-constants f) f) ROW))
@@ -123,7 +136,9 @@
             (let (step (+ STEPS (load4 (nth plan i) 4)))
               (copy8 to r w) (store2 to 0 step)
               (if (= op O-CONST) (store4 to 4 (+ pool (pool-place r))))
-              (if (or (u< (- op 2) 2) (u< (- op 6) 2)) (place! to (load4 (nth plan (+ (row-place r) (!= op O-LEAVE))) 0)))
+              (if (or (u< (- op 2) 2) (u< (- op 6) 2))
+                (let (target (load4 (nth plan (+ (row-place r) (!= op O-LEAVE))) 0))
+                  (store2 to 2 (row-a r)) (store4 to 4 target)))
               (go (+ i w) (+ to (* w ROW))))))))
     (store8 OWN-AT 0 mark)
     (store8 (- rows 8) 0 from)))

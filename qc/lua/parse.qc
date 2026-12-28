@@ -4,7 +4,7 @@
 ;; inside catches is copied into it. If a write can reach a capture again, they share a cell.
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
-(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
+(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9) (def O-SITE 55)
 (def O-ARGS 11) (def O-LOADV 39) (def O-STORE8 23)
 
 ;; The arguments grow down from the rows, the locals down from the capture flags.
@@ -40,13 +40,13 @@
 (def (reg) (reserve 1))
 (def (constant d (v val))
   (let (v (lasting v) from (+ OPEN-POOL (<< (g F-POOL) 3)) n (- (g POOL-TOP) (g F-POOL))
-        at (rec go (i 0) (if (= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i 1)))))
-    (if (= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
+        at (rec go (i 0) (if (>= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i SITE-WORDS)))))
+    (if (>= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
 (def (pool-top) (+ OPEN-POOL (<< (g POOL-TOP) 3)))
 ;; one that no other row shares
 (def (own-constant d (v val))
   (let (n (- (g POOL-TOP) (g F-POOL)))
-    (store8 (pool-top) 0 v) (s POOL-TOP (+ (g POOL-TOP) 1))
+    (store8 (pool-top) 0 v) (clear-bytes (+ (pool-top) 8) (* 8 (- SITE-WORDS 1))) (s POOL-TOP (+ (g POOL-TOP) SITE-WORDS))
     (emit O-CONST d n (>> n 16))
     d))
 (def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (pool-place r)) 3)) 0))
@@ -63,7 +63,7 @@
 (def X-CELL 2)       ; in the cell in reg a
 (def X-UP 3)         ; upvalue a
 (def X-UP-CELL 4)    ; in the cell in upvalue a
-(def X-INDEX 5)      ; table a, key b
+(def X-INDEX 5)      ; table a, key register b or the negative address of a name
 (def X-CALL 6)       ; the call at row-of a, whose results stand in reg b
 (def X-MANY 7)       ; a list or one value in reg a, b: it's from a call
 (def X-PAREN 8)      ; (e): a value, not a variable, so it can't be assigned to
@@ -80,7 +80,7 @@
             X-CELL (emit-op O-LOADV a 8 to)
             X-UP (emit-op O-LOADV 0 (up-word a) to)
             X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
-            X-INDEX (emit-op lua-index a b to)
+            X-INDEX (emit-op lua-index a (key-reg b) to)
             X-CALL (do (one-result (row-of a)) (if (< to 0) b (do (store2 (row-of a) 2 to) to)))
             X-MANY (emit-op lua-first a 0 to)
             0))
@@ -195,11 +195,9 @@
 (def (need kind what) (if (= (g TOK) kind) (next) (syntax what)))
 (def (not-target? (k val)) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN)))
 (def (take-name) val (if (= (g TOK) NAME) (let (x (token)) (next) x) (do (syntax "<name> expected") (val 0))))
-;; The two sides of a field update can share the same key register.
-(def (field-key (name val))
-  (let (i (- (row-count) 1) r (row-of i))
-    (if (and (>= i 0) (= (row-op r) O-CONST) (>= (row-d r) (g F-FRESH)) (= (row-d r) (- (g F-FREE) 1)) (= (last-constant r) name))
-      (row-d r) (constant (reg) name))))
+;; Emit a name with the access that uses it, even when an assignment evaluates its right side first.
+(def (named-index t (name val)) (seen X-INDEX t (- 0 (int (lasting name)))))
+(def (key-reg b) (if (< b 0) (constant (reg) (val (- 0 b))) b))
 ;; NAME . key [ key ] : m( ) ( )
 (def (suffixed)
   (case (g TOK)
@@ -210,10 +208,10 @@
     (syntax "unexpected symbol"))
   (rec go ()
     (case (g TOK)
-      '.' (do (next) (let (t (single -1)) (seen X-INDEX t (field-key (take-name)))) (go))
+      '.' (do (next) (let (t (single -1)) (named-index t (take-name))) (go))
       '[' (do (let (t (single -1)) (next) (let (k (value)) (seen X-INDEX t k))) (need ']' "']' expected") (go))
       ':' (do (next)
-            (let (mark (g F-FREE) o (single -1) k (field-key (take-name)) f (emit-op lua-index o k -1))
+            (let (mark (g F-FREE) o (single -1) k (constant (reg) (take-name)) f (emit-op lua-index o k -1))
               (if (not (starts-args)) (syntax "function arguments expected"))
               (call-with mark f o))
             (go))
@@ -280,7 +278,7 @@
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
                 (if (and (= (g TOK) NAME) (assigns))
-                  (let (name (take-name) k (field-key name) l (loadv at 0))
+                  (let (name (take-name) k (constant (reg) name) l (loadv at 0))
                     (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
                     (next) (emit lua-field (value) t k) n)
                   (do (expression 0)
@@ -582,8 +580,8 @@
             (variable name)
             (let (method (rec go ()
                     (case (g TOK)
-                      '.' (do (next) (let (t (single -1)) (seen X-INDEX t (field-key (take-name)))) (go))
-                      ':' (do (next) (let (t (single -1)) (seen X-INDEX t (field-key (take-name)))) 1)
+                      '.' (do (next) (let (t (single -1)) (named-index t (take-name))) (go))
+                      ':' (do (next) (let (t (single -1)) (named-index t (take-name))) 1)
                       0))
                   kind (e-kind) a (e-a) b (e-b))
               (if (!= kind X-INDEX) (assigned name 0))
@@ -658,7 +656,7 @@
     X-CELL (emit O-STORE8 r a 8)
     X-UP-CELL (emit O-STORE8 r (emit-op O-LOADV 0 (up-word a) -1) 8)
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
-    X-INDEX (set a b r)
+    X-INDEX (set a (key-reg b) r)
     (syntax "syntax error")))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
@@ -700,7 +698,7 @@
               (s ARG-TOP from)))))
       (case (e-kind) X-CALL (single -1) X-MANY (if (not (e-b)) (syntax "syntax error")) (syntax "syntax error")))))
 (def (target)
-  (let (kind (e-kind) a (e-a) b (e-b) safe (= kind X-INDEX))
+  (let (kind (e-kind) a (e-a) safe (= kind X-INDEX) b (if safe (key-reg (e-b)) (e-b)))
     (if (not-target? kind) (syntax "syntax error"))
     (arg! kind)
     (arg! (if (and safe (< a (g F-FRESH))) (emit-op O-MOVE a 0 -1) a))

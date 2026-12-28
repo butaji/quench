@@ -343,6 +343,7 @@
 ;; again. In a bound program such a value stays the number it is made of: a register that no row writes, until something needs the value itself.
 (def FORMED 62)
 (room FORMS 64)
+(room BOUND 8)           ; 1 while a whole program is bound, 0 while a function of the system is mixed
 (def (formed x) (= (made-op x) FORMED))
 (def (find-forms)
   (rec go (g FIRST-OWN n 0)
@@ -1252,7 +1253,7 @@
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (enters-bound? t g)
   (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
+    (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
@@ -1273,12 +1274,12 @@
         facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
-          (and (not entered) (not (load8 FORMS 0)) (!= (part? g) (load8 OPENING 0)))
+          (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
           (and previous (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
           (and (not static) (not must) (or (some-row f 0 nested-self)
-               (and (or (load8 OPENING 0) (load8 FORMS 0)) (fn-code f) (not facts) (not (some-row f 0 asks-more))
+               (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (some-row f 0 asks-more))
                     (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g to end static)
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) unparted (moves-on (load8 UNPARTED 0)) outer (load8 ENTERED 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0) beliefs (load8 BELIEFS 0)
@@ -1287,7 +1288,7 @@
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
         (let (target (if (= asks 1) flows
                        parts parts
@@ -1371,7 +1372,7 @@
     (residual f out 1 value)
     n))
 (def (residual f out bound value)
-  (start) (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (if bound (find-forms)) (store8 BELIEFS 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
+  (start) (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (space 56) registers (fn-registers f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
