@@ -273,11 +273,13 @@
     (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) (- (<< 1 63) 1) (not (f< (num 0xc3e0000000000000) x)) (<< 1 63) up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
 ;; The first counter already has the loop type. With unit stride an integer limit is the last counter.
 (def (lua-for-last (a val) (c val) (raw val)) val
-  (let (b (as-number raw))
-    (if (float? a) (num-val (to-num b))
-      (and (whole? b) (= c (int-word 1))) b
-      (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
-        (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))))
+  (if (float? a) (num-val (to-num (as-number raw))) (last-whole a c (as-number raw))))
+(def (last-whole (a val) (c val) (b val)) val
+  (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
+    (int-val
+      (if (= step- 1) end
+        (> step- 0) (+ i (* step- (unsigned-over (- end i) step-)))
+        (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
 (def (lua-for-next (last val) (c val) (i val)) val
   (if (float? i)
