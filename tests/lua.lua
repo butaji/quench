@@ -329,3 +329,19 @@ do
   local function pick(x) if x then return 0 end return digits(1,2,3,4,5,6) end
   for i=1,20 do assert(pick(false)==123456 and pick(true)==0) end
 end
+-- one method for objects of several kinds, each with fields of its own kind
+do
+  local Tree = {__index = {put = function (self, k, v)
+    local n = self.root
+    if not n then self.root = self.make(k, v) return end
+    while n.next do n = n.next end
+    n.next = self.make(k, v)
+  end, sum = function (self, f) local s, n = 0, self.root while n do s = s + f(n.value) n = n.next end return s end}}
+  local function tree(make) return setmetatable({root = nil, make = make}, Tree) end
+  local a = tree(function (k, v) return {key = k, value = v, next = nil} end)
+  local b = tree(function (k, v) return {key = k, value = {v}, next = nil} end)
+  for i = 1, 5 do a:put(i, i) b:put(i, i * 0.5) end
+  assert(a:sum(function (v) return v end) == 15 and b:sum(function (v) return v[1] end) == 7.5)
+  a:put('x', 2.5) assert(a:sum(function (v) return v end) == 17.5)
+  local n = 0 for _ in next, {p = nil, q = 1} do n = n + 1 end assert(n == 1)
+end
