@@ -271,6 +271,17 @@
     (if (= g (made)) (store8 (+ FORMS n) 0 0) (& (fn-notes (fn g)) FORM) (do (store8 (+ FORMS n) 0 g) (go (+ g 1) (+ n 8))) (go (+ g 1) n))))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
+;; The form that s says for certain, or 0.
+(def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
+;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
+;; calls goes there. BARE: the function that mix gets is one of those.
+(room PLAINER (* 4 65536))
+(room BARE 8)
+(def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))
+(def (form-for k) (rec go (p FORMS) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
+(def (passed-as x k want)
+  (if (or (= want k) (= want VAL)) (written-as x k)
+    (let (g (form-for want) n (plain x g)) (if n (- n 1) (let (x (written-as x VAL) y (fresh-register want)) (do (put (+ g 2) y x 0) y))))))
 ;; Which definition of a form g is: 0, 1 or 2; 3: none.
 (def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) TOLD-OF) 0)))
 (def (form-part g) (rec go (i 0) (if (or (= i 3) (& (fn-notes (fn (- g i))) FORM)) i (go (+ i 1)))))
@@ -978,9 +989,9 @@
       (let (p (+ r ROW (* ROW (/ n 3)))) (case (% n 3) 0 (row-d p) 1 (row-a p) (row-b p))))))
 (def (argument t i n) (value-of t (argument-register t i n)))
 (def (put-call t i r op f)
-  (let (n (arity r) args (space (* 8 (+ n 3))) d (fresh-register (source-kind t (row-d r))) i (/ (- r (fn-rows (act-fn t))) ROW))
-    (rec go (k 0) (if (< k n) (do (store8 (+ args (* 8 k)) 0 (written-as (argument t i k) (source-kind t (argument-register t i k)))) (go (+ k 1)))))
-    (put op d f n)
+  (let (n (arity r) m (if (= op 9) (plainer f) 0) args (space (* 8 (+ n 3))) d (fresh-register (source-kind t (row-d r))) i (/ (- r (fn-rows (act-fn t))) ROW))
+    (rec go (k 0) (if (< k n) (do (let (is (source-kind t (argument-register t i k))) (store8 (+ args (* 8 k)) 0 (passed-as (argument t i k) is (if m (fact-kind (+ (fn-facts (fn m)) (* k FACT))) is)))) (go (+ k 1)))))
+    (put op d (if m m f) n)
     (rec go (k 0) (if (< k n) (do (put 11 (load8 args (* 8 k)) (if (< (+ k 1) n) (load8 args (* 8 (+ k 1))) NONE) (if (< (+ k 2) n) (load8 args (* 8 (+ k 2))) NONE)) (go (+ k 3)))))
     (set-value t (row-d r) d)
     d))
@@ -1012,7 +1023,7 @@
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
 ;; steps disappear that at most this many rows that do something are left. Inside another opening it then counts as the one
 ;; call that it replaces. One that calls itself is not opened for its first round alone.
-(def MOST-LEFT 16)
+(def MOST-LEFT 24)
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 (def MOST-OPEN 28)   ; system code and loops of a bound program
 (def (called t i r g to end)
@@ -1095,6 +1106,7 @@
 
 ;; What function n is printed from: X gets its rows with the forms opened.
 (def (forms-opened n x)
+  (store8 BARE 0 0)
   (copy8 x (fn n) (/ FN 8))
   (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))
   (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0))
@@ -1116,10 +1128,11 @@
     (rec go (i bound)
       (if (< i registers)
         (let (x (if (< i (fn-params f))
-                  (let (g (+ (fn-facts f) (* i FACT)) b (param-range f i))
-                    (+ (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) (load8 (+ GIVEN (<< i 3)) 0)) 1)) 0))
+                  (let (g (+ (fn-facts f) (* i FACT)) b (param-range f i) s (load8 (+ GIVEN (<< i 3)) 0))
+                    (+ (if (and (load8 BARE 0) (certain s)) (fresh-register (plain-kind (certain s))) (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) s)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
           (go (+ i 1)))))
+    (rec go (i 0) (if (< i 8) (do (if (and (load8 BARE 0) (certain (load8 (+ GIVEN (<< i 3)) 0))) (store8 (+ cells (* 8 i)) 0 (+ (as-form (certain (load8 (+ GIVEN (<< i 3)) 0)) (- (load8 (+ cells (* 8 i)) 0) 1)) 1))) (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))
     (store8 t 0 f) (store8 t 8 cells) (store8 t 16 (space 8)) (store8 t 24 0)
     (store8 (load8 t 16) 0 0)

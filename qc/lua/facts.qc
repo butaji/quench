@@ -463,8 +463,20 @@
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 (def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))
+;; Who only gets numbers in some place, and only from those who know it, gets them as they are.
+(def (plain-selves)
+  (find-forms)
+  (rec go (n (load8 FIRST-LUA 0) end (made))
+    (if (< n end)
+      (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i 7) (or (certain (being-in (gets n i))) (any (+ i 1))))))
+            (let (m (function) facts (own (facts-size 7 7)))
+              (store2 (fn m) 38 7) (store8 (fn m) 16 facts)
+              (rec each (i 0) (if (< i 7) (let (g (if i (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
+              (store4 (+ PLAINER (<< n 2)) 0 m)))
+          (go (+ n 1) end)))))
 (def (entry-with-facts n entry)
   (let (f (copy-entry entry) all (or (away? n) (not (reached? n))) x (own-fact))
+    (store8 BARE 0 (plainer n))
     (rec go (i 0)
       (if (< i 7)
         (let (p (param-range f (+ i 1)))
@@ -524,5 +536,5 @@
           (round)
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)
-    (if (= (load8 GIVEN-UP 0) 0) (places)
+    (if (= (load8 GIVEN-UP 0) 0) (do (places) (plain-selves))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))
