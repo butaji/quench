@@ -2,10 +2,10 @@
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
   (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
-(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (list-args f (list-2 a b))))
+(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (listed-2 f a b)))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (lua-first (lua-call-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (list-args f (list-3 a b c))))
+  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
@@ -48,16 +48,18 @@
 (def K-LIST 17)
 (def (list? (v val)) (if (no-object? v) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
-(def (list-room n) val (let (l (object K-LIST 2 (+ 16 (<< n 3)))) (val (| (int l) (<< T-MANY TAG)))))
+(def (list-room n) val (let (l (object K-LIST 2 (+ 16 (<< n 3)))) (val (| (address l) (<< T-MANY TAG)))))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
-(def (list-add (l val) (v val)) val (let (p (address l) n (load8 p 8)) (do (store8 (+ p (<< n 3)) 16 v) (store8 p 8 (+ n 1)) l)))
+(def (list-add (l val) (v val)) val (let (n (list-count l)) (list-counts (list-put l n v) (+ n 1))))
+(def (list-put (l val) i (v val)) val (do (store8 (+ (address l) (<< i 3)) 16 v) l))
+(def (list-counts (l val) n) val (do (store8 (address l) 8 n) l))
 (def (count-in (x val)) (if (list? x) (list-count x) 1))
 (def (part-to (r val) (x val) from) val
   (let (n (count-in x)) (rec go (i from) (if (< i n) (do (list-add r (lua-pick x i)) (go (+ i 1))) r))))
-(def (list-1 (a val)) val (list-add (list-room 1) a))
-(def (list-2 (a val) (b val)) val (list-add (list-add (list-room 2) a) b))
-(def (list-3 (a val) (b val) (c val)) val (list-add (list-add (list-add (list-room 3) a) b) c))
+(def (list-1 (a val)) val (list-put (list-counts (list-room 1) 1) 0 a))
+(def (list-2 (a val) (b val)) val (list-put (list-put (list-counts (list-room 2) 2) 0 a) 1 b))
+(def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-room 3) 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
 (def K-LISTED 19)
@@ -77,6 +79,9 @@
 
 ;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
 (def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))
+(def (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
+(def (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
+(def (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
 (def (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)

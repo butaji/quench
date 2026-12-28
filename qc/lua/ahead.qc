@@ -3,7 +3,7 @@
 ;; line stays if it only computes; the first other one ends it. If a call turns out to need the outside, all starts again and ends before it.
 (use "lua/load.qc")
 (def MOST-ROUNDS (<< 1 20))
-(room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays
+(room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays, 3: never done
 (room ROW-VALUE 8)        ; the new pool, indexed by row
 (room REG-KNOWN (<< 1 16))    ; in the end: a row behind reads it
 (room MAIN 24)                ; the main function 8, its frame 8, the row that may not be done 8
@@ -38,7 +38,7 @@
       (perform r at))
     TRUE))
 (def (done! i) (rec go (k i) (if (< k (row-behind i)) (do (store1 (+ ROW-DONE k) 0 1) (go (+ k 1))))))
-(def (all-done from to) (if (< from to) (do (store1 (+ ROW-DONE from) 0 1) (all-done (+ from 1) to))))
+(def (left-out from to) (if (< from to) (do (store1 (+ ROW-DONE from) 0 3) (left-out (+ from 1) to))))
 ;; Does rows i..end. Gives the row where it had to stop, or -1.
 (def (done-ahead i end)
   (if (>= i end) -1
@@ -48,7 +48,7 @@
           (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (if else (row-place (main-row e)) e))
             (if (not known) (if (computes-all? i stop) (done-ahead (+ stop 1) end) i)
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
-                (do (all-done i from) (all-done to (+ stop 1))
+                (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
         (or (u< (- op O-ELSE) 6) (= op 15)) i
         (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (knows! (row-d r) 0) (done-ahead (row-behind i) end)) i)
@@ -67,7 +67,7 @@
   (if (< i 0) n
     (let (r (main-row i) op (row-op r) d (row-d r))
       (if (load1 (+ ROW-DONE i) 0)
-        (if (and (writes op) (known-now? d))
+        (if (and (= (load1 (+ ROW-DONE i) 0) 1) (writes op) (known-now? d))
           (let (v (loadv (saved-row i) 0) move (or (list? v) (not (lasts? v))))
             (knows! d 0) (store1 (+ ROW-DONE i) 0 (if move 2 0))
             (if (not move) (row! r O-CONST d i 0))
@@ -84,7 +84,7 @@
       (if (< i (fn-count f))
         (let (r (main-row i) how (load1 (+ ROW-DONE i) 0) keep (= how 2))
           (do (if keep (do (store8 (+ (int c) (up-word k)) 0 (load8 (saved-row i) 0)) (row! r O-LOADV (row-d r) 0 (up-word k)))
-                (= how 1) (row! r O-MOVE 0 0 0))
+                how (row! r O-MOVE 0 0 0))
               (go (+ i 1) (+ k keep))))))
     c))
 (def (row-constant f i) (let (r (row-at (fn-rows f) i)) (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0)))

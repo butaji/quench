@@ -1,3 +1,6 @@
+-- What is done ahead ends in the way of a call that gets several values. The way not taken gives no value.
+local function two(a) return a, 2 end
+os.clock(two(1))
 -- The comparison yields a plain truth word. The loop writes through __newindex.
 local sink = {}
 local t = setmetatable({[1] = 1}, {__newindex = sink})

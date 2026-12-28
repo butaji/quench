@@ -518,7 +518,7 @@
                   (and (= one 0) (= (kind v) VAL) (is-function (kind-of (val (lo v))))) (being! v (being-of (val (lo v)))) v))
     (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
-        (let (s (if (= (being-in p) PLAIN-VALUE) NO-OBJECT (being-in p))) (if s (being! v (what-with s (what-of v)))))
+        (let (s (if (and (= (being-in p) PLAIN-VALUE) (not (many? PLAIN-VALUE (load8 p 16) (load8 p 24)))) NO-OBJECT (being-in p))) (if s (being! v (what-with s (what-of v)))))
         (simple v))))
 ;; Both hold: the one that says more.
 (def (what-with a b) (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) a))
