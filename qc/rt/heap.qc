@@ -13,10 +13,11 @@
 ;; The wide constant that is needed most often: a machine with a register to spare keeps it there.
 (def AT-HAND (<< T-INT TAG))
 (def (tag-of (v val)) (>> (int v) TAG))
-;; T-INT sets every tag bit. The low 48 bits hold the signed payload.
-(def (small? (v val)) (= (tag-of v) T-INT))
-(def (int-word n) val (val (| AT-HAND n)))
-(def (int48 (v val)) (>>> (<< (int v) 16) 16))
+;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
+(def HALF (<< 1 47))
+(def (small? (v val)) (not (u< (int v) AT-HAND)))
+(def (int-word n) val (val (- n HALF)))
+(def (int48 (v val)) (+ (int v) HALF))
 (def (address (v val)) (& (int v) LOW-48))
 
 (def K-STR 1)

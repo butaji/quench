@@ -1,7 +1,7 @@
 ;; NUMBERS AND TEXT, exact in both directions. A big whole number is a room of words: how many digits, then digits of 32 bits, lowest first.
 (use "rt/str.qc")
 (def (digit? c) (u< (- c '0') 10))
-(form (int-val n) val (if (= (>>> (<< n 16) 16) n) (int-word n) (boxed-int n)))
+(form (int-val n) val (if (small? (int-word n)) (int-word n) (boxed-int n)))
 (def (int? (v val)) (small? v))   ; 0 also for a boxed one: what asks has a slower way for those
 (def (int-of (v val)) (if (small? v) (int48 v) (load8 v 8)))
 (rare (boxed-int n) val (let (b (object K-INT PLAIN 16)) (do (store8 b 8 n) b)))

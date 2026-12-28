@@ -187,6 +187,8 @@
               (do (ri (number-form op) to k) (copy-place to p)))
             (ready a p RAX))
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
+        (and (fixed b) (!= p KEEPS-CONSTANT) (not (is-kept k)))
+          (do (rex 1 to 0) (code (whole-code op)) (b (| 5 (<< (& to 7) 3))) (far TO-WORD k 0) (put-text) (copy-place to p) (ready a p RAX))
         (let (q (find-place b RDX -1 (bit to) (bit-of a)))
           (if (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0 0)
             (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
