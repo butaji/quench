@@ -246,7 +246,7 @@
 ;; Can n bytes at base + off and those of entry e be the same memory?
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
-    (if (= b base) (and (< off (+ o m)) (< o (+ off n)))
+    (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))) (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
       (let (j (kind-at base off) k (kind-at b o)) (or (kinds-apart j k) (in-front base off n j k) (in-front b o m k j))) 0

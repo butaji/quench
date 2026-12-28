@@ -137,6 +137,9 @@
 (def (lives-now r)
   (if (not (alive r))
     (let (n (load8 ALIVE-COUNT 0)) (store4 (+ ALIVE (* 4 n)) 0 r) (store4 (+ ALIVE-AT (* 4 r)) 0 (+ n 1)) (store8 ALIVE-COUNT 0 (+ n 1)))))
+(def (liked r) (- (let (from (copy-of r) p (if from (load1 (+ PREFERRED from) 0) 0)) (if p p (load1 (+ PREFERRED r) 0))) 1))
+;; What a value is a copy of, or 0: in one register, the move costs nothing.
+(def (copy-of r) (if (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 1)) (let (a (row-a (its-row (made-row r)))) (if (fixed a) 0 a)) 0))
 (def (give-register r p) (do (lives-now r) (store1 (+ PREFERRED r) 0 (+ p 1)) (store1 (+ REGISTER-OF r) 0 (+ p 1)) (store8 (+ OWNER (* 8 p)) 0 (+ r 1)) (touch p)))
 (def (touch p) (let (t (+ (load8 TIME 0) 1)) (store8 TIME 0 t) (store8 (+ TOUCHED (* 8 p)) 0 t) p))
 (def (no-register r) (let (p (register-of r)) (if (>= p 0) (do (store8 (+ OWNER (* 8 p)) 0 0) (store1 (+ REGISTER-OF r) 0 0)))))
@@ -179,7 +182,7 @@
 (def (class p) (>> p 4))
 (def (find-place r scratch hint avoid locked)
   (if (fixed r) (if (and (< scratch FLOATS) (is-kept (constant-of r))) KEEPS-CONSTANT scratch)
-    (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (- (load1 (+ PREFERRED r) 0) 1) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
+    (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (liked r) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
       (if (= (class p) (class scratch)) p scratch))))
 (def (ready r p scratch)
   (if (!= p scratch) 0
@@ -654,7 +657,7 @@
       (rec go (r 0)
         (if (< r (fn-registers f))
           (do (if (and (not (and calls (alive r))) (wanted-in r open end))
-                (let (had (- (load1 (+ PREFERRED r) 0) 1) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
+                (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                   (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1)))))
       (let (start (keep) top (label))
