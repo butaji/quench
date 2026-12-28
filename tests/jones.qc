@@ -198,4 +198,11 @@
       (check (same-body n direct) "Jones mismatch\n")
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
   (check-guards)
+  ;; Only a value slot moves with its table. Identical bits in a string are plain bytes.
+  (let (t (table-with (new-layout 1 1 0)) s (str-room 32) bits (+ (int s) INSIDE))
+    (store8 s BYTES bits)
+    (store8 (slots-of t) 8 s)
+    (collect 0)
+    (check (= (slots-of t) (+ (int t) INSIDE)) "inline slots lost their table\n")
+    (check (= (load8 (loadv (slots-of t) 8) BYTES) bits) "collector changed string bytes\n"))
   0)

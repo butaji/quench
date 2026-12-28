@@ -118,7 +118,6 @@
       (let (to (load8 HEAP 48) n (>> h 16))
         (store8 HEAP 48 (+ to n))
         (copy-ahead to p n)
-        (if (and (> n INSIDE) (= (load8 to 24) (+ p INSIDE))) (store8 to 24 (+ to INSIDE)))   ; only a table points into itself
         (store8 p 0 to)
         to)
       h)))
