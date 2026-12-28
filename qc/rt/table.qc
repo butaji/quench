@@ -125,8 +125,8 @@
         (let (v (at (slots-of t) p)) (if (= v 0) 0 (do (at-set (slots-of t) p (val 0)) (list-push t v))))))))
 
 (def (field-set (t val) (k val) (v val))
-  (let (l (layout-of t) p (place-of l k))
-    (if (>= p 0) (do (at-set (slots-of t) p v) 0)
+  (let (l (layout-of t) slot (field-slot t k))
+    (if slot (do (store8 slot 0 v) 0)
       (= v 0) 0
       (let (n (keys-count l))
         (if (own? l) (map-add t k v)
