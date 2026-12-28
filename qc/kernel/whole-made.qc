@@ -604,7 +604,7 @@
            (one (fn (b) (list (%car b) (under-fn (fn (e) (named-fns rows tops e)) (cadr b))))))
       (let-made (each-bind one (%cons (%car bs) (app new (%cdr bs)))) (named-fns rows tops (caddr t))))
     t))
-(define (param-shapes fx)
+(define (param-shapes fx) (-> (fxb) shapemap)
   (fills fx)
   (fold
     (fn (e m)

@@ -230,7 +230,7 @@
   (if (pair? t) (if (sym? (%car t)) (if (pair? (names-get ms (%car t))) (all? atom? (%cdr t)) #f) #f) #f))
 (define (makes-on-way? e t) (if (same-call? e t) #t (on-way (fn (x found) (if found #t (makes-on-way? e x))) #f t)))
 (define (same-call? a b) (if (pair? a) (if (pair? b) (if (%eq? (%car a) (%car b)) (same-parts? a b 2) #f) #f) #f))
-(define (made-as e r t)
+(define (made-as e r t) (-> (rterm rterm rterm) rterm)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)

@@ -9,6 +9,8 @@
         (if (%eq b 0) m (names-put m (%car d) (%sub 0 b)))))
     (quote ()) (loops-in t)))
 (define (kp-places is? xs bit)
+  (all a)
+  (-> ((-> (a) truth) (seq a) int) int)
   (if (if (%null? xs) #t (%lt KP-PLACES bit))
     0
     (%or (if (is? (%car xs)) bit 0) (kp-places is? (%cdr xs) (%mul bit 2)))))

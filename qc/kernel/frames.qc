@@ -63,17 +63,16 @@
     (let* ((x (%car (%car as)))
            (now (if (pair? (names-get armed x)) (cells-apart st x (arm-cells x bs (quote ())) bs) bs)))
       (arms-each st (%cdr as) (if (%eq? now bs) armed (arm-names now)) now))))
-(define (arm-names bs)
+(define (arm-names bs) (-> (rbinds) nameset)
   (fold (fn (b m) (let ((s (store-in (cadr b)))) (if (pair? s) (armed-in (cadddr s) m) (armed-in (cadr b) m))))
     (quote ()) bs))
-(define (armed-in t m)
+(define (armed-in t m) (-> (rterm nameset) nameset)
   (cond
     ((not (pair? t)) m)
     ((%eq? (%car t) (quote quote)) m)
-    (else
-      (let ((s (store-in t)))
-        (fold-term armed-in
-          (if (if (pair? s) (sym? (cadr s)) #f) (if (pair? (names-get m (cadr s))) m (names-put m (cadr s) 1)) m) t)))))
+    (else (fold-term armed-in (arm-stored (store-in t) m) t))))
+(define (arm-stored s m) (-> ((or int rstore) nameset) nameset)
+  (let ((x (if (pair? s) (cadr s) 0))) (if (sym? x) (if (pair? (names-get m x)) m (names-put m x 1)) m)))
 (define (cells-apart st x ks bs) (if (pair? ks) (cells-apart st x (%cdr ks) (cell-apart st x (%car ks) bs)) bs))
 (define (arm-cells x bs ks)
   (if (pair? bs)

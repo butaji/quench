@@ -37,7 +37,7 @@
       (else
         (kept-let t
           (test-of (ao-walk known s env c) (ao-walk known s (yes) (caddr t)) (ao-walk known s (no) (cadddr t))))))))
-(define (ao-shaped env c)
+(define (ao-shaped env c) (-> (snfacts rterm) snfacts)
   (fold (fn (e m) (let ((x (ao-shape-of e))) (if (sym? x) (names-put m (ao-shape-key env x) SN-BIT) m))) env
     (sd-trues c (quote ()))))
 (define (ao-shape-of e) (let ((x (ao-block (ao-tested e) (quote %head)))) (if (sym? x) x (ao-mould-of e))))
@@ -61,7 +61,7 @@
     #f))
 (define AO-TWICE (quote %twice))
 (define (ao-twice? t) (pair? (names-get (ao-heads (quote ()) t) AO-TWICE)))
-(define (ao-heads m t)
+(define (ao-heads m t) (-> (nameset rterm) nameset)
   (cond
     ((not (pair? t)) m)
     ((quoted? t) m)
