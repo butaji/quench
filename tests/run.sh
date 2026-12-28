@@ -1,26 +1,28 @@
 #!/bin/sh
 # Builds all from nothing into target/ and checks it. It only grows.
 set -eu
-cd "$(dirname "$0")/.."
-case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) driver=qx/mac.qc; host=mac ;;
-    Linux-x86_64) driver=qx/main.qc; host=linux ;;
+case $0 in */*) cd "${0%/*}/.." ;; *) cd .. ;; esac
+case "$(uname -sm)" in
+    'Darwin arm64') driver=qx/mac.qc; host=mac ;;
+    'Linux x86_64') driver=qx/main.qc; host=linux ;;
     *) echo "Supported hosts are macOS arm64 and Linux x86-64" >&2; exit 1 ;;
 esac
 # macOS requires a signature for each new arm64 executable. Give each
 # generation the same identifier so the signatures also compare byte for byte.
 finish() {
-    if [ "$driver" = qx/mac.qc ]; then codesign -fs - -i "$2" "$1"; fi
+    if [ "$host" = mac ]; then codesign -fs - -i "$2" "$1"; fi
 }
 # Quick runs reuse current executables. The full suite always builds both from source.
 mode=${1-}
 rebuild() {
     out=$1
     shift
+    # macOS sh rounds -nt to seconds and misses rapid edits.
     [ "$mode" != quick ] || [ ! -f "$out" ] || ! newer=$(find "$@" -newer "$out" -print -quit) || [ -n "$newer" ]
 }
-if rebuild target/qx Cargo.toml Cargo.lock src qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc qc/core/write.qc; then
-    if rebuild target/qx Cargo.toml Cargo.lock src; then
+seed="Cargo.toml Cargo.lock src"
+if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc qc/core/write.qc; then
+    if rebuild target/qx $seed; then
         cargo build --release --quiet
         # The slow seed leaves mix out; the qx that it writes makes the real one.
         target/release/seed "qc/$driver" "$driver" target/qx.0 plain
@@ -93,7 +95,8 @@ target/lua-test
 # A finished program that loads texts keeps the parser and the interpreter; one that asks for functions by a name it makes gets them from _G.
 echo 'local t = "return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)" print(load(t)("a"), _G["ty" .. "pe"](1))' > target/loads.lua
 target/quench aot target/loads.lua target/loads
-[ "$(target/loads)" = "$(target/quench target/loads.lua)" ] && [ "$(target/loads)" = "4 a	number" ] || { echo "loads (aot): wrong output" >&2; exit 1; }
+loaded=$(target/loads)
+[ "$loaded" = "$(target/quench target/loads.lua)" ] && [ "$loaded" = "4 a	number" ] || { echo "loads (aot): wrong output" >&2; exit 1; }
 ) & jobs="$jobs $!"
 bench/awfy/bundle > /dev/null
 cd target/awfy
