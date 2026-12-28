@@ -29,6 +29,10 @@
 (def (hi r) (fact-hi (fact r)))
 (def (range r l h) (and (<= l (lo r)) (<= (hi r) h)))
 (def (known r) (= (lo r) (hi r)))
+(def (being r) (fact-what (fact r)))
+(def (being! r s) (do (note! (+ (fact r) 24) s) r))
+;; What object r is, if it is one, as far as a load of its first byte has shown it too.
+(def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) 0))))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
 ;; How a register was made: op, a, b, in 24 bytes; op NONE for parameters and for registers that are written more than once.
 (room MADE (* 65536 24))
@@ -257,6 +261,7 @@
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
 ;; Which definition of a form g is: 0, 1 or 2; 3: none.
+(def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) TOLD-OF) 0)))
 (def (form-part g) (rec go (i 0) (if (or (= i 3) (& (fn-notes (fn (- g i))) FORM)) i (go (+ i 1)))))
 (def (plain-kind g) (fact-kind (fn-facts (fn g))))
 ;; What function g gives for x, + 1, if no test is open on its way and it calls nothing.
@@ -303,10 +308,10 @@
 
 ;; A loop first believes that its rounds leave a slot alone; if not, that they keep its form and that a number stays above 0, or that they keep
 ;; its tag; else nothing. For each slot: does it change 8, its value at the loop's head 8, lo 8, hi 8, the form a test asked for 8, its form 8,
-;; the register that goes round 8.
+;; the register that goes round 8, + 2 what object it is 8.
 ;; What it learns that way is true of the loop at PC in the bound program, however often mix comes by. A record: the one before it 8, PC 8, bytes 8, then the slots.
 (room BELIEFS 8)
-(def BELIEF 56)
+(def BELIEF 64)
 (def (believed pc)
   (let (known (if pc (rec go (b (load8 BELIEFS 0)) (if (and b (!= (load8 b 8) pc)) (go (load8 b 0)) b)) 0))
     (if known (+ known 24)
@@ -325,6 +330,7 @@
   (rec go (f (load8 l 200) i 0 q (load8 l 208))
     (if f (if (= i (load8 f 8)) (go (load8 f 16) 0 q) (do (call g (+ (load8 f 0) (* 8 i)) q l) (go f (+ i 1) (+ q BELIEF)))))))
 (def (believe q g l h) (do (store8 q 40 g) (store8 q 16 l) (store8 q 24 h)))
+(def (slot-what q x) (let (s (what-both (max -1 (- (load8 q 56) 2)) (seen-what x))) (do (store8 q 56 (+ s 2)) s)))
 (def (within q x) (and (>= (lo x) (load8 q 16)) (<= (hi x) (load8 q 24))))
 (def (slot-guessed c q l)
   (if (load8 q 0)
@@ -333,7 +339,7 @@
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL)))
         (if (not (within q y)) (believe q (load8 q 40) LOWEST HIGHEST))
         (put 1 j y 0)
-        (ranged! j (load8 q 16) (load8 q 24))
+        (being! (ranged! j (load8 q 16) (load8 q 24)) (max 0 (slot-what q y)))
         (store8 q 48 j)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
@@ -343,14 +349,15 @@
     (if (not (load8 q 0))
           (if (or (= x e) (= (+ x 1) (load8 q 8))) (store8 l 48 broken)
             (let (g (let (g (form-of x)) (if (> g 0) g (form-of e))) n (if (> g 0) (plain x g) 0) m (if (> g 0) (plain e g) 0))
-              (store8 q 0 1)
+              (store8 q 0 1) (slot-what q e) (slot-what q x)
               (if (and n m) (believe q g (if (and (>= (lo (- n 1)) 0) (>= (lo (- m 1)) 0)) 0 LOWEST) HIGHEST)
                 (and (= (tag (lo x)) (tag (hi x))) (= (tag (lo x)) (tag (lo e))) (= (tag (lo x)) (tag (hi e)))) (believe q -1 (tag (lo x)) (| (hi x) BELOW-TAG))
                 (believe q -1 LOWEST HIGHEST))))
       (let (g (load8 q 40) n (if (> g 0) (plain x g) 0))
         (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST)
-          (let (y (if n (- n 1) (written-as x VAL)))
-            (if (within q y) (store8 l 48 broken) (believe q g LOWEST HIGHEST))
+          (let (y (if n (- n 1) (written-as x VAL)) what (load8 q 56))
+            (if (= (+ (slot-what q y) 2) what) (if (within q y) (store8 l 48 broken)))
+            (if (not (within q y)) (believe q g LOWEST HIGHEST))
             (goes-round (load8 q 48) y)))))))
 
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose
@@ -389,16 +396,20 @@
             (place! (row (row-place (row from))) (put 4 0 0 0))
             1))))))
 (def (nothing t l) 0)
+;; An object's first byte says what it is and never changes, so what is known of it outlives every call.
 (def (make-load op a0 off)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off))
     (if (and (= op 39) (slots base)) (now-in (slot base at))
       (and (= base NONE) (frozen at)) (const (loaded at op) (result op))
-      (let (v (recall base at op))
+      (let (x (if (and (!= base NONE) (= (made-op base) 1)) (made-a base) base) first (and (= op 16) (= at 0) (!= x NONE) (= (kind x) VAL)) p (if first (equal-place 16 x 0) 0)
+            v (if first (load8 p 0) (recall base at op)))
         (if v (- v 1)
-          (let (r (fresh-register (result op)))
+          (and first (& (being x) 255)) (int-const (& (being x) 255))
+          (and (= op 18) (= at 8) (!= x NONE) (& (being x) 255) (u< (- (being x) 256) (<< 65535 8))) (int-const (>> (being x) 8))
+          (let (r (if first (made! (register INT) 16 x 0) (fresh-register (result op))))
             (if (< op 19) (ranged! r 0 (narrower op)))
             (put-memory op r base at)
-            (remember base at op r)
+            (if first (note! p (+ r 1)) (remember base at op r))
             r))))))
 (def (put-memory op d base at)
   (if (= base NONE) (put op d (int-const at) 0)
@@ -432,7 +443,7 @@
       (if (= i n) (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ n 1)))
         (!= (load8 (join-item k i) 0) cell) (go (+ i 1))))))
 (def ITEM 56)
-(def VALUE-OF 56)
+(def VALUE-OF 64)
 (def WAY 40)
 (def (item-of g cell of)
   (rec go (e (load8 g 40))
@@ -466,7 +477,7 @@
 ;; Value v is what cell holds.
 (def (value! v cell)
   (let (w (load8 cell 0) x (if w (simple (- w 1)) 0))
-    (store8 v 0 0) (store8 v 8 (if w (+ x 1) 0)) (store8 v 16 (if w (lo x) 0)) (store8 v 24 (if w (hi x) 0)) (store8 v 32 0)))
+    (store8 v 0 0) (store8 v 8 (if w (+ x 1) 0)) (store8 v 16 (if w (lo x) 0)) (store8 v 24 (if w (hi x) 0)) (store8 v 32 0) (store8 v 56 (if w (seen-what x) 0))))
 ;; Brings value v to item e: the value itself, and its plain number as long as all have one. What nobody reads there goes when the function is done.
 (def (brought v e)
   (store8 v 0 e)
@@ -555,7 +566,7 @@
       x (note! cell x)
       kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) (over g e least-of HIGHEST 40) (over g e most-of LOWEST 48))) 1))
       (do (if (over g e needs-room 0 0) (forget-all))
-          (note! cell (+ (ranged! (load8 e 16) (over g e least-of HIGHEST 16) (over g e most-of LOWEST 24)) 1))))))
+          (note! cell (+ (being! (ranged! (load8 e 16) (over g e least-of HIGHEST 16) (over g e most-of LOWEST 24)) (let (s (over g e met-what -1 0)) (if (= s -1) 0 s))) 1))))))
 ;; Folds f over the values that item e gets.
 (def (over g e f start at)
   (rec go (way (load8 g 8) best start)
@@ -566,6 +577,7 @@
 (def (all-plain v best at) (and best (load8 v 32) 1))
 (def (none v best at) (or best (= (load8 v 8) 0)))
 (def (needs-room v best at) (or best (let (x (- (load8 v 8) 1)) (and (formed x) (not (& (fn-notes (fn (made-b x))) STILL))))))
+(def (met-what v best at) (what-both best (load8 v 56)))
 (def (least-of v best at) (min best (load8 (+ v at) 0)))
 (def (most-of v best at) (max best (load8 (+ v at) 0)))
 (def (still-dead way n)
@@ -576,6 +588,9 @@
           (and (= v 0) (u< (- at ENTRIES) (* 40 n)) (= (% (- at ENTRIES) 40) 0)) (note! at 0))
         (go (+ i 1))))))
 
+;; What is known of the object, whichever of two values it is; -1: no object at all.
+(def (what-both a b) (if (or (= a b) (= b -1)) a (= a -1) b (load8 EITHER 0) (call (load8 EITHER 0) a b) (= (& a 255) (& b 255)) (& a 255) 0))
+(def (seen-what x) (if (or (< (hi x) 1) (> (lo x) BELOW-TAG)) -1 (formed x) 0 (what-of x)))
 ;; TARGETS: where a value goes that a way ends with. The first word says which:
 ;;   0 the function returns it. JOIN: join 8, where mix keeps it 8.
 ;;   TEST: it is only asked whether it is 0, so each way goes on where its answer leads and keeps what it knows:
@@ -586,7 +601,7 @@
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
     TEST (ask g (written-as x INT) 0)
-    (do (put 8 0 (written-as x VAL) 0) (store8 RESULT-LO 0 (min (load8 RESULT-LO 0) (lo x))) (store8 RESULT-HI 0 (max (load8 RESULT-HI 0) (hi x)))))
+    (do (put 8 0 (written-as x VAL) 0) (store8 RESULT-WHAT 0 (what-both (load8 RESULT-WHAT 0) (seen-what x))) (store8 RESULT-LO 0 (min (load8 RESULT-LO 0) (lo x))) (store8 RESULT-HI 0 (max (load8 RESULT-HI 0) (hi x)))))
   0)
 (def (ask g x turned)
   (if (or (known x) (> (lo x) 0) (< (hi x) 0)) (answer g (!= (or (!= (lo x) 0) (!= (hi x) 0)) turned))
@@ -765,9 +780,9 @@
 ;; stay in the range that the guess says. If a round breaks it, the walk starts again with a wider one.
 ;; Place 8, act 8, new row 8, join of those who leave 8, values 8, outer loop 8, broken 8, entries 8, floor 8, dead entries 128, frames 8, what it believes of their slots 8,
 ;; the general loop it is in 8, from 8, to 8, then for each value:
-;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8.
+;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8.
 (def LOOP-HEAD 240)
-(def (loop-item l i) (+ l LOOP-HEAD (* 40 i)))
+(def (loop-item l i) (+ l LOOP-HEAD (* 48 i)))
 (def (open-loop t place) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 0) place) (= (load8 l 8) t)) l (go (load8 l 40)))))
 (def (left-loop t end) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 8) t) (>= (load8 l 0) 0) (= (row-place (source t (load8 l 0))) end)) l (go (load8 l 40)))))
 (def (loop-value l c k)
@@ -775,8 +790,8 @@
     (if v
       (rec go (i 0)
         (if (= i n)
-            (let (p (space 40) x (- v 1))
-              (store8 p 0 c) (store8 p 32 k)
+            (let (p (space 48) x (- v 1))
+              (store8 p 0 c) (store8 p 32 k) (store8 p 40 (seen-what x))
               (store8 p 16 (if (= k VAL) (if (= (tag (lo x)) (tag (hi x))) (tag (lo x)) LOWEST) (>= (lo x) 0) (lo x) LOWEST))
               (store8 p 24 (if (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
               ;; First try the known value itself. A different back edge
@@ -806,7 +821,7 @@
           (if (< i (load8 l 32))
             (let (p (loop-item l i) j (fresh-register (load8 p 32)))
               (put 1 j (written-as (now-in (load8 p 0)) (load8 p 32)) 0)
-              (ranged! j (load8 p 16) (load8 p 24))
+              (being! (ranged! j (load8 p 16) (load8 p 24)) (max 0 (load8 p 40)))
               (store8 p 8 j)
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (note! (load8 p 0) (+ (load8 p 8) 1)) (go (+ i 1)))))
@@ -842,7 +857,8 @@
   (guesses l slot-kept)
   (rec go (i 0)
     (if (< i (load8 l 32))
-      (let (p (loop-item l i) x (written-as (now-in (load8 p 0)) (load8 p 32)) l0 (load8 p 16) h0 (load8 p 24))
+      (let (p (loop-item l i) x (written-as (now-in (load8 p 0)) (load8 p 32)) l0 (load8 p 16) h0 (load8 p 24) what (what-both (load8 p 40) (seen-what x)))
+        (if (!= what (load8 p 40)) (do (store8 p 40 what) (store8 l 48 (| (load8 l 48) 1))))
         (if (< (lo x) l0) (do (store8 p 16 (if (>= (lo x) (tag l0)) (tag l0) LOWEST)) (store8 l 48 (| (load8 l 48) 1))))
         (if (> (hi x) h0) (do (store8 p 24 (if (<= (hi x) (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)) (store8 l 48 (| (load8 l 48) 1))))
         (goes-round (load8 p 8) x)
@@ -863,6 +879,12 @@
   (put-place 6 0 (load8 l 16)))
 
 ;; CALLS
+;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
+(room WITNESS 8)
+(room HEARD 8)
+(room EITHER 8)            ; what object it is if it is one of two
+(def NEVER -2)             ; no way leads behind that row
+(room RESULT-WHAT 8)
 (def (argument-register t i n)
   (let (r (source t i))
     (if (>= (row-op r) FIRST-OWN) (case n 0 (row-a r) 1 (row-b r) (row-d r))
@@ -905,17 +927,19 @@
 (def MOST-LEFT 64)
 (def MOST-IN-ROUND 100)   ; in a loop of the bound program
 (def (called t i r g to end)
-  (let (v (if (= (arity r) 1) (form-call g (argument t i 0)) 0))
-    (if v (do (set-value t (row-d r) (- v 1)) (walk t (behind i r) to end)) (call-made t i r g to end))))
+  (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
+  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (lo (argument t i 0)) (argument t i 1) (argument t i 2)) -1))
+    (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
+      (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (def (call-made t i r g to end)
   (let (f (fn g) last (last-call (act-fn t) i)
-        facts (call-facts t i r f) static (= facts 2) previous (on-the-way t f))
+        facts (if (fn-facts f) (call-facts t i r f) 0) static (= facts 2) previous (on-the-way t f))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
-      (or (not (fn-rows f)) (& (fn-notes f) RARE)
-          (if (load8 FORMS 0) 0 (= (= (form-part g) 3) (load8 OPENING 0)))
+      (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
+          (if (load8 FORMS 0) 0 (!= (part? g) (load8 OPENING 0)))
           (and previous (not (and static (arity r) (advances previous (argument t i 0)))))
           (and (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
-          (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (= (form-part g) 3) (not (and (load8 t 40) (in-round))))))) (closed t i r g f to end static)
+          (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g f to end static)
       (let (mark (trail) before (rows) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n))
@@ -993,14 +1017,14 @@
     n))
 (def (residual f out bound value)
   (start) (store8 HELD 0 0) (store8 FORMS 0 0) (if bound (find-forms)) (store8 BELIEFS 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
-  (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST)
+  (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (space 48) registers (fn-registers f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
     (rec go (i bound)
       (if (< i registers)
         (let (x (if (< i (fn-params f))
                   (let (g (+ (fn-facts f) (* i FACT)))
-                    (+ (ranged! (fresh-register (fact-kind g)) (fact-lo g) (fact-hi g)) 1)) 0))
+                    (+ (being! (ranged! (fresh-register (fact-kind g)) (fact-lo g) (fact-hi g)) (fact-what g)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
           (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))

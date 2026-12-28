@@ -317,8 +317,9 @@
               (let (w (read-word) n (read-constant)) (means w 2 (roomed n)) (close)))
         'f' (if (= (load1 (load8 w 8) 1) 'o') (do (skip-blank) (declare) (note (fn (- (made) 1)) FORM)) (family))
         'k' (do (skip-blank) (declare) (note (fn (- (made) 1)) FAMILY))
+        't' (do (skip-blank) (declare) (note (fn (- (made) 1)) TOLD-OF))
         'd' (if (= (skip-blank) '(') (declare) (let (w (read-word)) (means w 2 (read-constant)) (close)))
-        (wrong "no def, rare, form, kin, family, room or use"))
+        (wrong "no def, rare, form, told, kin, family, room or use"))
       (define))))
 ;; (family NAME F n): n functions, one behind the other; number k is F with k as its first value. NAME is the number of the first.
 (def (family)

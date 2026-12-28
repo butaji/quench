@@ -7,6 +7,8 @@
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
+;; What the row at pc of a program gives or stores, from the object at BASE. A language that knows more of it than its value may say so to mix.
+(told (told pc (v val) (base val)) val v)
 (def (interpret f at) val
   (run-part (fn-rows f) f at 0)
   (reg-of at 0))
@@ -18,7 +20,7 @@
     (if (>= op FIRST-OWN)
       (let (x (reg-of at (row-a pc)) y (reg-of at (row-b pc)) z (reg-of at (row-d pc)))
         (if (and live (last-row pc next)) (do (store8 LATER 0 op) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
-          (do (store8 (reg-slot at (row-d pc)) 0 (val (call op x y z)))
+          (do (store8 (reg-slot at (row-d pc)) 0 (told pc (val (call op x y z)) (val 0)))
               (run-part next f at live))))
       (< op 2) (run-part (transfer pc f at) f at live)
       (case op
@@ -29,7 +31,7 @@
             (if exit exit (run-part (after-block end f at) f at live)))
         (9 10) (let (a (row-a pc) g (if (= op 9) a (int (reg-of at a))) behind (+ next (* ROW (/ (+ (row-b pc) 2) 3))))
                  (if (and live (last-row pc behind)) (do (store8 LATER 0 g) (invoke-later next at (row-b pc) 0) -1)
-                   (do (store8 (reg-slot at (row-d pc)) 0 (invoke pc at g))
+                   (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at g) (val 0)))
                        (run-part behind f at live))))
         8 (do (store8 at 0 (reg-of at (row-a pc))) -1)
         (3 4) 0
@@ -45,7 +47,7 @@
 (def (perform pc at)
   (let (op (row-op pc) d (row-d pc) a (row-a pc) b (row-b pc) dst (reg-slot at d))
     (if (u< (- op 20) 4)
-      (let (p (+ (int (reg-of at a)) b) x (int (reg-of at d)))
+      (let (p (+ (int (reg-of at a)) b) x (int (told pc (reg-of at d) (reg-of at a))))
         (case op 20 (store1 p 0 x) 21 (store2 p 0 x) 22 (store4 p 0 x) (store8 p 0 x)))
       (store8 dst 0
         (case op
@@ -53,7 +55,7 @@
           15 (val (throw (reg-of at a)))
           (let (x (int (reg-of at a)) p (+ x b))
             (case op
-              39 (loadv p 0)
+              39 (told pc (loadv p 0) (reg-of at a))
               16 (val (load1 p 0)) 17 (val (load2 p 0))
               18 (val (load4 p 0)) 19 (val (load8 p 0))
               (val (calc op x (int (reg-of at b)))))))))))

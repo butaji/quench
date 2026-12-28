@@ -1,5 +1,6 @@
 (use "lua/load.qc")
 (use "mix/project.qc")
+(use "lua/facts.qc")
 (room OUTPUT 8)
 (def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
@@ -9,7 +10,7 @@
     (rec go (n first)
       (if (< n end)
         (let (f (fn n))
-          (store8 f 24 (published n (compile (observed-entry n (fn execute)) f)))
+          (if (reached? n) (store8 f 24 (published n (compile (if (load8 WITNESS 0) (entry-with-facts n (fn execute)) (observed-entry n (fn execute))) f))))
           (store8 OWN-AT 0 mark)
           (go (+ n 1)))))))
 (def (compile-live first end)
@@ -69,6 +70,7 @@
         end (take 0) saved (load8 (fn 0) 16) gap (load8 (fn 1) 0))
     (begin-app (load8 FIRST-LUA 0))
     (blocks-again)
+    (if (!= load lib-load) (program-seen))
     (compile-range (load8 FIRST-LUA 0) (made))
     (store8 (fn 0) 16 0)
     (store8 (fn 0) 48 chunks)

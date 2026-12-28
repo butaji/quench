@@ -15,7 +15,7 @@
     (store8 OWN-AT 0 mark)))
 (def (shipped n) (ship (fn n)))
 ;; Programs that its mix makes may call the three functions of a form, though none of its own code does.
-(def (form-kept n) (if (< (form-part n) 3) (store1 (+ VALUED n) 0 1)))
+(def (form-kept n) (if (part? n) (store1 (+ VALUED n) 0 1)))
 ;; Keep one AOT implementation for both command lines.
 (def (main sp)
   (let (name (text (load8 sp 16)) n (load8 name 0))
