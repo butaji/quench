@@ -496,7 +496,7 @@
   (if (tag? e (quote %exported))
     (let ((as (op-args e))) (%cons (name-in-term (body-in (item as 0))) (item as 1)))
     (quote ())))
-(define (body-in q) (-> (rterm) _) (if (tag? q (quote quote)) (cadr q) (quote ())))
+(define (body-in q) (-> (rterm) Term) (if (tag? q (quote quote)) (cadr q) (quote ())))
 (define (exports-of t) (-> (rterm) (seq (pair sym rterm)))
   (fold (fn (b xs) (let ((x (exported (cadr b)))) (if (pair? x) (if (top-word? (%car x)) xs (%cons x xs)) xs)))
     (quote ()) (%car (top-spine t (quote ())))))

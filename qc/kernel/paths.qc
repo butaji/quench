@@ -13,7 +13,8 @@
     0
     (%or (if (is? (%car xs)) bit 0) (kp-places is? (%cdr xs) (%mul bit 2)))))
 (define KP-PLACES 1000000)
-(define (kp-mask m x) (let ((e (names-get m x))) (if (pair? e) (if (%lt (%cdr e) 0) KP-ANY (%cdr e)) KP-ANY)))
+(define (kp-mask m x) (-> (nameset sym) int)
+  (let ((e (names-get m x))) (if (pair? e) (if (%lt (%cdr e) 0) KP-ANY (%cdr e)) KP-ANY)))
 (define (kp-asked st t)
   (if (if (pair? t) (%eq? (%car t) (quote %eq?)) #f)
     (let ((k (item (%cdr t) 0)) (c (look-const st (item (%cdr t) 1))))

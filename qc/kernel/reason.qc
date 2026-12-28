@@ -275,7 +275,7 @@
     (if (writes-slot? by) (Effect by) (Without (quote stored)))))
 ;; The normalized question carries the original names even on a first test.
 ;; Renaming a stored value or a call result cannot turn it into an input.
-(define (first-asked bs r d q)
+(define (first-asked bs r d q) (-> ((Tab sym (pair sym sym)) OnPath rterm rterm) Reason)
   (cond
     ((not (%eq? (field-source d) d)) (Without (quote projection)))
     ((fixed-scalar? r (if (and (reading? (text-or-empty (kid d 0))) (form? q (quote truth-of))) (kid q 1) q))

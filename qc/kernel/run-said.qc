@@ -3,12 +3,12 @@
   (changes r)
   (let ((t (%load r RN-LATE)))
     (if (said? r x) 0 (begin (mark1! t (field-of "said" x)) (if (marked1? t (field-of "asked" x)) (changed! r) 0)))))
-(define (quoted-names t got)
+(define (quoted-names t got) (-> (Term names) names)
   (cond
     ((not (pair? t)) got)
     ((%eq? (%car t) (quote quote)) (data-names (%cdr t) got))
     (else (quoted-names (%car t) (quoted-names (%cdr t) got)))))
-(define (data-names d got)
+(define (data-names d got) (-> (Term names) names)
   (cond
     ((bool-val? d) got)
     ((sym? d) (%cons d got))

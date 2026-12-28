@@ -148,7 +148,7 @@
     ((%lt 3 (kp-kind st m e)) (%cons (tr-leave c e) (quote ())))
     (else (good m e))))
 (define COVERED-SIZE 48)
-(define (tests-covered st t)
+(define (tests-covered st t) (-> (sxb rterm) rterm)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
@@ -161,7 +161,7 @@
           t2)))))
 (define (tc-if t c)
   (cond ((%eq? c (quote none)) (cadddr t)) ((%eq? c (cadr t)) t) (else (test-of c (caddr t) (cadddr t)))))
-(define (tc-rest st c x e)
+(define (tc-rest st c x e) (-> (sxb rterm rterm rterm) rterm)
   (cond
     ((not (pair? c)) c)
     ((if-term? c)

@@ -27,7 +27,8 @@
     (else
       (let ((a (names-changed at (%car t))) (d (names-changed at (%cdr t))))
         (if (if (%eq? a (%car t)) (%eq? d (%cdr t)) #f) t (%cons a d))))))
-(define (names-seen bs) (let ((t (tbl-new 0))) (begin (each (fn (b) (tbl-put! t (bind-name b) 1)) bs) t)))
+(define (names-seen bs) (-> ((seq Term)) (HashTable str int))
+  (let ((t (tbl-new 0))) (begin (each (fn (b) (tbl-put! t (bind-name b) 1)) bs) t)))
 (define (nodes-of t n)
   (cond
     ((not (pair? t)) (+ n 1))

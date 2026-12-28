@@ -75,7 +75,7 @@
     ((not (pair? t)) r)
     ((%eq? (%car t) (quote quote)) r)
     (else (fold flat-words r t))))
-(define (flat-has? r b) (arm? Unset (at-name r (ag-bound b))))
+(define (flat-has? r b) (-> (Tree Term) truth) (arm? Unset (at-name r (ag-bound b))))
 (define (flat-reach fs want) (-> ((seq Term) Tree) Tree)
   (let* ((in (keep (fn (b) (flat-has? want b)) fs)) (more (fold (fn (b r) (flat-words (kid b 1) r)) want in)))
     (if (%eq (len in) (len (keep (fn (b) (flat-has? more b)) fs))) more (flat-reach fs more))))
@@ -138,7 +138,7 @@
 (define (level-safe? t) (level-scope? t (out-names t)))
 (define (level-source? x) (-> (sym) truth) (not (starts? PROOF-NAME x)))
 (define (level-open x names) (-> (sym Tree) Tree) (put-name names x (Unset)))
-(define (level-scope? t names)
+(define (level-scope? t names) (-> (Term Tree) truth)
   (cond
     ((%name? t) (match (at-name names t) ((Late _ _ _) #f) ((Absent) (level-source? t)) (else #t)))
     ((not (pair? t)) #t)
@@ -158,7 +158,7 @@
          (level-values? vs rec (kid t 2))
          #f)))
     (else (all? (fn (e) (level-scope? e names)) (all-kids t)))))
-(define (level-values? ps names body)
+(define (level-values? ps names body) (-> ((seq Term) Tree Term) truth)
   (cond
     ((%null? ps) (level-scope? body names))
     ((not (level-source? (ag-bound (%car ps)))) #f)

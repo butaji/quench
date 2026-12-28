@@ -27,7 +27,7 @@
   (if (if (pair? t) (%eq? (%car t) (quote let)) #f)
     (concat-map (fn (b) (if (fn-term? (cadr b)) (quote ()) (list (%car b)))) (cadr t))
     (names-bound t)))
-(define (us-closed own t)
+(define (us-closed own t) (-> (ownnames rterm) rterm)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
@@ -40,7 +40,7 @@
     (if (if (pair? more) (fn-term? e) #f)
       (bound-in x (lambda-of (app (cadr e) more) (fed (caddr e))) (fed (kp-body l)))
       l)))
-(define (us-fed x more t)
+(define (us-fed x more t) (-> (sym rterms rterm) rterm)
   (cond
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)

@@ -125,7 +125,7 @@
     (if (< 0 (changed-at path))
       path
       (begin (make-dir dir) (in-turn path (fn () (if (< 0 (changed-at path)) 0 (made-as label path make)))) path))))
-(define (made-as label path make)
+(define (made-as label path make) (-> (str str (-> (str str) int)) int)
   (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (process-number) ".tmp"))))
     (timed-step label (fn () (make tmp path)))))
 (define (publish! tmp path) (-> (str str) int)

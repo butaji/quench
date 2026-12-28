@@ -30,20 +30,20 @@
       b
       (let ((b2 (once-named st (rw-opened ds (quote ()) only? b))))
         (if (if only? (fits? b2 RW-KIND) (fits? b2 RW-SIZE)) b2 b)))))
-(define (rw-calls t c)
+(define (rw-calls t c) (-> (rterm (pair nameset nameset)) (pair nameset nameset))
   (cond
     ((not (pair? t)) c)
     ((quoted? t) c)
     ((%eq? (%car t) (quote let)) (rw-calls (caddr t) (fold (fn (b c) (rw-calls (cadr b) c)) c (cadr t))))
     ((%eq? (%car t) (quote fn)) (rw-calls (caddr t) c))
     (else (rw-call-bump t (fold-term (fn (x c) (rw-calls x c)) c t)))))
-(define (rw-call-bump t c)
+(define (rw-call-bump t c) (-> (rnode (pair nameset nameset)) (pair nameset nameset))
   (if (sym? (%car t))
     (if (any? rw-end? (rd-args t))
       (%cons (%car c) (names-put (%cdr c) (%car t) (%add 1 (names-or (%cdr c) (%car t) 0))))
       (%cons (names-put (%car c) (%car t) (%add 1 (names-or (%car c) (%car t) 0))) (%cdr c)))
     c))
-(define (rw-defs-in st t calls only? got)
+(define (rw-defs-in st t calls only? got) (-> (sxb rterm (pair nameset nameset) truth rdfns) rdfns)
   (cond
     ((not (pair? t)) got)
     ((quoted? t) got)
@@ -52,7 +52,7 @@
        (fold (fn (b got) (rw-defs-in st (cadr b) calls only? (rw-def st (%car b) (cadr b) calls only? got))) got
          (cadr t))))
     (else (fold-term (fn (x got) (if (pair? x) (rw-defs-in st x calls only? got) got)) got t))))
-(define (rw-def st f e calls only? got)
+(define (rw-def st f e calls only? got) (-> (sxb sym rterm (pair nameset nameset) truth rdfns) rdfns)
   (if (if (fn-term? e) (if (not (rw-rest? st f)) (not (says-name? f (caddr e))) #f) #f)
     (if (rw-def-fits? (caddr e) (names-or (%car calls) f 0) (names-or (%cdr calls) f 0) only?) (names-put got f e) got)
     got))
@@ -60,7 +60,7 @@
   (if only?
     (if (rw-end-in? #t b) (fits? b RW-OPEN) #f)
     (if (if (%lt 0 rc) (%eq fc 1) #f) (fits? b RW-OPEN) (if (rw-end? b) (fits? b RW-OPEN) #f))))
-(define (rw-opened ds done only? t)
+(define (rw-opened ds done only? t) (-> (rdfns nameset truth rterm) rterm)
   (cond
     ((not (pair? t)) t)
     ((quoted? t) t)
@@ -126,7 +126,7 @@
 (define (rw-rare-in? only? t) (-> (truth rterm) truth)
   (if (pair? t) (if only? (%eq? (%car t) (quote kind-other)) (if (sym? (%car t)) (rare-name? (%car t)) #f)) #f))
 (define (rw-open? t) (let ((l (lone-let t))) (if (pair? l) (not (fn-term? (kp-value l))) #f)))
-(define (rw-own t m)
+(define (rw-own t m) (-> (rterm nameset) nameset)
   (cond
     ((not (pair? t)) m)
     ((quoted? t) m)
@@ -136,7 +136,7 @@
     (else (fold-term (fn (x m) (rw-own x m)) m t))))
 (define (rw-free own x t)
   (let ((bound (names-put (rw-own t (quote ())) x 1))) (%cdr (rw-used own bound t (%cons (quote ()) (quote ()))))))
-(define (rw-used own bound t got)
+(define (rw-used own bound t got) (-> (nameset nameset rterm (pair nameset names)) (pair nameset names))
   (cond
     ((sym? t)
      (if (if (pair? (names-get own t)) (if (pair? (names-get bound t)) #f (not (pair? (names-get (%car got) t)))) #f)
