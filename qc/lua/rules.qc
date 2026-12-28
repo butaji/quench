@@ -211,7 +211,7 @@
       (says "attempt to index a " (type-name t) " value"))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (not (table? t)) (set-further t k v)
-    (and (int? k) (= (meta-of t) 0)) (do (raw-set t k v) v)
+    (and (int? k) (= (meta-of t) 0)) (do (list-set t (- (int-of k) 1) k v) v)
     (set-field t k v)))
 (def (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))

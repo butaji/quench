@@ -49,7 +49,7 @@
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (table? t)
-    (let (v (if (int? k) (nonstring-get t k) (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k))))
+    (let (v (if (int? k) (list-get t (- (int-of k) 1) k) (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k))))
       (if (!= v 0) v (index-missed t k)))
     (index-other t k)))
 (def (lua-table) val (new-table))

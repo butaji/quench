@@ -84,9 +84,10 @@
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (- (int k) (int (int-word 1))))
-(def (nonstring-get (t val) (k val)) val
-  (let (i (list-index k))
-    (if (u< i (count-of t)) (at (list-of t) i) (slot-get (missed-slot t k 0 0)))))
+(def (nonstring-get (t val) (k val)) val (list-get t (list-index k) k))
+;; What stands at k, whose place in the list would be i.
+(def (list-get (t val) i (k val)) val
+  (if (u< i (count-of t)) (at (list-of t) i) (slot-get (missed-slot t k 0 0))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
@@ -103,8 +104,9 @@
   (let (l (layout-of t) i (if h (probe-key l k h p) (place-of l k)))
     (if (< i 0) 0 (+ (int (slots-of t)) 8 (<< i 3)))))
 
-(def (raw-set (t val) (k val) (v val))
-  (let (i (list-index k) n (count-of t))
+(def (raw-set (t val) (k val) (v val)) (list-set t (list-index k) k v))
+(def (list-set (t val) i (k val) (v val))
+  (let (n (count-of t))
     (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (and (= i n) (!= v 0)) (list-push t v)
       (field-set t k v))))
