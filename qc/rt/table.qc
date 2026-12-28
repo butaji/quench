@@ -87,7 +87,7 @@
     (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
-(def (list-index (k val)) (- (int k) (int (int-word 1))))
+(def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
 (def (list-hit (t val) (k val)) val
   (let (i (list-index k)) (if (u< i (count-of t)) (at (list-of t) i) (val 0))))
 (def (nonstring-get (t val) (k val)) val
