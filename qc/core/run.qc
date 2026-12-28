@@ -66,7 +66,7 @@
 (def (run-row pc ops op at f live (last val))
   (let (then (>> ops 16))
     (if (>= op FIRST-OWN)
-        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (if (and live (< (fn-params (fn op)) 3)) (val 0) (operand ops pc at FED-D last)))
+        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
                 (let (v (told pc (val (call op x y z)) (val 0))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v))))
