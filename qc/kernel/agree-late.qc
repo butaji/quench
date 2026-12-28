@@ -5,9 +5,9 @@
   (if (if (late-op? t (quote %load)) #t (late-op? t (quote %store)))
     (if (sym? (kid t 1)) (%eq? (%kind (kid t 2)) (quote int)) #f)
     #f))
-(define (late-lost t r)
+(define (late-lost t r) (-> (Term Tree) Tree)
   (cond
-    ((sym? t) (put-name r (learn-lost-key t) (Unset)))
+    ((sym? t) (put-kin r t KIN-LOST (Unset)))
     ((not (pair? t)) r)
     ((%eq? (%car t) (quote quote)) r)
     ((%eq? (%car t) (quote let))
@@ -15,7 +15,9 @@
     ((%eq? (%car t) (quote fn)) (late-lost (kid t 2) r))
     ((late-block? t) (fold late-lost r (ag-rest (ag-rest t))))
     (else (fold late-lost r t))))
-(define (late-at b i) (if (%eq? (%kind i) (quote int)) (learn-slot b i) b))
+(define (late-code i) (if (%eq? (%kind i) (quote int)) (slot-code i) 0))
+(define (late-get t b i) (-> (Tree sym Term) Slot) (at-kin t b (late-code i)))
+(define (late-put t b i v) (-> (Tree sym Term Slot) Tree) (put-kin t b (late-code i) v))
 (define (late-stores t own near r)
   (cond
     ((not (pair? t)) r)
@@ -36,8 +38,8 @@
           (late-stores e (Bare) (Bare) r))))))
 (define (late-store t own near r)
   (if (late-block? t)
-    (let* ((b (name-or-none (kid t 1))) (at (late-at b (kid t 2))) (v (kid t 3)))
-      (put-name r at (Ending (if (plain-asked? own b) (late-kept (at-name r at) v b near) (Many)))))
+    (let* ((b (name-or-none (kid t 1))) (v (kid t 3)))
+      (late-put r b (kid t 2) (Ending (if (plain-asked? own b) (late-kept (late-get r b (kid t 2)) v b near) (Many)))))
     r))
 (define (late-kept was v b near)
   (match was
@@ -74,9 +76,9 @@
   (let ((b (name-or-none (kid t 1))))
     (match at
       ((Reach own bound)
-       (if (if (plain-asked? own b) #t (plain-asked? r (learn-lost-key b)))
+       (if (if (plain-asked? own b) #t (plain-asked-kin? r b KIN-LOST))
          t
-         (match (at-name r (late-at b (kid t 2)))
+         (match (late-get r b (kid t 2))
            ((Ending e) (match e ((Is v) (if (if (plain-asked? bound LATER) #t (plain-asked? bound v)) v t)) (else t)))
            (else t)))))))
 (define (celled t)
