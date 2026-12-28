@@ -68,7 +68,9 @@
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
-(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (number-of f) f a b c d e g)))
+;; Facts may know a version of the function that is made for this call.
+(def (version-of n) (let (m (facts-say 14 (val 0) (val 0))) (if (= m -1) n m)))
+(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (version-of (number-of f)) f a b c d e g)))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
@@ -101,7 +103,6 @@
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say 3 t t)) (if (= k -1) (str-text t) (val k))))
 (def R-NAMES 144)
-(def R-ONES 152)         ; one-character texts, made once, for string.sub
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (def (add-name (x val)) val
@@ -257,13 +258,13 @@
         (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
-  (let (known (facts-say 0 k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (raw-set t k v)) v)))
+  (let (known (facts-say 0 k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
       (or (= (meta-of t) 0) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
-          (do (if (int? k) (raw-set t k v) (field-set t k v slot)) v))
+          (do (if (int? k) (raw-set t k v) (!= v 0) (field-set t k v slot)) v))
       (set-further t k v))))
 (def (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))

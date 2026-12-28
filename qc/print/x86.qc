@@ -180,6 +180,7 @@
 (def SPARE-WORDS 0x3008)
 ;; This register always holds the program's AT-HAND, (fn 0) 24.
 (def KEEPS-CONSTANT 14)
+(def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT -1))
 (def (is-kept v) (= v (load8 (fn 0) 24)))
 ;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
 (def (highest-bits op r i)

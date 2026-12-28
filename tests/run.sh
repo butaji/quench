@@ -107,6 +107,13 @@ target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
 target/lua-test
+# Nothing is both writable and executable, and without the JIT nothing asks for that either.
+if [ "$host" = linux ]; then
+    target/qx ../tests/sealed.qc target/sealed
+    target/sealed target/quench --no-jit tests/lua.lua
+    target/sealed target/lua-test
+    if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
+fi
 target/quench aot tests/ahead.lua target/ahead
 target/ahead
 echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >target/capture.lua

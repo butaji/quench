@@ -329,3 +329,35 @@ do
   local function pick(x) if x then return 0 end return digits(1,2,3,4,5,6) end
   for i=1,20 do assert(pick(false)==123456 and pick(true)==0) end
 end
+-- one method for objects of several kinds, each with fields of its own kind
+do
+  local Tree = {__index = {put = function (self, k, v)
+    local n = self.root
+    if not n then self.root = self.make(k, v) return end
+    while n.next do n = n.next end
+    n.next = self.make(k, v)
+  end, sum = function (self, f) local s, n = 0, self.root while n do s = s + f(n.value) n = n.next end return s end}}
+  local function tree(make) return setmetatable({root = nil, make = make}, Tree) end
+  local a = tree(function (k, v) return {key = k, value = v, next = nil} end)
+  local b = tree(function (k, v) return {key = k, value = {v}, next = nil} end)
+  for i = 1, 5 do a:put(i, i) b:put(i, i * 0.5) end
+  assert(a:sum(function (v) return v end) == 15 and b:sum(function (v) return v[1] end) == 7.5)
+  a:put('x', 2.5) assert(a:sum(function (v) return v end) == 17.5)
+  local n = 0 for _ in next, {p = nil, q = 1} do n = n + 1 end assert(n == 1)
+end
+-- a text of one byte is the same text, however it was made
+do
+  local s, seen = 'abcA', {}
+  local made = {s:sub(1, 1), string.format('%c', 97), string.lower('A'), 'a' .. '', '' .. 'a', string.format('%s', 'a'), string.sub('xa', 2)}
+  for i = 1, #made do assert(made[i] == 'a' and made[i] ~= 'b' and made[i] ~= 'aa' and #made[i] == 1) seen[made[i]] = i end
+  assert(seen.a == #made and next(seen, 'a') == nil and seen['b'] == nil)
+  assert(string.format('%1s', '') == ' ' and string.format('%1s', '') ~= '' and s:sub(4, 4) == 'A' and string.lower(s:sub(4, 4)) == 'a')
+  local z = string.format('%c', 0) assert(#z == 1 and z ~= '' and z == ('x\0'):sub(2, 2) and tostring(7) == '7' and 7 ~= '7')
+end
+-- floats known to be floats compare as such
+do
+  local function same(a, b) local p = {x = a + 0.0} local q = {x = b + 0.0} return p.x == q.x, p.x ~= q.x end
+  local nan = 0.0 / 0.0
+  local e, n = same(1, 1) assert(e and not n) e, n = same(0.0, -0.0) assert(e and not n)
+  e, n = same(nan, nan) assert(not e and n) e, n = same(1, 2) assert(not e and n)
+end
