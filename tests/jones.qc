@@ -220,6 +220,16 @@
       (check (same-body n direct) "Jones mismatch\n")
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
   (check-guards)
+  ;; A row number can occupy all 16 low bits, even though a register cannot.
+  (let (g (space 40))
+    (start) (store8 ROW-COUNT 0 65535) (store8 g 32 65535)
+    (put-place 7 0 (+ PENDING (- g SPACE)))
+    (blocks 65535 1 65536 65536)
+    (check (= (row-place (row 65536)) 65535) "lost jump to row 65535\n"))
+  ;; Even with over half a space alive, new objects must not reach the next space.
+  (let (bytes (+ (>> (load8 HEAP 24) 2) 8) block (object K-BYTES PLAIN bytes))
+    (collect 0)
+    (check (and (= (size-of block) bytes) (<= (- (load8 HEAP 8) (load8 HEAP 0)) (>> (load8 HEAP 24) 1))) "allocation crosses heap space\n"))
   ;; Only a value slot moves with its table. Identical bits in a string are plain bytes.
   (let (t (table-with (new-layout 1 1 0)) s (str-room 32) p (fresh 8) raw (int s) bits (+ raw INSIDE) roots (frame 2))
     (store8 p 0 raw) (store8 s BYTES bits)
