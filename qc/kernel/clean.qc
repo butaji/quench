@@ -1300,6 +1300,8 @@
   (let ((r (short-names st (%load st R-PROVEN) t)))
     (%cons (%car r) (%cons (%cdr r) (names-stated st (%load st R-PROVEN) (%cdr r) (%car r))))))
 (define (unread-unnamed st t) (with-tally st t inner-unread))
+(define (each-bind f bs) (-> ((-> (rbind) rbind) (pair rbind rbinds)) (pair rbind rbinds))
+  (%cons (f (%car bs)) (map f (%cdr bs))))
 (define (inner-unread st t)
   (if (if (pair? t) (%eq? (%car t) (quote let)) #f)
     (let-made (each-bind (fn (b) (list2 (%car b) (unread-out st (cadr b)))) (cadr t)) (inner-unread st (caddr t)))

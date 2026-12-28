@@ -24,8 +24,6 @@
     (let* ((a (f (%car xs))) (more (map-same f (%cdr xs))))
       (if (if (same-part? a (%car xs)) (%eq? more (%cdr xs)) #f) xs (%cons a more)))
     xs))
-(define (each-bind f bs) (-> ((-> (rbind) rbind) (pair rbind rbinds)) (pair rbind rbinds))
-  (%cons (f (%car bs)) (map f (%cdr bs))))
 (define (rebind g f b)
   (let* ((x (g (%car b))) (e (f (cadr b)))) (if (if (%eq? x (%car b)) (same-part? e (cadr b)) #f) b (list x e))))
 (define (let-mapped t bs was f in)
