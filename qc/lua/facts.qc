@@ -137,7 +137,7 @@
           (go (+ i 1)))))
     (store8 t 16 l) (slots-set t slots)))
 (def (no-homes (names val))
-  (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (at (slots-of names) i)) (do (if (and (str? k) (> (home-of k) 4)) (store4 k 12 0)) (go (+ i 1)))))))
+  (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (at (slots-of names) i)) (do (if (str? k) (store4 k 12 0)) (go (+ i 1)))))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
 (def FIRST-SHARED 136)
