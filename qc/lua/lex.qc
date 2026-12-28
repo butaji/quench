@@ -94,7 +94,7 @@
                 p (rec go (p (+ start 1)) (if (and (< p end) (alnum? (load1 p 0))) (go (+ p 1)) p))
                 x (identifier start (- p start)))
             (s POS p)
-            (if (int-key? x) (s TOK (int48 x)) (is-token NAME x)))
+            (if (small? x) (s TOK (int48 x)) (is-token NAME x)))
         (or (digit? c) (and (= c '.') (digit? d))) (read-number)
         (case c
           0 (if (= (g POS) (g END)) (s TOK EOF) (do (skip 1) (syntax "unexpected symbol")))
@@ -143,7 +143,7 @@
             (go (+ p 1))))))))
 (def (string-token p n)
   (let (text (str-of p n) x (named text))
-    (is-token STRING (if (int-key? x) text x))))
+    (is-token STRING (if (small? x) text x))))
 (def (decode end)
   (let (room (map-room (+ 8 (- (g END) (g POS)))) size (+ 8 (- (g END) (g POS))))
     (do (skip 1)

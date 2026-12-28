@@ -78,8 +78,6 @@
             (layout-copy l n (* 2 (+ n 1)) 0)))
     (do (store8 r 8 (+ n 1)) (key-put r n k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 
-(def (int-key? (k val)) (= (tag-of k) T-INT))
-(def (int48 (k val)) (>>> (<< (int k) 16) 16))
 ;; List indices are the consecutive words from tagged 1 through tagged count.
 (def (list-index (k val)) (- (int k) (int (int-word 1))))
 (def (raw-get (t val) (k val)) val
@@ -115,7 +113,6 @@
       (count-set t (+ n 1))
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (own? (layout-of t)) (list-takes t (+ n 1)) 0))))
-(def (int-word n) val (val (| (<< T-INT TAG) (& n LOW-48))))
 (def (list-takes (t val) n)
   (let (l (layout-of t) old (place-of l (int-word n)) p (place-of l (int-word (+ n 1))))
     (do

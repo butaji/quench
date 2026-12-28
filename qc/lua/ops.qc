@@ -14,9 +14,9 @@
   (if (and (two-small? a b) (> (int48 b) 0)) (int-val (mod-of (int48 a) (int48 b))) (arith 3 a b)))
 (def (lua-pow (a val) (b val)) val (arith 6 a b))
 (def (lua-idiv (a val) (b val)) val (arith 4 a b))
-(def (lua-band (a val) (b val)) val (if (two-small? a b) (int-val (& (int48 a) (int48 b))) (arith 7 a b)))
-(def (lua-bor (a val) (b val)) val (arith 8 a b))
-(def (lua-bxor (a val) (b val)) val (if (two-small? a b) (int-val (^ (int48 a) (int48 b))) (arith 9 a b)))
+(def (lua-band (a val) (b val)) val (if (two-small? a b) (val (& (int a) (int b))) (arith 7 a b)))
+(def (lua-bor (a val) (b val)) val (if (two-small? a b) (val (| (int a) (int b))) (arith 8 a b)))
+(def (lua-bxor (a val) (b val)) val (if (two-small? a b) (int-word (^ (int a) (int b))) (arith 9 a b)))
 (def (lua-shl (a val) (b val)) val (arith 10 a b))
 (def (lua-shr (a val) (b val)) val (arith 11 a b))
 (def (lua-unm (a val)) val
@@ -42,8 +42,8 @@
     (raw-equal a b) 1
     (and (table? a) (table? b)) (let (m (either-method a b "__eq")) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b)))))
     0))
-(def (lua-lt (a val) (b val)) (if (two-small? a b) (< (int48 a) (int48 b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (two-small? a b) (<= (int48 a) (int48 b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (two-small? a b) (< (<< (int a) 16) (<< (int b) 16)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (if (two-small? a b) (<= (<< (int a) 16) (<< (int b) 16)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (table? t)

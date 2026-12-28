@@ -2,11 +2,12 @@
 (use "rt/str.qc")
 (def (digit? c) (u< (- c '0') 10))
 (def (int-val n) val
-  (if (= (>>> (<< n 16) 16) n) (val (| (<< T-INT TAG) (& n LOW-48))) (let (b (object K-INT PLAIN 16)) (do (store8 b 8 n) b))))
+  (if (= (>>> (<< n 16) 16) n) (int-word n) (boxed-int n)))
+(rare (boxed-int n) val (let (b (object K-INT PLAIN 16)) (do (store8 b 8 n) b)))
 (def (num-val (x num)) val (val (if (f= x x) (+ (int x) ONE-TAG) (+ 0x7ff8000000000000 ONE-TAG))))
 (def (float? (v val)) (u< (- (tag-of v) 1) 0xfff9))
-(def (whole? (v val)) (if (= (tag-of v) T-INT) 1 (= (kind-of v) K-INT)))
-(def (int-of (v val)) (if (= (tag-of v) T-INT) (>>> (<< (int v) 16) 16) (load8 v 8)))
+(def (whole? (v val)) (if (small? v) 1 (= (kind-of v) K-INT)))
+(def (int-of (v val)) (if (small? v) (int48 v) (load8 v 8)))
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))
 
 (def BIG 12000)

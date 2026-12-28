@@ -121,3 +121,10 @@ do
   assert(#t == 3 and t[1] == 11 and t[2] == 22 and t[3] == 33)
   assert(t[0] == 1 and t[-1] == 2 and t[false] == 3 and t[true] == 4 and t[1.5] == 5)
 end
+
+-- The tag covers the high bits even when the payload is negative.
+do
+  local lo, hi = -140737488355328, 140737488355327
+  assert(lo - 1 < lo and lo < hi and hi < hi + 1 and lo <= lo)
+  assert((lo & hi) == 0 and (lo | hi) == -1 and (lo ~ -1) == hi)
+end

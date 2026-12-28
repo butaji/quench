@@ -31,8 +31,7 @@
 (def R-LOADED 88)
 (def R-OVERFLOW 104)       ; what is thrown where the stack ends
 
-(def (small? (v val)) (= (tag-of v) T-INT))
-(def (number? (v val)) (or (>= (tag-of v) T-INT) (float? v) (= (kind-of v) K-INT)))
+(def (number? (v val)) (or (small? v) (float? v) (= (kind-of v) K-INT)))
 (def (two-small? (a val) (b val)) (u<= (<< T-INT TAG) (& (int a) (int b))))
 (def (u<= a b) (= (u< b a) 0))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
@@ -212,9 +211,9 @@
       (says "attempt to index a " (type-name t) " value"))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (= (kind-of t) K-TABLE)
-      (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (int-key? k))) (field-slot t k) 0))
+      (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (small? k))) (field-slot t k) 0))
         (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
-          (or (= (meta-of t) 0) (and (int-key? k) (!= (raw-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
+          (or (= (meta-of t) 0) (and (small? k) (!= (raw-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
             (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) v))
           (set-further t k v)))
     (set-further t k v)))

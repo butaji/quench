@@ -12,6 +12,10 @@
 (def ONE-TAG (<< 1 TAG))
 (def LOW-48 (- ONE-TAG 1))
 (def (tag-of (v val)) (>> (int v) TAG))
+;; T-INT sets every tag bit. The low 48 bits hold the signed payload.
+(def (small? (v val)) (= (tag-of v) T-INT))
+(def (int-word n) val (val (| (<< T-INT TAG) n)))
+(def (int48 (v val)) (>>> (<< (int v) 16) 16))
 (def (address (v val)) (& (int v) LOW-48))
 
 (def K-STR 1)
