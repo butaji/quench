@@ -198,12 +198,15 @@
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
           (and (= op 30) (< nh 0)) (do (narrow a nl -1) (narrow b nl -1))
-          (and (two op) (known b))
+          (and (= op 24) (sums-fit a b)) (do (summand a b nl nh) (summand b a nl nh))
+          (and (= op 34) (known b))
             (let (v (lo b))
-              (case op
-                24 (if (sums-fit a b) (narrow a (- nl v) (- nh v)))
-                34 (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))
-                0)))))))
+              (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))))))))
+;; If a + b cannot wrap, l <= a + b <= h implies l - max(b) <= a <= h - min(b).
+;; A difference that wrapped gives no bound on that side.
+(def (summand a b l h)
+  (let (x (- l (hi b)) y (- h (lo b)))
+    (narrow a (if (sum-fits x (hi b)) x LOWEST) (if (sum-fits y (lo b)) y HIGHEST))))
 (def (learn r truth)
   (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST) (= (hi r) 0) (narrow r LOWEST -1)
               (let (work (load8 WORK 0)) (do (narrow (make-word 36 r (int-const 0)) 0 0) (store8 WORK 0 work)))))   ; no range says that
