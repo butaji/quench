@@ -1,6 +1,6 @@
 (fills put! t)
-(data (Tab bare) (InTab (words (block (rest (or (lits 0) (seq (pair sym int))))))))
-(data Holder (Holder (tab Tab) (n int)))
+(data (Shelf bare) (InShelf (words (block (rest (or (lits 0) (seq (pair sym int))))))))
+(data Holder (Holder (tab Shelf) (n int)))
 (define (get t k) (let ((b (%load t (%and (%hash k) 7)))) (if (%eq? (%kind b) (quote list)) (at k b) -1)))
 (define (at k al) (if (%null? al) -1 (if (%eq? (%car (%car al)) k) (%cdr (%car al)) (at k (%cdr al)))))
 (define (put! t k v)

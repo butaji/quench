@@ -424,7 +424,9 @@
  (type arg (or int lterm))
  (type letnode (pair (lits T) (pair lbinds (pair lterm nil))))
  (takes group-check fxb letnode (seq Term))
- (takes early-reads fxb lbinds (pair TruthTable (pair TruthTable nil)) pendmap readmap (seq Term))
+ (takes early-reads fxb lbinds
+   (pair (HashTable (or int sym) (or int sym)) (pair (HashTable (or int sym) (or int sym)) nil)) pendmap readmap
+   (seq Term))
  (takes dups fxb lbinds (seq Term))
  (takes value-ids lbinds)
  (gives value-ids pendmap)
@@ -477,12 +479,16 @@
  (takes table-term? arg)
  (takes first-vars lterms ints)
  (type readmap (or nil (pair int ints) (block (rest readmap))))
- (takes init-reads fxb lterm (pair TruthTable (pair TruthTable nil)) readmap)
- (takes group-reads fxb int (pair TruthTable (pair TruthTable nil)) readmap)
- (takes node-reads fxb lterm (pair TruthTable (pair TruthTable nil)) (pair ints readmap))
+ (takes init-reads fxb lterm
+   (pair (HashTable (or int sym) (or int sym)) (pair (HashTable (or int sym) (or int sym)) nil)) readmap)
+ (takes group-reads fxb int
+   (pair (HashTable (or int sym) (or int sym)) (pair (HashTable (or int sym) (or int sym)) nil)) readmap)
+ (takes node-reads fxb lterm
+   (pair (HashTable (or int sym) (or int sym)) (pair (HashTable (or int sym) (or int sym)) nil)) (pair ints readmap))
  (gives node-reads (pair ints readmap))
  (takes early-call fxb (or int sym) int ints (seq Term))
- (takes early-calls fxb (or int sym) lterms (pair TruthTable (pair TruthTable nil)) readmap (seq Term))
+ (takes early-calls fxb (or int sym) lterms
+   (pair (HashTable (or int sym) (or int sym)) (pair (HashTable (or int sym) (or int sym)) nil)) readmap (seq Term))
  (takes unbound-reads fxb (or int sym) lterms pendmap (seq Term))
  (gives group-reads (pair ints readmap))
  (gives init-reads (pair ints readmap))
@@ -649,6 +655,7 @@
  (takes term-put! sxb term-target sym rterm)
  (takes kin-put! sxb int kinrow)
  (takes tally! sxb rterm int)
+ (gives tally-in tallies)
  (takes tally-in tallies Term int)
  (takes tally-of (or (lits 0) tallycell) sym)
  (gives tally-of (or (lits 0) tallycell))

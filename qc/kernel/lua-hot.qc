@@ -285,7 +285,7 @@
   (if (if (pair? ats) (pair? ws) #f)
     (float-slot-nums (%cdr ats) (%cdr ws) (if (%eq? (%car ws) (quote float)) (%cons (%car ats) got) got))
     got))
-(define (float-slots es fset got) (-> ((seq Entry) TruthTable StrTree) StrTree)
+(define (float-slots es fset got) (-> ((seq Entry) (HashTable (or int sym) (or int sym)) StrTree) StrTree)
   (if (%null? es)
     got
     (match (%car es)

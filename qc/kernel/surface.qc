@@ -276,9 +276,9 @@
                 (if f
                   ((%cdr f) bx e)
                   (let ((op (lookup op-table h))) (if op (opx bx e op) (applied bx e (typed bx h))))))
-              (called-form bx e)))))
-      (applied (fn (bx e c) (if c (made bx e c) (called-form bx e))))
-      (called-form (fn (bx e) (exs bx e)))
+              (app bx e)))))
+      (applied (fn (bx e c) (if c (made bx e c) (app bx e))))
+      (app (fn (bx e) (exs bx e)))
       (opx
         (fn (bx e op)
           (if (if (pair? (drop e 3)) (nth op 3) 0)

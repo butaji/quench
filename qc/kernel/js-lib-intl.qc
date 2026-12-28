@@ -172,7 +172,7 @@
     ((%null? key) acc)
     ((%null? vals) (%cons (%cons key "true") acc))
     (else (%cons (%cons key (intl-join (rev vals))) acc))))
-(define (intl-supported-of avail locales opts) (-> (TruthTable JSValue JSValue) JSObject)
+(define (intl-supported-of avail locales opts) (-> ((HashTable (or int sym) (or int sym)) JSValue JSValue) JSObject)
   (let ((o (intl-options opts)))
     (begin (intl-matcher o) (mkarray (keep (fn (tag) (intl-match-of avail tag)) (intl-canon-list locales))))))
 (define (intl-values-of key) (-> (sym) (seq sym))

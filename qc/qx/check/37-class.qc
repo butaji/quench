@@ -41,6 +41,7 @@
     (CkAlone (quote generic/variable.qc)) (CkRun (quote generic/variable.qc) "(3 . b)")
     (CkAloneWrong (quote generic/variable-made.qc) "a number was accepted as a value of any type")
     (CkAloneWrong (quote generic/variable-seen.qc) "a function for any type added to its value")
+    (CkAloneWrong (quote generic/variable-given.qc) "a number was accepted where a list of any type is written")
     (CkAloneWrong (quote generic/variable-other.qc) "one type variable was accepted as another")
     (CkAloneWrong (quote table/table-wrong.qc) "a table took a value of another type")
     (CkAloneWrong (quote int-gives-bool.qc) "a function declared int gave #t") (CkAlone (quote filled.qc))

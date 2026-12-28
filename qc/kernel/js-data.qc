@@ -156,7 +156,6 @@
 (sig call-other (-> (JSObject JSValue (or int (seq JSValue)) JSValue JSValue JSValue) JSValue))
 (sig tofloat (-> ((or int float)) float))
 (sig num? (-> (JSValue) Truth))
-(sig flt? (-> (JSValue) Truth))
 (sig big? (-> (JSValue) Truth))
 (sig obj-shape-put (-> (JSObject Shape) Shape))
 (sig obj-slots-put (-> (JSObject Slots) Slots))

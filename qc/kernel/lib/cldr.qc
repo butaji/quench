@@ -42,7 +42,7 @@
 (define (CLDR-MAIN) "tests/cldr/cldr-json/")
 (define (cldr-path root d name) (-> (sym sym sym) sym)
   (%symcat (%symcat (%symcat (CLDR-MAIN) root) "/main/") (%symcat d (%symcat "/" name))))
-(sig intl-avail (-> () TruthTable))
+(sig intl-avail (-> () (HashTable (or int sym) (or int sym))))
 (define (cldr-has? tag) (-> (sym) bool) (if (tbl-has? (intl-avail) tag) #t #f))
 (sig cldr-dir (-> (sym) sym))
 (define cldr-dir (remember (fn (loc) (cldr-dir-of (cldr-plain (tsplit loc "-"))))))

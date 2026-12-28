@@ -1,5 +1,5 @@
 (data T262Neg (T262Plain) (T262Neg (phase sym) (type sym)))
-(data T262Meta (T262Meta (incs (or (seq sym) bool)) (flags (seq sym)) (neg T262Neg)))
+(data T262Meta (T262Meta (incs (seq sym)) (flags (seq sym)) (neg T262Neg)))
 (data T262Opts
   (T262Opts (list-file (or sym nil)) (every int) (by (seq (or sym int))) (roots (seq sym)) (words (seq sym))))
 (data T262Case
