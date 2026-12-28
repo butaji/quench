@@ -122,15 +122,15 @@
             TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to)))) 0)
           (go (+ p 8)))))))
 
-;; Makes all that function MAIN leads to and what is used as a value already. RULES: what the language says of its objects, which lie from AFTER on, and
-;; START of those that change; 0 for an open program, whose rows may name any text.
+;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
+;; START of those that change; 0 for an open program: its rows may name any text, and its
+;; mix may be given each function that is a value somewhere and call the three of each form.
 (def (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (visit main)
-  (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (visit n)) (go (+ n 1)))))
-  (if rules (ask-rules ALL-SEEN start 0)))
+  (if rules (ask-rules ALL-SEEN start 0) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (& (fn-notes (fn n)) VALUE)) (visit-value n)) (go (+ n 1)))))))
 
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER

@@ -14,9 +14,7 @@
     (store8 kept 24 (fn-code f)) (store8 kept 48 (fn-lo f)) (store8 kept 56 (fn-hi f))
     (copy8 f kept (/ FN 8))
     (store8 OWN-AT 0 mark)))
-(def (shipped n) (ship (fn n)))
-;; Programs that its mix makes may call the three functions of a form, though none of its own code does.
-(def (form-kept n) (if (part? n) (store1 (+ AS-VALUE n) 0 1)))
+(def (shipped n) (let (f (fn n)) (if (fn-code f) (ship f) (gone-rows f))))
 ;; Keep one AOT implementation for both command lines.
 (def (main sp)
   (let (name (text (load8 sp 16)) n (load8 name 0))
@@ -34,7 +32,6 @@
 ;; BEST: 0 leaves mix out. So the slow seed only has to write a qx that works, and that one makes the real one.
 (def (build name out-name best)
   (let (m (read name) gap (take 0))
-    (each-function form-kept)
     (demand m (if best mixed-and-printed print) gap 0 0 0)
     (let (after (pages (take 0)))
       (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
