@@ -164,6 +164,7 @@
 (def FREE-WORDS 0x0f005feb)
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
+(def (cheap-constant v) (add-immediate v))
 (def (fixed-reg v) (let (k (load8 (fn 0) 24)) (if (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 -1)))
 ;; A low mask keeps bits 0 through its highest one. TST and UBFM encode the same end bit.
 (def (kept-low op b) (and (= op 30) (fixed b) (constant-of b) (low-mask (constant-of b))))
