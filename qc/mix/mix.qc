@@ -69,7 +69,7 @@
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
       (and ka (or (= op 24) (= op 26) (u< (- op 30) 3) (= op 36))) (made-new op b a)
-      (made-new op a b))))
+      (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
 (def (made-new op a b)
   (let (r (if (one op) (rule-one op a) (known b) (or-else (rule-known op a b (lo b)) op a b) (rule op a b)))
     (if r (- r 1)
@@ -186,7 +186,8 @@
                 34 (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))
                 0)))))))
 (def (learn r truth)
-  (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST) (= (hi r) 0) (narrow r LOWEST -1)))
+  (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST) (= (hi r) 0) (narrow r LOWEST -1)
+              (let (work (load8 WORK 0)) (do (narrow (make-word 36 r (int-const 0)) 0 0) (store8 WORK 0 work)))))   ; no range says that
     (narrow r 0 0)))
 (def (sure r) (do (if (= (made-op r) 1) (sure (made-a r))) (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))))
 (def (learned op a b truth)
