@@ -374,8 +374,9 @@
          (globals (%load counts C-GLOBALS))
          (tr
            (type-rows-new (%load counts C-NEXT) (types-in st GIVEN-AS) (types-in st GIVEN-READS)
-             (said-takes (said-in (said-results globals declared) (types-in st SAID-BLOCKS)) globals
-               (declared-takes st xs)))))
+             (said-settled st globals xs
+               (said-takes (said-in (said-results globals declared) (types-in st SAID-BLOCKS)) globals
+                 (declared-takes st xs))))))
     (begin (generic-ids! tr globals xs) tr)))
 (define (declared-gives st xs) (-> (State (seq sym)) (seq (pair sym Type)))
   (fills st)
