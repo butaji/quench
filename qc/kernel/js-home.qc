@@ -45,8 +45,6 @@
            (any-part? bad-json? t))))
       (else (any-part? bad-json? t)))
     #f))
-(define (any-part? p t) (-> ((-> (Tree) truth) Tree) truth)
-  (if (pair? t) (if (p (%car t)) #t (any-part? p (%cdr t))) #f))
 (define (sure-str? t s) (-> (Tree Sure) truth)
   (case (node-tag t)
     ((Str Template) #t)

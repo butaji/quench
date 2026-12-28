@@ -47,6 +47,6 @@
 (define (map-tail f ts) (if (pair? ts) (%cons (f (%car ts)) (map-tail f (%cdr ts))) ts))
 (define (held ls x number?)
   (if (%eq? (hd x) (quote name))
-    (let ((l (tbl-get ls (kid x 1) (quote ())))) (if (if (%null? l) #t (if number? (not (number-node? l)) #f)) x l))
+    (let ((l (tbl-get ls (kid x 1) (quote ()))))
+      (if (if (%null? l) #t (if number? (case (hd l) ((int float) #f) (else #t)) #f)) x l))
     (with-literals ls x)))
-(define (number-node? l) (case (hd l) ((int float) #t) (else #f)))

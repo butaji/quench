@@ -236,7 +236,7 @@
 (define (tla-boundary? e) (if (tree-node? e) (case (tag e) ((FuncExpr FuncDecl Arrow) #t) (else #f)) #f))
 (define (tla-any? e) (-> (Tree) bool)
   (cond ((not (pair? e)) #f) ((tla-node? e) #t) ((tla-boundary? e) #f) (else (tla-any-list? e))))
-(define (tla-any-list? xs)
+(define (tla-any-list? xs) (-> ((seq Tree)) bool)
   (if (%null? xs) #f (if (tla-any? (%car xs)) #t (if (pair? (%cdr xs)) (tla-any-list? (%cdr xs)) #f))))
 (define (mod-go rec) (-> (ModRec) _)
   (attempt (%load rec 4) (fn (x) (set-state! rec (quote done))) (fn (why) (mod-fail rec (unmarked why)))))

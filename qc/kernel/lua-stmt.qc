@@ -94,6 +94,8 @@
     (match (%car es) ((Table is fs) (if (%null? (exprs-in is)) (match fs ((Fields xs) (%null? xs))) #f)) (else #f))
     #f))
 (define (try-fill ns es marks next sc post run tail)
+  (all a)
+  (-> ((seq sym) (seq Expr) (seq Mark) (seq Stmt) Scope Scope (-> (Frame) a) (-> (Frame) a)) (-> (Frame) a))
   (if (%null? next)
     run
     (match (%car next)
@@ -106,10 +108,14 @@
 (define (fillable? marks sc post) (if (plain? sc) (if (%null? (tbc-name marks)) (%le 0 (top-slot post)) #f) #f))
 (define (named? e n) (match e ((Name m) (%eq? m n)) (else #f)))
 (define (fill-site to v post line run tail)
+  (all a)
+  (-> (Expr Value Scope int (-> (Frame) a) (-> (Frame) a)) (-> (Frame) a))
   (let ((count (bulk-fill-code to post)))
     (if (%null? count) run (fill-count (top-slot post) v count (%cons (pos-at line post) EMPTY) tail))))
 (define (bulk-size? n) (if (%lt 0 n) (%lt n (%div MIN-BUDGET WORD-BYTES)) #f))
 (define (fill-count at v count here tail)
+  (all a)
+  (-> (int Value Code Site (-> (Frame) a)) (-> (Frame) a))
   (fn (env)
     (let ((t (mktable)))
       (begin
@@ -422,8 +428,9 @@
      (store-at (as-reader o) (fn (env) (let ((x (env-get env j))) (if (int? x) (%add x delta) (slow x)))) (cx-const v) d
        tail))
     ((PlainKey k) (store-item o k (cx-const v) d tail))))
-(define (store-item o k h d tail) (store-at (as-reader o) (as-reader k) h d tail))
-(define (store-at table key h d tail)
+(define (store-item o k h d tail) (-> (Operand Operand Code Site Act) Act)
+  (store-at (as-reader o) (as-reader k) h d tail))
+(define (store-at table key h d tail) (-> (Code Code Code Site Act) Act)
   (fn (env)
     (let* ((ov (table env)) (kv (key env)) (v (h env)))
       (begin

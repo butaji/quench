@@ -77,7 +77,7 @@
     (if (if (if (%eq? goal (quote script)) (failed-tree? tree) #f) (ts-file? name) #f)
       (%cons (quote module) (parse src name (quote module)))
       (%cons goal tree))))
-(define (failed-tree? tree) (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f))
+(define (failed-tree? tree) (all a) (-> ((or (seq a) Leaf)) truth) (head-is? tree (quote error)))
 (define (built-in-name spec) (-> (sym) sym) (if (starts? "node:" spec) (%slice spec 5 (%byte-len spec)) spec))
 (define (built-in? spec) (-> (sym) bool)
   (case (built-in-name spec) ((http fs process path crypto readline) #t) (else #f)))

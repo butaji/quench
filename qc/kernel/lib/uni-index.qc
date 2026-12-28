@@ -190,7 +190,6 @@
     ((%null? rs) acc)
     ((< (%car (%car ents)) (%car (%car rs))) (uni-fold-merge (%cdr ents) rs acc))
     ((< (%cdr (%car rs)) (%car (%car ents))) (uni-fold-merge ents (%cdr rs) acc))
-    (else (uni-fold-merge (%cdr ents) rs (uni-fold-push (%cdr (%car ents)) acc)))))
-(define (uni-fold-push ms acc) (if (%null? ms) acc (uni-fold-push (%cdr ms) (%cons (%cons (%car ms) (%car ms)) acc))))
+    (else (uni-fold-merge (%cdr ents) rs (fold (fn (c out) (%cons (%cons c c) out)) acc (%cdr (%car ents)))))))
 (sig uni-compat (-> () CodesTable))
 (define uni-compat (lazy (fn () (ucd-code-table (ucd-rows (UCD-COMPAT)) 1))))
