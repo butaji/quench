@@ -4,7 +4,7 @@
 (use "lua/load.qc")
 (def MOST-ROUNDS (<< 1 20))
 (room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays
-(room ROW-VALUE (<< 1 19))
+(room ROW-VALUE 8)        ; the new pool, indexed by row
 (room REG-KNOWN (<< 1 16))    ; in the end: a row behind reads it
 (room MAIN 24)                ; the main function 8, its frame 8, the row that may not be done 8
 (def (main-row i) (row-at (fn-rows (load8 MAIN 0)) i))
@@ -53,7 +53,7 @@
         (or (u< (- op O-ELSE) 6) (= op 15)) i
         (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (knows! (row-d r) 0) (done-ahead (row-behind i) end)) i)
         (and (= (catch do-row (val r)) TRUE) (> (load8 FUEL 0) 1))
-          (do (done! i) (if (writes op) (do (knows! (row-d r) 1) (store8 (+ ROW-VALUE (<< i 3)) 0 (now-in-reg (row-d r))))) (done-ahead (row-behind i) end))
+          (do (done! i) (if (writes op) (do (knows! (row-d r) 1) (store8 (saved-row i) 0 (now-in-reg (row-d r))))) (done-ahead (row-behind i) end))
         i))))
 ;; Rows i..end stay, one way or the other.
 (def (computes-all? i end)
@@ -61,23 +61,30 @@
       (rec go (k i) (or (>= k end) (and (only-computes? k) (go (row-behind k)))))))
 
 ;; What the rows that stay read of those that are done. From the last to the first; N values so far.
+(def (saved-row i) (+ (load8 ROW-VALUE 0) (<< i 3)))
 (def (read-behind r x) (knows! r 1))
 (def (marked-values i depth n)
   (if (< i 0) n
     (let (r (main-row i) op (row-op r) d (row-d r))
       (if (load1 (+ ROW-DONE i) 0)
-          (if (and (writes op) (known-now? d)) (do (knows! d 0) (store1 (+ ROW-DONE i) 0 2) (marked-values (- i 1) depth (+ n 1))) (marked-values (- i 1) depth n))
-        (do (if (and (= depth 0) (writes op)) (knows! d 0)) (if (!= op O-ARGS) (all-read i read-behind))
+        (if (and (writes op) (known-now? d))
+          (let (v (loadv (saved-row i) 0) move (or (list? v) (not (lasts? v))))
+            (knows! d 0) (store1 (+ ROW-DONE i) 0 (if move 2 0))
+            (if (not move) (row! r O-CONST d i 0))
+            (marked-values (- i 1) depth (+ n move)))
+          (marked-values (- i 1) depth n))
+        (do (if (= op O-CONST) (do (store8 (saved-row i) 0 (row-constant (load8 MAIN 0) i)) (row! r O-CONST d i 0)))
+            (if (and (= depth 0) (writes op)) (knows! d 0)) (if (!= op O-ARGS) (all-read i read-behind))
             (marked-values (- i 1) (if (= op O-END) (+ depth 1) (or (= op O-IF) (= op O-LOOP)) (- depth 1) depth) n))))))
-;; The main function as an object: its first value is that of the globals, the others are what the rows done ahead have made.
+;; Plain words, including untagged truth values, stay in the pool. Only moving values need closure slots.
 (def (main-with n) val
   (let (f (load8 MAIN 0) c (lua-closure (/ (- f (functions)) FN) (+ n 1)))
-    (store8 c 16 (loadv ROOTS R-GLOBALS))
+    (store8 f 8 (load8 ROW-VALUE 0)) (store8 c 16 (loadv ROOTS R-GLOBALS))
     (rec go (i 0 k 1)
       (if (< i (fn-count f))
-        (let (r (main-row i) how (load1 (+ ROW-DONE i) 0) keep (and (= how 2) (!= (row-op r) O-CONST)))
-          (do (if keep (store8 (+ (int c) (up-word k)) 0 (load8 (+ ROW-VALUE (<< i 3)) 0)))
-              (if keep (row! r O-LOADV (row-d r) 0 (up-word k)) (= how 1) (row! r O-MOVE 0 0 0))
+        (let (r (main-row i) how (load1 (+ ROW-DONE i) 0) keep (= how 2))
+          (do (if keep (do (store8 (+ (int c) (up-word k)) 0 (load8 (saved-row i) 0)) (row! r O-LOADV (row-d r) 0 (up-word k)))
+                (= how 1) (row! r O-MOVE 0 0 0))
               (go (+ i 1) (+ k keep))))))
     c))
 (def (clear-bytes p n) (rec go (i 0) (if (< i n) (do (store8 (+ p i) 0 0) (go (+ i 8))))))
@@ -97,14 +104,15 @@
     (store8 HEAP 8 (- (+ base (load8 HEAP 24)) SPARE))
     (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") (new-table))
     (if (< (fn-count f) 65536)
-      (rec go ()
-        (clear-bytes ROW-DONE (<< 1 16)) (clear-bytes REG-KNOWN (<< 1 16)) (clear-bytes at (* 8 regs))
-        (store8 FUEL 0 MOST-ROUNDS) (store8 at 0 (main-closure n)) (knows! 0 1)
-        (let (stop (done-ahead 0 (fn-count f)) stop (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1))
-          (store8 FUEL 0 0)
-          (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
-            (do (clear-bytes base (- (load8 HEAP 0) base)) (copy8 ROOTS kept 64) (copy8 base (+ kept 512) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go))))))
+      (do (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
+          (rec go ()
+            (clear-bytes ROW-DONE (<< 1 16)) (clear-bytes REG-KNOWN (<< 1 16)) (clear-bytes at (* 8 regs))
+            (store8 FUEL 0 MOST-ROUNDS) (store8 at 0 (main-closure n)) (knows! 0 1)
+            (let (stop (done-ahead 0 (fn-count f)) stop (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1))
+              (store8 FUEL 0 0)
+              (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
+                (do (clear-bytes base (- (load8 HEAP 0) base)) (copy8 ROOTS kept 64) (copy8 base (+ kept 512) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))
     (sys 11 kept (+ size 520))
     (clear-bytes REG-KNOWN (<< 1 16))
-    (let (c (main-with (marked-values (- (fn-count f) 1) 0 0)))
+    (let (c (if (< (fn-count f) 65536) (main-with (marked-values (- (fn-count f) 1) 0 0)) (main-closure n)))
       (store8 HEAP 8 limit) c)))

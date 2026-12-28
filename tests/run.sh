@@ -92,6 +92,8 @@ target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
 target/lua-test
+target/quench aot tests/ahead.lua target/ahead
+target/ahead
 # A finished program that loads texts keeps the parser and the interpreter; one that asks for functions by a name it makes gets them from _G.
 echo 'local t = "return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)" print(load(t)("a"), _G["ty" .. "pe"](1))' > target/loads.lua
 target/quench aot target/loads.lua target/loads
