@@ -113,6 +113,7 @@ impl<'p> Run<'p> {
             Op::Float => (a as i64 as f64).to_bits(),
             Op::Trunc => if f >= -9223372036854775808.0 && f < 9223372036854775808.0 { f as i64 as u64 } else { 1 << 63 },
             Op::Floor => f.floor().to_bits(),
+            Op::Rarely => a,
             Op::Fresh => {
                 let at = self.fresh.get();
                 let to = at + a.next_multiple_of(8);

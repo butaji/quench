@@ -4,7 +4,7 @@ use std::{collections::HashMap, path::{Path, PathBuf}};
 #[derive(Clone, Copy)]
 pub enum Op {
     Load1, Load2, Load4, Load8, Store1, Store2, Store4, Store8, Add, Sub, Mul, Div, Rem, Mulh, And, Or, Xor, Shl, Shr, Sar, Eq, Lt, Ult,
-    Gt, Le, Ge, Ne, Fadd, Fsub, Fmul, Fdiv, Fsqrt, Feq, Flt, Fle, Float, Trunc, Floor, Sys, Fresh, Catch, Throw, Call, Vals, Frame, Functions,
+    Gt, Le, Ge, Ne, Fadd, Fsub, Fmul, Fdiv, Fsqrt, Feq, Flt, Fle, Float, Trunc, Floor, Rarely, Sys, Fresh, Catch, Throw, Call, Vals, Frame, Functions,
 }
 
 pub enum Node {
@@ -311,7 +311,7 @@ fn op(name: &str) -> Option<(Op, usize)> {
         "&" => (Op::And, 2), "|" => (Op::Or, 2), "^" => (Op::Xor, 2), "<<" => (Op::Shl, 2), ">>" => (Op::Shr, 2), ">>>" => (Op::Sar, 2),
         "=" => (Op::Eq, 2), "!=" => (Op::Ne, 2), "<" => (Op::Lt, 2), ">" => (Op::Gt, 2), "<=" => (Op::Le, 2), ">=" => (Op::Ge, 2), "u<" => (Op::Ult, 2),
         "f+" => (Op::Fadd, 2), "f-" => (Op::Fsub, 2), "f*" => (Op::Fmul, 2), "f/" => (Op::Fdiv, 2), "fsqrt" => (Op::Fsqrt, 1),
-        "f=" => (Op::Feq, 2), "f<" => (Op::Flt, 2), "f<=" => (Op::Fle, 2), "float" => (Op::Float, 1), "trunc" => (Op::Trunc, 1), "floor" => (Op::Floor, 1),
+        "f=" => (Op::Feq, 2), "f<" => (Op::Flt, 2), "f<=" => (Op::Fle, 2), "float" => (Op::Float, 1), "trunc" => (Op::Trunc, 1), "floor" => (Op::Floor, 1), "rarely" => (Op::Rarely, 1),
         "sys" => (Op::Sys, 1), "fresh" => (Op::Fresh, 1), "catch" => (Op::Catch, 2), "throw" => (Op::Throw, 1), "call" => (Op::Call, 1),
         "vals" => (Op::Vals, 0), "frame" => (Op::Frame, 1), "functions" => (Op::Functions, 0),
         _ => return None,

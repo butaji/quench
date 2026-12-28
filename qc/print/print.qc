@@ -51,7 +51,7 @@
       (store1 (+ COLD-FROM i) 0
         (case op 2 (| (& behind (cold-from (+ p 1))) (& (cold-from (+ (closed-by i) 1)) 1))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| behind (& (cold-from (+ p 1)) (if (all-stay (+ i 1) i p) 3 1))) 7 (& (cold-from (+ p 1)) 2) (6 8) 0
-          (| behind (if (or (= op 15) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) 1 0))))
+          (| behind (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) 1 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (room CALLED-FROM (<< 1 20))
@@ -431,7 +431,7 @@
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (= op 0) (print-constant d i)
-            (= op 1) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind a) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
+            (or (= op 1) (= op 54)) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind a) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
             (= op 13) (print-fresh d i)
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED)) (lea to R15 (* 8 top)) (holes top))
             (= op 53) (let (to (goal d RAX)) (lea-far to TO-ADDRESS (table)))
