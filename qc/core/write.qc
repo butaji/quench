@@ -97,6 +97,56 @@
 ;; its `end` is not there yet; `finish` puts that right.
 (def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (let (p (row-place (row i))) (or (= p from) (= p to)))) (go (+ i 1))))))
 
+;; NESTED: what stands behind a block that is left from one place only goes to that place, and who leaves only to leave again leaves at once.
+;; For a `loop`: how many leave it 4 (one that repeats keeps its place), where what stands behind it stops 4, its new row 4,
+;; 1 + the loop around it that repeats 4. What is left for from within such a loop stays outside of it.
+(room NESTS (<< 1 24))
+(def (nest i) (+ NESTS (* 16 i)))
+(def STAYS (<< 1 20))
+(def (left! l by) (store4 (nest l) 0 (+ (load4 (nest l) 0) by)))
+;; The block that is left right behind block l, or -1.
+(def (left-behind l) (let (i (+ (row-place (row l)) 1) r (row i)) (if (and (< i (rows)) (= (row-op r) 7)) (row-place r) -1)))
+(def (leaves-to l) (let (o (left-behind l)) (if (< o 0) l (leaves-to o))))
+(def (nested)
+  (let (n (rows) to (own 0))
+    (rec go (i 0) (if (< i n) (do (store4 (nest i) 0 0) (go (+ i 1)))))
+    (rec go (i 0)
+      (if (< i n)
+        (let (r (row i) op (row-op r))
+          (if (= op 7) (let (l (leaves-to (row-place r))) (do (place! r l) (left! l 1))) (= op 6) (left! (row-place r) STAYS))
+          (go (+ i 1)))))
+    (rec go (i 0)
+      (if (< i n)
+        (do (if (and (= (row-op (row i)) 5) (= (& (load4 (nest i) 0) (- STAYS 1)) 0) (>= (left-behind i) 0)) (left! (left-behind i) -1))
+            (go (+ i 1)))))
+    (rec go (i 0 around -1)
+      (if (< i n)
+        (let (r (row i) op (row-op r))
+          (if (and (= op 5) (>= (load4 (nest i) 0) STAYS)) (do (store4 (nest i) 12 (+ around 1)) (go (+ i 1) i))
+            (and (>= around 0) (= i (row-place (row around)))) (go (+ i 1) (- (load4 (nest around) 12) 1))
+            (do (if (and (= op 7) (< (row-place r) around)) (left! (row-place r) 1)) (go (+ i 1) around))))))
+    (let (m (nest-rows 0 n to 0)) (do (copy8 (row 0) to m) (store8 ROW-COUNT 0 m)))))
+;; Writes rows i.. up to `stop` behind the M that are there, and gives how many there are then.
+(def (nest-rows i stop to m)
+  (if (>= i stop) m
+    (let (r (row i) op (row-op r) p (row-place r) next (row-at to m))
+      (case op
+        2 (let (else (= (row-op (row p)) 3) then (nest-rows (+ i 1) p to (copied-row next r m)) e (if else (row-place (row p)) p)
+                m (if else (nest-rows (+ p 1) e to (copied-row (row-at to then) (row p) then)) then))
+            (place! next then)
+            (if else (place! (row-at to then) m))
+            (nest-rows (+ e 1) stop to (copied-row (row-at to m) (row e) m)))
+        5 (let (ways (load4 (nest i) 0))
+            (if (< ways 2) (do (store4 (nest i) 4 stop) (nest-rows (+ i 1) p to m))
+              (let (e (do (store4 (nest i) 8 m) (nest-rows (+ i 1) p to (copied-row next r m))) m (copied-row (row-at to e) (row p) e))
+                (place! next e)
+                (if (& ways (- STAYS 1)) (nest-rows (+ p 1) stop to m) m))))
+        7 (if (= (load4 (nest p) 0) 1) (nest-rows (+ (row-place (row p)) 1) (load4 (nest p) 4) to m)
+            (do (row! next 7 0 (row-a r) 0) (place! next (load4 (nest p) 8)) (+ m 1)))
+        6 (do (copied-row next r m) (place! next (load4 (nest p) 8)) (+ m 1))
+        (nest-rows (+ i 1) stop to (copied-row next r m))))))
+(def (copied-row to r m) (do (store8 to 0 (load8 r 0)) (+ m 1)))
+
 (room NEW-ROWS (<< 1 23))
 (room NEW-REGISTERS (<< 1 19))
 (def (new-row i) (+ NEW-ROWS (* 4 i)))
