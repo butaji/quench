@@ -7,15 +7,18 @@
 (def NATIVE 0x10000)
 (def VALUES 0x20000)
 
-;; Three texts: the usual way, behind it the ways that call something where the others don't, and last the rare ones. Each grows downwards.
+;; Four texts: the usual way, behind it the ways that call something where the others don't, then the rare ones, and last what is rare in those. Each
+;; grows downwards.
 (def TEXT-SIZE (<< 1 24))
 (def CALLING 8)
 (def COLD 16)
-(room TEXTS (* 3 TEXT-SIZE))
-(room TEXT-AT 24)        ; where each begins now
-(room SIDE 8)            ; which one is written: 0, CALLING or COLD
+(def RAREST 24)
+(room TEXTS (* 4 TEXT-SIZE))
+(room TEXT-AT 32)        ; where each begins now
+(room SIDE 8)            ; which one is written: 0, CALLING, COLD or RAREST
 (def (text-end side) (+ TEXTS (* (+ side 8) (/ TEXT-SIZE 8))))
 (def (text-size side) (- (text-end side) (load8 (+ TEXT-AT side) 0)))
+(def (texts-below side) (rec go (s 0 n 0) (if (= s side) n (go (+ s 8) (+ n (text-size s))))))
 (def (text-with p) (<< (/ (- p TEXTS 1) TEXT-SIZE) 3))
 (def (here-at) (load8 (+ TEXT-AT (load8 SIDE 0)) 0))
 

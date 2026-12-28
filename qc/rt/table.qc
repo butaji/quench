@@ -123,7 +123,7 @@
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
-  (let (n (count-of t))
+  (let (i (rarely i) n (count-of t))
     (if (and (= i n) (!= v 0) (roomy? (list-of t) (+ n 1)) (not (own? (layout-of t)))) (list-end t n v)
       (list-beyond t i k v))))
 (def (list-end (t val) n (v val)) (do (at-set (list-of t) (+ n 1) v) (count-set t (+ n 1)) 0))

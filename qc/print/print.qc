@@ -480,7 +480,7 @@
 ;; The way from behind row STOP to row i, which goes on as `leads-on` says. If it becomes a rare one only behind some row, because others have
 ;; left it by then, the rest goes to the other text.
 (def (way-to i stop end behind s v)
-  (let (side (load8 SIDE 0) last (if (= side COLD) stop (usual-to i stop stop)) behind (if (and (!= last stop) (= behind NONE)) (label-new) behind))
+  (let (side (load8 SIDE 0) last (if (>= side COLD) stop (usual-to i stop stop)) behind (if (and (!= last stop) (= behind NONE)) (label-new) behind))
     (if (!= last stop) (store8 SIDE 0 COLD))
     (leads-on i end behind s v)
     (if (= v NONE) (print-rows i last) (return-from i v last))
@@ -505,7 +505,7 @@
           (do (store8 DETOUR 0 (+ (load8 SIDE 0) 1)) (store8 SIDE 0 (text-for by)) (jump-to (load8 to 0))))))))
 (def (parted-at c when l open) (if (all-straight (- open 1)) (all-die) (do (for-the-rare open) (print-branch c when l open))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
-;; What is there already stays there: a rare way in a rare way has no third text to go to.
+;; What is in the last one already stays there.
 ;; Gives the row that opens it.
 (def (print-if open end v)
   (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (< side (text-for open)) (opener open) 0) s (keep) c (row-a (its-row open))
@@ -632,7 +632,7 @@
           (and (!= place i) (goes-straight (- place 1) i) (goes-straight (- i 1) i))))
       0)))
 (def (goes-straight i end) (or (stops i) (and (= (its-op i) 4) (all-straight i)) (!= (decided i (+ end 1)) 0)))
-(def (text-for open) (if (& (opener open) RARE-ONE) COLD CALLING))
+(def (text-for open) (if (not (& (opener open) RARE-ONE)) CALLING (< (load8 SIDE 0) COLD) COLD RAREST))
 (def (rare-way from stop s behind usual l open v)
   (let (side (load8 SIDE 0) before (elsewhere usual))
     (store8 SIDE 0 (text-for open))
@@ -670,11 +670,11 @@
 (def (wanted-in r open end)
   (and (< (made-row r) open) (not (fixed r))
     (if (alive r) (and (< (register-of r) 0) (load1 (+ PASSED-ON r) 0)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end))))
-;; Are there too few free registers for what the loop wants and 3 values that it makes?
+;; Are there too few free registers for what the loop reads and 3 values that it makes?
 (def (crowded kind open end)
   (let (left (rec go (p 0 n -3) (if (= p 32) n (go (+ p 1) (if (and (& (>> (choices kind) p) 1) (= (owner p) -1)) (+ n 1) n)))))
     (rec go (r 0 left left)
-      (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (wanted-in r open end)) (- left 1) left)))))))
+      (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (load1 (+ PASSED-ON r) 0) (wanted-in r open end)) (- left 1) left)))))))
 (def (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (+ OPEN-LOOPS (* 48 (load8 LOOP-COUNT 0))))
     (passed-on f open end 0)
@@ -685,12 +685,12 @@
           (go (+ i 1)))))
     (let (behind (label-new) s (keep))
       (rec go (i 0) (if (< i (load8 ALIVE-COUNT 0)) (let (r (nth-alive i)) (if (> (made-row r) open) (do (dies r) (go i)) (go (+ i 1))))))
-      (rec go (r 0)
-        (if (< r (fn-registers f))
-          (do (if (and (not (and calls (alive r))) (wanted-in r open end))
+      (rec go (r 0 read 1)       ; what it reads comes first
+        (if (= r (fn-registers f)) (if read (go 0 0))
+          (do (if (and (= (load1 (+ PASSED-ON r) 0) read) (not (and calls (alive r))) (wanted-in r open end))
                 (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                   (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
-              (go (+ r 1)))))
+              (go (+ r 1) read))))
       (let (start (keep) top (label) before (elsewhere start))
         (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind)
         (store8 LOOP-COUNT 0 (+ (load8 LOOP-COUNT 0) 1))
@@ -765,7 +765,7 @@
     (copy8 PRINTED-FN f (/ FN 8))
     (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
-    (rec go (side 0) (if (<= side COLD) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
+    (rec go (side 0) (if (<= side RAREST) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0)
     (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store4 (+ WANTED (* 4 r)) 0 0) (store4 (+ STANDS-AT (* 4 r)) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
     (shape rows source)
@@ -782,10 +782,10 @@
     (if (load8 FRAMED 0) (save-values))
     (all-die)))
 (def (placed f source)
-  (let (size (+ (text-size 0) (text-size CALLING) (text-size COLD)) bad (split-at 0 0) end (code-space 0)
+  (let (size (texts-below (+ RAREST 8)) bad (split-at 0 0) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
-    (rec go (side 0) (if (<= side COLD) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
+    (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
     (store8 f 24 at)
     (rec go (i 0)
       (if (< i (load8 WAITING-COUNT 0))
@@ -806,5 +806,5 @@
 ;; Behind the code: each word that it loads, once.
 (def (word-behind v at) (if (= at (load8 (load8 PROGRAM 0) 8)) (let (new (take 8)) (store8 new 0 v) new) (= (load8 at 0) v) at (word-behind v (+ at 8))))
 (def (placed-at p at)
-  (let (side (text-with p)) (+ at (- p (load8 (+ TEXT-AT side) 0)) (if side (text-size 0) 0) (if (= side COLD) (text-size CALLING) 0))))
+  (let (side (text-with p)) (+ at (- p (load8 (+ TEXT-AT side) 0)) (texts-below side))))
 (def (link) (rec go (i 0) (if (< i (load8 LINK-COUNT 0)) (let (l (+ LINKS (* 16 i))) (reach (load8 l 0) (fn-code (fn (load8 l 8)))) (go (+ i 1))) (store8 LINK-COUNT 0 0))))
