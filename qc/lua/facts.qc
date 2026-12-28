@@ -418,10 +418,13 @@
     (rec go (i 0) (if (< i (many-in s)) (do (if (and (table-being (being-at s i)) (not (some? (fact-of-both (being-at s i) (made-with k))))) (join! (fact-place (being-at s i) k) 0 0 NIL)) (go (+ i 1)))))))
 ;; Tables that this program makes, and nobody else can write to.
 (def (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
+;; Two names may prefer the same slot. A write to the displaced one can grow the table.
+(def (displaced k x) (let (m (load8 x 0)) (if (and (holds? m k) (not (home-in? m (val k)))) (store8 x 8 1))))
+(def (all-placed? m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m displaced x) (= (load8 x 8) 0)))
 ;; Each of them has a place for all that it will ever hold from the start, so its slots stay where they are.
 (def (never-moves? s)
   (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i))
-    (and (load8 (fact-of-both m BIRTH) 16) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m ELEMENT))) (go (+ i 1))))))))
+    (and (load8 (fact-of-both m BIRTH) 16) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m ELEMENT))) (all-placed? m) (go (+ i 1))))))))
 (def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.
