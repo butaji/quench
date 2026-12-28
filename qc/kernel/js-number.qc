@@ -18,6 +18,8 @@
     ((if fields #f (sym? (%car t))) (case (%car t) ((extent Str) acc) (else (names-under (%cdr t) #t acc))))
     (else (names-under (%cdr t) #t (names-under (%car t) #f acc)))))
 (define (under-nodes f t fields acc)
+  (all a)
+  (-> ((-> (Tree a) a) Tree bool a) a)
   (if (pair? t)
     (under-nodes f (%cdr t) #t (under-nodes f (%car t) #f (if (if fields #f (sym? (%car t))) (f t acc) acc)))
     acc))

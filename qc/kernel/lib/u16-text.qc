@@ -175,7 +175,7 @@
 (define (text-units t) (-> (AnyText) int) (if (joined? t) (match t ((Joined _ _ _ _ u _) u)) (u16-len t)))
 (define (text-ascii t) (-> (AnyText) int) (if (joined? t) (match t ((Joined _ _ _ _ _ a) a)) (if (str-ascii? t) 1 0)))
 (define (flat t) (if (joined? t) (flat-joined t) t))
-(define (flat-all xs) (if (any? joined? xs) (map flat xs) xs))
+(define (flat-all xs) (-> ((seq JSValue)) (seq JSValue)) (if (any? joined? xs) (map flat xs) xs))
 (define CUT-MIN 512)
 (define (cut? v) (if (joined? v) (match v ((Joined f _ r _ _ _) (if (%null? f) (int? r) #f))) #f))
 (define (text-held v) (if (cut? v) v (flat v)))

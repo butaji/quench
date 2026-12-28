@@ -531,12 +531,14 @@
           (fn (s)
             (let ((r
                     (pat-gsub s "%a"
-                      (fn (c) (if (%null? c) #f (let ((v (%car c))) (if (%eq? (%kind v) (quote sym)) v #f)))) -1)))
+                      (fn (c)
+                        (if (%null? c) (quote ()) (let ((v (%car c))) (if (%eq? (%kind v) (quote sym)) v (quote ())))))
+                      -1)))
               (lw-and (%eq (lw-swaps r) (lw-count s lw-alpha? 0)) (%eq (lw-len-of (%car r)) (lw-len-of s)))))))
       (law (quote gsub-false-keeps-match)
         (for-all (lw-subjects)
           (fn (s)
-            (let ((r (pat-gsub s "%a" (fn (c) #f) -1)))
+            (let ((r (pat-gsub s "%a" (fn (c) (quote ())) -1)))
               (lw-and (%eq (lw-len-of (%car r)) (lw-len-of s)) (%eq (lw-swaps r) (lw-count s lw-alpha? 0)))))))
       (law (quote gsub-max-limits-count)
         (for-all (lw-subjects)

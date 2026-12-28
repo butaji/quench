@@ -20,6 +20,7 @@
     (memos ReMemos rep-memos) (uni int rep-uni) (starts ReStarts rep-starts) (back int rep-back)
     (simple (or sym nil) rep-simple)))
 (data (ReBad bare) (ReBadIs (e (pair (lits error) sym))))
+(data (Swap bare) (SwapIs (run (-> ((seq (or sym nil ReSpan))) (or sym nil)))))
 (data (ReFound bare) (ReFoundIs (r (or nil (pair int (pair int (pair (seq (or nil ReSpan)) nil)))))))
 (data (ReNode list) ((ReChr = chr) (c int)) ((ReAny = dot)) ((ReSetOf = set) (neg (or bool int)) (items (seq ReItem)))
   ((ReUcls = ucls) (neg (or bool int)) (items (seq ReItem))) ((ReUany = uany)) ((ReSeq = seq) (rest items (seq ReNode)))

@@ -106,24 +106,25 @@
     (%cons (if (< X 0) 45 43) (if (if pad (< a 10) 0) (%cons 48 (num-int-codes a)) (num-int-codes a)))))
 (define (num-neg? x) (-> (float) (or bool int)) (if (%flt x 0.0) #t (fneg0? x)))
 (define (num-sign neg) (-> ((or bool int)) (seq int)) (if neg (quote (45)) (quote ())))
-(define (num-special x) (if (fnan? x) "nan" (if (finf? x) (if (%flt x 0.0) "-inf" "inf") #f)))
+(define (num-special x) (-> (float) (or sym nil))
+  (if (fnan? x) "nan" (if (finf? x) (if (%flt x 0.0) "-inf" "inf") (quote ()))))
 (define (e-text x sc upper) (-> (float (pair (seq int) int) (or bool int)) sym)
   (let ((cs (num-codes (%car sc))))
     (power-dec (if (num-neg? x) 1 0) (%symbytes cs) 0 (len cs) (- (%cdr sc) 1) 2 (if upper 69 101))))
-(define (fmt-e x prec upper)
-  (let ((sp (num-special x))) (if sp sp (e-text x (float-digits (fabs x) (+ prec 1)) upper))))
+(define (fmt-e x prec upper) (-> (float int bool) sym)
+  (let ((sp (num-special x))) (if (not-null? sp) sp (e-text x (float-digits (fabs x) (+ prec 1)) upper))))
 (define (fmt-f x prec)
   (let ((sp (num-special x)))
-    (if sp
+    (if (not-null? sp)
       sp
       (let ((sc (float-fixed (fabs x) prec)))
         (%symbytes
           (app (num-sign (num-neg? x))
             (app (if (< 0 (%cdr sc)) (num-dig-run (%car sc) 0 (%cdr sc)) (quote (48)))
               (if (< 0 prec) (%cons 46 (num-dig-run (%car sc) (%cdr sc) prec)) (quote ())))))))))
-(define (fmt-g x prec upper)
+(define (fmt-g x prec upper) (-> (float int bool) sym)
   (let ((sp (num-special x)))
-    (if sp
+    (if (not-null? sp)
       sp
       (let* ((pp (if (< prec 1) 1 prec))
              (sc (float-digits (fabs x) pp))
