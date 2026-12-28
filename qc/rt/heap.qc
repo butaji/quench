@@ -48,7 +48,7 @@
 ;; copying; where the older objects begin and end; the first and the end of the objects that a finished program starts from: they stay where they
 ;; are, and all that they lead to is alive; where the three spaces begin, how many bytes of new objects bring the next collection.
 (room HEAP 104)
-(def INITIAL (<< 1 17))
+(def INITIAL (<< 1 19))
 (def SPARE (* 2 INITIAL))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
@@ -119,7 +119,7 @@
         (store8 q 96 0) (store8 q 104 0) (store8 q 112 0) (store8 q 120 0)
         (go (+ i 128)))
       (rec one (i i) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (one (+ i 32))))))))
-;; Reuse the allocation budget across collections. Grow it with live data only once that spans three spare blocks.
+;; Reuse the allocation budget across collections. Once more than SPARE is alive, it is twice that: copying then costs no more than making.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -130,7 +130,7 @@
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             least (if (< live (>> INITIAL 2)) INITIAL SPARE)
-            growth (if (>= live (* 3 SPARE)) (- live (>> live 2)) 0))
+            growth (if (>= live SPARE) (* 2 live) 0))
         (do
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
