@@ -216,17 +216,18 @@
   (rec go (j 0) (if (= j n) 0 (let (m (+ MOVES (* 16 j))) (if (and (!= j but) (>= (load8 m 0) 0) (= (load8 m 8) p)) 1 (go (+ j 1)))))))
 
 ;; Two ways part here. The one at hand wants STATE; the other one, printed already, wants S. In front of them both stands what S wants and
-;; what only this way needs; the moves from there to STATE are printed at the start of this way.
-(def (agree s)
+;; what only this way needs, and with MORE in a register too what only this way has there; the moves from there to STATE are printed at the
+;; start of this way.
+(def (agree s more)
   (let (mine (keep))
     (back-to s)
     (rec go (i 0)
       (if (< i (load8 mine 0))
         (let (e (kept-value mine i) r (kept-register e) p (register-in e) m (memory-in e))
-          (if (not (alive r))
-            (do (if (>= p 0) (let (q (if (= (owner p) -1) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
-                (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
-                  (< (register-of r) 0) (its-memory r))))
+          (let (new (not (alive r)))
+            (do (if (and (>= p 0) (< (register-of r) 0) (or new more)) (let (q (if (= (owner p) -1) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
+                (if new (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
+                          (< (register-of r) 0) (its-memory r)))))
           (let (from (if (>= (register-of r) 0) (register-of r) (memory-of r)))
             (if (and (>= p 0) (!= p (register-of r))) (move-later p from))
             (if (and (>= m 0) (!= m (memory-of r))) (move-later m from)))
@@ -434,7 +435,7 @@
         (if two (do (back-to s) (leads-on (- place 1) behind v)))
         (way-to (- place 1) open v)
         (unmade open)
-        (agree other)
+        (agree other (not (looping)))
         (if (only-jump start) (print-branch c 1 (take-back-jump) open) (print-branch c 0 l open))))
     (store8 KEPT-AT 0 (- s KEPT))
     open))
@@ -446,10 +447,11 @@
     (leads-on from behind v)
     (way-to from stop v)
     (unmade open)
-    (agree usual)
+    (agree usual (not (looping)))
     (label-here l)
     (store8 SIDE 0 side)))
 
+(def (looping) (rec go (i 0) (and (< i (load8 LOOP-COUNT 0)) (or (& (opener (load8 (+ OPEN-LOOPS (* 48 i)) 0)) REPEATS) (go (+ i 1))))))
 ;; The state at a loop's start must be known at each `again`, before its rows are walked: all that is made before the loop and read in it or
 ;; behind it. With a call on its usual way they lie in memory there, else in registers as far as they go.
 (def (print-loop open end v) (if (& (opener open) REPEATS) (print-repeated open end v) (print-block open end v)))
@@ -479,7 +481,7 @@
         (back-to s)
         (way-to (- end 1) open v)
         (unmade open)
-        (agree start)
+        (agree start 0)
         (label-here top)
         (store8 LOOP-COUNT 0 (- (load8 LOOP-COUNT 0) 1))
         (store8 KEPT-AT 0 (- s KEPT))
