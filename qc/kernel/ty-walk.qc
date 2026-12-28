@@ -456,7 +456,10 @@
                      (use! st (%car more) (Arrow (fresh! st) (list1 (kinds! st 1)) a a) op 1 e)
                      a)))
                 ((%seg-start %seg-switch %enter-with)
-                 (begin (row-type! st e op ts es env) (started! st e op ts) (over-to! st e op (last-type st ts))))
+                 (begin
+                   (row-type! st e op (unstarted st op ts) es env)
+                   (started! st e op ts)
+                   (over-to! st e op (last-type st ts))))
                 ((%load)
                  (let ((v (var! st (quote load))))
                    (begin
@@ -485,6 +488,9 @@
 (define (last-type st ts) (-> (State (seq Type)) Type)
   (fills st)
   (if (%null? ts) (never! st) (if (%null? (%cdr ts)) (%car ts) (last-type st (%cdr ts)))))
+(define (unstarted st op ts) (-> (State sym (seq Type)) (seq Type))
+  (fills st)
+  (if (%eq? op (quote %seg-start)) (app (take ts 2) (%cons (never! st) (drop ts 3))) ts))
 (define (started! st e op ts) (-> (State Expr sym (seq Type)) int)
   (fills st)
   (case op
