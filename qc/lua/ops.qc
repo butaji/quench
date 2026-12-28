@@ -2,25 +2,26 @@
 ;; behind the core's. Each one says what is common; all else is a rule of rules.qc.
 
 ;; numbers: small whole ones and floats go first, all else through `arith`
+(def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (def (lua-add (a val) (b val)) val
-  (if (two-small? a b) (int-val (+ (int48 a) (int48 b))) (and (float? a) (float? b)) (num-val (f+ (num-of a) (num-of b))) (arith 0 a b)))
+  (if (ints? a b) (int-val (+ (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f+ (num-of a) (num-of b))) (arith 0 a b)))
 (def (lua-sub (a val) (b val)) val
-  (if (two-small? a b) (int-val (- (int48 a) (int48 b))) (and (float? a) (float? b)) (num-val (f- (num-of a) (num-of b))) (arith 1 a b)))
+  (if (ints? a b) (int-val (- (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f- (num-of a) (num-of b))) (arith 1 a b)))
 (def (lua-mul (a val) (b val)) val
-  (if (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (arith 2 a b)))
+  (if (ints? a b) (int-val (* (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (arith 2 a b)))
 (def (lua-div (a val) (b val)) val
   (if (and (float? a) (float? b)) (num-val (f/ (num-of a) (num-of b))) (arith 5 a b)))
 (def (lua-mod (a val) (b val)) val
-  (if (and (two-small? a b) (> (int48 b) 0)) (int-val (mod-of (int48 a) (int48 b))) (arith 3 a b)))
+  (if (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith 3 a b)))
 (def (lua-pow (a val) (b val)) val (arith 6 a b))
 (def (lua-idiv (a val) (b val)) val (arith 4 a b))
-(def (lua-band (a val) (b val)) val (if (two-small? a b) (val (& (int a) (int b))) (arith 7 a b)))
-(def (lua-bor (a val) (b val)) val (if (two-small? a b) (val (| (int a) (int b))) (arith 8 a b)))
-(def (lua-bxor (a val) (b val)) val (if (two-small? a b) (int-word (^ (int a) (int b))) (arith 9 a b)))
+(def (lua-band (a val) (b val)) val (if (ints? a b) (int-val (& (int-of a) (int-of b))) (arith 7 a b)))
+(def (lua-bor (a val) (b val)) val (if (ints? a b) (int-val (| (int-of a) (int-of b))) (arith 8 a b)))
+(def (lua-bxor (a val) (b val)) val (if (ints? a b) (int-val (^ (int-of a) (int-of b))) (arith 9 a b)))
 (def (lua-shl (a val) (b val)) val (arith 10 a b))
 (def (lua-shr (a val) (b val)) val (arith 11 a b))
 (def (lua-unm (a val)) val
-  (if (whole? a) (int-val (- 0 (int-of a))) (float? a) (num-val (num (^ (int (num-of a)) (<< 1 63)))) (arith 12 a a)))
+  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (num (^ (int (num-of a)) (<< 1 63)))) (arith 12 a a)))
 (def (lua-bnot (a val)) val (arith 13 a a))
 ;; text and size
 (def (lua-concat (a val) (b val)) val
@@ -38,27 +39,23 @@
 (def (lua-bool t) val (val (if t TRUE FALSE)))
 (def (lua-some (v val)) (!= v 0))
 (def (lua-eq (a val) (b val))
-  (if (= a b) (!= a NAN-WORD)
+  (if (ints? a b) (= (int-of a) (int-of b))
+    (= a b) (!= a NAN-WORD)
     (raw-equal a b) 1
     (and (table? a) (table? b)) (let (m (either-method a b "__eq")) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b)))))
     0))
-(def (lua-lt (a val) (b val)) (if (two-small? a b) (< (<< (int a) 16) (<< (int b) 16)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (two-small? a b) (<= (<< (int a) 16) (<< (int b) 16)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (table? t)
-    (let (v (if (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k))))
-      (if (!= v 0) v
-        (let (m (meta-of t))
-          (if (= m 0) m
-            (let (h (field-get m (loadv ROOTS R-INDEX))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h)))))))
+    (let (v (if (int? k) (nonstring-get t k) (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k))))
+      (if (!= v 0) v (index-missed t k)))
     (index-other t k)))
 (def (lua-table) val (new-table))
 (def (lua-cell (v val)) val (let (c (vals-block 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (c (object (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)))) (do (store8 c 8 f) c)))
-;; counting
-(def (lua-for-up (i val) (last val)) val (if (= i last) (val 0) (small? i) (int-val (+ (int48 i) 1)) (lua-for-next last (int-word 1) i)))
 ;; lists: none or several values as one word
 (def (lua-nothing) val (loadv ROOTS R-NOTHING))
 (def (lua-first (x val)) val (if (list? x) (if (list-count x) (list-at x 0) (val 0)) x))

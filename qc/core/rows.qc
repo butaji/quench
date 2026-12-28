@@ -107,6 +107,7 @@
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list
 (def VALUE 128)    ; its number is used as a value
+(def FORM 2048)    ; it writes a plain number as a value; the two functions behind it test for that and take it apart again
 (def FAMILY 1024)  ; its number may be worked out from that of the first of its family
 ;; Bits 8 and 9 of the notes are the kind of the result.
 

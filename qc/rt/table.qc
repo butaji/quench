@@ -78,8 +78,8 @@
             (layout-copy l n (* 2 (+ n 1)) 0)))
     (do (store8 r 8 (+ n 1)) (key-put r n k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 
-;; List indices are the consecutive words from tagged 1 through tagged count.
-(def (list-index (k val)) (- (int k) (int (int-word 1))))
+;; The list holds what stands at 1 through count; -1: no whole number.
+(def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
 (def (nonstring-get (t val) (k val)) val
   (let (i (list-index k))
     (if (u< i (count-of t)) (at (list-of t) i) (slot-get (field-search t k)))))

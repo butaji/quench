@@ -81,8 +81,8 @@
             (store8 ANY 0 1))
           (needless (- from 1)))
       (and (= op 7) (falls-through i (row-place r))) (do (gone r) (needless (- i 1)))
-      (and (idle op) (= (fact-uses (fact (row-d r))) 0)) (do (gone r) (needless (- i 1)))
-      (do (if (!= op 3) (store8 ANY 0 1)) (needless (- i 1))))))
+      (and (or (idle op) (and (>= op FIRST-OWN) (& (fn-notes (fn op)) (| STILL FORM)))) (= (fact-uses (fact (row-d r))) 0)) (do (gone r) (needless (- i 1)))
+      (do (if (not (or (= op 3) (= op 11))) (store8 ANY 0 1)) (needless (- i 1))))))
 ;; A jump to the immediately following end is already there. Leaves may
 ;; still point to their opening row until the final numbering.
 (def (falls-through i p)

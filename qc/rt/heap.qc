@@ -30,15 +30,17 @@
 (def PLAIN 255)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
-;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying
-(room HEAP 64)
+;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying; the space that the last
+;; collection has emptied, all zeros, and its bytes: new pages would cost more than the copying
+(room HEAP 72)
+(def SMALL-SPACE (<< 1 18))
 (def SPARE (<< 1 15))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def (heap-start)
   (let (size (<< 1 26) p (map-room size))
-    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) 0)))
+    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
 
 (def (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
@@ -61,11 +63,15 @@
         p))))
 ;; a new space gets the survivors; its size leaves as much free as survived, so a word is copied about once for each word object
 (def (collect want)
-  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) to (map-room size) room (fresh 4096))
+  (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
+        to (if again (load8 HEAP 56) (map-room size)) size (if again (load8 HEAP 64) size) room (fresh 4096))
     (do
       (store8 room 0 0)
       (survivors to (load8 HEAP 32))
-      (sys 11 from (load8 HEAP 24))
+      (if (not again) (if (load8 HEAP 64) (sys 11 (load8 HEAP 56) (load8 HEAP 64))))
+      (store8 HEAP 56 from)
+      (if (<= used SMALL-SPACE) (do (store8 HEAP 64 (load8 HEAP 24)) (rec go (p from) (if (< p (+ from used)) (do (store8 p 0 0) (go (+ p 8))))))
+        (do (store8 HEAP 64 0) (sys 11 from (load8 HEAP 24))))
       (let (top (load8 HEAP 48) live (- top to))
         (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (if (< live SPARE) SPARE live))) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))

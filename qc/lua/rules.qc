@@ -32,7 +32,6 @@
 (def R-OVERFLOW 104)       ; what is thrown where the stack ends
 
 (def (number? (v val)) (or (small? v) (float? v) (= (kind-of v) K-INT)))
-(def (two-small? (a val) (b val)) (u<= (<< T-INT TAG) (& (int a) (int b))))
 (def (u<= a b) (= (u< b a) 0))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
@@ -200,6 +199,10 @@
 ;; TABLES
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
+(def (index-missed (t val) (k val)) val
+  (let (m (meta-of t))
+    (if (= m 0) m
+      (let (h (field-get m (loadv ROOTS R-INDEX))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (index-other (t val) (k val)) val
@@ -207,13 +210,15 @@
     (if (!= h 0) (index-with t k h)
       (says "attempt to index a " (type-name t) " value"))))
 (def (lua-set-index (t val) (k val) (v val)) val
-  (if (= (kind-of t) K-TABLE)
-      (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (small? k))) (field-slot t k) 0))
+  (if (not (table? t)) (set-further t k v)
+    (and (int? k) (= (meta-of t) 0)) (do (raw-set t k v) v)
+    (set-field t k v)))
+(def (set-field (t val) (k val) (v val)) val
+      (let (k (key-of k) slot (if (or (int? k) (= (meta-of t) 0)) 0 (field-slot t k)))
         (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
-          (or (= (meta-of t) 0) (and (small? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
+          (or (= (meta-of t) 0) (and (int? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
             (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) v))
-          (set-further t k v)))
-    (set-further t k v)))
+          (set-further t k v))))
 (def (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
     (if (= h 0) (says "attempt to index a " (type-name t) " value")
@@ -225,7 +230,7 @@
 ;; TEXT
 (def (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
 
-;; COUNTING LOOPS. The first value of i, or nil if there is no round; the last one; the one behind i, or nil behind the last.
+;; COUNTING LOOPS. The first value of i, or nil if there is no round; the last one; is there a round behind i?
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
 (def (loop-number (v val) text) val
   (let (n (as-number v)) (if (= n 0) (says text (type-name v) ")") n)))
@@ -251,9 +256,10 @@
       (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
         (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
-(def (lua-for-next (last val) (c val) (i val)) val
-  (if (whole? i) (if (= (int-of i) (int-of last)) (val 0) (int-val (+ (int-of i) (int-of c))))
-    (let (z (to-num c) x (f+ (num-of i) z) y (num-of last)) (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))))
+(def (lua-for-more (last val) (c val) (i val))
+  (if (ints? i last) (!= (int-of i) (int-of last))
+    (whole? i) (!= (int-of i) (int-of last))
+    (let (z (to-num c) x (f+ (num-of i) z) y (num-of last)) (if (f< 0.0 z) (f<= x y) (f<= y x)))))
 
 ;; one round of a loop over f, s, c
 (def (lua-each (f val) (s val) (c val)) val
