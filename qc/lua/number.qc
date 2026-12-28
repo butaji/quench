@@ -6,7 +6,7 @@
 (def (int-of (v val)) (if (small? v) (int48 v) (rarely (load8 v 8))))
 (rare (boxed-int n) val (let (b (object K-INT PLAIN 16)) (do (store8 b 8 n) b)))
 (form (num-val (x num)) val (val (+ (int x) ONE-TAG)))
-(def (float? (v val)) (u< (- (tag-of v) 1) 0xfff9))
+(def (float? (v val)) (u< (- (int v) ONE-TAG) (<< 0xfff9 TAG)))
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))
 (def (whole? (v val)) (if (int? v) 1 (float? v) 0 (boxed? v)))
 
