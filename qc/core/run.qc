@@ -24,7 +24,7 @@
 (def (compact pc f at live from (v val))
   (let (next (+ pc ROW) op (row-op pc) y (if (= from (row-b pc)) v (reg-of at (row-b pc))) x (reg-of at (row-a pc)) z (reg-of at (row-d pc)))
     (if (and live (last-row pc next)) (do (store8 LATER 0 op) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
-      (let (tests (and (= (row-op next) 2) (= (row-a next) (row-d pc))) v (told pc (val (call op x y z)) (val 0)))
+      (let (tests (& (= (row-op next) 2) (= (row-a next) (row-d pc))) v (told pc (val (call op x y z)) (val 0)))
         (store8 (reg-slot at (row-d pc)) 0 v)
         (let (exit (if tests (if (int v) (way next f at live 1) (way next f at live 0)) 0))
           (if tests (past next f at live exit) (run-part next f at live)))))))
