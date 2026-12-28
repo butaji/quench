@@ -1272,7 +1272,7 @@
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-LEFT) MOST-ENTERED) MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
         (let (target (if (= asks 1) flows
                        parts parts
