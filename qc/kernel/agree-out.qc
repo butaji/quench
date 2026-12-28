@@ -33,7 +33,7 @@
     (else (map (fn (x) (out-rest x out)) t))))
 (define (out-found t out s)
   (cond
-    ((sym? t)
+    ((%name? t)
      (match (at-name out t)
        ((Late _ _ e)
         (match s

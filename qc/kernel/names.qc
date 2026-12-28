@@ -25,7 +25,7 @@
   (if (pair? es) (if (%eq? (%car (%car es)) x) (%cdr (%car es)) (leaf-row x (%cdr es))) (quote open)))
 (define (term-type st e) (-> (sxb Term) trow)
   (cond
-    ((sym? e) (name-type st e))
+    ((%name? e) (name-type st e))
     ((int? e) (kind-row (quote int)))
     ((flt? e) (kind-row (quote float)))
     ((pair? e) (call-type st (%car e) (%cdr e)))
@@ -265,7 +265,7 @@
   (let ((inner (term-fit! st ds e)))
     (cond
       ((pair? inner) inner)
-      ((sym? x)
+      ((%name? x)
        (if (pair? (name-type st x)) (bind-misfit st x e) (begin (row-named! st x (term-type st e)) (quote ()))))
       (else (quote ())))))
 (define (call-misfit st d args) (-> (sxb Term Term) Term)
@@ -280,7 +280,7 @@
       (quote ()))
     (quote ())))
 (define (bind-misfit st x e) (-> (sxb Term Term) Term)
-  (if (sym? x)
+  (if (%name? x)
     (let ((r (name-type st x)) (g (term-type st e)))
       (if (pair? r)
         (if (pair? g)

@@ -43,7 +43,7 @@
   (match was
     ((Absent) (if (if (late-nil? v) (plain-asked? near b) #f) (Only (quote ())) (Many)))
     ((Ending e)
-     (match e ((Only _) (if (if (sym? v) (plain-asked? near v) #f) (Is (name-or-none v)) (Many))) (else (Many))))
+     (match e ((Only _) (if (if (%name? v) (plain-asked? near v) #f) (Is (name-or-none v)) (Many))) (else (Many))))
     (else (Many))))
 (define (late-nil? v) (if (head-is? v (quote quote)) (%null? (kid v 1)) #f))
 (data Reach (Reach (own Tree) (bound Tree)))
@@ -122,7 +122,7 @@
   (bound-in (proof-name (%symcat "put " (ag-bound b))) (op-three (quote %store) (late-cell b) 0 v) body))
 (define (late-celled t cells)
   (cond
-    ((sym? t) (match (at-name cells t) ((Late _ _ e) e) (else t)))
+    ((%name? t) (match (at-name cells t) ((Late _ _ e) e) (else t)))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     ((%eq? (%car t) (quote let))
@@ -184,7 +184,7 @@
   (let ((i (late-put-at x n (ag-rhs t))) (v (kid (ag-rhs t) 3)))
     (if (if (ag-one-let? t) (%le 0 i) #f)
       (let-made (kid t 1)
-        (late-initial x n (kid t 2) (put-id init i (if (sym? v) (Ending (Is (name-or-none v))) (Absent))) names))
+        (late-initial x n (kid t 2) (put-id init i (if (%name? v) (Ending (Is (name-or-none v))) (Absent))) names))
       (late-values x t (late-written x t init) names))))
 (define (late-written x t init)
   (cond
@@ -344,5 +344,5 @@
 (define (names-unsaid? t xs) (-> (Tree (seq Term)) truth)
   (all?
     (fn (x)
-      (if (sym? x) (arm? Absent (at-name t x)) (if (pair? x) (if (quoted? x) #t (names-unsaid? t (all-kids x))) #t)))
+      (if (%name? x) (arm? Absent (at-name t x)) (if (pair? x) (if (quoted? x) #t (names-unsaid? t (all-kids x))) #t)))
     xs))

@@ -12,7 +12,7 @@
 (define (renamed-in new t)
   (cond
     ((bool-val? t) t)
-    ((sym? t) (new-in new t))
+    ((%name? t) (new-in new t))
     ((not (pair? t)) t)
     ((%eq? (%car t) (quote quote)) t)
     (else (%cons (renamed-in new (%car t)) (renamed-in new (%cdr t))))))

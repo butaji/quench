@@ -10,7 +10,7 @@
 (define (asked-only t used) (-> (Term MarkTab) Term)
   (fills used)
   (cond
-    ((sym? t) (begin (mark1! used t) t))
+    ((%name? t) (begin (mark1! used t) t))
     ((not (pair? t)) t)
     (else
       (case (%car t)

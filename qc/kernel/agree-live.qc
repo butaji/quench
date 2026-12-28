@@ -92,7 +92,7 @@
                 (let ((u (live-kept e fs r)))
                   (if (if (head-is? u (quote let)) #t (head-is? u (quote if))) (live-dropped u) u))))))))))
 (define (live-args f as fs r)
-  (match (if (sym? f) (at-name fs f) (Absent))
+  (match (if (%name? f) (at-name fs f) (Absent))
     ((Own ps)
      (if (%eq (len ps) (len as))
        (concat-map

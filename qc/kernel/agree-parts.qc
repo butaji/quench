@@ -237,7 +237,7 @@
   (let ((own (binders-of t (Bare)))) (match (free-in t bound own (Frees (Bare) (quote ()))) ((Frees _ xs) xs))))
 (define (free-in t bound own s)
   (cond
-    ((sym? t)
+    ((%name? t)
      (match s
        ((Frees seen xs)
         (cond
@@ -381,7 +381,7 @@
     (match (%car ks) ((Bound-in _ es) (places-used (%cdr ks) (%add i 1) (fold (fn (e in) (place-uses e i in)) r es))))))
 (define (place-uses t i r)
   (cond
-    ((sym? t) (put-name r t (Late i (quote ()) 0)))
+    ((%name? t) (put-name r t (Late i (quote ()) 0)))
     ((not (pair? t)) r)
     ((%eq? (%car t) (quote quote)) r)
     (else (fold (fn (x in) (place-uses x i in)) r t))))
@@ -431,7 +431,7 @@
     ((Places _ twice) twice)))
 (define (twice-in t inside s)
   (cond
-    ((sym? t)
+    ((%name? t)
      (match s
        ((Places once twice)
         (if (if inside #t (out-in? once t))
@@ -472,10 +472,10 @@
     (cond
       ((ag-exact? e (quote %alloc) 2) (if (%eq? (%kind b) (quote int)) (put-name rooms x (Sort (quote ptr) b)) rooms))
       ((not (rooms-access? e)) rooms)
-      ((not (sym? b)) rooms)
+      ((not (%name? b)) rooms)
       ((%lt at (rooms-of rooms b)) rooms)
       (else (put-name rooms b (Sort (quote ptr) (%add at 1)))))))
-(define (rooms-of rooms x) (if (sym? x) (match (at-name rooms x) ((Sort _ n) n) (else 0)) 0))
+(define (rooms-of rooms x) (if (%name? x) (match (at-name rooms x) ((Sort _ n) n) (else 0)) 0))
 (define (rooms-access? e)
   (if (if (pair? e) (sym? (%car e)) #f) (case (plain-slot (%car e)) ((%load %store) #t) (else #f)) #f))
 (define (rooms-same? near both) (-> (Around Sides) truth)

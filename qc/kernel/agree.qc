@@ -341,7 +341,7 @@
 (define (ag-words-of t) (match (ag-words-in t (Seen (quote ()) (Bare))) ((Seen names _) names)))
 (define (ag-words-in t so)
   (cond
-    ((sym? t)
+    ((%name? t)
      (match so
        ((Seen names all) (match (at-name all t) ((Unset) so) (else (Seen (%cons t names) (put-name all t (Unset))))))))
     ((not (pair? t)) so)
@@ -630,7 +630,7 @@
     ((not (pair? t)) names)
     ((%eq? (%car t) (quote quote)) names)
     ((%eq? (%car t) (quote fn))
-     (ag-params (kid t 2) (fold (fn (p in) (if (sym? p) (put-name in p (Unset)) in)) names (all-kids (kid t 1)))))
+     (ag-params (kid t 2) (fold (fn (p in) (if (%name? p) (put-name in p (Unset)) in)) names (all-kids (kid t 1)))))
     (else (ag-params (%cdr t) (ag-params (%car t) names)))))
 (define (ag-bind-args env ps vs) (-> (Tree (seq sym) (seq Val)) Tree)
   (fold (fn (p e) (bind-val e (%car p) (%cdr p))) env (zip ps vs)))
@@ -951,7 +951,7 @@
        (else (AcrossFocus))))))
 (define (ag-disjoint? t names)
   (cond
-    ((sym? t) (arm? Absent (at-name names t)))
+    ((%name? t) (arm? Absent (at-name names t)))
     ((pair? t) (if (ag-disjoint? (%car t) names) (ag-disjoint? (%cdr t) names) #f))
     (else #t)))
 (define (ag-local? t f)
@@ -1122,7 +1122,7 @@
      (let* ((c (kid t 1))
             (x (kid (kid c 1) 1))
             (more
-              (if (if (sym? x) (if (ag-kind-test? c x) (any? (fn (v) (%eq? (excluded-name v) x)) facts) #f) #f)
+              (if (if (%name? x) (if (ag-kind-test? c x) (any? (fn (v) (%eq? (excluded-name v) x)) facts) #f) #f)
                 (%cons (ExcludedKind (name-or-none x) c) facts)
                 facts)))
        (test-of (if (any? (fn (v) (ag-equal? (excluded-test v) c)) facts) 0 c) (ag-excluded (kid t 2) facts)

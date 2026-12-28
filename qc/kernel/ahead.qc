@@ -7,7 +7,7 @@
 (define (ah-lowest facts a) (-> (snfacts rterm) (or nil int))
   (cond
     ((%eq? (%kind a) (quote int)) a)
-    ((sym? a) (ah-low facts a))
+    ((%name? a) (ah-low facts a))
     ((not (pair? a)) (quote ()))
     ((ah-size? a) 0)
     ((%eq? (%car a) (quote %add))
@@ -89,7 +89,7 @@
     (let* ((x (nth (rd-args a) 0)) (y (nth (rd-args a) 1)) (s (if (%eq? x p) y (if (%eq? y p) x 0))))
       (cond
         ((%eq? (%kind s) (quote int)) (if (%lt 0 s) s 0))
-        ((if (sym? s) (if (%eq? s p) #f (pair? (names-get ints s))) #f) s)
+        ((if (%name? s) (if (%eq? s p) #f (pair? (names-get ints s))) #f) s)
         (else 0)))
     0))
 (define (ah-place w a) (-> (AhLoop rterm) (or nil int))
@@ -100,7 +100,7 @@
 (define (ah-still? w a) (-> (AhLoop rterm) truth)
   (if (%eq? (%kind a) (quote int))
     #t
-    (if (sym? a)
+    (if (%name? a)
       (if (%eq? a (%load w AH-P)) #f (pair? (names-get (%load w AH-INTS) a)))
       (let ((v (ah-block a))) (if (pair? v) (mem? (%car v) (%load w AH-SIZED)) #f)))))
 (define (ah-sized t got) (-> (rterm names) names)
@@ -157,7 +157,7 @@
           got)
         t))))
 (define (ah-next? w a) (-> (AhLoop rterm) truth)
-  (if (sym? a) (mem? a (%load w AH-NEXT)) (ah-sum? (%load w AH-P) (%load w AH-S) a)))
+  (if (%name? a) (mem? a (%load w AH-NEXT)) (ah-sum? (%load w AH-P) (%load w AH-S) a)))
 (define (ah-exit w c) (-> (AhLoop rterm) ahbound)
   (if
     (if (pair? c)
@@ -227,7 +227,7 @@
     (else c)))
 (define (ah-yes? c) (-> (rterm) truth) (equal? c 1))
 (define (ah-stepped w a) (-> (AhLoop rterm) rterm)
-  (if (sym? a) (if (mem? a (%load w AH-NEXT)) (%load w AH-S) 0) (ah-step (%load w AH-P) (%load w AH-INTS) a)))
+  (if (%name? a) (if (mem? a (%load w AH-NEXT)) (%load w AH-S) 0) (ah-step (%load w AH-P) (%load w AH-INTS) a)))
 (define (ah-kept? w bs ps as) (-> (AhLoop (seq ahbound) names rterms) truth)
   (let ((same?
           (fn (x)
