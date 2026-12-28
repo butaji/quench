@@ -982,6 +982,8 @@
         (each (fn (u) (spec-unit st u)) round)
         (drain-units st back?)))))
 (define (unit-index ds)
+  (all x)
+  (-> ((seq (pair sym (pair names (pair rterm x))))) (Tab sym (pair sym (pair names (pair rterm x)))))
   (let ((rows (hm-new (%add 1 (len ds)))))
     (begin
       (each
@@ -994,6 +996,10 @@
   (let ((rows (unit-index ds)))
     (in-reach rows (hm-new (%add 1 (len ds))) (rev (unit-refs main rows (quote ()))) (quote ()))))
 (define (in-reach rows seen todo order)
+  (all x)
+  (->
+    ((Tab sym (pair sym (pair names (pair rterm x)))) (Tab sym int) names (seq (pair sym (pair names (pair rterm x)))))
+    (seq (pair sym (pair names (pair rterm x)))))
   (fills seen)
   (if (%null? todo)
     (rev order)

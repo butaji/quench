@@ -1513,6 +1513,8 @@
     ((sym? t) (hm-or m t t))
     (else t)))
 (define (unit-refs t names acc)
+  (all v)
+  (-> (rterm (Tab sym v) names) names)
   (let* ((go
            (fn (t acc)
              (if (pair? t)
