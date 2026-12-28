@@ -77,7 +77,7 @@
     (store4 start 156 0xd100056b)  ; sub	x11, x11, #0x1
     (store4 start 160 0xf101017f)  ; cmp	x11, #0x40
     (store4 start 164 0x54ffff48)  ; b.hi	0x8c <fn>
-    (store4 start 168 0xd2a8000f)  ; mov	x15, #0x40000000
+    (store4 start 168 0xd2b8000f)  ; mov	x15, #0xc0000000
     (store4 start 172 0x8b0f010f)  ; add	x15, x8, x15
     (store4 start 176 0x910001e4)  ; add	x4, x15, #0x0
     (store4 start 180 0xd2a80000)  ; mov	x0, #0x40000000

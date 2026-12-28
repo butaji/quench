@@ -1,7 +1,5 @@
 (use "core/write.qc")
 (def TABLE (* 65536 FN))
-(def VALUES-AT (<< 1 30))
-(def ROOMS-AT (<< 1 31))
 (room FD 8)
 (room VALUED 65536)        ; 1: a function that is used as a value, so that its record is needed too
 

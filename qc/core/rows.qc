@@ -134,6 +134,9 @@
   (let (size (<< 1 32) p (sys 9 at size 3 0x104022 -1 0))
     (if (= p at) (program-at at)
       (do (if (>= p 0) (sys 11 p size)) (program (+ at (<< 1 33)))))))
+;; Its rooms, close enough for its code to name them in 4 bytes, and the stack of values.
+(def ROOMS-AT (<< 1 30))
+(def VALUES-AT (<< 3 30))
 (def (program-at at)
   (store8 PROGRAM 0 at)
   (store8 (fn 0) 0 FIRST-OWN)

@@ -41,7 +41,8 @@
     (b (| (if short 0x44 0x84) (<< (& r 7) 3)))
     (b (| (<< scale 6) (<< (& index 7) 3) (& base 7)))
     (if short (b disp) (b4 disp))))
-(def (load-word r v)
+(def (load-word r v) (if (near v) (lea-far r TO-ADDRESS v) (load-number r v)))
+(def (load-number r v)
   (do
     (if (= v 0) (do (rex 0 r r) (b 0x33) (pair r r))
       (= (>> v 32) 0) (do (rex 0 0 r) (b (+ 0xb8 (& r 7))) (b4 v))

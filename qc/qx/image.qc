@@ -91,8 +91,8 @@
       (table-segments records size)
       (segment memory first memory first 7)
       (segment after rest after rest 7)
-      (segment text bytes code (- (+ at VALUES-AT) code) 7)
-      (segment 0 0 (+ at VALUES-AT) (- ROOMS-AT VALUES-AT) 6)
+      (segment text bytes code (- (+ at ROOMS-AT) code) 7)
       (segment 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
+      (segment 0 0 (+ at VALUES-AT) ROOMS-AT 6)
       (sys 8 (load8 FD 0) 0 0)                                                    ; the head again, now that it names every segment
       (out HEAD PAGE))))

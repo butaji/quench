@@ -340,12 +340,12 @@
       (put-arguments (+ n 1))
       (put 8 0 d 0))
     (finish f)))
-;; Rooms start 2 GB into the program. Fill the first 16 KiB with small globals.
+;; The first 16 KiB of the rooms are for small globals.
 (room ROOMS 16)
 (def (roomed n)
   (let (size (& (+ n 15) -16) cursor (if (<= (+ (load8 ROOMS 8) size) 16384) 8 0) at (load8 ROOMS cursor))
     (store8 ROOMS cursor (+ at size))
-    (+ (load8 PROGRAM 0) (<< 1 31) at)))
+    (+ (load8 PROGRAM 0) ROOMS-AT at)))
 
 (def (own-text) (let (here (load8 (fn 0) 8)) (store8 (fn 0) 8 (own 512)) (let (t (read-text)) (store8 (fn 0) 8 here) t)))
 ;; "a.qc" is read from qc/a.qc, once.
