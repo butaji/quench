@@ -73,7 +73,7 @@
 (define (whole-typed st made) (-> (sxb (pair rterm nametypes)) finished)
   (let* ((t
            (all-bound
-             (firsts-out (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made))))))))))
+             (firsts-out st (fresh-named (ends-in-callees 3 (one-of-each (one-fns (unsent (exports-out (%car made))))))))))
          (facts (kinds-near (told-look st) (rows-late st (exports-of (%car made)) t))))
     (%cons t
       (%cons (quote ()) (map (fn (x) (whole-type st (%cdr made) facts x)) (names-once (binders-in t (quote ()))))))))

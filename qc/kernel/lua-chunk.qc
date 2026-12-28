@@ -15,7 +15,7 @@
 (define NO-UP-NAME "(no name)")
 (define (up-shown i u) (if (info-stripped? i) (%cons NO-UP-NAME (%cdr u)) u))
 (define (chunk-record strip names ups actives text) (info-record strip names 0 ups 0 actives 1 (quote ()) text))
-(define (up-locs ups csc)
+(define (up-locs ups csc) (-> ((seq sym) Scope) (seq (pair sym (or nil (pair int int)))))
   (if (%null? ups) ups (%cons (%cons (%car ups) (addr (%car ups) csc)) (up-locs (%cdr ups) csc))))
 (define (visible-cells sc es d) (-> (Scope (seq Entry) int) (seq (pair sym (pair int int))))
   (if (%null? es)

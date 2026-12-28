@@ -3,7 +3,7 @@
 (define (cells-now sc) (if (cells-on? sc) #t (cells-mark (entries sc))))
 (define (mark-cells v sc) (-> (truth Scope) Scope) (push (AllCells (if v #t #f)) sc))
 (define (cblock ss sc)
-  (cleared-after (cblock-end ss sc (quote ()) (fn (_) END))
+  (cleared-after (cblock-end ss sc (quote ()) (fn (inner) END))
     (let ((own (own-slots-of ss sc (quote ()))))
       (cond
         ((%null? own) own)
@@ -29,7 +29,7 @@
     ((%eq? (%car (%car own)) n) (drop-named (%cdr own) n))
     (else (%cons (%car own) (drop-named (%cdr own) n)))))
 (define (cblock-inner ss sc) (-> ((seq Stmt) Scope) Act)
-  (let ((end (block-clear (own-slots-of ss sc ss)))) (cblock-end ss sc ss (fn (_) end))))
+  (let ((end (block-clear (own-slots-of ss sc ss)))) (cblock-end ss sc ss (fn (inner) end))))
 (define (block-clear own) (-> ((seq Own)) Act)
   (if (%null? own) END (let ((slots (map (fn (e) (%cdr e)) own))) (fn (env) (begin (forget-slots env slots) NORMAL)))))
 (define (own-slots-of ss sc blk) (-> ((seq Stmt) Scope (seq Stmt)) (seq Own))
