@@ -45,6 +45,7 @@
     (not (table? a)) (raw-equal a b)
     (facts-say 8 a a) (and (table? b) (tables-equal a b))
     0))
+(def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 (def (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b))))))
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))

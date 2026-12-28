@@ -110,7 +110,7 @@
 (def UNARY 12)
 (def (op-of k)
   (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' lua-pow IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor
-    SHL lua-shl SHR lua-shr EQ lua-eq '<' lua-lt LE lua-le 0))
+    SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le 0))
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
 (def (expression power-of) (expression-for power-of 0))
 (def (expression-for power-of test)
@@ -129,8 +129,7 @@
           (s F-FREE mark)
           (case k
             ('>' GE) (seen X-TRUTH (emit-op (if (= k '>') lua-lt lua-le) r l -1) 0)
-            NE (seen X-TRUTH (let (d (emit-op lua-eq l r -1)) (emit lua-flip d d 0) d) 0)
-            ('<' LE EQ) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
+            ('<' LE EQ NE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
             (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 (def (logic k test)
