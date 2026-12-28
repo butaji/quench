@@ -47,6 +47,11 @@
 ;; Both fallthrough and jumps resume one row beyond their delimiter.
 (def (continue-at pc f jump)
   (+ (if jump (row-at (fn-rows f) (row-place pc)) pc) ROW))
+;; After a call or constant, consume a following constant without dispatching again.
+(def (resume next at f live)
+  (if (= (row-op next) 0)
+    (do (transfer next f at) (run-part (+ next ROW) at f live))
+    (run-part next at f live)))
 (def (run-part pc at f live)
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
@@ -57,13 +62,11 @@
           ;; Only else, end and return (3, 4, 8) can finish a call. Reject the rest outside that range together.
           (and (u< (- (row-op next) 3) 6) live (gives-back pc next f))
             (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
-          (do (put-result pc at x y z) (run-part next at f live))))
-      ;; A known opcode lets mix drop the move test in transfer. Take a second constant when present.
+          (do (put-result pc at x y z) (resume next at f live))))
+      ;; A known opcode lets mix drop the move test in transfer.
       (= op 0)
         (do (transfer pc f at)
-            (if (= (row-op next) 0)
-              (do (transfer next f at) (run-part (+ next ROW) at f live))
-              (run-part next at f live)))
+            (resume next at f live))
       (= op 1) (do (transfer pc f at) (run-part next at f live))
       (and live (< op 8))
         (let (jump (if (= op 2) (not (int (reg-of at (row-a pc)))) (or (= op 3) (>= op 6))))
