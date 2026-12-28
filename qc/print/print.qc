@@ -165,10 +165,10 @@
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; was asked for longest ago, but none of LOCKED; that value is loaded again behind the row at hand.
 (def (choices kind) (if (= kind NUM) 0xfffc0000 FREE-WORDS))
-;; The registers that the other way of an `if`, printed already, has at its start: what only this way makes keeps clear of them, or it stands in the
+;; The registers that the other way of an `if`, printed already, or a loop has at its start: what only this way makes keeps clear of them, or it stands in the
 ;; way of what both need.
 (room ELSEWHERE 8)
-(def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (rec go (i 0 bits 0) (if (= i (load8 s 0)) bits (let (p (register-in (kept-value s i))) (go (+ i 1) (if (>= p 0) (| bits (<< 1 p)) bits)))))) old)))
+(def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (rec go (i 0 bits old) (if (= i (load8 s 0)) bits (let (p (register-in (kept-value s i))) (go (+ i 1) (if (>= p 0) (| bits (<< 1 p)) bits)))))) old)))
 (def (free-in bits) (rec go (p 0) (if (= p 32) -1 (and (& (>> bits p) 1) (= (owner p) -1)) p (go (+ p 1)))))
 (def (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
@@ -691,10 +691,11 @@
                 (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                   (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1)))))
-      (let (start (keep) top (label))
+      (let (start (keep) top (label) before (elsewhere start))
         (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind)
         (store8 LOOP-COUNT 0 (+ (load8 LOOP-COUNT 0) 1))
         (way-to (- end 1) open end NONE s v)
+        (store8 ELSEWHERE 0 before)
         (unmade open)
         (agree start 0)
         (label-here top)
