@@ -82,7 +82,7 @@
 (def (result op) (if (= op 39) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
 
 ;; A FUNCTION is 64 bytes in the program's table; used as a value it is its number there.
-;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 4, name 4,
+;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 2, what its result is below 0 (as in mix.qc) 2, name 4,
 ;;   lo 8, hi 8: what its result lies in
 ;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
 ;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.

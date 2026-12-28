@@ -14,7 +14,7 @@
 (def (slots-of (t val)) val (loadv t 24))
 (def (list-of (t val)) val (loadv t 32))
 (def (meta-of (t val)) val (loadv t 40))
-(def (table? (v val)) (and (u< (- (int v) 1) LOW-48) (= (load1 v 0) K-TABLE)))
+(def (table? (v val)) (is-kind v K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
 (def (keys-count (l val)) (load4 l 8))
 (def (added-at (l val)) (load4 l 12))

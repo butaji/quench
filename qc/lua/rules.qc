@@ -33,7 +33,7 @@
 (def R-EQ 112)
 (def R-LEN 120)
 
-(def (number? (v val)) (or (small? v) (float? v) (= (kind-of v) K-INT)))
+(def (number? (v val)) (or (int? v) (float? v) (= (kind-of v) K-INT)))
 (def (u<= a b) (= (u< b a) 0))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
@@ -44,7 +44,7 @@
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
 (def K-LIST 17)
-(def (list? (v val)) (= (tag-of v) T-MANY))
+(def (list? (v val)) (if (no-object? v) 0 (= (tag-of v) T-MANY)))
 (def (list-room n) val (let (l (object K-LIST 2 (+ 16 (<< n 3)))) (val (| (int l) (<< T-MANY TAG)))))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
@@ -80,7 +80,7 @@
       (if (= m 0) (says "attempt to call a " (type-name f) " value")
         (list-args m (lua-list-join (list-1 f) l))))))
 
-(def (meta (v val)) val (if (= (kind-of v) K-TABLE) (meta-of v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
+(def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-of v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 (def (name-of t) val (named (str-text t)))
 (def R-NAMES 16)
 (def (named (x val)) val
@@ -160,13 +160,14 @@
     (float? v) (let (x (num-of v)) (if (and (f<= (num 0xc3e0000000000000) x) (f< x (num 0x43e0000000000000)) (f= (floor x) x)) (int-val (trunc x)) (val 0)))
     (val 0)))
 (def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fail (str-text "number has no integer representation"))) (int-of w))))
+(rare (arith-fails k (a val) (b val) (x val) bits) val
+  (if bits (says "attempt to perform bitwise operation on a " (type-name (if (number? a) b a)) " value")
+    (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
+      (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
+    (says "attempt to perform arithmetic on a " (type-name (if (= x 0) a b)) " value")))
 (def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
-    (if (!= m 0) (lua-first (lua-call-2 m a b))
-      bits (says "attempt to perform bitwise operation on a " (type-name (if (number? a) b a)) " value")
-      (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
-        (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
-      (says "attempt to perform arithmetic on a " (type-name (if (= x 0) a b)) " value"))))
+    (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
 
 ;; COMPARING
 (def NAN-WORD (+ 0x7ff8000000000000 ONE-TAG))
