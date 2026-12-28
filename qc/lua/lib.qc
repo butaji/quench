@@ -21,7 +21,7 @@
     (or (str? v) (number? v)) (text-of v)
     (let (m (meta-method v "__tostring"))
       (if (!= m 0) (let (r (lua-first (lua-call-1 m v))) (if (str? r) r (fails "'__tostring' must return a string")))
-        (str-join (str-join (type-name v) (str-text ": 0x")) (hex-text (do (hash-of v) (+ 0x55550000 (* 32 (load4 v 12)))) 0 14))))))
+        (str-join (str-join (type-name v) (str-text ": 0x")) (hex-text (+ 0x55550000 (* 32 (identity-of v))) 0 14))))))
 
 (def (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (str-text "")) (if (= i n) (str-join s (str-text "\n")) (go (+ i 1) (str-join (if i (str-join s (str-text "\t")) s) (shown (list-at l i)))))))
@@ -36,7 +36,7 @@
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
     (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
-    (do (store8 t 32 m) t)))
+    (do (store8 t 24 m) t)))
 
 ;; ERRORS. What is thrown is what pcall gives: false and the error.
 (def (lib-error (f val) (v val)) val (fail v))

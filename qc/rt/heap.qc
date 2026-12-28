@@ -29,6 +29,7 @@
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-INT 13)
+(def K-ARRAY 15)
 (def K-SLOTS (+ K-INSIDE MOVED-OUT))   ; the slots of a table that has outgrown those
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
@@ -66,7 +67,7 @@
 (born (known-as kind (v val)) val v)
 (def (word-block kind n) val (object kind 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
-(def (roomy? (b val) n) (and (!= b 0) (<= (<< (+ n 2) 19) (load8 b 0))))   ; n is below its room: one look at the header
+(def (roomy? (b val) n) (<= (<< (+ n 2) 19) (load8 b 0)))   ; n is below its room: one look at the header
 
 ;; Copies all that ROOTS, the objects that stay and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
 (def (survivors to stack)

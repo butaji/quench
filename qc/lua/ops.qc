@@ -57,7 +57,7 @@
       (if p (let (v (field-at t k p)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
         (not (int? k)) (index-away t k)
-        (let (i (list-index k) list (list-of t) v (if (u< i (count-of t)) (told (under-key ELEMENT) (at list i) t) (beside t k))) (if v v (index-missed t k)))))))
+        (let (i (list-index k) list (list-of t) v (if (u< i (count-of t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
 ;; What stands at place p of t, which is that of name k, with what the facts say of it.
 (def (field-at (t val) (k val) p) val (told (under-key (int k)) (loadv (slot-at t p) 0) t))
 (def (place-in (t val) (k val) known)
