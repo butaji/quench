@@ -395,7 +395,7 @@
         (copy-bytes (+ OPEN-POOL (* 8 (g F-POOL))) c pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f 38 (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
-        (store8 f 24 (code-of lua-enter))
+        (store8 f 24 (code-of (if (load8 JIT 0) lua-enter lua-walk)))
         ;; Only mix reads the register lifetime lists.
         (if (or (load8 JIT 0) (load8 OUTPUT 0)) (tell-ends f))
         (steps-made f)))

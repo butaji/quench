@@ -76,7 +76,9 @@
   (let (n (number-of f))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
-      (execute-live (fn n) f a b c d e g))))
+      (execute-live f a b c d e g (fn n)))))
+;; The same where nothing is compiled while the program runs.
+(def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (execute-live f a b c d e g (fn (number-of f))))
 
 ;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
 (def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))

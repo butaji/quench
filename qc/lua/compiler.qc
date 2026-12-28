@@ -12,7 +12,7 @@
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
 (def (compile-asked n)
-  (let (f (fn n) code (fn-code f) from (if (= code (code-of lua-enter)) n (| code (fn-rows f)) 0 (fn-constants f)) mark (load8 OWN-AT 0))
+  (let (f (fn n) code (fn-code f) from (if (or (= code (code-of lua-enter)) (= code (code-of lua-walk))) n (| code (fn-rows f)) 0 (fn-constants f)) mark (load8 OWN-AT 0))
     (if (and from (>= n (load8 FIRST-LUA 0)))
       (do (store8 f 24 (if (not (reached? from)) 0 (and code (plainer n)) (door (plainer n)) (compile-now from)))
           (store8 OWN-AT 0 mark)))))
