@@ -10,6 +10,11 @@
  (type rterms (seq rterm))
  (type aliases (or (lits 0) namesyms2))
  (type field-read (or nil (pair (lits %car %cdr) (pair sym nil))))
+ (all fold-term s)
+ (sig fold-term (-> ((-> (rterm (same fold-term s)) (same fold-term s)) (same fold-term s) rnode) (same fold-term s)))
+ (all fold-bind s)
+ (sig fold-bind (-> ((-> (rterm (same fold-bind s)) (same fold-bind s)) rbind (same fold-bind s)) (same fold-bind s)))
+ (takes atom? Compared)
  (type bshape
    (block int Term int int bshape (or bshape nil) nil nil int (or bshape nil) (or bshape nil)
      (seq (pair (or Term bshape) bshape)) (or Term nil)))

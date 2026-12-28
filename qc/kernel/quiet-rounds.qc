@@ -26,7 +26,7 @@
         still (cadr e) (caddr e) defs t))
     t))
 (define (qr-had? f t) (let ((q (%symcat f (quote %quiet)))) (any? (fn (d) (starts? q (%car d))) (loops-in t))))
-(define (qr-outer own t m) (-> (nameset Term nameset) nameset)
+(define (qr-outer own t m) (-> (nameset rterm nameset) nameset)
   (cond
     ((sym? t) (if (pair? (names-get own t)) m (names-put m t 1)))
     ((not (pair? t)) m)
@@ -354,8 +354,8 @@
     (if (if (%lt i OBJECT-ROOM) (if (qr-has? "o" b m) #t (qr-view? m b)) #f) #t (if (%lt i 4) (qr-owner? m b) #f))))
 (define (qr-loaded-mark t x m) (cond ((qr-view? m t) (qr-mark "v" x m)) ((qr-owner? m t) (qr-mark "b" x m)) (else m)))
 (define (qr-head h m) (if (head-is? h (quote %head)) (qr-shape (nth h 1) m) m))
-(define (qr-shape x m) (-> (Term nameset) nameset) (qr-mark "s" x (qr-mark "p" x m)))
-(define (qr-mark k x m) (-> (sym Term nameset) nameset) (if (sym? x) (names-put m (%symcat k x) 1) m))
+(define (qr-shape x m) (-> (rterm nameset) nameset) (qr-mark "s" x (qr-mark "p" x m)))
+(define (qr-mark k x m) (-> (sym rterm nameset) nameset) (if (sym? x) (names-put m (%symcat k x) 1) m))
 (define (qr-has? k x m) (if (sym? x) (pair? (names-get m (%symcat k x))) #f))
 (define (qr-safe? m t)
   (cond
