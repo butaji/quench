@@ -41,14 +41,13 @@
 ;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive
 (room HEAP 88)
 (def SPARE (<< 1 18))
-(def INITIAL (<< 1 16))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
 (def (map-room bytes) (map-at 0 bytes))
 (def (map-at at bytes) (sys 9 at bytes 3 0x4022 -1 0))
 (def (heap-start)
   (let (size (<< 1 26) p (map-room size))
-    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p INITIAL)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
+    (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
 
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
@@ -91,7 +90,7 @@
         (go (+ i 32))))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
-;; Leave room for the request and as much again as survived. Start small. Once that no longer fits, use the pages we keep.
+;; Leave room for the request and as much again as survived. Small heaps fit in the pages we keep.
 (def (collect want)
   (only-at-run)
   (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
@@ -103,8 +102,8 @@
       (store8 HEAP 56 from) (store8 HEAP 64 (load8 HEAP 24))
       (clear-ahead from (min used SPARE))
       (if (> used SPARE) (emptied (+ from SPARE) (- (load8 HEAP 24) SPARE)))
-      (let (top (load8 HEAP 48) live (- top to) need (+ live live want))
-        (do (store8 HEAP 0 top) (store8 HEAP 8 (+ to (if (<= need INITIAL) INITIAL (max SPARE need)))) (store8 HEAP 16 to) (store8 HEAP 24 size)
+      (let (top (load8 HEAP 48) live (- top to))
+        (do (store8 HEAP 0 top) (store8 HEAP 8 (+ to (max SPARE (+ live live want)))) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 ;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
 (def (emptied at bytes)
