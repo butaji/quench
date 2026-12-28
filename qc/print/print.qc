@@ -35,15 +35,17 @@
 (def COLD-FIRST 2)
 (def COLD-SECOND 4)
 (def REPEATS 8)
-;; Whoever stands at a row comes to a rare call or a throw for sure: known from the last row to the first.
+;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1: known from the last row
+;; to the first.
 (room COLD-FROM (<< 1 20))
 (def (cold-from i) (load1 (+ COLD-FROM i) 0))
 (def (find-cold i)
   (if (>= i 0)
-    (let (r (its-row i) op (row-op r) p (row-place r))
+    (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
       (store1 (+ COLD-FROM i) 0
-        (case op 2 (and (cold-from (+ i 1)) (cold-from (+ p 1))) (3 7) (cold-from (+ p 1)) (6 8) 0
-          (or (= op 15) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op)) (cold-from (+ i 1)))))
+        (case op 2 (let (e (if (= (its-op p) 3) (row-place (its-row p)) p)) (| (& behind (cold-from (+ p 1))) (& (cold-from (+ e 1)) 1)))
+              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| behind (& (cold-from (+ p 1)) 1)) 7 (& (cold-from (+ p 1)) 2) (6 8) 0
+          (| behind (if (or (= op 15) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) 1 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (room CALLED-FROM (<< 1 20))
@@ -69,7 +71,7 @@
           (let (m (+ MADE-ROW (* 4 (row-d r)))) (if (load4 m 0) (store1 (+ MADE-MORE (row-d r)) 0 1) (store4 m 0 (+ i 1))))
           (writes op) (store1 (+ MADE-MORE (row-d r)) 0 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
-                (store4 (+ OPENER (* 4 i)) 0 (if (= op 5) 0 (let (x (cold-from (+ i 1)) y (cold-from (+ p 1)) end (row-place (its-row p)) e (if (= (its-op p) 3) end p)) (if (and (not x) (or y (calls-in p e 0))) (if (or y (not (calls-in i p 1))) COLD-SECOND 0) (and (not y) (or x (and (calls-in i p 0) (not (calls-in p e 1))))) COLD-FIRST 0)))) (go (+ i 1) i))
+                (store4 (+ OPENER (* 4 i)) 0 (if (= op 5) 0 (let (x (cold-from (+ i 1)) y (cold-from (+ p 1))) (if (> x y) COLD-FIRST (> y x) COLD-SECOND 0)))) (go (+ i 1) i))
           (= op 4)
             (do (if (& (opener open) (if (= (its-op open) 5) REPEATS 0)) (find-calls (- i 1) open i))
               (store4 (+ OPENER (* 4 i)) 0 open)
@@ -78,13 +80,6 @@
           (= op 13) (do (store8 FRESH-BYTES 0 (+ (load8 FRESH-BYTES 0) (& (+ (pool-place r) 7) -8))) (go (+ i 1) open))
           (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open))
           (go (+ i 1) open))))))
-;; Is there a call between rows I and END? ANY: also one that isn't always come to.
-(def (calls-in i end any)
-  (rec go (k (+ i 1))
-    (and (< k end)
-      (let (r (its-row k) op (row-op r))
-        (if (and (= op 2) (not any)) (go (+ (row-place (if (= (its-op (row-place r)) 3) (its-row (row-place r)) r)) 1))
-          (or (= op 9) (= op 10) (>= op FIRST-OWN) (go (+ k 1))))))))
 (def (rare f) (& (fn-notes (fn f)) RARE))
 (def (noted open bits) (let (o (+ OPENER (* 4 open))) (store4 o 0 (| (load4 o 0) bits))))
 (room SHAPES (<< 1 18))
@@ -467,8 +462,8 @@
 (def (way-to i stop v) (if (= v NONE) (print-rows i stop) (return-from i v stop)))
 (def (print-if open end v)
   (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) about (if (load8 SIDE 0) 0 (opener open)) behind (label-new) s (keep) c (row-a (its-row open))
-        cold-first (and (& about COLD-FIRST) (not (& about COLD-SECOND)))
-        cold-second (and two (& about COLD-SECOND) (not (& about COLD-FIRST))))
+        cold-first (& about COLD-FIRST)
+        cold-second (and two (& about COLD-SECOND)))
     (if cold-second
         (let (usual (do (leads-on (- place 1) end NONE s v) (way-to (- place 1) open v) (unmade open) (keep)) l (label))
           (begins open 0 (label-new))
