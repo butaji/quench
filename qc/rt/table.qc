@@ -98,13 +98,13 @@
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
 (def (field-slot (t val) (k val))
   (let (p (home-place t k)) (if p (slot-at t p) (hash-slot t k))))
-;; Positions start at one. Zero means no verified slot, so a stale hint still permits a lookup.
+;; Every object used as a key has a second word. Only strings set a hint there. Verify it for every key.
 (def (home-place (t val) (k val))
-  (if (str? k) (checked-place (layout-of t) k) 0))
+  (if (number-or-plain? k) 0 (object-word? k) (checked-place (layout-of t) k) 0))
 (def (slot-at (t val) p) (let (fixed (facts-say 10 (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) INSIDE) (int (slots-of t))) (<< p 3))))
-;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
+;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal an object address.
 (def (checked-place (l val) (k val))
-  (let (p (home-of k)) (if (> p (keys-count l)) 0 (!= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) 0 p)))
+  (let (p (home-of k)) (if (> p (keys-count l)) 0 (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) p 0)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (i (place-for (layout-of t) k (scrambled (int k)))) (if (< i 0) (val 0) (at (slots-of t) i))))
