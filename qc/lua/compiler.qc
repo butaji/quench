@@ -54,7 +54,7 @@
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
   (let (gap (load8 (fn 1) 0)
-        start (do (blocks-again) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (state)) end (take 0))
+        start (do (open-rows) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (state)) end (take 0))
     (store8 (fn 0) 48 end) (store8 (fn 0) 56 start)
     (finished (text (load8 OUTPUT 0)) (load8 (fn 0) 40) app compile-asked gap (load8 USER 0) start objects-say)
     (sys 3 (load8 FD 0))

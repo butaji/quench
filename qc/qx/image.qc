@@ -77,6 +77,6 @@
         (lies-in-file 0 0 (+ at VALUES-AT) ROOMS-AT 6)
         (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
         (if open (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest))
-          (do (each-item memory gap text-bytes put-text-item d) (each-item after end object-bytes put-object d)
+          (do (put-items gap after end d)
               (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))))
         (out text bytes)))))

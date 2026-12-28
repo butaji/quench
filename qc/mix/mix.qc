@@ -310,9 +310,11 @@
 (def FOREVER 128)
 (room IN-STONE (/ MOST-STONE 8))
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
+(room MAPPED-ROWS 16)  ; immutable rows, constants and facts outside the arena
 (def (frozen p)
   (let (at (- p (load8 PROGRAM 0)))
-    (and (u< at ROOMS-AT) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44))))))))
+    (if (not (u< at ROOMS-AT)) (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))
+      (and (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44)))))))))
 (def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
 ;; A fixed, private frame can live in registers: a slot is a cell that says what is in it now, + 1, as the registers of an act are.

@@ -18,14 +18,22 @@
   (store4 p 4 0xa8810580)    ; stp x0, x1, [x12], #16
   (store4 p 8 0xf10041ad)    ; subs x13, x13, #16
   (store4 p 12 0x54ffffa1))  ; b.ne -12
-(def (image name rooms main gap after start end)
+;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
+(def (packed gap after state end)
+  (let (at (behind-table) texts (each-item at gap text-bytes place-item (+ at 8))
+        live (each-item after state object-bytes place-item texts) limit (each-item state end object-bytes place-item live)
+        data (own-clear (& (+ (- limit at) 15) -16)))
+    (put-items gap after end (- data at))
+    (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 (pages limit))
+    data))
+(def (image name rooms main gap after state end)
   (store8 CODE-SIZE 0 0)
   (place-code)
   (let (at (table) h (own (* 2 MACHO-PAGE)) start (+ h 1024) base (<< 1 32)
         table-size (if (load8 RULES 0) 0 (* FN (- (made) FIRST-OWN))) memory (behind-table)
-        entries (own (* 16 (+ 1 (- (made) FIRST-OWN)))) used (image-table entries)
-        ;; As in ELF, the two ranges keep their addresses without storing the gap.
-        first (& (+ (- gap memory) 15) -16) rest (& (+ (- end after) 15) -16)
+        entries (own (* 16 (+ 1 (- (made) FIRST-OWN))))
+        source (if table-size memory (packed gap after state end)) used (image-table entries)
+        first (& (+ (- (if table-size gap (load8 at 48)) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad) dyld (+ h 320)
@@ -83,7 +91,7 @@
     (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 140))
     (store4 start 156 0x5800096c)  ; ldr x12, after
-    (store4 start 160 (if (and rest (not table-size)) 0x14000043 0x1400004e))  ; b copy or defer
+    (store4 start 160 (if table-size 0x1400004e 0x1400001a))  ; b defer or release
     (store4 start 164 0xf9400d13)  ; ldr x19, [x8, #24]
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
@@ -119,21 +127,18 @@
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (image-header (+ start 336))
-    (store4 start 428 0x5800012d)  ; ldr x13, rest
-    (copy-loop (+ start 432))
-    (store4 start 448 0x17ffffd2)  ; b 0x108 <release>
-    (store8 start 456 after) (store8 start 464 rest)
+    (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out from code-size) (out (fn FIRST-OWN) table-size) (out entries used) (out memory first) (out after rest) (out (+ h 2048) (+ pad 16))))
+    (out h MACHO-PAGE) (out from code-size) (out (fn FIRST-OWN) table-size) (out entries used) (out source first) (out after rest) (out (+ h 2048) (+ pad 16))))
 
 ;; Open programs also keep the rows and facts in the original records.
 (def (image-table entries)
   (rec go (n FIRST-OWN p entries)
     (if (= n (made)) (do (store8 p 0 0) (store8 p 8 0) (+ (- p entries) 16))
       (let (f (fn n))
-        (store8 f 24 0)
+        (if (not (load8 RULES 0)) (store8 f 24 0))
         (if (and (lies-at n) (or (not (load8 RULES 0)) (load1 (+ AS-VALUE n) 0)))
           (do (store4 p 0 n) (store4 p 4 (fn-notes f)) (store8 p 8 (- (lies-at n) (code-base))) (go (+ n 1) (+ p 16)))
           (go (+ n 1) p))))))

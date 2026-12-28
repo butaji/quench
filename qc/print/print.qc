@@ -803,6 +803,6 @@
     (store4 b 16 (+ (- (code-space 0) at) (<< bad 24)))
     b))
 ;; Behind the code: each word that it loads, once.
-(def (word-behind v at) (if (= at (load8 (load8 PROGRAM 0) 8)) (let (new (take 8)) (store8 new 0 v) new) (= (load8 at 0) v) at (word-behind v (+ at 8))))
+(def (word-behind v at) (if (= at (code-space 0)) (let (new (code-space 8)) (store8 new 0 v) new) (= (load8 at 0) v) at (word-behind v (+ at 8))))
 (def (placed-at p at)
   (let (side (text-with p)) (+ at (- p (load8 (+ TEXT-AT side) 0)) (texts-below side))))
