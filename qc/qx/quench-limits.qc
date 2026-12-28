@@ -29,7 +29,7 @@
  (programs-past-mix 25)
  (open-names-lua 2)
  (open-names-js 5)
- (open-functions-mix 139)
+ (open-functions-mix 106)
  (compiler-open-lua 1)
  (compiler-open-js 1)
  (hand-numbered-cells 0)
