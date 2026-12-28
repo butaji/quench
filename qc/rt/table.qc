@@ -15,7 +15,10 @@
 (def (list-of (t val)) val (known-as K-ARRAY (loadv t 16)))
 (def (meta-of (t val)) val (loadv t 24))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
-;; layout: header, count 4 and where its last key stands 4, mask of the index 4, how many plain numbers a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
+;; layout: header, count 4 and where its last key stands 4, mask of the index 4, how many plain numbers a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
+;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
+(def LAYOUT-ROOM 72)
+(def (perhaps-in? (l val) (k val)) (& (>> (load8 l 64) (& (stored-hash k) 63)) 1))
 (def (keys-count (l val)) (load4 l 8))
 (def (added-at (l val)) (load4 l 12))
 (def (own? (l val)) (load8 l 24))
@@ -30,8 +33,8 @@
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 (def (new-layout count room own) val
   (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
-        keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 64 own))
-    (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
+        keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
+    (do (store8 l 64 1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
   (let (bytes (+ 8 (* 8 (keys-count l))) numbers (load4 l 20) t (object K-TABLE 1 (+ INSIDE bytes (<< numbers 3))))
@@ -68,6 +71,7 @@
         (go (+ h 1))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
+  (store8 l 64 (| (load8 l 64) (<< 1 (& (hash-of k) 63))))
   (rec go (h (hash-of k))
     (let (b (bucket l h))
       (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1))))))
@@ -90,7 +94,7 @@
         h (if (home-of k) (- (home-of k) 1) (do (store4 k 12 (+ n 1)) n))
         p (if (or (> h (+ n 8)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
-            (let (r (room-for K-LAYOUT 4 64 0)) (do (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
+            (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
     (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 

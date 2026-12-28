@@ -4,7 +4,7 @@
 ;; inside catches is copied into it. If a write can reach a capture again, they share a cell.
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
-(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
+(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9) (def O-SITE 55)
 (def O-ARGS 11) (def O-LOADV 39) (def O-STORE8 23)
 
 ;; The arguments grow down from the rows, the locals down from the capture flags.
@@ -40,13 +40,13 @@
 (def (reg) (reserve 1))
 (def (constant d (v val))
   (let (v (lasting v) from (+ OPEN-POOL (<< (g F-POOL) 3)) n (- (g POOL-TOP) (g F-POOL))
-        at (rec go (i 0) (if (= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i 1)))))
-    (if (= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
+        at (rec go (i 0) (if (>= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i SITE-WORDS)))))
+    (if (>= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
 (def (pool-top) (+ OPEN-POOL (<< (g POOL-TOP) 3)))
 ;; one that no other row shares
 (def (own-constant d (v val))
   (let (n (- (g POOL-TOP) (g F-POOL)))
-    (store8 (pool-top) 0 v) (s POOL-TOP (+ (g POOL-TOP) 1))
+    (store8 (pool-top) 0 v) (clear-bytes (+ (pool-top) 8) (* 8 (- SITE-WORDS 1))) (s POOL-TOP (+ (g POOL-TOP) SITE-WORDS))
     (emit O-CONST d n (>> n 16))
     d))
 (def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (pool-place r)) 3)) 0))

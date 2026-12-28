@@ -361,3 +361,24 @@ do
   local e, n = same(1, 1) assert(e and not n) e, n = same(0.0, -0.0) assert(e and not n)
   e, n = same(nan, nan) assert(not e and n) e, n = same(1, 2) assert(not e and n)
 end
+-- one place in the program that meets tables of many forms, whose fields, classes and classes' classes change behind its back
+do
+  local function get(t) return t.v end
+  local function put(t, x) t.v = x end
+  local A, B = {v = 'A'}, {w = 0}
+  local M = {__index = A}
+  local a, b, c = setmetatable({p = 1}, M), setmetatable({p = 2}, {__index = B}), {q = 1, v = 7}
+  for i = 1, 40 do
+    assert(get(a) == 'A' and get(b) == nil and get(c) == 7 and get({}) == nil and get({v = i}) == i and get('text') == nil)
+  end
+  A.v = 'new' assert(get(a) == 'new') A.v = nil assert(get(a) == nil)
+  setmetatable(A, {__index = {v = 'far'}}) assert(get(a) == 'far') A.v = false assert(get(a) == false)
+  M.__index = function (t, k) return k .. t.p end assert(get(a) == 'v1')
+  M.__index = {v = 'other'} assert(get(a) == 'other') setmetatable(a, nil) assert(get(a) == nil)
+  put(a, 3) assert(get(a) == 3 and a.p == 1) a.v = nil assert(get(a) == nil)
+  local seen
+  setmetatable(a, {__newindex = function (t, k, x) seen = k .. x end}) put(a, 4) assert(seen == 'v4' and get(a) == nil)
+  setmetatable(a, nil) put(a, 5) setmetatable(a, {__newindex = function () seen = 0 end}) put(a, 6) assert(seen == 'v4' and get(a) == 6)
+  for i = 1, 200 do B['n' .. i] = i end put(B, 'big') assert(get(b) == 'big' and get(B) == 'big') B.v = nil assert(get(b) == nil)
+  assert(not pcall(get, nil) and not pcall(put, 1, 1))
+end
