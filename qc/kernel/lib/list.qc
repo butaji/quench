@@ -322,7 +322,7 @@
 (define (bool c) (if c #t #f))
 (define (js-bool c) (if c #true #false))
 (define (dyn-true? v) (all a) (-> (a) truth) (%eq? v #true))
-(define (no-const? e) (%eq? (quote-body e) 0))
+(define (no-const? e) (if (head-is? e (quote quote)) (%eq? (kid e 1) 0) (%eq? e 0)))
 (define (dyn-false? v) (all a) (-> (a) truth) (%eq? v #false))
 (define LOOSE-KIND 16384)
 (define GENERIC-KIND 32768)

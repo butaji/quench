@@ -123,5 +123,5 @@
    (alone () () () special) (check () () () special direct) (prof () () () special)
    (first driver (qc/qx/first.qc) () checked direct) (start start () () checked direct)
    (ready ready () () checked direct) (cut cut () () checked direct) (jones jones () ((fn (x) (jones-of x))) layout)
-   (asked asked () (unit-asks) layout nozero) (c c-printer () (c-of)) (proven specializer (qc/qx/proven.qc) (proven-in))
+   (asked asked () (unit-asks) layout) (c c-printer () (c-of)) (proven specializer (qc/qx/proven.qc) (proven-in))
    (js-joiner () () () special direct) (prelude () () () special direct)))

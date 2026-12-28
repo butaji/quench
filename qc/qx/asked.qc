@@ -1,6 +1,6 @@
 (data (Walk (made walk-new))
-  (Walk (next int) (ids Term) (defs Term) (tests int) (rows (seq Row)) (calls (seq CallSite)) (asks (seq AskSite))
-    (params (seq (pair sym (seq int)))) (most Term)))
+  (Walk (next int) (ids (IntMap (seq (pair sym int)))) (defs (IntMap Made)) (tests int) (rows (seq Row))
+    (calls (seq CallSite)) (asks (seq AskSite)) (params (seq (pair sym (seq int)))) (most (KeyMap sym int))))
 (define (walk-new) (-> () Walk)
   (let ((w (%alloc 9)))
     (begin
@@ -20,7 +20,7 @@
 (data Made (Made (op sym) (args (seq int))))
 (data Path
   (Path (known (seq (pair int int))) (seen (seq (pair int sym))) (held (seq Word)) (was (seq (pair Word sym)))
-    (old (seq (pair int (pair int sym)))) (again Term)))
+    (old (seq (pair int (pair int sym)))) (again (KeyMap sym int))))
 (data Word (Word (block int) (place int) (value int)))
 (data Step (Step (value int) (path (or Path nil))))
 (data Arms (Arms (yes (or Path nil)) (no (or Path nil))))
@@ -171,7 +171,7 @@
     (match q
       ((Path known seen held was old again)
        (Path known seen (%cons (Word b at v) (keep (fn (x) (not (word-is? x b at))) held)) was old again)))))
-(define (newer xs base) (-> ((seq _) (seq _)) (seq _)) (take xs (%sub (len xs) (len base))))
+(define (newer xs base) (all a) (-> ((seq a) (seq a)) (seq a)) (take xs (%sub (len xs) (len base))))
 (define (joined base a b) (-> (Path (or Path nil) (or Path nil)) (or Path nil))
   (cond
     ((%null? a) b)

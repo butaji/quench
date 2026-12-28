@@ -113,7 +113,11 @@
                 (map (fn (l) (list " " l))
                   (take (rev (keep (fn (l) (< 0 (%byte-len l))) (lines-of (out-of r)))) 2))))))))))
 (define (show-zero)
-  (let* ((ix (begin (each no-comment! (in-roots (FILES (quote specializer)))) (def-index)))
+  (let* ((defs
+           (begin
+             (each no-comment! (in-roots (FILES (quote specializer))))
+             (index-defs (HOME-DIR) (qc-files "qc") (quote ()))))
+         (ix (tbl-of defs))
          (here? (fn (f) (not (has-text? "-tests/" f))))
          (fs (keep here? (qc-files "qc")))
          (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
@@ -123,8 +127,8 @@
         (must-read-whole fs)
         (each (fn (p) (out (part-line p (keep (fn (f) (%eq? (part-of f) p)) fs) us))) (PARTS))
         (each (fn (f) (out (cat (list f ": in no checked program, and no checked program reads it" (nl))))) lone)
-        (show-counted "name flows" "((name-flow ")
-        (show-counted "open functions" OPEN-LEFT)
+        (show-counted "name flows" (counted-rows "((name-flow "))
+        (show-counted "open functions" (open-places (tbl-groups defs)))
         (let ((n (+ (sum-of us fs 0) (int-in (tbl-get us "program" 0)))) (k (len-from lone 0)))
           (if (if (= n 0) (= k 0) #f)
             0
@@ -133,10 +137,18 @@
                 (list (itos n) " untyped or impure places (" (itos (int-in (tbl-get us "program" 0)))
                   " at a program's top level), " (itos k)
                   " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
-(define (show-counted word before) (-> (str str) int) (say (list word ": " (itos (len (counted-rows before))))))
+(define (show-counted word rows) (-> (str (seq str)) int) (say (list word ": " (itos (len rows)))))
+(define (open-places files) (-> ((HashTable sym (seq sym))) (seq str))
+  (tbl-keys (tbl-set-of (concat-map (fn (w) (open-in files (key-set-of (program-sources w)) w)) (ZERO-PROGRAMS)))))
+(define (open-in files mine w) (-> ((HashTable sym (seq sym)) (HashTable sym sym) str) (seq str))
+  (map
+    (fn (l)
+      (let ((n (fn-key (row-fn l))))
+        (cat (list (first-or (keep (fn (f) (tbl-has? mine f)) (tbl-get files n (quote ()))) "") " " n))))
+    (keep (fn (l) (starts? OPEN-LEFT l)) (untyped-in w))))
 (define (program-sources w) (-> (str) (seq str))
   (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
-(define (recipe-files r)
+(define (recipe-files r) (-> (Term) (seq sym))
   (cond
     ((head-is? r (quote %qx-ex)) (texts-in (term-at r 1)))
     ((head-is? r (quote %qx-form)) (list (text-in r 1)))
@@ -236,7 +248,6 @@
       us)))
 (define (non-blank? l) (< 0 (%byte-len l)))
 (define (row-fn l) (let ((r (one-in l))) (if (%eq? (%kind r) (quote list)) (kid r 1) (quote program))))
-(define (def-index) (tbl-of (index-defs (HOME-DIR) (qc-files "qc") (quote ()))))
 (define (index-defs dir fs rows)
   (if (%null? fs)
     rows

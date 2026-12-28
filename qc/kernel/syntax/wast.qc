@@ -64,8 +64,8 @@
         (let ((r
                 (if (word-is? ys "quote")
                   (let ((q (src-of (cat (map quo-of (rest-of ys))) "" 0)))
-                    (parse-run (fn () (wat-binary (module-fields (sx-read q)) ops))))
-                  (parse-run (fn () (wat-binary ys ops))))))
+                    (reset (wat-binary (module-fields (sx-read q)) ops)))
+                  (reset (wat-binary ys ops)))))
           (if (sym? r) r (%cons (quote error) (%cdr (%cdr r)))))))))
 (define (past-mark ys) (-> ((seq Sx)) (seq Sx)) (if (word-is? ys "definition") (rest-of ys) ys))
 (define (id-of-module xs) (id-at (past-mark xs)))
@@ -104,11 +104,10 @@
   (let* ((s (src-of text name 0))
          (ops WAT-TABLE)
          (r
-           (parse-run
-             (fn ()
-               (%cons (quote ok)
-                 (let ((xs (sx-read s)))
-                   (if (if (%null? xs) #t (command? (%car xs)))
-                     (commands-in s xs ops)
-                     (list1 (CModule 1 "" #f (BytesOf (wat-binary xs ops)))))))))))
+           (reset
+             (%cons (quote ok)
+               (let ((xs (sx-read s)))
+                 (if (if (%null? xs) #t (command? (%car xs)))
+                   (commands-in s xs ops)
+                   (list1 (CModule 1 "" #f (BytesOf (wat-binary xs ops))))))))))
     (if (%eq? (%car r) (quote error)) (%cons (quote error) (wat-said s (%cdr r))) r)))

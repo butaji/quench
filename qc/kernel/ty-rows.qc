@@ -160,9 +160,11 @@
                 (needs-row! tr v i id n)))))))))
 (define (needs-row! tr v i id n) (-> (TypeRows Type int sym sym) sym)
   (fills tr)
-  (let* ((ups (if (%load tr 14) (quote ()) (leaves-of tr v #f (%sub 0 i)))) (needs (keep known-need? ups)))
+  (let* ((none (if (%load tr 14) #t (%eq? n (quote raised))))
+         (ups (if none (quote ()) (leaves-of tr v #f (%sub 0 i))))
+         (needs (keep known-need? ups)))
     (cond
-      ((%load tr 14) (settled-row! tr i id (list1 (quote or))))
+      (none (settled-row! tr i id (list1 (quote or))))
       ((%null? ups) (row-put! tr id (list2 (quote var) n) EVERY-KIND))
       ((pair? needs) (settled-row! tr i id (list2 (quote or) (typed-as! tr (narrowest needs) #f))))
       (else

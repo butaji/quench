@@ -1,5 +1,5 @@
 (define TAB-MIN 8)
-(define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
+(define (pow2-ge n k) (-> (int int) int) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
 (define (tab-new n) (%alloc (pow2-ge n TAB-MIN)))
 (define (tab-for rows) (tab-new (len rows)))
 (define (tab-bucket t x) (all k v) (-> ((Tab k v) k) (seq (pair k v))) (rows-at t (hash-slot t x)))

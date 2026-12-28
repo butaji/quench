@@ -91,4 +91,4 @@
       (let* ((r (form t mode)) (x (%car r))) (items (%cdr r) outer (if first (under outer x) mode) (%cons x acc) 0)))))
 (define (forms t acc)
   (if (tk? t (quote <eof>)) (rev acc) (let ((r (form t (quote code)))) (forms (%cdr r) (%cons (%car r) acc)))))
-(define (qc-parse src chunk goal) (parse-run (fn () (forms (scan-from (src-of src chunk 0) 0) (quote ())))))
+(define (qc-parse src chunk goal) (reset (forms (scan-from (src-of src chunk 0) 0) (quote ()))))

@@ -281,13 +281,12 @@
       (let ((u (parsed-as src chunk (%add 1 said))))
         (match u ((Chunk body _ _ _) (if (closed-names? body) u t)) (else t))))))
 (define (parsed-as src chunk loads) (-> (sym sym int) Chunk)
-  (parse-run
-    (fn ()
-      (let* ((s (src-of src chunk loads))
-             (r (block (cx-new 1 0 0 (quote ()) 0 0) 0 (quote ()) (first-tok s)))
-             (b (%car r))
-             (t (%cdr r)))
-        (begin
-          (want t (quote <eof>))
-          (check-jumps b (quote ()) t)
-          (Chunk (ended b (tline-before t)) chunk (block-lines b (quote ())) (%cons src (%cons 0 (src-end s)))))))))
+  (reset
+    (let* ((s (src-of src chunk loads))
+           (r (block (cx-new 1 0 0 (quote ()) 0 0) 0 (quote ()) (first-tok s)))
+           (b (%car r))
+           (t (%cdr r)))
+      (begin
+        (want t (quote <eof>))
+        (check-jumps b (quote ()) t)
+        (Chunk (ended b (tline-before t)) chunk (block-lines b (quote ())) (%cons src (%cons 0 (src-end s))))))))

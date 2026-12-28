@@ -1,8 +1,8 @@
 (data CFn (CFn (name sym cfn-name) (params Term cfn-params) (body Term cfn-body)))
 (data CWords (NoWords) (CWord (hash int) (word sym) (value Term) (lower CWords) (upper CWords)))
 (data CEnd (Return (self CFn)) (Assign (to sym) (after sym)))
-(define (list-in? d) (if (%eq? (%kind d) (quote list)) #t #f))
-(define (head-in? d h) (if (list-in? d) (if (%eq? (%car d) h) #t #f) #f))
+(define (list-in? d) (-> (Term) truth) (if (%eq? (%kind d) (quote list)) #t #f))
+(define (head-in? d h) (-> (Term Term) truth) (if (list-in? d) (if (%eq? (%car d) h) #t #f) #f))
 (define (word-of m k) (-> (CWords sym) Term) (word-from m (%hash k) k))
 (define (word-from m h k) (-> (CWords int sym) Term)
   (match m
@@ -371,7 +371,7 @@
     ((if (jumps-only? x rest) (jumps-only? x (kid v 2)) #f)
      (not-c (kid v 2) (with-word (all-words (names-given (kid v 1)) env) x (quote jump)) fs))
     (else "makes a function")))
-(define (number-in? t) (case (%kind t) ((int float) #t) (else #f)))
+(define (number-in? t) (-> (Term) truth) (case (%kind t) ((int float) #t) (else #f)))
 (define (term-shown t) (%sys-show t))
 (define (why-not f fs) (-> (CFn (seq CFn)) sym)
   (not-c (cfn-body f) (all-words (names-given (cfn-params f)) (NoWords)) fs))
@@ -634,7 +634,8 @@
     (quote ())
     (let ((more (moved (kids-from ps 1) (kids-from as 1))))
       (if (%eq? (kid ps 0) (kid as 0)) more (%cons (%cons (kid ps 0) (kid as 0)) more)))))
-(define (reads? t x) (if (list-in? t) (if (reads? (%car t) x) #t (reads? (%cdr t) x)) (if (%eq? t x) #t #f)))
+(define (reads? t x) (-> (Term Term) truth)
+  (if (list-in? t) (if (reads? (%car t) x) #t (reads? (%cdr t) x)) (if (%eq? t x) #t #f)))
 (define (clear? ms) (-> ((seq (pair Term Term))) bool)
   (cond ((%null? ms) #t) ((any? (fn (m) (reads? (%cdr m) (%car (%car ms)))) (%cdr ms)) #f) (else (clear? (%cdr ms)))))
 (define (again-c ms in last? fs ty) (-> ((seq (pair Term Term)) sym bool (seq CFn) CWords) sym)
@@ -1283,7 +1284,7 @@
              (split-by f r (keep (fn (s) (not (%eq? (term-shown (site-args s)) (term-shown (site-args r))))) own) entry
                t)))
       (if (%eq? t2 t) (split-tried f (%cdr todo) own entry t) t2))))
-(define (ends-in? o t) (if (head-in? t (quote let)) (ends-in? o (kid t 2)) (head-in? t o)))
+(define (ends-in? o t) (-> (Term Term) truth) (if (head-in? t (quote let)) (ends-in? o (kid t 2)) (head-in? t o)))
 (define (steps-first o t)
   (cond
     ((not (list-in? t)) t)
