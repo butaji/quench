@@ -411,7 +411,7 @@
           (join-value! p o))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (> n 0) (join-value! p (argument t i 1)) all (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
-    (do (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (join! p (fn-lo (fn f)) (fn-hi (fn f)) (what-given f)))
+    (do (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (join! p (fn-lo (fn f)) (fn-hi (fn f)) (what-given (fn f))))
         (if (= f lib-next) (store8 GIVEN-UP 0 1))
         (if (not (only-looks? f)) (args-away t i n)))))
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))

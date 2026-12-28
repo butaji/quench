@@ -97,10 +97,12 @@
     ;; Every tagged integer is true in Lua. Its payload remains dynamic.
     (store8 at 8 (int-word 0))
     (observe-entry n at 0)
-    (let (op (observed-entry n base) id (fn identity))
+    ;; A copied entry can start between table slots. Give the preceding bytes misleading notes.
+    (let (pad (own FN) shift (own (& (- 48 pad) (- FN 1))) op (observed-entry n base) id (fn identity))
       (store8 JIT 0 0)
       (check (and (!= op base) (!= (fn-facts op) (fn-facts base))
                   (= (observed-entry n base) base)) "shared interpreter facts\n")
+      (store4 (- op 8) 0 MAKES)
       (copy8 (fn-facts id) (+ (fn-facts op) FACT) 2)
       (copy8 (param-range id 0) (param-range op 1) 4)
       (residual (fn identity) (fn identity) 0 0)
