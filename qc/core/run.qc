@@ -14,8 +14,8 @@
 (def (interpret f at) val
   (run-part (fn-rows f) f at 0)
   (reg-of at 0))
-;; On leaving a block, consume a following constant or move before dispatching again.
-(def (after-block end f at)
+;; Consume a following constant or move before dispatching again.
+(def (after-row end f at)
   (let (pc (+ end ROW)) (if (< (row-op pc) 2) (do (transfer pc f at) (+ pc ROW)) pc)))
 (def (transfer pc f at)
   (let (v (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (load4 pc 4) 3)) 0)))
@@ -31,7 +31,7 @@
       0)))
 (def (past pc f at live exit)
   (let (e (row-at (fn-rows f) (row-place pc)) end (if (= (row-op e) 3) (row-at (fn-rows f) (row-place e)) e))
-    (if exit exit (run-part (after-block end f at) f at live))))
+    (if exit exit (run-part (after-row end f at) f at live))))
 (def (run-part pc f at live)
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
@@ -40,7 +40,7 @@
           (feeds pc next 2)
             (let (v (put-result pc at x y z) exit (if (int v) (way next f at live 1) (way next f at live 0)))
               (past next f at live exit))
-          (do (put-result pc at x y z) (run-part next f at live))))
+          (do (put-result pc at x y z) (run-part (after-row pc f at) f at live))))
       (< op 2)
         (do (transfer pc f at) (run-part next f at live))
       (case op
@@ -54,7 +54,7 @@
         (6 7) (+ (row-place pc) 1)
         5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3)) leave (+ 1 (row-place pc))
                 exit (rec repeat-block () (let (x (run-part next f at live)) (if (= x again) (repeat-block) (= x leave) 0 x))))
-            (if exit exit (run-part (after-block end f at) f at live)))
+            (if exit exit (run-part (after-row end f at) f at live)))
         (do (perform pc at) (run-part next f at live))))))
 (def (perform pc at)
   (let (op (row-op pc) d (row-d pc) a (row-a pc) b (row-b pc) dst (reg-slot at d))
