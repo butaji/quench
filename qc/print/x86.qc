@@ -198,8 +198,9 @@
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
 (def (whole-code op) (case op 24 0x03 25 0x2b 26 0x1af 30 0x23 31 0x0b 32 0x33 0))
 (def (number-form op) (case op 24 0 25 5 30 4 31 1 32 6 0))
-(def (print-two op d a b)
-  (if (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a)
+(def (print-two op d a b i)
+  (if (and (= op 24) (word-float d a b i)) 0
+    (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a i)
     (or (whole-test op) (float-test op)) (print-test op d a b)
     (u< (- op 40) 4) (print-floats op d a b)
     (u< (- op 27) 3) (print-wide op d a b)
