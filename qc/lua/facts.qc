@@ -237,8 +237,8 @@
 (def (join-item! p l i)
   (let (q (fact-of-both l (+ FIRST-ITEM i)))
     (if (= l 0) (join-any! p) (some? q) (join-fact! p q) (do (join-fact! p (fact-of-both l REST)) (join! p 0 0 NIL)))))
-;; Lists only, all of them known, or -1 for the one with nothing in it.
-(def (lists? s lo hi) (and (>= lo (<< T-MANY TAG)) (<= hi (| (<< T-MANY TAG) BELOW-TAG)) (or (< s 0) (rec go (k 0) (or (= k (many-in s)) (and (list-being (being-at s k)) (go (+ k 1))))))))
+;; Lists only, all of them known.
+(def (lists? s lo hi) (and (>= lo (<< T-MANY TAG)) (<= hi (| (<< T-MANY TAG) BELOW-TAG)) (and (> s 0) (rec go (k 0) (or (= k (many-in s)) (and (list-being (being-at s k)) (go (+ k 1))))))))
 (def (join-items! p s i) (rec go (k 0) (if (< k (many-in s)) (do (join-item! p (being-at s k) i) (go (+ k 1))))))
 ;; The value at i of what s may be, which lies between lo and hi, joins p.
 (def (number-seen? x) (< (seen-what x) PLAIN-VALUE))

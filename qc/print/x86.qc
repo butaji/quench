@@ -47,7 +47,7 @@
     (if (= v 0) (do (rex 0 r r) (b 0x33) (pair r r))
       (= (>> v 32) 0) (do (rex 0 0 r) (b (+ 0xb8 (& r 7))) (b4 v))
       (word-4 v) (do (rex 1 0 r) (b 0xc7) (pair 0 r) (b4 v))
-      (do (rex 1 0 r) (b (+ 0xb8 (& r 7))) (b8 v)))
+      (do (rex 1 0 r) (b (+ 0xb8 (& r 7))) (waits TO-WHOLE v 0) (b8 v)))
     (put-text)))
 ;; VEX: map 1 (0x0f) 2 (0x0f38) 3 (0x0f3a); pp 0 none 1 66 2 f3 3 f2
 (def (vex map pp w r v m)
@@ -72,11 +72,11 @@
 
 ;; The next 4 bytes of the instruction at hand are the way from its end to there; BEHIND bytes follow them.
 (room UNPLACED 8)
-(def (far kind to behind)
+(def (far kind to behind) (do (waits kind to behind) (b4 0)))
+(def (waits kind to behind)
   (let (n (load8 WAITING-COUNT 0) w (+ WAITING (* 32 n)))
     (store8 w 0 (load8 LENGTH 0)) (store8 w 8 kind) (store8 w 16 to) (store8 w 24 behind)
-    (store8 WAITING-COUNT 0 (+ n 1)) (store8 UNPLACED 0 w)
-    (b4 0)))
+    (store8 WAITING-COUNT 0 (+ n 1)) (store8 UNPLACED 0 w)))
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (b (| 5 (<< (& r 7) 3))) (far kind to 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
