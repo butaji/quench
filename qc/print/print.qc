@@ -668,13 +668,23 @@
         (store8 KEPT-AT 0 (- s KEPT))
         open))))
 
-;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 4, how many needs 4; then
+;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across two needs a step more
+;; each time round. So a block says at which of the 4 starts in a line, 16 bytes apart, one of its loops would: 4 bits, or 0 if all are bad.
+(def (split-at i bad)
+  (if (= i (load8 WAITING-COUNT 0)) (if (= bad 15) 0 bad)
+    (let (w (+ WAITING (* 32 i)) end (placed-at (load8 w 0) 0) from (if (= (load8 w 8) TO-NEAR) (min (- end 1) (placed-at (label-at (load8 w 16)) 0)) (- end 1)))
+      (split-at (+ i 1) (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (!= (>> (+ from (<< k 4)) 6) (>> (+ end (<< k 4) -1) 6)) k)))))))))
+(def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
+(def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
+;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 3, its bad starts 1, how many
+;; needs 4; then
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
 (room BLOCKS (<< 1 23))
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
+(def (block-bytes b) (& (load4 b 16) 0xffffff))
 (def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
 (def (need-kind p) (& (load4 p 0) 7))
 (def (need-behind p) (& (>> (load4 p 0) 3) 31))
@@ -737,7 +747,8 @@
     (if (load8 FRAMED 0) (save-values))
     (all-die)))
 (def (placed f source)
-  (let (size (+ (text-size 0) (text-size CALLING) (text-size COLD)) at (code-space size) b (block-end))
+  (let (size (+ (text-size 0) (text-size CALLING) (text-size COLD)) bad (split-at 0 0) end (code-space 0)
+        at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side COLD) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
     (store8 f 24 at)
@@ -755,7 +766,7 @@
               (let (l (+ LINKS (* 16 (load8 LINK-COUNT 0)))) (store8 l 0 from) (store8 l 8 to) (store8 LINK-COUNT 0 (+ (load8 LINK-COUNT 0) 1))))))
           (go (+ i 1)))))
     (need-constants b f source)
-    (store4 b 16 (- (code-space 0) at))
+    (store4 b 16 (+ (- (code-space 0) at) (<< bad 24)))
     size))
 ;; Behind the code: each word that it loads, once.
 (def (word-behind v at) (if (= at (load8 (load8 PROGRAM 0) 8)) (let (new (take 8)) (store8 new 0 v) new) (= (load8 at 0) v) at (word-behind v (+ at 8))))

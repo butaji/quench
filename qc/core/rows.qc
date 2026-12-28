@@ -14,7 +14,7 @@
 (def (row-at rows i) (+ rows (* i ROW)))
 (def (pool-place r) (load4 r 4))   ; a and b together, low half first
 (def (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
-(def FIRST-OWN 64)
+(def FIRST-OWN 12352)      ; functions have numbers that no size or tag has: a constant that is one counts as the function
 (def NONE 65535)
 
 ;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
