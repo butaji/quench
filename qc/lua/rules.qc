@@ -207,8 +207,10 @@
 ;; TABLES
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
+;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (rare (index-away (t val) (k val)) val
-  (let (key (key-of k) v (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))
+  (let (v (if (and (str? k) (not (bucket-word (layout-of t) (str-hash k)))) (val 0)
+             (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
     (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
