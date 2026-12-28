@@ -1,4 +1,5 @@
-(define (name-new! st row hint) (-> (sxb trow sym) name) (let ((x (%said-name (made-name st hint)))) (begin (row-named! st x row) x)))
+(define (name-new! st row hint) (-> (sxb trow sym) name)
+  (let ((x (%said-name (made-name st hint)))) (begin (row-named! st x row) x)))
 (define (row-named! st x row) (-> (sxb sym trow) int) (ask! st (list (quote name-row) x row)))
 (define (name-like! st hint x) (-> (sxb sym sym) sym) (name-new! st (name-type st x) (ctor-prefix x hint)))
 (define (path-row st r path) (-> (sxb trow (seq int)) trow)

@@ -235,7 +235,9 @@
 (define (tally-at! c p) (-> (Tally Place) int) (fills c) (begin (%store c C-PLACE p) 0))
 (define (tally-forget! c fs) (-> (Tally (seq Fault)) int) (fills c) (begin (%store c C-FAULTS fs) 0))
 ;; A name flow is written here and read only at the end of the check (flow-texts); no decision reads it.
-(define (tally-flow! c l u) (-> (Tally Type Type) int) (fills c) (begin (%store c C-FLOWS (%cons (Fault (%load c C-PLACE) l u) (%load c C-FLOWS))) 0))
+(define (tally-flow! c l u) (-> (Tally Type Type) int)
+  (fills c)
+  (begin (%store c C-FLOWS (%cons (Fault (%load c C-PLACE) l u) (%load c C-FLOWS))) 0))
 (define (tally-copied! c made n) (-> (Tally (seq Made) int) int)
   (fills c)
   (begin (%store c C-MADE made) (%store c C-COPIES n) 0))

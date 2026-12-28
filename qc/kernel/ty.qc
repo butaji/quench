@@ -73,7 +73,8 @@
 ;; Every kind a raw word from memory can hold: EVERY-KIND without the Bool test kind.
 (define RAW-KIND 15485)
 (define NAME-KIND 128)
-(define (run-mask m) (-> (int) int) (if (%lt m 0) m (run-name (if (%eq (%and m BOOL-KIND) 0) m (%or (%sub m BOOL-KIND) 1)))))
+(define (run-mask m) (-> (int) int)
+  (if (%lt m 0) m (run-name (if (%eq (%and m BOOL-KIND) 0) m (%or (%sub m BOOL-KIND) 1)))))
 (define (run-name m) (-> (int) int) (if (%eq (%and m NAME-KIND) 0) m (%or (%sub m NAME-KIND) 4)))
 (define FLOAT-KIND 15360)
 (define NEAR 8192)

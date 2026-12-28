@@ -72,7 +72,8 @@
     ((show)
      (if
        (has-text? (cat (list " " (text-in ws 0) " "))
-         " zero name-flows read alone sources copies reach lowered unit-table table-of facts typed-facts analysis maker begun ")
+         " zero name-flows read alone sources copies reach lowered unit-table table-of facts typed-facts analysis \
+          maker begun ")
        (quote ())
        (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
@@ -204,7 +205,10 @@
 (define (name-flow-rows) (-> () (seq str)) (keep name-flow-row? (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))
 (define (zero-part ix fs fns) (-> (FileTable (seq sym) (seq sym)) CountTable)
   (let* ((word " untyped")
-         (rows (tbl-keys (tbl-set-of (keep (fn (l) (not (name-flow-row? l))) (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
+         (rows
+           (tbl-keys
+             (tbl-set-of
+               (keep (fn (l) (not (name-flow-row? l))) (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
          (us (per-file rows (fn (r) (file-of ix (fn-key (row-fn r))))))
          (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
     (begin

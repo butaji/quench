@@ -245,7 +245,10 @@
   (match u
     ((Read _ at to) (word-types! st l u at (fn (x acc) (Todo x to acc)) more))
     ((Wrote _ at from _) (word-types! st l u at (fn (x acc) (Todo from x acc)) more))
-    ((Open _ m) (if (sym-flow? l m) (name-flow! st l u (open-up! st l more)) (if (within-mask? (mask-of l) m) (open-up! st l more) (wrong! st l u more))))
+    ((Open _ m)
+     (if (sym-flow? l m)
+       (name-flow! st l u (open-up! st l more))
+       (if (within-mask? (mask-of l) m) (open-up! st l more) (wrong! st l u more))))
     ((Kinds _ m) (if (sym-flow? l m) (name-flow! st l u more) (fits! (within-mask? (mask-of l) m) st l u more)))
     ((Const _ v) (fits! (match l ((Const _ w) (%eq? v w)) (else #f)) st l u more))
     ((But _ ns) (fits! (fits-but? l ns) st l u more))
@@ -259,7 +262,9 @@
 ;; A name (kind NAME-KIND) where a sym is declared: accepted, and counted as a name flow (the cut refuses these).
 (define (sym-flow? l m) (-> (Type int) truth)
   (if (%eq (%and m NAME-KIND) 0)
-    (if (%eq (%and m 4) 0) #f (if (%eq (%and (mask-of l) NAME-KIND) 0) #f (within-mask? (%and (mask-of l) (%xor NAME-KIND -1)) m)))
+    (if (%eq (%and m 4) 0)
+      #f
+      (if (%eq (%and (mask-of l) NAME-KIND) 0) #f (within-mask? (%and (mask-of l) (%xor NAME-KIND -1)) m)))
     #f))
 (define (name-flow! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
@@ -322,7 +327,9 @@
      (record-in-union! st l u (if (%eq? c (quote block)) (keep plain-block? parts) (quote ())) parts more))
     ((Words _ _ _ _ _)
      (if (open-part? parts 16) (open-up! st l more) (one-part! st l u (keep plain-block? parts) #f more)))
-    (else (let ((um (fold (fn (p m) (%or m (open-mask p))) 0 parts))) (if (sym-flow? l um) (name-flow! st l u more) (fits! (within-mask? (mask-of l) um) st l u more))))))
+    (else
+      (let ((um (fold (fn (p m) (%or m (open-mask p))) 0 parts)))
+        (if (sym-flow? l um) (name-flow! st l u more) (fits! (within-mask? (mask-of l) um) st l u more))))))
 (define (record-in-union! st l u bs parts more)
   (-> (State Type Type (seq Type) (seq Type) (or nil Pairs)) (or nil Pairs))
   (fills st)
