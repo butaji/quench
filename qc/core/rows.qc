@@ -104,6 +104,7 @@
 (def (fn-hi f) (load8 f 56))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
+(def PART 64)              ; an object of kind k + PART may lie in one of kind k; apart from that, those of two kinds share no memory
 ;; Found by mix: it is being mixed, it is mixed, it changes nothing that anybody can see.
 (def DOING 2)
 (def DONE 4)

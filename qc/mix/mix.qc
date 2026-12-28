@@ -248,13 +248,21 @@
     (if (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
+      (kinds-apart (kind-at base off) (kind-at b o)) 0
       (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
             bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
         (not (or (whole base) (whole b) (< (+ h n -1) bl) (< (+ bh m -1) l)))))))
 ;; Objects of two kinds, or an object and a room.
 (def (apart-from x p y q)
-  (if (= x NONE) (and (!= y NONE) (a-room p) (= (kind y) VAL)) (= y NONE) (apart-from y q x p)
-    (and (= (kind x) VAL) (= (kind y) VAL) (> (being x) 0) (> (being y) 0) (& (being x) 255) (& (being y) 255) (!= (& (being x) 255) (& (being y) 255)))))
+  (if (= x NONE) (and (!= y NONE) (a-room p) (= (kind y) VAL)) (= y NONE) (apart-from y q x p) 0))
+;; The kind of the object that base + off lies in, or 0.
+(def (kind-at base off)
+  (if (= base NONE) (if (and (not (a-room off)) (< (- off (load8 OBJECTS 0)) MOST-STONE)) (& (load1 (stone off) 0) (- FOREVER 1)) 0)
+    (let (x (whose base)) (if (and (= (kind x) VAL) (> (being x) 0)) (& (being x) 255) 0))))
+(def (whose r)
+  (if (= (kind r) VAL) r (= (made-op r) 1) (whose (made-a r))
+    (= (made-op r) 24) (let (x (whose (made-a r))) (if (= (kind x) VAL) x (whose (made-b r)))) r))
+(def (kinds-apart a b) (and a b (!= a b) (!= (^ a b) PART)))
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
@@ -274,14 +282,15 @@
       (if (>= i from) (do (if (and (load8 (entry i) 0) (> (load8 (entry i) 24) 2) (meets base off n (entry i))) (note! (entry i) 0)) (go (- i 1)))))))
 ;; The program's own memory up to its rooms never changes, but for a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
-;; IN-STONE: 1 for each word of theirs that never changes.
+;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
 (room OBJECTS 16)
 (def MOST-STONE (<< 1 16))
+(def FOREVER 128)
 (room IN-STONE (/ MOST-STONE 8))
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
 (def (frozen p)
   (let (at (- p (load8 PROGRAM 0)))
-    (and (u< at ROOMS-AT) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (load1 (stone p) 0))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44))))))))
+    (and (u< at ROOMS-AT) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44))))))))
 (def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
 ;; A fixed, private frame can live in registers: a slot is a cell that says what is in it now, + 1, as the registers of an act are.

@@ -11,7 +11,7 @@
 (def (count-of (t val)) (load4 t 8))
 (def (count-set (t val) n) (store4 t 8 n))
 (def (layout-of (t val)) val (known-as K-LAYOUT (loadv t 16)))
-(def (slots-of (t val)) val (known-as K-VALS (loadv t 24)))
+(def (slots-of (t val)) val (known-as K-INSIDE (loadv t 24)))   ; or a block of their own
 (def (list-of (t val)) val (known-as K-VALS (loadv t 32)))
 (def (meta-of (t val)) val (loadv t 40))
 (def (table? (v val)) (is-kind v K-TABLE))
@@ -53,8 +53,9 @@
 (def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)))
 (def (bucket-word (l val) h) (load4 (bucket l h) 8))
 ;; A bucket filled by a later layout was empty when this layout was made.
-(def (place-of (l val) (k val))
-  (rec go (h (hash-of k))
+(def (place-of (l val) (k val)) (place-for l k (hash-of k)))
+(def (place-for (l val) (k val) h)
+  (rec go (h h)
     (let (i (- (bucket-word l h) 1))
       (if (not (u< i (keys-count l))) -1
         (let (key (at (keys-of l) i)) (or (= key k) (same-contents key k))) i
@@ -106,6 +107,9 @@
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
 (def (checked-place (l val) (k val))
   (let (p (home-of k)) (if (> p (keys-count l)) 0 (!= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) 0 p)))
+;; What stands under whole number k outside the list. That changes nothing.
+(rare (beside (t val) (k val)) val
+  (let (i (place-for (layout-of t) k (scrambled (int k)))) (if (< i 0) (val 0) (at (slots-of t) i))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
