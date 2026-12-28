@@ -88,7 +88,7 @@
     ((%eq? (%car t) (quote let)) (celled-let t (quote ())))
     ((%eq? (%car t) (quote fn)) (lambda-of (kid t 1) (celled (kid t 2))))
     (else (map celled (all-kids t)))))
-(define (celled-let t seen)
+(define (celled-let t seen) (-> (Term (seq Term)) Term)
   (if (head-is? t (quote let))
     (celled-let (kid t 2)
       (fold (fn (b in) (%cons (list2 (ag-bound b) (celled (kid b 1))) in)) seen (all-kids (kid t 1))))
@@ -122,7 +122,7 @@
 (define (celled-made b body) (bound-in (late-cell b) (quote (%alloc 1)) (celled-put b (quote (quote ())) body)))
 (define (celled-put b v body)
   (bound-in (proof-name (%symcat "put " (ag-bound b))) (op-three (quote %store) (late-cell b) 0 v) body))
-(define (late-celled t cells)
+(define (late-celled t cells) (-> (Term Tree) Term)
   (cond
     ((%name? t) (match (at-name cells t) ((Late _ _ e) e) (else t)))
     ((not (pair? t)) t)

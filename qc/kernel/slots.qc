@@ -101,7 +101,7 @@
 (define (part-slots st t n)
   (let* ((s (loops-seen t)) (u (loops-moved st s t)))
     (if (if (%eq? u t) #t (%eq n 0)) u (part-by st t u (fn (x) (part-slots st x (%sub n 1)))))))
-(define (quoted? t) (if (pair? t) (%eq? (%car t) (quote quote)) #f))
+(define (quoted? t) (-> (Compared) truth) (if (pair? t) (%eq? (%car t) (quote quote)) #f))
 (define (ls-escaped s x)
   (fills s)
   (let* ((m (%load s SN-ESC)) (b (hash-slot m x))) (begin (%store m b (hm-more (rows-at m b) x (%load s SN-WAY))) 0)))

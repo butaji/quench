@@ -245,6 +245,8 @@
         ((not (ag-equal? (kid e 3) (if one from (op-one (quote %car) from)))) #f)
         (else (hd-back? y (%cdr ks) (if one from (op-one (quote %cdr) from)) last (kid t 2)))))))
 (define (hd-touched t of? op acc)
+  (all k)
+  (-> (Term (-> (Term) truth) sym (seq int)) (seq int))
   (cond
     ((not (pair? t)) acc)
     ((%eq? (%car t) (quote quote)) acc)

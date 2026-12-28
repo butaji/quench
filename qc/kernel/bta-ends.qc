@@ -394,7 +394,7 @@
   (if (pair? v)
     (if (%eq? (%car v) (quote fn)) 1 (if (%eq? (%car v) (quote quote)) 1 (none-of? allocs v)))
     (none-of? allocs v)))
-(define (offset-named rows t)
+(define (offset-named rows t) (-> ((seq (pair sym (pair int nil))) rtree) rtree)
   (let ((offsets (hm-of (map (fn (row) (%cons (%car row) (cadr row))) (rev rows)) (%add 1 (len rows)))))
     (let walk ((e t))
       (cond
