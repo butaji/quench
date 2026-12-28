@@ -153,7 +153,7 @@
 (define (at-id t i) (-> (Tree int) Slot) (tree-get t i NO-NAME))
 (define (put-id t i v) (-> (Tree int Slot) Tree) (tree-put t i NO-NAME v))
 (define (bind-val t x v) (-> (Tree sym Val) Tree) (put-name t x (Bound v)))
-(define (ag-rest d) (if (pair? d) (all-kids (%cdr d)) (quote ())))
+(define (ag-rest d) (all a) (-> ((or (seq a) Leaf)) (seq a)) (if (pair? d) (all-kids (%cdr d)) (quote ())))
 (define (ag-bound b) (name-or-none (kid b 0)))
 (define (ag-place t i) (let ((x (kid t i))) (if (%eq? (%kind x) (quote int)) x -1)))
 (define (ag-next j) (-> (Judge) int) ((%load j J-NEXT)))

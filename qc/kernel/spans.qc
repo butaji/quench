@@ -237,6 +237,8 @@
   (let ((s2 (sn-reached s f)))
     (let ((s3 (fold2 (fn (p a acc) (sn-met acc p a)) s2 ps as))) (if (%eq? s3 s2) s3 (sn-later s3 f)))))
 (define (fold2 g acc xs ys)
+  (all a b c)
+  (-> ((-> (a b c) c) c (seq a) (seq b)) c)
   (if (if (pair? xs) (pair? ys) #f) (fold2 g (g (%car xs) (%car ys) acc) (%cdr xs) (%cdr ys)) acc))
 (define (sn-params s f) (cadr (names-or (sn-defs s) f (quote (() () ())))))
 (define (sn-escaped st s f) (let ((ps (sn-params s f))) (sn-given st s f ps (map (fn (p) SN-ANY) ps))))

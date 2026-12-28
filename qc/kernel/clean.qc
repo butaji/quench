@@ -301,6 +301,8 @@
     ((%eq? (%car t) (quote shift)) (list (cadr t)))
     (else (quote ()))))
 (define (fold-bound f s t)
+  (all x)
+  (-> ((-> (sym x) x) x rterm) x)
   (if (not (pair? t))
     s
     (case (%car t)
@@ -561,7 +563,7 @@
   (if (if (pair? (%car c)) (if (%lt 0 (room-after (%car c) BIG-CONST)) (own-tree? st (%cdr c)) #f) #f)
     (constant (%car c))
     (%cdr c)))
-(define (own-tree? st t)
+(define (own-tree? st t) (-> (sxb rterm) truth)
   (cond
     ((sym? t)
      (let ((c (const-of st t)))
@@ -1620,8 +1622,8 @@
     (if (pair? hit)
       (%cdr hit)
       (let ((t (rewrite st (caddr d) defs live))) (begin (term-put! st (quote done) (%car d) t) t)))))
-(define (op-name? h) (if (sym? h) (%eq (%symbyte h 0) 37) #f))
-(define (frames? opens t last n)
+(define (op-name? h) (-> (rterm) truth) (if (sym? h) (%eq (%symbyte h 0) 37) #f))
+(define (frames? opens t last n) (-> ((-> (rterm) (or nil (pair rterm nil))) rterm int int) truth)
   (if (not (pair? t))
     #f
     (case (%car t)
@@ -1634,9 +1636,9 @@
         (if (any? (fn (x) (frames? opens x 0 n)) (%cdr t))
           #t
           (if (op-name? (%car t)) #f (if (%eq last 1) #f (call-frames? opens (%car t) n))))))))
-(define (call-frames? opens h n)
+(define (call-frames? opens h n) (-> ((-> (rterm) (or nil (pair rterm nil))) rterm int) truth)
   (let ((b (if (%lt 0 n) (opens h) (quote ())))) (if (pair? b) (frames? opens (%car b) 1 (%sub n 1)) #t)))
-(define (binds-frame? opens bs body last n)
+(define (binds-frame? opens bs body last n) (-> ((-> (rterm) (or nil (pair rterm nil))) rbinds rterm int int) truth)
   (if (%null? bs)
     (frames? opens body last n)
     (if (if (%null? (%cdr bs)) (%eq? (%car (%car bs)) body) #f)

@@ -191,7 +191,7 @@
         (sd-walk w (sd-otherwise x f (cadr i)) (sd-fresh (%load w SD-ST) (arm-with (cadddr i))))))
     rest))
 (define (sd-fresh st t) (subst t (renames st t)))
-(define (sd-without v t)
+(define (sd-without v t) (-> (sym rterm) rterm)
   (cond
     ((sym? t) (if (%eq? t v) (quote (quote ())) t))
     ((not (pair? t)) t)
@@ -273,7 +273,8 @@
         (if (sd-at-place? k) (if (mem? (sd-slot (%load w SD-X) (cadr s)) (%load w SD-RISKS)) f (sd-lose f k)) f))
       f)))
 (define (sd-held? w b) (mem? (sd-slot (%load w SD-X) b) (%load w SD-BASES)))
-(define (slot-store? e still?) (if (pair? e) (if (writes-slot? (%car e)) (all? still? (%cdr e)) #f) #f))
+(define (slot-store? e still?) (-> (rterm (-> (rterm) truth)) truth)
+  (if (pair? e) (if (writes-slot? (%car e)) (all? still? (%cdr e)) #f) #f))
 (define (sd-splits? w f e rest)
   (if (if (sd-is? f SD-TIRED) #f (if (says-name? (%load w SD-ME) rest) (fits? rest SD-REST) #f))
     (let ((i (if-of e)))
