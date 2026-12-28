@@ -250,7 +250,7 @@
 ;; TEXT
 (def (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
 
-;; COUNTING LOOPS. The first value of i, or nil if there is no round; the last one; is there a round behind i?
+;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
 (def (loop-number (v val) text) val
   (let (n (as-number v)) (if (= n 0) (says text (type-name v) ")") n)))
@@ -278,10 +278,11 @@
       (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
         (int-val (if (> step- 0) (+ i (* step- (unsigned-over (- end i) step-))) (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
-(def (lua-for-more (last val) (c val) (i val))
-  (if (ints? i last) (!= (int-of i) (int-of last))
-    (whole? i) (!= (int-of i) (int-of last))
-    (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last)) (if (f< 0.0 z) (f<= x y) (f<= y x)))))
+(def (lua-for-next (last val) (c val) (i val)) val
+  (if (float? i)
+    (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
+      (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
+    (if (= (int-of i) (int-of last)) (val 0) (int-val (+ (int-of i) (int-of c))))))
 
 ;; one round of a loop over f, s, c
 (def (lua-each (f val) (s val) (c val)) val
