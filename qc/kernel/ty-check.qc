@@ -329,7 +329,7 @@
          (xs (keep (fn (x) (not (%eq? x (quote _)))) (map term-name (tab-keys (%load st S-FNS)))))
          (told (told-params! st (rows-start! st declared xs)))
          (tr (rows-start! st declared xs))
-         (rows (typed-rows tr globals xs))
+         (rows (%cons (TypedRow "#asked#" (type-row! tr (%load st S-BOUND))) (typed-rows tr globals xs)))
          (said (said-gives tr declared))
          (locals (local-rows tr (lifted-homed! counts (map term-name (tab-keys (%load counts C-HOMES))))))
          (parts (begin (masks-grown! tr) (part-rows tr (app (said-typed said) (app rows locals)))))

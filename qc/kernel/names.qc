@@ -176,6 +176,7 @@
       ((%car) (part-type st "#car#" args))
       ((%cdr) (part-type st "#cdr#" args))
       ((%load %slot) (slot-type st args))
+      ((%seg-ask) (record-row st "#asked#"))
       ((%cons) (pair-row st (term-type st (kid args 0)) (term-type st (kid args 1))))
       (else (if (op-head? h) (kind-row (made-kind (op-row h))) (given-row st (name-type st h) args))))
     (given-row st (term-type st h) args)))

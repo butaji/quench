@@ -56,7 +56,8 @@
 (data Cut (Cut (term Term) (size int) (made (seq Term))))
 (data Cuts (Cuts (terms (seq Term)) (size int) (made (seq Term))))
 (define (names-under w ns) (-> (Within (seq Term)) Within)
-  (match w ((Within f held) (Within f (fold (fn (n m) (if (sym? n) (%cons n m) m)) held ns)))))
+  (match w
+    ((Within f held) (Within f (fold (fn (n m) (if (if (sym? n) (not (unnamed? n)) #f) (%cons n m) m)) held ns)))))
 (define (held? w x) (-> (Within sym) truth) (match w ((Within _ held) (mem? x held))))
 (define (piece-name w n) (-> (Within int) sym) (match w ((Within f _) (%symcat f (%symcat "%piece" (itos n))))))
 (define (held-in env t acc)

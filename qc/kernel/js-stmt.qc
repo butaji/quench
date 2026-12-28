@@ -26,7 +26,7 @@
 (define (blocks-most ss most) (-> ((seq Tree) int) int)
   (if (pair? ss) (blocks-most (%cdr ss) (if (pair? (%car ss)) (max-int most (blocks-in (%car ss))) most)) most))
 (define (lexical-stmt? s) (not (%null? (lexical-of s))))
-(define (live-names ns sc live)
+(define (live-names ns sc live) (-> ((seq Bind) Scope (NameMap VarRef)) (NameMap VarRef))
   (if (%null? ns)
     live
     (let* ((n (sc-name (%car ns))) (r (resolve-bind n sc)) (k (live-kind (ref-kind r))))

@@ -51,7 +51,7 @@
                (else (throw-syntax (quote unreachable)))))))))
     ((dst-walk-node? t) (let ((p (cx-pattern t sc mode))) (fn (env r v) (p env v))))
     (else (fn (env r v) (throw-syntax E-UNSUPPORTED)))))
-(define (dst-walk-node? t) (if (pair? t) (if (str-node? t) #f (dst-walk-tag? (tag t))) #f))
+(define (dst-walk-node? t) (-> (Tree) bool) (if (pair? t) (if (str-node? t) #f (dst-walk-tag? (tag t))) #f))
 (define (dst-walk-tag? g)
   (cond
     ((%eq? g (quote ObjPat)) #t)

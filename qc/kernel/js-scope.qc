@@ -248,7 +248,7 @@
 (define (await-using-kind? k) (%eq? k "await using"))
 (define (declarator-names ds) (-> ((seq Tree)) (seq sym))
   (if (pair? ds) (app (pat-names (kid (%car ds) 1)) (declarator-names (%cdr ds))) (quote ())))
-(define (pat-names p)
+(define (pat-names p) (-> (Tree) (seq sym))
   (cond
     ((%null? p) (quote ()))
     ((not p) (quote ()))

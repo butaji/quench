@@ -233,7 +233,7 @@
       (if (calls-made? at (%car t)) #t (calls-made? at (%cdr t))))
     #f))
 (define (known-uses ks got) (-> ((seq _) (seq int)) (seq int))
-  (if (%null? ks) got (known-uses (%cdr ks) (site-uses (kid (%car ks) 2) got))))
+  (if (%null? ks) got (known-uses (%cdr ks) (match (%car ks) ((Known _ f _) (site-uses f got))))))
 (define (known-notes ks sites got) (-> ((seq _) Sites (seq SiteNote)) (seq SiteNote))
   (if (%null? ks)
     got
@@ -670,7 +670,7 @@
     ((Name n) (callee-in (seen-at (cell-no line) n sc)))
     ((Index _ key at) (match key ((Str t) (callee-in (seen-at at (const-str t sc) sc))) (else (quote ()))))
     (else (quote ()))))
-(define (site-uses t got)
+(define (site-uses t got) (-> (Term (seq int)) (seq int))
   (if (pair? t)
     (site-uses (%cdr t)
       (site-uses (%car t)

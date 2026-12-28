@@ -155,11 +155,12 @@
     (if (%eq? c 0)
       0
       (if (%eq? (%load c 0) x) (%load c 1) (let ((h (tally-of (%load c 2) x))) (if (%eq? h 0) 0 (%load h 1)))))))
-(define (simp-pass st t)
+(define (simp-pass st t) (with-tally st t simp))
+(define (with-tally st t go)
   (begin
     (ask! st (list (quote simp) (names-room st t)))
     (tally! st t 1)
-    (let ((r (simp st t))) (begin (ask! st (list (quote simp) 0)) r))))
+    (let ((r (go st t))) (begin (ask! st (list (quote simp) 0)) r))))
 (define (simp st t) (if (pair? t) (kept-let t (simp-node st t)) (simp-node st t)))
 (define (simp-node st t)
   (cond

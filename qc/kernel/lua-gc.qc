@@ -55,7 +55,7 @@
     ((%eq? opt "collect") (gc-cycle 0))
     ((%eq? opt "step") (gc-cycle #true))
     ((%eq? opt "count") (list1 (%fdiv (%i2f (gc-used)) GC-KB)))
-    ((%eq? opt "isrunning") (list1 (%load (prog) S-GC-ON)))
+    ((%eq? opt "isrunning") (list1 (js-bool (%load (prog) S-GC-ON))))
     (else (gc-action opt this))))
 (define (gc-action opt this)
   (cond

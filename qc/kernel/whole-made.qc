@@ -1,7 +1,5 @@
 (define (op-args t) (-> (rterm) rterms)
   (if (pair? t) (case (%car t) ((quote fn let if shift) (quote ())) (else (%cdr t))) (quote ())))
-(define (each-bind f bs) (-> ((-> (rbind) rbind) (pair rbind rbinds)) (pair rbind rbinds))
-  (%cons (f (%car bs)) (map f (%cdr bs))))
 (define (said x e) (-> (sym rterm) rterm)
   (let ((w (stated-by x)))
     (cond
