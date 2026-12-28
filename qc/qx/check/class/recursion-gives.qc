@@ -1,0 +1,8 @@
+(define (pick xs i)
+  (all a)
+  (-> ((seq a) int) (or a nil))
+  (if (%eq? (%kind xs) (quote list)) (if (%eq i 0) (%car xs) (pick (%cdr xs) (%sub i 1))) (quote ())))
+(define (get xs i) (pick xs i))
+(define (one xs) (-> ((seq sym)) (or sym nil)) (get xs 0))
+(define (two n) (-> (int) (or sym nil)) (get (quote ()) n))
+(fn (n) (%cons (one (%cons (quote a) (quote ()))) (two n)))

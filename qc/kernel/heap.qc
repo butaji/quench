@@ -57,6 +57,15 @@
           (sig heap-still! (-> ((same heap-still! a)) (same heap-still! a)))
           (all heap-weak! a)
           (sig heap-weak! (-> ((same heap-weak! a)) (same heap-weak! a)))
+          (all gc-put! a)
+          (sig gc-put!
+            (-> ((pair (same gc-put! a) (seq (same gc-put! a))) int (seq (same gc-put! a))) (seq (same gc-put! a))))
+          (all gc-fin-turned a)
+          (sig gc-fin-turned
+            (-> ((seq (same gc-fin-turned a)) (seq (same gc-fin-turned a)) (seq (same gc-fin-turned a)))
+              (seq (same gc-fin-turned a))))
+          (all gc-fin-revive a)
+          (sig gc-fin-revive (-> ((seq (same gc-fin-revive a)) (seq (same gc-fin-revive a)) int int int int int) int))
           (sig ref-at (-> (int) int))
           (sig gc-hook (-> () (or float (-> () int))))
           (sig gc-on-probe (-> () (or float (-> () int))))
@@ -415,7 +424,7 @@
           (eph (gc-eph-all 0 ms lo fr lines e))
           (own (%sub (gc-st S-LIVE) (if all (gc-st S-IDLE) (gc-set S-IDLE idle))))
           (dying
-            (if (if (gc-pair? (gc-new-fins)) 1 (gc-pair? (gc-fins)))
+            (if (if (%null? (gc-new-fins)) (if (%null? (gc-fins)) 0 1) 1)
               (gc-dying (%word (gc-weak-cnt)) (gc-st S-LIVE) ms lo fr lines e)
               0))
           (wcz (gc-zero fr (gc-rec fr (%word fr))))
@@ -503,10 +512,7 @@
             (gc-room-from from next after end fr)
             (gc-room-from next next after (%add next (%sub end from)) fr)))))))
 (gc-may-spread?
-  (fn ()
-    (if (%eq (gc-st S-STILL) 0)
-      0
-      (if (%lt 1 (gc-st S-BITS)) (if (gc-pair? (gc-new-fins)) 0 (if (gc-pair? (gc-fins)) 0 1)) 0))))
+  (fn () (if (%eq (gc-st S-STILL) 0) 0 (if (%lt 1 (gc-st S-BITS)) (if (%null? (gc-new-fins)) (%null? (gc-fins)) 0) 0))))
 ;; How many blocks leave, above the 32 bits that count their used lines.
 (gc-leaving
   (fn (b fr l n)
@@ -1448,7 +1454,6 @@
 (heap-ready! (fn () (let ((r (gc-fins)) (z (%poke (gc-at S-FIN-READY) (quote ())))) r)))
 (heap-left! (fn (xs) (%poke (gc-at S-FIN-READY) xs)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
-(gc-pair? (fn (l) (%eq? (%kind l) (quote list))))
 (gc-fin-scan
   (fn (l keep ready old ms lo fr lines e)
     (if (%eq? (%kind l) (quote list))
@@ -1463,12 +1468,12 @@
         (gc-fin-revive r old ms lo fr lines e)))))
 (gc-fin-turned
   (fn (l stop back)
-    (if (if (gc-pair? l) (%eq? l stop) 1)
+    (if (if (%eq? (%kind l) (quote list)) (%eq? l stop) 1)
       back
       (let ((next (%cdr l)) (x (gc-put! l PAIR-CDR back))) (gc-fin-turned next stop l)))))
 (gc-fin-revive
   (fn (l stop ms lo fr lines e)
-    (if (if (gc-pair? l) (%eq? l stop) 1)
+    (if (if (%eq? (%kind l) (quote list)) (%eq? l stop) 1)
       0
       (let ((t (gc-mark-slot (%add (%addr l) (%shl PAIR-CAR 3)) ms lo fr lines e)))
         (gc-fin-revive (%cdr l) stop ms lo fr lines e)))))

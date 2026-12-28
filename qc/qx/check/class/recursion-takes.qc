@@ -1,0 +1,5 @@
+(define (up n acc) (if (%lt n 1) acc (up (%sub n 1) (%cons n acc))))
+(define (to n acc) (if (%lt n 1) acc (fro (%sub n 1) (%cons n acc))))
+(define (fro n acc) (if (%lt n 1) acc (to (%sub n 1) acc)))
+(define (start n) (%cons (up n (quote ())) (to n (quote ()))))
+(fn (n) (start (%and n 7)))

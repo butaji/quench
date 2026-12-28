@@ -187,10 +187,12 @@
          (needs (needs-of tr v (%add 3000000000 i)))
          (need (if (pair? needs) (list1 (typed-as! tr (narrowest needs) #f)) (quote ())))
          (mask (if (pair? need) (rows-mask tr need) EVERY-KIND)))
-    (begin
-      (row-put! tr id (if (pair? need) (%cons (quote or) need) (list2 (quote all) n)) mask)
-      (tab-set (%load tr 6) id (%cons (run-mask mask) (%cons (quote all) (%cons n lows))))
-      id)))
+    (if (if (pair? need) (not (pair? (tab-get (%load tr 0) (%symcat "@" id)))) #f)
+      (begin (%store (%load tr 3) i (%car need)) (%car need))
+      (begin
+        (row-put! tr id (if (pair? need) (%cons (quote or) need) (list2 (quote all) n)) mask)
+        (tab-set (%load tr 6) id (%cons (run-mask mask) (%cons (quote all) (%cons n lows))))
+        id))))
 (define (settled-row! tr i id form) (-> (TypeRows int sym Term) sym)
   (fills tr)
   (if (pair? (tab-get (%load tr 0) (%symcat "@" id)))

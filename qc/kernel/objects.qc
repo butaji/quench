@@ -13,6 +13,7 @@
 (sig shape-count (-> (Shape) int))
 (sig shape-root (-> (Shape) Shape))
 (sig kid-put (-> (Shape Shape int) (or Shape nil)))
+(sig kid-find (-> ((or Shape nil) ShapeKey int int) (or Shape nil)))
 (sig shape-slot (-> (Shape ShapeKey) int))
 (sig shape-walk (-> (Shape ShapeKey int) Shape))
 (sig shape-add (-> (Shape ShapeKey int) (or Shape nil)))

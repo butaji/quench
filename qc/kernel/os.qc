@@ -2112,6 +2112,9 @@
                  (pair (seq (pair int (pair int HeapWord)))
                    (pair sym (pair HeapWord (pair HeapWord (pair (seq (pair int int)) HeapWord)))))))
               int))
+          (sig os-ten-by (-> ((pair int (pair int (pair int nil))) int) _))
+          (sig os-escaped (-> (sym int int int (seq SayPart)) (seq SayPart)))
+          (sig os-try-loader (-> ((seq sym)) (or nil (pair int sym))))
           (sig os-stack-room? (-> () truth)))))
 (os-named
   (fn (t make)
