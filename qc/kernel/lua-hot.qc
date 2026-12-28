@@ -313,7 +313,7 @@
      (-> (int Routine) Routine))
     Scope)
   (scope-of es
-    (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (float-names t (float-names t seed))
+    (known-root ks (LuaFacts a b c d e f (quote ())) strs names seen (lua-float-names t (lua-float-names t seed))
       (moulds-of (quote ())) own)))
 (define (unit-fn es strs names a b c d e f ks fr ws seen t)
   (->
@@ -763,7 +763,7 @@
             ((ChunkRoot fx strs names known _ _ _)
              (written-routine t
                (scope-of es
-                 (ChunkRoot fx strs names known seen (float-names t (float-fields seen (quote ())))
+                 (ChunkRoot fx strs names known seen (lua-float-names t (float-fields seen (quote ())))
                    (moulds-of (quote ())))))))))))))
 (define (written-routine t sc) (-> (Stmt Scope) Routine)
   (match t

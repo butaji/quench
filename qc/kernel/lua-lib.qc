@@ -536,14 +536,14 @@
             (quote ()) body)))
     (chunk-closure fx info (env-frame e) run)))
 (define (chunk-with-floats sc body) (-> (Scope Block) Scope)
-  (let ((fs (float-names body (quote ()))))
+  (let ((fs (lua-float-names body (quote ()))))
     (if (%null? fs)
       sc
       (match sc
         ((Scope es root ps d)
          (match root
            ((ChunkRoot fx strs names known seen _ moulds)
-            (Scope es (ChunkRoot fx strs names known seen (float-names body fs) moulds) ps d))))))))
+            (Scope es (ChunkRoot fx strs names known seen (lua-float-names body fs) moulds) ps d))))))))
 (define (chunk-body sc names body) (-> (Scope (seq sym) Block) DoneRun)
   (level-run sc names #t body (fn (lsc) (cblock (stmts-in body) lsc))))
 (define (chunk-run sc names body) (-> (Scope (seq sym) Block) DoneRun)
