@@ -246,7 +246,7 @@
     (if (%eq? h (quote %load)) (quote %slot) (quote %slot!))))
 (define (source-slot? fx t)
   (let ((e (init-of fx t))) (if (%eq? (%car e) (quote V)) (%eq (enclosing fx (cadr e)) 0) (%le 0 (slot-known fx e)))))
-(define (allocation-origin fx l)
+(define (allocation-origin fx l) (-> (fxb int) int)
   (let ((src (%load (%load (%load fx COLS) COPY-OF) l))) (if (%eq src 0) l (allocation-origin fx src))))
 (define (allocation-owner fx l) (let ((n (bta-top fx (allocation-origin fx l)))) (if (sym? n) (%symcat (quote @) n) 0)))
 (define (ann-op fx t) (if (made-rec? fx (caddr t)) (list (quote made) (ann-as fx t)) (ann-as fx t)))
