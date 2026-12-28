@@ -56,8 +56,9 @@
 (define (residual? got) (if (residual-output? got #f) #t (shorten got)))
 (define (JS-PROGRAM) (quote tests/js-forms.js))
 (define (facts-job file) (list (qx) (quote show) (quote typed-facts) file))
+(define (compiler-step-jobs step) (-> (sym) (seq (seq sym))) (map (fn (l) (language-job step l)) (list "lua" "js")))
+(define (next-step cs step) (begin (finish-projection 2 cs) (start-projection (compiler-step-jobs step))))
 (define (made-compiler-job lang) (language-job (quote made-compiler) lang))
-(define (compiler-job file) (list (qx) (quote show) (quote compiler-image) file))
 (define (facts-text o)
   (let ((t (%sys-read (text (to-newline (bytes o))))))
     (if (%null? t) (begin (say (list (quote "no facts: ") o)) (%exit 1)) (%sys-text t))))
@@ -123,7 +124,8 @@
        ((Small _ _ _ ann _ _ _ _)
         (match l
           ((Large cogen _ _ p2 _ _)
-           (let* ((t
+           (let* ((mixing (next-step cs (quote made-compiler)))
+                  (t
                     (projection-jobs
                       (list (part-job maker (quote comp-part-js) spec-ann js-ann)
                         (maker-job cogen (quote comp-made-js) (apart-input js-ann))
@@ -131,7 +133,7 @@
                         (maker-job cogen (quote comp-made-self) (apart-input spec-ann))
                         (maker-job cogen (quote off-made) (ann-input ann))
                         (compiled-by (quote off-target) p2 (%sys-show (program-in (FACT)))))))
-                  (c (finish-projection 2 cs)))
+                  (c (finish-projection 2 (next-step mixing (quote compiler-image)))))
              (Made (image-of (text-nth c 0)) (image-of (text-nth c 1)) (text-nth t 0) (text-nth t 3) (text-nth t 2)
                (text-nth t 1) (text-nth t 4) (text-nth t 5))))))))))
 (define (laws-half s d)
@@ -154,7 +156,7 @@
     (compiler-laws-in)))
 (define (compiler-laws-in)
   (let* ((s (laws-subject))
-         (cs (start-projection (list (compiler-job (quote x.lua)) (compiler-job (quote x.js)))))
+         (cs (start-projection (compiler-step-jobs (quote begun-compiler))))
          (m (laws-small s))
          (l (laws-large s m))
          (d (laws-made s m l cs))
@@ -185,7 +187,7 @@
 (define (cleaned-laws)
   (match (laws-subject)
     ((Subject _ maker _ _ _ spec-ann lua-ann js-ann)
-     (let* ((begun (start-projection (map (fn (l) (language-job (quote begun-compiler) l)) (list "js" "lua"))))
+     (let* ((begun (start-projection (rev (compiler-step-jobs (quote begun-compiler)))))
             (t (projection-jobs (list (spec-job maker (quote comp-cogen-text) "spec" spec-ann (ann-input spec-ann)))))
             (cogen (text-nth t 0))
             (img (image-of (text-nth (projection-jobs (list (cogen-job cogen))) 0)))
