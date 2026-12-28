@@ -83,6 +83,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%fetch", |_, _| Ok(W::ZERO)),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%small?", |_, a| Ok(W::bool(a[0].is_small()))),
+    ("%name?", |m, a| Ok(W::bool(kind(m, a[0]) == 4))),
     ("%addr", |_, a| Ok(W::uint(if a[0].is_ptr() { a[0].payload() } else { 0 }))),
     // A program chooses the number in a boxed integer, so a head is an object or nothing.
     ("%head", |_, a| if a[0].is_ptr() { let w = mem::get(a[0], 1); Ok(if w.is_ptr() && mem::kind_of(a[0]) != K_INT64 { w } else { W::NIL }) } else { Err(fault_text(const { layout("F-BLOCK") }, a[0]).into()) }),
@@ -105,6 +106,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%said-any", |_, a| Ok(a[0])),
     ("%said-float", |_, a| Ok(a[0])),
     ("%said-bool", |_, a| Ok(a[0])),
+    ("%said-name", |_, a| Ok(a[0])),
+    ("%name-text", |_, a| Ok(a[0])),
     ("%said-below", |_, a| Ok(a[0])),
 ];
 /// The rows of all ops.

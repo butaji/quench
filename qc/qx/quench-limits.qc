@@ -29,6 +29,7 @@
  (programs-past-mix 25)
  (open-names-lua 18)
  (open-names-js 31)
+ (name-flows 1179)
  (compiler-open-lua 25)
  (compiler-open-js 25)
  (hand-numbered-cells 0)

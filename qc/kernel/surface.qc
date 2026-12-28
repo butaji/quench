@@ -688,6 +688,7 @@
         (quote ((int int)
                 (float float)
                 (sym sym)
+                (name sym)
                 (nil "nil")
                 ("nil" "nil")
                 (fn fn)

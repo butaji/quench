@@ -643,6 +643,7 @@
     ((from-int) (kinds! st NEAR))
     ((left) (kinds! st (if (near-lit? (lit-in st (second args) env)) (%add NEAR NO-NUMBER) FLOAT-KIND)))
     ((sym) (kinds! st 4))
+    ((name) (kinds! st NAME-KIND))
     ((never) (never! st))
     ((argv) (cell! st (kinds! st 4) (texts! st)))
     ((truth) (type-of-term! st (quote bool)))

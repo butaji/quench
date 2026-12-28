@@ -44,7 +44,7 @@
 (define (judged-with! w more) (judged-all! (%cons w (TOOL-PROGRAMS)) more))
 (define (said-names ws) (cat (map (fn (w) (cat (list " " w))) ws)))
 (define (judged-all! ws more)
-  (let ((ls (judge-places (concat-map parts-of ws) (parts-of (%car ws)) more)))
+  (let ((ls (keep (fn (l) (not (name-flow-row? l))) (judge-places (concat-map parts-of ws) (parts-of (%car ws)) more))))
     (if (%null? ls)
       0
       (fail
@@ -72,7 +72,7 @@
     ((show)
      (if
        (has-text? (cat (list " " (text-in ws 0) " "))
-         " zero read alone sources copies reach lowered unit-table table-of facts typed-facts analysis maker begun ")
+         " zero name-flows read alone sources copies reach lowered unit-table table-of facts typed-facts analysis maker begun ")
        (quote ())
        (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (app (file-programs ws) (app (quote ("mix" "prof")) (TOOL-PROGRAMS))))
@@ -125,6 +125,7 @@
                 (list (itos n) " untyped or impure places (" (itos (int-in (tbl-get us "program" 0)))
                   " at a program's top level), " (itos k)
                   " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
+(define (show-name-flows) (say (list "name flows: " (itos (len (name-flow-rows))))))
 (define (program-sources w) (-> (str) (seq str))
   (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
 (define (recipe-files r)
@@ -199,9 +200,11 @@
 (data (FileTable bare) (FilesIn (words (block int FileSlots))))
 (data (CountSlots bare) (CountWords (words (block (rest (or nil (pair sym int)))))))
 (data (CountTable bare) (CountsIn (words (block int CountSlots))))
+(define (name-flow-row? l) (-> (str) truth) (starts? "((name-flow " l))
+(define (name-flow-rows) (-> () (seq str)) (keep name-flow-row? (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))
 (define (zero-part ix fs fns) (-> (FileTable (seq sym) (seq sym)) CountTable)
   (let* ((word " untyped")
-         (rows (tbl-keys (tbl-set-of (judge-places (ZERO-PROGRAMS) (quote ()) (quote ())))))
+         (rows (tbl-keys (tbl-set-of (keep (fn (l) (not (name-flow-row? l))) (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
          (us (per-file rows (fn (r) (file-of ix (fn-key (row-fn r))))))
          (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
     (begin

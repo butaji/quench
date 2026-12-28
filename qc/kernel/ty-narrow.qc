@@ -189,6 +189,7 @@
          ((%eq? op (quote %lt)) (narrow-pick! st t yes env facts))
          ((and yes (%eq? op (quote %ptr?))) (told! st (%car es) (is-kind! st 48) env facts))
          ((and yes (%eq? op (quote %small?))) (told! st (%car es) (is-kind! st 1) env facts))
+         ((%eq? op (quote %name?)) (told! st (%car es) (is-kind! st (if yes NAME-KIND EVERY-KIND)) env facts))
          (else (list1 facts))))
       (else (list1 facts)))))
 (define (narrow-name! st x yes env facts fuel) (-> (State sym truth Env Facts int) (seq Facts))

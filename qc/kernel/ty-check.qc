@@ -243,9 +243,13 @@
      (match p
        ((Place n op i e)
         (let* ((sites (keep (fn (s) (not (%eq? s e))) (write-sites u)))
-               (extra (if (pair? sites) (list1 (%cons (quote writes-at) (map short-expr sites))) (quote ()))))
+               (extra (if (pair? sites) (list1 (%cons (quote writes-at) (map short-expr sites))) (quote ())))
+               (head (if (name-flow-fault? l u) (list3 (quote name-flow) op i) (list2 op i))))
           (told-text f
-            (%sys-show (app (list (list2 op i) n (type-text l 2) (type-text u 2) (short-expr e)) extra)))))))))
+            (%sys-show (app (list head n (type-text l 2) (type-text u 2) (short-expr e)) extra)))))))))
+;; A name where a sym is declared: accepted by the checker, counted as a name flow (qx show name-flows).
+(define (flow-texts c) (-> (Tally) (seq sym)) (map fault-text (rev (%load c C-FLOWS))))
+(define (name-flow-fault? l u) (-> (Type Type) truth) (sym-flow? l (mask-of u)))
 (define (raises-reached rows program) (-> ((seq Term) Expr) (seq Term))
   (let ((at (exprs-in-binds (all-binds program))))
     (concat-map
@@ -311,7 +315,7 @@
                  (quote ())))))
           (Found (lets-judged st c program) (quote ()) (quote ()) (quote ())))
         ((Found fs ks whole _)
-         (Found fs ks whole
+         (Found (app fs (flow-texts c)) ks whole
            (if (and rows? (%null? fs)) (typed-table st (kid input 4) (whole-asked? input)) (quote ()))))))))
 (data TypedRow (TypedRow (name sym) (type Term)))
 (define (whole-asked? input) (-> (Term) truth)

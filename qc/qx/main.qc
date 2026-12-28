@@ -1143,6 +1143,7 @@
     ((%eq? (%car ws) "run") (show-run (text-in ws 1) (text-in ws 2)))
     ((%eq? (%car ws) "read") (read-whole (%cdr ws)))
     ((%eq? (%car ws) "copies") (show-copies))
+    ((%eq? (%car ws) "name-flows") (show-name-flows))
     ((%eq? (%car ws) "sealed") (show-sealed (texts-in (%cdr ws))))
     ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
     ((%eq? (%car ws) "start") (say (list (STARTER))))

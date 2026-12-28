@@ -39,7 +39,7 @@
                (made (pt-made kept (%cdr r) (rev (%car r)))))
           (if (pair? new-main)
             (let ((x (%car (%car new-main))))
-              (pt-joined c new (keep (fn (d) (not (%eq? (%car d) x))) made) (pt-body made x main)))
+              (pt-joined c new (keep (fn (d) (not (%eq? (%car d) (nm-said-of x)))) made) (pt-body made x main)))
             (pt-joined c new made main)))))))
 (define (pt-kept all leaves)
   (if (%null? leaves)

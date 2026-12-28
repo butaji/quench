@@ -37,13 +37,13 @@
     (walks Ints) (renewal int) (newer int) (renewed Ints) (anew AllTypes) (ring int) (roots (seq int)) (rooted Ints)
     (keys (seq (pair int Term))) (late Ints) (lates int) (reopened (seq Late)) (untyped (seq sym)) (said (seq sym))
     (home (or sym nil)) (homes (Tab Term (pair sym sym))) (binds (Tab Term (seq Type))) (called (Tab Term (seq Type)))
-    (lowers (Tab Term Term)) (uppers (Tab Term Term))))
+    (lowers (Tab Term Term)) (uppers (Tab Term Term)) (flows (seq Fault))))
 (data Late (Late (id int) (lows (seq Type)) (ups (seq Type))))
 (data (AllTypes bare) (EachType (words (block (rest (or (lits 0) Type))))))
 (cells C-NEXT C-STEPS C-PAIRS C-TABS C-FAULTS C-PLACE C-GROUPS C-MADE C-COPIES C-OUT C-TESTS C-GLOBALS C-BOUNDS C-SLOTS
   C-PARTS C-UNIT C-LOWERED C-UPPED C-NAMED C-TWINS C-READS C-START C-PASSES C-WALK C-WALKS C-RENEWAL C-NEWER C-RENEWED
   C-ANEW C-RING C-ROOTS C-ROOTED C-KEYS C-LATE C-LATES C-REOPENED C-UNTYPED C-SAID C-HOME C-HOMES C-BINDS C-CALLED
-  C-LOWERS C-UPPERS)
+  C-LOWERS C-UPPERS C-FLOWS)
 (cells MASKS CONSTS NAMED MAKERS CTORS CLASSES MEMO NODES GIVENS BLOCKS REGIONS TIED FITS EXTENTS STATICS LIT-CELLS
   HELD-MARKS BINDERS USES RETURNS-ARG CONS-TYPES HANDED GIVEN-AS GIVEN-READS SAID-BLOCKS TABS-SIZE)
 (data Kept
@@ -72,7 +72,9 @@
 (define EVERY-KIND 15487)
 ;; Every kind a raw word from memory can hold: EVERY-KIND without the Bool test kind.
 (define RAW-KIND 15485)
-(define (run-mask m) (-> (int) int) (if (%lt m 0) m (if (%eq (%and m BOOL-KIND) 0) m (%or (%sub m BOOL-KIND) 1))))
+(define NAME-KIND 128)
+(define (run-mask m) (-> (int) int) (if (%lt m 0) m (run-name (if (%eq (%and m BOOL-KIND) 0) m (%or (%sub m BOOL-KIND) 1)))))
+(define (run-name m) (-> (int) int) (if (%eq (%and m NAME-KIND) 0) m (%or (%sub m NAME-KIND) 4)))
 (define FLOAT-KIND 15360)
 (define NEAR 8192)
 (define HIGH 1024)
