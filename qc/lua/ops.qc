@@ -10,11 +10,14 @@
 (def (lua-mul (a val) (b val)) val
   (if (ints? a b) (int-val (* (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (arith 2 a b)))
 (def (lua-div (a val) (b val)) val
-  (if (and (float? a) (float? b)) (num-val (f/ (num-of a) (num-of b))) (arith 5 a b)))
+  (if (and (float? a) (float? b)) (num-val (f/ (num-of a) (num-of b)))
+    (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
+    (arith 5 a b)))
 (def (lua-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith 3 a b)))
 (def (lua-pow (a val) (b val)) val (arith 6 a b))
-(def (lua-idiv (a val) (b val)) val (arith 4 a b))
+(def (lua-idiv (a val) (b val)) val
+  (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith 4 a b)))
 (def (lua-band (a val) (b val)) val (if (ints? a b) (int-val (& (int-of a) (int-of b))) (arith 7 a b)))
 (def (lua-bor (a val) (b val)) val (if (ints? a b) (int-val (| (int-of a) (int-of b))) (arith 8 a b)))
 (def (lua-bxor (a val) (b val)) val (if (ints? a b) (int-val (^ (int-of a) (int-of b))) (arith 9 a b)))
@@ -22,7 +25,7 @@
 (def (lua-shr (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (- 0 (int-of b)))) (arith 11 a b)))
 (def (lua-unm (a val)) val
   (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (num (^ (int (num-of a)) (<< 1 63)))) (arith 12 a a)))
-(def (lua-bnot (a val)) val (arith 13 a a))
+(def (lua-bnot (a val)) val (if (int? a) (int-val (^ (int-of a) -1)) (arith 13 a a)))
 ;; text and size
 (def (lua-concat (a val) (b val)) val
   (let (x (text-of a) y (text-of b))
