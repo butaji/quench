@@ -45,19 +45,19 @@
       K-STR (if (str? b) (if (= (str-hash a) (str-hash b)) (str-same a b) 0) 0)
       K-INT (if (= (kind-of b) K-INT) (= (load8 a 8) (load8 b 8)) 0)
       0)))
-(def (place-of (l val) (k val)) (place-from l k (hash-of k) (keys-count l)))
-(def (place-from (l val) (k val) h count)
-  (let (index (+ (int (index-of l)) 8) mask (load8 l 16) keys (keys-of l))
-    (rec go (i (& h mask))
-      (let (p (- (load4 (+ index (<< i 2)) 0) 1))
-        (if (< p 0) -1
-          (and (< p count) (same-key (at keys p) k)) p
-          (go (& (+ i 1) mask)))))))
-(def (index-put (l val) h place)
-  (let (index (+ (int (index-of l)) 8) mask (load8 l 16))
-    (rec go (i (& h mask))
-      (if (load4 (+ index (<< i 2)) 0) (go (& (+ i 1) mask)) (do (store4 (+ index (<< i 2)) 0 (+ place 1)) 0)))))
-(def (key-put (l val) p (k val)) (do (at-set (keys-of l) p k) (index-put l (hash-of k) p)))
+(def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)))
+(def (bucket-word (l val) h) (load4 (bucket l h) 8))
+(def (place-of (l val) (k val))
+  (rec go (h (hash-of k))
+    (let (p (- (bucket-word l h) 1))
+      (if (< p 0) -1
+        (and (< p (keys-count l)) (same-key (at (keys-of l) p) k)) p
+        (go (+ h 1))))))
+(def (key-put (l val) p (k val))
+  (at-set (keys-of l) p k)
+  (rec go (h (hash-of k))
+    (let (b (bucket l h))
+      (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1))))))
 ;; a layout with the first n keys of l and room for more
 (def (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
@@ -87,16 +87,16 @@
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
-(def (first-place (l val) h)
-  (- (load4 (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)) 8) 1))
 (def (field-slot (t val) (k val))
   (if (str? k) (string-slot t k) (field-search t k)))
+;; An empty bucket reads the odd header at word zero, which cannot match a string address.
+;; A later layout may share these keys, so its words still need the count check.
 (def (string-slot (t val) (k val))
-  (let (l (layout-of t) h (load8 k 16) p (first-place l h))
-    (if (and (u< p (keys-count l)) (= (at (keys-of l) p) k)) (+ (int (slots-of t)) 8 (<< p 3))
+  (let (l (layout-of t) h (load8 k 16) p (bucket-word l h))
+    (if (& (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) (<= p (keys-count l))) (+ (int (slots-of t)) (<< p 3))
       (missed-slot t k h p))))
 (rare (missed-slot (t val) (k val) h p)
-  (if (and h (< p 0)) 0 (field-search t k)))
+  (if (and h (= p 0)) 0 (field-search t k)))
 (rare (field-search (t val) (k val))
   (let (p (place-of (layout-of t) k)) (if (< p 0) 0 (+ (int (slots-of t)) 8 (<< p 3)))))
 

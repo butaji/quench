@@ -81,7 +81,7 @@
     (let (word (& (load8 p 0) (>> -1 (* 8 (- 8 n)))) t (loadv ROOTS R-NAMES) l (layout-of t)
           hash (hash-word n word))
       (rec go (h hash)
-        (let (i (first-place l h))
+        (let (i (- (bucket-word l h) 1))
           (if (u< i (keys-count l))
             (let (key (at (keys-of l) i))
               (if (and (= (str-len key) n) (= (load8 key BYTES) word)) (at (slots-of t) i) (go (+ h 1))))
