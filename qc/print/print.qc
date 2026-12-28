@@ -9,10 +9,14 @@
 ;; arrive in argument-place order. RAX is the result, RAX and RDX are scratch.
 (use "core/write.qc")
 
-(room PRINTED 8)          ; the function
+(room PRINTED 8)          ; the function, with rows and facts of its own
+(room PRINTED-FN FN)
+(room PRINTED-ROWS (<< 1 23))
+(room PRINTED-FACTS (<< 1 19))
 (def (its-row i) (row-at (fn-rows (load8 PRINTED 0)) i))
 (def (its-op i) (row-op (its-row i)))
-(def (its-kind r) (fact-kind (+ (fn-facts (load8 PRINTED 0)) (* r FACT))))
+(def (its-fact r) (+ (fn-facts (load8 PRINTED 0)) (* r FACT)))
+(def (its-kind r) (fact-kind (its-fact r)))
 (def (constant-at i) (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place (its-row i)))))
 
 (def (argument-place i) (& (>> 0x030b0a0908010607 (* 8 i)) 15))
@@ -81,6 +85,21 @@
 (def (push-shape open) (do (store8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0 open) (store8 SHAPE-COUNT 0 (+ (load8 SHAPE-COUNT 0) 1))))
 (def (pop-shape) (do (store8 SHAPE-COUNT 0 (- (load8 SHAPE-COUNT 0) 1)) (load8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0)))
 (room FRAMED 8)
+
+;; What is only a copy, as another kind of word maybe, of what stays the same is read where that stands. A plain word isn't read for a value.
+(def (read-at-source n)
+  (rec go (i 0)
+    (if (< i n)
+      (let (r (its-row i) d (row-d r) a (row-a r))
+        (operands r at-source 0 1)
+        (if (and (= (row-op r) 1) (made-once d) (made-once a))
+          (let (a (row-a r) k (its-kind d) from (its-kind a) f (its-fact a))
+            (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
+              (do (store4 (+ STANDS-AT (* 4 d)) 0 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
+        (go (+ i 1))))))
+(room STANDS-AT (* 4 65536)) ; + 1, 0 where it is itself
+(def (made-once r) (not (load1 (+ MADE-MORE r) 0)))
+(def (at-source p x) (let (a (load4 (+ STANDS-AT (* 4 (load2 p 0))) 0)) (if a (store2 p 0 (- a 1)))))
 
 ;; A register that is a constant needs no place.
 (def (fixed r) (and (not (load1 (+ MADE-MORE r) 0)) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
@@ -531,12 +550,12 @@
   (store4 (block-end) 0 (+ (* 4 at) kind)) (store4 (block-end) 4 to)
   (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
-(room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on?
+(room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on and calls of the system?
 (def (passed-on f from to without)
   (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (+ PASSED-ON r) 0 0) (go (+ r 1)))))
   (rec go (i from)
     (if (< i to)
-      (let (r (row-at (fn-rows f) i)) (if (not (u< (- (row-op r) 24) without)) (reads r passes 0)) (go (+ i 1))))))
+      (let (r (row-at (fn-rows f) i)) (if (not (u< (- (row-op r) 24) without)) (reads r passes 0)) (go (if (= (row-op r) 12) (behind i r) (+ i 1)))))))
 (def (passes r x) (store1 (+ PASSED-ON r) 0 1))
 (def (need-constants b f)
   (passed-on f 0 (fn-count f) 15)
@@ -553,11 +572,15 @@
 (def (print n) (print-code n 0))
 (def (print-code n source)
   (let (f (fn n) rows (fn-count f) params (fn-params f))
-    (store8 PRINTED 0 f)
+    (store8 PRINTED 0 PRINTED-FN)
+    (copy8 PRINTED-FN f (/ FN 8))
+    (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
+    (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
     (store8 TEXT-AT 0 (+ HOT TEXT-SIZE)) (store8 TEXT-AT 8 (+ COLD TEXT-SIZE)) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0)
-    (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store4 (+ WANTED (* 4 r)) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
+    (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store4 (+ WANTED (* 4 r)) 0 0) (store4 (+ STANDS-AT (* 4 r)) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
     (shape rows source)
+    (read-at-source rows)
     (if (load8 FRAMED 0) (store8 FRESH-BYTES 0 (+ 8 (load8 FRESH-BYTES 0))))
     (print-rows (- rows 1) -1)
     (unmade -1)

@@ -39,7 +39,7 @@
 ;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive
 (room HEAP 88)
 (def SMALL-SPACE (<< 1 18))
-(def SPARE (<< 1 15))
+(def SPARE (<< 1 16))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))

@@ -98,7 +98,7 @@
             (= (| c 32) 'e') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (signed-num neg (tens b (+ e x)))))
             (val 0)))))))
 (def (tens b e) num
-  (let (e (if (> e 400) 400 (< e -1200) -1200 e))
+  (let (e (if (> e 309) 309 (< e -1200) -1200 e))
     (if (>= e 0) (do (big-power b e) (big-float b 0 0))
       (let (k (+ 64 (* 4 (- 0 e)))) (do (big-shift b k) (let (some (big-unpower b (- 0 e) 0)) (big-float b (- 0 k) some)))))))
 

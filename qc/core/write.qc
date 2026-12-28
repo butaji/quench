@@ -50,13 +50,15 @@
     (store8 (fact r) 0 (<< k 48)) r))
 
 ;; Calls g with each register that row r reads, and x.
-(def (reads r g x)
+(def (reads r g x) (operands r g x 0))
+;; WHERE: the place in the row that names it instead.
+(def (operands r g x where)
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) 0))
-    (if (or (= op 11) (u< (- op 20) 4) (> n 2)) (read1 (row-d r) g x))
+    (if (or (= op 11) (u< (- op 20) 4) (> n 2)) (read1 (+ r 2) g x where))
     (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op GONE)) (> n 0))
-        (read1 (row-a r) g x))
-    (if (or (= op 11) (= op 14) (two op) (> n 1)) (read1 (row-b r) g x))))
-(def (read1 r g x) (if (!= r NONE) (call g r x)))
+        (read1 (+ r 4) g x where))
+    (if (or (= op 11) (= op 14) (two op) (> n 1)) (read1 (+ r 6) g x where))))
+(def (read1 p g x where) (let (r (load2 p 0)) (if (!= r NONE) (call g (if where p r) x))))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (>= op 24) (< op 48) (!= op 39) (!= op 44)))
 (def (one op) (or (= op 44) (= op 48) (= op 49) (= op 50)))
@@ -227,19 +229,16 @@
   (let (r (row-at (fn-rows f) i) next (behind i r))
     (and (or (callee r) (= (row-op r) 10)) (< next (fn-count f)) (let (s (row-at (fn-rows f) next)) (and (= (row-op s) 8) (= (row-a s) (row-d r)))))))
 (def (recheck-name to r op pool)
-  (reads r check-name 0)
+  (operands r new-name 0 1)
   (if (= op 0)
         (let (v (load8 (+ POOL (* 8 (pool-place r))) 0) at (own 8) n (/ (- at pool) 8))
           (store8 at 0 v) (row! r 0 (new-register (row-d r)) n (>> n 16)))
-    (or (= op 4) (= op 13)) (if (= op 13) (store2 r 2 (new-register (row-d r))))
-    (or (= op 2) (= op 3) (u< (- op 5) 3)) (do (place! r (load4 (new-row (row-place r)) 0)) (if (= op 2) (store2 r 4 (new-register (row-a r)))
-             (= op 7) (let (o (row-at to (row-place r))) (if (= (row-op o) 5) (place! r (row-place o))))))
-    (do
-      (if (or (writes op) (= op 11) (stores op)) (store2 r 2 (new-register (row-d r))))
-      (if (not (or (= op 9) (= op 12) (= op 51) (= op 53))) (store2 r 4 (new-register (row-a r))))
-      (if (or (= op 11) (= op 14) (two op) (and (>= op FIRST-OWN) (> (fn-params (fn op)) 1))) (store2 r 6 (new-register (row-b r)))))))
-
-(def (check-name r x) (if (= (new-register r) -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1))))
+    (or (= op 2) (= op 3) (u< (- op 5) 3)) (do (place! r (load4 (new-row (row-place r)) 0))
+             (if (= op 7) (let (o (row-at to (row-place r))) (if (= (row-op o) 5) (place! r (row-place o))))))
+    ;; a third operand stands where the result goes
+    (and (writes op) (or (< op FIRST-OWN) (< (fn-params (fn op)) 3))) (store2 r 2 (new-register (row-d r)))))
+(def (new-name p x) (store2 p 0 (or-wrong (new-register (load2 p 0)))))
+(def (or-wrong r) (if (= r -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1)) r))
 
 ;; Uses and last readers. What is made before a loop that repeats and read inside lives until the loop's end.
 (room AT-ROW 8)
