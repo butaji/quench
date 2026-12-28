@@ -39,11 +39,12 @@
 (def (lies-at n) (load8 (+ PLACES (* 8 n)) 0))
 (def (block-behind b) (+ b BLOCK (* 8 (load4 b 20))))
 (def (block-of code) (rec go (b BLOCKS) (if (= b (block-end)) (wrong "code without a block\n") (= (load8 b 0) code) b (go (block-behind b)))))
+;; A block begins where the processor fetches a whole line, so the speed of its loops doesn't hang on what lies in front of it.
 (def (visit n)
   (if (and (fn-code (fn n)) (not (lies-at n)))
     (let (b (block-of (fn-code (fn n)))
           new (= (load8 b 8) 0))
-      (if new (do (store8 b 8 (load8 CODE-TO 0)) (store8 CODE-TO 0 (+ (load8 CODE-TO 0) (load4 b 16)))))
+      (if new (let (at (& (+ (load8 CODE-TO 0) 63) -64)) (store8 b 8 at) (store8 CODE-TO 0 (+ at (load4 b 16)))))
       (store8 (+ PLACES (* 8 n)) 0 (load8 b 8))
       (if new (each-need b visit-need 0)))))
 (def (visit-kin n) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (visit-value n)))
