@@ -95,10 +95,7 @@
                    (expand-row "body" (cat (list "(%qx-body " b ")")) (quote ())
                      (concat (map (fn (i) (kid i 1)) infos)))
                    (map (fn (u) (expand-row "part" (cat (list "(%qx-part " b ")")) (%car u) (kid u 1))) units)))))
-        (%sys-write tmp
-          (cat
-            (list "(let ((append% (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))) "
-              (joined (map inner (rest-of made)) " ") ") " (word-first made) ")")))))))
+        (%sys-write tmp (cat (list "(let (" (joined (map inner (rest-of made)) " ") ") " (word-first made) ")")))))))
 (define (inner t) (%slice t 1 (- (%byte-len t) 1)))
 (define (expanded-texts rows)
   (begin
@@ -1585,14 +1582,7 @@
         (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) #f want (quote ())))
       2)))
 (define (open-functions-said file)
-  (say (list "open functions: " (itos (open-functions (typed-table-from file (quote rows)))))))
-(define (open-functions table) (-> (Term) int)
-  (let ((arrows
-          (tbl-set-of
-            (map (fn (r) (kid r 0)) (keep (fn (r) (%eq? (kid (kid r 1) 0) (quote ->))) (all-kids (kid table 1)))))))
-    (len (keep (fn (r) (if (tbl-has? arrows (kid r 1)) (open-function? r) #f)) (all-kids (kid table 2))))))
-(define (open-function? r) (-> (Term) truth)
-  (if (starts? "#" (%sys-text (kid r 0))) #f (%lt 0 (%and (%or (int-or-0 (kid r 2)) (int-or-0 (kid r 4))) LOOSE-KIND))))
+  (say (list "open functions: " (itos (len (all-kids (kid (typed-table-from file (quote typed)) 5)))))))
 (define (kept-types-of file seed) (-> (str int) int)
   (let* ((r (typed-recipe file))
          (term
@@ -1639,7 +1629,12 @@
       (fn (found)
         (begin
           (memo-done! (typed-table-path path) (fn (tmp) (keep-text! tmp (%sys-show (kid found 2)))))
-          (finish (map (fn (l) (%sys-text l)) (kid found 0))))))))
+          (finish
+            (map (fn (l) (%sys-text l))
+              (app (all-kids (kid found 0)) (if (closed? file) (open-lines (kid (kid found 2) 5)) (quote ()))))))))))
+(define (closed? file) (mem? file (quote ("x.js" "x.lua"))))
+(define (open-lines names) (-> (Term) (seq Term))
+  (map (fn (n) (%sys-show (list (list (quote open-function) 0) n (quote open) (quote closed) n))) (all-kids names)))
 (define (file-facts f)
   (let ((t (read-text f)))
     (one-in

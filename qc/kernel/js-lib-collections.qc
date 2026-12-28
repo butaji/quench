@@ -415,7 +415,7 @@
   (list (bi1 "add" 1 this-any arg-any (fn (t v) (begin (wb-set! (this-weakset t) (wk-key v) (WeakIs (wk-key v))) t)))
     (bi1 "delete" 1 this-weakset arg-any (fn (h v) (if (wk-ok? v) (js-bool (wb-del! h v)) #false)))
     (bi1 "has" 1 this-weakset arg-any (fn (h v) (js-bool (if (wk-ok? v) (wb-has? h v) #f))))))
-(define (wref-new t) (wt-fill (wt-blank 2 1) 0 #t t))
+(define (wref-new t) (-> (JSValue) WeakBody) (wt-fill (wt-blank 2 1) 0 1 t))
 (define (wr-ctor this args nt)
   (let ((p (col-proto nt weak-ref-proto)) (t (wk-key (arg args 0))))
     (begin (kept-add! (cur-world) t) (mkobj p (quote weakref) (wref-new t)))))

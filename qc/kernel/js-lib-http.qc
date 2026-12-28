@@ -465,19 +465,19 @@
         (begin (header-more rp (js-get x 0) (js-get x 1)) (header-pairs rp (%cdr xs)))
         (begin (header-more rp x (first (%cdr xs))) (header-pairs rp (rest-of (%cdr xs))))))))
 (define (reply-rows r) (-> (Realm) (seq Builtin))
-  (let ((fields (fn (o) (reply-fields o))) (key (fn (v) (sp-lower (to-string v)))))
+  (let ((key (fn (v) (sp-lower (to-string v)))))
     (list (bi2 "setHeader" 2 this-reply arg-any arg-any (fn (o n v) (begin (header-set o n v) o)))
       (bi2 "appendHeader" 2 this-reply arg-any arg-any (fn (o n v) (begin (header-more o n v) o)))
-      (bi1 "getHeader" 1 this-reply arg-any (fn (o n) (rows-find (fields o) (key n))))
-      (bi1 "hasHeader" 1 this-reply arg-any (fn (o n) (js-bool (rows-have? (fields o) (key n)))))
+      (bi1 "getHeader" 1 this-reply arg-any (fn (o n) (rows-find (reply-fields o) (key n))))
+      (bi1 "hasHeader" 1 this-reply arg-any (fn (o n) (js-bool (rows-have? (reply-fields o) (key n)))))
       (bi1 "removeHeader" 1 this-reply arg-any
-        (fn (o n) (begin (rows-put! o "remove" (rows-without (fields o) (key n))) (quote ()))))
+        (fn (o n) (begin (rows-put! o "remove" (rows-without (reply-fields o) (key n))) (quote ()))))
       (bi0 "getHeaderNames" 0 this-reply
-        (fn (o) (mkarray-in r (map (fn (h) (match h ((HeadRow k _ _ _) k))) (fields o)))))
+        (fn (o) (mkarray-in r (map (fn (h) (match h ((HeadRow k _ _ _) k))) (reply-fields o)))))
       (bi0 "getHeaders" 0 this-reply
         (fn (o)
           (let ((all (mkobj NULL (quote object) (quote ()))))
-            (begin (each (fn (h) (match h ((HeadRow k _ v _) (def-data all k v 7)))) (fields o)) all))))
+            (begin (each (fn (h) (match h ((HeadRow k _ v _) (def-data all k v 7)))) (reply-fields o)) all))))
       (bi0 "flushHeaders" 0 this-reply
         (fn (o)
           (begin

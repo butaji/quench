@@ -237,10 +237,10 @@
       #t
       (if (calls-made? at (%car t)) #t (calls-made? at (%cdr t))))
     #f))
-(define (known-uses ks got) (-> ((seq _) (seq int)) (seq int))
-  (if (%null? ks) got (known-uses (%cdr ks) (match (%car ks) ((Known _ f _) (site-uses f got))))))
-(define (known-notes ks sites got) (-> ((seq _) Sites (seq SiteNote)) (seq SiteNote))
-  (if (%null? ks) got (known-notes (%cdr ks) sites (match (%car ks) ((Known at _ _) (notes-at at sites got))))))
+(define (known-uses ks got) (-> ((seq Found) (seq int)) (seq int))
+  (if (%null? ks) got (known-uses (%cdr ks) (match (%car ks) ((Found _ f _) (site-uses f got))))))
+(define (known-notes ks sites got) (-> ((seq Found) Sites (seq SiteNote)) (seq SiteNote))
+  (if (%null? ks) got (known-notes (%cdr ks) sites (match (%car ks) ((Found at _ _) (notes-at at sites got))))))
 (define (notes-at at sites got) (-> (int (or nil Sites) (seq SiteNote)) (seq SiteNote))
   (if (%null? sites)
     got

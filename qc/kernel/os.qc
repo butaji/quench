@@ -119,7 +119,7 @@
 (os-words (fn (from to e) (%move to from (%sub e from))))
 (os.copy
   (fn (b)
-    (if (if (%ptr? b) (%eq (%read 1 (%addr b)) K-STR) 0)
+    (if (%eq? (%kind b) (quote sym))
       (let ((c (%blank (%byte-len b)))
             (a (%addr b))
             (w (os-words (%add a WORD-BYTES) (%add (%addr c) WORD-BYTES) (%add a (%shl (%add 1 (os-block-size b)) 3)))))
@@ -1380,9 +1380,13 @@
             (os-read-list s (os-blank s (%car (%cdr r))) outer
               (if (%eq n 0) (if (%eq? (%kind x) (quote sym)) (os-mode-under outer x) mode) mode) (%cdr (%cdr r))
               (%cons x got) (%add n 1) d)))))))
-(os-read-listed
-  (fn (got tail)
-    (if (if tail (%null? got) 1) (os-turned got (quote ())) (os-turned (os-next (os-next got)) (%car got)))))
+(os-read-listed (fn (got tail) (let ((xs (os-turned got (quote ())))) (if (if tail (%null? got) 1) xs (os-tailed xs)))))
+(os-tailed
+  (fn (xs)
+    (if (%null? xs)
+      (quote ())
+      (let ((r (%cdr xs)))
+        (if (%null? r) (quote ()) (if (%null? (%cdr r)) (%car r) (%cons (%car xs) (os-tailed r))))))))
 (os-read-block
   (fn (s at mode label labels got)
     (let ((c (%symbyte s at)))
@@ -2064,6 +2068,9 @@
           (sig os-read-list
             (-> (sym int int int (seq (pair int HeapWord)) (seq HeapWord) int int)
               (pair HeapWord (pair int (seq (pair int HeapWord))))))
+          (all os-turned a)
+          (sig os-turned (-> ((seq (same os-turned a)) (seq (same os-turned a))) (seq (same os-turned a))))
+          (sig os-tailed (-> ((seq HeapWord)) HeapWord))
           (sig os-read-listed (-> ((seq HeapWord) truth) HeapWord))
           (sig os-read-block
             (-> (sym int int int (seq (pair int HeapWord)) (seq HeapWord))
@@ -2115,6 +2122,12 @@
           (sig os-ten-by (-> ((pair int (pair int (pair int nil))) int) (pair int int)))
           (sig os-escaped (-> (sym int int int (seq SayPart)) (seq SayPart)))
           (sig os-try-loader (-> ((seq sym)) (or nil (pair int sym))))
+          (data (CodeWord bare) (CodeFn (v fn)))
+          (sig os-link-realize (-> (sym) CodeWord))
+          (sig os.sys-enter (-> (int) CodeWord))
+          (data (Copied bare) (CopiedText (v sym)) (CopiedBlock (v (block HeapWord)))
+            (CopiedPair (v (pair HeapWord HeapWord))))
+          (sig os.copy (-> (Copied) Copied))
           (sig os-stack-room? (-> () truth)))))
 (os-named
   (fn (t make)
