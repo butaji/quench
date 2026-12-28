@@ -54,7 +54,7 @@
         (if (feeds pc next 2)
           (let (v (put-result pc at x y z) exit (if (int v) (way next f at live 1) (way next f at live 0)))
             (past next f at live exit))
-          (and (feeds pc next 8) live) (do (store8 LATER 0 op) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
+          (and (feeds pc next 8) live) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
           (do (put-result pc at x y z) (run-part (after-row pc f at) f at live))))
       (< op 2)
         (do (transfer pc f at) (run-part (after-row pc f at) f at live))
