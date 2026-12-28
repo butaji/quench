@@ -334,7 +334,7 @@
         (fn (bx xs)
           (if (pair? xs)
             (if (splice? (%car xs))
-              (l3 (quote append%) (ex bx (nth (%car xs) 1)) (qql bx (%cdr xs)))
+              (l3 (quote app) (ex bx (nth (%car xs) 1)) (qql bx (%cdr xs)))
               (l3 (quote %cons) (qq bx (%car xs)) (qql bx (%cdr xs))))
             (l2 (quote quote) (quote ())))))
       (h-quote (fn (bx e) e))
@@ -979,12 +979,5 @@
                   (seqx (boxes prog) (tl prog))
                   (let ((bx (root (shared prog))))
                     (let ((body (seqx bx (keep notdef prog))))
-                      (binds bx
-                        (prune
-                          (%cons
-                            (l2 (quote append%)
-                              (quote (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))))
-                            (rev (defs bx prog (quote ())) (quote ())))
-                          body)
-                        body))))))))))
+                      (binds bx (prune (rev (defs bx prog (quote ())) (quote ())) body) body))))))))))
   expand)

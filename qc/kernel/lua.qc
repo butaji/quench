@@ -767,6 +767,19 @@
   (if (%null? cells) sc (bind-cells (map (fn (c) (%car c)) cells) (new-level sc))))
 (define (inner-scope sc) (-> (Scope) Scope) (cells-scope (visible-cells sc (entries sc) 0) sc))
 (define (func-maker cells run ps va body start end acts text sc csc)
+  (->
+    ((seq (pair sym (pair int int)))
+     Routine
+     (seq sym)
+     int
+     Block
+     int
+     int
+     (seq int)
+     (pair sym (pair int int))
+     Scope
+     Scope)
+    (-> (Frame) LuaFn))
   (cond
     ((self-on? sc)
      (let ((info (fn-info ps va body start end acts text sc csc))) (fn (env) (self-fn info run (capture env cells)))))

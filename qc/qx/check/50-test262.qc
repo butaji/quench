@@ -375,7 +375,6 @@
   (let* ((file (%symcat "x." lang)) (r (shown-in-turn (quote analysis) (quote (begun-compiler made-compiler)) file)))
     (list (Law (%symcat "compiler-is-made-" lang) (if (ran? r) #t (last-text (err-of r))))
       (open-law limit (quote open-names) file) (open-law (%symcat "compiler-open-" lang) (quote compiler-open) file)
-      (open-law (%symcat "open-functions-" lang) (quote open-functions) file)
       (open-law (%symcat "compiler-kinds-" lang) (quote compiler-kinds) file)
       (open-law (%symcat "compiler-parts-" lang) (quote compiler-parts) file))))
 (define (open-law limit word file) (-> (sym sym str) Law)

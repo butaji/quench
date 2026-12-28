@@ -24,7 +24,7 @@
 ;; Code is made for the place where it will lie. Where other code took that place meanwhile, the unit is made anew: its
 ;; program is not kept for that, because it would lie there while its code is printed.
 ;; A value without a kind is a fault of ours: the program stops and says which, it doesn't go on without the code.
-(define (entered low free again)
+(define (entered low free again) (-> (Term truth (-> () Term)) Term)
   (cond
     ((head-is? low (quote refused))
      (if (kindless-fault? (kid low 1))
