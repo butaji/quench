@@ -286,8 +286,8 @@
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
         (do (join! (fact-place pc GIVES) 0 0 NIL) (let (n (min (arity r) (fn-params (fn g))))
-          ;; what an operator gets goes on to a method only
-          (if (or (> g lua-le) (< g lua-add) (some? (fact-of-both OPEN METHODS)))
+          ;; what an operator gets goes on to a method only, or into the list of the rest
+          (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked.
 (def (called-away s k) (if (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
@@ -306,10 +306,10 @@
     (if (< k (many-in s))
       (let (m (being-at s k))
         (if (and (one-of m) (is-function m)) (one-called p t i n all (>> m 8))
-          (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n 0))
+          (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
         (go (+ k 1))))))
 (def (one-called p t i n all f)
-  (if (< f (load8 FIRST-LUA 0)) (library-called p t i n f)
+  (if (< f (load8 FIRST-LUA 0)) (library-called p t i n all f)
     (let (from (gives f))
       (if (away? f) (args-away t i n)
        ;; it wants all in one list
@@ -318,15 +318,20 @@
       (join-value! (gets f 0) (argument t i 0))
       ;; only the first of several
       (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))
-(def (library-called p t i n f)
+(def (methods-known?) (not (some? (fact-of-both OPEN METHODS))))
+;; What a library function gets it only looks at, all but these, as long as no table has a method that it may call.
+(def (only-looks? f) (and (methods-known?) (case f (0 lib-next lib-pcall lib-error lib-load lib-require) 0 1)))
+(def (library-called p t i n all f)
   (if (= f lib-setmetatable)
         (let (o (argument t i 1) m (argument t i 2))
           (put-under (seen-what o) META p join-value! m)
           (if (some-of (seen-what m) methods?) (join! (fact-place OPEN METHODS) 0 0 NIL))
           (join-value! p o))
+    (and (= f lib-assert) (or (< n 0) (and n (not all))))
+      (if (> n 0) (join-value! p (argument t i 1)) all (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (do (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (join! p (fn-lo (fn f)) (fn-hi (fn f)) (what-given f)))
         (if (= f lib-next) (store8 GIVEN-UP 0 1))
-        (args-away t i n))))
+        (if (not (only-looks? f)) (args-away t i n)))))
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
@@ -340,7 +345,7 @@
       (= pc 3) (const (int (loadv ROOTS R-INDEX)) VAL)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (>= op lua-add) (<= op lua-bnot) (= (seen-what v) 0) (methods-known?)) (being! v SOME-FORM) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))
 ;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.
 (def (asked-in s k)
@@ -364,7 +369,8 @@
     (do (narrow v (load8 p 16) (load8 p 24))
         (if (kept-what (being-in p)) (being! v (what-with (being-in p) (what-of v))))
         (simple v))))
-(def (what-with a b) (if (and (one-of b) (not (is-set b))) b a))
+;; Both hold: the one that says more.
+(def (what-with a b) (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) a))
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 (def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))
@@ -413,9 +419,8 @@
 (def (program-seen)
   (let (g (loadv ROOTS R-GLOBALS) s (| K-TABLE (<< (int g) 8)))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 PROVING 0 12)
-    (join! (fact-of-both s (int (name-of "arg"))) 1 BELOW-TAG K-TABLE)
     (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
-    (join! (fact-of-both UNSEEN ELEMENT) 1 BELOW-TAG K-STR)
+    (join! (fact-of-both (table-id (arguments)) ELEMENT) 1 BELOW-TAG K-STR)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store1 (+ TO-WALK n) 0 1) (go (+ n 1)))))
     (rec round ()
       (if (load8 GIVEN-UP 0) 0

@@ -95,7 +95,7 @@
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS 64) (copy8 (+ kept 512) base (>> size 3))
     (store8 HEAP 8 (- (+ base (load8 HEAP 24)) SPARE))
-    (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") (val 0))
+    (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") (new-table))
     (if (< (fn-count f) 65536)
       (rec go ()
         (clear-bytes ROW-DONE (<< 1 16)) (clear-bytes REG-KNOWN (<< 1 16)) (clear-bytes at (* 8 regs))

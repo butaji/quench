@@ -64,7 +64,7 @@
 
 ;; MAKE: a value from an operation without memory.
 (def (make op a0 b0)
-  (if (and (= op 36) (known b0) (made-by-form? a0) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
+  (if (and (= op 36) (known b0) (made-by-form? a0) (< (seen-what a0) SOME-FORM) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
@@ -184,9 +184,9 @@
                 34 (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))
                 0)))))))
 (def (learn r truth)
-  (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST)))
+  (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST) (= (hi r) 0) (narrow r LOWEST -1)))
     (narrow r 0 0)))
-(def (sure r) (if (and (< (being r) 0) (& (being r) 1)) (being! r (- (being r) 1))))
+(def (sure r) (do (if (= (made-op r) 1) (sure (made-a r))) (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))))
 (def (learned op a b truth)
   (case op
     36 (if truth (let (l (lo a) h (hi a)) (narrow a (lo b) (hi b)) (narrow b l h))
@@ -311,7 +311,7 @@
   (case (if (load8 FORMS 0) (form-part g) 3)
     0 (+ (as-form g x) 1)
     1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1)
-        (< (being x) 0) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
+        (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
         (do (if (not (or (known x) (object? x))) (wish x (- g 1))) 0))
     2 (if (formed x) (plain x (- g 2)) 0)
     0))
@@ -623,6 +623,7 @@
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
+(def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
 (def (of-form g) (- -8 (* 2 g)))
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives.
@@ -632,8 +633,8 @@
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
     (>= a 0) (if (kept-what b) (objects-both a 0) a)
     (= b NIL) (what-both b a)
-    (kept-what b) (if (= a NIL) (| b 1) (= (| a 1) (| b 1)) (| b 1) 0)
-    (kept-what a) 0 PLAIN-VALUE))
+    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| SOME-FORM (& (| a b) 1)) NO-OBJECT)
+    (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
   (if (formed x) (of-form (made-b x))

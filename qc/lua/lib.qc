@@ -5,7 +5,8 @@
 (def (bad-argument i name (v val) wanted) val
   (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name))
     (str-join (str-text "' (") (str-join (str-text wanted) (str-join (str-text " expected, got ") (str-join (if (= v 0) (str-text "no value") (type-name v)) (str-text ")")))))))))
-(def (need-number i name (v val)) num (let (n (as-number v)) (to-num (if (= n 0) (bad-argument i name v "number") n))))
+(def (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
+(def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (def (need-int i name (v val)) (let (n (as-number v)) (if (= n 0) (int (bad-argument i name v "number")) (as-int n 7))))
 (def (need-text i name (v val)) val (let (s (text-of v)) (if (= s 0) (bad-argument i name v "string") s)))
 
@@ -96,10 +97,10 @@
 (def (lib-abs (f val) (x val)) val
   (if (whole? x) (let (n (int-of x)) (int-val (if (< n 0) (- 0 n) n))) (num-val (magnitude (need-number 1 "abs" x)))))
 (def (lib-floor (f val) (x val)) val
-  (if (whole? x) x (let (y (num-val (floor (need-number 1 "floor" x))) w (whole-of y)) (if (= w 0) y w))))
+  (if (whole? x) (int-val (int-of x)) (let (y (num-val (floor (need-number 1 "floor" x))) w (whole-of y)) (if (= w 0) y w))))
 (def (lib-max (f val) (l val)) val
-  (do (need-number 1 "max" (lua-pick l 0))
-    (rec go (i 1 m (lua-pick l 0)) (if (< i (list-count l)) (let (v (list-at l i)) (do (need-number (+ i 1) "max" v) (go (+ i 1) (if (lua-lt m v) v m)))) m))))
+  (rec go (i 1 m (number-needed 1 "max" (lua-pick l 0)))
+    (if (< i (list-count l)) (let (v (number-needed (+ i 1) "max" (list-at l i))) (go (+ i 1) (if (lua-lt m v) v m))) m)))
 ;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
 (def (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
 (def (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
@@ -179,13 +180,14 @@
 (room STACK-TOP 8)
 (def (overflowed signal info)
   (if (u< (- (load8 STACK-TOP 0) (load8 info 16)) (+ STACK-SIZE STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
+(def (arguments) val
+  (let (g (loadv ROOTS R-GLOBALS) k (name-of "arg") t (field-get g k)) (if (!= t 0) t (do (raw-set g k (new-table)) (field-get g k)))))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (def (lua-main sp at run)
-  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (new-table))
+  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (arguments))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (rec go (i 0) (if (< i n) (do (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (do (list-add l a) (raw-set t (int-word (+ i 1)) a))) (go (+ i 1)))))
-      (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t)
       (let (r (catch run (list-2 name l)))
         (if (= r TRUE) 0
           (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
