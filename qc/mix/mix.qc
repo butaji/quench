@@ -1062,7 +1062,7 @@
         (if (= i n)
             (let (p (do (space 48) (loop-item l n)) x (- v 1))
               (store8 p 0 c) (store8 p 32 k)
-              (store8 p 16 (if (= k VAL) (if (= (tag (lo x)) (tag (hi x))) (tag (lo x)) LOWEST) (>= (lo x) 0) (lo x) LOWEST))
+              (store8 p 16 (lo x))   ; what goes round often only grows
               (store8 p 24 (if (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
               ;; First try the known value itself. A different back edge
               ;; widens it in again, exactly as for a broken range.
