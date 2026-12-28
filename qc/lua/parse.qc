@@ -384,6 +384,7 @@
     (if (= d (fn-registers f)) n
       (and (in-set inside d) (not (in-set later d))) (do (store8 (row-room 8) 0 d) (go (+ d 1) (+ n 1)))
       (go (+ d 1) n))))
+(def (keeps-rows) (or (load8 JIT 0) (load8 OUTPUT 0)))
 ;; Once a second walk is needed, only it should commit the remaining functions.
 (def (function-end n)
   (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
@@ -395,10 +396,9 @@
         (copy-bytes (+ OPEN-POOL (* 8 (g F-POOL))) c pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f 38 (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
-        (store8 f 24 (code-of (if (load8 JIT 0) lua-enter lua-walk)))
+        (store8 f 24 (code-of lua-enter))
         ;; Only mix reads the register lifetime lists.
-        (if (or (load8 JIT 0) (load8 OUTPUT 0)) (tell-ends f))
-        (steps-made f)))
+        (if (keeps-rows) (tell-ends f))))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (s LOCAL-TOP (g F-LOCALS))
     number))
 
@@ -747,7 +747,6 @@
 (def (parse p n)
   (rec go (i (g BORN)) (if (>= i 0) (do (store1 (+ CAUGHT i) 0 0) (go (- i 1)))))
   (s SEEN-LABELS-KNOWN 0)
-  (steps-start)
   (let (first (made))
     (rec again ()
       (s LEARNED 0)
