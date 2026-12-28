@@ -298,13 +298,12 @@
     (passed-over (row-b r) (argument-place 0) ARGUMENT-BITS)))
 (def (whole-test op) (u< (- op 36) 3))
 (def (float-test op) (u< (- op 45) 3))
-(def (only-constants from to) (rec go (i (+ from 1)) (or (>= i to) (and (or (= (its-op i) 0) (idle-test i)) (go (+ i 1))))))
-(def (idle-test i) (let (op (its-op i)) (or (whole-test op) (float-test op))))
+(def (tests-again op) (or (whole-test op) (float-test op)))
 
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (only-constants at i)) (row-op r) 0))
+        op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
     (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l at)
       (branch-on c when l r op))))
 
