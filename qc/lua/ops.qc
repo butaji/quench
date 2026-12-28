@@ -48,13 +48,14 @@
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
-  (let (p (place-in t k))
-    (if (not (table? t)) (index-other t k) (= p 0) (index-missed t k)
-        (> p 0) (let (v (loadv (slots-of t) (<< p 3))) (if v v (index-missed t k)))
-      (let (v (if (str? k) (slot-get (home-slot t k)) (list-hit t k)))
-        (if v v (index-away t k))))))
-;; What the facts say of where the value of k lies in t: 0 nowhere, p at that place, -1 only the run can tell.
-(def (place-in (t val) (k val)) (facts-say 0 k t))
+  (if (not (table? t)) (index-other t k)
+    (let (p (place-in t k))
+      (if (= p 0) (index-missed t k)
+        (> p 0) (let (v (loadv (slot-at t p) 0)) (if v v (index-missed t k)))
+        (let (v (list-hit t k)) (if v v (index-away t k)))))))
+;; A proven absence is 0, a proven or checked position is positive, and -1 still needs a lookup.
+(def (place-in (t val) (k val))
+  (let (p (facts-say 0 k t)) (if (>= p 0) p (home-place t k))))
 ;; its metatable, 0 at once if the facts say that it never gets one
 (def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (meta-of t)))
 (def (lua-table (layout val)) val (table-with layout))

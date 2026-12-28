@@ -117,6 +117,15 @@ do
   local sum = 0
   for i = 5, 1, "-1" do sum = sum + i end
   assert(sum == 15)
+  local function rounds(a, b, c)
+    local n = 0
+    for i = a, b, c do n = n + 1 if n == 4 then break end end
+    return n
+  end
+  local nan, min = 0/0, 0x8000000000000000
+  assert(rounds(0, nan, 1) == 0 and rounds(0, nan, 1.0) == 1)
+  assert(rounds(0, nan, -1) == 4 and rounds(nan, 1, 1) == 1)
+  assert(rounds(min + 3, -0x1p63, -1) == 4 and rounds(min, -1/0, 1) == 0)
 end
 
 -- A freshly built key compares by contents, even after another lookup has hashed it.
