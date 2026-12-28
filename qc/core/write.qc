@@ -76,6 +76,7 @@
 ;; For any other row: 1 if what the row in front of it made is read again behind it.
 (def (made-before rows i) (let (r (row-at rows (- i 1))) (if (= (row-op r) 11) (made-before rows (- i 1)) (row-d r))))
 (def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set set d) set))))
+(def (reads-later f) (let (n (fn-count f) sets (own (* 8 n))) (do (both-sets sets 0 0 n) (read-later f sets (>> (+ (fn-registers f) 63) 6)) sets)))
 (def (read-later f sets words)
   (let (n (fn-count f) rows (fn-rows f) now (own (* 8 words)))
     (both-sets now 0 0 words)

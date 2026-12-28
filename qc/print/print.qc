@@ -361,7 +361,7 @@
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (u< (- (its-op at) 24) 11) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
+    (if (and (>= at 0) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
 (def (same-since r from to)
   (rec go (i (+ from 1))
     (or (>= i to)
@@ -452,7 +452,7 @@
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED)) (lea to R15 (* 8 top)) (holes top))
             (= op 53) (let (to (goal d RAX)) (lea-far to TO-ADDRESS (table)))
             (loads op) (print-load op d a (row-b r) i)
-            (two op) (if (not (and (= op 24) (word-float d a (row-b r) i))) (print-two op d a (row-b r)))
+            (two op) (print-two op d a (row-b r) i)
             (print-one op d a))
           (print-rows (- i 1) stop))))))
 ;; d lies in memory only and is what a is, which nobody behind this row reads: a takes its word, and nothing moves.
