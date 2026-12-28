@@ -10,7 +10,7 @@
   (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r))))
 (define (env-up e n) (-> (Frame int) Frame)
   (if (%lt n 2) (if (%eq n 0) e (%load e F-UP)) (env-up (%load (%load e F-UP) F-UP) (%sub n 2))))
-(define (slot-reader h i)
+(define (slot-reader h i) (-> (int int) (-> (Frame) Value))
   (case h
     ((0) (fn (env) (%load env (%add F-SLOTS i))))
     ((1) (fn (env) (%load (%load env F-UP) (%add F-SLOTS i))))

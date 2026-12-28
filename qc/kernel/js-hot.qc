@@ -186,7 +186,7 @@
               (((%load w 0) env home cb) this n a b c nt)))))
     (placed cb it it)))
 (define (other-version heat cold unit) (-> (Heat Routine Asked) Routine) cold)
-(define (sampled heat w)
+(define (sampled heat w) (-> (Heat Warm) Routine)
   (changes heat)
   (fills w)
   (fn (env home cb) ((ticked heat w (quote ()) (quote ()) (quote ())) env home cb)))
@@ -734,7 +734,7 @@
 (define (body-cost look written) (-> (Look Written) int)
   (let ((n (%shr (extent-size (written-text written)) 2))) (if (%lt n INLINE-ROOM) n INLINE-ROOM)))
 (define TURN-ROOM 0)
-(define (callee-from look written who env) (-> (Look Written Held Frame) _)
+(define (callee-from look written who env) (-> (Look Written Held Frame) UnitPart)
   (match look
     ((Look heat _ _ left path)
      (match written
@@ -758,7 +758,7 @@
         (let ((ks (%load met 1))) (if (pair? ks) (%cons (list (quote loop) line ks) got) got))
         got))
     got))
-(define (fixed-callee look f) (-> (Look Value) _)
+(define (fixed-callee look f) (-> (Look Value) UnitPart)
   (let ((i (known-code f)))
     (if (%eq i 0)
       (quote ())

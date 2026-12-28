@@ -23,6 +23,8 @@
   (-> ((or int (seq a)) a a a) (seq a))
   (case m ((0) (quote ())) ((1) (list1 a)) ((2) (list2 a b)) (else (%cons a (%cons b (%cons c (more-in m)))))))
 (define (spread go xs)
+  (all a r)
+  (-> ((-> ((or int (seq a)) (or a nil) (or a nil) (or a nil)) r) (seq a)) r)
   (let* ((ys (rest-of xs))
          (zs (rest-of ys))
          (more (rest-of zs))

@@ -65,7 +65,7 @@
       (set-compiled! rec #f (quote ()) (quote ()) (fn () (common-filled rec (common-exports (home-realm) path)))
         (fn () (set-linked! rec 1)))
       rec)))
-(define (common-filled rec v) (-> (ModRec JSValue) _)
+(define (common-filled rec v) (-> (ModRec JSValue) int)
   (let ((ks
           (if (obj? v)
             (map to-string (keep (fn (k) (if (jsym? k) #f (not (%eq? k (quote default))))) (own-keys v)))

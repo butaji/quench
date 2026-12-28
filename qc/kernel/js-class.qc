@@ -17,7 +17,7 @@
 (define (run-fields v o) (-> (JSValue JSValue) int)
   (if (cls? v (quote fieldinit)) (begin ((%load (%load v 3) 0) o) 0) 0))
 (define (priv-entry o k) (-> (JSValue JSKey) (or Entry nil)) (if (obj? o) (find o k) (quote ())))
-(define (priv-add o e) (-> (JSObject Entry) _)
+(define (priv-add o e) (-> (JSObject Entry) Defined)
   (cond
     ((not (is-extensible o)) (throw-type E-NOT-EXTENSIBLE))
     ((%null? (find o (%load e 0))) (add-entry o e))
@@ -387,7 +387,7 @@
             0))))))
 (define (tmpl-apply o ts) (-> (JSObject (seq Tmpl)) int)
   (if (%null? ts) 0 (begin (tmpl-add o (%car ts)) (tmpl-apply o (%cdr ts)))))
-(define (tmpl-add o t) (-> (JSObject Tmpl) _)
+(define (tmpl-add o t) (-> (JSObject Tmpl) Truth)
   (match t
     ((Tmpl k fl a b at)
      (site-field at o k (if (%eq? fl 8) (%cons (quote accessor) (getset a b)) a)
@@ -416,7 +416,7 @@
   (match st
     ((ClassState proto F its sts ies ses)
      (if static (ClassState proto F its sts ies (%cons rec ses)) (ClassState proto F its sts (%cons rec ies) ses)))))
-(define (define-field o r) (-> (JSObject ClassElem) _)
+(define (define-field o r) (-> (JSObject ClassElem) (or JSValue Truth))
   (match r
     ((BlockElem init) (begin (init-run init o) 0))
     ((MethodElem t) (tmpl-add o t))

@@ -37,7 +37,7 @@
     (else (quote ()))))
 (define (asked? k) (-> (JSKey) truth) (if (sym? k) (asked-in? (world-asked (cur-world)) k) #t))
 (define (def-asked o k f fl) (-> (JSObject JSKey JSValue int) int) (if (asked? k) (begin (def-data o k f fl) 0) 0))
-(define (for-asked ks go) (-> ((seq sym) (-> () _)) int) (if (any? asked? ks) (begin (go) 0) 0))
+(define (for-asked ks go) (-> ((seq sym) (-> () Defined)) int) (if (any? asked? ks) (begin (go) 0) 0))
 (define (left-out this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue) (throw-type E-LEFT-OUT))
 (define (bigs-left-out op x y) (-> (sym BigInt BigInt) BigInt) (throw-type E-LEFT-OUT))
 (define (text-left-out v r) (-> (BigInt int) sym) (throw-type E-LEFT-OUT))

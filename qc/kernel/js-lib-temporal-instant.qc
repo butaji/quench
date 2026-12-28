@@ -20,7 +20,7 @@
     (inst-getter P (quote epochMilliseconds) (fn (t) (sb-int (inst-ms-floor (inst-ns t)))))
     (inst-getter P (quote epochNanoseconds) (fn (t) (sb->big (inst-ns t))))
     P))
-(define (inst-getter o name f) (-> (JSObject sym (-> (JSValue) JSValue)) _)
+(define (inst-getter o name f) (-> (JSObject sym (-> (JSValue) JSValue)) Defined)
   (def-accessor o name (native-fn (%symcat "get " name) 0 (run0 this-any f)) (quote ()) 4))
 (define (inst-static-rows r)
   (list (bi1 "from" 1 this-any arg-any (fn (t v) (inst-object r (inst-arg v))))
