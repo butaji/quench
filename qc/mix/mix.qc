@@ -101,6 +101,7 @@
 ;; RULES give 1 + the register, or 0.
 (def (rule-one op a) (if (and (= op 49) (= (made-op a) 48) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53))) (+ (made-a a) 1) 0))
 (def (sums-fit a b) (and (sum-fits (lo a) (lo b)) (sum-fits (hi a) (hi b))))
+(def (bounded-by j b) (let (l (load8 LOOPS 0)) (and l (= (load8 l 248) (+ j 1)) (= (load8 l 256) b))))
 (def (rule op a b)
   (case op
     24 (if (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)))
@@ -110,7 +111,7 @@
     (30 31) (if (= a b) (+ a 1) 0)
     36 (if (equal-now a b) (yes)
          (or (< (hi a) (lo b)) (< (hi b) (lo a)) (holds 37 a b) (holds 37 b a) (holds 38 a b) (holds 38 b a)) (no) 0)
-    37 (if (or (equal-now a b) (holds 37 b a)) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no)
+    37 (if (or (equal-now a b) (holds 37 b a) (bounded-by b a)) (no) (< (hi a) (lo b)) (yes) (>= (lo a) (hi b)) (no)
          (and (= (made-op a) 24) (is (made-b a) -1) (> (lo (made-a a)) LOWEST))
            (+ (make 36 (make 37 b (made-a a)) (int-const 0)) 1) 0)
     38 (if (or (equal-now a b) (holds 38 b a)) (no)
@@ -214,6 +215,8 @@
               (let (work (load8 WORK 0)) (do (narrow (make-word 36 r (int-const 0)) 0 0) (store8 WORK 0 work)))))   ; no range says that
     (narrow r 0 0)))
 (def (sure r) (do (if (= (made-op r) 1) (sure (made-a r))) (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))))
+;; The last false a < b suggests a as an upper bound. Only the entry and every back edge can prove it.
+(room LAST-LIMIT 8)
 (def (learned op a b truth)
   (case op
     36 (if truth (let (l (lo a) h (hi a) x (made-a a))
@@ -221,7 +224,7 @@
              (if (and (= (made-op a) 16) (= (made-b a) 0) (known b) (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0)) (being! x (call (load8 OF-KIND 0) (being x) (lo b))))))
          (known b) (do (if (= (lo b) 0) (sure a)) (if (= (lo a) (lo b)) (narrow a (+ (lo b) 1) HIGHEST) (= (hi a) (lo b)) (narrow a LOWEST (- (lo b) 1)))))
     37 (if truth (let (l (lo a)) (narrow a LOWEST (- (hi b) 1)) (narrow b (+ l 1) HIGHEST))
-         (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
+         (let (h (hi a)) (note! LAST-LIMIT (+ a 1)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
     38 (if (>= (lo b) 0)
          (if truth (let (h (hi b)) (narrow a 0 (- h 1)) (narrow b (+ (lo a) 1) HIGHEST))
            (< (hi a) (lo b)) (narrow a LOWEST -1)
@@ -449,6 +452,9 @@
         (if (not (within q y)) (believe q (load8 q 40) LOWEST HIGHEST))
         (put 1 j y 0)
         (ranged! j (load8 q 16) (load8 q 24)) (let (s (slot-what q x)) (if (not n) (being! j s)))
+        (let (b (load8 l 256))
+          (if (and (not (load8 l 248)) (>= b 0) (<= (hi y) (lo b)) (< (lo b) (load8 q 24)) (<= (load8 q 24) (hi b)))
+            (store8 l 248 (+ j 1))))
         (store8 q 48 j)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
@@ -467,7 +473,12 @@
           (let (y (if n (- n 1) (written-as x VAL)) what (load8 q 56))
             (if (= (+ (slot-what q x) 1) what) (if (within q y) (store8 l 48 broken)))
             (if (not (within q y)) (wider q g y))
-            (goes-round (load8 q 48) y)))))))
+            ;; j < b proves j + 1 fits and stays at most b. A failed edge restarts without the guess.
+            (let (j (load8 q 48) b (load8 l 256))
+              (if (and (= (load8 l 248) (+ j 1)) (!= y j) (> (hi y) (lo b))
+                       (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (holds 37 j b))))
+                  (do (store8 l 248 -1) (store8 l 48 1)))
+              (goes-round j y))))))))
 
 ;; Once a guess holds, the ends that the rounds really reach may be nearer: that is tried once.
 (def (slot-nearer c q l)
@@ -1051,9 +1062,9 @@
 ;; LOOPS: a function calls itself last, or a `loop` row, which is the same in place. Its values start with what they are outside and a guess: they
 ;; stay in the range that the guess says. If a round breaks it, the walk starts again with a wider one.
 ;; Place 8, act 8, new row 8, join of those who leave 8, values 8, outer loop 8, broken 8, entries 8, floor 8, dead entries 128, frames 8, what it believes of their slots 8,
-;; the general loop it is in 8, from 8, to 8, then for each value:
+;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, then for each value:
 ;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8.
-(def LOOP-HEAD 248)
+(def LOOP-HEAD 264)
 (def (loop-item l i) (+ l LOOP-HEAD (* 48 i)))
 (def (open-loop t place) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 0) place) (= (load8 l 8) t)) l (go (load8 l 40)))))
 (def (left-loop t end) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 8) t) (>= (load8 l 0) 0) (= (row-place (source t (load8 l 0))) end)) l (go (load8 l 40)))))
@@ -1078,12 +1089,13 @@
 (def (looped t place from to until end g)
   (if (and (>= place 0) (not (repeats t place to)))
     (let (l (space LOOP-HEAD) k (join t) next (+ to 1))
-      (store8 l 0 place) (store8 l 8 t) (store8 l 16 0) (store8 l 24 k) (store8 l 208 0) (store8 l 40 (load8 LOOPS 0)) (store8 LOOPS 0 l)
+      (store8 l 248 0) (store8 l 0 place) (store8 l 8 t) (store8 l 16 0) (store8 l 24 k) (store8 l 208 0) (store8 l 40 (load8 LOOPS 0)) (store8 LOOPS 0 l)
       (written t from to to k)
       (walk t from to (rest 0 k 0 t next until end))
       (store8 LOOPS 0 (load8 l 40))
       (go-on k t next until end))
     (let (beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
+      (store8 l 248 0) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
       (rec go (i 0) (if (< i 19) (do (store8 (+ l 48 (* 8 i)) 0 0) (go (+ i 1)))))
       (store8 l 200 (load8 HELD 0)) (store8 l 208 beliefs) (store8 l 216 g) (store8 l 224 from) (store8 l 232 to)
@@ -1102,6 +1114,7 @@
               (store8 p 8 j)
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (note! (load8 p 0) (+ (load8 p 8) 1)) (go (+ i 1)))))
+        (if (> (load8 l 248) 0) (store8 l 248 0))
         (guesses l slot-guessed)
         (if (= (load8 l 48) 2) (forget-all)
           (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (load1 (+ l 72 (& i 127)) 0) (note! (entry i) 0)) (go (+ i 1))))))
@@ -1358,7 +1371,7 @@
     (residual f out 1 value)
     n))
 (def (residual f out bound value)
-  (start) (store8 HELD 0 0) (store8 FORMS 0 0) (if bound (find-forms)) (store8 BELIEFS 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
+  (start) (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (if bound (find-forms)) (store8 BELIEFS 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (space 56) registers (fn-registers f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
