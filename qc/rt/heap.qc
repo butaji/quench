@@ -38,14 +38,14 @@
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
 ;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying; the space that the last
-;; collection has emptied, all zeros, and its bytes: new pages would cost more than the copying
+;; collection has emptied, all zeros, and its bytes. Its first SPARE bytes keep their pages: new ones would cost more than the copying
 ;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive
 (room HEAP 88)
-(def SMALL-SPACE (<< 1 18))
-(def SPARE (<< 1 16))
+(def SPARE (<< 1 18))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
-(def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
+(def (map-room bytes) (map-at 0 bytes))
+(def (map-at at bytes) (sys 9 at bytes 3 0x4022 -1 0))
 (def (heap-start)
   (let (size (<< 1 26) p (map-room size))
     (do (store8 HEAP 0 p) (store8 HEAP 8 (+ p SPARE)) (store8 HEAP 16 p) (store8 HEAP 24 size) (store8 HEAP 32 (vals)) (store8 HEAP 64 0) 0)))
@@ -92,7 +92,7 @@
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
 ;; Leave as much free as survived, and SPARE even when almost nothing moves, so temporary objects can accumulate between collections:
-;; with 8 KiB in its place programs that keep little collect too often and take up to a third longer.
+;; with 8 KiB in its place programs that keep little take up to a third longer.
 (def (collect want)
   (only-at-run)
   (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
@@ -101,12 +101,16 @@
       (store8 room 0 0)
       (clear-ahead (survivors to (load8 HEAP 32)) 32)
       (if (not again) (if (load8 HEAP 64) (sys 11 (load8 HEAP 56) (load8 HEAP 64))))
-      (store8 HEAP 56 from)
-      (if (<= used SMALL-SPACE) (do (store8 HEAP 64 (load8 HEAP 24)) (clear-ahead from used))
-        (do (store8 HEAP 64 0) (sys 11 from (load8 HEAP 24))))
+      (store8 HEAP 56 from) (store8 HEAP 64 (load8 HEAP 24))
+      (clear-ahead from (min used SPARE))
+      (if (> used SPARE) (emptied (+ from SPARE) (- (load8 HEAP 24) SPARE)))
       (let (top (load8 HEAP 48) live (- top to))
         (do (store8 HEAP 0 top) (store8 HEAP 8 (+ top want (max live SPARE))) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
+;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
+(def (emptied at bytes)
+  (do (sys 11 at bytes)
+      (let (p (map-at at bytes)) (if (!= p at) (do (sys 11 p bytes) (sys 11 (load8 HEAP 56) SPARE) (store8 HEAP 64 0))))))
 (def (carried p)
   (let (h (load8 p 0))
     (if (= (& h 255) K-INSIDE) (+ (carried (- p INSIDE)) INSIDE)
