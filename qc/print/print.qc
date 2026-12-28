@@ -420,7 +420,7 @@
     (let (r (its-row i) op (row-op r) d (row-d r) a (row-a r))
       (if (= op 4) (print-rows (- (print-end i NONE) 1) stop)
         (= op 8) (do (never-behind) (return-from (- i 1) a stop))
-        (= op 6) (let (l (loop-of (row-place r))) (never-behind) (back-to (load8 l 8)) (jump ALWAYS (load8 l 24)) (print-rows (- i 1) stop))
+        (= op 6) (let (l (loop-of (row-place r))) (back-to (load8 l 8)) (jump-to (load8 l 24)) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
         (do
           (if (or (u< (- op 9) 2) (>= op FIRST-OWN)) (print-call i 0)
@@ -475,11 +475,15 @@
     (if (!= last stop) (store8 SIDE 0 COLD))
     (leads-on i end behind s v)
     (if (= v NONE) (print-rows i last) (return-from i v last))
-    (if (!= last stop) (let (l (label-new)) (store8 SIDE 0 side) (jump ALWAYS l) (print-rows last stop)))))
+    (if (!= last stop) (let (l (label-new)) (store8 SIDE 0 side) (jump-to l) (print-rows last stop)))))
 (def (usual-to k last stop)
   (if (<= k stop) last (let (from (if (= (its-op k) 4) (opener k) k)) (usual-to (- from 1) (if (& (cold-from from) 2) (- from 1) last) stop))))
 ;; Nobody comes from the row at hand to what stands behind it. Is that a jump, it goes: who else jumps there goes straight on.
 (def (never-behind) (if (= (here-at) (load8 JUMP-AT 0)) (take-back-jump)))
+(def (jump-to l)
+  (never-behind)
+  (if (!= (label-at l) (here-at))
+    (do (jump ALWAYS l) (store8 JUMP-AT 0 (here-at)) (store8 JUMP-TO 0 l))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is there already stays there: a rare way in a rare way has no third text to go to.
 ;; Gives the row that opens it.
@@ -508,7 +512,7 @@
               (begins open 0 (label-new))
               (store8 SIDE 0 COLD)
               (back-to other)
-              (jump ALWAYS l)
+              (jump-to l)
               (agree mine (not (looping)))
               (label-here l2)
               (begins open 1 l2)
@@ -524,8 +528,8 @@
 (def (leads-on i end behind s v)
   (let (to (if (and (= v NONE) (not (stops i))) (decided i (+ end 1)) 0) test (load8 TESTED 0))
     (back-to (if (not to) s (= test NONE) (load8 to 8) (load8 to 32)))
-    (if to (do (jump ALWAYS (load8 to 0)) (if (!= test NONE) (print-branch test 0 (load8 to 16) (+ i 1))) (rec go (k (- (load8 PASSED-COUNT 0) 1)) (if (>= k 0) (let (j (load8 (+ PASSED (* 8 k)) 0)) (print-rows j (- j 1)) (go (- k 1))))))
-      (and (= v NONE) (!= behind NONE) (not (stops i))) (jump ALWAYS behind))))
+    (if to (do (jump-to (load8 to 0)) (if (!= test NONE) (print-branch test 0 (load8 to 16) (+ i 1))) (rec go (k (- (load8 PASSED-COUNT 0) 1)) (if (>= k 0) (let (j (load8 (+ PASSED (* 8 k)) 0)) (print-rows j (- j 1)) (go (- k 1))))))
+      (and (= v NONE) (!= behind NONE) (not (stops i))) (jump-to behind))))
 
 ;; WHAT A WAY DECIDES. Behind an `if` or a loop others may test what this way has just made. It goes straight to where they lead.
 ;; BEGINNINGS: for each `if` that is printed the label and the state at the start of its two ways, and the state in front of both.
