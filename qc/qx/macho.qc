@@ -49,9 +49,9 @@
     (store4 start 40 0x58000588)  ; ldr	x8, 0xd8 <base>
     (store4 start 44 0xeb08001f)  ; cmp	x0, x8
     (store4 start 48 0x540004e1)  ; b.ne	0xcc <fail>
-    (store4 start 52 0x10fffe69)  ; adr	x9, 0x0 <ltmp0>
-    (store4 start 56 0xd1100129)  ; sub	x9, x9, #0x400
-    (store4 start 60 0x91401129)  ; add	x9, x9, #0x4, lsl #12
+    (store4 start 52 0x1001de69)  ; adr x9, code
+    (store4 start 56 0xaa0803f5)  ; mov x21, x8
+    (store4 start 60 (| 0xd2800017 (<< FIRST-OWN 5)))  ; mov x23, FIRST-OWN
     (store4 start 64 0x5800050a)  ; ldr	x10, 0xe0 <codesize>
     (store4 start 68 0x8b0a012b)  ; add	x11, x9, x10
     (store4 start 72 0x580007cc)  ; ldr x12, 0x140 <first function>
@@ -79,10 +79,10 @@
     (store4 start 156 0xf100056b)  ; subs x11, x11, #1
     (store4 start 160 0x54ffff68)  ; b.hi 0x8c <fn>
     (store4 start 164 0xf9400d13)  ; ldr x19, [x8, #24]
-    (store4 start 168 0xd2b8000f)  ; mov x15, #0xc0000000
-    (store4 start 172 0x8b0f010f)  ; add x15, x8, x15
+    (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
+    (store4 start 172 0x8b000116)  ; add x22, x8, x0
     (store4 start 176 0xaa3303f4)  ; mvn x20, x19
-    (store4 start 180 0xd2a80000)  ; mov x0, #0x40000000
+    (store4 start 180 0x8b0006cf)  ; add x15, x22, x0, lsl #1
     (store4 start 184 0x8b0001e4)  ; add x4, x15, x0
     (store4 start 188 0x580001f0)  ; ldr	x16, 0xf8 <main>
     (store4 start 192 0x8b0a0210)  ; add	x16, x16, x10
