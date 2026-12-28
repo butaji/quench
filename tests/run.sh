@@ -100,6 +100,9 @@ echo "Jones, GPC and projection checks passed"
 without=$([ "$host" = mac ] && echo no-overflow) || true
 target/quench tests/guards.lua $without
 target/quench --no-jit tests/guards.lua $without
+# A function can have more rows than the 16-bit register count.
+awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
+target/quench --no-jit target/long.lua
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
