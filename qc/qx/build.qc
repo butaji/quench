@@ -42,5 +42,5 @@
       (blocks-kept)
       ;; Keep new allocations off the last page of deferred compiler data.
       (store8 (fn 0) 8 (pages (take 0)))
-      (image (text out-name) (load8 ROOMS 0) m gap after (take 0)))
+      (image (text out-name) (load8 ROOMS 0) m gap after (take 0) (take 0) 0))
     0))

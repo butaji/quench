@@ -24,6 +24,9 @@ local function pair(x)
   return t.left + t.right
 end
 for i=1,100 do assert(pair(i)==2*i+1) end
+-- A function made while the program runs that gives its arguments back.
+local function rest(...) return ... end
+assert((rest(7)) == 7 and (rest(8, 9)) == 8 and (rest()) == nil)
 
 -- A boxed integer in a mixed array must still wrap as an integer.
 local wide = {0x7fffffffffffffff, 1}

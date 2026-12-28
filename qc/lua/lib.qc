@@ -150,15 +150,15 @@
 (room FIRST-LUA 8)
 (room USER 8)              ; where the memory of the Lua program begins
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
-;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from: ROOTS 512, the end of the objects 8, and then the objects. They
-;; stay where they are. One of the roots is its main function.
+;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from, and at 48 where that ends: a block with ROOTS, and then the
+;; objects. They stay where they are. One of the roots is its main function.
 (def R-MAIN 128)
 (def STATE-OBJECTS 520)
 (def (resumed)
   (do
     (store8 PROGRAM 0 (functions))
     (heap-start)
-    (let (state (load8 (fn 0) 56)) (do (copy8 ROOTS state 64) (store8 HEAP 72 (+ state STATE-OBJECTS)) (store8 HEAP 80 (load8 state 512)) 0))))
+    (let (state (load8 (fn 0) 56)) (do (copy8 ROOTS (+ state 8) 64) (store8 HEAP 72 (+ state STATE-OBJECTS)) (store8 HEAP 80 (load8 (fn 0) 48)) 0))))
 (def (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (def (app sp) (do (resumed) (lua-main sp 0 run-app)))
 ;; stands for each function of the library that the program doesn't name

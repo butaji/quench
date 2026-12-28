@@ -669,15 +669,22 @@
         open))))
 
 ;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 4, how many needs 4; then
-;; each need: 4 * (its place in the block) + kind 4, and to what: a function's number, or how far an address lies behind the table 4.
+;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
+;; number, or how far an address lies behind the table 4.
 (room BLOCKS (<< 1 23))
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
 (def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
+(def (need-kind p) (& (load4 p 0) 7))
+(def (need-behind p) (& (>> (load4 p 0) 3) 31))
+(def (need-at p) (>> (load4 p 0) 8))
 (def (needs b at kind to)
-  (store4 (block-end) 0 (+ (* 4 at) kind)) (store4 (block-end) 4 to)
+  (store4 (block-end) 0 (+ (* 256 at) kind)) (store4 (block-end) 4 to)
   (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
+;; Word V stands at AT as it is. If it is an address, with a tag above it or none, the image may move what lies there.
+(def (needs-whole b at v)
+  (let (p (>> (<< v 16) 16)) (if (and (near p) (or (= p v) (>= (>> v 48) 0xfff0))) (needs b at TO-WHOLE (- p (table))))))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
 (room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on and calls of the system?
 (def (passed-on f from to without)
@@ -730,11 +737,12 @@
     (store8 f 24 at)
     (rec go (i 0)
       (if (< i (load8 WAITING-COUNT 0))
-        (let (w (+ WAITING (* 32 i)) from (placed-at (load8 w 0) at) to (- (load8 w 16) (if (= (load8 w 8) TO-ADDRESS) (load8 w 24) 0)))
+        (let (w (+ WAITING (* 32 i)) from (placed-at (load8 w 0) at) to (load8 w 16) behind (load8 w 24))
           (case (load8 w 8)
             TO-LABEL (reach from (placed-at (label-at to) at))
-            TO-ADDRESS (do (needs b (- from at) TO-ADDRESS (- to (table))) (reach from to))
-            TO-WORD (reach from (word-behind to (+ at (& (+ size 7) -8))))
+            TO-ADDRESS (do (needs b (- from at) (+ TO-ADDRESS (* 8 behind)) (- to (table))) (reach from (- to behind)))
+            TO-WHOLE (needs-whole b (- from at) to)
+            TO-WORD (let (end (code-space 0) word (word-behind to (+ at (& (+ size 7) -8)))) (do (if (= word end) (needs-whole b (- word at) to)) (reach from word)))
             (do (needs b (- from at) TO-FUNCTION to)
               (if (fn-code (fn to)) (reach from (fn-code (fn to)))
               (let (l (+ LINKS (* 16 (load8 LINK-COUNT 0)))) (store8 l 0 from) (store8 l 8 to) (store8 LINK-COUNT 0 (+ (load8 LINK-COUNT 0) 1))))))
