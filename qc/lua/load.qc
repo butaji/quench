@@ -1,6 +1,7 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
 (use "lua/lib.qc")
 (use "lua/parse.qc")
+(use "lua/steps.qc")
 (def (file-parsed (name val))
   (store8 ROOTS R-CHUNK name)
   (let (p (load8 FILE 0) n (load8 FILE 8) f (parse p n))

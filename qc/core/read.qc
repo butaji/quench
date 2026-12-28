@@ -331,7 +331,7 @@
     (rec go (k 0) (if (< k n) (do (member of k) (go (+ k 1)))))))
 (def (member of k)
   (let (whole (fn of) f (fn (function)) n (- (fn-params whole) 1))
-    (store2 f 38 n) (store4 f 40 (| (fn-notes whole) VALUE FAMILY))
+    (store2 f 38 n) (store4 f 40 (| (fn-notes whole) VALUE MEMBER))
     (start)
     (rec go (i 1) (if (<= i n) (do (register (fact-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
     (push (put-constant k INT NONE))
