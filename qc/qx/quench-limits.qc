@@ -103,4 +103,4 @@
  (compiler-kinds-js 2)
  (compiler-parts-lua 4)
  (compiler-parts-js 6)
- (name-flows 164))
+ (name-flows 112))
