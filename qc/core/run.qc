@@ -23,15 +23,31 @@
 (def (put-result pc at (x val) (y val) (z val)) val
   (let (v (told pc (val (call (row-op pc) x y z)) (val 0)))
     (store8 (reg-slot at (row-d pc)) 0 v) v))
-;; One way of the `if` at pc, and what comes behind both, unless that way jumped.
+;; One way of the `if` at pc, and what comes behind both, unless that way jumped. If another `if` comes right behind, each way answers it by itself:
+;; what it knows may tell.
+(def YES -2)
+(def NO -3)
+(def (end-of pc f)
+  (let (e (row-at (fn-rows f) (row-place pc))) (if (= (row-op e) 3) (row-at (fn-rows f) (row-place e)) e)))
 (def (way pc f at live yes)
-  (let (e (row-at (fn-rows f) (row-place pc)))
-    (if yes (run-part (+ pc ROW) f at live)
-      (= (row-op e) 3) (run-part (+ e ROW) f at live)
-      0)))
+  (let (e (row-at (fn-rows f) (row-place pc)) next (+ (end-of pc f) ROW)
+        exit (if yes (run-part (+ pc ROW) f at live)
+               (= (row-op e) 3) (run-part (+ e ROW) f at live)
+               0))
+    (if (not (or exit live)) (ended-from (end-of pc f) at 0 (row-a (end-of pc f))))
+    (if (or exit (!= (row-op next) 2)) exit
+      (int (reg-of at (row-a next))) YES
+      NO)))
+(def (answered-if pc f at live yes) (past pc f at live (way pc f at live yes)))
+;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
+(def (ended-from end at i n) (ended-at (+ end (row-place end) (* 8 i)) at n))
+(def (ended-at p at n) (if n (do (ended-at (+ p 8) at (- n 1)) (store8 (reg-slot at (load8 p 0)) 0 (val 0)))))
 (def (past pc f at live exit)
-  (let (e (row-at (fn-rows f) (row-place pc)) end (if (= (row-op e) 3) (row-at (fn-rows f) (row-place e)) e))
-    (if exit exit (run-part (after-row end f at) f at live))))
+  (let (end (end-of pc f) next (+ end ROW))
+    (if (= exit YES) (answered-if next f at live 1)
+      (= exit NO) (answered-if next f at live 0)
+      exit exit
+      (run-part (after-row end f at) f at live))))
 (def (run-part pc f at live)
   (let (op (row-op pc) next (+ pc ROW))
     (if (>= op FIRST-OWN)
@@ -53,7 +69,11 @@
         (3 4) 0
         (6 7) (+ (row-place pc) 1)
         5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3)) leave (+ 1 (row-place pc))
-                exit (rec repeat-block () (let (x (do (if live (counted)) (run-part next f at live))) (if (= x again) (repeat-block) (= x leave) 0 x))))
+                exit (do (if (not live) (ended-from end at (row-a end) (row-a pc)))
+                         (rec repeat-block ()
+                           (let (x (do (if live (counted)) (run-part next f at live)))
+                             (if (= x again) (do (if (not live) (ended-from end at (row-a end) (row-a pc))) (repeat-block)) (= x leave) 0 x)))))
+            (if (not (or exit live)) (ended-from end at 0 (row-a end)))
             (if exit exit (run-part (after-row end f at) f at live)))
         (do (perform pc at) (run-part next f at live))))))
 (def (perform pc at)

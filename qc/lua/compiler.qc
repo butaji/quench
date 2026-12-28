@@ -12,7 +12,8 @@
         (let (f (fn n))
           (if (reached? n)
             (let (m (plainer n) code (compile (if (load8 WITNESS 0) (entry-with-facts n (fn execute)) (observed-entry n (fn execute))) f))
-              (store8 f 24 (if m (do (store8 (fn m) 24 code) (door m)) (published n code)))))
+              (store8 f 24 (if m (do (store8 (fn m) 24 code) (door m)) (published n code))))
+            (store8 f 24 0))   ; nobody calls it
           (store8 OWN-AT 0 mark)
           (go (+ n 1)))))
     (link)))
