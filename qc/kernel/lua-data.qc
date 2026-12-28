@@ -75,3 +75,4 @@
 (sig obj-shape-put (-> (LuaTable Shape) Shape))
 (sig obj-slots-put (-> (LuaTable Slots) Slots))
 (sig slot-put (-> (Slots int Value) Value))
+(sig slot-taken (-> (Slots int) (or Value nil)))

@@ -349,7 +349,11 @@
        (begin
          (tally-renew! (%load st S-COUNTS))
          (each
-           (fn (v) (match v ((Var i n _ _ d) (begin (noted! st i (free-var! st n (%load st S-GROUP) d)) 0)) (else 0)))
+           (fn (v)
+             (match v
+               ((Var i n _ _ d)
+                (tally-instance! (%load st S-COUNTS) i (noted! st i (free-var! st n (%load st S-GROUP) d))))
+               (else 0)))
            vars)
          (let ((r (again! st t))) (begin (each (fn (v) (bounds-again! st v)) vars) r)))))))
 (define (bounds-again! st v) (-> (State Type) int)

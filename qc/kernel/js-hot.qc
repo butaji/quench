@@ -424,7 +424,7 @@
       (if (%null? own)
         rows
         (%cons (%cons OWN-PLACES (%car own)) (places-in (%load (sites-at (int-or-0 (piece (%car own) 1))) 0) rows))))))
-(define (places-in ns rows)
+(define (places-in ns rows) (-> ((seq SiteNote) (seq (pair UnitPart UnitPart))) (seq (pair UnitPart UnitPart)))
   (if (%null? ns)
     rows
     (match (%car ns)

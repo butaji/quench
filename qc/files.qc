@@ -9,7 +9,7 @@
    qc/kernel/ops.qc qc/kernel/activator.qc qc/kernel/expr.qc qc/kernel/ty.qc qc/kernel/ty-own.qc qc/kernel/ty-given.qc
    qc/kernel/ty-judge.qc qc/kernel/ty-solve.qc qc/kernel/ty-test.qc qc/kernel/ty-scheme.qc qc/kernel/ty-decl.qc
    qc/kernel/ty-narrow.qc qc/kernel/ty-twin.qc qc/kernel/ty-walk.qc qc/kernel/ty-lift.qc qc/kernel/ty-keep.qc
-   qc/kernel/ty-rows.qc qc/kernel/ty-inner.qc qc/kernel/ty-told.qc qc/kernel/ty-check.qc)
+   qc/kernel/ty-rows.qc qc/kernel/ty-inner.qc qc/kernel/ty-ends.qc qc/kernel/ty-told.qc qc/kernel/ty-check.qc)
  (printer qc/kernel/fail.qc qc/kernel/read.qc qc/kernel/with-number.qc qc/kernel/lib/bits.qc qc/kernel/lib/names.qc
    qc/kernel/unsigned.qc qc/kernel/tab.qc qc/kernel/ops.qc qc/kernel/print-types.qc qc/kernel/lib/list.qc maps
    qc/kernel/term.qc qc/kernel/activator.qc qc/kernel/fact.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/played.qc

@@ -437,6 +437,7 @@
   (if (%null? src) f (begin (add-as f (fn-shape r FN-SRC) SRC-KEY src) f)))
 (define (self-cell) (-> () SelfCell) (SelfCell (quote ()) (quote ())))
 (define (make-function kind maker name nparams mark src target)
+  (-> (sym (-> (SelfCell) JSFn) sym (or int float) sym (or sym Sentinel nil) (or Entry nil)) JSObject)
   (let* ((cb (self-cell))
          (rm (realm-here mark))
          (run (maker cb))

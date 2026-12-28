@@ -3,7 +3,7 @@
   (all a)
   (-> ((seq (pair sym (pair a nil)))) (HashTable sym a))
   (tbl-of (map intl-row-pair rows)))
-(define (intl-row-pair r) (%cons (%car r) (%car (%cdr r))))
+(define (intl-row-pair r) (all a) (-> ((pair sym (pair a nil))) (pair sym a)) (%cons (%car r) (%car (%cdr r))))
 (define INTL-GF-TABLE (intl-rows-table (app (intl-gf-rows-a) (intl-gf-rows-b))))
 (define INTL-BAD-TABLE (tbl-set-of (intl-bad-rows)))
 (define INTL-VALUES-TABLE (intl-rows-table (intl-value-rows)))

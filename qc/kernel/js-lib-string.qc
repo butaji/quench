@@ -113,7 +113,7 @@
 (define (sp-construct this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)
   (let* ((v (if (%null? args) EMPTY (%car args))) (s (if (if (%null? nt) (jsym? v) #f) (symbol-text v) (to-string v))))
     (if (%null? nt) s (let ((o (wrap-prim s))) (begin (%store o 1 (proto-from-slot nt (R-STRP))) o)))))
-(define (sp-from-char-code this xs) (str-of-units (map sp-unit16 xs)))
+(define (sp-from-char-code this xs) (-> (JSValue (seq JSValue)) sym) (str-of-units (map sp-unit16 xs)))
 (define (sp-from-code-point this xs) (str-of-cps (map sp-code-point-arg xs)))
 (define (sp-raw-go lit n i subs acc) (-> (JSObject int int (seq JSValue) (seq sym)) sym)
   (let ((acc1 (%cons (to-string (js-get lit i)) acc)))

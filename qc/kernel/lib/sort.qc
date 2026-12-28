@@ -46,7 +46,7 @@
                    (halves mid hi)
                    (if (less (%load c mid) (%load c (%sub mid 1))) (merge (vpart c lo mid) lo lo mid lo mid hi) 0)))))))
     (begin (halves lo hi) c)))
-(define (span-lt a b) (%lt (%car a) (%car b)))
+(define (span-lt a b) (all v w) (-> ((pair int v) (pair int w)) bool) (%lt (%car a) (%car b)))
 (define (in-places ps)
   (all a)
   (-> ((seq (pair int a))) (seq a))

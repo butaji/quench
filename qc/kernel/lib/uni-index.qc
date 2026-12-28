@@ -185,7 +185,7 @@
       ((%eq? (%car it) (quote ntab)) (uni-gaps (%cdr it) 0 0 acc))
       (else acc))
     (if (%eq? it (quote word)) (app (list (%cons 48 57) (%cons 65 90) (%cons 95 95) (%cons 97 122)) acc) acc)))
-(define (uni-fold-merge ents rs acc)
+(define (uni-fold-merge ents rs acc) (-> ((seq (pair int (seq int))) (seq (pair int int)) (seq ReItem)) (seq ReItem))
   (cond
     ((%null? ents) acc)
     ((%null? rs) acc)
