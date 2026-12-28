@@ -18,8 +18,8 @@
 (def (lua-band (a val) (b val)) val (if (ints? a b) (int-val (& (int-of a) (int-of b))) (arith 7 a b)))
 (def (lua-bor (a val) (b val)) val (if (ints? a b) (int-val (| (int-of a) (int-of b))) (arith 8 a b)))
 (def (lua-bxor (a val) (b val)) val (if (ints? a b) (int-val (^ (int-of a) (int-of b))) (arith 9 a b)))
-(def (lua-shl (a val) (b val)) val (arith 10 a b))
-(def (lua-shr (a val) (b val)) val (arith 11 a b))
+(def (lua-shl (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (int-of b))) (arith 10 a b)))
+(def (lua-shr (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (- 0 (int-of b)))) (arith 11 a b)))
 (def (lua-unm (a val)) val
   (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (num (^ (int (num-of a)) (<< 1 63)))) (arith 12 a a)))
 (def (lua-bnot (a val)) val (arith 13 a a))
@@ -47,8 +47,8 @@
     0))
 (def (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b))))))
-(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)

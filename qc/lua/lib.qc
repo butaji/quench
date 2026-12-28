@@ -7,8 +7,10 @@
     (str-join (str-text "' (") (str-join (str-text wanted) (str-join (str-text " expected, got ") (str-join (if (= v 0) (str-text "no value") (type-name v)) (str-text ")")))))))))
 (def (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
-(def (need-int i name (v val)) (let (n (as-number v)) (if (= n 0) (int (bad-argument i name v "number")) (as-int n 7))))
-(def (need-text i name (v val)) val (let (s (text-of v)) (if (= s 0) (bad-argument i name v "string") s)))
+(def (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
+(rare (int-needed i name (v val)) (let (n (as-number v)) (if (= n 0) (int (bad-argument i name v "number")) (as-int n 7))))
+(def (need-text i name (v val)) val (if (str? v) v (text-needed i name v)))
+(rare (text-needed i name (v val)) val (let (s (text-of v)) (if (= s 0) (bad-argument i name v "string") s)))
 
 (def HEX "0123456789abcdef0123456789ABCDEF")
 (def (hex-text n from least) val
