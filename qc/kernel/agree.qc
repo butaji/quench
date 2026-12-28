@@ -520,7 +520,7 @@
   (match r
     ((Met _) r)
     (else
-      (let ((ps (ag-halves j v)))
+      (let ((ps (ag-halves v)))
         (if (%null? ps)
           (if (ag-fixed? v) (Hint (Always v)) r)
           (let ((a (%car ps)) (b (last-from a (%cdr ps))))
@@ -534,7 +534,7 @@
   (match c
     ((Known v) (match (ag-same j x w m) ((Met _) (Hint (Halved first v))) (else (Apart (quote half)))))
     (else (Apart (quote half)))))
-(define (ag-halves j v) (-> (Judge Val) (seq Val))
+(define (ag-halves v) (-> (Val) (seq Val))
   (match v
     ((Two _ a b) (list2 a b))
     ((Known c) (if (pair? c) (list2 (Known (%car c)) (Known (%cdr c))) (quote ())))
