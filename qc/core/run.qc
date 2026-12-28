@@ -122,7 +122,10 @@
 (def (only-at-run) (if (load8 FUEL 0) (do (store8 FUEL 0 1) (throw 0))))
 (def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 ;; Nothing is left to do behind a call but to give back what it gave.
-(def (gives-back pc r f) (case (row-op r) 8 (= (row-a r) (row-d pc)) 3 (gives-back pc (+ (row-at (fn-rows f) (row-place r)) ROW) f) 4 (gives-back pc (+ r ROW) f) 0))
+(def (gives-back pc r f)
+  (if (u< (- (row-op r) 3) 2) (past-end pc r f) (feeds pc r 8)))
+(rare (past-end pc r f)
+  (gives-back pc (+ (if (= (row-op r) 3) (row-at (fn-rows f) (row-place r)) r) ROW) f))
 (def (invoke-later p at n k)
   (if (< k n)
     (let (q (+ p (* ROW (/ k 3))))
