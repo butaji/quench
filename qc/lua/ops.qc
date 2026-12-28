@@ -41,7 +41,7 @@
 (def (lua-some (v val)) (!= v 0))
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
-    (= a b) (!= a NAN-WORD)
+    (= a b) (not (nan-word? a))
     (raw-equal a b) 1
     (and (table? a) (table? b)) (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b)))))
     0))

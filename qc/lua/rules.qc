@@ -170,9 +170,10 @@
     (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
 
 ;; COMPARING
-(def NAN-WORD (+ 0x7ff8000000000000 ONE-TAG))
+;; Arithmetic makes no other words that are no number than these two.
+(def (nan-word? (a val)) (= (<< (int a) 1) 0xfff2000000000000))
 (def (raw-equal (a val) (b val))
-  (if (= a b) (!= a NAN-WORD)
+  (if (= a b) (not (nan-word? a))
     (str? a) (and (str? b) (str-same a b))
     (and (number? a) (number? b))
       (if (and (whole? a) (whole? b)) (= (int-of a) (int-of b))
@@ -236,7 +237,7 @@
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
       (or (= (meta-of t) 0) (and (int? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
-        (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
+        (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (field-set t k v slot)) v))
       (set-further t k v))))
 (def (set-further (t val) (k val) (v val)) val
