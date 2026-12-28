@@ -145,14 +145,14 @@
 (def (branch-on c when l r op i)
   (if (or (whole-test op) (float-test op))
     (do (jump (^ (condition op) (not when)) l) (compare op (row-a r) (row-b r)))
-    (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r)))
-      (do (jump when l)
-        (let (a (row-a r) p (find-place a RAX -1 0 0))
-          (ins (| 0xf2400000 (<< (top-bit (constant-of (row-b r))) 10)) 31 p 0) (ready a p RAX)))
-    ;; A spill restores its register between the test and the branch. Only fuse adjacent instructions.
-    (let (branch (do (jump when l) (here-at)) p (find-place c RAX -1 0 0))
-      (if (= branch (here-at)) (store4 branch 0 (| 0xb4000000 (<< when 24) p)) (ins 0xf1000000 31 p 0))
-      (ready c p RAX))))
+    ;; Only fuse adjacent instructions. A spill may restore a register between them.
+    (let (mask (if (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r))) (constant-of (row-b r)) 0)
+          a (if mask (row-a r) c) branch (do (jump when l) (here-at)) p (find-place a RAX -1 0 0) to (label-at l))
+      ;; Forward bit-zero branches within one text fit the low 14 bits patched by reach.
+      (if (and (= branch (here-at)) (or (not mask) (and (= mask 1) (u< (- to branch) 32768) (= (text-with to) (load8 SIDE 0)))))
+        (store4 branch 0 (| (if mask 0x36000000 0xb4000000) (<< when 24) p))
+        (ins (if mask (| 0xf2400000 (<< (top-bit mask) 10)) 0xf1000000) 31 p 0))
+      (ready a p RAX))))
 (def (binary-code op)
   (case op 24 0x8b000000 25 0xcb000000 26 0x9b007c00 27 0x9ac00c00 29 0x9b407c00
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800
