@@ -15,7 +15,6 @@
     (let (w (load8 UNPLACED 0)) (if w (do (store8 w 0 (+ (load8 w 0) at)) (store8 UNPLACED 0 0))))
     at))
 
-(def (small v) (= (>>> (<< v 56) 56) v))
 ;; The prefix says nothing if it has no bits, but for the lowest byte of registers 4 to 7.
 (def (rex-bits bits byte) (if (or bits byte) (b (| 0x40 bits))))
 (def (rex w r m) (rex-bits (| (<< w 3) (<< (& (>> r 3) 1) 2) (& (>> m 3) 1)) 0))
