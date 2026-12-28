@@ -2083,6 +2083,8 @@
           (sig os.sys-parse (-> (sym) (seq HeapWord)))
           (all os-next a)
           (sig os-next (-> ((seq (same os-next a))) (seq (same os-next a))))
+          (sig os-named (-> (sym (-> (sym) sym)) sym))
+          (sig os-revbytes (-> ((seq (or sym int)) sym int) int))
           (all os-named-in a)
           (sig os-named-in (-> ((seq (same os-named-in a)) (same os-named-in a)) (or (same os-named-in a) nil)))
           (sig os-block-size (-> (HeapWord) int))

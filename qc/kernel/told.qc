@@ -247,7 +247,7 @@
         (let ((x (cadr a))) (if (if (sym? x) (%eq? (%car c) (quote int)) #f) (list x) (quote ())))
         (quote ())))
     (quote ())))
-(define (first-asked known t)
+(define (first-asked known t) (-> (snlook rterm) names)
   (cond
     ((not (pair? t)) (quote ()))
     ((%eq? (%car t) (quote quote)) (quote ()))

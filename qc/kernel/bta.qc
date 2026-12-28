@@ -226,7 +226,7 @@
   (if (bit? fx l LIFTED)
     (if (ungiven? fx) (if (bit? fx l MANY) (not (%eq (%load (%load (%load fx COLS) ENCL) l) 0)) #f) #f)
     #f))
-(define (many! fx a)
+(define (many! fx a) (-> (fxb av) int)
   (begin
     (each (fn (l) (set-bit fx l MANY)) (cadr a))
     (each

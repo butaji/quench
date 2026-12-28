@@ -7,7 +7,7 @@
     ((quoted? t) #f)
     ((%eq? (%car t) (quote %eq)) (if (int? (item (%cdr t) 1)) (head-is? (item (%cdr t) 0) (quote %addr)) #f))
     (else (fold-term (fn (a yes) (if yes #t (si-learned? a))) #f t))))
-(define (si-turn st n t)
+(define (si-turn st n t) (-> (sxb int rterm) rterm)
   (let ((ds
           (if (%lt 0 n)
             (let ((bs (si-fns t (quote ())))) (si-chosen (si-said bs t) SI-ROOM bs (quote ())))
@@ -29,7 +29,7 @@
     ((not (pair? t)) 0)
     ((quoted? t) 0)
     (else (begin (si-count n (%car t)) (si-count n (%cdr t))))))
-(define (si-chosen said room bs m)
+(define (si-chosen said room bs m) (-> (nameroom int rbinds namelams) namelams)
   (if (%null? bs)
     m
     (let* ((f (%car (%car bs)))
@@ -39,7 +39,7 @@
       (if (if (%lt 1 n) (if (%lt 0 left) (fn-term? e) #f) #f)
         (si-chosen said left (%cdr bs) (names-put m f e))
         (si-chosen said room (%cdr bs) m)))))
-(define (si-in st ds t)
+(define (si-in st ds t) (-> (sxb namelams rterm) rterm)
   (cond ((not (pair? t)) t) ((quoted? t) t) (else (si-call st ds (map-term (fn (x) x) (fn (x) (si-in st ds x)) t)))))
 (define (si-call st ds t)
   (let ((e (if (pair? t) (if (sym? (%car t)) (names-get ds (%car t)) (quote ())) (quote ()))))

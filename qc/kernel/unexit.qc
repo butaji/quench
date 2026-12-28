@@ -166,6 +166,7 @@
 (define (ux-kind-ptr? lhs rhs p) (-> (rterm rterm sym) truth)
   (if (equal? lhs (op-one (quote %kind) p)) (equal? rhs (quote (quote ptr))) #f))
 (define (ux-simp-slow-if p k a v vr lets ts fs t)
+  (-> (sym rterm rterm rterm rterm (seq (pair sym rterm)) rterms rterms rterm) rterm)
   (if (if-term? t)
     (let* ((go (fn (x) (ux-simp-slow p k a v vr lets ts fs x))) (c (go (cadr t))))
       (cond
@@ -174,11 +175,13 @@
         (else (test-of c (go (caddr t)) (go (cadddr t))))))
     t))
 (define (ux-simp-slow-let p k a v vr lets ts fs l go)
+  (-> (sym rterm rterm rterm rterm (seq (pair sym rterm)) rterms rterms rlet (-> (rterm) rterm)) rterm)
   (let ((e (go (kp-value l))))
     (if (ux-same-expr? e vr lets)
       (go (subst (kp-body l) (list (%cons (kp-name l) v))))
       (bound-in (kp-name l) e (ux-simp-slow p k a v vr (%cons (%cons (kp-name l) e) lets) ts fs (kp-body l))))))
 (define (ux-simp-slow p k a v vr lets ts fs t)
+  (-> (sym rterm rterm rterm rterm (seq (pair sym rterm)) rterms rterms rterm) rterm)
   (let ((go (fn (x) (ux-simp-slow p k a v vr lets ts fs x))))
     (if (not (pair? t))
       t

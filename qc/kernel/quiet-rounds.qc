@@ -121,7 +121,7 @@
               (list in (sd-renamed st ps (qr-entry rows (call-of it all) (call-of f ps)))))))
         t1)
       t)))
-(define (qr-home f in t)
+(define (qr-home f in t) (-> (sym rterm rterm) rterm)
   (cond
     ((not (pair? t)) t)
     ((quoted? t) t)

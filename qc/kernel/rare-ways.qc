@@ -170,8 +170,12 @@
 (define (rw-join st kind) (-> (sxb sym) sym)
   (let ((g (name-new! st (quote open) kind))) (begin (ask! st (list (quote rest) g)) g)))
 (define (rw-rest st own x w) (%cons (rw-join st (quote rare)) (rw-free own x (cadr w))))
-(define (rw-kept gx x w) (%cons (list (%car gx) (lambda-of (%cons x (%cdr gx)) (cadr w))) (rw-defs w)))
+(define (rw-kept gx x w) (-> ((pair sym names) sym (pair rterm (pair rterm rbinds))) rbinds)
+  (%cons (list (%car gx) (lambda-of (%cons x (%cdr gx)) (cadr w))) (rw-defs w)))
 (define (rw-sided gx x e w)
+  (->
+    ((pair sym names) sym (pair (lits if) (pair rterm (pair rterm (pair rterm nil)))) (pair rterm (pair rterm rbinds)))
+    (pair rterm (pair rterm rbinds)))
   (list2-onto (test-of (cadr e) (bound-in x (caddr e) (rw-fast w)) (rw-to gx (cadddr e))) (rw-to gx e)
     (rw-kept gx x w)))
 (define (rw-ended gx e v) (list2-onto (rw-fast v) (rw-to gx e) (rw-defs v)))
