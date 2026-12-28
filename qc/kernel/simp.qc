@@ -459,7 +459,7 @@
       (begin
         (if (%eq? now e) 0 (row-named! st v (row-met st (name-type st v) (kind-row (quote int)))))
         (branched st v now b)))))
-(define (unread-end st t)
+(define (unread-end st t) (-> (sxb rterm) rterm)
   (cond
     ((%eq? t 0) t)
     ((not (pair? t)) (begin (tally! st t -1) 0))

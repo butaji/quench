@@ -3533,6 +3533,8 @@
 ((mix run specializer proven agree print-mixed slow printer rooted)
  (type namemarks (or nil (pair int (seq (pair sym (seq int)))) (block (rest namemarks))))
  (type nameset (or nil (pair int (seq (pair sym int))) (block (rest nameset))))
+ (type truthset (or nil (pair int (seq (pair sym truth))) (block (rest truthset))))
+ (type ntseen (block int (block (rest (or int sym)))))
  (takes names-set names)
  (gives names-set nameset)
  (type rdstep (or nil (pair int int)))
