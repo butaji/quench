@@ -291,6 +291,13 @@
 (def (only-constants from to) (rec go (i (+ from 1)) (or (>= i to) (and (or (= (its-op i) 0) (idle-test i)) (go (+ i 1))))))
 (def (idle-test i) (let (op (its-op i)) (or (whole-test op) (float-test op))))
 
+;; Testing a comparison against zero reverses the branch.
+(def (print-branch c when l i)
+  (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
+        op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (only-constants at i)) (row-op r) 0))
+    (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l at)
+      (branch-on c when l r op))))
+
 ;; ADDRESSES: register a + n at row i. A sum that only this row needs is worked out by the instruction itself, as long as what it adds is
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
