@@ -14,7 +14,7 @@
 (def (demand main make gap after start rules) (do (rec go (n FIRST-OWN) (if (< n (made)) (do (call make n) (go (+ n 1))))) (link)))
 (def (image name rooms main gap after start end)
   (let (at (table) h (own MACHO-PAGE) start (+ h 1024) base (<< 1 32)
-        table-size (pages (* FN (made))) memory (+ at TABLE)
+        count (- (made) FIRST-OWN) table-size (pages (* FN count)) memory (+ at TABLE)
         bytes (pages (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         end (+ data table-size bytes) dyld (+ h 320))
@@ -54,7 +54,7 @@
     (store4 start 60 0x91401129)  ; add	x9, x9, #0x4, lsl #12
     (store4 start 64 0x5800050a)  ; ldr	x10, 0xe0 <codesize>
     (store4 start 68 0x8b0a012b)  ; add	x11, x9, x10
-    (store4 start 72 0xaa0803ec)  ; mov	x12, x8
+    (store4 start 72 0x580007cc)  ; ldr x12, 0x140 <first function>
     (store4 start 76 0x580004ed)  ; ldr	x13, 0xe8 <tablesize>
     (store4 start 80 0xa8c10560)  ; ldp	x0, x1, [x11], #0x10
     (store4 start 84 0xa8810580)  ; stp	x0, x1, [x12], #0x10
@@ -70,14 +70,14 @@
     (store4 start 120 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 124 0x14000023)  ; b 0x108 <release>
     (store4 start 128 0xcb0a012a)  ; sub x10, x9, x10
-    (store4 start 132 0xf940010b)  ; ldr	x11, [x8]
-    (store4 start 136 0x9140050c)  ; add	x12, x8, #0x1, lsl #12
+    (store4 start 132 0x5800062b)  ; ldr x11, 0x148 <count>
+    (store4 start 136 0x580005cc)  ; ldr x12, 0x140 <first function>
     (store4 start 140 0xf9400d80)  ; ldr	x0, [x12, #0x18]
     (store4 start 144 0x8b0a0000)  ; add	x0, x0, x10
     (store4 start 148 0xf9000d80)  ; str	x0, [x12, #0x18]
     (store4 start 152 0x9101018c)  ; add	x12, x12, #0x40
     (store4 start 156 0xd100056b)  ; sub	x11, x11, #0x1
-    (store4 start 160 0xf101017f)  ; cmp	x11, #0x40
+    (store4 start 160 0xf100017f)  ; cmp x11, #0
     (store4 start 164 0x54ffff48)  ; b.hi	0x8c <fn>
     (store4 start 168 0xd2b8000f)  ; mov	x15, #0xc0000000
     (store4 start 172 0x8b0f010f)  ; add	x15, x8, x15
@@ -101,11 +101,22 @@
     (store4 start 276 0xd2800930)  ; mov x16, #73 (munmap)
     (store4 start 280 0xd4001001)  ; svc #0x80
     (store4 start 284 0x58ffff2a)  ; ldr x10, 0x100 <code>
-    (store4 start 288 0x17ffffd8)  ; b 0x80
+    ;; The two bookkeeping records precede a gap up to FIRST-OWN. Only their first 88 bytes
+    ;; come from the image. The startup code above has already installed the open row pointers.
+    (store4 start 288 0x1000018b)  ; adr x11, 0x150 <records>
+    (store4 start 292 0xaa0803ec)  ; mov x12, x8
+    (store4 start 296 0xd2800b0d)  ; mov x13, #88
+    (store4 start 300 0xf8408560)  ; ldr x0, [x11], #8
+    (store4 start 304 0xf8008580)  ; str x0, [x12], #8
+    (store4 start 308 0xf10021ad)  ; subs x13, x13, #8
+    (store4 start 312 0x54ffffa1)  ; b.ne 0x12c
+    (store4 start 316 0x17ffffd1)  ; b 0x80
+    (store8 start 320 (fn FIRST-OWN)) (store8 start 328 count)
     (store8 at 32 code-size)
     (store8 at 40 rooms)
+    (copy8 (+ start 336) at 11)
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out code code-size) (out (image-table at table-size code) table-size) (out memory bytes) (out (+ h 2048) 16)))
+    (out h MACHO-PAGE) (out code code-size) (out (image-table (fn FIRST-OWN) table-size code) table-size) (out memory bytes) (out (+ h 2048) 16)))
 
 ;; The running image's text may have slid. Rebase only its code pointers
 ;; in the output table. New functions already have their final addresses.
@@ -119,5 +130,5 @@
       (copy8 t at (>> size 3))
       (rec go (i FIRST-OWN)
         (if (< i (load8 SHIPPED-COUNT 0))
-          (do (store8 (+ t (* FN i)) 24 (image-entry i code)) (go (+ i 1)))))
+          (do (store8 (+ t (* FN (- i FIRST-OWN))) 24 (image-entry i code)) (go (+ i 1)))))
       t)))
