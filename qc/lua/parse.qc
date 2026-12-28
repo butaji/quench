@@ -7,12 +7,15 @@
 (def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
 (def O-ARGS 11) (def O-LOADV 39) (def O-STORE8 23)
 
-;; Three stacks of the functions that are open, inner ones on top: their written; their constants; and the locals: name, reg, number, state.
-(room OPEN-ROWS (<< 1 28))
+;; The arguments grow down from the rows, the locals down from the capture flags.
+;; Start inside a page so the first entries of each pair share it.
+(def ARG-BYTES (+ (<< 1 21) 2048))
+(room CALLS-AND-ROWS (+ ARG-BYTES (<< 1 28)))
+(def OPEN-ROWS (+ CALLS-AND-ROWS ARG-BYTES))
 (room OPEN-POOL (<< 1 26))
-(room LOCALS (<< 1 24))
+(room LOCAL-STATE (<< 1 25))
+(def CAUGHT (+ LOCAL-STATE (<< 1 24)))
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
-(room CAUGHT (<< 1 24))
 (def BY-FUNCTION 1)
 (def ASSIGNED 2)
 (def CELL 3)
@@ -195,10 +198,10 @@
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
 (def MOST-ARGS 6)
-(room ARGS 2097152)
+(def (arg-at i) (- OPEN-ROWS (* (+ i 1) 2)))
 (def ARG-TOP 104)
-(def (arg! r) (store2 (+ ARGS (* 2 (g ARG-TOP))) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
-(def (arg i) (load2 (+ ARGS (* 2 i)) 0))
+(def (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
+(def (arg i) (load2 (arg-at i) 0))
 (def (call-with mark f first)
   (let (from (g ARG-TOP))
     (arg! f)
@@ -223,7 +226,7 @@
           (rec go (i 0) (if (and (not short) (< i m)) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
           (s ARG-TOP from)
           (seen X-CALL at d))))))
-;; n registers from ARGS as single list; `open`: the last single is a list itself, or its only value
+;; n registers from the argument stack as single list; `open`: the last single is a list itself, or its only value
 (def (list-of-args from n open)
   (let (l (emit-op lua-list (plain-constant (- n open)) 0 -1))
     (rec go (i 0)
@@ -253,7 +256,7 @@
 
 ;; NAMES
 (def CONST 1) (def CLOSE 2)      ; its last word, if it has an attribute
-(def (local i) (+ LOCALS (* i 40)))
+(def (local i) (- CAUGHT (* (+ i 1) 40)))
 (def (new-local (name val) r)
   (let (n (g LOCAL-TOP) l (local n) id (+ (g BORN) 1))
     (store8 l 0 name) (store8 l 8 r) (store8 l 16 id) (store8 l 24 0) (store8 l 32 0)
@@ -615,7 +618,7 @@
               (let (r (single -1)) (rec go () (if (= (g TOK) ',') (do (next) (expression 0) (single -1) (go)))) (assign-to kind a b r))
               (assign-to kind a b (single -1)))
             (if (and named (!= kind X-INDEX)) (assigned x 1)))
-          ;; several targets: what they need is kept in ARGS, three each, copied out of locals that may change
+          ;; several targets: what they need is kept on the argument stack, three each, copied out of locals that may change
           (do
             (target)
             (if (and named (!= (e-kind) X-INDEX)) (assigned x 0))
