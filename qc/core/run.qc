@@ -53,7 +53,7 @@
         (3 4) 0
         (6 7) (+ (row-place pc) 1)
         5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3)) leave (+ 1 (row-place pc))
-                exit (rec repeat-block () (let (x (run-part next f at live)) (if (= x again) (repeat-block) (= x leave) 0 x))))
+                exit (rec repeat-block () (let (x (do (if live (counted)) (run-part next f at live))) (if (= x again) (repeat-block) (= x leave) 0 x))))
             (if exit exit (run-part (after-block end f at) f at live)))
         (do (perform pc at) (run-part next f at live))))))
 (def (perform pc at)
@@ -90,6 +90,10 @@
   (store8 at 32 a) (store8 at 40 b) (store8 at 48 c))
 ;; A call that is left for later: the function, or 0, and its values. Nothing is allocated before it is made.
 (room LATER 72)
+;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
+(room FUEL 8)
+(def (counted) (let (n (load8 FUEL 0)) (if n (if (> n 1) (store8 FUEL 0 (- n 1)) (only-at-run)))))
+(def (only-at-run) (if (load8 FUEL 0) (do (store8 FUEL 0 1) (throw 0))))
 (def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 (def (invoke-later p at n k)
   (if (< k n)
@@ -103,6 +107,7 @@
           (val (call g (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64)))))))
 (def (run-live f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (at (frame (frame-size f)))
+    (counted)
     (entered at w x y z a b c)
     (run-part (fn-rows f) f at 1)
     (reg-of at 0)))

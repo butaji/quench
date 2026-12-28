@@ -1,7 +1,7 @@
 ;; LUA'S LIBRARY, as much of it as the benchmarks use. A function gets itself and its arguments; a listed one gets them as a list.
 (use "lua/ops.qc")
 
-(def (write-text fd (s val)) (sys 1 fd (+ (int s) BYTES) (str-len s)))
+(def (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (def (bad-argument i name (v val) wanted) val
   (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name))
     (str-join (str-text "' (") (str-join (str-text wanted) (str-join (str-text " expected, got ") (str-join (if (= v 0) (str-text "no value") (type-name v)) (str-text ")")))))))))
@@ -115,8 +115,8 @@
       (if (& q 2) (f- 0.0 y) y))))
 
 (def (lib-clock (f val)) val
-  (let (t (fresh 16)) (do (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
-(def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (sys 231 n) c)))
+  (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
+(def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
 ;; the text of a file, outside the heap: START and LENGTH; 0 if there is none
 (room FILE 16)
@@ -147,21 +147,17 @@
 (room FIRST-LUA 8)
 (room USER 8)              ; where the memory of the Lua program begins
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
-;; A FINISHED PROGRAM: record 0 says at 48 where its chunks stand, each a function 8 and its text 8, up to a function 0. The first is the main one, the
-;; others are what it gives to `load` as constants. At 56 it says where the state is that it starts from: ROOTS 512, the end of the objects 8, and then
-;; the objects. So its start is a collection that copies them into the heap.
+;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from: ROOTS 512, the end of the objects 8, and then the objects. So its
+;; start is a collection that copies them into the heap. One of the roots is its main function.
+(def R-MAIN 128)
 (def STATE-OBJECTS 520)
 (def (resumed)
   (do
     (store8 PROGRAM 0 (functions))
     (let (state (load8 (fn 0) 56) from (+ state STATE-OBJECTS) end (load8 state 512))
       (do (copy8 ROOTS state 64) (store8 HEAP 0 end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)) (store8 HEAP 32 (vals)) (collect 0)))))
-(def (run-app (l val)) val (do (lua-call-list (main-closure (load8 (load8 (fn 0) 48) 0)) (list-at l 1)) (val TRUE)))
+(def (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (def (app sp) (do (resumed) (lua-main sp 0 run-app)))
-(def (lib-known (f val) (s val)) val
-  (let (s (need-text 1 "load" s))
-    (rec go (p (+ (load8 (fn 0) 48) 16))
-      (if (= (load8 p 0) 0) (fail (str-text "load: this text was not known when the program was built")) (str-same (loadv p 8) s) (main-closure (load8 p 0)) (go (+ p 16))))))
 ;; stands for each function of the library that the program doesn't name
 (def (lib-unnamed (f val)) val (fail (str-text "this library function was not named when the program was built")))
 ;; The names that rules of the language look for often are at hand and have their homes.
@@ -170,7 +166,8 @@
 (def (runtime-start)
   (do
     (heap-start) (tables-start)
-    (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
+    ;; It never moves, so that mix can know it.
+    (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (let (names (new-table)) (map-again names 256) (store8 ROOTS R-NAMES names))
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX 1 "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") 0))

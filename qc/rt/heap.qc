@@ -65,6 +65,7 @@
         p))))
 ;; a new space gets the survivors; its size leaves as much free as survived, so a word is copied about once for each word object
 (def (collect want)
+  (only-at-run)
   (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
         to (if again (load8 HEAP 56) (map-room size)) size (if again (load8 HEAP 64) size) room (fresh 4096))
     (do
