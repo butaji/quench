@@ -819,7 +819,7 @@
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
     EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (cell (load8 g 56) (load8 g 64)) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
-    (do (put 8 0 (written-as x VAL) 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo x))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi x)))))
+    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
   0)
 (def (ask g x turned)
   (if (or (known x) (> (lo x) 0) (< (hi x) 0)) (answer g (!= (or (!= (lo x) 0) (!= (hi x) 0)) turned))
