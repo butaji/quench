@@ -123,6 +123,7 @@
 (def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
 ;; rax = number of the function; rdx is free
+(def CALL-INDEX RAX)
 (def (call-table ext) (do (b 0xff) (b (| 0x44 (<< ext 3))) (b 0x02) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 RAX 6)))
 
 (def (bytes3 x) (do (b x) (b (>> x 8)) (b (>> x 16)) (put-text)))

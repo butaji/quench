@@ -82,7 +82,7 @@
 ;; table entry so the same call also survives relocation in a new image.
 (def (arm-call n tail)
   (if (and (fn-code (fn n)) (not (u< (- (fn-code (fn n)) (+ (table) 0x30000000)) (<< 1 28))))
-    (do (indirect tail) (load-word RAX n))
+    (do (indirect tail) (load-word CALL-INDEX n))
     (arm-target (if tail 0x14000000 0x94000000) TO-FUNCTION n)))
 ;; Save LR and step over the live words in one pre-indexed store. Catch saves its own LR.
 (def (stack-call print x bytes)
@@ -94,9 +94,10 @@
     (step-by RSP (- 0 extra))))
 (def (call-near n) (arm-call n 0))
 (def (jump-near n) (arm-call n 1))
+(def CALL-INDEX 12)
 (def (indirect tail)
   (do (arm (if tail 0xd61f0200 0xd63f0200)) (arm 0xf9400e10)
-      (lea-sum 16 21 RAX 6 0)))
+      (lea-sum 16 21 CALL-INDEX 6 0)))
 (def (call-table ext) (indirect (= ext 4)))
 (def (return-instruction) (arm 0xd65f03c0))
 (def (restore-values) (arm 0xf85f808f))
