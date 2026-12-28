@@ -1,5 +1,5 @@
 ;; A PLACE is a number: 0..15 a register for words, 16..31 one for floats, NATIVE + n a word below rsp, VALUES + n a word on the stack of values.
-(def RAX 0)
+(def RESULT 0)
 (def RDX 2)
 (def RSP 4)
 (def R15 15)      ; the first free word on the stack of values

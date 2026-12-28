@@ -1,4 +1,5 @@
 (use "print/places.qc")
+(def RAX RESULT)
 ;; X86-64-V3: one instruction at a time, written in front of the one before, because the printer walks from the last row to the first.
 (room INS-BYTES 32)
 (room LENGTH 8)

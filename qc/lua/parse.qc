@@ -271,7 +271,7 @@
     (s F-FREE mark)
     (seen X-VALUE t 0)))
 ;; behind a name: does a = come?
-(def (assigns) (let (p (g POS) line (g LINE)) (blank) (let (r (and (= (peek 0) '=') (!= (peek 1) '='))) (s POS p) (s LINE line) r)))
+(def (assigns) (let (p (g POS) line (g LINE) r (and (= (blank) '=') (!= (peek 1) '='))) (s POS p) (s LINE line) r))
 (def (set t k v) (emit lua-set-index v t k))
 
 ;; NAMES

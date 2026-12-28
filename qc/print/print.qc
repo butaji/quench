@@ -6,7 +6,7 @@
 ;; Registers belong to the caller. Stack places below RSP hold plain words,
 ;; those above R15 hold values visible to the collector. The two stacks
 ;; step over the live places around each call. Arguments (including floats)
-;; arrive in argument-place order. RAX is the result, RAX and RDX are scratch.
+;; arrive in argument-place order. RESULT carries the answer. RAX and RDX are scratch.
 (use "core/write.qc")
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
@@ -155,11 +155,12 @@
 (def (its-memory r)
   (if (>= (memory-of r) 0) (memory-of r)
     (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (+ WANTED (* 4 r)) 0) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
-;; Every value in memory only: a call is about to run in front of the rows behind.
-(def (to-memory)
+;; Copy the answer before reloading any value that lives in RESULT across the call.
+(def (to-memory d)
   (rec go (i 0)
     (if (< i (load8 ALIVE-COUNT 0))
-      (do (memory-only (nth-alive i)) (go (+ i 1))))))
+      (let (r (nth-alive i)) (if (!= d r) (memory-only r)) (go (+ i 1)))))
+  (made-at-place d RESULT))
 (def (memory-only r) (let (p (register-of r)) (if (>= p 0) (do (copy-place p (its-memory r)) (no-register r)))))
 
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
@@ -314,7 +315,7 @@
 
 (def (print-call i tail)
   (let (r (its-row i) op (row-op r) d (row-d r))
-    (if (not tail) (do (made-at-place d RAX) (to-memory)))
+    (if (not tail) (to-memory d))
     (if (>= op FIRST-OWN)
         (let (n (fn-params (fn op)))
           (if tail (jump-near op) (stepped call-near op))
@@ -328,16 +329,14 @@
 
 (def (print-system i)
   (let (r (its-row i))
-    (made-at-place (row-d r) RAX)
-    (to-memory)
+    (to-memory (row-d r))
     (system-instruction i)
     (pass-all i (row-b r) system-place SYSTEM-BITS)))
 
 ;; The function's record 0 holds at 16 the stack at the innermost `catch`: where to go on, r15, the catch around it.
 (def (print-catch r)
   (do
-    (made-at-place (row-d r) RAX)
-    (to-memory)
+    (to-memory (row-d r))
     (stepped catch-call 0)
     (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
     (passed-over (row-b r) (argument-place 0) ARGUMENT-BITS)))
@@ -415,7 +414,7 @@
 (def (print-return v)
   (do (return-instruction)
       (if (load8 FRAMED 0) (restore-values))
-      (passed-over v RAX 0)))
+      (passed-over v RESULT 0)))
 
 ;; LOOPS that are open, innermost last: the row that opens it, the state at its start, the state behind it, the two labels, what the function
 ;; returns behind it or NONE.
