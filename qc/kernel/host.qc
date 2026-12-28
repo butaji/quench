@@ -59,7 +59,7 @@
     ((%eq? h (quote %symbyte)) (list (%symbyte a b)))
     ((if (%le 0 b) (%le b (%sub (%byte-len a) 4)) #f) (list (%get32 a b)))
     (else (quote ()))))
-(define (text-parts xs) (-> (Term) (or (seq (or int sym)) sym))
+(define (text-parts xs) (-> (Compared) (or (seq (or int sym)) sym))
   (if (pair? xs)
     (let ((r (text-parts (%cdr xs))) (x (%car xs)))
       (if (sym? r) r (if (int? x) (%cons x r) (if (sym? x) (%cons x r) (quote none)))))

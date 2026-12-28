@@ -108,6 +108,7 @@
 (define (arr n v) (let ((b (%alloc n))) (let fill ((i 0)) (if (%lt i n) (begin (%store b i v) (fill (%add i 1))) b))))
 (define (block-from xs) (if (pair? xs) (fill-list (arr (len xs) (%car xs)) xs 0) (%alloc 0)))
 (data (Term bare) (Number (i int)) (Real (f float)) (Word-of (x sym)) (Nothing (n nil)) (Both (p (pair Term Term))))
+(data (Compared bare) (ComparedLeaf (a (or int float sym name nil))) (ComparedPair (p (pair Compared Compared))))
 (define (kid e i) (if (pair? e) (if (%eq i 0) (%car e) (kid (%cdr e) (%sub i 1))) (quote ())))
 (define (kids-from e n) (if (%eq n 0) e (if (pair? e) (kids-from (%cdr e) (%sub n 1)) (quote ()))))
 (define (head-is? e h) (if (pair? e) (%eq? (%car e) h) #f))
