@@ -113,6 +113,15 @@ do
   assert(t.x == nil and t[1] == nil and writes.x == 9 and writes[1] == 10)
 end
 
+-- A freshly built key compares by contents, even after another lookup has hashed it.
+do
+  local suffix = "eld"
+  local k, t = "fi" .. suffix, {field = 7}
+  assert(t[k] == 7 and t[k] == 7)
+  t[k] = 8
+  assert(t.field == 8 and next(t, k) == nil)
+end
+
 -- Array positions must include the integer tag when comparing with a key.
 do
   local t = {11, 22}

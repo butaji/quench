@@ -39,20 +39,24 @@
     (K-TABLE K-FN) (let (id (load4 k 12)) (scrambled (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 k 12 n) n)))))
     K-INT (scrambled (load8 k 8))
     (scrambled (int k))))
+;; Insertion and lookup have both hashed their keys before comparing them.
 (def (same-key (a val) (b val))
   (if (= a b) 1
     (case (kind-of a)
-      K-STR (if (str? b) (if (= (str-hash a) (str-hash b)) (str-same a b) 0) 0)
+      K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
       K-INT (if (= (kind-of b) K-INT) (= (load8 a 8) (load8 b 8)) 0)
       0)))
 (def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)))
 (def (bucket-word (l val) h) (load4 (bucket l h) 8))
 (def (place-of (l val) (k val))
-  (rec go (h (hash-of k))
-    (let (p (- (bucket-word l h) 1))
-      (if (< p 0) -1
-        (and (< p (keys-count l)) (same-key (at (keys-of l) p) k)) p
-        (go (+ h 1))))))
+  (let (h (hash-of k)) (probe-key l k h (bucket-word l h))))
+;; A bucket filled by a later layout was empty when this layout was made.
+(def (probe-key (l val) (k val) h p)
+  (rec go (h h p p)
+    (let (i (- p 1))
+      (if (not (u< i (keys-count l))) -1
+        (same-key (at (keys-of l) i) k) i
+        (go (+ h 1) (bucket-word l (+ h 1)))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
   (rec go (h (hash-of k))
@@ -78,27 +82,26 @@
             (layout-copy l n (* 2 (+ n 1)) 0)))
     (do (store8 r 8 (+ n 1)) (key-put r n k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
 
-;; The list holds what stands at 1 through count; -1: no whole number.
-(def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
+;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
+(def (list-index (k val)) (- (int k) (int (int-word 1))))
 (def (nonstring-get (t val) (k val)) val
   (let (i (list-index k))
-    (if (u< i (count-of t)) (at (list-of t) i) (slot-get (field-search t k)))))
+    (if (u< i (count-of t)) (at (list-of t) i) (slot-get (missed-slot t k 0 0)))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
 (def (field-slot (t val) (k val))
-  (if (str? k) (string-slot t k) (field-search t k)))
+  (if (str? k) (string-slot t k) (missed-slot t k 0 0)))
 ;; An empty bucket reads the odd header at word zero, which cannot match a string address.
 ;; A later layout may share these keys, so its words still need the count check.
 (def (string-slot (t val) (k val))
-  (let (l (layout-of t) h (load8 k 16) p (bucket-word l h))
+  (let (l (layout-of t) h (stored-hash k) p (bucket-word l h))
     (if (& (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) (<= p (keys-count l))) (+ (int (slots-of t)) (<< p 3))
       (missed-slot t k h p))))
 (rare (missed-slot (t val) (k val) h p)
-  (if (and h (= p 0)) 0 (field-search t k)))
-(rare (field-search (t val) (k val))
-  (let (p (place-of (layout-of t) k)) (if (< p 0) 0 (+ (int (slots-of t)) 8 (<< p 3)))))
+  (let (l (layout-of t) i (if h (probe-key l k h p) (place-of l k)))
+    (if (< i 0) 0 (+ (int (slots-of t)) 8 (<< i 3)))))
 
 (def (raw-set (t val) (k val) (v val))
   (let (i (list-index k) n (count-of t))
