@@ -8,7 +8,7 @@
 (form (num-val (x num)) val (val (+ (int x) ONE-TAG)))
 (def (float? (v val)) (u< (- (tag-of v) 1) 0xfff9))
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))
-(def (whole? (v val)) (if (int? v) 1 (float? v) 0 (= (kind-of v) K-INT)))
+(def (whole? (v val)) (if (int? v) 1 (float? v) 0 (boxed? v)))
 
 (def BIG 12000)
 (def (big-word b i) (load4 (+ b (<< i 2)) 8))

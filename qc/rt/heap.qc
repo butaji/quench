@@ -28,9 +28,12 @@
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-INT 13)
-;; Known at mix time already: v is a number or nil.
-(def (no-object? (v val)) (= (facts-say 2 v v) 1))
-(def (kind-of (v val)) (if (no-object? v) 0 (u< (- (int v) 1) LOW-48) (load1 v 0) 0))   ; one test: two make two ways, and what follows is mixed for both
+(def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
+(def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
+;; A number cannot be a string or list, but it can be a boxed integer.
+(def (number-or-plain? (v val)) (= (facts-say 2 v v) 1))
+(def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
+(def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (size-of (v val)) (>> (load8 v 0) 16))
 (def PLAIN 255)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
