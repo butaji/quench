@@ -1,3 +1,4 @@
+(data (IntPairs bare) (NoIntPair (none nil)) (IntPair (p (pair int (pair int IntPairs)))))
 (define CAL-CNI-PAIRS
   (quote (1899 5287248 1900 4025640 1901 6452512 1902 5040720 1903 3761317 1904 6055088 1905 4499888 1906 3233124 1907
            5658272 1908 4240784 1909 2848034 1910 5272864 1911 3912278 1912 6337104 1913 4760752 1914 3361461 1915
@@ -61,7 +62,7 @@
            1500 68938)))
 (define CAL-ISL-LEAP-MASK 623191204)
 (define (cal-hebrew-bits i) (case i ((0) 10914) ((1) 10922) ((2) 10926) ((3) 5474) ((4) 5482) ((5) 5486) (else 0)))
-(define (cal-pair-get xs k)
+(define (cal-pair-get xs k) (-> (IntPairs int) int)
   (cond ((%null? xs) -1) ((%eq? (%car xs) k) (%car (%cdr xs))) (else (cal-pair-get (%cdr (%cdr xs)) k))))
 (define (cal-pow2 n) (if (< n 1) 1 (* 2 (cal-pow2 (- n 1)))))
 (define (cal-copt? id) (-> (sym) bool) (case id ((coptic ethiopic ethioaa) #t) (else #f)))

@@ -301,7 +301,8 @@
   (list 1.57079625129699707031e+00 7.54978941586159635335e-08 5.39030252995776476554e-15 3.28200341580791294123e-22
     1.27065575308067607349e-29))
 (define (rpl-max0 v) (if (%lt v 0) 0 v))
-(define (int-at ws i) (cond ((if (%null? ws) #t (< i 0)) 0) ((= i 0) (%car ws)) (else (int-at (%cdr ws) (- i 1)))))
+(define (int-at ws i) (-> ((seq int) int) int)
+  (cond ((if (%null? ws) #t (< i 0)) 0) ((= i 0) (%car ws)) (else (int-at (%cdr ws) (- i 1)))))
 (define (take-pad ws n) (-> ((seq int) int) (seq int))
   (if (<= n 0) (quote ()) (%cons (first-or ws 0) (take-pad (rest-of ws) (- n 1)))))
 (define (drop-list ws n) (-> ((seq int) int) (seq int))

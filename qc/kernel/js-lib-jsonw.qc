@@ -68,7 +68,7 @@
       (%eq (%get64 TOJSON-CACHE (%add at 8)) 1)
       (let ((r (%lt (%load (shape-at-hashed sh TOJSON-KEY TOJSON-HASH) 2) 0)))
         (begin (%put64 TOJSON-CACHE at a) (%put64 TOJSON-CACHE (%add at 8) (if r 1 0)) r)))))
-(define (tojson-proto-free? p)
+(define (tojson-proto-free? p) (-> ((or JSObject Sentinel nil)) bool)
   (if (block? p)
     (if (%eq? (%load p 2) (quote object))
       (if (dict? p) #f (if (tojson-free? (%load p T-SHAPE)) (tojson-proto-free? (%load p 1)) #f))

@@ -141,7 +141,7 @@
     (bi1 "unescape" 1 this-any arg-str g-unescape) (bi2 "parseInt" 2 this-any arg-str arg-int32 g-parse-int)
     (bi1 "parseFloat" 1 this-any arg-str g-parse-float) (bi1 "isNaN" 1 this-any arg-num g-is-nan)
     (bi1 "isFinite" 1 this-any arg-num g-is-finite)))
-(define (boolean-ctor nt v)
+(define (boolean-ctor nt v) (-> ((or JSObject nil) JSValue) JSValue)
   (let ((b (js-bool (truthy? v))))
     (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from-slot nt (R-BOOLP))) o)))))
 (define (g-bool-to-string t) (if t (quote true) (quote false)))

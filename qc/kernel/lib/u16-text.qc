@@ -170,7 +170,7 @@
 (data (Joined state)
   (Joined (flat (or sym nil)) (left AnyText) (right (or sym Joined int)) (bytes int) (units int) (ascii int)))
 (define JOIN-MIN 512)
-(define (joined? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f))
+(define (joined? v) (-> (JSValue) bool) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 6) #f))
 (define (text-bytes t) (-> (AnyText) int) (if (joined? t) (match t ((Joined _ _ _ n _ _) n)) (%byte-len t)))
 (define (text-units t) (-> (AnyText) int) (if (joined? t) (match t ((Joined _ _ _ _ u _) u)) (u16-len t)))
 (define (text-ascii t) (-> (AnyText) int) (if (joined? t) (match t ((Joined _ _ _ _ _ a) a)) (if (str-ascii? t) 1 0)))

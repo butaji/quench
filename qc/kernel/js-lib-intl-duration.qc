@@ -56,7 +56,7 @@
      (case i ((0) u0) ((1) u1) ((2) u2) ((3) u3) ((4) u4) ((5) u5) ((6) u6) ((7) u7) ((8) u8) (else u9)))))
 (define (dur-ust U i) (-> (DurUnits int) sym) (match (dur-unit-at U i) ((DurUnit s _) s)))
 (define (dur-udp U i) (-> (DurUnits int) sym) (match (dur-unit-at U i) ((DurUnit _ d) d)))
-(define (df-ctor this args nt)
+(define (df-ctor this args nt) (-> (JSValue (seq JSValue) (or JSObject nil)) JSObject)
   (if (%null? nt)
     (throw-type (quote constructor-requires-new))
     (df-construct (proto-by nt duration-format-proto) (arg args 0) (arg args 1))))

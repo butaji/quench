@@ -111,7 +111,7 @@
               (protected (native (fn (this args) (call-value loader (quote ()) (list2 name file)))) (quote ())
                 (quote ()) XP-NONE)))
         (begin (%store st S-LOADING outer) (if (%eq? (%car r) OK) (first (%cdr r)) (lua-raise (%cdr r))))))))
-(define (module-value name file r)
+(define (module-value name file r) (-> (Value Value Value) (seq Value))
   (begin
     (if (%null? r) 0 (set-own (%load (prog) S-LOADED) name r))
     (if (%null? (get-own (%load (prog) S-LOADED) name)) (set-own (%load (prog) S-LOADED) name #true) 0)

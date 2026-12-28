@@ -25,7 +25,7 @@
 (define (set-linked! rec n) (-> (ModRec int) _) (changes rec) (%store rec 19 n))
 (define (set-srcobj! rec o) (-> (ModRec JSObject) _) (changes rec) (%store rec 18 o))
 (define (set-compiled! rec tla stars links run init)
-  (-> (ModRec bool (seq sym) (seq (pair sym sym)) (-> () _) (-> () _)) _)
+  (-> (ModRec bool (seq sym) (seq (pair sym sym)) (-> () JSValue) (-> () JSValue)) (-> () JSValue))
   (changes rec)
   (begin (%store rec 12 tla) (%store rec 9 stars) (%store rec 10 links) (%store rec 4 run) (%store rec 14 init)))
 (define (set-promise! rec p) (-> (ModRec (class promise)) _) (changes rec) (%store rec 11 p))

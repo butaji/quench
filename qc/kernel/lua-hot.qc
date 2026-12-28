@@ -91,7 +91,7 @@
       (begin (hot-noted heat w w env body) ((%load w 0) env this n a b c)))))
 (define (noted-as heat w body) (changes heat) (fills w) (armed heat w (noting heat w body)))
 (define (kept-unit heat u) (begin (strs-kept (held-by heat (%car u))) (%cdr u)))
-(define (strs-kept n)
+(define (strs-kept n) (-> (StrTree) int)
   (if (%null? n) 0 (begin (%sys-keep (%car n)) (strs-kept (%car (%cdr (%cdr n)))) (strs-kept (%cdr (%cdr (%cdr n)))))))
 (define (func-routine sc ps va body start)
   (maybe-traced (level-run (push (Border) sc) ps va body (fn (lsc) (cblock (stmts-in body) (mark-cells #f lsc)))) start
@@ -226,7 +226,7 @@
     (if (if (int? at) (if (listed-at? at ks) #f (calls-made? at seen)) #f)
       (%cons (list4 (quote known) at f es) ks)
       ks)))
-(define (calls-made? at t)
+(define (calls-made? at t) (-> (int UnitPart) bool)
   (if (pair? t)
     (if (if (%eq? (%car t) (quote made)) (%eq? (hd (tl t)) at) #f)
       #t
@@ -620,7 +620,7 @@
         (name-seen heat s (read-name read (kid of 1)))
         (index-seen heat s (index-target read of))))))
 (define (read-name read n) (-> ((-> (sym) Value) UnitPart) Value) (if (sym? n) (read n) (quote ())))
-(define (field-names fs)
+(define (field-names fs) (-> (UnitPart) (seq ShapeKey))
   (if (pair? fs)
     (let ((k (record-key (kid (%car fs) 1)))) (if (sym? k) (%cons k (field-names (%cdr fs))) (quote ())))
     (quote ())))

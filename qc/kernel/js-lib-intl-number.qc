@@ -395,7 +395,7 @@
   (let ((sym (nf-cur-sym o)))
     (app (if (nf-cur-space? o sym) (list (NumPart "literal" (nf-nbsp))) (quote ())) (list (NumPart "currency" sym)))))
 (define (nf-resolved this) (nf-fill (plain-object) (nf-resolved-pairs this)))
-(define (nf-fill r pairs)
+(define (nf-fill r pairs) (-> (JSObject (seq (pair sym (pair JSValue nil)))) JSObject)
   (if (%null? pairs) r (begin (def-data r (%car (%car pairs)) (nth (%car pairs) 1) 7) (nf-fill r (%cdr pairs)))))
 (define (nf-grp-value g) (-> ((or sym bool)) JSValue)
   (if (%eq? g #t) #true (if (%eq? g #f) #false (if (sym? g) g EMPTY))))

@@ -32,7 +32,7 @@
 (define (with-has? o name) (if (obj? o) (with-own? o name) #f))
 (define (with-own? o name)
   (if (js-has o name) (let ((un (js-get o SYM-UNSCOPABLES))) (if (obj? un) (not (truthy? (js-get un name))) #t)) #f))
-(define (with-get o name strict)
+(define (with-get o name strict) (-> (JSValue sym Truth) JSValue)
   (if (if (obj? o) (js-has o name) #f) (js-get o name) (if strict (undeclared name) (quote ()))))
 (define (with-put o name v strict)
   (let ((still (if (obj? o) (js-has o name) #f)))

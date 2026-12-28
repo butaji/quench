@@ -17,7 +17,7 @@
     (bi1 "preventExtensions" 1 this-any arg-any (fn (t o) (js-bool (try-prevent (need-obj o)))))
     (br3 "set" 3 this-any arg-any arg-any (fn (t o k xs) (js-bool (rf-set o k xs))))
     (bi2 "setPrototypeOf" 2 this-any arg-any arg-any (fn (t o p) (js-bool (rf-set-proto (need-obj o) p))))))
-(define (rf-construct c al xs)
+(define (rf-construct c al xs) (-> (JSValue JSValue (seq JSValue)) JSValue)
   (let ((nt2 (if (%null? xs) c (%car xs))))
     (if (if (constructor? c) (constructor? nt2) #f) (js-construct c (rf-list al) nt2) (throw-type E-NOT-CONSTRUCTOR))))
 (define (rf-set o k xs)

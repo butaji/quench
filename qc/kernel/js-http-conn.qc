@@ -317,7 +317,7 @@
 (define (body-sym v) (-> (JSValue) sym) (if (joined? v) (flat-joined v) (to-string v)))
 (define (body-size v) (-> (JSValue) int) (if (joined? v) (match v ((Joined _ _ _ n _ _) n)) (tlen (to-string v))))
 (define (joined-ascii? v) (-> (JSValue) Truth) (if (joined? v) (match v ((Joined _ _ _ _ _ a) (%eq a 1))) #f))
-(define (iov-walk v off base i cap)
+(define (iov-walk v off base i cap) (-> (AnyText int int int int) int)
   (if (not (joined? v))
     (if (%lt i cap)
       (let ((s (body-sym v)))

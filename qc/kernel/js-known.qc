@@ -65,7 +65,7 @@
   (if (%lt i 10)
     (known-math-run i)
     (if (%lt i 20) (if (%eq i 10) for-each-run push-run) (if (%lt i 26) (known-string-run i) (known-string-run2 i)))))
-(define (known-math-run i)
+(define (known-math-run i) (-> (int) JSFn)
   (case i
     ((1) (fn (this n a b c nt) (abs-num a)))
     ((2) (fn (this n a b c nt) (whole-by fceil a)))
@@ -77,7 +77,7 @@
     ((8) (fn (this n a b c nt) (if (%eq? n 2) (arith max-int max-floats max-rest a b) (max-all (args-list n a b c)))))
     ((9) (fn (this n a b c nt) (if (%eq? n 2) (arith min-int min-floats min-rest a b) (min-all (args-list n a b c)))))
     (else no-code)))
-(define (known-string-run i)
+(define (known-string-run i) (-> (int) JSFn)
   (case i
     ((20) sp-index-row)
     ((21) known-char-at)
@@ -86,7 +86,7 @@
     ((24) known-slice)
     ((25) known-includes)
     (else no-code)))
-(define (known-string-run2 i)
+(define (known-string-run2 i) (-> (int) JSFn)
   (case i
     ((26) known-starts-with)
     ((27) known-ends-with)

@@ -176,7 +176,7 @@
       (throw-range E-OUT-OF-RANGE))))
 (define (date-instant-row g) (bi0 (quote toTemporalInstant) 0 this-any (date-instant-algo g)))
 (define (date-instant-algo g) (-> (JSValue) (-> (JSValue) JSValue)) (fn (t) (date-to-instant g t)))
-(define (date-ctor-algo proto)
+(define (date-ctor-algo proto) (-> (JSObject) (-> ((or JSObject nil) (seq JSValue)) JSValue))
   (fn (nt args)
     (if (%null? nt) (date-fmt-str (%sys-clock)) (mkobj (proto-by nt date-proto) (quote date) (date-value-args args)))))
 (define (date-to-prim-row t hint) (-> (JSValue JSValue) JSValue)

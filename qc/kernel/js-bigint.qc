@@ -69,7 +69,7 @@
 (define (radix-chunk-go r k p) (if (%lt (%mul p r) BIG-BASE) (radix-chunk-go r (%add k 1) (%mul p r)) k))
 (define (radix-chunk r) (radix-chunk-go r 1 r))
 (define (radix-pow r k) (if (%eq? k 0) 1 (%mul r (radix-pow r (%sub k 1)))))
-(define (parse-go cs r k m v c p)
+(define (parse-go cs r k m v c p) (-> ((seq int) int int Mag int int int) Mag)
   (cond
     ((%null? cs) (if (%eq? c 0) m (mag-scale m p v)))
     ((%eq? c k) (parse-go cs r k (mag-scale m p v) 0 0 1))

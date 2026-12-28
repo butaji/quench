@@ -231,4 +231,5 @@
     ((instanceof) (fn (a b) (js-bool (js-instanceof a b))))
     ((in) (fn (a b) (js-bool (js-in a b))))
     (else (bit-fn t))))
-(define (binop-fn t) (let ((f (binop t))) (if (%null? f) (fn (a b) (throw-syntax E-UNSUPPORTED)) f)))
+(define (binop-fn t) (-> (sym) (-> (JSValue JSValue) JSValue))
+  (let ((f (binop t))) (if (%null? f) (fn (a b) (throw-syntax E-UNSUPPORTED)) f)))

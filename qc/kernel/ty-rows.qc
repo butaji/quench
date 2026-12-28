@@ -60,7 +60,7 @@
   (if (pair? form)
     (case (%car form)
       ((or and pair ->) (bit-among? tr (%cdr form) LOOSE-KIND))
-      ((given given-rest given-item all given-in word word-to-write) #t)
+      ((given given-rest given-item all given-in var word word-to-write) #t)
       ((any kinds) (let ((m (kid form 1))) (if (int? m) (not (%eq (%and m 56) 0)) #t)))
       (else #f))
     (case form ((open list ptr fn met any) #t) (else #f))))

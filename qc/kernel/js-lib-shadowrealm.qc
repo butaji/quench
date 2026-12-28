@@ -40,7 +40,7 @@
 (define (sr-clamp k) (if (%flt (tofloat k) 0.0) 0 k))
 (define (sr-callable r v) (-> (Realm JSObject) JSObject)
   (attempt (fn () (sr-meta v)) (fn (m) (sr-native r m v)) (fn (why) (throw-type-in r E-SHADOWREALM-FAILED))))
-(define (sr-native r meta v)
+(define (sr-native r meta v) (-> (Realm SrMeta JSObject) JSObject)
   (match meta ((SrMeta name len tr) (mkfn-in r (quote native) (fn (this args nt) (sr-call r tr v args)) name len))))
 (define (sr-call r tr v args) (-> (Realm Realm JSObject (seq JSValue)) JSValue)
   (attempt (fn () (js-call v (quote ()) (map (fn (a) (sr-wrap tr a)) args))) (fn (x) (sr-wrap r x))

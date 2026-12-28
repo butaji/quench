@@ -13,7 +13,7 @@
       (def-accessor op (quote __proto__) (native-fn-in r "get __proto__" 0 (run0 to-object (fn (t) (get-proto t))))
         (native-fn-in r "set __proto__" 1 (run1 this-any arg-any (fn (t p) (proto-set r t p)))) 4)
       O)))
-(define (object-new r v nt)
+(define (object-new r v nt) (-> (Realm JSValue (or JSObject nil)) JSObject)
   (if (nullish? v)
     (mkobj (if (%null? nt) (%load r (R-OBJP)) (proto-from-slot nt (R-OBJP))) (quote object) (quote ()))
     (to-object v)))

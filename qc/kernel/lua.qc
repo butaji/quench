@@ -176,7 +176,7 @@
 (define (lua-shl a b sa sb) (shift-int (bit-int a sa) (bit-int b sb)))
 (define (lua-shr a b sa sb) (shift-int (bit-int a sa) (%sub 0 (bit-int b sb))))
 (define (shift-int x n) (cond ((%lt n -63) 0) ((%lt n 0) (ushr x (%sub 0 n))) ((%lt 63 n) 0) (else (%shl x n))))
-(define (cmp-row op) (fn (x y da db) (js-bool (cmp-rare op x y da))))
+(define (cmp-row op) (-> (sym) (-> (Value Value Site Site) Value)) (fn (x y da db) (js-bool (cmp-rare op x y da))))
 (define (cmp-rare op x y s) (-> (sym Value Value Site) bool)
   (begin
     (quote rare)
@@ -229,7 +229,9 @@
     ((~) (quote __bxor))
     ((<<) (quote __shl))
     (else (quote __shr))))
-(define (nums-first op f) (fn (x y da db) (if (if (num? x) (num? y) #f) (f x y) (arith-rare op x y da db))))
+(define (nums-first op f)
+  (-> (sym (-> ((or int float) (or int float)) (or int float))) (-> (Value Value Site Site) Value))
+  (fn (x y da db) (if (if (num? x) (num? y) #f) (f x y) (arith-rare op x y da db))))
 (define (binop-of t) (-> (sym) ValueOp)
   (case t
     ((+) (nums-first t lua-add))
@@ -721,7 +723,7 @@
       (if (%lt 0 at)
         (fn (env) (let ((t (fill env (inner-table n)))) (begin (obj-shape-put t (%block-at INNER at)) t)))
         (fn (env) (record-done c ks (fill env (inner-table n))))))))
-(define (cx-inner es sc i)
+(define (cx-inner es sc i) (-> ((seq Expr) Scope int) (-> (Frame LuaTable) LuaTable))
   (if (%null? es)
     (fn (env t) t)
     (let ((h (cx (%car es) sc)) (next (cx-inner (%cdr es) sc (%add i 1))))
@@ -759,8 +761,9 @@
             (if closed?
               (fn (env) (fn (this n a b c) ((%load w 0) ROOT-FRAME this n a b c)))
               (fn (env) (let ((e (capture env cells))) (fn (this n a b c) ((%load w 0) e this n a b c)))))))))))
-(define (cells-scope cells sc) (if (%null? cells) sc (bind-cells (map (fn (c) (%car c)) cells) (new-level sc))))
-(define (inner-scope sc) (cells-scope (visible-cells sc (entries sc) 0) sc))
+(define (cells-scope cells sc) (-> ((seq (pair sym (pair int int))) Scope) Scope)
+  (if (%null? cells) sc (bind-cells (map (fn (c) (%car c)) cells) (new-level sc))))
+(define (inner-scope sc) (-> (Scope) Scope) (cells-scope (visible-cells sc (entries sc) 0) sc))
 (define (func-maker cells run ps va body start end acts text sc csc)
   (cond
     ((self-on? sc)

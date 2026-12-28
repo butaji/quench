@@ -688,7 +688,7 @@
         (if (%null? (%load l 0)) (%store l 1 (proven-at (%sys-clock) (%load l 2))) 0)
         (%store l 0 (app (%load l 0) (list1 (Want way ask done owner 0))))
         0))))
-(define (kept-cold w) (fills w) (begin (%store w 0 (%load w 2)) 0))
+(define (kept-cold w) (-> (Warm) int) (fills w) (begin (%store w 0 (%load w 2)) 0))
 (define (spent heat p cold env)
   (changes heat)
   (fills p)

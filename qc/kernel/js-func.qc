@@ -134,7 +134,7 @@
   (if (nullish? h)
     (if (callable? f) (ordinary-has-instance f v) (throw-type "Right-hand side of 'instanceof' is not callable"))
     (truthy? (js-call h f (list1 v)))))
-(define (ordinary-has-instance f v)
+(define (ordinary-has-instance f v) (-> (JSValue JSValue) bool)
   (if (not (callable? f))
     #f
     (if (bound-fn? f)
@@ -288,7 +288,7 @@
     (let ((slot (if (%eq? kind (quote agen)) (R-AGENP) (R-GENP))))
       (fn (e3 cb) (gen-start (fn () (run e3)) kind (proto-from (self-fn cb) (realm-proto (realm-here frm) slot)))))
     (fn (e3 cb) (run e3))))
-(define (sloppy-this v rm) (if (nullish? v) (realm-g rm) (if (obj? v) v (wrap-prim v))))
+(define (sloppy-this v rm) (-> (JSValue Realm) JSValue) (if (nullish? v) (realm-g rm) (if (obj? v) v (wrap-prim v))))
 (define (raw-arguments n args cb env slots) (-> (int (seq JSValue) (or SelfCell nil) Env (seq int)) JSObject)
   (mkobj NULL (quote rawargs) (RawArgs n args cb env slots)))
 (define (args-read rm v) (-> (Realm JSValue) JSValue) (if (cls? v (quote rawargs)) (args-made rm v (%load v 3)) v))
@@ -405,7 +405,7 @@
         ((%eq? (tag p) (quote Rest))
          (let ((b (cx-bind (kid p 1) sc))) (fn (env args) (begin (b env (mkarray args)) 0))))
         (else (let ((b (cx-bind p sc))) (fn (env args) (begin (b env (first args)) (rest env (rest-of args))))))))))
-(define (cx-bind p sc)
+(define (cx-bind p sc) (-> (Tree Scope) (-> (Env JSValue) JSValue))
   (cond
     ((str-node? p) (cx-init (name-of p) sc))
     ((%eq? (tag p) (quote DefaultPat))
@@ -474,7 +474,7 @@
         ((if (%eq? kind (quote async)) #t (%eq? kind (quote async-arrow))) (%store f 1 (%load rm (R-ASYNCFUNCP))))
         (else 0))
       (case layout ((sloppy) (sloppy-fn-props rm f)) ((observed) (live-fn-props f)) (else f)))))
-(define (wrap-kind kind run)
+(define (wrap-kind kind run) (-> (sym JSFn) JSFn)
   (cond
     ((if (%eq? kind (quote async)) #t (%eq? kind (quote async-arrow)))
      (fn (this n a b c nt) (async-start (fn () (run this n a b c nt)))))

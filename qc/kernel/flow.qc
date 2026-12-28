@@ -5,6 +5,8 @@
     (let ((f (flow (%car ss))))
       (cond ((%eq? f (quote off)) f) ((%eq? f (quote on)) (flow-seq (%cdr ss) so)) (else (flow-seq (%cdr ss) f))))))
 (define (labeled b l)
+  (all e)
+  (-> ((-> (e) Completion) sym) (-> (e) Completion))
   (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r))))
 (define (env-up e n) (-> (Frame int) Frame)
   (if (%lt n 2) (if (%eq n 0) e (%load e F-UP)) (env-up (%load (%load e F-UP) F-UP) (%sub n 2))))

@@ -18,7 +18,7 @@
   (list (list "E" 2.718281828459045) (list "LN10" 2.302585092994046) (list "LN2" 0.6931471805599453)
     (list "LOG10E" 0.4342944819032518) (list "LOG2E" 1.4426950408889634) (list "PI" 3.141592653589793)
     (list "SQRT1_2" 0.7071067811865476) (list "SQRT2" 1.4142135623730951)))
-(define (math-unary-table)
+(define (math-unary-table) (-> () (seq (pair sym (pair (or int (-> (float) float)) nil))))
   (list (list "abs" (known-at "abs" KNOWN-MATH)) (list "acos" (fn (x) (m-acos x))) (list "acosh" (fn (x) (m-acosh x)))
     (list "asin" (fn (x) (m-asin x))) (list "asinh" (fn (x) (m-asinh x))) (list "atan" (fn (x) (m-atan x)))
     (list "atanh" (fn (x) (m-atanh x))) (list "cbrt" (fn (x) (m-cbrt x))) (list "ceil" (known-at "ceil" KNOWN-MATH))

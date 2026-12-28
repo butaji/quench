@@ -658,7 +658,7 @@
     ((RePos _) 1)
     ((ReBackref _ _) 1)
     (else 0)))
-(define (lp-depth-list items) (fold (fn (x n) (%add (lp-depth x) n)) 0 items))
+(define (lp-depth-list items) (-> ((seq ReNode)) int) (fold (fn (x n) (%add (lp-depth x) n)) 0 items))
 (define (lp-too-deep? items) (if (< (lp-depth-list items) 200) 0 1))
 (define (lua-pat-at P p)
   (let ((r (lp-seq P p 0 (quote ()))))
