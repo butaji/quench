@@ -224,12 +224,12 @@
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k v))
     (and (int? k) (= (meta-in t) 0)) (do (raw-set t k v) v)
-    (let (p (place-in t k))
-      (if (and (> p 0) (or (field-at t k p) (= (meta-in t) 0)))
+    (let (p (place-in t k (facts-say 0 k t)))
+      (if (and p (or (field-at t k p) (= (meta-in t) 0)))
         (do (store8 (slot-at t p) 0 v) v) (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
-  (let (p (place-in t k)) (do (if (> p 0) (store8 (slot-at t p) 0 v) (raw-set t k v)) v)))
+  (let (p (place-in t k (facts-say 0 k t))) (do (if p (store8 (slot-at t p) 0 v) (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
