@@ -48,14 +48,14 @@
 ;; copying; where the older objects begin and end; the first and the end of the objects that a finished program starts from: they stay where they
 ;; are, and all that they lead to is alive; where the three spaces begin, how many bytes of new objects bring the next collection.
 (room HEAP 104)
-(def INITIAL (<< 1 19))
-(def SPARE (* 2 INITIAL))
+(def INITIAL (<< 1 16))
+(def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def (heap-start) (do (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
 (def (spaces! at size old end bytes)
-  (let (new (+ at size))
+  (let (new (+ at size) bytes (min bytes (- size SPARE)))
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
     (store8 HEAP 56 old) (store8 HEAP 64 end) (store8 HEAP 88 at) (store8 HEAP 96 bytes) 0))
 
@@ -119,7 +119,7 @@
         (store8 q 96 0) (store8 q 104 0) (store8 q 112 0) (store8 q 120 0)
         (go (+ i 128)))
       (rec one (i i) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (one (+ i 32))))))))
-;; Reuse the allocation budget across collections. Once more than SPARE is alive, it is twice that: copying then costs no more than making.
+;; Keep a small budget while survivors fit in half of it. Grow with live data, leaving SPARE before the next space.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -129,7 +129,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            least (if (< live (>> INITIAL 2)) INITIAL SPARE)
+            least (if (< live (>> INITIAL 1)) INITIAL (< live (>> SPARE 3)) (>> SPARE 1) SPARE)
             growth (if (>= live SPARE) (* 2 live) 0))
         (do
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
