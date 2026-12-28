@@ -306,7 +306,7 @@
 (def (form-call g x)
   (case (if (load8 FORMS 0) (form-part g) 3)
     0 (+ (as-form g x) 1)
-    1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1) (do (if (not (known x)) (wish x (- g 1))) 0))
+    1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1) (do (if (not (or (known x) (object? x))) (wish x (- g 1))) 0))
     2 (if (formed x) (plain x (- g 2)) 0)
     0))
 
@@ -595,6 +595,8 @@
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 (def (what-both a b) (if (or (= a b) (= b -1)) a (= a -1) b (load8 EITHER 0) (call (load8 EITHER 0) a b) (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x) (if (or (< (hi x) 1) (> (lo x) BELOW-TAG)) (max -1 (- (being x) (= (being x) 0))) (formed x) 0 (what-of x)))
+;; It holds an object that is known, or 0: no number.
+(def (object? x) (and (> (being x) 0) (>= (lo x) 0) (<= (hi x) BELOW-TAG)))
 ;; TARGETS: where a value goes that a way ends with. The first word says which:
 ;;   0 the function returns it. JOIN: join 8, where mix keeps it 8.
 ;;   TEST: it is only asked whether it is 0, so each way goes on where its answer leads and keeps what it knows:
@@ -738,14 +740,15 @@
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
 ;; has nothing in its upper 16 bits.
 (def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
+(def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (being! (ranged! r (lo x) (hi x)) (being x))))
 (def (moved x k)
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)
     (known x) (const (lo x) k)
-    (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (ranged! r (lo x) (hi x)) (remember x 0 k r) r)))
+    (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-        (let (r (made! (register k) 1 x k)) (note! p (+ r 1)) (put 1 r x 0) (ranged! r (lo x) (hi x)))))))
+        (let (r (copied x k)) (do (note! p (+ r 1)) r))))))
 
 ;; IF
 (def (branch t i r to end)

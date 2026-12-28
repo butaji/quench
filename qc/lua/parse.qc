@@ -41,8 +41,12 @@
 (def (constant d (v val))
   (let (v (lasting v) from (+ OPEN-POOL (<< (g F-POOL) 3)) n (- (g POOL-TOP) (g F-POOL))
         at (rec go (i 0) (if (= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i 1)))))
-    (if (= at n) (do (store8 (+ from (<< n 3)) 0 v) (s POOL-TOP (+ (g POOL-TOP) 1))))
-    (emit O-CONST d at (>> at 16))
+    (if (= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
+;; one that no other row shares
+(def (own-constant d (v val))
+  (let (n (- (g POOL-TOP) (g F-POOL)))
+    (store8 (+ OPEN-POOL (<< (g POOL-TOP) 3)) 0 v) (s POOL-TOP (+ (g POOL-TOP) 1))
+    (emit O-CONST d n (>> n 16))
     d))
 (def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (row-a r) (<< (row-b r) 16)) 3)) 0))
 (def (plain-constant n) (constant (reg) (val n)))
@@ -235,7 +239,7 @@
     l))
 
 (def (constructor)
-  (let (line (g LINE) t (emit-op lua-table 0 0 -1) mark (g F-FREE))
+  (let (line (g LINE) t (emit-op lua-table (own-constant (reg) (loadv ROOTS R-EMPTY)) 0 -1) mark (g F-FREE))
     (next)
     (rec go (n 1)
       (s F-FREE mark)

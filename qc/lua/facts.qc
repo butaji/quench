@@ -36,7 +36,7 @@
 (def (being-in p) (- (load8 p 32) 2))
 ;; second keys: what a function gets as argument i, what it gives, what a row gives, the metatable; and in place of a name: a place in the list, a
 ;; key that may be any
-(def GETS 16) (def GIVES 1) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def PLACED -2) (def ELEMENT 4) (def ANY-KEY 5)
+(def GETS 16) (def GIVES 1) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5)
 ;; first keys that are no object
 (def OPEN 1)              ; its fact: what isn't there yet counts as nil by now
 (def UNSEEN 2)            ; put there through a table that isn't known
@@ -102,14 +102,40 @@
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
 (def (put-under s k p g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (call g (fact-of-both m k) x) (may-be-table m) (call g (fact-of-both UNSEEN k) x)) (go (+ i 1)))))))
-;; Every name gets a place that no other name of the first tables that it is put into has: s are those. A name whose place is taken there
-;; stands behind the others.
-(def (settled s k)
-  (if (= (home-of (val k)) 0) (store4 k 12 (+ (rec go (i 0 most 0) (if (< i (many-in s)) (go (+ i 1) (max most (load8 (fact-of-both (being-at s i) PLACED) 16))) most)) 1)))
-  (rec go (i 0)
-    (if (< i (many-in s))
-      (let (m (being-at s i) q (fact-of-both m PLACED))
-        (do (if (not (some? (fact-of-both m k))) (store8 q 16 (max (+ (load8 q 16) 1) (home-of (val k))))) (go (+ i 1)))))))
+;; PLACES. Each table is made with a place for every name that ever stands in it. A name has the same place in all of them, so that nobody has to look.
+(room TAKEN 65536)        ; the name that a place was last refused to
+(def (each-name m f x) (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (and (> (load8 q 8) 65535) (some? q)) (call f (load8 q 8) x)) (go (load8 q 48))))))
+(def (refused k to) (if (home-of (val k)) (store8 (+ TAKEN (<< (home-of (val k)) 3)) 0 to)))
+(def (name-placed k)
+  (do (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (= (load8 q 8) k) (table-being (load8 q 0)) (some? q)) (each-name (load8 q 0) refused k)) (go (+ i 1))))))
+      (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store4 k 12 h)))))
+(def (last-place k to) (store8 to 0 (max (load8 to 0) (home-of (val k)))))
+(def (stands k l) (if (= (at (keys-of (val l)) (- (home-of (val k)) 1)) 0) (key-put (val l) (- (home-of (val k)) 1) (val k))))
+(def (places) (places-with (own-fact)))
+(def (places-with x)
+  (do (rec go (i 0)
+        (if (< i (load8 KNOWN-COUNT 0))
+          (let (q (fact-at i) k (load8 q 8)) (do (if (and (table-being (load8 q 0)) (> k 65535) (some? q) (= (home-of (val k)) 0)) (name-placed k)) (go (+ i 1))))))
+      (rec go (n (load8 FIRST-LUA 0))
+        (if (< n (made))
+          (do (rec row (i 0)
+                (if (< i (fn-count (fn n)))
+                  (let (pc (row-at (fn-rows (fn n)) i) m (| K-TABLE (<< pc 8)))
+                    (do (if (= (row-op pc) lua-table)
+                          (do (store8 x 0 0) (each-name m last-place x)
+                              (if (and (load8 x 0) (<= (load8 x 0) MOST-SHARED))
+                                (let (l (new-layout (load8 x 0) (load8 x 0) 0)) (do (each-name m stands (int l)) (store8 (fact-of-both m BIRTH) 16 l)
+                                    ;; the constant of the row stands right before it
+                                    (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 l))))))
+                        (row (+ i 1))))))
+              (go (+ n 1)))))))
+(def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (key-at? l k (home-of k))))))
+(def (layout-in m) val (let (at (>> m 8)) (if (>= at (+ (functions) (<< 1 29))) (val (load8 (fact-of-both m BIRTH) 16)) (layout-of (val at)))))
+;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
+(def (place-of-all s k)
+  (if (<= k ANY-KEY) -1 (lacks? s k) 0
+      (or (= (many-in s) 0) (rec go (i 0) (and (< i (many-in s)) (or (not (home-in? (being-at s i) (val k))) (go (+ i 1)))))) -1
+    (home-of (val k))))
 ;; LISTS of values, by the row that makes them. The puts stand right behind it. What comes from another list or call may be in any place behind those.
 (def NOTHING (| K-LIST 512))
 (def REST 63) (def FIRST-ITEM 64)
@@ -205,7 +231,6 @@
       lua-index (let (k (key-in (argument t i 1))) (do (join-under! p (seen-what x) k) (if (or (some? p) (some? (fact-of-both OPEN GIVES))) (join! p 0 0 -1))))
       lua-set-index (let (k (key-in (argument t i 1)) v (argument t i 2))
         (join-value! p v)
-        (if (> k ANY-KEY) (settled (seen-what x) k))
         (put-under (seen-what x) k p join-value! v)
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
@@ -252,18 +277,20 @@
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
-  (let (op (if pc (row-op pc) 0) s (seen-what base))
-    (if (= pc 0) (if (lacks? s (key-in v)) (const 0 INT) v)
+  (let (op (if (> pc 1) (row-op pc) 0) s (seen-what base))
+    (if (= pc 0) (const (place-of-all s (key-in v)) INT)
+      (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (as-known (fact-of-both pc ROW-GIVES) v)
       v)))
+(def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.
 (def (lacks? s k)
-  (and (> k ANY-KEY)
+  (and (or (> k ANY-KEY) (= k META))
     (rec go (i 0) (or (= i (many-in s))
       (let (m (being-at s i))
-        (and (table-being m) (not (lost? m)) (not (some? (fact-of-both m k))) (not (some? (fact-of-both m ANY-KEY))) (go (+ i 1))))))))
+        (and (table-being m) (not (lost? m)) (not (holds? m k)) (not (some? (fact-of-both m ANY-KEY))) (go (+ i 1))))))))
 (def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (word-in (being-at s i) at)) (go (+ i 1))))))
 (def (word-in s at) (fact-of-both s (+ at 0x100000000)))
 (def (as-known p v)
@@ -327,4 +354,5 @@
             (go (+ n 1) any)))
           (round)
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 -1) (round))))
-    (if (load8 GIVEN-UP 0) (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))
+    (if (= (load8 GIVEN-UP 0) 0) (places)
+      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))

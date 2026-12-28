@@ -31,7 +31,9 @@
   (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 64 own))
     (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
-(def (new-table) val (let (t (object K-TABLE 2 48)) (do (store8 t 16 (loadv ROOTS R-EMPTY)) t)))
+(def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
+(def (table-with (l val)) val
+  (let (n (keys-count l) slots (if n (vals-block n) (val 0)) t (object K-TABLE 2 48)) (do (store8 t 16 l) (store8 t 24 slots) t)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 
 (def (hash-of (k val))
@@ -149,16 +151,18 @@
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t 0) (map-add t k v))
       (do (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (at-set (slots-of t) n v) 0))))
-;; Reserve space in a map, keeping only keys that have a value.
+;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
+(def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 (def (map-again (t val) minimum)
   (let (l (layout-of t) n (keys-count l) slots (slots-of t)
-        live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (!= (at slots i) 0))) c))
+        kept (rec go (i n) (if (and (> i 0) (not (key-home? (at (keys-of l) (- i 1)) i))) (go (- i 1)) i))
+        live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (!= (at slots i) 0)))) c))
         room (max minimum (+ 4 (* 2 live))) r (new-layout 0 room 1) to (vals-block room) keys (keys-of l))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) 0)
-          (= (at slots i) 0) (go (+ i 1) c)
-          (do (key-put r c (at keys i)) (at-set to c (at slots i)) (go (+ i 1) (+ c 1)))))
+          (and (>= i kept) (= (at slots i) 0)) (go (+ i 1) c)
+          (do (if (at keys i) (key-put r c (at keys i))) (at-set to c (at slots i)) (go (+ i 1) (+ c 1)))))
       (store8 t 16 r) (store8 t 24 to) 0)))
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.

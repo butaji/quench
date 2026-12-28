@@ -208,7 +208,7 @@
   (let (v (if (float? k) (nonstring-get t (float-key k)) (slot-get (hash-slot t k))))
     (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
-  (let (m (meta-of t))
+  (let (m (meta-in t))
     (if (= m 0) m
       (let (h (field-get m (loadv ROOTS R-INDEX))) (if (= h 0) h (table? h) (lua-index h k) (index-with t k h))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
@@ -219,9 +219,9 @@
       (says "attempt to index a " (type-name t) " value"))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (not (table? t)) (set-further t k v)
-    (and (int? k) (= (meta-of t) 0)) (do (list-set t (- (int-of k) 1) k v) v)
-    (let (slot (if (str? k) (home-slot t k) 0))
-      (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v) (set-field t k v)))))
+    (and (int? k) (= (meta-in t) 0)) (do (list-set t (- (int-of k) 1) k v) v)
+    (let (p (place-in t k) slot (if (> p 0) (+ (int (slots-of t)) (<< p 3)) (str? k) (home-slot t k) 0))
+      (if (and slot (or (load8 slot 0) (and (> p 0) (= (meta-in t) 0)))) (do (store8 slot 0 v) v) (set-field t k v)))))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
