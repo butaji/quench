@@ -249,6 +249,13 @@ do
   B.get = A.get; assert(l[2]:get() == 3)
   l[1].get = function(self, z) return self.x + z end; assert(l[1]:get(4) == 5)
 end
+-- one object, known in one place and not in another: each sees what the other writes, also where its fields have moved to a block of their own
+do
+  local function new(n) local t = {a = 1, b = 2} if n > 3 then for i = 1, n do t["k" .. i] = i end end return t end
+  local function both(x, y, k) local s = 0 for i = 1, 3 do s = s + x.a y.a = i * 10 s = s + x.a x[k] = i s = s + y.b + x.a end return s end
+  local small, big = new(1), new(9)
+  assert(both(small, small, "b") == 157 and both(big, big, "b") == 157 and both(small, big, "a") == 81 and both(big, small, "a") == 81)
+end
 -- numbers from text and back, at the edges of what a float holds
 do
   for _, t in next, {{"5e-324", "4.9406564584124654e-324"}, {"2e-324", "0"}, {"0x1p-1075", "0"}, {"1.7976931348623158e308", "1.7976931348623157e+308"}, {"1e400", "inf"},

@@ -142,7 +142,7 @@
 (def (given-alone k) (- -1 k))
 (def (given? m k) (or (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
 (def (at-home (t val) n m)
-  (let (old (layout-of t) count (keys-count old) l (new-layout n (+ n count) 1) slots (vals-block (+ n count)))
+  (let (old (layout-of t) count (keys-count old) l (new-layout n (+ n count) 1) slots (word-block K-SLOTS (+ n count)))
     (each-name m stands (int l))
     (rec go (i 0)
       (if (< i count)

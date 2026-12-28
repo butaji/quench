@@ -245,11 +245,11 @@
 (def (recall base off op) (let (e (standing base off op)) (if e (load8 e 32) 0)))
 ;; Can n bytes at base + off and those of entry e be the same memory?
 (def (meets base off n e)
-  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
-    (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))) (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
+  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)) j (kind-at base off) k (kind-at b o))
+    (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL) (= (& j PART) (& k PART)))) (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
-      (let (j (kind-at base off) k (kind-at b o)) (or (kinds-apart j k) (in-front base off n j k) (in-front b o m k j))) 0
+      (or (kinds-apart j k) (in-front base off n j k) (in-front b o m k j)) 0
       (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
             bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
         (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))
@@ -265,7 +265,7 @@
     (= (made-op r) 24) (let (x (whose (made-a r))) (if (= (kind x) VAL) x (whose (made-b r)))) r))
 ;; Do these n bytes of an object of kind j lie in front of all that is written in a part of it, behind the part's header?
 (def (in-front base off n j k) (and j (= k (+ j PART)) (!= base NONE) (= (kind base) VAL) (<= (+ off n) (+ INSIDE 8))))
-(def (kinds-apart a b) (and a b (!= a b) (!= (^ a b) PART)))
+(def (kinds-apart a b) (and a b (!= a b) (!= (^ a b) PART) (!= (^ a b) MOVED-OUT)))
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
@@ -671,16 +671,23 @@
       (all-know (load8 g 8))
       (rec go (e (load8 g 40)) (if e (do (landed-item g e) (go (load8 e 40))))))))
 ;; What every way has learned of a register still holds: the widest of its ranges, what object it is, and the rows that all have made.
+;; So does what all say of the memory with the same registers: that was there before they parted.
+(def (alive-cell? p) (and (u< (- p ENTRIES) (<< 1 24)) (= (% (- p ENTRIES) 40) 0)))
+;; Note E of a way ends what `remember` wrote of an entry: does the way that is known now say the same?
+(def (says-same e p first)
+  (and (>= p (entry (load8 FLOOR 0))) (>= (- e (* 16 4)) (+ first WAY))
+       (rec go (i 1) (or (= i 5) (let (q (+ p (* 8 i)) was (- e (* 16 (- 5 i)))) (and (= (load8 was 0) q) (= (load8 was 8) (load8 q 0)) (go (+ i 1))))))))
 (def (all-know first)
   (do
-    (rec ways (way (load8 first 0))
+    (rec ways (way first)
       (if way
         (let (mark (trail))
           (knows-again way)
           (rec go (i 0)
             (if (< i (load8 first 8))
               (let (e (+ first WAY (* 16 i)) p (load8 e 0) v (load8 e 8) now (if p (load8 p 0) 0))
-                (if (and p (!= v now))
+                (if (= p 0) 0 (alive-cell? p) (if (not (and v now (says-same e p first))) (store8 e 0 0))
+                  (!= v now)
                   (if (u< (- p RANGES) (* 65536 16)) (store8 e 8 (if (& (- p RANGES) 8) (max v now) (min v now))) (store8 e 0 0)))
                 (go (+ i 1)))))
           (undo mark)
@@ -688,7 +695,8 @@
     (rec go (i 0)
       (if (< i (load8 first 8))
         (let (e (+ first WAY (* 16 i)) p (load8 e 0))
-          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) (* 65536 16))) (note! p (load8 e 8)))
+          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) (* 65536 16))) (note! p (load8 e 8))
+              (and p (alive-cell? p) (>= p (entry (load8 ENTRY-COUNT 0)))) (remember (load8 (- e 64) 8) (load8 (- e 48) 8) (load8 (- e 32) 8) (- (load8 (- e 16) 8) 1)))
           (go (+ i 1)))))))
 (def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
 ;; The same register from all, a form that all have, or a new register in what all lie in.
@@ -1178,11 +1186,14 @@
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 (def MOST-ENTERED 40)
-(def MOST-ROWS 100)      ; no further one is opened where the first has as many rows already
+(def MOST-ROWS 130)      ; no further one is opened where the first has as many rows already
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
+;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
+(def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
+(def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (enters-bound? t g)
   (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (or (not (load8 ENTERED 0)) (< (- (rows) (load8 ENTERED 0)) MOST-ROWS)) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE))
+    (and (load8 RUNS-BOUND 0) (or (not (load8 ENTERED 0)) (< (- (rows) (load8 ENTERED 0)) MOST-ROWS)) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts

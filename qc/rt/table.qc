@@ -126,15 +126,15 @@
 (rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list (- n 1)) 0)) (go (- n 1)) (do (count-set t n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
-(def (block-grown (b val) room used) val
-  (let (had (if (= (kind-of b) K-VALS) (size-of b) 0) end (+ (int b) had) more (- (* 8 (+ room 1)) had))
+(def (block-grown kind (b val) room used) val
+  (let (had (if (= (kind-of b) kind) (size-of b) 0) end (+ (int b) had) more (- (* 8 (+ room 1)) had))
     (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
       (do (store8 HEAP 0 (+ end more)) (store8 b 0 (+ (load8 b 0) (<< more 16))) b)
-      (let (r (vals-block room)) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 used)) r)))))
+      (let (r (word-block kind room)) (do (copy-bytes (+ (int b) 8) (+ (int r) 8) (* 8 used)) r)))))
 (def (list-push (t val) (v val))
   (let (n (count-of t))
     (do
-      (if (= n (block-room (list-of t))) (do (store8 t 24 (block-grown (list-of t) (if n (* 2 n) 4) n)) 0) 0)
+      (if (= n (block-room (list-of t))) (do (store8 t 24 (block-grown K-VALS (list-of t) (if n (* 2 n) 4) n)) 0) 0)
       (list-end t n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (own? (layout-of t)) (list-takes t (+ n 1)) 0))))
@@ -156,7 +156,7 @@
               (do (slots-for t (keys-count r)) (store8 t 16 r) (at-set (slots-of t) (added-at r) v) 0))))))))
 (def (slots-for (t val) n)
   (let (room (block-room (slots-of t)))
-    (if (<= n room) 0 (slots-set t (block-grown (slots-of t) (if (< n 4) 4 (< n (* 2 room)) (* 2 room) n) room)))))
+    (if (<= n room) 0 (slots-set t (block-grown K-SLOTS (slots-of t) (if (< n 4) 4 (< n (* 2 room)) (* 2 room) n) room)))))
 (def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (store8 t 16 r) 0)))
 (def (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
@@ -168,7 +168,7 @@
   (let (l (layout-of t) n (keys-count l) slots (slots-of t)
         kept (rec go (i n) (if (and (> i 0) (not (key-home? (at (keys-of l) (- i 1)) i))) (go (- i 1)) i))
         live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (!= (at slots i) 0)))) c))
-        room (max minimum (+ 4 (* 2 live))) r (new-layout 0 room 1) to (vals-block room) keys (keys-of l))
+        room (max minimum (+ 4 (* 2 live))) r (new-layout 0 room 1) to (word-block K-SLOTS room) keys (keys-of l))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) 0)

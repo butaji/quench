@@ -69,7 +69,7 @@
   (let (p (facts-say 0 k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
 (def (under-key k) (+ (<< k 1) 1))
 (def (lua-table (layout val)) val (table-with layout))
-(def (lua-cell (v val)) val (let (c (vals-block 1)) (do (store8 c 8 v) c)))
+(def (lua-cell (v val)) val (let (c (word-block K-VALS 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (c (object (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)))) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
