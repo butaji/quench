@@ -13,8 +13,6 @@
     (if (if (%lt offset 0) #f (if (%lt size offset) #f (span-ok? a n (%sub size offset))))
       (%add a offset)
       (out-of-bounds))))
-(define (spot m a offset n) (-> (Mem int int int) int)
-  (if (wide? (%load m 1)) (spot64 (%load m 0) a offset n) (spot32 (%load m 0) a offset n)))
 (define (at-in t at) (-> (sym int) int) (%add (%add (%addr t) (%shl STR-BYTES 3)) at))
 (define (read-1 t at) (-> (sym int) int) (%read 1 (at-in t at)))
 (define (read-2 t at) (-> (sym int) int) (%read 2 (at-in t at)))

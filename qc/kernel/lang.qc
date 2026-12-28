@@ -42,7 +42,6 @@
 (define (num? v) (all a) (-> (a) bool) (if (int? v) #t (flt? v)))
 (define (tofloat v) (-> ((or int float)) float) (if (int? v) (%i2f v) v))
 (define (int-text n) (-> (int) sym) (%sys-text n))
-(define (short-text v) (-> ((or int sym)) sym) (if (int? v) (int-text v) v))
 (define (pad2 n) (-> (int) sym) (two-wide "0" n))
 (define (two-wide fill n) (if (%lt n 10) (%symcat fill (int-text n)) (int-text n)))
 (define (str-lt a b i)
