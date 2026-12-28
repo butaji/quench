@@ -61,18 +61,18 @@
     35 (>>> a b) 36 (= a b) 37 (< a b) 38 (u< a b) 40 (f+ a b) 41 (f- a b) 42 (f* a b) 43 (f/ a b) 44 (fsqrt a) 45 (f= a b) 46 (f< a b)
     47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 0))
 
-;; FACTS are a second list, one entry per REGISTER, 24 bytes. Only mix and the printer read it; parser and interpreter don't need it.
-;;   lo 8, hi 8   the value lies in lo..hi, signed. lo = hi: the value is known. A tag, an index and a truth value are all ranges.
+;; FACTS are a second list, 8 bytes per register followed by 16 per parameter.
 ;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk
 ;;   uses 2       how many rows read it
 ;;   kind 1       where it may live: 0 a word the collector must see (it may be an address), 1 a plain number, 2 a float
 ;; Relations (i < n) are values of rows like any other: mix makes equal rows once and knows which way it stands in.
-(def FACT 24)
+;; Only parameter ranges survive mix. Other ranges follow from the rows.
+(def FACT 8)
 (def (fact-lo f) (load8 f 0))
 (def (fact-hi f) (load8 f 8))
-(def (fact-last f) (load4 f 16))
-(def (fact-uses f) (load2 f 20))
-(def (fact-kind f) (load1 f 22))
+(def (fact-last f) (load4 f 0))
+(def (fact-uses f) (load2 f 4))
+(def (fact-kind f) (load1 f 6))
 (def VAL 0)
 (def INT 1)
 (def NUM 2)
@@ -95,6 +95,9 @@
 (def (fn-count f) (load4 f 32))
 (def (fn-registers f) (load2 f 36))
 (def (fn-params f) (load2 f 38))
+(def (facts-size regs params) (+ (* regs FACT) (* params 16)))
+(def (fact-bytes f) (facts-size (fn-registers f) (fn-params f)))
+(def (param-range f i) (+ (fn-facts f) (facts-size (fn-registers f) i)))
 (def (fn-notes f) (load4 f 40))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))

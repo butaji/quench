@@ -297,7 +297,7 @@
                 (= (here) '(') (do (on 1) (read-word) (store1 (+ kinds n) 0 (type (read-word))) (close) (go (+ n 1)))
                 (do (read-word) (store1 (+ kinds n) 0 INT) (go (+ n 1)))))
           facts (own (* n FACT)))
-      (rec go (i 0) (if (< i n) (do (store8 (+ facts (* i FACT)) 16 (<< (load1 (+ kinds i) 0) 48)) (go (+ i 1)))))
+      (rec go (i 0) (if (< i n) (do (store8 (+ facts (* i FACT)) 0 (<< (load1 (+ kinds i) 0) 48)) (go (+ i 1)))))
       (store8 f 16 facts)
       (store2 f 38 n)
       ;; Where the text of its parameters and of its body starts waits where its constants and rows will be.

@@ -25,8 +25,8 @@
 (def (space n) (let (a (load8 SPACE-AT 0)) (store8 SPACE-AT 0 (+ a (& (+ n 7) -8))) (+ SPACE a)))
 
 ;; FACTS of the new registers
-(def (lo r) (fact-lo (fact r)))
-(def (hi r) (fact-hi (fact r)))
+(def (lo r) (fact-lo (range-at r)))
+(def (hi r) (fact-hi (range-at r)))
 (def (range r l h) (and (<= l (lo r)) (<= (hi r) h)))
 (def (known r) (= (lo r) (hi r)))
 (def (being r) (load8 (+ BEING (<< r 3)) 0))
@@ -45,7 +45,7 @@
 (def (made-b r) (load8 (+ MADE (* 24 r)) 16))
 (def (made! r op a b) (let (m (+ MADE (* 24 r))) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 (+ BEING (<< r 3)) 0 0) r))
 (def (fresh-register k) (made! (register k) NONE 0 0))
-(def (ranged! r lo hi) (let (f (fact r)) (store8 f 0 lo) (store8 f 8 hi) r))
+(def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
 (room EQUAL (* 65536 16))
@@ -171,7 +171,7 @@
 (def (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
     (if (and (<= nl nh) (or (!= nl (lo r)) (!= nh (hi r))))
-      (let (f (fact r) op (made-op r) a (made-a r) b (made-b r))
+      (let (f (range-at r) op (made-op r) a (made-a r) b (made-b r))
         (note! f nl)
         (note! (+ f 8) nh)
         (if (and (= nl nh) (u< (- op 36) 3)) (learned op a b nl)
@@ -943,9 +943,9 @@
     (rec go (k 0 better 0)
       (if (and direct (< bound 0)) 2
         (= k n) better
-        (let (v (argument t i k) p (+ (fn-facts f) (* k FACT)))
+        (let (v (argument t i k) p (+ (fn-facts f) (* k FACT)) b (param-range f k))
           (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v))))) 2
-            (go (+ k 1) (or better (and (fn-rows f) (fact-uses p) (or (formed v) (< (being v) 0) (> (lo v) (fact-lo p)) (< (hi v) (fact-hi p))))))))))))
+            (go (+ k 1) (or better (and (fn-rows f) (fact-uses p) (or (formed v) (< (being v) 0) (> (lo v) (fact-lo b)) (< (hi v) (fact-hi b))))))))))))
 ;; A recursive call can unfold while its static cursor advances inside
 ;; the immutable program. Stop on a repeated or backwards cursor.
 (def (advances previous x)
@@ -1053,8 +1053,8 @@
     (rec go (i bound)
       (if (< i registers)
         (let (x (if (< i (fn-params f))
-                  (let (g (+ (fn-facts f) (* i FACT)))
-                    (+ (being! (ranged! (fresh-register (fact-kind g)) (fact-lo g) (fact-hi g)) (load8 (+ GIVEN (<< i 3)) 0)) 1)) 0))
+                  (let (g (+ (fn-facts f) (* i FACT)) b (param-range f i))
+                    (+ (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) (load8 (+ GIVEN (<< i 3)) 0)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
           (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))
