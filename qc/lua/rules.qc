@@ -311,6 +311,7 @@
   (if (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
+    (and (int? i) (int? c) (= (facts-say 2 i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
     ;; the same as whether they are equal, but it also says where I ends
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 

@@ -66,10 +66,10 @@
 (def (run-row pc ops op at f live (last val))
   (let (then (>> ops 16))
     (if (>= op FIRST-OWN)
-        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (if (and live (< (fn-params (fn op)) 3)) (val 0) (operand ops pc at FED-D last)))
+        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
-                (let (v (told pc (val (call op x y z)) (val 0))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v))))
+                (let (v (if live (val (call op x y z)) (told pc (val (call op x y z)) (val 0)))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
@@ -79,7 +79,7 @@
       (= op 1) (let (v (reg-of at (row-a pc))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v)))
       (= op 9) (let (g (if live (& then 0xffff) (row-a pc)) n (if live (& (>> then 16) 0xffff) (row-b pc)) then (>> then 32))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (invoke-later (+ pc ROW) at n 0) GONE-ON)
-                   (let (v (told pc (invoke pc at g n) (val 0)))
+                   (let (v (if live (invoke pc at g n) (told pc (invoke pc at g n) (val 0))))
                      (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (behind-call pc n) at f live v)))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (< op 8))
