@@ -530,7 +530,7 @@
 (def (place-of-base a base) (if (= base NONE) NONE (and (= (made-op a) 24) (known (made-b a))) (made-a a) a))
 (def (put-memory op d base at)
   (if (= base NONE) (put op d (int-const at) 0)
-    (u< at 65536) (put op d base at)
+    (u< at 65536) (put op d (holder base) at)
     (put op d (make 24 base (int-const at)) 0)))
 (def (make-store op a0 off w)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
@@ -1228,16 +1228,18 @@
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
-(def MOST-ENTERED 40)
-(def MOST-ROWS 130)      ; no further one is opened where the first has as many rows already
+(def MOST-ENTERED 80)
+(def MOST-ROWS 90)      ; no further one is opened where the first has as many rows already that do something
+(def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (enters-bound? t g)
   (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (or (not (load8 ENTERED 0)) (< (- (rows) (load8 ENTERED 0)) MOST-ROWS)) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
-         (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
+    (and (load8 RUNS-BOUND 0) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
+         (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
+         (or (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 ;; A member of a family is its function bound to one number. What it calls with a known value works for that number alone, so far more
@@ -1270,7 +1272,7 @@
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-LEFT) MOST-ENTERED) MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
         (let (target (if (= asks 1) flows
                        parts parts

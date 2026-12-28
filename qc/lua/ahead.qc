@@ -35,7 +35,7 @@
       (>= op FIRST-OWN) (put-result op r at (reg-of at (row-a r)) (if (> (fn-params (fn op)) 1) (reg-of at (row-b r)) (val 0)) (if (> (fn-params (fn op)) 2) (reg-of at (row-d r)) (val 0)))
       (= op O-CONST) (store8 (reg-slot at (row-d r)) 0 (loadv (+ (fn-constants (load8 MAIN 0)) (<< (pool-place r) 3)) 0))
       (= op O-MOVE) (store8 (reg-slot at (row-d r)) 0 (reg-of at (row-a r)))
-      (perform op r at))
+      (perform op r at 0 (val 0)))
     TRUE))
 (def (done! i) (rec go (k i) (if (< k (row-behind i)) (do (store1 (+ ROW-DONE k) 0 1) (go (+ k 1))))))
 (def (left-out from to) (if (< from to) (do (store1 (+ ROW-DONE from) 0 3) (left-out (+ from 1) to))))

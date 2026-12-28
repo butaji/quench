@@ -362,9 +362,7 @@
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (def (tell-ends f)
-  (let (mark (load8 OWN-AT 0) n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6) sets (own (* 8 n)) inside (own (* 8 words)))
-    (both-sets sets 0 0 n)
-    (read-later f sets words)
+  (let (mark (load8 OWN-AT 0) n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6) sets (reads-later f) inside (own (* 8 words)))
     (rec go (i 0)
       (if (< i n)
         (let (r (row-at rows i) loop (= (row-op r) O-LOOP))

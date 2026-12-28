@@ -125,7 +125,8 @@
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
 ;; rax = number of the function; rdx is free
 (def CALL-INDEX RAX)
-(def (call-table ext) (do (b 0xff) (b (| 0x44 (<< ext 3))) (b 0x02) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 RAX 6)))
+;; EXT 4 jumps instead; the number lies in register P, which nobody needs any more.
+(def (call-table ext p) (do (rex-bits (<< (>> p 3) 1) 0) (b 0xff) (b (| 0x44 (<< ext 3))) (b (| (<< (& p 7) 3) RDX)) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 p 6)))
 
 (def (bytes3 x) (do (b x) (b (>> x 8)) (b (>> x 16)) (put-text)))
 (def (catch-call x)

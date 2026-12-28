@@ -41,16 +41,24 @@
     (< exit -1) (answered-if (+ (end-of pc f) ROW) f at (= exit YES))
     exit))
 ;; STEPS. A step is this interpreter for rows whose operations are known: OPS holds an item of 16 bits for each, the first one lowest: the operation + 1,
-;; and if it reads as a or b what the row in front of it made. A `call` is followed by an item with its function, and one with how many arguments it has.
-(def FED-A (<< 1 14))
-(def FED-B (<< 1 15))
+;; and which operand reads the previous result. Nobody else reads that then, and it is not stored, unless the item KEEP stands in between. A `call` is followed by an item with its function, and one with how many arguments it has.
+(def FED-D (<< 1 14))
+(def FED-A (<< 2 14))
+(def FED-B (<< 3 14))
+;; The high two bits select the halfword D, A or B in the row. Zero means no forwarding.
+(def (fed ops) (& ops FED-B))
+(def (source-of pc which) (load2 (+ pc (>> which 13)) 0))
+(def (operand ops pc at which (last val)) val
+  (if (= (fed ops) which) last (reg-of at (source-of pc which))))
+(def KEEP 64)
+(def (handed ops) (!= (fed ops) 0))
 (def TAIL (+ 9 FED-A))     ; what the row in front made is given back at once: a last call takes no room
-(def (item-op ops) (- (& ops (- FED-A 1)) 1))
+(def (item-op ops) (- (& ops (- FED-D 1)) 1))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
 (def (go-on-with ops pc at f live (last val))
   (if (not live) (run-part pc at f)
-    ops (run-step ops pc at f last)
+    ops (run-step (if (= (& ops 0xffff) KEEP) (>> ops 16) ops) pc at f last)
     (int (call (row-op pc) pc at f))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
@@ -58,23 +66,23 @@
 (def (run-row pc ops op at f live (last val))
   (let (then (>> ops 16))
     (if (>= op FIRST-OWN)
-        (let (y (if (& ops FED-B) last (reg-of at (row-b pc))) x (if (& ops FED-A) last (reg-of at (row-a pc))) z (reg-of at (row-d pc)))
+        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (if (and live (< (fn-params (fn op)) 3)) (val 0) (operand ops pc at FED-D last)))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
-                (let (v (put-result op pc at x y z)) (go-on-with then (+ pc ROW) at f live v)))
+                (let (v (told pc (val (call op x y z)) (val 0))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
-      (= op 0) (let (v (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0)) (do (store8 (reg-slot at (row-d pc)) 0 v) (go-on-with then (+ pc ROW) at f live v)))
-      (= op 1) (let (v (reg-of at (row-a pc))) (do (store8 (reg-slot at (row-d pc)) 0 v) (go-on-with then (+ pc ROW) at f live v)))
+      (= op 0) (let (v (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v)))
+      (= op 1) (let (v (reg-of at (row-a pc))) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (+ pc ROW) at f live v)))
       (= op 9) (let (g (if live (& then 0xffff) (row-a pc)) n (if live (& (>> then 16) 0xffff) (row-b pc)) then (>> then 32))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (invoke-later (+ pc ROW) at n 0) GONE-ON)
                    (let (v (told pc (invoke pc at g n) (val 0)))
-                     (do (store8 (reg-slot at (row-d pc)) 0 v) (go-on-with then (behind-call pc n) at f live v)))))
-      (= op 8) (let (v (if (& ops FED-A) last (reg-of at (row-a pc)))) (if live (int v) (do (store8 at 0 v) -1)))
+                     (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then (behind-call pc n) at f live v)))))
+      (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (< op 8))
         (do (if (= op 6) (counted))
-            (if (and (= op 2) (int (if (& ops FED-A) last (reg-of at (row-a pc))))) (go-on-with then (+ pc ROW) at f live (val 0))
+            (if (and (= op 2) (int (operand ops pc at FED-A last))) (go-on-with then (+ pc ROW) at f live (val 0))
               (go-on-with 0 (row-at (fn-rows f) (row-place pc)) at f live (val 0))))
       (case op
         2 (past pc f at (if (int (reg-of at (row-a pc))) (way pc f at 1) (way pc f at 0)))
@@ -87,22 +95,23 @@
                        (ended-from end at (row-a end) (row-a pc))
                        (let (x (run-part (+ pc ROW) at f)) (if (= x again) (repeat-block) (= x leave) 0 x))))
             (if exit exit (do (ended-from end at 0 (row-a end)) (run-part (+ end ROW) at f))))
-        (do (perform op pc at) (go-on-with then (+ pc ROW) at f live (val 0)))))))
-(def (perform op pc at)
-  (let (d (row-d pc) a (row-a pc) b (row-b pc) dst (reg-slot at d))
-    (if (u< (- op 20) 4)
-      (let (p (+ (int (reg-of at a)) b) x (int (told pc (reg-of at d) (reg-of at a))))
-        (case op 20 (store1 p 0 x) 21 (store2 p 0 x) 22 (store4 p 0 x) (store8 p 0 x)))
-      (store8 dst 0
-        (case op
-          14 (val (catch (int (reg-of at a)) (reg-of at b)))
-          15 (val (throw (reg-of at a)))
-          (let (x (int (reg-of at a)) p (+ x b))
-            (case op
-              39 (told pc (loadv p 0) (reg-of at a))
-              16 (val (load1 p 0)) 17 (val (load2 p 0))
-              18 (val (load4 p 0)) 19 (val (load8 p 0))
-              (val (calc op x (int (reg-of at b)))))))))))
+        (let (v (perform op pc at ops last))
+          (go-on-with then (+ pc ROW) at f live v))))))
+(def (perform op pc at ops (last val)) val
+  (if (stores op)
+    (let (p (+ (int (operand ops pc at FED-A last)) (row-b pc)) x (int (told pc (reg-of at (row-d pc)) (reg-of at (row-a pc)))))
+      (do (case op 20 (store1 p 0 x) 21 (store2 p 0 x) 22 (store4 p 0 x) (store8 p 0 x)) (val 0)))
+    (handed (>> ops 16)) (made-by op pc at ops last)
+    (do (store8 (reg-slot at (row-d pc)) 0 (made-by op pc at ops last)) (val 0))))
+(def (made-by op pc at ops (last val)) val
+  (let (b (row-b pc) x (int (operand ops pc at FED-A last)) p (+ x b))
+    (case op
+      14 (val (catch x (reg-of at b)))
+      15 (val (throw (val x)))
+      39 (told pc (loadv p 0) (reg-of at (row-a pc)))
+      16 (val (load1 p 0)) 17 (val (load2 p 0))
+      18 (val (load4 p 0)) 19 (val (load8 p 0))
+      (val (calc op x (int (reg-of at b)))))))
 (def (invoke pc at g n) val
   (let (p (+ pc ROW) x (arg-of at (row-d p)) y (arg-of at (row-a p)) z (arg-of at (row-b p)))
     (if (<= n 3) (val (call g x y z))

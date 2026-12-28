@@ -30,7 +30,8 @@
 (def (rows) (load8 ROW-COUNT 0))
 (def (row i) (row-at ROWS i))
 (def (row! r op d a b) (store2 r 0 op) (store2 r 2 d) (store2 r 4 a) (store2 r 6 b))
-(def (put op d a b) (let (n (rows)) (row! (row n) op d a b) (store8 ROW-COUNT 0 (+ n 1)) (store8 WORK 0 (+ (load8 WORK 0) (and (!= op 11) (or (= op 2) (> op 8))))) n))
+(def (does op) (and (!= op 11) (or (= op 2) (> op 8))))
+(def (put op d a b) (let (n (rows)) (row! (row n) op d a b) (store8 ROW-COUNT 0 (+ n 1)) (store8 WORK 0 (+ (load8 WORK 0) (does op))) n))
 (def (place! r to) (store2 r 2 to) (store2 r 6 (>> to 16)))
 (def (put-place op a to) (let (n (put op 0 a 0)) (place! (row n) to) n))
 (def (put-const d v)
@@ -72,6 +73,10 @@
 ;; Set TO becomes what is in P, in Q or in both; 0 is the empty set.
 (def (both-sets to p q words)
   (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (if p (load8 (nth p k) 0) 0) (if q (load8 (nth q k) 0) 0))) (go (+ k 1))))))
+;; For any other row: 1 if what the row in front of it made is read again behind it.
+(def (made-before rows i) (let (r (row-at rows (- i 1))) (if (= (row-op r) 11) (made-before rows (- i 1)) (row-d r))))
+(def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set set d) set))))
+(def (reads-later f) (let (n (fn-count f) sets (own (* 8 n))) (do (both-sets sets 0 0 n) (read-later f sets (>> (+ (fn-registers f) 63) 6)) sets)))
 (def (read-later f sets words)
   (let (n (fn-count f) rows (fn-rows f) now (own (* 8 words)))
     (both-sets now 0 0 words)
@@ -88,6 +93,7 @@
             (6 8 15) (both-sets now 0 0 words)
             0)
           (if (writes op) (take-out (row-d r) now))
+          (if (and i (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (in-set now (made-before rows i))))
           (if (!= op 11) (reads r put-into now))
           (if (or (= op 9) (= op 10) (>= op FIRST-OWN))
             (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) 11)) (do (reads (row-at rows k) put-into now) (more (+ k 1))))))
@@ -97,7 +103,7 @@
       (if (< i n)
         (let (r (row-at rows i))
           (if (= (row-op r) 5)
-            (rec inner (k (+ i 1)) (if (< k (row-place r)) (let (set (load8 (nth sets k) 0)) (do (if set (both-sets set set (load8 (nth sets i) 0) words)) (inner (+ k 1)))))))
+            (rec inner (k (+ i 1)) (if (< k (row-place r)) (let (set (load8 (nth sets k) 0)) (do (if (> set 1) (both-sets set set (load8 (nth sets i) 0) words) (not set) (store8 (nth sets k) 0 (in-set (load8 (nth sets i) 0) (made-before rows k)))) (inner (+ k 1)))))))
           (go (+ i 1)))))))
 ;; Rows that only give their value: without a reader they go.
 (def (idle op) (or (< op 2) (= op 13) (= op 51) (= op 53) (loads op) (one op) (and (two op) (!= op 27) (!= op 28))))
