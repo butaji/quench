@@ -596,12 +596,10 @@
         (if (not (only-looks? f)) (args-away t i n)))))
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
-;; V is known, and a text of one byte.
-(def (letter-known? v) (and (known v) (= (kind v) VAL) (let (x (val (lo v))) (and (= (raw-kind x) K-STR) (= (str-len x) 1)))))
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
-  (let (op (if (and (> pc 16) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc 14) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (or (= (>> pc 1) ELEMENT) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
@@ -611,7 +609,6 @@
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= pc 3) (let (k (if (known v) (name-with (lo v)) (int (loadv ROOTS R-INDEX)))) (if k (const k VAL) (const -1 INT)))
-      (= pc 16) (const (letter-known? v) INT)
       (= pc 8) (const (if (methods-known?) 0 -1) INT)
       (= pc 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (>> s 8) INSIDE)) (some-of s from-before?) -1 0) INT)
       (= pc 6) (object-behind s v)

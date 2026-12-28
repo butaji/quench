@@ -17,7 +17,6 @@
     (do (store8 all 0 (header K-ARRAY 2 (+ 16 (* 8 256))))
         (rec go (c 0) (if (< c 256) (let (s (take 32)) (do (store8 s 0 (header K-STR PLAIN 32)) (store8 s 8 1) (store8 s BYTES c) (str-hash (val s)) (store8 (+ all (<< c 3)) 16 s) (go (+ c 1))))))
         (store8 ROOTS R-LETTERS all))))
-(def (one-letter? (v val)) (= (facts-say 16 v v) 1))
 ;; bytes outside the heap
 (def (str-of p n) val (if (= n 1) (letter (load1 p 0)) (let (s (str-room n)) (do (copy-bytes p (+ (int s) BYTES) n) s))))
 (def (str-text t) val (str-of (+ t 8) (load8 t 0)))
