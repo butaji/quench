@@ -249,3 +249,11 @@ do
   B.get = A.get; assert(l[2]:get() == 3)
   l[1].get = function(self, z) return self.x + z end; assert(l[1]:get(4) == 5)
 end
+-- numbers from text and back, at the edges of what a float holds
+do
+  for _, t in next, {{"5e-324", "4.9406564584124654e-324"}, {"2e-324", "0"}, {"0x1p-1075", "0"}, {"1.7976931348623158e308", "1.7976931348623157e+308"}, {"1e400", "inf"},
+      {"9007199254740993.0", "9007199254740992"}, {"0x20000000000001000000000000001.0", "1.0384593717069658e+34"}} do
+    assert(string.format("%.17g", tonumber(t[1])) == t[2], t[1])
+  end
+  assert(tonumber("0xffffffffffffffffff") == -1 and tonumber("-9223372036854775808") == 0x8000000000000000 and string.format("%.0f %.0f %.3f", 0.5, 1.5, 2.0005) == "0 2 2.001")
+end

@@ -28,28 +28,30 @@
   (rec go (i (- (load8 b 0) 1) r 0)
     (if (< i 0) (do (big-trim b) r)
       (let (x (| (<< r 32) (big-word b i))) (do (big-set b i (/ x m)) (go (- i 1) (% x m)))))))
-(def (big-shift b k) (if (>= k 31) (do (big-times b 0x80000000 0) (big-shift b (- k 31))) (big-times b (<< 1 k) 0)))
-(def (big-power b e) (if (>= e 9) (do (big-times b 1000000000 0) (big-power b (- e 9))) (> e 0) (do (big-times b 10 0) (big-power b (- e 1))) 0))
-(def (big-unpower b e some)
-  (if (>= e 9) (let (r (big-over b 1000000000)) (big-unpower b (- e 9) (| some (!= r 0))))
-    (> e 0) (let (r (big-over b 10)) (big-unpower b (- e 1) (| some (!= r 0))))
+;; b * m^k, or b / m^-k; gives 1 if a rest was left, or some before
+(def (big-by b m k some)
+  (if (> k 0) (do (big-times b m 0) (big-by b m (- k 1) some))
+    (< k 0) (big-by b m (+ k 1) (| some (!= (big-over b m) 0)))
     some))
+(def (by-twos b k some) (big-by b 2 (% k 30) (big-by b (<< 1 30) (/ k 30) some)))
+(def (by-tens b k some) (big-by b 10 (% k 9) (big-by b 1000000000 (/ k 9) some)))
+;; b * 2^two * 10^ten, rounded to a whole number, a tie to the even one. This is all that reading and writing a number needs. The products come before
+;; the quotients, and one more bit says at the end which half the rest is in.
+(def (big-scaled b two ten)
+  (let (two (+ two 1) some (if (> two 0) (by-tens b ten (by-twos b two 0)) (by-twos b two (by-tens b ten 0))) low (& (big-word b 0) 3))
+    (do (big-times b 1 (or (= low 3) (and (= low 1) some))) (big-over b 2))))
 (def (bits-of n) (rec go (n n k 0) (if n (go (>> n 1) (+ k 1)) k)))
 (def (big-bits b) (let (n (load8 b 0)) (if (= n 0) 0 (+ (* 32 (- n 1)) (bits-of (big-word b (- n 1)))))))
-(def (big-bit b i) (& 1 (>> (big-word b (>> i 5)) (& i 31))))
 
-;; the float nearest to b * 2^e, where `some` says that a little more than b is meant
-(def (big-float b e some) num
-  (let (n (big-bits b) top (+ n e) keep (if (< top -1021) (+ 53 (- top -1021)) 53) cut (- n keep))
+;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie
+(def (big-float b two ten) num
+  (let (n (big-bits b) c (fresh BIG))
     (if (= n 0) 0.0
-      (> top 1024) (num 0x7ff0000000000000)
-      (< keep 0) 0.0
-      (let (m (rec go (i (- n 1) m 0) (if (>= i (if (> cut 0) cut 0)) (go (- i 1) (+ m m (big-bit b i))) (if (< cut 0) (<< m (- 0 cut)) m)))
-            half (if (> cut 0) (big-bit b (- cut 1)) 0)
-            more (or some (if (> cut 1) (rec go (i (- cut 2)) (if (< i 0) 0 (big-bit b i) 1 (go (- i 1)))) 0))
-            m (+ m (if (and half (or more (& m 1))) 1 0)))
-        ;; a carry goes on into the exponent by itself
-        (num (if (< top -1021) m (+ (<< (+ top 1021) 52) m)))))))
+      (rec go (s (min 1074 (- 53 n two (>>> (* ten 217706) 16))))
+        (do (copy-bytes b c (+ 16 (* 4 (load8 b 0)))) (big-scaled c (+ two s) ten)
+          (let (m (| (big-word c 0) (if (> (load8 c 0) 1) (<< (big-word c 1) 32) 0)))
+            (if (> m (<< 1 53)) (go (- s 1))
+              (num (if (> (- 1074 s) 2045) 0x7ff0000000000000 (+ m (<< (- 1074 s) 52)))))))))))   ; m's highest bit goes on into the exponent
 
 ;; the number written in p..q, or nil
 (def (number-in p q) val
@@ -72,13 +74,13 @@
   (rec go (p p n 0 e 0 digits 0 dot 0 some 0)
     (let (d (hex-at p q))
       (if (>= d 0)
-          (if (or dot (not some)) (if (u< n (<< 1 60)) (go (+ p 1) (| (<< n 4) d) (if dot (- e 4) e) 1 dot some) (go (+ p 1) (<< n 4) (if dot e (+ e 4)) 1 dot 1)) (val 0))
+          (if (u< n (<< 1 60)) (go (+ p 1) (| (<< n 4) d) (if dot (- e 4) e) 1 dot some) (go (+ p 1) (| n (!= d 0)) (if dot e (+ e 4)) 1 dot 1))
         (= digits 0) (if (and (< p q) (= (load1 p 0) '.') (not dot)) (go (+ p 1) n e digits 1 some) (val 0))
-        (= p q) (if (or dot some) (if some (hex-whole q neg) (scaled n e neg)) (int-val (if neg (- 0 n) n)))
+        (= p q) (if dot (scaled n e neg) some (hex-whole q neg) (int-val (if neg (- 0 n) n)))
         (and (= (load1 p 0) '.') (not dot)) (go (+ p 1) n e digits 1 some)
         (= (| (load1 p 0) 32) 'p') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (scaled n (+ e x) neg)))
         (val 0)))))
-(def (scaled n e neg) val (let (b (fresh BIG)) (do (big-start b n) (signed-num neg (big-float b (if (> e 5000) 5000 (< e -5000) -5000 e) 0)))))
+(def (scaled n e neg) val (let (b (fresh BIG)) (do (big-start b n) (signed-num neg (big-float b (max -5000 (min 5000 e)) 0)))))
 ;; a whole hexadecimal number too long for 64 bits wraps
 (def (hex-whole q neg) val
   (let (n (rec go (p (- q 1) k 0 n 0) (if (and (< k 64) (>= (hex-at p q) 0)) (go (- p 1) (+ k 4) (| n (<< (hex-at p q) k))) n))) (int-val (if neg (- 0 n) n))))
@@ -89,45 +91,25 @@
       (rec go (p p n 0 e 0 long 0 dot 0 seen 0 fits 1)
         (let (c (if (< p q) (load1 p 0) 0))
           (if (digit? c)
-              (let (d (- c '0') still (and fits (or (< n 922337203685477580) (and (= n 922337203685477580) (< d 8)))))
+              (let (d (- c '0') still (and fits (or (< n 922337203685477580) (and (= n 922337203685477580) (< d (+ 8 neg))))))
                 (if (< long 800) (do (big-times b 10 d) (go (+ p 1) (if still (+ (* n 10) d) n) (- e dot) (+ long (or (> long 0) (> d 0))) dot 1 still))
                   (go (+ p 1) n (+ e (- 1 dot)) long dot 1 0)))
             (and (= c '.') (not dot)) (go (+ p 1) n e long 1 seen fits)
             (not seen) (val 0)
-            (= p q) (if (and fits (not dot)) (int-val (if neg (- 0 n) n)) (signed-num neg (tens b e)))
-            (= (| c 32) 'e') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (signed-num neg (tens b (+ e x)))))
+            (= p q) (if (and fits (not dot)) (int-val (if neg (- 0 n) n)) (signed-num neg (big-float b 0 (tens e))))
+            (= (| c 32) 'e') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (signed-num neg (big-float b 0 (tens (+ e x))))))
             (val 0)))))))
-(def (tens b e) num
-  (let (e (if (> e 309) 309 (< e -1200) -1200 e))
-    (if (>= e 0) (do (big-power b e) (big-float b 0 0))
-      (let (k (+ 64 (* 4 (- 0 e)))) (do (big-shift b k) (let (some (big-unpower b (- 0 e) 0)) (big-float b (- 0 k) some)))))))
+(def (tens e) (max -1200 (min 309 e)))
 
-;; |x| * 10^p, rounded to a whole number, a tie to the even one
+;; |x| * 10^p, rounded to a whole number
 (def (decimals b (x num) p)
-  (let (w (& (int x) (- (<< 1 63) 1)) e (>> w 52) m (& w (- (<< 1 52) 1)) m (if e (+ m (<< 1 52)) m) e (- (if e e 1) 1075))
-    (do (big-start b m)
-      (if (> e 0) (big-shift b e) 0)
-      (if (> p 0) (big-power b p) 0)
-      (let (some (if (< p 0) (let (r (big-unhalf b (- 0 p))) r) 0))
-        (if (< e 0) (big-cut b (- 0 e) some)
-          some (big-round b some)
-          0)))))
-;; b = b / 10^e; gives 0 for no rest, 1 below a half, 2 a half, 3 above
-(def (big-unhalf b e)
-  (let (some (big-unpower b (- e 1) 0) r (big-over b 10)) (if (< r 5) (if (or r some) 1 0) (and (= r 5) (not some)) 2 3)))
-(def (big-round b rest) (if (or (= rest 3) (and (= rest 2) (& (big-word b 0) (> (load8 b 0) 0)))) (big-times b 1 1) 0))
-(def (big-cut b k below)
-  (let (half (big-low b (- k 1)) some (or below (rec go (i (- k 2)) (if (< i 0) 0 (big-low b i) 1 (go (- i 1))))))
-    (do
-      (rec go (k k) (if (>= k 30) (do (big-over b (<< 1 30)) (go (- k 30))) (big-over b (<< 1 k))))
-      (big-round b (if half (if some 3 2) (if some 1 0))))))
-(def (big-low b i) (if (< (>> i 5) (load8 b 0)) (big-bit b i) 0))
+  (let (w (& (int x) (- (<< 1 63) 1)) e (>> w 52) m (& w (- (<< 1 52) 1)))
+    (do (big-start b (if e (+ m (<< 1 52)) m)) (big-scaled b (- (max e 1) 1075) p))))
 ;; its digits, ending before `end`; gives where they start
 (def (big-digits b end)
   (rec go (p end)
-    (if (= (load8 b 0) 0) (if (= p end) (do (store1 p -1 '0') (- p 1)) (rec lead (p p) (if (= (load1 p 0) '0') (lead (+ p 1)) p)))
-      (let (r (big-over b 1000000000))
-        (go (rec one (i 0 r r p p) (if (< i 9) (do (store1 p -1 (+ '0' (% r 10))) (one (+ i 1) (/ r 10) (- p 1))) p)))))))
+    (if (and (= (load8 b 0) 0) (!= p end)) p
+      (do (store1 p -1 (+ '0' (big-over b 10))) (go (- p 1))))))
 
 (def (int-text n) val
   (let (b (fresh 24) neg (< n 0) at (rec go (n (if neg n (- 0 n)) p (+ b 24)) (let (p (- p 1)) (do (store1 p 0 (- '0' (% n 10))) (if (> n -10) p (go (/ n 10) p)))))
@@ -135,45 +117,37 @@
     (str-of at (- (+ b 24) at))))
 (def (odd-num (x num)) (= (& (>> (int x) 52) 0x7ff) 0x7ff))
 (def (odd-text (x num) out) (let (t (if (not (f= x x)) (if (< (int x) 0) "-nan" "nan") (< (int x) 0) "-inf" "inf")) (do (copy-bytes (+ t 8) out (load8 t 0)) (load8 t 0))))
+;; Writes the N digits at D, the first one worth 10^g, from the ones on or before, up to that worth 10^last; gives the end.
+(def (digits-text d n g last o)
+  (rec go (q (max g 0) o o)
+    (let (k (- g q))
+      (do (store1 o 0 (if (u< k n) (load1 (+ d k) 0) '0'))
+        (if (= q last) (+ o 1)
+          (= q 0) (do (store1 o 1 '.') (go -1 (+ o 2)))
+          (go (- q 1) (+ o 1)))))))
+(def (sign-text (x num) o) (if (< (int x) 0) (do (store1 o 0 '-') (+ o 1)) o))
 ;; writes x with p digits behind the point; gives the length. `out` has room for 400 + p
 (def (fixed-text (x num) p out)
   (if (odd-num x) (odd-text x out)
-    (let (b (fresh BIG) d (fresh 2000) none (decimals b x p) from (big-digits b (+ d 2000)) n (- (+ d 2000) from)
-          out2 (if (< (int x) 0) (do (store1 out 0 '-') (+ out 1)) out) whole (- n p)
-          q (if (> whole 0) (do (copy-bytes from out2 whole) (+ out2 whole)) (do (store1 out2 0 '0') (+ out2 1))))
-      (if (= p 0) (- q out)
-        (do (store1 q 0 '.')
-          (let (zeros (if (< whole 0) (- 0 whole) 0))
-            (do (rec go (i 0) (if (< i zeros) (do (store1 (+ q i) 1 '0') (go (+ i 1))) 0))
-              (copy-bytes (+ from (if (> whole 0) whole 0)) (+ q 1 zeros) (- p zeros))
-              (- (+ q 1 p) out))))))))
-;; the first p digits of x to d, and the power of ten of the first one
-(def (digits-of (x num) p d)
-  (if (f= x 0.0) (do (rec go (i 0) (if (< i p) (do (store1 (+ d i) 0 '0') (go (+ i 1))) 0)) 0)
-    (let (b (fresh BIG) t (fresh 2000) w (& (int x) (- (<< 1 63) 1)) e (- (>> w 52) 1023) e (if (= e -1023) (- (bits-of (& w (- (<< 1 52) 1))) 1075) e))
+    (let (b (fresh BIG) end (+ (fresh 2000) 2000) from (do (decimals b x p) (big-digits b end)) n (- end from))
+      (- (digits-text from n (- n 1 p) (- 0 p) (sign-text x out)) out))))
+;; the first p digits of x to those before `end`, and the power of ten of the first one
+(def (digits-of (x num) p end)
+  (if (f= x 0.0) (rec go (i p) (if i (do (store1 (- end i) 0 '0') (go (- i 1))) 0))
+    (let (b (fresh BIG) w (& (int x) (- (<< 1 63) 1)) e (- (>> w 52) 1023) e (if (= e -1023) (- (bits-of w) 1075) e))
       (rec go (g (- (/ (* e 30103) 100000) 1))
-        (do (decimals b x (- (- p 1) g))
-          (let (from (big-digits b (+ t 2000)) n (- (+ t 2000) from))
-            (if (> n p) (go (+ g 1)) (do (copy-bytes from d p) g))))))))
+        (do (decimals b x (- p 1 g))
+          (if (> (- end (big-digits b end)) p) (go (+ g 1)) g))))))
 ;; like C's %.{p}g
 (def (short-text (x num) p out)
   (if (odd-num x) (odd-text x out)
-    (let (p (if p p 1) d (fresh 2000) g (digits-of x p d)
-          n (rec go (n p) (if (and (> n 1) (= (load1 (+ d n) -1) '0')) (go (- n 1)) n))
-          o (if (< (int x) 0) (do (store1 out 0 '-') (+ out 1)) out))
-      (if (or (< g -4) (>= g p)) (- (power-text d n g o) out)
-        (< g 0) (do (store1 o 0 '0') (store1 o 1 '.') (rec go (i 2) (if (< i (- 1 g)) (do (store1 (+ o i) 0 '0') (go (+ i 1))) 0))
-                  (copy-bytes d (+ o (- 1 g)) n) (- (+ o (- 1 g) n) out))
-        (let (whole (+ g 1))
-          (if (<= n whole) (do (copy-bytes d o n) (rec go (i n) (if (< i whole) (do (store1 (+ o i) 0 '0') (go (+ i 1))) 0)) (- (+ o whole) out))
-            (do (copy-bytes d o whole) (store1 (+ o whole) 0 '.') (copy-bytes (+ d whole) (+ o whole 1) (- n whole)) (- (+ o n 1) out))))))))
-;; d.ddde+xx; gives the end
-(def (power-text d n g o)
-  (let (q (do (store1 o 0 (load1 d 0)) (if (> n 1) (do (store1 o 1 '.') (copy-bytes (+ d 1) (+ o 2) (- n 1)) (+ o n 1)) (+ o 1)))
-        a (if (< g 0) (- 0 g) g))
-    (do (store1 q 0 'e') (store1 q 1 (if (< g 0) '-' '+'))
-      (let (q (if (>= a 100) (do (store1 q 2 (+ '0' (/ a 100))) (+ q 3)) (+ q 2)))
-        (do (store1 q 0 (+ '0' (% (/ a 10) 10))) (store1 q 1 (+ '0' (% a 10))) (+ q 2))))))
+    (let (p (max p 1) end (+ (fresh 2000) 2000) g (digits-of x p end) d (- end p) o (sign-text x out)
+          n (rec go (n p) (if (and (> n 1) (= (load1 (+ d n) -1) '0')) (go (- n 1)) n)))
+      (- (if (or (< g -4) (>= g p)) (power-text g (digits-text d n 0 (- 1 n) o)) (digits-text d n g (min 0 (- (+ g 1) n)) o)) out))))
+;; e+xx; gives the end
+(def (power-text g q)
+  (let (a (if (< g 0) (- 0 g) g) q (do (store1 q 0 'e') (store1 q 1 (if (< g 0) '-' '+')) (if (>= a 100) (do (store1 q 2 (+ '0' (/ a 100))) (+ q 3)) (+ q 2))))
+    (do (store1 q 0 (+ '0' (% (/ a 10) 10))) (store1 q 1 (+ '0' (% a 10))) (+ q 2))))
 (def (num-text (x num)) val
   (let (out (fresh 64) n (short-text x 14 out)
         plain (rec go (i 0) (if (= i n) 1 (let (c (load1 (+ out i) 0)) (if (or (digit? c) (= c '-')) (go (+ i 1)) 0)))))
