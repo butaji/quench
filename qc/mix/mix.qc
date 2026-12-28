@@ -178,13 +178,14 @@
 (def (top-bit v) (rec go (n 62) (if (or (= n 0) (& (>> v n) 1)) n (go (- n 1)))))
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
-;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it.
+;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
 (def (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
     (if (and (<= nl nh) (or (!= nl (lo r)) (!= nh (hi r))))
       (let (f (range-at r) op (made-op r) a (made-a r) b (made-b r))
         (note! f nl)
         (note! (+ f 8) nh)
+        (if (= (kind r) VAL) (let (m (recall r 0 INT) c (if m m (load8 (equal-place 1 r INT) 0))) (if c (narrow (- c 1) nl nh))))
         (if (and (= nl nh) (u< (- op 36) 3)) (learned op a b nl)
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
@@ -248,7 +249,7 @@
     (if (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
-      (kinds-apart (kind-at base off) (kind-at b o)) 0
+      (let (j (kind-at base off) k (kind-at b o)) (or (kinds-apart j k) (in-front base off n j k) (in-front b o m k j))) 0
       (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
             bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
         (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))
@@ -262,6 +263,8 @@
 (def (whose r)
   (if (= (kind r) VAL) r (= (made-op r) 1) (whose (made-a r))
     (= (made-op r) 24) (let (x (whose (made-a r))) (if (= (kind x) VAL) x (whose (made-b r)))) r))
+;; Do these n bytes of an object of kind j lie in front of all that is part of it?
+(def (in-front base off n j k) (and j (= k (+ j PART)) (!= base NONE) (= (kind base) VAL) (<= (+ off n) INSIDE)))
 (def (kinds-apart a b) (and a b (!= a b) (!= (^ a b) PART)))
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
@@ -891,17 +894,20 @@
         6 (again t (open-loop t (row-place r)))
         7 (arrive (load8 (left-loop t (row-place r)) 24))
         ;; Its rows may have been mixed before, so what was known in them then is said again.
-        8 (let (x (value-of t a)) (do (if (= (seen-what x) 0) (being! x (what-born (/ (- (act-fn t) (fn 0)) FN) (value-of t 0)))) (deliver (load8 t 16) x)))
+        8 (let (x (value-of t a)) (deliver (load8 t 16) (holding x (what-born (/ (- (act-fn t) (fn 0)) FN) (value-of t 0)))))
         10 (let (f (written-as (value-of t a) INT))
              (if (< (load8 t 40) 0) (check-target t f))
              (if (known f) (called t i r (lo f) to end)
                (do (forget-all) (put-call t i r 10 f) (walk t (behind i r) to end))))
         15 (do (put 15 0 (written-as (value-of t a) INT) 0) 0)
         (if (callee r) (called t i r (callee r) to end) (do (step t r op a b) (walk t (+ i 1) to end)))))))
+;; Register x holds object s, if any. Rows that will be mixed again say so: it moves to itself, with s behind it.
+(def (holding x s)
+  (do (if (and s (= (being x) 0) (not (formed x)) (not (known x))) (do (being! x s) (if (not (or (load8 FORMS 0) (load8 OPENING 0))) (put 1 x x (& s 0xffff))))) x))
 (def (step t r op a b)
   (let (d (row-d r))
     (if (= op 0) (set-value t d (const (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0) (source-kind t d)))
-      (= op 1) (set-value t d (moved (value-of t a) (source-kind t d)))
+      (= op 1) (set-value t d (holding (moved (value-of t a) (source-kind t d)) (>>> (<< b 48) 48)))
       (loads op) (set-value t d (make-load op (value-of t a) b))
       (stores op) (make-store op (value-of t a) b (value-of t d))
       (two op) (set-value t d (moved (make op (value-of t a) (value-of t b)) (source-kind t d)))

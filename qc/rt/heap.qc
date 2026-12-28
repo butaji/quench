@@ -25,7 +25,6 @@
 (def K-BYTES 5)
 (def K-TABLE 7)
 (def K-INSIDE (+ K-TABLE PART))   ; the slots that were made with a table: they lie in it, INSIDE bytes from its start, and move with it
-(def INSIDE 48)
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-INT 13)
