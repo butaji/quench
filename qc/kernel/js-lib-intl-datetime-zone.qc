@@ -1,4 +1,4 @@
-(define (dtf-tz-text o style f)
+(define (dtf-tz-text o style f) (-> (DtfSlots sym DtfFields) sym)
   (let ((off (dtf-f-off f)))
     (case style
       ((shortOffset) (dtf-gmt off #f))

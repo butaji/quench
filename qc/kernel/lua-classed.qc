@@ -38,6 +38,8 @@
             (now (classed! av (h env)))
             (classed-late fv av b s this-of late env)))))))
 (define (classed-late fv av b s this-of late env)
+  (all a)
+  (-> (Value Value (-> (Frame) Value) Site (-> (Frame) Callers Answer) (-> ((-> () Results)) a) Frame) a)
   (let* ((this (this-of env)) (bv (b env))) (late (fn () (call-direct fv this 2 av bv (quote ()) s)))))
 (define (classed-routine u) (-> ((or nil Callee)) (-> (LuaTable Value) LuaTable Answer))
   (if (%null? u)

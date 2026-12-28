@@ -64,7 +64,7 @@
      (if (%le n i)
        (iter-result (quote ()) #t)
        (let ((e (seg-end s g i))) (begin (seg-set-pos! st e) (iter-result (seg-data s g i e) #f)))))))
-(define (seg-data s g a b)
+(define (seg-data s g a b) (-> (sym sym int int) JSObject)
   (let ((o (plain-object)))
     (begin
       (def-data o (quote segment) (tsub s a b) 7)
@@ -72,7 +72,7 @@
       (def-data o (quote input) s 7)
       (if (%eq? g "word") (def-data o (quote isWordLike) (js-bool (seg-word-cp? (seg-cp s a))) 7) 0)
       o)))
-(define (seg-end s g i)
+(define (seg-end s g i) (-> (sym sym int) int)
   (cond
     ((%eq? g "word") (seg-word-end s i))
     ((%eq? g "sentence") (seg-sentence-body s i))

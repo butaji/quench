@@ -80,7 +80,7 @@
                (root (ChunkRoot own strs (%cons name (%car text)) (quote ()) (quote ()) (quote ()) moulds))
                (in (Scope (list1 (Border)) root (quote ()) 0)))
           (func-maker (quote ()) (fn-routine in (quote ()) 1 body 0) (quote ()) 1 body 0 0 lines text in in)))))))
-(define (nth-or xs i d) (or-else (nth xs i) d))
+(define (nth-or xs i d) (all a) (-> ((seq a) int a) a) (or-else (nth xs i) d))
 (define (no-value fname this) (-> (sym (seq Level)) never)
   (lua-raise
     (%symcat (frame-pos this 0) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))

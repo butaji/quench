@@ -245,7 +245,7 @@
     #f
     (if (%eq? (tag (kid d 2)) (quote Typed)) (if (%eq? (kid (kid d 2) 2) 1) (str-node? (kid d 1)) #f) #f)))
 (define (const-decl? k) (if (%eq? k (quote const)) #t (if (%eq? k (quote using)) #t (await-using-kind? k))))
-(define (await-using-kind? k) (%eq? k "await using"))
+(define (await-using-kind? k) (-> (sym) bool) (%eq? k "await using"))
 (define (declarator-names ds) (-> ((seq Tree)) (seq sym))
   (if (pair? ds) (app (pat-names (kid (%car ds) 1)) (declarator-names (%cdr ds))) (quote ())))
 (define (pat-names p) (-> (Tree) (seq sym))
@@ -277,7 +277,7 @@
         ((%eq? t (quote Try)) (app (stmt-vars (kid s 1)) (app (stmt-vars (kid s 3)) (stmt-vars (kid s 4)))))
         ((%eq? t (quote Switch)) (concat-map (fn (x) (var-names (kids-at x 2))) (kids-at s 2)))
         (else (nest-vars s t))))))
-(define (nest-vars s t)
+(define (nest-vars s t) (-> (Tree sym) (seq sym))
   (cond
     ((%eq? t (quote Block)) (var-names (kids-at s 1)))
     ((%eq? t (quote If)) (app (stmt-vars (kid s 2)) (stmt-vars (kid s 3))))
@@ -285,7 +285,7 @@
     ((%eq? t (quote ForIn)) (app (stmt-vars (kid s 1)) (stmt-vars (kid s 3))))
     ((%eq? t (quote ForOf)) (app (stmt-vars (kid s 1)) (stmt-vars (kid s 3))))
     (else (body-vars s t))))
-(define (body-vars s t)
+(define (body-vars s t) (-> (Tree sym) (seq sym))
   (cond
     ((%eq? t (quote While)) (stmt-vars (kid s 2)))
     ((%eq? t (quote DoWhile)) (stmt-vars (kid s 1)))
@@ -341,6 +341,8 @@
         (quote ())
         (clear-idxs names sc2 t (quote ()))))))
 (define (block-run room run cl)
+  (all a)
+  (-> (Room (-> (Env) a) (seq VarRef)) (-> (Env) a))
   (if (%null? cl)
     (match room
       ((Room n _ starts)

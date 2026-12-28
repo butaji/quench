@@ -23,8 +23,9 @@
               (%add 1 (%and (%xor y (%shr y 15)) U32-MAX)))))
         0))))
 (define (om-kr k) (if (%eq? (%kind k) (quote ptr)) (%addr k) 0))
-(define (om-far-slot far k kr) (if (%null? far) -1 (tree-find far k om-same om-lt -1)))
-(define (om-probe g k kr h)
+(define (om-far-slot far k kr) (-> ((or Avl nil) JSValue int) int)
+  (if (%null? far) -1 (tree-find far k om-same om-lt -1)))
+(define (om-probe g k kr h) (-> (OmG JSValue int int) int)
   (match g
     ((OmGen idx ents _ _ _ far)
      (let* ((mask (%sub (%len idx) 1)) (m (%mul (%shr h 16) OM-PLACES)))

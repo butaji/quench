@@ -24,7 +24,7 @@
 (define (tlens xs acc) (-> ((seq sym) int) int) (if (%null? xs) acc (tlens (%cdr xs) (+ acc (tlen (%car xs))))))
 (define (tsize count unit lim) (if (if (= unit 0) 0 (< (/ (- lim 1) unit) count)) (size-fail) (* count unit)))
 (define (tpair a b) (begin (tsize (+ (tlen a) (tlen b)) 1 TEXT-MOST) (%symcat a b)))
-(define (tjoin xs sep)
+(define (tjoin xs sep) (-> ((seq sym) sym) sym)
   (if (%null? xs)
     ""
     (begin
@@ -67,7 +67,7 @@
 (define (tcount-go s pat m k c)
   (let ((f (tfind s pat k))) (if (< f 0) c (tcount-go s pat m (if (< 0 m) (+ f m) (+ f 1)) (+ c 1)))))
 (define (tcount s pat) (tcount-go s pat (%byte-len pat) 0 0))
-(define (treplace-go s pat rep m k acc all?)
+(define (treplace-go s pat rep m k acc all?) (-> (sym sym sym int int (seq sym) bool) (seq sym))
   (let ((f (tfind s pat k)) (n (%byte-len s)))
     (if (< f 0)
       (%cons (tsub s k n) acc)
@@ -77,7 +77,8 @@
           ((< 0 m) (treplace-go s pat rep m (+ f m) acc2 all?))
           ((< f n) (treplace-go s pat rep m (+ f 1) (%cons (tsub s f (+ f 1)) acc2) all?))
           (else acc2))))))
-(define (treplace s pat rep all?) (os.revbytes (treplace-go s pat rep (%byte-len pat) 0 '() all?)))
+(define (treplace s pat rep all?) (-> (sym sym sym bool) sym)
+  (os.revbytes (treplace-go s pat rep (%byte-len pat) 0 '() all?)))
 (define (tsplit-bytes s k acc) (if (< k 0) acc (tsplit-bytes s (- k 1) (%cons (tsub s k (+ k 1)) acc))))
 (define (tsplit-go s sep m pos acc)
   (let ((k (tfind s sep pos)))

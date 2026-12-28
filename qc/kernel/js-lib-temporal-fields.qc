@@ -1,6 +1,8 @@
 (define FLD-YEAR-LIMIT 300000)
 (define (fld-asked? groups bit) (if (= 0 (%and groups bit)) #f #t))
 (define (fld-sym v groups bit name conv)
+  (all a)
+  (-> (JSValue int int JSKey (-> (JSValue) a)) (or a nil))
   (if (fld-asked? groups bit) (let ((x (js-get v name))) (if (%null? x) (quote ()) (conv x))) (quote ())))
 (define (fld-eras? c) (if (%eq? c (quote iso8601)) #f (if (cal-cn? c) #f #t)))
 (define (fld-pos v) (let ((n (int-trunc v))) (if (< n 1) (throw-range (quote field-not-positive)) n)))

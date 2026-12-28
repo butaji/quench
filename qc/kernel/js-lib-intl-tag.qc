@@ -24,7 +24,7 @@
     ((if (%lt stage 2) (loc-region? (%car xs)) #f) (intl-tl (%cdr xs) 2 seen))
     ((intl-variant? (%car xs)) (intl-tl-variant xs stage seen))
     (else #f)))
-(define (intl-tl-variant xs stage seen)
+(define (intl-tl-variant xs stage seen) (-> ((pair sym (seq sym)) int (seq sym)) bool)
   (if (intl-seen? seen (%car xs)) #f (intl-tl (%cdr xs) stage (%cons (%car xs) seen))))
 (define (intl-tf xs) (-> ((seq str)) bool)
   (cond ((%null? xs) #t) ((intl-tkey? (%car xs)) (intl-tf-vals (%cdr xs))) (else #f)))

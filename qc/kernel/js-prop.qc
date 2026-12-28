@@ -1,5 +1,6 @@
 (define (data-desc v fl) (mkdesc v (quote ()) (quote ()) (%or fl (%or 16 (%or 128 (%or 256 512))))))
-(define (mkdesc v g s f) (let ((d (%alloc 4))) (%store d 0 v) (%store d 1 g) (%store d 2 s) (%store d 3 f) d))
+(define (mkdesc v g s f) (-> (JSValue (or JSObject nil) (or JSObject nil) int) Desc)
+  (let ((d (%alloc 4))) (%store d 0 v) (%store d 1 g) (%store d 2 s) (%store d 3 f) d))
 (define (desc-has? d b) (-> (Desc int) Truth) (%eq? (%and (%load d 3) b) b))
 (define (accessor-desc? d) (-> (Desc) Truth) (if (desc-has? d 32) #t (desc-has? d 64)))
 (define (data-desc? d) (-> (Desc) Truth) (if (desc-has? d 16) #t (desc-has? d 128)))
@@ -114,7 +115,7 @@
         (begin
           (if (desc-has? d 16) (begin (entry-put-value e (%load d 0)) (entry-put-flags e (%and (%load e 2) 15))) 0)
           (apply-desc-bits e d))))))
-(define (desc-pair d p)
+(define (desc-pair d p) (-> (Desc (or nil Getset)) Getset)
   (getset (if (desc-has? d 32) (%load d 1) (if (%null? p) (quote ()) (%load p 0)))
     (if (desc-has? d 64) (%load d 2) (if (%null? p) (quote ()) (%load p 1)))))
 (define (apply-desc-bits e d)

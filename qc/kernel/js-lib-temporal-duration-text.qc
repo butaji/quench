@@ -8,7 +8,8 @@
   (cond ((= su U-SECOND) 0) ((= su U-MS) 3) ((= su U-US) 6) (else FRACTION-DIGITS)))
 (define (digit-code? c) (-> (int) bool) (bool (if (<= 48 c) (<= c 57) #f)))
 (define (dtx-fsd-range f) (if (if (<= 0 f) (<= f FRACTION-DIGITS) #f) f (throw-range (quote option-out-of-range))))
-(define (dtx-fsd-float n) (if (nan? n) (throw-range (quote option-out-of-range)) (dtx-fsd-range (f->int (%ffloor n)))))
+(define (dtx-fsd-float n) (-> (float) int)
+  (if (nan? n) (throw-range (quote option-out-of-range)) (dtx-fsd-range (f->int (%ffloor n)))))
 (define (dtx-fsd v)
   (cond
     ((%null? v) DIGITS-AUTO)

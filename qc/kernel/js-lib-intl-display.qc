@@ -48,10 +48,10 @@
 (define (dn-of names this arg0)
   (match (dn-slots this)
     ((DisplaySlots _ _ type fallback _) (dn-name names type fallback (dn-canon names type (to-string arg0))))))
-(define (dn-name names type fallback canon)
+(define (dn-name names type fallback canon) (-> (TextTable sym sym str) (or str nil))
   (let ((name (tbl-get names (intl-join (list type canon)) (quote ()))))
     (if (%null? name) (if (%eq? fallback (quote code)) canon (quote ())) name)))
-(define (dn-canon names type s)
+(define (dn-canon names type s) (-> (TextTable sym str) str)
   (case type
     ((region) (dn-region s))
     ((script) (dn-script s))

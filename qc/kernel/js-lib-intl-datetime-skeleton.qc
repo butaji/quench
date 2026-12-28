@@ -61,7 +61,7 @@
     ((71) (dtf-count-or (nth ss 0) n))
     (else n)))
 (define (dtf-count-or style n) (if (%null? style) n (dtf-count style)))
-(define (dtf-widen style exact n) (if (if exact #f (%eq? style "2-digit")) 2 n))
+(define (dtf-widen style exact n) (-> ((or sym nil) bool int) int) (if (if exact #f (%eq? style "2-digit")) 2 n))
 (define (dtf-extra ss) (-> ((seq (or sym nil))) int)
   (cond
     ((not (%null? (nth ss 0))) 0)
@@ -102,7 +102,7 @@
       (dtf-pair-parts-of (dtf-cal-text o (list "dateTimeFormats" "appendItems" "Timezone")) x
         (dtf-one (quote timeZoneName) (dtf-tz-text o tzn f))))))
 (define (dtf-pair-parts-of c a b) (if (%null? c) (app a b) (dtf-pair-parts (cldr-text-or c "") a b)))
-(define (dtf-fit-hour style tok)
+(define (dtf-fit-hour style tok) (-> ((or sym nil) DtfTok) DtfTok)
   (if (if (%eq? (%car tok) (quote field)) (dtf-hour-code? (%car (%cdr tok))) #f)
     (list (quote field) (%car (%cdr tok)) (dtf-widen style #f (%car (%cdr (%cdr tok)))))
     tok))

@@ -109,7 +109,7 @@
     (quote ())
     (let ((v (%load b j))) (if (%null? v) (slots-from s b (%add j 1)) (%cons (shape-key s j) (list1 v))))))
 (define (shape-key s j) (if (%eq (%load s 2) j) (%load s 1) (shape-key (%load s 4) j)))
-(define (shape-put s k)
+(define (shape-put s k) (-> (Shape ShapeKey) (or Shape nil))
   (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f)
     (shape-add s k (%and (%load s 3) SH-OF))
     (quote ())))

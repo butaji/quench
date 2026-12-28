@@ -14,8 +14,8 @@
 (define (dt-recal d c) (match d ((PlainDateTime iso ns _) (PlainDateTime iso ns c))))
 (define (dt-midnight d) (match d ((PlainDate iso cal) (datetime-checked iso 0 cal))))
 (define (dt-on-date d v) (match d ((PlainDate iso cal) (datetime-checked iso (time-or-midnight v) cal))))
-(define (dt-after-overflow o x) (begin (overflow-opt o) x))
-(define (dt-no-zulu? off) (not (arm? Zulu off)))
+(define (dt-after-overflow o x) (all a) (-> (JSValue a) a) (begin (overflow-opt o) x))
+(define (dt-no-zulu? off) (-> (IsoOffset) bool) (not (arm? Zulu off)))
 (define (dt-date-time? r) (match r ((Iso shape _ _ off _ _) (if (%eq? shape (quote date)) (dt-no-zulu? off) #f))))
 (define (dt-iso-datetime r)
   (match r

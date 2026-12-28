@@ -260,7 +260,7 @@
           (%write 1 (%add base 23) 1)
           t))
       (let ((got (json-esc-try s n))) (if (%null? got) (let ((b (jb-new))) (jb-done (json-quote-slow b s))) got)))))
-(define (json-out-one st open v acc)
+(define (json-out-one st open v acc) (-> (JOut (seq JSObject) JSValue JBuf) JBuf)
   (cond
     ((%eq? (%kind v) (quote int)) (jb-int! acc v))
     ((%eq? (%kind v) (quote float)) (jb-num! acc v))
@@ -294,7 +294,7 @@
         (json-arr-x st open a i (%load d i) acc)
         (json-out-one st open (jsn-value st a i) acc)))
     (json-out-one st open (json-arr-slow st a i) acc)))
-(define (json-arr-x st open a i x acc)
+(define (json-arr-x st open a i x acc) (-> (JOut (seq JSObject) JSObject int JSValue JBuf) JBuf)
   (cond
     ((%eq? (%kind x) (quote int)) (jb-int! acc x))
     ((%eq? (%kind x) (quote float)) (jb-num! acc x))
@@ -303,7 +303,7 @@
     ((%eq? x NULL) (jb-put-text! acc "null"))
     ((if (json-plain-st? st) (json-plain-target? x) #f) (json-fast-open st open x acc))
     (else (json-out-one st open (json-asked st a i x) acc))))
-(define (json-flat-other st open a i x acc)
+(define (json-flat-other st open a i x acc) (-> (JOut (seq JSObject) JSObject int JSValue JBuf) JBuf)
   (cond
     ((if (%eq? (%kind x) (quote ptr)) (%eq? (%len x) 6)) (json-quote acc (flat-joined x)))
     ((%eq? x NULL) (jb-put-text! acc "null"))

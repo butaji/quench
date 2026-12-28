@@ -107,7 +107,7 @@
 (define (num-neg? x) (-> (float) (or bool int)) (if (%flt x 0.0) #t (fneg0? x)))
 (define (num-sign neg) (-> ((or bool int)) (seq int)) (if neg (quote (45)) (quote ())))
 (define (num-special x) (if (fnan? x) "nan" (if (finf? x) (if (%flt x 0.0) "-inf" "inf") #f)))
-(define (e-text x sc upper)
+(define (e-text x sc upper) (-> (float (pair (seq int) int) (or bool int)) sym)
   (let ((cs (num-codes (%car sc))))
     (power-dec (if (num-neg? x) 1 0) (%symbytes cs) 0 (len cs) (- (%cdr sc) 1) 2 (if upper 69 101))))
 (define (fmt-e x prec upper)

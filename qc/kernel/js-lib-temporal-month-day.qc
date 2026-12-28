@@ -85,13 +85,14 @@
     (begin
       (if (code-of-cal? c mc) 0 (throw-range (quote invalid-month-code)))
       (PlainDate (md-ref c (cal-code-sym mc) d ov) c))))
-(define (md-year-in c F y) (if (%null? y) (fields-year F c) (if (%eq? c (quote iso8601)) y (fields-year F c))))
+(define (md-year-in c F y) (-> (sym Fields (or int nil)) int)
+  (if (%null? y) (fields-year F c) (if (%eq? c (quote iso8601)) y (fields-year F c))))
 (define (md-year-path c F y d ov)
   (let* ((m (fields-month F c y ov)) (m2 (clip-field m 1 (cal-miy c y) ov)) (d2 (clip-field d 1 (cal-dim c y m2) ov)))
     (begin
       (if (%eq? c (quote iso8601)) 0 (begin (ymd-in-range (cal-to-iso c y m2 d2)) 0))
       (PlainDate (md-ref c (cal-month-code c y m2) d2 ov) c))))
-(define (md-dispatch c F y d ov)
+(define (md-dispatch c F y d ov) (-> (sym Fields (or int nil) int sym) PlainDate)
   (if (no-year? F)
     (if (%eq? c (quote iso8601)) (md-year-path c F 1972 d ov) (md-no-year c F d ov))
     (md-year-path c F (md-year-in c F y) d ov)))

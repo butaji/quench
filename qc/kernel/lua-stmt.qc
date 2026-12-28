@@ -467,7 +467,8 @@
         (cx-branch (cs-test c line sc) (point-at (pos-at after sc) sc (cblock-inner (part-stmts ps) sc))
           (cs-if (if (%null? ps) ps (%cdr ps)) sc)))))))
 (define (part-stmts ps) (if (%null? ps) ps (part-block (%car ps))))
-(define (part-block p) (match p ((Part a) (match a ((Else ss) ss) ((Then _ _ _) (quote ())))) ((Last _) (quote ()))))
+(define (part-block p) (-> (Part) (seq Stmt))
+  (match p ((Part a) (match a ((Else ss) ss) ((Then _ _ _) (quote ())))) ((Last _) (quote ()))))
 (define (while-start e sc) (-> (Expr Scope) Loop)
   (match e
     ((Bin op a b _ line) (case op ((<= >=) (while-order op a b line sc)) (else (while-test (cx e sc)))))

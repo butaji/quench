@@ -295,7 +295,7 @@
 (define (counted! rem by) (-> (Tally int) int)
   (changes rem)
   (let ((n (%add (%load rem 0) by))) (begin (%store rem 0 n) n)))
-(define (pm-comb-dec cap mode vals rem)
+(define (pm-comb-dec cap mode vals rem) (-> (Capability sym JSObject Tally) (or JSValue (pair JSValue JSValue)))
   (if (%eq? (counted! rem -1) 0)
     (if (%eq? mode (quote any)) (pm-cap-reject cap (pm-aggregate vals)) (pm-cap-resolve cap vals))
     (quote ())))
@@ -313,7 +313,7 @@
        (pm-elem (quote rejected) mode cap vals rem i called)))
     ((%eq? mode (quote any)) (%cons (cap-resolver cap) (pm-elem (quote any) mode cap vals rem i called)))
     (else (%cons (cap-resolver cap) (cap-rejecter cap)))))
-(define (pm-elem kind mode cap vals rem i called)
+(define (pm-elem kind mode cap vals rem i called) (-> (sym sym Capability JSObject Tally int Flag) JSObject)
   (pm-guard called (fn (v) (begin (pm-val! vals i (pm-elem-value kind v)) (pm-comb-dec cap mode vals rem)))))
 (define (pm-elem-value kind v)
   (cond

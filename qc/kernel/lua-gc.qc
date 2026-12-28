@@ -46,10 +46,11 @@
       (if (%eq n 0) 0 (begin (%store (prog) S-FIN-NOW #t) (fin-run! n) (%store (prog) S-FIN-NOW #f) 0)))))
 (define (fin-all!) (begin (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))))
 (define (fin-close-from i) (if (%lt 0 i) (fin-close-down i) 0))
-(define (fin-close-down i)
+(define (fin-close-down i) (-> (int) int)
   (let ((o (raw-get (%load (prog) S-FIN-ORDER) i)))
     (begin (if (%null? o) 0 (begin (fin-forget! o) (fin-call o))) (fin-close-from (%sub i 1)))))
-(define (gc-cycle v) (if (%load (prog) S-FIN-NOW) (list1 (quote ())) (begin (heap-full!) (fin-drain!) (list1 v))))
+(define (gc-cycle v) (-> (Value) (seq Value))
+  (if (%load (prog) S-FIN-NOW) (list1 (quote ())) (begin (heap-full!) (fin-drain!) (list1 v))))
 (define (gc-option opt this)
   (cond
     ((%eq? opt "collect") (gc-cycle 0))

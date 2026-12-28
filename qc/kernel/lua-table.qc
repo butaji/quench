@@ -116,7 +116,7 @@
   (changes t)
   (let ((b (ta-room t n)))
     (if (%eq? (ta-n t) n) (begin (%store b n v) (%store t T-N (%add n 1)) (ta-take t)) (set-own t (%add n 1) v))))
-(define (ta-cap t) (%len (%load t T-ARRAY)))
+(define (ta-cap t) (-> (LuaTable) int) (%len (%load t T-ARRAY)))
 (define (ta-room t n)
   (changes t)
   (let ((b (%load t T-ARRAY)) (cap (ta-cap t)))

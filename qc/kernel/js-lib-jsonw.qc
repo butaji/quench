@@ -97,7 +97,7 @@
         ((%eq? cls (quote boolean)) (%load v 3))
         (else v)))
     v))
-(define (json-skip? v)
+(define (json-skip? v) (-> (JSValue) bool)
   (if (%null? v)
     1
     (if (obj? v)

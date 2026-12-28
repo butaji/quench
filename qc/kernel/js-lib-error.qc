@@ -22,6 +22,7 @@
           ((ErrRow name slot) (set-proto (install-error-ctor g name 1 (realm-proto r slot) (error-run r slot)) E)))
         (install-native-errors r g E (%cdr rows))))))
 (define (install-error-ctor g name n proto run)
+  (-> (JSObject sym int JSObject (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)) JSObject)
   (let ((f (ctor g name n proto run)))
     (begin (def-data proto (quote name) name 5) (def-data proto (quote message) EMPTY 5) f)))
 (define (error-run r slot) (fn (this args nt) (error-object r slot nt (first args) (nth args 1))))

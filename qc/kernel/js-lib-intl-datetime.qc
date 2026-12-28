@@ -113,7 +113,7 @@
   (list (intl-key "ca" ca (fn (lang v) (mem? v (intl-values-of "calendar"))))
     (intl-key "hc" hcy (fn (lang v) (if h12set #f (mem? v (quote ("h11" "h12" "h23" "h24"))))))
     (intl-key "nu" nu intl-ns-ok?)))
-(define (some-to v to) (if (%null? v) v (to v)))
+(define (some-to v to) (all a b) (-> ((or a nil) (-> (a) b)) (or b nil)) (if (%null? v) v (to v)))
 (define (dtf-option-str ops name) (some-to (js-get ops name) (fn (v) (to-string v))))
 (define (dtf-zone s own)
   (cond

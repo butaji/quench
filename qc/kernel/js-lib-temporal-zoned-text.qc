@@ -20,7 +20,8 @@
 (define (zt-date-time local digits)
   (match (day-split local)
     ((DayTime day ns) (%symcat (ymd-text (cal-civil-from-days day)) (%symcat (quote T) (time-text ns digits))))))
-(define (zt-tz-bracket zone m) (%symcat ZT-LB (%symcat (if (%eq? m (quote critical)) "!" EMPTY) (%symcat zone ZT-RB))))
+(define (zt-tz-bracket zone m) (-> (sym sym) sym)
+  (%symcat ZT-LB (%symcat (if (%eq? m (quote critical)) "!" EMPTY) (%symcat zone ZT-RB))))
 (define (zt-zdt-render z st sfx)
   (match z
     ((ZonedDateTime ns zone _)

@@ -140,11 +140,11 @@
                (param-reader (kid (kid f 2) 1) a b c
                  (env-reader (inner-scope sc) (noted-env body (%load (learning) 0))))))))))))
 (define (func-in tree text) (list (quote localfunc) "" (placeless (node-at tree (%car (%cdr text)))) 0))
-(define (placeless t)
+(define (placeless t) (-> ((or nil Term)) (or nil Term))
   (if (if (pair? t) (%eq? (%car t) (quote func)) #f)
     (list (quote func) (kid t 1) (kid t 2) (kid t 3) (kid t 4) (kid t 5) (kid t 6) (nameless (kid t 7)))
     t))
-(define (nameless text) (if (pair? text) (%cons "" (%cdr text)) text))
+(define (nameless text) (-> ((or nil Term)) (or nil Term)) (if (pair? text) (%cons "" (%cdr text)) text))
 (define (fixed-callee look f) (-> (Look Value) _) (library-callee f (quote ())))
 (define (callee-from look body fa env)
   (match look
@@ -261,7 +261,7 @@
     ((%eq? (node-start t) from) t)
     ((if (%eq? (%car t) (quote func)) (text-beside? (kid t 7) from) #f) (quote ()))
     (else (node-among (%cdr t) from))))
-(define (text-beside? text from)
+(define (text-beside? text from) (-> (Term int) bool)
   (let ((at (tl text)))
     (if (pair? at)
       (if (int? (%car at)) (if (int? (%cdr at)) (if (%lt from (%car at)) #t (if (%lt (%cdr at) from) #t #f)) #f) #f)
@@ -816,10 +816,10 @@
   (if (%null? steps)
     #f
     (match (%car steps) ((Hop _ _ _ j at _) (if (at? 0 at) #f (if (%lt j 0) (all-kept? (%cdr steps)) #t))) (else #f))))
-(define (is-at? t slot fa) (at? (%addr (%load (%load t T-SLOTS) slot)) fa))
+(define (is-at? t slot fa) (-> (LuaTable int int) bool) (at? (%addr (%load (%load t T-SLOTS) slot)) fa))
 (define (leads? steps t fa)
   (if (all-kept? steps) (leads-kept? steps (%addr (%load t T-META)) fa) (leads-on? steps t fa)))
-(define (leads-on? steps t fa)
+(define (leads-on? steps t fa) (-> ((seq Hop) LuaTable int) bool)
   (let ((mt (%load t T-META)))
     (if (if (%null? steps) #t (%null? mt))
       #f

@@ -48,7 +48,7 @@
     (if (%feq x x) (%sub (%shl 1 63) 1) 0)))
 (define (f2int x) (if (in-int-range? x) (if (%feq (%ffloor x) x) (%f2i x) (quote ())) (quote ())))
 (define (safe-float? f) (if (%flt f 9007199254740992.0) (%flt -9007199254740992.0 f) #f))
-(define (num-norm f)
+(define (num-norm f) (-> ((or int float)) (or int float))
   (if (%eq? (%kind f) (quote float))
     (if (safe-float? f) (let ((i (f2int f))) (if (%null? i) f (if (neg-zero? f) f i))) f)
     f))

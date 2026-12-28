@@ -41,7 +41,7 @@
       (cldr-at (case e ((ce bce) (cldr-calendar (dtf-s-locale o) (quote gregory))) (else (dtf-cal o)))
         (list "eras" (case style ((long) "eraNames") ((narrow) "eraNarrow") (else "eraAbbr")) (dtf-era-key o e)))
       "")))
-(define (dtf-era-key o e)
+(define (dtf-era-key o e) (-> (DtfSlots (or sym nil)) sym)
   (case e
     ((ce roc bh) "1")
     ((am) (if (%eq? (dtf-s-calendar o) (quote hebrew)) "0" "1"))

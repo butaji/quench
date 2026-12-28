@@ -51,13 +51,13 @@
          (%symcat (%symcat "return function(" (params-text ps va))
            (%symcat (%symcat ")" (%slice (%car text) (%car (%cdr text)) (%cdr (%cdr text)))) " end")))))))
 (define (info-source info) (match info ((FnInfo chunk _ _ _ _ _ _ _ _) (%cdr chunk))))
-(define (dump-up-names ups)
+(define (dump-up-names ups) (-> ((seq (pair sym (or nil (pair int int))))) (seq sym))
   (cond
     ((%null? ups) (quote ()))
     ((%eq? (%car (%car ups)) ENV-NAME) (dump-up-names (%cdr ups)))
     (else (%cons (%car (%car ups)) (dump-up-names (%cdr ups))))))
 (define (up-decl ns) (if (%null? ns) "" (%symcat (%symcat "local " (tjoin ns ", ")) "; ")))
-(define (params-text vs va)
+(define (params-text vs va) (-> ((seq sym) int) sym)
   (cond
     ((%null? vs) (if va "..." ""))
     ((%null? (%cdr vs)) (%symcat (%car vs) (if va ", ..." "")))
