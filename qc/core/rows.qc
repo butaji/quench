@@ -12,6 +12,7 @@
 (def (row-a r) (load2 r 4))
 (def (row-b r) (load2 r 6))
 (def (row-at rows i) (+ rows (* i ROW)))
+(def (pool-place r) (load4 r 4))   ; a and b together, low half first
 (def (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
 (def FIRST-OWN 64)
 (def NONE 65535)

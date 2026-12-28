@@ -39,7 +39,6 @@
     (store8 POOL-COUNT 0 (+ n 1))
     (put 0 d n (>> n 16))
     d))
-(def (pool-place r) (+ (row-a r) (<< (row-b r) 16)))
 
 (def (fact r) (+ FACTS (* r FACT)))
 (def (kind r) (fact-kind (fact r)))

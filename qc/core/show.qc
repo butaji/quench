@@ -18,7 +18,7 @@
         (let (r (row-at (fn-rows f) i) op (row-op r) in (- in (or (= op 3) (= op 4))))
           (say-number i) (rec pad (n in) (if (>= n 0) (do (tell "  ") (pad (- n 1)))))
           (op-name op)
-          (if (= op 0) (do (field (row-d r)) (tell " = ") (say-signed (load8 (+ (fn-constants f) (* 8 (+ (row-a r) (<< (row-b r) 16)))) 0)))
+          (if (= op 0) (do (field (row-d r)) (tell " = ") (say-signed (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0)))
             (= op 2) (do (field (row-a r)) (tell " to ") (say-number (row-place r)))
             (and (> op 2) (< op 8) (!= op 4)) (do (tell " to ") (say-number (row-place r)))
             (= op 4) 0

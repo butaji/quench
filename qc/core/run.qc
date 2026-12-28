@@ -18,7 +18,7 @@
 (def (after-row end f at)
   (let (pc (+ end ROW)) (if (< (row-op pc) 2) (do (transfer pc f at) (+ pc ROW)) pc)))
 (def (transfer pc f at)
-  (let (v (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (load4 pc 4) 3)) 0)))
+  (let (v (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0)))
     (store8 (reg-slot at (row-d pc)) 0 v)))
 (def (put-result pc at (x val) (y val) (z val)) val
   (let (v (told pc (val (call (row-op pc) x y z)) (val 0)))
