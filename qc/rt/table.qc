@@ -86,24 +86,20 @@
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (- (int k) (int (int-word 1))))
-(def (nonstring-get (t val) (k val)) val (list-get t (list-index k) k))
-;; What stands at k, whose place in the list would be i.
-(def (list-get (t val) i (k val)) val
-  (if (u< i (count-of t)) (at (list-of t) i) (slot-get (hash-slot t k))))
+(def (list-hit (t val) (k val)) val
+  (let (i (list-index k)) (if (u< i (count-of t)) (at (list-of t) i) (val 0))))
+(def (nonstring-get (t val) (k val)) val
+  (let (v (list-hit t k)) (if v v (slot-get (hash-slot t k)))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
 (def (field-slot (t val) (k val))
-  (if (str? k) (string-slot t k) (hash-slot t k)))
-;; A missing hint, including zero folded before the first insertion, always permits a full lookup.
+  (let (slot (if (str? k) (home-slot t k) 0)) (if slot slot (hash-slot t k))))
+;; Only a verified position is usable. An unset or stale hint still permits a full lookup.
 (def (home-slot (t val) (k val))
   (let (p (home-of k))
-    (if (and p (table? t) (key-at? (layout-of t) k p)) (+ (int (slots-of t)) (<< p 3)) 0)))
-(def (string-slot (t val) (k val))
-  (let (l (layout-of t) home (home-of k))
-    (if (key-at? l k home) (+ (int (slots-of t)) (<< home 3))
-      (hash-slot t k))))
+    (if (key-at? (layout-of t) k p) (+ (int (slots-of t)) (<< p 3)) 0)))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal a string address.
 (def (key-at? (l val) (k val) p) (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 (rare (hash-slot (t val) (k val))
