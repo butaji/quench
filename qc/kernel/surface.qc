@@ -117,7 +117,16 @@
             (l4 (quote if) (l3 (quote %eq?) (quote case%) (l2 (quote quote) (nth (%car es) 1))) (nth (%car es) 2)
               (chain (%cdr es) n)))))
       (splice? (fn (x) (if (pair? x) (%eq? (%car x) (quote unquote-splicing)) 0)))
-      (notdef (fn (f) (if (pair? f) (if (top-only? (%car f)) 0 1) 1)))
+      (lone-arrow
+        (fn (f)
+          (let ((_
+                  (%sys-out 2
+                    (%symcat
+                      (%symcat (quote "a type written alone before a define is read by nobody: ")
+                        (quote "put it inside the define after its head: "))
+                      (%symcat (%sys-show f) (%symbytes (quote (10))))))))
+            (%exit 1))))
+      (notdef (fn (f) (if (pair? f) (if (%eq? (%car f) (quote ->)) (lone-arrow f) (if (top-only? (%car f)) 0 1)) 1)))
       (top-only?
         (fn (h)
           (if (%eq? h (quote define))

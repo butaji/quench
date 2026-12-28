@@ -26,3 +26,6 @@
       (if (has-text? "(refused (border-broken g f))" said)
         #t
         (%symcat "expected an arity refusal, got " (shorten (cat (list said (out-of r) (err-of r)))))))))
+(define (lone-arrow-refused) (-> () Law)
+  (refusal-law (quote lone-arrow-refused) "read by nobody"
+    (ran-one (list (qx) "show" "alone" (quote qc/qx/check/class/lone-arrow-wrong.qc)) (HANG-MS))))
