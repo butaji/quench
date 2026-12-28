@@ -95,7 +95,6 @@
         base (fn execute) at (frame 2))
     (check (< n chunk-id) "missing parsed function\n")
     ;; Every tagged integer is true in Lua. Its payload remains dynamic.
-    (store8 JIT 0 hot)
     (store8 at 8 (int-word 0))
     (observe-entry n at 0)
     (let (op (observed-entry n base) id (fn identity))
@@ -113,9 +112,9 @@
 ;; Verify the transition itself. Correct outputs alone would also pass
 ;; with the compiler disabled or a guard that always fell back.
 (def (check-guards)
+  (store8 JIT 0 hot)
   (let (src "return function(x) if x then return x else return 123 end end"
         n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
-    (store8 JIT 0 hot)
     (rec warm (i 0)
       (if (< i 8)
         (do (check (= (lua-one-1 c (int-word i)) (int-word i)) "warmup failed\n")
@@ -158,6 +157,7 @@
 (def (leak f x) (+ (fn-rows f) x))
 (def (main sp)
   (lua-start) (open-rows) (reserved-start) (loaders)
+  (store8 JIT 0 hot)
   (if (> (load8 sp 0) 2)
     (case (load1 (load8 sp 24) 0)
       'c' (compile (fn unrelated) (example 0))
