@@ -12,10 +12,18 @@
   (copy (+ p offset) (+ path 8) (load8 path 0)))
 ;; Here all functions are made, asked for or not.
 (def (demand main make gap after start rules) (do (rec go (n FIRST-OWN) (if (< n (made)) (do (call make n) (go (+ n 1))))) (link)))
+;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
+(def (copy-loop p)
+  (store4 p 0 0xa8c10560)    ; ldp x0, x1, [x11], #16
+  (store4 p 4 0xa8810580)    ; stp x0, x1, [x12], #16
+  (store4 p 8 0xf10041ad)    ; subs x13, x13, #16
+  (store4 p 12 0x54ffffa1))  ; b.ne -12
 (def (image name rooms main gap after start end)
   (let (at (table) h (own MACHO-PAGE) start (+ h 1024) base (<< 1 32)
         count (- (made) FIRST-OWN) table-size (pages (* FN count)) memory (+ at TABLE)
-        bytes (pages (- (load8 (fn 0) 8) memory)) code (+ at 0x30000000)
+        ;; As in ELF, the two ranges keep their addresses without storing the gap.
+        first (pages (- gap memory)) rest (- (pages end) after)
+        bytes (+ first rest) code (+ at 0x30000000)
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
         end (+ data table-size bytes) dyld (+ h 320))
     (clear-bytes h MACHO-PAGE)
@@ -56,18 +64,12 @@
     (store4 start 68 0x8b0a012b)  ; add	x11, x9, x10
     (store4 start 72 0x580007cc)  ; ldr x12, 0x140 <first function>
     (store4 start 76 0x580004ed)  ; ldr	x13, 0xe8 <tablesize>
-    (store4 start 80 0xa8c10560)  ; ldp	x0, x1, [x11], #0x10
-    (store4 start 84 0xa8810580)  ; stp	x0, x1, [x12], #0x10
-    (store4 start 88 0xf10041ad)  ; subs	x13, x13, #0x10
-    (store4 start 92 0x54ffffa1)  ; b.ne	0x50 <table>
-    (store4 start 96 0x9150010c)  ; add	x12, x8, #0x400, lsl #12
-    (store4 start 100 0x5800046d)  ; ldr	x13, 0xf0 <datasize>
-    (store4 start 104 0xa8c10560)  ; ldp	x0, x1, [x11], #0x10
-    (store4 start 108 0xa8810580)  ; stp	x0, x1, [x12], #0x10
-    (store4 start 112 0xf10041ad)  ; subs	x13, x13, #0x10
-    (store4 start 116 0x54ffffa1)  ; b.ne	0x68 <data>
-    ;; Record 1 keeps the source and destination of the open rows until first use.
-    (store4 start 120 0xa905b10b)  ; stp x11, x12, [x8, #88]
+    (copy-loop (+ start 80))
+    (store4 start 96 0x9150010c)  ; add x12, x8, #0x400, lsl #12
+    (store4 start 100 (if first 0x5800046d 0x14000005))  ; ldr x13, texts, or skip empty texts
+    (copy-loop (+ start 104))
+    ;; Record 1 names deferred rows. Otherwise restore the second range now.
+    (store4 start 120 (if (and rest (not (load8 (fn 1) 8))) 0x1400004c 0xa905b10b))  ; b copy or stp x11, x12, [x8, #88]
     (store4 start 124 0x14000023)  ; b 0x108 <release>
     (store4 start 128 0xcb0a012a)  ; sub x10, x9, x10
     (store4 start 132 0x5800062b)  ; ldr x11, 0x148 <count>
@@ -92,7 +94,7 @@
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 code-size) (store8 start 232 table-size)
-    (store8 start 240 (if (load8 SHIPPED-COUNT 0) bytes (max 16 (- after memory)))) (store8 start 248 (image-entry main code))
+    (store8 start 240 first) (store8 start 248 (image-entry main code))
     (store8 start 256 code)
     ;; The arena now owns the table and texts. Release their original whole pages.
     (store4 start 264 0x8b0a0120)  ; add x0, x9, x10
@@ -115,8 +117,13 @@
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (copy8 (+ start 336) at 11)
+    (store4 start 424 0x5800010c)  ; ldr x12, after
+    (store4 start 428 0x5800012d)  ; ldr x13, rest
+    (copy-loop (+ start 432))
+    (store4 start 448 0x17ffffd2)  ; b 0x108 <release>
+    (store8 start 456 after) (store8 start 464 rest)
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out code code-size) (out (image-table (fn FIRST-OWN) table-size code) table-size) (out memory bytes) (out (+ h 2048) 16)))
+    (out h MACHO-PAGE) (out code code-size) (out (image-table (fn FIRST-OWN) table-size code) table-size) (out memory first) (out after rest) (out (+ h 2048) 16)))
 
 ;; The running image's text may have slid. Rebase only its code pointers
 ;; in the output table. New functions already have their final addresses.
