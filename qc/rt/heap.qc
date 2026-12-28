@@ -111,11 +111,12 @@
       (let (p (map-at at bytes)) (if (!= p at) (do (sys 11 p bytes) (sys 11 (load8 HEAP 56) SPARE) (store8 HEAP 64 0))))))
 (def (carried p)
   (let (h (load8 p 0))
-    (if (= (& h 255) K-INSIDE) (+ (carried (- p INSIDE)) INSIDE)
-      (& h 1)
+    (if (= (& h 1) 0) h
+      (= (& h 255) K-INSIDE) (+ (carried (- p INSIDE)) INSIDE)
       (let (to (load8 HEAP 48) n (>> h 16))
         (store8 HEAP 48 (+ to n))
         (copy-ahead to p n)
+        ;; a table's own slots are most of the addresses that lead into one
+        (if (and (= (& h 255) K-TABLE) (> n INSIDE) (= (load8 p 24) (+ p INSIDE))) (store8 to 24 (+ to INSIDE)))
         (store8 p 0 to)
-        to)
-      h)))
+        to))))
