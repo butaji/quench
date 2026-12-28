@@ -13,7 +13,7 @@
      (Due w
        (row-key w lims (READS reads)
          (if (%eq? reads (quote everything)) (quote (main)) (list (%symcat (quote |chosen-|) w))))
-       (case w ((compiler-lua compiler-js compiler-mix) 0) (else (changed-at (%symcat (ROUND-DIR) w))))))))
+       (case w ((compiler-lua compiler-js) 0) (else (changed-at (%symcat (ROUND-DIR) w))))))))
 (define (round-picked? ws r) (-> ((seq sym) Row) bool) (if (%null? ws) #t (match r ((Row w _ _) (mem? w ws)))))
 (define (longest-ago ds) (-> ((seq Due)) (seq Due))
   (map (fn (p) (%cdr p)) (sort-keyed (map (fn (d) (match d ((Due _ _ t) (%cons (- 0 t) d)))) ds))))

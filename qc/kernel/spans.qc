@@ -143,7 +143,7 @@
        (fn (x acc) (if (pair? x) (sn-marks st x acc) (sn-mark-at (if (int? x) x (sn-mark-of (look-const st x))) acc)))
        got (rd-args t)))
     (else (fold-term (fn (x acc) (sn-marks st x acc)) got t))))
-(define (sn-mark-of c) (-> ((or nil (pair _ nil))) int) (if (pair? c) (int-or-0 (%car c)) 0))
+(define (sn-mark-of c) (-> ((or nil (pair Term nil))) int) (if (pair? c) (int-or-0 (%car c)) 0))
 (define (sn-mark-at v acc) (-> (int (seq int)) (seq int))
   (if (%lt 1 v) (if (if (mem? v acc) #t (%lt SN-MARKS (len acc))) acc (%cons (%sub v 1) (%cons v acc))) acc))
 (define (sn-in f old) (-> (snfact snfact) snfact)
@@ -610,7 +610,7 @@
         (if (pair? y) (list (sn-int-test h (%car x) (%car y))) (sn-beside-int h (%car x) (look-const st b) #t))
         (if (pair? y) (sn-beside-int h (%car y) (look-const st a) #f) (quote ()))))
     (quote ())))
-(define (sn-beside-int h x c first) (-> (rterm sym (or nil (pair _ nil)) truth) (or nil (pair rterm nil)))
+(define (sn-beside-int h x c first) (-> (rterm sym (or nil (pair Term nil)) truth) (or nil (pair rterm nil)))
   (let ((v (if (pair? c) (%car c) 0)))
     (cond
       ((not (flt? v)) (quote ()))

@@ -302,8 +302,9 @@
     (begin (row-named! st x (fold (fn (y r) (row-met st r (term-type st y))) (term-type st (%car v)) (%cdr v))) x)))
 (define (alike-def st d own consts calls xs reps names)
   (let ((f (%car d)))
-    (list f (app (%car (%cdr d)) (map (fn (v) (column-param st f v)) own))
-      (refilled st f (%car (%cdr (%cdr d))) consts calls xs reps names) (%car (%cdr (%cdr (%cdr d)))))))
+    (%cons f
+      (%cons (app (%car (%cdr d)) (map (fn (v) (column-param st f v)) own))
+        (%cons (refilled st f (%car (%cdr (%cdr d))) consts calls xs reps names) (%cdr (%cdr (%cdr d))))))))
 (define (refilled st f t consts calls xs reps names)
   (let ((cs (map (fn (v) (term-at f v)) consts)))
     (let ((ks (map (fn (c) (map (fn (v) (term-at f v)) (call-vectors c xs))) calls)))

@@ -154,7 +154,7 @@
             (if (pair? n) (if (%eq (%cdr n) (len (%cdr t))) 0 (fail (list (quote border-broken) at (%car t)))) 0))
           0)
         (fold-term (fn (x _) (calls-fit arity at x)) 0 t)))))
-(define (group-plan ds k) (-> (allfns int) _)
+(define (group-plan ds k) (-> (allfns int) (Tab (or nil sym) int))
   (let* ((ps (fold (fn (d m) (names-put m (%car d) (cadr (cadr d)))) (quote ()) ds))
          (rows (fold (fn (d acc) (gp-rows ps (%car d) (cadr d) acc)) (quote ()) ds))
          (n (%add 1 (len rows)))

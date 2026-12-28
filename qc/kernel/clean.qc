@@ -157,6 +157,7 @@
     ((sym? (%car e)) (names-get group (%car e)))
     (else 0)))
 (define (body-aliases a b ps qs env)
+  (-> (Compared Compared (Tab sym int) (Tab sym int) (or namesyms2 (lits 0))) (or namesyms2 (lits 0)))
   (cond
     ((int? env) 0)
     ((pair? a) (if (pair? b) (body-aliases (%cdr a) (%cdr b) ps qs (body-aliases (%car a) (%car b) ps qs env)) 0))
@@ -229,6 +230,8 @@
           (reads-given ps (%cdr t) acc)
           (fold-term (fn (x acc) (reads-in units x acc)) acc t))))))
 (define (reads-given ps as acc)
+  (-> (names (seq Compared) (pair nameset (IntMap (seq (pair sym names)))))
+    (pair nameset (IntMap (seq (pair sym names)))))
   (if (if (%null? ps) #t (%null? as))
     acc
     (reads-given (%cdr ps) (%cdr as)
@@ -371,7 +374,8 @@
 (define (told-watch st before after) ((%load st R-AGREE) st before after))
 (define (knots-tied st t n) (-> (sxb rterm int) rterm)
   (let* ((u (tied st t)) (k (watched st u (entered st u)))) (if (%eq? k t) t (typed-again st (clean st k 8) n))))
-(define (cleaned st f d) (let ((d2 (f d))) (begin (told-watch st (fn () (whole-term d)) (fn () (whole-term d2))) d2)))
+(define (cleaned st f d) (-> (sxb (-> (defsmain) defsmain) defsmain) defsmain)
+  (let ((d2 (f d))) (begin (told-watch st (fn () (whole-term d)) (fn () (whole-term d2))) d2)))
 (define (whole-term d) (let ((fs (fn-binds-of (%car d)))) (if (%null? fs) (%cdr d) (let-made fs (%cdr d)))))
 (define (held-again st t s n)
   (if (loops-inside? t)
