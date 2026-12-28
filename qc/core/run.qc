@@ -57,7 +57,9 @@
         (if (feeds pc next 2)
           (if live (continue-at next f at (not (int (put-result pc at x y z))))
             (past next f at (if (int (put-result pc at x y z)) (way next f at 1) (way next f at 0))))
-          (and live (gives-back pc next f)) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
+          ;; Only else, end and return (3, 4, 8) can finish a call. Reject the rest outside that range together.
+          (and (u< (- (row-op next) 3) 6) live (gives-back pc next f))
+            (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) -1)
           (do (put-result pc at x y z) (run-part (after-row pc f at) at f live))))
       (< op 2)
         (do (transfer pc f at) (run-part (after-row pc f at) at f live))
