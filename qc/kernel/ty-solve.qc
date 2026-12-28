@@ -73,7 +73,7 @@
 (define (forked? u) (-> (Type) truth) (if (cell? (cell-head u)) (cell? (cell-tail u)) #f))
 (define (project-given! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
-  (match l ((Given _ x top slots) (met-given! st l x top slots u more)) (else (link-step! st l u more))))
+  (match l ((Given _ x top slots part) (met-given! st l x top slots part u more)) (else (link-step! st l u more))))
 (define (part-in! st l t) (-> (State Type Type) Type) (fills st) (match l ((In _ r _) (in! st r t)) (else t)))
 (define (link-step! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
@@ -124,7 +124,7 @@
   (match u
     ((Tested _ t to)
      (match l
-       ((Given _ x _ _) (let ((vs (given-passed! st l x t))) (if (pair? vs) (queue-pair st (%car vs) to acc) acc)))
+       ((Given _ x _ _ _) (let ((vs (given-passed! st l x t))) (if (pair? vs) (queue-pair st (%car vs) to acc) acc)))
        (else (pending-test st l u t to acc))))
     ((Taken _ g to) (match l ((Holds _ f m) (taken! st f m g to acc)) (else (queue-pair st l u acc))))
     (else (queue-pair st l u acc))))
@@ -234,7 +234,7 @@
 (define (met-one! st l u more) (-> (State Type Type (or nil Pairs)) (or nil Pairs))
   (fills st)
   (match l
-    ((Given _ x top slots) (met-given! st l x top slots u more))
+    ((Given _ x top slots part) (met-given! st l x top slots part u more))
     ((Holds _ f m) (met-held! st f m u more))
     (else (if (share-up? u) (met-shares! st l u more) (met-plain! st l u more)))))
 (define (fits! ok st l u more) (-> (truth State Type Type (or nil Pairs)) (or nil Pairs))

@@ -6,7 +6,7 @@
   (Record (id int) (ctor sym) (tag (or sym nil)) (fields (seq Type)) (more (seq Type)))
   (Union (id int) (name sym) (parts Parts)) (Tested (id int) (test Test) (to Type)) (Read (id int) (at int) (to Type))
   (Wrote (id int) (at int) (from Type) (sites (seq Expr))) (Headed (id int) (among Type) (tail Type))
-  (Given (id int) (from sym) (top bool) (scalars (seq int))) (Wipes (id int)) (Inward (id int))
+  (Given (id int) (from sym) (top bool) (scalars (seq int)) (part sym)) (Wipes (id int)) (Inward (id int))
   (In (id int) (region Type) (of Type)) (Joins (id int) (as Type) (region Type)) (Ties (id int) (region Type))
   (Holds (id int) (as Type) (mark Type)) (Taken (id int) (as Type) (to Type)) (Viewed (id int) (of Type))
   (Runs (id int) (known bool)) (Var (id int) (name sym) (group int) (bounds Bounds) (done (seq int))))

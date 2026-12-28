@@ -31,7 +31,7 @@
 (define (when-is ok l) (-> (truth Type) (seq Type)) (if ok (list1 l) (quote ())))
 (define (passed-one! st l t) (-> (State Type Test) (seq Type))
   (fills st)
-  (match l ((Given _ x _ _) (given-passed! st l x t)) (else (passed-plain! st l t))))
+  (match l ((Given _ x _ _ _) (given-passed! st l x t)) (else (passed-plain! st l t))))
 (define (given-passed! st l x t) (-> (State Type sym Test) (seq Type))
   (fills st)
   (match t

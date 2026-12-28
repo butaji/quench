@@ -153,7 +153,7 @@
     ((Var _ _ _ _ _) EVERY-KIND)
     ((Tested _ _ _) EVERY-KIND)
     ((Headed _ _ _) EVERY-KIND)
-    ((Given _ _ _ _) EVERY-KIND)
+    ((Given _ _ _ _ _) EVERY-KIND)
     ((Wipes _) EVERY-KIND)
     ((Inward _) EVERY-KIND)
     ((Joins _ _ _) EVERY-KIND)

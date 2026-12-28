@@ -224,7 +224,7 @@
       ((Tested _ _ to) (type-text to (%sub d 1)))
       ((Read _ at _) (list2 (quote word) at))
       ((Wrote _ at _ _) (list2 (quote word-to-write) at))
-      ((Given _ x top _) (list2 (if top (quote given) (quote holds-given)) x))
+      ((Given _ x top _ part) (list2 (if top part (quote holds-given)) x))
       ((Wipes _) (quote written))
       ((Inward _) (quote from-inside))
       ((In _ _ x) (type-text x d))
