@@ -1,5 +1,7 @@
 (all kid a)
 (sig kid (-> ((or (seq (same kid a)) Leaf) int) (or (same kid a) nil)))
+(all kids-at a)
+(sig kids-at (-> ((or (seq (or (seq (same kids-at a)) Leaf)) Leaf) int) (seq (same kids-at a))))
 (define (qc-true? v) (all v) (-> (v) truth) (if (%eq? v 0) #f (not (%eq? v (quote #false)))))
 (define (lone-let t) (if (pair? t) (if (%eq? (%car t) (quote let)) (if (%null? (%cdr (cadr t))) t 0) 0) 0))
 (define (applied f as) (begin (quote apart) (if (pair? f) (%cons f as) (call-of f as))))
