@@ -4,7 +4,6 @@
 ;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16; from word `first` on all words are values, those before are
 ;; plain; first = PLAIN: all are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
 (def TAG 48)
-(def T-MANY 0xfffd)
 (def T-BOOL 0xfffe)
 (def T-INT 0xffff)
 (def FALSE (<< T-BOOL TAG))

@@ -590,7 +590,7 @@
 
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 (def (what-both a b) (if (or (= a b) (= b -1)) a (= a -1) b (load8 EITHER 0) (call (load8 EITHER 0) a b) (= (& a 255) (& b 255)) (& a 255) 0))
-(def (seen-what x) (if (or (< (hi x) 1) (> (lo x) BELOW-TAG)) -1 (formed x) 0 (what-of x)))
+(def (seen-what x) (if (or (< (hi x) 1) (> (lo x) BELOW-TAG)) (max -1 (- (being x) (= (being x) 0))) (formed x) 0 (what-of x)))
 ;; TARGETS: where a value goes that a way ends with. The first word says which:
 ;;   0 the function returns it. JOIN: join 8, where mix keeps it 8.
 ;;   TEST: it is only asked whether it is 0, so each way goes on where its answer leads and keeps what it knows:
@@ -733,7 +733,7 @@
         (if (!= op 12) (set-value t d new))))))
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
 ;; has nothing in its upper 16 bits.
-(def (movable x) (and (= (kind x) VAL) (> (hi x) 0) (<= (lo x) BELOW-TAG)))
+(def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
 (def (moved x k)
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)

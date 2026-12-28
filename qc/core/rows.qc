@@ -6,6 +6,7 @@
 ;; So Lua's operations are functions written in QC, and nobody below the parser knows Lua.
 ;; A register can be written more than once for locals, loop variables, branch results and virtual frame slots.
 (def ROW 8)
+(def T-MANY 0xfffd)        ; the upper 16 bits of a value: 0 and this one stand before an address that the collector moves
 (def (row-op r) (load2 r 0))
 (def (row-d r) (load2 r 2))
 (def (row-a r) (load2 r 4))
