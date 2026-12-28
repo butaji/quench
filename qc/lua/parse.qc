@@ -390,7 +390,8 @@
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f 38 (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store8 f 24 (code-of lua-enter))
-        (tell-ends f)))
+        ;; Only mix reads the register lifetime lists.
+        (if (or (load8 JIT 0) (load8 OUTPUT 0)) (tell-ends f))))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (s LOCAL-TOP (g F-LOCALS))
     number))
 
