@@ -202,7 +202,8 @@
 (data (CountSlots bare) (CountWords (words (block (rest (or nil (pair sym int)))))))
 (data (CountTable bare) (CountsIn (words (block int CountSlots))))
 (define (name-flow-row? l) (-> (str) truth) (starts? "((name-flow " l))
-(define (name-flow-rows) (-> () (seq str)) (keep name-flow-row? (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))
+(define (name-flow-rows) (-> () (seq str))
+  (tbl-keys (tbl-set-of (keep name-flow-row? (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
 (define (zero-part ix fs fns) (-> (FileTable (seq sym) (seq sym)) CountTable)
   (let* ((word " untyped")
          (rows
