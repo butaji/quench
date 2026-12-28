@@ -404,13 +404,14 @@
 (room BELIEFS 8)
 (def BELIEF 64)
 (def (believed pc)
-  (let (known (if pc (rec go (b (load8 BELIEFS 0)) (if (and b (!= (load8 b 8) pc)) (go (load8 b 0)) b)) 0))
+  (let (bytes (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (* BELIEF (load8 f 8)))) n))
+        known (if pc (rec go (b (load8 BELIEFS 0)) (if (and b (or (!= (load8 b 8) pc) (!= (load8 b 16) bytes))) (go (load8 b 0)) b)) 0))
     (if known (+ known 24)
-     (let (n (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (load8 f 8))) n)) b (space (+ 24 (* BELIEF n))))
-      (if pc (do (store8 b 0 (load8 BELIEFS 0)) (store8 b 8 pc) (store8 BELIEFS 0 b)))
-      (clear-bytes (+ b 24) (* BELIEF n))
-      (store8 b 16 (* BELIEF n))
-      (+ b 24)))))
+      (let (b (space (+ 24 bytes)))
+        (if pc (do (store8 b 0 (load8 BELIEFS 0)) (store8 b 8 pc) (store8 BELIEFS 0 b)))
+        (clear-bytes (+ b 24) bytes)
+        (store8 b 16 bytes)
+        (+ b 24)))))
 ;; Loops within one that knows more now start from better values: what they and it believed is asked again.
 (def (doubt until)
   (rec go (b (load8 BELIEFS 0))
@@ -1172,17 +1173,16 @@
 ;; steps disappear that at most this many rows that do something are left. Inside another opening it then counts as the one
 ;; call that it replaces. One that calls itself is not opened for its first round alone.
 (def MOST-LEFT 24)
-;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it has no loop and isn't on its way.
+;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 (def MOST-ENTERED 40)
 (def MOST-ROWS 100)      ; no further one is opened where the first has as many rows already
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
 (def (enters-bound? t g)
   (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (or (not (load8 ENTERED 0)) (< (- (rows) (load8 ENTERED 0)) MOST-ROWS)) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (some-row f 0 loops-here))
+    (and (load8 RUNS-BOUND 0) (or (not (load8 ENTERED 0)) (< (- (rows) (load8 ENTERED 0)) MOST-ROWS)) (load8 FORMS 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
-(def (loops-here f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 (def MOST-OPEN 28)   ; system code and loops of a bound program
 ;; The code of a function that asks what a language knows was made before that knew the program.
@@ -1202,7 +1202,7 @@
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (not (some-row f 0 asks-more)) (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g to end static)
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
-            limit (load8 LIMIT 0) unparted (moves-on (load8 UNPARTED 0)) outer (load8 ENTERED 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0)
+            limit (load8 LIMIT 0) unparted (moves-on (load8 UNPARTED 0)) outer (load8 ENTERED 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0) beliefs (load8 BELIEFS 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 48) cells (space (* 8 n)) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
@@ -1222,7 +1222,7 @@
           (if (and static (load8 TOO-MANY 0)) 0
               (load8 TOO-MANY 0)
               (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)
-                  (store8 LOOPS 0 loops) (store8 SPACE-AT 0 at) (store8 UNPARTED 0 unparted) (moves-on unparted)
+                  (store8 LOOPS 0 loops) (store8 BELIEFS 0 beliefs) (store8 SPACE-AT 0 at) (store8 UNPARTED 0 unparted) (moves-on unparted)
                   (closed t i r g to end static))
             (= asks 1) 0
             (or asks stop) (answered target)
