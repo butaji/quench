@@ -80,19 +80,23 @@
 
 ;; List indices are the consecutive words from tagged 1 through tagged count.
 (def (list-index (k val)) (- (int k) (int (int-word 1))))
-(def (raw-get (t val) (k val)) val
+(def (nonstring-get (t val) (k val)) val
   (let (i (list-index k))
-    (if (u< i (count-of t)) (at (list-of t) i) (field-get t k))))
+    (if (u< i (count-of t)) (at (list-of t) i) (slot-get (field-search t k)))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
-  (let (slot (field-slot t k)) (if slot (loadv slot 0) (val 0))))
+  (slot-get (field-slot t k)))
+(def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
 (def (first-place (l val) h)
   (- (load4 (+ (int (index-of l)) (<< (& h (load8 l 16)) 2)) 8) 1))
 (def (field-slot (t val) (k val))
-  (let (l (layout-of t) h (if (str? k) (load8 k 16) 0) p (first-place l h))
+  (if (str? k) (string-slot t k) (field-search t k)))
+(def (string-slot (t val) (k val))
+  (let (l (layout-of t) h (load8 k 16) p (first-place l h))
     (if (and (u< p (keys-count l)) (= (at (keys-of l) p) k)) (+ (int (slots-of t)) 8 (<< p 3))
-      (and h (< p 0)) 0
-      (field-search t k))))
+      (missed-slot t k h p))))
+(rare (missed-slot (t val) (k val) h p)
+  (if (and h (< p 0)) 0 (field-search t k)))
 (rare (field-search (t val) (k val))
   (let (p (place-of (layout-of t) k)) (if (< p 0) 0 (+ (int (slots-of t)) 8 (<< p 3)))))
 

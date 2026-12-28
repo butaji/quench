@@ -47,7 +47,7 @@
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (table? t)
-    (let (v (raw-get t (key-of k)))
+    (let (v (if (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k))))
       (if (!= v 0) v
         (let (m (meta-of t))
           (if (= m 0) m

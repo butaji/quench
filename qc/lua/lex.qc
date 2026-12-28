@@ -32,13 +32,13 @@
 
 (def (at-line line (what val)) val
   (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
-(def (syntax what) (syntax-near (str-text what) (g START) (g POS)))
+(rare (syntax what) (syntax-near (str-text what) (g START) (g POS)))
 (def (syntax-near (what val) from to)
   (let (x (at-line (g LINE) (str-join what (str-text " near ")))
         near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (str-of from (- to from)) (str-text "'")))))
     (int (fail (str-join x near)))))
 ;; an error without a token, as lua's semantic errors
-(def (semantic (what val)) (int (fail (at-line (g LINE) what))))
+(rare (semantic (what val)) (int (fail (at-line (g LINE) what))))
 
 (def (newline)
   (let (a (peek 0) b (peek 1)) (do (s LINE (+ (g LINE) 1)) (skip (if (and (or (= b 10) (= b 13)) (!= a b)) 2 1)))))

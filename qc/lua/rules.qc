@@ -36,8 +36,8 @@
 (def (u<= a b) (= (u< b a) 0))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
-(def (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
-(def (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
+(rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
+(rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
 (def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE "table" "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
 
@@ -83,8 +83,8 @@
 (def (name-of t) val (named (str-text t)))
 (def R-NAMES 16)
 (def (named (x val)) val
-  (let (known (raw-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (let (x (lasting x)) (do (raw-set (loadv ROOTS R-NAMES) x x) x)))))
-(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (raw-get m (name-of t)))))
+  (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (let (x (lasting x)) (do (raw-set (loadv ROOTS R-NAMES) x x) x)))))
+(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (field-get m (name-of t)))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.
@@ -210,7 +210,7 @@
   (if (= (kind-of t) K-TABLE)
       (let (k (key-of k) slot (if (and (!= (meta-of t) 0) (not (small? k))) (field-slot t k) 0))
         (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
-          (or (= (meta-of t) 0) (and (small? k) (!= (raw-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
+          (or (= (meta-of t) 0) (and (small? k) (!= (nonstring-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
             (if (or (= k 0) (= k NAN-WORD)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "") (do (raw-set t k v) v))
           (set-further t k v)))
     (set-further t k v)))
