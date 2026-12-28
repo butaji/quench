@@ -972,7 +972,7 @@
 (def (closed t i r g f to end static)
   (if static (wrong "static call escaped specialization\n"))
   (if (not (& (fn-notes f) STILL)) (forget-all))
-  (let (d (put-call t i r 9 g)) (ranged! d (fn-lo f) (fn-hi f)))
+  (let (d (put-call t i r 9 g)) (if (not (& (fn-notes f) TOLD-OF)) (ranged! d (fn-lo f) (fn-hi f))))   ; a language may say more of it later
   (walk t (behind i r) to end))
 (room RESULT-LO 8)
 (room RESULT-HI 8)

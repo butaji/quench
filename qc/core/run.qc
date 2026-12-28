@@ -7,8 +7,10 @@
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
-;; What the row at pc of a program gives or stores, from the object at BASE; with 0 for pc a key, which is 0 if BASE itself surely has nothing there. A language that knows more of it than its value may say so to mix.
-(told (told pc (v val) (base val)) val (if pc v (val -1)))
+;; What the row at pc of a program gives or stores, from the object at BASE. A language that knows more of it than its value may say so to mix.
+(told (told pc (v val) (base val)) val v)
+;; a question of the language itself, which its facts answer; without them nobody knows
+(told (facts-say what (v val) (base val)) -1)
 (def (interpret f at) val
   (run-part (fn-rows f) f at 0)
   (reg-of at 0))

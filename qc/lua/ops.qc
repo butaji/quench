@@ -54,9 +54,9 @@
       (let (v (if (str? k) (slot-get (home-slot t k)) (list-hit t k)))
         (if v v (index-away t k))))))
 ;; What the facts say of where the value of k lies in t: 0 nowhere, p at that place, -1 only the run can tell.
-(def (place-in (t val) (k val)) (int (told 0 k t)))
+(def (place-in (t val) (k val)) (facts-say 0 k t))
 ;; its metatable, 0 at once if the facts say that it never gets one
-(def (meta-in (t val)) val (if (= (int (told 1 (val -1) t)) 0) (val 0) (meta-of t)))
+(def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (meta-of t)))
 (def (lua-table (layout val)) val (table-with layout))
 (def (lua-cell (v val)) val (let (c (vals-block 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
