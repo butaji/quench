@@ -78,12 +78,15 @@
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
 (def (put-under s k p g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (call g (fact-of-both m k) x) (may-be-table m) (call g (fact-of-both UNSEEN k) x)) (go (+ i 1)))))))
-;; Every name gets a place that no other name of the first table that it is put into has.
+;; Every name gets a place that no other name of the first tables that it is put into has: s are those. A name whose place is taken there
+;; stands behind the others.
 (def PLACED 0)
 (def (settled s k)
-  (let (q (fact-of-both s PLACED))
-    (if (= (home-of (val k)) 0) (store4 k 12 (+ (load8 q 16) 1)))
-    (store8 q 16 (max (load8 q 16) (home-of (val k))))))
+  (if (= (home-of (val k)) 0) (store4 k 12 (+ (rec go (i 0 most 0) (if (< i (many-in s)) (go (+ i 1) (max most (load8 (fact-of-both (being-at s i) PLACED) 16))) most)) 1)))
+  (rec go (i 0)
+    (if (< i (many-in s))
+      (let (m (being-at s i) q (fact-of-both m PLACED))
+        (do (if (not (some? (fact-of-both m k))) (store8 q 16 (max (+ (load8 q 16) 1) (home-of (val k))))) (go (+ i 1)))))))
 ;; LISTS of values, by the row that makes them. The puts stand right behind it. What comes from another list or call may be in any place behind those.
 (def NOTHING (| K-LIST 512))
 (def REST 63) (def FIRST-ITEM 64)
@@ -183,8 +186,8 @@
       lua-index (let (k (key-in (argument t i 1))) (do (join-under! p (seen-what x) k) (if (or (some? p) (load8 OPEN 0)) (join! p 0 0 -1))))
       lua-set-index (let (k (key-in (argument t i 1)) v (argument t i 2))
         (join-value! p v)
+        (if (> k ANY-KEY) (settled (seen-what x) k))
         (put-under (seen-what x) k p join-value! v)
-        (if (> k ANY-KEY) (each-of (seen-what x) settled k))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
       (lua-eq lua-truth lua-flip) (join-any! p)
