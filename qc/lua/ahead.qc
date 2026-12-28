@@ -32,7 +32,7 @@
 (def (do-row (pc val)) val
   (let (r (int pc) op (row-op r) at (load8 MAIN 8))
     (if (= op O-CALL) (store8 (reg-slot at (row-d r)) 0 (invoke r at (row-a r)))
-      (>= op FIRST-OWN) (put-result r at (reg-of at (row-a r)) (if (> (fn-params (fn op)) 1) (reg-of at (row-b r)) (val 0)) (if (> (fn-params (fn op)) 2) (reg-of at (row-d r)) (val 0)))
+      (>= op FIRST-OWN) (put-result op r at (reg-of at (row-a r)) (if (> (fn-params (fn op)) 1) (reg-of at (row-b r)) (val 0)) (if (> (fn-params (fn op)) 2) (reg-of at (row-d r)) (val 0)))
       (= op O-CONST) (transfer r (load8 MAIN 0) at)
       (= op O-MOVE) (transfer r (load8 MAIN 0) at)
       (perform r at))
