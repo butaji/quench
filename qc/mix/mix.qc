@@ -29,8 +29,12 @@
 (def (hi r) (fact-hi (fact r)))
 (def (range r l h) (and (<= l (lo r)) (<= (hi r) h)))
 (def (known r) (= (lo r) (hi r)))
-(def (being r) (fact-what (fact r)))
-(def (being! r s) (do (note! (+ (fact r) 24) s) r))
+(def (being r) (load8 (+ BEING (<< r 3)) 0))
+(def (being! r s) (do (note! (+ BEING (<< r 3)) s) r))
+;; What object a register holds, if it holds an address: the object's first byte, + 256 * who it is; 0 = not known. An identity below 65536 is what
+;; stands in the 4 bytes behind the object's first word. GIVEN: the same for the parameters of the function that mix gets.
+(room BEING (<< 1 19))
+(room GIVEN 512)
 ;; What object r is, if it is one, as far as a load of its first byte has shown it too.
 (def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) 0))))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
@@ -39,7 +43,7 @@
 (def (made-op r) (load8 (+ MADE (* 24 r)) 0))
 (def (made-a r) (load8 (+ MADE (* 24 r)) 8))
 (def (made-b r) (load8 (+ MADE (* 24 r)) 16))
-(def (made! r op a b) (let (m (+ MADE (* 24 r))) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) r))
+(def (made! r op a b) (let (m (+ MADE (* 24 r))) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 (+ BEING (<< r 3)) 0 0) r))
 (def (fresh-register k) (made! (register k) NONE 0 0))
 (def (ranged! r lo hi) (let (f (fact r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
@@ -1024,7 +1028,7 @@
       (if (< i registers)
         (let (x (if (< i (fn-params f))
                   (let (g (+ (fn-facts f) (* i FACT)))
-                    (+ (being! (ranged! (fresh-register (fact-kind g)) (fact-lo g) (fact-hi g)) (fact-what g)) 1)) 0))
+                    (+ (being! (ranged! (fresh-register (fact-kind g)) (fact-lo g) (fact-hi g)) (load8 (+ GIVEN (<< i 3)) 0)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
           (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))

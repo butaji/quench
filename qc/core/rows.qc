@@ -66,16 +66,13 @@
 ;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk
 ;;   uses 2       how many rows read it
 ;;   kind 1       where it may live: 0 a word the collector must see (it may be an address), 1 a plain number, 2 a float
-;;   what 8       if it is an address of an object: the object's first byte, + 256 * who it is; 0 = not known. An identity below 65536 is what stands
-;;                in the 4 bytes behind the object's first word
 ;; Relations (i < n) are values of rows like any other: mix makes equal rows once and knows which way it stands in.
-(def FACT 32)
+(def FACT 24)
 (def (fact-lo f) (load8 f 0))
 (def (fact-hi f) (load8 f 8))
 (def (fact-last f) (load4 f 16))
 (def (fact-uses f) (load2 f 20))
 (def (fact-kind f) (load1 f 22))
-(def (fact-what f) (load8 f 24))
 (def VAL 0)
 (def INT 1)
 (def NUM 2)
