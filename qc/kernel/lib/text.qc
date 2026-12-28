@@ -21,7 +21,7 @@
     (else (%symbytes syms))))
 (define (tjoin-acc xs sep acc)
   (if (%null? (%cdr xs)) (%cons (%car xs) acc) (tjoin-acc (%cdr xs) sep (%cons sep (%cons (%car xs) acc)))))
-(define (tlens xs acc) (if (%null? xs) acc (tlens (%cdr xs) (+ acc (tlen (%car xs))))))
+(define (tlens xs acc) (-> ((seq sym) int) int) (if (%null? xs) acc (tlens (%cdr xs) (+ acc (tlen (%car xs))))))
 (define (tsize count unit lim) (if (if (= unit 0) 0 (< (/ (- lim 1) unit) count)) (size-fail) (* count unit)))
 (define (tpair a b) (begin (tsize (+ (tlen a) (tlen b)) 1 TEXT-MOST) (%symcat a b)))
 (define (tjoin xs sep)
