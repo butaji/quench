@@ -1228,7 +1228,7 @@
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
-(def MOST-ENTERED 40)
+(def MOST-ENTERED 80)
 (def MOST-ROWS 90)      ; no further one is opened where the first has as many rows already that do something
 (def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
