@@ -434,7 +434,7 @@
     ((not (int? (nth t 2))) #f)
     ((not (qr-block? w (nth t 1))) #f)
     (else (if (qr-calm? t) (qr-fixed? w busy t) #f))))
-(define (qr-block-key b) (%symcat "block " (%sys-text b)))
+(define (qr-block-key b) (all b) (-> (b) sym) (%symcat "block " (%sys-text b)))
 (define (qr-block? w b) (pair? (names-get (%load w QR-HELD) (qr-block-key b))))
 (define (qr-read! w t)
   (changes w)

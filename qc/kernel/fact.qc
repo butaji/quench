@@ -133,7 +133,7 @@
 (define KIND-MASK-ALL 15485)
 (define FLOAT-MASK 15360)
 (define (kind-bits m) (-> (int) int) (%or (%and m 125) (if (%eq (%and m FLOAT-MASK) 0) 0 2)))
-(define (kind-bit k) (bit-in KIND-NAMES k 1))
+(define (kind-bit k) (all k) (-> (k) (or int (lits 0) (lits 1))) (bit-in KIND-NAMES k 1))
 (define (bit-in ks k b) (if (pair? ks) (if (%eq? (%car ks) k) b (bit-in (%cdr ks) k (%add b b))) 0))
 (define (bit-name ks m b) (if (pair? ks) (if (%eq m b) (%car ks) (bit-name (%cdr ks) m (%add b b))) (quote none)))
 (define (sn-kind-bit v) (if (%null? v) SN-NIL (let ((b (kind-bit v))) (if (%eq b 0) 128 b))))

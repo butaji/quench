@@ -22,6 +22,8 @@
 (define (equality-op? h) (case h ((%eq %feq %eq?) #t) (else #f)))
 (define (same-part? a b) (if (%eq? a b) #t (if (flt? a) (if (flt? b) (%eq (%fbits a) (%fbits b)) #f) #f)))
 (define (map-same f xs)
+  (all a)
+  (-> ((-> (a) a) (seq a)) (seq a))
   (if (pair? xs)
     (let* ((a (f (%car xs))) (more (map-same f (%cdr xs))))
       (if (if (same-part? a (%car xs)) (%eq? more (%cdr xs)) #f) xs (%cons a more)))
