@@ -1,6 +1,7 @@
 ;; AArch64. The shared places 0..15 name x0..x15, 16..31 name d16..d31.
 ;; x4 is the downward QC stack, x15 the upward values stack. x16 and x17
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
+;; The entry keeps AT-HAND, its complement, the table, the rooms and FIRST-OWN in x19 through x23.
 (use "print/places.qc")
 (use "print/darwin.qc")
 (room CODE-SIZE 8)
@@ -51,7 +52,7 @@
     (< p FLOATS) (load-word p 0) (ins 0x9e670000 p 31 0)))
 (def (access-row write size r)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) disp (load8 MEMORY 24))
-    (if (= base NOWHERE) (do (access-at write size r 16 0) (load-word 16 disp))
+    (if (= base NOWHERE) (access-at write size r 22 (- disp (+ (table) ROOMS-AT)))
       (= index NOWHERE) (access-at write size r base disp)
       (and (= disp 0) (= (load8 MEMORY 16) size) (< r FLOATS))
         (ins (| 0x38207800 (<< size 30) (if write 0 0x400000)) r base index)
@@ -95,7 +96,7 @@
 (def (jump-near n) (arm-call n 1))
 (def (indirect tail)
   (do (arm (if tail 0xd61f0200 0xd63f0200)) (arm 0xf9400e10)
-      (lea-sum 16 16 RAX 6 0) (load-word 16 (table))))
+      (lea-sum 16 21 RAX 6 0)))
 (def (call-table ext) (indirect (= ext 4)))
 (def (return-instruction) (arm 0xd65f03c0))
 (def (restore-values) (arm 0xf85f808f))
@@ -109,23 +110,22 @@
 (def (catch-call x)
   (do
     (arm 0xa8c2788f)
-    (arm 0xf9000a11) (arm 0xf9400891) (load-word 16 (table))
+    (arm 0xf9000ab1) (arm 0xf9400891)
     (let (resume (here-at))
       (indirect 0)
-      (arm 0xf9000a04) (arm 0xf9000c91)
+      (arm 0xf9000aa4) (arm 0xf9000c91)
       (arm (| 0x10000011 (<< (+ 1 (>> (- resume (here-at)) 2)) 5))))
-    (arm 0xf9000891) (arm 0xf9400a11) (load-word 16 (table))
+    (arm 0xf9000891) (arm 0xf9400ab1)
     (arm 0xa9be788f) (missing 1)))
 (def (print-throw r)
-  (do (all-die) (arm 0xd61f0200) (arm 0xf9400c90) (arm 0xf9400a04)
-      (load-word 16 (table)) (passed-over (row-a r) RAX 0)))
+  (do (all-die) (arm 0xd61f0200) (arm 0xf9400c90) (arm 0xf9400aa4)
+      (passed-over (row-a r) RAX 0)))
 
 ;; Integer and floating tests use the same flags for branches and cset.
 ;; MI and LS exclude unordered floating-point pairs.
 (def (condition op) (case op 36 0 37 11 38 3 45 0 46 4 47 9 -1))
-;; The entry keeps AT-HAND in x19 and its complement in x20.
 (def (right-place b t avoid locked)
-  (if (and (= t RDX) (fixed b)) (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t)
+  (if (and (= t RDX) (fixed b)) (if (= (constant-of b) FIRST-OWN) 23 (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 t))
     (find-place b t -1 avoid locked)))
 (def (compare op a b)
   (let (fp (float-test op) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
