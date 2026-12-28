@@ -108,9 +108,8 @@
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
-(def (raw-set (t val) (k val) (v val)) (list-set t (list-index k) k v))
-(def (list-set (t val) i (k val) (v val))
-  (let (n (count-of t))
+(def (raw-set (t val) (k val) (v val))
+  (let (i (list-index k) n (count-of t))
     (if (u< i n) (do (at-set (list-of t) i v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-beyond t i k v))))
 (rare (list-beyond (t val) i (k val) (v val))
