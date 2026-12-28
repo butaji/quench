@@ -75,18 +75,17 @@
     (store4 start 60 (| 0xd2800017 (<< FIRST-OWN 5)))  ; mov x23, FIRST-OWN
     (store4 start 64 0x5800050a)  ; ldr	x10, 0xe0 <codesize>
     (store4 start 68 0x8b0a012b)  ; add	x11, x9, x10
-    (store4 start 72 (if table-size 0x580007cc 0x14000006))  ; ldr x12, first function or skip the table
-    (store4 start 76 0x580004ed)  ; ldr	x13, 0xe8 <tablesize>
-    (copy-loop (+ start 80))
-    ;; Restore code pointers from offsets relative to the mapped text.
-    (store4 start 96 0x28c10560)   ; ldp w0, w1, [x11], #8
-    (store4 start 100 0xf8408562)  ; ldr x2, [x11], #8
-    (store4 start 104 0x340000e0)  ; cbz w0, texts
-    (store4 start 108 0x8b00190c)  ; add x12, x8, x0, lsl #6
-    (store4 start 112 0x8b020122)  ; add x2, x9, x2
-    (store4 start 116 0xf9000d82)  ; str x2, [x12, #24]
-    (store4 start 120 0xb9002981)  ; str w1, [x12, #40]
-    (store4 start 124 0x17fffff9)  ; b 96
+    ;; Each relocation carries the arity and flags needed before mix opens the rows.
+    (store4 start 72 0x14000006)   ; b 96
+    (store4 start 96 0xa8c10960)   ; ldp x0, x2, [x11], #16
+    (store4 start 100 0xb4000100)  ; cbz x0, texts
+    (store4 start 104 0xd350fc01)  ; lsr x1, x0, #16
+    (store4 start 108 0x53003c00)  ; uxth w0, w0
+    (store4 start 112 0x8b00190c)  ; add x12, x8, x0, lsl #6
+    (store4 start 116 0x8b020122)  ; add x2, x9, x2
+    (store4 start 120 0xf9000d82)  ; str x2, [x12, #24]
+    (store4 start 124 0xf8026181)  ; stur x1, [x12, #38]
+    (store4 start 128 0x17fffff8)  ; b 96
     (store4 start 132 0x9150010c)  ; add x12, x8, #0x400, lsl #12
     (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 140))
@@ -105,9 +104,9 @@
     (store4 start 204 0xd2800fa0)  ; mov	x0, #0x7d
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
-    (store8 start 216 at) (store8 start 224 code-size) (store8 start 232 table-size)
+    (store8 start 216 at) (store8 start 224 code-size)
     (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
-    ;; The arena now owns the table and texts. Release their original whole pages.
+    ;; The arena now owns the entries and texts. Release their original whole pages.
     (store4 start 264 0x8b0a0120)  ; add x0, x9, x10
     (store4 start 268 0xcb000161)  ; sub x1, x11, x0
     (store4 start 272 0x9272c421)  ; and x1, x1, #-16384
@@ -123,15 +122,15 @@
     (store4 start 304 0xf10021ad)  ; subs x13, x13, #8
     (store4 start 308 0x54ffffa1)  ; b.ne 0x128
     (store4 start 312 0x17ffffdb)  ; b 0xa4
-    (store8 start 320 (fn FIRST-OWN))
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (image-header (+ start 336))
+    (store8 start 416 table-size)
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out from code-size) (out (fn FIRST-OWN) table-size) (out entries used) (out source first) (out after rest) (out (+ h 2048) (+ pad 16))))
+    (out h MACHO-PAGE) (out from code-size) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h 2048) (+ pad 16))))
 
 ;; Open programs also keep the rows and facts in the original records.
 (def (image-table entries)
@@ -140,5 +139,5 @@
       (let (f (fn n))
         (if (not (load8 RULES 0)) (store8 f 24 0))
         (if (and (lies-at n) (or (not (load8 RULES 0)) (load1 (+ AS-VALUE n) 0)))
-          (do (store4 p 0 n) (store4 p 4 (fn-notes f)) (store8 p 8 (- (lies-at n) (code-base))) (go (+ n 1) (+ p 16)))
+          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 (- (lies-at n) (code-base))) (go (+ n 1) (+ p 16)))
           (go (+ n 1) p))))))

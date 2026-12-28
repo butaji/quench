@@ -1215,6 +1215,7 @@
 (def MOST-LEFT 24)
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
+;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
 (def MOST-ENTERED 40)
 (def MOST-ROWS 130)      ; no further one is opened where the first has as many rows already
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
@@ -1256,7 +1257,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered MOST-ENTERED MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 FORMS 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-LEFT) MOST-ENTERED) MOST-OPEN))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
         (let (target (if (= asks 1) flows
                        asks (question t i i d asks to end)
