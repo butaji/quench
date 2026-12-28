@@ -52,7 +52,7 @@
             rows))
         C)
       (%load d 3))))
-(define (decor-named C name) (-> (JSObject JSValue) _)
+(define (decor-named C name) (-> (JSObject JSValue) Defined)
   (let ((e (own-entry C "name"))) (if (if (%null? e) #t (%eq? (%load e 1) "")) (def-data C "name" name 4) 0)))
 (define (decor-turn row) (-> ((seq JSValue)) int)
   (%add (if (%eq? (nth row 0) "field") 2 0) (if (truthy? (nth row 2)) 0 1)))
@@ -77,7 +77,7 @@
                  (if (callable? (first args)) (begin (put (first args)) (quote ())) (throw-type E-NOT-CALLABLE))
                  (throw-type E-UNSUPPORTED))))))
     (begin (def-data c "addInitializer" add 7) (let ((got (go))) (begin (ag-cell-set! open 0) got)))))
-(define (decor-row r d C row) (-> (Realm Decor JSObject (seq JSValue)) _)
+(define (decor-row r d C row) (-> (Realm Decor JSObject (seq JSValue)) (or Defined sym))
   (let* ((kind (to-string (nth row 0)))
          (key (to-key (nth row 1)))
          (static (truthy? (nth row 2)))
@@ -103,7 +103,8 @@
           (else
             (let ((o (plain-object-in r)))
               (begin (def-data o "get" (%load acc 0) 7) (def-data o "set" (%load acc 1) 7) o))))))))
-(define (decor-taken r s kind home key e got) (-> (Realm DecorSlot sym JSObject JSKey (or Entry nil) JSValue) _)
+(define (decor-taken r s kind home key e got)
+  (-> (Realm DecorSlot sym JSObject JSKey (or Entry nil) JSValue) (or Defined sym))
   (cond
     ((%null? got) 0)
     ((%eq? kind "accessor") (if (obj? got) (decor-pair s home key e got) (throw-type E-NOT-OBJECT)))
@@ -117,7 +118,7 @@
           ((get) (def-accessor home key (to-object got) w 4))
           ((set) (def-accessor home key g (to-object got) 4))
           (else (def-data home key got 5)))))))
-(define (decor-pair s home key e got) (-> (DecorSlot JSObject JSKey (or Entry nil) JSObject) _)
+(define (decor-pair s home key e got) (-> (DecorSlot JSObject JSKey (or Entry nil) JSObject) int)
   (let* ((acc (if (%null? e) (quote ()) (%load e 4)))
          (part
            (fn (name i)

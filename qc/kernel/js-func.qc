@@ -577,7 +577,7 @@
         (let ((cb (SelfCell (quote ()) (quote ())))) (make-arrow-run rm kind cb (mk env (quote ()) cb) n np src)))
       (fn (env)
         (let* ((cb (self-cell)) (run (wrap (mk env (quote ()) cb) cb))) (make-arrow-run rm kind cb run n np src))))))
-(define (cx-method e sc kind)
+(define (cx-method e sc kind) (-> (Tree Scope sym) (-> (Env JSObject JSKey) JSObject))
   (let* ((fk (fn-kind-of (flag? (kid e 4)) (flag? (kid e 5)) #f #t))
          (srcv (extent-in (kid e 6)))
          (src (source-in (kid e 6) sc))

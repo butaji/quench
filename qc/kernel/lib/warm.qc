@@ -605,7 +605,7 @@
         (texts-kept (%add at (%shl (%add 1 (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK)) 3)) end)))
     0))
 (define (text-kept x) (if (sym? x) (begin (%sys-keep x) 0) 0))
-(define (ticked heat w a b c)
+(define (ticked heat w a b c) (-> (Heat Warm Value Value Value) Routine)
   (changes heat)
   (fills w)
   (if (%lt 0 (counted w))

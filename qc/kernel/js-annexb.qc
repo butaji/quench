@@ -91,7 +91,7 @@
         (begin
           (if (if g (tbl-has? (realm-lex (realm-here rm)) n) #f) 0 (begin (wr (env-up env d) (rd env)) 0))
           NORMAL)))))
-(define (cx-set-var n sc) (-> (sym Scope) (-> (Env JSValue) _))
+(define (cx-set-var n sc) (-> (sym Scope) (-> (Env JSValue) JSValue))
   (let ((r (resolve n sc)))
     (if (%eq? (ref-kind r) (quote %with))
       (let* ((h (%add (ref-hops r) 1)) (outer (cx-set-var n (slot-sc sc (ref-hops r)))))

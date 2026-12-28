@@ -245,7 +245,7 @@
            (cx-soft (if (%eq? op (quote =)) rhs (list (quote Binary) (op-of op) (list (quote Ident) (kid t 1) 0) rhs 0))
              sc)))
     (fn (env) (let ((x (v env))) (begin (s env x) x)))))
-(define (cx-soft-init target v sc) (-> (Tree Tree Scope) (-> (Env) _))
+(define (cx-soft-init target v sc) (-> (Tree Tree Scope) (-> (Env) JSValue))
   (let ((w (ref-writer (resolve (name-of target) sc))) (c (cx-soft v sc))) (fn (env) (w env (c env)))))
 (define (cx-soft-params ns sc) (-> ((seq Tree) Scope) (-> (Env) Completion))
   (if (%null? ns)

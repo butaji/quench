@@ -37,7 +37,7 @@
     #t
     (let* ((sh (%load o T-SHAPE)) (i (shape-slot-of sh k)))
       (begin (%store g SEEN-SHAPE sh) (%store g SEEN-SLOT i) (%store g SEEN-RAW (%load (%load o T-SLOTS) i)) #t))))
-(define (guard-word e) (-> (Entry) _) (if (%null? (%load e 4)) (%load e 1) (%load e 4)))
+(define (guard-word e) (-> (Entry) (or JSValue Getset)) (if (%null? (%load e 4)) (%load e 1) (%load e 4)))
 (define (prop-held? g) (-> (PropSeen) Truth)
   (let ((o (%load g SEEN-OBJ)))
     (if (same? (%load o T-SHAPE) (%load g SEEN-SHAPE))

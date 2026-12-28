@@ -144,7 +144,7 @@
       ((has-flag? e 4) (entry-install! g e (quote ()) 7 (quote ())))
       (else 0))))
 (define (global-home? n sc) (-> (sym Scope) bool) (arm? GlobalHome (var-home n sc)))
-(define (declare-eval-var n sc env) (-> (sym Scope Env) _)
+(define (declare-eval-var n sc env) (-> (sym Scope Env) Defined)
   (match (var-home n sc)
     ((LexHome) (throw-syntax E-EVAL-DECLARATION))
     ((LocalHome) 0)

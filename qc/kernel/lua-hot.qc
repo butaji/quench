@@ -35,7 +35,7 @@
 (data (Turn bare) (TurnOf (run DoneRun)))
 (data (Control bare) (ControlOf (v Value)))
 (data (Looked bare) (LookedOf (run (-> ((or Frame nil)) (seq _)))))
-(define (sampled heat w) (-> (Heat Warm (-> (Look int int) _)) Routine)
+(define (sampled heat w) (-> (Heat Warm) Routine)
   (changes heat)
   (fills w)
   (fn (env this n a b c) ((ticked heat w a b c) env this n a b c)))
@@ -145,8 +145,8 @@
     (list (quote func) (kid t 1) (kid t 2) (kid t 3) (kid t 4) (kid t 5) (kid t 6) (nameless (kid t 7)))
     t))
 (define (nameless text) (-> ((or nil Term)) (or nil Term)) (if (pair? text) (%cons "" (%cdr text)) text))
-(define (fixed-callee look f) (-> (Look Value) _) (library-callee f (quote ())))
-(define (callee-from look body fa env)
+(define (fixed-callee look f) (-> (Look Value) UnitPart) (library-callee f (quote ())))
+(define (callee-from look body fa env) (-> (Look Written Held Frame) UnitPart)
   (match look
     ((Look heat tree source left path)
      (match body
@@ -207,7 +207,8 @@
   (changes heat)
   (list (quote seen) line name (block-held heat sh) (shape-slot sh name) (quote ()) (quote ()) (quote float-kept)
     (quote ()) (%addr (heap-still! at))))
-(define (mould-seen heat ns sc seen)
+(define (fact-at? f line name) (-> (UnitPart int sym) truth) (if (%eq? (piece f 1) line) (%eq? (piece f 2) name) #f))
+(define (mould-seen heat ns sc seen) (-> (Heat (seq SiteNote) Scope (seq UnitPart)) (seq UnitPart))
   (changes heat)
   (if (%null? ns)
     seen
@@ -218,7 +219,10 @@
            (if (%lt r 0)
              seen
              (let ((sh (%load ((moulds-at sc)) r)))
-               (if (if (not (int? sh)) (if (flagged? sh SH-FLOAT) (%null? (seen-among seen line name)) #f) #f)
+               (if
+                 (if (not (int? sh))
+                   (if (flagged? sh SH-FLOAT) (not (any? (fn (f) (fact-at? f line name)) seen)) #f)
+                   #f)
                  (%cons (mould-note heat line name sh at) seen)
                  seen)))))))))
 (define (itself-known t es seen ks)
@@ -254,7 +258,7 @@
   (match (scope-root sc)
     ((ChunkRoot fx strs names _ _ _ _)
      (match fx ((LuaFacts a b c d e f _) (%cons strs (list es strs names a b c d e f ks fr ws seen t)))))))
-(define (entry w) (fn (env this n a b c) ((%load w 0) env this n a b c)))
+(define (entry w) (-> (Warm) Routine) (fn (env this n a b c) ((%load w 0) env this n a b c)))
 (define (node-at t from) (-> (Term int) Term)
   (cond
     ((not (pair? t)) (quote ()))
@@ -500,7 +504,7 @@
       (called-names (%car t)
         (if (if (%eq? (%car t) (quote call)) (%eq? (hd (kid t 1)) (quote name)) #f) (%cons t got) got)))
     got))
-(define (calls-seen look read ns got) (-> (Look (-> (sym) Value) (seq _) (seq _)) (seq _))
+(define (calls-seen look read ns got) (-> (Look (-> (sym) Value) (seq _) (seq UnitPart)) (seq UnitPart))
   (if (%null? ns)
     got
     (let ((name (kid (kid (%car ns) 1) 1)) (line (kid (%car ns) 3)))
@@ -509,6 +513,7 @@
           (call-seen-as look read (kid (%car ns) 2) name line (read name) got)
           got)))))
 (define (call-seen-as look read as name line v got)
+  (-> (Look (-> (sym) Value) Term sym int Value (seq UnitPart)) (seq UnitPart))
   (let* ((f (held-code (if (%null? v) (global-now name) v)))
          (u
            (if (%null? f)
@@ -518,27 +523,26 @@
                (library-callee f (class-seen (look-heat look) read as))))))
     (if (%null? u)
       got
-      (%cons
-        (app (list (quote seen) (cell-no line) name)
-          (app (if (%null? v) (global-place look name) (list 0 -1)) (list (quote ()) u (quote ()) (quote ()) 0)))
-        got))))
-(define (globals-seen look ns got) (-> (Look (seq sym) (seq _)) (seq _))
+      (let ((at (if (%null? v) (global-place look name) (%cons (HeldAt 0) -1))))
+        (%cons (list (quote seen) (cell-no line) name (%car at) (%cdr at) (quote ()) u (quote ()) (quote ()) 0) got)))))
+(define (globals-seen look ns got) (-> (Look (seq sym) (seq UnitPart)) (seq UnitPart))
   (fold
     (fn (n got)
       (let ((i (own-pos (globals) n)))
         (if (%lt i 0)
           got
-          (%cons
-            (app (list (quote seen) GLOBAL-LINE n)
-              (app (global-place look n) (list (quote ()) (quote ()) (kind-held (global-now n)) (quote ()) 0)))
-            got))))
+          (let ((at (global-place look n)))
+            (%cons
+              (list (quote seen) GLOBAL-LINE n (%car at) (%cdr at) (quote ()) (quote ()) (kind-held (global-now n))
+                (quote ()) 0)
+              got)))))
     got (uniq ns)))
 (define (kind-held v) (-> (Value) (or nil sym))
   (cond ((flt? v) (quote float)) ((int? v) (quote int)) (else (quote ()))))
 (define (global-now name) (-> (sym) Value) (get-own (globals) name))
-(define (global-place look name) (-> (Look sym) (seq int))
+(define (global-place look name) (-> (Look sym) (pair Held int))
   (let ((i (own-pos (globals) name)))
-    (if (%lt i 0) (list 0 -1) (match (block-held (look-heat look) (own-vals (globals))) ((HeldAt at) (list at i))))))
+    (if (%lt i 0) (%cons (HeldAt 0) -1) (%cons (block-held (look-heat look) (own-vals (globals))) i))))
 (define (library-name f) (-> (Value) (or nil sym))
   (cond
     ((%eq? f lib-setmetatable) (quote setmetatable))
@@ -570,7 +574,7 @@
             got)
           got))
       got)))
-(define (library-callee f seen) (-> (Value (seq _)) _)
+(define (library-callee f seen) (-> (Value (seq UnitPart)) UnitPart)
   (let ((n (library-name f)))
     (if (%null? n) n (list (quote callee) (HeldAt (%addr (heap-still! f))) 0 (list (quote library) n) seen))))
 (define (index-target read of) (-> ((-> (sym) Value) Term) Value)
@@ -672,7 +676,7 @@
     ((Name n) (callee-in (seen-at (cell-no line) n sc)))
     ((Index _ key at) (match key ((Str t) (callee-in (seen-at at (const-str t sc) sc))) (else (quote ()))))
     (else (quote ()))))
-(define (site-uses t got) (-> (Term (seq int)) (seq int))
+(define (site-uses t got) (-> (UnitPart (seq int)) (seq int))
   (if (pair? t)
     (site-uses (%cdr t)
       (site-uses (%car t)

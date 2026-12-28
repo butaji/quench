@@ -186,7 +186,7 @@
   (if (%eq? key "numberingSystem") (intl-ns-names) (intl-value-row key)))
 (define (intl-value-row key)
   (let ((v (tbl-get INTL-VALUES-TABLE key #f))) (if (not v) (throw-range (quote invalid-key)) v)))
-(define (intl-supported-row t a b) (intl-supported-of (intl-avail) a b))
+(define (intl-supported-row t a b) (-> (JSValue JSValue JSValue) JSObject) (intl-supported-of (intl-avail) a b))
 (define (intl-get-canon t a) (-> (JSValue JSValue) JSObject) (mkarray (intl-canon-list a)))
 (define (intl-values-fn t k) (-> (JSValue JSValue) JSObject) (mkarray (intl-values-of (to-string k))))
 (define (intl-branded o brand) (-> (JSValue (class-name)) bool) (bool (cls? o brand)))

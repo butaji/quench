@@ -192,7 +192,7 @@
 (define (codes-from s i) (-> (sym int) (seq int))
   (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (codes-from s (%add i 1))))))
 (define (identity x) (all a) (-> (a) a) x)
-(define (sum xs) (fold (fn (x n) (%add x n)) 0 xs))
+(define (sum xs) (-> ((seq int)) int) (fold (fn (x n) (%add x n)) 0 xs))
 (define (min-int a b) (if (%lt a b) a b))
 (define (max-int a b) (if (%lt a b) b a))
 (define (int-list xs)

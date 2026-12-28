@@ -205,7 +205,7 @@
            (%store j 2 EMPTY)
            s))
        f))))
-(define (text-leaves todo acc)
+(define (text-leaves todo acc) (-> ((seq AnyText) (seq sym)) (seq sym))
   (if (%null? todo)
     acc
     (let ((t (%car todo)))

@@ -455,7 +455,7 @@
 (define (turned-once! p go) (-> (Spot (-> (Frame) int)) int) 0)
 (define (tier1-wrap! w tick) (-> (Warm (-> () bool)) int) 0)
 (define (tier1-spot-wrap! p tick) (-> (Spot (-> () bool)) int) 0)
-(define (sampled heat w)
+(define (sampled heat w) (-> (Heat Warm) Routine)
   (changes heat)
   (fills w)
   (fn (home a b c d e g more) ((ticked heat w a b c) home a b c d e g more)))

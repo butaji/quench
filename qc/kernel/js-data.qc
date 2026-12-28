@@ -125,6 +125,7 @@
     (sqrt JSObject) (arrc JSObject) (then JSObject) (require JSObject)))
 (data (JSFn bare) (JSFn (run (-> (JSValue (or int (seq JSValue)) JSValue JSValue JSValue (or JSObject nil)) JSValue))))
 (data (Completion bare) (Goes (v sym)) (Leaves (v (pair sym (or JSValue sym)))))
+(data (Defined bare) (DefinedIs (v (or JSValue Entry Getset Shape))))
 (data (Code bare) (CodeOf (run (-> (Env) JSValue))))
 (data (Run bare) (RunOf (run (-> (Env) Completion))))
 (sig cx (-> (Tree Scope) (-> (Env) JSValue)))
