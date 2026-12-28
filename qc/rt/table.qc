@@ -7,13 +7,13 @@
 ;; Shared layouts lie in the program's memory. They never move, and what one says of a key never changes: so mix can know it.
 ;; Those that go on from one another share keys and index as long as they are one line; a place from `count` on belongs to a later one.
 (use "rt/str.qc")
-;; table: header, count + identity * 2^32, layout, slots, list, metatable
+;; table: header, count + identity * 2^32, layout, list, metatable, then the slots it was made with, or where a block with more of them is
 (def (count-of (t val)) (load4 t 8))
 (def (count-set (t val) n) (store4 t 8 n))
 (def (layout-of (t val)) val (known-as K-LAYOUT (loadv t 16)))
-(def (slots-of (t val)) val (known-as K-INSIDE (loadv t 24)))   ; or a block of their own
-(def (list-of (t val)) val (known-as K-VALS (loadv t 32)))
-(def (meta-of (t val)) val (loadv t 40))
+(def (slots-of (t val)) val (known-as K-INSIDE (let (w (load8 t INSIDE)) (val (if (& w 1) (+ (int t) INSIDE) w)))))   ; or a block of their own
+(def (list-of (t val)) val (known-as K-VALS (loadv t 24)))
+(def (meta-of (t val)) val (loadv t 32))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it
 (def (keys-count (l val)) (load4 l 8))
@@ -33,9 +33,9 @@
     (do (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (let (n (keys-count l) bytes (if n (+ 8 (* 8 n)) 0) t (object K-TABLE 2 (+ INSIDE bytes)))
-    (do (store8 t 16 l) (if n (do (store8 t INSIDE (header K-INSIDE 1 bytes)) (store8 t 24 (+ (int t) INSIDE)))) t)))
-(def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (clear-bytes (+ (int old) 8) (* 8 (block-room old))) (store8 t 24 to) 0)))
+  (let (bytes (+ 8 (* 8 (keys-count l))) t (object K-TABLE 2 (+ INSIDE bytes)))
+    (do (store8 t 16 l) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
+(def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (clear-bytes (+ (int old) 8) (* 8 (block-room old))) (store8 t INSIDE to) 0)))
 (def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) 0))
 
 (def (hash-of (k val))
@@ -130,7 +130,7 @@
 (def (list-push (t val) (v val))
   (let (n (count-of t))
     (do
-      (if (= n (block-room (list-of t))) (do (store8 t 32 (block-grown (list-of t) (if n (* 2 n) 4) n)) 0) 0)
+      (if (= n (block-room (list-of t))) (do (store8 t 24 (block-grown (list-of t) (if n (* 2 n) 4) n)) 0) 0)
       (list-end t n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (own? (layout-of t)) (list-takes t (+ n 1)) 0))))

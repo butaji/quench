@@ -261,8 +261,8 @@
 (def (whose r)
   (if (= (kind r) VAL) r (= (made-op r) 1) (whose (made-a r))
     (= (made-op r) 24) (let (x (whose (made-a r))) (if (= (kind x) VAL) x (whose (made-b r)))) r))
-;; Do these n bytes of an object of kind j lie in front of all that is part of it?
-(def (in-front base off n j k) (and j (= k (+ j PART)) (!= base NONE) (= (kind base) VAL) (<= (+ off n) INSIDE)))
+;; Do these n bytes of an object of kind j lie in front of all that is written in a part of it, behind the part's header?
+(def (in-front base off n j k) (and j (= k (+ j PART)) (!= base NONE) (= (kind base) VAL) (<= (+ off n) (+ INSIDE 8))))
 (def (kinds-apart a b) (and a b (!= a b) (!= (^ a b) PART)))
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))

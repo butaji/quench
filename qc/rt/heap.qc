@@ -115,7 +115,5 @@
       (let (to (load8 HEAP 48) n (>> h 16))
         (store8 HEAP 48 (+ to n))
         (copy-ahead to p n)
-        ;; a table's own slots are most of the addresses that lead into one
-        (if (and (= (& h 255) K-TABLE) (> n INSIDE) (= (load8 p 24) (+ p INSIDE))) (store8 to 24 (+ to INSIDE)))
         (store8 p 0 to)
         to))))
