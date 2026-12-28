@@ -342,7 +342,8 @@
 (def (row-room n) (let (at (load8 ROWS-AT 0)) (if at (do (store8 ROWS-AT 0 (+ at n)) at) (take n))))
 ;; Once a second walk is needed, only it should commit the remaining functions.
 (def (function-end n)
-  (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0)
+  (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
+    (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (* 8 (- (g POOL-TOP) (g F-POOL))) to (row-room (+ 8 rows pool)) c (+ to rows))
