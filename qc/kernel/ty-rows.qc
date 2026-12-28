@@ -228,7 +228,13 @@
 (define (read-lows tr v) (-> (TypeRows Type) (seq Type))
   (if (pair? (tab-get (%load tr 8) (id-of v)))
     (keep (fn (l) (match l ((Given _ _ _ _ _) #f) (else #t))) (lows-of v))
-    (concat-map (fn (l) (given-lows tr l)) (lows-of v))))
+    (let ((told (keep (fn (l) (not (marked-low? tr l))) (lows-of v))))
+      (concat-map (fn (l) (given-lows tr l)) (if (all? given? told) (lows-of v) told)))))
+(define (given? l) (-> (Type) truth) (match l ((Given _ _ _ _ _) #t) (else #f)))
+(define (marked-low? tr l) (-> (TypeRows Type) truth)
+  (match l
+    ((Given _ x _ _ part) (if (%eq? part (quote given)) (if (unproven? x) #f (pair? (tab-get (%load tr 7) x))) #f))
+    (else #f)))
 (define (given-lows tr l) (-> (TypeRows Type) (seq Type))
   (match l
     ((Given _ x _ _ part)

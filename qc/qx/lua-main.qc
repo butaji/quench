@@ -12,7 +12,10 @@
                  (if pre (%symcat pre (%symcat " " (no-shebang src))) (no-shebang src))
                  file
                  (quote script)))))
-        (if (%null? policy) (lua-cold st source more) (lua-warm st (hot-heat policy) source more))))))
+        (lua-said (if (%null? policy) (lua-cold st source more) (lua-warm st (hot-heat policy) source more)))))))
+(define (lua-said end) (-> (Ending) (or sym (pair sym sym)))
+  (match end ((Finished text) text) ((Failed why) (%cons (quote error) (text-ended (thrown-word (%cdr why)))))))
+(define (thrown-word v) (-> (Thrown) (or nil sym int)) (cond ((sym? v) v) ((int? v) v) (else (quote ()))))
 (let ((lua-ready (begin (heap-saved!) (program-ready lua-parser-fn))))
   (let ((go (fn (policy args) (begin (heap-small!) (heap-pace! 1 2097152) (lua-args lua-ready policy args)))))
     (begin (heap-packed (fn () (run-main go (fn () (lua-needs lua-ready))))) (heap-held))))

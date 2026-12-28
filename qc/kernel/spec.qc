@@ -1,4 +1,4 @@
-(define (equal? a b)
+(define (equal? a b) (-> (Term Term) bool)
   (if (%eq? (%kind a) (quote list))
     (if (%eq? (%kind b) (quote list))
       (if (%eq? a b) #t (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) #f))

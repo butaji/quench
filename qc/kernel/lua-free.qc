@@ -20,7 +20,7 @@
 (define (opens-names? n) (-> (sym) truth)
   (case n ((_G _ENV load loadfile loadstring dofile require package debug getmetatable) #t) (else #f)))
 (define (closed-names? body) (-> (Block) truth)
-  (not (any? (fn (f) (if (%cdr f) #t (opens-names? (%car f)))) (free-names (quote ()) body))))
+  (not (any? (fn (f) (if (%cdr f) #t (opens-names? (%car f)))) (free-stmts (stmts-in body) (quote ()) (quote ())))))
 (define (free-each f xs bound acc) (if (%null? xs) acc (free-each f (%cdr xs) bound (f (%car xs) bound acc))))
 (define (free-fields fs bound acc) (-> ((seq Field) (seq sym) (seq (pair sym bool))) (seq (pair sym bool)))
   (if (%null? fs)

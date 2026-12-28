@@ -124,7 +124,7 @@
 (define (value-in x al)
   (if (%null? al) (quote ()) (if (%eq? (%car (%car al)) x) (%cdr (%car al)) (value-in x (%cdr al)))))
 (define (fold-left f acc xs) (if (%null? xs) acc (fold-left f (f acc (%car xs)) (%cdr xs))))
-(define (codes-back s i acc) (back-with (fn (i) (%symbyte s i)) i acc))
+(define (codes-back s i acc) (-> (sym int (seq int)) (seq int)) (back-with (fn (i) (%symbyte s i)) i acc))
 (define (text-nth xs i) (if (%null? xs) "" (if (%eq i 0) (%car xs) (text-nth (%cdr xs) (%sub i 1)))))
 (define (or-else x none) (if (%null? x) none x))
 (define (not-null? x) (if (%null? x) #f #t))

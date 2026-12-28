@@ -70,5 +70,5 @@
 (define (lf-part-object p)
   (let ((o (plain-object))) (begin (def-data o (quote type) (%car p) 7) (def-data o (quote value) (cadr p) 7) o)))
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))
-(define (lf-cat-go rs acc)
+(define (lf-cat-go rs acc) (-> ((seq sym) (seq int)) (seq int))
   (if (%null? rs) acc (lf-cat-go (%cdr rs) (codes-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))

@@ -202,12 +202,12 @@
 (define (run-from code start r then) (-> (int int int (-> (HeapWord int) never)) int)
   (let ((n (%and (%word code) OS-LOW)) (more (%and (%word (%add code 4)) OS-LOW)))
     (on-stack r
-      (fn (_) (then (if (%eq start 0) (%enter-with (%add code n) 0 0) (%block-at 0 start)) (%add code more))))))
-(define (on-stack r go) (-> (int (-> (_) never)) int)
+      (fn () (then (if (%eq start 0) (%enter-with (%add code n) 0 0) (%block-at 0 start)) (%add code more))))))
+(define (on-stack r go) (-> (int (-> () never)) int)
   (let ((size (%sub 0 STACK-GUARD)) (big (%and (if (%lt r 134217728) r 134217728) size)) (low (os-map 0 big 3)))
     (begin
       (os-guard low STACK-GUARD 0)
-      (%seg-start (gc-at S-SEG-LATE) (%add low big) (fn (_) (begin (gc-set-at S-SEG-LATE 0) (go 0))) 0)
+      (%seg-start (gc-at S-SEG-LATE) (%add low big) (fn (_) (begin (gc-set-at S-SEG-LATE 0) (go))) 0)
       0)))
 (define (value-of v apply) (-> (HeapWord int) HeapWord)
   (if (%eq? (%kind v) (quote fn)) (%enter-with apply v (quote ())) v))
