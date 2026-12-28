@@ -36,9 +36,11 @@
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
 ;; free, limit, base, bytes of the mapping, bottom of the stack of values, number of collections, new free while copying; the space that the last
-;; collection has emptied, all zeros, and its bytes. Its first SPARE bytes keep their pages: new ones would cost more than the copying
-;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive
-(room HEAP 88)
+;; collection has emptied, all zeros, and its bytes. SPARE of them keep their pages, and as
+;; many more as the next copying needs again, if the program has already had as many pages at once
+;; then the first and the end of the objects that a finished program starts from: they stay where they are, and all that they lead to is alive;
+;; the most bytes that both spaces have held at once
+(room HEAP 96)
 (def INITIAL (<< 1 17))
 (def SPARE (* 2 INITIAL))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
@@ -101,17 +103,20 @@
       (if (not again) (if (load8 HEAP 64) (sys 11 (load8 HEAP 56) (load8 HEAP 64))))
       (clear-ahead (survivors to (load8 HEAP 32)) 32)
       (store8 HEAP 56 from) (store8 HEAP 64 (load8 HEAP 24))
-      (clear-ahead from (min used SPARE))
-      (if (> used SPARE) (emptied (+ from SPARE) (- (load8 HEAP 24) SPARE)))
       (let (top (load8 HEAP 48) live (- top to)
             least (if (< live (>> INITIAL 2)) INITIAL SPARE)
-            extra (if (> (+ used live) (<< 1 25)) (- live (>> live 2)) live))
-        (do (store8 HEAP 0 top) (store8 HEAP 8 (+ to (max least (+ live extra want)))) (store8 HEAP 16 to) (store8 HEAP 24 size)
+            extra (if (> (+ used live) (<< 1 25)) (- live (>> live 2)) live) full (max least (+ live extra want)) most (max (load8 HEAP 88) (+ used live))
+            kept (& (max SPARE (min live (- most full))) (- 0 0x4000)))
+        (do
+          (clear-ahead from (min used kept))
+          (if (> used kept) (emptied from kept (- (load8 HEAP 24) kept)))
+          (store8 HEAP 0 top) (store8 HEAP 8 (+ to full)) (store8 HEAP 88 most) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 ;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
-(def (emptied at bytes)
-  (do (sys 11 at bytes)
-      (let (p (map-at at bytes)) (if (!= p at) (do (sys 11 p bytes) (sys 11 (load8 HEAP 56) SPARE) (store8 HEAP 64 0))))))
+(def (emptied from kept bytes)
+  (let (at (+ from kept))
+    (do (sys 11 at bytes)
+        (let (p (map-at at bytes)) (if (!= p at) (do (sys 11 p bytes) (sys 11 from kept) (store8 HEAP 64 0)))))))
 (def (carried p)
   (let (h (load8 p 0))
     (if (= (& h 1) 0) h
