@@ -90,8 +90,8 @@
         (go (+ i 32))))))
 (def (clear-ahead p n)
   (rec go (i 0) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (go (+ i 32))))))
-;; Keep small heaps at their initial limit. When copying touches over 32 MiB across both spaces,
-;; leave three quarters of the live size for new objects instead of the full live size.
+(def (three-quarters n) (- n (>> n 2)))
+;; Leave more room when most bytes survive, less when the two spaces together exceed 32 MiB.
 (def (collect want)
   (only-at-run)
   (let (from (load8 HEAP 16) used (- (load8 HEAP 0) from) size (& (+ (* 3 used) want want SPARE 0xfffff) (- 0 0x100000)) again (<= size (load8 HEAP 64))
@@ -105,7 +105,8 @@
       (if (> used SPARE) (emptied (+ from SPARE) (- (load8 HEAP 24) SPARE)))
       (let (top (load8 HEAP 48) live (- top to)
             least (if (< live (>> INITIAL 2)) INITIAL SPARE)
-            extra (if (> (+ used live) (<< 1 25)) (- live (>> live 2)) live))
+            extra (if (> (+ used live) (<< 1 25)) (three-quarters live)
+                    (and (> live SPARE) (> live (three-quarters used))) (+ live live) live))
         (do (store8 HEAP 0 top) (store8 HEAP 8 (+ to (max least (+ live extra want)))) (store8 HEAP 16 to) (store8 HEAP 24 size)
           (store8 HEAP 40 (+ 1 (load8 HEAP 40))) 0)))))
 ;; Those pages of the emptied space go back; the addresses stay ours, or all of it goes.
