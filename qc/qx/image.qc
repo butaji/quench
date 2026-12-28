@@ -48,7 +48,7 @@
 (def (image name rooms main gap after start end)
   (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (made))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after) base (if open (- at PAGE) memory))
-    (if (not open) (do (copy8 records at (/ (* 2 FN) 8)) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
+    (if (not open) (do (image-header records) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (load1 (+ AS-VALUE n) 0) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE base PAGE 5))
     (let (table-bytes (table-segments records size PAGE shared) code (+ after rest)

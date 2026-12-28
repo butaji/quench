@@ -118,7 +118,7 @@
     (store8 start 320 (fn FIRST-OWN))
     (store8 at 32 code-size)
     (store8 at 40 rooms)
-    (copy8 (+ start 336) at 11)
+    (image-header (+ start 336))
     (store4 start 428 0x5800012d)  ; ldr x13, rest
     (copy-loop (+ start 432))
     (store4 start 448 0x17ffffd2)  ; b 0x108 <release>
