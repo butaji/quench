@@ -16,6 +16,9 @@
 (def (say t) (sys 1 1 (+ t 8) (load8 t 0)))
 (def (kept) (let (m (fresh 16)) (store8 m 0 5) (store8 m 8 6) (+ (load8 m 0) (load8 m 8))))
 
+;; What was read before a write through an address that nobody knows is not what stands there behind it.
+(def (through w) (let (old (load8 COUNT 0)) (do (store8 (load8 w 0) 0 (+ old 7)) (- (load8 COUNT 0) old))))
+
 (def (test n)
   (case n
     0 (= (add3 1 2 3) 6)
@@ -37,6 +40,7 @@
     16 (= (kept) 11)
     18 (and (= (call (+ KINDS 1) 5) 6) (= (call (+ KINDS 2) 5) 7))
     17 (= (load2 (do (store4 COUNT 0 0x12345678) COUNT) 2) 0x1234)
+    19 (= (through (let (m (fresh 8)) (do (store8 m 0 COUNT) m))) 7)
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)

@@ -251,7 +251,7 @@
       (kinds-apart (kind-at base off) (kind-at b o)) 0
       (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
             bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
-        (not (or (whole base) (whole b) (< (+ h n -1) bl) (< (+ bh m -1) l)))))))
+        (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))
 ;; Objects of two kinds, or an object and a room.
 (def (apart-from x p y q)
   (if (= x NONE) (and (!= y NONE) (a-room p) (= (kind y) VAL)) (= y NONE) (apart-from y q x p) 0))
@@ -274,7 +274,7 @@
     (rec go (i from)
       (if (< i (load8 ENTRY-COUNT 0))
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
-          (do (if (and (load8 e 0) (or (= b NONE) (< op 16) (= op 19) (!= (kind b) VAL))) (note! e 0)) (go (+ i 1))))))))
+          (do (if (and (load8 e 0) (or (< op 16) (= op 19) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
 (def (overwritten base off n)
   (let (from (first-entry))
     (note! FLOOR from)
