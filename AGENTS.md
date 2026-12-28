@@ -37,7 +37,8 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
 
 ## Rules
 
-- Everything stands once. No second form, no caches, no code that nobody can name a need for.
+- **DRY/SSOT:** each rule and each fact stands in one place, in the code and in what runs. No second form, no caches.
+- **Less is more:** the smallest code that wins. A repair replaces code before it adds any; code that nobody can name a need for goes.
 - Push often, with plain `git push`, only to `v2-minimal`, no force push. Run `sh tests/run.sh` before: it checks all that works so far, and what works only grows:
   the same results in all three modes, and the Jones test.
 - No job runs longer than 60 seconds.
