@@ -25,7 +25,6 @@
 (def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
 (def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
 (def (label-here l) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
-(def (label-new) (let (l (label)) (label-here l) l))
 (room WAITING (<< 1 22))
 (room WAITING-COUNT 8)
 (def TO-LABEL 0)
@@ -36,6 +35,9 @@
 (def ALWAYS 16)
 (room JUMP-AT 8)
 (room JUMP-TO 8)
+;; A branch to an unconditional jump can go straight to its destination.
+(def (label-new)
+  (if (= (here-at) (load8 JUMP-AT 0)) (load8 JUMP-TO 0) (let (l (label)) (label-here l) l)))
 
 ;; THE MEMORY that the row at hand reads or writes: base + index << scale + disp, or with base NOWHERE the address disp, near the code.
 (room MEMORY 32)

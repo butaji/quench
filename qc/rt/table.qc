@@ -139,18 +139,18 @@
 (def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (store8 t 16 r) 0)))
 (def (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
-    (if (= n (block-room (keys-of l))) (do (map-again t) (map-add t k v))
+    (if (= n (block-room (keys-of l))) (do (map-again t 0) (map-add t k v))
       (do (slots-for t (+ n 1)) (store8 l 8 (+ n 1)) (key-put l n k) (at-set (slots-of t) n v) 0))))
-;; the map is full: keep the keys that have a value
-(def (map-again (t val))
+;; Reserve space in a map, keeping only keys that have a value.
+(def (map-again (t val) minimum)
   (let (l (layout-of t) n (keys-count l) slots (slots-of t)
         live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (!= (at slots i) 0))) c))
-        r (new-layout 0 (+ 4 (* 2 live)) 1) to (vals-block (+ 4 (* 2 live))) keys (keys-of l) from (slots-of t))
+        room (max minimum (+ 4 (* 2 live))) r (new-layout 0 room 1) to (vals-block room) keys (keys-of l))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store8 r 8 c) 0)
-          (= (at from i) 0) (go (+ i 1) c)
-          (do (key-put r c (at keys i)) (at-set to c (at from i)) (go (+ i 1) (+ c 1)))))
+          (= (at slots i) 0) (go (+ i 1) c)
+          (do (key-put r c (at keys i)) (at-set to c (at slots i)) (go (+ i 1) (+ c 1)))))
       (store8 t 16 r) (store8 t 24 to) 0)))
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.

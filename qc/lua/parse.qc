@@ -274,7 +274,7 @@
 (def (variable (x val))
   (let (i (find x))
     (if (>= i 0) (variable-at i)
-      (do (variable-at (find (name-of "_ENV"))) (let (t (single -1)) (seen X-INDEX t (constant (reg) x)))))))
+      (do (variable-at (find (loadv (local 0) 0))) (let (t (single -1)) (seen X-INDEX t (constant (reg) x)))))))
 (def (variable-at i)
   (if (and (= i (g F-SELF)) (not (cell? i))) (do (remark i BY-FUNCTION) (seen X-VALUE 0 0))
     (>= i (g F-LOCALS)) (seen (if (cell? i) X-CELL X-VALUE) (load8 (local i) 8) 0)

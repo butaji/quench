@@ -6,15 +6,14 @@
   (let (p (load8 FILE 0) n (load8 FILE 8) f (parse p n))
     (sys 11 p (+ n 8))
     f))
-(def (chunk (name val)) val (let (first (made)) (chunk-ready first (file-parsed name))))
-(def (chunk-ready first f) val (main-closure f))
+(def (chunk (name val)) val (main-closure (file-parsed name)))
 ;; the function of a text
 (def (text-parsed (s val)) val
   (let (n (str-len s) p (map-room (+ n 8)))
     (do (copy-bytes (+ (int s) BYTES) p n)
         (store8 ROOTS R-CHUNK (string-name s))
         (let (f (parse p n)) (do (sys 11 p (+ n 8)) (val f))))))
-(def (chunk-of (s val)) val (let (first (made)) (list-1 (chunk-ready first (int (text-parsed s))))))
+(def (chunk-of (s val)) val (list-1 (main-closure (int (text-parsed s)))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
