@@ -113,6 +113,12 @@ do
   assert(t.x == nil and t[1] == nil and writes.x == 9 and writes[1] == 10)
 end
 
+do
+  local sum = 0
+  for i = 5, 1, "-1" do sum = sum + i end
+  assert(sum == 15)
+end
+
 -- A freshly built key compares by contents, even after another lookup has hashed it.
 do
   local suffix = "eld"
