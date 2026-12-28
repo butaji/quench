@@ -20,7 +20,7 @@
       ((shift let quote fn if) (fail (%symcat "not a call: " f)))
       (else (%cons f as)))
     (%cons f as)))
-(define (op-none o) (list o))
+(define (op-none o) (all o) (-> (o) (pair o nil)) (list o))
 (define (op-one o a) (list o a))
 (define (op-two o a b) (list o a b))
 (define (op-three o a b c) (list o a b c))

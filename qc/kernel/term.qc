@@ -1,4 +1,4 @@
-(define (op-head? h) (starts-code? h 37))
+(define (op-head? h) (all h) (-> (h) (or bool (lits 0))) (starts-code? h 37))
 (define (starts-code? h c) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) c) 0))
 (define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
 (define (fn-term? e) (if (pair? e) (%eq? (%car e) (quote fn)) #f))
