@@ -213,7 +213,7 @@
       (set-bit fx c MEMO))
     (if (gains-nothing-at? fx c) (set-bit fx c SHARE) 0)))
 (define (group-of fx u) (%load (%load (%load fx COLS) GROUP) u))
-(define (mark-ahead fx e g)
+(define (mark-ahead fx g)
   (if
     (if (%eq (%load (%load fx NUMS) AHEAD) g) (%eq (%load (%load fx NUMS) AHEAD-WALK) (%load (%load fx NUMS) RWALK)) 0)
     0
@@ -224,7 +224,7 @@
       (int! fx AHEAD-WALK (%load (%load fx NUMS) RWALK)))))
 (define (remade? fx x e)
   (let ((u (%load (%load (%load fx COLS) ENCL) x)) (g (group-of fx e)))
-    (if (%eq u 0) 0 (if (%eq (group-of fx u) g) 1 (begin (mark-ahead fx e g) (reached? fx (group-of fx u)))))))
+    (if (%eq u 0) 0 (if (%eq (group-of fx u) g) 1 (begin (mark-ahead fx g) (reached? fx (group-of fx u)))))))
 (define (gen-remade fx c)
   (if (bit? fx c MEMO)
     (each (fn (p) (gen-captured fx (cadr p) (%load (%load (%load fx COLS) ENCL) c))) (%load (%load fx TGT) c))

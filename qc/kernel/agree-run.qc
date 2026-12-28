@@ -208,7 +208,7 @@
            (else (quote ()))))
         ((bond-half)
          (match a
-           ((Known d) (ag-other-half (if (%eq? (kid d 0) 1) #t #f) (kid d 1) (ag-halves j (last-from a more))))
+           ((Known d) (ag-other-half (if (%eq? (kid d 0) 1) #t #f) (kid d 1) (ag-halves (last-from a more))))
            (else (quote ()))))
         ((bond-same) (if (ag-always? (last-from a more) a) (list1 (Known 1)) (quote ())))
         ((%cons) (if (%null? more) more (list1 (Two (ag-next j) a (%car more)))))

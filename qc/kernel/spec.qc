@@ -176,7 +176,7 @@
                  (fn () (let* ((v (f)) (x (lift st v lt))) (begin (said! st (known-kind-or-fact v)) x)))))))
       (begin (here! st old) out))))
 (define (known-kind-or-fact v) (-> (val) tfact) (if (%eq? (%car v) (quote R)) (caddr v) (known-kind (kind-of v))))
-(define (if-tells f a fa b fb) (-> (tfact rterm tfact rterm tfact) tfact)
+(define (if-tells f fa b fb) (-> (tfact tfact rterm tfact) tfact)
   (cond
     ((if (sym? fa) (if (%eq? fa fb) (not (%eq? fa (quote none))) #f) #f) fa)
     ((if (%eq? b 0) #t (if (pair? b) (if (%eq? (%car b) (quote quote)) (%eq? (cadr b) 0) #f) #f))
@@ -189,7 +189,7 @@
            (fa (%load st R-SAID))
            (b (arm-term st (quote ()) no lt))
            (fb (%load st R-SAID)))
-      (list (quote R) (named-v st (test-of c a b)) (if-tells f a fa b fb)))))
+      (list (quote R) (named-v st (test-of c a b)) (if-tells f fa b fb)))))
 (define (buf-bind st n e) (begin (quote apart) (begin (buf! st (%cons (list n e) (%load st R-BUF))) n)))
 (define (scope-term st f)
   (begin
