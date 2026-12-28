@@ -48,10 +48,8 @@
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
-  (if (table? t)
-    (let (v (if (int? k) (list-get t (- (int-of k) 1) k) (str? k) (slot-get (string-slot t k)) (nonstring-get t (key-of k))))
-      (if (!= v 0) v (index-missed t k)))
-    (index-other t k)))
+  (let (v (if (int? k) (if (table? t) (list-get t (- (int-of k) 1) k) (val 0)) (str? k) (home-get t k) (val 0)))
+    (if v v (index-away t k))))
 (def (lua-table) val (new-table))
 (def (lua-cell (v val)) val (let (c (vals-block 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val

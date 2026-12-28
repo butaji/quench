@@ -902,7 +902,7 @@
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
 ;; steps disappear that at most this many rows are left. One that calls itself is not opened for its first round alone.
-(def MOST-LEFT 48)
+(def MOST-LEFT 64)
 (def MOST-IN-ROUND 100)   ; in a loop of the bound program
 (def (called t i r g to end)
   (let (v (if (= (arity r) 1) (form-call g (argument t i 0)) 0))

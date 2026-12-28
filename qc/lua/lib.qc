@@ -171,7 +171,7 @@
     (let (l (list-room 0)) (store8 ROOTS R-NOTHING l))
     (let (names (new-table)) (map-again names 256) (store8 ROOTS R-NAMES names))
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (store8 ROOTS R-INDEX (name-of "__index")) (store8 ROOTS R-NEWINDEX (name-of "__newindex")) 0))
+    (let (x (name-of "__index") y (name-of "__newindex")) (do (store4 x 12 1) (store4 y 12 2) (store8 ROOTS R-INDEX x) (store8 ROOTS R-NEWINDEX y))) 0))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
