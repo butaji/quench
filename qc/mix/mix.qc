@@ -97,6 +97,8 @@
 (def (sums-fit a b) (and (sum-fits (lo a) (lo b)) (sum-fits (hi a) (hi b))))
 (def (rule op a b)
   (case op
+    24 (if (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)))
+         (+ (make 24 (make 24 (made-a a) (made-a b)) (int-const (+ (lo (made-b a)) (lo (made-b b))))) 1) 0)
     25 (if (= (base-of a) (base-of b)) (+ (int-const (- (added-of a) (added-of b))) 1) 0)
     32 (if (= a b) (no) 0)
     (30 31) (if (= a b) (+ a 1) 0)
