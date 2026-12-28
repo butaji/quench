@@ -16,6 +16,10 @@
   (let* ((r (typed-recipe w)) (path (types-path w r)))
     (if (< 0 (changed-at path)) path (begin (jobs-run! (list (types-job w r path (realize r)))) (types-path w r)))))
 (define (typed-list w) (read-text (typed-path w)))
+(define (said-places w) (-> (str) str)
+  (cat
+    (map (fn (l) (cat (list l (nl))))
+      (keep (fn (l) (if (non-blank? l) (not (starts? OPEN-LEFT l)) #f)) (lines-of (typed-list w))))))
 (define (typed-table-path path) (cat (list path ".typed")))
 (define (parts-of w)
   (if (program-of w)
@@ -46,7 +50,7 @@
 (define (judged-with! w more) (judged-all! (%cons w (TOOL-PROGRAMS)) more))
 (define (said-names ws) (cat (map (fn (w) (cat (list " " w))) ws)))
 (define (judged-all! ws more)
-  (let ((ls (keep (fn (l) (not (name-flow-row? l))) (judge-places (concat-map parts-of ws) (parts-of (%car ws)) more))))
+  (let ((ls (keep (fn (l) (not (counted-row? l))) (judge-places (concat-map parts-of ws) (parts-of (%car ws)) more))))
     (if (%null? ls)
       0
       (fail
@@ -119,7 +123,8 @@
         (must-read-whole fs)
         (each (fn (p) (out (part-line p (keep (fn (f) (%eq? (part-of f) p)) fs) us))) (PARTS))
         (each (fn (f) (out (cat (list f ": in no checked program, and no checked program reads it" (nl))))) lone)
-        (show-name-flows)
+        (show-counted "name flows" "((name-flow ")
+        (show-counted "open functions" OPEN-LEFT)
         (let ((n (+ (sum-of us fs 0) (int-in (tbl-get us "program" 0)))) (k (len-from lone 0)))
           (if (if (= n 0) (= k 0) #f)
             0
@@ -128,7 +133,7 @@
                 (list (itos n) " untyped or impure places (" (itos (int-in (tbl-get us "program" 0)))
                   " at a program's top level), " (itos k)
                   " QC files in no checked program; qx show alone PROGRAM lists the places")))))))))
-(define (show-name-flows) (say (list "name flows: " (itos (len (name-flow-rows))))))
+(define (show-counted word before) (-> (str str) int) (say (list word ": " (itos (len (counted-rows before))))))
 (define (program-sources w) (-> (str) (seq str))
   (map from-root (if (%eq? w "prelude") (PRELUDE) (recipe-files (typed-recipe w)))))
 (define (recipe-files r)
@@ -207,15 +212,15 @@
 (data (FileTable bare) (FilesIn (words (block int FileSlots))))
 (data (CountSlots bare) (CountWords (words (block (rest (or nil (pair sym int)))))))
 (data (CountTable bare) (CountsIn (words (block int CountSlots))))
-(define (name-flow-row? l) (-> (str) truth) (starts? "((name-flow " l))
-(define (name-flow-rows) (-> () (seq str))
-  (tbl-keys (tbl-set-of (keep name-flow-row? (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
+(define (counted-row? l) (-> (str) truth) (if (starts? "((name-flow " l) #t (starts? OPEN-LEFT l)))
+(define OPEN-LEFT "((open-left ")
+(define (counted-rows before) (-> (str) (seq str))
+  (tbl-keys (tbl-set-of (keep (fn (l) (starts? before l)) (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
 (define (zero-part ix fs fns) (-> (FileTable (seq sym) (seq sym)) CountTable)
   (let* ((word " untyped")
          (rows
            (tbl-keys
-             (tbl-set-of
-               (keep (fn (l) (not (name-flow-row? l))) (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
+             (tbl-set-of (keep (fn (l) (not (counted-row? l))) (judge-places (ZERO-PROGRAMS) (quote ()) (quote ()))))))
          (us (per-file rows (fn (r) (file-of ix (fn-key (row-fn r))))))
          (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
     (begin

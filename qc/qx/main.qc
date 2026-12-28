@@ -1167,7 +1167,7 @@
 (define (show-data v) (say (list (%sys-show v))))
 (define (show-step step pre file args)
   (cond
-    ((%eq? step "alone") (out (typed-list file)))
+    ((%eq? step "alone") (out (said-places file)))
     ((%eq? step "typed-table") (show-data (typed-table-from file (quote rows))))
     ((if (%eq? step "open-functions") (program-of file) #f) (open-functions-said file))
     ((%eq? step "checker-in") (checker-input! file))
@@ -1622,21 +1622,19 @@
       (list (kid b 0) (let-made (quote ((edited-here 1))) e)))))
 (define (alone-job path file r term finish)
   (let ((inp
-          (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f
-            (if (if (program-of file) (not (or (closed? file) (ends? "-parser" (%sys-text file)))) #f)
-              (quote places)
-              (quote typed))
-            (quote ()))))
+          (typed-input file r term (if (program-of file) (quote qc) (source-kind file)) #f (quote typed) (quote ()))))
     (Job (cat (list "types of " (base-of file))) path (checker-image) (fn () (data-text inp))
       (fn (found)
         (begin
           (memo-done! (typed-table-path path) (fn (tmp) (keep-text! tmp (%sys-show (kid found 2)))))
           (finish
             (map (fn (l) (%sys-text l))
-              (app (all-kids (kid found 0)) (if (closed? file) (open-lines (kid (kid found 2) 5)) (quote ()))))))))))
+              (app (all-kids (kid found 0))
+                (open-lines (if (closed? file) (quote open-function) (quote open-left)) (kid (kid found 2) 5))))))))))
 (define (closed? file) (mem? file (quote ("x.js" "x.lua" "agree" "run" "mix" "specializer" "proven"))))
-(define (open-lines names) (-> (Term) (seq Term))
-  (map (fn (n) (%sys-show (list (list (quote open-function) 0) n (quote open) (quote closed) n))) (all-kids names)))
+(define (open-lines word names) (-> (sym Term) (seq Term))
+  (map (fn (n) (let ((f (fn-key (name-or-none n)))) (%sys-show (list (list word 0) f (quote open) (quote closed) f))))
+    (all-kids names)))
 (define (file-facts f)
   (let ((t (read-text f)))
     (one-in

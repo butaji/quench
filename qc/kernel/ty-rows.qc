@@ -63,7 +63,8 @@
   (if (pair? form)
     (case (%car form)
       ((or and pair ->) (bit-among? tr (%cdr form) LOOSE-KIND))
-      ((given given-rest given-item all given-in var word word-to-write) #t)
+      ((all var) (if (%eq? (kid form 1) (quote raised)) (bit-among? tr (kids-from form 2) LOOSE-KIND) #t))
+      ((given given-rest given-item given-in word word-to-write) #t)
       ((any kinds) (let ((m (kid form 1))) (if (int? m) (not (%eq (%and m 56) 0)) #t)))
       (else #f))
     (case form ((open list ptr fn met any) #t) (else #f))))
@@ -213,7 +214,11 @@
       (begin (%store (%load tr 3) i (%car need)) (%car need))
       (begin
         (tab-set (%load tr 13) id i)
-        (row-put! tr id (if (pair? need) (%cons (quote or) need) (list2 (quote all) n)) mask)
+        (row-put! tr id
+          (if (pair? need)
+            (%cons (quote or) need)
+            (%cons (quote all) (%cons n (if (%eq? n (quote raised)) lows (quote ())))))
+          mask)
         (tab-set (%load tr 6) id (%cons (run-mask mask) (%cons (quote all) (%cons n lows))))
         id))))
 (define (settled-row! tr i id form) (-> (TypeRows int sym Term) sym)
