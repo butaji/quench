@@ -16,10 +16,10 @@
   (reg-of at 0))
 ;; Consume a following constant or move before dispatching again.
 (def (after-row end f at)
-  (let (pc (+ end ROW)) (if (< (row-op pc) 2) (do (transfer pc f at) (+ pc ROW)) pc)))
+  (let (pc (+ end ROW)) (if (< (row-op pc) 2) (let (next (+ pc ROW)) (transfer pc f at) next) pc)))
 (def (transfer pc f at)
-  (let (v (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0)))
-    (store8 (reg-slot at (row-d pc)) 0 v)))
+  (store8 (reg-slot at (row-d pc)) 0
+    (if (row-op pc) (reg-of at (row-a pc)) (loadv (+ (fn-constants f) (<< (pool-place pc) 3)) 0))))
 (def (put-result pc at (x val) (y val) (z val)) val
   (let (v (told pc (val (call (row-op pc) x y z)) (val 0)))
     (store8 (reg-slot at (row-d pc)) 0 v) v))
