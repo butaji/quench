@@ -69,7 +69,7 @@ target/qx ../tests/seed.qc target/seed-test
 finish target/seed-test seed-test
 target/seed-test
 ) & jobs=$!
-printf '(use "print/%s-live.qc") (use "../tests/jones.qc") (use "lua/%s-objects.qc")\n' "$host" "$host" >target/jones.qc
+printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 target/qx ../target/jones.qc target/jones
 finish target/jones jones
 (

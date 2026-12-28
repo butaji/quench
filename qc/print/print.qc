@@ -728,8 +728,10 @@
   (store4 (block-end) 0 (+ (* 256 at) kind)) (store4 (block-end) 4 to)
   (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
 ;; Word V stands at AT as it is. If it is an address, with a tag above it or none, the image may move what lies there.
+(def (address-of-word v)
+  (let (p (>> (<< v 16) 16)) (if (and (near p) (or (= p v) (>= (>> v 48) 0xfff0))) p 0)))
 (def (needs-whole b at v)
-  (let (p (>> (<< v 16) 16)) (if (and (near p) (or (= p v) (>= (>> v 48) 0xfff0))) (needs b at TO-WHOLE (- p (table))))))
+  (let (p (address-of-word v)) (if p (needs b at TO-WHOLE (- p (table))))))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
 (room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on and calls of the system?
 (def (passed-on f from to without)
@@ -791,6 +793,8 @@
       (if (< i (load8 WAITING-COUNT 0))
         (let (w (+ WAITING (* 32 i)) from (placed-at (load8 w 0) at) to (load8 w 16) behind (load8 w 24))
           (case (load8 w 8)
+            TO-FIXED (needs b 0 TO-FIXED (- to (table)))
+            TO-INDEX (needs b 0 TO-VALUE to)
             TO-LABEL (reach from (placed-at (label-at to) at))
             TO-NEAR (let (way (- (placed-at (label-at to) at) (+ from 1))) (if (small way) (store1 from 0 way) (wrong "a short jump that is too far\n")))
             TO-ADDRESS (do (needs b (- from at) (+ TO-ADDRESS (* 8 behind)) (- to (table))) (reach from (- to behind)))

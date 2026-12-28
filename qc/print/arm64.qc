@@ -16,6 +16,9 @@
     (store8 (+ TEXT-AT (load8 SIDE 0)) 0 p) (store8 JUMP-AT 0 0) (store4 p 0 word) p))
 (def (ins op d a b) (arm (| op d (<< a 5) (<< b 16))))
 (def (load-word r v)
+  (literal-word r v)
+  (let (p (address-of-word v)) (if p (arm-note TO-FIXED p))))
+(def (literal-word r v)
   ;; Start with MOVN when more halfwords are ones than zeroes.
   (let (inv (rec count (i 0 d 0)
               (if (= i 4) (> d 0)
@@ -53,7 +56,7 @@
     (< p FLOATS) (load-word p 0) (ins 0x9e670000 p 31 0)))
 (def (access-row write size r)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) disp (load8 MEMORY 24))
-    (if (= base NOWHERE) (access-at write size r 22 (- disp (+ (table) ROOMS-AT)))
+    (if (= base NOWHERE) (do (access-at write size r 22 (- disp (+ (table) ROOMS-AT))) (arm-note TO-FIXED disp))
       (= index NOWHERE) (access-at write size r base disp)
       (and (= disp 0) (= (load8 MEMORY 16) size) (< r FLOATS))
         (ins (| 0x38207800 (<< size 30) (if write 0 0x400000)) r base index)
@@ -66,9 +69,10 @@
     (choose-address a n i (bit-of d)) (access-row 1 (- op 20) q) (address-ready) (ready d q s)))
 
 ;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
-(def (arm-target op kind to)
+(def (arm-target op kind to) (arm op) (arm-note kind to))
+(def (arm-note kind to)
   (let (n (load8 WAITING-COUNT 0) w (+ WAITING (* 32 n)))
-    (store8 w 0 (arm op)) (store8 w 8 kind) (store8 w 16 to)
+    (store8 w 0 (here-at)) (store8 w 8 kind) (store8 w 16 to)
     (store8 WAITING-COUNT 0 (+ n 1))))
 (def (reach from to)
   (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if cond 19 26))
@@ -83,7 +87,7 @@
 ;; table entry so the same call also survives relocation in a new image.
 (def (arm-call n tail)
   (if (and (fn-code (fn n)) (not (u< (- (fn-code (fn n)) (+ (table) 0x30000000)) (<< 1 28))))
-    (do (indirect tail) (load-word CALL-INDEX n))
+    (do (indirect tail) (arm-target (| 0xd2800000 (<< n 5) CALL-INDEX) TO-INDEX n))
     (arm-target (if tail 0x14000000 0x94000000) TO-FUNCTION n)))
 ;; Save LR and step over the live words in one pre-indexed store. Catch saves its own LR.
 (def (stack-call print x bytes)

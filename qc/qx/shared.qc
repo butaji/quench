@@ -19,12 +19,26 @@
     (store8 f 16 (moved-in (fn-facts f) (fact-bytes f)))
     (store8 f 0 rows)))
 ;; Quench can make programs too: record 1 says where the texts end 8, and where and how long the list of its own blocks is 8 + 8.
-(def (blocks-kept) (do (store8 (fn 1) 16 (load8 BLOCKS-SIZE 0)) (store8 (fn 1) 8 (take (load8 BLOCKS-SIZE 0)))))
+(def (blocks-kept)
+  (let (start (take 0))
+    (store8 (fn 1) 8 start)
+    (rec go (i 0)
+      (if (< i (load8 SEEN-COUNT 0))
+        (let (n (load4 (+ SEEN-BLOCKS (* 4 i)) 0) b (lies-at n) to (moved-in b (- (block-behind b) b)))
+          (store8 to 0 n) (store8 to 8 0) (go (+ i 1)))))
+    (store8 (fn 1) 16 (- (take 0) start))))
 ;; ELF maps these rows in place. Darwin leaves them in the image until the program mixes itself.
 (def (open-rows)
-  (let (r (fn 1) from (load8 r 24))
-    (if (and from (< (load8 r 32) (load8 r 8))) (let (to (load8 r 32)) (copy8 to from (>> (- (load8 r 8) to) 3)) (store8 r 24 0)))))
-(def (blocks-again) (do (open-rows) (store8 BLOCKS-SIZE 0 (load8 (fn 1) 16)) (copy8 BLOCKS (load8 (fn 1) 8) (>> (load8 (fn 1) 16) 3)) (store8 (fn 1) 8 0)))
+  (let (r (fn 1) from (load8 r 24) to (load8 r 32) bytes (- (load8 r 8) to))
+    (if (and from (>= bytes 0)) (do (copy8 to from (>> bytes 3)) (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
+;; Function numbers remain valid when the loader slides the code.
+(def (blocks-again)
+  (let (r (fn 1))
+    (open-rows)
+    (store8 BLOCKS-SIZE 0 (load8 r 16))
+    (copy8 BLOCKS (load8 r 8) (>> (load8 r 16) 3))
+    (store8 r 8 0)
+    (rec go (b BLOCKS) (if (< b (block-end)) (do (store8 b 0 (fn-code (fn (load8 b 0)))) (go (block-behind b)))))))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
 (def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at n)) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
 
@@ -42,3 +56,4 @@
         ;; Keep new allocations off the last page of deferred compiler data.
         (store8 (fn 0) 8 (pages (take 0)))
         (image name rooms main gap after (take 0) (take 0))))))
+(def (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))

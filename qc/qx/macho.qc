@@ -10,8 +10,8 @@
 (def (mach-path p cmd size offset path)
   (store4 p 0 cmd) (store4 p 4 size) (store4 p 8 offset)
   (copy (+ p offset) (+ path 8) (load8 path 0)))
-;; Here all functions are made, asked for or not.
-(def (demand main make gap after start rules) (do (rec go (n FIRST-OWN) (if (< n (made)) (do (call make n) (go (+ n 1))))) (link)))
+(use "qx/reach.qc")
+(def (room-in-file bytes bad) (code-space bytes))
 ;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
 (def (copy-loop p)
   (store4 p 0 0xa8c10560)    ; ldp x0, x1, [x11], #16
@@ -19,14 +19,18 @@
   (store4 p 8 0xf10041ad)    ; subs x13, x13, #16
   (store4 p 12 0x54ffffa1))  ; b.ne -12
 (def (image name rooms main gap after start end)
-  (let (at (table) h (own MACHO-PAGE) start (+ h 1024) base (<< 1 32)
-        count (- (made) FIRST-OWN) table-size (pages (* FN count)) memory (+ at TABLE)
+  (store8 CODE-SIZE 0 0)
+  (place-code)
+  (let (at (table) h (own (* 2 MACHO-PAGE)) start (+ h 1024) base (<< 1 32)
+        count (- (made) FIRST-OWN) table-size (* FN count) memory (+ at TABLE)
         ;; As in ELF, the two ranges keep their addresses without storing the gap.
-        first (pages (- gap memory)) rest (- (pages end) after)
+        first (& (+ (- gap memory) 15) -16) rest (& (+ (- end after) 15) -16)
         bytes (+ first rest) code (+ at 0x30000000)
         code-size (pages (load8 CODE-SIZE 0)) data (+ MACHO-PAGE code-size)
-        end (+ data table-size bytes) dyld (+ h 320))
-    (clear-bytes h MACHO-PAGE)
+        pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad) dyld (+ h 320)
+        from (own-clear code-size) d (- from code))
+    (rec go (b BLOCKS) (if (< b (block-end)) (do (if (load8 b 8) (moved-block b d)) (go (block-behind b)))))
+    (clear-bytes h (* 2 MACHO-PAGE))
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
     (store4 h 16 11) (store4 h 20 576) (store4 h 24 0x200085)
     (mach-segment (+ h 32) "__PAGEZERO" 0 base 0 0 0)
@@ -69,8 +73,8 @@
     (store4 start 100 (if first 0x5800046d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 104))
     ;; Record 1 names deferred rows. Otherwise restore the second range now.
-    (store4 start 120 (if (and rest (not (load8 (fn 1) 8))) 0x1400004c 0xa905b10b))  ; b copy or stp x11, x12, [x8, #88]
-    (store4 start 124 0x14000023)  ; b 0x108 <release>
+    (store4 start 120 0x58000a8c)  ; ldr x12, after
+    (store4 start 124 (if (and rest (not (load8 (fn 1) 8))) 0x1400004c 0x14000057))  ; b copy or defer
     (store4 start 128 0xcb0a012a)  ; sub x10, x9, x10
     (store4 start 132 0x5800062b)  ; ldr x11, 0x148 <count>
     (store4 start 136 0x580005cc)  ; ldr x12, 0x140 <first function>
@@ -94,7 +98,7 @@
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 code-size) (store8 start 232 table-size)
-    (store8 start 240 first) (store8 start 248 (image-entry main code))
+    (store8 start 240 first) (store8 start 248 (lies-at main))
     (store8 start 256 code)
     ;; The arena now owns the table and texts. Release their original whole pages.
     (store4 start 264 0x8b0a0120)  ; add x0, x9, x10
@@ -117,25 +121,17 @@
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (copy8 (+ start 336) at 11)
-    (store4 start 424 0x5800010c)  ; ldr x12, after
     (store4 start 428 0x5800012d)  ; ldr x13, rest
     (copy-loop (+ start 432))
     (store4 start 448 0x17ffffd2)  ; b 0x108 <release>
     (store8 start 456 after) (store8 start 464 rest)
+    (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
+    (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h MACHO-PAGE) (out code code-size) (out (image-table (fn FIRST-OWN) table-size code) table-size) (out memory first) (out after rest) (out (+ h 2048) 16)))
-
-;; The running image's text may have slid. Rebase only its code pointers
-;; in the output table. New functions already have their final addresses.
-(room SHIPPED-COUNT 8)
-(def (image-entry n code)
-  (let (p (fn-code (fn n)))
-    (if (< n (load8 SHIPPED-COUNT 0)) (+ code (- p (fn-code (fn FIRST-OWN)))) p)))
-(def (image-table at size code)
-  (if (not (load8 SHIPPED-COUNT 0)) at
-    (let (t (own size))
-      (copy8 t at (>> size 3))
-      (rec go (i FIRST-OWN)
-        (if (< i (load8 SHIPPED-COUNT 0))
-          (do (store8 (+ t (* FN (- i FIRST-OWN))) 24 (image-entry i code)) (go (+ i 1)))))
-      t)))
+    (out h MACHO-PAGE) (out from code-size) (out (image-table (fn FIRST-OWN) table-size) table-size) (out memory first) (out after rest) (out (+ h 2048) (+ pad 16))))
+(def (image-table at size)
+  (let (t (own size))
+    (copy8 t at (>> size 3))
+    (rec go (i FIRST-OWN)
+      (if (< i (made)) (do (store8 (+ t (* FN (- i FIRST-OWN))) 24 (lies-at i)) (go (+ i 1)))))
+    t))
