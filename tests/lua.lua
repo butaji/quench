@@ -166,3 +166,10 @@ do
   put(t)
   assert(t["end"] == 2 and next(t, "end") == nil)
 end
+
+-- A key that may be a name or a number can change a field.
+do
+  local t, keys = {x = 1, y = 2}, {"x", 7}
+  for i = 1, 2 do t[keys[i]] = i + 10 end
+  assert(t.x == 11 and t.y == 2 and t[7] == 12)
+end

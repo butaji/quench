@@ -316,7 +316,7 @@
   (if (formed x) ELEMENT
     (known x) (if (str? (val (lo x))) (lo x) ELEMENT)
     (or (> (lo x) BELOW-TAG) (< (hi x) 1) (number-seen? x)) ELEMENT
-    (and (> (seen-what x) 0) (!= (& (seen-what x) 255) K-STR)) ELEMENT
+    (and (> (seen-what x) 0) (!= (& (seen-what x) 255) 0) (!= (& (seen-what x) 255) K-STR)) ELEMENT
     ANY-KEY))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
@@ -399,7 +399,7 @@
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (let (op (if (and (> pc 10) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
-    (if (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (never-nil? s (>> pc 1))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (as-known x v)) v)
+    (if (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (or (= (>> pc 1) ELEMENT) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
       (= pc 2) (const (number-seen? v) INT)
