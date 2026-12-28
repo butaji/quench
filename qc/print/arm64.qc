@@ -89,9 +89,9 @@
     (store8 w 0 (here-at)) (store8 w 8 kind) (store8 w 16 to)
     (store8 WAITING-COUNT 0 (+ n 1))))
 (def (reach from to)
-  (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if cond 19 26))
+  (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if (= (& op 0x7e000000) 0x36000000) 14 cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
-    (store4 from 0 (| (& op (if cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
+    (store4 from 0 (| (& op (if (= bits 14) 0xfff8001f cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
 (def (jump cc l) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
 (def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) 4))))
 (def (take-back-jump)
@@ -176,16 +176,19 @@
 ;; A low mask keeps bits 0 through its highest one. TST and UBFM encode the same end bit.
 (def (kept-low op b) (and (= op 30) (fixed b) (constant-of b) (low-mask (constant-of b))))
 (def (branch-on c when l r op i)
-  (if (or (whole-test op) (float-test op))
-    (compare op (row-a r) (row-b r) -1 when l i)
-    ;; Only fuse adjacent instructions. A spill may restore a register between them.
-    (let (mask (if (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r))) (constant-of (row-b r)) 0)
-          a (if mask (row-a r) c) branch (do (jump when l) (here-at)) p (find-place a RAX -1 0 0) to (label-at l))
-      ;; Forward bit-zero branches within one text fit the low 14 bits patched by reach.
-      (if (and (= branch (here-at)) (or (not mask) (and (= mask 1) (u< (- to branch) 32768) (= (text-with to) (load8 SIDE 0)))))
-        (store4 branch 0 (| (if mask 0x36000000 0xb4000000) (<< when 24) p))
-        (ins (if mask (| 0xf2400000 (<< (top-bit mask) 10)) 0xf1000000) 31 p 0))
-      (ready a p RAX))))
+  (if (and (= op 37) (fixed-zero (row-b r))) (test-branch (row-a r) when l 0x8000000000000000)
+    (or (whole-test op) (float-test op)) (compare op (row-a r) (row-b r) -1 when l i)
+    (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r))) (test-branch (row-a r) when l (constant-of (row-b r)))
+    (test-branch c when l 0)))
+;; A sign test or bit-zero test can branch directly within the same text.
+;; A spill between the test and branch may restore a register, so keep those separate.
+(def (test-branch a when l mask)
+  (let (branch (do (jump when l) (here-at)) p (find-place a RAX -1 0 0) to (label-at l)
+        sign (= mask 0x8000000000000000))
+    (if (and (= branch (here-at)) (or (not mask) (and (or sign (= mask 1)) (u< (- to branch) 32768) (= (text-with to) (load8 SIDE 0)))))
+      (store4 branch 0 (| (if sign 0xb6f80000 mask 0x36000000 0xb4000000) (<< when 24) p))
+      (ins (if sign 0xf2410000 mask (| 0xf2400000 (<< (top-bit mask) 10)) 0xf1000000) 31 p 0))
+    (ready a p RAX)))
 (def (binary-code op)
   (case op 24 0x8b000000 25 0xcb000000 26 0x9b007c00 27 0x9ac00c00 29 0x9b407c00
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800

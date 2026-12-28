@@ -108,7 +108,7 @@
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 (def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (/ (+ (row-b r) 2) 3)) 1))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
-;; Both targets and constants are ROW-sized offsets from f, so each step already has their base.
+;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
 (def (steps-made f)
   (steps-start)
   (let (mark (load8 OWN-AT 0) sets (reads-later f) n (fn-count f) plan (own (* 8 (+ n 1))) rows (fn-rows f) from (if (keeps-rows) (row-room 0) rows) base (/ (- from f) ROW) pool (/ (- (fn-constants f) f) ROW))
@@ -123,7 +123,9 @@
             (let (step (+ STEPS (load4 (nth plan i) 4)))
               (copy8 to r w) (store2 to 0 step)
               (if (= op O-CONST) (store4 to 4 (+ pool (pool-place r))))
-              (if (or (u< (- op 2) 2) (u< (- op 6) 2)) (place! to (load4 (nth plan (+ (row-place r) (!= op O-LEAVE))) 0)))
+              (if (or (u< (- op 2) 2) (u< (- op 6) 2))
+                (let (target (load4 (nth plan (+ (row-place r) (!= op O-LEAVE))) 0))
+                  (store2 to 2 (row-a r)) (store4 to 4 target)))
               (go (+ i w) (+ to (* w ROW))))))))
     (store8 OWN-AT 0 mark)
     (store8 (- rows 8) 0 from)))
