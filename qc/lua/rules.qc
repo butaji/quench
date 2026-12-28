@@ -219,7 +219,9 @@
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (no-index (t val)) val (says "attempt to index a " (type-name t) " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
-(def (beyond-index (t val) (k val)) val (if (= t 0) (no-index t) (index-other t k)))
+;; Facts may know that it is a text, and which method it has under k.
+(def (beyond-index (t val) (k val)) val
+  (if (= t 0) (no-index t) (let (one (facts-say 5 k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-INDEX))))
     (if (!= h 0) (index-with t k h)

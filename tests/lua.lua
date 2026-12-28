@@ -173,3 +173,23 @@ do
   for i = 1, 2 do t[keys[i]] = i + 10 end
   assert(t.x == 11 and t.y == 2 and t[7] == 12)
 end
+
+-- Methods of a text, one of them replaced, and one that is inherited twice.
+do
+  local s, sub = "hello", string.sub
+  local function first(s) return s:sub(1, 1) end
+  assert(first(s) == "h")
+  string.sub = function(s, i) return i end
+  assert(first(s) == 1 and s:lower() == "hello")
+  string.sub = sub
+  local A, B, C = {}, {}, {}
+  A.__index, B.__index, C.__index = A, B, C
+  setmetatable(C, B)
+  setmetatable(B, A)
+  function A:get() return self.x end
+  local sum = 0
+  for _, m in next, {A, B, C} do sum = sum + setmetatable({x = 2}, m):get() end
+  B.get = function() return 5 end
+  for _, m in next, {A, B, C} do sum = sum + setmetatable({x = 2}, m):get() end
+  assert(sum == 18)
+end

@@ -1128,6 +1128,8 @@
 (def (advances previous x)
   (let (v (value-of previous 0))
     (and (known x) (known v) (frozen (lo x)) (> (lo x) (lo v)))))
+;; One that isn't static goes on as long as it gets another object that is known.
+(def (another? previous x) (let (s (being (value-of previous 0))) (and (> s 0) (> (being x) 0) (!= s (being x)))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
 ;; steps disappear that at most this many rows that do something are left. Inside another opening it then counts as the one
 ;; call that it replaces. One that calls itself is not opened for its first round alone.
@@ -1156,7 +1158,7 @@
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
           (and (not entered) (not (load8 FORMS 0)) (!= (part? g) (load8 OPENING 0)))
-          (and previous (not (and static (arity r) (advances previous (argument t i 0)))))
+          (and previous (not (and (arity r) (call (if static advances another?) previous (argument t i 0)))))
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           (and (not static) (or (some-row f 0 nested-self) (and (fn-code f) (not facts) (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g to end static)
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
