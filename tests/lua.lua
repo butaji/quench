@@ -1,5 +1,10 @@
 -- What went wrong once in Lua programs, and loops that get hot in every way a loop can end. Says nothing when all is right.
 do
+    local t = {[""] = 1, ["and"] = 2}
+    assert(t[""] == 1 and t[string.sub("abc", 3, 2)] == 1)
+    assert(t["and"] == 2 and t["a\110d"] == 2)
+end
+do
     local function split(x) return x // 65536, x % 65536 end
     for i = -16, 16 do
         local q, r = split(i * 65536 - 1)

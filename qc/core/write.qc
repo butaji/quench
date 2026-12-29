@@ -70,7 +70,8 @@
 (def (read1 p g x where) (let (r (load2 p 0)) (if (!= r NONE) (call g (if where p r) x))))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (>= op 24) (< op 48) (!= op 39) (!= op 44)))
-(def (one op) (or (= op 44) (= op 48) (= op 49) (= op 50) (= op 54)))
+;; Unary opcodes 44, 48–50 and 54 occupy bits 0, 4–6 and 10 relative to 44.
+(def (one op) (and (u< (- op 44) 11) (& (>> 0x471 (- op 44)) 1)))
 (def (loads op) (or (u< (- op 16) 4) (= op 39)))
 (def (stores op) (u< (- op 20) 4))
 ;; WHERE VALUES END. Registers that are read again behind row i before they are written, one bit each: told for each row where ways part or meet.

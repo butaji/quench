@@ -30,12 +30,13 @@
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
 (def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
+(def (nonzero-hash h) (if h h 1))
 (def (stored-hash (s val)) (load8 s 16))
 (def (str-hash (s val))
   (let (h (stored-hash s))
     (if h h
       (let (end (+ (int s) (size-of s))
-            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (if h h 1))))
+            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (nonzero-hash h))))
         (do (store8 s 16 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (def (lasting (v val)) val
@@ -44,7 +45,6 @@
 (def (str-same (a val) (b val))
   (if (= a b) 1
     (= (str-len b) 1) 0
-    (!= (load8 a BYTES) (load8 b BYTES)) 0
     (!= (str-len a) (str-len b)) 0
     (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))
 ;; How the first words that differ within that many bytes do: 0 if none does.
