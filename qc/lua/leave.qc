@@ -14,7 +14,7 @@
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (< (& (load1 site 20) (- NIL-MET 1)) 4))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
-(def (left-before? f r g)
+(closed (left-before? f r g)
   (let (site (site-before f r) b (left-bit r g))
     (if (and site (= g nameless)) (& (load1 site 20) NIL-BEHIND)
       (and site (not (usual? site))) 1
@@ -27,11 +27,11 @@
 (def (gives-first? op) (case op (lua-one-0 lua-one-1 lua-one-2 lua-one-3 lua-one-4 lua-one-5 lua-one-6) 1 0))
 (def (returns-in? op) (or (gives-first? op) (case op (lua-call-0 lua-call-1 lua-call-2 lua-call-3 lua-call-4 lua-call-5 lua-call-6) 1 0)))
 (def (behind-row pc) (+ pc (* ROW (row-width pc))))
-(def (leavable? t k)
+(closed (leavable? t k)
   (or (not t)
     (let (pc (value-of t 0) f (bound-to t))
       (and (< k MOST-LEFT-AT-ONCE) (known pc) (steps-of f) (< (fn-registers f) 63) (or (= k 0) (returns-in? (called-by (lo pc)))) (leavable? (act-behind t) (+ k 1))))))
-(def (left-at t k)
+(closed (left-at t k)
   (if (not t) k
     (let (pc (lo (value-of t 0)) f (bound-to t) at (value-of t 3) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
           live (& (live-mask-at f i) (^ (<< 1 d) -1)))
@@ -49,7 +49,7 @@
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
   (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (= (& (>> by 16) 0xffffff) (newest n))))))
-(def (left-counted f r n g counts)
+(closed (left-counted f r n g counts)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) 0))
   ;; A name's site and the row that asks it are one step.
   (if (and (= g nameless) (= (row-op r) O-SITE)) (nil-met! (row-at (fn-constants f) (pool-place r)))
@@ -57,7 +57,7 @@
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on.
-(def (left-on k at n) val
+(closed (left-on k at n) val
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info 40)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))
     (copy at (+ from 8) size)
     (clear-bytes (+ from 8) size)

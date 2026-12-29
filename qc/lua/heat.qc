@@ -9,7 +9,7 @@
 (def (upvals n k) (+ (prof n) 208 (<< k 4)))            ; uk 8, uv 8
 (def (alias-of n) (load4 (prof n) 8))
 (def (newest n) (load4 (prof n) 12))
-(def (observe-entry n at hits)
+(closed (observe-entry n at hits)
   (do
     (rec go (i 1)
       (if (< i (fn-params (fn n)))
@@ -42,7 +42,7 @@
                   (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (store8 up 0 0))))
             (ugo (+ k 1))))))))
 ;; Only a guarded call can narrow the parameters after the static program.
-(def (observed-facts n)
+(closed (observed-facts n)
   (let (p (fn-params (fn n)))
     (if (> p 0)
       (do (store8 (+ GIVEN-RANGE 16) 0 1)
@@ -73,7 +73,7 @@
     (= kind 1) (= (load8 w off) v)
     (= kind K-TABLE) (let (u (loadv w off)) (and (object-word? u) (if (& v 1) (= (load2 u 0) (header K-TABLE 1 0)) (= (load1 u 0) K-TABLE)) (= (load8 u 8) (& v -2))))
     (let (u (loadv w off)) (and (object-word? u) (= (load1 u 0) K-FN) (= (load4 u 8) v)))))
-(def (all-wide? n)
+(closed (all-wide? n)
   (and
     (rec go (i 1)
       (or (>= i (fn-params (fn n)))
@@ -81,7 +81,7 @@
           (and (= (load8 pp 0) LOWEST) (= (load8 pp 8) HIGHEST) (= (load8 pp 16) 0) (= (load8 pp 24) 0) (go (+ i 1))))))
     (rec ugo (k 0)
       (or (= k 4) (and (= (load8 (upvals n k) 0) 0) (ugo (+ k 1)))))))
-(def (guard-spec n id)
+(closed (guard-spec n id)
   (let (s (let (old (load8 GUARD-SPEC 0)) (if old old (let (p (take 280)) (store8 GUARD-SPEC 0 p) p))))
     (store8 s 0 n)
     (store8 s 8 (fn-params (fn n)))
@@ -109,7 +109,7 @@
     (guard-miss n at)
     (walked-with w x y z a b c (fn n))))
 ;; Keep an alias slot for the compiled body and front it with a specialized guard until widened.
-(def (published n code)
+(closed (published n code)
   (let (old (alias-of n) id (if old old (function)) a (fn id))
     (store2 a FN-ARITY (fn-params (fn n)))
     (store8 a 24 code)
@@ -119,7 +119,7 @@
 ;; Only one whose score says that it will pay for its compiling is looked at.
 (def WORTH 500)
 (def (scored! n more) (let (p (prof n) score (+ (load4 p 4) more)) (do (store4 p 4 score) score)))
-(def (heat n at)
+(closed (heat n at)
   (let (p (prof n) now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2) score (scored! n (+ 1 (max 0 (- now last))))
         rows (fn-count (fn n)))
     (store2 p 2 now)
@@ -134,7 +134,7 @@
 (def (wears-out p) (store1 p 0 (max LEFT-BEFORE (min (>> (load8 ROWS-DONE 0) 10) 255))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
-(def (guard-miss n at)
+(closed (guard-miss n at)
   (let (p (prof n))
     (if (worn-out? (+ p 1))
       (do

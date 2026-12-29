@@ -7,7 +7,7 @@
 (def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
-(def (specialized-entry n)
+(closed (specialized-entry n)
   (let (entry (fn execute) whole (load8 WITNESS 0))
     (if (not whole) (clear-givens))
     (if (or whole (load8 JIT 0))
@@ -15,7 +15,7 @@
           (store8 GIVEN-RANGES 0 entry)
           (if whole (whole-facts n) (observed-facts n))))
     entry))
-(def (compile-now n)
+(closed (compile-now n)
   (store8 RUNS-BOUND 0 execute)
   (let (mark (load8 OWN-AT 0) code (compile (specialized-entry n) (fn n)))
     (store8 OWN-AT 0 mark)
@@ -26,14 +26,14 @@
     (if (and from (>= n (load8 FIRST-LUA 0)))
       (do (store8 f 24 (if (not (reached? from)) 0 (and code (plainer n)) (door (plainer n)) (compile-now from)))
           (store8 OWN-AT 0 mark)))))
-(def (compile-guard n id)
+(closed (compile-guard n id)
   (let (mark (load8 OWN-AT 0) m (made) g (mix (fn guard-call) (guard-spec n id)))
     (print-code g 0)
     (let (code (fn-code (fn g)))
       (forgotten m)
       (store8 OWN-AT 0 mark)
       code)))
-(def (sited-rows f loop-row ext)
+(closed (sited-rows f loop-row ext)
   (let (mark (load8 OWN-AT 0) sets (reads-later f) n (- (fn-count f) 1) rows (fn-rows f) pool (fn-constants f))
     (rec go (i 0)
       (if (< i n)
@@ -57,7 +57,7 @@
 (def CLOSURE-OF 11)     ; the cell with the only function that it can be: what that has caught is known too
 (def CALLEE-OF 12)      ; what function register A was at its site: one note more of the register, gone where ways meet
 (def (known-num? r) (or (formed r) (range r AT-HAND -1) (= (being r) (of-form num-val)) (= (being r) (of-form int-val)) (and (known r) (float? (val (lo r))))))
-(def (fits-arg? r target i)
+(closed (fits-arg? r target i)
   (if (>= i (fn-params (fn target))) 1
     (let (pp (param-prof target i) l (load8 pp 0) h (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
       (if (and (= k 0) (= l LOWEST) (= h HIGHEST)) 1
@@ -75,12 +75,12 @@
         (and (= k K-FN) (!= lay 0)) (and (range r l BELOW-TAG) (= (being r) (| K-FN (<< lay 8))))
         (> k 0) (and (range r l BELOW-TAG) (= (& (being r) 255) k))
         (range r l h)))))
-(def (fits-caught? target (f val))
+(closed (fits-caught? target (f val))
   (rec go (k 0)
     (or (= k 4)
       (let (kind (load8 (upvals target k) 0))
         (and (or (= kind 0) (and (!= f 0) (!= kind K-TABLE) (in-upvalue f (+ 16 (<< k 3)) kind (load8 (upvals target k) 8)))) (go (+ k 1)))))))
-(def (self-guard target i)
+(closed (self-guard target i)
   (let (pp (param-prof target i) l (load8 pp 0) h (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
     (if (and (= l LO-30) (= h HI-30)) 2
       (and (= l AT-HAND) (= h -1)) 3
@@ -90,7 +90,7 @@
 ;; Code that is made now may count on the shapes of l from here on.
 (def (sealed! (l val)) (store8 l 72 (| (load8 l 72) LOWEST)))
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
-(def (typed-slot v l p past)
+(closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
     (if (or (= ty 1) (= ty 2) (= ty 4))
       (do (sealed! (val l))
@@ -158,14 +158,14 @@
                 -1))
             -1))
         -1))))
-(def (step-at f target)
+(closed (step-at f target)
   (let (rows (fn-rows f))
     (rec go (i 0 to 1)
       (if (= i target) to
         (let (r (row-at rows i) w (row-width r))
           (if (nothing-row r) (go (+ i 1) to) (go (+ i w) (+ to w))))))))
 (own "lua/leave.qc")
-(def (compile-live n)
+(closed (compile-live n)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
   (if (not (alias-of n))
     (let (id (function))
@@ -188,7 +188,7 @@
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
     (if body (do (sent-on body (if (= (fn-code (fn n)) (fn-code (fn (alias-of n)))) (fn-code (fn n)) (few-entry n))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
-(def (entry-slots f loop-row ext live)
+(closed (entry-slots f loop-row ext live)
   (let (n (fn-registers f) spec OSR-NOW)
     (store8 spec 0 (row-at (fn-rows f) loop-row))
     (rec go (i 0 p (+ spec 8))
@@ -211,12 +211,12 @@
         (if (= (row-op next) 4) (run-part (+ next ROW) at f))))
     (reg-of at 0)))
 (room OSR-FN 8)
-(def (compile-osr f loop-row ext)
+(closed (compile-osr f loop-row ext)
   (open-rows)
   (clear-bytes OSR-NOW 80)
   (sited-rows f loop-row ext)
   (let (kept (osr-kept)) (if kept (load8 kept 8) (compiled-osr f (take 96)))))
-(def (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
+(closed (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
   (let (from (do (copy8 (+ kept 16) OSR-NOW 10) (store8 OSR-SPEC 0 (+ kept 16)) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
     (clear-givens)
@@ -256,7 +256,7 @@
 (def (in-stone p next end)
   (let (k (kind-of (val p)))
     (rec go (q p) (if (and (< q next) (< (- q (load8 OBJECTS 0)) MOST-STONE)) (do (store1 (stone q) 0 (| (& k (- PART 1)) (if (< q end) FOREVER 0))) (go (+ q 8)))))))
-(def (state)
+(closed (state)
   (let (state (take 0) roots (root-bytes) objects (+ state 8 roots) end (survivors objects (vals)))
     (store8 state 0 (header K-VALS PLAIN (+ 8 roots)))
     (copy8 (+ state 8) ROOTS (>> roots 3))

@@ -23,7 +23,7 @@
     (let (s (being-in p)) (if (< s 0) 0 (some-of s new-one?)))))
 (def (old? m) (= (load8 (fact-place m OLD) 16) (stamp)))
 ;; Calls g with each row of the round and function that it is in, until it gives 1.
-(def (row-of-round g)
+(closed (row-of-round g)
   (or (rec go (pc (load8 THIS-ROUND 16)) (and (< pc (load8 THIS-ROUND 24)) (or (call g pc (load8 THIS-ROUND 8)) (go (+ pc (* ROW (row-width pc)))))))
     (rec next (i 0)
       (and (< i (load8 THIS-ROUND 32))
@@ -32,14 +32,14 @@
 (def (runs pc) (if (and (is-call (row-op pc)) (let (at (call-at pc)) (| (load8 at 0) (load8 at 24) (load8 at 32)))) (callee pc) 0))   ; 0 also for a row that no way leads to
 (def (calls? g) (or (= g lua-one-list) (= g lua-call-list) (u< (- g lua-one-0) (* 2 CALL-LIST))))
 ;; Finds all that is called. Gives 1 if that isn't known.
-(def (follows pc n)
+(closed (follows pc n)
   (let (g (runs pc) at (call-at pc))
     (if (= g lua-closure) (do (store4 (+ MADE-ROUND (* 4 (origin (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (last-put (fn n) (row-a pc) pc)))) 0)))) 0 (stamp)) 0)
       (= g lua-close-vars) 1
       (not (calls? g)) 0
       (load8 at 0) (do (calls-in (version-of-call at)) 0)
       (some-of (load8 at 24) follows-one))))
-(def (follows-one m)
+(closed (follows-one m)
   (let (f (>> m 8))
     (if (not (and (one-of m) (is-function m))) 1 (>= f (load8 FIRST-LUA 0)) (do (calls-in f) 0)
       (!= (& (what-done f) ACTS) 0))))
@@ -58,7 +58,7 @@
   (let (n (- (load8 REACH-COUNT 0) 1)) (if (>= n 0) (do (store8 REACH-COUNT 0 n) (reaches-in (load8 (nth TO-REACH n) 0)) (reached-all)))))
 (def (reaches-from pc n) (if (calls? (runs pc)) (rec go (i 0 s (load8 (call-at pc) 24)) (if (< i (many-in s)) (do (if (not (new-one? (being-at s i))) (reaches-one (being-at s i) 0)) (go (+ i 1) s)))) 0) 0)
 ;; Does this row give something new to an older object?
-(def (gives-away pc n)
+(closed (gives-away pc n)
   (let (g (runs pc) at (call-at pc) k (>> (load8 at 32) 16))
     (case g
       (lua-set-index lua-field) (into-older? (load8 at 24) k)
@@ -66,26 +66,26 @@
       (if (= (row-op pc) O-STORE8) (into-older? (load8 at 24) (+ (row-b pc) 0x100000000))
         (and (calls? g) (among (| K-FN (<< lib-setmetatable 8)) (load8 at 24))) (into-older? (load8 at 8) META)
         0))))
-(def (into-older? s k)
+(closed (into-older? s k)
   (if (< s 0) 0
     (rec go (i 0)
       (and (< i (many-in s))
         (let (m (being-at s i))
           (or (if (not (held-object? m)) (!= m K-STR) (old? m) (or (= k ANY-KEY) (some-new? (fact-place m k))) 0) (go (+ i 1))))))))
 ;; Does variable R get something new in row PC of the round that is read behind it, or in the next one?
-(def (stays-in pc n)
+(closed (stays-in pc n)
   (let (f (fn n) r (row-d pc) at (/ (- pc (fn-rows f)) ROW) from (/ (- (load8 THIS-ROUND 16) (fn-rows f)) ROW) to (/ (- (load8 THIS-ROUND 24) (fn-rows f)) ROW)
         head (rec go (i from) (if (or (= i 0) (= (row-op (row-at (fn-rows f) i)) O-LOOP)) (+ i 1) (go (- i 1)))))
     (and (writes (row-op pc)) (or (>= (first-use f r (+ to 1) (fn-count f)) 0) (>= (first-use f r head to) 0)) (new-in? f pc 0))))
 (def (among-ops op) (case op (lua-len lua-eq lua-ne lua-lt lua-le lua-not lua-bool lua-truth lua-flip lua-some lua-for-first lua-for-last lua-for-next lua-mark lua-floor lua-floor-back lua-free) 1 0))   ; what they give is no object
-(def (new-in? f pc depth)
+(closed (new-in? f pc depth)
   (let (op (row-op pc))
     (if (or (= op O-CONST) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op)) 0
       (= op O-MOVE) (let (at (last-put f (row-a pc) pc)) (or (not at) (> depth 8) (new-in? f at (+ depth 1))))
       (and (is-call op) (not (runs pc))) 0
       (let (p (fact-place pc ROW-GIVES)) (or (not (some? p)) (some-new? p))))))
 (def (makes-new pc n) (case (runs pc) (lua-table lua-closure lua-cell lua-list lua-rest lua-concat) 1 0))
-(def (round-proved? n pc end)
+(closed (round-proved? n pc end)
   (let (f (fn n))
     (do
       (store8 THIS-ROUND 0 (+ (stamp) 1)) (store8 THIS-ROUND 8 n) (store8 THIS-ROUND 16 pc) (store8 THIS-ROUND 24 end) (store8 THIS-ROUND 32 0) (store8 REACH-COUNT 0 0)
@@ -102,7 +102,7 @@
 (def (rounds-seen)
   (if (methods-known?)
     (each-row round-here 0)))
-(def (round-here pc x n)
+(closed (round-here pc x n)
   (if (= (row-op pc) lua-mark)
     (let (id (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0)
           end (rec go (r pc) (if (and (= (row-op r) lua-free) (= (row-a r) (row-d pc))) r (go (+ r (* ROW (row-width r)))))))

@@ -19,7 +19,7 @@
 (def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (def (fact-of-both a b) (asked (fact-place a b)))
-(def (asked p)
+(closed (asked p)
   (let (n (load8 WALKED 0))
     (if (and n (!= n (load4 p 44)))
       (let (key (| (<< (- p KNOWN) 16) n) bucket (+ BY-READER (* 4 (>> (* key 0x9e3779b97f4a7c15) (- 64 READER-BITS)))))
@@ -37,7 +37,7 @@
 (def (asked-for? a b) (load4 (fact-place a b) 40))
 (def (news! p) (rec go (i (load4 p 40)) (if i (let (l (+ ASKERS i)) (store1 (+ TO-WALK (load2 l 0)) 0 1) (go (load4 l 8))))))
 ;; After a walk: what it learned that is still true at its end is news for all who asked. A fact that wasn't there is one more place, too.
-(def (spread)
+(closed (spread)
   (let (n (- (load8 SAID-AT 0) 1))
     (if (>= n 0)
       (let (change (+ SAID (* 16 n)) at (- (load8 change 0) KNOWN))
@@ -47,7 +47,7 @@
             (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0)) (news! (fact-place (load8 p 0) EVERY)))))
         (store8 SAID-AT 0 n) (spread)))))
 (def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
-(def (fact-place a b)
+(closed (fact-place a b)
   (rec go (i (& (^ (* a 0x9e3779b1) (* b 0x85ebca6b) (>> a 20) (>> b 13)) (- FACT-COUNT 1)))
     (let (place (+ WHERE-KNOWN (* 4 i)) n (load4 place 0) p (fact-at (- n 1)))
       (if (= n 0) (let (new (load8 KNOWN-COUNT 0) q (fact-at new)) (do (store8 KNOWN-COUNT 0 (+ new 1)) (store4 place 0 (+ new 1)) (store8 q 0 a) (store8 q 8 b) (if (> b META) (let (all (fact-place a EVERY)) (do (store8 (if (load8 all 16) (load8 all 16) all) 48 q) (store8 all 16 q)))) q))
@@ -75,7 +75,7 @@
 (def (being-at s i) (if (is-set s) (load8 (+ (>> s 8) (* 8 i)) 8) s))
 (def (each-of s f x) (rec go (i 0) (if (< i (many-in s)) (do (call f (being-at s i) x) (go (+ i 1))))))
 (def (among m s) (rec go (i 0) (and (< i (many-in s)) (or (= (being-at s i) m) (go (+ i 1))))))
-(def (all-among a b)
+(closed (all-among a b)
   (rec go (i 0 j 0)
     (if (= i (many-in a)) 1 (= j (many-in b)) 0
       (let (x (being-at a i) y (being-at b j))
@@ -85,7 +85,7 @@
   (let (at (>> to 8) n (load8 at 0) last (nth at n))
     (if (or (not n) (!= m (load8 last 0))) (do (store8 last 8 m) (store8 at 0 (+ n 1))))))
 (def (lost-union a b) (do (away a) (away b) ANYTHING))
-(def (either a b)
+(closed (either a b)
   (if (< b 0) (if (= (| b 1) (| (of-form num-val) 1)) a (either a K-INT))   ; a whole number may be an object too
     (or (= a ANYTHING) (= b ANYTHING)) (lost-union a b)
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (if (= (& a 255) (& b 255)) (& a 255) 0))
@@ -99,7 +99,7 @@
             (store8 (nth at k) 8 v)
             (go (+ i (= x v)) (+ j (= y v)) (+ k 1))))))))
 ;; Those of set s that are of this kind: it is known to be one of them.
-(def (of-kind s kind)
+(closed (of-kind s kind)
   (if (not (is-set s)) s
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) kind))
       (store8 at 0 0)
@@ -107,7 +107,7 @@
       (case (load8 at 0) 0 kind 1 (load8 at 8) (the-same to)))))
 ;; The set that was made first with what is in TO, the newest one.
 (room SETS-MADE (<< 1 19))
-(def (the-same to)
+(closed (the-same to)
   (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) 0x9e3779b97f4a7c15) 32))) sum)) 65535))
     (let (place (+ SETS-MADE (<< i 3)) s (load8 place 0))
       (if (= s 0) (do (store8 place 0 to) (store8 SETS-TOP 0 (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) to)
@@ -120,7 +120,7 @@
 (def (lost? s) (some? (fact-of-both s GOT-AWAY)))
 (def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
 (def (gone! p) (if (not (some? p)) (do (store8 p 32 (+ NIL 1)) (news! p))))
-(def (one-away s x)
+(closed (one-away s x)
   (let (n (>> s 8))
     (if (and (one-of s) (is-function s)) (do (gone! (fact-place (+ GETS n) GOT-AWAY)) (any-name? n))
       (and (or (table-being s) (list-being s)) (not (lost? s)))
@@ -128,7 +128,7 @@
             (gone! (fact-place s GOT-AWAY)) (news! (fact-place 0 EVERY))))))
 (def (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
-(def (joined! p l h s)
+(closed (joined! p l h s)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
     (not (some? p))
       (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
@@ -141,7 +141,7 @@
 ;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
 ;; Small whole numbers in the program, such as loop bounds, are thresholds too.
 (room THRESHOLDS 16)
-(def (thresholds)
+(closed (thresholds)
   (store8 THRESHOLDS 0 (own 0))
   (rec go (n (load8 FIRST-LUA 0) i 1)
     (if (< n (made))
@@ -154,7 +154,7 @@
   (store8 THRESHOLDS 8 (own 0))
   (order-bounds (load8 THRESHOLDS 0) (own 0) LOWEST))
 ;; Put the lower half first at each bit. Flip the sign bit for signed order.
-(def (order-bounds a b bit)
+(closed (order-bounds a b bit)
   (if (and bit (< (+ a 8) b))
     (let (mid (rec go (p a q b)
                 (if (= p q) p
@@ -164,7 +164,7 @@
                       (go (+ p 8) q))))))
       (order-bounds a mid (>> bit 1)) (order-bounds mid b (>> bit 1)))))
 ;; A bound that moves goes on to the next number that the program compares something with, and from there to END.
-(def (next-bound x end)
+(closed (next-bound x end)
   (rec go (a (load8 THRESHOLDS 0) b (load8 THRESHOLDS 8) best end)
     (if (= a b) best
       (let (p (+ a (& (>> (- b a) 1) -8)) c (load8 p 0))
@@ -180,7 +180,7 @@
     (if (< by 0) (call f p LOWEST HIGHEST (seen-what x)) (call f p (- (lo n) by) (- (hi n) by) (seen-what x)))))
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
 (def INDEXED -8) (def COUNTED -9)
-(def (exactly! p l h s)
+(closed (exactly! p l h s)
   (if (not (load8 PROVING 0)) 0
     (some? p) (do (if (< l (load8 p 16)) (learn! (+ p 16) l)) (if (> h (load8 p 24)) (learn! (+ p 24) h)))
     (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ NIL 1)))))
@@ -192,7 +192,7 @@
 (def (indexed-within? m)
   (let (p (fact-of-both m INDEXED))
     (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (+ (load8 p 24) HALF) MOST-WITHIN))))
-(def (room-within m)
+(closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
     (if (indexed-within? m)
       (with-room (max most (made-count m)) (and (not (some? (fact-of-both m COUNTED))) (no-nil? m ELEMENT)))
@@ -221,7 +221,7 @@
 (def (names-in m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m one-more x) (load8 x 8)))
 (def (one-more k x) (if (holds? (load8 x 0) k) (store8 x 8 (+ (load8 x 8) 1))))
 (def (refused k to) (if (and (home-of (val k)) (belongs? (load8 to 8) k (load8 to 16))) (store8 (+ TAKEN (<< (home-of (val k)) 3)) 0 (load8 to 0))))
-(def (name-placed k level x)
+(closed (name-placed k level x)
   (do (store8 x 0 k) (store8 x 16 level)
       (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i) m (load8 q 0)) (do (if (and (= (load8 q 8) k) (table-being m) (some? q) (belongs? m k level)) (do (store8 x 8 m) (each-name m refused x))) (go (+ i 1))))))
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store4 k 12 h)))))
@@ -244,7 +244,7 @@
 ;; The numbers' objects stand behind the slots, so that they come along.
 (def (held-by k x) (let (at (- (load8 x 8) 8)) (do (store8 x 8 at) (store8 at 0 (- (- 0 (& (number-under (load8 x 0) k) -8)) 8)))))
 (def (one-counted k x) (store8 x 8 (+ (load8 x 8) 1)))
-(def (at-home (t val) n m)
+(closed (at-home (t val) n m)
   (let (old (layout-of t) count (keys-count old) l (new-layout n (+ n count) 1) x (fresh 16) numbers (do (store8 x 0 m) (store8 x 8 0) (each-that m 1 one-counted x) (load8 x 8))
         slots (word-block K-SLOTS (+ n count numbers)))
     (store8 x 8 (+ (int slots) (size-of slots))) (each-that m 1 held-by x)
@@ -267,13 +267,13 @@
 (def (one-at-large m x) (if (table-being m) (join! (fact-place m READ-AT-LARGE) 0 0 NIL)))
 (def (each-field f x)
   (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (table-being (load8 q 0)) (> (load8 q 8) 65535) (some? q)) (call f (load8 q 0) (load8 q 8) x)) (go (+ i 1)))))))
-(def (number-first m k x)
+(closed (number-first m k x)
   (let (q (fact-of-both m k) g (certain (being-in q)))
     (store8 (number-fact m k) 16
       (if (and g (!= (load8 q 16) (load8 q 24)) (not (lost? m)) (always-there? m k) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
         (if (= (plain-kind g) NUM) 1 2) 0))))
 ;; One among them that has no such number: then none of them has.
-(def (all-or-none m k x)
+(closed (all-or-none m k x)
   (rec go (q (load8 (fact-of-both (seen-with k) EVERY) 48))
     (if q
       (let (s (load8 q 8) n (number-under m k))
@@ -284,7 +284,7 @@
 ;; A name has the same place in all tables: behind all that any of them has so far.
 (def (behind-all m k x) (if (and (= k (load8 x 0)) (number-under m k) (not (from-before? m))) (store8 x 8 (max (load8 x 8) (max (farthest m) (places-for m (+ x 16)))))))
 (def (put-behind m k x) (if (and (= k (load8 x 0)) (number-under m k) (not (from-before? m))) (store8 (number-fact m k) 16 (+ (* -8 (+ (load8 x 8) 1)) (= (number-under m k) 1)))))
-(def (number-alone m k)
+(closed (number-alone m k)
   (let (o (object K-BYTES PLAIN 16) n (number-under m k) i (place-of (layout-of (val (>> m 8))) (val k)) v (if (< i 0) (val 0) (nth-slot (val (>> m 8)) i)))
     (if (!= v 0) (store8 o 8 (if (= n 1) (int (num-of v)) (int-of v))))
     (store8 (number-fact m k) 16 (- (= n 1) (+ (int o) 8)))))
@@ -301,13 +301,13 @@
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
 (def (unlike k x) (if (and (holds? (load8 x 8) k) (= (same-value (fact-of-both (load8 x 8) k)) 0)) (store8 x 0 1)))
-(def (only-behind? m)
+(closed (only-behind? m)
   (rec go (i 0 behind 0)
     (if (= i (load8 KNOWN-COUNT 0)) behind
       (let (q (fact-at i))
         (if (or (not (some? q)) (not (one-of (being-in q))) (not (among m (being-in q))) (and (= (load8 q 0) (>> m 8)) (= (load8 q 8) ROW-GIVES))) (go (+ i 1) behind)
           (and (= (load8 q 8) META) (go (+ i 1) 1)))))))
-(def (one-is-enough? f i m x)
+(closed (one-is-enough? f i m x)
   (do (store8 x 0 0) (store8 x 8 m) (each-name m unlike x)
       (and (= (load8 x 0) 0) (not (lost? m)) (not (some? (fact-of-both m ELEMENT))) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m META)))
         (< (root-bytes) ROOT-CAPACITY) (only-behind? m)
@@ -316,7 +316,7 @@
                (given-once? f r (+ i 1)))))))
 ;; The first of rows i..end that reads register r before it surely gets another value, or -1.
 (def (is-it r x) (if (= r (load8 x 0)) (store8 x 8 1)))
-(def (first-use f r i end)
+(closed (first-use f r i end)
   (let (x (fresh 16))
     (store8 x 0 r) (store8 x 8 0)
     (rec go (i i depth 0)
@@ -327,13 +327,13 @@
                 (and (<= depth 0) (writes op) (= (row-d at) r)) -1
                 (go (+ i 1) (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-ELSE) (max depth 1) (= op O-END) (- depth 1) depth)))))))))
 ;; It gets its fields, goes into one call and is read no more. The fields need no rows then.
-(def (given-once? f r i)
+(closed (given-once? f r i)
   (let (u (first-use f r i (fn-count f)) at (row-at (fn-rows f) u))
     (and (>= u 0)
       (if (and (= (row-op at) lua-field) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)) (and (given-once? f r (+ u 1)) (do (row! at O-MOVE 0 0 0) 1))
         (and (!= (row-op at) O-MOVE) (< (first-use f r (+ u 1) (fn-count f)) 0))))))
 (def (filled k t) (if (holds? (load8 t 8) k) (lua-field (val (load8 t 0)) (val k) (same-value (fact-of-both (load8 t 8) k)))))
-(def (one-for-all pc m (l val) x)
+(closed (one-for-all pc m (l val) x)
   (let (at (+ ROOTS (root-bytes)))
     (store8 ROOT-SIZE 0 (+ (root-bytes) 8))
     (store8 at 0 (table-with l))
@@ -341,7 +341,7 @@
     (store8 x 0 (load8 at 0)) (each-name m filled x)
     (row! pc O-LOADV (row-d pc) (row-a pc) 0)
     at))
-(def (places-with x)
+(closed (places-with x)
   (do (no-homes (loadv ROOTS R-NAMES))
       (numbers x)
       ;; First the names of tables that are made again and again: a gap in one that is there once costs nothing.
@@ -357,7 +357,7 @@
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i)) (do (if (and (= (load8 q 8) EVERY) (table-being (load8 q 0))) (too-wide (load8 q 0) EVERY x)) (go (+ i 1))))))
       (if (load8 x 32) (places-with x) (do (places-made x) (each-site cut)))))
-(def (places-made x)
+(closed (places-made x)
   (do
       (rec go (i 0)
         (if (< i (load8 KNOWN-COUNT 0))
@@ -378,12 +378,12 @@
                         (row (+ i 1))))))
               (go (+ n 1)))))))
 ;; The metatable that each table m has from birth: 0 none, -1 not known.
-(def (ever-behind m)
+(closed (ever-behind m)
   (let (s (being-in (fact-of-both m META)))
     (if (lacks? m META) 0
       (and (always-there? m META) (table-being s) (= (many-in s) 1)) (if (from-before? s) (>> s 8) (let (at (load8 (fact-place s BIRTH) 24)) (if at at -1)))
       -1)))
-(def (each-site g)
+(closed (each-site g)
   (rec go (i 0)
     (if (< i (load8 KNOWN-COUNT 0))
       (let (q (fact-at i) m (load8 q 0))
@@ -402,7 +402,7 @@
 (def (number-from m n)
   (if (not (from-before? m)) n
     (let (o (- (- 0 (& n -8)) 8) to (to-now o) t (where-now m)) (if (or (= to -1) (= t -1)) (wrong "a number has no place yet\n") (+ (- (+ t INSIDE) (+ to 8)) (& n 1))))))
-(def (place-of-all s k)
+(closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
       (or (= (many-in s) 0) (rec go (i 0) (and (< i (many-in s)) (or (not (home-in? (being-at s i) (val k))) (go (+ i 1)))))) -1
     (home-of (val k))))
@@ -420,17 +420,17 @@
 (def (join-items! p s i) (rec go (k 0) (if (< k (many-in s)) (do (join-item! p (being-at s k) i) (go (+ k 1))))))
 ;; The value at i of what s may be, which lies between lo and hi, joins p.
 (def (number-seen? x) (< (seen-what x) PLAIN-VALUE))
-(def (join-pick! p s lo hi i)
+(closed (join-pick! p s lo hi i)
   (if (not (many? s lo hi)) (if i (join! p 0 0 NIL) (join! p lo hi s))
     (lists? s lo hi) (join-items! p s i)
     (do (away s) (join-any! p))))
 (def (join-every-item! p l) (do (join-fact! p (fact-of-both l REST)) (rec go (i 0) (let (q (fact-of-both l (+ FIRST-ITEM i))) (if (some? q) (do (join-fact! p q) (go (+ i 1))))))))
-(def (join-rest! p x)
+(closed (join-rest! p x)
   (let (s (seen-what x))
     (if (not (many? s (lo x) (hi x))) (join-value! p x)
       (lists? s (lo x) (hi x)) (rec go (k 0) (if (< k (many-in s)) (do (join-every-item! p (being-at s k)) (go (+ k 1)))))
       (do (away s) (join-any! p)))))
-(def (put-in-list s at x)
+(closed (put-in-list s at x)
   (rec go (k 0)
     (if (< k (many-in s))
       (let (l (being-at s k) p (fact-of-both l at))
@@ -443,13 +443,13 @@
 ;; Each object is asked once.
 (room ASKED 65536)
 (room ASKED-COUNT 8)
-(def (first-asked? s)
+(closed (first-asked? s)
   (rec go (i 0)
     (let (at (+ ASKED (<< i 3)))
       (if (= i (load8 ASKED-COUNT 0)) (do (store8 at 0 s) (store8 ASKED-COUNT 0 (+ i 1)) 1)
         (!= (load8 at 0) s) (go (+ i 1))))))
 (def (join-under! p s k) (do (store8 ASKED-COUNT 0 0) (join-asked p s k)))
-(def (join-asked p s k)
+(closed (join-asked p s k)
   (rec go (i 0)
     (if (< i (many-in s))
       (let (m (being-at s i))
@@ -466,7 +466,7 @@
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (def (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
-(def (least-count s)
+(closed (least-count s)
   (rec go (i 0 n BELOW-TAG)
     (if (= i (many-in s)) n
       (let (m (being-at s i))
@@ -480,16 +480,16 @@
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
 (def (join-strings p k) (join-index p (table-id (loadv ROOTS R-STRINGS)) k))
 (def (table-id (t val)) (| K-TABLE (<< (int t) 8)))
-(def (join-lacking p t k)
+(closed (join-lacking p t k)
   (let (m (fact-of-both t META))
     (if (some? m) (at-large (being-in m)))
     (if (some? m) (rec go (i 0) (if (< i (many-in (being-in m))) (do (join-index p (being-at (being-in m) i) k) (go (+ i 1))))))))
 ;; Also follow writes through unknown aliases of an escaped metatable.
-(def (join-index p m k)
+(closed (join-index p m k)
   (if (table-being m) (index-values p m k))
   (if (if (table-being m) (lost? m) (>= m 0))
     (do (index-values p UNSEEN k) (join-every p k) (join-any! p))))
-(def (index-values p m k)
+(closed (index-values p m k)
   (let (index (fact-of-both m (int (loadv ROOTS R-INDEX))))
     (if (some? index) (at-large (being-in index)))
     (if (some? index)
@@ -500,7 +500,7 @@
             (if (and (>= o 0) (not (table-being o))) (join-any! p))
             (go (+ i 1))))))))
 ;; Name k is in no object that a table of s asks for what it lacks itself.
-(def (nowhere-behind? s k)
+(closed (nowhere-behind? s k)
   (and (> k ANY-KEY) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (go (+ i 1)))))
     (let (x (own-fact))
       (do (store8 ASKED-COUNT 0 0) (rec go (i 0) (if (< i (many-in s)) (do (join-lacking x (being-at s i) k) (go (+ i 1)))))
@@ -514,7 +514,7 @@
   (if (!= k ANY-KEY) (do (join-fact! p (fact-of-both s k)) (join-fact! p (fact-of-both s ANY-KEY)))
     (rec go (q (load8 (fact-of-both s EVERY) 48)) (if q (do (join-fact! p (asked q)) (go (load8 q 48)))))))
 ;; What a key is, as far as x says
-(def (key-in x)
+(closed (key-in x)
   (if (formed x) ELEMENT
     (known x) (if (str? (val (lo x))) (lo x) ELEMENT)
     (or (> (lo x) BELOW-TAG) (< (hi x) 1) (number-seen? x)) ELEMENT
@@ -537,7 +537,7 @@
   (let (v (load8 (call-at pc) 16)) (if (and v (= (origin v) f)) (do (note! TO-VERSION v) v) f)))
 (def MOST-VERSIONS 64)          ; of one function
 (def MOST-WAYS 6)               ; how often what the versions know may lead to others
-(def (copied-lists from to n)
+(closed (copied-lists from to n)
   (rec go (i 0)
     (if (< i n)
       (let (r (row-at from i) loop (= (row-op r) O-LOOP))
@@ -547,7 +547,7 @@
             (copy at (+ old (row-place old)) (* 8 count))
             (store2 new 2 by) (store2 new 6 (>> by 16))))
         (go (+ i 1))))))
-(def (new-version f)
+(closed (new-version f)
   (let (m (function) from (fn f) n (fn-count from) rows (+ (row-room (+ 8 (* ROW n))) 8)
         pool (rec go (i 0 most 0) (if (= i n) most (let (r (row-at (fn-rows from) i)) (go (+ i 1) (if (= (row-op r) O-CONST) (max most (+ (pool-place r) 1)) most))))) constants (row-room (* 8 pool)))
     (copy8 (fn m) from (/ FN 8))
@@ -558,7 +558,7 @@
     m))
 (room KEYS (* 8 65536))         ; what a version was made for: a set of objects, or the row of its call
 ;; The version of f for this key, 0 if there are too many.
-(def (version f key)
+(closed (version f key)
   (rec go (p (+ ORIGIN (* 4 f)) count 0)
     (let (n (load2 p 2))
       (if (not n) (if (< count MOST-VERSIONS) (let (m (new-version f)) (store8 (nth KEYS m) 0 key) (store2 p 2 m) m))
@@ -571,7 +571,7 @@
 (room BY-NUMBER 65536)           ; 1 for a version that was made for a number
 (room MORE-KNOWN 8)              ; something about this was found that a new search could use
 (def (parameter-only? f r) (and (> r 0) (< r (fn-params (fn f))) (< r 7) (rec go (i 0) (or (= i (fn-count (fn f))) (let (at (row-at (fn-rows (fn f)) i)) (and (not (and (writes (row-op at)) (not (case (row-op at) (O-ARGS lua-set-index lua-field) 1 0)) (= (row-d at) r))) (go (+ i 1))))))))
-(def (decided-by f)
+(closed (decided-by f)
   (let (p (+ DECIDED-BY f))
     (if (load1 p 0) (load1 p 0)
       (let (m (rec go (i 1 m 128)
@@ -585,7 +585,7 @@
 (def (numbers-known t i n f)
   (let (m (decided-by f))
     (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument t i k)) (go (+ k 1) (if (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))) (mingled h (+ (<< (lo x) 3) k)) h)))))))
-(def (by-number pc t i n f)
+(closed (by-number pc t i n f)
   (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (+ BY-NUMBER was) 0)))
     (if (and from (= (origin from) f) (not (load1 (+ CALLS-ITSELF f) 0))) (do (store1 (+ CALLS-ITSELF f) 0 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
     (if (and from (or had (= was 0) (!= (origin was) f)))
@@ -598,11 +598,11 @@
 ;; Object m holds, itself or in what it holds, objects of several kinds under one name.
 (def (mixed-in? s depth)
   (or (= s ANYTHING) (and (one-of s) (> (many-in s) 1) (some-of s table-being)) (and (one-of s) (some-of s table-being) (> depth 0) (rec go (i 0) (and (< i (many-in s)) (or (mixed? (being-at s i) (- depth 1)) (go (+ i 1))))))))
-(def (mixed? m depth)
+(closed (mixed? m depth)
   (and (table-being m) (not (from-before? m))
     (rec go (q (load8 (fact-of-both m EVERY) 48))
       (and q (or (and (some? q) (or (> (load8 q 8) 65535) (= (load8 q 8) ELEMENT)) (mixed-in? (being-in q) depth)) (go (load8 q 48)))))))
-(def (makes-mixed? f)
+(closed (makes-mixed? f)
   (let (s (being-in (gives f)) from (fn-rows (fn f)))
     (and (some? (gives f)) (one-of s)
       (rec go (i 0) (and (< i (many-in s)) (or (and (u< (- (>> (being-at s i) 8) from) (* ROW (fn-count (fn f)))) (mixed? (being-at s i) 2)) (go (+ i 1))))))))
@@ -611,14 +611,14 @@
 ;; This call passes one function where others pass another: known there, it can be built in.
 (def (function-differs? pc v)
   (let (g (load8 (call-at pc) 32) p (gets v (>> g 56))) (and g (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))
-(def (key-for pc f v)
+(closed (key-for pc f v)
   (let (self (load8 (call-at pc) 8) all (gets v 1))
     (if (or (makes-mixed? v) (and (some? (gives v)) (mixed-in? (being-in (gives v)) 0))) pc
       (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
 ;; Says of each call which version it goes to from now on. Gives 1 if one goes elsewhere than before: then the facts don't hold for that version.
-(def (versions-made)
+(closed (versions-made)
   (let (end (made))
     (rec go (n (load8 FIRST-LUA 0) i 0 other 0)
       (if (= n end) other
@@ -638,14 +638,14 @@
 (def (set-at i) (+ SET (* 16 i)))
 (def (set-bit from m k) (rec go (i from) (if (= i (load8 SET-COUNT 0)) 0 (and (= (load8 (set-at i) 0) m) (= (load8 (set-at i) 8) k)) (<< 1 (- i from)) (go (+ i 1)))))
 ;; A write proves presence only if __newindex cannot redirect it.
-(def (may-be-set? m k)
+(closed (may-be-set? m k)
   (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
     (let (meta (fact-of-both m META)) (or (not (some? meta)) (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX)))))
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (def (each-row f x)
   (rec go (n (load8 FIRST-LUA 0) i 0)
     (if (< n (made)) (if (or (not (reached? n)) (= i (fn-count (fn n)))) (go (+ n 1) 0) (do (call f (row-at (fn-rows (fn n)) i) x n) (go n (+ i 1)))))))
-(def (set-here pc from owner)
+(closed (set-here pc from owner)
   (let (at (call-at pc) m (load8 at 24) k (>> (load8 at 32) 16) n (load8 SET-COUNT 0))
     (if (and (= (row-op pc) lua-set-index) (may-be-set? m k) (< n (min (+ from 64) MOST-SET)) (not (set-bit from m k)))
       (do (store8 (set-at n) 0 m) (store8 (set-at n) 8 k) (store8 SET-COUNT 0 (+ n 1))))))
@@ -654,7 +654,7 @@
 (def (starts-as m bits) (if (and (one-of m) (is-function m)) (starts-with (origin (>> m 8)) bits)))
 (def (missed-by m x) (let (bit (set-bit (load8 x 0) m (load8 x 8))) (if (not (& bit (load8 x 16))) (store8 x 24 (| (load8 x 24) bit)))))
 ;; Goes through function n. X: the first of the fields 8, a name 8, the bits that are set 8, the fields that are read without 8.
-(def (set-through n x)
+(closed (set-through n x)
   (let (f (fn n) rows (fn-rows f) open (own (* 8 (+ (fn-count f) 1))))
     (rec go (i 0 depth 0 bits (load8 (+ AT-START (* 8 n)) 0))
       (if (< i (fn-count f))
@@ -669,7 +669,7 @@
                 (go (+ i 1) depth bits))))))))
 (def (version-of-call at) (let (f (load8 at 0) v (load8 at 16)) (if (and v (= (origin v) f)) v f)))
 ;; Looks for more such fields. Gives 1 if there are any.
-(def (more-set)
+(closed (more-set)
   (let (from (load8 SET-COUNT 0) n (do (each-row set-here from) (load8 SET-COUNT 0)))
     (if (= n from) 0
       (let (x (own 32) mark (load8 OWN-AT 0) first (load8 FIRST-LUA 0))
@@ -685,7 +685,7 @@
             (do (if (not (& (load8 x 24) (<< 1 (- i from)))) (do (copy8 (set-at (load8 SET-COUNT 0)) (set-at i) 2) (store8 SET-COUNT 0 (+ (load8 SET-COUNT 0) 1)))) (go (+ i 1)))))
         (> (load8 SET-COUNT 0) from)))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
-(def (facts-forgotten)
+(closed (facts-forgotten)
   (clear-wide BY-READER (<< 4 READER-BITS)) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
   (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
@@ -695,11 +695,11 @@
 (def (gives n) (fact-place (+ GETS n) GIVES))
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 ;; Only the facts know which version a call goes to, and where a plain number stands (NEEDED).
-(def (witness t i r g)
+(closed (witness t i r g)
   (do (note! TO-VERSION 0) (witnessed t i r g)
       (or (!= (load8 TO-VERSION 0) 0)
         (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))
-(def (witnessed t i r g)
+(closed (witnessed t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
     (store8 at 24 (seen-what x)) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
@@ -742,7 +742,7 @@
 (def (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
 ;; The two methods that files have do nothing but what is known of them.
 (def (callable? o) (or (= o 0) (= o ANYTHING) (and (is-function o) (not (and (one-of o) (case (>> o 8) (lib-file-text lib-file-shut) 1 0))))))
-(def (methods? m)
+(closed (methods? m)
   (if (and (!= m UNSEEN) (not (table-being m))) (>= m 0)
     (or (and (!= m UNSEEN) (lost? m) (methods? UNSEEN))
       (rec go (q (load8 (fact-of-both m EVERY) 48))
@@ -753,12 +753,12 @@
                            (if (= k ANY-KEY) (or (some-of s table-being) (some-of s callable?))
                              (and (method-name? k) (!= k (int (loadv ROOTS R-INDEX))) (some-of s callable?))))))
                  (go (load8 q 48))))))))
-(def (only-version pc f one t i n)
+(closed (only-version pc f one t i n)
   (let (at (call-at pc) one (and one (>= f (load8 FIRST-LUA 0)) (not (& (fn-notes (fn f)) LISTED))))
     (store8 at 0 (if one f 0)) (store8 at 8 0)
     (if (and one (> n 0)) (by-number pc t i n f))
     (if one (version-at pc f) f)))
-(def (call-seen p t i n all s)
+(closed (call-seen p t i n all s)
   (rec go (k 0)
     (if (< k (many-in s))
       (let (m (being-at s k))
@@ -768,17 +768,17 @@
 ;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
 (def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
 (def (may-be-function? q f) (rec go (i 0) (and (< i (many-in (being-in q))) (or (let (m (being-at (being-in q) i)) (if (one-of m) (and (is-function m) (= (origin (>> m 8)) f)) (callable? m) 1 (= m K-FN))) (go (+ i 1))))))
-(def (method-name-at t) ; of the call at its row, or 0
+(closed (method-name-at t) ; of the call at its row, or 0
   (let (pc (lo (value-of t 0)) in (bound-to t) wide (= (row-op pc) O-CALL) at (last-put in (if wide (row-d (+ pc ROW)) (row-a pc)) pc)
         name (if (and at (= (row-op at) lua-index) (= (row-a at) (if wide (row-a (+ pc ROW)) (row-b pc)))) (last-put in (row-b at) at) 0))
     (if (and name (= (row-op name) O-CONST)) (load8 (+ (fn-constants in) (* 8 (pool-place name))) 0) 0)))
 (def (self-for t i f) ; 0: it's no method call, -1: no object has it
   (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
-(def (having s k f)
+(closed (having s k f)
   (rec go (i 0 found -1)
     (if (= i (many-in s)) found
       (let (m (being-at s i) q (own-fact)) (do (join-under! q m k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
-(def (one-called p t i n all f)
+(closed (one-called p t i n all f)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
     (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
     (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0))
@@ -794,7 +794,7 @@
         (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
 (def (methods-known?) (not (some? (fact-of-both OPEN METHODS))))
 ;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
-(def (at-birth? m pc)
+(closed (at-birth? m pc)
   (let (f (fn (load8 WALKED 0)) i (/ (- (>> m 8) (fn-rows f)) ROW) end (/ (- pc (fn-rows f)) ROW))
     (and (load8 WALKED 0) (table-being m) (not (is-set m)) (not (from-before? m)) (>= i 0) (< i end)
       (rec go (r (row-d (>> m 8)) i (+ i 1))
@@ -811,7 +811,7 @@
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
 ;; 32 it calls a function that isn't known or writes into what was there before.
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32)
-(def (what-done f)
+(closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
     (lib-select lib-error lib-traceback) KEEPS
@@ -825,12 +825,12 @@
 ;; What only the run can follow, and all that is in it.
 (def (handed-out s) (if (load8 PROVING 0) (do (store8 ASKED-COUNT 0 0) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
-(def (one-handed m x)
+(closed (one-handed m x)
   (do (one-away m 0)
       (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
         (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
             (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (some? (asked q)) (handed-on (being-in q))) (go (load8 q 48)))))))))
-(def (done-with f t i n)
+(closed (done-with f t i n)
   (let (what (what-done f))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
@@ -839,7 +839,7 @@
     (if (& what 8) (join-any! (fact-place UNSEEN ANY-KEY)))
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
 (def (mixed-up m x) (if (table-being m) (do (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
-(def (library-called p t i n all f)
+(closed (library-called p t i n all f)
   (if (= f lib-setmetatable)
         (let (o (argument t i 1) m (argument t i 2))
           (put-under (seen-what o) META join-value! m)
@@ -889,7 +889,7 @@
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))))
 ;; The name with text t, 0: there is none yet
-(def (name-with t)
+(closed (name-with t)
   (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
     (store8 p 0 (header K-STR PLAIN size)) (str-init (val p) n) (copy (+ p BYTES) (+ t 8) n)
     (let (key (if (= n 1) (loadv (letter-slot (load1 p BYTES)) 0) (val p)) i (place-of names key)) (if (< i 0) 0 (int (at (keys-of names) i))))))
@@ -910,7 +910,7 @@
 (def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.
-(def (lacks? s k)
+(closed (lacks? s k)
   (and (or (> k ANY-KEY) (= k META))
     (rec go (i 0) (or (= i (many-in s))
       (let (m (being-at s i))
@@ -919,7 +919,7 @@
 (def (word-in s at) (fact-of-both s (+ at 0x100000000)))
 ;; THE OBJECTS that the finished program starts from have their last addresses when it is compiled, so one that the facts know is a constant.
 (def (some-nil? p) (let (s (being-in p)) (and (<= (load8 p 16) 0) (>= (load8 p 24) 0) (not (and (< s PLAIN-VALUE) (= (& s 1) 0))))))
-(def (where-now s)
+(closed (where-now s)
   (if (or (not (load8 OBJECTS 0)) (not (one-of s)) (!= (many-in s) 1)) -1
     (let (at (if (is-function s) (let (p (fact-place (+ GETS (>> s 8)) WHICH)) (if (and (some? p) (= (load8 p 16) (load8 p 24))) (load8 p 16) 0))
                (from-before? s) (>> s 8)
@@ -929,12 +929,12 @@
 (def (to-now at) (let (to (if at (load8 at 0) 1)) (if (& to 1) -1 to)))
 (def (settled s kind) (being! (const (where-now s) kind) s))
 ;; What a lookup of name k gives that has come to the metatables s: which object, or -1.
-(def (one-behind s k)
+(closed (one-behind s k)
   (if (or (not (load8 OBJECTS 0)) (<= k ANY-KEY)) -1
     (rec go (i 0 all -1)
       (if (= i (many-in s)) all
         (let (x (stands-behind (being-at s i) k 0)) (if (or (= x -1) (and (!= all -1) (!= all x))) -1 (go (+ i 1) x)))))))
-(def (stands-behind m k depth)
+(closed (stands-behind m k depth)
   (let (index (int (loadv ROOTS R-INDEX)) o (if (settled-with? m index) (being-in (fact-of-both m index)) 0))
     (if (or (> depth 8) (= (where-now o) -1) (not (table-being o))) -1
       (settled-with? o k) (let (s (being-in (fact-of-both o k))) (if (= (where-now s) -1) -1 s))
@@ -943,7 +943,7 @@
 (def (settled-with? m k)
   (and (!= (where-now m) -1) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY)))
     (let (p (fact-of-both m k)) (and (some? p) (not (some-nil? p)) (or (= k META) (some? (fact-of-both m (made-with k))))))))
-(def (as-known p v)
+(closed (as-known p v)
   (if (not (some? p)) NEVER
     (formed v) v
     (known v) (let (one (one-of (being v)))
@@ -960,7 +960,7 @@
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 (def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))
 ;; Who only gets numbers in some place, and only from those who know it, gets them as they are.
-(def (plain-selves)
+(closed (plain-selves)
   (find-forms)
   (rec go (n (load8 FIRST-LUA 0) end (made))
     (if (< n end)
@@ -970,7 +970,7 @@
               (rec each (i 0) (if (< i 7) (let (g (if i (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store4 (+ PLAINER (<< n 2)) 0 m)))
           (go (+ n 1) end)))))
-(def (whole-facts n)
+(closed (whole-facts n)
   (let (all (or (away? n) (not (reached? n))) x (own-fact))
     (store8 BARE 0 (plainer n))
     (rec go (i 0)
@@ -983,14 +983,14 @@
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))
           (go (+ i 1)))))))
 (def (closure-of n) (let (n (origin n)) (| (closure-kind n) (<< n 8))))
-(def (walked n)
+(closed (walked n)
   (let (kept (load8 OWN-AT 0))
     (residual (specialized-entry n) 0 1 (fn n))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (store8 OWN-AT 0 kept)))
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
-(def (being-of (v val))
+(closed (being-of (v val))
   (let (k (kind-of v))
     (if (= v 0) NIL (is-function k) (| k (<< (number-of v) 8)) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
       (float? v) (of-form num-val) (int? v) (of-form int-val) (= (tag-of v) T-MANY) 0 PLAIN-VALUE)))
@@ -999,7 +999,7 @@
     (join! p (if moves (+ tag 1) (int v)) (if moves (+ tag BELOW-TAG) (int v)) (being-of v)) (object-seen v)))
 (def (words-hold (v val) s at) (rec go (i at) (if (< i (size-of v)) (do (stands-at (word-in s i) (loadv v i)) (go (+ i 8))))))
 (def OBJECT-SEEN -3)
-(def (object-seen (v val))
+(closed (object-seen (v val))
   (let (k (kind-of v) s (being-of v) p (if k (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN) 0))
     (if (and (is-function k) (not (some? p))) (joined! (fact-place (+ GETS (>> s 8)) WHICH) (int v) (int v) NIL))
     (if (list? v) (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1)))))
@@ -1019,13 +1019,13 @@
                       (go (+ i 1)))))))))))
 (room OF-TEXTS 8)             ; the metatable of texts, where it was when the facts were found
 ;; Check the metatable facts together once the round settles. Some came from objects built ahead of time.
-(def (has-methods?)
+(closed (has-methods?)
   (rec go (i 0)
     (and (< i (load8 KNOWN-COUNT 0))
       (let (p (fact-at i) m (load8 p 0))
         (or (and (= (load8 p 8) META) (or (= m UNSEEN) (table-being m)) (some? p) (some-of (being-in p) methods?))
             (go (+ i 1)))))))
-(def (searched (g val))
+(closed (searched (g val))
   (let (end (made))
     (store8 PROVING 0 12)
     (set-known)
@@ -1044,7 +1044,7 @@
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
 (def (more-known) (let (m (load8 MORE-KNOWN 0)) (do (store8 MORE-KNOWN 0 0) m)))
-(def (program-seen)
+(closed (program-seen)
   (clear-givens)
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS))
