@@ -73,18 +73,18 @@
 (def NUMBERS 128)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
-;; THE HEAP is three spaces of the same size, one behind the other. New objects are made in the middle one. A collection copies what is alive of them
-;; and of the older ones, which lie on one side of it, to the other side. So the same pages are used again and again, and Linux is asked for none twice.
+;; Collection copies survivors between the two outer spaces. Allocate behind them when
+;; everything fits in INITIAL. Larger rounds reuse the middle space for new objects.
 ;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces,
-;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with.
-(room HEAP 96)
+;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with, start of new objects.
+(room HEAP 104)
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
 (def (has-rounds?) (!= (facts-say F-ROUND (val -1) (val 0)) 0))
 (def (kept-from (t val))
   (if (has-rounds?)
-    (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1)))
+    (let (new (load8 HEAP 96))
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
 (def INITIAL (<< 1 14))
@@ -106,8 +106,9 @@
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def SPACE-SIZE (<< 1 26))
 (def (spaces! at size old end bytes)
-  (let (new (+ at size) bytes (min bytes (- size SPARE)))
-    (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
+  (let (middle (+ at size) small (<= bytes INITIAL)
+        new (if small end middle) limit (if small (+ old INITIAL) (+ new (min bytes (- size SPARE)))))
+    (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (min old middle)) (store8 HEAP 24 (* 2 size))
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
 (rare (more-room bytes) (do (collect bytes) (reserve-object bytes)))
@@ -125,10 +126,12 @@
     (if (> bytes prefix) (clear-wide (+ p prefix) (- bytes prefix))) (val p)))
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
-;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
+(def (allocation-end) (+ (load8 HEAP 96) (- (>> (load8 HEAP 24) 1) INITIAL)))
+;; Keep small rounds inside the shared page. In the middle space the next allocation checks the budget.
 (closed (grow-object (b val) had more)
-  (let (end (+ (int b) had))
-    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (- (+ (load8 HEAP 40) (load8 HEAP 24)) SPARE)))
+  (let (end (+ (int b) had) new (load8 HEAP 96))
+    (if (and had (= end (load8 HEAP 0)) (> end new)
+             (<= (+ end more) (if (= new (load8 HEAP 64)) (load8 HEAP 8) (- (allocation-end) SPARE))))
       (do (store8 HEAP 0 (+ end more)) (clear-wide end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
       0)))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
@@ -203,10 +206,10 @@
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
         extra (max (min all (<< 1 20)) (>> all 2)))
-    (pages (max (max want INITIAL) (+ all extra (min (>> all 1) INITIAL))))))
+    (pages (max (max (+ live want) INITIAL) (+ all extra (min (>> all 1) INITIAL))))))
 (closed (collect want)
   (only-at-run)
-  (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
+  (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old))
         needs (+ used want SPARE) more (> needs size)
         size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (* 3 size-then)) at)
         to (if (or more (!= old at)) at-then (+ new size)))

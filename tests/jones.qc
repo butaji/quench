@@ -262,7 +262,7 @@
     (collect 0)
     (check (and (= (size-of block) bytes) (<= (- (load8 HEAP 8) (load8 HEAP 0)) (>> (load8 HEAP 24) 1))) "allocation crosses heap space\n"))
   (let (m (<< 1 20))
-    (check (and (= (budget-after 0 0) INITIAL) (= (budget-after 1 INITIAL) INITIAL)
+    (check (and (= (budget-after 0 0) INITIAL) (= (budget-after 1 INITIAL) (+ INITIAL PAGE))
                 (= (budget-after (/ INITIAL 4) 0) INITIAL) (= (budget-after INITIAL 0) (pages (/ (* 5 INITIAL) 2)))
                 (= (budget-after 0 (+ m 1)) (+ m PAGE)) (= (budget-after m 0) (+ INITIAL (* 2 m)))
                 (= (budget-after (* 2 m) 0) (+ INITIAL (* 3 m))) (= (budget-after (* 4 m) 0) (+ INITIAL (* 5 m))))
@@ -270,6 +270,12 @@
   (let (block (object K-BYTES PLAIN (<< 1 24)) live (do (collect 0) (- (load8 HEAP 64) (load8 HEAP 56))) room (- (load8 HEAP 8) (load8 HEAP 0) live))
     (check (and (= (size-of block) (<< 1 24)) (= (& (+ live room) (- PAGE 1)) 0)
                 (>= room (+ INITIAL (/ live 4))) (< room (+ INITIAL (/ live 4) PAGE))) "wrong room between collections\n"))
+  ;; A request that fits by itself must leave room for the survivors too.
+  (let (b (object K-BYTES PLAIN 64))
+    (collect 0)
+    (check (not (grow-object b 64 8)) "grew a survivor into new objects\n")
+    (collect INITIAL)
+    (check (and (= (size-of b) 64) (>= (- (load8 HEAP 8) (load8 HEAP 0)) INITIAL)) "request overlaps survivors\n"))
   ;; A burst pays for its pages once. An empty round drops the allowance again.
   (let (bytes (* 8 INITIAL))
     (object K-BYTES PLAIN (+ bytes 8)) (collect 0)
