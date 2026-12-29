@@ -225,7 +225,7 @@
     (if (= (& h 1) 0) h
       (lies-in-table? h) (carried-within p h)
       (carried-off p h))))
-(def (carried-off p h)
+(closed (carried-off p h)
   (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))
     (store8 HEAP 48 (+ to n))
     (let (w1 (load8 p 8)) (store8 to 0 h) (store8 to 8 w1))
