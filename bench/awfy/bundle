@@ -1,6 +1,6 @@
 #!/bin/sh
 # Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
-# The modules are are-we-fast-yet's own, unchanged, at this commit, whatever the submodule is at.
+# The modules are are-we-fast-yet's own, at this commit, whatever the submodule is at; only Permute reads its size from outside.
 set -eu
 cd "$(dirname "$0")/../.."
 up=bench/are-we-fast-yet
@@ -24,7 +24,11 @@ fi
 awk -v dir="$new" -v rev="$(printf '%.12s' "$at")" '
   function copy(name,   from, l) {
     from = dir "/benchmarks/Lua/" name ".lua"
-    while ((getline l < from) > 0) print l > out
+    while ((getline l < from) > 0) {
+      # Permute asks nothing from outside: with its size known, the whole result is worked out while the program is built, and nothing is left to time.
+      if (name == "permute") sub(/permute\(6\)/, "permute(6 + __more)", l)
+      print l > out
+    }
     close(from)
   }
   function module(name) {
@@ -38,11 +42,12 @@ awk -v dir="$new" -v rev="$(printf '%.12s' "$at")" '
   {
     out = dir "/" $1 ".lua"
     print "-- AWFY " $2 " (smarr/are-we-fast-yet " rev ", benchmarks/Lua), bundled with its modules." > out
+    if ($1 == "permute") print "local __more" > out
     print "local __modules, __loaded = {}, {" ($4 == "bit" ? "bit = bit" : "") "}" > out
     print "local function require(name)\n  local value = __loaded[name]\n  if value == nil then\n    local load = __modules[name]\n    if load == nil then error(\047module not found: \047 .. name) end\n    value = load()\n    __loaded[name] = value\n  end\n  return value\nend" > out
     for (i = $4 == "bit" ? 5 : 4; i <= NF; i++) module($i)
     module($1)
-    print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal bench = require(\047" $1 "\047)\nfor _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
+    print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal bench = require(\047" $1 "\047)\n" ($1 == "permute" ? "__more = #(arg and arg[4] or \"\")\n" : "") "for _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
     print $2 " ok 2" > (dir "/" $1 ".expected")
   }' "$programs"
 mv -f "$new"/*.lua "$new"/*.expected target/awfy/

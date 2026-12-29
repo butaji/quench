@@ -150,6 +150,8 @@
           (if (= m (load8 FREE-NUMBERED 8)) 0
             (do (store8 FREE-NUMBERED 0 (+ m 1)) (copy8 (fn m) (fn n) (/ FN 8)) (user-note (fn m) FOR-NUMBER) (store8 (fn m) 24 0)
                 (store4 (+ ORIGIN (* 4 m)) 0 n) (store8 (nth KEYS m) 0 key) (store2 p 0 m) m)))))))
+;; The function whose closure x is known to be, or 0.
+(def (own-closure x) (let (s (being x)) (if (is-function s) (max 0 (>> s 8)) 0)))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (= what F-INSIDE) (const INSIDE INT)
@@ -161,17 +163,17 @@
       (if (not (known v)) (const 0 INT)
         (let (target (>> (lo v) 8) i (& (lo v) 255))
           (if (< target (load8 FIRST-LUA 0)) (const 0 INT)
-            (= i 0) (const (or (and (= target (load8 LIVE-FN 0)) (= (holder base) 0))
+            (= i 0) (const (or (and (= (own-closure base) target) (= (holder base) 0))
                                (fits-caught? target (let (at (load8 (equal-place CLOSURE-OF base 0) 0)) (if at (loadv (lo (- at 1)) 0) (val 0))))) INT)
             (const (if (fits-arg? base target i) 1 (or (= target (load8 LIVE-FN 0)) (and (alias-of target) (> (fn-count (fn target)) (most-bound)))) (self-guard target i) 0) INT))))
     (= what F-NUMBERED)
       (let (n (>> (lo v) 3) k (& (lo v) 7))
         (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) NEAR-END)) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
     ;; The argument that says when function v comes to its end, if it calls itself.
-    (= what F-ENDS-WITH) (const (let (n (lo v)) (if (or (= n (load8 LIVE-FN 0)) (compiled? n)) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))) 0)) INT)
+    (= what F-ENDS-WITH) (const (let (n (lo v)) (if (alias-of n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))) 0)) INT)
     ;; The number from which on a call of itself is as good as over, if this argument gets nearer to it from round to round.
     (= what F-NEAR-END)
-      (let (n (>> (lo v) 3) k (& (lo v) 7) step (if (= n (load8 LIVE-FN 0)) (steps-by base) 0))
+      (let (n (>> (lo v) 3) k (& (lo v) 7) step (steps-by base))
         (if (= step 0) (const 0 VAL)
           (let (way (if (< step 0) -1 1) end (end-of-steps n k way))
             (rec go (i 0) (if (and (< i NEAR-END) (ripe? n)) (do (number-version n (+ (<< (- end (* i way)) 3) k)) (go (+ i 1)))))
@@ -213,7 +215,7 @@
         (if (and (> seen 0) (< seen 0xffff) (not (and l (fixed? (val l) p))) (<= (fn-count (fn seen)) 40))
           (do (sited-rows (fn seen) 0 0) (note! (equal-place CALLEE-OF v 0) (+ 1 (ranged! (made! (register INT) CALLEE-OF v 0) seen seen)))))
         (typed-slot v l p 8))
-    (let (n (load8 LIVE-FN 0) f (fn n))
+    (let (n (if (= (holder base) 0) (own-closure base) 0) f (fn n))
       (if (and n (u< (- what (fn-rows f)) (* ROW (fn-count f))) (= (row-op what) 39) (= (row-a what) 0))
         (let (off (row-b what) k (>> (- off 16) 3))
           (if (and (>= off 16) (= (& off 7) 0) (< k 4))
