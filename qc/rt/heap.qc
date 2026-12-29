@@ -84,10 +84,11 @@
 ;; What methods of classes are (rt/class.qc).
 (def MOST-CELLS 1024)
 (room CELL-COUNT 8)
-;; Values grow down and names up from the same address. Cell numbers begin at one.
-(room CELL-SPACE (* 16 MOST-CELLS))
-(def CELL-NAMES (+ CELL-SPACE (* 8 MOST-CELLS)))
-(def (class-cell n) (- CELL-NAMES (<< n 3)))
+;; Cell numbers start at one. Values grow down and names up on either side of the index.
+(def CELL-INDEX-BYTES (* 4 MOST-CELLS))
+(room CELL-SPACE (+ (* 16 MOST-CELLS) CELL-INDEX-BYTES))
+(def CELL-INDEX (+ CELL-SPACE (* 8 MOST-CELLS)))
+(def (class-cell n) (- CELL-INDEX (<< n 3)))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def (heap-start) (do (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
 (def (spaces! at size old end bytes)
@@ -126,7 +127,7 @@
     (store8 HEAP 48 to)
     (updated ROOTS (+ ROOTS 512) 0)
     (updated stack (vals) 0)
-    (updated (class-cell (load8 CELL-COUNT 0)) CELL-NAMES 0)
+    (updated (class-cell (load8 CELL-COUNT 0)) CELL-INDEX 0)
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
     (updated to to (+ HEAP 48))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
