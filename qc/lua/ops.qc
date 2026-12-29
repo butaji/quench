@@ -221,7 +221,7 @@
 ;; a variable <close> is declared; the last n of them are closed
 (def (lua-open-var (v val) (name val)) val
   (do (if (lua-truth v) (if (= (meta-method v "__close") 0) (says "variable '" name "' got a non-closable value")))
-    (let (o (object K-VALS 2 32))
+    (let (o (allocate K-VALS 2 32 32))
       (do (store8 o 8 (+ (open-depth) 1)) (store8 o 16 v) (store8 o 24 (loadv ROOTS R-OPEN)) (store8 ROOTS R-OPEN o) (val 0)))))
 (def (lua-close-vars (n val)) val (rec go (n (int n)) (if (= n 0) (val 0) (do (closed-one (val 0)) (go (- n 1))))))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.

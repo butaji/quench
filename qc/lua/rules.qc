@@ -52,7 +52,8 @@
 (def K-LIST 17)
 (def (list? (v val)) (if (number-or-plain? v) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
-(def (list-room n) val (let (l (object K-LIST 2 (+ 16 (<< n 3)))) (val (| (address l) (<< T-MANY TAG)))))
+(def (list-sized n prefix) val (let (l (allocate K-LIST 2 (+ 16 (<< n 3)) prefix)) (val (| (address l) (<< T-MANY TAG)))))
+(def (list-room n) val (list-sized n 8))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
 (def (list-add (l val) (v val)) val (let (n (list-count l)) (list-counts (list-put l n v) (+ n 1))))
@@ -64,9 +65,9 @@
     (if (<= n 0) r (one? x) (list-add r x)
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
 (def (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
-(def (list-1 (a val)) val (list-put (list-counts (list-room 1) 1) 0 a))
-(def (list-2 (a val) (b val)) val (list-put (list-put (list-counts (list-room 2) 2) 0 a) 1 b))
-(def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-room 3) 3) 0 a) 1 b) 2 c))
+(def (list-1 (a val)) val (list-put (list-counts (list-sized 1 24) 1) 0 a))
+(def (list-2 (a val) (b val)) val (list-put (list-put (list-counts (list-sized 2 32) 2) 0 a) 1 b))
+(def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-sized 3 40) 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
 (def K-LISTED 19)
