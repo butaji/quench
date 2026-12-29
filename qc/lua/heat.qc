@@ -113,12 +113,13 @@
     (if (all-wide? n) code (compile-guard n id))))
 ;; A function's score is its entries and the loop rounds done between them.
 ;; Only one whose score says that it will pay for its compiling is looked at.
-(def WORTH 1500)
+(def WORTH 500)
 (def (scored! n more) (let (p (prof n) score (+ (load4 p 4) more)) (do (store4 p 4 score) score)))
 (def (heat n at)
-  (let (p (prof n) now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2) score (scored! n (+ 1 (max 0 (- now last)))))
+  (let (p (prof n) now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2) score (scored! n (+ 1 (max 0 (- now last))))
+        rows (fn-count (fn n)))
     (store2 p 2 now)
-    (if (> score WORTH)
+    (if (> score (if (> rows 40) (* 30 rows) WORTH))
       (let (hits (load1 p 0))
         (observe-entry n at hits)
         (store1 p 0 (+ hits 1))
