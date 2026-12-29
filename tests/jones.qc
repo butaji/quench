@@ -172,9 +172,13 @@
     (check (and (<= first last) (= (+ last 1) (made))) "missing parsed functions\n")
     (rec go (i first)
       (if (<= i last)
-        (let (p (fn i) body (project entry p))
-          (emit-checked body p)
-          (check (same-body body (mix entry p)) "P1 differs from generated code\n")
+        (do
+          (rec budget (b 1)
+            (store8 UNHURRIED 0 b)
+            (let (p (fn i) body (project entry p))
+              (emit-checked body p)
+              (check (same-body body (mix entry p)) "P1 differs from generated code\n"))
+            (if b (budget 0)))
           (go (+ i 1)))))))
 ;; The dynamic recursion cannot unfold. Binding must reject a residual call.
 (def (stuck pc x) (spin x pc))
