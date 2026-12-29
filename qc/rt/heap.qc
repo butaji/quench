@@ -154,7 +154,7 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Reserve up to 14 live sets (at most 16 MiB) of headroom and always cover the pending request plus half the live bytes.
+;; Reserve extra headroom only when survivors exceed the minimum. Always cover the pending request plus half a live set in headroom.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -164,7 +164,8 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (max (>> INITIAL 1) (+ live (max (min (* 14 live) (<< 1 24)) (+ (>> live 1) want)))))
+            least (>> INITIAL 1)
+            budget (max (+ live (>> live 1) want) (if (<= live least) least (+ live (min (* 14 live) (<< 1 24))))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals)) (store8 HELD-FROM 0 0)
