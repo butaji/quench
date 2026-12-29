@@ -186,6 +186,7 @@
     (sited-rows f loop-row ext)
     (clear-bytes GIVEN 64)
     (clear-bytes GIVEN-LAYOUT 64)
+    (store8 GIVEN-RANGES 0 0)
     (store8 RUNS-BOUND 0 execute)
     (store8 CALLEE-TOP 0 0)
     (store8 HEARD 0 live-hear)
