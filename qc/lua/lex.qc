@@ -19,7 +19,7 @@
 (def EQ 150) (def NE 151) (def LE 152) (def GE 153) (def SHL 154) (def SHR 155) (def IDIV 156) (def CONCAT 157) (def DOTS 158) (def LABEL 159)
 (def RESERVED "and break do else elseif end false for function goto if in local nil not or repeat return then true until while ")
 
-(def (reserved-start)
+(closed (reserved-start)
     (rec go (p (+ RESERVED 8))
       (if (= (load1 p 0) 0) 0
         (rec word (q p)
@@ -41,10 +41,10 @@
           (go (+ c 1))))))
 (def (word-kind c) (load1 (+ TOKEN-INFO c) 0))
 
-(def (at-line line (what val)) val
+(closed (at-line line (what val)) val
   (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
 (rare (syntax what) (syntax-near (str-text what) (g START) (g POS)))
-(def (syntax-near (what val) from to)
+(rare (syntax-near (what val) from to)
   (let (x (at-line (g LINE) (str-join what (str-text " near ")))
         near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (str-of from (- to from)) (str-text "'")))))
     (int (fail (str-join x near)))))
@@ -70,7 +70,7 @@
                   (if (>= level 0) (long-end level "unfinished long comment (starting at line ") (rest-of-line)))
                 (go (g POS))) c)))))))
 (def (match-byte x) (& (- x 0x0101010101010101) (^ x -1) 0x8080808080808080))
-(def (rest-of-line)
+(closed (rest-of-line)
   (let (end (g END))
     (rec go (p (g POS))
       (if (and (<= (+ p 8) end) (let (w (load8 p 0)) (not (| (match-byte (^ w 0x0a0a0a0a0a0a0a0a)) (match-byte (^ w 0x0d0d0d0d0d0d0d0d)))))) (go (+ p 8))
@@ -78,7 +78,7 @@
 ;; at delim ('[' or ']'): how many = until the second delim, or -1
 (def (long-level delim) (rec go (n 0) (let (c (peek (+ n 1))) (if (= c '=') (go (+ n 1)) (= c delim) n -1))))
 ;; goes behind the closing bracket
-(def (long-end level what)
+(closed (long-end level what)
   (let (line (g LINE) end (g END))
     (do (skip (+ level 2))
       (rec go (p (g POS))
@@ -116,7 +116,7 @@
             (let (s (if (= n 1) (letter a) (let (s (string-room n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
               (store8 s 16 h0) (add-name s))))))
     (intern-name (str-of p n) literal)))
-(def (next)
+(closed (next)
   (let (c (blank) start (g POS) kind (word-kind c))
     (s START start)
     (if (= kind NAME)
@@ -150,7 +150,7 @@
   (if (load8 DECODED 0) (load8 DECODED 0)
     (let (n (- (g END) (g START)) p (map-room n))
       (store8 DECODED 0 p) (store8 DECODED 8 n) p)))
-(def (long-text level)
+(closed (long-text level)
   (let (from (+ (g POS) level 2))
     (do (long-end level "unfinished long string (starting at line ")
       ;; a line's end right behind the opening is not part of the text, and each line ends with \n
@@ -165,7 +165,7 @@
                           (do (store1 (+ room n) 0 10) (go (+ p (if (and (or (= b 10) (= b 13)) (!= a b)) 2 1)) (+ n 1)))
                           (do (store1 (+ room n) 0 a) (go (+ p 1) (+ n 1))))))))
             (string-token room n)))))))
-(def (read-number)
+(closed (read-number)
   (let (hex (and (= (peek 0) '0') (= (| (peek 1) 32) 'x')))
     (do
       (rec go ()
@@ -175,7 +175,7 @@
             0)))
       (let (v (number-in (g START) (g POS))) (if (= v 0) (syntax "malformed number") (is-token NUMBER v))))))
 
-(def (quoted end)
+(closed (quoted end)
   (let (from (+ (g POS) 1) end-b (g END) qword (* end 0x0101010101010101))
     (rec go (p from)
       (if (and (<= (+ p 8) end-b)
@@ -192,7 +192,7 @@
             (or (= c 92) (= c 10) (= c 13)) (decode end)
             (go (+ p 1))))))))
 (def (string-token p n) (is-token STRING (named (str-of p n))))
-(def (decode end)
+(closed (decode end)
   (let (room (decode-room))
     (do (skip 1)
       (let (n (rec go (n 0)
@@ -203,9 +203,9 @@
                     (!= c 92) (do (store1 (+ room n) 0 c) (skip 1) (go (+ n 1)))
                     (go (escape (+ room n) n))))))
         (string-token room n)))))
-(def (bad-escape what n) (do (skip n) (syntax what)))
+(rare (bad-escape what n) (do (skip n) (syntax what)))
 ;; at \ : writes what it means to p and gives the new length
-(def (escape p n)
+(closed (escape p n)
   (let (c (peek 1) one (fn-escape c))
     (if one (do (store1 p 0 one) (skip 2) (+ n 1))
       (case c
@@ -227,7 +227,7 @@
                 (> v 255) (bad-escape "decimal escape too large" 1)
                 (do (store1 p 0 v) (+ n 1))))))))))
 (def (fn-escape c) (case c 'n' 10 't' 9 'r' 13 'a' 7 'b' 8 'f' 12 'v' 11 92 92 '"' 34 39 39 0))
-(def (utf8 p v)
+(closed (utf8 p v)
   (if (< v 128) (do (store1 p 0 v) 1)
     (let (n (if (< v 0x800) 2 (< v 0x10000) 3 (< v 0x200000) 4 (< v 0x4000000) 5 6))
       (rec go (i (- n 1) v v)
