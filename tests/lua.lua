@@ -148,6 +148,20 @@ do
   assert(not negative(t, 0))
 end
 
+-- A field update can reuse its receiver only when both operands name it.
+do
+  local function add(t) t.x = t.x + t.y end
+  local t, u = {x = 1, y = 2}, {x = 3, y = 7}
+  add(t)
+  t.x = t.x + u.y
+  assert(t.x == 10 and u.x == 3)
+  local writes = {}
+  local y = setmetatable({}, {__add = function(x) t.x = nil return x + 1 end})
+  t = setmetatable({x = 5, y = y}, {__newindex = writes})
+  add(t)
+  assert(writes.x == 6 and t.x == nil)
+end
+
 -- An existing false value still bypasses __newindex. Deletion restores it.
 do
   local writes = {}

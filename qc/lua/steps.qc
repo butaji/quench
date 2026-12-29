@@ -26,7 +26,7 @@
     17 (as-b lua-one-1) 18 (two-rows (as-a lua-truth) (as-a O-IF)) 19 (two-rows (as-b lua-eq) (as-a O-IF)) 20 (two-rows (as-b lua-ne) (as-a O-IF))
     21 (two-rows (as-b lua-lt) (as-a O-IF)) 22 (two-rows (as-b lua-le) (as-a O-IF))
     23 (two-rows (as-a lua-lt) (as-a O-IF)) (two-rows (as-a lua-le) (as-a O-IF))))
-(def NAMELESS 102)            ; those before this one take constants that are no names
+(def NAMELESS 101)            ; those before this one take constants that are no names
 (def PRODUCTS 131)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
@@ -44,7 +44,8 @@
     87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-AGAIN))
     94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-MOVE) (just O-MOVE))
     97 (three-rows (just O-CONST) (as-b lua-add) (just O-AGAIN)) 98 (two-rows (just lua-set-index) (just O-CONST)) 99 (two-rows (just lua-field) (just O-CONST))
-    100 (named-get) 101 (two-rows (just O-CONST) (as-b lua-set-index)) 102 (two-rows (just O-CONST) (as-b lua-set-index))
+    100 (named-get)
+    101 (four-rows (just O-CONST) (as-b lua-index) (as-b lua-add) (two-rows ACROSS-D (as-b lua-set-at))) 102 (two-rows (just O-CONST) (as-b lua-set-index))
     103 (two-rows (just lua-nothing) (as-a O-RET))
     104 (two-rows (just lua-add) (just O-AGAIN))
     105 (two-rows (just O-MOVE) (just O-IF))
@@ -107,11 +108,14 @@
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d)
-      ;; The consumer overwrites the earlier value. The normal match checks the lifetime of the constant.
-      (= (item ops) ACROSS)
-        (let (q (+ r ROW) rest (more-items ops))
-          (if (and (= (row-op r) O-CONST) (!= (row-d r) d) (= (row-op q) (item-op rest))
-                (= (row-a q) d) (= (row-d q) d) (= (fed rest) FED-B) (>= (row-op q) FIRST-OWN) (= (fn-params (fn (row-op q))) 2))
+      ;; The previous result is consumed and overwritten, with the constant feeding B.
+      (across? ops)
+        (let (q (+ r ROW) rest (more-items ops) op (row-op q))
+          (if (and (= (row-op r) O-CONST) (!= (row-d r) d) (= (fed rest) FED-B) (= op (row-meant (item-op rest)))
+                (>= op FIRST-OWN) (= (row-d q) d) (takes? (fed ops) q d)
+                (if (= (item ops) ACROSS) (= (fn-params (fn op)) 2)
+                  (and (= (fn-params (fn op)) 3) (not (nothing-row (- r ROW))) (not (nothing-row (paired-source q)))
+                       (= (row-a q) (row-a (paired-source q))))))
             (goes-with rest q f sets (row-d r)) 0))
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (more-items ops) (+ r ROW) f sets (row-d r))
       0)))
