@@ -86,16 +86,15 @@
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
-;; A new object holds nothing yet, but for a string (see str-room). Its room is cleared here, in steps of 32 bytes, where the next stores find it at hand.
-(def (empty p bytes)
-  (do (store8 p 8 0)
-      (if (> bytes 16) (do (store8 p 16 0) (store8 p 24 0)
-        (if (> bytes 32) (do (four p 32) (if (> bytes 64) (do (four p 64) (if (> bytes 96) (do (four p 96) (if (> bytes 128) (rec go (q (+ p 128) end (+ p bytes)) (if (< q end) (do (four q 0) (go (+ q 32) end))))))))))))) 0))
+;; str-room initializes strings. plain-table writes the layout and list before the table can be seen.
+(def (empty p bytes kind)
+  (if (!= kind K-TABLE) (do (store8 p 8 0) (if (> bytes 16) (store8 p 16 0))))
+  (if (> bytes 24) (do (four p 24) (if (> bytes 56) (do (four p 56) (if (> bytes 88) (clear-ahead (+ p 88) (- bytes 88))))))) 0)
 (def (four p at) (do (store8 (+ p at) 0 0) (store8 (+ p at) 8 0) (store8 (+ p at) 16 0) (store8 (+ p at) 24 0) 0))
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
     (if (<= q (load8 HEAP 8))
-      (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (if (!= kind K-STR) (empty p bytes)) (val p))
+      (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (if (!= kind K-STR) (empty p bytes kind)) (val p))
       (do (collect bytes) (object kind first bytes)))))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 ;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
@@ -156,7 +155,7 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Scale the budget from 32 to 512 KiB without a jump. Always allow 1.5 times the live bytes plus the pending request.
+;; Small live sets reuse the minimum budget. Larger ones get up to 16 MiB of extra space.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
