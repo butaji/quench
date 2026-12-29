@@ -6,7 +6,7 @@
 (use "core/write.qc")
 
 ;; TRAIL: address and old value of everything that was noted.
-(room TRAIL (<< 1 28))
+(def TRAIL TURNS-1)
 (room TRAIL-AT 8)
 (def (trail) (load8 TRAIL-AT 0))
 (def (note! p v) (note-in TRAIL TRAIL-AT p v))
@@ -31,7 +31,7 @@
 (def (learn! p v) (note-in SAID SAID-AT p v))
 
 ;; Mix's own memory: what a function takes is given back when the function is done.
-(room SPACE (<< 1 28))
+(def SPACE TURNS-2)
 (room SPACE-AT 8)
 (def (space n) (let (a (load8 SPACE-AT 0)) (store8 SPACE-AT 0 (+ a (& (+ n 7) -8))) (+ SPACE a)))
 
@@ -53,7 +53,7 @@
 (def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) 0))))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
 ;; How a register was made and what object it holds: op, a, b, being in 32 bytes; op NONE for parameters and for registers that are written more than once.
-(room MADE (* 65536 32))
+(def MADE TURNS-4)
 (def (made-entry r) (+ MADE (<< r 5)))
 (def (made-op r) (load4 (made-entry r) 0))
 (def (made-a r) (load8 (made-entry r) 8))
@@ -478,7 +478,7 @@
 ;; What it learns that way is true of the loop at PC in the bound program, however often mix comes by. A record: the one before it 8, PC 8, bytes 8, then the slots.
 (room BELIEFS 8)
 (def MOST-BELIEVED (<< 1 27))
-(room BELIEF-SPACE MOST-BELIEVED)
+(def BELIEF-SPACE TURNS-5)
 (room BELIEF-AT 8)
 (def (belief-space n) (let (a (load8 BELIEF-AT 0)) (if (> (+ a n) (- MOST-BELIEVED 8)) (wrong "a function has too many loops within each other\n")) (store8 BELIEF-AT 0 (+ a (& (+ n 7) -8))) (+ BELIEF-SPACE a)))
 (def BELIEF 64)
@@ -700,7 +700,7 @@
 ;; that outlives the way of a branch that made it. A join that is done has no landing any more that names it, and gives back what stands at the end.
 (room ARRIVED (<< 1 22))
 (room ARRIVED-AT 8)
-(room WAYS (<< 1 27))
+(def WAYS TURNS-3)
 (room WAYS-AT 8)
 (def (arrival i) (+ ARRIVED (<< i 4)))
 (def (ways-end) (let (n (load8 ARRIVED-AT 0)) (if n (load8 (arrival (- n 1)) 8) WAYS)))
