@@ -29,7 +29,7 @@
     (if (and (= c 0) (u< (- i 1) n)) (byte-val (str-byte s (- i 1))) (bytes-of s (text-from i n) (text-to (int-or 3 "byte" c i) n)))))
 (closed (bytes-of (s val) i j) val
   (if (> i j) (lua-nothing)
-    (let (l (list-room (- (+ j 1) i))) (rec go (i i) (if (> i j) l (do (list-add l (byte-val (str-byte s (- i 1)))) (go (+ i 1))))))))
+    (let (n (+ (- j i) 1) l (fresh-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (byte-val (str-byte s (+ i k -1)))) (go (+ k 1))) l)))))
 (closed (lib-char (f val) (l val)) val
   (let (n (list-count l))
     (do

@@ -66,3 +66,10 @@ do
   for i = 1, 4000 do keep[i] = {i} end
   assert(keys[print] == 1 and keys[select] == 2 and keys[many] == 3)
 end
+do
+  local t = setmetatable({}, {__index = function(_, k) collectgarbage() return k end})
+  local a, b = table.unpack(t, math.maxinteger - 1, math.maxinteger)
+  assert(a == math.maxinteger - 1 and b == math.maxinteger)
+  local x, y, z = table.unpack({1, 2, 3, 4}, 2, 4)
+  assert(x == 2 and y == 3 and z == 4)
+end

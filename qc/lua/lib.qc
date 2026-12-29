@@ -312,10 +312,11 @@
   (if (u< (- (+ (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)) STACK-SIZE) (load8 info 16)) (* 3 STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (def (lua-main sp at run)
-  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (loadv ROOTS R-ARG))
+  (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
-      (store8 STACK-TOP 0 sp) (raw-set t (int-word 0) name) (stack-guarded (code-of overflowed) STACK-SIZE)
-      (rec go (i 0) (if (< i n) (do (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (do (list-add l a) (raw-set t (int-word (+ i 1)) a))) (go (+ i 1)))))
+      (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
+      (give-list-of t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
+      (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1) a) (go (+ i 1)))))
       (let (r (catch run (list-2 name l)))
         (if (= r TRUE) 0
           (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))

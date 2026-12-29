@@ -1,7 +1,7 @@
 ;; THE LIBRARY'S TABLE FUNCTIONS. They read and write as the program does, so metatables count; a plain list in the middle of itself is the usual case.
 (use "lua/lib.qc")
-(closed (get-at (t val) i) val (lua-index t (int-word i)))
-(closed (put-at (t val) i (v val)) (do (lua-set-index t (int-word i) v) 0))
+(closed (get-at (t val) i) val (lua-index t (int-val i)))
+(closed (put-at (t val) i (v val)) (do (lua-set-index t (int-val i) v) 0))
 (def (length-of (t val)) (let (n (lua-len t)) (if (int? n) (int-of n) (as-int n))))
 ;; Any value whose metatable has what is asked for can stand for a table.
 (def (need-list i name (v val)) val (if (or (table? v) (!= (meta v) 0)) v (bad-argument i name v "table")))
@@ -40,7 +40,10 @@
   (let (i (int-or 2 "unpack" from 1) j (if (= to 0) (length-of t) (need-int 3 "unpack" to)))
     (if (> i j) (lua-nothing)
       (not (u< (- j i) MOST-VALUES)) (fails "too many results to unpack")
-      (let (l (list-room (+ (- j i) 1))) (rec go (i i) (if (<= i j) (do (list-add l (get-at t i)) (go (+ i 1))) l))))))
+      (let (n (+ (- j i) 1))
+        (if (and (> i 0) (plain-list? t) (<= j (count-of t)))
+          (let (l (fresh-list n)) (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) n) l)
+          (let (l (fixed-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (get-at t (+ i k))) (go (+ k 1))) l))))))))
 (closed (lib-concat (f val) (a val) (b val) (c val) (d val)) val
   (let (t (need-list 1 "concat" a) between (if (= b 0) (str-text "") (need-text 2 "concat" b)) i (int-or 3 "concat" c 1) j (if (= d 0) (length-of t) (need-int 4 "concat" d)))
     (if (> i j) (str-text "")
