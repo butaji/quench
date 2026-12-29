@@ -66,10 +66,9 @@
 
 ;; THE HEAP is three spaces of the same size, one behind the other. New objects are made in the middle one. A collection copies what is alive of them
 ;; and of the older ones, which lie on one side of it, to the other side. So the same pages are used again and again, and Linux is asked for none twice.
-;; Free, limit, where the two spaces with objects begin and their bytes, bottom of the stack of values, number of collections, new free while
-;; copying; where the older objects begin and end; the first and the end of the objects that a finished program starts from: they stay where they
-;; are, and all that they lead to is alive; where the three spaces begin, how many bytes of new objects bring the next collection.
-(room HEAP 104)
+;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces,
+;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with.
+(room HEAP 88)
 (def INITIAL (<< 1 16))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
@@ -79,7 +78,7 @@
 (def (spaces! at size old end bytes)
   (let (new (+ at size) bytes (min bytes (- size SPARE)))
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
-    (store8 HEAP 56 old) (store8 HEAP 64 end) (store8 HEAP 88 at) (store8 HEAP 96 bytes) 0))
+    (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
 ;; A new object holds nothing yet, but for a string (see str-room). Its room is cleared here, in steps of 32 bytes, where the next stores find it at hand.
 (def (empty p bytes)
@@ -155,24 +154,22 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; The budget to the next collection is four times what lives, so that a small heap stays in the cache, and at most 8 MB. Leave SPARE before the next space.
+;; Follow the current live size. Allow up to eight times live bytes for small heaps and 1.5 times live bytes plus the request for large ones.
 (def (collect want)
   (only-at-run)
-  (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
+  (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
         needs (+ used want SPARE) more (> needs size)
         size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (* 3 size-then)) at)
         to (if (or more (!= old at)) at-then (+ new size)) room (fresh 4096))
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            least (if (< live 4096) INITIAL (max (<< 1 23) (min (<< 1 25) (* 8 live))))
-            growth (if (>= live SPARE) (* 2 live) 0))
+            budget (max INITIAL (max (min (* 8 live) (<< 1 23)) (+ live (>> live 1) want))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals))
-          (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
-          (if (>= least (<< 1 21)) (large-pages at-then (* 3 size-then)))
-          (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
+          (if (>= budget (<< 1 21)) (large-pages at-then (* 3 size-then)))
+          (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
   (let (h (load8 p 0))
