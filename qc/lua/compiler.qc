@@ -45,7 +45,6 @@
 (room OSR-LEFT 8)           ; how often that code may still be left before all of it is thrown away
 (def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i 72) (go (+ i 8))))))
 (def (osr-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (osr-same? (+ k 16) OSR-NOW)) k (go (load8 k 0)))))
-(room LIVE-FN 8)
 (def CLOSURE-OF 11)     ; the cell with the only function that it can be: what that has caught is known too
 (def CALLEE-OF 12)      ; what function register A was at its site: one note more of the register, gone where ways meet
 (def (known-num? r) (or (formed r) (range r AT-HAND -1) (= (being r) (of-form num-val)) (= (being r) (of-form int-val)) (and (known r) (float? (val (lo r))))))

@@ -567,7 +567,7 @@
             (let (j (load8 q 48) b (load8 l 256))
               (if (and (= (load8 l 248) (+ j 1)) (!= y j) (> (hi y) (lo b))
                        (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (holds 37 j b))))
-                  (do (store8 l 248 -1) (store8 l 48 1)))
+                  (do (store8 l 248 -1) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
               (goes-round j y))))))))
 
 ;; Once a guess holds, the ends that the rounds really reach may be nearer: that is tried once.
@@ -576,7 +576,7 @@
     (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (if (> g 0) (plain (- (load8 q 8) 1) g) 0))
       (if (and n m)
         (let (low (min (lo (- n 1)) (lo (- m 1))) high (max (hi (- n 1)) (hi (- m 1))))
-          (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 1))))))))
+          (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 OPEN-HERE))))))))
 
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose
 ;; rounds start with those tests, and within it, if all hold, one that knows them. A round that breaks a wish goes on in the general one.
@@ -1310,6 +1310,8 @@
 ;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, then for each value:
 ;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8.
 ;; Behind the head: how many words of objects that go round were loaded and how: the object's value << 32, place << 8 and operation.
+;; Why a round has to be walked again (at 48): 1 a slot changes, which its record keeps, and what only this visit knows.
+(def OPEN-HERE 2)
 (def LOOP-HEAD 328)
 (def WERE-THERE 320)     ; how many entries there were in front of it: only what one of these holds may go round, the others are made anew in each round
 ;; ONE THAT KNOWS MORE isn't walked in rounds that will be walked again: what it does is part of what the general one may do. Once the guesses of a
@@ -1341,7 +1343,7 @@
         (if (and (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op) (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
             (do (store8 p 48 0) (store8 p 0 c) (store8 p 16 (if (= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
-                (store8 l 32 (+ n 1)) (store8 l 48 (| (load8 l 48) 1)))))
+                (store8 l 32 (+ n 1)) (store8 l 48 (| (load8 l 48) OPEN-HERE)))))
         (go (+ i 1))))))
 ;; STEADY 8, behind these: no round has changed it yet, so it is the one from before the loop.
 (def ROUND-ITEM 56)
@@ -1419,6 +1421,7 @@
       (let (at (do (rec go (i (first-entry)) (if (< i (+ (load8 ENTRY-COUNT 0) MOST-READS)) (do (space ROUND-ITEM) (go (+ i 1))))) (space (* 8 128))))
         (store8 l 240 at) (store8 l WERE-THERE (load8 ENTRY-COUNT 0))
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (store8 (+ at (* 8 (& i 127))) 0 (load8 (entry i) 32)) (go (+ i 1))))))
+      (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (not (load8 (entry i) 0)) (store1 (+ l 72 (& i 127)) 0 1)) (go (+ i 1)))))   ; what is gone before can't be lost by its rounds
       (let (round-space (load8 SPACE-AT 0))
       (rec round ()
         (rec go (i 0)
@@ -1446,7 +1449,10 @@
                   (walk t from to (if (>= place 0) (rest 0 k 0 t 0 0 0) 0))
                   (store8 GENERAL 0 general)))
           (store8 LOOPS 0 outer)
-          (if (and (not (load8 l 48)) (load8 SKIPPED 0) around-it (not (load8 l SETTLED))) (do (store8 l SETTLED 1) (store8 l 48 1)))
+          (if (and (not (load8 l 48)) (load8 SKIPPED 0) around-it (not (load8 l SETTLED))) (do (store8 l SETTLED 1) (store8 l 48 OPEN-HERE)))
+          ;; ONE LOOP GOES ROUND FOR ALL. Within a loop that is walked again anyway this one goes on after each round: what it learnt is in its record, and
+          ;; the next round of the outer one starts from that. So loops within loops add their rounds in place of multiplying them.
+          (if (and (& (load8 l 48) 1) (not g) outer (= (real-loop) outer) (load8 t 40) (not (load8 GENERAL 0))) (do (store8 l 48 0) (store8 outer 48 (| (load8 outer 48) 1))))
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (do (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
                   (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (store8 SPACE-AT 0 round-space)
@@ -1460,7 +1466,7 @@
   (let (n (load8 l 32) c (+ (entry i) 32) old (+ (load8 l 240) (* 8 (& i 127))))
     (if (and (load8 c 0) (!= (load8 old 0) -1) (!= (load8 c 0) (load8 old 0)))
       (do (store8 old 0 -1) (loop-value l c (result (load8 (- c 8) 0)))
-          (store8 (loop-item l n) 48 0) (store8 (loop-item l n) 40 (seen-what (now-in c))) (store8 l 48 (| (load8 l 48) 1))))))
+          (store8 (loop-item l n) 48 0) (store8 (loop-item l n) 40 (seen-what (now-in c))) (store8 l 48 (| (load8 l 48) OPEN-HERE))))))
 ;; What is said of loop item p has to hold for x too, which is WHAT: where the rounds begin, one found in a round before has another value than there.
 ;; Says if it did not.
 (def (goes-in p x what)
@@ -1481,11 +1487,11 @@
   (rec go (i 0)
     (if (< i (load8 l 32))
       (let (p (loop-item l i) x (written-as (item-now l p) (load8 p 32)) what (what-both (load8 p 40) (seen-what x)))
-        (if (goes-in p x what) (store8 l 48 (| (load8 l 48) 1)))
-        (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) 1))))
+        (if (goes-in p x what) (store8 l 48 (| (load8 l 48) OPEN-HERE)))
+        (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
   (if (not (load8 l 48)) (reads-carried l))
-  (if (and (load8 t 40) (not (load8 l 48))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
+  (if (and (load8 t 40) (not (load8 l 48)) (not (load8 LEAVER 0))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
@@ -1493,7 +1499,7 @@
   ;; word of memory becomes a value of the loop the next round knows more.
   (if (= (load8 l 32) items)
     (rec go (i (load8 l 64) less 0)
-      (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) less))
+      (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
         (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
         (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
@@ -1703,7 +1709,9 @@
         (let (r (source t i) op (row-op r) g (callee r))
           (if g (and (rare g) (call (load8 LEAVER 0) t g 1) g) (or (< op 2) (loads op) (one op) (two op)) (go (+ i 1)) 0))))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
-(def (waits-for-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
+;; The one whose code is made now has it once that runs.
+(room LIVE-FN 8)
+(def (waits-for-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f)) (!= f (fn (load8 LIVE-FN 0)))))
 (def (closed-call t i r g to end static)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
