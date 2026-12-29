@@ -84,7 +84,7 @@ fn number(w: &str) -> Option<u64> {
 }
 
 #[derive(Default)]
-struct Names { functions: HashMap<String, (usize, usize)>, constants: HashMap<String, u64> }
+struct Names { functions: HashMap<String, (usize, usize)>, constants: HashMap<String, u64>, literals: HashMap<Vec<u8>, u64> }
 
 struct Def { name: String, file: String, params: Vec<Form>, body: Vec<Form> }
 
@@ -95,7 +95,7 @@ pub fn program(file: &str) -> Res<Program> {
     let (mut names, mut defs, mut seen) = (Names::default(), Vec::new(), Vec::new());
     load(path.to_path_buf(), &root, &mut seen, &mut names, &mut defs)?;
     let main = names.functions.get("main").ok_or("no main")?.0;
-    let functions = defs.into_iter().map(|d| function(d, &names)).collect::<Res<Vec<_>>>()?;
+    let functions = defs.into_iter().map(|d| function(d, &mut names)).collect::<Res<Vec<_>>>()?;
     Ok(Program { functions, main })
 }
 
@@ -154,14 +154,14 @@ fn once(names: &Names, n: &str) -> Res<()> {
 }
 
 /// A constant is worked out while the text is read, from the constants before it.
-fn constant(body: &[Form], names: &Names, file: &str) -> Res<u64> {
+fn constant(body: &[Form], names: &mut Names, file: &str) -> Res<u64> {
     let mut s = Scope { names, file, vars: Vec::new(), slots: 0, loops: Vec::new() };
     Ok(crate::run::value(&s.all(body, false)?))
 }
 
 fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val") }
 
-fn function(d: Def, names: &Names) -> Res<Function> {
+fn function(d: Def, names: &mut Names) -> Res<Function> {
     let mut s = Scope { names, file: &d.file, vars: Vec::new(), slots: 0, loops: Vec::new() };
     for p in &d.params {
         let name = match p { Form::Word(n, _) => n, Form::List(l, _) => match &l[..] { [Form::Word(n, _), Form::Word(t, _)] if is_type(t) => n, _ => return Err(format!("{}: {}: a parameter is NAME or (NAME type)", d.file, d.name)) }, _ => return Err(format!("{}: {}: a parameter has a name", d.file, d.name)) };
@@ -175,7 +175,7 @@ fn function(d: Def, names: &Names) -> Res<Function> {
 
 struct Loop { name: String, slots: Vec<usize>, depth: usize }
 
-struct Scope<'a> { names: &'a Names, file: &'a str, vars: Vec<(String, usize)>, slots: usize, loops: Vec<Loop> }
+struct Scope<'a> { names: &'a mut Names, file: &'a str, vars: Vec<(String, usize)>, slots: usize, loops: Vec<Loop> }
 
 impl Scope<'_> {
     fn bind(&mut self, name: &str) -> usize { self.vars.push((name.into(), self.slots)); self.slots += 1; self.slots - 1 }
@@ -208,7 +208,7 @@ impl Scope<'_> {
     fn one(&mut self, e: &Form, last: bool) -> Res<Node> {
         let (l, line) = match e {
             Form::Number(n) => return Ok(Node::Const(*n)),
-            Form::Text(t) => return Ok(Node::Const(crate::run::text(t))),
+            Form::Text(t) => return Ok(Node::Const(*self.names.literals.entry(t.clone()).or_insert_with_key(|s| crate::run::text(s)))),
             Form::Word(w, line) => {
                 if let Some((_, slot)) = self.vars.iter().rev().find(|(n, _)| n == w) { return Ok(Node::Var(*slot)) }
                 if let Some(c) = self.names.constants.get(w) { return Ok(Node::Const(*c)) }
