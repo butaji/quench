@@ -1649,11 +1649,11 @@
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
-(def MOST-LEFT 24)
+(def MOST-LEFT 64)
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
-(def MOST-ENTERED 160)
+(def MOST-ENTERED 400)
 ;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
 (def MOST-FOR-NUMBER 20)
 ;; Even a discounted call needs 16-bit register names.
