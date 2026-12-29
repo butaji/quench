@@ -294,20 +294,22 @@
     (seen X-VALUE t 0)))
 ;; A local holds the table that its first value makes, and self of `function x:f` stands for those that x makes. The names that the text gives them are
 ;; counted in front, so a table gets room for them where it is made. That is only an expectation: any table can get more.
-;; NAMED: the constructor of this value 8, room taken 8, then for each such local where its table's count stands 8 and the last of its names 4, and for
-;; each name itself 8 and the one before it 4.
-(room NAMED (<< 1 28))
-(def (named-entry (what val) before) (let (n (+ (load8 NAMED 8) 1) at (nth NAMED (* 2 n))) (do (store8 NAMED 8 n) (store8 at 0 what) (store8 at 8 before) n)))
-(def (named-at n) (nth NAMED (* 2 n)))
+;; Parsing runs before mix. Grow the constructor and field lists down from
+;; the constant pool. Each pair holds a constructor or name and a link.
+(def NAMED (- OWN 16))
+(def (named-entry (what val) before)
+  (let (at (- (load8 NAMED 8) 16))
+    (if (< at TURNS-1) (syntax "too many table fields"))
+    (store8 at 0 what) (store8 at 8 before) (store8 NAMED 8 at)))
 (def (name-given i (name val))
   (let (n (if (< i 0) 0 (load8 (local i) 24)))
     (if (= n 0) 0
-      (let (h (named-at n) many (load8 h 0))
+      (let (many (load8 n 0))
         (if (or (>= (load4 many 4) MOST-SHARED) (>= (place-of (loadv many 8) name) 0)) 0
-          (rec go (k (load8 h 8))
-            (if (= k 0) (do (store8 h 8 (named-entry name (load8 h 8))) (store4 many 4 (+ (max (load4 many 4) (keys-count (loadv many 8))) 1)) 0)
-              (= (loadv (named-at k) 0) name) 0
-              (go (load8 (named-at k) 8)))))))))
+          (rec go (k (load8 n 8))
+            (if (= k 0) (do (store8 n 8 (named-entry name (load8 n 8))) (store4 many 4 (+ (max (load4 many 4) (keys-count (loadv many 8))) 1)) 0)
+              (= (loadv k 0) name) 0
+              (go (load8 k 8)))))))))
 ;; the local that holds the table in register a, or -1
 (def (named-local (name val) a) (let (i (find name)) (if (and (>= i (g F-LOCALS)) (= (load2 (local i) 12) a)) i -1)))
 (def (named-by (name val) kind a b) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b))) 0))
@@ -909,7 +911,7 @@
 (def (parse-once p n)
   (clear-bytes HEADS (- CAUGHT HEADS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
-  (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 0) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
+  (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
   (new-local (name-of "_ENV") 0)
   (function-start -1 (fresh 8))
