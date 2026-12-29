@@ -142,9 +142,9 @@
 (def (survivors to stack)
   (do
     (store8 HEAP 48 to)
-    (updated ROOTS (+ ROOTS (root-bytes)) 0)
-    (updated stack (vals) 0)
-    (updated CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)) 0)
+    (updated-range ROOTS (+ ROOTS (root-bytes)))
+    (updated-range stack (vals))
+    (updated-range CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)))
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
     (let (end (updated to to (+ HEAP 48))) (if (load8 THREADS 0) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
@@ -170,6 +170,7 @@
               (= first PLAIN) (go next next next)
               (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
           q)))))
+(closed (updated-range at q) (updated at q 0))
 ;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.
 (room THREADS 8) (room THREAD 8) (room FREE-THREADS 8) (room THREAD-COUNT 8)
 ;; A block: the next one, the catch to go on from, the end and the start of its values, who resumed it or the next free one, its state, whether this collection
@@ -187,8 +188,8 @@
       (let (state (load8 c T-STATE))
         (if (or (= state 0) (load8 c T-SEEN) (and (= state SUSPENDED) (& (load8 (load8 c T-OBJECT) 0) 1))) (go (load8 c T-NEXT) more end)
           (do
-            (store8 c T-SEEN 1) (updated (+ c T-OBJECT) (+ c T-FUNCTION 8) 0)
-            (if (!= c (load8 THREAD 0)) (updated (load8 c T-BOTTOM) (load8 c T-TOP) 0))
+            (store8 c T-SEEN 1) (updated-range (+ c T-OBJECT) (+ c T-FUNCTION 8))
+            (if (!= c (load8 THREAD 0)) (updated-range (load8 c T-BOTTOM) (load8 c T-TOP)))
             (go (load8 c T-NEXT) 1 end))))
       more (go (load8 THREADS 0) 0 (updated end end (+ HEAP 48)))
       (do (threads-swept) end))))
@@ -232,7 +233,13 @@
     (if (> n 16)
       (if (> n 24)
         (do (let (a (load8 p 16) b (load8 p 24)) (store8 to 16 a) (store8 to 24 b))
-            (if (> n 32) (copy8 (+ to 32) (+ p 32) (>> (- n 32) 3))))
+            (if (> n 32)
+              (if (<= n 64)
+                (if (= n 64) (copy-four (+ to 32) (+ p 32))
+                  (= n 48) (let (c (load8 p 32) d (load8 p 40)) (store8 to 32 c) (store8 to 40 d))
+                  (= n 40) (store8 to 32 (load8 p 32))
+                  (let (c (load8 p 32) d (load8 p 40) e (load8 p 48)) (store8 to 32 c) (store8 to 40 d) (store8 to 48 e)))
+                (copy8 (+ to 32) (+ p 32) (>> (- n 32) 3)))))
         (store8 to 16 (load8 p 16))))
     (store8 p 0 to)
     to))
