@@ -572,10 +572,10 @@
     (put op d (make 24 base (int-const at)) 0)))
 (def (make-store op a0 off w)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
-        as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) is (if (formed w) w v) old (recall base at as))
+        as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) is (if (formed w) w v) e (if private 0 (standing base at as)))
     (if private (note! (slot base at) (+ (moved v VAL) 1))
-      (!= old (+ is 1))
-      (let (e (standing base at as))
+      (or (not e) (!= (load8 e 32) (+ is 1)))
+      (do
         (put-memory op v (place-of-base a base) at)
         (overwritten base at (size op))
         (let (is (if (= op 23) is (make 30 is (int-const (narrower as)))))   ; what a load there gives
