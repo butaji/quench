@@ -24,7 +24,7 @@
     17 (as-b lua-one-1) 18 (two-rows (as-a lua-truth) (as-a O-IF)) 19 (two-rows (as-b lua-eq) (as-a O-IF)) 20 (two-rows (as-b lua-ne) (as-a O-IF))
     21 (two-rows (as-b lua-lt) (as-a O-IF)) (two-rows (as-b lua-le) (as-a O-IF))))
 (def NAMELESS 103)            ; those before this one take constants that are no names
-(def PRODUCTS 104)            ; the first of them
+(def PRODUCTS 109)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -43,6 +43,11 @@
     97 (three-rows (just O-CONST) (as-b lua-add) (just O-AGAIN)) 98 (two-rows (just lua-set-index) (just O-CONST)) 99 (two-rows (just lua-field) (just O-CONST))
     100 (three-rows (just lua-truth) (just O-MOVE) (just O-IF))
     101 (two-rows (just O-CONST) (as-b lua-index)) 102 (two-rows (just O-CONST) (as-b lua-set-index)) 103 (two-rows (just O-CONST) (as-b lua-set-index))
+    104 (two-rows (just lua-nothing) (as-a O-RET))
+    105 (two-rows (just lua-add) (just O-AGAIN))
+    106 (two-rows (just O-MOVE) (just O-IF))
+    107 (two-rows (just O-MOVE) (with-if lua-truth))
+    108 (three-rows (just O-CONST) (as-b lua-set-index) (maker 1))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (>> m 16) 32 16)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -105,10 +110,10 @@
         (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> link 16)
               end (if rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 0xffff)
-              (if (not end) best (let (all (+ 1 (saving rest) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- k 1) 32) all) best)))))))))
+              (if (not end) best (let (all (+ (saving rest) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- k 1) 32) all) best)))))))))
 (def (steps-chosen plan f sets)
   (let (n (fn-count f) rows (fn-rows f))
-    (store8 (nth plan n) 0 0)
+    (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
     (rec go (i (- n 1) next 0)
       (if (>= i 0)
         (let (r (row-at rows i))

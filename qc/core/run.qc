@@ -52,7 +52,7 @@
   (if (= (fed ops) which) last (reg-of at (source-of pc which))))
 (def KEEP 64)
 (def (handed ops) (!= (fed ops) 0))
-(def TAIL (+ 9 FED-A))     ; what the row in front made is given back at once: a last call takes no room
+(def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (- (& ops (- FED-D 1)) 1))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
