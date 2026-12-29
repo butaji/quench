@@ -118,21 +118,27 @@
 
 ;; A collector updates a value, never a plain copy of its address.
 (def (may-move op) (or (is-call op) (= op 14)))
-;; Only read a plain copy at its source while the source stays put.
+;; A plain copy is read at its source while that stays put, and needs no row at all if it does for as long as the copy is read (+ BIT 30).
 (def (read-at-source n)
   (rec go (i 0)
     (if (< i n)
-      (let (r (its-row i) d (row-d r) a (row-a r))
+      (let (r (its-row i) d (row-d r))
         (operands r at-source i 1)
-        (if (and (= (row-op r) 1) (made-once d) (made-once a))
-          (let (k (its-kind d) from (its-kind a) f (its-fact a))
-            (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
-              (do (store4 (reg-at d) 4 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
+        (if (and (= (row-op r) 1) (made-once d))
+          (let (a (row-a r) k (its-kind d) from (its-kind a) f (its-fact a) stays (unmoved? a i (fact-last (its-fact d))))
+            (if (and (not (fixed a)) (or stays (made-once a)) (or (= from k) (and (= from VAL) (!= k NUM))))
+              (do (store4 (reg-at d) 4 (+ a 1 (<< stays 30))) (store4 f 0 (max (fact-last f) (fact-last (its-fact d)))) (if stays (store4 (its-fact d) 0 i))))))
         (go (+ i 1))))))
 (def (made-once r) (not (load1 (reg-at r) 20)))
+;; Does a hold the same in all rows behind FROM up to LAST?
+(def (unmoved? a from last)
+  (and (< (- last from) 256)
+       (rec go (i (+ from 1))
+         (or (>= i last)
+             (let (op (its-op i)) (and (not (and (may-move op) (= (its-kind a) VAL))) (not (and (writes op) (= (row-d (its-row i)) a))) (go (+ i 1))))))))
 (def (at-source p i)
-  (let (d (load2 p 0) a (- (load4 (reg-at d) 4) 1))
-    (if (and (>= a 0) (or (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
+  (let (d (load2 p 0) seen (load4 (reg-at d) 4) a (- (& seen 0xffff) 1))
+    (if (and (>= a 0) (or (>> seen 30) (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.
 (def (fixed r) (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
@@ -921,14 +927,14 @@
         open))))
 
 ;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across a line more than its
-;; length asks for needs a step more each time round. In one of more than two lines that goes for its last 16 bytes, the test and the jump back. A
+;; length asks for needs a step more each time round. One of up to 32 bytes is taken in at once from half a line. In one of more than two lines that goes for its last 16 bytes, the test and the jump back. A
 ;; jump back from code that hardly runs makes no loop. A function begins in the first 48 bytes of a line, or a call to it gets only 16 at once. So a
 ;; block says at which of the 4 starts in a line, 16 bytes apart, one of these would lie badly: 4 bits. What leaves no start is not asked for.
 (def (split-at i bad)
   (if (= i (load8 WAITING-COUNT 0)) bad
     (let (w (wait-at i) end (+ (placed-at (load8 w 0) 0) (if (= (load4 w 8) TO-LABEL) 4 0))
-          to (if (text-with (load8 w 0)) end (case (load4 w 8) (TO-NEAR TO-LABEL) (placed-at (label-at (load8 w 16)) 0) end)) from (min (- end 1) (if (<= (- end to) 128) to (- end 16))) lines (>> (- end from 1) 6)
-          too (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (> (- (>> (+ end (<< k 4) -1) 6) (>> (+ from (<< k 4)) 6)) lines) k))))))
+          to (if (text-with (load8 w 0)) end (case (load4 w 8) (TO-NEAR TO-LABEL) (placed-at (label-at (load8 w 16)) 0) end)) from (min (- end 1) (if (<= (- end to) 128) to (- end 16))) size (if (<= (- end to) 32) 5 6) lines (>> (- end from 1) size)
+          too (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (> (- (>> (+ end (<< k 4) -1) size) (>> (+ from (<< k 4)) size)) lines) k))))))
       (split-at (+ i 1) (if (= too 15) bad too)))))
 (def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
