@@ -47,11 +47,14 @@
 (def (lua-not (v val)) (lua-flip (lua-truth v)))
 (def (lua-bool t) val (val (if t TRUE FALSE)))
 (def (lua-some (v val)) (!= v 0))
+(def (plain-eq? (v val)) (or (= v 0) (= (tag-of v) T-BOOL) (and (str? v) (= (str-len v) 1))))
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
+    (plain-eq? b) (= a b)
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
+    (plain-eq? a) 0
     (not (table? a)) (raw-equal a b)
     (facts-say F-EQ-OR-META a a) (and (table? b) (tables-equal a b))
     0))
