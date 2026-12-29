@@ -177,8 +177,8 @@
 (def (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0))
 ;; The function that `gmatch` gives has text, pattern, where to go on and where the last match ended behind its number.
 (closed (lib-gmatch (f val) (a val) (b val) (c val)) val
-  (let (s (need-text 1 "gmatch" a) p (need-text 2 "gmatch" b) i (- (text-from (int-or 3 "gmatch" c 1) (str-len s)) 1) g (object K-FN 2 48))
-    (do (store8 g 8 (number-of (loadv f 16))) (store8 g 16 s) (store8 g 24 p) (store8 g 32 (int-word i)) (store8 g 40 (int-word -1)) g)))
+  (let (s (need-text 1 "gmatch" a) p (need-text 2 "gmatch" b) i (- (text-from (int-or 3 "gmatch" c 1) (str-len s)) 1) g (make-closure (number-of (loadv f 16)) 0 4))
+    (do (store8 g 16 s) (store8 g 24 p) (store8 g 32 (int-word i)) (store8 g 40 (int-word -1)) g)))
 (closed (lib-next-match (f val)) val
   (let (s (loadv f 16) m (match-on (fresh MATCH-SIZE) s (loadv f 24) 0) last (int48 (loadv f 40)))
     (rec go (i (int48 (loadv f 32)))

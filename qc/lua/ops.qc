@@ -241,8 +241,9 @@
   (if (or (= many 0) (room-behind layout)) (table-with layout)
     (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
-(def (lua-closure f ups) val
-  (let (c (allocate (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
+(def (lua-closure f ups) val (make-closure f (& (fn-notes (fn f)) LISTED) ups))
+(def (make-closure f listed ups) val
+  (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
 (def (lua-nothing) val (loadv ROOTS R-NOTHING))
 (def (lua-first (x val)) val (if (list? x) (if (list-count x) (list-at x 0) (val 0)) x))

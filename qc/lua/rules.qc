@@ -72,7 +72,6 @@
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-sized 3 40) 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
-(def K-LISTED 19)
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
@@ -111,7 +110,7 @@
           (or (!= seen -1) (!= other -1)) (enters-other n f a b c d e g)
           (val (call (direct-alias n f a b c d e g) f a b c d e g)))))))
 (rare (enters-other n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call n f a b c d e g)))
-(def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
+(def (lua-function? (v val)) (is-function (kind-of v)))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val

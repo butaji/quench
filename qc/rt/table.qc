@@ -103,7 +103,7 @@
 (closed (hash-of (k val))
   (let (kind (raw-kind k))
     (if (= kind K-TABLE) (scrambled (table-identity k))
-      (or (= kind K-FN) (= kind K-THREAD)) (scrambled (key-identity k))
+      (or (is-function kind) (= kind K-THREAD)) (scrambled (key-identity k))
       (= kind K-STR) (hash-string k)
       (= kind K-INT) (hash-boxed k)
       (scrambled (int k)))))

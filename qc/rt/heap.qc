@@ -27,6 +27,8 @@
 (def K-TABLE 7)
 (def K-LAYOUT 9)
 (def K-FN 11)
+(def K-LISTED 19)
+(def (is-function s) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED)))
 (def K-INT 13)
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with

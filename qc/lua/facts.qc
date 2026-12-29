@@ -118,7 +118,6 @@
 (room LOST-COUNT 8)
 (def (away? n) (some? (fact-of-both (+ GETS n) GOT-AWAY)))
 (def (lost? s) (some? (fact-of-both s GOT-AWAY)))
-(def (is-function s) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED)))
 (def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
 (def (gone! p) (if (not (some? p)) (do (store8 p 32 (+ NIL 1)) (news! p))))
 (def (one-away s x)

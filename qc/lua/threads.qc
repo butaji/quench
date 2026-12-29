@@ -72,7 +72,7 @@
   (let (b (load8 THREAD 0))
     (if (or (= b 0) (= b MAIN-THREAD)) (fails "attempt to yield from outside a coroutine")
       (do (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) l)))))
-(closed (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (object K-LISTED 2 24)) (do (store8 w 8 (number-of (loadv f 16))) (store8 w 16 t) w)))
+(closed (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (make-closure (number-of (loadv f 16)) 1 1)) (do (store8 w 16 t) w)))
 (closed (lib-wrapped (f val) (l val)) val
   (let (t (loadv f 16) why (thread-stopped t))
     (if why (fails why)
