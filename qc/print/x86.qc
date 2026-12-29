@@ -344,3 +344,5 @@
 (def (update-pair i stop) 0)
 
 (def (fixed-update i stop) 0)
+
+(def (triple-update i stop) 0)
