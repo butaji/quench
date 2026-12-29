@@ -14,6 +14,20 @@ local function captures()
 end
 captures()
 
+-- Initializers still see outer bindings, including through a nested function.
+do
+  local x = 7
+  do
+    local x, get = x + 1, function() return x end
+    assert(x == 8 and get() == 7)
+    local function once(n, last) if not last then return n end end
+    local seen
+    for x in once, x do seen = x end
+    assert(seen == 8)
+  end
+  assert(x == 7)
+end
+
 local function returns(n) local i = 0 while true do i = i + 1 if i > n then return i end end end
 local function breaks(n)
   local i, s = 0, 0
@@ -102,6 +116,7 @@ local function closes(n)
   return n
 end
 assert(closes(5) == 5 and seq == 22431)
+assert(fails("local a <close>, b, c <close> = nil", "multiple to-be-closed variables in local list"))
 local function each(how)
   for i in function(s, c) if c < 3 then return c + 1 end end, nil, 0, mark(5) do
     if how == i then break elseif how == i + 10 then return i elseif how == i + 20 then error("x") end
