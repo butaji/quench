@@ -342,11 +342,13 @@
 (def (places-with x)
   (do (no-homes (loadv ROOTS R-NAMES))
       (numbers x)
-      (rec go (i 0 level 0)
+      ;; First the names of tables that are made again and again: a gap in one that is there once costs nothing.
+      (rec go (i 0 level 0 once 0)
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i) m (load8 q 0) k (load8 q 8))
-            (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (= (number-under m k) 0) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level)))
-          (if (< level 2) (go 0 (+ level 1)))))
+            (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (= (number-under m k) 0) (or once (not (from-before? m))) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level once)))
+          (not once) (go 0 level 1)
+          (if (< level 2) (go 0 (+ level 1) 0))))
       (each-field number-placed (fresh 48))
       (store8 x 32 0)
       (rec go (i 0)
@@ -531,7 +533,7 @@
 (room TO-VERSION 8)             ; of the call that is made now
 (def (version-at pc f)
   (let (v (load8 (call-at pc) 16)) (if (and v (= (origin v) f)) (do (note! TO-VERSION v) v) f)))
-(def MOST-VERSIONS 16)          ; of one function
+(def MOST-VERSIONS 64)          ; of one function
 (def MOST-WAYS 6)               ; how often what the versions know may lead to others
 (def (copied-lists from to n)
   (rec go (i 0)
