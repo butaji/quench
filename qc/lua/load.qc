@@ -15,7 +15,7 @@
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
 (def LOCAL-TEXT 256)
-(def (lib-load (f val) (s val)) val
+(closed (lib-load (f val) (s val)) val
   ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
   ;; Release larger copies even when a syntax error unwinds the parser.
   (let (s (need-text 1 "load" s) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
@@ -23,7 +23,7 @@
         r (catch chunk-of text))
     (if big (sys 11 (int text) n))
     (if (= (list-count r) 1) r (do (store8 (address r) 16 0) r))))
-(def (lib-require (f val) (a val)) val
+(closed (lib-require (f val) (a val)) val
   (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
     (if (!= known 0) known
       (let (path (str-join name (str-text ".lua")))
