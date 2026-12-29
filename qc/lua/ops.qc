@@ -2,30 +2,32 @@
 ;; behind the core's. Each one says what is common; all else is a rule of rules.qc.
 
 ;; numbers: small whole ones and floats go first, all else through `arith`
+(def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
+(def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (def (lua-add (a val) (b val)) val
-  (if (ints? a b) (int-val (+ (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f+ (num-of a) (num-of b))) (arith 0 a b)))
+  (if (ints? a b) (int-val (+ (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f+ (num-of a) (num-of b))) (arith A-ADD a b)))
 (def (lua-sub (a val) (b val)) val
-  (if (ints? a b) (int-val (- (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f- (num-of a) (num-of b))) (arith 1 a b)))
+  (if (ints? a b) (int-val (- (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f- (num-of a) (num-of b))) (arith A-SUB a b)))
 (def (lua-mul (a val) (b val)) val
-  (if (ints? a b) (int-val (* (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (arith 2 a b)))
+  (if (ints? a b) (int-val (* (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (arith A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (and (float? a) (float? b)) (num-val (f/ (num-of a) (num-of b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
-    (arith 5 a b)))
+    (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
-  (if (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith 3 a b)))
-(def (lua-pow (a val) (b val)) val (arith 6 a b))
+  (if (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith A-MOD a b)))
+(def (lua-pow (a val) (b val)) val (arith A-POW a b))
 (def (lua-idiv (a val) (b val)) val
-  (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith 4 a b)))
-(def (lua-band (a val) (b val)) val (if (ints? a b) (int-val (& (int-of a) (int-of b))) (arith 7 a b)))
-(def (lua-bor (a val) (b val)) val (if (ints? a b) (int-val (| (int-of a) (int-of b))) (arith 8 a b)))
-(def (lua-bxor (a val) (b val)) val (if (ints? a b) (int-val (^ (int-of a) (int-of b))) (arith 9 a b)))
-(def (lua-shl (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (int-of b))) (arith 10 a b)))
-(def (lua-shr (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (- 0 (int-of b)))) (arith 11 a b)))
+  (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith A-IDIV a b)))
+(def (lua-band (a val) (b val)) val (if (ints? a b) (int-val (& (int-of a) (int-of b))) (arith A-BAND a b)))
+(def (lua-bor (a val) (b val)) val (if (ints? a b) (int-val (| (int-of a) (int-of b))) (arith A-BOR a b)))
+(def (lua-bxor (a val) (b val)) val (if (ints? a b) (int-val (^ (int-of a) (int-of b))) (arith A-BXOR a b)))
+(def (lua-shl (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (int-of b))) (arith A-SHL a b)))
+(def (lua-shr (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (- 0 (int-of b)))) (arith A-SHR a b)))
 (def (lua-unm (a val)) val
-  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (fneg (num-of a))) (arith 12 a a)))
-(def (lua-bnot (a val)) val (if (int? a) (int-val (^ (int-of a) -1)) (arith 13 a a)))
+  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (fneg (num-of a))) (arith A-UNM a a)))
+(def (lua-bnot (a val)) val (if (int? a) (int-val (^ (int-of a) -1)) (arith A-BNOT a a)))
 ;; text and size
 (def (lua-concat (a val) (b val)) val
   (let (x (text-of a) y (text-of b))

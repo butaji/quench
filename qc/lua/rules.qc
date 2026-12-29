@@ -115,26 +115,27 @@
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.
 (def (op-name k)
-  (case k 0 "__add" 1 "__sub" 2 "__mul" 3 "__mod" 4 "__idiv" 5 "__div" 6 "__pow" 7 "__band" 8 "__bor" 9 "__bxor" 10 "__shl" 11 "__shr" 12 "__unm" "__bnot"))
+  (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
+    A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
 (def (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (mod-of a b) (let (r (% a b)) (if (and (!= r 0) (< (^ r b) 0)) (+ r b) r)))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arith k (a val) (b val)) val
-  (let (bits (or (u< (- k 7) 5) (= k 13)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
+  (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
       bits (int-val (bits-op k (as-int x) (as-int y)))
-      (and (whole? x) (whole? y) (!= k 5) (!= k 6)) (int-val (int-op k (int-of x) (int-of y)))
+      (and (whole? x) (whole? y) (!= k A-DIV) (!= k A-POW)) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
-(def (bits-op k a b) (case k 7 (& a b) 8 (| a b) 9 (^ a b) 10 (shifted a b) 11 (shifted a (- 0 b)) (^ a -1)))
+(def (bits-op k a b) (case k A-BAND (& a b) A-BOR (| a b) A-BXOR (^ a b) A-SHL (shifted a b) A-SHR (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
-  (case k 0 (+ a b) 1 (- a b) 2 (* a b) 12 (- 0 a)
-    (if (= b 0) (int (fails (if (= k 3) "attempt to perform 'n%0'" "attempt to divide by zero")))
-      (= b -1) (if (= k 3) 0 (- 0 a))
-      (= k 3) (mod-of a b)
+  (case k A-ADD (+ a b) A-SUB (- a b) A-MUL (* a b) A-UNM (- 0 a)
+    (if (= b 0) (int (fails (if (= k A-MOD) "attempt to perform 'n%0'" "attempt to divide by zero")))
+      (= b -1) (if (= k A-MOD) 0 (- 0 a))
+      (= k A-MOD) (mod-of a b)
       (idiv-of a b))))
 (def (num-op k (a num) (b num)) num
-  (case k 0 (f+ a b) 1 (f- a b) 2 (f* a b) 3 (float-mod a b) 4 (floor (f/ a b)) 5 (f/ a b) 6 (power-of a b) (fneg a)))
+  (case k A-ADD (f+ a b) A-SUB (f- a b) A-MUL (f* a b) A-MOD (float-mod a b) A-IDIV (floor (f/ a b)) A-DIV (f/ a b) A-POW (power-of a b) (fneg a)))
 (def (float-mod (a num) (b num)) num
   (if (or (not (f= a a)) (not (f= b b)) (f= b 0.0) (odd-num a)) F-NAN
     (odd-num b) (if (or (f= a 0.0) (= (f< a 0.0) (f< b 0.0))) a b)
