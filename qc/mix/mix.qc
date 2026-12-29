@@ -1398,7 +1398,8 @@
           ;; Initial mixing must not depend on which callees qx has already printed.
           (and (not static) (not must) (or (some-row f 0 nested-self)
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (some-row f 0 asks-more))
-                    (not (part? g)) (not (and (load8 t 40) (in-round))))))) (closed t i r g to end static)
+                    (not (part? g)) (not (and (load8 t 40) (in-round)))
+                    (or (not (load8 BOUND 0)) (> (fn-count f) 10)))))) (closed t i r g to end static)
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) unparted (moves-on (load8 UNPARTED 0)) outer (load8 ENTERED 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0)
             next (behind i r) d (row-d r) n (fn-registers f) inner (space 56) cells (space (* 8 n)) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
