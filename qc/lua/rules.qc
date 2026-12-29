@@ -253,7 +253,7 @@
 ;; COMPARING
 ;; Arithmetic makes no other words that are no number than these two.
 (def (nan-word? (a val)) (= (<< (int a) 1) 0xfff2000000000000))
-(closed (raw-equal (a val) (b val))
+(def (raw-equal (a val) (b val))
   (if (= a b) (not (nan-word? a))
     (str? a) (and (str? b) (str-same a b))
     (and (number? a) (number? b))
