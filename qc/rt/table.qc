@@ -126,20 +126,20 @@
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (closed (place-for (l val) (k val) h)
-  (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l)
+  (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
         rk (raw-kind k) deep (or (= rk K-STR) (= rk K-INT)))
     (rec go (h h)
-      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 8) 1))
+      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
         (if (not (u< i cnt)) -1
-          (let (key (at keys i)) (or (= key k) (and deep (same-contents key k)))) i
+          (let (key (loadv (+ keys (<< i 3)) 0)) (or (= key k) (and deep (same-contents key k)))) i
           (go (+ h 1)))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
-  (let (h (hash-of k) idx (int (index-of l)) mask (load4 l 16))
+  (let (h (hash-of k) idx (+ (int (index-of l)) 8) mask (load4 l 16))
     (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
     (rec go (h h)
       (let (b (+ idx (<< (& h mask) 2)))
-        (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
+        (if (load4 b 0) (go (+ h 1)) (store4 b 0 (+ p 1)))))))
 (rare (no-longer-fixed (t val) p (v val))
   (if (!= (loadv (slot-at t p) 0) v)
     (let (l (layout-of t) r (layout-twin l))
