@@ -48,7 +48,7 @@
 (room LIVE-FN 8)
 (room CALLEE-STACK 128)
 (room CALLEE-TOP 8)
-(def (known-num? r) (or (range r AT-HAND -1) (= (being r) (of-form num-val)) (and (known r) (float? (val (lo r))))))
+(def (known-num? r) (or (formed r) (range r AT-HAND -1) (= (being r) (of-form num-val)) (= (being r) (of-form int-val)) (and (known r) (float? (val (lo r))))))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
