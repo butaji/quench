@@ -616,8 +616,11 @@
       (and (>= at 0) (= (row-op r) 24)) (if (fixed (row-b r)) (indexed-by a (row-b r) (row-a r) n i locked) (indexed-by a (row-a r) (row-b r) n i locked))
       (addressed a NONE 0 n locked))))
 (def (indexed-by sum a b n i locked)
-  (let (x (sum-of b i) s (its-row x) k (if (and (>= x 0) (= (row-op s) 33) (fixed (row-b s))) (constant-of (row-b s)) 0))
-    (if (index-fits i n k) (addressed (come-from a i) (if (> k 0) (row-a s) b) k n locked)
+  (let (x (sum-of b i) s (its-row x) k (if (and (>= x 0) (= (row-op s) 33) (fixed (row-b s))) (constant-of (row-b s)) 0)
+        ;; A constant added in front of the shift is part of the distance if nobody else needs that sum.
+        j (if (> k 0) (sum-of (row-a s) i) -1) t (its-row j) far (if (and (>= j 0) (= (row-op t) 24) (fixed (row-b t)) (word-4 (constant-of (row-b t)))) (+ n (<< (constant-of (row-b t)) k)) n))
+    (if (and (!= far n) (word-4 far) (index-fits i far k)) (addressed (come-from a i) (row-a t) k far locked)
+      (index-fits i n k) (addressed (come-from a i) (if (> k 0) (row-a s) b) k n locked)
       (addressed sum NONE 0 n locked))))
 (def (addressed a x scale n locked)
   (let (p (if (= a NONE) NOWHERE (find-place a RAX -1 0 locked)) q (if (= x NONE) NOWHERE (find-place x RDX -1 0 (| locked (if (= a NONE) 0 (bit-of a))))))
