@@ -133,13 +133,6 @@
                 (= first PLAIN) (go next next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
             q))))))
-;; Every object has a header. Copy at least one 32-byte block, including any padding past its end.
-(def (copy-ahead to from n)
-  (rec go (q to p from end (+ from n))
-    (copy-four q p)
-    (if (< (+ p 128) end)
-      (do (copy-four (+ q 32) (+ p 32)) (copy-four (+ q 64) (+ p 64)) (copy-four (+ q 96) (+ p 96)) (go (+ q 128) (+ p 128) end))
-      (if (< (+ p 32) end) (go (+ q 32) (+ p 32) end)))))
 (def (clear-ahead p n)
   (rec go (q p end (+ p n))
     (if (<= (+ q 256) end)
@@ -164,7 +157,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (max INITIAL (max (min (* 8 live) (<< 1 23)) (+ live (>> live 1) want))))
+            budget (if (< live 4096) INITIAL (max (<< 1 23) (max (min (* 8 live) (<< 1 25)) (+ live (>> live 1) want)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals))
@@ -179,7 +172,7 @@
 (def (carried-off p h)
   (let (to (load8 HEAP 48) n (>> h 16))
     (store8 HEAP 48 (+ to n))
-    (copy-four to p) (copy-four (+ to 32) (+ p 32)) (copy-four (+ to 64) (+ p 64))
-    (if (> n 96) (copy-ahead (+ to 96) (+ p 96) (- n 96)))
+    (copy-four to p) (copy-four (+ to 32) (+ p 32))
+    (if (> n 64) (do (copy-four (+ to 64) (+ p 64)) (if (> n 96) (copy (+ to 96) (+ p 96) (- n 96)))))
     (store8 p 0 to)
     to))
