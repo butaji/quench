@@ -16,6 +16,7 @@ parser.add_argument("--lua", default="lua5.4,lua5.5", help="the rivals of no-jit
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
 parser.add_argument("--cpp", default="target/harness")
+parser.add_argument("--cpp-dir", type=Path, help="per-program C++ executables with the same arguments and output as the Lua scripts")
 parser.add_argument("--modes", default="no-jit,default,aot")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--starts", type=int, default=15)
@@ -52,16 +53,19 @@ def measured(name, title, inner, commands):
     return [(statistics.median(s), statistics.median(t for t, _ in r), statistics.median(m for _, m in r)) for s, r in zip(starts, runs)]
 
 
+if "aot" in options.modes and not options.cpp_dir:
+    print("C++ startup uses the shared harness with Bounce as a proxy. Use --cpp-dir to measure each program.", file=sys.stderr)
 table = {}
 print("mode     program      start ms            x      run ms                x      peak KB              x")
 for name, title, inner in programs:
     source = f"target/awfy/{name}.lua"
     if "aot" in options.modes:
         subprocess.run([options.quench, "aot", source, out / name], check=True)
+    cpp = ([str(options.cpp_dir / name)], False) if options.cpp_dir else ([options.cpp], True)
     modes = {
         "no-jit": ([options.quench, "--no-jit", source], [([lua, source], False) for lua in options.lua.split(",")]),
         "default": ([options.quench, source], [([options.luajit, source], False)]),
-        "aot": ([str(out / name)], [([options.cpp], True)]),
+        "aot": ([str(out / name)], [cpp]),
     }
     for mode in options.modes.split(","):
         ours, rivals = modes[mode]

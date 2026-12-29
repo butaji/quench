@@ -81,8 +81,11 @@ python3 bench/awfy/compare.py --lua /path/to/lua5.4 --runs 1 sieve
 python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit --modes lua,luajit,no-jit bounce
 ```
 
-The goal is one board, 126 numbers: `python3 bench/awfy/board.py` measures start, speed and peak memory of each program in each mode against its
-rivals (Lua 5.4 and 5.5, LuaJIT with its JIT, C++ -O3) and says which are met.
+`python3 bench/awfy/board.py --cpp-dir DIR` measures all 126 targets. Each program competes against the better of Lua 5.4 and 5.5
+per metric in no-JIT mode, LuaJIT with JIT enabled in default mode, and C++ in AOT mode.
+Startup and peak memory must each be at most 75% of the reference and full workload time at most 50%.
+Use one C++ executable per program in DIR, named by the first column of `bench/awfy/programs.txt`, with the same arguments and output
+as the Lua script. Without `--cpp-dir` the shared C++ harness uses Bounce as a startup proxy for every program.
 
 The default comparison includes Lua 5.4 and all three Quench modes. Run one job per
 program to keep individual runs short. Use `--modes no-jit,default,aot` to skip Lua 5.4.
