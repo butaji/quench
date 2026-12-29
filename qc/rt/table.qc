@@ -189,9 +189,9 @@
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
-(def (raw-set (t val) (k val) (v val)) (set-in t k v (count-of t)))
-(def (set-in (t val) (k val) (v val) n)
-  (let (i (list-index k) list (list-of t))   ; loaded before the ways part, so all of them know it
+(def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8))))
+(def (set-in (t val) (k val) (v val) (list val) n)
+  (let (i (list-index k))
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))

@@ -315,7 +315,7 @@
       (if (< known -1) (do (number-put t known v) v)
         (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
         (do (if (not (slot-fits? (layout-of t) known v)) (record-shape t known v)) (store8 (slot-at t known) 0 v) v)
-        (and (int? k) (no-meta? t)) (do (set-in t k v (count-known t)) v)
+        (and (int? k) (no-meta? t)) (let (list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
         (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
