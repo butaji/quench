@@ -112,7 +112,7 @@
             (let (stop (done-ahead 0 (fn-count f)) stop (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1))
               (store8 FUEL 0 0)
               (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
-                (do (clear-bytes free (- (load8 HEAP 0) free)) (copy8 ROOTS kept 64) (copy8 base (+ kept 512) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))
+                (do (copy8 ROOTS kept 64) (copy8 base (+ kept 512) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))
     (sys 11 kept (+ size 520))
     (clear-bytes REG-KNOWN (<< 1 16))
     (let (c (if (< (fn-count f) 65536) (main-with (marked-values (- (fn-count f) 1) 0 0)) (main-closure n)))

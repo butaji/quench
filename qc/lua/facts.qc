@@ -450,14 +450,16 @@
     (and (> (seen-what x) 0) (!= (& (seen-what x) 255) 0) (!= (& (seen-what x) 255) K-STR)) ELEMENT
     ANY-KEY))
 
-;; VERSIONS. A function is searched once more for each use that lets it know more: a method for each set of objects that it is called with, and one that
+;; VERSIONS. A function is searched once more for each use that lets it know more: a method for each set of objects that it is called with, one that gets
+;; a function for each such function, and one that
 ;; gives back a new object with mixed content for each call, so that each such object is known by where it is made for. A version is a copy of the
 ;; function's rows, since facts are known by them. Only a call that knows its function goes to a version; all others go to the function itself.
 (room ORIGIN (* 4 65536))       ; what a version was made from, 0: it is no version
 (def (origin n) (let (o (load4 (+ ORIGIN (* 4 n)) 0)) (if o o n)))
 (def MOST-SEEN-CALLS (<< 1 20))
 (room SEEN-CALLS (* 40 MOST-SEEN-CALLS))  ; for each row that calls: the one function that it calls, or 0; what its first argument is; which version it goes to, or 0;
-                                  ; also for one that reads or writes a field: what the called or the table is, and the operation + 65536 * the name
+                                  ; also for one that reads or writes a field: what the called or the table is, and the operation + 65536 * the name,
+                                  ; which for a call is the function that it passes, and as which argument << 56
 (def (call-at pc) (+ SEEN-CALLS (* 40 (& (>> (- pc (functions)) 3) (- MOST-SEEN-CALLS 1)))))
 (room TO-VERSION 16)            ; of the call that is made now, and 8 the same until it is taken
 (def (version-at pc f)
@@ -502,9 +504,15 @@
   (let (s (being-in (gives f)) from (fn-rows (fn f)))
     (and (some? (gives f)) (one-of s)
       (rec go (i 0) (and (< i (many-in s)) (or (and (u< (- (>> (being-at s i) 8) from) (* ROW (fn-count (fn f)))) (mixed? (being-at s i) 2)) (go (+ i 1))))))))
+(def (a-function s) (if (and (one-of s) (not (is-set s)) (is-function s) (>= (>> s 8) (load8 FIRST-LUA 0))) s 0))
+(def (given-function t i n) (rec go (k 1) (if (or (> k n) (> k 6)) 0 (let (s (a-function (seen-what (argument t i k)))) (if s (+ (* k 0x100000000000000) s) (go (+ k 1)))))))
+;; This call passes one function where others pass another: known there, it can be built in.
+(def (function-differs? pc v)
+  (let (g (load8 (call-at pc) 32) p (gets v (>> g 56))) (and g (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))
 (def (key-for pc f v)
   (let (self (load8 (call-at pc) 8) all (gets v 1))
     (if (or (makes-mixed? v) (and (some? (gives v)) (mixed-in? (being-in (gives v)) 0))) pc
+      (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
 ;; Says of each call which version it goes to from now on. Gives 1 if there is one that is new.
@@ -655,6 +663,7 @@
     (case (load8 to 0) 0 -1 1 (load8 to 8) (the-same found))))
 (def (one-called p t i n all f)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
+    (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
     (if lua (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0)))
     (if (not lua) (library-called p t i n all f)
       (!= self -1)
@@ -698,6 +707,7 @@
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
+  (if (= pc F-SLOT-TYPE) (const 3 INT)
   (let (op (if (and (> pc F-LIST-AT) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (and (< (full-count (being-at s i)) 0) (go (+ i 1))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
@@ -717,7 +727,7 @@
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
-      v))))
+      v)))))
 ;; The name with text t, 0: there is none yet
 (def (name-with t)
   (let (names (layout-of (loadv ROOTS R-NAMES)) n (load8 t 0))

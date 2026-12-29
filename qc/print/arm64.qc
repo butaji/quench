@@ -84,7 +84,15 @@
 (def (fixed-zero r) (and (fixed r) (= (constant-of r) 0)))
 (def (print-store op d a n i)
   (let (s (if (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) FLOATS RDX) q (if (fixed-zero d) -1 (find-place d s -1 0 0)))
-    (choose-address a n i (bit-of d)) (access-row 1 (access-size op) q) (address-ready) (ready d q s)))
+    (choose-address a n i (bit-of d))
+    ;; Two consecutive zero word stores, printed backwards.
+    (let (p (here-at) base (load8 MEMORY 0) k (load8 MEMORY 24))
+      (if (and (= op 23) (= q -1) (!= base NOWHERE) (= (load8 MEMORY 8) NOWHERE)
+               (u< k 248) (= (& k 7) 0) (< (+ i 1) (fn-count (load8 PRINTED 0))) (= (its-op (+ i 1)) 23)
+               (< p (text-end (load8 SIDE 0))) (= (load4 p 0) (| 0xf800001f (<< base 5) (<< (+ k 8) 12))))
+        (store4 p 0 (| 0xa9007c1f (<< k 12) (<< base 5)))
+        (access-row 1 (access-size op) q)))
+    (address-ready) (ready d q s)))
 
 ;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
 (def (arm-target op kind to) (arm op) (arm-note kind to))

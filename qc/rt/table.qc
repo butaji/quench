@@ -90,7 +90,8 @@
   (let (ts (load8 l 72)) (if (or (= ts -1) (> p 31)) 3 (& (>> ts (<< (- p 1) 1)) 3))))
 (def (fits? ty (v val))
   (if (or (= ty 3) (= v 0)) 1 (= ty 1) (float? v) (= ty 2) (small? v) 0))
-(def (slot-fits? (l val) p (v val)) (fits? (slot-type l p) v))
+;; Only code that is made while the program runs asks for the shapes of the slots: a finished program has none.
+(def (slot-fits? (l val) p (v val)) (or (= (facts-say F-SLOT-TYPE (val 0) v) 3) (fits? (slot-type l p) v)))
 (def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 3))
 (rare (record-shape (t val) p (v val))
   (let (l (layout-of t) ts (load8 l 72))

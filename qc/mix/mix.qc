@@ -41,6 +41,7 @@
 ;; stands in the 4 bytes behind the object's first word. GIVEN: the same for the parameters of the function that mix gets.
 (room BEING (<< 1 19))
 (room GIVEN 512)
+(room GIVEN-LAYOUT 64)
 ;; What object r is, if it is one, as far as a load of its first byte has shown it too.
 (def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) 0))))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
@@ -321,7 +322,7 @@
     (rec go (i from)
       (if (< i (load8 ENTRY-COUNT 0))
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
-          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (or (= b NONE) (load8 e 16))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
+          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (or (= b NONE) (and (load8 e 16) (not (known (- (load8 e 32) 1)))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
 (def (overwritten base off n)
   (let (from (first-entry))
     (note! FLOOR from)
@@ -1472,6 +1473,7 @@
   (store8 BARE 0 0)
   (copy8 x (fn n) (/ FN 8))
   (clear-bytes GIVEN 64)
+  (clear-bytes GIVEN-LAYOUT 64)
   (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
@@ -1495,6 +1497,12 @@
                   (let (g (+ (fn-facts f) (* i FACT)) b (param-range f i) s (load8 (+ GIVEN (<< i 3)) 0))
                     (+ (if (and (load8 BARE 0) (certain s)) (let (r (fresh-register (plain-kind (certain s)))) (if (= (fact-lo b) (fact-hi b)) r (ranged! r (fact-lo b) (fact-hi b)))) (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) s)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
+          (go (+ i 1)))))
+    (rec go (i bound)
+      (if (and (< i 8) (< i (fn-params f)))
+        (let (raw (load8 (+ GIVEN-LAYOUT (<< i 3)) 0) lay (& raw -2) x (load8 (+ cells (* 8 i)) 0))
+          (if x (do (if lay (remember (- x 1) 8 19 (const lay INT)))
+                    (if (& raw 1) (remember (- x 1) 24 39 (const 0 VAL)))))
           (go (+ i 1)))))
     (rec go (i 0) (if (< i 8) (do (if (and (load8 BARE 0) (certain (load8 (+ GIVEN (<< i 3)) 0))) (store8 (+ cells (* 8 i)) 0 (let (s (certain (load8 (+ GIVEN (<< i 3)) 0)) b (param-range f i)) (+ (as-form s (if (= (fact-lo b) (fact-hi b)) (const (fact-lo b) (plain-kind s)) (- (load8 (+ cells (* 8 i)) 0) 1))) 1)))) (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))

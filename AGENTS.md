@@ -16,6 +16,16 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
   It also checks the types: it refuses code whose facts don't fit.
 - **mix and the printer know nothing about Lua.** What can't be proven, such as "this way is rare", is stated beside the function.
 
+## Facts are never lost
+
+Every useful answer mix discovers should either eliminate work immediately or survive for the next consumer: the next operation, the next round,
+caller and callee, the printer, the collector.
+
+1. **Fact:** what is known of one place, always in one form: its value, kind, range, contents, and who else holds it.
+2. **Run:** mix runs the one definition on facts. What is known is computed now, the rest becomes code. Each piece of code is made once per set of
+   facts it needs, up to a limit; beyond that, the two most alike become one.
+3. **Write:** only a write ends a fact, and only the facts about what it wrote.
+
 ## Three modes, one definition
 
 - `--no-jit` runs the definition.
