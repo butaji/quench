@@ -9,7 +9,7 @@
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
 (def (left-before? f r)
   (let (site (site-before f r)) (if site (not (usual? site)) (& (>> (load8 (left-word r) 0) (& (>> r 3) 63)) 1))))
-(def (leaves? g) (case g (index-behind nameless set-learnt enters-other index-behind-meta set-further arith-live len-other index-other beside list-grows no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int) 1 0))
+(def (leaves? g) (case g (index-behind nameless set-learnt enters-other index-behind-meta set-further arith-live len-other index-other beside list-grows list-ends index-missed no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))

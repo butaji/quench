@@ -1536,7 +1536,7 @@
   (let (bound (load8 t 40) direct (callee r) n (min (arity r) (fn-params f)))
     (rec go (k 0 better 0)
       (if (and direct (< bound 0)) 2
-        (= k n) better
+        (or (= k n) (and better (not bound))) better
         (let (v (argument t i k) p (+ (fn-facts f) (* k FACT)) b (param-range f k))
           (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v))))) 2
             (go (+ k 1) (or better (and (fn-rows f) (fact-uses p) (or (formed v) (< (being v) 0) (> (lo v) (fact-lo b)) (< (hi v) (fact-hi b))))))))))))
@@ -1555,7 +1555,7 @@
 ;; call that it replaces. One that calls itself is not opened for its first round alone.
 (def MOST-LEFT 24)
 (room AOT-MIX 8)
-(def (most-left) (if (load8 AOT-MIX 0) 29 MOST-LEFT))
+(def (most-left) (if (load8 AOT-MIX 0) 80 MOST-LEFT))
 (def (most-entered) (if (load8 AOT-MIX 0) 200 MOST-ENTERED))
 (def (most-rows) (if (load8 AOT-MIX 0) 200 MOST-ROWS))
 (def (most-open) (if (load8 AOT-MIX 0) 100 MOST-OPEN))

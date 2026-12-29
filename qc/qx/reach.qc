@@ -27,7 +27,9 @@
 (def (visit-item a) (let (p (item-at a)) (if (and p (= (place-now p) 0)) (do (store4 (word-map GOES p) 0 1) (ask-rules LEADS-TO p 0)))))
 (def (moved-to a) (let (p (item-at a)) (if p (+ (behind-table) (place-now p) (- a p)) a)))
 ;; Those from FROM to TO that are reached get their places, one directly behind the other. Gives the end.
-(def (each-item from to size f x) (rec go (p from x x) (if (< p to) (go (+ p (call size p)) (if (place-now p) (call f p (call size p) x) x)) x)))
+(def (each-item from to size f x)
+  (rec go (p from x x)
+    (if (< p to) (let (n (call size p)) (go (+ p n) (if (place-now p) (call f p n x) x))) x)))
 (def (sum-item p n x) (+ x n))
 (def (place-item p n x) (do (store4 (word-map GOES p) 0 (- x (behind-table))) (+ x n)))
 (def (place-items from to size) (each-item from to size place-item (room-in-file (each-item from to size sum-item 0) 0)))
@@ -113,7 +115,8 @@
             0)
           (go (+ p 8)))))
     (fold-loops at (block-bytes b))
-    (fold-true-loops at (block-bytes b))))
+    (fold-true-loops at (block-bytes b))
+    (fold-loop-bounds at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -204,3 +207,29 @@
           (do
             (if ok (store4 p 0 (+ w0 0x20)))
             (go (+ p 4) end)))))))
+
+
+;; A back edge that continues only within a limit has just checked the same
+;; bound that the loop starts by checking. Go straight to the body on that edge.
+(def (fold-loop-bounds at size)
+  (let (end (+ at size))
+    (rec go (p (+ at 8))
+      (if (> (+ p 4) end)
+        0
+        (do
+          (let (w (load4 p 0) imm (& (>> w 5) 0x7ffff)
+                off (if (& imm 0x40000) (- imm 0x80000) imm)
+                to (+ p (* 4 off))
+                cc (& w 15))
+            (if (and (= (& w 0xff000010) 0x54000000)
+                     (< off -1) (>= to at) (<= (+ to 8) end)
+                     (let (cmp (load4 (- p 4) 0) top (load4 to 0) br (load4 (+ to 4) 0)
+                           rn (>> (& cmp 0x3e0) 5) rm (>> (& cmp 0x1f0000) 16)
+                           want (if (= cc 13) 11 (if (= cc 11) 13 (if (= cc 9) 3 (if (= cc 3) 9 -1)))))
+                       (and (= (& cmp 0xffe0fc1f) 0xeb00001f)
+                            (= (& top 0xffe0fc1f) 0xeb00001f)
+                            (= (>> (& top 0x3e0) 5) rm)
+                            (= (>> (& top 0x1f0000) 16) rn)
+                            (= (& br 0xff00001f) (| 0x54000000 want)))))
+              (store4 p 0 (| (& w 0xff00001f) (<< (& (+ off 2) 0x7ffff) 5)))))
+          (go (+ p 4)))))))
