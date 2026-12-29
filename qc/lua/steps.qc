@@ -82,20 +82,24 @@
 (room FIRST-STEP (* 2 FED-D))
 (room NEXT-STEP (* STEP-COUNT 8))
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
-;; Makers have many takers. Split their chains by the low bits of the next operation.
+;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
 (def BUCKETS 16)
 (room PAIRS (* 2 MAKERS BUCKETS))
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
-(def (product-place p k ops)
-  (let (old (load2 p 0) h (if (> old STEP-COUNT) old (+ STEP-COUNT 1 (/ (- k PRODUCTS) TAKERS))))
-    (if (!= h old)
-      (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
-    (step-bucket h (just (row-meant (item-op (more-items ops)))))))
+(def (product-place p h ops)
+  (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
+    (if (and (> old STEP-COUNT) (!= old h)) (product-place (step-bucket old next) h rest)
+      (do (if (!= h old)
+            (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
+          (step-bucket h next)))))
+;; The explicit steps starting with a constant share the first maker (O-CONST).
 (def (steps-start)
   (rec go (k (if (load2 FIRST-STEP 0) STEP-COUNT 0))
     (if (< k STEP-COUNT)
-      (let (ops (items-of k) p (first-place (row-meant (item-op ops))) p (if (< k PRODUCTS) p (product-place p k ops)))
+      (let (ops (items-of k) p (first-place (row-meant (item-op ops)))
+            p (if (or (>= k PRODUCTS) (and (= p FIRST-STEP) (more-items ops)))
+                (product-place p (+ STEP-COUNT 1 (/ (max 0 (- k PRODUCTS)) TAKERS)) ops) p))
         (store8 (+ NEXT-STEP (<< k 3)) 0 (| (<< (more-items ops) 16) (load2 p 0))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (def (goes-with ops r f sets d)
@@ -123,8 +127,9 @@
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))
 ;; A tail return can jump over the other arm. Give ELSE and RET the same bucket.
 (def (step-for plan r f sets next)
-  (let (head (load2 (first-place (row-op r)) 0) next (if (= next (just O-ELSE)) (just O-RET) next))
-    (rec go (k (if (<= head STEP-COUNT) head (load2 (step-bucket head next) 0)) best 0)
+  (let (head (rec find (h (load2 (first-place (row-op r)) 0) next next)
+                (if (<= h STEP-COUNT) h (find (load2 (step-bucket h next) 0) (more-items next)))))
+    (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
         (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> link 16)
               end (if rest (step-end rest r f sets) (+ r ROW)))
@@ -137,7 +142,7 @@
       (if (>= i 0)
         (let (r (row-at rows i))
           (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next)))
-          (go (- i 1) (if (nothing-row r) next (just (row-op r)))))))))
+          (go (- i 1) (if (nothing-row r) next (two-rows (just (if (= (row-op r) O-ELSE) O-RET (row-op r))) next))))))))
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
 ;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
