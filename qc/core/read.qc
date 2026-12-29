@@ -87,15 +87,20 @@
 (def (closing) (= (skip-blank) ')'))
 (def (escaped c) (case c 'n' 10 't' 9 'r' 13 '0' 0 c))
 (def (letter) (let (c (here)) (on 1) (if (= c '\\') (let (c (here)) (on 1) (escaped c)) c)))
-;; The first walk marks bare names for placement. A name at the head of a call
-;; needs no table entry for that use. Only named-value decides actual reachability.
+;; The first walk marks likely function values for placement. A call head or a
+;; bound local needs no entry for that use. Only named-value decides reachability.
 (def (pass bare)
   (case (skip-blank)
-    '(' (do (on 1) (rec go (head 1) (if (closing) (on 1) (do (pass (not head)) (go 0)))))
+    '(' (let (mark (depth)) (on 1)
+      (rec go (head 1) (if (closing) (on 1) (do (pass (not head)) (go 0))))
+      (forget mark))
     '"' (do (on 1) (rec go () (if (= (here) '"') (on 1) (do (letter) (go)))))
     39 (do (on 1) (letter) (on 1))
     0 (wrong "the text ends too early")
-    (let (w (read-word)) (if bare (store4 w 28 1)) 0)))
+    (let (w (read-word))
+      (if bare (if (not (bound w)) (store4 w 28 1))
+        (and (= (what w) 3) (< (bound w) LOOP))
+          (case (meaning w) 100 (names skip-value) 101 (let (name (read-word)) (names skip-value) (bind name LOOP)) 0)) 0)))
 (def (hex c) (if (digit c) (- c '0') (u< (- c 'a') 6) (- c 87) 99))
 (def (digits base n) (let (d (hex (here))) (if (< d base) (do (on 1) (digits base (+ (* n base) d))) n)))
 (def (tens-of n) (rec go (n n x 1.0) (if (= n 0) x (go (- n 1) (f* x 10.0)))))
@@ -169,7 +174,7 @@
 (def (body to last)
   (if (only) (let (r (ex to last)) (close) r) (do (used) (body to last))))
 ;; Is the next form the last one of its list?
-(def (only) (let (p (text-at)) (if (closing) (wrong "a value is missing")) (pass 0) (let (r (closing)) (at! p) r)))
+(def (only) (let (p (text-at)) (if (closing) (wrong "a value is missing")) (pass 1) (let (r (closing)) (at! p) r)))
 
 (def (form to last)
   (let (w (do (on 1) (read-word)) l (bound w) want (if (= last 1) NONE to))
@@ -250,7 +255,7 @@
 
 (def (control op to last)
   (case op
-    100 (let (mark (depth)) (open) (names) (body to last) (forget mark))
+    100 (let (mark (depth)) (names used) (body to last) (forget mark))
     101 (repeat to last)
     102 (body to last)
     103 (read-ways NONE to last)
@@ -258,7 +263,14 @@
     (joined op to last)))
 (def (bind w r) (do (push w) (push (bound w)) (store8 w 40 (+ r 1))))
 (def (forget mark) (if (< mark (depth)) (do (store8 (pushed (- (depth) 2)) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
-(def (names) (if (closing) (on 1) (let (w (read-word) r (used)) (bind w r) (names))))
+(def (skip-value) (pass 1) 0)
+(def (loop-value-in) (ex (wants) 0))
+(def (names read-value)
+  (open)
+  (rec go (n 0)
+    (if (closing) (do (on 1) n)
+      (let (w (read-word) r (call read-value))
+        (bind w r) (go (+ n 1))))))
 
 ;; X (= C) A X (= C) A .. E: the first way whose test is true; a case may name several C in brackets.
 (def (read-ways x to last)
@@ -288,9 +300,7 @@
 ;; A rec's record on the stack: the row of its loop, how many variables, their registers.
 (def (repeat to last)
   (let (name (read-word) mark (depth))
-    (open)
-    (let (n (rec go (n 0) (if (closing) (do (on 1) n) (let (w (read-word) r (ex (wants) 0)) (bind w r) (go (+ n 1)))))
-          record (push (opened (put 5 0 0 0))))
+    (let (n (names loop-value-in) record (push (opened (put 5 0 0 0))))
       (push n)
       (rec go (i 0) (if (< i n) (do (push (- (bound (pushed (+ mark (* 2 i)))) 1)) (go (+ i 1)))))
       (let (outside (bound name) inside (depth))
