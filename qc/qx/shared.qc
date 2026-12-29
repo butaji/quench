@@ -79,7 +79,8 @@
 (def (image-header to)
   (copy8 to (table) (if (load8 RULES 0) 8 11)) (store8 to 16 0)
   (if (load8 RULES 0) (store8 to 32 0)))
-(def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at n)) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
+;; Page by page: the system keeps what came in one piece in one piece, and then a run loads all of it for one page that it needs.
+(def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at (min n 4096))) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
 
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
