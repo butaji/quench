@@ -34,7 +34,7 @@
 (def (hash-word h word) (scrambled (^ h word)))
 (def (nonzero-hash h) (if h h 1))
 (def (stored-hash (s val)) (load8 s 16))
-(def (str-hash (s val))
+(closed (str-hash (s val))
   (let (h (stored-hash s))
     (if h h
       (let (n (str-len s)
@@ -43,7 +43,7 @@
                   (rec go (p (+ (int s) BYTES) h n) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (nonzero-hash h))))))
         (do (store8 s 16 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
-(def (lasting (v val)) val
+(closed (lasting (v val)) val
   (if (lasts? v) v
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
 (def (str-same (a val) (b val))

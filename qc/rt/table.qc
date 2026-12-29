@@ -230,13 +230,13 @@
     (if (grow-object b had more) b
       (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy (+ (int r) 8) (+ (int b) 8) (* 8 (block-room b))) r)))))
 (def FIRST-ROOM 4)
-(def (list-push (t val) (v val))
+(closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
     (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (keys-ahead? list) (list-takes t (+ n 1)) 0))))
-(def (list-takes (t val) n)
+(closed (list-takes (t val) n)
   (let (list (list-of t) room (room-in-list list)
         n (rec go (n n) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n)))
     (do
@@ -307,16 +307,16 @@
       (slots-out t to) (layout-set t r) 0)))
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
-(def (next-place (t val) i)
+(closed (next-place (t val) i)
   (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)) end (+ n (keys-count (layout-of t))))
     (rec go (i i)
       (if (>= i end) -1
         (!= (if (< i n) (at list (+ i 1)) (nth-slot t (- i n))) 0) i
         (go (+ i 1))))))
-(def (place-key (t val) i) val (let (n (listed t)) (if (< i n) (int-word (+ i 1)) (at (keys-of (layout-of t)) (- i n)))))
-(def (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
+(closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (int-word (+ i 1)) (at (keys-of (layout-of t)) (- i n)))))
+(closed (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there
-(def (place-after (t val) (k val))
+(closed (place-after (t val) (k val))
   (let (i (list-index k) list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
     (if (= k 0) 0
       (and (u< i n) (or (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)

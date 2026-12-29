@@ -274,11 +274,11 @@
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))
 ;; i < x, i <= x
-(def (int-num i (x num) or-same)
+(closed (int-num i (x num) or-same)
   (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 1 (f< x (num 0xc3e0000000000000)) 0
     or-same (<= i (trunc (floor x)))
     (< i (let (y (floor x)) (+ (trunc y) (not (f= y x)))))))
-(def (num-int (x num) i or-same)
+(closed (num-int (x num) i or-same)
   (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 0 (f< x (num 0xc3e0000000000000)) 1
     or-same (<= (let (y (floor x)) (+ (trunc y) (not (f= y x)))) i)
     (< (trunc (floor x)) i)))
@@ -385,7 +385,7 @@
       (if (or (= step- 1) (= step- -1)) end
         (> step- 0) (+ i (* step- (unsigned-over (- end i) step-)))
         (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
-(def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
+(closed (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
 (def (lua-for-next (last val) (c val) (i val)) val
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
   (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (int-val (+ (int-of i) (int-of c)))))
@@ -407,10 +407,10 @@
 ;; TO BE CLOSED. Each variable <close> is on the list R-OPEN from its declaration on, the last one first: header, its depth, its value, the one
 ;; below. A block closes as many as it opened; pcall and the main program close down to the depth they started with, and pass the error.
 (def (open-depth) (let (top (loadv ROOTS R-OPEN)) (if (= top 0) 0 (load8 top 8))))
-(def (closed-one (err val)) val
+(closed (closed-one (err val)) val
   (let (top (loadv ROOTS R-OPEN) v (loadv top 16))
     (do (store8 ROOTS R-OPEN (loadv top 24)) (if (lua-truth v) (lua-call-2 (meta-method v "__close") v err)) TRUE)))
 ;; An error while closing takes the place of the one before.
-(def (unwound depth (err val)) val
+(closed (unwound depth (err val)) val
   (if (<= (open-depth) depth) err
     (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (lua-pick r 1))))))
