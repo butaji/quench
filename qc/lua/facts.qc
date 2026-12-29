@@ -522,8 +522,8 @@
 ;; a function for each such function, and one that
 ;; gives back a new object with mixed content for each call, so that each such object is known by where it is made for. A version is a copy of the
 ;; function's rows, since facts are known by them. Only a call that knows its function goes to a version; all others go to the function itself.
-(room ORIGIN (* 4 65536))       ; what a version was made from, 0: it is no version
-(def (origin n) (let (o (load4 (+ ORIGIN (* 4 n)) 0)) (if o o n)))
+(room ORIGIN (* 4 65536))       ; two function numbers: original (0 for itself), next version (0 for none)
+(def (origin n) (let (o (load2 (+ ORIGIN (* 4 n)) 0)) (if o o n)))
 (def MOST-SEEN-CALLS (<< 1 20))
 (room SEEN-CALLS (* 40 MOST-SEEN-CALLS))  ; for each row that calls: the one function that it calls, or 0; what its first argument is; which version it goes to, or 0;
                                   ; also for one that reads or writes a field: what the called or the table is, and the operation + 65536 * the name,
@@ -556,11 +556,11 @@
 (room KEYS (* 8 65536))         ; what a version was made for: a set of objects, or the row of its call
 ;; The version of f for this key, 0 if there are too many.
 (def (version f key)
-  (rec go (n (load8 FIRST-LUA 0) count 0)
-    (if (= n (made)) (if (= count MOST-VERSIONS) 0 (let (m (new-version f)) (do (store8 (+ KEYS (* 8 m)) 0 key) m)))
-      (!= (load4 (+ ORIGIN (* 4 n)) 0) f) (go (+ n 1) count)
-      (= (load8 (+ KEYS (* 8 n)) 0) key) n
-      (go (+ n 1) (+ count 1)))))
+  (rec go (p (+ ORIGIN (* 4 f)) count 0)
+    (let (n (load2 p 2))
+      (if (not n) (if (< count MOST-VERSIONS) (let (m (new-version f)) (store8 (nth KEYS m) 0 key) (store2 p 2 m) m))
+        (= (load8 (nth KEYS n) 0) key) n
+        (go (+ ORIGIN (* 4 n)) (+ count 1))))))
 ;; Object m holds, itself or in what it holds, objects of several kinds under one name.
 (def (mixed-in? s depth)
   (or (= s ANYTHING) (and (one-of s) (> (many-in s) 1) (some-of s table-being)) (and (one-of s) (some-of s table-being) (> depth 0) (rec go (i 0) (and (< i (many-in s)) (or (mixed? (being-at s i) (- depth 1)) (go (+ i 1))))))))
