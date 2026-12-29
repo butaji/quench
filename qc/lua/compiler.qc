@@ -100,7 +100,7 @@
           (if (< target (load8 FIRST-LUA 0)) (const 0 INT)
             (= i 0) (const (or (and (= target (load8 LIVE-FN 0)) (= (holder base) 0))
                                (fits-caught? target (let (at (load8 (equal-place CLOSURE-OF base 0) 0)) (if at (loadv (lo (- at 1)) 0) (val 0))))) INT)
-            (const (if (fits-arg? base target i) 1 (= target (load8 LIVE-FN 0)) (self-guard target i) 0) INT))))
+            (const (if (fits-arg? base target i) 1 (or (= target (load8 LIVE-FN 0)) (and (alias-of target) (> (fn-count (fn target)) (most-bound)))) (self-guard target i) 0) INT))))
     (= what F-META)
       (let (m (recall (base-of base) (+ (added-of base) 24) 39)
             m (if m m (recall (base-of base) (+ (added-of base) 24) 19)))
