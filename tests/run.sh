@@ -31,7 +31,7 @@ rebuild() {
     [ "$mode" != quick ] || [ ! -f "$out" ] || ! newer=$(find "$@" -newer "$out" -print -quit) || [ -n "$newer" ]
 }
 seed="Cargo.toml Cargo.lock src"
-if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core/read.qc qc/core/rows.qc qc/core/write.qc; then
+if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     if rebuild target/qx $seed; then
         cargo build --release --quiet
         # The slow seed leaves mix out; the qx that it writes makes the real one.

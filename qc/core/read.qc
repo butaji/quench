@@ -1,5 +1,21 @@
 ;; QC text to rows, in two walks: the first finds every definition, the second writes each function's rows in one go, straight from the text.
 (use "core/write.qc")
+(use "core/run.qc")
+;; Calls in the program being read have rows and no machine code yet.
+(def (invoke pc at g n) val
+  (let (f (fn g) args (frame (frame-size f)))
+    (if (!= (fn-params f) n) (wrong "wrong number of arguments"))
+    (copy-args (+ pc ROW) at n args 0)
+    (interpret f args)))
+
+;; (room NAME bytes fill) is a literal. After numbering, fill receives its address. Contents must be position independent.
+(room BUILDERS 8)
+(def (room-for n)
+  (if (closing) (roomed n)
+    (let (t (take (+ n 9)) l (own 24))
+      (store8 t 0 n)
+      (store8 l 0 (load8 BUILDERS 0)) (store8 l 8 (read-word)) (store8 l 16 (+ t 8))
+      (store8 BUILDERS 0 l) (+ t 8))))
 
 (room AT 8)                                  ; where in the text we are
 (def (text-at) (load8 AT 0))
@@ -235,21 +251,21 @@
     100 (let (mark (depth)) (open) (names) (body to last) (forget mark))
     101 (repeat to last)
     102 (body to last)
-    103 (ways NONE to last)
-    104 (ways (used) to last)
+    103 (read-ways NONE to last)
+    104 (read-ways (used) to last)
     (joined op to last)))
 (def (bind w r) (do (push w) (push (bound w)) (store8 w 40 (+ r 1))))
 (def (forget mark) (if (< mark (depth)) (do (store8 (pushed (- (depth) 2)) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
 (def (names) (if (closing) (on 1) (let (w (read-word) r (used)) (bind w r) (names))))
 
 ;; X (= C) A X (= C) A .. E: the first way whose test is true; a case may name several C in brackets.
-(def (ways x to last)
+(def (read-ways x to last)
   (if (closing) (do (on 1) (done (put-constant 0 INT to) to last))
     (only) (do (ex to last) (close))
     (let (c (if (= x NONE) (used) (= (skip-blank) '(') (do (on 1) (keys x (used))) (put-op 36 x (used) NONE)) i (put 2 0 c 0))
       (ex to last)
       (other i)
-      (ways x to last)
+      (read-ways x to last)
       (end))))
 ;; (A B): either of them
 (def (keys x k) (let (c (put-op 36 x k NONE)) (if (closing) (do (on 1) c) (put-op 31 c (keys x (used)) NONE))))
@@ -329,7 +345,7 @@
       (case c
         'u' (do (skip-blank) (load (own-text)) (close))
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
-              (let (w (read-word) n (read-constant)) (means w 2 (roomed n)) (close)))
+              (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close)))
         'f' (if (= (load1 (load8 w 8) 1) 'o') (declare FORM) (family))
         'k' (declare FAMILY)
         't' (declare TOLD-OF)
@@ -437,4 +453,9 @@
       (if (= (& (fn-notes f) MEMBER) MEMBER) (member f (fn-constants f)) (write n))
       (go (+ n 1)))))
   (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
+  (rec go (l (load8 BUILDERS 0))
+    (if l (let (w (load8 l 8))
+      (if (or (!= (what w) 1) (!= (fn-params (fn (meaning w))) 1)) (wrong "room needs a unary initializer"))
+      (apply-one (meaning w) (load8 l 16))
+      (go (load8 l 0)))))
   (let (w (word (+ "main" 8) 4)) (if (= (what w) 1) (meaning w) (wrong "no main"))))

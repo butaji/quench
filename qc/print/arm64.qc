@@ -4,7 +4,7 @@
 ;; The entry keeps AT-HAND in x19, the table in x21 and the rooms in x22.
 (use "print/places.qc")
 (def PAGE 16384)
-(def (flush-exec from size) (sys 0x80000000 from size))
+(def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
 (def FLOATS 32)
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
@@ -533,3 +533,52 @@
             0))
         0))
     0))
+
+;; A simple counted store loop, unrolled eight times. x16 walks the flags as
+;; a pointer, x2 is the stride and x17 the limit for eight stores at once.
+(def (print-arm-loop basep idxp stepp stepval limitp valp disp old)
+  (let (done (label) tail (label) tl (label) check (label) loopu (label)
+        sc0 (| (access-code 1 3 valp) 0x206800))
+    (label-here done)
+    ;; tail: extend x17 from limit-7*step back to the end pointer, then one at a time
+    (jump 10 tl)                         ; b.ge tl
+    (ins 0xeb000000 31 17 16)           ; cmp x17, x16
+    (ins 0x8b000000 16 16 2)            ; add x16, x16, x2
+    (ins (access-code 1 3 valp) valp 16 0) ; str val, [x16]
+    (label-here tl)
+    (jump 11 done)                       ; b.lt done
+    (ins 0xeb000000 31 17 16)           ; cmp x17, x16
+    (ins 0xcb000000 17 17 2)             ; sub x17, x17, x2
+    (ins (| 0x8b000000 (<< 3 10)) 17 17 2) ; add x17, x17, x2, lsl #3
+    (label-here tail)
+    ;; check: while pointer <= limit-7*step
+    (jump 10 loopu)                      ; b.ge loopu
+    (ins 0xeb000000 31 17 16)           ; cmp x17, x16
+    (label-here check)
+    ;; body: eight stores at p + j*stride, then p += 8*stride (x2)
+    (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
+    (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
+    (ins (access-code 1 3 valp) valp 13 0) ; str val, [x13]        j6
+    (ins (| 0x8b000000 (<< 1 10)) 13 13 2) ; add x13, x13, x2, lsl #1  p6
+    (ins sc0 valp 13 2)                  ; j5
+    (ins (access-code 1 3 valp) valp 13 0) ; j4
+    (ins (| 0x8b000000 (<< 2 10)) 13 16 2) ; add x13, x16, x2, lsl #2  p4
+    (ins sc0 valp 13 2)                  ; j3
+    (ins (access-code 1 3 valp) valp 13 0) ; j2
+    (ins (| 0x8b000000 (<< 1 10)) 13 16 2) ; add x13, x16, x2, lsl #1  p2
+    (ins sc0 valp 16 2)                  ; j1
+    (ins (access-code 1 3 valp) valp 16 0) ; j0
+    (label-here loopu)
+    ;; setup: x16 = element pointer, x2 = stride bytes, x17 = last pointer for eight
+    (jump ALWAYS check)                  ; b check
+    (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
+    (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
+    (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))) ; x2 = stride bytes
+    (ins (| 0x8b000000 (<< 3 10)) 16 16 idxp) ; add x16, x16, idx, lsl #3
+    (ins (| 0x8b000000 (<< 3 10)) 17 16 limitp) ; add x17, x16, limit, lsl #3
+    (lea 16 basep disp)
+    ;; initial test
+    (jump 11 done)                       ; b.lt done
+    (ins 0xeb000000 31 limitp idxp)     ; cmp limit, idx
+    (emit-fixed old)
+    1))

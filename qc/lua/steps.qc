@@ -124,14 +124,14 @@
             (fast-ret pc at f 113)))
         (run-step (items-of k) pc at f (val 0))))))
 (family STEPS lua-step STEP-COUNT)
-;; The steps that begin with an operation, the longest first: each link holds the next index + 1 and the remaining items of this step.
-(room FIRST-STEP (* 2 FED-D))
-(room NEXT-STEP (* STEP-COUNT 8))
+;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
+(def BUCKETS 32)
+(room FIRST-STEP (+ (* 2 FED-D) (* STEP-COUNT 8) (* 2 MAKERS BUCKETS)) steps-start)
+(def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
+(def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
-(def BUCKETS 32)
-(room PAIRS (* 2 MAKERS BUCKETS))
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
 (def (product-place p h ops)
   (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
@@ -140,13 +140,13 @@
             (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
           (step-bucket h next)))))
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
-(def (steps-start)
-  (rec go (k (if (load2 FIRST-STEP 0) STEP-COUNT 0))
+(def (steps-start first)
+  (rec go (k 0)
     (if (< k STEP-COUNT)
       (let (ops (items-of k) p (first-place (row-meant (item-op ops)))
-            p (if (or (>= k PRODUCTS) (and (= p FIRST-STEP) (more-items ops)))
+            p (if (or (>= k PRODUCTS) (and (= p first) (more-items ops)))
                 (product-place p (+ STEP-COUNT 1 (/ (max 0 (- k PRODUCTS)) TAKERS)) ops) p))
-        (store8 (+ NEXT-STEP (<< k 3)) 0 (two-rows (load2 p 0) (more-items ops))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
+        (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (def (goes-with ops r f sets d)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
@@ -178,8 +178,13 @@
   (if (!= (row-op r) O-CALL) (goes-with rest (+ r ROW) f sets (row-d r))
     (= (item-op rest) (row-a r)) (goes-with (more-items (more-items rest)) (+ r (* ROW (row-width r))) f sets (row-d r))
     0))
-;; What a step saves: the way from one row to the next, and more if what the one makes goes straight into the other.
-(def (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (fed rest) 5 (= (item rest) KEEP) -3 1))) n)))
+;; Count dispatch, forwarding, and the named lookup that a longer step might displace.
+;; The upper six bits hold the saving. The low byte links at most 255 steps.
+(def (step-link next rest)
+  (let (score (saving rest))
+    (if (or (>= STEP-COUNT 256) (>> score 6) (>> rest 50)) (wrong-row))
+    (| (<< score 58) (<< rest 8) next)))
+(def (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 1))) n)))
 ;; Which step begins at each row, so that all of them together save the most: the high half of each word holds the step.
 ;; The low half holds the saving from there on, then the target once the choices are made.
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))
@@ -189,10 +194,10 @@
                 (if (<= h STEP-COUNT) h (find (load2 (step-bucket h next) 0) (more-items next)))))
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
-        (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (more-items link)
+        (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> (<< link 6) 14)
               end (if rest (step-end rest r f sets) (+ r ROW)))
-          (go (item link)
-              (if (not end) best (let (all (+ (saving rest) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- k 1) 32) all) best)))))))))
+          (go (& link 255)
+              (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- k 1) 32) all) best)))))))))
 (def (steps-chosen plan f sets)
   (let (n (fn-count f) rows (fn-rows f))
     (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
@@ -226,19 +231,17 @@
         (or (= op O-ELSE) (= op O-END)) (go (row-place q))
         (and (= op O-IF) (= (row-a q) t)) (go (if yes (+ to 1) (row-place q)))
         (place! r to)))))
-(room ONE-STEP FED-D)
-(def (one-step-start)
-  (if (not (load1 ONE-STEP 0))
-    (rec go (k 0)
-      (if (< k 59)
-        (do (store1 (+ ONE-STEP (- (ops-of k) 1)) 0 (+ k 1)) (go (+ k 1)))))))
+(room ONE-STEP FED-D one-step-start)
+(def (one-step-start p)
+  (rec go (k 0)
+    (if (< k 59)
+      (do (store1 (+ p (- (ops-of k) 1)) 0 (+ k 1)) (go (+ k 1))))))
 (def (fast-step r)
   (let (op (row-op r))
     (if (= op O-CALL) (+ 59 (- (row-a r) lua-one-2))
       (- (load1 (+ ONE-STEP (- (just op) 1)) 0) 1))))
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
 (def (steps-made f fast steps)
-  (if fast (one-step-start) (steps-start))
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
     (if (!= rows kept) (copy rows kept (* n ROW)))
     (jumps-aimed rows n)

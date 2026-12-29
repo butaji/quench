@@ -28,3 +28,11 @@
 (def (forgotten mark)
   (clear-bytes (fn mark) (- (fn (made)) (fn mark)))
   (store8 (fn 0) 0 mark))
+
+(def (invoke pc at g n) val
+  (let (p (+ pc ROW) x (nth-arg at (row-d p) 0 n) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
+    (if (<= n 3) (val (call g x y z))
+      (let (p (+ p ROW) u (nth-arg at (row-d p) 3 n) v (nth-arg at (row-a p) 4 n) w (nth-arg at (row-b p) 5 n))
+        (if (<= n 6) (val (call g x y z u v w))
+          (let (p (+ p ROW))
+            (val (call g x y z u v w (nth-arg at (row-d p) 6 n) (nth-arg at (row-a p) 7 n)))))))))

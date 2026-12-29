@@ -120,7 +120,7 @@
           (step-on then (+ pc ROW) pc at f live (if (= op 0) (loadv p 0) (val p))))
       (= op 1) (step-on then (+ pc ROW) pc at f live (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
-                 (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (invoke-later (+ pc ROW) at n 0) GONE-ON)
+                 (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (copy-args (+ pc ROW) at n (+ LATER 8) 0) GONE-ON)
                    (step-on then (behind-call pc n) pc at f live (if live (invoke pc at g n) (told pc (invoke pc at g n) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (< op 8))
@@ -160,13 +160,6 @@
       16 (val (load1 p 0)) 17 (val (load2 p 0))
       18 (val (load4 p 0)) 19 (val (load8 p 0))
       (val (calc op x (int (reg-of at b)))))))
-(def (invoke pc at g n) val
-  (let (p (+ pc ROW) x (nth-arg at (row-d p) 0 n) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
-    (if (<= n 3) (val (call g x y z))
-      (let (p (+ p ROW) u (nth-arg at (row-d p) 3 n) v (nth-arg at (row-a p) 4 n) w (nth-arg at (row-b p) 5 n))
-        (if (<= n 6) (val (call g x y z u v w))
-          (let (p (+ p ROW))
-            (val (call g x y z u v w (nth-arg at (row-d p) 6 n) (nth-arg at (row-a p) 7 n)))))))))
 ;; Entry for the register calling convention. The first argument is the
 ;; program, followed by the seven values of a call.
 (def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
@@ -205,11 +198,11 @@
 (def (gives-back d r f)
   (if (u< (- (row-op r) 3) 2) (gives-back d (+ (if (= (row-op r) 3) (row-at (fn-rows f) (row-place r)) r) ROW) f)
     (and (= (row-op r) 8) (= (row-a r) d))))
-(def (invoke-later p at n k)
+(def (copy-args p at n args k)
   (if (< k n)
     (let (q (+ p (* ROW (/ k 3))))
-      (store8 (+ LATER 8 (* 8 k)) 0 (arg-of at (case (% k 3) 0 (row-d q) 1 (row-a q) (row-b q))))
-      (invoke-later p at n (+ k 1)))))
+      (store8 (reg-slot args k) 0 (arg-of at (case (% k 3) 0 (row-d q) 1 (row-a q) (row-b q))))
+      (copy-args p at n args (+ k 1)))))
 ;; Run a unary function before it has machine code.
 (def (apply-one n arg)
   (int (execute (fn n) (val arg) (val 0) (val 0) (val 0) (val 0) (val 0) (val 0))))
