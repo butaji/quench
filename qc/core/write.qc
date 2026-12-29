@@ -294,12 +294,12 @@
 ;; LATE: a sum or shift that costs one instruction is made where it is read first, and in each way of an `if` that reads it, not in front of the
 ;; `if`. So who reads it alone works it out with the address, what it comes from needs no second register, and a way that doesn't need it doesn't pay.
 ;; What is known of register R: how often it is written 8, the row that makes it 8, the last that reads it 8, all that do, a list of (row 8, next 8), 8,
-;; its name in the way at hand or 0 8.
+;; its name in the way at hand or 0 4, its last waiting slot plus one 4.
 (room ABOUT 8)
 (def (about r) (+ (load8 ABOUT 0) (* 40 r)))
 (room WAITS 8)             ; how many wait to be made
 (room late-WAITING 512)
-(def (late-waiting i) (load8 (+ late-WAITING (* 8 i)) 0))
+(def (late-waiting i) (load8 (nth late-WAITING i) 0))
 (def (note-read r i)
   (let (p (about r) node (own 16)) (do (store8 node 0 i) (store8 node 8 (load8 p 24)) (if (not (load8 p 24)) (store8 p 16 i)) (store8 p 24 node))))
 (def (know-rows)
@@ -323,22 +323,34 @@
     (and (or (= op 24) (= op 33)) (= (load8 (about d) 0) 1) (< last stop) (< (load8 WAITS 0) 60)
       (or (constant? (row-b r)) (and (= op 24) (stays? (row-a r) last) (stays? (row-b r) last))))))
 ;; Is y there until row LAST anyway, or can be made again?
-(def (stays? y last) (or (>= (last-read y) last) (constant? y) (waits? y)))
+(def (stays? y last) (or (>= (last-read y) last) (constant? y) (waiting-slot y)))
 (def (read-within r from to)
   (let (p (about r) last (load8 p 16))
     (and (load8 p 24) (>= last from)
       (or (< last to) (rec go (n (load8 p 24)) (and (< (load8 n 0) to) (or (>= (load8 n 0) from) (go (load8 n 8)))))))))
 (def (late-made-by x) (row (load8 (about x) 8)))
-(def (comes-from? x y) (let (r (late-made-by x)) (or (= (row-a r) y) (= (row-b r) y))))
-;; Is x, or what waits for it, read by a row from FROM up to TO?
+(def (waiting! i x) (store8 (nth late-WAITING i) 0 x) (store4 (about x) 36 (+ i 1)))
+;; A slot can be reused or left behind on another way.
+(def (waiting-slot x)
+  (let (i (load4 (about x) 36))
+    (if (and i (<= i (load8 WAITS 0)) (= (late-waiting (- i 1)) x)) i 0)))
+;; Waiting rows follow their inputs. Mark each dependent once, even where paths meet.
 (def (late-asked-for? x from to)
   (or (read-within x from to)
-    (rec go (i 0) (and (< i (load8 WAITS 0)) (or (and (comes-from? (late-waiting i) x) (late-asked-for? (late-waiting i) from to)) (go (+ i 1)))))))
-(def (name-now r) (if (= r NONE) r (let (n (load8 (about r) 32)) (if n (- n 1) r))))
+    (let (slot (waiting-slot x))
+      (rec go (i slot seen (<< 1 slot))
+        (and (< i (load8 WAITS 0))
+          (let (y (late-waiting i) r (late-made-by y))
+            (if (& seen (| (<< 1 (waiting-slot (row-a r))) (<< 1 (waiting-slot (row-b r)))))
+              (or (read-within y from to) (go (+ i 1) (| seen (<< 1 (+ i 1)))))
+              (go (+ i 1) seen))))))))
+(def (name-now r) (if (= r NONE) r (let (n (load4 (about r) 32)) (if n (- n 1) r))))
 (def (late-named p x) (store2 p 0 (name-now (load2 p 0))))
 (def (row-late r to m) (let (q (row-at to m)) (do (store8 q 0 (load8 r 0)) (operands q late-named 0 1) (+ m 1))))
-(def (dropped x) (let (n (load8 WAITS 0) i (rec at (i 0) (if (= (late-waiting i) x) i (at (+ i 1))))) (do (rec go (i i) (if (< (+ i 1) n) (do (store8 (+ late-WAITING (* 8 i)) 0 (late-waiting (+ i 1))) (go (+ i 1))))) (store8 WAITS 0 (- n 1)))))
-(def (waits? x) (rec go (i 0) (and (< i (load8 WAITS 0)) (or (= (late-waiting i) x) (go (+ i 1))))))
+(def (dropped x)
+  (let (n (load8 WAITS 0))
+    (rec go (i (waiting-slot x)) (if (< i n) (do (waiting! (- i 1) (late-waiting i)) (go (+ i 1)))))
+    (store8 WAITS 0 (- n 1))))
 ;; x is made here, under a new name if another way has made it too.
 (def (made-now x to m)
   (let (r (late-made-by x) m (late-asked (row-a r) to m) m (late-asked (row-b r) to m) p (about x) again (load8 p 0))
@@ -348,7 +360,7 @@
       (store2 (row-at to (- m 1)) 2 d)
       (store8 p 32 (+ d 1))
       m)))
-(def (late-asked x to m) (if (and (!= x NONE) (waits? x)) (made-now x to m) m))
+(def (late-asked x to m) (if (and (!= x NONE) (waiting-slot x)) (made-now x to m) m))
 (room late-MADE 8)
 (def (ask-one x to) (store8 late-MADE 0 (late-asked x to (load8 late-MADE 0))))
 (def (ask-all r to m) (do (store8 late-MADE 0 m) (reads r ask-one to) (load8 late-MADE 0)))
@@ -366,7 +378,7 @@
   (let (n (load8 WAITS 0))
     (if n (let (h (own (* 8 (+ n 1)))) (store8 h 0 n) (copy8 (+ h 8) late-WAITING n) h) 0)))
 (def (held-again h)
-  (let (n (if h (load8 h 0) 0)) (store8 WAITS 0 n) (if n (copy8 late-WAITING (+ h 8) n))))
+  (let (n (if h (load8 h 0) 0)) (store8 WAITS 0 n) (rec go (i 0) (if (< i n) (do (waiting! i (load8 (nth h i) 8)) (go (+ i 1)))))))
 (def (late-way from to- h to m) (do (held-again h) (only-for from to-) (late-rows from to- to m)))
 (def (late-rows i stop to m)
   (if (>= i stop) m
@@ -390,7 +402,7 @@
               (late-rows (+ p 1) stop to (row-late (row p) to e))))
         (6 7) (do (row-late r to m) (place! (row-at to m) (load4 (nest p) 8)) (late-rows (+ i 1) stop to (+ m 1)))
         GONE (late-rows (+ i 1) stop to m)
-        (if (cheap? r stop) (do (store8 (+ late-WAITING (* 8 (load8 WAITS 0))) 0 (row-d r)) (store8 WAITS 0 (+ (load8 WAITS 0) 1)) (late-rows (+ i 1) stop to m))
+        (if (cheap? r stop) (do (waiting! (load8 WAITS 0) (row-d r)) (store8 WAITS 0 (+ (load8 WAITS 0) 1)) (late-rows (+ i 1) stop to m))
           (let (to-arg (if (= op 11) m (ask-all r to m))
                 m (if (u< (- op 9) 4) (rec go (k (+ i 1) m to-arg) (if (= (row-op (row k)) 11) (go (+ k 1) (ask-all (row k) to m)) m)) to-arg)
                 m (if (and (writes op) (> (load8 (about (row-d r)) 0) 1)) (some-made changes? i (+ i 1) to m) m))
