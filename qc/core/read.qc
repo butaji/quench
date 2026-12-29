@@ -317,7 +317,8 @@
       ;; Where the text of its parameters and of its body starts waits where its constants and rows will be.
       (store8 f 8 params)
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
-        (store4 f 40 (| flag (<< (if (= k NONE) (do (at! p) INT) k) 8)))
+        (store4 f 32 (& flag CLOSED))
+        (store4 f 40 (| (& flag 0xffff) (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
       (rec go () (if (closing) (on 1) (do (pass 1) (go))))))))
 

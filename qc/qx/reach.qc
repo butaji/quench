@@ -61,7 +61,7 @@
 (def (visit-rows f i)
   (if (< i (fn-count f))
     (let (g (callee (row-at (fn-rows f) i)))
-      (if g (if (or (rare g) (& (fn-notes (fn g)) CLOSED)) (visit g) (visit-open g)))
+      (if g (if (or (rare g) (& (load4 (fn g) 32) CLOSED)) (visit g) (visit-open g)))
       (visit-rows f (+ i 1)))))
 (def (seen-block i) (reached-block (load4 (+ SEEN-BLOCKS (* 4 i)) 0)))
 (def (place-code)
@@ -74,7 +74,7 @@
 ;; A number from which others of its family may be worked out needs them all.
 (def (visit-value n)
   (if (not (load1 (+ AS-VALUE n) 0))
-    (do (store1 (+ AS-VALUE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (fn-notes (fn n)) CLOSED)) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
+    (do (store1 (+ AS-VALUE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED)) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
 (def (put-code d)
   (rec go (i 0) (if (< i (load8 SEEN-COUNT 0)) (do (link (seen-block i) d) (go (+ i 1))))))

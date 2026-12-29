@@ -105,9 +105,9 @@
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))
 (def (fn-code f) (load8 f 24))
-;; The top two bits describe the rows, recomputed when finish replaces them.
-(def FRAMES 0x40000000) (def ASKS 0x80000000)
-(def (fn-count f) (& (load4 f 32) 0x3fffffff))
+;; CLOSED belongs to the definition. The other two high bits are recomputed when finish replaces the rows.
+(def CLOSED 0x20000000) (def FRAMES 0x40000000) (def ASKS 0x80000000)
+(def (fn-count f) (& (load4 f 32) 0x1fffffff))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
 (def (fn-params f) (load2 f FN-ARITY))
@@ -137,9 +137,8 @@
 ;; A family used only through entry-of needs code but no rows after QX.
 (def (entry-only? f) (= (& (fn-notes f) (| MEMBER VALUE)) MEMBER))
 (def SELFLESS 65536) ; it never reads its first argument
-(def CLOSED 262144)  ; `closed`: never opened by mix, only called as machine code
 (def MAKES 8192)    ; `born`: a new object of the kind that its first argument says
-;; Bits 8 and 9 of the notes are the kind of the result.
+;; Bits 8 and 9 are the result kind. The upper 16 bits of QC notes hold the signed result fact.
 
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,
 ;; and where the program's free memory goes on 8.
