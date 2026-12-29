@@ -33,6 +33,7 @@
 (room TURNS-3 (<< 1 27))
 (room TURNS-4 (* 32 65536))
 (room TURNS-5 (<< 1 27))
+(room TURNS-6 (<< 1 24))
 
 (room ROWS (<< 1 24))
 (room ROW-COUNT 8)
@@ -266,8 +267,8 @@
         (nest-rows (+ i 1) stop to (copied-row next r m))))))
 (def (copied-row to r m) (do (store8 to 0 (load8 r 0)) (+ m 1)))
 
-(room NEW-ROWS (<< 1 23))
-(room NEW-REGISTERS (<< 1 19))
+(def NEW-ROWS TURNS-1)
+(def NEW-REGISTERS TURNS-2)
 (def (new-row i) (+ NEW-ROWS (* 4 i)))
 (def (new-register r) (if (= r NONE) r (- (load8 (+ NEW-REGISTERS (* 8 r)) 0) 1)))
 

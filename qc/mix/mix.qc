@@ -26,7 +26,7 @@
           (if (> t stop) (go (- t 16))))
         (store8 at 0 mark)))))
 ;; What a walk says of the program outlives it, but not the round of a loop that is walked again.
-(room SAID (<< 1 24))
+(def SAID TURNS-6)
 (room SAID-AT 8)
 (def (learn! p v) (note-in SAID SAID-AT p v))
 

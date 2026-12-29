@@ -117,7 +117,7 @@
 (def REG TURNS-4)
 (def (reg-at r) (+ REG (<< r 5)))
 ;; Per-row shape info (8 bytes): opener/flags 4, cold-from 1, called-from 1, loop depth 2.
-(room ROW-INFO (<< 1 23))
+(def ROW-INFO TURNS-3)
 (def (row-info i) (+ ROW-INFO (<< i 3)))
 (def (made-row r) (- (load4 (reg-at r) 0) 1))
 (def (opener i) (load4 (row-info i) 0))
@@ -430,7 +430,7 @@
     (if (>= r 0) (copy-place r p))))
 
 ;; STATES that are kept: count, then register + place << 16 + memory << 32 for each value.
-(room KEPT (<< 1 24))
+(def KEPT TURNS-6)
 (room KEPT-AT 8)
 (def (keep) (keep-in KEPT KEPT-AT))
 (def (keep-in room at)
@@ -1238,6 +1238,7 @@
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0)
     (clear-bytes REG (<< (fn-registers f) 5))
+    (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
     (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
     (shape rows source)
