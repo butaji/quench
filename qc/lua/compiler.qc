@@ -85,6 +85,7 @@
             -1))
         -1))))
 (def (compile-live n)
+  (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
   (let (from (code-open) room (fresh 65536))
     (store8 room 0 0)
     (store8 BLOCKS-SIZE 0 0)
