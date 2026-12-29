@@ -3,7 +3,7 @@
 (kin (lua-one-2 (f val) (a val) (b val)) val
   (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
 (kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (lua-first (lua-call-3 f a b c)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
@@ -269,7 +269,7 @@
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (!= v 0) (field-set t k v slot)) v))
       (set-further t k v))))
-(def (set-further (t val) (k val) (v val)) val
+(rare (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
     (if (= h 0) (no-index t)
       (lua-function? h) (do (lua-call-3 h t k v) v)
@@ -311,10 +311,11 @@
         (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
 (def (lua-for-next (last val) (c val) (i val)) val
-  (if (float? i)
+  ;; Only compare tagged words while both counters fit. A larger integer lives in a box.
+  (if (and (int? i) (int? last) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
+    (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
-    (and (int? i) (int? c) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
     ;; the same as whether they are equal, but it also says where I ends
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 

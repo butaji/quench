@@ -75,9 +75,9 @@
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
-      (= op 0) (step-on then (+ pc ROW) pc at f live (loadv (row-at (if live f (fn-constants f)) (pool-place pc)) 0))
-      (and live (= op 55)) ; what takes the place of a constant instead of the constant
-        (go-on-with then (+ pc ROW) at f live (val (row-at f (pool-place pc))))
+      (or (= op 0) (= op 55))
+        (let (p (row-at (if live f (fn-constants f)) (pool-place pc)))
+          (step-on then (+ pc ROW) pc at f live (if (= op 0) (loadv p 0) (val p))))
       (= op 1) (step-on then (+ pc ROW) pc at f live (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (& then 0xffff) (row-a pc)) n (if live (& (>> then 16) 0xffff) (row-b pc)) then (>> then 32))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (invoke-later (+ pc ROW) at n 0) GONE-ON)
@@ -152,12 +152,13 @@
       (invoke-later p at n (+ k 1)))))
 ;; The steps of a function stand where the word in front of its rows says.
 (def (steps-of f) (load8 (- (fn-rows f) 8) 0))
+(def (live-frame-size f) (let (n (fn-registers f) min-n (if (> (fn-params f) 3) 7 3)) (if (< n min-n) min-n n)))
 (def (execute-live (w val) (x val) (y val) (z val) (a val) (b val) (c val) f) val
-  (let (at (frame (frame-size f)))
+  (let (at (frame (live-frame-size f)) s (steps-of f))
     (counted)
     (store8 at 0 w) (store8 at 8 x) (store8 at 16 y)
     (if (> (fn-params f) 3) (do (store8 at 24 z) (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)))
-    (let (v (call (row-op (steps-of f)) (steps-of f) at f))
+    (let (v (call (row-op s) s at f))
       (if (!= v GONE-ON) (val v)
         (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64)))))))
 

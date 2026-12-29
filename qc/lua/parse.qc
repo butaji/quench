@@ -36,19 +36,17 @@
 (def (reserve n)
   (let (r (g F-FREE)) (s F-FREE (+ r n)) (if (> (+ r n) (g F-MOST)) (s F-MOST (+ r n))) (if (> (+ r n) 65000) (syntax "function or expression needs too many registers")) r))
 (def (reg) (reserve 1))
-(def (constant d (v val))
-  (let (v (lasting v) from (+ OPEN-POOL (<< (g F-POOL) 3)) n (- (g POOL-TOP) (g F-POOL))
-        at (rec go (i 0) (if (>= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i SITE-WORDS)))))
-    (if (>= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
 (def (pool-top) (+ OPEN-POOL (<< (g POOL-TOP) 3)))
-;; one that no other row shares
-(def (own-constant d (v val))
+;; Constructor counts and layouts change while parsing. Each row owns its slot.
+(def (pool-put d (v val) words)
   (let (n (- (g POOL-TOP) (g F-POOL)))
-    (store8 (pool-top) 0 v) (clear-bytes (+ (pool-top) 8) (* 8 (- SITE-WORDS 1))) (s POOL-TOP (+ (g POOL-TOP) SITE-WORDS))
-    (emit O-CONST d n (>> n 16))
-    d))
+    (store8 (pool-top) 0 v)
+    (if (> words 1) (clear-bytes (+ (pool-top) 8) (* 8 (- words 1))))
+    (s POOL-TOP (+ (g POOL-TOP) words))
+    (emit O-CONST d n (>> n 16)) d))
+(def (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
 (def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (pool-place r)) 3)) 0))
-(def (plain-constant n) (constant (reg) (val n)))
+(def (plain-constant n) (pool-put (reg) (val n) 1))
 
 ;; EXPRESSIONS. What was just read is described, not yet fetched, so that it can also be assigned to, tested or called:
 (room E 24)
@@ -266,12 +264,11 @@
 
 ;; The constructor owns two constants: how many elements it lists, and its layout. Add each distinct name as it is read.
 (def (constructor)
-  (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (pool-top) many (own-constant (reg) empty) at (pool-top) t (emit-op lua-table (own-constant (reg) empty) many -1) mark (g F-FREE))
+  (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (pool-top) many (plain-constant 0) at (pool-top) t (emit-op lua-table (pool-put (reg) empty 1) many -1) mark (g F-FREE))
     (next)
     (rec go (n 1)
       (s F-FREE mark)
-      (store8 many-at 0 (- n 1))
-      (if (= (g TOK) '}') 0
+      (if (= (g TOK) '}') (store8 many-at 0 (- n 1))
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
                 (if (and (= (g TOK) NAME) (assigns))

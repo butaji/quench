@@ -162,6 +162,14 @@ end
 -- The tag covers the high bits even when the payload is negative.
 do
   local lo, hi = -140737488355328, 140737488355327
+  local function span(a, b, step)
+    local n = 0
+    for i = a, b, step do n = n + 1; assert(n <= 7) end
+    return n
+  end
+  for j = 1, 24 do
+    assert(span(hi - 2, hi + 4, 1) == 7 and span(lo + 3, lo - 3, -1) == 7)
+  end
   assert(lo - 1 < lo and lo < hi and hi < hi + 1 and lo <= lo)
   assert((lo & hi) == 0 and (lo | hi) == -1 and (lo ~ -1) == hi)
 end
@@ -391,4 +399,12 @@ do
   local t = {key = 1}
   put(t)
   assert(get(t) == 3 and get('') == nil and not pcall(put, ''))
+end
+
+do
+  local function hole()
+    local t = {nil, 2, 3}
+    return t[1] == nil and t[2] == 2 and t[3] == 3
+  end
+  assert(hole())
 end
