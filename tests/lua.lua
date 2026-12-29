@@ -833,3 +833,12 @@ do
   for i = 1, 500 do if i == 300 then B.f = A.f end s = s + p:f() end
   assert(s == 3299)
 end
+-- require keeps the original package table, including changes made after startup.
+do
+  local p = package
+  package = nil
+  collectgarbage()
+  p.preload.probe = function() return p end
+  assert(require("probe") == p and p.loaded.probe == p)
+  package = p
+end

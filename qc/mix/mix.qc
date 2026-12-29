@@ -1661,7 +1661,7 @@
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
-(def MOST-ROWS 200)      ; no further one is opened where the first has as many rows already that do something
+(def MOST-ROWS 300)      ; no further one is opened where the first has as many rows already that do something
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)
   (rec go (i (rows) n MOST-ROWS)

@@ -63,8 +63,6 @@
         (!= (str-byte path i) '?') (go (+ i 1) (append-text out path i 1))
         (go (+ i 1) (rec put (k 0 out out) (if (= k (str-len name)) out (put (+ k 1) (if (= (str-byte name k) '.') (append-all out (letter '/')) (append-text out name k 1))))))))))
 
-(def (loaders)
-  (let (g (loadv ROOTS R-GLOBALS)) (do (lib g "load" lib-load 0) (lib g "loadfile" lib-loadfile 0) (lib g "dofile" lib-dofile 0) (lib-with g "require" lib-require 0 (field-get (loadv ROOTS R-LOADED) (str-text "package"))) 0)))
 (closed (run-file (l val)) val
   (let (name (list-at l 0) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
