@@ -1356,6 +1356,7 @@
 ;; ALL ROUNDS AT ONCE. A loop of a bound program that is known to end after a few rounds is walked round by round, and no loop is left: what its
 ;; counter reaches is a constant in each. It stays a loop where there would be too many rounds or too much work.
 (def UNROLLED-ROUNDS 10)
+(def UNROLL-BUDGET 300)
 (room UNROLLED-WORK 8)   ; how much is too much: 0 while the program waits for its code
 (def ALL-ROUNDS -2)
 ;; Where that failed once it isn't tried again: what a program is known to do only gets less while its facts are searched.
@@ -1363,7 +1364,7 @@
 (room NOT-UNROLLED (* 8 MANY-LOOPS))
 (def (loop-key t) (+ (lo (value-of t 0)) (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (load8 f 8) 1)) n))))
 (def (all-rounds t place from to until end)
-  (let (key (loop-key t) known (+ NOT-UNROLLED (* 8 (& (^ key (>> key 9)) (- MANY-LOOPS 1))))) (and (load8 UNROLLED-WORK 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
+  (let (key (loop-key t) known (+ NOT-UNROLLED (* 8 (& (^ key (>> key 9)) (- MANY-LOOPS 1))))) (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
 (def (rounds-from t place from to until end known key)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
@@ -1395,7 +1396,7 @@
       (store8 LOOPS 0 (load8 l 40))
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
-    (and (not g) (>= place 0) (load8 t 40) (all-rounds t place from to until end)) 0
+    (and (not g) (>= place 0) (load8 UNROLLED-WORK 0) (all-rounds t place from to until end)) 0
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)

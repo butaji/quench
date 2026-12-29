@@ -29,6 +29,7 @@
 
 ;; BEST: 0 leaves mix out. So the slow seed only has to write a qx that works, and that one makes the real one.
 (def (build name out-name best)
+  (store8 UNROLLED-WORK 0 UNROLL-BUDGET)
   (let (m (read name) w (word (+ "open-rows" 8) 9))
     (do (store8 OPEN-ROWS-FN 0 (if (= (what w) 1) (meaning w) 0))
         (finished (text out-name) (load8 ROOMS 0) m (if best mixed-and-printed print) (take 0) 0 0 0) 0)))

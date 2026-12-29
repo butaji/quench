@@ -94,29 +94,27 @@
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
-;; str-room initializes strings. plain-table writes the layout and list before the table can be seen.
-(def (empty p bytes kind)
-  (if (!= kind K-TABLE) (do (store8 p 8 0) (if (> bytes 16) (store8 p 16 0))))
-  (if (> bytes 24) (do (four p 24) (if (> bytes 56) (do (four p 56) (if (> bytes 88) (clear-ahead (+ p 88) (- bytes 88))))))) 0)
-(def (four p at) (do (store8 (+ p at) 0 0) (store8 (+ p at) 8 0) (store8 (+ p at) 16 0) (store8 (+ p at) 24 0) 0))
-(born (object kind first bytes) val
+(rare (more-room bytes) (do (collect bytes) (reserve-object bytes)))
+(def (reserve-object bytes)
   (let (p (load8 HEAP 0) q (+ p bytes))
-    (if (<= q (load8 HEAP 8))
-      (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (if (!= kind K-STR) (empty p bytes kind)) (val p))
-      (do (collect bytes) (object kind first bytes)))))
+    (if (<= q (load8 HEAP 8)) (do (store8 HEAP 0 q) p) (more-room bytes))))
+;; The constructor writes the prefix before publishing. Only the remaining words need zeroing.
+(born (allocate kind first bytes prefix) val
+  (let (p (reserve-object bytes))
+    (store8 p 0 (header kind first bytes))
+    (if (> bytes prefix) (clear-bytes (+ p prefix) (- bytes prefix))) (val p)))
+(born (object kind first bytes) val (allocate kind first bytes 8))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 ;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
 (def (grow-object (b val) had more)
   (let (end (+ (int b) had))
     (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (- (+ (load8 HEAP 40) (load8 HEAP 24)) SPARE)))
-      (do (store8 HEAP 0 (+ end more)) (clear-ahead end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
+      (do (store8 HEAP 0 (+ end more)) (clear-bytes end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
       0)))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (or (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)) (and (>= (int v) (load8 HEAP 72)) (< (int v) (load8 HEAP 80)))))))
 ;; v is nil or an object of this kind.
 (born (known-as kind (v val)) val v)
-;; One that may be held where nobody looks for an object: a number too large for its word.
-(born (kept-object kind first bytes) val (do (store8 HELD-FROM 0 0) (object kind first bytes)))
 (def (word-block kind n) val (object kind 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
 (def (roomy? (b val) n) (<= (<< (+ n 2) 19) (load8 b 0)))   ; n is below its room: one look at the header
@@ -150,11 +148,6 @@
                 (= first PLAIN) (go next next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
             q))))))
-(closed (clear-ahead p n)
-  (rec go (q p end (+ p n))
-    (if (<= (+ q 256) end)
-      (do (four q 0) (four q 32) (four q 64) (four q 96) (four q 128) (four q 160) (four q 192) (four q 224) (go (+ q 256) end))
-      (rec one (q q) (if (< q end) (do (four q 0) (one (+ q 32))))))))
 ;; Allow for both survivor spaces in a 1 MiB working set. As copying gets
 ;; expensive, give new objects up to four times the live size. When the two
 ;; copies alone reach 1.25 MiB, resume normal growth with up to 16 MiB extra.

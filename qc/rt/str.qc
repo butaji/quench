@@ -10,7 +10,7 @@
 (def (str-init (s val) n)
   (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n) (store8 s 16 0))
 (def (str-room n) val (string-room n 1))
-(def (string-room n own) val (let (s (room-for K-STR PLAIN (str-size n) own)) (str-init s n) s))
+(def (string-room n own) val (let (bytes (str-size n) s (if own (allocate K-STR PLAIN bytes bytes) (room-for K-STR PLAIN bytes 0))) (str-init s n) s))
 ;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)

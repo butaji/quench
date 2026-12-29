@@ -227,7 +227,7 @@
   (store8 AOT-MIX 0 1)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
-  (store8 UNROLLED-WORK 0 300)
+  (store8 UNROLLED-WORK 0 UNROLL-BUDGET)
   (store8 MOST-DONE 0 (<< 1 23))
   (let (gap (load8 (fn 1) 0)
         start (do (open-rows) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))) end (take 0))

@@ -66,7 +66,7 @@
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 0)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table bytes first inside (l val)) val
-  (let (slim (!= inside INSIDE) t (object K-TABLE (if (and slim (= first 1) (!= (load8 l 80) 0)) 0 first) (+ inside 8 (* 8 (slots-room l)) bytes)))
+  (let (slim (!= inside INSIDE) t (allocate K-TABLE (if (and slim (= first 1) (!= (load8 l 80) 0)) 0 first) (+ inside 8 (* 8 (slots-room l)) bytes) 24))
     (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))

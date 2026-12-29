@@ -81,9 +81,8 @@
 (def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
   (let (at (vals))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) (store8 at 56 0)
-    ;; Clear in groups of four in free stack space. Publish only the live words.
     (let (end (nth at (fn-registers body)))
-      (rec zero (p (+ at 64)) (if (< p end) (do (four p 0) (zero (+ p 32)))))
+      (if (> end (+ at 64)) (clear-bytes (+ at 64) (- end at 64)))
       (top-at end))
     (counted)
     (let (steps (if (walks? body) (fn-rows body) (steps-of body)) v (call (row-op steps) steps at body))

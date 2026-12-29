@@ -142,7 +142,7 @@
 
 (def (fresh-name t) val (add-name (string-from (+ t 8) (load8 t 0) 0)))
 (def (lib (t val) name f listed) val
-  (let (c (object (if listed K-LISTED K-FN) 2 16)) (do (store8 c 8 f) (raw-set t (fresh-name name) c) c)))
+  (let (c (allocate (if listed K-LISTED K-FN) 2 16 16)) (do (store8 c 8 f) (raw-set t (fresh-name name) c) c)))
 (def (part name) val (let (t (new-table)) (do (raw-set (loadv ROOTS R-GLOBALS) (fresh-name name) t) t)))
 (def (library)
   (let (g (new-table))
