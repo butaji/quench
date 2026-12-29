@@ -763,3 +763,18 @@ do
   local a, b, c, d = kept(1, 2, 3, 4)
   assert(a == 60001 and b == 0 and c == -39997 and d == 399955)
 end
+-- A function that calls itself while its code is replaced passes all that the interpreter wants.
+do
+  local calls, sum = 0, 0
+  local o = {}
+  function o:f(a, b, c)
+    calls = calls + 1 if calls > 3000 then return 3 end
+    if c >= 9 then return sum % 7 + 6 end
+    local x = o:f(a, b + 1, c + 1) sum = (sum + x) % 100003
+    x = o:f(c % 5, sum % 5, c + 1) sum = (sum + x) % 100003
+    x = o:f(3, b + 1, c + 1) sum = (sum + x) % 100003
+    return o:f(0, 1, c + 1)
+  end
+  for i = 1, 4 do calls = 0 assert(o:f(1, 4, i % 3) == 3) end
+  assert(sum == 84040)
+end
