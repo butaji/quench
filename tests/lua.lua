@@ -842,3 +842,13 @@ do
   assert(require("probe") == p and p.loaded.probe == p)
   package = p
 end
+-- Long field lists and argument lists must leave locals and captures intact on a replay.
+do
+  local fields, args = "", ""
+  for i = 1, 130 do
+    fields = fields .. "do local t={} t.x=1 x=x+t.x end "
+    args = args .. i .. ","
+  end
+  local src = "local x=0 local function get() return x end " .. fields .. "return (function(...) return ({...})[131] end)(" .. args .. "get())"
+  for i = 1, 2 do assert(assert(load(src))() == 130) end
+end
