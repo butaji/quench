@@ -92,7 +92,8 @@
 ;; Behind-table offsets only grow: at most 256 bytes for alignment, then one unsigned offset.
 (def (base24-safe size disp)
   (let (floor (load8 IMAGE-FLOOR 0) d (- disp floor))
-    (and floor (>= d 0) (= (& d (- (<< 1 size) 1)) 0) (u< d (- (<< 4095 size) 256)))))
+    (and floor (>= d 0) (= (& d (- (<< 1 size) 1)) 0)
+         (u< d (- 0x18000 256)))))
 (def (access-row write size r)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) scale (load8 MEMORY 16) disp (load8 MEMORY 24))
     (if (and (= base NOWHERE) (in-items disp) (base24-safe size disp))
@@ -356,12 +357,12 @@
                   (ins (| 0xeb000000 (if shifted (shift-bits sr) 0)) 31 p q))
                 (ready b q t))))
         (ready a p s)))))))
-;; x25 and x26 are available to QC; x24 is behind the table. Calls already save every live value.
-(def FREE-WORDS 0x06005feb)
+;; x24, x25 and x29 hold the table behind the table, and 32 and 64 KiB behind it.
+(def FREE-WORDS 0x04005feb)
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
-(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
+(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
 (def (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
   (rec go (bits (if (< v 0) (^ v -1) v) n 64)
