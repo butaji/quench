@@ -100,8 +100,7 @@
       (lua-index t k))))
 (def (site-fits? (l val) site (v val))
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
-    (if (= ty -1) (slot-fits? l (load2 site 16) v)
-      (or (= ty 3) (= v 0) (and (= ty 1) (float? v)) (and (= ty 2) (small? v))))))
+    (fits? (if (= ty -1) (slot-type l (load2 site 16)) ty) v)))
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (load8 t 8) (load8 site 8)) (site-fits? (layout-of t) site v))
     (let (p (slot-at t (load2 site 16))) (if (or (loadv p 0) (= (meta-of t) 0)) (do (store8 p 0 v) v) (set-learnt t site v)))
