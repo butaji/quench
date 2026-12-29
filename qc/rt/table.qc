@@ -34,7 +34,8 @@
 (def BEYOND (<< 1 31))     ; with the identity
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (room-in-list (list val)) (- (block-room list) 1))
-(def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (store8 t 16 (object K-ARRAY 2 16))))
+(def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
+(def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (list-set t (object K-ARRAY 2 16))))
 (def (goes-beyond (t val)) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) BEYOND))))
 ;; so many places of the list may hold a value
 (def (listed (t val)) (if (beyond? (list-of t)) (room-in-list (list-of t)) (count-of t)))
@@ -203,7 +204,7 @@
   (let (n (count-of t) room (room-in-list (list-of t)))
     (if (and (= i n) (!= v 0)) (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
-        (do (if (>= i room) (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (capacity (+ i 1) FIRST-ROOM)))))
+        (do (if (>= i room) (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (capacity (+ i 1) FIRST-ROOM)))))
           (goes-beyond t) (at-set (list-of t) (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
@@ -219,7 +220,7 @@
 (def (list-push (t val) (v val))
   (let (n (count-of t))
     (do
-      (if (not (roomy? (list-of t) (+ n 1))) (do (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (if n (* 2 n) FIRST-ROOM)))) 0) 0)
+      (if (not (roomy? (list-of t) (+ n 1))) (do (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (if n (* 2 n) FIRST-ROOM)))) 0) 0)
       (list-end t n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (beyond? (list-of t)) (list-takes t (+ n 1)) 0))))
@@ -248,16 +249,16 @@
 (def (slots-for (t val) n)
   (let (out (out-in (layout-word t)) room (if out (block-room (loadv t FIRST-SLOT)) (slots-room (layout-of t))))
     (if (<= n room) 0
-      out (do (store8 t FIRST-SLOT (block-grown K-SLOTS (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
+      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
       (let (to (word-block K-SLOTS (max n (* 2 room)))) (do (copy (+ (int to) 8) (+ (int t) FIRST-SLOT) (* 8 room)) (slots-out t to))))))
 (def (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (slots-room (layout-of t)))) (store8 t 8 (+ (layout-word t) OUT))))
-      (store8 t FIRST-SLOT to) 0))
-(def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (layout-set t r) 0)))
+      (kept-from t) (store8 t FIRST-SLOT to) 0))
+(def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
 (def (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
-      (do (if (int? k) (goes-beyond t)) (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
+      (do (if (int? k) (goes-beyond t) (kept-from t)) (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Whole numbers that stand close enough move into the list first: as far as every sixth place of it is used.
@@ -270,7 +271,7 @@
                    (if (> b 40) best
                      (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* 6 have) far)) far best))))))
         (if room
-          (do (if (> room (room-in-list (list-of t))) (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
+          (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
               (goes-beyond t)
               (rec go (i 0)
                 (if (< i end)

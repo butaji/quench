@@ -693,3 +693,26 @@ do
   local own = {n = 3}
   for i = 1, 5 do own.b = own own.n = i assert(sum(own, 3) == i * 171 + 686) end
 end
+-- What a round of a loop makes is given back at its end, unless something older holds it: a field, a list, a variable, a metatable, a function.
+do
+  local function pair(a, b) return {a = a, b = b} end
+  local function total(t) local n = 0 while t do n = n + t.b t = t.a end return n end
+  local sum, first, last, list, box, call = 0, nil, nil, {}, {}, nil
+  for i = 1, 300 do sum = sum + total(pair(pair(nil, i), 1)) end
+  assert(sum == 45450)
+  for i = 1, 300 do local t = pair(nil, i) if i == 7 then first = t end end
+  for i = 1, 300 do local t = pair(last, i) last = t end
+  for i = 1, 300 do local t = pair(nil, i) if i % 100 == 0 then list[#list + 1] = t end end
+  for i = 1, 300 do local t = pair(pair(nil, i), 0) if i == 9 then box.x = t.a end end
+  for i = 1, 300 do local t = pair(nil, i) if i == 11 then call = function() return t.b end end end
+  for i = 1, 300 do local s = "n" .. i if i == 13 then box.s = s end end
+  for i = 1, 300 do local big = (1 << 60) + i if i == 17 then box.i = big end end
+  for i = 1, 300 do
+    local kept = pair(nil, 0)
+    for k = 1, 5 do local t = pair(nil, k) if k == 3 then kept.a = t end end
+    for k = 1, 5 do local t = pair(nil, 100) if t.b == 0 then break end end
+    assert(total(kept) == 3)
+  end
+  assert(first.b == 7 and total(last) == 45150 and #list == 3 and list[1].b == 100 and list[3].b == 300)
+  assert(box.x.b == 9 and call() == 11 and box.s == "n13" and box.i == (1 << 60) + 17)
+end

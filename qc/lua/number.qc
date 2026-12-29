@@ -4,7 +4,7 @@
 (form (int-val n) val (if (small? (int-word n)) (int-word n) (boxed-int n)))
 (def (int? (v val)) (small? v))   ; 0 also for a boxed one: what asks has a slower way for those
 (def (int-of (v val)) (if (small? v) (int48 v) (rarely (load8 v 8))))
-(rare (boxed-int n) val (let (b (object K-INT PLAIN 16)) (do (store8 b 8 n) b)))
+(rare (boxed-int n) val (let (b (kept-object K-INT PLAIN 16)) (do (store8 b 8 n) b)))
 (form (num-val (x num)) val (val (+ (int x) ONE-TAG)))
 (def (float? (v val)) (u< (- (int v) ONE-TAG) (<< 0xfff9 TAG)))
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))

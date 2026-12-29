@@ -178,3 +178,11 @@
 (kin (lua-one-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a 0 0 0 0 0)) (asserts? f) (if (lua-truth a) a (fails "assertion failed!")) (lua-first (lua-call-1 f a))))
 (kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
+
+;; ROUNDS (lua/rounds.qc). Round n begins: where its objects will lie, nil if nothing is known of it.
+(def (round-free? (n val)) (= (facts-say F-ROUND n (load8 HELD-FROM 0)) 1))   ; both answers are possible until all is proven
+(def (lua-mark (n val)) val (if (round-free? n) (int-val (load8 HEAP 0)) (val 0)))
+;; The floor for the rounds around it. Nobody has got hold of anything new yet.
+(def (lua-floor (n val)) val (if (round-free? n) (let (w (load8 HELD-FROM 0)) (do (store8 HELD-FROM 0 NOTHING-HELD) (int-val w))) (val 0)))
+(def (lua-floor-back (w val)) val (do (if (= w (val 0)) 0 (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (int-of w)))) w))
+(def (lua-free (m val) (w val)) val (do (if (= m (val 0)) 0 (if (<= (int-of m) (load8 HELD-FROM 0)) (store8 HEAP 0 (int-of m)))) (lua-floor-back w)))

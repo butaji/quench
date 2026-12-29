@@ -50,7 +50,8 @@
 (def F-LIST-AT 18)
 (def F-WALKS 16)
 (def F-SLOT-TYPE 20)
-(def F-INSIDE 22) (def F-STANDS 38)
+(def F-INSIDE 22)
+(def F-ROUND 36) (def F-STANDS 38)
 (def F-CALLEE 24)
 (def F-ARITH-RARE 26)
 (def F-SITE-LAY 32)
@@ -69,6 +70,10 @@
 ;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces,
 ;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with.
 (room HEAP 88)
+;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
+(room HELD-FROM 8)
+(def NOTHING-HELD (- (<< 1 47) 1))
+(def (kept-from (t val)) (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1))) (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0)))))
 (def INITIAL (<< 1 16))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
@@ -101,6 +106,8 @@
 (def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (or (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)) (and (>= (int v) (load8 HEAP 72)) (< (int v) (load8 HEAP 80)))))))
 ;; v is nil or an object of this kind.
 (born (known-as kind (v val)) val v)
+;; One that may be held where nobody looks for an object: a number too large for its word.
+(born (kept-object kind first bytes) val (do (store8 HELD-FROM 0 0) (object kind first bytes)))
 (def (word-block kind n) val (object kind 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
 (def (roomy? (b val) n) (<= (<< (+ n 2) 19) (load8 b 0)))   ; n is below its room: one look at the header
@@ -160,7 +167,7 @@
             budget (max INITIAL (max (min (* 12 live) (<< 1 23)) (+ live (>> live 1) want))))
         (do
           (if more (sys 11 at (* 3 size)))
-          (clear-above (vals))
+          (clear-above (vals)) (store8 HELD-FROM 0 0)
           (if (>= budget (<< 1 21)) (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.

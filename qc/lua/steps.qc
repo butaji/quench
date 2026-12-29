@@ -261,4 +261,4 @@
                 (let (target (load4 (nth plan (+ (row-place r) (!= op O-LEAVE))) 0))
                   (store2 to 2 (row-a r)) (store4 to 4 target)))
               (go (+ i w) (+ to (* w ROW))))))))))
-(def (nothing-row r) (or (= (row-op r) O-END) (= (row-op r) O-LOOP)))
+(def (nothing-row r) (case (row-op r) (O-END O-LOOP lua-mark lua-floor lua-floor-back lua-free) 1 0))   ; only a finished program gives rounds back

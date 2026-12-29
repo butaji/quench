@@ -733,7 +733,7 @@
 (def (one-called p t i n all f)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
     (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
-    (if lua (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0)))
+    (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0))
     (if (not lua) (library-called p t i n all f)
       (!= self -1)
       (do
@@ -782,6 +782,7 @@
   (if (= pc F-SLOT-TYPE) (const 3 INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
+    (= pc F-ROUND) (if (load8 PROVING 0) base (const (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED)) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (u< (- pc F-DEOPT) 8) (const 0 INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
@@ -802,7 +803,7 @@
       (= pc 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (>> s 8) FIRST-SLOT)) (some-of s from-before?) -1 0) INT)
       (= pc 6) (object-behind s v)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
-      (= op 23) (do (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
+      (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))))
 ;; The name with text t, 0: there is none yet
@@ -972,5 +973,5 @@
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (do (store8 (fn n) 48 (load8 p 16)) (store8 (fn n) 56 (load8 p 24)))) (go (+ n 1))))))
-          (places) (plain-selves))
+          (places) (rounds-seen) (plain-selves))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (clear-bytes GIVEN 64) (store8 GIVEN-RANGES 0 0)))))

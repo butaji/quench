@@ -329,7 +329,7 @@
 (def (lua-append (t val) (k val) (l val)) val
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (beyond? (list-of t)))))
     (do
-      (if (and next (not (roomy? (list-of t) (+ had n)))) (store8 t 16 (block-grown K-ARRAY (list-of t) (+ had n 1))))
+      (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY (list-of t) (+ had n 1))))
       (rec go (i 0)
         (if (< i n)
           (let (v (lua-pick l i))
