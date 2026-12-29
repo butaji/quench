@@ -73,7 +73,7 @@
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
-;; The word before the rows holds the aligned step address. Bit zero marks the first, unfused steps.
+;; The word before the rows holds the aligned step address. Bit zero requests fusion on entry, immediately for loops and after one call otherwise.
 (def (step-word f) (load8 (- (fn-rows f) 8) 0))
 (def (steps-of f) (& (step-word f) -2))
 ;; A walked function finds its values where its registers begin: who calls puts them behind the top of the stack of values. What it doesn't get is
@@ -108,14 +108,10 @@
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
-(def (has-loop? f)
-  (let (rows (fn-rows f) n (fn-count f))
-    (rec go (i 0)
-      (and (< i n) (or (= (row-op (row-at rows i)) O-LOOP) (go (+ i 1)))))))
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) steps (step-word body))
     (if (or (not steps) (& steps 1))
-      (let (fast (and (not steps) (not (has-loop? body))))
+      (let (fast (not steps))
         (steps-made body fast (steps-of body))
         (if (and (not fast) (not (load8 JIT 0)))
           (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
