@@ -1377,7 +1377,11 @@
 (def MOST-STEP 200)
 (def MOST-OPEN 28)   ; system code and loops of a bound program
 ;; The code of a function that asks what a language knows was made before that knew the program.
-(def (asks-more f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) TOLD-OF))))
+(def (asks-direct f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) TOLD-OF))))
+(def (asks-more f i)
+  (let (g (callee (row-at (fn-rows f) i)))
+    (and g (or (& (fn-notes (fn g)) TOLD-OF)
+               (and (load8 HEARD 0) (& (fn-notes f) FAMILY) (fn-rows (fn g)) (not (& (fn-notes (fn g)) RARE)) (some-row (fn g) 0 asks-direct))))))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))

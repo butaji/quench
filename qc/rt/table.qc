@@ -252,12 +252,12 @@
               (if (at (list-of t) (+ (count-of t) 1)) (list-takes t (count-of t)))) 0)))))
 ;; how many binary digits k has
 (def (digits-in k) (rec go (b 0) (if (>> k b) (go (+ b 1)) b)))
-(def (map-again (t val)) (do (numbers-move t) (map-made t)))
-(def (map-made (t val))
+(def (map-again (t val)) (do (numbers-move t) (map-made t 0)))
+(def (map-made (t val) minimum)
   (let (l (layout-of t) n (keys-count l) slots (slots-of t)
         kept (rec go (i n) (if (and (> i 0) (not (key-home? (at (keys-of l) (- i 1)) i))) (go (- i 1)) i))
         live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (!= (at slots i) 0)))) c))
-        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (word-block K-SLOTS room) keys (keys-of l))
+        room (max minimum (+ 4 (* 2 live))) r (new-layout 0 room 1) to (word-block K-SLOTS room) keys (keys-of l))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) 0)
