@@ -620,10 +620,11 @@
     (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) k))
 (def (join-item k i) (+ k JOINED (* 16 i)))
 (def (joins k cell of)
-  (let (n (load8 k 32))
-    (rec go (i 0)
-      (if (= i n) (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ n 1)))
-        (!= (load8 (join-item k i) 0) cell) (go (+ i 1))))))
+  (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ (load8 k 32) 1))))
+;; Registers occupy only the low half. Mark each cell once while listing it, then clear the marks before reading values.
+(def (first-change c) (if (load4 c 4) 0 (do (store4 c 4 1) 1)))
+(def (unmark p n stride)
+  (rec go (i 0) (if (< i n) (do (store4 (load8 (+ p (* i stride)) 0) 4 0) (go (+ i 1))))))
 (def ITEM 64)
 (def VALUE-OF 64)
 (def WAY 40)
@@ -703,15 +704,13 @@
         ;; how many entries there were when the join was opened
         known (rec go (i 0) (if (= i n) (load8 ENTRY-COUNT 0) (= (load8 (+ TRAIL (* 16 (+ mark i))) 0) ENTRY-COUNT) (load8 (+ TRAIL (* 16 (+ mark i))) 8) (go (+ i 1))))
         ;; the slots, and values that stand in an object, that it has changed
-        ;; Slot and entry values are register numbers + 1. Mark their free high half until all changes are listed.
         changed (rec go (i 0 m items)
             (if (= i n) m
               (let (p (load8 (+ TRAIL (* 16 (+ mark i))) 0))
-                (if (and (or (slot? p) (value-cell? p known)) (not (load4 p 4)))
-                    (do (store4 p 4 1) (store8 (space VALUE-OF) 0 p) (go (+ i 1) (+ m 1)))
+                (if (and (or (slot? p) (value-cell? p known)) (first-change p))
+                    (do (store8 (space VALUE-OF) 0 p) (go (+ i 1) (+ m 1)))
                   (go (+ i 1) m)))))
-        m (do (rec go (j items) (if (< j changed) (do (store4 (load8 (+ values (* VALUE-OF j)) 0) 4 0) (go (+ j 1)))))
-              (round-words k round-noted changed)))
+        m (do (unmark (+ values (* items VALUE-OF)) (- changed items) VALUE-OF) (round-words k round-noted changed)))
     (rec go (i 0) (if (< i items) (do (value! (+ values (* VALUE-OF i)) (load8 (join-item k i) 0)) (go (+ i 1)))))
     (let (g (landing k values) before (load8 g 40))
       (rec go (i 0)
@@ -1159,10 +1158,16 @@
           NONE)))))
 ;; Every register that is written in rows i..end and read after row BEHIND gets a value in join k.
 (def (written t i end behind k)
+  (written-in t i end behind k 0)
+  (unmark (join-item k 0) (load8 k 32) 16))
+(def (written-in t i end behind k for-loop)
   (rec go (i i)
     (if (< i end)
       (let (r (source t i) d (row-d r))
-        (if (and (writes (row-op r)) (> (source-last t d) behind)) (joins k (cell t d) (source-kind t d)))
+        (if (and (writes (row-op r)) (> (source-last t d) behind))
+          (let (c (cell t d))
+            (if for-loop (loop-register k c (source-kind t d))
+              (first-change c) (joins k c (source-kind t d)))))
         (go (+ i 1))))))
 
 ;; LOOPS: a function calls itself last, or a `loop` row, which is the same in place. Its values start with what they are outside and a guess: they
@@ -1203,20 +1208,15 @@
 (def (open-loop t place) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 0) place) (= (load8 l 8) t)) l (go (load8 l 40)))))
 (def (left-loop t end) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 8) t) (>= (load8 l 0) 0) (= (row-place (source t (load8 l 0))) end)) l (go (load8 l 40)))))
 (def (loop-value l c k)
-  (let (v (load8 c 0) n (load8 l 32))
-    (if v
-      (rec go (i 0)
-        (if (= i n)
-            (let (p (do (space ROUND-ITEM) (loop-item l n)) x (- v 1))
-              (store8 p 48 (and (= (kind x) VAL) (= k VAL) (not (formed x)) (not (known x))))
-              (store8 p 0 c) (store8 p 32 k)
-              (store8 p 16 (lo x))   ; what goes round often only grows
-              (store8 p 24 (if (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
-              ;; First try the known value itself. A different back edge
-              ;; widens it in again, exactly as for a broken range.
-              (if (known x) (do (store8 p 16 (lo x)) (store8 p 24 (hi x))))
-              (store8 l 32 (+ n 1)))
-          (!= (load8 (loop-item l i) 0) c) (go (+ i 1)))))))
+  (let (n (load8 l 32) p (do (space ROUND-ITEM) (loop-item l n)) x (- (load4 c 0) 1))
+    (store8 p 48 (and (= (kind x) VAL) (= k VAL) (not (formed x)) (not (known x))))
+    (store8 p 0 c) (store8 p 32 k)
+    (store8 p 16 (lo x))
+    ;; First try the known value itself. A different back edge widens it again.
+    (store8 p 24 (if (known x) (hi x) (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
+    (store8 l 32 (+ n 1))))
+(def (loop-register l c k)
+  (if (and (load4 c 0) (first-change c)) (loop-value l c k)))
 (def BELOW-TAG (- (<< 1 48) 1))
 (def (tag v) (& v (^ BELOW-TAG -1)))
 (def (cycle t place from to until end) (looped t place from to until end 0))
@@ -1269,8 +1269,10 @@
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
       (clear-bytes (+ l 48) (* 19 8))
       (store8 l 200 (load8 HELD 0)) (store8 l 208 beliefs) (store8 l 216 g) (store8 l 224 from) (store8 l 232 to)
-      (if (< place 0) (changing t l) (rec go (i from) (if (< i to) (let (r (source t i) d (row-d r)) (if (and (writes (row-op r)) (> (source-last t d) place)) (loop-value l (cell t d) (source-kind t d))) (go (+ i 1))))))
-      (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (do (store8 p 40 (seen-what (now-in (load8 p 0)))) (go (+ i 1))))))
+      (if (< place 0) (changing t l) (written-in t from to place l 1))
+      (rec go (i 0)
+        (if (< i (load8 l 32))
+          (let (p (loop-item l i) c (load8 p 0)) (store4 c 4 0) (store8 p 40 (seen-what (now-in c))) (go (+ i 1)))))
       ;; what stands in objects when it begins, and room for as many values more
       (let (at (do (rec go (i (first-entry)) (if (< i (+ (load8 ENTRY-COUNT 0) MOST-READS)) (do (space ROUND-ITEM) (go (+ i 1))))) (space (* 8 128))))
         (store8 l 240 at)
@@ -1306,10 +1308,12 @@
             (do (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
 (def (repeats t place to) (rec go (i place) (and (< i to) (or (and (= (row-op (source t i)) 6) (= (row-place (source t i)) place)) (go (+ i 1))))))
-(def (brings-along l c)
-  (let (n (load8 l 32))
-    (loop-value l c (result (load8 (- c 8) 0)))
-    (if (> (load8 l 32) n) (do (store8 (loop-item l n) 48 0) (store8 (loop-item l n) 40 (seen-what (now-in c))) (store8 l 48 (| (load8 l 48) 1))))))
+;; Once an entry goes round, its original value is no longer needed. Mark it with -1.
+(def (brings-along l i)
+  (let (n (load8 l 32) c (+ (entry i) 32) old (+ (load8 l 240) (* 8 (& i 127))))
+    (if (and (load8 c 0) (!= (load8 old 0) -1) (!= (load8 c 0) (load8 old 0)))
+      (do (store8 old 0 -1) (loop-value l c (result (load8 (- c 8) 0)))
+          (store8 (loop-item l n) 48 0) (store8 (loop-item l n) 40 (seen-what (now-in c))) (store8 l 48 (| (load8 l 48) 1))))))
 ;; What goes round: broken guesses are widened for the next walk.
 (def (again t l) (if (= (load8 l 264) ALL-ROUNDS) (arrive (load8 l 16)) (load8 l 216) (granted (load8 l 216) around around t l) (around t l)))
 (room ROUND 65536)
@@ -1336,7 +1340,7 @@
         (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (load8 l 56))
-      (do (if (and (load8 (entry i) 0) (!= (load8 (entry i) 32) (load8 (+ (load8 l 240) (* 8 (& i 127))) 0))) (brings-along l (+ (entry i) 32))) (go (+ i 1)))))
+      (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
   ;; Save sources that an earlier move will overwrite. The spare byte of each
@@ -1539,7 +1543,7 @@
   (rec go (i 0)
     (if (< i (fn-count (act-fn t)))
       (do (if (self-call t i)
-            (rec each (k 0) (if (< k (fn-params (act-fn t))) (do (if (!= (argument-register t i k) k) (loop-value l (cell t k) (source-kind t k))) (each (+ k 1))))))
+            (rec each (k 0) (if (< k (fn-params (act-fn t))) (do (if (!= (argument-register t i k) k) (loop-register l (cell t k) (source-kind t k))) (each (+ k 1))))))
           (go (+ i 1))))))
 (def (self-again t i r)
   (let (n (arity r) args (space (* 8 n)))
