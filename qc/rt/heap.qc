@@ -157,7 +157,7 @@
           q)))))
 ;; Keep the initial allowance while the live set fits it. Above it the cost of copying sets the allowance
 ;; (arXiv 2204.10455). Always fit the pending object and finish the page.
-(def ROOM-WORTH (<< 1 19))
+(def ROOM-WORTH (<< 1 26))
 (def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n: from 1 to 2^62
 (def (budget-after live want)
   (let (extra (if (<= live INITIAL) INITIAL (square-root (* live ROOM-WORTH))))
