@@ -312,9 +312,10 @@
                 bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
             (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))))
 ;; Is x + p an element of what y holds, behind its first Q bytes?
+(def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL) (let (k (kind-at x 0)) (and k (= k (kind-at y 0)))))))
 (def (behind-it x p y q)
   (and (!= x NONE) (!= y NONE) (= (made-op x) 24)
-       (let (a (made-a x) b (made-b x) i (if (= (holder a) y) b (= (holder b) y) a NONE)) (and (!= i NONE) (>= (+ (at-least i) p) q)))))
+       (let (a (made-a x) b (made-b x) i (if (same-kind? (holder a) y) b (same-kind? (holder b) y) a NONE)) (and (!= i NONE) (>= (+ (at-least i) p) q)))))
 ;; The least i can be, if it is no more than 1 << 60, or LOWEST. An index was compared as i - 1, and that says more of it.
 (def (at-least i)
   (if (range i 0 (<< 1 60)) (lo i)
@@ -322,7 +323,7 @@
     LOWEST))
 ;; Objects of two kinds, or an object and a room.
 (def (apart-from x p y q)
-  (if (= x NONE) (and (!= y NONE) (a-room p) (= (kind y) VAL)) (= y NONE) (apart-from y q x p) 0))
+  (if (= x NONE) (and (!= y NONE) (a-room p) (= (kind (whose y)) VAL)) (= y NONE) (apart-from y q x p) 0))
 ;; The kind of the object that base + off lies in, or 0.
 (def (kind-at base off)
   (if (= base NONE) (if (and (not (a-room off)) (< (- off (load8 OBJECTS 0)) MOST-STONE)) (& (load1 (stone off) 0) (- FOREVER 1)) 0)
