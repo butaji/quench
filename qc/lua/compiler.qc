@@ -55,7 +55,7 @@
           -1))
     (= what F-CALLEE)
       (let (top (load8 CALLEE-TOP 0))
-        (if (= top 0) -1
+        (if (or (= top 0) (!= (lo base) 0)) -1
           (do (note! CALLEE-TOP (- top 1)) (const (load8 (+ CALLEE-STACK (<< (- top 1) 3)) 0) INT))))
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1

@@ -744,10 +744,13 @@
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
+;; The function K, 0 or 1, of the two that s stands for, or -1.
+(def (one-of-two s k)
+  (if (and (= (many-in s) 2) (= (& (being-at s 0) 255) K-FN) (= (& (being-at s 1) 255) K-FN) (one-of (being-at s 0)) (one-of (being-at s 1))) (>> (being-at s k) 8) -1))
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (if (= pc F-SLOT-TYPE) (const 3 INT)
-    (= pc F-CALLEE) (const -1 INT)
+    (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
   (let (op (if (and (> pc F-LIST-AT) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)

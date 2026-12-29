@@ -503,3 +503,22 @@ do
   assert(s == 50 and t == 2575 + 2500 + 5150 + 600)
   assert(#kept == 14 and kept[1].x == 8 and kept[1].y == nil and kept[2].x == 15 and kept[2].y == 14.5)
 end
+-- A call that can only reach one of two functions, also when each keeps values of its own.
+do
+  local A, B = {}, {}
+  A.__index, B.__index = A, B
+  function A:cost(n) return self.n + n end
+  function B:cost(n) return self.n * n, "b" end
+  local sum, seen = 0, 0
+  for i = 1, 10 do
+    local o = setmetatable({n = i}, i % 3 == 0 and A or B)
+    local v, w = o:cost(2)
+    sum = sum + v
+    if w then seen = seen + 1 end
+  end
+  assert(sum == 18 + 6 + 2 * 37 and seen == 7)
+  local function counter(up) local n = 0 if up then return function(k) n = n + k return n end end return function(k) n = n - k return n end end
+  local up, down = counter(true), counter(false)
+  for i = 1, 4 do local f = i % 2 == 0 and up or down; sum = f(i) end
+  assert(sum == 6 and down(0) == -4)
+end

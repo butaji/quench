@@ -91,13 +91,15 @@
     (if (!= v GONE-ON) (val v) (walk-later))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
+;; A finished program knows if it can only be one of two: one test tells them apart, and both are called as they are.
 ;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
     (if (and (facts-say F-WALKS (val 0) (val 0)) (= (fn-code body) (load8 WALK-CODE 0))) (walked-with f a b c d e g body)
       (!= version -1) (val (call version f a b c d e g))
-      (let (seen (facts-say F-CALLEE f (val 0)))
+      (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1)))
         (if (and (!= seen -1) (= n seen)) (val (call seen f a b c d e g))
+          (!= other -1) (val (call other f a b c d e g))
           (val (call n f a b c d e g)))))))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
