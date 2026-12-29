@@ -31,13 +31,15 @@
   (store8 CODE-SIZE 0 0)
   (place-code)
   ;; Code follows the entry in the same page. Only the writable segment needs a page boundary.
-  (let (at (table) entry 1024 header (+ entry 512) data (pages (+ header (load8 CODE-SIZE 0))) code-size (- data header)
+  (let (at (table) entry 1024 header (+ entry 512) last (+ header (load8 CODE-SIZE 0)) data (pages last)
         rules (load8 RULES 0) open (and (not rules) (opens?)) memory (behind-table)
         source (if rules (packed gap after state end) memory)
         entries (own 0) used (image-table entries open) table-size (if open (load4 (fn 1) 16))
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
-        pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
+        ;; A copy that fits behind the last instruction needs no separate pages.
+        from (if (and (not table-size) (<= (+ last bytes) data)) last data) code-size (- from header)
+        end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
         ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
@@ -96,7 +98,7 @@
     (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 140))
     (store4 start 156 0x5800096c)  ; ldr x12, after
-    (store4 start 160 (if table-size 0x1400004e 0x1400001b))  ; b defer or release
+    (store4 start 160 (if table-size 0x1400004e release 0x1400001b 0x1400001f))  ; b defer or release
     (store4 start 164 0x92fffffb)  ; mov x27, #0xffffffffffff
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
@@ -145,7 +147,7 @@
     (store4 start 480 0x9e67027f)  ; fmov d31, x19 (AT-HAND in float bank)
     (store4 start 484 0x17ffffb0)  ; b 164
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h (+ data skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ (- pad skip) 16))))
+    (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ (- pad skip) 16))))
 
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
