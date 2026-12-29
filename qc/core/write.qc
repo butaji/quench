@@ -21,7 +21,8 @@
 (room OF-FACTS 8)
 ;; Two 256 MiB work areas meet inside a 16 KiB page. The first also serves
 ;; stacks growing down from OWN while the second grows up.
-(def WORK-SIZE (+ (<< 1 28) 8192))
+(def WORK-PAD 8192)
+(def WORK-SIZE (+ (<< 1 28) WORK-PAD))
 (room TURNS-1 (* 2 WORK-SIZE))
 (def OWN (+ TURNS-1 WORK-SIZE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
@@ -48,7 +49,9 @@
 
 ;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
-(room TURNS-2 (<< 1 28))
+;; A parser can keep pending arguments below its unfinished rows.
+(def ARG-BYTES (+ (<< 1 21) WORK-PAD))
+(room TURNS-2 (+ ARG-BYTES (<< 1 28)))
 (room TURNS-3 (<< 1 27))
 (room TURNS-4 (* 32 65536))
 (room TURNS-5 (<< 1 27))

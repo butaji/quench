@@ -6,10 +6,7 @@
 (use "lua/lex.qc")
 
 ;; The arguments grow down from the rows, the locals down from the capture flags.
-;; Start inside a page so the first entries of each pair share it.
-(def ARG-BYTES (+ (<< 1 21) (>> PAGE 1)))
-(room CALLS-AND-ROWS (+ ARG-BYTES (<< 1 28)))
-(def OPEN-ROWS (+ CALLS-AND-ROWS ARG-BYTES))
+(def OPEN-ROWS (+ TURNS-2 ARG-BYTES))
 (def CAPTURE-COUNT (<< 1 24))
 (room LOCAL-STATE (* 2 CAPTURE-COUNT))
 (def CAUGHT (+ LOCAL-STATE CAPTURE-COUNT))
