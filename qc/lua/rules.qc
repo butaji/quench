@@ -127,9 +127,9 @@
 (def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
-(def (add-name (x val)) val
+(rare (add-name (x val)) val
   (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
-(def (meta-method (v val) t) val (if (= (meta v) 0) (val 0) (method-named v (name-like t))))
+(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (under m (name-like t)))))
 (def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
