@@ -16,8 +16,8 @@
 (closed (furthest (l val) name most) val
   (rec go (i 1 m (number-needed 1 name (lua-pick l 0)))
     (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
-(def (lib-max (f val) (l val)) val (furthest l "max" 1))
-(def (lib-min (f val) (l val)) val (furthest l "min" 0))
+(closed (lib-max (f val) (l val)) val (furthest l "max" 1))
+(closed (lib-min (f val) (l val)) val (furthest l "min" 0))
 ;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
 (closed (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
 (closed (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
@@ -64,8 +64,8 @@
         (= base 0) (log-of x)
         (let (b (need-number 2 "log" base) r (f/ (log-of x) (log-of b)) n (floor (f+ r 0.5)))
           (if (and (f< (magnitude (f- r n)) 0.000000001) (f= (power-of b n) x)) n r))))))
-(def (lib-deg (f val) (x val)) val (num-val (f* (need-number 1 "deg" x) (num 0x404ca5dc1a63c1f8))))
-(def (lib-rad (f val) (x val)) val (num-val (f* (need-number 1 "rad" x) (num 0x3f91df46a2529d39))))
+(closed (lib-deg (f val) (x val)) val (num-val (f* (need-number 1 "deg" x) (num 0x404ca5dc1a63c1f8))))
+(closed (lib-rad (f val) (x val)) val (num-val (f* (need-number 1 "rad" x) (num 0x3f91df46a2529d39))))
 (closed (lib-fmod (f val) (a val) (b val)) val
   (let (a (number-needed 1 "fmod" a) b (number-needed 2 "fmod" b))
     (if (and (whole? a) (whole? b)) (let (n (int-of a) by (int-of b)) (if (= by 0) (wrong-argument 2 "fmod" (str-text "zero")) (int-val (if (= by -1) 0 (% n by)))))
@@ -74,14 +74,14 @@
   (let (v (number-needed 1 "modf" x))
     (if (whole? v) (list-2 v (num-val 0.0))
       (let (x (num-of v) n (if (f< x 0.0) (upwards x) (floor x))) (list-2 (let (w (whole-of (num-val n))) (if (= w 0) (num-val n) w)) (num-val (if (f= x n) 0.0 (f- x n))))))))
-(def (lib-tointeger (f val) (x val)) val (whole-of (as-number x)))
-(def (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (= x 0) (wrong-argument 1 "type" (str-text "value expected")) (val 0)))
-(def (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))
+(closed (lib-tointeger (f val) (x val)) val (whole-of (as-number x)))
+(closed (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (= x 0) (wrong-argument 1 "type" (str-text "value expected")) (val 0)))
+(closed (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))
 
 ;; RANDOM NUMBERS as Lua 5.4 makes them (xoshiro256**), so the same seed gives the same ones. All zero: nobody has asked yet.
 (room CHANCE 32)
 (def (turned-left x n) (| (<< x n) (>> x (- 64 n))))
-(def (seeded a b) (do (store8 CHANCE 0 a) (store8 CHANCE 8 255) (store8 CHANCE 16 b) (store8 CHANCE 24 0) (rec go (i 0) (if (< i 16) (do (chance) (go (+ i 1)))))))
+(closed (seeded a b) (do (store8 CHANCE 0 a) (store8 CHANCE 8 255) (store8 CHANCE 16 b) (store8 CHANCE 24 0) (rec go (i 0) (if (< i 16) (do (chance) (go (+ i 1)))))))
 (closed (chance)
   (let (s0 (load8 CHANCE 0) s1 (load8 CHANCE 8) s2 (^ (load8 CHANCE 16) s0) s3 (^ (load8 CHANCE 24) s1))
     (do (store8 CHANCE 8 (^ s1 s2)) (store8 CHANCE 0 (^ s0 s3)) (store8 CHANCE 16 (^ s2 (<< s1 17))) (store8 CHANCE 24 (turned-left s3 45))

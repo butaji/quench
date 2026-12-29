@@ -90,6 +90,11 @@
 (def (zero-place p)
   (if (>= p NATIVE) (copy-place p -1)
     (< p FLOATS) (load-word p 0) (ins 0x9e670000 p 31 0)))
+(def (pair-zero p)
+  (let (d (disp-of p))
+    (if (and (>= p NATIVE) (= (& d 7) 0) (>= d -512) (<= (+ d 8) 504))
+      (do (arm (| 0xa9007c1f (<< (& (place-base p) 31) 5) (<< (& (>> d 3) 127) 15))) 1)
+      0)))
 ;; Behind-table offsets only grow: at most 256 bytes for alignment, then one unsigned offset.
 (def (base24-safe size disp)
   (let (floor (load8 IMAGE-FLOOR 0) d (- disp floor))
@@ -124,12 +129,17 @@
           (do (store4 p 0 (| op (<< (& (>> (- k 8) 3) 127) 15) (<< r5 10) (<< base 5) q2)) 1)
           0))
       0)))
+(def (next-mem i load)
+  (rec go (k (+ i 1) n (fn-count (load8 PRINTED 0)))
+    (if (>= k n) 0
+      (let (op (its-op k))
+        (if (or (= op GONE) (= op 0)) (go (+ k 1) n)
+          (if load (or (= op 19) (= op 39)) (= op 23)))))))
 (def (print-load op d a n i)
   (let (to (goal d (if (and (= (its-kind d) NUM) (= op 19)) FLOATS RAX)))
     (choose-address a n i 0)
     (if (not (pair-mem 0 to (load8 MEMORY 0) (load8 MEMORY 24)
-               (and (or (= op 19) (= op 39)) (< (+ i 1) (fn-count (load8 PRINTED 0)))
-                    (or (= (its-op (+ i 1)) 19) (= (its-op (+ i 1)) 39)))))
+               (and (or (= op 19) (= op 39)) (next-mem i 1))))
       (access-row 0 (access-size op) to))
     (address-ready)))
 ;; Clear four words (32 bytes) at a time with stp q0, q0 after movi v0.2d, #0.
@@ -216,7 +226,7 @@
       (let (p (find-place x FLOATS -1 0 0) q (if boxed FLOATS p))
         (choose-address a n i (bit-of x))
         (if (not (pair-mem 1 q (load8 MEMORY 0) (load8 MEMORY 24)
-                   (and (not boxed) (< (+ i 1) (fn-count (load8 PRINTED 0))) (= (its-op (+ i 1)) 23))))
+                   (and (not boxed) (next-mem i 0))))
           (access-row 1 3 q))
         (address-ready)
         (if boxed (add-far FLOATS p (constant-of (row-b (its-row at)))))
@@ -225,7 +235,7 @@
         (choose-address a n i (bit-of d))
         ;; Two consecutive word stores to adjacent offsets, printed backwards.
         (if (not (pair-mem 1 q (load8 MEMORY 0) (load8 MEMORY 24)
-                   (and (= op 23) (< (+ i 1) (fn-count (load8 PRINTED 0))) (= (its-op (+ i 1)) 23))))
+                   (and (= op 23) (next-mem i 0))))
           (access-row 1 (access-size op) q))
         (address-ready) (ready d q RDX)))))
 
@@ -415,9 +425,16 @@
   (case op 24 0x8b000000 25 0xcb000000 26 0x9b007c00 27 0x9ac00c00 29 0x9b407c00
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800
     40 0x1e602800 41 0x1e603800 42 0x1e600800 43 0x1e601800 (wrong "unknown binary operation")))
-(def (load-float to at i)
+(def (next-float-load i)
+  (rec go (k (+ i 1) n (fn-count (load8 PRINTED 0)))
+    (if (>= k n) 0
+      (let (op (its-op k))
+        (if (or (= op GONE) (= op 0) (= op 19) (= op 39)) (go (+ k 1) n)
+          (= op 1))))))
+(def (load-float to at i can-pair)
   (choose-address (row-a (its-row at)) (row-b (its-row at)) i 0)
-  (access-row 0 3 to)
+  (if (not (and can-pair (pair-mem 0 to (load8 MEMORY 0) (load8 MEMORY 24) (next-float-load i))))
+    (access-row 0 3 to))
   (address-ready))
 (def (float-word d a i)
   (let (float (and (= (its-kind d) NUM) (!= (its-kind a) NUM))
@@ -434,7 +451,7 @@
         (and loaded (or (< at 0) (kept-step? (constant-of (row-b r))))
           (let (to (goal d FLOATS))
             (if (>= at 0) (add-far to to (constant-of (row-b r))))
-            (load-float to from i)
+            (load-float to from i (< at 0))
             1))))))
 ;; ADD and SUB shift the kept word (x19, ASR) in the same instruction.
 (def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
@@ -560,30 +577,34 @@
 ;; A simple counted store loop, unrolled eight times. x16 walks the flags as
 ;; a pointer, x2 is the stride and x17 the limit for eight stores at once.
 (def (print-arm-loop basep idxp stepp stepval limitp valp disp old)
-  (let (done (label) tail (label) tl (label) check (label) loopu (label)
+  (let (done (label) tail (label) tl (label) loopu (label)
+        contig (and (< stepp 0) (= stepval 1))
         sc0 (| (access-code 1 3 valp) 0x206800))
     (label-here done)
     ;; tail: extend x17 from limit-7*step back to the end pointer, then one at a time
     (jump 10 tl)                         ; b.ge tl
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    (ins 0x8b000000 16 16 2)            ; add x16, x16, x2
+    (if contig
+      (ins (| 0x91000000 (<< 8 10)) 16 16 0) ; add x16, x16, #8
+      (ins 0x8b000000 16 16 2))              ; add x16, x16, x2
     (ins (access-code 1 3 valp) valp 16 0) ; str val, [x16]
     (label-here tl)
     (jump 11 done)                       ; b.lt done
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    (ins 0xcb000000 17 17 2)             ; sub x17, x17, x2
-    (ins (| 0x8b000000 (<< 3 10)) 17 17 2) ; add x17, x17, x2, lsl #3
+    (if contig
+      (arm 0x9100e231)                  ; add x17, x17, #56
+      (do
+        (ins 0xcb000000 17 17 2)             ; sub x17, x17, x2
+        (ins (| 0x8b000000 (<< 3 10)) 17 17 2))) ; add x17, x17, x2, lsl #3
     (label-here tail)
-    ;; check: while pointer <= limit-7*step
+    ;; bottom of loopu: while pointer <= limit-7*step
     (jump 10 loopu)                      ; b.ge loopu
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    (label-here check)
-    ;; body: eight stores at p + j*stride, then p += 8*stride (x2)
-    (if (and (< stepp 0) (= stepval 1))
+    ;; body: eight stores at p + j*stride, then p += 8*stride
+    (if contig
       (do
-        (ins (| 0x91000000 (<< 64 10)) 16 16 0)
-        (arm 0xad010200)
-        (arm 0xad000200))
+        (arm 0xac820200)                ; stp q0, q0, [x16], #64
+        (arm 0xad010200))               ; stp q0, q0, [x16, #32]
       (do
         (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
         (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
@@ -598,12 +619,18 @@
         (ins sc0 valp 16 2)                  ; j1
         (ins (access-code 1 3 valp) valp 16 0))) ; j0
     (label-here loopu)
-    ;; setup: x16 = element pointer, x2 = stride bytes, x17 = last pointer for eight
-    (jump ALWAYS check)                  ; b check
-    (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
-    (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
-    (if (and (< stepp 0) (= stepval 1)) (arm (| 0x4e080c00 (<< valp 5))))
-    (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))) ; x2 = stride bytes
+    ;; guard before loopu: skip straight to tail if < 8 elements remain
+    (jump 11 tail)                       ; b.lt tail
+    (ins 0xeb000000 31 17 16)           ; cmp x17, x16
+    ;; setup: x16 = element pointer, x17 = last pointer for eight (and x2 = stride bytes when strided)
+    (if contig
+      (do
+        (arm 0xd100e231)                ; sub x17, x17, #56
+        (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
+      (do
+        (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
+        (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
+        (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))))) ; x2 = stride bytes
     (ins (| 0x8b000000 (<< 3 10)) 16 16 idxp) ; add x16, x16, idx, lsl #3
     (ins (| 0x8b000000 (<< 3 10)) 17 16 limitp) ; add x17, x16, limit, lsl #3
     (lea 16 basep disp)

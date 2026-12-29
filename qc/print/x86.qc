@@ -69,6 +69,7 @@
 
 ;; What lies in place `from` goes to place `to`; from memory to memory over rdx.
 (def (pair-copy to1 from1 to2 from2) 0)
+(def (pair-zero p) 0)
 (def (copy-place to from)
   (if (= to from) 0
     (and (>= to NATIVE) (>= from NATIVE)) (do (copy-place to RDX) (copy-place RDX from))

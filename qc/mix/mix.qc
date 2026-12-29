@@ -117,11 +117,16 @@
     24 (if (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)))
          (+ (make 24 (make 24 (made-a a) (made-a b)) (int-const (+ (lo (made-b a)) (lo (made-b b))))) 1)
          (and (= (made-op a) 25) (= (made-b a) b)) (+ (made-a a) 1)
-         (and (= (made-op b) 25) (= (made-b b) a)) (+ (made-a b) 1) 0)
+         (and (= (made-op b) 25) (= (made-b b) a)) (+ (made-a b) 1)
+         (and (= (made-op b) 25) (is (made-a b) 0)) (+ (make 25 a (made-b b)) 1)
+         (and (= (made-op a) 25) (is (made-a a) 0)) (+ (make 25 b (made-b a)) 1) 0)
     25 (if (= (base-of a) (base-of b)) (+ (int-const (- (added-of a) (added-of b))) 1)
+         (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)))
+           (+ (make 24 (make 25 (made-a a) (made-a b)) (int-const (- (lo (made-b a)) (lo (made-b b))))) 1)
          (and (= (made-op a) 24) (= (made-a a) b)) (+ (made-b a) 1)
          (and (= (made-op a) 24) (= (made-b a) b)) (+ (made-a a) 1)
-         (and (= (made-op b) 25) (= (made-a b) a)) (+ (made-b b) 1) 0)
+         (and (= (made-op b) 25) (= (made-a b) a)) (+ (made-b b) 1)
+         (and (= (made-op b) 25) (is (made-a b) 0)) (+ (make 24 a (made-b b)) 1) 0)
     32 (if (= a b) (no)
          (and (= (made-op a) 32) (= (made-b a) b)) (+ (made-a a) 1)
          (and (= (made-op a) 32) (= (made-a a) b)) (+ (made-b a) 1)
@@ -1644,11 +1649,11 @@
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
-(def MOST-LEFT 24)
+(def MOST-LEFT 64)
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
-(def MOST-ENTERED 160)
+(def MOST-ENTERED 400)
 ;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
 (def MOST-FOR-NUMBER 20)
 ;; Even a discounted call needs 16-bit register names.
