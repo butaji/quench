@@ -130,7 +130,7 @@
     (case op
       24 (if (= v 0) (+ a 1) 0)
       25 (+ (make 24 a (int-const (- 0 v))) 1)
-      26 (if (= v 1) (+ a 1) (= v 0) (no) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
+      26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
       42 (if (= v 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
       27 (if (= v 1) (+ a 1) (>= (lo a) 0) (let (n (power v)) (if n (+ (make 34 a (int-const n)) 1) 0)) 0)
       28 (if (and (>= (lo a) 0) (or (= v 1) (power v))) (+ (make 30 a (int-const (- v 1))) 1) 0)
@@ -154,12 +154,13 @@
            (and deep (= inner 31) (!= (| v (lo ib)) v)) (no)
            ;; Whose upper bits are v lies in one piece, above or below all that ia can be.
            (and deep (= inner 34) (= (>> (<< v (lo ib)) (lo ib)) v) (let (l (<< v (lo ib))) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 (lo ib)) 1)))))) (no)
+           (and (= v 0) (or (= inner 25) (= inner 32))) (+ (make 36 ia ib) 1)
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            0)
       37 (if (and deep (= inner 24) (sums-fit ia ib) (!= (lo ib) LOWEST) (sum-fits v (- 0 (lo ib))))
            (+ (make 37 ia (int-const (- v (lo ib)))) 1) 0)
       ;; Only one number of those a can be is not below.
-      38 (if (= v 0) (no) (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
+      38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1) (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0))))
 
 ;; BETWEEN: what the result of an operation lies in, into LOW and HIGH.
