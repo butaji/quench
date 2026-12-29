@@ -34,7 +34,7 @@
 (def (hash-word h word) (scrambled (^ h word)))
 (def (nonzero-hash h) (if h h 1))
 (def (stored-hash (s val)) (load8 s 16))
-(closed (str-hash (s val))
+(def (str-hash (s val))
   (let (h (stored-hash s))
     (if h h
       (let (n (str-len s)
@@ -46,7 +46,7 @@
 (closed (lasting (v val)) val
   (if (lasts? v) v
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
-(closed (str-same (a val) (b val))
+(def (str-same (a val) (b val))
   (if (= a b) 1
     (let (n (str-len b))
       (if (or (= n 1) (!= (str-len a) n)) 0
