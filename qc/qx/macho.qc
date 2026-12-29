@@ -127,19 +127,21 @@
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (image-header (+ start 336))
-    (store8 start 416 table-size)
+    ;; Byte distances from the deferred records to their rows and back to the code.
+    (store4 start 416 table-size) (store4 start 420 (+ code-size used first))
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h data) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ pad 16))))
 
-;; Open programs also keep the rows and facts in the original records.
+;; Only a function used as a value needs its entry at startup. Direct calls are linked.
+;; Open records keep the other code offsets plus one until mix asks for the rows.
 (def (image-table entries)
   (rec go (n FIRST-OWN p entries)
     (if (= n (made)) (do (store8 p 0 0) (store8 p 8 0) (+ (- p entries) 16))
-      (let (f (fn n))
-        (if (not (load8 RULES 0)) (store8 f 24 0))
-        (if (and (lies-at n) (or (not (load8 RULES 0)) (load1 (+ AS-VALUE n) 0)))
-          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 (- (lies-at n) (code-base))) (go (+ n 1) (+ p 16)))
+      (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (load1 (+ AS-VALUE n) 0)))
+        (if (not (load8 RULES 0)) (store8 f 24 (if (and at (not early)) (+ offset 1) 0)))
+        (if early
+          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 offset) (go (+ n 1) (+ p 16)))
           (go (+ n 1) p))))))
