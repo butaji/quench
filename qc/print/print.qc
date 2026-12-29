@@ -702,6 +702,19 @@
         (or (= k 4)
           (let (d (row-d (its-row (- i k))))
             (and (next-to i k 23 stop) (next-to (- i 4) k op stop) (= (row-d (its-row (- i 4 k))) d) (made-once d) (not (alive d)) (= (fact-uses (its-fact d)) 1) (go (+ k 1)))))))))
+;; Final offset + 1 when choose-address folds to a base register and no index; 0 otherwise.
+(def (plain-n a n i)
+  (let (at (sum-of (come-from a i) i))
+    (if (>= at 0)
+      (let (r (its-row at) op (row-op r))
+        (if (and (= op 24) (fixed (row-b r)) (word-4 (+ n (constant-of (row-b r)))))
+          (plain-n (row-a r) (+ n (constant-of (row-b r))) i)
+          (if (and (= op 24) (fixed (row-a r)) (not (fixed (row-b r))) (word-4 (+ n (constant-of (row-a r)))))
+            (plain-n (row-b r) (+ n (constant-of (row-a r))) i)
+            (if (and (= op 25) (fixed (row-b r)) (word-4 (- n (constant-of (row-b r)))))
+              (plain-n (row-a r) (- n (constant-of (row-b r))) i)
+              (if (or (= op 24) (fixed (come-from a i))) 0 (if (>= n 0) (+ n 1) 0))))))
+      (if (or (fixed (come-from a i)) (< n 0)) 0 (+ n 1)))))
 (def (print-together i stop)
   (let (u (triple-update i stop))
     (if u u
@@ -709,11 +722,14 @@
         (if u u
           (let (u (update-pair i stop))
             (if u u
-              (if (or (= WIDEST 1) (!= (its-op i) 23)) 0
+              (if (!= (its-op i) 23) 0
                 (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
-                  (if (> n 1) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
-                    (copies? i stop) (do (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) 8)
-                    0))))))))))
+                  (if (and (!= WIDEST 1) (> n 1))
+                    (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
+                    (if (copies? i stop)
+                      (let (cp (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i))
+                        (if cp 8 0))
+                      0)))))))))))
 ;; Prints the rows from i down to the one behind STOP.
 (def (print-rows i stop)
   (if (> i stop)

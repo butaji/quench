@@ -129,7 +129,8 @@
     (address-ready)))
 (def (print-copy to m from n i)
   (do (choose-address to m i 0) (at-once 0x7f 4 0) (address-ready)
-      (choose-address from n (- i 4) 0) (at-once 0x6f 4 0) (address-ready)))
+      (choose-address from n (- i 4) 0) (at-once 0x6f 4 0) (address-ready)
+      1))
 
 (def (stack-call print x bytes) (do (if bytes (ri 0 RSP bytes)) (call print x) (if bytes (ri 0 RSP (- 0 bytes)))))
 (def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
