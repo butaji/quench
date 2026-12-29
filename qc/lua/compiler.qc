@@ -35,7 +35,7 @@
 (def (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (= what F-SLOT-TYPE)
-      (if (not (known v)) -1
+      (if (or (not (known v)) (= (lo v) 0)) -1
         (let (site (lo v) l (load8 site 8) p (load2 site 16))
           (if (or (not l) (own? (val l)) (= p 0) (> p 31)) (const 3 INT)
             (let (ts (load8 l 72) ty (slot-type (val l) p))
