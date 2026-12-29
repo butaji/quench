@@ -82,7 +82,7 @@
   (rec go (i from early 1)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= early (and (<= size 512) (= (& (fn-notes f) MEMBER) MEMBER)))
+        (if (= early (and (<= size 544) (= (& (fn-notes f) MEMBER) MEMBER)))
           (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
         (go (+ i 1) early))
       (if early (go from 0)))))
