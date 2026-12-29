@@ -89,8 +89,9 @@
 
 ;; A new object holds nothing yet, but for a string (see str-room). Its room is cleared here, in steps of 32 bytes, where the next stores find it at hand.
 (def (empty p bytes)
-  (do (store8 p 8 0) (store8 p 16 0) (store8 p 24 0)
-      (if (> bytes 32) (do (four p 32) (if (> bytes 64) (do (four p 64) (if (> bytes 96) (do (four p 96) (if (> bytes 128) (rec go (q (+ p 128) end (+ p bytes)) (if (< q end) (do (four q 0) (go (+ q 32) end))))))))))) 0))
+  (do (store8 p 8 0)
+      (if (> bytes 16) (do (store8 p 16 0) (store8 p 24 0)
+        (if (> bytes 32) (do (four p 32) (if (> bytes 64) (do (four p 64) (if (> bytes 96) (do (four p 96) (if (> bytes 128) (rec go (q (+ p 128) end (+ p bytes)) (if (< q end) (do (four q 0) (go (+ q 32) end))))))))))))) 0))
 (def (four p at) (do (store8 (+ p at) 0 0) (store8 (+ p at) 8 0) (store8 (+ p at) 16 0) (store8 (+ p at) 24 0) 0))
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
@@ -137,7 +138,7 @@
         (if (< at end-of)
           (do (update-word at from size) (go (+ at 8) end-of q))
           (if (and end (< q (load8 end 0)))
-            (let (h (load8 q 0) next (+ q (>> h 16)) first (load1 q 1))
+            (let (h (load8 q 0) next (+ q (>> h 16)) first (& (>> h 8) 255))
               (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
                 (= first PLAIN) (go next next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
@@ -182,7 +183,10 @@
 (def (carried-off p h)
   (let (to (load8 HEAP 48) n (>> h 16))
     (store8 HEAP 48 (+ to n))
-    (copy-four to p)
-    (if (> n 32) (do (copy-four (+ to 32) (+ p 32)) (if (> n 64) (do (copy-four (+ to 64) (+ p 64)) (if (> n 96) (copy (+ to 96) (+ p 96) (- n 96)))))))
+    (store8 to 0 h) (store8 to 8 (load8 p 8))
+    (if (> n 16) (do (store8 to 16 (load8 p 16)) (store8 to 24 (load8 p 24))
+      (if (> n 32) (do (copy-four (+ to 32) (+ p 32))
+        (if (> n 64) (do (copy-four (+ to 64) (+ p 64))
+          (if (> n 96) (copy (+ to 96) (+ p 96) (- n 96)))))))))
     (store8 p 0 to)
     to))
