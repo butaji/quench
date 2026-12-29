@@ -169,7 +169,7 @@
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             least (>> INITIAL 1)
             target (<< 1 20) limit (+ target (>> target 2))
-            ceiling (if (< live (>> limit 1)) (min limit (max (* 4 live) (- target (* 2 live)))) (+ live (<< 1 24)))
+            ceiling (if (< live (>> limit 1)) (min limit (max (* 4 live) (- target (* 2 live)))) (+ live (<< 1 23)))
             room-left (if (<= live least) least (min (* 15 live) ceiling))
             budget (max (+ live (>> live 1) want) room-left))
         (do
