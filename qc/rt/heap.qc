@@ -60,6 +60,7 @@
 (def F-USUAL 28)
 (def F-ALIAS 42)
 (def F-FITS 44)
+(def F-NUMBERED 52) (def F-ENDS-WITH 54) (def F-NEAR-END 56)
 (def F-TURN 46)
 (def F-UNWRITTEN 48)
 (def F-BOOL 50)

@@ -2,7 +2,7 @@
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
 (room GUARD-SPEC 8)
-(def PROF-SIZE 272)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16
+(def PROF-SIZE 280)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
@@ -46,7 +46,8 @@
   (let (p (fn-params (fn n)))
     (if (> p 0)
       (do (store8 (+ GIVEN-RANGE 16) 0 1)
-          (store8 (+ GIVEN-RANGE 16) 8 BELOW-TAG)))
+          (store8 (+ GIVEN-RANGE 16) 8 BELOW-TAG)
+          (store8 (+ GIVEN 8) 0 (| (closure-kind n) (<< n 8)))))
     (rec go (i 1)
       (if (< i p)
         (let (pp (param-prof n i) k (load8 pp 16) lay (load8 pp 24))
@@ -166,10 +167,18 @@
 ;; What classes hold has changed: code that counts on it isn't entered any more, and is made again soon. Where it still runs it leaves.
 (def (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
 (def (few-entry n) (code-of (+ FEW-GIVEN (fn-params (fn n)))))
+;; Of versions (lua/facts.qc, lua/compiler.qc):
+(room ORIGIN (* 4 65536))       ; two function numbers: original (0 for itself), next version (0 for none)
+(def (origin n) (let (o (load2 (+ ORIGIN (* 4 n)) 0)) (if o o n)))
+;; Those that this program has got while it runs aren't entered any more.
+(def (versions-left n)
+  (let (o (load2 (+ ORIGIN (* 4 n)) 0) code (fn-code (fn n)))
+    (if (and o code) (do (sent-on code (few-entry o)) (store8 (fn n) 24 0)))
+    (store4 (+ ORIGIN (* 4 n)) 0 0)))
 (closed (retired)
   (store8 OSR-KEPT 0 0)
   (rec go (n (load8 FIRST-LUA 0))
-    (if (< n (made)) (do (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
+    (if (< n (made)) (do (versions-left n) (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)

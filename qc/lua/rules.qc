@@ -112,11 +112,22 @@
       (> r 4) (or (and (= (& r 1) 1) (= x 0))
                   (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (= (load1 x 0) K-TABLE)) (= (load8 x 8) (& r -4))))
       0)))
+;; One that calls itself has versions for the numbers near its end (lua/compiler.qc).
+(def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))
 (def (direct-call target (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (id (facts-say F-ALIAS (val target) (val 0)))
     (if (and (> id 0) (fits-param? target 0 f) (fits-param? target 1 a) (fits-param? target 2 b) (fits-param? target 3 c) (fits-param? target 4 d) (fits-param? target 5 e) (fits-param? target 6 g))
-      (val (call id f a b c d e g))
+      (let (k (facts-say F-ENDS-WITH (val target) (val 0)))
+        (if (= k 0) (val (call id f a b c d e g)) (toward-end (| id (<< target 16) (<< k 32)) f a b c d e g)))
       (val (call target f a b c d e g)))))
+;; ID: its code for all numbers, the function << 16, the argument << 32.
+(room CAME-NEAR 8)          ; counts that (lua/compiler.qc)
+(def (toward-end id (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (k (>> id 32) at (+ (<< (& (>> id 16) 0xffff) 3) k) x (kth k a b c d e g) known (facts-say F-NUMBERED (val at) x))
+    (if (> known 0) (val (call known f a b c d e g))
+      (let (near (facts-say F-NEAR-END (val at) x) v (if (= near (val 0)) 0 (facts-say F-NUMBERED (val at) near)))
+        (if (and (> v 0) (= x near)) (val (call v f a b c d e g))
+          (do (if (and (= v 0) (!= near (val 0)) (= x near)) (call (load8 CAME-NEAR 0) (>> at 3))) (val (call (& id 0xffff) f a b c d e g))))))))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
     (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-with f a b c d e g body)

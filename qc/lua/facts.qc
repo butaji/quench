@@ -525,8 +525,6 @@
 ;; a function for each such function, and one that
 ;; gives back a new object with mixed content for each call, so that each such object is known by where it is made for. A version is a copy of the
 ;; function's rows, since facts are known by them. Only a call that knows its function goes to a version; all others go to the function itself.
-(room ORIGIN (* 4 65536))       ; two function numbers: original (0 for itself), next version (0 for none)
-(def (origin n) (let (o (load2 (+ ORIGIN (* 4 n)) 0)) (if o o n)))
 (def MOST-SEEN-CALLS (<< 1 20))
 (room SEEN-CALLS (* 40 MOST-SEEN-CALLS))  ; for each row that calls: the one function that it calls, or 0; what its first argument is; which version it goes to, or 0;
                                   ; also for one that reads or writes a field: what the called or the table is, and the operation + 65536 * the name,
@@ -582,9 +580,11 @@
                               (let (x (if (= (row-a r) (row-d k)) (row-b r) (= (row-b r) (row-d k)) (row-a r) 0)) (if (parameter-only? f x) (| m (<< 1 x)) m))
                             m))))))
         (do (store1 p 0 m) m)))))
+;; Bit k of what decides f, and this number as its argument k.
+(def (number-decides? m k x) (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))))
 (def (numbers-known t i n f)
   (let (m (decided-by f))
-    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument t i k)) (go (+ k 1) (if (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))) (mingled h (+ (<< (lo x) 3) k)) h)))))))
+    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument t i k)) (go (+ k 1) (if (number-decides? m k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
 (closed (by-number pc t i n f)
   (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (+ BY-NUMBER was) 0)))
     (if (and from (= (origin from) f) (not (load1 (+ CALLS-ITSELF f) 0))) (do (store1 (+ CALLS-ITSELF f) 0 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
@@ -865,7 +865,7 @@
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
-    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN)) (const 0 INT)
+    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-NUMBERED) (= pc F-ENDS-WITH) (= pc F-NEAR-END) (= pc F-TURN)) (const 0 INT)
     (= pc F-UNWRITTEN) (const (unwritten? v) INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)

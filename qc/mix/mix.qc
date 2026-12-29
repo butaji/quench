@@ -639,6 +639,7 @@
 (room ROWS-DONE 8)
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (room UNHURRIED 8)
+(room MOST-WALKED 8)        ; or 0: once a walk has had so many rows it opens no more functions
 (def (most-done) (<< 1 (if (load8 UNHURRIED 0) 23 18)))
 (room WISHES 8)
 (def (wish r g)
@@ -1673,9 +1674,9 @@
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
 (def (enters-bound? t g lam)
-  (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
+  (let (f (fn g) most (load8 MOST-WALKED 0))
+    (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (& (load4 f 32) FOR-NUMBER) 0 (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))

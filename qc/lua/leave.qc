@@ -36,7 +36,7 @@
     (let (pc (lo (value-of t 0)) f (bound-to t) at (value-of t 3) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
           live (& (live-mask-at f i) (^ (<< 1 d) -1)))
       (rec go (r 0) (if (< r (fn-registers f)) (do (if (& (>> live r) 1) (make-store 23 (int-const (+ out 8 (<< r 3))) 0 (make-load 39 at (<< r 3)))) (go (+ r 1)))))
-      (make-store 23 (int-const out) 0 (int-const (| (<< (/ (- f (functions)) FN) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+      (make-store 23 (int-const out) 0 (int-const (| (<< (origin (/ (- f (functions)) FN)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 (closed (leave-way t g asked)
   (let (u (row-act t))

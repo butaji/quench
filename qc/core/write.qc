@@ -17,6 +17,7 @@
 (room WAITS 8)             ; how many wait to be made
 (room late-WAITING 512)
 (room late-MADE 8)
+(room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
 ;; Two 256 MiB work areas meet inside a 16 KiB page. The first also serves
@@ -382,7 +383,9 @@
 (def (cheap? r stop)
   (let (op (row-op r) d (row-d r) last (last-read d))
     (and (or (= op 24) (= op 33)) (= (load8 (about d) 0) 1) (< last stop) (< (load8 WAITS 0) 60)
-      (or (constant? (row-b r)) (and (= op 24) (stays? (row-a r) last) (stays? (row-b r) last))))))
+      (or (constant? (row-b r)) (and (= op 24) (let (a (stays? (row-a r) last) b (stays? (row-b r) last)) (if (and a b) 1 (and (or a b) (address-only? d)) (stays-until (if a (row-b r) (row-a r)) last) 0)))))))
+;; An address takes a register as long as it is read, so what it is made of may as well stay instead.
+(def (stays-until y last) (do (store8 (about y) 16 last) 1))
 ;; Is y there until row LAST anyway, or can be made again?
 (def (stays? y last) (or (>= (last-read y) last) (constant? y) (waiting-slot y)))
 (def (read-within r from to)
@@ -412,18 +415,19 @@
   (let (n (load8 WAITS 0))
     (rec go (i (waiting-slot x)) (if (< i n) (do (waiting! (- i 1) (late-waiting i)) (go (+ i 1)))))
     (store8 WAITS 0 (- n 1))))
-;; x is made here, under a new name if another way has made it too.
-(def (made-now x to m)
-  (let (r (late-made-by x) m (late-asked (row-a r) to m) m (late-asked (row-b r) to m) p (about x) again (load8 p 0))
-    (dropped x)
+;; x is made here, under a new name if another way has made it too, or a read before.
+(def (made-now x to m) (made-here x 0 to m))
+(def (made-here x waits to m)
+  (let (r (late-made-by x) m (late-asked (row-a r) waits to m) m (late-asked (row-b r) waits to m) p (about x) again (load8 p 0))
+    (if (not waits) (dropped x))
     (store8 p 0 (+ again 1))
     (let (d (if (= again 1) x (register (kind x))) m (row-late r to m))
       (store2 (row-at to (- m 1)) 2 d)
       (store8 p 32 (+ d 1))
       m)))
-(def (late-asked x to m) (if (and (!= x NONE) (waiting-slot x)) (made-now x to m) m))
-(def (ask-one x to) (store8 late-MADE 0 (late-asked x to (load8 late-MADE 0))))
-(def (ask-all r to m) (do (store8 late-MADE 0 m) (reads r ask-one to) (load8 late-MADE 0)))
+(def (late-asked x again to m) (if (and (!= x NONE) (waiting-slot x)) (made-here x (and (or again (> (last-read x) (load8 late-ROW 0))) (address-only? x)) to m) m))
+(def (ask-one x to) (store8 late-MADE 0 (late-asked x 0 to (load8 late-MADE 0))))
+(def (ask-all r to m) (do (store8 late-ROW 0 (/ (- r (row 0)) ROW)) (store8 late-MADE 0 m) (reads r ask-one to) (load8 late-MADE 0)))
 ;; Those that wait and IS says so are made now.
 (def (some-made is a b to m)
   (rec go (i 0 m m)
