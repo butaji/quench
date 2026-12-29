@@ -133,14 +133,16 @@
     (if (or (= op 2) (= op 5)) i
       (= op 4)
         (let (outer (load8 ANY 0) from (do (store8 ANY 0 0) (needless (- i 1))) o (row from))
-          (if (if (= (row-op o) 2) (not (load8 ANY 0)) (not (goes from i)))
+          (if (if (= (row-op o) 2) (not (load8 ANY 0)) (and (!= (load4 (new-row from) 0) 2) (!= (load4 (new-row i) 0) 2)))
               (do (if (= (row-op o) 2) (let (e (row (row-place o))) (if (= (row-op e) 3) (store2 e 0 GONE)))) (store8 ANY 0 (or outer (load8 ANY 0)))
                   (gone o) (store2 r 0 GONE))
             (store8 ANY 0 1))
           (needless (- from 1)))
       (and (= op 7) (falls-through i (row-place r))) (do (gone r) (needless (- i 1)))
       (unread r) (do (with-args r gone) (needless (- i 1)))
-      (do (if (not (or (= op 3) (= op 11) (= op GONE))) (store8 ANY 0 1)) (needless (- i 1))))))
+      ;; READ-FROM left 0 or 1. Mark a surviving jump's target, which may be either end of its loop.
+      (do (if (or (= op O-AGAIN) (= op O-LEAVE)) (store4 (new-row (row-place r)) 0 2))
+          (if (not (or (= op 3) (= op 11) (= op GONE))) (store8 ANY 0 1)) (needless (- i 1))))))
 (def (unread r)
   (let (op (row-op r) g (if (= op 9) (row-a r) op))
     (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (& (fn-notes (fn g)) (| STILL FORM)))) (= (fact-uses (fact (row-d r))) 0))))
@@ -161,10 +163,6 @@
   (let (end (if (< p i) (row-place (row p)) p))
     (rec go (j (+ i 1))
       (or (= j end) (and (< j end) (case (row-op (row j)) 3 (go (row-place (row j))) (GONE 4) (go (+ j 1)) 0))))))
-;; Does something between from and to go to the loop that opens at from? While a function is written, a `leave` may name the `loop` row, since
-;; its `end` is not there yet; `finish` puts that right.
-(def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (let (p (row-place (row i))) (or (= p from) (= p to)))) (go (+ i 1))))))
-
 ;; NESTED: what stands behind a block that is left from one place only goes to that place, and who leaves only to leave again leaves at once.
 ;; For a `loop`: how many leave it 4 (one that repeats keeps its place), where what stands behind it stops 4, its new row 4,
 ;; 1 + the loop around it that repeats 4. What is left for from within such a loop stays outside of it.
@@ -174,15 +172,17 @@
 (def (left! l by) (store4 (nest l) 0 (+ (load4 (nest l) 0) by)))
 ;; The block that is left right behind block l, or -1.
 (def (left-behind l) (let (i (+ (row-place (row l)) 1) r (row i)) (if (and (< i (rows)) (= (row-op r) 7)) (row-place r) -1)))
-(def (leaves-to l) (let (o (left-behind l)) (if (< o 0) l (leaves-to o))))
 (def (nested)
   (let (n (rows) to (own 0))
     (rec go (i 0) (if (< i n) (do (store4 (nest i) 0 0) (go (+ i 1)))))
-    (rec go (i 0)
-      (if (< i n)
+    ;; A leave behind its target is later, so it already names its final destination.
+    (rec go (i (- n 1))
+      (if (>= i 0)
         (let (r (row i) op (row-op r))
-          (if (= op 7) (let (l (leaves-to (row-place r))) (do (place! r l) (left! l 1))) (= op 6) (left! (row-place r) STAYS))
-          (go (+ i 1)))))
+          (if (= op O-LEAVE)
+            (let (p (row-place r) next (left-behind p) l (if (< next 0) p next)) (place! r l) (left! l 1))
+            (= op O-AGAIN) (left! (row-place r) STAYS))
+          (go (- i 1)))))
     (rec go (i 0)
       (if (< i n)
         (do (if (and (= (row-op (row i)) 5) (= (& (load4 (nest i) 0) (- STAYS 1)) 0) (>= (left-behind i) 0)) (left! (left-behind i) -1))
