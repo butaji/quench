@@ -159,6 +159,7 @@
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
           (clear-above (vals))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
+          (if growth (sys 28 at-then (* 3 size-then) 14))   ; much is alive: Linux may use pages of 2 MB, so fewer are missed
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
 ;; Forward an embedded slot block through its table. A forwarding address is even, so it cannot look like K-INSIDE.
 (def (carried p)
