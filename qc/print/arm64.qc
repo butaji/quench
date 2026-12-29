@@ -180,6 +180,7 @@
                  (<< (& (- (- width 1) (* 2 n)) 63) 10))) 0))))))
 (def (branch-on c when l r op i)
   (if (and (= op 37) (fixed-zero (row-b r))) (test-branch (row-a r) when l (logical-immediate 0x8000000000000000))
+    (and (= op 36) (fixed-zero (row-b r))) (test-branch (row-a r) (not when) l 0)
     (tests-again op) (compare op (row-a r) (row-b r) -1 when l i)
     (let (mask (if (and (>= (sum-of c i) 0) (= (row-op r) 30) (fixed (row-b r))) (logical-immediate (constant-of (row-b r))) 0))
       (test-branch (if mask (row-a r) c) when l mask))))
