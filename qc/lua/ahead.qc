@@ -7,11 +7,15 @@
 (def MOST-AHEAD (<< 1 18))   ; bytes of objects: a word needs up to three of the FACT-COUNT facts
 (room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays, 3: never done
 (room ROW-VALUE 8)        ; the new pool, indexed by row
-(room REG-KNOWN (<< 1 16))    ; in the end: a row behind reads it
+;; What is known of a register: 0 not its value, but that it is no object of the program; 1 its value; and of those that rows leave which stay:
+;; 2 nothing, 3 the globals, 4 its value on this way through an `if`. In the end 1: a row behind reads it.
+(room REG-KNOWN (<< 1 16))
+(def NO-THING 0) (def KNOWN-NOW 1) (def SOME-THING 2) (def GLOBALS-NOW 3) (def HERE 4)
 ;; The names are asked for before anything is done ahead: to make one later could need the room that has just run out.
 (room MAIN 40)                ; the main function 8, its frame 8, the row that may not be done 8, the names arg 8 and _G 8
 (def (main-row i) (row-at (fn-rows (load8 MAIN 0)) i))
-(def (known-now? r) (load1 (+ REG-KNOWN r) 0))
+(def (state-of r) (load1 (+ REG-KNOWN r) 0))
+(def (known-now? r) (= (state-of r) KNOWN-NOW))
 (def (knows! r yes) (store1 (+ REG-KNOWN r) 0 yes))
 (def (now-in-reg r) val (loadv (load8 MAIN 8) (<< r 3)))
 (def (row-behind i) (+ i (row-width (main-row i))))
@@ -22,21 +26,54 @@
 (def (all-known? i)
   (do (store8 UNKNOWN 0 0) (all-read i unknown-read)
       (= (load8 UNKNOWN 0) 0)))
-;; Its value depends on nothing but values, and it changes nothing: such a row may also run later.
-(def (thing? r) (and (known-now? r) (let (v (now-in-reg r)) (and (!= v 0) (= (tag-of v) 0) (not (str? v))))))
-(closed (only-computes? i)
-  (let (r (main-row i) op (row-op r) g (if (or (= op lua-one-1) (= op lua-call-1)) (row-a r) NONE))
-    (or (u< op O-LOOP) (= op lua-truth) (= op lua-rest) (and (= op O-LOADV) (= (row-a r) 0))
-        (and (= op lua-index) (not (thing? (row-a r))))
-        (and (>= op lua-add) (<= op lua-le) (not (thing? (row-a r))) (not (thing? (row-b r))))
-        (and (!= g NONE) (known-now? g) (let (f (now-in-reg g)) (and (= (kind-of f) K-FN) (or (= (number-of f) lib-tonumber) (= (number-of f) lib-tostring))))))))
-;; It only shows plain values outside, or looks at the clock: of all that it reads only the function is an object. What it gives isn't known.
+;; An object of the program, or the function that calls: what is done ahead later may change it. A row may also give a number that is no value: a truth, or a function's.
+(def (thing-now? r) (let (v (now-in-reg r)) (and (> (int v) (table)) (= (tag-of v) 0) (not (str? v)))))
+(def (thing? r) (case (state-of r) NO-THING 0 (KNOWN-NOW HERE) (thing-now? r) 1))
+;; A CALL of the library that gets nothing but values changes nothing here, so it may also run later. Only those that load texts can.
 (room THINGS 8)
 (def (thing-read r x) (if (thing? r) (store8 THINGS 0 (+ (load8 THINGS 0) 1))))
-(closed (only-outside? i)
-  (let (r (main-row i) op (row-op r) g (if (= op O-CALL) (row-d (+ r ROW)) (u< (- op lua-one-0) 14) (row-a r) NONE))
-    (and (!= g NONE) (thing? g) (let (f (now-in-reg g)) (and (is-function (kind-of f)) (case (number-of f) (lib-print lib-io-write lib-clock) 1 0)))
-      (do (store8 THINGS 0 0) (all-read i thing-read) (= (load8 THINGS 0) 1)))))
+(def (called-reg i) (let (r (main-row i) op (row-op r)) (if (= op O-CALL) (row-d (+ r ROW)) (u< (- op lua-one-0) 14) (row-a r) NONE)))
+(closed (library-call i)
+  (let (g (called-reg i))
+    (if (and (!= g NONE) (case (state-of g) (KNOWN-NOW HERE) (thing-now? g) 0))
+      (let (f (now-in-reg g) n (if (is-function (kind-of f)) (number-of f) 0))
+        (do (store8 THINGS 0 0) (all-read i thing-read)
+            (if (and (> n 0) (< n (load8 FIRST-LUA 0)) (= (load8 THINGS 0) 1) (case n (lib-load lib-loadfile lib-dofile lib-require) 0 1)) n 0))) 0)))
+;; A FIELD that is read on a way that may not be gone is read again when the program runs: it must still hold the same when all is done.
+(def MOST-FIELDS 256)
+(room FIELDS-READ (* 32 MOST-FIELDS)) (room FIELDS-COUNT 8)   ; table, name, what it holds, the row of the main function to stop at
+(room AT-IF 8)
+(def (field-key i) val (let (r (main-row i) k (main-row (- i 1))) (if (and (= (row-op r) lua-index) (= (row-op k) O-CONST) (= (row-d k) (row-b r))) (val (row-constant (load8 MAIN 0) (- i 1))) (val 0))))
+(def (field-table i) val (let (a (row-a (main-row i))) (if (= (state-of a) GLOBALS-NOW) (loadv ROOTS R-GLOBALS) (and (thing? a) (!= (state-of a) SOME-THING)) (now-in-reg a) (val 0))))
+(closed (field-now (t val) (k val)) val (if (and (table? t) (!= k 0)) (raw-get t k) (val 0)))
+(closed (field-known? i)
+  (let (t (field-table i) k (field-key i) v (field-now t k) n (load8 FIELDS-COUNT 0) p (+ FIELDS-READ (* 32 n)))
+    (and (!= v 0) (< n MOST-FIELDS)
+      (do (store8 p 0 t) (store8 p 8 k) (store8 p 16 v) (store8 p 24 (load8 AT-IF 0)) (store8 FIELDS-COUNT 0 (+ n 1)) 1))))
+;; The row to stop at since a field that was read there has changed, or -1.
+(closed (field-changed)
+  (rec go (i 0)
+    (if (= i (load8 FIELDS-COUNT 0)) -1
+      (let (p (+ FIELDS-READ (* 32 i))) (if (= (field-now (loadv p 0) (loadv p 8)) (loadv p 16)) (go (+ i 1)) (load8 p 24))))))
+;; Its value depends on nothing but values, and it changes nothing: such a row may also run later.
+(closed (only-computes? i)
+  (let (r (main-row i) op (row-op r))
+    (or (u< op O-LOOP) (= op lua-truth) (= op lua-rest) (and (= op O-LOADV) (= (row-a r) 0))
+        (and (= op lua-index) (or (not (thing? (row-a r))) (field-known? i)))
+        (and (>= op lua-add) (<= op lua-le) (not (thing? (row-a r))) (or (= (fn-params (fn op)) 1) (not (thing? (row-b r)))))
+        (library-call i))))
+;; What is known then of what it gives.
+(def (gives-now i)
+  (let (r (main-row i) op (row-op r))
+    (if (= op O-MOVE) (if (thing? (row-a r)) (if (case (state-of (row-a r)) (KNOWN-NOW HERE) 1 0) (here! r (now-in-reg (row-a r))) (state-of (row-a r))) NO-THING)
+      (= op O-LOADV) GLOBALS-NOW
+      (and (= op lua-index) (thing? (row-a r)))
+        (let (v (field-now (field-table i) (field-key i))) (if (and (= (tag-of v) 0) (not (str? v)) (!= (int (field-key i)) (load8 MAIN 24))) (here! r v) NO-THING))
+      (case (library-call i) (lib-getmetatable) SOME-THING NO-THING))))
+(def (here! r (v val)) (do (store8 (reg-slot (load8 MAIN 8) (row-d r)) 0 v) HERE))
+(def (gives! i) (let (r (main-row i)) (if (writes (row-op r)) (let (to (gives-now i)) (knows! (row-d r) to)))))
+;; It shows plain values outside: of all that it reads only the function is an object.
+(def (only-outside? i) (case (library-call i) (lib-print lib-io-write lib-clock) 1 0))
 ;; A LOOP is done as a whole if it needs nothing unknown: what it reads or writes that was there before is known, and none of it is the name arg.
 (def (loop-needs r live) (if (if (known-now? r) (= (int (now-in-reg r)) (load8 MAIN 24)) (or (>= r 63) (& (>> live r) 1))) (store8 UNKNOWN 0 1)))
 (closed (loop-known? i e)
@@ -93,7 +130,7 @@
       (if (= i (load8 MAIN 16)) i
         (= op O-IF)
           (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (branch-end (fn-rows (load8 MAIN 0)) i))
-            (if (not known) (if (computes-all? i stop) (done-ahead (+ stop 1) end) i)
+            (if (not known) (if (do (store8 AT-IF 0 i) (computes-all? i stop)) (done-ahead (+ stop 1) end) i)
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
                 (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
@@ -103,15 +140,34 @@
         ;; A closure is immutable only after all its captures have been stored.
         (and (= op O-STORE8) (not known) (known-now? (row-a r)) (is-function (kind-of (now-in-reg (row-a r)))))
           (let (f (load8 MAIN 0)) (/ (- (last-put f (row-a r) r) (fn-rows f)) ROW))
-        (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (knows! (row-d r) 0) (done-ahead (row-behind i) end)) i)
-        (only-outside? i) (do (if (writes op) (knows! (row-d r) 0)) (done-ahead (row-behind i) end))
+        (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (if known (knows! (row-d r) NO-THING) (gives! i)) (done-ahead (row-behind i) end)) i)
+        (only-outside? i) (do (gives! i) (done-ahead (row-behind i) end))
         (let (from (load8 HEAP 0)) (and (= (catch do-row (val r)) TRUE) (within? from MOST-IN-SET)))
           (do (rec go (k i) (if (< k (row-behind i)) (do (row-done! k) (go (+ k 1))))) (done-ahead (row-behind i) end))
+        (library-call i) (do (gives! i) (done-ahead (row-behind i) end))   ; it needs the outside
         i))))
-;; Rows i..end stay, one way or the other.
+;; Rows i..end, an `if`, stay, one way or the other. Each way starts with what was known in front, and behind them holds what both say.
 (closed (computes-all? i end)
-  (do (rec go (k i) (if (< k end) (do (if (writes (row-op (main-row k))) (knows! (row-d (main-row k)) 0)) (go (+ k 1)))))
-      (rec go (k i) (or (>= k end) (and (only-computes? k) (go (row-behind k)))))))
+  (do (rec go (k i)
+        (if (< k end)
+          (let (r (main-row k) d (row-d r)) (do (if (writes (row-op r)) (knows! d (if (thing? d) SOME-THING NO-THING))) (go (+ k 1))))))
+      (way-stays? i (+ end 1))))
+(def (states-to p) (copy p REG-KNOWN 256))
+(def (states-joined p)
+  (rec go (r 0)
+    (if (< r 256)
+      (let (a (state-of r) b (load1 (+ p r) 0)) (do (if (!= a b) (knows! r (if (or (not a) (not b)) (if (= (max a b) KNOWN-NOW) NO-THING SOME-THING) SOME-THING))) (go (+ r 1)))))))
+(def (way-stays? k end)
+  (if (>= k end) 1
+    (let (r (main-row k))
+      (if (= (row-op r) O-IF)
+        (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (branch-end (fn-rows (load8 MAIN 0)) k) before (frame 32) one (frame 32))
+          (do (states-to before)
+              (and (way-stays? (+ k 1) e)
+                (do (states-to one) (copy REG-KNOWN before 256)
+                    (and (or (not else) (way-stays? (+ e 1) stop))
+                      (do (states-joined one) (way-stays? (+ stop 1) end)))))))
+        (and (only-computes? k) (do (gives! k) (way-stays? (row-behind k) end)))))))
 
 ;; What the rows that stay read of those that are done. From the last to the first; N values so far.
 (def (saved-row i) (+ (load8 ROW-VALUE 0) (<< i 3)))
@@ -159,7 +215,7 @@
           (rec go ()
             (clear-wide ROW-DONE (<< 1 16)) (clear-wide REG-KNOWN (<< 1 16)) (clear-bytes at (* 8 regs))
             (store8 FUEL 0 MOST-ROUNDS) (store8 at 0 (main-closure n)) (knows! 0 1)
-            (let (stop (done-ahead 0 (fn-count f)) stop (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1))
+            (let (stop (do (store8 FIELDS-COUNT 0 0) (done-ahead 0 (fn-count f))) changed (field-changed) stop (if (>= changed 0) changed (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1)))
               (store8 FUEL 0 0)
               (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
                 (do (copy8 ROOTS kept (>> roots 3)) (copy8 base (+ kept roots) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))

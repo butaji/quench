@@ -80,7 +80,7 @@
 
 ;; MAKE: a value from an operation without memory.
 (def (make op a0 b0)
-  (if (and (= op 36) (known b0) (made-by-form? a0) (< (seen-what a0) SOME-FORM) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
+  (if (and (= op 36) (load8 FORMS 0) (known b0) (made-by-form? a0) (< (seen-what a0) SOME-FORM) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
