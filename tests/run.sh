@@ -152,7 +152,10 @@ program() {
     ../jones "$f"
     rm -f "../aot/$1"
     ../quench aot "$f" "../aot/$1"
-    check_output "$1 (aot)" "$expected" "../aot/$1" 2 $size
+    # One NBody step misses rounding errors from contracting floating-point operations.
+    aot_size=$size
+    if [ "$1" = nbody ]; then aot_size=$count; fi
+    check_output "$1 (aot)" "$expected" "../aot/$1" 2 $aot_size
     check_output "$1 (default)" "$expected" ../quench "$f" 2 $size
     check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 2 $size
 }
