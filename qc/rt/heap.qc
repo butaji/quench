@@ -139,7 +139,7 @@
 (def (roomy? (b val) n) (<= (<< (+ n 2) 19) (load8 b 0)))   ; n is below its room: one look at the header
 
 ;; Copies all that ROOTS, the objects that stay and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
-(def (survivors to stack)
+(closed (survivors to stack)
   (do
     (store8 HEAP 48 to)
     (updated-range ROOTS (+ ROOTS (root-bytes)))

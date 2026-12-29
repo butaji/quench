@@ -410,7 +410,7 @@
   (if (and (int? a) (int? raw) (or (= c (int-word 1)) (= c (int-word -1)))) raw
     (float? a) (num-val (to-num (as-number raw)))
     (last-whole a c (as-number raw))))
-(def (last-whole (a val) (c val) (b val)) val
+(rare (last-whole (a val) (c val) (b val)) val
   (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
     (int-val
       (if (or (= step- 1) (= step- -1)) end

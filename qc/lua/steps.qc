@@ -116,14 +116,14 @@
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
-(def (product-place p h ops)
+(closed (product-place p h ops)
   (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
     (if (and (> old STEP-COUNT) (!= old h)) (product-place (step-bucket old next) h rest)
       (do (if (!= h old)
             (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
           (step-bucket h next)))))
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
-(def (steps-start first)
+(closed (steps-start first)
   (rec go (k 0)
     (if (< k STEP-COUNT)
       (let (ops (items-of k) p (first-place (row-meant (item-op ops)))
@@ -132,7 +132,7 @@
         (if (not (more-items ops)) (store1 (+ ONE-STEP (- ops 1)) 0 (+ k 1)))
         (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops) (at-hand-step? k))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
-(def (goes-with ops r f sets d stored)
+(closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
@@ -144,26 +144,26 @@
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
 (def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Only operand W of row r reads d.
-(def (takes? w r d)
+(closed (takes? w r d)
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) (= op O-STORE8) 3 1))
     (and (= (source-of r w) d) (= (+ (= (row-a r) d) (and (> n 1) (!= op O-STORE8) (= (row-b r) d)) (and (> n 2) (= (row-d r) d))) 1))))
-(def (step-end rest r f sets)
+(closed (step-end rest r f sets)
   (if (!= (row-op r) O-CALL) (goes-with rest (+ r ROW) f sets (row-d r) (if (handed rest) 0 1))
     (= (item-op rest) (row-a r)) (let (tail (more-items (more-items rest)))
       (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)))
     0))
 ;; Count dispatch, forwarding, and the named lookup that a longer step might displace.
 ;; The upper six bits hold the saving. The low byte links at most 255 steps.
-(def (step-link next rest more)
+(closed (step-link next rest more)
   (let (score (+ (saving rest) more))
     (if (or (>= STEP-COUNT 256) (>> score 6) (>> rest 50)) (wrong-row))
     (| (<< score 58) (<< rest 8) next)))
-(def (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 1))) n)))
+(closed (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 1))) n)))
 ;; Which step begins at each row, so that all of them together save the most: the high half of each word holds the step, and from bit 40 on how many rows it takes.
 ;; The low half holds the saving from there on, then the target once the choices are made.
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))
 ;; A tail return can jump over the other arm. Give ELSE and RET the same bucket.
-(def (step-for plan r f sets next numbers)
+(closed (step-for plan r f sets next numbers)
   (let (head (rec find (h (load2 (first-place (row-op r)) 0) next next)
                 (if (<= h STEP-COUNT) h (find (load2 (step-bucket h next) 0) (more-items next)))))
     (rec go (k head best 0)
@@ -179,7 +179,7 @@
 ;; WHERE A JUMP REALLY GOES. One that lands on another jump goes on from there, and one that lands on the test of what it has just tested itself knows
 ;; which way that goes. So `and` and `or` in a condition make no value and test nothing twice. From the last row on, so what lies behind is done.
 ;; On the execution copy, END can point past the whole run of skipped rows, just like ELSE: to its last END or LOOP, where READS-LATER knows what lives.
-(def (jumps-aimed rows n)
+(closed (jumps-aimed rows n)
   (rec go (i (- n 1) behind (- n 1))
     (if (>= i 0)
       (let (r (row-at rows i) op (row-op r) behind (if (and (or (= op O-END) (= op O-LOOP)) (not (u< (- (row-op (row-at rows behind)) O-END) 2))) i behind))
@@ -191,7 +191,7 @@
           0)
         (go (- i 1) (if (nothing-row r) behind (- i 1)))))))
 ;; Row r jumps behind row PLACE. Register T holds a truth that is known there: YES or not.
-(def (aimed rows r t yes)
+(closed (aimed rows r t yes)
   (rec go (to (row-place r))
     (let (q (row-at rows (+ to 1)) op (row-op q))
       (if (= op O-LOOP) (go (+ to 1))
@@ -204,7 +204,7 @@
       (- (load1 (+ ONE-STEP (- (just op) 1)) 0) 1))))
 ;; Only fusion rewrites jumps. On first entry without a loop, read the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
-(def (steps-made f fast steps)
+(closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
     (if (not fast) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n fast)
@@ -212,7 +212,7 @@
     (store8 OWN-AT 0 mark)
     (store8 f 0 kept)
     (store8 (- kept 8) 0 (| rows fast))))
-(def (steps-written f rows n fast)
+(closed (steps-written f rows n fast)
   (let (source (fn-rows f) plan (own (* 8 (+ n 1))) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW) sets (if (not fast) (reads-later f)))
     (if (not fast) (do
       (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
