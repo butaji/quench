@@ -115,7 +115,8 @@
     (fold-true-loops at (block-bytes b))
     (fold-loop-bounds at (block-bytes b))
     (fold-step-loops at (block-bytes b))
-    (fold-entry-copy at (block-bytes b))))
+    (fold-entry-copy at (block-bytes b))
+    (fold-self-tail-calls at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -499,3 +500,32 @@
             (store4 (+ at 32) 0 (| (& w8 0xfffffc1f) (<< s 5)))
             1)
           0)))))
+
+;; A last self-call whose result is ignored before the function's only return
+;; of a constant can jump in place of the call.
+(def (count-rets p end n)
+  (if (>= p end) n
+    (count-rets (+ p 4) end (+ n (= (load4 p 0) 0xd65f03c0)))))
+(def (tail-targets-ok p end at dead ret)
+  (if (>= p end) 1
+    (let (w (load4 p 0) to (branch-target p w))
+      (if (and (>= to 0) (or (and (>= to dead) (< to (+ dead 12))) (= to ret)))
+        0
+        (tail-targets-ok (+ p 4) end at dead ret)))))
+(def (fold-self-tail-calls at size)
+  (let (end (+ at size) rets (count-rets at end 0))
+    (rec go (p (+ at 4))
+      (if (> (+ p 20) end) 0
+        (do
+          (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0) w3 (load4 (+ p 12) 0))
+            (if (and (= rets 1) (= w0 0xf81f8c9e)
+                     (= (& w1 0xfc000000) 0x94000000) (= (branch-target (+ p 4) w1) at)
+                     (= w2 0xf840849e)
+                     (= (& w3 0xfc000000) 0x14000000)
+                     (let (l (branch-target (+ p 12) w3))
+                       (and (>= l at) (<= (+ l 8) end)
+                            (= (& (load4 l 0) 0xff00001f) 0x58000000)
+                            (= (load4 (+ l 4) 0) 0xd65f03c0)
+                            (tail-targets-ok at end at p (+ l 4)))))
+              (store4 p 0 (| 0x14000000 (& (/ (- at p) 4) 0x3ffffff)))))
+          (go (+ p 4)))))))
