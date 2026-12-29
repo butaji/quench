@@ -328,7 +328,7 @@
 (def (lua-field (t val) (k val) (v val)) val
   (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v)) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
+  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
     (if (and slot (load8 slot 0)) (let (p (slot-place t slot)) (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v) v))
       (or (no-newindex? t) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
@@ -379,7 +379,7 @@
 (def (last-whole (a val) (c val) (b val)) val
   (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
     (int-val
-      (if (= step- 1) end
+      (if (or (= step- 1) (= step- -1)) end
         (> step- 0) (+ i (* step- (unsigned-over (- end i) step-)))
         (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
