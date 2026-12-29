@@ -1469,7 +1469,7 @@
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
           (and (not static) (not must) (or (some-row f 0 nested-self)
-               (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) 49152))
+               (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) 32768))
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (some-row f 0 asks-more))
                     (not (part? g)) (not (and (load8 t 40) (in-round)))
                     (or (not (load8 BOUND 0)) (> (fn-count f) 10)))))) (closed t i r g to end static)
