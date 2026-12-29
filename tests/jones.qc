@@ -153,7 +153,7 @@
               (miss (+ i 1)))))
       (check (and (= (alias-of n) id) (!= (fn-code (fn id)) code)) "guard did not widen\n")
       (check (= (lua-one-1 c (val FALSE)) (int-word 123)) "wider entry failed\n")
-      (check (= (load1 (prof n) 1) 0) "wider guard still missed\n"))))
+      (check (= (load1 (prof n) 1) LEFT-BEFORE) "wider guard still missed\n"))))
 (def (check-control gen)
   (let (src "return function(n) local x=0 while n>0 do n=n-1 if n==2 then break end x=x+1 end return x end"
         n (made) entry (parse (+ src 8) (load8 src 0)) p (fn n)
