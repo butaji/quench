@@ -150,9 +150,10 @@
               (= first PLAIN) (go next next next)
               (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
           q)))))
-;; Allow for both survivor spaces in a 1 MiB working set. As copying gets
-;; expensive, give new objects up to four times the live size. When the two
-;; copies alone reach 1.25 MiB, resume normal growth with 8 MiB extra. Finish the last page before collecting again.
+;; HOW MUCH ROOM. With little room much is copied often, with much room it costs memory. Where both cost the same at the margin, the room is the square
+;; root of what lives times the ROOM-WORTH bytes that one round of copying weighs (arXiv 2204.10455). On top comes once more what lives, and the page is finished.
+(def ROOM-WORTH (<< 1 22))
+(def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n is below 2^62
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -162,10 +163,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            target (<< 1 20) limit (+ target (>> target 2))
-            ceiling (if (< live (>> limit 1)) (min limit (max (* 4 live) (- target (* 2 live)))) (+ live (<< 1 23)))
-            room-left (if (<= live INITIAL) INITIAL (min (* 15 live) ceiling))
-            budget (pages (max (+ live (>> live 1) want) room-left)))
+            budget (pages (+ live (max want (max INITIAL (square-root (* live ROOM-WORTH)))))))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)
