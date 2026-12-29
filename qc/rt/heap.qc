@@ -218,10 +218,12 @@
           (if (>= budget (<< 1 21)) (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
+(rare (carried-within p h)
+  (let (at (<< (& (>> h 8) 255) 3) g (load8 (- p at) 0)) (+ at (if (& g 1) (carried-off (- p at) g) g))))
 (def (carried p)
   (let (h (load8 p 0))
     (if (= (& h 1) 0) h
-      (lies-in-table? h) (let (at (<< (& (>> h 8) 255) 3) g (load8 (- p at) 0)) (+ at (if (& g 1) (carried-off (- p at) g) g)))
+      (lies-in-table? h) (carried-within p h)
       (carried-off p h))))
 (def (carried-off p h)
   (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))

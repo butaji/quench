@@ -126,20 +126,20 @@
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (closed (place-for (l val) (k val) h)
-  (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l)
+  (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
         rk (raw-kind k) deep (or (= rk K-STR) (= rk K-INT)))
     (rec go (h h)
-      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 8) 1))
+      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
         (if (not (u< i cnt)) -1
-          (let (key (at keys i)) (or (= key k) (and deep (same-contents key k)))) i
+          (let (key (loadv (+ keys (<< i 3)) 0)) (or (= key k) (and deep (same-contents key k)))) i
           (go (+ h 1)))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
-  (let (h (hash-of k) idx (int (index-of l)) mask (load4 l 16))
+  (let (h (hash-of k) idx (+ (int (index-of l)) 8) mask (load4 l 16))
     (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
     (rec go (h h)
       (let (b (+ idx (<< (& h mask) 2)))
-        (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
+        (if (load4 b 0) (go (+ h 1)) (store4 b 0 (+ p 1)))))))
 (rare (no-longer-fixed (t val) p (v val))
   (if (!= (loadv (slot-at t p) 0) v)
     (let (l (layout-of t) r (layout-twin l))
@@ -343,11 +343,17 @@
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (closed (next-place (t val) i)
-  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)) end (+ n (keys-count (layout-of t))))
-    (rec go (i i)
-      (if (>= i end) -1
-        (!= (if (< i n) (at list (+ i 1)) (nth-slot t (- i n))) 0) i
-        (go (+ i 1))))))
+  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
+    (let (j (if (< i n)
+              (let (base (+ (int list) 16))
+                (rec go (i i) (if (>= i n) -1 (!= (loadv (+ base (<< i 3)) 0) 0) i (go (+ i 1)))))
+              -1))
+      (if (>= j 0) j
+        (let (cnt (keys-count (layout-of t)) slots (+ (slots-place t) 8))
+          (rec go (k (max 0 (- i n)))
+            (if (>= k cnt) -1
+              (!= (loadv (+ slots (<< k 3)) 0) 0) (+ n k)
+              (go (+ k 1)))))))))
 (closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (int-word (+ i 1)) (at (keys-of (layout-of t)) (- i n)))))
 (closed (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there

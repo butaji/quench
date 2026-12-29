@@ -50,6 +50,7 @@
     (let (n (str-len b))
       (if (or (= n 1) (!= (str-len a) n)) 0
         (<= n 8) (= (load8 a BYTES) (load8 b BYTES))
+        (<= n 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
         (let (ha (stored-hash a) hb (stored-hash b))
           (if (and ha hb (!= ha hb)) 0
             (rec go (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))

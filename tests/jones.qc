@@ -6,7 +6,7 @@
 (def (check b msg) (if (not b) (wrong msg)))
 (def (unresolved f i)
   (let (g (callee (row-at (fn-rows f) i)))
-    (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part) (= g run-row) (= g run-step) (= g go-on-with)
+    (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part) (= g run-row) (= g run-step) (= g step-on) (= g go-on-with)
         (= g put-result) (= g feeds) (= g way) (= g past)
         (= g perform) (= g invoke) (= g reg-of) (= g arg-of) (= g calc) (= g increment))))
 (def (emit-checked n source)
