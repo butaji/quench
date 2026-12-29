@@ -91,8 +91,8 @@
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
 (def (visit-value n)
-  (if (not (load1 (+ AS-VALUE n) 0))
-    (do (store1 (+ AS-VALUE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED) (not (& (load4 (fn n) 32) GIVEN-AWAY))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (let (given (& (load4 (fn n) 32) GIVEN-AWAY)) (visit-kin (+ n 1) given) (visit-kin (- n 1) given))))))
+  (if (not (entry-needed n))
+    (do (store1 (+ RECORD-USE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED) (not (& (load4 (fn n) 32) GIVEN-AWAY))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (let (given (& (load4 (fn n) 32) GIVEN-AWAY)) (visit-kin (+ n 1) given) (visit-kin (- n 1) given))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
 (def (put-code d)
   (rec go (i 0) (if (< i (load8 SEEN-COUNT 0)) (do (link (seen-block i) d) (go (+ i 1))))))

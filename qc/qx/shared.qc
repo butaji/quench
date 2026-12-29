@@ -3,7 +3,10 @@
 (room OPEN-ROWS-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 (room IMAGE-FLOOR 8)
-(room AS-VALUE 65536)         ; 1: a function that is asked for as a value, so that its record is needed too
+;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both.
+(room RECORD-USE 65536)
+(def (entry-needed n) (& (load1 (+ RECORD-USE n) 0) 1))
+(def (record-needed n) (& (load1 (+ RECORD-USE n) 0) 2))
 
 ;; Move compiler state into the finished program's address space.
 ;; Only parameters that are read and not already exact can carry new facts.
@@ -28,13 +31,12 @@
           (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (not (rare g))) (ship-with g from)) (go (+ i 1))))))))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
-(room KEEP-REC 65536)
 (def (keep-need kind to)
   (if (and (or (= kind TO-FUNCTION) (= kind TO-VALUE)) (u< to (made))) (keep-rec to)))
 (def (keep-rec n)
-  (if (not (load1 (+ KEEP-REC n) 0))
+  (if (not (record-needed n))
     (let (f (fn n) b (reached-block n))
-      (store1 (+ KEEP-REC n) 0 1)
+      (store1 (+ RECORD-USE n) 0 (| (entry-needed n) 2))
       (if (fn-rows f)
         (rec go (i 0)
           (if (< i (fn-count f))
@@ -50,7 +52,7 @@
     (rec go (i 0)
       (if (< i (load8 SEEN-COUNT 0))
         (let (n (seen-number i))
-          (if (load1 (+ KEEP-REC n) 0)
+          (if (record-needed n)
             (let (b (reached-block n) to (moved-in b (- (block-behind b) b)))
               (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0)))
           (go (+ i 1)))))))
@@ -93,8 +95,7 @@
           (if opens (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) ASKS) (ship-with n from)) (go (+ n 1))))))
           (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (gone-rows f)) (go (+ n 1)))))))
         (if opens
-          (do (clear-bytes KEEP-REC (made))
-              (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (load1 (+ AS-VALUE n) 0)) (keep-rec n)) (go (+ n 1)))))
+          (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (entry-needed n)) (keep-rec n)) (go (+ n 1)))))
               (let (off (load8 (fn 0) 32))
                 (if off (rec go (p (+ (table) off))
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
