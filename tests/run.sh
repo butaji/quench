@@ -125,6 +125,21 @@ echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >t
 target/quench aot target/capture.lua target/capture
 check_output "capture (x)" "7	x" target/capture x
 check_output "capture (y)" "7	y" target/capture y
+# A join can bring more moves than the printer can prove in one branch.
+awk 'BEGIN {
+    printf "local x=tonumber(arg[1]) local a0"
+    for (i=1;i<180;i++) printf ",a%d",i
+    for (b=0;b<2;b++) {
+        print b ? " else" : " if x>0 then"
+        for (i=0;i<180;i++) printf "a%d=x%s%d\n",i,b?"-":"+",i
+    }
+    printf "end print(a0"
+    for (i=1;i<180;i++) printf "+a%d",i
+    print ")"
+}' >target/join.lua
+target/quench aot target/join.lua target/join
+check_output "join (then)" 16290 target/join 1
+check_output "join (else)" -16110 target/join 0
 # One function can hold more different values than there were places for them.
 awk 'BEGIN { print "local t={}"; for (i=1;i<=8000;i++) printf "t[%d]=\"abc%d\"\n", i, i; print "print(#t, t[8000])" }' >target/many.lua
 target/quench aot target/many.lua target/many

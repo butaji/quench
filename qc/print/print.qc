@@ -744,6 +744,8 @@
   (let (b (beginning open side)) (store8 b 0 l) (store8 b 8 (keep-in STATES STATES-AT))))
 (def (before-both open first second) (let (b (beginning open 2)) (store8 b 0 first) (store8 b 8 second) (store8 b 16 (keep-in STATES STATES-AT))))
 ;; What the way knows: a register 8, what it was copied from 8, lowest 8, highest 8.
+;; Leave room for the entire depth-four proof of the next row. A known index plus one fits in one byte.
+(def PROOF-LIMIT 150)
 (room KNOWS (* 32 256))
 (room KNOWS-COUNT 8)
 (def (knows r) (let (k (load1 (reg-at r) 25)) (if k (+ KNOWS (* 32 (- k 1))) 0)))
@@ -788,11 +790,11 @@
 (def (decided i j)
   (rec go (k 0) (if (< k (load8 KNOWS-COUNT 0)) (do (store1 (reg-at (load8 (+ KNOWS (* 32 k)) 0)) 25 0) (go (+ k 1)))))
   (store8 KNOWS-COUNT 0 0) (store8 TESTED 0 NONE)
-  (let (from (rec go (k i) (if (and (>= k 0) (u< (its-op k) 2)) (go (- k 1)) k))
+  (let (from (rec go (k i) (if (and (<= (- i k) PROOF-LIMIT) (>= k 0) (u< (its-op k) 2)) (go (- k 1)) k))
         c (if (and (>= from 0) (= (its-op from) 2)) (load8 (known-of (row-a (its-row from)) 4) 8) NONE))
-    (rec go (k (+ from 1)) (if (<= k i) (do (work-out k 4) (go (+ k 1)))))
+    (rec go (k (+ from 1)) (if (and (<= k i) (<= (load8 KNOWS-COUNT 0) PROOF-LIMIT)) (do (work-out k 4) (go (+ k 1)))))
     (rec go (j j n 0 to 0)
-      (let (r (its-row j) op (if (or (= n 32) (> (load8 KNOWS-COUNT 0) 150) (>= j (fn-count (load8 PRINTED 0)))) 8 (row-op r)))
+      (let (r (its-row j) op (if (or (= n 32) (> (load8 KNOWS-COUNT 0) PROOF-LIMIT) (>= j (fn-count (load8 PRINTED 0)))) 8 (row-op r)))
         (if (= op 3) (go (+ (row-place r) 1) n to)
           (or (= op 4) (= op GONE) (only-block j)) (go (+ j 1) n to)
           (or (u< op 2) (u< (- op 24) 15)) (do (work-out j 4) (store8 (+ PASSED (* 8 n)) 0 j) (go (+ j 1) (+ n 1) to))
