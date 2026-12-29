@@ -133,7 +133,7 @@
 
 ;; NAMES
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
-(def (put-under s k p g x)
+(def (put-under s k g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (call g (fact-of-both m k) x) (may-be-table m) (call g (fact-of-both UNSEEN k) x)) (go (+ i 1)))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
 (room TAKEN 65536)        ; the name that a place was last refused to
@@ -212,7 +212,7 @@
       (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
-(def FIRST-SHARED (+ R-LETTERS 8))
+(def FIRST-SHARED (+ R-NAMES 8))
 (room SHARED 8)            ; how many bytes they take
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
@@ -266,7 +266,10 @@
             (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (= (number-under m k) 0) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level)))
           (if (< level 2) (go 0 (+ level 1)))))
       (each-field number-placed (fresh 48))
-      (store8 x 32 0) (each-field too-wide x)
+      (store8 x 32 0)
+      (rec go (i 0)
+        (if (< i (load8 KNOWN-COUNT 0))
+          (let (q (fact-at i)) (do (if (and (= (load8 q 8) EVERY) (table-being (load8 q 0))) (too-wide (load8 q 0) EVERY x)) (go (+ i 1))))))
       (if (load8 x 32) (places-with x) (places-made x))))
 (def (places-made x)
   (do
@@ -430,16 +433,16 @@
     (if (< i n)
       (let (r (row-at from i) loop (= (row-op r) O-LOOP))
         (if (or loop (= (row-op r) O-IF))
-          (let (e (row-place r) e (if (= (row-op (row-at from e)) O-ELSE) (row-place (row-at from e)) e) old (row-at from e) new (row-at to e)
+          (let (e (branch-end from i) old (row-at from e) new (row-at to e)
                 count (+ (row-a old) (if loop (row-a r) 0)) at (row-room (* 8 count)) by (- at new))
-            (copy-bytes (+ old (row-place old)) at (* 8 count))
+            (copy at (+ old (row-place old)) (* 8 count))
             (store2 new 2 by) (store2 new 6 (>> by 16))))
         (go (+ i 1))))))
 (def (new-version f)
   (let (m (function) from (fn f) n (fn-count from) rows (+ (row-room (+ 8 (* ROW n))) 8)
         pool (rec go (i 0 most 0) (if (= i n) most (let (r (row-at (fn-rows from) i)) (go (+ i 1) (if (= (row-op r) O-CONST) (max most (+ (pool-place r) 1)) most))))) constants (row-room (* 8 pool)))
     (copy8 (fn m) from (/ FN 8))
-    (copy-bytes (fn-rows from) rows (* ROW n)) (copy-bytes (fn-constants from) constants (* 8 pool))
+    (copy rows (fn-rows from) (* ROW n)) (copy constants (fn-constants from) (* 8 pool))
     (store8 (- rows 8) 0 0) (store8 (fn m) 0 rows) (store8 (fn m) 8 constants)
     (copied-lists (fn-rows from) rows n)
     (store4 (+ ORIGIN (* 4 m)) 0 f)
@@ -495,10 +498,10 @@
         (join-value! p v)
         (if (= g lua-field) (join! (fact-place (seen-what x) (made-with k)) 0 0 NIL))
         (if (= (many-in (seen-what x)) 1) (join! (fact-place (seen-what x) (given-alone k)) 0 0 NIL))
-        (put-under (seen-what x) k p join-value! v)
+        (put-under (seen-what x) k join-value! v)
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
-      lua-append (do (join-any! p) (put-under (seen-what x) ELEMENT p join-rest! (argument t i 2)))
+      lua-append (do (join-any! p) (put-under (seen-what x) ELEMENT join-rest! (argument t i 2)))
       lua-nothing (let (v (int (loadv ROOTS R-NOTHING))) (join! p v v NOTHING))
       lua-list (join! p (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) (| K-LIST (<< pc 8)))
       lua-list-put (do (put-in-list (seen-what x) (+ FIRST-ITEM (- (/ (- pc (>> (seen-what x) 8)) ROW) 1)) (argument t i 1)) (join-value! p x))
@@ -586,11 +589,11 @@
 (def (library-called p t i n all f)
   (if (= f lib-setmetatable)
         (let (o (argument t i 1) m (argument t i 2))
-          (put-under (seen-what o) META p join-value! m)
+          (put-under (seen-what o) META join-value! m)
           (if (at-birth? (seen-what o) (load8 p 0)) (join! (fact-place (seen-what o) (made-with META)) 0 0 NIL))
           (join-value! p o))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
-      (if (> n 0) (join-value! p (argument t i 1)) all (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
+      (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (do (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (join! p (fn-lo (fn f)) (fn-hi (fn f)) (what-given (fn f))))
         (any-name? f)
         (if (not (only-looks? f)) (args-away t i n)))))
@@ -648,7 +651,7 @@
 (def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (word-in (being-at s i) at)) (go (+ i 1))))))
 (def (word-in s at) (fact-of-both s (+ at 0x100000000)))
 ;; THE OBJECTS that the finished program starts from have their last addresses when it is compiled, so one that the facts know is a constant.
-(def (some-nil? p) (<= (load8 p 16) 0))
+(def (some-nil? p) (let (s (being-in p)) (and (<= (load8 p 16) 0) (>= (load8 p 24) 0) (not (and (< s PLAIN-VALUE) (= (& s 1) 0))))))
 (def (where-now s)
   (if (or (not (load8 OBJECTS 0)) (not (one-of s)) (!= (many-in s) 1)) -1
     (let (at (if (is-function s) (let (p (fact-place (+ GETS (>> s 8)) WHICH)) (if (and (some? p) (= (load8 p 16) (load8 p 24))) (load8 p 16) 0))
@@ -783,4 +786,4 @@
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (do (store8 (fn n) 48 (load8 p 16)) (store8 (fn n) 56 (load8 p 24)))) (go (+ n 1))))))
           (places) (plain-selves))
-      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (rec go (i 0) (if (< i 8) (do (store8 (+ GIVEN (<< i 3)) 0 0) (go (+ i 1)))))))))
+      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (clear-bytes GIVEN 64)))))

@@ -4,8 +4,6 @@
 ;; inside catches is copied into it. If a write can reach a capture again, they share a cell.
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
-(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9) (def O-SITE 55)
-(def O-ARGS 11) (def O-LOADV 39) (def O-STORE8 23)
 
 ;; The arguments grow down from the rows, the locals down from the capture flags.
 ;; Start inside a page so the first entries of each pair share it.
@@ -95,8 +93,7 @@
       to)))
 (def (makes op) (or (<= op O-MOVE) (= op O-LOADV) (and (>= op FIRST-OWN) (< (fn-params (fn op)) 3))))
 (def (value) (expression 0) (single -1))
-(def (value-in to) (expression 0) (let (r (single to)) r))
-(def (fresh-value) (let (d (reg)) (value-in d) (s F-FREE (+ d 1)) d))
+(def (fresh-value) (let (d (reg)) (expression 0) (single d) (s F-FREE (+ d 1)) d))
 ;; the reg of its truth
 (def (truth) (if (= (e-kind) X-TRUTH) (e-a) (emit-op lua-truth (single -1) 0 -1)))
 ;; all results as single word: a list, or a single value
@@ -122,7 +119,7 @@
   (let (mark (g F-FREE))
     (case k
       (AND OR) (logic k test)
-      (let (l (single -1) line (g LINE))
+      (let (l (single -1))
         (next)
         (expression (right-power k))
         (let (r (single -1))
@@ -331,15 +328,15 @@
 ;; FUNCTIONS. self: the local that the function is the value of, or -1. Gives the reg of the new function.
 (def (function-body method self)
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made))
-    (copy-bytes P outer PARSER-SIZE)
+    (copy outer P PARSER-SIZE)
     (function-start self mine)
     (let (n (do (need '(' "'(' expected") (parameters method)))
       (block)
       (close-of END- FUNCTION line)
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
-        (do (store8 (fn 0) 0 first) (copy-bytes outer P PARSER-SIZE) (function-body method self))
+        (do (store8 (fn 0) 0 first) (copy P outer PARSER-SIZE) (function-body method self))
         (let (f (function-end n) ups (g F-UPS))
-          (copy-bytes (+ outer F-ROWS) (+ P F-ROWS) (- F-END F-ROWS))
+          (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           (closure f ups mine))))))
 (def (function-start self mine)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1)
@@ -394,7 +391,7 @@
               (if loop (store2 r 4 (named-ends f inside (load8 (nth sets i) 0))))))
           (go (+ i 1)))))
     (store8 OWN-AT 0 mark)))
-(def (last-of f r) (let (e (row-place r)) (if (= (row-op (row-at (fn-rows f) e)) O-ELSE) (row-place (row-at (fn-rows f) e)) e)))
+(def (last-of f r) (branch-end (fn-rows f) (/ (- r (fn-rows f)) ROW)))
 (def (named-ends f inside later)
   (rec go (d 1 n 0)
     (if (= d (fn-registers f)) n
@@ -408,8 +405,8 @@
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (* 8 (- (g POOL-TOP) (g F-POOL))) to (+ (row-room (+ 16 rows pool)) 8) c (+ to rows))
-        (copy-bytes (+ OPEN-ROWS (* 8 (g F-ROWS))) to rows)
-        (copy-bytes (+ OPEN-POOL (* 8 (g F-POOL))) c pool)
+        (copy to (+ OPEN-ROWS (* 8 (g F-ROWS))) rows)
+        (copy c (+ OPEN-POOL (* 8 (g F-POOL))) pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f 38 (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store8 f 24 (code-of lua-enter))
@@ -576,7 +573,7 @@
               (ends-at l)
               (s F-LOOP outer))))
       FUNCTION (do (next)
-          (let (name (take-name) line (g LINE))
+          (let (name (take-name))
             (variable name)
             (let (method (rec go ()
                     (case (g TOK)
@@ -769,7 +766,7 @@
       (let (f (parse-once p n))
         (if (g LEARNED) (do (store8 (fn 0) 0 first) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f)))))
 (def (parse-once p n)
-  (s TEXT p) (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
+  (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (s ROW-TOP 0) (s POOL-TOP 0) (s LOCAL-TOP 0) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
   (new-local (name-of "_ENV") 0)

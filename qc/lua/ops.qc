@@ -24,7 +24,7 @@
 (def (lua-shl (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (int-of b))) (arith 10 a b)))
 (def (lua-shr (a val) (b val)) val (if (ints? a b) (int-val (shifted (int-of a) (- 0 (int-of b)))) (arith 11 a b)))
 (def (lua-unm (a val)) val
-  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (num (^ (int (num-of a)) (<< 1 63)))) (arith 12 a a)))
+  (if (int? a) (int-val (- 0 (int-of a))) (float? a) (num-val (fneg (num-of a))) (arith 12 a a)))
 (def (lua-bnot (a val)) val (if (int? a) (int-val (^ (int-of a) -1)) (arith 13 a a)))
 ;; text and size
 (def (lua-concat (a val) (b val)) val
@@ -48,7 +48,7 @@
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
     (not (table? a)) (raw-equal a b)
-    (facts-say 8 a a) (and (table? b) (tables-equal a b))
+    (facts-say F-EQ-OR-META a a) (and (table? b) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 (def (tables-equal (a val) (b val))
@@ -58,43 +58,44 @@
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
-    (let (known (facts-say 0 k t) p (place-in t k known))
+    (let (known (facts-say F-PLACE k t) p (place-in t k known))
       (if (< known -1) (number-at t known)
         p (let (v (field-at t k p)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
         (not (int? k)) (index-away t k)
         (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
-;; The interpreter remembers at the place of a name what it found under it last time: + 8 the layout of a table that has it and + 16 where,
-;; + 24 the layout of a table without it whose metatable led to one that has it, + 32 the layout of that one and + 40 where.
-;; Only shared layouts are remembered: what one says of a key never changes.
-(def SITE-WORDS 7)
+;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
+;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
+;; The byte at 20 counts learning attempts.
+(def SITE-WORDS 5)
 (def LEARNS 16)
-(def (at-offset (t val) far) val (loadv (+ (int (slots-of t)) far) 0))
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
+(def (remember-name site (t val) p) (store8 site 8 (layout-of t)) (store2 site 16 p))
 (def (lua-index-at (t val) site) val
-  (if (and (object-word? t) (= (load8 t 8) (load8 site 8)))
-    (let (v (at-offset t (load8 site 16))) (if v v (index-missed t (loadv site 0))))
+  (if (and (table? t) (= (load8 t 8) (load8 site 8)))
+    (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v v (index-missed t (loadv site 0))))
     (index-behind t site)))
 (rare (index-behind (t val) site) val
-  (if (and (object-word? t) (= (load8 t 8) (load8 site 24)))
-    (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) v (if (and (object-word? h) (= (load8 h 8) (load8 site 32))) (at-offset h (load8 site 40)) (val 0)))
+  (if (and (table? t) (= (load8 t 8) (load8 site 24)))
+    (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v v (index-learnt t site)))
     (index-learnt t site)))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
     (do
-      (if (and (< (load8 site 48) LEARNS) (table? t) (str? k))
-        (let (more (store8 site 48 (+ (load8 site 48) 1)) p (name-place t k))
-          (if p (do (store8 site 8 (layout-of t)) (store8 site 16 (<< p 3)))
+      (if (and (< (load1 site 20) LEARNS) (table? t) (str? k))
+        (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
+          (if p (remember-name site t p)
             (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) q (name-place h k))
-              (if (and q (not (own? (layout-of t)))) (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store8 site 40 (<< q 3))))))))
+              (if (and q (not (own? (layout-of t)))) (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)))))))
       (lua-index t k))))
 (def (lua-set-at (t val) site (v val)) val
-  (if (and (object-word? t) (= (load8 t 8) (load8 site 8)) (at-offset t (load8 site 16))) (do (store8 (+ (int (slots-of t)) (load8 site 16)) 0 v) v)
+  (if (and (table? t) (= (load8 t 8) (load8 site 8)))
+    (let (p (slot-at t (load2 site 16))) (if (loadv p 0) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
-    (do (if p (do (store8 site 8 (layout-of t)) (store8 site 16 (<< p 3)))) (lua-set-index t k v))))
+    (do (if p (remember-name site t p)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats.
 (def (number-place (t val) known) (- (+ (int t) INSIDE) (& known -8)))
@@ -106,10 +107,10 @@
 (def (place-in (t val) (k val) known)
   (if (>= known 0) known (home-place t k)))
 ;; its metatable, 0 at once if the facts say that it never gets one
-(def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
+(def (meta-in (t val)) val (if (= (facts-say F-META (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
 ;; What stands under name k in t itself, with what the facts say of it. (Facts keep the metatable under 3.)
 (def (under (t val) (k val)) val
-  (let (p (facts-say 0 k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
+  (let (p (facts-say F-PLACE k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
 ;; Facts may say that a list has at least so many elements, from when it is made on.
 (def (count-known (t val)) (int (told 12 (val (count-of t)) t)))
 (def (under-key k) (+ (<< k 1) 1))

@@ -382,3 +382,13 @@ do
   for i = 1, 200 do B['n' .. i] = i end put(B, 'big') assert(get(b) == 'big' and get(B) == 'big') B.v = nil assert(get(b) == nil)
   assert(not pcall(get, nil) and not pcall(put, 1, 1))
 end
+
+-- A string has no table layout, even before a field has been seen on a table.
+do
+  local function get(t) return t.key end
+  local function put(t) t.key = 3 end
+  assert(get('') == nil and not pcall(put, ''))
+  local t = {key = 1}
+  put(t)
+  assert(get(t) == 3 and get('') == nil and not pcall(put, ''))
+end

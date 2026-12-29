@@ -136,7 +136,7 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
                 once(names, &n).map_err(|e| bad(&e))?;
                 names.constants.insert(n, v);
             }
-            ("def" | "rare" | "kin", Form::List(mut l, _)) => {
+            ("def" | "rare" | "kin" | "form" | "told" | "born" | "late", Form::List(mut l, _)) => {
                 let params = l.split_off(1.min(l.len()));
                 let Some(Form::Word(n, _)) = l.pop() else { return Err(bad("a function has a name")) };
                 once(names, &n).map_err(|e| bad(&e))?;
@@ -198,7 +198,12 @@ impl Scope<'_> {
         made
     }
 
-    fn value(&mut self, e: &Form) -> Res<Box<Node>> { Ok(Box::new(self.inside(std::slice::from_ref(e))?.pop().expect("one"))) }
+    fn value(&mut self, e: &Form) -> Res<Box<Node>> {
+        let loops = std::mem::take(&mut self.loops);
+        let made = self.one(e, false);
+        self.loops = loops;
+        Ok(Box::new(made?))
+    }
 
     fn one(&mut self, e: &Form, last: bool) -> Res<Node> {
         let (l, line) = match e {
@@ -251,12 +256,7 @@ impl Scope<'_> {
                 self.slots += 1;
                 Ok(Node::Let(vec![(slot, x)], Box::new(self.ways(more, Some(slot), last)?)))
             }
-            ("and" | "or", [x]) => self.one(x, last),
-            ("and" | "or", [x, more @ ..]) => {
-                let more = Form::List([l[0].clone()].into_iter().chain(more.iter().cloned()).collect(), line);
-                let (c, more) = (self.value(x)?, Box::new(self.one(&more, last)?));
-                Ok(if head == "and" { Node::If(c, more, Box::new(Node::Const(0))) } else { Node::If(c, Box::new(Node::Const(1)), more) })
-            }
+            ("and" | "or", [_, ..]) => self.joined(head == "and", rest, last),
             ("not", [x]) => Ok(Node::If(self.value(x)?, Box::new(Node::Const(0)), Box::new(Node::Const(1)))),
             _ => {
                 let Some((op, n)) = op(head) else { return self.bad(line, &format!("{head} is not defined")) };
@@ -268,6 +268,13 @@ impl Scope<'_> {
                 Ok(args.into_iter().reduce(|a, b| Node::Machine(op, vec![a, b])).expect("two"))
             }
         }
+    }
+
+    fn joined(&mut self, is_and: bool, es: &[Form], last: bool) -> Res<Node> {
+        let [x, more @ ..] = es else { unreachable!() };
+        if more.is_empty() { return self.one(x, last) }
+        let (c, more) = (self.value(x)?, Box::new(self.joined(is_and, more, last)?));
+        Ok(if is_and { Node::If(c, more, Box::new(Node::Const(0))) } else { Node::If(c, Box::new(Node::Const(1)), more) })
     }
 
     /// C A C A .. E: the first way whose test is true; with a slot, whose value is the slot's.

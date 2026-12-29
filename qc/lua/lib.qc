@@ -8,7 +8,7 @@
 (def (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (def (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
-(rare (int-needed i name (v val)) (let (n (as-number v)) (if (= n 0) (int (bad-argument i name v "number")) (as-int n 7))))
+(rare (int-needed i name (v val)) (as-int (number-needed i name v)))
 (def (need-text i name (v val)) val (if (str? v) v (text-needed i name v)))
 (rare (text-needed i name (v val)) val (let (s (text-of v)) (if (= s 0) (bad-argument i name v "string") s)))
 
@@ -64,8 +64,8 @@
       (let (r (str-room width) at (+ (int r) BYTES) sign- (and zero (> n 0) (not (digit? (str-byte s 0)))))
         (do
           (rec go (i 0) (if (< i width) (do (store1 (+ at i) 0 (if zero '0' ' ')) (go (+ i 1)))))
-          (if left (copy-bytes (+ (int s) BYTES) at n)
-            (do (if sign- (store1 at 0 (str-byte s 0))) (copy-bytes (+ (int s) BYTES sign-) (+ at more sign-) (- n sign-))))
+          (if left (copy at (+ (int s) BYTES) n)
+            (do (if sign- (store1 at 0 (str-byte s 0))) (copy (+ at more sign-) (+ (int s) BYTES sign-) (- n sign-))))
           r)))))
 (def (lib-format (f val) (l val)) val
   (let (s (need-text 1 "format" (lua-pick l 0)) n (str-len s))
@@ -93,7 +93,7 @@
     ('d' 'i') (let (s (int-text (need-int arg "format" v))) (if (> p 0) (padded s p 0 1) s))
     'x' (hex-text (need-int arg "format" v) 0 (if (> p 0) p 1))
     'X' (hex-text (need-int arg "format" v) 16 (if (> p 0) p 1))
-    'c' (let (b (fresh 8)) (do (store1 b 0 (need-int arg "format" v)) (str-of b 1)))
+    'c' (letter (& (need-int arg "format" v) 255))
     'f' (let (b (fresh 2048) n (fixed-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (str-of b n))
     'g' (let (b (fresh 2048) n (short-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (str-of b n))
     (fails "invalid conversion to 'format'")))
@@ -111,7 +111,7 @@
 (def (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
 (def (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
 (def (turned (x num) quarter) num
-  (if (odd-num x) (num 0x7ff8000000000000)
+  (if (odd-num x) F-NAN
     (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
           r (f- a w) e (f- (f- a r) w) q (+ (trunc n) quarter) z (f* r r)
           y (if (& q 1)
@@ -128,7 +128,7 @@
 ;; the text of a file, outside the heap: START and LENGTH; 0 if there is none
 (room FILE 16)
 (def (file-read (name val))
-  (let (fd (sys 2 (+ (int name) BYTES) 0 0))
+  (let (fd (sys 2 (+ (int (str-join name (str-text "\0"))) BYTES) 0 0))
     (if (< fd 0) 0
       (let (n (sys 8 fd 0 2) p (sys 9 0 (+ n 8) 1 2 fd 0)) (do (sys 3 fd) (store8 FILE 0 p) (store8 FILE 8 n) 1)))))
 (def (lib (t val) name f listed) val
@@ -157,8 +157,6 @@
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
 ;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from, and at 48 where that ends: a block with ROOTS, and then the
 ;; objects. They stay where they are. One of the roots is its main function.
-(def R-MAIN 128)
-(def R-ARG 136)
 (def STATE-OBJECTS 520)
 (def (resumed)
   (do

@@ -3,6 +3,8 @@
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
 ;; The entry keeps AT-HAND, its complement, the table and the rooms in x19 through x22.
 (use "print/places.qc")
+(def PAGE 16384)
+(def (flush-exec from size) (sys 0x80000000 from size))
 (def FLOATS 32)
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
@@ -13,9 +15,7 @@
     (if (> (+ old n) (<< 1 28)) (wrong "too much code"))
     (store8 CODE-SIZE 0 (+ old (& (+ n 7) -8)))
     (+ (code-base) old)))
-(def (arm word)
-  (let (p (- (here-at) 4))
-    (store8 (+ TEXT-AT (load8 SIDE 0)) 0 p) (store8 JUMP-AT 0 0) (store4 p 0 word) p))
+(def (arm word) (let (p (advance-text 4)) (store4 p 0 word) p))
 (def (ins op d a b) (arm (| op (& d 31) (<< (& a 31) 5) (<< (& b 31) 16))))
 (def (load-word r v)
   ;; MOVZ and MOVN leave the other halfwords all zero or all one.
@@ -84,19 +84,14 @@
 
 ;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
 (def (arm-target op kind to) (arm op) (arm-note kind to))
-(def (arm-note kind to)
-  (let (n (load8 WAITING-COUNT 0) w (+ WAITING (* 32 n)))
-    (store8 w 0 (here-at)) (store8 w 8 kind) (store8 w 16 to)
-    (store8 WAITING-COUNT 0 (+ n 1))))
+(def (arm-note kind to) (add-wait (here-at) kind to 0))
+(def (jump-size) 4)
+(def (waits-here) 1)
 (def (reach from to)
   (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if (= (& op 0x7e000000) 0x36000000) 14 cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
     (store4 from 0 (| (& op (if (= bits 14) 0xfff8001f cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
 (def (jump cc l) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
-(def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) 4))))
-(def (take-back-jump)
-  (do (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1))
-      (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) 4)) (load8 JUMP-TO 0)))
 ;; A fixed target outside this code region needs an indirect branch.
 (def (arm-call n tail)
   (let (to (fn-code (fn n)))
@@ -147,7 +142,7 @@
 (def (right-place b t avoid locked)
   (let (q (find-place b t -1 avoid locked))
     (if (and (= q RDX) (= t RDX) (fixed b))
-      (case (^ (constant-of b) (load8 (fn 0) 24)) 0 19 -1 20 q)
+      (case (^ (constant-of b) (kept-constant)) 0 19 -1 20 q)
       q)))
 ;; CMP takes an immediate on the right. Reverse the condition with the operands.
 ;; A branch over ADD r,r,1 can use CSINC r,r,r,cc. Neither arm may have another entry.
@@ -173,12 +168,12 @@
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
-(def (fixed-reg v) (let (k (load8 (fn 0) 24)) (if (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 -1)))
+(def (fixed-reg v) (let (k (kept-constant)) (if (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 -1)))
 ;; A low mask keeps bits 0 through its highest one. TST and UBFM encode the same end bit.
 (def (kept-low op b) (and (= op 30) (fixed b) (constant-of b) (low-mask (constant-of b))))
 (def (branch-on c when l r op i)
   (if (and (= op 37) (fixed-zero (row-b r))) (test-branch (row-a r) when l 0x8000000000000000)
-    (or (whole-test op) (float-test op)) (compare op (row-a r) (row-b r) -1 when l i)
+    (tests-again op) (compare op (row-a r) (row-b r) -1 when l i)
     (and (>= (sum-of c i) 0) (kept-low (row-op r) (row-b r))) (test-branch (row-a r) when l (constant-of (row-b r)))
     (test-branch c when l 0)))
 ;; A sign test or bit-zero test can branch directly across texts if the entire function fits.
@@ -197,10 +192,10 @@
 (def (float-word d a i) 0)
 ;; ADD and SUB shift the kept word (x19, ASR) or its complement (x20, LSR) in the same instruction.
 (def (half-word v)
-  (let (kept (load8 (fn 0) 24) hi (>>> kept 1) lo (>> (^ kept -1) 1))
+  (let (kept (kept-constant) hi (>>> kept 1) lo (>> (^ kept -1) 1))
     (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 (= v lo) 0x8b540400 0)))
 (def (print-two op d a b i)
-  (if (or (whole-test op) (float-test op))
+  (if (tests-again op)
     (compare op a b (goal d RAX) 0 0 i)
     (or (and (u< (- op 33) 3) (fixed b)) (kept-low op b))
     (let (to (goal d RAX) p (find-place a RAX to 0 0) n (& (constant-of b) 63)

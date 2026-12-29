@@ -23,19 +23,22 @@
 (use "lua/number.qc")
 
 ;; words the runtime needs, among the roots
-(def R-NOTHING 40)
-(def R-GLOBALS 48)
-(def R-STRINGS 56)       ; the metatable of all-results strings
-(def R-INDEX 64)
-(def R-NEWINDEX 72)
-(def R-NEXT 80)
-(def R-LOADED 88)
-(def R-OVERFLOW 104)       ; what is thrown where the stack ends
-(def R-EQ 112)
-(def R-LEN 120)
+(def R-NOTHING (+ R-LUA 16))
+(def R-GLOBALS (+ R-LUA 24))
+(def R-STRINGS (+ R-LUA 32))       ; the metatable of all-results strings
+(def R-INDEX (+ R-LUA 40))
+(def R-NEWINDEX (+ R-LUA 48))
+(def R-NEXT (+ R-LUA 56))
+(def R-LOADED (+ R-LUA 64))
+(def R-OPEN (+ R-LUA 72))
+(def R-OVERFLOW (+ R-LUA 80))       ; what is thrown where the stack ends
+(def R-EQ (+ R-LUA 88))
+(def R-LEN (+ R-LUA 96))
+(def R-MAIN (+ R-LUA 104))
+(def R-ARG (+ R-LUA 112))
+(def R-NAMES (+ R-LUA 120))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(def (u<= a b) (= (u< b a) 0))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
@@ -69,7 +72,7 @@
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
 ;; Facts may know a version of the function that is made for this call.
-(def (version-of n) (let (m (facts-say 14 (val 0) (val 0))) (if (= m -1) n m)))
+(def (version-of n) (let (m (facts-say F-VERSION (val 0) (val 0))) (if (= m -1) n m)))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (version-of (number-of f)) f a b c d e g)))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
@@ -101,8 +104,7 @@
 ;; The name with text t: always the same string.
 (def (name-of t) val (named (str-text t)))
 ;; To look under that name any string will do. Facts may know already which one the program has.
-(def (name-like t) val (let (k (facts-say 3 t t)) (if (= k -1) (str-text t) (val k))))
-(def R-NAMES 144)
+(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (def (add-name (x val)) val
@@ -121,7 +123,7 @@
 (def (arith k (a val) (b val)) val
   (let (bits (or (u< (- k 7) 5) (= k 13)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
-      bits (int-val (bits-op k (as-int x k) (as-int y k)))
+      bits (int-val (bits-op k (as-int x) (as-int y)))
       (and (whole? x) (whole? y) (!= k 5) (!= k 6)) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
 (def (bits-op k a b) (case k 7 (& a b) 8 (| a b) 9 (^ a b) 10 (shifted a b) 11 (shifted a (- 0 b)) (^ a -1)))
@@ -132,9 +134,9 @@
       (= k 3) (mod-of a b)
       (idiv-of a b))))
 (def (num-op k (a num) (b num)) num
-  (case k 0 (f+ a b) 1 (f- a b) 2 (f* a b) 3 (float-mod a b) 4 (floor (f/ a b)) 5 (f/ a b) 6 (power-of a b) (f- 0.0 a)))
+  (case k 0 (f+ a b) 1 (f- a b) 2 (f* a b) 3 (float-mod a b) 4 (floor (f/ a b)) 5 (f/ a b) 6 (power-of a b) (fneg a)))
 (def (float-mod (a num) (b num)) num
-  (if (or (not (f= a a)) (not (f= b b)) (f= b 0.0) (odd-num a)) (num 0x7ff8000000000000)
+  (if (or (not (f= a a)) (not (f= b b)) (f= b 0.0) (odd-num a)) F-NAN
     (odd-num b) (if (or (f= a 0.0) (= (f< a 0.0) (f< b 0.0))) a b)
     (let (r (float-rest a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r))))
 ;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
@@ -143,16 +145,16 @@
         r (rec go (x x)
             (if (f< x y) x
               (go (f- x (rec big (n (- (& (>> (int x) 52) 2047) (& (>> (int y) 52) 2047))) (let (z (f* y (two-to n))) (if (f<= z x) z (big (- n 1))))))))))
-    (if (or minus (and (f= r 0.0) (< (int a) 0))) (num (^ (int r) (<< 1 63))) r)))
+    (if (or minus (and (f= r 0.0) (< (int a) 0))) (fneg r) r)))
 (def (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
-(def (magnitude (x num)) num (num (& (int x) (- (<< 1 63) 1))))
+(def (magnitude (x num)) num (num (& (int x) HIGHEST)))
 (def (power-of (a num) (b num)) num
   (let (n (trunc b))
     (if (and (f= (float n) b) (u< (+ n 1024) 2049))
         (let (x (rec go (n (if (< n 0) (- 0 n) n) x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r))))) (if (< n 0) (f/ 1.0 x) x))
       (f= b 0.5) (fsqrt a)
       (f= a 1.0) a
-      (f<= a 0.0) (if (f= a 0.0) (if (f< b 0.0) (num 0x7ff0000000000000) 0.0) (num 0x7ff8000000000000))
+      (f<= a 0.0) (if (f= a 0.0) (if (f< b 0.0) F-INF 0.0) F-NAN)
       (exp-of (f* b (log-of a))))))
 ;; ln x = e ln 2 + 2 atanh((m-1)/(m+1)), m in 0.7 .. 1.4
 (def (log-of (x num)) num
@@ -162,7 +164,7 @@
           s (rec go (k 23 s 0.0) (if (< k 1) s (go (- k 2) (f+ (f* s w) (f/ 1.0 (float k)))))))
       (f+ (f* (float e) (num 0x3fe62e42fefa39ef)) (f* 2.0 (f* z s))))))
 (def (exp-of (x num)) num
-  (if (f< 709.8 x) (num 0x7ff0000000000000) (f< x -745.2) 0.0
+  (if (f< 709.8 x) F-INF (f< x -745.2) 0.0
     (let (n (trunc (floor (f+ (f* x (num 0x3ff71547652b82fe)) 0.5))) r (f- (f- x (f* (float n) (num 0x3fe62e42fee00000))) (f* (float n) (num 0x3dea39ef35793c73)))
           s (rec go (k 14 s 1.0) (if (= k 0) s (go (- k 1) (f+ 1.0 (f/ (f* s r) (float k)))))))
       (f* s (two-to n)))))
@@ -177,9 +179,9 @@
 ;; the whole number that a float is, or the number itself, or nil. One processor makes the highest number of all that are too large: no float is that one.
 (def (whole-of (v val)) val
   (if (whole? v) v
-    (float? v) (let (x (num-of v) n (trunc x)) (if (and (f= (float n) x) (!= n (- (<< 1 63) 1))) (int-val n) (val 0)))
+    (float? v) (let (x (num-of v) n (trunc x)) (if (and (f= (float n) x) (!= n HIGHEST)) (int-val n) (val 0)))
     (val 0)))
-(def (as-int (v val) k) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
+(def (as-int (v val)) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
   (if bits (blames "attempt to perform bitwise operation on a " (if (number? a) b a) " value")
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
@@ -233,32 +235,32 @@
     (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
-    (if (or (= m 0) (= (facts-say 4 k t) 0)) (val 0)
-      (let (one (facts-say 6 k m))
+    (if (or (= m 0) (= (facts-say F-HAS-INDEX k t) 0)) (val 0)
+      (let (one (facts-say F-META-METHOD k m))
         (if (!= one -1) (val one)
-          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say 0 k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
+          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
 (def (beyond-index (t val) (k val)) val
-  (if (= t 0) (no-index t) (let (one (facts-say 5 k t)) (if (!= one -1) (val one) (index-other t k)))))
+  (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-INDEX))))
     (if (!= h 0) (index-with t k h)
       (no-index t))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k v))
-    (let (known (facts-say 0 k t) p (place-in t k known))
+    (let (known (facts-say F-PLACE k t) p (place-in t k known))
       (if (< known -1) (do (number-put t known v) v)
-        (and p (or (field-at t k p) (= (meta-in t) 0) (= (facts-say 8 k t) 0)))
+        (and p (or (field-at t k p) (= (meta-in t) 0) (= (facts-say F-EQ-OR-META k t) 0)))
         (do (store8 (slot-at t p) 0 v) v)
         (and (int? k) (= (meta-in t) 0)) (do (set-in t k v (count-known t)) v)
         (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
-  (let (known (facts-say 0 k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (= v 0) 0 (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
@@ -296,7 +298,7 @@
           (if (f< 0.0 z) (f< y x) (f< x y)) (val 0) (num-val x))))))
 (def (limit-of (b val) up)
   (if (whole? b) (int-of b)
-    (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) (- (<< 1 63) 1) (not (f< (num 0xc3e0000000000000) x)) (<< 1 63) up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
+    (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) HIGHEST (not (f< (num 0xc3e0000000000000) x)) LOWEST up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
 ;; The first counter already has the loop type. With unit stride an integer limit is the last counter.
 (def (lua-for-last (a val) (c val) (raw val)) val
   (if (float? a) (num-val (to-num (as-number raw))) (last-whole a c (as-number raw))))
@@ -311,7 +313,7 @@
   (if (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
-    (and (int? i) (int? c) (= (facts-say 2 i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
+    (and (int? i) (int? c) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
     ;; the same as whether they are equal, but it also says where I ends
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 
@@ -325,7 +327,6 @@
 
 ;; TO BE CLOSED. Each variable <close> is on the list R-OPEN from its declaration on, the last one first: header, its depth, its value, the one
 ;; below. A block closes as many as it opened; pcall and the main program close down to the depth they started with, and pass the error.
-(def R-OPEN 96)
 (def (open-depth) (let (top (loadv ROOTS R-OPEN)) (if (= top 0) 0 (load8 top 8))))
 (def (closed-one (err val)) val
   (let (top (loadv ROOTS R-OPEN) v (loadv top 16))

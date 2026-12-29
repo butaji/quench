@@ -54,7 +54,7 @@
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay (+ i 1) i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
-             (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (last-call (load8 PRINTED 0) i)) 0))))
+             (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (is-call op) (not (last-call (load8 PRINTED 0) i)) 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (room CALLED-FROM (<< 1 20))
@@ -62,7 +62,7 @@
 (def (find-calls i open end)
   (if (= i open) (if (called-from (+ i 1)) (noted open CALLS))
     (let (r (its-row i) op (row-op r) p (row-place r))
-      (if (and (or (u< (- op 9) 2) (>= op FIRST-OWN)) (not (& (cold-from i) 2))) (noted open MAY-CALL))
+      (if (and (is-call op) (not (& (cold-from i) 2))) (noted open MAY-CALL))
       (store1 (+ CALLED-FROM i) 0
         (case op 2 (and (called-from (+ i 1)) (called-from (+ p 1))) 3 (called-from (+ p 1)) 5 (or (& (opener i) CALLS) (called-from (+ i 1))) 6 (!= p open) 7 (or (>= p end) (called-from (+ p 1)))
           (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
@@ -105,7 +105,7 @@
 (room FRAMED 8)
 
 ;; A collector updates a value, never a plain copy of its address.
-(def (may-move op) (or (u< (- op 9) 2) (= op 14) (>= op FIRST-OWN)))
+(def (may-move op) (or (is-call op) (= op 14)))
 ;; Only read a plain copy at its source while the source stays put.
 (def (read-at-source n)
   (rec go (i 0)
@@ -113,7 +113,7 @@
       (let (r (its-row i) d (row-d r) a (row-a r))
         (operands r at-source i 1)
         (if (and (= (row-op r) 1) (made-once d) (made-once a))
-          (let (a (row-a r) k (its-kind d) from (its-kind a) f (its-fact a))
+          (let (k (its-kind d) from (its-kind a) f (its-fact a))
             (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
               (do (store4 (+ STANDS-AT (* 4 d)) 0 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
         (go (+ i 1))))))
@@ -124,7 +124,7 @@
     (if (and (>= a 0) (or (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.
-(def (fixed r) (and (not (load1 (+ MADE-MORE r) 0)) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
+(def (fixed r) (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
 (def (constant-of r) (load8 (constant-at (made-row r)) 0))
 
 ;; STATE: the values that are alive, each with a register, a word in memory, or both. Numbers are kept + 1, so that 0 is none.
@@ -228,12 +228,12 @@
   (if (>= i end) 0
     (let (op (its-op i) r (its-row i))
       (if (or (= op 12) (= op 14)
-              (and (or (= op 9) (= op 10) (>= op FIRST-OWN)) (not (cold-call? r)))) 1
+              (and (is-call op) (not (cold-call? r)))) 1
         (loop-calls (+ i 1) end)))))
 (def (loop-some-call i end)
   (if (>= i end) 0
     (let (op (its-op i))
-      (if (or (= op 9) (= op 10) (= op 12) (= op 14) (>= op FIRST-OWN)) 1 (loop-some-call (+ i 1) end)))))
+      (if (or (is-call op) (= op 12) (= op 14)) 1 (loop-some-call (+ i 1) end)))))
 (def (scan-fixed i end)
   (if (load8 FIXED-SAFE 0)
     (scan-fixed-deep i end 0)
@@ -390,7 +390,6 @@
 (def (argument-of i k) (let (r (its-row (+ i 1 (/ k 3)))) (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r))))
 (def (pass-all i n place bits)
   (rec go (k 0) (if (< k n) (do (passed-over (argument-of i k) (call place k) bits) (go (+ k 1))))))
-(def (table) (load8 PROGRAM 0))
 (def (call-far x) (call-table 2 CALL-INDEX))
 (def (missing n) (rec go (k n) (if (< k 8) (do (load-word (argument-place k) 0) (go (+ k 1))))))
 
@@ -432,7 +431,7 @@
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
+        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
     (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
       (branch-on c when l r op i))))
 
@@ -440,7 +439,7 @@
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
+    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
 (def (same-since r from to)
   (rec go (i (+ from 1))
     (or (>= i to)
@@ -451,13 +450,13 @@
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
   (let (at (made-row a) from (row-a (its-row at)))
-    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a)))
+    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (made-once a) (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
 (def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
 ;; The row that loads a for row i alone, if the same still stands there, or -1.
 (def (loaded-for a i)
   (let (at (made-row a) r (its-row at))
-    (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (same-since (row-a r) at i)
+    (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (made-once a) (same-since (row-a r) at i)
           (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1)))))))
         at -1)))
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
@@ -518,7 +517,7 @@
         (= op 6) (let (l (loop-of (row-place r))) (back-to (load8 l 8)) (jump-to (load8 l 24)) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
         (do
-          (if (or (u< (- op 9) 2) (>= op FIRST-OWN)) (print-call i 0)
+          (if (is-call op) (print-call i 0)
             (= op 12) (print-system i)
             (= op 14) (print-catch r)
             (= op 15) (do (never-behind) (print-throw r))
@@ -552,7 +551,7 @@
     (if (or (= op GONE) (= op 11)) (return-from (- i 1) v stop)
       (= op 1) (return-from (- i 1) (if (= (row-d r) v) (row-a r) v) stop)
       (= op 4) (print-rows (- (print-end i v) 1) stop)
-      (and (or (u< (- op 9) 2) (>= op FIRST-OWN)) (= (row-d r) v) (not (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)))) (do (print-call i 1) (print-rows (- i 1) stop))
+      (and (is-call op) (= (row-d r) v) (not (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)))) (do (print-call i 1) (print-rows (- i 1) stop))
       (do (print-return v) (print-rows i stop)))))
 ;; Prints what `end` i closes, and gives the row that opens it. If the function returns v behind it, v is no NONE.
 (def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (print-if open i v))))
@@ -595,24 +594,22 @@
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is in the last one already stays there.
 ;; Gives the row that opens it.
+(def (cold-branch open place end c s behind v second)
+  (let (usual (do (if second (way-to (- place 1) open end NONE s v) (if (or (!= place end) (!= v NONE)) (way-to (- end 1) place end NONE s v)))
+                  (if (or second (!= place end) (!= v NONE)) (unmade open))
+                  (keep))
+        kept-l (label-new) l (label))
+    (begins open (not second) kept-l)
+    (if second (rare-way (- end 1) place s behind usual l open v) (rare-way (- place 1) open s behind usual l open v))
+    (begins open second l)
+    (if second (before-both open kept-l l) (before-both open l kept-l))
+    (parted-at c (not second) l open)))
 (def (print-if open end v)
   (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (< side (text-for open)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
-    (if cold-second
-        (let (usual (do (way-to (- place 1) open end NONE s v) (unmade open) (keep)) first (label-new) l (label))
-          (begins open 0 first)
-          (rare-way (- end 1) place s behind usual l open v)
-          (begins open 1 l)
-          (before-both open first l)
-          (parted-at c 0 l open))
-      cold-first
-        (let (usual (do (if two (do (way-to (- end 1) place end NONE s v) (unmade open))) (keep)) second (label-new) l (label))
-          (begins open 1 second)
-          (rare-way (- place 1) open s behind usual l open v)
-          (begins open 0 l)
-          (before-both open l second)
-          (parted-at c 1 l open))
+    (if cold-second (cold-branch open place end c s behind v 1)
+      cold-first (cold-branch open place end c s behind v 0)
       (let (other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (keep)) s) start (here-at) l (label-new))
         (begins open 1 l)
         (if two (way-to (- place 1) open end behind s v) (print-rows (- place 1) open))
@@ -658,13 +655,12 @@
 (def (knows r) (rec go (k (- (load8 KNOWS-COUNT 0) 1)) (if (< k 0) 0 (let (e (+ KNOWS (* 32 k))) (if (= (load8 e 0) r) e (go (- k 1)))))))
 (def (know r from l h)
   (let (e (+ KNOWS (* 32 (load8 KNOWS-COUNT 0)))) (store8 KNOWS-COUNT 0 (+ (load8 KNOWS-COUNT 0) 1)) (store8 e 0 r) (store8 e 8 from) (store8 e 16 l) (store8 e 24 h) e))
-(def ANY-LOW (<< 1 63))
 ;; Of a register that this way doesn't make, only what holds whenever it was made. DEEP: how many rows back.
 (def (known-of r deep)
   (let (e (knows r) i (made-row r))
     (if e e
         (and deep (made-once r) (>= i 0) (lasts (its-row i))) (work-out i (- deep 1))
-        (know r r ANY-LOW (- ANY-LOW 1)))))
+        (know r r LOWEST HIGHEST))))
 (def (lasts k)
   (let (op (row-op k)) (or (= op 0) (and (or (= op 1) (u< (- op 24) 15)) (made-once (row-a k)) (or (= op 1) (made-once (row-b k)))))))
 (def (work-out i deep)
@@ -675,7 +671,7 @@
       (and (= op 34) one (= (< (load8 a 16) 0) (< (load8 a 24) 0))) (know d d (>> (load8 a 16) v) (>> (load8 a 24) v))
       (and (= op 36) (or (< (load8 a 24) v) (> (load8 a 16) (load8 b 24)))) (know d d 0 0)
       (and (= op 36) one (= (load8 a 16) (load8 a 24))) (know d d 1 1)
-      (know d d ANY-LOW (- ANY-LOW 1)))))
+      (know d d LOWEST HIGHEST))))
 ;; What a test that everybody at row i has passed said of register r: 0: it isn't 0, 1: it is, 2: there was none. If one way of an `if` stops, who
 ;; stands behind it came by the other.
 (def (said-of r i)
@@ -777,7 +773,7 @@
         (if (= r (fn-registers f)) (if read (go 0 0))
           (do (if (and (= (load1 (+ PASSED-ON r) 0) read) (not (and calls (alive r))) (wanted-in r open end))
                 (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
-                  (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
+                  (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1) read))))
       (store8 FIXED-SAFE 0 (loop-some-call (+ open 1) end))
       (if (not (loop-calls (+ open 1) end)) (scan-fixed (+ open 1) end))
@@ -826,7 +822,7 @@
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
 (room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on and calls of the system?
 (def (passed-on f from to without)
-  (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (+ PASSED-ON r) 0 0) (go (+ r 1)))))
+  (clear-bytes PASSED-ON (fn-registers f))
   (rec go (i from)
     (if (< i to)
       (let (r (row-at (fn-rows f) i)) (if (not (u< (- (row-op r) 24) without)) (reads r passes 0)) (go (if (= (row-op r) 12) (behind i r) (+ i 1)))))))
@@ -853,7 +849,7 @@
 (room PROMOTE 8)
 (room PROMOTE-R 8)
 (room PROMOTE-A 8)
-(def (float-read-op op) (or (and (>= op 40) (<= op 47)) (= op 49) (= op 50)))
+(def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2)))
 (def (read-promote-ok rr row)
   (if (= rr (load8 PROMOTE-R 0))
     (let (op (row-op row))
@@ -863,26 +859,22 @@
         (= op 23) (if (= rr (row-d row)) 0 (store8 PROMOTE 0 1))
         (store8 PROMOTE 0 1)))
     0))
-(def (promotable rows r)
+(def (promotable r)
   (if (< r (fn-params (load8 PRINTED 0))) 0
     (do (store8 PROMOTE-R 0 r) (store8 PROMOTE 0 0) (store8 PROMOTE-A 0 0)
         (rec go (i 0 wrote 0)
           (if (= i (fn-count (load8 PRINTED 0))) (and wrote (= (load8 PROMOTE-A 0) 1) (= (load8 PROMOTE 0) 0))
-            (let (row (row-at (fn-rows (load8 PRINTED 0)) i) op (row-op row) wr (and (writes op) (= (row-d row) r)))
-              (if wr
-                  (if (= op 19)
-                      (do (reads row read-promote-ok row) (if (= (load8 PROMOTE 0) 0) (go (+ i 1) 1) 0))
-                      (if (and (= op 1) (= (its-kind (row-a row)) NUM))
-                          (do (store8 PROMOTE-A 0 1) (reads row read-promote-ok row) (if (= (load8 PROMOTE 0) 0) (go (+ i 1) 1) 0))
-                          0))
-                  (do (reads row read-promote-ok row)
-                      (if (= (load8 PROMOTE 0) 0) (go (+ i 1) wrote) 0)))))))))
+            (let (row (its-row i) op (row-op row) wr (and (writes op) (= (row-d row) r)))
+              (if (and wr (!= op 19) (not (and (= op 1) (= (its-kind (row-a row)) NUM)))) 0
+                (do (if (and wr (= op 1)) (store8 PROMOTE-A 0 1))
+                    (reads row read-promote-ok row)
+                    (if (= (load8 PROMOTE 0) 0) (go (+ i 1) (or wrote wr)) 0)))))))))
 (def (promote-floats)
   (let (f (load8 PRINTED 0))
     (rec go (r 0)
       (if (< r (fn-registers f))
-        (do (if (and (= (its-kind r) INT) (promotable (fn-rows f) r))
-                (store1 (+ PRINTED-FACTS (* r FACT)) 6 NUM))
+        (do (if (and (= (its-kind r) INT) (promotable r))
+                (store1 (its-fact r) 6 NUM))
             (go (+ r 1)))))))
 (def (print-text f rows params source)
   (do

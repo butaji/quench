@@ -2,8 +2,6 @@
 ;; the start: a page comes from the file when it is first used.
 (use "qx/shared.qc")
 
-(def PAGE 4096)
-(def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
 (room HEAD PAGE)
 ;; `bytes` of the file from place `lies` on will be seen at address `to`, and zeros behind them up to `size`. What goes on where the segment
 ;; before ends belongs to it.
@@ -71,7 +69,7 @@
         (store2 HEAD 16 2) (store2 HEAD 18 62) (store4 HEAD 20 1) (store8 HEAD 24 entry) (store8 HEAD 32 64)
         (store2 HEAD 52 64) (store2 HEAD 54 56)
         (store2 stub 0 0xbf49) (store8 stub 2 (+ at VALUES-AT))                  ; mov r15, stack of values
-        (store2 stub 10 0xbe49) (store8 stub 12 (load8 (fn 0) 24))                ; mov r14, the constant that is kept
+        (store2 stub 10 0xbe49) (store8 stub 12 (kept-constant))                ; mov r14, the constant that is kept
         (store4 stub 20 0xe8e78948)                                                ; mov rdi, rsp; call main
         (store4 stub 24 (- (lies-at main) (+ entry 28)))
         (store8 stub 28 0x0f000000e7b8c789) (store1 stub 36 5)                     ; mov edi, eax; mov eax, 231; syscall

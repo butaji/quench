@@ -26,14 +26,15 @@
 (def (lib-require (f val) (a val)) val
   (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
     (if (!= known 0) known
-      (not (file-read (str-join (str-join name (str-text ".lua")) (str-text "\0"))))
-        (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
-      (let (v (lua-one-1 (chunk (str-join name (str-text ".lua"))) name) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v))
-        (do (raw-set loaded name v) v)))))
+      (let (path (str-join name (str-text ".lua")))
+        (if (not (file-read path))
+          (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
+          (let (v (lua-one-1 (chunk path) name) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v))
+            (do (raw-set loaded name v) v)))))))
 
 (def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
 (def (run-file (l val)) val
   (let (name (list-at l 0))
-    (if (not (file-read (str-join name (str-text "\0")))) (fail (str-join (str-text "cannot open ") name))
+    (if (not (file-read name)) (fail (str-join (str-text "cannot open ") name))
       (load8 OUTPUT 0) (do (build-app (file-parsed name)) (val TRUE))
       (do (lua-call-list (chunk name) (list-at l 1)) (val TRUE)))))

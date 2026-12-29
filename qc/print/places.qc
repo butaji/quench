@@ -20,6 +20,7 @@
 (def (texts-below side) (rec go (s 0 n 0) (if (= s side) n (go (+ s 8) (+ n (text-size s))))))
 (def (text-with p) (<< (/ (- p TEXTS 1) TEXT-SIZE) 3))
 (def (here-at) (load8 (+ TEXT-AT (load8 SIDE 0)) 0))
+(def (advance-text n) (let (at (- (here-at) n)) (store8 (+ TEXT-AT (load8 SIDE 0)) 0 at) (store8 JUMP-AT 0 0) at))
 
 (room FRESH-BYTES 8)     ; the lowest words of the frame: `fresh` rows and the saved r15
 (def (place-base p) (if (< p VALUES) RSP R15))
@@ -33,6 +34,10 @@
 (def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
 (room WAITING (<< 1 22))
 (room WAITING-COUNT 8)
+(def (add-wait at kind to behind)
+  (let (n (load8 WAITING-COUNT 0) w (+ WAITING (* 32 n)))
+    (store8 w 0 at) (store8 w 8 kind) (store8 w 16 to) (store8 w 24 behind)
+    (store8 WAITING-COUNT 0 (+ n 1)) w))
 (def TO-LABEL 0)
 (def TO-ADDRESS 1)
 (def TO-FUNCTION 2)
@@ -55,4 +60,16 @@
 (def NOWHERE 255)
 (def (memory! base index scale disp) (do (store8 MEMORY 0 base) (store8 MEMORY 8 index) (store8 MEMORY 16 scale) (store8 MEMORY 24 disp)))
 
+(def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) (jump-size)))))
+(def (take-back-jump)
+  (do (if (waits-here) (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1)))
+      (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) (jump-size)))
+      (load8 JUMP-TO 0)))
 (def (word-4 v) (= (>>> (<< v 32) 32) v))
+(def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
+(def (code-align) (let (p (code-space 0)) (code-space (- (pages p) p)) (code-space 0)))
+(def (publish from size)
+  (let (start (& from (- 0 PAGE)) end (pages (+ from size)))
+    (if (= size 0) 0
+      (let (protected (sys 10 start (- end start) 5))
+        (if (< protected 0) protected (flush-exec from size))))))

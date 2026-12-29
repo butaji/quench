@@ -5,9 +5,9 @@ use std::{cell::Cell, panic::{AssertUnwindSafe, catch_unwind, resume_unwind}};
 /// Zeroed memory that is never given back.
 pub fn room(size: u64) -> u64 { Box::leak(vec![0u64; size.div_ceil(8) as usize].into_boxed_slice()).as_ptr() as u64 }
 
-/// 8 bytes of length, then the bytes.
+/// 8 bytes of length, then the bytes and a trailing 0.
 pub fn text(t: &[u8]) -> u64 {
-    let at = room(8 + t.len() as u64);
+    let at = room(9 + t.len() as u64);
     unsafe { *(at as *mut u64) = t.len() as u64; std::ptr::copy_nonoverlapping(t.as_ptr(), (at + 8) as *mut u8, t.len()) }
     at
 }
@@ -33,7 +33,7 @@ pub fn started(p: &Program, args: &[String]) -> i32 {
     std::panic::set_hook(Box::new(move |p| if p.payload().downcast_ref::<Thrown>().is_none() { said(p) }));
     let sp = room(8 * (args.len() as u64 + 3));
     set(sp, args.len() as u64);
-    for (i, a) in args.iter().enumerate() { set(sp + 8 + 8 * i as u64, text(&[a.as_bytes(), &[0]].concat()) + 8) }
+    for (i, a) in args.iter().enumerate() { set(sp + 8 + 8 * i as u64, text(a.as_bytes()) + 8) }
     let (stack, fresh) = (room(8 * STACK as u64), room(8 * STACK as u64));
     let at = stack as *mut u64;
     let run = Run { functions: &p.functions, end: unsafe { at.add(STACK - (1 << 16)) }, fresh: Cell::new(fresh), fresh_end: fresh + 8 * STACK as u64 };
@@ -94,7 +94,7 @@ impl<'p> Run<'p> {
                 Node::Machine(op, args) => {
                     let of = |i: usize| self.eval(&args[i], frame, next);
                     let a = of(0);
-                    return match (op, args.len()) { (_, 1) => self.one(*op, a), (_, 2) => { unsafe { *next = a }; let b = self.eval(&args[1], frame, unsafe { next.add(1) }); self.two(*op, a, b, next) } _ => store(*op, a.wrapping_add(of(1)), of(2)) }
+                    return match (op, args.len()) { (_, 1) => self.one(*op, a), (_, 2) => { let b = self.eval(&args[1], frame, unsafe { next.add(1) }); self.two(*op, a, b, next) } _ => store(*op, a.wrapping_add(of(1)), of(2)) }
                 }
             }
         }

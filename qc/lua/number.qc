@@ -44,11 +44,12 @@
 (def (big-bits b) (let (n (load8 b 0)) (if (= n 0) 0 (+ (* 32 (- n 1)) (bits-of (big-word b (- n 1)))))))
 
 ;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie
+(def (fneg (x num)) num (num (^ (int x) LOWEST)))
 (def (big-float b two ten) num
   (let (n (big-bits b) c (fresh BIG))
     (if (= n 0) 0.0
       (rec go (s (min 1074 (- 53 n two (>>> (* ten 217706) 16))))
-        (do (copy-bytes b c (+ 16 (* 4 (load8 b 0)))) (big-scaled c (+ two s) ten)
+        (do (copy c b (+ 16 (* 4 (load8 b 0)))) (big-scaled c (+ two s) ten)
           (let (m (| (big-word c 0) (if (> (load8 c 0) 1) (<< (big-word c 1) 32) 0)))
             (if (> m (<< 1 53)) (go (- s 1))
               (num (if (> (- 1074 s) 2045) 0x7ff0000000000000 (+ m (<< (- 1074 s) 52)))))))))))   ; m's highest bit goes on into the exponent
@@ -59,8 +60,11 @@
     (if (>= p q) (val 0)
       (and (< (+ p 1) q) (= (load1 p 0) '0') (= (| (load1 p 1) 32) 'x')) (hex-in (+ p 2) q neg)
       (decimal-in p q neg))))
-(def (hex-at p q) (if (>= p q) -1 (let (c (load1 p 0)) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))))
-(def (signed-num neg (x num)) val (num-val (if neg (num (^ (int x) (<< 1 63))) x)))
+(def F-NAN (num 0x7ff8000000000000))
+(def F-INF (num 0x7ff0000000000000))
+(def (hex-digit c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))
+(def (hex-at p q) (if (>= p q) -1 (hex-digit (load1 p 0))))
+(def (signed-num neg (x num)) val (num-val (if neg (fneg x) x)))
 ;; behind an e or p: the whole exponent, or a number too large for any when it is none
 (def NO-POWER (<< 1 40))
 (def (exponent-in p q)
@@ -103,7 +107,7 @@
 
 ;; |x| * 10^p, rounded to a whole number
 (def (decimals b (x num) p)
-  (let (w (& (int x) (- (<< 1 63) 1)) e (>> w 52) m (& w (- (<< 1 52) 1)))
+  (let (w (& (int x) HIGHEST) e (>> w 52) m (& w (- (<< 1 52) 1)))
     (do (big-start b (if e (+ m (<< 1 52)) m)) (big-scaled b (- (max e 1) 1075) p))))
 ;; its digits, ending before `end`; gives where they start
 (def (big-digits b end)
@@ -116,7 +120,7 @@
         at (if neg (do (store1 at -1 '-') (- at 1)) at))
     (str-of at (- (+ b 24) at))))
 (def (odd-num (x num)) (= (& (>> (int x) 52) 0x7ff) 0x7ff))
-(def (odd-text (x num) out) (let (t (if (not (f= x x)) (if (< (int x) 0) "-nan" "nan") (< (int x) 0) "-inf" "inf")) (do (copy-bytes (+ t 8) out (load8 t 0)) (load8 t 0))))
+(def (odd-text (x num) out) (let (t (if (not (f= x x)) (if (< (int x) 0) "-nan" "nan") (< (int x) 0) "-inf" "inf")) (do (copy out (+ t 8) (load8 t 0)) (load8 t 0))))
 ;; Writes the N digits at D, the first one worth 10^g, from the ones on or before, up to that worth 10^last; gives the end.
 (def (digits-text d n g last o)
   (rec go (q (max g 0) o o)
@@ -134,7 +138,7 @@
 ;; the first p digits of x to those before `end`, and the power of ten of the first one
 (def (digits-of (x num) p end)
   (if (f= x 0.0) (rec go (i p) (if i (do (store1 (- end i) 0 '0') (go (- i 1))) 0))
-    (let (b (fresh BIG) w (& (int x) (- (<< 1 63) 1)) e (- (>> w 52) 1023) e (if (= e -1023) (- (bits-of w) 1075) e))
+    (let (b (fresh BIG) w (& (int x) HIGHEST) e (- (>> w 52) 1023) e (if (= e -1023) (- (bits-of w) 1075) e))
       (rec go (g (- (/ (* e 30103) 100000) 1))
         (do (decimals b x (- p 1 g))
           (if (> (- end (big-digits b end)) p) (go (+ g 1)) g))))))

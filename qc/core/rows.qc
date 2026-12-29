@@ -17,6 +17,13 @@
 ;; Start the function records on a 16 KiB boundary, above the common sizes and tags.
 (def FIRST-OWN 12544)
 (def NONE 65535)
+(def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
+(def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def GONE 63)
+(def (align8 n) (& (+ n 7) -8))
+(def (arg-rows n) (/ (+ n 2) 3))
+(def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
+(def (is-call op) (or (u< (- op 9) 2) (>= op FIRST-OWN)))
+(def (branch-end rows i) (let (e (row-place (row-at rows i))) (if (= (row-op (row-at rows e)) O-ELSE) (row-place (row-at rows e)) e)))
 
 ;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
 ;;  0 const d k      d = the function's constant k = a + 65536 * b
@@ -102,6 +109,7 @@
 (def (fact-bytes f) (facts-size (fn-registers f) (fn-params f)))
 (def (param-range f i) (+ (fn-facts f) (facts-size (fn-registers f) i)))
 (def (fn-notes f) (load4 f 40))
+(def (fn-result f) (& (>> (fn-notes f) 8) 3))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
@@ -131,10 +139,13 @@
 ;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,
 ;; and where the program's free memory goes on 8.
 (room PROGRAM 8)
-(def (fn n) (+ (load8 PROGRAM 0) (* n FN)))
+(def TABLE (* 65536 FN))
+(def (table) (load8 PROGRAM 0))
+(def (fn n) (+ (table) (* n FN)))
+(def (kept-constant) (load8 (fn 0) 24))
 (def (made) (load8 (fn 0) 0))
 (def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (store8 (fn n) 48 LOWEST) (store8 (fn n) 56 HIGHEST) n))
-(def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (& (+ n 7) -8))) at))
+(def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
 ;; A program is made at the addresses it will have when it runs, so nothing is ever moved; its table comes first. Where the program that makes it
 ;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.
 (def (program at)
@@ -149,4 +160,4 @@
 (def (program-at at)
   (store8 PROGRAM 0 at)
   (store8 (fn 0) 0 FIRST-OWN)
-  (store8 (fn 0) 8 (+ at (* 65536 FN))))
+  (store8 (fn 0) 8 (+ at TABLE)))
