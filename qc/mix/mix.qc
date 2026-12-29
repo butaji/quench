@@ -1480,7 +1480,7 @@
 ;; of it is opened. Word 48 of what is open holds if it is one of those.
 (def MOST-STEP 200)
 (def MOST-OPEN 28)   ; system code and loops of a bound program
-(def MOST-ASKING 40) ; one that asks what the language knows: closed, it would have to find that out each time
+(def MOST-ASKING 80) ; one that asks what the language knows: closed, it would have to find that out each time
 ;; The code of a function that asks what a language knows was made before that knew the program.
 (def (asks-direct f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) TOLD-OF))))
 (def (asks-more f i)
