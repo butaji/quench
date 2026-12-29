@@ -150,6 +150,9 @@
       bits (int-val (bits-op k (as-int x) (as-int y)))
       (and (whole? x) (whole? y) (!= k A-DIV) (!= k A-POW)) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
+(rare (arith-live k (a val) (b val)) val (arith k a b))
+(def (arith-of k (a val) (b val)) val
+  (if (= (facts-say F-ARITH-RARE a b) 1) (arith-live k a b) (arith k a b)))
 (def (bits-op k a b) (case k A-BAND (& a b) A-BOR (| a b) A-BXOR (^ a b) A-SHL (shifted a b) A-SHR (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
   (case k A-ADD (+ a b) A-SUB (- a b) A-MUL (* a b) A-UNM (- 0 a)
