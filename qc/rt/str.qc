@@ -17,7 +17,7 @@
 (def (letter-slot c) (+ (int (loadv ROOTS R-LETTERS)) (<< c 3) 16))
 (closed (letter c) val
   (let (p (letter-slot c) s (loadv p 0))
-    (if s s (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))))
+    (if s (known-as K-STR s) (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))))
 (def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))
 ;; bytes outside the heap
 (def (str-of p n) val (string-from p n 1))
@@ -26,7 +26,7 @@
 (closed (str-part (s val) from n) val (if (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (copy (+ (int r) BYTES) (+ (int s) BYTES from) n) r))))
 (closed (str-join (a val) (b val)) val
   (let (n (str-len a) m (str-len b))
-    (if (= n 0) b (= m 0) a
+    (if (= n 0) (known-as K-STR b) (= m 0) (known-as K-STR a)
       (let (r (str-room (+ n m)))
         (do (copy (+ (int r) BYTES) (+ (int a) BYTES) n) (copy (+ (int r) BYTES n) (+ (int b) BYTES) m) r)))))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
