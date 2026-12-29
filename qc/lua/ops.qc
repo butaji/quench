@@ -89,13 +89,17 @@
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
-(def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (load8 t FIRST-SLOT)) (<< p 3)))
+(def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (int (known-as K-SLOTS (loadv t FIRST-SLOT)))) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
 (def (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
 (def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))
+;; Does t have the layout that a site remembers? Word 8 of nothing else is ever a layout's address, so it says that t is a table too; but a large whole number
+;; may be the word of one whose slots are outside.
+(def (laid? (t val) word)
+  (and (object-word? t) (= (load8 t 8) word) (or (>= word 0) (= (load1 t 0) K-TABLE)) (!= (known-as K-TABLE t) 0)))
 (def (lua-index-at (t val) site) val
-  (if (and (table? t) (= (layout-word t) (load8 site 8)))
+  (if (laid? t (load8 site 8))
     (let (v (loadv (site-slot t (load2 site 16)) 0))
       (if v (told (+ site 2) v t)
         (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
@@ -114,7 +118,7 @@
 ;; Do the sites still say what they said when this code was made?
 (def (stands?) (let (turn (facts-say F-TURN (val 0) (val 0))) (or (= turn -1) (= (- turn 1) (load8 TURN 0)))))
 (def (lua-index-inherited (t val) site) val
-  (if (and (table? t) (= (layout-word t) (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
+  (if (and (laid? t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
     (told (+ site 2) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -160,7 +164,7 @@
 (def (no-newindex? (m val))
   (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (v val)) val
-  (if (and (table? t) (= (layout-word t) (load8 site 8)) (site-fits? site v))
+  (if (and (laid? t (load8 site 8)) (site-fits? site v))
     (let (p (site-slot t (load2 site 16)))
       (if (or (= (facts-say F-META (val 0) t) 0) (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))

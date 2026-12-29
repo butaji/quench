@@ -2,6 +2,8 @@
 (def PAGE 4096)
 (def (flush-exec from size) 0)
 (def FLOATS 16)
+(def KEEPS-FLOAT 31)       ; the constant that is kept, once more: it is what a float and its word differ by
+(def FREE-FLOATS (<< 0x7ffc FLOATS))
 (def RAX RESULT)
 ;; X86-64-V3: one instruction at a time, written in front of the one before, because the printer walks from the last row to the first.
 (room INS-BYTES 32)
@@ -145,6 +147,7 @@
   (do
     (bytes3 0x10428f)                                       ; pop [rdx+16]
     (lea-far RDX TO-ADDRESS (table))
+    (vrr 1 1 1 0x6e KEEPS-FLOAT 0 KEEPS-CONSTANT)           ; Linux clears it before it calls a handler
     (b 0x41) (b 0x5f) (put-text)                            ; pop r15          <- a throw comes here
     (ri 0 RSP 8)                                            ; add rsp, 8
     (b 0xff) (b 0x54) (b 0x02) (b 24) (put-text)            ; call [rdx+rax+24]
@@ -243,7 +246,10 @@
           (ready b q RDX)
           (ready a p RAX)))))))
 ;; A float and the word that holds it differ by a constant: it is added where floats lie. to = p + v, both of them there.
-(def (add-far to p v) (do (vex 1 1 0 to p 0) (b 0xd4) (b (| 5 (<< (& to 7) 3))) (far TO-WORD v 0) (put-text)))
+(def (add-far to p v)
+  (if (is-kept v) (vrr 1 1 0 0xd4 to KEEPS-FLOAT p)
+    (is-kept (- 0 v)) (vrr 1 1 0 0xfb to p KEEPS-FLOAT)
+    (do (vex 1 1 0 to p 0) (b 0xd4) (b (| 5 (<< (& to 7) 3))) (far TO-WORD v 0) (put-text))))
 (def (float-word d a i)
   (let (float (and (= (its-kind d) NUM) (!= (its-kind a) NUM)) at (if float (stepped-from a i) -1) r (its-row at) x (come-from (if (< at 0) a (row-a r)) i)
         from (if float (loaded-for x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))

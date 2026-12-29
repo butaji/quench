@@ -390,10 +390,10 @@
       (put-arguments (+ n 1))
       (put 8 0 d 0))
     (finish f)))
-;; The first 16 KiB of the rooms are for small globals.
-(room ROOMS 16)
+;; The first 16 KiB of the rooms are for small globals, and the large ones begin at 512 MiB: so code can name all others in 4 bytes.
+(room ROOMS 24)
 (def (roomed n)
-  (let (size (& (+ n 15) -16) cursor (if (and (<= size 1024) (<= (+ (load8 ROOMS 8) size) 16384)) 8 0) at (load8 ROOMS cursor))
+  (let (size (& (+ n 15) -16) cursor (if (and (<= size 1024) (<= (+ (load8 ROOMS 8) size) 16384)) 8 (< size (<< 1 24)) 16 0) at (load8 ROOMS cursor))
     (store8 ROOMS cursor (+ at size))
     (+ (load8 PROGRAM 0) ROOMS-AT at)))
 
@@ -460,7 +460,7 @@
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (def (read name)
   (program (<< 1 40))
-  (store8 ROOMS 0 16384)
+  (store8 ROOMS 0 (<< 1 29)) (store8 ROOMS 16 16384)
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))
   (load name)

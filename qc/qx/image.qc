@@ -59,7 +59,7 @@
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
-      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (store8 FREE-START 0 (free-line code)) (room-in-file 40 0)))
+      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (store8 FREE-START 0 (free-line code)) (room-in-file 48 0)))
       (place-code)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (load1 (+ AS-VALUE n) 0)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
       (let (size (- (load8 FREE-FROM 0) code) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
@@ -71,9 +71,10 @@
         (store2 HEAD 52 64) (store2 HEAD 54 56)
         (store2 stub 0 0xbf49) (store8 stub 2 (+ at VALUES-AT))                  ; mov r15, stack of values
         (store2 stub 10 0xbe49) (store8 stub 12 (kept-constant))                ; mov r14, the constant that is kept
-        (store4 stub 20 0xe8e78948)                                                ; mov rdi, rsp; call main
-        (store4 stub 24 (- (lies-at main) (+ entry 28)))
-        (store8 stub 28 0x0f000000e7b8c789) (store1 stub 36 5)                     ; mov edi, eax; mov eax, 231; syscall
+        (store4 stub 20 0x6ef941c4) (store1 stub 24 0xfe)                          ; vmovq xmm15, r14: it is kept there too
+        (store4 stub 25 0xe8e78948)                                                ; mov rdi, rsp; call main
+        (store4 stub 29 (- (lies-at main) (+ entry 33)))
+        (store8 stub 33 0x0f000000e7b8c789) (store1 stub 41 5)                     ; mov edi, eax; mov eax, 231; syscall
         (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
         (if data (lies-in-file lies data from data 6))
         (let (apart (load8 FAR-CODE 24) whole (if apart (- (& apart (- 0 PAGE)) PAGE code) size) behind (+ whole PAGE))

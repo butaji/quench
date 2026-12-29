@@ -6,6 +6,7 @@
 (def PAGE 16384)
 (def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
 (def FLOATS 32)
+(def FREE-FLOATS (<< 0xfffffffc FLOATS))
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
 (room CODE-SIZE 8)

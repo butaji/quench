@@ -300,7 +300,7 @@
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; was asked for longest ago, but none of LOCKED; that value is loaded again behind the row at hand.
 ;; Each register bank has FLOATS places. The first two float registers are scratch.
-(def (choices kind) (if (= kind NUM) (<< (- (<< 1 FLOATS) 4) FLOATS) FREE-WORDS))
+(def (choices kind) (if (= kind NUM) FREE-FLOATS FREE-WORDS))
 ;; The registers that the other way of an `if`, printed already, or a loop has at its start: what only this way makes keeps clear of them, or it stands in the
 ;; way of what both need.
 (room ELSEWHERE 8)
