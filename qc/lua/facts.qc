@@ -848,6 +848,7 @@
 (closed (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (if (= pc F-SLOT-TYPE) (const 7 INT)
+    (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
