@@ -1,7 +1,7 @@
 ;; FACTS OF THE WHOLE PROGRAM. A program that nothing is added to while it runs says by itself what each function gets and gives and what stands under
 ;; each name. Mix walks its functions with what is known by now and tells what they pass on. A function that asked for a fact is walked again when
 ;; the fact changes, until nothing new turns up.
-;; A fact: two keys 16, lo 8, hi 8, what object 8 (as in mix.qc), + 1, 0: no value has come there yet; who asked for it 8,
+;; A fact: two keys 16, lo 8, hi 8, what object 8 (as in mix.qc), + 1, 0: no value has come there yet; who asked for it 4, last reader 4,
 ;; the next fact of the same object 8.
 (def FACT-COUNT 131072)
 (room KNOWN (* FACT-COUNT 56))
@@ -9,25 +9,32 @@
 (room WHERE-KNOWN (* FACT-COUNT 4))
 (room WALKED 8)           ; the function that is walked now
 (room TO-WALK 65536)      ; 1 for each function that hasn't seen all news
-(room ASKERS (<< 1 24))   ; who asked: the function 8, the next one 8
+(def ASKERS-SIZE (<< 1 24))
+(room ASKERS (+ 16 ASKERS-SIZE))   ; fact and function 8, next reader 4, next in bucket 4. Links count bytes from ASKERS.
+(def READER-BITS 12)
+(room BY-READER (<< 4 READER-BITS))
 (room ASKERS-TOP 8)
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (def (any-name? f) (case f (lib-next lib-load lib-require) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (def (fact-of-both a b) (asked (fact-place a b)))
-;; The last one that asked stands first.
 (def (asked p)
-  (let (n (load8 WALKED 0) top (+ ASKERS (load8 ASKERS-TOP 0)))
-    (if n
-      (rec go (at (+ p 40))
-        (let (l (load8 at 0))
-          (if (= l 0) (do (store8 ASKERS-TOP 0 (+ (load8 ASKERS-TOP 0) 16)) (store8 top 0 n) (store8 top 8 (load8 p 40)) (store8 p 40 top))
-            (!= (load8 l 0) n) (go (+ l 8))
-            (!= at (+ p 40)) (do (store8 at 0 (load8 l 8)) (store8 l 8 (load8 p 40)) (store8 p 40 l))))))
+  (let (n (load8 WALKED 0))
+    (if (and n (!= n (load4 p 44)))
+      (let (key (| (<< (- p KNOWN) 16) n) bucket (+ BY-READER (* 4 (>> (* key 0x9e3779b97f4a7c15) (- 64 READER-BITS)))))
+        (store4 p 44 n)
+        (rec go (i (load4 bucket 0))
+          (if (not i)
+            (let (at (+ (load8 ASKERS-TOP 0) 16) l (+ ASKERS at))
+              (if (> at ASKERS-SIZE) (wrong "too many fact readers\n"))
+              (store8 ASKERS-TOP 0 at) (store8 l 0 key)
+              (store4 l 8 (load4 p 40)) (store4 p 40 at)
+              (store4 l 12 (load4 bucket 0)) (store4 bucket 0 at))
+            (!= (load8 (+ ASKERS i) 0) key) (go (load4 (+ ASKERS i) 12))))))
     p))
 ;; Does a row of the program ask for this?
-(def (asked-for? a b) (load8 (fact-place a b) 40))
-(def (news! p) (rec go (l (load8 p 40)) (if l (do (store1 (+ TO-WALK (load8 l 0)) 0 1) (go (load8 l 8))))))
+(def (asked-for? a b) (load4 (fact-place a b) 40))
+(def (news! p) (rec go (i (load4 p 40)) (if i (let (l (+ ASKERS i)) (store1 (+ TO-WALK (load2 l 0)) 0 1) (go (load4 l 8))))))
 ;; After a walk: what it learned that is still true at its end is news for all who asked. A fact that wasn't there is one more place, too.
 (def (spread)
   (let (n (- (load8 SAID-AT 0) 1))
@@ -621,7 +628,7 @@
       (> (load8 SET-COUNT 0) from))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
 (def (facts-forgotten)
-  (clear-bytes KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-bytes WHERE-KNOWN (* 4 FACT-COUNT))
+  (clear-bytes BY-READER (<< 4 READER-BITS)) (clear-bytes KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-bytes WHERE-KNOWN (* 4 FACT-COUNT))
   (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
