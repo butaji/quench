@@ -131,14 +131,39 @@
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
+;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
+(room THRESHOLDS 16)
+(def (thresholds)
+  (store8 THRESHOLDS 0 (own 0))
+  (rec go (n (load8 FIRST-LUA 0) i 1)
+    (if (< n (made))
+      (if (>= i (fn-count (fn n))) (go (+ n 1) 1)
+        (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r))
+          (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k))))
+            (store8 (own 8) 0 (row-constant (fn n) (- i 1))))
+          (go n (+ i 1))))))
+  (store8 THRESHOLDS 8 (own 0))
+  (order-bounds (load8 THRESHOLDS 0) (own 0) LOWEST))
+;; Put the lower half first at each bit. Flip the sign bit for signed order.
+(def (order-bounds a b bit)
+  (if (and bit (< (+ a 8) b))
+    (let (mid (rec go (p a q b)
+                (if (= p q) p
+                  (let (x (load8 p 0))
+                    (if (& (^ x LOWEST) bit)
+                      (do (store8 p 0 (load8 (- q 8) 0)) (store8 (- q 8) 0 x) (go p (- q 8)))
+                      (go (+ p 8) q))))))
+      (order-bounds a mid (>> bit 1)) (order-bounds mid b (>> bit 1)))))
 ;; A bound that moves goes on to the next number that the program compares something with, and from there to END.
+(def (next-bound x end)
+  (rec go (a (load8 THRESHOLDS 0) b (load8 THRESHOLDS 8) best end)
+    (if (= a b) best
+      (let (p (+ a (& (>> (- b a) 1) -8)) c (load8 p 0))
+        (if (= c x) c
+          (< c x) (go (+ p 8) b (max best c))
+          (go a p (min best c)))))))
 (def (widened end from x)
-  (rec go (n (load8 FIRST-LUA 0) i 1 best end)
-    (if (= n (made)) best
-      (>= i (fn-count (fn n))) (go (+ n 1) 1 best)
-      (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r)
-            c (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k)))) (row-constant (fn n) (- i 1)) end))
-        (if (and (= c from) (!= c end)) end (go n (+ i 1) (if (if (< end x) (and (<= c x) (> c best)) (and (>= c x) (< c best))) c best)))))))
+  (if (= (next-bound from end) from) end (next-bound x end)))
 ;; x is a register of mix. A whole number that isn't a value yet has the word that it would have.
 (def (join-value! p x) (value-joined join! p x))
 (def (value-joined f p x)
@@ -903,6 +928,7 @@
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
 (def (program-seen)
+  (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
