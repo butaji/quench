@@ -930,10 +930,12 @@
         open))))
 
 ;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across two needs a step more
-;; each time round. So a block says at which of the 4 starts in a line, 16 bytes apart, one of its loops would: 4 bits, or 0 if all are bad.
+;; each time round. In a longer one the same goes for its last 16 bytes, the test and the jump back. So a block says at which of the 4 starts in a
+;; line, 16 bytes apart, one of its loops would: 4 bits, or 0 if all are bad.
 (def (split-at i bad)
   (if (= i (load8 WAITING-COUNT 0)) (if (= bad 15) 0 bad)
-    (let (w (wait-at i) end (placed-at (load8 w 0) 0) from (if (= (load4 w 8) TO-NEAR) (min (- end 1) (placed-at (label-at (load8 w 16)) 0)) (- end 1)))
+    (let (w (wait-at i) end (+ (placed-at (load8 w 0) 0) (if (= (load4 w 8) TO-LABEL) 4 0))
+          to (case (load4 w 8) (TO-NEAR TO-LABEL) (placed-at (label-at (load8 w 16)) 0) end) from (min (- end 1) (max to (- end (if (= (load4 w 8) TO-NEAR) 128 16)))))
       (split-at (+ i 1) (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (!= (>> (+ from (<< k 4)) 6) (>> (+ end (<< k 4) -1) 6)) k)))))))))
 (def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
