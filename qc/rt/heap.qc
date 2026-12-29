@@ -198,13 +198,12 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Keep the initial allowance while the live set fits it. Above it the cost of copying sets the allowance
-;; (arXiv 2204.10455). Always fit the pending object and finish the page.
-(def ROOM-WORTH (<< 1 21))
-(def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n: from 1 to 2^62
+;; Allow one live set plus headroom for copying. Double small sets, cap the extra
+;; at 1 MiB until a quarter of the live set is larger.
 (def (budget-after live want)
-  (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0))) extra (if (<= all INITIAL) INITIAL (square-root (* all ROOM-WORTH))))
-    (pages (+ live (max want extra)))))
+  (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
+        extra (max (min all (<< 1 20)) (>> all 2)))
+    (pages (max want (+ INITIAL (+ all extra))))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
