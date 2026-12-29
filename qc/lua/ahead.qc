@@ -97,8 +97,9 @@
     (let (stop (step-of f (+ e 1)) was (load8 stop 0) yes (= (catch do-loop (val (| i (<< e 16)))) TRUE))
       (store8 stop 0 was)
       yes)))
-;; From here on lies what the next row makes: a list that was the newest object grows over an end, but not over this.
-(def (made-from) (int (word-block K-BYTES 0)))
+;; An object that is known to begin there. What is made from FROM on begins behind it: a list that was the newest then may have grown over FROM.
+(room NEWEST 8)
+(def (first-made from) (rec go (p (load8 NEWEST 0)) (if (< p from) (go (+ p (size-of (val p)))) p)))
 ;; Is there still work and room left? The newest object may have grown over the end. And a row that made many tables of one layout since FROM stays: they
 ;; are data, of which the facts know more by the row that makes them all than by each of them.
 (def MOST-ALIKE 4)          ; in a loop; from MOST-IN-SET on the facts would be lost
@@ -107,9 +108,9 @@
 (closed (within? from most)
   (and (> (load8 FUEL 0) 1) (<= (load8 HEAP 0) (load8 HEAP 8))
     (do (clear-wide LAYOUTS-MADE (<< 2 12))
-        (rec go (p from)
+        (rec go (p (first-made from))
           (or (>= p (load8 HEAP 0))
-            (and (or (!= (kind-of (val p)) K-TABLE) (few-alike? (+ LAYOUTS-MADE (<< (& (>> (int (layout-of (val p))) 3) 4095) 1)) most)) (go (+ p (size-of (val p))))))))))
+            (and (do (store8 NEWEST 0 p) (or (!= (kind-of (val p)) K-TABLE) (few-alike? (+ LAYOUTS-MADE (<< (& (>> (int (layout-of (val p))) 3) 4095) 1)) most))) (go (+ p (size-of (val p))))))))))
 (def (names-arg? i)
   (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (load8 (reg-slot (load8 MAIN 8) (row-b r)) 0) (load8 MAIN 24)))))
 (closed (do-row (pc val)) val
@@ -136,7 +137,7 @@
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
                 (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
-        (and (= op O-LOOP) (loop-known? i (row-place r)) (let (from (made-from)) (and (loop-done? i (row-place r)) (within? from MOST-ALIKE))))
+        (and (= op O-LOOP) (loop-known? i (row-place r)) (let (from (load8 HEAP 0)) (and (loop-done? i (row-place r)) (within? from MOST-ALIKE))))
           (let (e (row-place r)) (do (rec go (k i) (if (<= k e) (do (row-done! k) (go (+ k 1))))) (done-ahead (+ e 1) end)))
         (or (u< (- op O-ELSE) 6) (= op 15)) i
         ;; A closure is immutable only after all its captures have been stored.
@@ -144,7 +145,7 @@
           (let (f (load8 MAIN 0)) (/ (- (last-put f (row-a r) r) (fn-rows f)) ROW))
         (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (if known (knows! (row-d r) NO-THING) (gives! i)) (done-ahead (row-behind i) end)) i)
         (only-outside? i) (do (gives! i) (done-ahead (row-behind i) end))
-        (let (from (made-from)) (and (= (catch do-row (val r)) TRUE) (within? from MOST-IN-SET)))
+        (let (from (load8 HEAP 0)) (and (= (catch do-row (val r)) TRUE) (within? from MOST-IN-SET)))
           (do (rec go (k i) (if (< k (row-behind i)) (do (row-done! k) (go (+ k 1))))) (done-ahead (row-behind i) end))
         (library-call i) (do (gives! i) (done-ahead (row-behind i) end))   ; it needs the outside
         i))))
@@ -216,7 +217,7 @@
       (do (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
           (rec go ()
             (clear-wide ROW-DONE (<< 1 16)) (clear-wide REG-KNOWN (<< 1 16)) (clear-bytes at (* 8 regs))
-            (store8 FUEL 0 MOST-ROUNDS) (store8 at 0 (main-closure n)) (knows! 0 1)
+            (store8 FUEL 0 MOST-ROUNDS) (store8 NEWEST 0 (load8 HEAP 0)) (store8 at 0 (main-closure n)) (knows! 0 1)
             (let (stop (do (store8 FIELDS-COUNT 0 0) (done-ahead 0 (fn-count f))) changed (field-changed) stop (if (>= changed 0) changed (if (peeks? n) 0 (>= stop 0) (if (all-known? stop) stop -1) -1)))
               (store8 FUEL 0 0)
               (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
