@@ -97,7 +97,6 @@
 (def MET-TEXTS 1)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
-(def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (int (known-as K-SLOTS (loadv t FIRST-SLOT)))) (<< p 3)))
 ;; Before that both words hold what no value has at 8: nought is the length of the empty text.
 (def NOTHING-MET -1)
 (def (met-there site at) (let (w (load8 site at)) (if (= w NOTHING-MET) 0 w)))
@@ -122,17 +121,21 @@
               (go (- p 1))))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
 (def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))
-;; Does t have the layout that a site remembers? Word 8 of nothing else is ever a layout's address, so it says that t is a table too; but a large whole number
-;; may be the word of one whose slots are outside.
-(def (laid? (t val) word)
-  (and (object-word? t) (= (load8 t 8) word) (or (>= word 0) (= (load1 t 0) K-TABLE)) (!= (known-as K-TABLE t) 0)))
+;; A layout match gives the base of the slots. Only a table can hold a layout
+;; address at 8, but the tagged address of outside slots can also be a boxed integer.
+(def (matched-base (t val) word)
+  (if (and (object-word? t) (= (load8 t 8) word))
+    (if (>= word 0) (+ (int t) INSIDE)
+      (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
+(def (site-slot base site) (+ base (<< (load2 site 16) 3)))
 (def (lua-index-at (t val) site) val
-  (if (laid? t (load8 site 8))
-    (let (v (told (+ site 6) (loadv (site-slot t (load2 site 16)) 0) t))
-      (if v (told (+ site 2) v t)
-        (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
-        (nameless t site)))
-    (index-behind t site)))
+  (let (base (matched-base t (load8 site 8)))
+    (if base
+      (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
+        (if v (told (+ site 2) v t)
+          (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
+          (nameless t site)))
+      (index-behind t site))))
 ;; Nil, a new field, or something that is no table was met at this name.
 (def NIL-BEHIND 128) (def NIL-MET 64) (def UNUSUAL 32)
 ;; Live code asks no more for nil than that it is met there once; after that it knows nil where nothing stands behind the object.
@@ -151,7 +154,7 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (told (+ site 4) (loadv (load8 site 32) 0) t) (index-learnt t site))
-    (and (laid? t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
+    (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
     (told (+ site 4) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -173,7 +176,7 @@
           (or (= c NO-CLASS) (= i MOST-BEHIND) (not (relied c))) 0
           (let (h (index-of-meta (meta-of h)) own (if (table? h) (class-made h 80) NO-CLASS))
             (if (or (= own NO-CLASS) (not (relied own))) 0
-              (let (p (name-place h k) v (if p (loadv (site-slot h p) 0) (val 0)))
+              (let (p (name-place h k) v (if p (loadv (slot-at h p) 0) (val 0)))
                 (if (= v 0) (go h (class-wanted h) (+ i 1))
                   (and absent (= (raw-kind v) K-FN))
                     (cell-learnt t site first (cell-for first k v)))))))))))
@@ -188,7 +191,7 @@
   (if (and (table? t) (= (class-in t) NO-CLASS)) (class-given t (meta-of t)))
   ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
   (let (cell (if (table? t) (cell-known t (loadv site 0)) 0))
-    (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (laid? t (load8 site 24))))) (loadv cell 0) (index-looked-up t site))))
+    (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base t (load8 site 24))))) (loadv cell 0) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k))
     (do
@@ -210,10 +213,11 @@
 (def (no-newindex? (m val))
   (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
-  (let (v (at-hand w)) (if (and (laid? t (load8 site 8)) (site-fits? site v))
-    (let (p (site-slot t (load2 site 16)))
-      (if (or (= (facts-say F-META (val 0) t) 0) (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
-    (set-learnt t site v))))
+  (let (v (at-hand w) base (matched-base t (load8 site 8)))
+    (if (and base (site-fits? site v))
+      (let (p (site-slot base site))
+        (if (or (= (facts-say F-META (val 0) t) 0) (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
+      (set-learnt t site v))))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
     (do (if p (remember-name site t p) (unusual! site)) (lua-set-index t k v))))
