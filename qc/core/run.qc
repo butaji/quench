@@ -60,6 +60,8 @@
 (def (handed ops) (!= (fed ops) 0))
 (def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
+;; A constant takes no input. Its A flag passes the previous value to A of the binary row taking the constant as B.
+(def ACROSS (+ FED-A 1 O-CONST))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
 (def (go-on-with ops pc at f live (last val))
@@ -72,9 +74,11 @@
 (def (step-on then next pc at f live (v val))
   (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then next at f live v)))
 (def (run-row pc ops op at f live (last val))
-  (let (then (more-items ops))
+  (let (pair (= (item ops) ACROSS) pc (if pair (+ pc ROW) pc) ops (if pair (more-items ops) ops)
+        op (if pair (item-op ops) op) then (more-items ops))
     (if (>= op FIRST-OWN)
-        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
+        (let (y (if pair (loadv (row-at f (pool-place (- pc ROW))) 0) (operand ops pc at FED-B last))
+              x (if pair last (operand ops pc at FED-A last)) z (operand ops pc at FED-D last))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
