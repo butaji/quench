@@ -77,15 +77,16 @@
   (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
     (place-range 0 split)
     (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
-;; Keep the small entries of a generated family together. A large alternative can otherwise put its neighbours on separate pages.
+;; Keep the small entries of a generated family together. Place the larger
+;; alternatives and open compiler helpers after the main run of code.
 (def (place-range from end)
-  (rec go (i from large 0)
+  (rec go (i from later 0)
     (if (< i end)
-      (let (b (seen-block i) size (block-bytes b))
-        (if (= large (and (> size 1024) (= (& (fn-notes (fn (seen-number i))) MEMBER) MEMBER)))
+      (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
+        (if (= later (or (& (load4 f 32) INWARD) (and (> size 896) (= (& (fn-notes f) MEMBER) MEMBER))))
           (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
-        (go (+ i 1) large))
-      (if (not large) (go from 1)))))
+        (go (+ i 1) later))
+      (if (not later) (go from 1)))))
 (def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
 (def (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
