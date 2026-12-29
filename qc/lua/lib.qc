@@ -46,7 +46,7 @@
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
     (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
-    (do (store8 t 24 m) t)))
+    (do (meta-set t m) t)))
 
 ;; ERRORS. What is thrown is what pcall gives: false and the error.
 (def (lib-error (f val) (v val)) val (fail v))

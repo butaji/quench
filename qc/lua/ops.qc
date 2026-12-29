@@ -78,8 +78,10 @@
 (def SITE-WORDS 4)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
+;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
+(def (site-slot (t val) p) (+ (let (behind (load8 t FIRST-SLOT)) (if (>= (layout-word t) 0) (+ (int t) INSIDE) behind)) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
-(def (remember-name site (t val) p) (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
+(def (remember-name site (t val) p) (if (= (inside t) INSIDE) (store8 site 8 (layout-word t))) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
 (def (lua-index-at (t val) site) val
   (let (l (facts-say F-SITE-LAY (val site) (val 0)))
     (if (> l 0)
@@ -88,15 +90,15 @@
           (if v (told (+ site 2) v t) (val 0)))
         (val 0))
       (if (and (table? t) (= (layout-word t) (load8 site 8)))
-        (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v (told (+ site 2) v t) (index-missed t (loadv site 0))))
+        (let (v (loadv (site-slot t (load2 site 16)) 0)) (if v (told (+ site 2) v t) (index-missed t (loadv site 0))))
         (index-behind t site)))))
 (def (index-of-meta (m val)) val
   (if m (let (k (loadv ROOTS R-INDEX) l (layout-of m))
     (if (key-at? l k INDEX-HOME) (loadv (slot-at m INDEX-HOME) 0) (slot-get (hash-slot m k)))) m))
 (def (lua-index-inherited (t val) site) val
   (if (and (table? t) (= (layout-of t) (val (+ (functions) (load4 site 24)))))
-    (let (h (index-of-meta (meta-of t))
-          v (if (and (table? h) (= (layout-of h) (val (+ (functions) (load4 site 28))))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
+    (let (h (index-of-meta (loadv t 24))
+          v (if (and (table? h) (= (layout-of h) (val (+ (functions) (load4 site 28))))) (loadv (site-slot h (load2 site 18)) 0) (val 0)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -107,7 +109,7 @@
         (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
           (if p (remember-name site t p)
             (let (h (index-of-meta (meta-of t)) q (name-place h k))
-              (if (and q (not (own? (layout-of t))))
+              (if (and q (not (own? (layout-of t))) (= (inside t) INSIDE) (= (inside h) INSIDE))
                 (do (store4 site 24 (- (int (layout-of t)) (functions))) (store4 site 28 (- (int (layout-of h)) (functions))) (store2 site 18 q)))))))
       (let (v (lua-index t k))
         (do (if (and (object-word? v) (= (load1 v 0) K-FN))
@@ -120,15 +122,15 @@
 (def (lua-set-at (t val) site (v val)) val
   (let (l (facts-say F-SITE-LAY (val site) t))
     (if (and (table? t) (if (> l 0) (= (layout-of t) (val l)) (= (layout-word t) (load8 site 8))) (site-fits? site v))
-      (let (p (slot-at t (if (> l 0) (facts-say F-SITE-SLOT (val site) (val 0)) (load2 site 16))))
-        (if (or (loadv p 0) (= (meta-of t) 0)) (do (store8 p 0 v) v) (set-learnt t site v)))
+      (let (p (if (> l 0) (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) (site-slot t (load2 site 16))))
+        (if (or (loadv p 0) (bare-table? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
       (set-learnt t site v))))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
     (do (if p (remember-name site t p)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats.
-(def (number-place (t val) known) (- (+ (int t) INSIDE) (& known -8)))
+(def (number-place (t val) known) (- (+ (int t) (inside t)) (& known -8)))
 (def (is-float known) (& known 1))
 (def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
 (def (number-put (t val) known (v val)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v))))
@@ -137,6 +139,7 @@
 (def (place-in (t val) (k val) known)
   (if (>= known 0) known (home-place t k)))
 ;; its metatable, 0 at once if the facts say that it never gets one
+(def (no-meta? (t val)) (or (= (facts-say F-META (val -1) t) 0) (bare-table? t)))
 (def (meta-in (t val)) val (if (= (facts-say F-META (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
 ;; What stands under name k in t itself, with what the facts say of it. (Facts keep the metatable under 3.)
 (def (under (t val) (k val)) val

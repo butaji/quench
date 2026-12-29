@@ -195,11 +195,12 @@
     (if (indexed-within? m)
       (with-room (max most (made-count m)) (and (not (some? (fact-of-both m COUNTED))) (no-nil? m ELEMENT)))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
-(def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (load4 l 20)))))
+(def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
 (def (same-in-all s f)
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
 (def (list-stands m) (let (w (list-within m)) (if (or (< w FULL) (& w MAY-MOVE)) -1 (list-from (layout-in m)))))
+(def (inside-in m) (let (l (layout-in m)) (if (= l 0) INSIDE (inside-of l))))
 (def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
 
 ;; NAMES
@@ -353,7 +354,7 @@
       (rec go (i 0)
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i)) (do (if (and (= (load8 q 8) EVERY) (table-being (load8 q 0))) (too-wide (load8 q 0) EVERY x)) (go (+ i 1))))))
-      (if (load8 x 32) (places-with x) (places-made x))))
+      (if (load8 x 32) (places-with x) (do (places-made x) (each-site cut)))))
 (def (places-made x)
   (do
       (rec go (i 0)
@@ -374,6 +375,22 @@
                                     (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 (if (one-is-enough? (fn n) i m x) (one-for-all pc m l x) (int l))))))))
                         (row (+ i 1))))))
               (go (+ n 1)))))))
+;; The metatable that each table m has from birth: 0 none, -1 not known.
+(def (ever-behind m)
+  (let (s (being-in (fact-of-both m META)))
+    (if (lacks? m META) 0
+      (and (always-there? m META) (table-being s) (= (many-in s) 1)) (if (from-before? s) (>> s 8) (let (at (load8 (fact-place s BIRTH) 24)) (if at at -1)))
+      -1)))
+(def (each-site g)
+  (rec go (i 0)
+    (if (< i (load8 KNOWN-COUNT 0))
+      (let (q (fact-at i) m (load8 q 0))
+        (do (if (and (= (load8 q 8) BIRTH) (table-being m) (not (from-before? m)) (load8 q 16) (not (load8 q 24))) (call g m (load8 q 16)))
+            (go (+ i 1)))))))
+(def (cut m l) (let (to (ever-behind m)) (if (and (>= to 0) (never-moves? m)) (do (store4 l 20 (| (load4 l 20) SLIM)) (store8 l 80 to)))))
+;; The objects have moved to their last places.
+(def (metatables-now) (each-site metatable-now))
+(def (metatable-now m l) (if (load8 l 80) (store8 l 80 (to-now (load8 l 80)))))
 (def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (> (checked-place l k) 0)))))
 ;; A table that is there already, not one that the program will make.
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
@@ -765,13 +782,14 @@
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
     (u< (- pc F-DEOPT) 8) (const 0 INT)
-  (let (op (if (and (> pc F-LIST-AT) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (and (< (full-count (being-at s i)) 0) (go (+ i 1))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 14) (let (v (load8 TO-VERSION 0)) (do (store8 TO-VERSION 8 0) (const (if v v -1) INT)))
       (= pc F-WALKS) (const 0 INT)
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
+      (= pc F-INSIDE) (const (same-in-all s inside-in) INT)
       (= pc F-LIST-AT) (const (same-in-all s list-stands) INT)
       (and (= pc 12) (> (same-in-all s full-count) 0)) (const (same-in-all s full-count) VAL)
       (= pc 12) (do (narrow v (least-count s) HIGHEST) (simple v))

@@ -619,3 +619,39 @@ end
 local y, z = squares(3, 2.0, 3.0, 0.5) assert(y == 156.25 and z == 156.25)
 y, z = twice(3, 2.0, 3.0, 0.5) assert(y == 0.25 and z == 0.0625)
 end
+-- tables whose metatable is known from birth, seen by code that knows nothing of them
+do
+  local P = {} P.__index = P
+  function P.sum(s) return s.x + s.y end
+  local writes = 0
+  local W = {__index = P, __len = function() return 77 end, __newindex = function(t, k, v) writes = writes + 1 end}
+  local function point(x, y) return setmetatable({x = x, y = y}, P) end
+  local function boxed(v) return setmetatable({v = v, n = 1.5}, P) end
+  local function bare(a) return {a = a, list = {a, a + 1}} end
+  local function watched(v) return setmetatable({v = v, x = 1, y = 2}, W) end
+  local all = {}
+  for i = 1, 300 do
+    all[#all + 1] = point(i, i * 2)
+    all[#all + 1] = boxed(i % 3 ~= 0 and i or nil)
+    all[#all + 1] = bare(i)
+    all[#all + 1] = watched(i % 2 == 0 and i or nil)
+  end
+  local s, n = 0, 0
+  for i = 1, #all do
+    local t = all[i]
+    for k, v in next, t do n = n + #k if v ~= t.list or not v then s = s + v end end
+    if t.sum and t.x then s = s + t:sum() end
+    t.v = 5 t[1] = i
+    for k, v in next, t do n = n + 1 end
+  end
+  assert(s == 370950 and n == 7400 and writes == 450)
+  local a, b, c = point(1, 2), boxed(nil), watched(nil)
+  a.z = 1 b.v = 5 a.x = nil a.x = 7 c.v = 1 c[1] = 2 c.x = 3
+  a[1] = 1 a[2] = 2
+  assert(a.z == 1 and a[1] == 1 and a[2] == 2 and b.v == 5 and a.x == 7 and #a == 2 and b.n == 1.5)
+  assert(c.v == nil and c[1] == nil and c.x == 3 and #c == 77 and writes == 452)
+  setmetatable(a, nil)
+  a.w = 1
+  assert(a.w == 1 and #a == 2 and a.sum == nil and a ~= b and a == a and c:sum() == 5)
+  assert(not pcall(function() return a:sum() end))
+end

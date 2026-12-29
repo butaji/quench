@@ -50,6 +50,7 @@
 (def F-LIST-AT 18)
 (def F-WALKS 16)
 (def F-SLOT-TYPE 20)
+(def F-INSIDE 22)
 (def F-CALLEE 24)
 (def F-ARITH-RARE 26)
 (def F-SITE-LAY 32)

@@ -18,9 +18,19 @@
 (def (layout-set (t val) (l val)) (store8 t 8 (if (out-in (layout-word t)) (+ (int l) OUT) (int l))))
 (def INSIDE 24)            ; a slot counts from 1, so the first is at INSIDE + 8
 (def FIRST-SLOT (+ INSIDE 8))
-(def (slots-place (t val)) (let (behind (load8 t FIRST-SLOT)) (if (>= (layout-word t) 0) (+ (int t) INSIDE) behind)))
+;; A finished program makes tables without a word for the metatable where it knows it: the layout holds it, and is tagged too. Such a table never gets
+;; another layout or more slots.
+(def SLIM (<< 1 30))
+(def (inside-of (l val)) (if (& (load4 l 20) SLIM) (- INSIDE 8) INSIDE))
+(def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (> at 0) at (>= (layout-word t) 0) INSIDE (inside-of (layout-of t)))))
+(def (slots-place (t val))
+  (let (behind (load8 t FIRST-SLOT))
+    (if (>= (layout-word t) 0) (+ (int t) INSIDE) (= (inside-of (layout-of t)) INSIDE) behind (+ (int t) (- INSIDE 8)))))
 (def (list-of (t val)) val (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
-(def (meta-of (t val)) val (loadv t 24))
+;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
+(def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
+(def (meta-of (t val)) val (if (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
+(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0)))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (room-in-list (list val)) (- (block-room list) 1))
@@ -31,7 +41,7 @@
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
-(def LAYOUT-ROOM 80)
+(def LAYOUT-ROOM 88)     ; the last word is the metatable of SLIM tables
 (def (perhaps-in? (l val) (k val)) (& (>> (load8 l 64) (& (stored-hash k) 63)) 1))
 (def (keys-count (l val)) (load4 l 8))
 (def (added-at (l val)) (load4 l 12))
@@ -50,9 +60,9 @@
   (let (size (capacity (* 2 room) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 0)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
-(def (plain-table bytes first (l val)) val
-  (let (t (object K-TABLE first (+ FIRST-SLOT (* 8 (slots-room l)) bytes)))
-    (do (store8 t 8 l) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
+(def (plain-table bytes first inside (l val)) val
+  (let (slim (!= inside INSIDE) t (object K-TABLE (if (and slim (= first 1) (!= (load8 l 80) 0)) 0 first) (+ inside 8 (* 8 (slots-room l)) bytes)))
+    (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
@@ -60,15 +70,16 @@
 (def FULL 128)
 (def MAY-MOVE 64)   ; it is only where the list begins: a longer one gets another place
 (def (with-room room full) (+ (<< room 8) (if full FULL 0)))
-(def (room-behind (l val)) (>> (load4 l 20) 8))
-(def (list-from (l val)) (+ FIRST-SLOT (* 8 (keys-count l))))
+(def (more-behind (l val)) (& (load4 l 20) (- SLIM 1)))
+(def (room-behind (l val)) (>> (more-behind l) 8))
+(def (list-from (l val)) (+ (inside-of l) 8 (* 8 (keys-count l))))
 (def (table-more (l val) more) val
-  (if (< more FULL) (plain-table (<< more 3) (+ NUMBERS more) l)
-    (let (room (>> more 8) at (list-from l) t (plain-table (+ 16 (<< room 3)) 1 l) list (val (+ (int t) at)))
+  (if (< more FULL) (plain-table (<< more 3) (if more (+ NUMBERS more) 1) (inside-of l) l)
+    (let (room (>> more 8) at (list-from l) t (plain-table (+ 16 (<< room 3)) 1 (inside-of l) l) list (val (+ (int t) at)))
       (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (store8 t 16 list) (if (& more FULL) (count-set t room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (let (more (load4 l 20)) (if more (table-more l more) (plain-table 0 1 l))))
+  (if (load4 l 20) (table-more l (more-behind l)) (plain-table 0 1 INSIDE l)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
@@ -160,7 +171,7 @@
 ;; Every object used as a key has a second word. Only strings set a hint there. Verify it for every key.
 (def (home-place (t val) (k val))
   (if (number-or-plain? k) 0 (object-word? k) (checked-place (layout-of t) k) 0))
-(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) INSIDE) (slots-place t)) (<< p 3))))
+(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) (inside t)) (slots-place t)) (<< p 3))))
 (def (nth-slot (t val) i) val (loadv (slot-at t (+ i 1)) 0))
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))
 (def (slot-place (t val) at) (>> (- at (slots-place t)) 3))
