@@ -99,6 +99,20 @@
             (store8 (nth at k) 8 v)
             (go (+ i (= x v)) (+ j (= y v)) (+ k 1))))))))
 ;; Those of set s that are of this kind: it is known to be one of them.
+(def (pair-apart a b)
+  (if (or (< a 0) (< b 0) (= a 0) (= b 0)) 0
+    (let (ka (& a 255) kb (& b 255))
+      (if (and (!= ka 0) (!= kb 0) (!= ka kb)) 1
+        (and (!= ka 0) (!= kb 0) (> a 255) (> b 255) (not (is-set a)) (not (is-set b)) (!= a b))))))
+(def (any-overlap a b)
+  (rec go (j 0)
+    (if (= j (if (is-set b) (many-in b) 1)) 0
+      (or (not (pair-apart a (if (is-set b) (being-at b j) b))) (go (+ j 1))))))
+(def (objects-apart a b)
+  (rec go (i 0)
+    (if (= i (if (is-set a) (many-in a) 1)) 1
+      (let (x (if (is-set a) (being-at a i) a))
+        (if (any-overlap x b) 0 (go (+ i 1)))))))
 (closed (of-kind s kind)
   (if (not (is-set s)) s
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) kind))
@@ -1068,11 +1082,11 @@
   (clear-givens)
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
     (rec again (k 0) (searched g) (if (and (< k MOST-WAYS) (not (load8 GIVEN-UP 0)) (| (versions-made) (more-set) (more-known))) (do (facts-forgotten) (again (+ k 1)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (do (store8 (fn n) 48 (load8 p 16)) (store8 (fn n) 56 (load8 p 24)))) (go (+ n 1))))))
           (places) (rounds-seen) (plain-selves))
-      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (clear-givens)))))
+      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (clear-givens)))))

@@ -356,8 +356,13 @@
           (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) e (go (load8 e 40))))))))
 (def (recall base off op) (let (e (standing base off op)) (if e (load8 e 32) 0)))
 ;; Can n bytes at base + off and those of entry e be the same memory?
+(room APART-OBJ 8)        ; whether two known objects are certainly not the same
+(def (apart-objects a b)
+  (let (f (load8 APART-OBJ 0) x (being a) y (being b))
+    (and f (!= x y) (call f x y))))
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
+    (if (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL) (apart-objects b base)) 0
     (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL)))
         (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
@@ -366,7 +371,7 @@
       (apart-kinds base off b o) 0
       (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
             bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
-        (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))
+        (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l)))))))))
 (def (apart-kinds x p y q) (let (j (kind-at x p) k (kind-at y q)) (and j k (!= j k))))
 ;; Is x + p an element of what y holds, behind its first Q bytes?
 (def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL) (let (k (kind-at x 0)) (and k (= k (kind-at y 0)))))))
