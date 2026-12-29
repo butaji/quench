@@ -1498,7 +1498,7 @@
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (room NEEDED 8)
 (def (called t i r g to end)
-  (note! NEEDED (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10) (call (load8 WITNESS 0) t i r g)))
+  (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (note! NEEDED (call (load8 WITNESS 0) t i r g)))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
