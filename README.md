@@ -5,6 +5,10 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 
 ## Build and run
 
+QX is the universal QC compiler. Each Quench build includes only the printer and runtime for its host.
+On Apple Silicon, QX builds [the macOS entry](qc/lua/mac.qc) with ARM64 and Mach-O.
+On x86-64 Linux it builds [the Linux entry](qc/lua/linux.qc) with x86-64 and ELF.
+
 For a quick edit and test cycle, run one no-JIT check from the repository root.
 The first run builds what it needs. Later runs reuse up-to-date executables.
 
