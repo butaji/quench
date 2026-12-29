@@ -311,7 +311,6 @@
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
 (def MEM-HASH (+ TURNS-8 8192))
-(room ENTRIES (<< 1 24))
 (def (mem-slot base off op) (+ MEM-HASH (<< (& (^ (* base 0x9e3779b1) (* off 0x85ebca6b) op) 511) 3)))
 (def (entry i) (+ ENTRIES (<< i 6)))
 (def (size op) (<< 1 (if (= op 39) 3 (& op 3))))

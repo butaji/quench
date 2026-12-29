@@ -1,3 +1,4 @@
+(use "core/write.qc")
 ;; A PLACE is a word register, a float register from FLOATS on, or a stack word at NATIVE + n or VALUES + n.
 (def RESULT 0)
 (def RDX 2)
@@ -8,7 +9,7 @@
 
 ;; Four texts: the usual way, behind it the ways that call something where the others don't, then the rare ones, and last what is rare in those. Each
 ;; grows downwards.
-(def TEXT-SIZE (<< 1 24))
+(def TEXT-SIZE (<< 1 22))
 (def CALLING 8)
 (def COLD 16)
 (def RAREST 24)
@@ -21,7 +22,7 @@
 (room JUMPS 8)             ; how many have been printed
 (room JUMP-TO 8)
 (room MEMORY 32)
-(room TEXTS (* 4 TEXT-SIZE))
+(def TEXTS ENTRIES)
 (def (text-end side) (- (+ TEXTS (* (+ side 8) (/ TEXT-SIZE 8))) 8192))
 (def (text-size side) (- (text-end side) (load8 (+ TEXT-AT side) 0)))
 (def (texts-below side) (rec go (s 0 n 0) (if (= s side) n (go (+ s 8) (+ n (text-size s))))))

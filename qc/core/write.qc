@@ -54,6 +54,7 @@
 (room TURNS-8 65536)
 
 (room ROWS (<< 1 24))
+(room ENTRIES (<< 1 24))
 (room POOL (<< 1 22))
 (room RANGES (* 65536 16))
 (def (range-at r) (+ RANGES (* r 16)))
