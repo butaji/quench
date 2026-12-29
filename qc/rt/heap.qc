@@ -155,8 +155,7 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Allow for two copies of the survivors in a 1 MiB working set. When they no longer fit
-;; or at most one eighth was reclaimed, grow with the live set to avoid repeated copying.
+;; Small live sets reuse the minimum budget. Larger ones get up to 16 MiB of extra space.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -167,11 +166,7 @@
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             least (>> INITIAL 1)
-            target (<< 1 20)
-            room-left (if (<= live least) least
-                        (and (< (* 2 live) target) (< (* 8 live) (* 7 used))) (- target (* 2 live))
-                        (+ live (min (* 14 live) (<< 1 24))))
-            budget (max (+ live (>> live 1) want) room-left))
+            budget (max (+ live (>> live 1) want) (if (<= live least) least (+ live (min (* 14 live) (<< 1 24))))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals)) (store8 HELD-FROM 0 0)
