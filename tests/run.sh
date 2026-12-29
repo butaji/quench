@@ -132,6 +132,10 @@ echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >t
 target/quench aot target/capture.lua target/capture
 check_output "capture (x)" "7	x" target/capture x
 check_output "capture (y)" "7	y" target/capture y
+# Even a nearly empty heap must fit a single request larger than the initial budget.
+awk 'BEGIN { printf "print(#(\""; for (i=0;i<70000;i++) printf "x"; print "\" .. arg[1]))" }' >target/large-string.lua
+target/quench aot target/large-string.lua target/large-string
+check_output "large string (aot)" 70002 target/large-string ab
 # A join can bring more moves than the printer can prove in one branch.
 awk 'BEGIN {
     printf "local x=tonumber(arg[1]) local a0"
