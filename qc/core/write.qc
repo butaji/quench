@@ -138,8 +138,10 @@
               (round-reads rows sets words (+ i 1) (row-place r) set) (go (row-place r)))
           (go (+ i (row-width r))))))))
 ;; Rows that only give their value: without a reader they go.
-(def (idle op) (or (< op 2) (= op 13) (= op 51) (= op 53) (loads op) (one op) (and (two op) (!= op 27) (!= op 28))))
-(def (writes op) (or (< op 2) (= op 9) (= op 10) (u< (- op 12) 3) (u< (- op 51) 3) (= op O-SITE) (loads op) (two op) (one op) (>= op FIRST-OWN)))
+(def IDLE-MASK 0x006fffffe70f2003)
+(def WRITES-MASK 0x00ffffffff0f7603)
+(def (idle op) (and (< op 64) (& (>> IDLE-MASK op) 1)))
+(def (writes op) (if (< op 64) (& (>> WRITES-MASK op) 1) (>= op FIRST-OWN)))
 
 ;; FINISH. A row that nobody needs goes, from the last to the first, and so do ways and loops that are empty then. What stays gets its
 ;; numbers without gaps. Then every register learns how often and where it is read last.
