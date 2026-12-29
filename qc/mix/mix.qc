@@ -751,17 +751,19 @@
                                                                       (each (load8 e 40))))))
             (go (load8 g 24)))))
     (if n (blocks at n (load8 k 40) from))
-    (rec go (i (- n 1))
-      (if (>= i 0)
-        (let (g (rec find (g (load8 k 16)) (if (= (load8 g 32) (+ at i)) g (find (load8 g 24)))))
-          (place! (row (+ at i)) (put 4 0 0 0))
+    ;; After relocation the landing rows are consecutive. Reuse their numbers as links in closing order.
+    (rec go (i (- n 1) g (rec reverse (g (load8 k 16) last 0)
+                          (if g (do (store8 g 32 last) (reverse (load8 g 24) g)) last)))
+      (if g
+        (let (close (put O-END 0 0 0))
+          (row! (row (+ at i)) O-LOOP close 0 (>> close 16))
           (undo mark)
           (note! HELD (load8 k 56))
           (landed g)
           (store8 UNPARTED 0 (let (k (load8 k 48)) (if (and (= n 1) k) (if (load8 k 16) 0 k) 0)))
           (walk t next to end)
-          (go (- i 1)))))))
-;; N blocks open at row AT; the rows from FROM on move to row P.
+          (go (- i 1) (load8 g 32)))))))
+;; Make room for N blocks at row AT and move the rows from FROM on to row P.
 (def (blocks at n p from)
   (let (sp (load8 SPACE-AT 0) m (- (rows) from) moving (space (* 8 m)))
     (copy8 moving (row from) m)
@@ -775,7 +777,6 @@
           (go (- i 1)))))
     (copy8 (row (+ p n)) moving m)
     (store8 SPACE-AT 0 sp)
-    (rec go (i 0) (if (< i n) (do (row! (row (+ at i)) 5 0 0 0) (go (+ i 1)))))
     (store8 ROW-COUNT 0 (+ from m n))))
 ;; What is known at a landing. If only one way came, all it knew still holds.
 (def (landed g)

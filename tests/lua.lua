@@ -89,6 +89,13 @@ local function skips(n) local s = 0 for i = 1, n do if i % 3 == 0 then goto on e
 local fs = {}
 do local i = 1 ::l:: local x = i fs[i] = function() return x end i = i + 1 if i <= 3 then goto l end end
 assert(walk(50) == 3408 and walk(100000) == 5040417 and skips(3000) == 3000000 and fs[1]() == 1 and fs[3]() == 3)
+-- Sibling labels share a name. A nested jump skips both sibling blocks.
+do
+  local n = 0
+  do goto skip ::skip:: n = n + 1 end
+  do if n == 1 then goto done end ::skip:: n = n + 2 end
+  ::done:: assert(n == 1)
+end
 -- goto into the round of another one
 local function rounds(m)
   local s, n = "", 0
@@ -102,6 +109,8 @@ local function rounds(m)
 end
 assert(rounds(0) == "abababcbc" and rounds(1) == "bababcbcbc" and rounds(2) == "cbababcbc")
 assert(fails("goto x", "no visible label 'x' for <goto> at line 1") and fails("::a:: ::a::", "label 'a' already defined on line 1"))
+assert(fails("goto x\ngoto x\nlocal a ::x:: return a", "<goto x> at line 1 jumps into the scope of local 'a'"))
+assert(fails("::x:: local function f() goto x end", "no visible label 'x' for <goto> at line 1"))
 assert(fails("do goto x end local a ::x:: return a", "<goto x> at line 1 jumps into the scope of local 'a'"))
 
 -- <close>: the last one first, out of loops, returns, gotos and errors; an error while closing takes the place of the one before
