@@ -142,10 +142,8 @@ check_output "goes round" "0
 1
 1
 1" target/goes-round
-# A loop ends what is done ahead, so all classes and calls that follow it stand in the finished program as they are.
-(echo 'while false do end'; cat tests/lua.lua) >target/all-at-run.lua
-target/quench aot target/all-at-run.lua target/all-at-run
-target/all-at-run
+target/quench aot tests/late.lua target/late
+target/late
 # Even a nearly empty heap must fit a single request larger than the initial budget.
 awk 'BEGIN { printf "print(#(\""; for (i=0;i<70000;i++) printf "x"; print "\" .. arg[1]))" }' >target/large-string.lua
 target/quench aot target/large-string.lua target/large-string
