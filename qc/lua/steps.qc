@@ -100,7 +100,7 @@
             a2 (row-a r2) b2 (row-b r2) zr (reg-of at a2)
             a3 (row-a r3) b3 (row-b r3))
         (if (and (float? a0) (float? b0) (float? b1) (float? zr)
-                 (= a2 b2) (= a3 d1) (= b3 d1))
+                 (= a2 b2) (!= a2 d1) (!= (row-d r2) d1) (= a3 d1) (= b3 d1))
           (let (prod (f* (fast-raw a0) (fast-raw b0))
                 zi (f+ prod (fast-raw b1)))
             (store8 (reg-slot at d1) 0 (fast-box zi))
