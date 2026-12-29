@@ -1031,7 +1031,7 @@
           (if (and (>= at 0) (= (row-op ar) 24) (made-once (row-a srow)) (= (fact-uses (its-fact (row-a srow))) 1)
                    (>= shat 0) (= (row-op shr) 33) (fixed (row-b shr)) (= (constant-of (row-b shr)) 3)
                    (!= base NONE) (< (made-row base) open) (not (fixed base))
-                   (>= (row-b srow) 0) (add-immediate (row-b srow)))
+                   (>= (row-b srow) 0) (cheap-constant (row-b srow)))
             found 0))
         0))))
 (def (loop-step open end idx)
