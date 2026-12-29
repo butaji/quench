@@ -612,10 +612,10 @@
 ;; step of the bound program, as in an interpreter that says how a part ended: ways that bring different ones land apart, and what follows is walked
 ;; once for each. Slots that a way has changed are values too.
 ;; A landing: how many came 8, the last way 8, its join 8, the landing before it 8, its row 8, the last of its items 8.
-;; An item: where mix keeps it 8, its kind 8, the register it lands in 8, the one for its plain number 8, its form 8 (0 none yet, -1 none), the item
-;; before it 8, what a slot was before the join, if not every way has changed it 8, and the register that is right on every way + 1 8.
+;; An item: where mix keeps it 8, its kind and arrival count 4 each, the register it lands in 8, the one for its plain number 8, its form 8 (0 none yet, -1 none), the item
+;; before it 8, first and last value 8 each. The register right on every way + 1 replaces the last pointer.
 ;; A way: the way before it 8, how many notes 8, its values 8, how many 8, the landing's last item before it 8, then address and value of each note.
-;; A value: its item 8, register + 1 8, lo 8, hi 8, plain number + 1 8, lo 8, hi 8.
+;; A value: its item (later next value) 8, register + 1 8, lo 8, hi 8, plain number + 1 8, lo 8, hi 8, what 8.
 ;; What is learned before the first ways part, or once they have met again, is known behind the join too: until then it is the one in UNPARTED, and
 ;; its mark and row move on. Word 48: the join that was there before it, 56: the frames where it was opened.
 (def JOINED 64)
@@ -639,7 +639,7 @@
   (rec go (e (load8 g 40))
     (if (not e)
           (let (e (space ITEM))
-            (store8 e 0 cell) (store8 e 8 of) (store8 e 16 (fresh-register of)) (store8 e 32 0) (store8 e 40 (load8 g 40)) (store8 e 48 0) (store8 g 40 e) e)
+            (store8 e 0 cell) (store8 e 8 of) (store8 e 16 (fresh-register of)) (store8 e 32 0) (store8 e 40 (load8 g 40)) (store8 e 48 0) (store8 e 56 0) (store8 g 40 e) e)
       (= (load8 e 0) cell) e
       (go (load8 e 40)))))
 (def (landing k values)
@@ -665,7 +665,7 @@
           (if (= (load8 g 0) 0) (store8 (load8 g 16) 16 (load8 g 24)))
           (depart to)))))
 ;; Value v is what cell holds.
-;; Words that go round in the innermost loop. Every way to a join brings such a word of the object that it has now: what it knows, or it loads it. The word is an item whose cell is no address, but odd: the object's register << 32, and place and operation as a loop says them.
+;; Words that go round in the innermost loop. Every way to a join brings such a word of the object that it has now: what it knows, or it loads it. The word is an item whose cell is no address, but odd: the object's item offset in SPACE << 32, and place and operation as a loop says them.
 ;; Which object: the value of the join that is of that kind, or the one that stands in memory where the loop has it from.
 ;; Calls g with a, the object, and demand << 48, value of the join << 32 (IN-MEMORY: none), place and operation.
 (def IN-MEMORY 0xffff)
@@ -698,7 +698,7 @@
   (store8 v 0 e)
   (if (load8 v 8)
     (let (x (- (load8 v 8) 1) j (load8 e 16))
-      (if (and (= (load8 e 32) 0) (= (load8 e 8) VAL))
+      (if (and (= (load8 e 32) 0) (= (load4 e 8) VAL))
         (let (g (form-of x)) (store8 e 32 g) (if (> g 0) (store8 e 24 (fresh-register (plain-kind g))))))
       (if (> (load8 e 32) 0)
         (let (n (plain x (load8 e 32)))
@@ -727,7 +727,7 @@
             (if (and (>= i items) (& c 1))
                 (let (inside (= (& (>> c 32) 0xffff) IN-MEMORY) o (if inside 0 (+ values (* VALUE-OF (& (>> c 32) 0xffff)))) e (if inside (item-of g (memory-cell c) VAL) (load8 o 0)))
                   (value-is! v (+ 1 (round-word (if inside (now-in (memory-cell c)) (- (load8 o 8) 1)) c)))
-                  (brought v (item-of g (| (<< (load8 e 16) 32) (& c 0xffffffff)) (result (& (>> c 1) 127)))))
+                  (brought v (item-of g (| (<< (- e SPACE) 32) (& c 0xffffffff)) (result (& (>> c 1) 127)))))
               (do (if (>= i items) (value! v c)) (brought v (item-of g c (if (< i items) (load8 (join-item k i) 8) (slot? c) VAL (result (load8 (- c 8) 0)))))))
             (go (+ i 1)))))
       (let (way (space (+ WAY (* 16 n))))
@@ -748,7 +748,24 @@
           (store8 SPACE-AT 0 (- (load8 SPACE-AT 0) (* 16 (- n w))))))
       (put-place 7 0 (+ PENDING (- g SPACE)))
       0)))
-(def (way-value way e) (rec go (i 0) (if (= i (load8 way 24)) 0 (let (v (+ (load8 way 16) (* VALUE-OF i))) (if (= (load8 v 0) e) v (go (+ i 1)))))))
+;; Values lie between the start of their array and the way allocated after it.
+(def (on-way? w v) (and (>= v (load8 w 16)) (< v w)))
+(def (append-value e v)
+  (let (tail (load8 e 56))
+    (store8 v 0 0) (store8 (if tail tail (+ e 48)) 0 v) (store8 e 56 v)))
+;; After the last arrival, thread values by item in arrival-list order.
+;; Keep the first value on each way. The item kind shares its word with the count.
+(def (thread-values g)
+  (rec ways (w (load8 g 8))
+    (if w
+      (let (from (load8 w 16))
+        (rec go (v from)
+          (if (< v (+ from (* VALUE-OF (load8 w 24))))
+            (let (e (load8 v 0) tail (load8 e 56))
+              (if (not (on-way? w tail))
+                (do (append-value e v) (store4 e 12 (+ (load4 e 12) 1))))
+              (go (+ v VALUE-OF)))))
+        (ways (load8 w 0))))))
 ;; The join is done: each landing gets a block around all that was written since the join was opened, and what follows is walked behind it.
 ;; First every way brings along those slots that only others have changed.
 (def (go-on k t next to end)
@@ -756,9 +773,13 @@
     (if n (undo mark))   ; where nobody arrives, what the others know stays
     (rec go (g (load8 k 16))
       (if g
-        (do (if (> (load8 g 0) 1) (rec each (e (load8 g 40)) (if e (do (if (and (not (& (load8 e 0) 1)) (rec missing (way (load8 g 8)) (and way (or (not (way-value way e)) (missing (load8 way 0))))))
-                                                                          (let (v (space VALUE-OF)) (value! v (load8 e 0)) (brought v e) (store8 e 48 v)))
-                                                                      (each (load8 e 40))))))
+        (do (if (> (load8 g 0) 1)
+              (do (thread-values g)
+                  (rec each (e (load8 g 40))
+                    (if e
+                      (do (if (and (not (& (load8 e 0) 1)) (not (all-bring? g e)))
+                            (let (v (space VALUE-OF)) (value! v (load8 e 0)) (brought v e) (append-value e v)))
+                          (each (load8 e 40)))))))
             (go (load8 g 24)))))
     (if n (blocks at n (load8 k 40) from))
     ;; After relocation the landing rows are consecutive. Reuse their numbers as links in closing order.
@@ -796,14 +817,14 @@
       (rec go (e (load8 g 40)) (if e (do (store8 e 56 (if (or (not (& (load8 e 0) 1)) (all-bring? g e)) (right-on-all g e) 0)) (go (load8 e 40)))))
       (rec ways (way (load8 g 8)) (if way (do (still-dead way (load8 ENTRY-COUNT 0)) (ways (load8 way 0)))))
       (all-know (load8 g 8))
-      (rec go (e (load8 g 40)) (if e (do (if (not (& (load8 e 0) 1)) (landed-item g e (load8 e 0))) (go (load8 e 40)))))
+      (rec go (e (load8 g 40)) (if e (do (if (not (& (load8 e 0) 1)) (landed-item e (load8 e 0))) (go (load8 e 40)))))
       (rec go (e (load8 g 40)) (if e (do (if (& (load8 e 0) 1) (landed-word g e (load8 e 0))) (go (load8 e 40))))))))
-(def (all-bring? g e) (rec go (way (load8 g 8)) (or (not way) (and (way-value way e) (go (load8 way 0))))))
+(def (all-bring? g e) (= (load4 e 12) (load8 g 0)))
 (def (landed-word g e c)
   (if (all-bring? g e)
-    (let (o (rec find (o (load8 g 40)) (if (= (load8 o 16) (>> c 32)) o (find (load8 o 40)))) x (now-in (load8 o 0)) off (& (>> c 8) 0xffffff) op (& (>> c 1) 127))
+    (let (o (+ SPACE (>> c 32)) x (now-in (load8 o 0)) off (& (>> c 8) 0xffffff) op (& (>> c 1) 127))
       (if (and (not (formed x)) (not (known x)) (not (recall (base-of x) (+ (added-of x) off) op)))
-        (let (cell (space 8)) (do (landed-item g e cell) (remember (base-of x) (+ (added-of x) off) op (- (load8 cell 0) 1))))))))
+        (let (cell (space 8)) (do (landed-item e cell) (remember (base-of x) (+ (added-of x) off) op (- (load8 cell 0) 1))))))))
 ;; What every way has learned of a register still holds: the widest of its ranges, what object it is, and the rows that all have made.
 ;; So does what all say of the memory with the same registers: that was there before they parted.
 (def (alive-cell? p) (and (u< (- p ENTRIES) (<< 1 24)) (= (% (- p ENTRIES) 40) 0)))
@@ -834,24 +855,19 @@
           (go (+ i 1)))))))
 (def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
 ;; The same register from all, a form that all have, or a new register in what all lie in.
-;; Single pass over incoming ways (plus the pre-join fallback entry at e+48).
-(def (landed-item g e cell)
-  (let (x (load8 e 56) fall (load8 e 48))
-    (rec go (way (load8 g 8) did 0 none 0 kinds 1 room 0 one -1 what NOT-SEEN lo HIGHEST hi LOWEST plo HIGHEST phi LOWEST)
-      (if (or way (not did))
-        (let (v (if way (way-value way e) fall)
-              next (if way (load8 way 0) 0)
-              did (if way 0 1))
-          (if (not v) (go next did none kinds room one what lo hi plo phi)
-            (let (r (load8 v 8) vl (load8 v 16) vh (load8 v 24))
-              (go next did
-                  (or none (= r 0))
-                  (and kinds (load8 v 32) 1)
-                  (or room (let (rx (- r 1)) (and (formed rx) (not (& (fn-notes (fn (made-b rx))) STILL)))))
-                  (if (or (!= vl vh) (not one)) 0 (or (= vl 0) (= vl one)) one (= one -1) vl 0)
-                  (what-both what (load8 v 56))
-                  (min lo vl) (max hi vh)
-                  (min plo (load8 v 40)) (max phi (load8 v 48))))))
+(def (landed-item e cell)
+  (let (x (load8 e 56))
+    (rec go (v (load8 e 48) none 0 kinds 1 room 0 one -1 what NOT-SEEN lo HIGHEST hi LOWEST plo HIGHEST phi LOWEST)
+      (if v
+        (let (r (load8 v 8) vl (load8 v 16) vh (load8 v 24))
+          (go (load8 v 0)
+              (or none (= r 0))
+              (and kinds (load8 v 32) 1)
+              (or room (let (rx (- r 1)) (and (formed rx) (not (& (fn-notes (fn (made-b rx))) STILL)))))
+              (if (or (!= vl vh) (not one)) 0 (or (= vl 0) (= vl one)) one (= one -1) vl 0)
+              (what-both what (load8 v 56))
+              (min lo vl) (max hi vh)
+              (min plo (load8 v 40)) (max phi (load8 v 48))))
         (if none (note! cell 0)
           x (note! cell x)
           kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) plo phi)) 1))
@@ -860,19 +876,17 @@
               (note! cell (+ (being! (ranged! (load8 e 16) lo hi) what) 1))))))))
 ;; 1 + the register that is right on every way: it brings that one, or a number that is all this register can be there. 0: none.
 (def (right-on-all g e)
-  (let (x (rec go (way (load8 g 8) did 0 best -1)
-            (if (or way (not did))
-              (let (v (if way (way-value way e) (load8 e 48)))
-                (go (if way (load8 way 0) 0) (if way 0 1)
-                    (if (not v) best
-                      (let (r (load8 v 8))
-                        (if (or (= r 0) (= best 0)) 0 (or (= best -1) (= best r) (known (- best 1))) r (known (- r 1)) best 0)))))
+  (let (x (rec go (v (load8 e 48) best -1)
+            (if v
+              (let (r (load8 v 8))
+                (if (or (= r 0) (= best 0)) 0
+                  (go (load8 v 0) (if (or (= best -1) (= best r) (known (- best 1))) r (known (- r 1)) best 0))))
               best)))
     (if (= x 0) 0
-      (rec go (way (load8 g 8))
+      (rec go (way (load8 g 8) v (load8 e 48))
         (if (not way) x
-          (let (v (way-value way e) v (if v v (load8 e 48)))
-            (if (or (= (load8 v 8) x) (and (!= (kind (- x 1)) NUM) (= (load8 v 16) (load8 v 24)) (known-there way (range-at (- x 1)) (load8 v 16)))) (go (load8 way 0)) 0)))))))
+          (let (here (on-way? way v) a (if here v (load8 e 56)))
+            (if (or (= (load8 a 8) x) (and (!= (kind (- x 1)) NUM) (= (load8 a 16) (load8 a 24)) (known-there way (range-at (- x 1)) (load8 a 16)))) (go (load8 way 0) (if here (load8 v 0) v)) 0)))))))
 ;; Only a way that has learned it knows it: the register may be made on another one.
 (def (known-there way at n)
   (let (l (way-note way at) h (way-note way (+ at 8)))
