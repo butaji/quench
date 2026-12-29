@@ -8,7 +8,7 @@
     (copy-args (+ pc ROW) at n args 0)
     (interpret f args)))
 
-;; (room NAME bytes fill) is a literal. After numbering, fill receives its address. Contents must be position independent.
+;; (room NAME bytes fill) is a literal. After numbering, fill receives its address. Only literals used in a relocated image must be position independent.
 (room BUILDERS 8)
 (def (room-for n)
   (if (closing) (roomed n)

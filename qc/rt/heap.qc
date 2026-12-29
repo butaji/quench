@@ -102,7 +102,7 @@
 (def CELL-INDEX (+ CELL-SPACE (* 8 MOST-CELLS)))
 (def (class-cell n) (- CELL-INDEX (<< n 3)))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
-(def (heap-start roots) (do (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
+(def SPACE-SIZE (<< 1 26))
 (def (spaces! at size old end bytes)
   (let (new (+ at size) bytes (min bytes (- size SPARE)))
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
