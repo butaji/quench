@@ -46,7 +46,13 @@
   (if (= a b) 1
     (let (n (str-len b))
       (if (or (= n 1) (!= (str-len a) n)) 0
-        (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))))
+        (<= n 8) (= (load8 a BYTES) (load8 b BYTES))
+        (let (ha (stored-hash a) hb (stored-hash b))
+          (if (and ha hb (!= ha hb)) 0
+            (rec go (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
+              (if (>= p end) 1
+                (!= (load8 p 0) (load8 q 0)) 0
+                (go (+ p 8) (+ q 8) end)))))))))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (def (parted p q bytes)
   (rec go (p p q q end (+ p bytes))
