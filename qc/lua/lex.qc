@@ -79,7 +79,7 @@
 (def (is-token kind (v val)) (do (store8 ROOTS R-TOKEN v) (s TOK kind)))
 (def (sign n kind) (do (skip n) (s TOK kind)))
 
-;; Short identifiers fit in one padded word. Probe the names table before allocating a string.
+;; Short identifiers fit in one or two padded words. Probe the names table before allocating a string.
 (def (identifier p n literal) val
   (if (and n (<= n 8) (<= (+ p 8) (g END)))
     (let (word (& (load8 p 0) (>> -1 (* 8 (- 8 n)))) t (loadv ROOTS R-NAMES) l (layout-of t)
@@ -89,6 +89,15 @@
           (if (u< i (keys-count l))
             (let (key (at (keys-of l) i))
               (if (and (= (str-len key) n) (= (load8 key BYTES) word)) (if literal key (nth-slot t i)) (go (+ h 1))))
+            (add-name (str-of p n))))))
+    (and (> n 8) (<= n 16) (<= (+ p 16) (g END)))
+    (let (w0 (load8 p 0) w1 (& (load8 p 8) (>> -1 (* 8 (- 16 n)))) t (loadv ROOTS R-NAMES) l (layout-of t)
+          hash (nonzero-hash (hash-word (hash-word n w0) w1)))
+      (rec go (h hash)
+        (let (i (- (bucket-word l h) 1))
+          (if (u< i (keys-count l))
+            (let (key (at (keys-of l) i))
+              (if (and (= (str-len key) n) (= (load8 key BYTES) w0) (= (load8 key (+ BYTES 8)) w1)) (if literal key (nth-slot t i)) (go (+ h 1))))
             (add-name (str-of p n))))))
     (if literal (literal-name p n) (named (str-of p n)))))
 (def (next)
