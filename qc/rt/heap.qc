@@ -147,7 +147,11 @@
 (def (updated at q end)
   (let (from (load8 HEAP 16) size (load8 HEAP 24))
     (rec go (at at end-of q q q)
-      (if (< at end-of)
+      (if (<= (+ at 32) end-of)
+        (do (update-word at from size) (update-word (+ at 8) from size) (update-word (+ at 16) from size) (update-word (+ at 24) from size) (go (+ at 32) end-of q))
+        (<= (+ at 16) end-of)
+        (do (update-word at from size) (update-word (+ at 8) from size) (go (+ at 16) end-of q))
+        (< at end-of)
         (do (update-word at from size) (go (+ at 8) end-of q))
         (if (and end (< q (load8 end 0)))
           (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
@@ -170,7 +174,8 @@
         to (if (or more (!= old at)) at-then (+ new size)))
     (do
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (budget-after live want))
+            ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
+            budget (max (budget-after live want) (if more 0 (& made (- 0 PAGE)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)

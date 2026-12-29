@@ -124,7 +124,8 @@
     32 (if (= a b) (no)
          (and (= (made-op a) 32) (= (made-b a) b)) (+ (made-a a) 1)
          (and (= (made-op a) 32) (= (made-a a) b)) (+ (made-b a) 1) 0)
-    (30 31) (if (or (= a b) (and (= (made-op a) op) (or (= (made-a a) b) (= (made-b a) b)))) (+ a 1) 0)
+    (30 31) (if (or (= a b) (and (= (made-op a) op) (or (= (made-a a) b) (= (made-b a) b)))) (+ a 1)
+                (and (= (made-op b) op) (or (= (made-a b) a) (= (made-b b) a))) (+ b 1) 0)
     36 (if (= a b) (yes)
          (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no)
          (or (holds 36 a b) (holds 36 b a)) (yes)
@@ -166,6 +167,7 @@
            (= v -1) (+ a 1)
            (and (low-mask v) (range a 0 v)) (+ a 1)
            (and deep (low-mask v) (or (= inner 31) (= inner 24)) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
+           (and deep (= inner 33) (>= v 0) (= (>> v (& (lo ib) 63)) 0)) (no)
            0)
       31 (if (= v 0) (+ a 1) (= v -1) (+ b 1) 0)
       32 (if (= v 0) (+ a 1) 0)
@@ -182,6 +184,7 @@
            (and deep (= inner 31) (!= (| v (lo ib)) v)) (no)
            ;; Whose upper bits are v lies in one piece, above or below all that ia can be.
            (and deep (= inner 34) (= (>> (<< v (lo ib)) (lo ib)) v) (let (l (<< v (lo ib))) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 (lo ib)) 1)))))) (no)
+           (and deep (= inner 35) (let (k (& (lo ib) 63)) (and (> k 0) (= (>>> (<< v k) k) v) (let (l (<< v k)) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 k) 1)))))))) (no)
            (and (= v 0) (or (= inner 25) (= inner 32))) (+ (make 36 ia ib) 1)
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            0)
@@ -270,7 +273,12 @@
   (case op
     36 (if truth (let (l (lo a) h (hi a) x (made-a a))
          (do (narrow a (lo b) (hi b)) (narrow b l h)
-             (if (and (= (made-op a) 16) (= (made-b a) 0) (known b) (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0)) (being! x (call (load8 OF-KIND 0) (being x) (lo b))))))
+             (if (and (or (= (made-op a) 16) (= (made-op a) 17)) (= (made-b a) 0) (known b))
+               (let (k (& (lo b) 255))
+                 (if (and (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0))
+                   (being! x (call (load8 OF-KIND 0) (being x) k))
+                   (if (and (= (kind x) VAL) (= (being x) 0) (> k 0))
+                     (being! x k)))))))
          (known b) (do (if (= (lo b) 0) (sure a)) (if (= (lo a) (lo b)) (narrow a (+ (lo b) 1) HIGHEST) (= (hi a) (lo b)) (narrow a LOWEST (- (lo b) 1)))))
     37 (if truth (let (l (lo a)) (narrow a LOWEST (- (hi b) 1)) (narrow b (+ l 1) HIGHEST))
          (let (h (hi a)) (note! LAST-LIMIT (+ a 1)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
@@ -278,7 +286,8 @@
          (if truth (let (h (hi b)) (narrow a 0 (- h 1)) (narrow b (+ (lo a) 1) HIGHEST))
            (< (hi a) (lo b)) (narrow a LOWEST -1)
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
-         (and (not truth) (< (hi b) 0)) (narrow a (lo b) -1))
+         (and (not truth) (< (hi b) 0)) (narrow a (lo b) -1)
+         (and truth (< (hi b) 0) (< (hi a) 0)) (narrow a LOWEST (- (hi b) 1)))
     0))
 
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
@@ -300,7 +309,7 @@
 (def (first-entry) (max (load8 FLOOR 0) (- (load8 ENTRY-COUNT 0) 128)))
 ;; An object is known by its value: its plain address is good only until the collector moves it.
 (def (base-of r) (if (known r) NONE (and (= (made-op r) 24) (known (made-b r))) (holder (made-a r)) (holder r)))
-(def (holder r) (if (and (= (made-op r) 1) (or (= (kind (made-a r)) (kind r)) (= (kind (made-a r)) VAL))) (made-a r) r))
+(def (holder r) (if (and (= (made-op r) 1) (or (= (kind (made-a r)) (kind r)) (= (kind (made-a r)) VAL))) (holder (made-a r)) r))
 (def (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
 (def (remember base off op v)
   (let (n (load8 ENTRY-COUNT 0) e (entry n) slot (mem-slot base off op))
@@ -647,7 +656,7 @@
           (and w (known (- w 1))) (if (= op 39) (const (lo (- w 1)) VAL) (int-const (& (>> (lo (- w 1)) (<< (& at 7) 3)) (narrower op))))
           (and first (> (being x) 0) (& (being x) 255)) (int-const (& (being x) 255))
           (and (= op 18) (= at 8) (!= x NONE) (& (being x) 255) (u< (- (being x) 256) (<< 65535 8))) (int-const (>> (being x) 8))
-          (let (r (if first (made! (register INT) 16 x 0) (fresh-register (result op))))
+          (let (r (if (or first (and (= op 17) (= at 0) (!= x NONE) (= (kind x) VAL))) (made! (register INT) op x 0) (fresh-register (result op))))
             (if (< op 19) (ranged! r 0 (narrower op)))
             (if (not first) (read-round x at op))
             (put-memory op r (place-of-base a base) at)
@@ -1605,9 +1614,8 @@
 (def (carries any k x) (formed x))
 (def (tells any k x) (known x))
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
-;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
-;; steps disappear that at most this many rows that do something are left. Inside another opening it then counts as the one
-;; call that it replaces. One that calls itself is not opened for its first round alone.
+;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
+;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
 (def MOST-LEFT 24)
 (room AOT-MIX 8)
 (def (most-left) (if (load8 AOT-MIX 0) 80 MOST-LEFT))
@@ -1620,7 +1628,7 @@
 (def MOST-ENTERED 160)
 ;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
 (def MOST-FOR-NUMBER 20)
-;; WORK discounts an opened call to one, but its registers still occupy 16-bit names.
+;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
@@ -1702,7 +1710,7 @@
           (enter inner)
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
-          (if (not static) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
+          (if (= facts 1) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
           (if (and needed (not (load8 TOO-MANY 0))) (note! NEEDED 0))
           (if (and (or static needed) (load8 TOO-MANY 0)) 0
               (load8 TOO-MANY 0)
