@@ -26,10 +26,11 @@
 
 ;; BEFORE the walk, one look at the shape: where each register is made, which `if` or `loop` an `end` closes, which ways are rare
 ;; and which loops call something whatever way they repeat.
-(room MADE-ROW (* 4 65536))      ; first row that writes it + 1; a parameter 0
-(room MADE-MORE 65536)           ; 1: more than one row writes it
+;; Per-register print state (32 bytes): made-row 4, stands-at 4, alive-at 4, memory-of 4, wanted 4, made-more 1, register-of 1, preferred 1, passed-on 1, promote 1.
+(room REG (* 32 65536))
+(def (reg-at r) (+ REG (<< r 5)))
 (room OPENER (<< 1 22))          ; of an `end`; for an `if` and a `loop` what is known about them
-(def (made-row r) (- (load4 (+ MADE-ROW (* 4 r)) 0) 1))
+(def (made-row r) (- (load4 (reg-at r) 0) 1))
 (def (opener i) (load4 (+ OPENER (* 4 i)) 0))
 (def CALLS 1)
 (def COLD-FIRST 2)
@@ -78,8 +79,8 @@
             (if (or (u< (- v source) FN) (u< (- v (fn-rows source)) (* ROW (fn-count source))))
               (wrong "source address escaped specialization\n"))))
         (if (and (writes op) (>= (row-d r) (fn-params (load8 PRINTED 0))))
-          (let (m (+ MADE-ROW (* 4 (row-d r)))) (if (load4 m 0) (store1 (+ MADE-MORE (row-d r)) 0 1) (store4 m 0 (+ i 1))))
-          (writes op) (store1 (+ MADE-MORE (row-d r)) 0 1))
+          (let (m (reg-at (row-d r))) (if (load4 m 0) (store1 m 20 1) (store4 m 0 (+ i 1))))
+          (writes op) (store1 (reg-at (row-d r)) 20 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
                 ;; Keep the shorter path straight past a group of stores, unless calls decide the layout.
                 (store4 (+ OPENER (* 4 i)) 0
@@ -116,12 +117,11 @@
         (if (and (= (row-op r) 1) (made-once d) (made-once a))
           (let (k (its-kind d) from (its-kind a) f (its-fact a))
             (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
-              (do (store4 (+ STANDS-AT (* 4 d)) 0 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
+              (do (store4 (reg-at d) 4 (+ a 1)) (store4 f 0 (max (fact-last f) (fact-last (its-fact d))))))))
         (go (+ i 1))))))
-(room STANDS-AT (* 4 65536)) ; + 1, 0 where it is itself
-(def (made-once r) (not (load1 (+ MADE-MORE r) 0)))
+(def (made-once r) (not (load1 (reg-at r) 20)))
 (def (at-source p i)
-  (let (d (load2 p 0) a (- (load4 (+ STANDS-AT (* 4 d)) 0) 1))
+  (let (d (load2 p 0) a (- (load4 (reg-at d) 4) 1))
     (if (and (>= a 0) (or (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.
@@ -131,44 +131,39 @@
 ;; STATE: the values that are alive, each with a register, a word in memory, or both. Numbers are kept + 1, so that 0 is none.
 (room ALIVE (* 4 65536))
 (room ALIVE-COUNT 8)
-(room ALIVE-AT (* 4 65536))
-(room REGISTER-OF 65536)
-(room MEMORY-OF (* 4 65536))
 (def PLACE-COUNT (* 2 FLOATS))
 (room OWNER (* 8 PLACE-COUNT))
 (room TOUCHED (* 8 PLACE-COUNT))
 (room TIME 8)
-(room PREFERRED 65536)    ; the register that a value had last, + 1: both ways of an `if` give it the same one
-(room WANTED (* 4 65536))  ; and the word in memory
 (room NATIVE-USED 65536)
 (room VALUES-USED 65536)
-(def (alive r) (load4 (+ ALIVE-AT (* 4 r)) 0))
+(def (alive r) (load4 (reg-at r) 8))
 (def (nth-alive i) (load4 (+ ALIVE (* 4 i)) 0))
-(def (register-of r) (- (load1 (+ REGISTER-OF r) 0) 1))
-(def (memory-of r) (- (load4 (+ MEMORY-OF (* 4 r)) 0) 1))
+(def (register-of r) (- (load1 (reg-at r) 21) 1))
+(def (memory-of r) (- (load4 (reg-at r) 12) 1))
 (def (owner p) (- (load8 (+ OWNER (* 8 p)) 0) 1))
 (def (used-at p) (if (< p VALUES) (+ NATIVE-USED (- p NATIVE)) (+ VALUES-USED (- p VALUES))))
 (def (lives-now r)
   (if (not (alive r))
-    (let (n (load8 ALIVE-COUNT 0)) (store4 (+ ALIVE (* 4 n)) 0 r) (store4 (+ ALIVE-AT (* 4 r)) 0 (+ n 1)) (store8 ALIVE-COUNT 0 (+ n 1)))))
-(def (liked r) (- (let (from (copy-of r) p (if from (load1 (+ PREFERRED from) 0) 0)) (if p p (load1 (+ PREFERRED r) 0))) 1))
+    (let (n (load8 ALIVE-COUNT 0)) (store4 (+ ALIVE (* 4 n)) 0 r) (store4 (reg-at r) 8 (+ n 1)) (store8 ALIVE-COUNT 0 (+ n 1)))))
+(def (liked r) (- (let (from (copy-of r) p (if from (load1 (reg-at from) 22) 0)) (if p p (load1 (reg-at r) 22))) 1))
 ;; What a value is a copy of, or 0: in one register, the move costs nothing.
 (def (copy-of r) (if (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 1)) (let (a (row-a (its-row (made-row r)))) (if (fixed a) 0 a)) 0))
-(def (give-register r p) (do (lives-now r) (store1 (+ PREFERRED r) 0 (+ p 1)) (store1 (+ REGISTER-OF r) 0 (+ p 1)) (store8 (+ OWNER (* 8 p)) 0 (+ r 1)) (touch p)))
+(def (give-register r p) (let (at (reg-at r)) (do (lives-now r) (store1 at 22 (+ p 1)) (store1 at 21 (+ p 1)) (store8 (+ OWNER (* 8 p)) 0 (+ r 1)) (touch p))))
 (def (touch p) (let (t (+ (load8 TIME 0) 1)) (store8 TIME 0 t) (store8 (+ TOUCHED (* 8 p)) 0 t) p))
-(def (no-register r) (let (p (register-of r)) (if (>= p 0) (do (store8 (+ OWNER (* 8 p)) 0 0) (store1 (+ REGISTER-OF r) 0 0)))))
-(def (give-memory r p) (do (lives-now r) (store4 (+ WANTED (* 4 r)) 0 (+ p 1)) (store4 (+ MEMORY-OF (* 4 r)) 0 (+ p 1)) (store1 (used-at p) 0 1) p))
-(def (no-memory r) (let (p (memory-of r)) (if (>= p 0) (do (store1 (used-at p) 0 0) (store4 (+ MEMORY-OF (* 4 r)) 0 0)))))
+(def (no-register r) (let (p (register-of r)) (if (>= p 0) (do (store8 (+ OWNER (* 8 p)) 0 0) (store1 (reg-at r) 21 0)))))
+(def (give-memory r p) (let (at (reg-at r)) (do (lives-now r) (store4 at 16 (+ p 1)) (store4 at 12 (+ p 1)) (store1 (used-at p) 0 1) p)))
+(def (no-memory r) (let (p (memory-of r)) (if (>= p 0) (do (store1 (used-at p) 0 0) (store4 (reg-at r) 12 0)))))
 (def (dies r)
   (let (at (alive r) n (load8 ALIVE-COUNT 0) end (nth-alive (- n 1)))
     (no-register r) (no-memory r)
-    (store4 (+ ALIVE (* 4 (- at 1))) 0 end) (store4 (+ ALIVE-AT (* 4 end)) 0 at)
-    (store4 (+ ALIVE-AT (* 4 r)) 0 0) (store8 ALIVE-COUNT 0 (- n 1))))
+    (store4 (+ ALIVE (* 4 (- at 1))) 0 end) (store4 (reg-at end) 8 at)
+    (store4 (reg-at r) 8 0) (store8 ALIVE-COUNT 0 (- n 1))))
 (def (all-die) (rec go () (if (load8 ALIVE-COUNT 0) (do (dies (nth-alive 0)) (go)))))
 ;; A word in memory for r, the one it has or a new one.
 (def (its-memory r)
   (if (>= (memory-of r) 0) (memory-of r)
-    (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (+ WANTED (* 4 r)) 0) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
+    (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (reg-at r) 16) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Copy the answer before reloading any value that lives in RESULT across the call.
 (def (to-memory d)
   (rec go (i 0 hold -1 hp -1 hm -1)
@@ -781,25 +776,25 @@
 ;; r comes from before the loop, is read in it, or in a loop around it from its `again` on, and has no register behind it.
 (def (wanted-in r open end)
   (and (< (made-row r) open) (not (fixed r))
-    (if (alive r) (and (< (register-of r) 0) (load1 (+ PASSED-ON r) 0)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end))))
+    (if (alive r) (and (< (register-of r) 0) (load1 (reg-at r) 23)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end))))
 ;; Are there too few free registers for what the loop reads and 3 values that it makes?
 (def (crowded kind open end)
   (let (left (rec go (p 0 n -3) (if (= p PLACE-COUNT) n (go (+ p 1) (if (and (& (>> (choices kind) p) 1) (= (owner p) -1)) (+ n 1) n)))))
     (rec go (r 0 left left)
-      (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (load1 (+ PASSED-ON r) 0) (wanted-in r open end)) (- left 1) left)))))))
+      (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (load1 (reg-at r) 23) (wanted-in r open end)) (- left 1) left)))))))
 (def (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (+ OPEN-LOOPS (* 48 (load8 LOOP-COUNT 0))) old (load8 FIXED-COUNT 0))
     (passed-on f open end 0)
     (rec go (i 0)
       (if (< i (load8 ALIVE-COUNT 0))
         (let (r (nth-alive i))
-          (if (and (< (made-row r) open) (or calls (and (>= (register-of r) 0) (not (load1 (+ PASSED-ON r) 0)) (crowded (its-kind r) open end)))) (memory-only r))
+          (if (and (< (made-row r) open) (or calls (and (>= (register-of r) 0) (not (load1 (reg-at r) 23)) (crowded (its-kind r) open end)))) (memory-only r))
           (go (+ i 1)))))
     (let (behind (label-new) s (keep))
       (rec go (i 0) (if (< i (load8 ALIVE-COUNT 0)) (let (r (nth-alive i)) (if (> (made-row r) open) (do (dies r) (go i)) (go (+ i 1))))))
       (rec go (r 0 read 1)       ; what it reads comes first
         (if (= r (fn-registers f)) (if read (go 0 0))
-          (do (if (and (= (load1 (+ PASSED-ON r) 0) read) (not (and calls (alive r))) (wanted-in r open end))
+          (do (if (and (= (load1 (reg-at r) 23) read) (not (and calls (alive r))) (wanted-in r open end))
                 (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                   (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1) read))))
@@ -850,13 +845,12 @@
 (def (needs-whole b at v)
   (let (p (address-of-word v)) (if p (needs b at TO-WHOLE (- p (table))))))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
-(room PASSED-ON 65536)     ; of each register: is it read by these rows, but for so many operations from 24 on and calls of the system?
 (def (passed-on f from to without)
-  (clear-bytes PASSED-ON (fn-registers f))
+  (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (reg-at r) 23 0) (go (+ r 1)))))
   (rec go (i from)
     (if (< i to)
       (let (r (row-at (fn-rows f) i)) (if (not (u< (- (row-op r) 24) without)) (reads r passes 0)) (go (if (= (row-op r) 12) (behind i r) (+ i 1)))))))
-(def (passes r x) (store1 (+ PASSED-ON r) 0 1))
+(def (passes r x) (store1 (reg-at r) 23 1))
 ;; In what mix made of an interpreter and a program, SOURCE, any number may be the program's own: there only the functions of programs are looked for.
 (def (need-constants b f source)
   (passed-on f 0 (fn-count f) 15)
@@ -864,7 +858,7 @@
     (if (< i (fn-count f))
       (let (r (row-at (fn-rows f) i) v (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0) k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
-          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (+ PASSED-ON (row-d r)) 0) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
+          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Calls stay with their block until its final placement.
@@ -877,10 +871,9 @@
     (if (short-jumps) (print-text f rows params source))
     (placed f source)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
-(room PROMOTE 65536)       ; how each register is used
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
 (def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2)))
-(def (used-as r how) (store1 (+ PROMOTE r) 0 (| (load1 (+ PROMOTE r) 0) how)))
+(def (used-as r how) (let (at (reg-at r)) (store1 at 24 (| (load1 at 24) how))))
 (def (float-kept r) (if (= (its-kind r) NUM) 0 NOT-FLOAT))
 (def (float-read r row)
   (let (op (row-op row))
@@ -888,7 +881,7 @@
 ;; One that gets NUM may let those that it is moved to or from follow.
 (def (promote-floats)
   (let (f (load8 PRINTED 0))
-    (clear-bytes PROMOTE (fn-registers f))
+    (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (reg-at r) 24 0) (go (+ r 1)))))
     (rec go (i 0)
       (if (< i (fn-count f))
         (let (row (its-row i) op (row-op row))
@@ -897,7 +890,7 @@
           (go (+ i 1)))))
     (if (rec go (r (fn-params f) any 0)
           (if (< r (fn-registers f))
-            (if (and (= (its-kind r) INT) (= (load1 (+ PROMOTE r) 0) (| WRITTEN AS-FLOAT))) (do (store1 (its-fact r) 6 NUM) (go (+ r 1) 1)) (go (+ r 1) any))
+            (if (and (= (its-kind r) INT) (= (load1 (reg-at r) 24) (| WRITTEN AS-FLOAT))) (do (store1 (its-fact r) 6 NUM) (go (+ r 1) 1)) (go (+ r 1) any))
             any))
       (promote-floats))))
 (def (print-text f rows params source)
@@ -909,7 +902,8 @@
     (promote-floats)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0)
-    (rec go (r 0) (if (< r (fn-registers f)) (do (store4 (+ MADE-ROW (* 4 r)) 0 0) (store1 (+ MADE-MORE r) 0 0) (store4 (+ WANTED (* 4 r)) 0 0) (store4 (+ STANDS-AT (* 4 r)) 0 0) (store1 (+ PREFERRED r) 0 (if (and (< r params) (!= (its-kind r) NUM)) (+ (argument-place r) 1) 0)) (go (+ r 1)))))
+    (clear-bytes REG (<< (fn-registers f) 5))
+    (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
     (shape rows source)
     (read-at-source rows)
     (if (load8 FRAMED 0) (store8 FRESH-BYTES 0 (+ 8 (load8 FRESH-BYTES 0))))
