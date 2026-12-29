@@ -55,7 +55,7 @@
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
-(def EQUAL-MASK 0x3fff)
+(def EQUAL-MASK 0x1ffff)   ; twice as many places as registers: a search always ends
 (def EQUAL-BYTES (* (+ EQUAL-MASK 1) 8))
 (room EQUAL EQUAL-BYTES)
 (def (equal-place op a b)

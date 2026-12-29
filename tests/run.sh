@@ -125,6 +125,10 @@ echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >t
 target/quench aot target/capture.lua target/capture
 check_output "capture (x)" "7	x" target/capture x
 check_output "capture (y)" "7	y" target/capture y
+# One function can hold more different values than there were places for them.
+awk 'BEGIN { print "local t={}"; for (i=1;i<=8000;i++) printf "t[%d]=\"abc%d\"\n", i, i; print "print(#t, t[8000])" }' >target/many.lua
+target/quench aot target/many.lua target/many
+check_output "many (aot)" "8000	abc8000" target/many
 # A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
 finds() {
     echo "$2" > target/$1.lua
