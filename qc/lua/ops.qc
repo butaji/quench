@@ -80,14 +80,13 @@
 (def (index-of-meta (m val)) val
   (if m (let (k (loadv ROOTS R-INDEX) l (layout-of m))
     (if (key-at? l k INDEX-HOME) (loadv (slot-at m INDEX-HOME) 0) (slot-get (hash-slot m k)))) m))
-(def (inherited-at (t val) site) val
+(def (lua-index-inherited (t val) site) val
   (if (and (table? t) (= (layout-of t) (load8 site 24)))
     (let (h (index-of-meta (meta-of t))
           v (if (and (table? h) (= (layout-of h) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
-(rare (index-behind (t val) site) val (inherited-at t site))
-(def (lua-index-inherited (t val) site) val (inherited-at t site))
+(rare (index-behind (t val) site) val (lua-index-inherited t site))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
     (do
