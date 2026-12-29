@@ -139,17 +139,20 @@
               add (| 0x91000400 (<< idx 5) idx)
               sub (| 0xd1000400 (<< idx 5) idx)
               raw (& w3 0x3ffffff) back (if (& raw 0x2000000) (- raw 0x4000000) raw)
+              i1 (>> (& w1 0x00ffffe0) 5) o1 (if (& i1 0x40000) (- i1 0x80000) i1)
+              done (+ p 4 (* 4 o1))
               inc (and (= (& w0 0xffe0001f) 0xeb00001f) (< idx 31) (< lim 31)
-                       (= (& w1 0xff00001f) 0x5400000a) (= (>> (& w1 0x00ffffe0) 5) 3)
+                       (= (& w1 0xff00001f) 0x5400000a) (>= o1 3) (< o1 0x1ffffff) (< done end)
                        (= w2 add) (= (& w3 0xfc000000) 0x14000000) (< back -1) (< (+ back 1) 0x40000))
               dec (and (= (& w0 0xffe0001f) 0xeb00001f) (< idx 31) (< lim 31)
-                       (= (& w1 0xff00001f) 0x5400000d) (= (>> (& w1 0x00ffffe0) 5) 3)
+                       (= (& w1 0xff00001f) 0x5400000d) (>= o1 3) (< o1 0x1ffffff) (< done end)
                        (= w2 sub) (= (& w3 0xfc000000) 0x14000000) (< back -1) (< (+ back 1) 0x40000)))
           (if (or inc dec)
             (do (store4 p 0 w2)
                 (store4 (+ p 4) 0 w0)
                 (store4 (+ p 8) 0 (| 0x54000000 (if inc 13 10) (<< (& (+ back 1) 0x7ffff) 5)))
-                (store4 (+ p 12) 0 0xd503201f)))
+                (store4 (+ p 12) 0 (if (= done (+ p 16)) 0xd503201f
+                                     (| 0x14000000 (& (>> (- done (+ p 12)) 2) 0x3ffffff))))))
         (go (+ p 4) end))))))
 
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
