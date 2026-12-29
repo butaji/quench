@@ -10,8 +10,8 @@
     (if (= n 1) (letter (other-case (str-byte s 0) from))
       (let (r (str-part s 0 n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (other-case (str-byte r i) from)) (go (+ i 1))) r))))))
 (def (other-case c from) (if (u< (- c from) 26) (^ c 32) c))
-(def (lib-lower (f val) (a val)) val (cased (need-text 1 "lower" a) 'A'))
-(def (lib-upper (f val) (a val)) val (cased (need-text 1 "upper" a) 'a'))
+(closed (lib-lower (f val) (a val)) val (cased (need-text 1 "lower" a) 'A'))
+(closed (lib-upper (f val) (a val)) val (cased (need-text 1 "upper" a) 'a'))
 (def (lib-len (f val) (a val)) val (int-word (str-len (need-text 1 "len" a))))
 (closed (lib-reverse (f val) (a val)) val
   (let (s (need-text 1 "reverse" a) n (str-len s))
@@ -173,8 +173,8 @@
             (if (>= e 0) (if find (if (captures m) (captured m s i e (list-2 (int-word (+ i 1)) (int-word e))) (list-2 (int-word (+ i 1)) (int-word e))) (captured m s i e (lua-nothing)))
               (or fixed (>= i n)) (val 0)
               (go (+ i 1)))))))))
-(def (lib-find (f val) (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1))
-(def (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0))
+(closed (lib-find (f val) (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1))
+(closed (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0))
 ;; The function that `gmatch` gives has text, pattern, where to go on and where the last match ended behind its number.
 (closed (lib-gmatch (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "gmatch" a) p (need-text 2 "gmatch" b) i (- (text-from (int-or 3 "gmatch" c 1) (str-len s)) 1) g (make-closure (number-of (loadv f 16)) 0 4))

@@ -63,7 +63,7 @@
 (closed (goes-on (t val) (l val)) val
   (let (b (block-of t) from (load8 THREAD 0))
     (do (store8 COMING 8 0) (store8 from T-STATE NORMAL) (store8 b T-RESUMER from) (passed-to b l))))
-(def (lib-create (f val) (g val)) val (thread-made "create" g))
+(closed (lib-create (f val) (g val)) val (thread-made "create" g))
 (closed (lib-resume (f val) (l val)) val
   (let (t (need-thread "resume" (lua-pick l 0)) why (thread-stopped t))
     (if why (list-2 (val FALSE) (str-text why))
@@ -80,7 +80,7 @@
 (closed (lib-costatus (f val) (t val)) val
   (let (b (block-of (need-thread "status" t))) (str-text (if (= b 0) "dead" (case (load8 b T-STATE) SUSPENDED "suspended" RUNNING "running" "normal")))))
 (closed (lib-running (f val)) val (do (only-at-run) (threads-begin) (list-2 (loadv (load8 THREAD 0) T-OBJECT) (val (if (= (load8 THREAD 0) MAIN-THREAD) TRUE FALSE)))))
-(def (lib-isyieldable (f val) (t val)) val
+(closed (lib-isyieldable (f val) (t val)) val
   (let (b (if (= t 0) (load8 THREAD 0) (block-of (need-thread "isyieldable" t)))) (val (if (or (= b 0) (= b MAIN-THREAD)) FALSE TRUE))))
 ;; Closes what is still open in one that has ended or never will. Gives the error, if there is one.
 (closed (closed-down (t val)) val

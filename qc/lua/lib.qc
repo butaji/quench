@@ -48,7 +48,7 @@
 (room WARNS 8)
 (def (lib-type (f val) (v val)) val (type-name v))
 (closed (lib-tostring (f val) (v val)) val (shown v))
-(def (lib-tonumber (f val) (v val) (base val)) val (if (= base 0) (as-number v) (number-to v (need-int 2 "tonumber" base))))
+(closed (lib-tonumber (f val) (v val) (base val)) val (if (= base 0) (as-number v) (number-to v (need-int 2 "tonumber" base))))
 (closed (number-to (v val) base) val
   (if (not (str? v)) (bad-argument 1 "tonumber" v "string") (> (- base 2) 34) (wrong-argument 2 "tonumber" (str-text "base out of range"))
     (let (n (str-len v)
@@ -161,9 +161,9 @@
     'p' (if (or (= v 0) (number? v) (!= (tag-of v) 0)) (str-text "(null)") (str-join (str-text "0x") (hex-text (+ 0x55550000 (* 32 (identity-of v))) 0 14)))
     (fail (str-join (str-text "invalid conversion '%") (str-join (if c (letter c) (str-text "")) (str-text "' to 'format'"))))))
 
-(def (in-case c b n) val
+(closed (in-case c b n) val
   (do (if (< c 'a') (rec go (i 0) (if (< i n) (do (let (k (load1 (+ b i) 0)) (if (u< (- k 'a') 26) (store1 (+ b i) 0 (- k 32)))) (go (+ i 1)))))) (str-of b n)))
-(def (octal-text n) val (let (b (fresh 24)) (rec go (n n p (+ b 24)) (let (p (- p 1)) (do (store1 p 0 (+ '0' (& n 7))) (if (>> n 3) (go (>> n 3) p) (str-of p (- (+ b 24) p))))))))
+(closed (octal-text n) val (let (b (fresh 24)) (rec go (n n p (+ b 24)) (let (p (- p 1)) (do (store1 p 0 (+ '0' (& n 7))) (if (>> n 3) (go (>> n 3) p) (str-of p (- (+ b 24) p))))))))
 ;; like C's %.{p}e and %a
 (closed (power-form (x num) p out)
   (if (odd-num x) (odd-text x out)
@@ -200,7 +200,7 @@
 (def (part name) val
   (let (t (new-table) k (name-of name)) (do (raw-set (loadv ROOTS R-GLOBALS) k t) (raw-set (loadv ROOTS R-LOADED) k t) t)))
 (def (standard-made n) val (let (t (file-of n)) (do (standard-set n t) t)))
-(def (library)
+(closed (library)
   (let (g (new-table))
     (do
       (store8 ROOTS R-GLOBALS g)
@@ -280,7 +280,7 @@
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
 ;; QX builds the library in the target arena. OWN is scratch until the collector
 ;; packs the live objects into the same state format used for a finished program.
-(def (build-library p)
+(closed (build-library p)
   (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
     (store8 PROGRAM 0 (functions)) (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
     (store8 ROOT-SIZE 0 (+ R-FILES 24)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)

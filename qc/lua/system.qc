@@ -20,7 +20,7 @@
           (rec same (i 0) (if (= i n) (= (load1 (+ e i) 0) '=') (and (= (load1 (+ e i) 0) (str-byte s i)) (same (+ i 1))))) (c-text (+ e n 1))
           (go (+ p 8)))))))
 (closed (lib-difftime (f val) (a val) (b val)) val (num-val (f- (need-number 1 "difftime" a) (if (= b 0) 0.0 (need-number 2 "difftime" b)))))
-(def (lib-setlocale (f val) (a val)) val (if (or (= a 0) (and (str? a) (or (says? a "") (says? a "C") (says? a "POSIX")))) (str-text "C") (val 0)))
+(closed (lib-setlocale (f val) (a val)) val (if (or (= a 0) (and (str? a) (or (says? a "") (says? a "C") (says? a "POSIX")))) (str-text "C") (val 0)))
 (def (no-shell name) val (fails name))
 (closed (lib-execute (f val) (a val)) val (if (= a 0) FALSE (no-shell "'execute' not supported")))
 (def (seconds-now) (let (t (fresh 16)) (do (only-at-run) (sys 96 t 0) (load8 t 0))))
@@ -141,8 +141,8 @@
 (closed (lib-io-write (f val) (l val)) val (write-as (need-file "write" (standard 1)) l 0))
 (closed (file-closed (t val)) val (let (n (number-in-file t)) (do (only-at-run) (file-set t 1 (int-word -1)) (as-done (sys 3 n) (val 0)))))
 (closed (lib-file-close (f val) (a val)) val (file-closed (need-file "close" (if (= a 0) (standard 1) a))))
-(def (lib-file-shut (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (val 0) (file-closed t)))
-(def (lib-file-flush (f val) (a val)) val (if (= a 0) (standard 1) a))
+(closed (lib-file-shut (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (val 0) (file-closed t)))
+(closed (lib-file-flush (f val) (a val)) val (if (= a 0) (standard 1) a))
 (closed (lib-file-seek (f val) (a val) (b val) (c val)) val
   (let (t (need-file "seek" a) from (if (= b 0) (str-text "cur") (need-text 2 "seek" b)) by (int-or 3 "seek" c 0)
         n (if (says? from "set") 0 (says? from "cur") 1 (says? from "end") 2 (int (wrong-argument 1 "seek" (str-text "invalid option"))))
@@ -159,7 +159,7 @@
 (closed (lib-io-input (f val) (a val)) val (standard-file 0 a "r"))
 (closed (lib-io-output (f val) (a val)) val (standard-file 1 a "w"))
 (closed (lib-io-type (f val) (a val)) val (if (not (file? a)) (val 0) (= (file-word a 1) (int-word -1)) (str-text "closed file") (str-text "file")))
-(def (lib-popen (f val)) val (no-shell "'popen' not supported"))
+(closed (lib-popen (f val)) val (no-shell "'popen' not supported"))
 (closed (lib-tmpname (f val)) val
   (let (s (str-join (str-text "/tmp/lua_") (hex-text (& (do (only-at-run) (if (= (load8 CHANCE 8) 0) (seeded-now)) (chance)) 0xffffffff) 0 8)) p (path-of s)) (do (sys 3 (sys OPEN-AS (+ (int p) BYTES) (+ 1 OPEN-NEW) 0x180)) s)))
 (closed (lib-tmpfile (f val)) val (let (s (lib-tmpname (val 0)) t (open-or-fail s "w+")) (do (lib-os-remove (val 0) s) t)))
@@ -211,16 +211,16 @@
       (rec go (i i n (- n 1)) (if (= n 0) (int-word (+ i 1)) (>= i len) (val 0) (go (rec far (i (+ i 1)) (if (inside-code? s i) (far (+ i 1)) i)) (- n 1)))))))
 (def (code-start (s val) i) (if (and (> i 0) (inside-code? s i)) (code-start s (- i 1)) i))
 (def (inside-code? (s val) i) (goes-on? (byte-or-0 s i)))
-(def (lib-codes (f val) (a val) (b val)) val (list-3 (if (lua-truth b) (loadv f 24) (loadv f 16)) (need-text 1 "codes" a) (int-word 0)))
+(closed (lib-codes (f val) (a val) (b val)) val (list-3 (if (lua-truth b) (loadv f 24) (loadv f 16)) (need-text 1 "codes" a) (int-word 0)))
 (closed (next-code (s val) i lax) val
   (let (n (str-len s) i (rec go (i i) (if (and (< i n) (goes-on? (str-byte s i))) (go (+ i 1)) i)))
     (if (>= i n) (val 0)
       (let (x (utf8-at s i lax)) (if (or (< x 0) (inside-code? s (+ i (& x 7)))) (fails "invalid UTF-8 code") (list-2 (int-word (+ i 1)) (int-word (>> x 3))))))))
-(def (lib-next-code (f val) (s val) (i val)) val (next-code s (int-of i) 0))
-(def (lib-next-code-lax (f val) (s val) (i val)) val (next-code s (int-of i) 1))
+(closed (lib-next-code (f val) (s val) (i val)) val (next-code s (int-of i) 0))
+(closed (lib-next-code-lax (f val) (s val) (i val)) val (next-code s (int-of i) 1))
 
 ;; DEBUG, as far as there is anything to tell
 (closed (lib-traceback (f val) (a val)) val (if (and (!= a 0) (not (str? a)) (not (number? a))) a (str-join (if (= a 0) (str-text "") (str-join (text-of a) (str-text "\n"))) (str-text "stack traceback:\n\t[C]: in ?"))))
 (closed (lib-getinfo (f val)) val
   (let (t (new-table)) (do (set-named t "currentline" (int-word -1)) (set-named t "short_src" (str-text "?")) (set-named t "source" (str-text "=?")) (set-named t "what" (str-text "Lua")) (set-named t "namewhat" (str-text "")) t)))
-(def (lib-sethook (f val)) val (lua-nothing))
+(closed (lib-sethook (f val)) val (lua-nothing))
