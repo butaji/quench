@@ -889,7 +889,6 @@
   (if (and (= (many-in s) 2) (= (& (being-at s 0) 255) K-FN) (= (& (being-at s 1) 255) K-FN) (one-of (being-at s 0)) (one-of (being-at s 1))) (>> (being-at s k) 8) -1))
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
-(room END-HEAR 8)
 (closed (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (if (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
@@ -897,9 +896,7 @@
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
-    (or (= pc F-NUMBERED) (= pc F-ENDS-WITH) (= pc F-NEAR-END))
-      (if (and (not (load8 PROVING 0)) (load8 END-HEAR 0)) (call (load8 END-HEAR 0) pc v base) (const 0 INT))
-    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN)) (const 0 INT)
+    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-NUMBERED) (= pc F-ENDS-WITH) (= pc F-NEAR-END) (= pc F-TURN)) (const 0 INT)
     (= pc F-UNWRITTEN) (const (unwritten? v) INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
