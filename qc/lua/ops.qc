@@ -123,9 +123,9 @@
 ;; Facts may say that a list has at least so many elements, from when it is made on.
 (def (count-known (t val)) (int (told 12 (val (count-of t)) t)))
 (def (under-key k) (+ (<< k 1) 1))
-;; A table for that many elements. A list is made before the table that gets it.
+;; A table for that many elements. A list that doesn't lie in it is made before it.
 (def (lua-table (layout val) (many val)) val
-  (if (= many 0) (table-with layout)
+  (if (or (= many 0) (room-behind layout)) (table-with layout)
     (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
 (def (lua-cell (v val)) val (let (c (word-block K-VALS 1)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val

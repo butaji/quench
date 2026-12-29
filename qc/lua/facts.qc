@@ -127,9 +127,31 @@
             c (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k)))) (row-constant (fn n) (- i 1)) end))
         (if (and (= c from) (!= c end)) end (go n (+ i 1) (if (if (< end x) (and (<= c x) (> c best)) (and (>= c x) (< c best))) c best)))))))
 ;; x is a register of mix. A whole number that isn't a value yet has the word that it would have.
-(def (join-value! p x)
+(def (join-value! p x) (value-joined join! p x))
+(def (value-joined f p x)
   (let (n (if (formed x) (made-a x) x) by (if (= n x) 0 (and (= (kind n) INT) (range n (- 0 HALF) (- HALF 1))) HALF -1))
-    (if (< by 0) (join! p LOWEST HIGHEST (seen-what x)) (join! p (- (lo n) by) (- (hi n) by) (seen-what x)))))
+    (if (< by 0) (call f p LOWEST HIGHEST (seen-what x)) (call f p (- (lo n) by) (- (hi n) by) (seen-what x)))))
+;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
+(def INDEXED -8) (def COUNTED -9)
+(def (exactly! p l h s)
+  (if (not (load8 PROVING 0)) 0
+    (some? p) (do (if (< l (load8 p 16)) (learn! (+ p 16) l)) (if (> h (load8 p 24)) (learn! (+ p 24) h)))
+    (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ NIL 1)))))
+(def (key-of-list m x) (value-joined exactly! (fact-place m INDEXED) x))
+(def (any-key-of m x) (exactly! (fact-place m INDEXED) LOWEST HIGHEST NIL))
+(def (length-asked m x) (join! (fact-place m COUNTED) 0 0 NIL))
+;; The list of table m has room for each of its keys from the start: how many, 0: that isn't known.
+(def MOST-WITHIN 8192)
+(def (room-within m)
+  (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
+    (if (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= most MOST-WITHIN))
+      (with-room (max most (made-count m)) (and (not (some? (fact-of-both m COUNTED))) (no-nil? m ELEMENT))) 0)))
+(def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (load4 l 20)))))
+;; What f says of each of s if all say the same, or -1.
+(def (same-in-all s f)
+  (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
+(def (list-stands m) (if (< (list-within m) FULL) -1 (list-from (layout-in m))))
+(def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
 
 ;; NAMES
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
@@ -294,9 +316,9 @@
                 (if (< i (fn-count (fn n)))
                   (let (pc (row-at (fn-rows (fn n)) i) m (| K-TABLE (<< pc 8)))
                     (do (if (= (row-op pc) lua-table)
-                          (let (c (last-home m x) far (farthest m))
-                              (if (or far (and c (<= c MOST-SHARED)))
-                                (let (l (new-layout c c 0)) (do (if far (store4 l 20 (- far c))) (all-stand m l) (store8 (fact-of-both m BIRTH) 16 l)
+                          (let (c (last-home m x) far (farthest m) more (if far (- far c) (<= c MOST-SHARED) (room-within m) 0))
+                              (if (or far more (and c (<= c MOST-SHARED)))
+                                (let (l (new-layout c c 0)) (do (store4 l 20 more) (all-stand m l) (store8 (fact-of-both m BIRTH) 16 l)
                                     ;; the constant of the row stands right before it
                                     (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 (if (one-is-enough? (fn n) i m x) (one-for-all pc m l x) (int l))))))))
                         (row (+ i 1))))))
@@ -560,6 +582,7 @@
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 (def (witness t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
+    (if (= g lua-len) (each-of (seen-what x) length-asked 0))
     (store8 at 24 (seen-what x)) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (case g
       lua-index (let (k (key-in (argument t i 1))) (do (lookup-seen (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
@@ -569,9 +592,10 @@
         (if (= g lua-field) (join! (fact-place (seen-what x) (made-with k)) 0 0 NIL))
         (if (= (many-in (seen-what x)) 1) (join! (fact-place (seen-what x) (given-alone k)) 0 0 NIL))
         (put-under (seen-what x) k join-value! v)
+        (if (= k ELEMENT) (each-of (seen-what x) key-of-list (argument t i 1)))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
-      lua-append (do (join-any! p) (put-under (seen-what x) ELEMENT join-rest! (argument t i 2)))
+      lua-append (do (join-any! p) (each-of (seen-what x) any-key-of 0) (put-under (seen-what x) ELEMENT join-rest! (argument t i 2)))
       lua-nothing (let (v (int (loadv ROOTS R-NOTHING))) (join! p v v NOTHING))
       lua-list (join! p (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) (| K-LIST (<< pc 8)))
       lua-list-put (do (put-in-list (seen-what x) (+ FIRST-ITEM (- (/ (- pc (>> (seen-what x) 8)) ROW) 1)) (argument t i 1)) (join-value! p x))
@@ -672,13 +696,15 @@
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 (def (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
-  (let (op (if (and (> pc F-WALKS) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
+  (let (op (if (and (> pc F-LIST-AT) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
-      (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (or (= (>> pc 1) ELEMENT) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
+      (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (and (< (full-count (being-at s i)) 0) (go (+ i 1))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 14) (let (v (load8 TO-VERSION 0)) (do (store8 TO-VERSION 8 0) (const (if v v -1) INT)))
       (= pc F-WALKS) (const 0 INT)
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
+      (= pc F-LIST-AT) (const (same-in-all s list-stands) INT)
+      (and (= pc 12) (> (same-in-all s full-count) 0)) (const (same-in-all s full-count) VAL)
       (= pc 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= pc 2) (const (number-seen? v) INT)
       (= pc 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
@@ -710,7 +736,7 @@
 ;; Each of them has a place for all that it will ever hold from the start, so its slots stay where they are.
 (def (never-moves? s)
   (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i))
-    (and (load8 (fact-of-both m BIRTH) 16) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m ELEMENT))) (all-placed? m) (go (+ i 1))))))))
+    (and (load8 (fact-of-both m BIRTH) 16) (not (some? (fact-of-both m ANY-KEY))) (or (not (some? (fact-of-both m ELEMENT))) (> (full-count m) 0)) (all-placed? m) (go (+ i 1))))))))
 (def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.

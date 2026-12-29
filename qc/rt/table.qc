@@ -12,10 +12,10 @@
 (def (count-set (t val) n) (store4 (list-of t) 8 n))
 (def (layout-of (t val)) val (known-as K-LAYOUT (loadv t 8)))
 (def (slots-of (t val)) val (known-as K-INSIDE (let (w (load8 t INSIDE)) (val (if (& w 1) (+ (int t) INSIDE) w)))))   ; or a block of their own
-(def (list-of (t val)) val (known-as K-ARRAY (loadv t 16)))
+(def (list-of (t val)) val (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 (def (meta-of (t val)) val (loadv t 24))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
-;; layout: header, count 4 and where its last key stands 4, mask of the index 4, how many plain numbers a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
+;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
 (def LAYOUT-ROOM 72)
 (def (perhaps-in? (l val) (k val)) (& (>> (load8 l 64) (& (stored-hash k) 63)) 1))
@@ -34,10 +34,22 @@
   (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
+(def (plain-table bytes first (l val)) val
+  (let (slots (+ 8 (* 8 (keys-count l))) t (object K-TABLE first (+ INSIDE slots bytes)))
+    (do (store8 t 8 l) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) (store8 t INSIDE (header K-INSIDE (/ INSIDE 8) slots)) t)))
+;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
+;; nobody asks how many there are, so it has them all from the start.
+(def FULL 128)
+(def (with-room room full) (+ (<< room 8) (if full FULL 0)))
+(def (room-behind (l val)) (>> (load4 l 20) 8))
+(def (list-from (l val)) (+ INSIDE 8 (* 8 (keys-count l))))
+(def (table-more (l val) more) val
+  (if (< more FULL) (plain-table (<< more 3) (+ NUMBERS more) l)
+    (let (room (>> more 8) at (list-from l) t (plain-table (+ 16 (<< room 3)) 1 l) list (val (+ (int t) at)))
+      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (store8 t 16 list) (if (& more FULL) (count-set t room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (let (bytes (+ 8 (* 8 (keys-count l))) numbers (load4 l 20) t (object K-TABLE (if numbers (+ NUMBERS numbers) 1) (+ INSIDE bytes (<< numbers 3))))
-    (do (store8 t 8 l) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) (store8 t INSIDE (header K-INSIDE 1 bytes)) t)))
+  (let (more (load4 l 20)) (if more (table-more l more) (plain-table 0 1 l))))
 (def (slots-set (t val) (to val)) (let (old (slots-of t)) (do (if (!= old to) (clear-bytes (+ (int old) 8) (* 8 (block-room old)))) (store8 t INSIDE to) 0)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
@@ -129,8 +141,8 @@
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
-  (let (i (rarely i) n (count-of t))
-    (if (and (= i n) (!= v 0) (roomy? (list-of t) (+ n 1)) (not (own? (layout-of t)))) (list-end t n v)
+  (let (i (rarely i) n (count-of t))   ; where both are the same i goes on: it need not wait for what was written there last
+    (if (and (= i n) (!= v 0) (roomy? (list-of t) (+ i 1)) (not (own? (layout-of t)))) (list-end t i v)
       (list-beyond t i k v))))
 (def (list-end (t val) n (v val)) (do (at-set (list-of t) (+ n 1) v) (count-set t (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))

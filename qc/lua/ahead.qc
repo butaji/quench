@@ -100,11 +100,10 @@
           (let (c (row-constant (fn m) i)) (or (= c (int g)) (and (= c (int arg)) (!= m n)) (go m (+ i 1)))))))))
 ;; Gives the main function N of a program, with all done that can be.
 (def (run-ahead n) val
-  (let (f (fn n) regs (fn-registers f) at (frame regs) limit (do (collect 0) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) kept (map-room (+ size 520)))
+  (let (f (fn n) regs (fn-registers f) at (frame regs) limit (do (arg-made) (collect 0) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) kept (map-room (+ size 520)))
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS 64) (copy8 (+ kept 512) base (>> size 3))
     (store8 HEAP 8 (- (+ free (>> (load8 HEAP 24) 1)) SPARE))
-    (arg-made)
     (if (< (fn-count f) 65536)
       (do (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
           (rec go ()

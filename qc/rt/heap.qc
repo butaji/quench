@@ -31,6 +31,9 @@
 (def K-INT 13)
 (def K-ARRAY 15)
 (def K-SLOTS (+ K-INSIDE MOVED-OUT))   ; the slots of a table that has outgrown those
+(def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
+;; What lies in a table has in place of `first` how many words it is from the table's start.
+(def (lies-in-table? h) (= (& h (| PART MOVED-OUT)) PART))
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
 ;; Query IDs for `facts-say` (answered by `heard` in lua/facts.qc).
@@ -44,6 +47,7 @@
 (def F-EQ-OR-META 8)
 (def F-SLOTS-AT 10)
 (def F-VERSION 14)
+(def F-LIST-AT 18)
 (def F-WALKS 16)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
@@ -161,11 +165,11 @@
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
           (if growth (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
-;; Forward an embedded slot block through its table. A forwarding address is even, so it cannot look like K-INSIDE.
+;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
   (let (h (load8 p 0))
-    (if (= (& h 255) K-INSIDE) (inside-carried (- p INSIDE)) (forwarded p h))))
-(rare (inside-carried p) (+ INSIDE (forwarded p (load8 p 0))))
+    (if (and (& h 1) (lies-in-table? h)) (inside-carried p (<< (& (>> h 8) 255) 3)) (forwarded p h))))
+(rare (inside-carried p at) (+ at (forwarded (- p at) (load8 (- p at) 0))))
 (def (forwarded p h)
   (if (= (& h 1) 0) h
     (let (to (load8 HEAP 48) n (>> h 16))

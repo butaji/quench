@@ -112,3 +112,36 @@ do
   function z:run() pcall(function() error("no") z.i = 1 end) return self:read() end
   assert(z:run() == nil)
 end
+-- tables whose list has room for every key that they ever get: holes, nil, length, keys beyond, other tables in the same place, and objects that move
+do
+  local function filled(n, v) local t = {} for i = 1, 50 do if i <= n then t[i] = v end end return t end
+  local function total(t, n) local s = 0 for i = 1, n do if t[i] then s = s + t[i] end end return s end
+  local function churn() local s = 0 for i = 1, 30000 do local x = {i, i + 1, i + 2} s = s + x[1 + i % 3] end return s end
+  local kept = {filled(50, 2), filled(3, 5)}
+  assert(total(kept[1], 60) == 100 and total(kept[2], 60) == 15 and kept[2][4] == nil and kept[1][51] == nil and kept[1][0] == nil)
+  local function holes(k) local t = {} t[3] = "c" t[1] = "a" if k then t[2] = "b" end return t end
+  local a, b = holes(false), holes(true)
+  churn()
+  assert(a[1] == "a" and a[2] == nil and a[3] == "c" and #b == 3 and b[2] == "b" and a[1.0] == "a" and b[4] == nil)
+  local function ends(n) local t = {1, 2, 3, 4} for i = 4, n, -1 do t[i] = nil end return #t, t end
+  local n, t = ends(3 + #arg * 0) assert(n == 2 and t[3] == nil and t[2] == 2)
+  t[3] = 9 assert(#t == 3)
+  local function mixed(w) local t = w and {} or {x = 1, y = 2} for i = 1, 5 do t[i] = i * i end return t end
+  local p, q = mixed(true), mixed(false)
+  churn()
+  assert(p[5] == 25 and q[5] == 25 and q.x == 1 and q.y == 2 and p.x == nil and total(p, 9) == 55 and total(q, 9) == 55)
+  local m = setmetatable({}, {__index = function(_, k) return k * 10 end})
+  for i = 1, 4 do m[i] = i end
+  assert(m[2] == 2 and m[7] == 70 and m[5] == 50)
+  local keys = {} for i = 1, 3 do keys[i] = {i} end
+  local seen = {} for i = 1, 3 do seen[keys[i]] = i end
+  churn()
+  for i = 1, 3 do assert(seen[keys[i]] == i) end
+  local grid = {} for i = 1, 8 do grid[i] = {} for j = 1, 8 do grid[i][j] = i * j end end
+  churn()
+  local s = 0 for i = 1, 8 do for j = 1, 8 do s = s + grid[i][j] end end
+  assert(s == 1296)
+end
+-- What is done ahead begins again where a loop can't be finished: the arguments are still those of the run.
+for i = 1, 2 do end
+assert(#arg == 0 and arg[1] == nil)

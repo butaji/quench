@@ -429,9 +429,10 @@
 ;; the register that goes round 8, + 1 what object it is 8.
 ;; What it learns that way is true of the loop at PC in the bound program, however often mix comes by. A record: the one before it 8, PC 8, bytes 8, then the slots.
 (room BELIEFS 8)
-(room BELIEF-SPACE (<< 1 24))
+(def MOST-BELIEVED (<< 1 27))
+(room BELIEF-SPACE MOST-BELIEVED)
 (room BELIEF-AT 8)
-(def (belief-space n) (let (a (load8 BELIEF-AT 0)) (store8 BELIEF-AT 0 (+ a (& (+ n 7) -8))) (+ BELIEF-SPACE a)))
+(def (belief-space n) (let (a (load8 BELIEF-AT 0)) (if (> (+ a n) (- MOST-BELIEVED 8)) (wrong "a function has too many loops within each other\n")) (store8 BELIEF-AT 0 (+ a (& (+ n 7) -8))) (+ BELIEF-SPACE a)))
 (def BELIEF 64)
 (def (believed pc)
   (let (bytes (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (* BELIEF (load8 f 8)))) n))
@@ -442,11 +443,10 @@
         (clear-bytes (+ b 24) bytes)
         (store8 b 16 bytes)
         (+ b 24)))))
-;; Loops within one that knows more now start from better values: what they and it believed is asked again.
+;; Loops within one that knows more now start from better values: what was believed since UNTIL and has no bound is asked again.
 (def (doubt until)
   (rec go (b (load8 BELIEFS 0))
-    (rec each (i 0) (if (< i (load8 b 16)) (do (store8 (+ b i) 24 0) (each (+ i BELIEF)))))
-    (if (!= (+ b 24) until) (go (load8 b 0)))))
+    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (store8 q 0 0)) (each (+ i BELIEF))))) (go (load8 b 0))))))
 ;; Calls g with each slot, what loop l believes of it, and l.
 (def (guesses l g)
   (rec go (f (load8 l 200) i 0 q (load8 l 208))
@@ -1222,7 +1222,7 @@
           (store8 LOOPS 0 outer)
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (do (if (= limit 2) (store8 l 48 2))
-                  (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt beliefs))
+                  (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
                   (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (if (not g) (store8 SPACE-AT 0 round-space))
                   (round))
             (do (place! (row (load8 l 16)) (put 4 0 0 0))
@@ -1249,7 +1249,7 @@
         (goes-round (load8 p 8) x)
         (go (+ i 1)))))
   (if (not (load8 l 48)) (reads-carried l))
-  (if (and (load8 t 40) (not (load8 l 48))) (guesses l slot-nearer))
+  (if (and (load8 t 40) (not (load8 l 48))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   ;; What no longer stands there is left out from now on, but a walk with a wrong guess doesn't tell.
   (if (not (load8 l 48))
     (rec go (i (load8 l 64) less 0)
