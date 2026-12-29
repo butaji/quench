@@ -1693,11 +1693,11 @@
   (let (g (callee (row-at (fn-rows f) i)))
     (and g (not (rare g)) (& (load4 (fn g) 32) ASKS))))
 ;; A call that was opened and turned out too large isn't opened again when the loop around it, or the function around that, is walked once more: what is
-;; known there only gets less. Which one it is: the calls on the way to it, and what each is bound to.
+;; known there only gets less. Identify the path by row number, callee and binding. Addresses vary between runs and change which entries collide.
 (def MANY-CLOSED 512)
 (def KEPT-CLOSED (+ TURNS-8 12288))
 (def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
-(def (call-key t r) (mingled (+ (load8 t 56) (load8 GENERAL 0)) r))
+(def (call-key t i g) (mingled (load8 t 56) (+ (<< g 32) (* i 2) (load8 GENERAL 0))))
 (def (closed-at key) (+ KEPT-CLOSED (<< (& key (- MANY-CLOSED 1)) 3)))
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
@@ -1713,7 +1713,7 @@
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
           (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
-          (and (not static) (not needed) (let (key (call-key t r)) (= (load8 (closed-at key) 0) key)))
+          (and (not static) (not needed) (let (key (call-key t i g)) (= (load8 (closed-at key) 0) key)))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
@@ -1734,7 +1734,7 @@
                        asks (question t i i d asks to end)
                        stop (apart (if truth APART CARRIED) t next d stop to end)
                        (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
-              inner (space 64) key (call-key t r) cells (space (* 8 n)))
+              inner (space 64) key (call-key t i g) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
           (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (if (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)) (load8 t 24) t)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
