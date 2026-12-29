@@ -271,7 +271,10 @@
       (or (constant? (row-b r)) (and (= op 24) (stays? (row-a r) last) (stays? (row-b r) last))))))
 ;; Is y there until row LAST anyway, or can be made again?
 (def (stays? y last) (or (>= (last-read y) last) (constant? y) (waits? y)))
-(def (read-within r from to) (rec go (n (load8 (about r) 24)) (if (= n 0) 0 (>= (load8 n 0) to) 0 (>= (load8 n 0) from) 1 (go (load8 n 8)))))
+(def (read-within r from to)
+  (let (p (about r) last (load8 p 16))
+    (and (load8 p 24) (>= last from)
+      (or (< last to) (rec go (n (load8 p 24)) (and (< (load8 n 0) to) (or (>= (load8 n 0) from) (go (load8 n 8)))))))))
 (def (late-made-by x) (row (load8 (about x) 8)))
 (def (comes-from? x y) (let (r (late-made-by x)) (or (= (row-a r) y) (= (row-b r) y))))
 ;; Is x, or what waits for it, read by a row from FROM up to TO?
@@ -306,8 +309,11 @@
 (def (touched? x a b) (or (late-asked-for? x a b) (kept-over? x a b)))
 (def (only-for a b)
   (rec go (i (- (load8 WAITS 0) 1)) (if (>= i 0) (do (if (not (late-asked-for? (late-waiting i) a b)) (dropped (late-waiting i))) (go (- i 1))))))
-(def (held) (let (h (own 520)) (do (copy8 h WAITS 1) (copy8 (+ h 8) late-WAITING 64) h)))
-(def (held-again h) (do (copy8 WAITS h 1) (copy8 late-WAITING (+ h 8) 64)))
+(def (held)
+  (let (n (load8 WAITS 0))
+    (if n (let (h (own (* 8 (+ n 1)))) (store8 h 0 n) (copy8 (+ h 8) late-WAITING n) h) 0)))
+(def (held-again h)
+  (let (n (if h (load8 h 0) 0)) (store8 WAITS 0 n) (if n (copy8 late-WAITING (+ h 8) n))))
 (def (late-way from to- h to m) (do (held-again h) (only-for from to-) (late-rows from to- to m)))
 (def (late-rows i stop to m)
   (if (>= i stop) m
