@@ -119,9 +119,8 @@
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
 (def (rare f) (& (fn-notes (fn f)) RARE))
-;; Found by mix: it is being mixed, it is mixed, it changes nothing that anybody can see.
-(def DOING 2)
-(def DONE 4)
+(def NONTAIL-SELF 2)     ; a non-tail call to itself
+(def VISITED 4)    ; mixing has begun, including when it has finished
 (def STILL 8)
 (def GROWS 16384)   ; the same, but it may make objects, so the collector may move those that are there
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place

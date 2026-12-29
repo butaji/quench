@@ -1526,7 +1526,7 @@
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
-          (and (not static) (not needed) (not must) (or (some-row f 0 nested-self)
+          (and (not static) (not needed) (not must) (or (& (fn-notes f) NONTAIL-SELF)
                (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) MOST-INLINE-REGISTERS))
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (some-row f 0 asks-more))
                     (not (part? g)) (not (and (load8 t 40) (in-round)))
@@ -1579,14 +1579,10 @@
 (room RESULT-HI 8)
 ;; A function that calls itself last is a loop whose values are the parameters that change.
 (def (self-call t i) (let (r (source t i)) (and (= (fn (callee r)) (act-fn t)) (last-call (act-fn t) i))))
-;; Preserve branching recursion so a static argument can distinguish its calls.
-(def (nested-self f i)
-  (let (r (row-at (fn-rows f) i))
-    (and (= (fn (callee r)) f) (not (last-call f i)))))
 (def (enter t)
   (let (f (act-fn t) n (fn-count f))
     ;; Opening for print leaves the rows intact, so even branching recursion can loop on its tail calls.
-    (if (and (not (fn-code f)) (or (load8 OPENING 0) (not (some-row f 0 nested-self))) (not (& (fn-notes f) OWNS))
+    (if (and (not (fn-code f)) (or (load8 OPENING 0) (not (& (fn-notes f) NONTAIL-SELF))) (not (& (fn-notes f) OWNS))
              (rec go (i 0) (and (< i n) (or (self-call t i) (go (+ i 1))))))
       (cycle t -1 0 n 0 0)
       (do (store8 t 32 0) (walk t 0 n 0)))))
@@ -1606,9 +1602,9 @@
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
 (def (mixed n)
   (let (f (fn n))
-    (if (not (& (fn-notes f) (| DOING DONE)))
+    (if (not (& (fn-notes f) VISITED))
       (do
-        (note f DOING)
+        (note f VISITED)
         (if (= (& (fn-notes f) MEMBER) MEMBER) (rec go (k FIRST-OWN) (if (< k n) (do (mixed k) (go (+ k 1))))))   ; what it calls is only known once it is bound
         (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
         (residual f f 0 0)))))
@@ -1673,7 +1669,7 @@
         (if (not skip) (do (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off)))
         (finish out)
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
-        (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
+        (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)
