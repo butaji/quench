@@ -343,11 +343,17 @@
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (closed (next-place (t val) i)
-  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)) end (+ n (keys-count (layout-of t))))
-    (rec go (i i)
-      (if (>= i end) -1
-        (!= (if (< i n) (at list (+ i 1)) (nth-slot t (- i n))) 0) i
-        (go (+ i 1))))))
+  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
+    (let (j (if (< i n)
+              (let (base (+ (int list) 16))
+                (rec go (i i) (if (>= i n) -1 (!= (loadv (+ base (<< i 3)) 0) 0) i (go (+ i 1)))))
+              -1))
+      (if (>= j 0) j
+        (let (cnt (keys-count (layout-of t)) slots (+ (slots-place t) 8))
+          (rec go (k (max 0 (- i n)))
+            (if (>= k cnt) -1
+              (!= (loadv (+ slots (<< k 3)) 0) 0) (+ n k)
+              (go (+ k 1)))))))))
 (closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (int-word (+ i 1)) (at (keys-of (layout-of t)) (- i n)))))
 (closed (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there
