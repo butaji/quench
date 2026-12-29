@@ -1389,9 +1389,15 @@
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 (def (closed t i r g to end static)
   (if static (wrong "static call escaped specialization\n"))
-  (if (not (restores? g)) (changed-by g))
-  (let (f (fn g) what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (put-call t i r 9 g)) (if (restores? g) (restored)) (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
-    (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end))))
+  (let (f (fn g))
+    (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (not (part? g))))
+      (do (set-value t (row-d r) (const (fn-lo f) (fn-result f))) (walk t (behind i r) to end))
+      (do
+        (if (not (restores? g)) (changed-by g))
+        (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (put-call t i r 9 g))
+          (if (restores? g) (restored))
+          (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
+          (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end)))))))
 (room RESULT-LO 8)
 (room RESULT-HI 8)
 ;; A function that calls itself last is a loop whose values are the parameters that change.
