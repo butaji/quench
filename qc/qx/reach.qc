@@ -114,7 +114,8 @@
     (fold-loops at (block-bytes b))
     (fold-true-loops at (block-bytes b))
     (fold-loop-bounds at (block-bytes b))
-    (fold-step-loops at (block-bytes b))))
+    (fold-step-loops at (block-bytes b))
+    (fold-entry-copy at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -412,3 +413,89 @@
                         (find (+ s 4))))))
               0))
           (go (+ p 4)))))))
+
+(def (branch-kind w)
+  (if (= (& w 0x7c000000) 0x14000000) 1
+    (= (& w 0xff000010) 0x54000000) 2
+    (= (& w 0x7e000000) 0x34000000) 3
+    (= (& w 0x7e000000) 0x36000000) 4 0))
+(def (retarget w delta)
+  (case (branch-kind w)
+    1 (| (& w 0xfc000000) (& delta 0x3ffffff))
+    2 (| (& w 0xff00001f) (<< (& delta 0x7ffff) 5))
+    3 (| (& w 0xff00001f) (<< (& delta 0x7ffff) 5))
+    4 (| (& w 0xfff8001f) (<< (& delta 0x3fff) 5))
+    0 w))
+(def (entry-targets-ok p end at)
+  (if (>= p end) 1
+    (let (w (load4 p 0) to (branch-target p w))
+      (if (< to 0)
+          (entry-targets-ok (+ p 4) end at)
+        (and (not (and (> to at) (< to (+ at 32)) (!= to (+ at 24))))
+             (entry-targets-ok (+ p 4) end at))))))
+(def (retarget-entry p end at)
+  (if (>= p end) 0
+    (let (w (load4 p 0) to (branch-target p w))
+      (if (= to (+ at 24))
+          (store4 p 0 (retarget w (/ (- (+ at 16) p) 4))))
+      (retarget-entry (+ p 4) end at))))
+;; A function that copies its parameter to another register before a constant
+;; count and a base case can use the parameter directly. On a self-call the
+;; copied register is not needed, so the spill moves behind the base case.
+(def (d-used-until-call p end at d fuel)
+  (if (or (= fuel 0) (>= p end)) 0
+    (let (w (load4 p 0) op (& w 0x7c000000))
+      (if (and (= op 0x14000000) (= (& w 0xfc000000) 0x94000000))
+          (if (= (branch-target p w) at) 1 0)
+        (if (or (= w 0xd65f03c0) (= op 0x14000000) (= (& w 0xff000010) 0x54000000)
+                (= (& w 0x7e000000) 0x34000000) (= (& w 0x7e000000) 0x36000000))
+            0
+          (let (e (eff w d))
+            (if (& e 1) 0
+              (& e 2) 1
+              (d-used-until-call (+ p 4) end at d (- fuel 1)))))))))
+(def (fold-entry-copy at size)
+  (let (end (+ at size))
+    (if (< size 40)
+      0
+      (let (w0 (load4 at 0) w1 (load4 (+ at 4) 0) w2 (load4 (+ at 8) 0)
+            w3 (load4 (+ at 12) 0) w4 (load4 (+ at 16) 0) w5 (load4 (+ at 20) 0)
+            w6 (load4 (+ at 24) 0) w7 (load4 (+ at 28) 0) w8 (load4 (+ at 32) 0)
+            d (& w0 31) s (>> (& w0 0x001f0000) 16)
+            a (& w3 31) b (>> (& w2 0x3e0) 5)
+            lraw (>> (& w2 0x003ffc00) 10) sraw (>> (& w4 0x003ffc00) 10)
+            lit (>> (& w6 0x00ffffe0) 5))
+        (if (and (= (& w0 0xffe0ffe0) 0xaa0003e0) (< d 31) (< s 31) (!= d s)
+                 (= (& w1 0xffe00c00) 0xf8000000)
+                 (= (>> (& w1 0x3e0) 5) 4) (= (& w1 31) s)
+                 (= (& w2 0xffc00000) 0xf9400000) (= (& w4 0xffc00000) 0xf9000000)
+                 (= (>> (& w2 0x3e0) 5) b) (= (>> (& w4 0x3e0) 5) b) (!= b 4)
+                 (= (& w2 31) a) (= (& w4 31) a) (= a 0)
+                 (= lraw sraw)
+                 (= (& w3 0xff800000) 0x91000000) (= (>> (& w3 0x3e0) 5) a)
+                 (= (& w3 31) a) (= (>> (& w3 0x003ffc00) 10) 1)
+                 (= (& w5 0xff00001f) (| 0xb5000000 d))
+                 (= (branch-target (+ at 20) w5) (+ at 32))
+                 (= (& w6 0xff00001f) 0x58000000) (< lit 0x3fffe)
+                 (= w7 0xd65f03c0)
+                 (= (& w8 0xff800000) 0xd1000000)
+                 (= (>> (& w8 0x3e0) 5) d) (= (& w8 31) s)
+                 (d-used-until-call (+ at 36) end at d 80)
+                 (entry-targets-ok at end at))
+          (do
+            (retarget-entry at end at)
+            ;; count first
+            (store4 at 0 w2)
+            (store4 (+ at 4) 0 w3)
+            (store4 (+ at 8) 0 w4)
+            ;; nonzero goes to the spill at +28
+            (store4 (+ at 12) 0 (| 0xb5000000 (<< 4 5) s))
+            ;; base case
+            (store4 (+ at 16) 0 (+ w6 (<< 2 5)))
+            (store4 (+ at 20) 0 w7)
+            (store4 (+ at 24) 0 0xd503201f)
+            ;; spill original parameter, then subtract in place
+            (store4 (+ at 28) 0 w1)
+            (store4 (+ at 32) 0 (| (& w8 0xfffffc1f) (<< s 5)))
+            1)
+          0)))))
