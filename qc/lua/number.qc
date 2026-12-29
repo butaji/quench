@@ -40,7 +40,6 @@
 (def (big-scaled b two ten)
   (let (two (+ two 1) some (if (> two 0) (by-tens b ten (by-twos b two 0)) (by-twos b two (by-tens b ten 0))) low (& (big-word b 0) 3))
     (do (big-times b 1 (or (= low 3) (and (= low 1) some))) (big-over b 2))))
-(def (bits-of n) (rec go (n n k 0) (if n (go (>> n 1) (+ k 1)) k)))
 (def (big-bits b) (let (n (load8 b 0)) (if (= n 0) 0 (+ (* 32 (- n 1)) (bits-of (big-word b (- n 1)))))))
 
 ;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie

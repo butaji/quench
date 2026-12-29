@@ -89,6 +89,8 @@
 (def NUM 2)
 (def LOWEST (<< 1 63))
 (def HIGHEST (- LOWEST 1))
+;; For unsigned values of at most 53 bits, conversion is exact even just below a power of two.
+(def (bits-of n) (if n (- (>> (int (float n)) 52) 1022) 0))
 ;; The kind of what an operation gives.
 (def (result op) (if (= op 39) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
 

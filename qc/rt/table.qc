@@ -239,7 +239,7 @@
   (let (l (layout-of t) slots (slots-of t) many (fresh 1024) end (keys-count l))
     (do
       (clear-bytes many 1024)
-      (rec go (i 0) (if (< i end) (let (k (list-index (at (keys-of l) i))) (do (if (and (>= k 0) (at slots i)) (let (b (+ many (<< (digits-in k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
+      (rec go (i 0) (if (< i end) (let (k (list-index (at (keys-of l) i))) (do (if (and (>= k 0) (at slots i)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
       (let (room (rec go (b 0 have (count-of t) best 0)
                    (if (> b 40) best
                      (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* 6 have) far)) far best))))))
@@ -252,8 +252,6 @@
                     (do (if (and (u< k room) (at (slots-of t) i)) (do (at-set (list-of t) (+ k 1) (at (slots-of t) i)) (at-set (slots-of t) i (val 0))))
                         (go (+ i 1))))))
               (if (at (list-of t) (+ (count-of t) 1)) (list-takes t (count-of t)))) 0)))))
-;; how many binary digits k has
-(def (digits-in k) (rec go (b 0) (if (>> k b) (go (+ b 1)) b)))
 (def (map-again (t val)) (do (numbers-move t) (map-made t 0)))
 (def (map-made (t val) minimum)
   (let (l (layout-of t) n (keys-count l) slots (slots-of t)

@@ -201,8 +201,7 @@
 (def (wide al ah bl bh)
   (let (n (top-bit (| (^ al (>>> al 63)) (^ ah (>>> ah 63)) (^ bl (>>> bl 63)) (^ bh (>>> bh 63))))) (if (< n 62) (both (- 0 (<< 2 n)) (- (<< 2 n) 1)) (all))))
 ;; The number of the highest bit of v that is set; 0 for 0. At 62 the mask 2 << 62 - 1 is still the highest number.
-;; Keep at most 53 bits so conversion to binary64 is exact even just below a power of two.
-(def (top-bit v) (let (x (& v HIGHEST) k (if (>> x 53) 10 0)) (- (+ k (>> (int (float (| (>> x k) 1))) 52)) 1023)))
+(def (top-bit v) (let (x (& v HIGHEST) k (if (>> x 53) 10 0)) (- (+ k (bits-of (| (>> x k) 1))) 1)))
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
@@ -1522,7 +1521,7 @@
   (start)
   (store8 EQUAL-NOW 0
     (let (n (if (and bound (= (& value (- FN 1)) 0) (u< (- value (fn FIRST-OWN)) (* FN (- (made) FIRST-OWN)))) (fn-count value) (if bound 0 (fn-count f))))
-      (if (<= n 256) 0x3fff 0x1ffff)))
+      (if (<= n 256) 0x3fff (<= n 4096) 0x7fff 0x1ffff)))
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (space 56) registers (fn-registers f) cells (space (* 8 registers)))
