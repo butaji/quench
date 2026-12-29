@@ -192,24 +192,23 @@
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
 (closed (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
-(def (fresh-name t) val (add-name (string-from (+ t 8) (load8 t 0) 0)))
 (def (library-function f listed) val (let (c (allocate (if listed K-LISTED K-FN) 2 32 16)) (do (store8 c 8 f) c)))
-(def (lib (t val) name f listed) val (let (c (library-function f listed)) (do (raw-set t (fresh-name name) c) c)))
+(def (lib (t val) name f listed) val (let (c (library-function f listed)) (do (raw-set t (name-of name) c) c)))
 ;; one that needs function G itself: it has it behind its number
 (def (lib-with (t val) name f listed (g val)) val
   (let (c (lib t name f listed)) (do (store8 c 16 g) c)))
 (def (part name) val
-  (let (t (new-table) k (fresh-name name)) (do (raw-set (loadv ROOTS R-GLOBALS) k t) (raw-set (loadv ROOTS R-LOADED) k t) t)))
+  (let (t (new-table) k (name-of name)) (do (raw-set (loadv ROOTS R-GLOBALS) k t) (raw-set (loadv ROOTS R-LOADED) k t) t)))
 (def (standard-made n) val (let (t (file-of n)) (do (standard-set n t) t)))
 (def (library)
   (let (g (new-table))
     (do
       (store8 ROOTS R-GLOBALS g)
-      (raw-set g (fresh-name "_G") g)
-      (raw-set g (fresh-name "_VERSION") (str-text "Lua 5.4"))
+      (raw-set g (name-of "_G") g)
+      (raw-set g (name-of "_VERSION") (str-text "Lua 5.4"))
       (let (next (lib g "next" lib-next 0) loaded (new-table))
         (do
-          (store8 ROOTS R-NEXT next) (store8 ROOTS R-LOADED loaded) (raw-set loaded (fresh-name "_G") g)
+          (store8 ROOTS R-NEXT next) (store8 ROOTS R-LOADED loaded) (raw-set loaded (name-of "_G") g)
           (lib g "print" lib-print 1) (lib g "type" lib-type 0) (lib g "tostring" lib-tostring 0) (lib g "tonumber" lib-tonumber 0) (lib g "error" lib-error 0) (lib g "assert" lib-assert 1)
           (lib g "pcall" lib-pcall 1) (lib g "xpcall" lib-xpcall 1) (lib g "select" lib-select 1) (lib-with g "pairs" lib-pairs 0 next) (lib-with g "ipairs" lib-ipairs 0 (library-function lib-next-element 0))
           (lib g "getmetatable" lib-getmetatable 0) (lib g "setmetatable" lib-setmetatable 0) (lib g "rawequal" lib-rawequal 0) (lib g "rawlen" lib-rawlen 0) (lib g "rawget" lib-rawget 0)
@@ -228,28 +227,28 @@
           (lib m "sqrt" lib-sqrt 0) (lib m "abs" lib-abs 0) (lib m "floor" lib-floor 0) (lib m "ceil" lib-ceil 0) (lib m "max" lib-max 1) (lib m "min" lib-min 1) (lib m "sin" lib-sin 0) (lib m "cos" lib-cos 0)
           (lib m "tan" lib-tan 0) (lib m "asin" lib-asin 0) (lib m "acos" lib-acos 0) (lib m "atan" lib-atan 0) (lib m "exp" lib-exp 0) (lib m "log" lib-log 0) (lib m "deg" lib-deg 0) (lib m "rad" lib-rad 0)
           (lib m "fmod" lib-fmod 0) (lib m "modf" lib-modf 0) (lib m "tointeger" lib-tointeger 0) (lib m "type" lib-math-type 0) (lib m "ult" lib-ult 0) (lib m "random" lib-random 0) (lib m "randomseed" lib-randomseed 0)
-          (raw-set m (fresh-name "pi") (num-val (num 0x400921fb54442d18))) (raw-set m (fresh-name "huge") (num-val (num 0x7ff0000000000000)))
-          (raw-set m (fresh-name "maxinteger") (boxed-int HIGHEST)) (raw-set m (fresh-name "mininteger") (boxed-int LOWEST))))
+          (raw-set m (name-of "pi") (num-val (num 0x400921fb54442d18))) (raw-set m (name-of "huge") (num-val (num 0x7ff0000000000000)))
+          (raw-set m (name-of "maxinteger") (boxed-int HIGHEST)) (raw-set m (name-of "mininteger") (boxed-int LOWEST))))
       (let (o (part "os"))
         (do
           (lib o "clock" lib-clock 0) (lib o "time" lib-time 0) (lib o "date" lib-date 0) (lib o "exit" lib-exit 0) (lib o "getenv" lib-getenv 0) (lib o "remove" lib-os-remove 0) (lib o "rename" lib-os-rename 0)
           (lib o "tmpname" lib-tmpname 0) (lib o "difftime" lib-difftime 0) (lib o "setlocale" lib-setlocale 0) (lib o "execute" lib-execute 0)))
       (let (i (part "io") m (new-table) w (new-table) line (library-function lib-next-line 0))
         (do
-          (store8 ROOTS R-FILES m) (raw-set m (loadv ROOTS R-INDEX) w) (raw-set m (fresh-name "__name") (str-text "FILE*")) (lib m "__tostring" lib-file-text 0) (lib m "__close" lib-file-shut 0)
+          (store8 ROOTS R-FILES m) (raw-set m (loadv ROOTS R-INDEX) w) (raw-set m (name-of "__name") (str-text "FILE*")) (lib m "__tostring" lib-file-text 0) (lib m "__close" lib-file-shut 0)
           (lib w "read" lib-file-read 1) (lib w "write" lib-file-write 1) (lib-with w "lines" lib-file-lines 1 line) (lib w "close" lib-file-close 0) (lib w "seek" lib-file-seek 0) (lib w "flush" lib-file-flush 0)
           (lib w "setvbuf" lib-file-flush 0)
-          (raw-set i (fresh-name "stdin") (standard-made 0)) (raw-set i (fresh-name "stdout") (standard-made 1)) (raw-set i (fresh-name "stderr") (file-of 2))
+          (raw-set i (name-of "stdin") (standard-made 0)) (raw-set i (name-of "stdout") (standard-made 1)) (raw-set i (name-of "stderr") (file-of 2))
           (lib i "read" lib-io-read 1) (lib i "write" lib-io-write 1) (lib-with i "lines" lib-io-lines 1 line) (lib i "open" lib-open 0) (lib i "close" lib-file-close 0) (lib i "input" lib-io-input 0)
           (lib i "output" lib-io-output 0) (lib i "type" lib-io-type 0) (lib i "flush" lib-file-flush 0) (lib i "tmpfile" lib-tmpfile 0) (lib i "popen" lib-popen 0)))
       (let (u (part "utf8"))
         (do
           (lib u "char" lib-utf8-char 1) (lib u "len" lib-utf8-len 0) (lib u "codepoint" lib-codepoint 0) (lib u "offset" lib-utf8-offset 0)
           (store8 (lib-with u "codes" lib-codes 0 (library-function lib-next-code 0)) 24 (library-function lib-next-code-lax 0))
-          (raw-set u (fresh-name "charpattern") (let (b (fresh 16)) (do (store8 b 0 0x5dfd2dc27f2d005b) (store8 b 8 0x2a5dbf2d805b) (str-of b 14))))))
+          (raw-set u (name-of "charpattern") (let (b (fresh 16)) (do (store8 b 0 0x5dfd2dc27f2d005b) (store8 b 8 0x2a5dbf2d805b) (str-of b 14))))))
       (let (d (part "debug")) (do (lib d "traceback" lib-traceback 0) (lib d "getinfo" lib-getinfo 0) (lib d "sethook" lib-sethook 0) (lib d "getmetatable" lib-getmetatable 0) (lib d "setmetatable" lib-setmetatable 0)))
       (let (p (part "package"))
-        (do (raw-set p (fresh-name "loaded") (loadv ROOTS R-LOADED)) (raw-set p (fresh-name "path") (str-text "./?.lua;./?/init.lua")) (raw-set p (fresh-name "cpath") (str-text "")) (raw-set p (fresh-name "preload") (new-table)) 0))
+        (do (raw-set p (name-of "loaded") (loadv ROOTS R-LOADED)) (raw-set p (name-of "path") (str-text "./?.lua;./?/init.lua")) (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table)) 0))
       (arg-made) 0)))
 (def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
@@ -266,7 +265,7 @@
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (closed (app sp) (do (resumed) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
-(def (rule-named root home text) (let (k (fresh-name text)) (do (store4 k 12 home) (store8 ROOTS root k))))
+(def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do
@@ -275,7 +274,7 @@
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (fresh-name "__metatable") 0))
+    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable") 0))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
