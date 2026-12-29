@@ -231,10 +231,14 @@
     (and (u< (- op 24) 2) (fixed b) (= (- 0 (constant-of b)) (kept-constant)))
     (let (to (goal d RAX) p (find-place a RAX to 0 0) code (if (= op 24) 0xcb130000 0x8b130000))
       (ins code to p 0) (ready a p RAX))
-    ;; ADD, SUB and logical operations shift the right input in the same instruction.
-    (let (x (if (or (u< (- op 24) 2) (u< (- op 30) 3)) (sum-of b i) -1)
-          r (its-row x) shifted (and (>= x 0) (u< (- (row-op r) 33) 3) (fixed (row-b r)))
-          a (if shifted (come-from a i) a) b (if shifted (row-a r) b) fp (>= op 40) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
+    ;; ADD, SUB and logical operations shift the right input (or left input when commutative) in the same instruction.
+    (let (comm (or (= op 24) (u< (- op 30) 3))
+          xb (if (or comm (= op 25)) (sum-of b i) -1)
+          sb (and (>= xb 0) (u< (- (its-op xb) 33) 3) (fixed (row-b (its-row xb))))
+          xa (if (and (not sb) comm) (sum-of a i) -1)
+          sa (and (>= xa 0) (u< (- (its-op xa) 33) 3) (fixed (row-b (its-row xa))))
+          shifted (or sb sa) r (its-row (if sb xb xa))
+          a (if sa (come-from b i) sb (come-from a i) a) b (if shifted (row-a r) b) fp (>= op 40) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
           to (goal d s) p (if (and (not fp) (fixed-zero a)) 31 (find-place a s to 0 0)) q (right-place b t (bit to) (bit-of a)))
       (if (= op 28) (do (ins (| 0x9b008000 (<< p 10)) to 16 q) (ins 0x9ac00c00 16 p q))
         (ins (| (binary-code op) (if shifted (| (<< (- (row-op r) 33) 22) (<< (& (constant-of (row-b r)) 63) 10)) 0)) to p q))
