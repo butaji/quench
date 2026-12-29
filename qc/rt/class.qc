@@ -48,7 +48,7 @@
   (if (and c (load1 (+ CLASS-TURNS c) 0))
     (do (store1 (+ CLASS-TURNS c) 0 (min 255 (+ (load1 (+ CLASS-TURNS c) 0) 1))) (all-turned))))
 (closed (all-turned)
-  (store8 TURN 0 (+ (load8 TURN 0) 1)) (store8 CELL-COUNT 0 0) (clear-bytes CELL-INDEX (* 4 MOST-CELLS))
+  (store8 TURN 0 (+ (load8 TURN 0) 1)) (store8 CELL-COUNT 0 0) (clear-bytes CELL-INDEX CELL-INDEX-BYTES)
   (rec go (s (load8 SITES 0))
     (if s (let (next (& (load8 s 40) LOW-48)) (do (store1 s 20 0) (store2 s 18 0) (store8 s 24 0) (store8 s 32 0) (store8 s 40 0) (go (- next 1))))))
   (store8 SITES 0 0)
@@ -57,9 +57,8 @@
 ;; Another __index in a metatable that has one: objects that have it say so nowhere, so no class is known any more.
 (closed (index-changed) (do (store8 CLASSED 0 CLASSES-OVER) (all-turned)))
 ;; Where the cell for name k of class c is noted: 0 if there is none yet.
-(room CELL-INDEX (* 4 MOST-CELLS))      ; 2 bytes for each of twice as many as there are cells: a cell's number + 1
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
-(def (cell-key n) (+ CELL-NAMES (<< n 3) -8))
+(def (cell-key n) (+ CELL-INDEX CELL-INDEX-BYTES (<< n 3) -8))
 (closed (cell-note name)
   (rec go (h (>> (* name 0x9e3779b97f4a7c15) 48))
     (let (p (+ CELL-INDEX (<< (& h (- (* 2 MOST-CELLS) 1)) 1)) n (load2 p 0))
