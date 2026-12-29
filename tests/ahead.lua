@@ -79,3 +79,36 @@ do
   end
   assert(j == 7)
 end
+-- fields of a table that is there from the start: set before every read, or perhaps not
+do
+  local m, a, b, c, e, h, k, w, z = {}, {}, {}, {}, {}, {}, {}, {}, {}
+  function m:get() return self.x end
+  function m:add() self.x = self.x + 1 return self.x end
+  function m:go(n) self.x = n for i = 1, 3 do self:add() end return self:get() end
+  assert(m:get() == nil and not pcall(m.add, m) and m:go(5) == 8 and m:go(2.5) == 5.5)
+  function a:read() return self.y end
+  function a:maybe(c) if c then self.y = 1 end return self:read() end
+  assert(a:maybe(arg[1] == "x") == nil and a:maybe(true) == 1 and a:maybe(false) == 1)
+  function b:read() return self.z end
+  function b:run(n) for i = 1, n do self.z = i end return self:read() end
+  assert(b:run(#arg - 1000) == nil and b:run(3) == 3)
+  function c.f() return c.w end
+  local keep = c.f
+  assert(keep() == nil) c.w = 1.5 assert(keep() == 1.5)
+  e.__index = e
+  function e:set() self.q = 0 for i = 1, 5 do self.q = self.q + i end return self.q end
+  local o = setmetatable({}, e)
+  assert(o.q == nil and e:set() == 15 and o.q == 15 and o:set() == 15)
+  function h:up() self.n = self.n * 3 return self.n end
+  function h:run() self.n = 1 << 40 for i = 1, 30 do self:up() end return self.n end
+  assert(h:run() == -3857129671191691264)
+  function k:run() self.k = 281474976710655 self.g = 0 for i = 1, 100000 do self.k = self.k + 1 self.g = #{i, i} + self.g end return self.k + self.g end
+  assert(k:run() == 281474977010655)
+  function w:read() return self.a, self.b end
+  function w:run(x) local _ = x and (function() self.a = 1 end)() if x then return self:read() end self.a, self.b = 3, 4 return self:read() end
+  local p, q = w:run(false) assert(p == 3 and q == 4)
+  p, q = w:run(true) assert(p == 1 and q == 4)
+  function z:read() return z.i end
+  function z:run() pcall(function() error("no") z.i = 1 end) return self:read() end
+  assert(z:run() == nil)
+end
