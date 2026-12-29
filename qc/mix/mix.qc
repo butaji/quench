@@ -703,12 +703,15 @@
         ;; how many entries there were when the join was opened
         known (rec go (i 0) (if (= i n) (load8 ENTRY-COUNT 0) (= (load8 (+ TRAIL (* 16 (+ mark i))) 0) ENTRY-COUNT) (load8 (+ TRAIL (* 16 (+ mark i))) 8) (go (+ i 1))))
         ;; the slots, and values that stand in an object, that it has changed
-        m (rec go (i 0 m items)
-            (if (= i n) (round-words k round-noted m)
+        ;; Slot and entry values are register numbers + 1. Mark their free high half until all changes are listed.
+        changed (rec go (i 0 m items)
+            (if (= i n) m
               (let (p (load8 (+ TRAIL (* 16 (+ mark i))) 0))
-                (if (and (or (slot? p) (value-cell? p known)) (rec new (j items) (or (= j m) (and (!= (load8 (+ values (* VALUE-OF j)) 0) p) (new (+ j 1))))))
-                    (do (store8 (space VALUE-OF) 0 p) (go (+ i 1) (+ m 1)))
-                  (go (+ i 1) m))))))
+                (if (and (or (slot? p) (value-cell? p known)) (not (load4 p 4)))
+                    (do (store4 p 4 1) (store8 (space VALUE-OF) 0 p) (go (+ i 1) (+ m 1)))
+                  (go (+ i 1) m)))))
+        m (do (rec go (j items) (if (< j changed) (do (store4 (load8 (+ values (* VALUE-OF j)) 0) 4 0) (go (+ j 1)))))
+              (round-words k round-noted changed)))
     (rec go (i 0) (if (< i items) (do (value! (+ values (* VALUE-OF i)) (load8 (join-item k i) 0)) (go (+ i 1)))))
     (let (g (landing k values) before (load8 g 40))
       (rec go (i 0)
