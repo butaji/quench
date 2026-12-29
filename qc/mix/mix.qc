@@ -268,6 +268,8 @@
 (room ENTRIES (<< 1 24))
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
+(room MEM-HASH (* 8 512))
+(def (mem-slot base off op) (+ MEM-HASH (<< (& (^ (* base 0x9e3779b1) (* off 0x85ebca6b) op) 511) 3)))
 (def (entry i) (+ ENTRIES (<< i 6)))
 (def (size op) (<< 1 (if (= op 39) 3 (& op 3))))
 (def (first-entry) (max (load8 FLOOR 0) (- (load8 ENTRY-COUNT 0) 128)))
@@ -276,17 +278,17 @@
 (def (holder r) (if (and (= (made-op r) 1) (or (= (kind (made-a r)) (kind r)) (= (kind (made-a r)) VAL))) (made-a r) r))
 (def (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
 (def (remember base off op v)
-  (let (n (load8 ENTRY-COUNT 0) e (entry n))
+  (let (n (load8 ENTRY-COUNT 0) e (entry n) slot (mem-slot base off op))
     (note! ENTRY-COUNT (+ n 1))
-    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! e 1)))
+    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! (+ e 40) (load8 slot 0)) (note! slot (+ n 1)) (note! e 1)))
 (def (value-cell? p n) (and (u< (- p ENTRIES) (<< n 6)) (= (& (- p ENTRIES) 63) 32) (load8 (- p 32) 0) (>= (load8 (- p 8) 0) 16)))
 ;; Which entry says what stands at base + off, and what that is, + 1.
 (def (standing base off op)
   (let (from (first-entry))
-    (rec go (i (- (load8 ENTRY-COUNT 0) 1))
-      (if (< i from) 0
-        (let (e (entry i))
-          (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) e (go (- i 1))))))))
+    (rec go (idx (load8 (mem-slot base off op) 0))
+      (if (<= idx from) 0
+        (let (e (entry (- idx 1)))
+          (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) e (go (load8 e 40))))))))
 (def (recall base off op) (let (e (standing base off op)) (if e (load8 e 32) 0)))
 ;; Can n bytes at base + off and those of entry e be the same memory?
 (def (meets base off n e)

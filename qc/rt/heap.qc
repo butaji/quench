@@ -96,10 +96,10 @@
       (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (if (!= kind K-STR) (empty p bytes)) (val p))
       (do (collect bytes) (object kind first bytes)))))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
-;; The newest object only gets longer: nothing lies behind it yet.
+;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
 (def (grow-object (b val) had more)
   (let (end (+ (int b) had))
-    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
+    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (- (+ (load8 HEAP 40) (load8 HEAP 24)) SPARE)))
       (do (store8 HEAP 0 (+ end more)) (clear-ahead end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
       0)))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
@@ -154,9 +154,7 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; When survivors fit in half the first allocation budget, give them twice their size with that half as the floor.
-;; Otherwise scale up to 8 MiB. Always fit the pending request plus room for 1.5 times the live bytes,
-;; and for heaps over 4 MiB keep up to 8 MiB of headroom so scanning large survivors stays amortized O(1).
+;; Reserve a second live set up to 8 MiB, and always cover the pending request plus 1.5 times the live bytes.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -166,9 +164,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            half (>> INITIAL 1)
-            target (if (<= live half) (max half (* 2 live)) (min (* 12 live) (<< 1 23)))
-            budget (max (max target (+ live (>> live 1) want)) (if (>= live (<< 1 22)) (+ live (min live (<< 1 23))) 0)))
+            budget (max (>> INITIAL 1) (+ live (max (min live (<< 1 23)) (+ (>> live 1) want)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals)) (store8 HELD-FROM 0 0)
