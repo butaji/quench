@@ -138,6 +138,15 @@
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
+;; Widen only to what is known, without jumping to a comparison threshold.
+(def (join-exact! p l h s)
+  (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
+    (not (some? p))
+      (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
+    (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
+      (if (< l l0) (learn! (+ p 16) l))
+      (if (> h h0) (learn! (+ p 24) h))
+      (learn! (+ p 32) (+ both 1)))))
 ;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
 ;; Small whole numbers in the program, such as loop bounds, are thresholds too.
 (room THRESHOLDS 16)
@@ -179,7 +188,8 @@
   (let (n (if (formed x) (made-a x) x) by (if (= n x) 0 (and (= (kind n) INT) (range n (- 0 HALF) (- HALF 1))) HALF -1))
     (if (< by 0) (call f p LOWEST HIGHEST (seen-what x)) (call f p (- (lo n) by) (- (hi n) by) (seen-what x)))))
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
-(def INDEXED -8) (def COUNTED -9)
+;; COVER: of a table: how many keys from 1 its constructor fills without a gap.
+(def INDEXED -8) (def COUNTED -9) (def COVER -10)
 (closed (exactly! p l h s)
   (if (not (load8 PROVING 0)) 0
     (some? p) (do (if (< l (load8 p 16)) (learn! (+ p 16) l)) (if (> h (load8 p 24)) (learn! (+ p 24) h)))
@@ -195,7 +205,10 @@
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
     (if (indexed-within? m)
-      (with-room (max most (made-count m)) (and (not (some? (fact-of-both m COUNTED))) (no-nil? m ELEMENT)))
+      (with-room (max most (made-count m))
+        (and (no-nil? m ELEMENT)
+             (or (not (some? (fact-of-both m COUNTED)))
+                 (= (load8 (fact-of-both m COVER) 24) most))))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
 (def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
@@ -695,6 +708,7 @@
 (def (gives n) (fact-place (+ GETS n) GIVES))
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 ;; Only the facts know which version a call goes to, and where a plain number stands (NEEDED).
+(def (cover-to m n) (if (table-being m) (join-exact! (fact-place m COVER) n n PLAIN-VALUE)))
 (closed (witness t i r g)
   (do (note! TO-VERSION 0) (witnessed t i r g)
       (or (!= (load8 TO-VERSION 0) 0)
@@ -714,18 +728,21 @@
         (if (= k ELEMENT) (each-of (seen-what x) key-of-list (argument t i 1)))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
-      lua-append (let (l (argument t i 2) s (seen-what l))
+      lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
         (do (join-any! p)
             (if (many? s (if (formed l) LOWEST (lo l)) (if (formed l) HIGHEST (hi l)))
               (do (each-of (seen-what x) any-key-of 0) (put-under (seen-what x) ELEMENT join-rest! l))
-              (do (each-of (seen-what x) key-of-list (argument t i 1)) (put-under (seen-what x) ELEMENT join-value! l)))))
+              (do (each-of (seen-what x) key-of-list key) (put-under (seen-what x) ELEMENT join-value! l)
+                  (if (and (known key) (int? (val (lo key))))
+                    (let (n (int-of (val (lo key))))
+                      (each-of (seen-what x) cover-to n)))))))
       lua-nothing (let (v (int (loadv ROOTS R-NOTHING))) (join! p v v NOTHING))
       lua-list (join! p (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) (| K-LIST (<< pc 8)))
       lua-list-put (do (put-in-list (seen-what x) (+ FIRST-ITEM (- (/ (- pc (>> (seen-what x) 8)) ROW) 1)) (argument t i 1)) (join-value! p x))
       lua-list-join (do (put-in-list (seen-what x) REST (argument t i 1)) (join-value! p x))
       (lua-first lua-pick) (join-pick! p (seen-what x) (if (formed x) LOWEST (lo x)) (if (formed x) HIGHEST (hi x)) (if (= g lua-pick) (lo (argument t i 1)) 0))
       lua-closure (do (joined! (fact-place (+ GETS (lo x)) WHICH) LOWEST HIGHEST NIL) (join! p 1 BELOW-TAG (| (closure-kind (lo x)) (<< (lo x) 8))))
-      lua-table (let (m (| K-TABLE (<< pc 8)) n (& (lo (argument t i 1)) 0xffffffff)) (do (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
+      lua-table (let (m (| K-TABLE (<< pc 8)) n (& (lo (argument t i 1)) 0xffffffff)) (do (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< pc 8))) (join-value! (word-in (| K-VALS (<< pc 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
