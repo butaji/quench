@@ -32,13 +32,13 @@
   (place-code)
   ;; Code follows the entry in the same page. Only the writable segment needs a page boundary.
   (let (at (table) entry 1024 header (+ entry 512) data (pages (+ header (load8 CODE-SIZE 0))) code-size (- data header)
-        rules (load8 RULES 0) table-size (if (and (not rules) (opens?)) (* FN (- (made) FIRST-OWN)) 0) memory (behind-table)
+        rules (load8 RULES 0) open (and (not rules) (opens?)) memory (behind-table)
         entries (own (* ENTRY-BYTES (+ 1 (- (made) FIRST-OWN))))
-        source (if rules (packed gap after state end) memory) used (image-table entries table-size)
+        source (if rules (packed gap after state end) memory) used (image-table entries open) table-size (if open (load4 (fn 1) 16))
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
-        ;; Align texts to 16 bytes. Spend spare padding up front if it lets us release a whole page.
+        ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
         h (own-clear (+ data pad 16)) start (+ h entry) base (<< 1 32) dyld (+ h 320)
@@ -138,7 +138,7 @@
     (if (not rules) (store8 at 8 (+ memory first)))
     (image-header (+ start 336))
     ;; Byte distances from the deferred records to their rows and back to the code.
-    (store4 start 416 table-size) (store4 start 420 (+ code-size skip used first))
+    (store4 start 420 (+ code-size skip used first))
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))  ; b release or records
@@ -150,10 +150,14 @@
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
 (def (image-table entries open)
-  (rec go (n FIRST-OWN p entries)
-    (if (= n (made)) (do (store8 p 0 0) (store4 p 8 0) (+ (- p entries) ENTRY-BYTES))
+  (rec go (n FIRST-OWN p entries dest (fn FIRST-OWN))
+    (if (= n (made))
+      (do (if open (store4 (fn 1) 16 (- dest (fn FIRST-OWN))))
+          (store8 p 0 0) (store4 p 8 0) (+ (- p entries) ENTRY-BYTES))
       (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (load1 (+ AS-VALUE n) 0)))
-        (if open (store8 f 24 (if (and at (not early)) (+ offset 1) 0)))
-        (if early
-          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset) (go (+ n 1) (+ p ENTRY-BYTES)))
-          (go (+ n 1) p))))))
+        (if early (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset)))
+        ;; Slide records down in place. Closed functions have no row, constant or fact pointers.
+        (let (bytes (if open (- FN (if (fn-rows f) 0 24))))
+          (if open (do (store8 f 24 (if (and at (not early)) (+ offset 1) 0))
+                       (copy8 dest (- (+ f FN) bytes) (>> bytes 3))))
+          (go (+ n 1) (if early (+ p ENTRY-BYTES) p) (+ dest bytes)))))))
