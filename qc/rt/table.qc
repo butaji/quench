@@ -34,7 +34,8 @@
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
-(def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (list-set t (object K-ARRAY 2 16))))
+(rare (give-list (t val)) (do (list-set t (object K-ARRAY 2 16)) 0))
+(def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t) 0))
 (def (goes-beyond (t val)) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) BEYOND))))
 ;; so many places of the list may hold a value
 (def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
@@ -83,16 +84,22 @@
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
-(def (identity-of (k val))
-  (let (b (if (= (raw-kind k) K-TABLE) (do (list-made k) (list-of k)) k)
-        id (& (load4 b 12) (- BEYOND 1)))
+(def (key-identity (b val))
+  (let (id (& (load4 b 12) (- BEYOND 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
+(def (table-identity (k val))
+  (do (list-made k) (key-identity (list-of k))))
+(def (identity-of (k val))
+  (key-identity (if (= (raw-kind k) K-TABLE) (do (list-made k) (list-of k)) k)))
+(rare (hash-string (k val)) (str-hash k))
+(rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (def (hash-of (k val))
-  (case (raw-kind k)
-    K-STR (str-hash k)
-    (K-TABLE K-FN) (scrambled (identity-of k))
-    K-INT (scrambled (load8 k 8))
-    (scrambled (int k))))
+  (let (kind (raw-kind k))
+    (if (= kind K-TABLE) (scrambled (table-identity k))
+      (= kind K-FN) (scrambled (key-identity k))
+      (= kind K-STR) (hash-string k)
+      (= kind K-INT) (hash-boxed k)
+      (scrambled (int k)))))
 ;; Distinct words can still be equal strings or boxed integers. Both keys have already been hashed.
 (rare (same-contents (a val) (b val))
   (case (raw-kind a)
@@ -179,7 +186,7 @@
 (def (checked-place (l val) (k val))
   (let (p (home-of k)) (if (key-at? l k p) p 0)))
 (def (key-at? (l val) (k val) p)
-  (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
+  (and p (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))

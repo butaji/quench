@@ -146,24 +146,25 @@
   (let (fd (sys 2 (+ (int (str-join name (str-text "\0"))) BYTES) 0 0))
     (if (< fd 0) 0
       (let (n (sys 8 fd 0 2) p (sys 9 0 (+ n 8) 1 2 fd 0)) (do (sys 3 fd) (store8 FILE 0 p) (store8 FILE 8 n) 1)))))
+(def (fresh-name t) val (add-name (string-from (+ t 8) (load8 t 0) 0)))
 (def (lib (t val) name f listed) val
-  (let (c (object (if listed K-LISTED K-FN) 2 16)) (do (store8 c 8 f) (raw-set t (name-of name) c) c)))
-(def (part name) val (let (t (new-table)) (do (raw-set (loadv ROOTS R-GLOBALS) (name-of name) t) t)))
+  (let (c (object (if listed K-LISTED K-FN) 2 16)) (do (store8 c 8 f) (raw-set t (fresh-name name) c) c)))
+(def (part name) val (let (t (new-table)) (do (raw-set (loadv ROOTS R-GLOBALS) (fresh-name name) t) t)))
 (def (library)
   (let (g (new-table))
     (do
       (store8 ROOTS R-GLOBALS g)
-      (raw-set g (name-of "_G") g)
-      (raw-set g (name-of "_VERSION") (str-text "Lua 5.4"))
+      (raw-set g (fresh-name "_G") g)
+      (raw-set g (fresh-name "_VERSION") (str-text "Lua 5.4"))
       (lib g "print" lib-print 1) (lib g "type" lib-type 0) (lib g "tostring" lib-tostring 0) (lib g "tonumber" lib-tonumber 0)
       (store8 ROOTS R-NEXT (lib g "next" lib-next 0))
       (lib g "setmetatable" lib-setmetatable 0) (lib g "error" lib-error 0) (lib g "assert" lib-assert 1) (lib g "pcall" lib-pcall 1)
       (let (s (part "string") m (new-table))
-        (do (lib s "lower" lib-lower 0) (lib s "sub" lib-sub 0) (lib s "format" lib-format 1) (raw-set m (name-of "__index") s) (store8 ROOTS R-STRINGS m)))
+        (do (lib s "lower" lib-lower 0) (lib s "sub" lib-sub 0) (lib s "format" lib-format 1) (raw-set m (loadv ROOTS R-INDEX) s) (store8 ROOTS R-STRINGS m)))
       (let (m (part "math"))
         (do (lib m "sqrt" lib-sqrt 0) (lib m "abs" lib-abs 0) (lib m "floor" lib-floor 0) (lib m "max" lib-max 1) (lib m "sin" lib-sin 0) (lib m "cos" lib-cos 0)))
       (let (o (part "os")) (do (lib o "clock" lib-clock 0) (lib o "exit" lib-exit 0)))
-      (let (o (new-table)) (do (raw-set (part "io") (name-of "stdout") o) (lib o "write" lib-write 1)))
+      (let (o (new-table)) (do (raw-set (part "io") (fresh-name "stdout") o) (lib o "write" lib-write 1)))
       (arg-made) (store8 ROOTS R-LOADED (new-table)) 0)))
 (def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
@@ -181,7 +182,7 @@
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (closed (app sp) (do (resumed) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
-(def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
+(def (rule-named root home text) (let (k (fresh-name text)) (do (store4 k 12 home) (store8 ROOTS root k))))
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do
@@ -190,7 +191,7 @@
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable") 0))
+    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (fresh-name "__metatable") 0))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))

@@ -42,7 +42,7 @@
     (str? v) (int-val (str-len v))
     (len-other v)))
 ;; truth: 0 or not
-(def (lua-truth (v val)) (and (!= v 0) (!= v FALSE)))
+(def (lua-truth (v val)) (if (= v 0) 0 (if (= v FALSE) 0 1)))
 (def (lua-flip t) (= t 0))
 (def (lua-not (v val)) (lua-flip (lua-truth v)))
 (def (lua-bool t) val (val (if t TRUE FALSE)))
