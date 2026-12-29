@@ -112,7 +112,7 @@
       (do (if (and (= (keys-count l) 1) (>= (layout-word m) 0) (not (own? l))) (store8 INDEX-ONLY 0 l)) (loadv (slot-at m INDEX-HOME) 0))
       (slot-get (hash-slot m k)))))
 ;; Do the sites still say what they said when this code was made?
-(def (stands?) (let (turn (facts-say F-TURN (val 0) (val 0))) (or (= turn -1) (= turn (+ (load8 TURN 0) 1)))))
+(def (stands?) (let (turn (facts-say F-TURN (val 0) (val 0))) (or (= turn -1) (= (- turn 1) (load8 TURN 0)))))
 (def (lua-index-inherited (t val) site) val
   (if (and (table? t) (= (layout-word t) (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
     (told (+ site 2) (loadv (load8 site 32) 0) t)
@@ -162,7 +162,7 @@
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (layout-word t) (load8 site 8)) (site-fits? site v))
     (let (p (site-slot t (load2 site 16)))
-      (if (or (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
+      (if (or (= (facts-say F-META (val 0) t) 0) (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
