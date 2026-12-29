@@ -847,7 +847,7 @@
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
-  (if (= pc F-SLOT-TYPE) (const 7 INT)
+  (if (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
