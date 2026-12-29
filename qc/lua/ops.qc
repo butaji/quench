@@ -58,14 +58,18 @@
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
+(rare (index-non-int (t val) (k val)) val
+  (let (p (home-place t k))
+    (if p (let (v (field-at t k p)) (if v v (index-missed t k)))
+      (index-away t k))))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
-    (let (known (facts-say F-PLACE k t) p (place-in t k known))
+    (let (known (facts-say F-PLACE k t))
       (if (< known -1) (number-at t known)
-        p (let (v (field-at t k p)) (if v v (index-missed t k)))
+        (> known 0) (let (v (field-at t k known)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
-        (not (int? k)) (index-away t k)
-        (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
+        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
+        (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
 ;; The byte at 20 counts learning attempts.
