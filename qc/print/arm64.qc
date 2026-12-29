@@ -24,7 +24,9 @@
       (rec go (i 0 ones 0 zeros 0)
         (if (< i 4)
           (let (w (& (>> v (* i 16)) 65535)) (go (+ i 1) (+ ones (= w 65535)) (+ zeros (= w 0))))
-          (and (not p) (< (max ones zeros) 3)) (arm-target (| 0x58000000 r) TO-WORD v)
+          (and (not p) (< (max ones zeros) 3))
+          (let (mask (logical-immediate v))
+            (if mask (ins (| mask 0x20000000) r 31 0) (arm-target (| 0x58000000 r) TO-WORD v)))
           (do (literal-word r v (> ones zeros)) (if p (arm-note TO-FIXED p))))))))
 (def (literal-word r v inv)
   (let (bits (if inv (^ v -1) v))
@@ -167,7 +169,7 @@
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
-(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 -1)))
+(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
 (def (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
   (rec go (bits (if (< v 0) (^ v -1) v) n 64)
