@@ -145,23 +145,24 @@
 ;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
 ;; WHERE A JUMP REALLY GOES. One that lands on another jump goes on from there, and one that lands on the test of what it has just tested itself knows
 ;; which way that goes. So `and` and `or` in a condition make no value and test nothing twice. From the last row on, so what lies behind is done.
-;; Only rows are changed that nobody but the steps reads.
+;; On the execution copy, END can point past the whole run of skipped rows, just like ELSE.
 (def (jumps-aimed rows n)
-  (rec go (i (- n 1))
+  (rec go (i (- n 1) behind (- n 1))
     (if (>= i 0)
       (let (r (row-at rows i) op (row-op r))
         (if (= op O-LEAVE) (store2 r 0 O-ELSE))
         (case op
+          O-END (place! r behind)
           O-IF (aimed rows r (row-a r) 0)
           (O-ELSE O-LEAVE) (let (known (and i (= (row-op (- r ROW)) O-IF))) (aimed rows r (if known (row-a (- r ROW)) NONE) 1))
           0)
-        (go (- i 1))))))
+        (go (- i 1) (if (nothing-row r) behind (- i 1)))))))
 ;; Row r jumps behind row PLACE. Register T holds a truth that is known there: YES or not.
 (def (aimed rows r t yes)
   (rec go (to (row-place r))
     (let (q (row-at rows (+ to 1)) op (row-op q))
-      (if (nothing-row q) (go (+ to 1))
-        (= op O-ELSE) (go (row-place q))
+      (if (= op O-LOOP) (go (+ to 1))
+        (or (= op O-ELSE) (= op O-END)) (go (row-place q))
         (and (= op O-IF) (= (row-a q) t)) (go (if yes (+ to 1) (row-place q)))
         (place! r to)))))
 (def (steps-made f)
