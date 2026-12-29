@@ -34,9 +34,10 @@
     (if (>= n 64) (do (copy-four to from) (copy-four (+ to 32) (+ from 32)) (go (+ to 64) (+ from 64) (- n 64)))
       (>= n 8) (do (store8 to 0 (load8 from 0)) (go (+ to 8) (+ from 8) (- n 8)))
       (rec one (to to from from n n) (if (> n 0) (do (store1 to 0 (load1 from 0)) (one (+ to 1) (+ from 1) (- n 1))) 0)))))
+;; Whole words: what begins in the last one is cleared to its end.
 (def (clear-bytes p n)
   (rec go (p p n n)
-    (if (>= n 32) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
+    (if (> n 24) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
       (>= n 16) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
       (> n 0) (store8 p 0 0) 0)))
 ;; For whole tables. Objects and frames are nearly always short: one more test for them costs up to 6 %.
