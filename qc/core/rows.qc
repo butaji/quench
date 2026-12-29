@@ -137,6 +137,7 @@
 ;; A family used only through entry-of needs code but no rows after QX.
 (def (entry-only? f) (= (& (fn-notes f) (| MEMBER VALUE)) MEMBER))
 (def SELFLESS 65536) ; it never reads its first argument
+(def CLOSED 262144)  ; `closed`: never opened by mix, only called as machine code
 (def MAKES 8192)    ; `born`: a new object of the kind that its first argument says
 ;; Bits 8 and 9 of the notes are the kind of the result.
 

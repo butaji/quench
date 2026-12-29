@@ -1,5 +1,7 @@
 (use "core/write.qc")
 (room FD 8)
+(room OPEN-ROWS-FN 8)
+(def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 (room IMAGE-FLOOR 8)
 (room AS-VALUE 65536)         ; 1: a function that is asked for as a value, so that its record is needed too
 
@@ -27,7 +29,7 @@
         (let (n (load4 (+ SEEN-BLOCKS (* 4 i)) 0) b (reached-block n) to (moved-in b (- (block-behind b) b)))
           (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0) (go (+ i 1)))))))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
-(def (open-rows)
+(rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
     (if records
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) delta (- from base) bytes (- (load8 r 8) base))
@@ -53,10 +55,10 @@
   (let (end (take 0))
     (demand main make gap after start rules)
     (if rules (image name rooms main gap after start end)
-      (let (after (pages (take 0)))
+      (let (after (pages (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
-        (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (= (load4 f 44) 2) (ship f) (gone-rows f)) (go (+ n 1))))))
-        (blocks-kept)
+        (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (ship f) (gone-rows f)) (go (+ n 1))))))
+        (if opens (blocks-kept))
         ;; Keep new allocations off the last page of deferred compiler data.
         (store8 (fn 0) 8 (pages (take 0)))
         (image name rooms main gap after (take 0) (take 0))))))

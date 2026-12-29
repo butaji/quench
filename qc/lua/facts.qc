@@ -781,7 +781,7 @@
 ;; The function K, 0 or 1, of the two that s stands for, or -1.
 (def (one-of-two s k)
   (if (and (= (many-in s) 2) (= (& (being-at s 0) 255) K-FN) (= (& (being-at s 1) 255) K-FN) (one-of (being-at s 0)) (one-of (being-at s 1))) (>> (being-at s k) 8) -1))
-(def (heard pc v base)
+(closed (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (if (= pc F-SLOT-TYPE) (const 3 INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)

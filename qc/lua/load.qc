@@ -33,7 +33,7 @@
             (do (raw-set loaded name v) v)))))))
 
 (def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
-(def (run-file (l val)) val
+(closed (run-file (l val)) val
   (let (name (list-at l 0))
     (if (not (file-read name)) (fail (str-join (str-text "cannot open ") name))
       (load8 OUTPUT 0) (do (build-app (file-parsed name)) (val TRUE))
