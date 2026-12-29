@@ -155,7 +155,9 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Small live sets reuse the minimum budget. Larger ones get up to 16 MiB of extra space.
+;; Allow for both survivor spaces in a 1 MiB working set. As copying gets
+;; expensive, give new objects up to four times the live size. When the two
+;; copies alone reach 1.25 MiB, resume normal growth with up to 16 MiB extra.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -166,7 +168,11 @@
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             least (>> INITIAL 1)
-            budget (max (+ live (>> live 1) want) (if (<= live least) least (+ live (min (* 14 live) (<< 1 24))))))
+            target (<< 1 20) limit (+ target (>> target 2))
+            room-left (if (<= live least) least
+                        (< (* 2 live) limit) (min (* 15 live) (min limit (max (* 4 live) (- target (* 2 live)))))
+                        (+ live (min (* 14 live) (<< 1 24))))
+            budget (max (+ live (>> live 1) want) room-left))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals)) (store8 HELD-FROM 0 0)
