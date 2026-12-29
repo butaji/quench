@@ -224,6 +224,7 @@
     (take (- end (take 0)))
     state))
 (def (build-app entry)
+  (store8 AOT-MIX 0 1)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
   (store8 UNROLLED-WORK 0 300)
