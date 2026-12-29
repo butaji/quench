@@ -2,13 +2,13 @@
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
   (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
-(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (listed-2 f a b)))
+(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
+  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (lua-first (lua-call-4 f a b c d))))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
+  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (list-args f (lua-list-join (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
@@ -112,6 +112,7 @@
 
 ;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
 (def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))
+(rare (no-function (f val)) val (blames "attempt to call a " f " value"))
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
@@ -120,7 +121,7 @@
     K-LISTED (enters f l 0 0 0 0 0)
     K-FN (let (n (list-count l)) (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
     (let (m (meta-method f "__call"))
-      (if (= m 0) (blames "attempt to call a " f " value")
+      (if (= m 0) (no-function f)
         (list-args m (lua-list-join (list-1 f) l))))))
 
 (def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))

@@ -476,3 +476,30 @@ do
     assert(next(down) == nil and #down == 0)
   end
 end
+
+-- An object that nobody else gets lives in registers. One that somebody gets on some way stays an object.
+do
+  local V, kept = {}, {}
+  V.__index = V
+  local function new(x, y) return setmetatable({x = x, y = y}, V) end
+  function V:plus(o) return new(self.x + o.x, self.y + o.y) end
+  function V:keeps(i) if i % 7 == 0 then kept[#kept + 1] = self end return self end
+  local s, t = 0, 0
+  for i = 1, 100 do
+    local a = new(i, 0.5)
+    local b = a:plus(new(1, i)):keeps(i)
+    if i % 2 == 0 then a.x = "two" else b.y = nil end
+    a.x, a.y = a.y, a.x
+    s = s + a.x
+    if a.y == "two" then t = t + b.y elseif b.y == nil then t = t + a.y end
+    local boxed = {inner = {n = i}}
+    boxed.inner.n = boxed.inner.n + 1
+    t = t + boxed.inner.n
+    local count = 0
+    local function add(n) count = count + n return count end
+    for k = 1, 3 do add(k) end
+    t = t + count
+  end
+  assert(s == 50 and t == 2575 + 2500 + 5150 + 600)
+  assert(#kept == 14 and kept[1].x == 8 and kept[1].y == nil and kept[2].x == 15 and kept[2].y == 14.5)
+end

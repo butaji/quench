@@ -1364,12 +1364,13 @@
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
-(def (enters-bound? t g)
+(def (made-function? any k x) (and (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
+(def (enters-bound? t g lam)
   (let (f (fn g))
     (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (or lam (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
-         (or (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
+         (or lam (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 ;; A member of a family is its function bound to one number. What it calls with a known value works for that number alone, so far more
@@ -1388,7 +1389,7 @@
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (def (call-made t i r g to end)
-  (let (entered (enters-bound? t g) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
+  (let (lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
         facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
@@ -1408,7 +1409,7 @@
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT lam 2000 entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
         (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
         (let (target (if (= asks 1) flows
                        parts parts
@@ -1533,7 +1534,8 @@
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
   (if out
     (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-      (nested) (only-needed out) (put-off) (finish out)
+      (nested) (alone-here) (only-needed out)
+ (put-off) (finish out)
       (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
       (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
@@ -1576,6 +1578,81 @@
                 (places-where not-on? d)))
             (go (- i 1))))))
     (store8 SPACE-AT 0 mark)))
+;; AN OBJECT THAT NOBODY ELSE GETS needs no memory, as a struct of C that lies in registers: each of its words is a register then. Where a new object is
+;; made shows in the rows as a loop that asks the collector for room until there is some. All that is done with the object must be reads and writes of
+;; its words. What only another such object holds may go too, once that is gone.
+(def ALONE-SIZE 48)
+(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made
+(def MOST-WORDS 32)
+(def OBJECT (+ 32 (* 8 MOST-WORDS)))   ; its loop, 1 if somebody else gets it, from 32 on of each word: 1 read, 2 a value, 4 a number, 8 not only floats, + 256 * (1 + register)
+(def (alone-writes d) (nth (load8 ALONE 0) d))
+(def (alone-owner d) (load8 (nth (load8 ALONE 8) d) 0))
+(def (alone-made d) (load8 (nth (load8 ALONE 16) d) 0))
+(def (alone-object c) (+ (load8 ALONE 24) (* (- c 1) OBJECT)))
+(def (alone-word c r) (+ (alone-object c) 32 (row-b r)))
+(def (alone-not c) (if c (store8 (alone-object c) 8 1)))
+(def (alone-leaks r x) (do (alone-not (alone-owner r)) (if (and (alone-made r) (!= (alone-made r) (load8 ALONE 40)) (not (known r))) (alone-not (alone-made r)))))
+;; The loop at row i makes an object: gives the row that writes its header, or -1.
+(def (makes-one i)
+  (let (end (row-place (row i)))
+    (rec go (k (+ i 1) at -1 calls 0)
+      (if (>= k end) (if (= calls 1) at -1)
+        (let (r (row k) op (row-op r) g (callee r))
+          (if g (if (and (& (fn-notes (fn g)) GROWS) (= (row-op (row (behind k r))) 6)) (go (behind k r) at (+ calls 1)) -1)
+            (or (= op 5) (= op 8) (= op 10) (= op 12) (= op 15) (and (= op 7) (not (falls-through k (row-place r))))) -1
+            (and (= op 23) (= (row-b r) 0) (not (known (row-a r)))) (if (< at 0) (go (+ k 1) k calls) -1)
+            (go (+ k 1) at calls)))))))
+(def (alone-here) (let (mark (load8 SPACE-AT 0) again (alone-round)) (do (store8 SPACE-AT 0 mark) (if again (alone-here)))))
+(def (alone-round)
+  (let (n (rows) bytes (* 8 (+ (load8 REGISTERS 0) 1)) at (space (* 3 bytes)))
+    (do
+      (clear-bytes at (* 3 bytes))
+      (store8 ALONE 0 at) (store8 ALONE 8 (+ at bytes)) (store8 ALONE 16 (+ at (* 2 bytes))) (store8 ALONE 32 0) (store8 ALONE 40 0)
+      (rec go (i 0) (if (< i n) (let (r (row i)) (do (if (writes (row-op r)) (store8 (alone-writes (row-d r)) 0 (+ (load8 (alone-writes (row-d r)) 0) 1))) (go (+ i 1))))))
+      (store8 ALONE 24 (space 0))
+      (rec go (i 0)
+        (if (< i n)
+          (do (if (= (row-op (row i)) 5)
+                (let (at (makes-one i))
+                  (if (and (>= at 0) (= (load8 (alone-writes (row-a (row at))) 0) 1))
+                    (let (c (+ (load8 ALONE 32) 1) o (space OBJECT))
+                      (do (clear-bytes o OBJECT) (store8 ALONE 32 c) (store8 o 0 i) (store8 (nth (load8 ALONE 8) (row-a (row at))) 0 c)
+                          (rec in (k i) (if (< k (row-place (row i))) (let (r (row k)) (do (if (and (writes (row-op r)) (not (alone-owner (row-d r)))) (store8 (nth (load8 ALONE 16) (row-d r)) 0 c)) (in (+ k 1)))))))))))
+              (go (+ i 1)))))
+      (if (load8 ALONE 32) (do (alone-seen n) (alone-words) (alone-written n)) 0))))
+(def (alone-seen n)
+  (rec go (i 0 end 0 next 1)
+    (if (< i n)
+      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (if (and (= op 5) (<= next (load8 ALONE 32)) (= (load8 (alone-object next) 0) i)) next 0))
+        (do
+          (if o (store8 ALONE 40 o) (and (load8 ALONE 40) (> i end)) (store8 ALONE 40 0))
+          (if (and c (= op 1)) (if (or (= (alone-owner (row-d r)) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c) (alone-not c))
+            (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (or (= op 19) (= op 39)) (row-b r)) (alone-says c r (if (= op 39) 3 1))
+            (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (= op 23))
+              (do (alone-leaks (row-d r) 0) (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
+            (not (and (= op 24) (load8 ALONE 40) (= (alone-owner (row-a r)) (load8 ALONE 40)))) (reads r alone-leaks 0))
+          (go (+ i 1) (if o (row-place r) end) (if o (+ next 1) next)))))))
+(def (alone-says c r bits) (let (w (alone-word c r)) (store8 w 0 (| (load8 w 0) bits))))
+;; Each word that is read gets a register, if all that is written there is of one form.
+(def (alone-words)
+  (rec go (c (load8 ALONE 32))
+    (if c
+      (let (o (alone-object c))
+        (do
+          (rec each (k 0) (if (< k MOST-WORDS) (let (w (load8 (+ o (* 8 k)) 32)) (do (if (and (& w 1) (& w 2) (& w 4)) (store8 o 8 1)) (each (+ k 1))))))
+          (if (not (load8 o 8))
+            (rec each (k 0) (if (< k MOST-WORDS) (let (p (+ o 32 (* 8 k)) w (load8 p 0)) (do (if (& w 1) (store8 p 0 (<< (+ 1 (fresh-register (if (& w 2) VAL (= (& w 12) 4) NUM INT))) 8))) (each (+ k 1)))))))
+          (go (- c 1)))))))
+(def (alone-written n)
+  (rec go (i 0 end -1 any 0 next 1)
+    (if (>= i n) any
+      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op)) (alone-owner (row-a r)) 0) o (if (and (= op 5) (<= next (load8 ALONE 32)) (= (load8 (alone-object next) 0) i)) next 0) next (if o (+ next 1) next) o (if (and o (load8 (alone-object o) 8)) 0 o) end (if o (row-place r) end))
+        (do
+          (if (and c (not (load8 (alone-object c) 8)))
+                (let (w (>> (load8 (alone-word c r) 0) 8))
+                  (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0)))
+              (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
+          (go (+ i 1) end (or any (!= o 0)) next))))))
 ;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made.
 (def (quiet f notes)
   (rec go (i 0)

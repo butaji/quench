@@ -158,5 +158,5 @@
 (kin (lua-one-0 (f val)) val (lua-first (lua-call-0 f)))
 (kin (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (list-args f (lua-nothing))))
 (kin (lua-one-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a 0 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-1 f a))))
-(kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (listed-1 f a)))
+(kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
