@@ -579,12 +579,10 @@
     (label-here check)
     ;; body: eight stores at p + j*stride, then p += 8*stride (x2)
     (if (and (< stepp 0) (= stepval 1))
-      (let (stp (| 0xa9000200 (<< valp 10) valp))
+      (do
         (ins (| 0x91000000 (<< 64 10)) 16 16 0)
-        (arm (| stp (<< 6 15)))
-        (arm (| stp (<< 4 15)))
-        (arm (| stp (<< 2 15)))
-        (arm stp))
+        (arm 0xad010200)
+        (arm 0xad000200))
       (do
         (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
         (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
@@ -603,6 +601,7 @@
     (jump ALWAYS check)                  ; b check
     (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
     (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
+    (if (and (< stepp 0) (= stepval 1)) (arm (| 0x4e080c00 (<< valp 5))))
     (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))) ; x2 = stride bytes
     (ins (| 0x8b000000 (<< 3 10)) 16 16 idxp) ; add x16, x16, idx, lsl #3
     (ins (| 0x8b000000 (<< 3 10)) 17 16 limitp) ; add x17, x16, limit, lsl #3
