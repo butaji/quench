@@ -544,6 +544,7 @@
                                   ; which for a call is the function that it passes, and as which argument << 56
 (def (call-at pc) (+ SEEN-CALLS (* 40 (& (>> (- pc (functions)) 3) (- MOST-SEEN-CALLS 1)))))
 (room TO-VERSION 8)             ; of the call that is made now
+(room NEAR-HERE 8)                ; and what is known of its version near the end, or 0
 (def (version-at pc f)
   (let (v (load8 (call-at pc) 16)) (if (and v (= (origin v) f)) (do (note! TO-VERSION v) v) f)))
 (def MOST-VERSIONS 64)          ; of one function
@@ -595,16 +596,20 @@
         (do (store1 p 0 m) m)))))
 ;; Bit k of what decides f, and this number as its argument k.
 (def (number-decides? m k x) (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))))
-(def (numbers-known t i n f)
+;; Argument K, where NEAR stands for the one AT.
+(def (argument-or t i k at near) (if (= k at) near (argument t i k)))
+(def (numbers-known t i n f at near)
   (let (m (decided-by f))
-    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument t i k)) (go (+ k 1) (if (number-decides? m k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
+    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument-or t i k at near)) (go (+ k 1) (if (number-decides? m k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
+(def (made-for-number f h)
+  (let (v (if h (version f h) 0))
+    (do (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (store1 (+ TO-WALK v) 0 1) (user-note (fn v) FOR-NUMBER))) v)))
 (closed (by-number pc t i n f)
   (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (+ BY-NUMBER was) 0)))
     (if (and from (= (origin from) f) (not (load1 (+ CALLS-ITSELF f) 0))) (do (store1 (+ CALLS-ITSELF f) 0 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
     (if (and from (or had (= was 0) (!= (origin was) f)))
-      (let (h (if (load1 (+ CALLS-ITSELF f) 0) (numbers-known t i n f) 0) v (if h (version f h) 0))
+      (let (h (if (load1 (+ CALLS-ITSELF f) 0) (numbers-known t i n f 0 0) 0) v (made-for-number f h))
         (if (and h (not v)) (do (store1 (+ DECIDED-BY f) 0 128) (store8 MORE-KNOWN 0 1)))
-        (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (store1 (+ TO-WALK v) 0 1) (user-note (fn v) FOR-NUMBER)))
         ;; A walk can come here several times, in a loop that is laid out. With a second number, or none, the call goes to f itself until the next search.
         (if (and had (!= v was)) (store1 (+ TO-WALK from) 0 1))
         (store8 (call-at pc) 16 (if (and had (!= v was)) f v v (load1 (+ CALLS-ITSELF f) 0) f 0))))))
@@ -710,7 +715,7 @@
 ;; Only the facts know which version a call goes to, and where a plain number stands (NEEDED).
 (def (cover-to m n) (if (table-being m) (join-exact! (fact-place m COVER) n n PLAIN-VALUE)))
 (closed (witness t i r g)
-  (do (note! TO-VERSION 0) (witnessed t i r g)
+  (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i r g)
       (or (!= (load8 TO-VERSION 0) 0)
         (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))
 (closed (witnessed t i r g)
@@ -779,7 +784,7 @@
   (rec go (k 0)
     (if (< k (many-in s))
       (let (m (being-at s k))
-        (if (and (one-of m) (is-function m)) (one-called p t i n all (only-version (lo (value-of t 0)) (origin (>> m 8)) (= (many-in s) 1) t i n))
+        (if (and (one-of m) (is-function m)) (let (f (only-version (lo (value-of t 0)) (origin (>> m 8)) (= (many-in s) 1) t i n)) (do (one-called p t i n all f 0 0) (near-called p t i n all f)))
           (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
         (go (+ k 1))))))
 ;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
@@ -795,7 +800,7 @@
   (rec go (i 0 found -1)
     (if (= i (many-in s)) found
       (let (m (being-at s i) q (own-fact)) (do (join-under! q m k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
-(closed (one-called p t i n all f)
+(closed (one-called p t i n all f at near)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
     (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
     (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0))
@@ -805,10 +810,21 @@
         (if (away? f) (args-away t i n)
          ;; it wants all in one list
          (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
-         (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument t i k))) (go (+ k 1))))))
+         (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
         (join-value! (gets f 0) (argument t i 0))
         ;; only the first of several
         (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
+;; NEAR THE END (lua/compiler.qc) function f, which calls itself with a number that only the run knows, goes to the version for the number at which it is as
+;; good as over. Here the call gives that one what it would get,
+;; in every walk from the first on that knew the number: what the call passes may be known less later.
+(def NEAR -11) (def NEAR-VERSION -12)      ; second keys: the number, and the version
+(closed (near-called p t i n all f)
+  (let (pc (lo (value-of t 0)) k (ends-by f) q (fact-place pc NEAR) to (fact-place pc NEAR-VERSION))
+    (if (and (load8 WALKED 0) (= (origin (load8 WALKED 0)) f) (> k 0) (<= k n))
+      (let (new (near-end f k (argument t i k)) near (if (and (= (lo new) 0) (some? q)) (const (load8 q 16) VAL) new) v (if (known near) (made-for-number f (numbers-known t i n f k near)) 0))
+        (if (and v (!= (lo near) 0))
+          (do (join-exact! q (lo near) (lo near) NIL) (join-exact! to v v NIL) (one-called p t i n all v k near)))))
+    (if (and (some? q) (= (load8 q 16) (load8 q 24)) (= (load8 to 16) (load8 to 24))) (note! NEAR-HERE q))))
 (def (methods-known?) (not (some? (fact-of-both OPEN METHODS))))
 ;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
 (closed (at-birth? m pc)
@@ -882,7 +898,12 @@
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
-    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-NUMBERED) (= pc F-ENDS-WITH) (= pc F-NEAR-END) (= pc F-TURN)) (const 0 INT)
+    (or (= pc F-USUAL) (= pc F-TURN)) (const 0 INT)
+    (= pc F-ALIAS) (const (if (load8 NEAR-HERE 0) (lo v) 0) INT)
+    (= pc F-FITS) (const 1 INT)
+    (= pc F-ENDS-WITH) (const (ends-by (lo v)) INT)
+    (= pc F-NEAR-END) (const (load8 (load8 NEAR-HERE 0) 16) VAL)
+    (= pc F-NUMBERED) (const (if (and (known base) (= (lo base) (load8 (load8 NEAR-HERE 0) 16))) (load8 (fact-place (load8 (load8 NEAR-HERE 0) 0) NEAR-VERSION) 16) 0) INT)
     (= pc F-UNWRITTEN) (const (unwritten? v) INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)

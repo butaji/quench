@@ -916,7 +916,8 @@
                     (if e
                       (do (if (and (not (& (load8 e 0) 1)) (not (all-bring? g e)))
                             (let (v (space VALUE-OF)) (value! v (load8 e 0)) (brought v e) (append-value e v)))
-                          (each (load8 e 40)))))))
+                          (each (load8 e 40)))))
+                  (others-know g)))
             (go (load8 g 24)))))
     (if n (blocks at n (load8 k 40) from))
     ;; After relocation the landing rows are consecutive. Reuse their numbers as links in closing order.
@@ -973,6 +974,24 @@
       (all-know (load8 g 8))
       (rec go (e (load8 g 40)) (if e (do (if (not (& (load8 e 0) 1)) (landed-item e (load8 e 0))) (go (load8 e 40)))))
       (rec go (e (load8 g 40)) (if e (do (if (& (load8 e 0) 1) (landed-word g e (load8 e 0))) (go (load8 e 40))))))))
+;; What a slot that only others have changed holds on the ways that left it alone: each of them may know more of it than was known in front.
+(def (left-alone? g e) (and (not (& (load8 e 0) 1)) (not (all-bring? g e)) (load8 (load8 e 56) 8)))
+(def (brings? way e) (rec go (v (load8 e 48)) (and v (or (on-way? way v) (go (load8 v 0))))))
+(def (others-know g)
+  (if (rec go (e (load8 g 40)) (and e (or (left-alone? g e) (go (load8 e 40)))))
+    (rec ways (way (load8 g 8) first 1)
+      (if way
+        (let (mark (trail))
+          (knows-again way)
+          (rec go (e (load8 g 40))
+            (if e
+              (do (if (and (left-alone? g e) (or first (not (brings? way e))))
+                    (let (v (load8 e 56) x (- (load8 v 8) 1) none (brings? way e))
+                      (do (store8 v 16 (min (if first HIGHEST (load8 v 16)) (if none HIGHEST (lo x)))) (store8 v 24 (max (if first LOWEST (load8 v 24)) (if none LOWEST (hi x))))
+                          (store8 v 56 (what-both (if first NOT-SEEN (load8 v 56)) (if none NOT-SEEN (seen-what x)))))))
+                  (go (load8 e 40)))))
+          (undo mark)
+          (ways (load8 way 0) 0))))))
 (def (all-bring? g e) (= (load4 e 12) (load8 g 0)))
 (def (landed-word g e c)
   (if (all-bring? g e)

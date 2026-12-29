@@ -97,6 +97,8 @@
     (let (stop (step-of f (+ e 1)) was (load8 stop 0) yes (= (catch do-loop (val (| i (<< e 16)))) TRUE))
       (store8 stop 0 was)
       yes)))
+;; From here on lies what the next row makes: a list that was the newest object grows over an end, but not over this.
+(def (made-from) (int (word-block K-BYTES 0)))
 ;; Is there still work and room left? The newest object may have grown over the end. And a row that made many tables of one layout since FROM stays: they
 ;; are data, of which the facts know more by the row that makes them all than by each of them.
 (def MOST-ALIKE 4)          ; in a loop; from MOST-IN-SET on the facts would be lost
@@ -134,7 +136,7 @@
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
                 (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
-        (and (= op O-LOOP) (loop-known? i (row-place r)) (let (from (load8 HEAP 0)) (and (loop-done? i (row-place r)) (within? from MOST-ALIKE))))
+        (and (= op O-LOOP) (loop-known? i (row-place r)) (let (from (made-from)) (and (loop-done? i (row-place r)) (within? from MOST-ALIKE))))
           (let (e (row-place r)) (do (rec go (k i) (if (<= k e) (do (row-done! k) (go (+ k 1))))) (done-ahead (+ e 1) end)))
         (or (u< (- op O-ELSE) 6) (= op 15)) i
         ;; A closure is immutable only after all its captures have been stored.
@@ -142,7 +144,7 @@
           (let (f (load8 MAIN 0)) (/ (- (last-put f (row-a r) r) (fn-rows f)) ROW))
         (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (if known (knows! (row-d r) NO-THING) (gives! i)) (done-ahead (row-behind i) end)) i)
         (only-outside? i) (do (gives! i) (done-ahead (row-behind i) end))
-        (let (from (load8 HEAP 0)) (and (= (catch do-row (val r)) TRUE) (within? from MOST-IN-SET)))
+        (let (from (made-from)) (and (= (catch do-row (val r)) TRUE) (within? from MOST-IN-SET)))
           (do (rec go (k i) (if (< k (row-behind i)) (do (row-done! k) (go (+ k 1))))) (done-ahead (row-behind i) end))
         (library-call i) (do (gives! i) (done-ahead (row-behind i) end))   ; it needs the outside
         i))))
