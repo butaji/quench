@@ -45,7 +45,7 @@
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
 (rare (fails text) val (fail (str-text text)))
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
-(def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") "function")))
+(def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") K-THREAD "thread" "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
 (rare (blames text (v val) more) val (says text (type-name v) more))
 

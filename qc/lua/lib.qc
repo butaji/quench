@@ -220,6 +220,9 @@
           (lib s "reverse" lib-reverse 0) (lib s "format" lib-format 1) (lib s "find" lib-find 0) (lib s "match" lib-match 0) (lib-with s "gmatch" lib-gmatch 0 (library-function lib-next-match 0))
           (lib s "gsub" lib-gsub 0) (lib s "pack" lib-string-pack 1) (lib s "packsize" lib-packsize 0) (lib s "unpack" lib-string-unpack 0) (lib s "dump" lib-dump 0)
           (raw-set m (loadv ROOTS R-INDEX) s) (store8 ROOTS R-STRINGS m)))
+      (let (t (part "coroutine"))
+        (do (lib t "create" lib-create 0) (lib t "resume" lib-resume 1) (lib t "yield" lib-yield 1) (lib-with t "wrap" lib-wrap 0 (library-function lib-wrapped 1))
+          (lib t "status" lib-costatus 0) (lib t "running" lib-running 0) (lib t "isyieldable" lib-isyieldable 0) (lib t "close" lib-close 0)))
       (let (t (part "table"))
         (do
           (lib t "insert" lib-insert 1) (lib t "remove" lib-remove 0) (lib t "concat" lib-concat 0) (lib t "unpack" lib-unpack 0) (lib t "pack" lib-pack 1) (lib t "sort" lib-sort 0) (lib t "move" lib-move 0)))
@@ -283,7 +286,8 @@
 (def STACK-SIZE (<< 1 26))
 (room STACK-TOP 8)
 (closed (overflowed signal info)
-  (if (u< (- (load8 STACK-TOP 0) (load8 info 16)) (+ STACK-SIZE STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
+  
+  (if (u< (- (+ (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)) STACK-SIZE) (load8 info 16)) (* 3 STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (def (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (list-room n) t (loadv ROOTS R-ARG))

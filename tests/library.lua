@@ -1,60 +1,61 @@
--- The library, compared with what Lua 5.4.6 printed (library.txt).
-do print(rawequal(1,1.0),rawequal("a","a"),rawlen({1,2}),rawlen("abc"),rawget({5},1),rawget(setmetatable({},{__index={x=1}}),"x")) end
-do local t=setmetatable({},{__newindex=error}) rawset(t,"a",1) rawset(t,1,2) print(t.a,t[1]) end
-do print(select("#",1,nil,nil),select(2,"a","b","c"),select(-1,"a","b")) end
-do print(pcall(select,0)) print(pcall(select,-5,1)) end
-do for i,v in ipairs{1,2,nil,4} do print(i,v) end end
-do for k,v in pairs{10,20,x=1} do print(k,v) end end
-do print(ipairs{} == ipairs{}, pairs{} == next) end
-do local p=setmetatable({},{__pairs=function(t) return function(_,k) if not k then return 1,2 end end,t,nil end}) for k,v in pairs(p) do print(k,v) end end
-do print(getmetatable("").__index==string, getmetatable(setmetatable({},{__metatable="x"})), getmetatable(1)) end
-do print(tonumber("10",2),tonumber("ff",16),tonumber("zz",36),tonumber(" -7 ",8),tonumber("8",8),tonumber("1e1"),tonumber("abc"),tonumber(""),tonumber("0x"),tonumber("7fffffffffffffff",16)) end
-do print(xpcall(function(a,b) return a+b end,print,1,2)) print(xpcall(function() error("x",0) end,function(m) return m.."!" end)) end
-do print(type(collectgarbage("count")),collectgarbage(),1,collectgarbage("isrunning")) end
-do print(pcall(setmetatable,1,{})) print(pcall(rawset,1,2,3)) end
-do print(load("return ...")(1,2)) print(load("x=",'=c')) print(load("return x","n","t",{x=5})()) local n=0 print(load(function() n=n+1 return ({"return ","1+1"})[n] end)()) end
-do print(("x"):rep(3),("ab"):rep(3,","),("x"):rep(0),("x"):rep(-1),(""):rep(5),("a"):rep(1,"zz"),(""):rep(3,"-"),(""):rep(2,"-")) end
-do print(("hello"):len(),("hello"):upper(),("HeLLo"):lower(),("hello"):reverse(),("a"):reverse(),(""):reverse(),("a"):upper()) end
-do print(("hello"):byte(),("hello"):byte(2),("hello"):byte(2,4),("hello"):byte(10),("hello"):byte(-1),("hello"):byte(0)) end
-do print(string.char(72,105),string.char(),string.char(65),#string.char(0,1,2)) print(pcall(string.char,256)) print(pcall(string.char,-1)) end
-do print(("hello world"):find("wor"),("hello world"):find("o",6),("hello"):find("l+"),("hello"):find(""),("hello"):find("",10),("hello"):find("",6),("a.b"):find(".",1,true),("a.b"):find("%.")) end
-do print(("hello"):find("(l)(l)"),("hello"):find("()ll()"),("hello"):find("xyz"),("hello"):find("^h"),("hello"):find("^e"),("hello"):find("o$"),("hello"):find("l",-2)) end
-do print(("key = value"):match("^(%w+)%s*=%s*(%w+)$"),("2024-01-02"):match("(%d+)-(%d+)-(%d+)"),("  trim  "):match("^%s*(.-)%s*$").."|",("abc"):match("b"),("abc"):match("()b"),("[[x]]"):match("%[%[(.-)%]%]")) end
-do print(("THE (quick) fox"):find("%((%a+)%)"),("f(a(b)c)d"):match("%b()"),("THE (quick) fox"):gsub("%f[%a]%a+",string.lower),("aa bb aa"):match("(%a+) .- %1")) end
-do print(("hello world"):gsub("o","0"),("hello"):gsub("","-"),("hello"):gsub("l","L",1),("hello"):gsub("(h)(e)","%2%1"),("hello"):gsub("%w","%0%0"),("abc"):gsub("b","%%")) end
-do print(("$name is $age"):gsub("%$(%w+)",{name="Bob",age=42}),("abc"):gsub("%w",{a=1,b=false}),("abc"):gsub("%w",function(c) if c=="b" then return "X" end end),("abc"):gsub("^a","x"),("aaa"):gsub("^a","x")) end
-do print(pcall(string.gsub,"abc","b","%2")) print(pcall(string.gsub,"abc","(","x")) print(pcall(string.gsub,"abc","%","x")) print(pcall(string.gsub,"abc","[a","x")) print(pcall(string.gsub,"abc","b",true)) print(pcall(string.gsub,"abc","b","%x")) end
-do print(pcall(string.rep)) print(pcall(string.find,"a","%f")) print(pcall(string.match,"a","%b")) print(pcall(string.gsub,"a","a",function() return {} end)) print(pcall(string.find,"a",")")) print(pcall(string.find,"a","%1")) end
-do for w in ("one two  three"):gmatch("%a+") do io.write(w,";") end print() for k,v in ("a=1, b=2"):gmatch("(%w+)=(%w+)") do io.write(k,v,";") end print() for a in ("abc"):gmatch("") do io.write("x") end print() end
-do print(("x^2"):find("^",1,true),("a-b"):gsub("%-","+"),("a[b]c"):match("[%]]"),("a]c"):match("[]]"),("a^c"):match("[%^]"),("a-c"):match("[a%-]+"),("az09"):match("[a-z0-9]+"),("AZ_"):match("[^a-z]+"),("\n\t x"):match("%s+x")=="\n\t x") end
-do print(("%d"):format(3.0),("%5d|%-5d|%05d|%+d"):format(1,2,3,4),("%x %X %o"):format(255,255,8),("%c%c"):format(65,66),("%s %s"):format(nil,true),("%10s|%-10s|%.2s"):format("a","b","cde")) end
-do print(("%e %.3e %E"):format(1234.5,0.00012,1e100),("%g %g %G"):format(1e20,0.1,1e-10),("%a %a %a"):format(1,0.5,-3.25),("%.3f %10.2f %-10.2f|"):format(1/3,2.5,2.5),("%i"):format(5),("%e"):format(0)) end
-do print(("%q"):format('a\n"b"\\\0c\r1'),("%q %q %q"):format(1,1.5,math.mininteger),("%q"):format(1/0)) print(pcall(string.format,"%y",1)) print(pcall(string.format,"%d",1.5)) print(pcall(string.format,"%d","x")) end
-do local t={1,2,3} table.insert(t,4) table.insert(t,1,0) table.insert(t,3,"m") print(table.concat(t,",")) print(table.remove(t),table.remove(t,1),table.remove(t,2),#t,table.concat(t,"-")) end
-do print(table.remove({}),#{},pcall(table.remove,{1,2},7)) print(pcall(table.insert,{1},5,2)) print(pcall(table.insert,{1})) print(pcall(table.insert,{},1,2,3)) end
-do local t={1,2,3} print(table.remove(t,4),table.remove(t,3),#t) local e={} print(table.remove(e,0),table.remove(e,#e)) end
-do print(table.unpack({1,2,3})) print(table.unpack({1,2,3},2)) print(table.unpack({1,2},1,3)) print((table.unpack({}))) print(table.pack(1,nil,3).n,table.pack().n) print(pcall(table.unpack,{},1,1e8)) end
-do print(table.concat({1,2.5,"x"},", ",2,3),table.concat({}),table.concat({"a"},"x"),pcall(table.concat,{1,{},3})) print(pcall(table.concat,{1,2},",",1,3)) end
-do print(table.concat(table.move({1,2,3},1,3,2),","),table.concat(table.move({1,2,3},2,3,1),","),table.concat(table.move({1,2,3},1,3,1,{}),",")) end
-do local t={5,2,8,1,9,3} table.sort(t) print(table.concat(t," ")) table.sort(t,function(a,b) return a>b end) print(table.concat(t," ")) local s={"pear","apple","fig"} table.sort(s) print(table.concat(s," ")) end
-do print(pcall(table.sort,{3,1,2,4,5},function() return true end)) print(pcall(table.sort,{1,"a"})) print(pcall(table.sort,{1,2},5)) end
-do local t={} for i=1,500 do t[i]={k=(i*7919)%50,i=i} end table.sort(t,function(a,b) return a.k<b.k end) local h=0 for i=1,500 do h=(h*31+t[i].i)%1000003 end print(h) end
-do local t={} for i=1,2000 do t[i]=i end table.sort(t,function(a,b) return a>b end) print(t[1],t[2000]) table.sort(t) print(t[1],t[1000],t[2000]) end
-do print(math.ceil(1.5),math.ceil(-1.5),math.ceil(3),math.floor(-1.5),math.max(1,2.5),math.min(3,1,2),math.min(1.5,2),math.huge,-math.huge,math.pi,math.maxinteger,math.mininteger) end
-do print(math.tan(1),math.asin(1),math.acos(0),math.atan(1),math.atan(1,2),math.atan(-1,-1),math.atan(0,-1),math.atan(1,0),math.exp(1),math.log(10),math.log(8,2),math.log(1000,10),math.log(100,3),math.log(0)) end
-do print(math.asin(0.3),math.acos(0.3),math.atan(0.3),math.atan(0.5),math.atan(1.2),math.atan(3),math.atan(1e10),math.asin(-0.9),math.acos(-0.9),math.exp(-1),math.exp(0.5),math.exp(20),math.log(2),math.log(0.1),math.sin(100),math.cos(100),math.tan(-2)) end
-do print(math.fmod(7,3),math.fmod(-7,3),math.fmod(7,-3),math.fmod(5.5,2),math.fmod(-5.5,2),math.fmod(1,math.huge),pcall(math.fmod,1,0)) print(math.modf(3.7),math.modf(-3.7),math.modf(5),math.modf(1/0)) end
-do print(math.tointeger(3.0),math.tointeger(3.5),math.tointeger("8"),math.tointeger({}),math.type(1),math.type(1.0),math.type("1"),math.ult(1,-1),math.deg(math.pi),math.rad(180),1) end
-do math.randomseed(42) print(math.random(1,100),math.random(10),math.random(),math.random(0),math.random(-5,5),math.random(math.mininteger,math.maxinteger)) print(pcall(math.random,2,1)) print(pcall(math.random,0.5)) end
-do math.randomseed(3.0) print(math.random(1000000)) math.randomseed(1,2) print(math.random(1000000)) print(pcall(math.floor,"x")) print(pcall(math.floor)) print(math.abs(-5),math.abs(math.mininteger)) end
-do print(os.time{year=2024,month=2,day=30,hour=0},os.date("!%Y-%m-%d %H:%M:%S",0),os.date("!%c",86400*400),os.date("!%x %X %p %j %U %W %V %G %a %A %b %B %d %y",1e9//1|0)) local d=os.date("!*t",1234567890) print(d.year,d.month,d.day,d.hour,d.min,d.sec,d.wday,d.yday,d.isdst) end
-do for i=0,3000,37 do io.write(os.date("!%V%G%U%W%u%w ",i*86400*3)) end print() print(pcall(os.time,{year=2000})) print(os.difftime(5,3),os.getenv("NOPE"),type(os.getenv("PATH")),os.setlocale(),type(os.time()),type(os.tmpname())) end
-do local n=os.tmpname() local f=io.open(n,"w") print(f:write("line1\nline2\n",3," ",4.5,"\nlast")==f) f:close() for l in io.lines(n) do io.write("[",l,"]") end print() local f=io.open(n) print(f:read("l","L","n","n")) print(f:read("a")) print(f:read("a"),f:read("l"),f:read(0)) print(f:seek("set",2),f:read(3),f:seek("cur"),f:seek("end")) f:close() print(io.type(f),io.type(io.stdout),io.type(1),pcall(f.read,f)) print(os.remove(n)) print(os.remove("/nope/x")) print(io.open("/nope/x")) end
-do print(type(io.stdout),tostring(io.stdout):sub(1,6),pcall(io.open,"x","q")) print(pcall(io.lines,"/nope")) local n=os.tmpname() local f=io.open(n,"a+") f:write("abc") f:seek("set") print(f:read(2),f:read(5),f:read(1)) f:close() f=io.open(n,"r+") f:write("X") f:close() f=io.open(n,"rb") print(f:read("*a")) os.remove(n) end
-do print(utf8.char(72,228,8364,0x1F600),utf8.len("häß€"),utf8.codepoint("häß",1,-1)) for p,c in utf8.codes("aä€") do io.write(p,":",c," ") end print() print(utf8.offset("aä€x",3),utf8.offset("aä€x",-1),utf8.offset("aä€x",5),utf8.offset("aä€x",6),utf8.len("\xff"),#utf8.charpattern) for c in ("aä€"):gmatch(utf8.charpattern) do io.write(c,"|") end print() print(pcall(utf8.codepoint,"\xff")) end
-do print(string.pack("i4",100):byte(1,-1)) print(string.pack(">I2 <I2 s1 z",1,2,"ab","cd"):byte(1,-1)) print(string.unpack("<i2 >i2 z",string.pack("<i2 >i2 z",-2,-3,"hey"))) print(string.packsize("i4 i8 !8 i1 i8"),string.unpack("f",string.pack("f",1.5)),string.unpack("d",string.pack("d",math.pi))) print(pcall(string.pack,"i1",200)) print(string.unpack("i16",string.pack("i16",-5))) print(pcall(string.unpack,"i4","abc")) end
-do print(debug.traceback("m"):sub(1,18),type(debug.getinfo(1)),package.loaded.string==string,package.loaded._G==_G,type(package.path),type(_G.require)) end
-do print(next({}),next({7}),pcall(next,{},"x"),type(next),rawequal(t,nil)) print(#arg,arg[0]~=nil) print(tostring(nil),tostring(1e15),tostring(-0.0),tostring(1e100),2^53,1e14) end
-do print(string.format("%-5s|%5s|%5.1f|%s",1,2.5,3.14159,{} ~= nil)) print(("a,b,,c"):gsub(",",";")) print(("abc"):sub(-2),("abc"):sub(2,-2),("abc"):sub(0),("abc"):sub(5)) print(#("x"):rep(1000,"ab")) end
-do print(string.format("%s",setmetatable({},{__tostring=function() return "T" end})),#table.pack(("x"):byte(1,-1))) print(tostring(print):sub(1,9)) print(pcall(string.len)) print(("5"+1),"10"/2) end
-do print(pcall(error)) print(pcall(error,nil)) print(select(2,pcall(error,"m",0))) print(pcall(string.rep,"x",1e10)) print(math.floor(2^31+0.5),math.floor(-0.0),7//0.0,-7%math.huge) end
+-- The library, compared with what Lua 5.4.6 printed (library.txt). The loop ends what aot does ahead.
+for i=1,#arg+1 do end
+local function f0(...) do print(rawequal(1,1.0),rawequal("a","a"),rawlen({1,2}),rawlen("abc"),rawget({5},1),rawget(setmetatable({},{__index={x=1}}),"x")) end end f0(...)
+local function f1(...) do local t=setmetatable({},{__newindex=error}) rawset(t,"a",1) rawset(t,1,2) print(t.a,t[1]) end end f1(...)
+local function f2(...) do print(select("#",1,nil,nil),select(2,"a","b","c"),select(-1,"a","b")) end end f2(...)
+local function f3(...) do print(pcall(select,0)) print(pcall(select,-5,1)) end end f3(...)
+local function f4(...) do for i,v in ipairs{1,2,nil,4} do print(i,v) end end end f4(...)
+local function f5(...) do for k,v in pairs{10,20,x=1} do print(k,v) end end end f5(...)
+local function f6(...) do print(ipairs{} == ipairs{}, pairs{} == next) end end f6(...)
+local function f7(...) do local p=setmetatable({},{__pairs=function(t) return function(_,k) if not k then return 1,2 end end,t,nil end}) for k,v in pairs(p) do print(k,v) end end end f7(...)
+local function f8(...) do print(getmetatable("").__index==string, getmetatable(setmetatable({},{__metatable="x"})), getmetatable(1)) end end f8(...)
+local function f9(...) do print(tonumber("10",2),tonumber("ff",16),tonumber("zz",36),tonumber(" -7 ",8),tonumber("8",8),tonumber("1e1"),tonumber("abc"),tonumber(""),tonumber("0x"),tonumber("7fffffffffffffff",16)) end end f9(...)
+local function f10(...) do print(xpcall(function(a,b) return a+b end,print,1,2)) print(xpcall(function() error("x",0) end,function(m) return m.."!" end)) end end f10(...)
+local function f11(...) do print(type(collectgarbage("count")),collectgarbage(),1,collectgarbage("isrunning")) end end f11(...)
+local function f12(...) do print(pcall(setmetatable,1,{})) print(pcall(rawset,1,2,3)) end end f12(...)
+local function f13(...) do print(load("return ...")(1,2)) print(load("x=",'=c')) print(load("return x","n","t",{x=5})()) local n=0 print(load(function() n=n+1 return ({"return ","1+1"})[n] end)()) end end f13(...)
+local function f14(...) do print(("x"):rep(3),("ab"):rep(3,","),("x"):rep(0),("x"):rep(-1),(""):rep(5),("a"):rep(1,"zz"),(""):rep(3,"-"),(""):rep(2,"-")) end end f14(...)
+local function f15(...) do print(("hello"):len(),("hello"):upper(),("HeLLo"):lower(),("hello"):reverse(),("a"):reverse(),(""):reverse(),("a"):upper()) end end f15(...)
+local function f16(...) do print(("hello"):byte(),("hello"):byte(2),("hello"):byte(2,4),("hello"):byte(10),("hello"):byte(-1),("hello"):byte(0)) end end f16(...)
+local function f17(...) do print(string.char(72,105),string.char(),string.char(65),#string.char(0,1,2)) print(pcall(string.char,256)) print(pcall(string.char,-1)) end end f17(...)
+local function f18(...) do print(("hello world"):find("wor"),("hello world"):find("o",6),("hello"):find("l+"),("hello"):find(""),("hello"):find("",10),("hello"):find("",6),("a.b"):find(".",1,true),("a.b"):find("%.")) end end f18(...)
+local function f19(...) do print(("hello"):find("(l)(l)"),("hello"):find("()ll()"),("hello"):find("xyz"),("hello"):find("^h"),("hello"):find("^e"),("hello"):find("o$"),("hello"):find("l",-2)) end end f19(...)
+local function f20(...) do print(("key = value"):match("^(%w+)%s*=%s*(%w+)$"),("2024-01-02"):match("(%d+)-(%d+)-(%d+)"),("  trim  "):match("^%s*(.-)%s*$").."|",("abc"):match("b"),("abc"):match("()b"),("[[x]]"):match("%[%[(.-)%]%]")) end end f20(...)
+local function f21(...) do print(("THE (quick) fox"):find("%((%a+)%)"),("f(a(b)c)d"):match("%b()"),("THE (quick) fox"):gsub("%f[%a]%a+",string.lower),("aa bb aa"):match("(%a+) .- %1")) end end f21(...)
+local function f22(...) do print(("hello world"):gsub("o","0"),("hello"):gsub("","-"),("hello"):gsub("l","L",1),("hello"):gsub("(h)(e)","%2%1"),("hello"):gsub("%w","%0%0"),("abc"):gsub("b","%%")) end end f22(...)
+local function f23(...) do print(("$name is $age"):gsub("%$(%w+)",{name="Bob",age=42}),("abc"):gsub("%w",{a=1,b=false}),("abc"):gsub("%w",function(c) if c=="b" then return "X" end end),("abc"):gsub("^a","x"),("aaa"):gsub("^a","x")) end end f23(...)
+local function f24(...) do print(pcall(string.gsub,"abc","b","%2")) print(pcall(string.gsub,"abc","(","x")) print(pcall(string.gsub,"abc","%","x")) print(pcall(string.gsub,"abc","[a","x")) print(pcall(string.gsub,"abc","b",true)) print(pcall(string.gsub,"abc","b","%x")) end end f24(...)
+local function f25(...) do print(pcall(string.rep)) print(pcall(string.find,"a","%f")) print(pcall(string.match,"a","%b")) print(pcall(string.gsub,"a","a",function() return {} end)) print(pcall(string.find,"a",")")) print(pcall(string.find,"a","%1")) end end f25(...)
+local function f26(...) do for w in ("one two  three"):gmatch("%a+") do io.write(w,";") end print() for k,v in ("a=1, b=2"):gmatch("(%w+)=(%w+)") do io.write(k,v,";") end print() for a in ("abc"):gmatch("") do io.write("x") end print() end end f26(...)
+local function f27(...) do print(("x^2"):find("^",1,true),("a-b"):gsub("%-","+"),("a[b]c"):match("[%]]"),("a]c"):match("[]]"),("a^c"):match("[%^]"),("a-c"):match("[a%-]+"),("az09"):match("[a-z0-9]+"),("AZ_"):match("[^a-z]+"),("\n\t x"):match("%s+x")=="\n\t x") end end f27(...)
+local function f28(...) do print(("%d"):format(3.0),("%5d|%-5d|%05d|%+d"):format(1,2,3,4),("%x %X %o"):format(255,255,8),("%c%c"):format(65,66),("%s %s"):format(nil,true),("%10s|%-10s|%.2s"):format("a","b","cde")) end end f28(...)
+local function f29(...) do print(("%e %.3e %E"):format(1234.5,0.00012,1e100),("%g %g %G"):format(1e20,0.1,1e-10),("%a %a %a"):format(1,0.5,-3.25),("%.3f %10.2f %-10.2f|"):format(1/3,2.5,2.5),("%i"):format(5),("%e"):format(0)) end end f29(...)
+local function f30(...) do print(("%q"):format('a\n"b"\\\0c\r1'),("%q %q %q"):format(1,1.5,math.mininteger),("%q"):format(1/0)) print(pcall(string.format,"%y",1)) print(pcall(string.format,"%d",1.5)) print(pcall(string.format,"%d","x")) end end f30(...)
+local function f31(...) do local t={1,2,3} table.insert(t,4) table.insert(t,1,0) table.insert(t,3,"m") print(table.concat(t,",")) print(table.remove(t),table.remove(t,1),table.remove(t,2),#t,table.concat(t,"-")) end end f31(...)
+local function f32(...) do print(table.remove({}),#{},pcall(table.remove,{1,2},7)) print(pcall(table.insert,{1},5,2)) print(pcall(table.insert,{1})) print(pcall(table.insert,{},1,2,3)) end end f32(...)
+local function f33(...) do local t={1,2,3} print(table.remove(t,4),table.remove(t,3),#t) local e={} print(table.remove(e,0),table.remove(e,#e)) end end f33(...)
+local function f34(...) do print(table.unpack({1,2,3})) print(table.unpack({1,2,3},2)) print(table.unpack({1,2},1,3)) print((table.unpack({}))) print(table.pack(1,nil,3).n,table.pack().n) print(pcall(table.unpack,{},1,1e8)) end end f34(...)
+local function f35(...) do print(table.concat({1,2.5,"x"},", ",2,3),table.concat({}),table.concat({"a"},"x"),pcall(table.concat,{1,{},3})) print(pcall(table.concat,{1,2},",",1,3)) end end f35(...)
+local function f36(...) do print(table.concat(table.move({1,2,3},1,3,2),","),table.concat(table.move({1,2,3},2,3,1),","),table.concat(table.move({1,2,3},1,3,1,{}),",")) end end f36(...)
+local function f37(...) do local t={5,2,8,1,9,3} table.sort(t) print(table.concat(t," ")) table.sort(t,function(a,b) return a>b end) print(table.concat(t," ")) local s={"pear","apple","fig"} table.sort(s) print(table.concat(s," ")) end end f37(...)
+local function f38(...) do print(pcall(table.sort,{3,1,2,4,5},function() return true end)) print(pcall(table.sort,{1,"a"})) print(pcall(table.sort,{1,2},5)) end end f38(...)
+local function f39(...) do local t={} for i=1,500 do t[i]={k=(i*7919)%50,i=i} end table.sort(t,function(a,b) return a.k<b.k end) local h=0 for i=1,500 do h=(h*31+t[i].i)%1000003 end print(h) end end f39(...)
+local function f40(...) do local t={} for i=1,2000 do t[i]=i end table.sort(t,function(a,b) return a>b end) print(t[1],t[2000]) table.sort(t) print(t[1],t[1000],t[2000]) end end f40(...)
+local function f41(...) do print(math.ceil(1.5),math.ceil(-1.5),math.ceil(3),math.floor(-1.5),math.max(1,2.5),math.min(3,1,2),math.min(1.5,2),math.huge,-math.huge,math.pi,math.maxinteger,math.mininteger) end end f41(...)
+local function f42(...) do print(math.tan(1),math.asin(1),math.acos(0),math.atan(1),math.atan(1,2),math.atan(-1,-1),math.atan(0,-1),math.atan(1,0),math.exp(1),math.log(10),math.log(8,2),math.log(1000,10),math.log(100,3),math.log(0)) end end f42(...)
+local function f43(...) do print(math.asin(0.3),math.acos(0.3),math.atan(0.3),math.atan(0.5),math.atan(1.2),math.atan(3),math.atan(1e10),math.asin(-0.9),math.acos(-0.9),math.exp(-1),math.exp(0.5),math.exp(20),math.log(2),math.log(0.1),math.sin(100),math.cos(100),math.tan(-2)) end end f43(...)
+local function f44(...) do print(math.fmod(7,3),math.fmod(-7,3),math.fmod(7,-3),math.fmod(5.5,2),math.fmod(-5.5,2),math.fmod(1,math.huge),pcall(math.fmod,1,0)) print(math.modf(3.7),math.modf(-3.7),math.modf(5),math.modf(1/0)) end end f44(...)
+local function f45(...) do print(math.tointeger(3.0),math.tointeger(3.5),math.tointeger("8"),math.tointeger({}),math.type(1),math.type(1.0),math.type("1"),math.ult(1,-1),math.deg(math.pi),math.rad(180),1) end end f45(...)
+local function f46(...) do math.randomseed(42) print(math.random(1,100),math.random(10),math.random(),math.random(0),math.random(-5,5),math.random(math.mininteger,math.maxinteger)) print(pcall(math.random,2,1)) print(pcall(math.random,0.5)) end end f46(...)
+local function f47(...) do math.randomseed(3.0) print(math.random(1000000)) math.randomseed(1,2) print(math.random(1000000)) print(pcall(math.floor,"x")) print(pcall(math.floor)) print(math.abs(-5),math.abs(math.mininteger)) end end f47(...)
+local function f48(...) do print(os.time{year=2024,month=2,day=30,hour=0},os.date("!%Y-%m-%d %H:%M:%S",0),os.date("!%c",86400*400),os.date("!%x %X %p %j %U %W %V %G %a %A %b %B %d %y",1e9//1|0)) local d=os.date("!*t",1234567890) print(d.year,d.month,d.day,d.hour,d.min,d.sec,d.wday,d.yday,d.isdst) end end f48(...)
+local function f49(...) do for i=0,3000,37 do io.write(os.date("!%V%G%U%W%u%w ",i*86400*3)) end print() print(pcall(os.time,{year=2000})) print(os.difftime(5,3),os.getenv("NOPE"),type(os.getenv("PATH")),os.setlocale(),type(os.time()),type(os.tmpname())) end end f49(...)
+local function f50(...) do local n=os.tmpname() local f=io.open(n,"w") print(f:write("line1\nline2\n",3," ",4.5,"\nlast")==f) f:close() for l in io.lines(n) do io.write("[",l,"]") end print() local f=io.open(n) print(f:read("l","L","n","n")) print(f:read("a")) print(f:read("a"),f:read("l"),f:read(0)) print(f:seek("set",2),f:read(3),f:seek("cur"),f:seek("end")) f:close() print(io.type(f),io.type(io.stdout),io.type(1),pcall(f.read,f)) print(os.remove(n)) print(os.remove("/nope/x")) print(io.open("/nope/x")) end end f50(...)
+local function f51(...) do print(type(io.stdout),tostring(io.stdout):sub(1,6),pcall(io.open,"x","q")) print(pcall(io.lines,"/nope")) local n=os.tmpname() local f=io.open(n,"a+") f:write("abc") f:seek("set") print(f:read(2),f:read(5),f:read(1)) f:close() f=io.open(n,"r+") f:write("X") f:close() f=io.open(n,"rb") print(f:read("*a")) os.remove(n) end end f51(...)
+local function f52(...) do print(utf8.char(72,228,8364,0x1F600),utf8.len("häß€"),utf8.codepoint("häß",1,-1)) for p,c in utf8.codes("aä€") do io.write(p,":",c," ") end print() print(utf8.offset("aä€x",3),utf8.offset("aä€x",-1),utf8.offset("aä€x",5),utf8.offset("aä€x",6),utf8.len("\xff"),#utf8.charpattern) for c in ("aä€"):gmatch(utf8.charpattern) do io.write(c,"|") end print() print(pcall(utf8.codepoint,"\xff")) end end f52(...)
+local function f53(...) do print(string.pack("i4",100):byte(1,-1)) print(string.pack(">I2 <I2 s1 z",1,2,"ab","cd"):byte(1,-1)) print(string.unpack("<i2 >i2 z",string.pack("<i2 >i2 z",-2,-3,"hey"))) print(string.packsize("i4 i8 !8 i1 i8"),string.unpack("f",string.pack("f",1.5)),string.unpack("d",string.pack("d",math.pi))) print(pcall(string.pack,"i1",200)) print(string.unpack("i16",string.pack("i16",-5))) print(pcall(string.unpack,"i4","abc")) end end f53(...)
+local function f54(...) do print(debug.traceback("m"):sub(1,18),type(debug.getinfo(1)),package.loaded.string==string,package.loaded._G==_G,type(package.path),type(_G.require)) end end f54(...)
+local function f55(...) do print(next({}),next({7}),pcall(next,{},"x"),type(next),rawequal(t,nil)) print(#arg,arg[0]~=nil) print(tostring(nil),tostring(1e15),tostring(-0.0),tostring(1e100),2^53,1e14) end end f55(...)
+local function f56(...) do print(string.format("%-5s|%5s|%5.1f|%s",1,2.5,3.14159,{} ~= nil)) print(("a,b,,c"):gsub(",",";")) print(("abc"):sub(-2),("abc"):sub(2,-2),("abc"):sub(0),("abc"):sub(5)) print(#("x"):rep(1000,"ab")) end end f56(...)
+local function f57(...) do print(string.format("%s",setmetatable({},{__tostring=function() return "T" end})),#table.pack(("x"):byte(1,-1))) print(tostring(print):sub(1,9)) print(pcall(string.len)) print(("5"+1),"10"/2) end end f57(...)
+local function f58(...) do print(pcall(error)) print(pcall(error,nil)) print(select(2,pcall(error,"m",0))) print(pcall(string.rep,"x",1e10)) print(math.floor(2^31+0.5),math.floor(-0.0),7//0.0,-7%math.huge) end end f58(...)

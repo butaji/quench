@@ -119,12 +119,15 @@ if [ "$host" = linux ]; then
     target/sealed target/lua-test
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
-# The library: tests/library.txt is what Lua 5.4.6 printed.
-target/quench aot tests/library.lua target/library
-library=$(cat tests/library.txt)
-check_output "library (no JIT)" "$library" target/quench --no-jit tests/library.lua x
-check_output "library (default)" "$library" target/quench tests/library.lua x
-check_output "library (aot)" "$library" target/library x
+# The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
+for name in library threads; do
+    printed=$(cat "tests/$name.txt")
+    target/quench aot "tests/$name.lua" "target/$name"
+    check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x
+    check_output "$name (default)" "$printed" target/quench "tests/$name.lua" x
+    check_output "$name (aot)" "$printed" "target/$name" x
+done
+target/threads > target/threads.log
 target/quench aot tests/ahead.lua target/ahead
 target/ahead
 target/quench aot tests/moved.lua target/moved

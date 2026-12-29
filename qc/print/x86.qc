@@ -143,6 +143,8 @@
 (def (call-table ext p) (do (rex-bits (<< (>> p 3) 1) 0) (b 0xff) (b (| 0x44 (<< ext 3))) (b (| (<< (& p 7) 3) RDX)) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 p 6)))
 
 (def (bytes3 x) (do (b x) (b (>> x 8)) (b (>> x 16)) (put-text)))
+;; It leaves where to go on, r15, and the catch around it.
+(def CAUGHT-VALUES 8)
 (def (catch-call x)
   (do
     (bytes3 0x10428f)                                       ; pop [rdx+16]

@@ -1,0 +1,47 @@
+suspended	thread	thread:	nil
+
+true	0
+1	nil	3
+true	0
+nil	nil
+true	0
+suspended	true	dead	false	cannot resume dead coroutine
+false	x
+dead	false	cannot resume dead coroutine
+false	7	false	true
+false	inner
+true	false	cannot resume dead coroutine
+false	bad argument #1 to 'create' (function expected, got number)
+false	bad argument #1 to 'resume' (thread expected, got table)
+attempt to yield from outside a coroutine
+true	false	cannot resume non-suspended coroutine
+true	false	cannot resume non-suspended coroutine
+cannot close a running coroutine
+1
+false	after
+N	A
+I
+done
+63	1213121412131215121312141213121612131214
+true	1
+close	b	nil
+close	a	nil
+true	dead
+true	1
+false	bad
+close	a	bad
+false	bad
+true
+close	w	bad
+false	bad
+close	a	nil
+true
+true
+close	outer	nil
+false	true
+true	bottom
+true	10000
+9387250
+5000050000
+50
+66666	3333316666.5	362961	dead

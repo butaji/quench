@@ -277,6 +277,7 @@
       (arm 0xeb0f01bf) (arm 0xf80085bf) (arm 0x36180050) (arm 0xcb0d01f0)))
 
 ;; A catch record holds x15, LR, the outer record, and the resume address.
+(def CAUGHT-VALUES 0)
 (def (catch-call x)
   (do
     (arm 0xa8c2788f)

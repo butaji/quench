@@ -30,6 +30,7 @@
 (def K-INT 13)
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
+(def K-THREAD 23)
 (def PART 64)
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
@@ -137,7 +138,7 @@
     (updated stack (vals) 0)
     (updated (class-cell (load8 CELL-COUNT 0)) CELL-INDEX 0)
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
-    (updated to to (+ HEAP 48))))
+    (let (end (updated to to (+ HEAP 48))) (if (load8 THREADS 0) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
 ;; Lists carry a tag. A number may look like an address below its tag.
 (def (update-word at from size)
@@ -159,12 +160,37 @@
               (= first PLAIN) (go next next next)
               (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
           q)))))
+;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.
+(room THREADS 8) (room THREAD 8) (room FREE-THREADS 8) (room THREAD-COUNT 8)
+;; A block: the next one, the catch to go on from, the end and the start of its values, who resumed it or the next free one, its state, whether this collection
+;; has seen it, and three values: its object, what is to be closed, its function. Its stack of values begins behind them.
+(def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72)
+(def THREAD-VALUES 96)
+(def SUSPENDED 1) (def RUNNING 2) (def NORMAL 3)
+(def THREAD-WORTH 8192)   ; bytes that a small one takes
+(def (block-free b)
+  (do (store8 b T-STATE 0) (store8 THREAD-COUNT 0 (- (load8 THREAD-COUNT 0) 1)) (store8 b T-RESUMER (load8 FREE-THREADS 0)) (store8 FREE-THREADS 0 b)))
+;; One that waits is needed as long as somebody has its object: what lies on its stack may lead to the next. Objects are scanned up to END.
+(closed (threads-moved end)
+  (rec go (c (load8 THREADS 0) more 0 end end)
+    (if c
+      (let (state (load8 c T-STATE))
+        (if (or (= state 0) (load8 c T-SEEN) (and (= state SUSPENDED) (& (load8 (load8 c T-OBJECT) 0) 1))) (go (load8 c T-NEXT) more end)
+          (do
+            (store8 c T-SEEN 1) (updated (+ c T-OBJECT) (+ c T-FUNCTION 8) 0)
+            (if (!= c (load8 THREAD 0)) (updated (load8 c T-BOTTOM) (load8 c T-TOP) 0))
+            (go (load8 c T-NEXT) 1 end))))
+      more (go (load8 THREADS 0) 0 (updated end end (+ HEAP 48)))
+      (do (threads-swept) end))))
+(def (threads-swept)
+  (rec go (c (load8 THREADS 0))
+    (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
 ;; Keep the initial allowance while the live set fits it. Above it the cost of copying sets the allowance
 ;; (arXiv 2204.10455). Always fit the pending object and finish the page.
 (def ROOM-WORTH (<< 1 19))
 (def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n: from 1 to 2^62
 (def (budget-after live want)
-  (let (extra (if (<= live INITIAL) INITIAL (square-root (* live ROOM-WORTH))))
+  (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0))) extra (if (<= all INITIAL) INITIAL (square-root (* all ROOM-WORTH))))
     (pages (+ live (max want extra)))))
 (closed (collect want)
   (only-at-run)
