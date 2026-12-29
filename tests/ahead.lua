@@ -145,3 +145,19 @@ end
 -- What is done ahead begins again where a loop can't be finished: the arguments are still those of the run.
 for i = 1, 2 do end
 assert(#arg == 0 and arg[1] == nil)
+-- A constant that a loop keeps in a register doesn't take the place of what the ways out of it need.
+local function sieve(flags, size)
+  local c = 0
+  for i = 2, size do
+    if flags[i - 1] then
+      c = c + 1
+      local k = i + i
+      while k <= size do flags[k - 1] = false k = k + i end
+    end
+  end
+  return c
+end
+for _ = 1, #arg + 2 do
+  local flags = {} for i = 1, 30 do flags[i] = true end
+  assert(sieve(flags, 30) == 10)
+end

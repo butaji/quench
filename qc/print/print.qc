@@ -185,6 +185,7 @@
 ;; way of what both need.
 (room ELSEWHERE 8)
 (def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (rec go (i 0 bits old) (if (= i (load8 s 0)) bits (let (p (register-in (kept-value s i))) (go (+ i 1) (if (>= p 0) (| bits (<< 1 p)) bits)))))) old)))
+(def (elsewhere-in room at) (rec go (s room) (if (< s (+ room (load8 at 0))) (do (elsewhere s) (go (+ s 8 (* 8 (load8 s 0))))))))
 (def (free-in bits) (rec go (p 0) (if (= p PLACE-COUNT) -1 (and (& (>> bits p) 1) (= (owner p) -1)) p (go (+ p 1)))))
 (def (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
@@ -213,7 +214,7 @@
   (if (and (< (load8 FIXED-COUNT 0) FIXED-LIMIT) (fixed r))
     (let (k (its-kind r) v (constant-of r)
           allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) (& FREE-WORDS 0x0f000020) (choices k))
-          p (free-in (& allowed (^ SPARE-WORDS -1))))
+          p (free-in (& allowed (^ (| SPARE-WORDS (load8 ELSEWHERE 0)) -1))))
       (if (and v (>= p 0)
                (if (load8 FIXED-SAFE 0)
                    (and (= k INT) (not (cheap-constant v)))
@@ -788,7 +789,9 @@
                   (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1) read))))
       (store8 FIXED-SAFE 0 (loop-some-call (+ open 1) end))
-      (if (not (loop-calls (+ open 1) end)) (scan-fixed (+ open 1) end))
+      (if (not (loop-calls (+ open 1) end))
+        ;; A way that leaves the loop goes on in one of the states that are kept.
+        (let (old (load8 ELSEWHERE 0)) (do (elsewhere-in KEPT KEPT-AT) (elsewhere-in STATES STATES-AT) (scan-fixed (+ open 1) end) (store8 ELSEWHERE 0 old))))
       (let (start (keep) top (label) before (elsewhere start))
         (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind)
         (store8 LOOP-COUNT 0 (+ (load8 LOOP-COUNT 0) 1))
