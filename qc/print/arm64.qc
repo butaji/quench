@@ -294,7 +294,11 @@
           xa (if (and (< xb 0) comm) (shifted-row a i) -1)
           shifted (or (>= xb 0) (>= xa 0)) r (its-row (if (>= xb 0) xb xa))
           a (if (>= xa 0) (come-from b i) (>= xb 0) (come-from a i) a) b (if shifted (row-a r) b) fp (>= op 40) s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
-          to (goal d s) p (if (and (not fp) (fixed-zero a)) 31 (find-place a s to 0 0)) q (right-place b t (bit to) (bit-of a)))
+          to (goal d s)
+          ;; b's own place may be the result's: keep a from taking it.
+          keep-b (and (not (fixed b)) (< (register-of b) 0) (= (liked b) to))
+          p (if (and (not fp) (fixed-zero a)) 31 (find-place a s (if keep-b -1 to) (if keep-b (bit to) 0) 0))
+          q (right-place b t (if keep-b 0 (bit to)) (bit-of a)))
       (if (= op 28) (do (ins (| 0x9b008000 (<< p 10)) to 16 q) (ins 0x9ac00c00 16 p q))
         (ins (| (binary-code op) (if shifted (shift-bits r) 0)) to p q))
       (ready b q t) (ready a p s)))))
