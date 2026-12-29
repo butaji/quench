@@ -74,16 +74,16 @@
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 (def (remember-name site (t val) p) (store8 site 8 (layout-of t)) (store2 site 16 p))
 (def (lua-index-at (t val) site) val
-  (if (and (table? t) (= (load8 t 8) (load8 site 8)))
+  (if (and (table? t) (= (layout-of t) (load8 site 8)))
     (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v (told (+ site 2) v t) (index-missed t (loadv site 0))))
     (index-behind t site)))
 (def (index-of-meta (m val)) val
   (if m (let (k (loadv ROOTS R-INDEX) l (layout-of m))
     (if (key-at? l k INDEX-HOME) (loadv (slot-at m INDEX-HOME) 0) (slot-get (hash-slot m k)))) m))
 (def (inherited-at (t val) site) val
-  (if (and (table? t) (= (load8 t 8) (load8 site 24)))
+  (if (and (table? t) (= (layout-of t) (load8 site 24)))
     (let (h (index-of-meta (meta-of t))
-          v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
+          v (if (and (table? h) (= (layout-of h) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (inherited-at t site))
@@ -106,7 +106,7 @@
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
     (fits? (if (= ty -1) (slot-type l (load2 site 16)) ty) v)))
 (def (lua-set-at (t val) site (v val)) val
-  (if (and (table? t) (= (load8 t 8) (load8 site 8)) (site-fits? (layout-of t) site v))
+  (if (and (table? t) (= (layout-of t) (load8 site 8)) (site-fits? (layout-of t) site v))
     (let (p (slot-at t (load2 site 16))) (if (or (loadv p 0) (= (meta-of t) 0)) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
