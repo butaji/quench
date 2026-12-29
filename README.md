@@ -50,6 +50,9 @@ QX specializes the parts fixed by the system and host. When user facts become av
 `mix` can resolve more of the same definition. Keep the general operation wherever the
 proof ends. Check the residual rows or data as well as the result.
 
+QC string literals are immutable. The seed and QX share equal decoded byte strings within a program.
+Use `room` for writable storage.
+
 For example, [the collector](qc/rt/heap.qc) scans the used prefix of the root table.
 [Specialization](qc/lua/facts.qc) extends it when a shared object needs a root.
 The [saved state](qc/lua/compiler.qc) carries that extent in its ordinary object header.
@@ -96,11 +99,14 @@ python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit --m
 
 `python3 bench/awfy/board.py --cpp-dir DIR` measures all 126 targets. Each program competes against the better of Lua 5.4 and 5.5
 per metric in no-JIT mode, LuaJIT with JIT enabled in default mode, and C++ in AOT mode.
-Startup and peak memory must each be at most 75% of the reference and full workload time at most 50%.
+Startup and peak RSS must each be at most 75% of the reference. Minimum full workload speedups
+are 1.75× for no-JIT, 1.25× for default and 1.1× for AOT.
+Add `--static-cpp-dir STATIC_DIR` for 14 more checks. Each AOT file must be strictly smaller
+in bytes than its corresponding static C++ executable.
 Use one C++ executable per program in DIR, named by the first column of `bench/awfy/programs.txt`, with the same arguments and output
 as the Lua script. Without `--cpp-dir` the shared C++ harness uses Bounce as a startup proxy for every program.
 
-The default comparison includes Lua 5.4 and all three Quench modes. Run one job per
+The default `compare.py` comparison includes Lua 5.4 and all three Quench modes. Run one job per
 program to keep individual runs short. Use `--modes no-jit,default,aot` to skip Lua 5.4.
 The script checks each result and emits CSV.
 Each program gets ten fresh zero-iteration startup runs and one outer iteration per
@@ -108,10 +114,6 @@ workload trial (three trials by default). Both use the
 inner counts in `bench/awfy/programs.txt`. Wall time includes launch and exit. Peak RSS is
 reported in MiB. Use `--quench PATH` for another build and `--modes aot --aot-dir DIR` for
 standalone executables already compiled into `DIR` under the benchmark names.
-
-For each AWFY program, compare Quench `--no-jit` with the better median of Lua 5.4
-and LuaJIT `-joff` for each metric. The targets are at most 75% of startup time,
-75% of workload peak RSS and 50% of full workload time (twice the throughput).
 
 The design is in [AGENTS.md](AGENTS.md), the one form of every program in [qc/core/rows.qc](qc/core/rows.qc).
 `bench/awfy/bundle` writes the AWFY programs to `target/awfy`. MIT, see [LICENSE-MIT](LICENSE-MIT).
