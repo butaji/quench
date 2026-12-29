@@ -1,7 +1,7 @@
 ;; AArch64. The shared places 0..15 name x0..x15, 16..31 name d16..d31.
 ;; x4 is the downward QC stack, x15 the upward values stack. x16 and x17
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
-;; The entry keeps AT-HAND, its complement, the table and the rooms in x19 through x22.
+;; The entry keeps AT-HAND in x19, the table in x21 and the rooms in x22.
 (use "print/places.qc")
 (def PAGE 16384)
 (def (flush-exec from size) (sys 0x80000000 from size))
@@ -159,12 +159,12 @@
         (ins (^ 0x60000000 (add-immediate (constant-of b))) 31 p 0)
         (do (if fp (ins 0x1e602000 0 p q) (ins 0xeb000000 31 p q)) (ready b q t)))
       (ready a p s))))
-;; x24 through x27 are available to QC. Calls already save every live value.
-(def FREE-WORDS 0x0f005feb)
+;; x24 through x26 are available to QC. Calls already save every live value.
+(def FREE-WORDS 0x07005feb)
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
-(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 (= v 0xfff9000000000000) 20 -1)))
+(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 -1)))
 (def (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
   (rec go (bits (if (< v 0) (^ v -1) v) n 64)
@@ -194,7 +194,7 @@
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800
     40 0x1e602800 41 0x1e603800 42 0x1e600800 43 0x1e601800 (wrong "unknown binary operation")))
 (def (float-word d a i) 0)
-;; ADD and SUB shift the kept word (x19, ASR) or its complement (x20, LSR) in the same instruction.
+;; ADD and SUB shift the kept word (x19, ASR) in the same instruction.
 (def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
 
 (def (print-two op d a b i)

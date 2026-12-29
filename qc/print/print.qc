@@ -212,7 +212,7 @@
 (def (hold-fixed r x)
   (if (and (< (load8 FIXED-COUNT 0) FIXED-LIMIT) (fixed r))
     (let (k (its-kind r) v (constant-of r)
-          allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) 0x0f000020 (choices k))
+          allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) (& FREE-WORDS 0x0f000020) (choices k))
           p (free-in (& allowed (^ SPARE-WORDS -1))))
       (if (and v (>= p 0)
                (if (load8 FIXED-SAFE 0)
