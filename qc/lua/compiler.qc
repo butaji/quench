@@ -6,9 +6,18 @@
 (room OUTPUT 8)
 (def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
+;; Only the facts vary. Analysis and compilation bind the same interpreter.
+(def (specialized-entry n)
+  (let (entry (fn execute) whole (load8 WITNESS 0))
+    (if (not whole) (clear-givens))
+    (if (or whole (load8 JIT 0))
+      (do (copy8 GIVEN-RANGE (param-range entry 0) 16)
+          (store8 GIVEN-RANGES 0 entry)
+          (if whole (whole-facts n) (observed-facts n))))
+    entry))
 (def (compile-now n)
   (store8 RUNS-BOUND 0 execute)
-  (let (mark (load8 OWN-AT 0) code (compile (if (load8 WITNESS 0) (entry-with-facts n (fn execute)) (observed-entry n (fn execute))) (fn n)))
+  (let (mark (load8 OWN-AT 0) code (compile (specialized-entry n) (fn n)))
     (store8 OWN-AT 0 mark)
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
@@ -210,9 +219,7 @@
 (def (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
   (let (from (do (copy8 (+ kept 16) OSR-NOW 10) (store8 OSR-SPEC 0 (+ kept 16)) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
-    (clear-bytes GIVEN 64)
-    (clear-bytes GIVEN-LAYOUT 64)
-    (store8 GIVEN-RANGES 0 0)
+    (clear-givens)
     (store8 RUNS-BOUND 0 execute)
     (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way)
     (let (code (do (store8 WILL-OPEN 0 1) (printed (mix (fn osr-entry) f) 0 m)))
