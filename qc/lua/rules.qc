@@ -278,15 +278,15 @@
     (let (known (facts-say F-PLACE k t) p (place-in t k known))
       (if (< known -1) (do (number-put t known v) v)
         (and p (or (field-at t k p) (= (meta-in t) 0) (= (facts-say F-EQ-OR-META k t) 0)))
-        (do (store8 (slot-at t p) 0 v) v)
+        (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v) v)
         (and (int? k) (= (meta-in t) 0)) (do (set-in t k v (count-known t)) v)
         (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
-  (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (= v 0) 0 (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v)) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
-    (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
+    (if (and slot (load8 slot 0)) (let (p (>> (- slot (int (slots-of t))) 3)) (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v) v))
       (or (= (meta-of t) 0) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (!= v 0) (field-set t k v slot)) v))
