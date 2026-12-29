@@ -168,12 +168,11 @@
 (def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
 ;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from, and at 48 where that ends: a block with ROOTS, and then the
 ;; objects. They stay where they are. One of the roots is its main function.
-(def STATE-OBJECTS 520)
 (def (resumed)
   (do
     (store8 PROGRAM 0 (functions))
-    (heap-start)
-    (let (state (load8 (fn 0) 56)) (do (copy8 ROOTS (+ state 8) 64) (store8 HEAP 72 (+ state STATE-OBJECTS)) (store8 HEAP 80 (load8 (fn 0) 48)) 0))))
+    (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8))
+      (heap-start roots) (copy8 ROOTS (+ state 8) (>> roots 3)) (store8 HEAP 72 (+ state size)) (store8 HEAP 80 (load8 (fn 0) 48)) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (closed (app sp) (do (resumed) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
@@ -181,7 +180,7 @@
 ;; What the parser needs too when it runs in qx.
 (def (runtime-start)
   (do
-    (heap-start) (tables-start)
+    (heap-start (+ R-NAMES 8)) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)

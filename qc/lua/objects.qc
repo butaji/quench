@@ -1,6 +1,6 @@
 ;; What the image wants to know of the objects. A root counts only if code asks for it, and a shared layout only if an object has it or code names it:
 ;; else it is made again when it is needed. So those that go on from a layout aren't followed; but one that is needed needs those before it.
-(room ROOT-USED 64)
+(room ROOT-USED (>> ROOT-CAPACITY 3))
 (def (words-of p f x)
   (let (h (load8 p 0) first (& (>> h 8) 255) next (+ p (if (= (& h 255) K-LAYOUT) 48 (>> h 16))))
     (rec go (q (if (= first PLAIN) next (+ p (* 8 first)))) (if (< q next) (do (call f q (- q p) x) (go (+ q 8)))))
@@ -25,10 +25,10 @@
 (closed (objects-say what p to)
   (case what
     SIZE-OF (& (+ (size-of (val p)) 7) -8)
-    FAR (let (k (- p ROOTS)) (if (u< k 512) (do (store1 (+ ROOT-USED (>> k 3)) 0 1) (seen-word (+ (load8 (fn 0) 56) 8 k) 0 0)) (visit-item p)))
+    FAR (let (k (- p ROOTS)) (if (u< k (root-bytes)) (do (store1 (+ ROOT-USED (>> k 3)) 0 1) (seen-word (+ (load8 (fn 0) 56) 8 k) 0 0)) (visit-item p)))
     LEADS-TO (if (>= p (load8 USER 0)) (let (g (if (is-function (kind-of (val p))) (load4 p 8) 0)) (do (if g (visit-value g)) (if (and g (not (& (load4 (fn g) 32) CATCHES)) (or (= (fn-code (fn g)) 0) (& (load4 (fn g) 32) SELFLESS))) 0 (words-of p seen-word 0)))))
     ALL-SEEN (do (visit-item p) (layouts-seen (load8 (+ p 8) R-EMPTY)) (caught-seen))
     (do (words-of p moved-word to)
         (if (= (kind-of (val p)) K-LAYOUT) (do (store8 to 48 (kept-layout (load8 p 48))) (store8 to 56 (kept-layout (load8 p 56))))
-          (= p (load8 (fn 0) 56)) (rec go (i 0) (if (< i 64) (let (q (+ p 8 (* 8 i))) (do (if (load1 (+ ROOT-USED i) 0) (moved-word q 0 (+ to 8 (* 8 i))) (store8 (+ to 8 (* 8 i)) 0 0)) (go (+ i 1))))))
+          (= p (load8 (fn 0) 56)) (rec go (i 0) (if (< i (>> (root-bytes) 3)) (let (q (+ p 8 (* 8 i))) (do (if (load1 (+ ROOT-USED i) 0) (moved-word q 0 (+ to 8 (* 8 i))) (store8 (+ to 8 (* 8 i)) 0 0)) (go (+ i 1))))))
           0))))

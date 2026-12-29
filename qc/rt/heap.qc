@@ -72,7 +72,7 @@
 ;; and of the older ones, which lie on one side of it, to the other side. So the same pages are used again and again, and Linux is asked for none twice.
 ;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces,
 ;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with.
-(room HEAP 88)
+(room HEAP 96)
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
@@ -80,7 +80,10 @@
 (def INITIAL (<< 1 15))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
-(room ROOTS 512)
+(def ROOT-CAPACITY 512)
+(room ROOTS ROOT-CAPACITY)
+(def ROOT-SIZE (+ HEAP 88))   ; only the fixed roots and those made by specialization
+(def (root-bytes) (load8 ROOT-SIZE 0))
 ;; What methods of classes are (rt/class.qc).
 (def MOST-CELLS 1024)
 (room CELL-COUNT 8)
@@ -90,7 +93,7 @@
 (def CELL-INDEX (+ CELL-SPACE (* 8 MOST-CELLS)))
 (def (class-cell n) (- CELL-INDEX (<< n 3)))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
-(def (heap-start) (do (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
+(def (heap-start roots) (do (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
 (def (spaces! at size old end bytes)
   (let (new (+ at size) bytes (min bytes (- size SPARE)))
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
@@ -125,7 +128,7 @@
 (def (survivors to stack)
   (do
     (store8 HEAP 48 to)
-    (updated ROOTS (+ ROOTS 512) 0)
+    (updated ROOTS (+ ROOTS (root-bytes)) 0)
     (updated stack (vals) 0)
     (updated (class-cell (load8 CELL-COUNT 0)) CELL-INDEX 0)
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))

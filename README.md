@@ -43,6 +43,19 @@ later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
 runs the adjacent `quench aot FILE.lua OUT`.
 
+## One definition for each decision
+
+Write the operation once in QC. Expose its inputs and the writes that can change them.
+QX specializes the parts fixed by the system and host. When user facts become available,
+`mix` can resolve more of the same definition. Keep the general operation wherever the
+proof ends. Check the residual rows or data as well as the result.
+
+For example, [the collector](qc/rt/heap.qc) scans the used prefix of the root table.
+[Specialization](qc/lua/facts.qc) extends it when a shared object needs a root.
+The [saved state](qc/lua/compiler.qc) carries that extent in its ordinary object header.
+[Startup](qc/lua/lib.qc) restores the same bound. Capacity limits sharing and never
+determines how many words to copy or trace.
+
 ## Specialization checks
 
 [tests/jones.qc](tests/jones.qc) exercises generation independently of the bootstrap.

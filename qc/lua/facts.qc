@@ -295,9 +295,7 @@
   (do (each-field number-first 0)
       (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
-;; made now and the row takes that. ROOTS hold it from FIRST-SHARED on.
-(def FIRST-SHARED (+ R-NAMES 8))
-(room SHARED 8)            ; how many bytes they take
+;; made now and the row takes that. ROOTS hold it behind the fixed roots.
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
 (def (unlike k x) (if (and (holds? (load8 x 8) k) (= (same-value (fact-of-both (load8 x 8) k)) 0)) (store8 x 0 1)))
@@ -310,7 +308,7 @@
 (def (one-is-enough? f i m x)
   (do (store8 x 0 0) (store8 x 8 m) (each-name m unlike x)
       (and (= (load8 x 0) 0) (not (lost? m)) (not (some? (fact-of-both m ELEMENT))) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m META)))
-        (< (load8 SHARED 0) (- 512 FIRST-SHARED)) (only-behind? m)
+        (< (root-bytes) ROOT-CAPACITY) (only-behind? m)
         (let (r (row-d (row-at (fn-rows f) i)))
           (and (rec go (k 0) (or (= k i) (and (or (!= (row-op (row-at (fn-rows f) k)) O-LOOP) (< (first-use f r (+ k 1) i) 0)) (go (+ k 1)))))
                (given-once? f r (+ i 1)))))))
@@ -334,8 +332,8 @@
         (and (!= (row-op at) O-MOVE) (< (first-use f r (+ u 1) (fn-count f)) 0))))))
 (def (filled k t) (if (holds? (load8 t 8) k) (lua-field (val (load8 t 0)) (val k) (same-value (fact-of-both (load8 t 8) k)))))
 (def (one-for-all pc m (l val) x)
-  (let (at (+ ROOTS FIRST-SHARED (load8 SHARED 0)))
-    (store8 SHARED 0 (+ (load8 SHARED 0) 8))
+  (let (at (+ ROOTS (root-bytes)))
+    (store8 ROOT-SIZE 0 (+ (root-bytes) 8))
     (store8 at 0 (table-with l))
     (let (p (fact-place m BIRTH)) (do (store8 p 24 (load8 at 0)) (store8 p 32 1)))
     (store8 x 0 (load8 at 0)) (each-name m filled x)
