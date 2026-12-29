@@ -21,7 +21,7 @@
     (store8 OWN-AT 0 mark)
     code))
 (def (compile-live n)
-  (let (from (code-align) room (fresh (<< 1 20)))
+  (let (from (code-align) room (fresh 65536))
     (store8 room 0 0)
     (store8 BLOCKS-SIZE 0 0)
     (open-rows)
