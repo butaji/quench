@@ -254,18 +254,18 @@
   (let (bytes (+ (>> (load8 HEAP 24) 2) 8) block (object K-BYTES PLAIN bytes))
     (collect 0)
     (check (and (= (size-of block) bytes) (<= (- (load8 HEAP 8) (load8 HEAP 0)) (>> (load8 HEAP 24) 1))) "allocation crosses heap space\n"))
-  ;; Only a value slot moves with its table. Identical bits in a string are plain bytes.
-  (let (t (table-with (new-layout 1 1 0)) s (str-room 32) p (fresh 8) raw (int s) bits (+ raw INSIDE) roots (frame 2))
+  ;; What a value leads to moves, and a list made with its table moves with it. Identical bits in a string are plain bytes.
+  (let (t (table-more (new-layout 1 1 0) (with-room 2 0)) s (str-room 32) p (fresh 8) raw (int s) from (list-from (layout-of t)) bits (+ raw from) roots (frame 2))
     (store8 p 0 raw) (store8 s BYTES bits)
-    (store8 (slots-of t) 8 s)
-    ;; Visit the embedded slots before their owner, then after it.
-    (store8 roots 0 (slots-of t)) (store8 roots 8 t)
+    (store8 t FIRST-SLOT s)
+    ;; Visit the list before its owner, then after it.
+    (store8 roots 0 (list-of t)) (store8 roots 8 t)
     (collect 0)
-    (check (= (load8 roots 0) (+ (load8 roots 8) INSIDE)) "slots lost their owner\n")
-    (store8 roots 0 t) (store8 roots 8 (slots-of t))
+    (check (= (load8 roots 0) (+ (load8 roots 8) from)) "a list lost its owner\n")
+    (store8 roots 0 t) (store8 roots 8 (list-of t))
     (collect 0)
-    (check (= (load8 roots 8) (+ (load8 roots 0) INSIDE)) "owner lost its slots\n")
-    (check (= (loadv (slots-of t) 8) s) "slot lost its child\n")
+    (check (= (load8 roots 8) (+ (load8 roots 0) from)) "an owner lost its list\n")
+    (check (= (loadv t FIRST-SLOT) s) "slot lost its child\n")
     (check (= raw (load8 p 0)) "plain address moved\n")
     (check (= (load8 s BYTES) bits) "collector changed string bytes\n"))
   ;; Writing an argument does not make the caller a reader. Only committed changes wake readers.

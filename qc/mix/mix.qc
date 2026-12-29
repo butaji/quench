@@ -287,11 +287,11 @@
 ;; Can n bytes at base + off and those of entry e be the same memory?
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)) j (kind-at base off) k (kind-at b o))
-    (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL) (= (& j PART) (& k PART)))) (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
+    (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))) (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
       (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
-      (or (kinds-apart j k) (in-front base off n j k) (in-front b o m k j)) 0
+      (and j k (!= j k)) 0
       (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
             bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
         (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))
@@ -314,9 +314,6 @@
 (def (whose r)
   (if (= (kind r) VAL) r (= (made-op r) 1) (whose (made-a r))
     (= (made-op r) 24) (let (x (whose (made-a r))) (if (= (kind x) VAL) x (whose (made-b r)))) r))
-;; Do these n bytes of an object of kind j lie in front of all that is written in a part of it, behind the part's header?
-(def (in-front base off n j k) (and j (= k (+ j PART)) (!= base NONE) (= (kind base) VAL) (<= (+ off n) (+ INSIDE 8))))
-(def (kinds-apart a b) (and a b (!= a b) (!= (^ a b) PART) (!= (^ a b) MOVED-OUT)))
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))

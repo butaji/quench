@@ -86,7 +86,7 @@
         (let (i (- (bucket-word l h) 1))
           (if (u< i (keys-count l))
             (let (key (at (keys-of l) i))
-              (if (and (= (str-len key) n) (= (load8 key BYTES) word)) (at (slots-of t) i) (go (+ h 1))))
+              (if (and (= (str-len key) n) (= (load8 key BYTES) word)) (nth-slot t i) (go (+ h 1))))
             (add-name (str-of p n))))))
     (named (str-of p n))))
 (def (next)

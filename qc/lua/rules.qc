@@ -302,7 +302,7 @@
   (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v)) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
-    (if (and slot (load8 slot 0)) (let (p (>> (- slot (int (slots-of t))) 3)) (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v) v))
+    (if (and slot (load8 slot 0)) (let (p (slot-place t slot)) (do (if (not (slot-fits? (layout-of t) p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v) v))
       (or (= (meta-of t) 0) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (!= v 0) (field-set t k v slot)) v))

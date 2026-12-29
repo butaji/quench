@@ -25,15 +25,15 @@
 (def K-VALS 3)
 (def K-BYTES 5)
 (def K-TABLE 7)
-(def K-INSIDE (+ K-TABLE PART))   ; the slots that were made with a table: they lie in it, INSIDE bytes from its start, and move with it
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-INT 13)
 (def K-ARRAY 15)
-(def K-SLOTS (+ K-INSIDE MOVED-OUT))   ; the slots of a table that has outgrown those
+(def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
+(def PART 64)
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
-(def (lies-in-table? h) (= (& h (| PART MOVED-OUT)) PART))
+(def (lies-in-table? h) (& h PART))
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
 ;; Query IDs for `facts-say` (answered by `heard` in lua/facts.qc).
