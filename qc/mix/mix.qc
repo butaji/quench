@@ -1489,7 +1489,7 @@
                (and (load8 HEARD 0) (& (fn-notes f) FAMILY) (fn-rows (fn g)) (not (& (fn-notes (fn g)) RARE)) (some-row (fn g) 0 asks-direct))))))
 ;; A call that was opened and turned out too large isn't opened again when the loop around it, or the function around that, is walked once more: what is
 ;; known there only gets less. Which one it is: the calls on the way to it, and what each is bound to.
-(def MANY-CLOSED 16384)
+(def MANY-CLOSED 2048)
 (room KEPT-CLOSED (* 8 MANY-CLOSED))
 (def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
 (def (call-key t r) (mingled (+ (load8 t 56) (load8 GENERAL 0)) r))
