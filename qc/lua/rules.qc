@@ -209,7 +209,8 @@
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
       (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
-(rare (arith-meta k (a val) (b val) (x val) bits) val
+;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
+(def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
     (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
 
