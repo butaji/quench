@@ -91,6 +91,7 @@
     (= what F-ARITH-RARE) (const (and (load8 LIVE-FN 0) (not (or (known-num? v) (known-num? base)))) INT)
     (= what F-CALLEE)
       (let (at (load8 (equal-place CALLEE-OF v 0) 0)) (if (and at (= (lo base) 0)) (const (lo (- at 1)) INT) -1))
+    (= what F-UNWRITTEN) (const (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))) INT)
     (= what F-USUAL) (const (usual? (lo v)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-SLOT-TYPE)

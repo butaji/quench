@@ -174,8 +174,9 @@
   (if (meets-text? t site) (loadv (load8 site 32) 0) (index-learnt-anew t site)))
 (def (index-learnt-anew (t val) site) val
   (if (and (table? t) (= (class-in t) NO-CLASS)) (class-given t (meta-of t)))
+  ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
   (let (cell (if (table? t) (cell-known t (loadv site 0)) 0))
-    (if (and cell (>= (& (load1 site 20) 127) LEARNS)) (loadv cell 0) (index-looked-up t site))))
+    (if (and cell (or (>= (& (load1 site 20) 127) LEARNS) (and (= cell (load8 site 32)) (laid? t (load8 site 24))))) (loadv cell 0) (index-looked-up t site))))
 (def (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k))
     (do
@@ -187,16 +188,19 @@
         (let (old (load2 site 22) fn-id (number-of v))
           (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
       v)))
+;; What is kept in an object by code made while the program runs: a number without a word of its own is rare. Whoever leaves here leaves knowing that all others have one.
+(def (at-hand (v val)) val
+  (if (= (facts-say F-UNWRITTEN v v) 1) (let (n (int-of v)) (if (small? (int-word n)) v (boxed-int n))) v))
 (def (site-fits? site (v val))
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
     (fits? (if (= ty -1) (load1 site 21) ty) v)))
 (def (no-newindex? (m val))
   (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX)))))
-(def (lua-set-at (t val) site (v val)) val
-  (if (and (laid? t (load8 site 8)) (site-fits? site v))
+(def (lua-set-at (t val) site (w val)) val
+  (let (v (at-hand w)) (if (and (laid? t (load8 site 8)) (site-fits? site v))
     (let (p (site-slot t (load2 site 16)))
       (if (or (= (facts-say F-META (val 0) t) 0) (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
-    (set-learnt t site v)))
+    (set-learnt t site v))))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
     (do (if p (remember-name site t p) (unusual! site)) (lua-set-index t k v))))

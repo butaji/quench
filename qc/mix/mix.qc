@@ -240,6 +240,7 @@
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
           (and (= op 30) (< nh 0)) (do (narrow a nl -1) (narrow b nl -1))
+          (and (= op 24) (known b)) (let (x (- nl (lo b)) y (- nh (lo b))) (if (<= x y) (narrow a x y)))   ; also where the sum may wrap: the range moves as a whole
           (and (= op 24) (sums-fit a b)) (do (summand a b nl nh) (summand b a nl nh))
           (and (= op 34) (known b))
             (let (v (lo b))
