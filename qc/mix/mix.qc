@@ -1269,7 +1269,7 @@
 (def (left-loop t end) (rec go (l (load8 LOOPS 0)) (if (and (= (load8 l 8) t) (>= (load8 l 0) 0) (= (row-place (source t (load8 l 0))) end)) l (go (load8 l 40)))))
 (def (loop-value l c k)
   (let (n (load8 l 32) p (do (space ROUND-ITEM) (loop-item l n)) x (- (load4 c 0) 1) open (load8 OPENING 0))
-    (store8 p 48 (and (not open) (= (kind x) VAL) (= k VAL) (not (formed x)) (not (known x))))
+    (store8 p 48 (and (= (kind x) VAL) (= k VAL) (not (formed x)) (not (known x))))
     (store8 p 0 c) (store8 p 32 k)
     (store8 p 16 (if (and open (!= k VAL)) LOWEST (lo x)))
     ;; First try the known value itself. A different back edge widens it again.
