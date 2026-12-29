@@ -6,6 +6,8 @@
 (def (two-rows a b) (| a (<< b ITEM-BITS)))
 (def (three-rows a b c) (two-rows a (two-rows b c)))
 (def (four-rows a b c d) (two-rows a (three-rows b c d)))
+(def (five-rows a b c d e) (two-rows a (four-rows b c d e)))
+(def (six-rows a b c d e g) (two-rows a (five-rows b c d e g)))
 (def (as-a op) (+ (just op) FED-A))
 (def (as-d op) (+ (just op) FED-D))
 (def (as-b op) (+ (just op) FED-B))
@@ -28,7 +30,7 @@
     18 (less-if) 19 (two-rows (as-b lua-le) (as-a O-IF)) 20 (two-rows (as-a lua-lt) (as-a O-IF))
     21 (two-rows (as-a lua-le) (as-a O-IF)) 22 (two-rows (just O-CONST) (as-b lua-set-index)) 23 (as-a lua-set-index) (as-b lua-set-index)))
 (def NAMELESS 100)            ; those before this one take constants that are no names
-(def PRODUCTS 132)            ; the first of them
+(def PRODUCTS 133)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -79,6 +81,7 @@
     129 (four-rows (just O-LOADV) (just O-CONST) (as-b lua-index) (just O-CONST))
     130 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (just O-CONST))
     131 (two-rows (just O-STORE8) (just O-STORE8))
+    132 (six-rows (just lua-sub) (as-a lua-add) (as-d O-CONST) (as-b lua-mul) (as-a lua-mul) (as-a lua-add))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -115,12 +118,13 @@
                 (product-place p (+ STEP-COUNT 1 (/ (max 0 (- k PRODUCTS)) TAKERS)) ops) p))
         (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
-(def (goes-with ops r f sets d)
+(def (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
-      (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d)
-      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (more-items ops) (+ r ROW) f sets (row-d r))
+      (keeps-last? ops) (if (= (row-op r) O-CONST) (goes-with (more-items ops) (+ r ROW) f sets d 1) 0)
+      (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
+      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1))
       0)))
 ;; Is the constant in front of row r a name?
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
@@ -130,8 +134,9 @@
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) (= op O-STORE8) 3 1))
     (and (= (source-of r w) d) (= (+ (= (row-a r) d) (and (> n 1) (!= op O-STORE8) (= (row-b r) d)) (and (> n 2) (= (row-d r) d))) 1))))
 (def (step-end rest r f sets)
-  (if (!= (row-op r) O-CALL) (goes-with rest (+ r ROW) f sets (row-d r))
-    (= (item-op rest) (row-a r)) (goes-with (more-items (more-items rest)) (+ r (* ROW (row-width r))) f sets (row-d r))
+  (if (!= (row-op r) O-CALL) (goes-with rest (+ r ROW) f sets (row-d r) (if (handed rest) 0 1))
+    (= (item-op rest) (row-a r)) (let (tail (more-items (more-items rest)))
+      (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)))
     0))
 ;; Count dispatch, forwarding, and the named lookup that a longer step might displace.
 ;; The upper six bits hold the saving. The low byte links at most 255 steps.

@@ -67,7 +67,9 @@
 (def (operand ops pc at which (last val)) val
   (if (= (fed ops) which) last (reg-of at (source-of pc which))))
 (def KEEP 64)
-(def (handed ops) (!= (fed ops) 0))
+;; A constant marked D keeps the last value through it: the constant itself goes to its register, what came before stays last for the next row.
+(def (keeps-last? ops) (and (= (& ops 255) 1) (= (& ops FED-B) FED-D)))
+(def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
 (def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
@@ -89,15 +91,17 @@
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (val (call op x y z)))
-                  (if (or (handed then) (and (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
+                  (if (or (handed then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
                     (go-on-with then (+ pc ROW) at f live v)
                     (step-on then (+ pc ROW) pc at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.
             (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
                 (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))
       (or (= op 0) (= op 55))
-        (let (p (row-at (if live f (fn-constants f)) (pool-place pc)))
-          (step-on then (+ pc ROW) pc at f live (if (= op 0) (loadv p 0) (val p))))
+        (let (p (row-at (if live f (fn-constants f)) (pool-place pc)) x (if (= op 0) (loadv p 0) (val p)))
+          (if (and live (= op 0) (keeps-last? ops))
+            (do (store8 (reg-slot at (row-d pc)) 0 x) (go-on-with then (+ pc ROW) at f live last))
+            (step-on then (+ pc ROW) pc at f live x)))
       (= op 1) (step-on then (+ pc ROW) pc at f live (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (copy-args (+ pc ROW) at n (+ LATER 8) 0) GONE-ON)
