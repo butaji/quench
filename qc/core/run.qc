@@ -98,7 +98,7 @@
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (val (call op x y z)))
-                  (if (and (!= (item then) KEEP) (or third (and (!= inputs FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z))))
+                  (if (or (handed then) (and (!= (item then) KEEP) (or third (and (!= inputs FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))))
                     (go-on-with then (+ pc ROW) at f live v)
                     (step-on then (+ pc ROW) pc at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.
