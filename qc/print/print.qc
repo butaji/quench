@@ -530,7 +530,12 @@
     (step-by R15 (* 8 values))
     (holes values)))
 ;; The collector walks all words up to the top: one without a value must be 0.
-(def (holes top) (rec go (i 0) (if (< i top) (do (if (not (load1 (+ VALUES-USED i) 0)) (zero-place (+ VALUES i))) (go (+ i 1))))))
+(def (holes top)
+  (rec go (i 0)
+    (if (< i top)
+      (if (load1 (+ VALUES-USED i) 0) (go (+ i 1))
+        (and (< (+ i 1) top) (not (load1 (+ VALUES-USED (+ i 1)) 0)) (pair-zero (+ VALUES i))) (go (+ i 2))
+        (do (zero-place (+ VALUES i)) (go (+ i 1)))))))
 ;; r is wanted in register `to`, one of BITS, which are all filled in front of the row at hand.
 (def (passed-over r to bits)
   (if (= r NONE) 0
