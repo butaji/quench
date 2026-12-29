@@ -198,16 +198,16 @@
 (def (take-name) val (if (= (g TOK) NAME) (let (x (token)) (next) x) (do (syntax "<name> expected") (val 0))))
 ;; Emit a name with the access that uses it, even when an assignment evaluates its right side first.
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int (lasting name)))))
-;; A read, a constant and an operation can precede a write to the same field. Share only the guarded slot hint.
-(def (key-reg t b)
-  (if (>= b 0) b
-    (let (d (reg) v (val (- 0 b)))
-      (rec go (i 2)
-        (if (or (> i 4) (> i (row-count))) (pool-put d v SITE-WORDS)
-          (let (r (row-of (- (row-count) i)) x (+ r ROW))
-            (if (and (= (row-op r) O-CONST) (= (row-a x) t) (= (row-d r) (row-b x)) (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (last-constant r) v))
-              (do (emit O-CONST d (row-a r) (row-b r)) d)
-              (go (+ i 1)))))))))
+(def (key-reg t b) (if (>= b 0) b (name-reg t (val (- 0 b)))))
+;; Local fields can share a guarded slot. Each bucket suggests one row, checked in the current function.
+(def (name-reg t (v val))
+  (let (d (reg))
+    (if (>= t (g F-FRESH)) (pool-put d v SITE-WORDS)
+      (let (h (name-bucket (^ t (stored-hash v))) i (load4 h 4) r (row-of i) x (+ r ROW))
+        (if (and (< (+ i 1) (row-count)) (= (row-op r) O-CONST) (= (row-a x) t) (= (row-d r) (row-b x))
+                 (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (last-constant r) v))
+          (do (emit O-CONST d (row-a r) (row-b r)) d)
+          (do (store4 h 4 (row-count)) (pool-put d v SITE-WORDS)))))))
 ;; NAME . key [ key ] : m( ) ( )
 (def (suffixed)
   (case (g TOK)
@@ -221,7 +221,7 @@
       '.' (do (next) (let (t (single -1)) (named-index t (take-name))) (go))
       '[' (do (let (t (single -1)) (next) (let (k (value)) (seen X-INDEX t k))) (need ']' "']' expected") (go))
       ':' (do (next)
-            (let (mark (g F-FREE) o (single -1) k (constant (reg) (take-name)) f (emit-op lua-index o k -1))
+            (let (mark (g F-FREE) o (single -1) k (name-reg o (take-name)) f (emit-op lua-index o k -1))
               (if (not (starts-args)) (syntax "function arguments expected"))
               (call-with mark f o))
             (go))
@@ -305,10 +305,11 @@
 (def CONST 1) (def CLOSE 2)
 ;; A local holds name 8, capture id 3, upvalue slot 1, register 2, attribute 1, loop flag 1,
 ;; previous binding in the bucket 4 and number of close variables before it 4.
-;; Bucket links are local indices plus one. Popping restores shadowed names.
+;; Each bucket holds a binding index plus one and a candidate field row, four bytes each.
 (def NAME-BUCKETS 128)
-(def HEADS (- CAUGHT (* 4 NAME-BUCKETS)))
-(def (head-of (name val)) (+ HEADS (<< (& (stored-hash name) (- NAME-BUCKETS 1)) 2)))
+(def HEADS (- CAUGHT (* 8 NAME-BUCKETS)))
+(def (name-bucket hash) (nth HEADS (& hash (- NAME-BUCKETS 1))))
+(def (head-of (name val)) (name-bucket (stored-hash name)))
 (def (local i) (- HEADS (* (+ i 1) 24)))
 (def (pop-locals to)
   (rec go (i (g LOCAL-TOP))
@@ -370,7 +371,7 @@
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -1. Gives the reg of the new function.
 (def (function-body method self)
-  (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made))
+  (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
     (function-start self mine)
     (let (n (do (need '(' "'(' expected") (parameters method)))
@@ -380,7 +381,7 @@
       (rec go (k (g F-UPS))
         (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
-        (do (store8 (fn 0) 0 first) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-body method self))
+        (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-body method self))
         (let (f (function-end n) ups (g F-UPS))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           (closure f ups mine))))))
@@ -419,6 +420,8 @@
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them.
 (room ROWS-AT 8)
+;; A restarted parse discards the functions and their row storage together.
+(def (rewind-functions first mark) (store8 (fn 0) 0 first) (store8 ROWS-AT 0 mark))
 (def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 29) at))))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
@@ -463,7 +466,8 @@
     (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
   (let (number (function))
     (if (not (g LEARNED))
-      (let (f (fn number) rows (* 8 (row-count)) pool (* 8 (- (g POOL-TOP) (g F-POOL))) to (+ (row-room (+ 16 rows pool)) 8) c (+ to rows))
+      (let (f (fn number) rows (* 8 (row-count)) pool (* 8 (- (g POOL-TOP) (g F-POOL))) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows))
+        (store8 (- to 8) 0 0)
         (copy to (+ OPEN-ROWS (* 8 (g F-ROWS))) rows)
         (copy c (+ OPEN-POOL (* 8 (g F-POOL))) pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
@@ -809,13 +813,13 @@
 (def (parse p n)
   (rec go (i (g BORN)) (if (>= i 0) (do (store1 (+ CAUGHT i) 0 0) (go (- i 1)))))
   (s SEEN-LABELS-KNOWN 0)
-  (let (first (made))
+  (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
       (s LEARNED 0)
       (let (f (parse-once p n))
-        (if (g LEARNED) (do (store8 (fn 0) 0 first) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f)))))
+        (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f)))))
 (def (parse-once p n)
-  (clear-bytes HEADS (* 4 NAME-BUCKETS))
+  (clear-bytes HEADS (- CAUGHT HEADS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (s ROW-TOP 0) (s POOL-TOP 0) (s LOCAL-TOP 0) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
