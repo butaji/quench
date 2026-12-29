@@ -175,12 +175,13 @@
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
   (let (h (load8 p 0))
-    (if (and (& h 1) (lies-in-table? h)) (inside-carried p (<< (& (>> h 8) 255) 3)) (forwarded p h))))
-(rare (inside-carried p at) (+ at (forwarded (- p at) (load8 (- p at) 0))))
-(def (forwarded p h)
-  (if (= (& h 1) 0) h
-    (let (to (load8 HEAP 48) n (>> h 16))
-      (store8 HEAP 48 (+ to n))
-      (copy-ahead to p n)
-      (store8 p 0 to)
-      to)))
+    (if (= (& h 1) 0) h
+      (lies-in-table? h) (let (at (<< (& (>> h 8) 255) 3) g (load8 (- p at) 0)) (+ at (if (& g 1) (carried-off (- p at) g) g)))
+      (carried-off p h))))
+(def (carried-off p h)
+  (let (to (load8 HEAP 48) n (>> h 16))
+    (store8 HEAP 48 (+ to n))
+    (copy-four to p) (copy-four (+ to 32) (+ p 32)) (copy-four (+ to 64) (+ p 64))
+    (if (> n 96) (copy-ahead (+ to 96) (+ p 96) (- n 96)))
+    (store8 p 0 to)
+    to))
