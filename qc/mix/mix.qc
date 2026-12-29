@@ -1424,7 +1424,6 @@
 ;; ALL ROUNDS AT ONCE. A loop of a bound program that is known to end after a few rounds is walked round by round, and no loop is left: what its
 ;; counter reaches is a constant in each. It stays a loop where there would be too many rounds or too much work.
 (def UNROLLED-ROUNDS 10)
-(def UNROLL-BUDGET 300)
 (def ALL-ROUNDS -2)
 (def (all-rounds t place from to until end)
   (let (key (call-key t (+ place 1) 0) known (closed-at key))
@@ -1435,7 +1434,7 @@
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work UNROLL-BUDGET)))
+    (store8 LIMIT 0 (min limit (+ work (if (load8 t 40) MOST-ROWS MOST-LEFT))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
