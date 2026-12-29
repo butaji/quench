@@ -94,11 +94,14 @@
                    (step-on then (behind-call pc n) pc at f live (if live (invoke pc at g n) (told pc (invoke pc at g n) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (< op 8))
-        (do (if (= op 6) (counted))
-            (if (and (= op 6) (load8 LOOP-HEAT 0) (if (= (load8 LOOP-HEAT 0) 1) (row-d pc) (do (store8 LOOP-HEAT 0 (- (load8 LOOP-HEAT 0) 1)) 0)))
-              (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
-              (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with then (+ pc ROW) at f live (val 0))
-                (go-on-with 0 (row-at f (pool-place pc)) at f live (val 0)))))
+        (if (and (= op 6) (let (n (load8 FUEL 0))
+                            (if (= n 0) 0
+                              (> n 0) (do (counted-down n) 0)
+                              (= n -1) (row-d pc)
+                              (do (store8 FUEL 0 (+ n 1)) 0))))
+          (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
+          (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with then (+ pc ROW) at f live (val 0))
+            (go-on-with 0 (row-at f (pool-place pc)) at f live (val 0))))
       (case op
         2 (past pc f at (if (int (reg-of at (row-a pc))) (way pc f at 1) (way pc f at 0)))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc)) (val 0)))
@@ -150,11 +153,10 @@
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
 (room FUEL 8)
-(room LOOP-HEAT 8)
 (room OSR-HOOK 8)
 (rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
-(def (counted) (let (n (load8 FUEL 0)) (if n (counted-down n))))
-(def (only-at-run) (if (load8 FUEL 0) (do (store8 FUEL 0 1) (throw 0))))
+(def (counted) (let (n (load8 FUEL 0)) (if (> n 0) (counted-down n))))
+(def (only-at-run) (if (> (load8 FUEL 0) 0) (do (store8 FUEL 0 1) (throw 0))))
 (def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 ;; Is nothing left to do from row R on but to give back what register D holds?
 (def (gives-back d r f)
