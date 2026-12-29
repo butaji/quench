@@ -27,7 +27,9 @@
 (def (visit-item a) (let (p (item-at a)) (if (and p (= (place-now p) 0)) (do (store4 (word-map GOES p) 0 1) (ask-rules LEADS-TO p 0)))))
 (def (moved-to a) (let (p (item-at a)) (if p (+ (behind-table) (place-now p) (- a p)) a)))
 ;; Those from FROM to TO that are reached get their places, one directly behind the other. Gives the end.
-(def (each-item from to size f x) (rec go (p from x x) (if (< p to) (go (+ p (call size p)) (if (place-now p) (call f p (call size p) x) x)) x)))
+(def (each-item from to size f x)
+  (rec go (p from x x)
+    (if (< p to) (let (n (call size p)) (go (+ p n) (if (place-now p) (call f p n x) x))) x)))
 (def (sum-item p n x) (+ x n))
 (def (place-item p n x) (do (store4 (word-map GOES p) 0 (- x (behind-table))) (+ x n)))
 (def (place-items from to size) (each-item from to size place-item (room-in-file (each-item from to size sum-item 0) 0)))
