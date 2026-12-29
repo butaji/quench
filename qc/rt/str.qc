@@ -13,9 +13,10 @@
 ;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)
+(def (letter-slot c) (+ (int (loadv ROOTS R-LETTERS)) (<< c 3) 16))
 (def (letter c) val
-  (let (p (+ (int (loadv ROOTS R-LETTERS)) (<< c 3)) s (loadv p 16))
-    (if s s (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 16 s) s))))
+  (let (p (letter-slot c) s (loadv p 0))
+    (if s s (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))))
 (def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))
 ;; bytes outside the heap
 (def (str-of p n) val (if (= n 1) (letter (load1 p 0)) (let (s (str-room n)) (do (copy (+ (int s) BYTES) p n) s))))
@@ -44,6 +45,7 @@
   (if (= a b) 1
     (!= (load8 a 0) (load8 b 0)) 0
     (!= (str-len a) (str-len b)) 0
+    (= (str-len a) 1) 0
     (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (def (parted p q bytes)
