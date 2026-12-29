@@ -116,23 +116,23 @@
       (let (b (+ idx (<< (& h mask) 2)))
         (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
 (def (slot-type (l val) p)
-  (let (ts (load8 l 72)) (if (or (= ts -1) (> p 30)) 3 (& (>> ts (<< (- p 1) 1)) 3))))
+  (let (ts (load8 l 72)) (if (or (= ts -1) (> p 20)) 7 (& (>> ts (* 3 (- p 1))) 7))))
 (def (fits? ty (v val))
-  (if (or (= ty 3) (= v 0)) 1 (= ty 1) (float? v) (= ty 2) (small? v) 0))
+  (if (= v 0) 1 (= ty 0) 0 (= ty 1) (float? v) (= ty 2) (small? v) (= ty 4) (table? v) 1))
 ;; Only code that is made while the program runs asks for the shapes of the slots: a finished program has none.
-(def (slot-fits? (l val) p (v val)) (or (= (facts-say F-SLOT-TYPE (val 0) v) 3) (fits? (slot-type l p) v)))
-(def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 3))
-;; Two bits per slot: float, small integer, or both for any value. A sealed layout cannot widen.
+(def (slot-fits? (l val) p (v val)) (or (= (facts-say F-SLOT-TYPE (val 0) v) 7) (fits? (slot-type l p) v)))
+(def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 (table? v) 4 7))
+;; Three bits per slot: float (1), small integer (2), table (4), or mixed (7). A sealed layout cannot widen.
 (def SHAPE-MASK (- (<< 1 60) 1))
 (def (merge-shapes (l val) bits)
   (let (old (load8 l 72) next (| old bits))
     (if (= next old) 1 (< old 0) 0 (do (store8 l 72 next) 1))))
 (rare (record-shape (t val) p (v val))
   (let (l (layout-of t))
-    (if (or (own? l) (> p 30) (merge-shapes l (<< (val-shape v) (<< (- p 1) 1)))) 0 (own-layout t))))
+    (if (or (own? l) (> p 20) (merge-shapes l (<< (val-shape v) (* 3 (- p 1))))) 0 (own-layout t))))
 (def (layout-fits? (l val) (r val))
   (or (= (load8 r 72) -1)
-      (merge-shapes r (& (load8 l 72) (- (<< 1 (<< (min (keys-count l) 30) 1)) 1)))))
+      (merge-shapes r (& (load8 l 72) (- (<< 1 (* 3 (min (keys-count l) 20))) 1)))))
 ;; a layout with the first n keys of l and room for more
 (def (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
