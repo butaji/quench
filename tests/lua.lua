@@ -522,3 +522,33 @@ do
   for i = 1, 4 do local f = i % 2 == 0 and up or down; sum = f(i) end
   assert(sum == 6 and down(0) == -4)
 end
+-- Loops that end after a few rounds, known before the program runs.
+do
+  local out, made = {}, {}
+  local function put(x) out[#out + 1] = x end
+  local function find(l, x) for i = 1, 4 do if l[i] == x then return i end end return false end
+  local function tries(l, n)
+    for i = 4, 1, -1 do
+      if l[i] == n then break end
+      if l[i] > n then if tries(l, n + 1) then return i end else l[i] = l[i] + 0 end
+    end
+    return n > 40
+  end
+  for i = 1, 3 do made[i] = function() i = i + 1 return i end end
+  for i = 1, 3 do put(made[i]() + made[i]()) end
+  for x = 0.5, 2, 0.5 do put(x) end
+  for i = 10, 1, -4 do for k = i, i + 1 do if k ~= 7 then put(k) end end end
+  for i = 5, 4 do put("never") end
+  local l = {10, 20, 30, 40}
+  put(find(l, 30)) put(find(l, 31)) put(tries(l, 38)) put(tries(l, 41))
+  local k, s = 1, 0
+  while k < 6 do k = k + 2 if k == 5 then goto on end s = s + k ::on:: end
+  repeat k = k - 3 s = s * 2 until k < 0
+  put(s)
+  for i = 9223372036854775806, 9223372036854775807 do put(i - 9223372036854775807) end
+  local t = {}
+  for i = 1, #out do t[i] = tostring(out[i]) end
+  local all = ""
+  for i = 1, #t do all = all .. t[i] .. " " end
+  assert(all == "5 7 9 0.5 1.0 1.5 2.0 10 11 6 2 3 3 false false true 80 -1 0 ", all)
+end

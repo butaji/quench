@@ -177,6 +177,7 @@
 (def (build-app entry)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
+  (store8 UNROLLED-WORK 0 300)
   (let (gap (load8 (fn 1) 0)
         start (do (open-rows) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (state)) end (take 0))
     (store8 (fn 0) 48 end) (store8 (fn 0) 56 start)
