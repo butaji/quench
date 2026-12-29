@@ -1,20 +1,20 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (if (= (kind-of f) K-FN) (lua-first (enters-walked f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
-(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters-walked f a b 0 0 0 0) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters-walked f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
+  (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
+(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (listed-2 f a b)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if (= (kind-of f) K-FN) (enters-walked f a b c 0 0 0) (listed-3 f a b c)))
+  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
-  (if (= (kind-of f) K-FN) (enters-walked f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
+  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (= (kind-of f) K-FN) (enters-walked f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
+  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
 (kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (lua-call-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (if (= (kind-of f) K-FN) (enters-walked f a b c d e g) (list-args f (lua-list-join (list-3 a b c) (list-3 d e g)))))
+  (if (= (kind-of f) K-FN) (enters f a b c d e g) (list-args f (lua-list-join (list-3 a b c) (list-3 d e g)))))
 (kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
@@ -87,17 +87,13 @@
   (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
     (if (!= v GONE-ON) (val v)
       (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))))
-;; Is nothing compiled while the program runs, so that its code is lua-walk?
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
-(def (walks? body) (= (fn-code body) (load8 WALK-CODE 0)))
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
-;; Facts may know a version of the function that is made for this call.
-(def (version-of n) (let (m (facts-say F-VERSION (val 0) (val 0))) (if (= m -1) n m)))
-(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (version-of (number-of f)) f a b c d e g)))
-;; The same for one that the interpreter walks most likely: then its values go straight to where it reads them. Compiled programs have few of those.
-(def (enters-walked (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (let (n (number-of f) body (fn n))
-    (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-with f a b c d e g body) (enters f a b c d e g))))
+;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
+(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
+    (if (and (facts-say F-WALKS (val 0) (val 0)) (= (fn-code body) (load8 WALK-CODE 0))) (walked-with f a b c d e g body)
+      (val (call (if (= version -1) n version) f a b c d e g)))))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
