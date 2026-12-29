@@ -52,14 +52,15 @@
   (if (>= i (fn-params (fn target))) 1
     (let (pp (param-prof target i) l (load8 pp 0) h (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
       (if (and (= k 0) (= l LOWEST) (= h HIGHEST)) 1
+        (and (= l 0) (> k 0) (!= k (of-form num-val)) (known r) (= (lo r) 0)) 1
         (= k (of-form num-val)) (or (= (being r) (of-form num-val)) (and (formed r) (= (made-b r) num-val)) (and (known r) (float? (val (lo r)))))
         (and (= l AT-HAND) (= h -1)) (range r AT-HAND -1)
         (and (= k K-TABLE) (!= lay 0))
-          (and (range r 1 BELOW-TAG) (= (& (being r) 255) K-TABLE)
+          (and (range r l BELOW-TAG) (= (& (being r) 255) K-TABLE)
                (or (= (& lay 1) 0) (let (m (recall (base-of r) (+ (added-of r) 24) 39) m (if m m (recall (base-of r) (+ (added-of r) 24) 19))) (and m (known (- m 1)) (= (lo (- m 1)) 0))))
                (or (= (& lay -2) 0) (let (w (recall (base-of r) (+ (added-of r) 8) 19) w (if w w (recall (base-of r) (+ (added-of r) 8) 39))) (and w (known (- w 1)) (= (lo (- w 1)) (& lay -2))))))
-        (and (= k K-FN) (!= lay 0)) (and (range r 1 BELOW-TAG) (= (being r) (| K-FN (<< lay 8))))
-        (> k 0) (and (range r 1 BELOW-TAG) (= (& (being r) 255) k))
+        (and (= k K-FN) (!= lay 0)) (and (range r l BELOW-TAG) (= (being r) (| K-FN (<< lay 8))))
+        (> k 0) (and (range r l BELOW-TAG) (= (& (being r) 255) k))
         (range r l h)))))
 (def (fits-caught? target (f val))
   (rec go (k 0)
