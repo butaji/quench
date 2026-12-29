@@ -118,6 +118,10 @@
   (let (p (reserve-object bytes))
     (store8 p 0 (header kind first bytes))
     (if (> bytes prefix) (clear-bytes (+ p prefix) (- bytes prefix))) (val p)))
+(born (allocate-wide kind first bytes prefix) val
+  (let (p (reserve-object bytes))
+    (store8 p 0 (header kind first bytes))
+    (if (> bytes prefix) (clear-wide (+ p prefix) (- bytes prefix))) (val p)))
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 ;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
