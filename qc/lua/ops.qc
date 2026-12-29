@@ -81,12 +81,12 @@
         (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
-;; Direct layout at 8, slot at 16. For a name that a class has: the object's layout at 24, its class at 18, the cell with the method at 32. At 40 the class that
-;; has none under this name, where the object's slot is there and holds nil. At 48 the next site that counts on a class, + 1.
+;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.
+;; Link the site first. Word 40 holds the next site + 1 in its low 48 bits and the class with no fallback for a nil slot in its high 16.
 ;; Where texts were met, 24 holds MET-TEXTS instead: the class is that of their metatable.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 7)
+(def SITE-WORDS 6)
 (def LEARNS 16)
 (def MET-TEXTS 1)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
@@ -128,19 +128,19 @@
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
 (def (empty-behind? (t val) site)
-  (let (c (class-in t)) (or (= c 0) (and (= c (load2 site 40)) (stands?)))))
+  (let (c (class-in t)) (or (= c 0) (and (= c (load2 site 46)) (stands?)))))
 (rare (nameless (t val) site) val
   (let (k (loadv site 0) v (do (unusual! site) (index-missed t k)))
     (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0)) v)))
 (def (more-learnt? site) (let (n (load1 site 20)) (and (< (& n 127) LEARNS) (do (store1 site 20 (+ n 1)) 1))))
-(def (counted! site) (if (not (load8 site 48)) (do (store8 site 48 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
+(def (counted! site) (if (not (load8 site 40)) (do (store8 site 40 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
 (def MOST-BEHIND 8)
 (def (behind-learnt (t val) site (k val) absent)
   (if (= (load8 CLASSED 0) 1)
     (let (first (class-wanted t))
       (rec go (h t c first i 0)
-        (if (= c 0) (if absent (cell-learnt t site first (cell-for first k (val 0))) (do (store2 site 40 first) (counted! site)))
+        (if (= c 0) (if absent (cell-learnt t site first (cell-for first k (val 0))) (do (counted! site) (store2 site 46 first)))
           (or (= c NO-CLASS) (= i MOST-BEHIND) (not (relied c))) 0
           (let (h (index-of-meta (meta-of h)) own (if (table? h) (class-made h 80) NO-CLASS))
             (if (or (= own NO-CLASS) (not (relied own))) 0
