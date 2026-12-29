@@ -33,7 +33,7 @@
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
-        (if (!= m 0) (lua-first (lua-call-2 m a b)) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
+        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (let (m (method-named v (loadv ROOTS R-LEN)))
@@ -54,7 +54,7 @@
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 (rare (tables-equal (a val) (b val))
-  (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b))))))
+  (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
