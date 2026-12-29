@@ -24,7 +24,7 @@
   (tell why) (tell "\n")
   (sys 231 1))
 
-;; WORDS. Each different word is one record: next 8, start 8, length 8, what 8, value 8, local 8.
+;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, possible value 4, value 8, local 8.
 ;;   what: 0 nothing, 1 a function, 2 a constant, 3 an operation or a form (value: its number, and from bit 16 how many values it takes)
 ;;   local: 0, or 1 + the register of the variable, or LOOP + the place of the rec's record
 (def LOOP (<< 1 32))
@@ -40,7 +40,7 @@
           (let (w (own 48)) (store8 w 0 (load8 slot 0)) (store8 w 8 p) (store8 w 16 n) (store8 slot 0 w))
         (and (= (load8 w 16) n) (same (load8 w 8) p n)) w
         (go (load8 w 0))))))
-(def (what w) (load8 w 24))
+(def (what w) (load4 w 24))
 (def (meaning w) (load8 w 32))
 (def (bound w) (load8 w 40))
 ;; Names 1, 2, 3 denote a function, constant, operation. A family of n has 4 + n.
@@ -51,7 +51,7 @@
       (> (what w) 3) (rec go (i 0) (if (< i (- (what w) 4)) (do (note (fn (+ n i)) VALUE) (go (+ i 1))))))
     n))
 (def (value-name? w) (and (what w) (!= (what w) 3)))
-(def (means w a b) (do (if (what w) (wrong "this is defined twice")) (store8 w 24 a) (store8 w 32 b)))
+(def (means w a b) (do (if (what w) (wrong "this is defined twice")) (store4 w 24 a) (store8 w 32 b)))
 
 ;; PIECES of text
 (def (is-blank c) (and c (<= c 32)))
@@ -69,14 +69,15 @@
 (def (closing) (= (skip-blank) ')'))
 (def (escaped c) (case c 'n' 10 't' 9 'r' 13 '0' 0 c))
 (def (letter) (let (c (here)) (on 1) (if (= c '\\') (let (c (here)) (on 1) (escaped c)) c)))
-;; Goes behind the next form.
-(def (pass)
+;; The first walk marks bare names for placement. A name at the head of a call
+;; needs no table entry for that use. Only named-value decides actual reachability.
+(def (pass bare)
   (case (skip-blank)
-    '(' (do (on 1) (rec go () (if (closing) (on 1) (do (pass) (go)))))
+    '(' (do (on 1) (rec go (head 1) (if (closing) (on 1) (do (pass (not head)) (go 0)))))
     '"' (do (on 1) (rec go () (if (= (here) '"') (on 1) (do (letter) (go)))))
     39 (do (on 1) (letter) (on 1))
     0 (wrong "the text ends too early")
-    (do (read-word) 0)))
+    (let (w (read-word)) (if bare (store4 w 28 1)) 0)))
 (def (hex c) (if (digit c) (- c '0') (u< (- c 'a') 6) (- c 87) 99))
 (def (digits base n) (let (d (hex (here))) (if (< d base) (do (on 1) (digits base (+ (* n base) d))) n)))
 (def (tens-of n) (rec go (n n x 1.0) (if (= n 0) x (go (- n 1) (f* x 10.0)))))
@@ -150,7 +151,7 @@
 (def (body to last)
   (if (only) (let (r (ex to last)) (close) r) (do (used) (body to last))))
 ;; Is the next form the last one of its list?
-(def (only) (let (p (text-at)) (if (closing) (wrong "a value is missing")) (pass) (let (r (closing)) (at! p) r)))
+(def (only) (let (p (text-at)) (if (closing) (wrong "a value is missing")) (pass 0) (let (r (closing)) (at! p) r)))
 
 (def (form to last)
   (let (w (do (on 1) (read-word)) l (bound w) want (if (= last 1) NONE to))
@@ -302,7 +303,8 @@
 (def (declare flag)
   (do (skip-blank)
     (let (w (do (on 1) (read-word)) n (function) f (fn n) params (text-at))
-      (means w 1 n)
+      ;; Until numbering, the code field names the definition.
+      (means w 1 n) (store8 f 24 w)
     (let (kinds (own 256)
           n (rec go (n 0)
               (if (closing) (do (on 1) n)
@@ -317,7 +319,7 @@
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
         (store4 f 40 (| flag (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
-      (rec go () (if (closing) (on 1) (do (pass) (go))))))))
+      (rec go () (if (closing) (on 1) (do (pass 1) (go))))))))
 
 (def (define)
   (case (skip-blank)
@@ -335,15 +337,19 @@
         'd' (if (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (read-constant)) (close)))
         (wrong "no def, rare, form, told, born, late, kin, family, room or use"))
       (define))))
-;; (family NAME F n): n functions, one behind the other; number k is F with k as its first value. NAME is the number of the first.
+;; (family NAME F n) gives n consecutive functions. Save the source name and
+;; the first argument k in place of rows and constants until F is numbered.
 (def (family)
-  (let (w (read-word) of (meaning (read-word)) n (read-constant))
+  (let (w (read-word) source (read-word) n (read-constant) whole (fn (meaning source)))
     (means w (+ n 4) (made))
     (close)
-    (rec go (k 0) (if (< k n) (do (member of k) (go (+ k 1)))))))
-(def (member of k)
-  (let (whole (fn of) f (fn (function)) n (- (fn-params whole) 1))
-    (store2 f FN-ARITY n) (store4 f 40 (| (fn-notes whole) MEMBER))
+    (rec go (k 0)
+      (if (< k n) (let (f (fn (function)))
+        (store8 f 0 source) (store8 f 8 k) (store8 f 24 w)
+        (store2 f FN-ARITY (- (fn-params whole) 1)) (store4 f 40 (| (fn-notes whole) MEMBER))
+        (go (+ k 1)))))))
+(def (member f k)
+  (let (of (meaning (fn-rows f)) whole (fn of) n (fn-params f))
     (start)
     (rec go (i 1) (if (<= i n) (do (register (fact-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
     (push (put-constant k INT NONE))
@@ -393,6 +399,29 @@
     (forget mark)
     (finish f)))
 
+;; Pack likely entries before direct calls, retaining source order within each group.
+;; A constant that already used a function number pins the original order.
+(def (number-functions)
+  (let (mark (load8 OWN-AT 0) rest (own 0)
+        pinned (rec go (n FIRST-OWN used 0)
+          (if (= n (made)) used
+            (let (f (fn n))
+              (if (or (part? n) (& (fn-notes f) FAMILY)) (store4 (fn-code f) 28 1))
+              (go (+ n 1) (| used (& (fn-notes f) VALUE)))))))
+    (if (not pinned)
+      (rec go (n FIRST-OWN next FIRST-OWN)
+        (if (= n (made)) (copy8 (fn next) rest (* (- n next) (/ FN 8)))
+          (let (f (fn n))
+            (if (load4 (fn-code f) 28)
+              (do (copy8 (fn next) f (/ FN 8)) (go (+ n 1) (+ next 1)))
+              (do (copy8 (own FN) f (/ FN 8)) (go (+ n 1) next)))))))
+    (store8 OWN-AT 0 mark))
+  (rec go (n FIRST-OWN)
+    (if (< n (made)) (let (f (fn n) w (fn-code f))
+      (if (or (= (what w) 1) (= (fn-constants f) 0)) (store8 w 32 n))
+      (store8 f 24 0)
+      (go (+ n 1))))))
+
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (def (read name)
   (program (<< 1 40))
@@ -400,6 +429,10 @@
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))
   (load name)
-  (rec go (n FIRST-OWN) (if (< n (made)) (do (if (= (fn-count (fn n)) 0) (write n)) (go (+ n 1)))))
+  (number-functions)
+  (rec go (n FIRST-OWN)
+    (if (< n (made)) (let (f (fn n))
+      (if (= (& (fn-notes f) MEMBER) MEMBER) (member f (fn-constants f)) (write n))
+      (go (+ n 1)))))
   (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
   (let (w (word (+ "main" 8) 4)) (if (= (what w) 1) (meaning w) (wrong "no main"))))

@@ -399,9 +399,6 @@
 (def (passed-as x k want)
   (if (or (= want k) (= want VAL)) (written-as x k)
     (let (g (form-for want) n (plain x g)) (if n (- n 1) (let (x (written-as x VAL) y (fresh-register want)) (do (put (+ g 2) y x 0) y))))))
-;; Which definition of a form g is: 0, 1 or 2; 3: none.
-(def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) (| TOLD-OF LATE)) 0)))
-(def (form-part g) (rec go (i 0) (if (or (= i 3) (& (fn-notes (fn (- g i))) FORM)) i (go (+ i 1)))))
 (def (plain-kind g) (fact-kind (fn-facts (fn g))))
 ;; What function g gives for x, + 1, if no test is open on its way and it calls nothing.
 (def (applied g x)

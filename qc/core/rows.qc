@@ -167,3 +167,7 @@
   (store8 PROGRAM 0 at)
   (store8 (fn 0) 0 FIRST-OWN)
   (store8 (fn 0) 8 (+ at TABLE)))
+
+;; Which definition of a form g is: 0, 1 or 2; 3: none.
+(def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) (| TOLD-OF LATE)) 0)))
+(def (form-part g) (rec go (i 0) (if (or (= i 3) (& (fn-notes (fn (- g i))) FORM)) i (go (+ i 1)))))
