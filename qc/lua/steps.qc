@@ -26,7 +26,7 @@
     21 (two-rows (as-b lua-lt) (as-a O-IF)) 22 (two-rows (as-b lua-le) (as-a O-IF))
     23 (two-rows (as-a lua-lt) (as-a O-IF)) (two-rows (as-a lua-le) (as-a O-IF))))
 (def NAMELESS 103)            ; those before this one take constants that are no names
-(def PRODUCTS 132)            ; the first of them
+(def PRODUCTS 137)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -66,6 +66,9 @@
     125 (two-rows (just lua-add) (as-b lua-index)) 126 (two-rows (just lua-add) (as-a lua-add))
     127 (two-rows (just lua-mul) (as-b lua-add)) 128 (two-rows (just lua-mul) (as-b lua-sub))
     129 (two-rows (just lua-sub) (named-get)) 130 (two-rows (just lua-sub) (as-a lua-sub)) 131 (two-rows (just lua-sub) (as-a O-RET))
+    132 (two-rows (just lua-mul) (as-a lua-add)) 133 (two-rows (just lua-mul) (as-a lua-mul))
+    134 (two-rows (just lua-sub) (as-a lua-add)) 135 (two-rows (just lua-sub) (as-b lua-index))
+    136 (two-rows (just lua-sub) (as-b lua-set-index))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (>> m 16) 32 16)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
