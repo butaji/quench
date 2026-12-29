@@ -244,7 +244,7 @@
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
     (store8 f 0 kept)
-    (store8 (- kept 8) 0 rows)))
+    (store8 (- kept 8) 0 (| rows fast))))
 (def (steps-written f rows n fast)
   (let (plan (own (* 8 (+ n 1))) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW))
     (if (not fast) (let (sets (reads-later f)) (steps-chosen plan f sets)))
