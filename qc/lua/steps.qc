@@ -17,7 +17,7 @@
 ;; Bind all takers to the three common loads. For other rows only bind the combinations below.
 ;; Feeding the next row directly avoids a register write and read.
 (def (named-get) (two-rows (just O-CONST) (as-b lua-index)))
-(def (row-meant op) (case op O-SITE O-CONST lua-index-at lua-index lua-set-at lua-set-index op))
+(def (row-meant op) (case op (O-SITE O-NUMBER) O-CONST lua-index-at lua-index lua-set-at lua-set-index op))
 (def MAKERS 3)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (named-get) (just O-LOADV)))
@@ -30,8 +30,13 @@
     18 (less-if) 19 (two-rows (as-b lua-le) (as-a O-IF)) 20 (two-rows (as-a lua-lt) (as-a O-IF))
     21 (two-rows (as-a lua-le) (as-a O-IF)) 22 (two-rows (just O-CONST) (as-b lua-set-index)) 23 (as-a lua-set-index) (as-b lua-set-index)))
 (def NAMELESS 100)            ; those before this one take constants that are no names
-(def PRODUCTS 134)            ; the first of them
+(def PRODUCTS 149)            ; the first of them
+;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
+(def FIRST-NUMBERED 134)
+(def (at-hand-step? k) (u< (- k FIRST-NUMBERED) (- PRODUCTS FIRST-NUMBERED)))
+(def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
+(def (numbered rest) (two-rows (just O-NUMBER) rest))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
@@ -83,6 +88,12 @@
     131 (two-rows (just O-STORE8) (just O-STORE8))
     132 (six-rows (just lua-sub) (as-a lua-add) (as-d O-CONST) (as-b lua-mul) (as-a lua-mul) (as-a lua-add))
     133 (just lua-add-if)
+    134 (numbered (as-b lua-add)) 135 (numbered (as-b lua-sub)) 136 (numbered (as-a lua-sub)) 137 (numbered (as-b lua-mul))
+    138 (numbered (two-rows (as-b lua-eq) (as-a O-IF))) 139 (numbered (two-rows (as-b lua-ne) (as-a O-IF))) 140 (numbered (less-if))
+    141 (numbered (two-rows (as-b lua-le) (as-a O-IF))) 142 (numbered (two-rows (as-a lua-lt) (as-a O-IF))) 143 (numbered (two-rows (as-a lua-le) (as-a O-IF)))
+    144 (numbered (two-rows (as-b lua-add) (just O-AGAIN))) 145 (numbered (two-rows (as-b lua-add) (as-b lua-set-index)))
+    146 (numbered (two-rows (as-b lua-sub) (as-b lua-index))) 147 (numbered (three-rows (as-b lua-sub) (just O-CONST) (as-d lua-set-index)))
+    148 (numbered (as-b lua-mod))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -119,7 +130,7 @@
             p (if (or (>= k PRODUCTS) (and (= p first) (more-items ops)))
                 (product-place p (+ STEP-COUNT 1 (/ (max 0 (- k PRODUCTS)) TAKERS)) ops) p))
         (if (not (more-items ops)) (store1 (+ ONE-STEP (- ops 1)) 0 (+ k 1)))
-        (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
+        (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops) (at-hand-step? k))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (def (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
@@ -143,32 +154,40 @@
     0))
 ;; Count dispatch, forwarding, and the named lookup that a longer step might displace.
 ;; The upper six bits hold the saving. The low byte links at most 255 steps.
-(def (step-link next rest)
-  (let (score (saving rest))
+(def (step-link next rest more)
+  (let (score (+ (saving rest) more))
     (if (or (>= STEP-COUNT 256) (>> score 6) (>> rest 50)) (wrong-row))
     (| (<< score 58) (<< rest 8) next)))
 (def (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 1))) n)))
-;; Which step begins at each row, so that all of them together save the most: the high half of each word holds the step.
+;; Which step begins at each row, so that all of them together save the most: the high half of each word holds the step, and from bit 40 on how many rows it takes.
 ;; The low half holds the saving from there on, then the target once the choices are made.
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))
 ;; A tail return can jump over the other arm. Give ELSE and RET the same bucket.
-(def (step-for plan r f sets next)
+(def (step-for plan r f sets next numbers)
   (let (head (rec find (h (load2 (first-place (row-op r)) 0) next next)
                 (if (<= h STEP-COUNT) h (find (load2 (step-bucket h next) 0) (more-items next)))))
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
         (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> (<< link 6) 14)
-              end (if rest (step-end rest r f sets) (+ r ROW)))
+              end (if (and (at-hand-step? (- k 1)) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 255)
-              (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- k 1) 32) all) best)))))))))
+              (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 37) (<< (- k 1) 32) all) best)))))))))
 (def (steps-chosen plan f sets)
   (let (n (fn-count f) rows (fn-rows f))
     (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
     (rec go (i (- n 1) next 0)
       (if (>= i 0)
         (let (r (row-at rows i))
-          (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next)))
-          (go (- i 1) (if (nothing-row r) next (two-rows (just (if (= (row-op r) O-ELSE) O-RET (row-op r))) next))))))))
+          (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next 1)))
+          (go (- i 1) (next-rows r next)))))
+    ;; A step in front may read the constant of a row where another begins: there it has to stand in the pool.
+    (rec go (i 0 end 0)
+      (if (< i n)
+        (let (p (nth plan i) r (row-at rows i))
+          (if (and (> end i) (at-hand-step? (load1 p 4)) (not (nothing-row r)))
+            (store8 p 0 (step-for plan r f sets (rec back (k (min (- n 1) (+ i 6)) next 0) (if (= k i) next (back (- k 1) (next-rows (row-at rows k) next)))) 0)))
+          (go (+ i 1) (max end (+ i (>> (load8 p 0) 40)))))))))
+(def (next-rows r next) (if (nothing-row r) next (two-rows (just (if (= (row-op r) O-ELSE) O-RET (row-op r))) next)))
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
 ;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
@@ -217,10 +236,10 @@
       (if (< i n)
         (let (r (row-at source i) op (row-op r) w (row-width r))
           (if (nothing-row r) (go (+ i 1) to)
-            (let (step (+ (entry-of STEPS) (if fast (fast-step r) (load4 (nth plan i) 4))))
+            (let (step (+ (entry-of STEPS) (if fast (fast-step r) (load1 (nth plan i) 4))))
               (store8 to 0 (load8 r 0)) (store2 to 0 step)
               (if (> w 1) (copy8 (+ to ROW) (+ r ROW) (- w 1)))
-              (if (= op O-CONST) (store4 to 4 (+ pool (pool-place r))))
+              (if (= op O-CONST) (store4 to 4 (if (at-hand-step? (- step (entry-of STEPS))) (at-hand-number r f) (+ pool (pool-place r)))))
               (if (or (u< (- op 2) 2) (u< (- op 6) 2))
                 (let (target (load4 (nth plan (+ (row-place r) 1)) 0))
                   (store2 to 2 (row-a r)) (store4 to 4 target)))

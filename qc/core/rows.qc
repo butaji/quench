@@ -6,6 +6,7 @@
 ;; So Lua's operations are functions written in QC, and nobody below the parser knows Lua.
 ;; A register can be written more than once for locals, loop variables, branch results and virtual frame slots.
 (def ROW 8)
+(def HALF (<< 1 47))        ; the word of a whole number at hand is the number less this
 (def T-MANY 0xfffd)        ; the upper 16 bits of a value: 0 and this one stand before an address that the collector moves
 (def (row-op r) (load2 r 0))
 (def (row-d r) (load2 r 2))
@@ -18,7 +19,7 @@
 (def FIRST-OWN 12544)
 (def NONE 65535)
 (def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
-(def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def GONE 63)
+(def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def O-NUMBER 57) (def GONE 63)
 (def (align8 n) (& (+ n 7) -8))
 (def (arg-rows n) (/ (+ n 2) 3))
 (def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
@@ -56,6 +57,7 @@
 ;; 56 top-at a       the top of the stack of values is a until the function returns; what lies below it now holds values or what once were some
 ;; 53 functions d    the function table of the program that runs
 ;; 54 rarely d a    d = a, and the way that comes here is cold
+;; 57 number d k    only in a step: d = the word of the whole number k, a + 65536 * b
 ;; 63               stands for no operation
 
 ;; How QC text names them: name, number, how many values. Those from 100 on are forms that the reader writes with the others.

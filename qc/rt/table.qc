@@ -313,7 +313,7 @@
 (closed (numbers-move (t val))
   (let (l (layout-of t) many (fresh 1024) end (keys-count l))
     (do
-      (clear-bytes many 1024)
+      (clear-wide many 1024)
       (rec go (i 0) (if (< i end) (let (k (list-index (at (keys-of l) i))) (do (if (and (>= k 0) (nth-slot t i)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
       (let (room (rec go (b 0 have (count-of t) best 0)
                    (if (> b 40) best

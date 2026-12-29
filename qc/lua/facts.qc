@@ -682,7 +682,7 @@
         (> (load8 SET-COUNT 0) from)))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
 (def (facts-forgotten)
-  (clear-bytes BY-READER (<< 4 READER-BITS)) (clear-bytes KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-bytes WHERE-KNOWN (* 4 FACT-COUNT))
+  (clear-wide BY-READER (<< 4 READER-BITS)) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
   (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.

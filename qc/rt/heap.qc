@@ -15,7 +15,6 @@
 (def TRUE (- AT-HAND 2))
 (def (tag-of (v val)) (>> (int v) TAG))
 ;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
-(def HALF (<< 1 47))
 (def (small? (v val)) (not (u< (int v) AT-HAND)))
 (def (int-word n) val (val (- n HALF)))
 (def (int48 (v val)) (+ (int v) HALF))
@@ -124,7 +123,7 @@
 (closed (grow-object (b val) had more)
   (let (end (+ (int b) had))
     (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (- (+ (load8 HEAP 40) (load8 HEAP 24)) SPARE)))
-      (do (store8 HEAP 0 (+ end more)) (clear-bytes end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
+      (do (store8 HEAP 0 (+ end more)) (clear-wide end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
       0)))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (or (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)) (and (>= (int v) (load8 HEAP 72)) (< (int v) (load8 HEAP 80)))))))

@@ -585,7 +585,7 @@
 (room LABEL-NAMES (* 8 LABEL-BUCKETS))
 (def (label-bucket (name val)) (nth LABEL-NAMES (& (stored-hash name) (- LABEL-BUCKETS 1))))
 (def (start-labels)
-  (if (not (or (g lua-LABEL-COUNT) (g WAITING-TOP) (g SEEN-LABELS-KNOWN))) (clear-bytes LABEL-NAMES (* 8 LABEL-BUCKETS))))
+  (if (not (or (g lua-LABEL-COUNT) (g WAITING-TOP) (g SEEN-LABELS-KNOWN))) (clear-wide LABEL-NAMES (* 8 LABEL-BUCKETS))))
 (def (open-label l k)
   (let (h (label-bucket (loadv l 0))) (store4 l 28 (load4 h 0)) (store4 h 0 k)))
 (def (label-seen (name val) back)
@@ -896,7 +896,7 @@
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (def (parse p n)
-  (clear-bytes CAUGHT (+ (g BORN) 1))
+  (clear-wide CAUGHT (+ (g BORN) 1))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
@@ -907,7 +907,7 @@
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
           (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f))))))
 (def (parse-once p n)
-  (clear-bytes HEADS (- CAUGHT HEADS))
+  (clear-wide HEADS (- CAUGHT HEADS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))

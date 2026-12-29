@@ -102,6 +102,7 @@
           (if (and live (= op 0) (keeps-last? ops))
             (do (store8 (reg-slot at (row-d pc)) 0 x) (go-on-with then (+ pc ROW) at f live last))
             (step-on then (+ pc ROW) pc at f live x)))
+      (= op O-NUMBER) (step-on then (+ pc ROW) pc at f live (val (- (pool-place pc) HALF)))
       (= op 1) (step-on then (+ pc ROW) pc at f live (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (copy-args (+ pc ROW) at n (+ LATER 8) 0) GONE-ON)

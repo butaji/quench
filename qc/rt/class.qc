@@ -47,7 +47,7 @@
   (if (and c (load1 (+ CLASS-TURNS c) 0))
     (do (store1 (+ CLASS-TURNS c) 0 (min 255 (+ (load1 (+ CLASS-TURNS c) 0) 1))) (all-turned))))
 (closed (all-turned)
-  (store8 TURN 0 (+ (load8 TURN 0) 1)) (store8 CELL-COUNT 0 0) (clear-bytes CELL-INDEX CELL-INDEX-BYTES)
+  (store8 TURN 0 (+ (load8 TURN 0) 1)) (store8 CELL-COUNT 0 0) (clear-wide CELL-INDEX CELL-INDEX-BYTES)
   (rec go (s (load8 SITES 0))
     (if s (let (next (& (load8 s 40) LOW-48)) (do (store1 s 20 0) (store2 s 18 0) (store8 s 24 -1) (store8 s 32 0) (store8 s 40 0) (go (- next 1))))))
   (store8 SITES 0 0)
