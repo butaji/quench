@@ -132,7 +132,7 @@
             q))))))
 ;; Every object has a header. Copy at least one 32-byte block, including any padding past its end.
 (def (copy-four q p)
-  (store8 q 0 (load8 p 0)) (store8 q 8 (load8 p 8)) (store8 q 16 (load8 p 16)) (store8 q 24 (load8 p 24)))
+  (let (a (load8 p 0) b (load8 p 8) c (load8 p 16) d (load8 p 24)) (store8 q 0 a) (store8 q 8 b) (store8 q 16 c) (store8 q 24 d)))
 (def (copy-ahead to from n)
   (rec go (q to p from end (+ from n))
     (copy-four q p)

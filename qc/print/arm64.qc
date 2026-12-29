@@ -93,7 +93,10 @@
 (def (print-load op d a n i)
   (let (to (goal d (if (and (= (its-kind d) NUM) (= op 19)) FLOATS RAX)))
     (choose-address a n i 0) (access-row 0 (access-size op) to) (address-ready)))
-(def (fixed-zero r) (and (fixed r) (= (constant-of r) 0)))
+;; Its registers hold two words, and pairs of those are made below: no wider steps yet.
+(def WIDEST 1)
+(def (print-zeros a n count i) 0)
+(def (print-copy to m from n i) 0)
 (def (print-store op d a n i)
   (let (s (if (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) FLOATS RDX) q (if (fixed-zero d) -1 (find-place d s -1 0 0)))
     (choose-address a n i (bit-of d))

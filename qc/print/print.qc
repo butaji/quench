@@ -127,6 +127,7 @@
 ;; A register that is a constant needs no place.
 (def (fixed r) (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
 (def (constant-of r) (load8 (constant-at (made-row r)) 0))
+(def (fixed-zero r) (and (fixed r) (= (constant-of r) 0)))
 
 ;; STATE: the values that are alive, each with a register, a word in memory, or both. Numbers are kept + 1, so that 0 is none.
 (room ALIVE (* 4 65536))
@@ -583,6 +584,23 @@
         (agree (load8 l 8) 0)
         (print-branch (row-a (its-row j)) way (load8 l 56) j)
         (rec go (k (- j 1)) (if (> k (load8 l 0)) (do (if (!= (its-op k) 5) (print-rows k (- k 1))) (go (- k 1)))))))))
+;; WORDS SIDE BY SIDE are cleared together, and four that are loaded and then stored in the same order are copied together. Gives how many rows
+;; that ends at row i were, or 0.
+(def (next-to i k op stop) (let (r (its-row i) q (its-row (- i k))) (and (> (- i k) stop) (= (row-op q) op) (= (row-a q) (row-a r)) (= (row-b q) (- (row-b r) (* 8 k))))))
+(def (zeros-to i stop) (rec go (k 0) (if (and (next-to i k 23 stop) (fixed-zero (row-d (its-row (- i k))))) (go (+ k 1)) k)))
+(def (copies? i stop)
+  (let (op (its-op (- i 4)))
+    (and (> (- i 7) stop) (or (= op 19) (= op 39))
+      (rec go (k 0)
+        (or (= k 4)
+          (let (d (row-d (its-row (- i k))))
+            (and (next-to i k 23 stop) (next-to (- i 4) k op stop) (= (row-d (its-row (- i 4 k))) d) (made-once d) (not (alive d)) (= (fact-uses (its-fact d)) 1) (go (+ k 1)))))))))
+(def (print-together i stop)
+  (if (or (= WIDEST 1) (!= (its-op i) 23)) 0
+    (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
+      (if (> n 1) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
+        (copies? i stop) (do (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) 8)
+        0))))
 ;; Prints the rows from i down to the one behind STOP.
 (def (print-rows i stop)
   (if (> i stop)
@@ -591,8 +609,9 @@
         (= op 8) (do (never-behind) (return-from (- i 1) a stop))
         (= op 6) (let (l (loop-of (row-place r))) (again-from l) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
-        (do
-          (if (is-call op) (print-call i 0)
+        (let (together (print-together i stop))
+          (if together 0
+            (is-call op) (print-call i 0)
             (= op 12) (print-system i)
             (= op 14) (print-catch r)
             (= op 15) (do (never-behind) (print-throw r))
@@ -608,7 +627,7 @@
             (loads op) (print-load op d a (row-b r) i)
             (two op) (print-two op d a (row-b r) i)
             (print-one op d a))
-          (print-rows (- i 1) stop))))))
+          (print-rows (- i (max together 1)) stop))))))
 ;; d lies in memory only and is what a is, which nobody behind this row reads: a takes its word, and nothing moves.
 (def (same-word d a)
   (let (m (memory-of d))
