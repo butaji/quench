@@ -239,6 +239,7 @@
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
   (store8 UNROLLED-WORK 0 300)
+  (store8 MOST-DONE 0 (<< 1 23))
   (let (gap (load8 (fn 1) 0)
         start (do (open-rows) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))) end (take 0))
     (store8 (fn 0) 48 end) (store8 (fn 0) 56 start)
@@ -254,4 +255,4 @@
         (if (= (load8 sp 0) 4)
           (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong "usage: quench aot FILE.lua OUT\n"))
-      (do (store8 JIT 0 hot) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 DEOPT-HOOK 0 deopt-walk) (lua-file sp 1)))))
+      (do (store8 JIT 0 hot) (store8 MOST-DONE 0 (<< 1 19)) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 DEOPT-HOOK 0 deopt-walk) (lua-file sp 1)))))
