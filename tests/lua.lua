@@ -20,6 +20,18 @@ local function breaks(n)
   while i < n do i = i + 1 if i % 4001 == 0 then break end for j = 1, 3 do s = s + j end end
   return i, s
 end
+-- Each exit belongs to its own loop, including exits before and after a nested loop.
+for stop = 1, 3 do
+  local x = 0
+  while true do
+    if stop == 1 then break end
+    repeat x = x + 1 if stop == 2 then break end x = x + 1 until true
+    if x == 2 then break end
+    assert(x == 1)
+    break
+  end
+  assert(x == stop - 1)
+end
 local function walks(t) local c = 0 while t do c = c + 1 t = t.next end return c end
 local function repeats(n) local a = n repeat local b = a a = a - 1 if b == 5 then return b, a end until a < 0 return "end" end
 local list
