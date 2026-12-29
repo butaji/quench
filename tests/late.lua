@@ -1,5 +1,5 @@
 -- The loop ends what is done ahead: these classes are made when the finished program runs.
-while false do end
+for i = 1, #arg + 1 do end
 -- Methods over one that all inherit: each gets only the objects that have it. And one that calls itself, from a call that a loop lays out.
 do
   local Shape = {} Shape.__index = Shape

@@ -171,11 +171,11 @@
 ;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
 ;; WHERE A JUMP REALLY GOES. One that lands on another jump goes on from there, and one that lands on the test of what it has just tested itself knows
 ;; which way that goes. So `and` and `or` in a condition make no value and test nothing twice. From the last row on, so what lies behind is done.
-;; On the execution copy, END can point past the whole run of skipped rows, just like ELSE.
+;; On the execution copy, END can point past the whole run of skipped rows, just like ELSE: to its last END or LOOP, where READS-LATER knows what lives.
 (def (jumps-aimed rows n)
   (rec go (i (- n 1) behind (- n 1))
     (if (>= i 0)
-      (let (r (row-at rows i) op (row-op r))
+      (let (r (row-at rows i) op (row-op r) behind (if (and (or (= op O-END) (= op O-LOOP)) (not (u< (- (row-op (row-at rows behind)) O-END) 2))) i behind))
         (if (= op O-LEAVE) (store2 r 0 O-ELSE))
         (case op
           O-END (place! r behind)

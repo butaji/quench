@@ -1,8 +1,10 @@
 ;; AHEAD OF TIME. What the main function does before anything from outside is needed is done while the program is built: its modules, classes and
-;; metatables stand in the finished program as objects. Only rows that no loop repeats are done, in order. A row that needs an argument of the command
-;; line stays if it only computes; the first other one ends it. If a call turns out to need the outside, all starts again and ends before it.
+;; metatables stand in the finished program as objects. Rows and whole loops are done in order. A row that needs an argument of the command
+;; line stays if it only computes, and one that shows plain values stays too: nothing done later changes them. The first other one ends it. If a call
+;; turns out to need the outside, all starts again and ends before it.
 (use "lua/load.qc")
 (def MOST-ROUNDS (<< 1 20))
+(def MOST-AHEAD (<< 1 18))   ; bytes of objects: a word needs up to three of the FACT-COUNT facts
 (room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays, 3: never done
 (room ROW-VALUE 8)        ; the new pool, indexed by row
 (room REG-KNOWN (<< 1 16))    ; in the end: a row behind reads it
@@ -28,6 +30,47 @@
         (and (= op lua-index) (not (thing? (row-a r))))
         (and (>= op lua-add) (<= op lua-le) (not (thing? (row-a r))) (not (thing? (row-b r))))
         (and (!= g NONE) (known-now? g) (let (f (now-in-reg g)) (and (= (kind-of f) K-FN) (or (= (number-of f) lib-tonumber) (= (number-of f) lib-tostring))))))))
+;; It only shows plain values outside, or looks at the clock: of all that it reads only the function is an object. What it gives isn't known.
+(room THINGS 8)
+(def (thing-read r x) (if (thing? r) (store8 THINGS 0 (+ (load8 THINGS 0) 1))))
+(def (only-outside? i)
+  (let (r (main-row i) op (row-op r) g (if (= op O-CALL) (row-d (+ r ROW)) (u< (- op lua-one-0) 14) (row-a r) NONE))
+    (and (!= g NONE) (thing? g) (let (f (now-in-reg g)) (and (is-function (kind-of f)) (case (number-of f) (lib-print lib-write lib-clock) 1 0)))
+      (do (store8 THINGS 0 0) (all-read i thing-read) (= (load8 THINGS 0) 1)))))
+;; A LOOP is done as a whole if it needs nothing unknown: what it reads or writes that was there before is known, and none of it is the name arg.
+(def (loop-needs r live) (if (if (known-now? r) (= (int (now-in-reg r)) (load8 MAIN 24)) (or (>= r 63) (& (>> live r) 1))) (store8 UNKNOWN 0 1)))
+(def (loop-known? i e)
+  (let (live (live-mask-at (load8 MAIN 0) i))
+    (store8 UNKNOWN 0 0)
+    (rec go (k i)
+      (if (<= k e)
+        (let (r (main-row k) op (row-op r))
+          (do (reads r loop-needs live) (if (writes op) (loop-needs (row-d r) live))
+              (if (and (= op O-CONST) (= (row-constant (load8 MAIN 0) k) (load8 MAIN 24))) (store8 UNKNOWN 0 1)) (go (+ k 1))))))
+    (= (load8 UNKNOWN 0) 0)))
+;; The interpreter goes from the loop on to the step behind it, which returns: register 0, the main function itself, says that nothing else did.
+(def (step-of f i) (+ (steps-of f) (* (- (step-at f i) 1) ROW)))
+(def (do-loop (ends val)) val
+  (let (f (load8 MAIN 0) at (load8 MAIN 8) i (& (int ends) 65535) behind (+ (>> (int ends) 16) 1) stop (step-of f behind) first (step-of f i))
+    (store8 stop 0 (+ (entry-of STEPS) (- (load1 (+ ONE-STEP (- (just O-RET) 1)) 0) 1)))
+    (if (= (int (val (call (row-op first) first at f))) (load8 at 0)) TRUE 0)))
+(def (loop-done? i e)
+  (let (f (load8 MAIN 0))
+    (if (not (steps-of f)) (steps-made f 1 0))
+    (let (stop (step-of f (+ e 1)) was (load8 stop 0) yes (= (catch do-loop (val (| i (<< e 16)))) TRUE))
+      (store8 stop 0 was)
+      yes)))
+;; Is there still work and room left? The newest object may have grown over the end. And a row that made many tables of one layout since FROM stays: they
+;; are data, of which the facts know more by the row that makes them all than by each of them.
+(def MOST-ALIKE 4)          ; in a loop; from MOST-IN-SET on the facts would be lost
+(room LAYOUTS-MADE (<< 2 12))
+(def (few-alike? at most) (do (store2 at 0 (+ (load2 at 0) 1)) (<= (load2 at 0) most)))
+(def (within? from most)
+  (and (> (load8 FUEL 0) 1) (<= (load8 HEAP 0) (load8 HEAP 8))
+    (do (clear-bytes LAYOUTS-MADE (<< 2 12))
+        (rec go (p from)
+          (or (>= p (load8 HEAP 0))
+            (and (or (!= (kind-of (val p)) K-TABLE) (few-alike? (+ LAYOUTS-MADE (<< (& (>> (int (layout-of (val p))) 3) 4095) 1)) most)) (go (+ p (size-of (val p))))))))))
 (def (names-arg? i)
   (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (load8 (reg-slot (load8 MAIN 8) (row-b r)) 0) (load8 MAIN 24)))))
 (def (do-row (pc val)) val
@@ -38,7 +81,10 @@
       (= op O-MOVE) (store8 (reg-slot at (row-d r)) 0 (reg-of at (row-a r)))
       (perform op r at 0 (val 0)))
     TRUE))
-(def (done! i) (rec go (k i) (if (< k (row-behind i)) (do (store1 (+ ROW-DONE k) 0 1) (go (+ k 1))))))
+(def (row-done! k)
+  (let (r (main-row k))
+    (store1 (+ ROW-DONE k) 0 1)
+    (if (writes (row-op r)) (do (knows! (row-d r) 1) (store8 (saved-row k) 0 (now-in-reg (row-d r)))))))
 (def (left-out from to) (if (< from to) (do (store1 (+ ROW-DONE from) 0 3) (left-out (+ from 1) to))))
 ;; Does rows i..end. Gives the row where it had to stop, or -1.
 (def (done-ahead i end)
@@ -51,13 +97,16 @@
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
                 (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
+        (and (= op O-LOOP) (loop-known? i (row-place r)) (let (from (load8 HEAP 0)) (and (loop-done? i (row-place r)) (within? from MOST-ALIKE))))
+          (let (e (row-place r)) (do (rec go (k i) (if (<= k e) (do (row-done! k) (go (+ k 1))))) (done-ahead (+ e 1) end)))
         (or (u< (- op O-ELSE) 6) (= op 15)) i
         ;; A closure is immutable only after all its captures have been stored.
         (and (= op O-STORE8) (not known) (known-now? (row-a r)) (is-function (kind-of (now-in-reg (row-a r)))))
           (let (f (load8 MAIN 0)) (/ (- (last-put f (row-a r) r) (fn-rows f)) ROW))
         (or (not known) (names-arg? i)) (if (or (only-computes? i) (and known (= op lua-index))) (do (knows! (row-d r) 0) (done-ahead (row-behind i) end)) i)
-        (and (= (catch do-row (val r)) TRUE) (> (load8 FUEL 0) 1))
-          (do (done! i) (if (writes op) (do (knows! (row-d r) 1) (store8 (saved-row i) 0 (now-in-reg (row-d r))))) (done-ahead (row-behind i) end))
+        (only-outside? i) (do (if (writes op) (knows! (row-d r) 0)) (done-ahead (row-behind i) end))
+        (let (from (load8 HEAP 0)) (and (= (catch do-row (val r)) TRUE) (within? from MOST-IN-SET)))
+          (do (rec go (k i) (if (< k (row-behind i)) (do (row-done! k) (go (+ k 1))))) (done-ahead (row-behind i) end))
         i))))
 ;; Rows i..end stay, one way or the other.
 (def (computes-all? i end)
@@ -101,10 +150,10 @@
           (let (c (row-constant (fn m) i)) (or (= c g) (and (= c arg) (!= m n)) (go m (+ i 1)))))))))
 ;; Gives the main function N of a program, with all done that can be.
 (def (run-ahead n) val
-  (let (f (fn n) regs (fn-registers f) at (frame regs) limit (do (arg-made) (collect 0) (store8 MAIN 24 (name-of "arg")) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) roots (root-bytes) kept (map-room (+ size roots)))
+  (let (f (fn n) regs (max (fn-registers f) 7) at (frame regs) limit (do (arg-made) (collect 0) (store8 MAIN 24 (name-of "arg")) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) roots (root-bytes) kept (map-room (+ size roots)))
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS (>> roots 3)) (copy8 (+ kept roots) base (>> size 3))
-    (store8 HEAP 8 (- (+ free (>> (load8 HEAP 24) 1)) SPARE))
+    (store8 HEAP 8 (+ free MOST-AHEAD))
     (if (< (fn-count f) 65536)
       (do (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
           (rec go ()
@@ -114,7 +163,9 @@
               (store8 FUEL 0 0)
               (if (and (>= stop 0) (!= stop (load8 MAIN 16)))
                 (do (copy8 ROOTS kept (>> roots 3)) (copy8 base (+ kept roots) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 stop) (go)))))))
+    (store8 (- (fn-rows f) 8) 0 0)
     (sys 11 kept (+ size roots))
     (clear-bytes REG-KNOWN (<< 1 16))
+    (store8 HEAP 8 (+ (load8 HEAP 0) MOST-AHEAD))
     (let (c (if (< (fn-count f) 65536) (main-with (marked-values (- (fn-count f) 1) 0 0)) (main-closure n)))
       (store8 HEAP 8 limit) c)))

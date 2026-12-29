@@ -954,7 +954,7 @@
 (def (words-hold (v val) s at) (rec go (i at) (if (< i (size-of v)) (do (stands-at (word-in s i) (loadv v i)) (go (+ i 8))))))
 (def OBJECT-SEEN -3)
 (def (object-seen (v val))
-  (let (k (kind-of v) s (being-of v) p (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN))
+  (let (k (kind-of v) s (being-of v) p (if k (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN) 0))
     (if (and (is-function k) (not (some? p))) (joined! (fact-place (+ GETS (>> s 8)) WHICH) (int v) (int v) NIL))
     (if (list? v) (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1)))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))

@@ -128,6 +128,9 @@ function m:all(n) for _ = 1, n do if self:rows() ~= 100 then return "short" end 
 print(m:all(9000))' >target/roomy.lua
 target/quench aot target/roomy.lua target/roomy
 check_output "ahead (no room)" "full" target/roomy
+# Loops are done ahead, too, but not those that need the arguments, make many objects alike or more than there is room for.
+target/quench aot tests/early.lua target/early
+check_output "loops ahead" "$(printf 'go\t18\t1.5\n2\t3\t3\t25\t8\t8\n17000\t9\t325\nnil\nq\t55\t3')" target/early q
 echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >target/capture.lua
 target/quench aot target/capture.lua target/capture
 check_output "capture (x)" "7	x" target/capture x
@@ -214,9 +217,10 @@ for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
+# The loop and the print in front must not end what is done ahead: that made Richards 40 times slower.
 # Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
 knows() {
-    (cat "$1.lua"; echo 'print(os.clock())') > "$1-timed.lua"
+    (echo 'for i = 1, 3 do local x = i end print(1, os.clock() > 0)'; cat "$1.lua"; echo 'print(os.clock())') > "$1-timed.lua"
     ../quench aot "$1-timed.lua" "../aot/$1-timed"
     (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
         awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
