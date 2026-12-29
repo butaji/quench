@@ -7,7 +7,6 @@
 
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
-(room TRAIL-AT 8)
 (def (trail) (load8 TRAIL-AT 0))
 (def (note! p v) (note-in TRAIL TRAIL-AT p v))
 (def (note-in trail at p v)
@@ -27,12 +26,10 @@
         (store8 at 0 mark)))))
 ;; What a walk says of the program outlives it, but not the round of a loop that is walked again.
 (def SAID TURNS-6)
-(room SAID-AT 8)
 (def (learn! p v) (note-in SAID SAID-AT p v))
 
 ;; Mix's own memory: what a function takes is given back when the function is done.
 (def SPACE TURNS-2)
-(room SPACE-AT 8)
 (def (space n) (let (a (load8 SPACE-AT 0)) (store8 SPACE-AT 0 (+ a (& (+ n 7) -8))) (+ SPACE a)))
 
 ;; FACTS of the new registers
@@ -44,10 +41,6 @@
 (def (being! r s) (do (note! (+ (made-entry r) 24) s) r))
 ;; What object a register holds, if it holds an address: the object's first byte, + 256 * who it is; 0 = not known. An identity below 65536 is what
 ;; stands in the 4 bytes behind the object's first word. GIVEN: the same for the parameters of the function that mix gets.
-(room GIVEN 512)
-(room GIVEN-LAYOUT 64)
-(room GIVEN-RANGE 128)
-(room GIVEN-RANGES 8)
 (def (given-range f i) (if (and (= (load8 GIVEN-RANGES 0) f) (< i 8)) (+ GIVEN-RANGE (<< i 4)) (param-range f i)))
 ;; What object r is, if it is one, as far as a load of its first byte has shown it too.
 (def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) 0))))
@@ -284,6 +277,13 @@
 
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
 ;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
+(room TRAIL-AT 8)
+(room SAID-AT 8)
+(room SPACE-AT 8)
+(room GIVEN 512)
+(room GIVEN-LAYOUT 64)
+(room GIVEN-RANGE 128)
+(room GIVEN-RANGES 8)
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
 (room MEM-HASH (* 8 512))
@@ -381,7 +381,6 @@
 (room OBJECTS 16)
 (def MOST-STONE (<< 1 16))
 (def FOREVER 128)
-(room IN-STONE (/ MOST-STONE 8))
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
 (room MAPPED-ROWS 16)  ; immutable rows, constants and facts outside the arena
 (def (frozen p)
@@ -422,8 +421,6 @@
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
 ;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
-(room PLAINER (* 4 65536))
-(room BARE 8)
 (def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))
 (def (form-for k) (rec go (p (load8 FORMS 0)) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
 (def (passed-as x k want)
@@ -1966,3 +1963,6 @@
     (let (r (row-at (fn-rows f) i) op (row-op r))
       (if (u< (- op 3) 6) 0 (or (not (writes op)) (!= (row-d r) a)) (just-made f (- i 1) a) (= op 1) (just-made f (- i 1) (row-a r))
         (and (callee r) (& (fn-notes (fn (callee r))) MAKES) 1)))))
+(room IN-STONE (/ MOST-STONE 8))
+(room PLAINER (* 4 65536))
+(room BARE 8)

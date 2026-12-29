@@ -7,6 +7,18 @@
 (room POOL-COUNT 8)
 (room REGISTERS 8)
 (room OWN-AT 8)
+(room LIVE-QUERY 8)
+(room LIVE-MASK 8)
+(room ANY 8)
+(room WANTED 8)
+(room TAKEN-OFF 8)
+(room PARAMS-NOW 8)
+(room ABOUT 8)
+(room WAITS 8)             ; how many wait to be made
+(room late-WAITING 512)
+(room late-MADE 8)
+(room AT-ROW 8)
+(room OF-FACTS 8)
 (room OWN (<< 1 28))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (copy-four q p)
@@ -106,8 +118,6 @@
     (if (or (= op O-ARGS) (= op O-END)) (made-before rows (- i 1)) (writes op) (row-d r) 0)))
 (def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set set d) set))))
 ;; The backward walk fills each entry before any earlier branch can use it.
-(room LIVE-QUERY 8)
-(room LIVE-MASK 8)
 (def (reads-later f)
   (let (sets (own (* 8 (fn-count f))))
     (read-later f sets (>> (+ (fn-registers f) 63) 6))
@@ -166,7 +176,6 @@
 (def (uses! r by) (let (f (fact r)) (store2 f 4 (+ (fact-uses f) by))))
 (def (gone r) (do (reads r uses! -1) (store2 r 0 GONE)))
 ;; From row i backward to the opening of what ends behind it: gives the opening row. ANY: a row that does something stands in between.
-(room ANY 8)
 (def (needless i)
   (let (r (row i) op (if (< i 0) 2 (row-op r)))
     (if (or (= op 2) (= op 5)) i
@@ -188,7 +197,6 @@
 (def (with-args r g) (do (call g r) (rec go (r (+ r ROW)) (if (and (u< (- (row-op (- r ROW)) 9) 4) (= (row-op r) 11)) (do (call g r) (go (+ r ROW)))))))
 ;; Link an unread definition to its register until a use asks for it. Its last-reader field is free until LIVES.
 ;; NEW-ROW holds 1 for kept rows, otherwise a link (row + 2, or 0 at the end).
-(room WANTED 8)
 (def (read-from n)
   (rec go (i (- n 1))
     (if (>= i 0)
@@ -283,7 +291,6 @@
 ;; OFFSETS. A constant that is added on the way to an address goes into the reads and writes at that address, which add one for nothing. So a loop
 ;; over a list needs no register for where its elements begin, and one address serves all words of an object.
 ;; What is taken off register R 8: whoever reads it adds it. Only one that is written once, if all who read it can.
-(room TAKEN-OFF 8)
 (def (taken-off r) (+ (load8 TAKEN-OFF 0) (* 8 r)))
 (def (off r) (if (= r NONE) 0 (load8 (taken-off r) 0)))
 (def MOST-READERS 24)
@@ -305,7 +312,6 @@
 (def (passed-from x address)
   (let (p (about x) r (row (load8 p 8)) y (row-a r))
     (if (and (= (load8 p 0) 1) (= (row-op r) 1) (< (load8 (about y) 0) (if (< y (load8 PARAMS-NOW 0)) 1 2)) (or (= (kind x) (kind y)) (and address (= (kind y) VAL)))) (passed-from y address) x)))
-(room PARAMS-NOW 8)
 (def (passed-through p r) (let (x (load2 p 0)) (if (!= x NONE) (store2 p 0 (passed-from x (and (= p (+ r 4)) (or (loads (row-op r)) (stores (row-op r)))))))))
 (def (offsets-moved params)
   (let (mark (load8 OWN-AT 0) n (rows) k (load8 REGISTERS 0))
@@ -330,10 +336,7 @@
 ;; `if`. So who reads it alone works it out with the address, what it comes from needs no second register, and a way that doesn't need it doesn't pay.
 ;; What is known of register R: how often it is written 8, the row that makes it 8, the last that reads it 8, all that do, a list of (row 8, next 8), 8,
 ;; its name in the way at hand or 0 4, its last waiting slot plus one 4.
-(room ABOUT 8)
 (def (about r) (+ (load8 ABOUT 0) (* 40 r)))
-(room WAITS 8)             ; how many wait to be made
-(room late-WAITING 512)
 (def (late-waiting i) (load8 (nth late-WAITING i) 0))
 (def (note-read r i)
   (let (p (about r) node (own 16)) (do (store8 node 0 i) (store8 node 8 (load8 p 24)) (if (not (load8 p 24)) (store8 p 16 i)) (store8 p 24 node))))
@@ -396,7 +399,6 @@
       (store8 p 32 (+ d 1))
       m)))
 (def (late-asked x to m) (if (and (!= x NONE) (waiting-slot x)) (made-now x to m) m))
-(room late-MADE 8)
 (def (ask-one x to) (store8 late-MADE 0 (late-asked x to (load8 late-MADE 0))))
 (def (ask-all r to m) (do (store8 late-MADE 0 m) (reads r ask-one to) (load8 late-MADE 0)))
 ;; Those that wait and IS says so are made now.
@@ -495,8 +497,6 @@
 (def (or-wrong r) (if (= r -1) (do (sys 1 2 (+ "a register is read before it is written\n" 8) 40) (sys 231 1)) r))
 
 ;; Uses and last readers. What is made before a loop that repeats and read inside lives until the loop's end.
-(room AT-ROW 8)
-(room OF-FACTS 8)
 (def (fact-of r) (+ (load8 OF-FACTS 0) (* r FACT)))
 (def (made-at r) (+ NEW-REGISTERS (* 8 r)))
 (def (read-at r x) (let (f (fact-of r)) (store4 f 0 (load8 AT-ROW 0)) (store2 f 4 (+ (fact-uses f) 1))))

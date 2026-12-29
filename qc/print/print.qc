@@ -890,7 +890,7 @@
 ;; What the way knows: a register 8, what it was copied from 8, lowest 8, highest 8.
 ;; Leave room for the entire depth-four proof of the next row. A known index plus one fits in one byte.
 (def PROOF-LIMIT 150)
-(room KNOWS (* 32 256))
+(def KNOWS (- (+ TEXTS (* 4 TEXT-SIZE)) 8192))
 (room KNOWS-COUNT 8)
 (def (knows r) (let (k (load1 (reg-at r) 25)) (if k (+ KNOWS (* 32 (- k 1))) 0)))
 (def (know r from l h)
