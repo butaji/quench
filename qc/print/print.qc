@@ -595,13 +595,15 @@
           (let (d (row-d (its-row (- i k))))
             (and (next-to i k 23 stop) (next-to (- i 4) k op stop) (= (row-d (its-row (- i 4 k))) d) (made-once d) (not (alive d)) (= (fact-uses (its-fact d)) 1) (go (+ k 1)))))))))
 (def (print-together i stop)
-  (let (u (update-pair i stop))
+  (let (u (fixed-update i stop))
     (if u u
-      (if (or (= WIDEST 1) (!= (its-op i) 23)) 0
-        (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
-          (if (> n 1) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
-            (copies? i stop) (do (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) 8)
-            0))))))
+      (let (u (update-pair i stop))
+        (if u u
+          (if (or (= WIDEST 1) (!= (its-op i) 23)) 0
+            (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
+              (if (> n 1) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
+                (copies? i stop) (do (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) 8)
+                0))))))))
 ;; Prints the rows from i down to the one behind STOP.
 (def (print-rows i stop)
   (if (> i stop)

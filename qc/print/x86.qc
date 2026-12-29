@@ -342,3 +342,5 @@
       (b 0x72) (b -13) (put-text) (rr 0x3b RAX R15) (ri 0 RAX 32) (b 0xc5) (b 0xfe) (b 0x7f) (b 0) (put-text) (vrr 1 1 0 0xef FLOATS FLOATS FLOATS)))
 
 (def (update-pair i stop) 0)
+
+(def (fixed-update i stop) 0)
