@@ -1487,6 +1487,13 @@
   (let (g (callee (row-at (fn-rows f) i)))
     (and g (or (& (fn-notes (fn g)) TOLD-OF)
                (and (load8 HEARD 0) (& (fn-notes f) FAMILY) (fn-rows (fn g)) (not (& (fn-notes (fn g)) RARE)) (some-row (fn g) 0 asks-direct))))))
+;; A call that was opened and turned out too large isn't opened again when the loop around it, or the function around that, is walked once more: what is
+;; known there only gets less. Which one it is: the calls on the way to it, and what each is bound to.
+(def MANY-CLOSED 16384)
+(room KEPT-CLOSED (* 8 MANY-CLOSED))
+(def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
+(def (call-key t r) (mingled (+ (load8 t 56) (load8 GENERAL 0)) r))
+(def (closed-at key) (+ KEPT-CLOSED (<< (& key (- MANY-CLOSED 1)) 3)))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
@@ -1498,6 +1505,7 @@
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
           (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
+          (and (not static) (let (key (call-key t r)) (= (load8 (closed-at key) 0) key)))
           (and previous (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
@@ -1518,9 +1526,9 @@
                        asks (question t i i d asks to end)
                        stop (apart (if truth APART CARRIED) t next d stop to end)
                        (let (g (space 32) k (join t)) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
-              inner (space 56) cells (space (* 8 n)))
+              inner (space 64) key (call-key t r) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
-          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must)
+          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before 1)))
           (enter inner)
@@ -1529,7 +1537,7 @@
           (if (not static) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
           (if (and static (load8 TOO-MANY 0)) 0
               (load8 TOO-MANY 0)
-              (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (rewind arrived mark before work registers pool)
+              (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (rewind arrived mark before work registers pool) (store8 (closed-at key) 0 key)
                   (store8 LOOPS 0 loops) (store8 BELIEFS 0 beliefs) (store8 BELIEF-AT 0 belief-at) (store8 SPACE-AT 0 at) (store8 UNPARTED 0 unparted) (moves-on unparted)
                   (closed t i r g to end static))
             (or parts (= asks 1)) 0
@@ -1615,7 +1623,7 @@
       (if (<= n 1024) 0x1fff (<= n 4096) 0x3fff (<= n 12288) 0x7fff 0x1ffff)))
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
-  (let (t (space 56) registers (fn-registers f) cells (space (* 8 registers)))
+  (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-registers f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
     (rec go (i bound)
       (if (< i registers)
@@ -1634,7 +1642,7 @@
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))
     (store8 t 0 f) (store8 t 8 cells) (store8 t 16 (space 8)) (store8 t 24 0)
     (store8 (load8 t 16) 0 0)
-    (store8 t 40 (if bound (load8 cells 0) 0)) (store8 t 48 (= (& (fn-notes f) MEMBER) MEMBER))
+    (store8 t 56 0) (store8 t 40 (if bound (load8 cells 0) 0)) (store8 t 48 (= (& (fn-notes f) MEMBER) MEMBER))
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (enter t))
   (undo 0)

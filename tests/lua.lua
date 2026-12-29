@@ -655,3 +655,10 @@ do
   assert(a.w == 1 and #a == 2 and a.sum == nil and a ~= b and a == a and c:sum() == 5)
   assert(not pcall(function() return a:sum() end))
 end
+-- A running loop is compiled once for what its registers hold: the next call that runs into it with the same finds it, one with other values doesn't.
+do
+  local function sum(n, step) local s = step - step for i = 1, n do s = s + step end return s end
+  for round = 1, 3 do assert(sum(60000, 1) == 60000 and sum(60000, 0.5) == 30000.0) end
+  local function long(t, n) local k = 0 for i = 1, n do k = k + #t[i % 2 + 1] end return k end
+  for round = 1, 3 do assert(long({"a", "bcd"}, 60000) == 120000 and long({{1, 2}, {}}, 60000) == 60000) end
+end

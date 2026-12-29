@@ -135,7 +135,8 @@
 ;; The name with text t: always the same string.
 (def (name-of t) val (named (str-text t)))
 ;; To look under that name any string will do. Facts may know already which one the program has.
-(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
+(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (name-made t) (val k))))
+(rare (name-made t) val (str-text t))
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (rare (add-name (x val)) val

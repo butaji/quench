@@ -36,7 +36,13 @@
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (store8 OWN-AT 0 mark)))
 (def F-OSR 22)
+;; What a running loop is compiled for: its row, and for each live register its number and form. Each one stays, with its code: the next call that runs into
+;; this loop with the same finds it. The one before it 8, code 8, then that.
 (room OSR-SPEC 8)
+(room OSR-NOW 80)
+(room OSR-KEPT 8)
+(def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i 72) (go (+ i 8))))))
+(def (osr-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (osr-same? (+ k 16) OSR-NOW)) k (go (load8 k 0)))))
 (room DEOPT-SITE 8)
 (room LIVE-FN 8)
 (room CALLEE-STACK 128)
@@ -150,7 +156,7 @@
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (def (entry-slots f loop-row ext live)
-  (let (n (fn-registers f) spec (load8 OSR-SPEC 0))
+  (let (n (fn-registers f) spec OSR-NOW)
     (store8 spec 0 (row-at (fn-rows f) loop-row))
     (rec go (i 0 p (+ spec 8))
       (if (= i n) (store1 p 0 255)
@@ -173,11 +179,13 @@
     (reg-of at 0)))
 (room OSR-FN 8)
 (def (compile-osr f loop-row ext)
-  (if (not (load8 OSR-SPEC 0)) (store8 OSR-SPEC 0 (take (+ 8 64 1))))   ; before the code, whose pages become read-only
-  (let (from (code-open) mark (load8 OWN-AT 0) m (made))
+  (open-rows)
+  (clear-bytes OSR-NOW 80)
+  (sited-rows f loop-row ext)
+  (let (kept (osr-kept)) (if kept (load8 kept 8) (compiled-osr f (take 96)))))
+(def (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
+  (let (from (do (copy8 (+ kept 16) OSR-NOW 10) (store8 OSR-SPEC 0 (+ kept 16)) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
-    (open-rows)
-    (sited-rows f loop-row ext)
     (clear-bytes GIVEN 64)
     (clear-bytes GIVEN-LAYOUT 64)
     (store8 GIVEN-RANGES 0 0)
@@ -189,6 +197,7 @@
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
+      (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
       code)))
 (rare (osr-try f loop-row at)
