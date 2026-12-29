@@ -562,3 +562,9 @@ do
   for i = 1, #t do all = all .. t[i] .. " " end
   assert(all == "5 7 9 0.5 1.0 1.5 2.0 10 11 6 2 3 3 false false true 80 -1 0 ", all)
 end
+-- The order of texts, where they part at any byte of a word, end early or hold zeros.
+do
+  local long = "" for i = 1, 39 do long = long .. "q" end
+  local w = {"", "\0", "a", "ab", "ab\0", "ab\0c", "abc", "abcdefgg\255", "abcdefgh", "abcdefgh\0", "abcdefghi", "b", long, long .. "\0", long .. "a", long .. "q", long .. "qa", long .. "\200", "\127", "\128z", "\255"}
+  for i = 1, #w do for j = 1, #w do assert((w[i] < w[j]) == (i < j) and (w[i] <= w[j]) == (i <= j) and (w[i] == w[j]) == (i == j)) end end
+end

@@ -42,17 +42,14 @@
     (!= (load8 a 0) (load8 b 0)) 0
     (!= (str-len a) (str-len b)) 0
     (= (str-len a) 1) 0
-    (let (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
-      (rec go (p p q q)
-        (if (<= (+ p 32) end)
-          (if (= (| (| (^ (load8 p 0) (load8 q 0)) (^ (load8 p 8) (load8 q 8)))
-                     (| (^ (load8 p 16) (load8 q 16)) (^ (load8 p 24) (load8 q 24)))) 0)
-            (go (+ p 32) (+ q 32)) 0)
-          (rec tail (p p q q)
-            (if (>= p end) 1 (= (load8 p 0) (load8 q 0)) (tail (+ p 8) (+ q 8)) 0)))))))
+    (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))
+;; How the first words that differ within that many bytes do: 0 if none does.
+(def (parted p q bytes)
+  (rec go (p p q q end (+ p bytes))
+    (if (and (<= (+ p 32) end) (= (| (| (^ (load8 p 0) (load8 q 0)) (^ (load8 p 8) (load8 q 8))) (| (^ (load8 p 16) (load8 q 16)) (^ (load8 p 24) (load8 q 24)))) 0)) (go (+ p 32) (+ q 32) end)
+      (rec one (p p q q) (if (>= p end) 0 (= (load8 p 0) (load8 q 0)) (one (+ p 8) (+ q 8)) (lower-first (load8 p 0) (load8 q 0)))))))
+;; Of two words that differ: 1 if the first has the lower byte where they part, else 2.
+(def (lower-first x y) (rec go (x x y y) (if (= (& (^ x y) 255) 0) (go (>> x 8) (>> y 8)) (- 2 (< (& x 255) (& y 255))))))
+;; What lies behind the end of a text is 0, so a text comes before all that go on from it.
 (def (str-less (a val) (b val))
-  (let (n (str-len a) m (str-len b))
-    (rec go (i 0)
-      (if (= i m) 0
-        (= i n) 1
-        (let (x (str-byte a i) y (str-byte b i)) (if (= x y) (go (+ i 1)) (< x y)))))))
+  (let (way (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (min (size-of a) (size-of b)) BYTES))) (if way (= way 1) (< (str-len a) (str-len b)))))
