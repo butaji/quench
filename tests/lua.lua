@@ -662,3 +662,21 @@ do
   local function long(t, n) local k = 0 for i = 1, n do k = k + #t[i % 2 + 1] end return k end
   for round = 1, 3 do assert(long({"a", "bcd"}, 60000) == 120000 and long({{1, 2}, {}}, 60000) == 60000) end
 end
+-- Whole numbers of either sign divided by a constant, a power of two or not, once it is compiled.
+do
+  local function parts(a) return a // 4 + a // 8 * 3 + a // 7 * 5 + a // 4096 * 7, a % 4 + a % 8 * 3 + a % 7 * 5 + a % 4096 * 7 end
+  local function parts_of(a, b, c, d, e) return a // b + a // c * 3 + a // d * 5 + a // e * 7, a % b + a % c * 3 + a % d * 5 + a % e * 7 end
+  for i = -60, 60 do
+    local a, b = parts(i * 137)
+    local c, d = parts_of(i * 137, 4, 8, 7, 4096)
+    assert(a == c and b == d)
+  end
+end
+-- A function that calls itself with several kinds of tables. In a finished program a call may move on to a version made for another one.
+do
+  local function sum(t) if type(t) ~= "table" then return 3 end return 13 + sum(t.b) + sum(t.n) end
+  local late = {}
+  for i = 1, 2 do assert(sum({n = i}) == 19) end
+  late.b = {}
+  assert(sum(late) == 35)
+end

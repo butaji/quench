@@ -529,9 +529,9 @@
                                   ; also for one that reads or writes a field: what the called or the table is, and the operation + 65536 * the name,
                                   ; which for a call is the function that it passes, and as which argument << 56
 (def (call-at pc) (+ SEEN-CALLS (* 40 (& (>> (- pc (functions)) 3) (- MOST-SEEN-CALLS 1)))))
-(room TO-VERSION 16)            ; of the call that is made now, and 8 the same until it is taken
+(room TO-VERSION 8)             ; of the call that is made now
 (def (version-at pc f)
-  (let (v (load8 (call-at pc) 16)) (if (and v (= (origin v) f)) (do (store8 TO-VERSION 0 v) (store8 TO-VERSION 8 v) v) f)))
+  (let (v (load8 (call-at pc) 16)) (if (and v (= (origin v) f)) (do (note! TO-VERSION v) v) f)))
 (def MOST-VERSIONS 16)          ; of one function
 (def MOST-WAYS 6)               ; how often what the versions know may lead to others
 (def (copied-lists from to n)
@@ -583,15 +583,17 @@
       (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
-;; Says of each call which version it goes to from now on. Gives 1 if there is one that is new.
+;; Says of each call which version it goes to from now on. Gives 1 if one goes elsewhere than before: then the facts don't hold for that version.
 (def (versions-made)
   (let (end (made))
-    (rec go (n (load8 FIRST-LUA 0) i 0)
-      (if (= n end) (!= (made) end)
-        (or (not (reached? n)) (= i (fn-count (fn n)))) (go (+ n 1) 0)
-        (let (pc (row-at (fn-rows (fn n)) i) at (call-at pc) f (load8 at 0))
-          (do (if f (let (key (key-for pc f (if (load8 at 16) (load8 at 16) f)) v (if key (version f key) 0)) (if v (store8 at 16 v))))
-              (go n (+ i 1))))))))
+    (rec go (n (load8 FIRST-LUA 0) i 0 other 0)
+      (if (= n end) other
+        (or (not (reached? n)) (= i (fn-count (fn n)))) (go (+ n 1) 0 other)
+        (let (pc (row-at (fn-rows (fn n)) i) at (call-at pc) f (load8 at 0)
+              v (if f (let (key (key-for pc f (if (load8 at 16) (load8 at 16) f))) (if key (version f key) 0)) 0)
+              moves (and v (!= v (load8 at 16))))
+          (do (if moves (store8 at 16 v))
+              (go n (+ i 1) (| other moves))))))))
 ;; SET FIRST. A table that is there from the start may get a field only when the program runs, but each time before anybody reads it. Then nobody ever
 ;; finds nil there, just as if it had been made with it. SET holds such fields: the table 8, the name 8. Of up to 64 fields at once a bit says that
 ;; it is there for certain: from the row on that puts it there, in every function that is only called with it, and behind an `if` if both ways have it.
@@ -658,7 +660,8 @@
 (def (gets n i) (fact-place (+ GETS n) (+ i 16)))
 (def (gives n) (fact-place (+ GETS n) GIVES))
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
-(def (witness t i r g)
+(def (witness t i r g) (do (note! TO-VERSION 0) (witnessed t i r g) (!= (load8 TO-VERSION 0) 0)))
+(def (witnessed t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
     (store8 at 24 (seen-what x)) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
@@ -707,8 +710,6 @@
     (store8 at 0 (if one f 0)) (store8 at 8 0)
     (if one (version-at pc f) f)))
 (def (call-seen p t i n all s)
-  (if (load8 TO-VERSION 8) (wrong "a call passed the version made for it"))
-  (store8 TO-VERSION 0 0)
   (rec go (k 0)
     (if (< k (many-in s))
       (let (m (being-at s k))
@@ -786,7 +787,7 @@
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (and (< (full-count (being-at s i)) 0) (go (+ i 1))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
-      (= pc 14) (let (v (load8 TO-VERSION 0)) (do (store8 TO-VERSION 8 0) (const (if v v -1) INT)))
+      (= pc 14) (let (v (load8 TO-VERSION 0)) (do (note! NEEDED 0) (const (if v v -1) INT)))
       (= pc F-WALKS) (const 0 INT)
       (= pc 1) (const (- (!= (lacks? s META) 0) 1) INT)
       (= pc F-INSIDE) (const (same-in-all s inside-in) INT)

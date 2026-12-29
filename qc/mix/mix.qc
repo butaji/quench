@@ -132,10 +132,10 @@
          0)
     0))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
-;; A / V in whole numbers without dividing: a times 2^(62+n) / v, rounded up, with v < 2^n. Right for all a below 2^62, one too low for a negative one.
+;; A / V in whole numbers without dividing: a times 2^(62+n) / v, rounded up, with v <= 2^n, so that it is below 2^63. Right for all a below 2^62, one too low for a negative one.
 (def (divides v a) (and (> v 2) (< v (<< 1 47)) (range a (- 0 (<< 1 61)) (<< 1 61))))
 (rare (over a v)
-  (let (n (+ (top-bit v) 1)
+  (let (n (+ (top-bit (- v 1)) 1)
         by (rec go (k (+ n 62) q 0 r 1) (if (= k 0) (+ q 1) (let (r (+ r r) more (not (< r v))) (go (- k 1) (+ q q more) (if more (- r v) r)))))
         q (make 35 (make 29 a (int-const by)) (int-const (- n 2))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
@@ -1494,22 +1494,25 @@
 (def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
 (def (call-key t r) (mingled (+ (load8 t 56) (load8 GENERAL 0)) r))
 (def (closed-at key) (+ KEPT-CLOSED (<< (& key (- MANY-CLOSED 1)) 3)))
+;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
+;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
+(room NEEDED 8)
 (def (called t i r g to end)
-  (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g))
+  (note! NEEDED (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10) (call (load8 WITNESS 0) t i r g)))
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (def (call-made t i r g to end)
   (let (lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
-        facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
+        facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (& (fn-notes f) RARE)
           (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
-          (and (not static) (let (key (call-key t r)) (= (load8 (closed-at key) 0) key)))
-          (and previous (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
+          (and (not static) (not needed) (let (key (call-key t r)) (= (load8 (closed-at key) 0) key)))
+          (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (some-row f 0 frames) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
-          (and (not static) (not must) (or (some-row f 0 nested-self)
+          (and (not static) (not needed) (not must) (or (some-row f 0 nested-self)
                (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) 32768))
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (some-row f 0 asks-more))
                     (not (part? g)) (not (and (load8 t 40) (in-round)))
@@ -1520,7 +1523,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) (most-left) lam 2000 entered (if (and loops (load8 loops 40)) (* 2 (most-entered)) (most-entered)) (and (load8 BOUND 0) (some-row f 0 asks-direct)) MOST-ASKING (most-open)))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) (most-left) lam 2000 entered (if (and loops (load8 loops 40)) (* 2 (most-entered)) (most-entered)) (and (load8 BOUND 0) (some-row f 0 asks-direct)) MOST-ASKING (most-open)))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)
@@ -1535,7 +1538,8 @@
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
           (if (not static) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
-          (if (and static (load8 TOO-MANY 0)) 0
+          (if (and needed (not (load8 TOO-MANY 0))) (note! NEEDED 0))
+          (if (and (or static needed) (load8 TOO-MANY 0)) 0
               (load8 TOO-MANY 0)
               (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (rewind arrived mark before work registers pool) (store8 (closed-at key) 0 key)
                   (store8 LOOPS 0 loops) (store8 BELIEFS 0 beliefs) (store8 BELIEF-AT 0 belief-at) (store8 SPACE-AT 0 at) (store8 UNPARTED 0 unparted) (moves-on unparted)
@@ -1547,7 +1551,7 @@
 (def (frames f i) (let (op (row-op (row-at (fn-rows f) i))) (or (= op 52) (= op 56))))
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 (def (closed t i r g to end static)
-  (if static (wrong "static call escaped specialization\n"))
+  (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
     (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (not (part? g))))
       (do (set-value t (row-d r) (const (fn-lo f) (fn-result f))) (walk t (behind i r) to end))
