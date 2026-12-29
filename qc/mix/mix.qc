@@ -58,10 +58,12 @@
 (def EQUAL-MASK 0x1ffff)   ; twice as many places as registers: a search always ends
 (def EQUAL-BYTES (* (+ EQUAL-MASK 1) 8))
 (room EQUAL EQUAL-BYTES)
+(room EQUAL-NOW 8)
 (def (equal-place op a b)
-  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) EQUAL-MASK))
-    (let (p (+ EQUAL (* 8 i)) r (load8 p 0))
-      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) EQUAL-MASK))))))
+  (let (mask (load8 EQUAL-NOW 0))
+    (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) mask))
+      (let (p (+ EQUAL (* 8 i)) r (load8 p 0))
+        (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) mask)))))))
 
 ;; CONSTANTS: op 0 with the value and the kind.
 (def (const v k)
@@ -1488,7 +1490,11 @@
     n))
 ;; With no destination the walk ends at its result facts.
 (def (residual f out bound value)
-  (start) (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
+  (start)
+  (store8 EQUAL-NOW 0
+    (let (n (if (and bound (= (& value (- FN 1)) 0) (u< (- value (fn FIRST-OWN)) (* FN (- (made) FIRST-OWN)))) (fn-count value) (if bound 0 (fn-count f))))
+      (if (<= n 256) 0x3fff 0x1ffff)))
+  (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (space 56) registers (fn-registers f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
