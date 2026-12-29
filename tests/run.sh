@@ -149,6 +149,13 @@ echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >t
 target/quench aot target/capture.lua target/capture
 check_output "capture (x)" "7	x" target/capture x
 check_output "capture (y)" "7	y" target/capture y
+# An object that nobody else gets lives in registers: here a function and what it changes. For six hours nothing did, and all outputs were right.
+echo 'local size = collectgarbage
+local function each(l, f) for i = 1, #l do f(l[i]) end end
+local function sum(l) local s = 0 each(l, function(x) s = s + x end) return s end
+local l = {#arg, 2, 3} local before = size("count") local s = sum(l) + sum(l) + sum(l) print(s, size("count") - before < 0.1)' >target/alone.lua
+target/quench aot target/alone.lua target/alone
+check_output "objects in registers" "15	true" target/alone
 # A word of memory that goes round has a kind that holds before the first round too.
 echo 'local function f(t, n) local c = 0 for i = 1, n do if t.a == 7 then c = c + 1 end t.a = i t.b = i * 1.5 end return c end
 for j = 1, 6 do local t = {a = nil} t.a = nil print(f(t, j * 7)) end' >target/goes-round.lua
