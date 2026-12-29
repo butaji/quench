@@ -293,7 +293,8 @@
              (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
     (if v v (index-missed t k))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
-(closed (index-missed (t val) (k val)) val
+;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
+(def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
     (if (= m 0) (val 0)
       (let (has (facts-say F-HAS-INDEX k t))

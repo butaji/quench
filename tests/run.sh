@@ -206,5 +206,15 @@ status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
 # A finished program holds only what it reaches: neither the parser nor mix.
+# A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
+# Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
+knows() {
+    (cat "$1.lua"; echo 'print(os.clock())') > "$1-timed.lua"
+    ../quench aot "$1-timed.lua" "../aot/$1-timed"
+    (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
+        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+}
+knows cd 100
+knows richards 12
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"
