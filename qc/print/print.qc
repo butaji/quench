@@ -259,7 +259,7 @@
 (def (copy-of r) (if (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 1)) (let (a (row-a (its-row (made-row r)))) (if (fixed a) 0 a)) 0))
 (def (give-register r p)
   (let (at (reg-at r))
-    (do (lives-now r) (store1 at 22 (+ p 1)) (store1 at 21 (+ p 1)) (set-owner p (+ r 1)) (touch p))))
+    (do (lives-now r) (store1 at 22 (if (and (< (made-row r) 0) (load1 at 22)) (load1 at 22) (+ p 1))) (store1 at 21 (+ p 1)) (set-owner p (+ r 1)) (touch p))))
 (def (touch p) (let (t (+ (load8 TIME 0) 1)) (store8 TIME 0 t) (store8 (+ TOUCHED (* 8 p)) 0 t) p))
 (def (no-register r)
   (let (p (register-of r))
