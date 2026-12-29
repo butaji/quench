@@ -74,7 +74,7 @@
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
-      (and ka (or (= op 24) (= op 26) (u< (- op 30) 3) (= op 36) (= op 40) (= op 42))) (made-new op b a)
+      (and ka (or (= op 24) (= op 26) (u< (- op 30) 3) (= op 36) (= op 40) (= op 42) (= op 45))) (made-new op b a)
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
 (def (made-new op a b)
   (let (r (if (one op) (rule-one op a) (known b) (or-else (rule-known op a b (lo b)) op a b) (rule op a b)))

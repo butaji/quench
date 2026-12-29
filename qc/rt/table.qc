@@ -110,7 +110,7 @@
 ;; Every object used as a key has a second word. Only strings set a hint there. Verify it for every key.
 (def (home-place (t val) (k val))
   (if (number-or-plain? k) 0 (object-word? k) (checked-place (layout-of t) k) 0))
-(def (slot-at (t val) p) (let (fixed (facts-say 10 (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) INSIDE) (int (slots-of t))) (<< p 3))))
+(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) INSIDE) (int (slots-of t))) (<< p 3))))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal an object address.
 (def (checked-place (l val) (k val))
   (let (p (home-of k)) (if (> p (keys-count l)) 0 (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) p 0)))

@@ -72,7 +72,7 @@
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
 ;; Facts may know a version of the function that is made for this call.
-(def (version-of n) (let (m (facts-say 14 (val 0) (val 0))) (if (= m -1) n m)))
+(def (version-of n) (let (m (facts-say F-VERSION (val 0) (val 0))) (if (= m -1) n m)))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (version-of (number-of f)) f a b c d e g)))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
@@ -104,7 +104,7 @@
 ;; The name with text t: always the same string.
 (def (name-of t) val (named (str-text t)))
 ;; To look under that name any string will do. Facts may know already which one the program has.
-(def (name-like t) val (let (k (facts-say 3 t t)) (if (= k -1) (str-text t) (val k))))
+(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
 (def (add-name (x val)) val
@@ -235,32 +235,32 @@
     (if v v (index-missed t k))))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
-    (if (or (= m 0) (= (facts-say 4 k t) 0)) (val 0)
-      (let (one (facts-say 6 k m))
+    (if (or (= m 0) (= (facts-say F-HAS-INDEX k t) 0)) (val 0)
+      (let (one (facts-say F-META-METHOD k m))
         (if (!= one -1) (val one)
-          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say 0 k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
+          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
 (def (beyond-index (t val) (k val)) val
-  (if (= t 0) (no-index t) (let (one (facts-say 5 k t)) (if (!= one -1) (val one) (index-other t k)))))
+  (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-INDEX))))
     (if (!= h 0) (index-with t k h)
       (no-index t))))
 (def (lua-set-index (t val) (k val) (v val)) val
   (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k v))
-    (let (known (facts-say 0 k t) p (place-in t k known))
+    (let (known (facts-say F-PLACE k t) p (place-in t k known))
       (if (< known -1) (do (number-put t known v) v)
-        (and p (or (field-at t k p) (= (meta-in t) 0) (= (facts-say 8 k t) 0)))
+        (and p (or (field-at t k p) (= (meta-in t) 0) (= (facts-say F-EQ-OR-META k t) 0)))
         (do (store8 (slot-at t p) 0 v) v)
         (and (int? k) (= (meta-in t) 0)) (do (set-in t k v (count-known t)) v)
         (set-field t k v)))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (v val)) val
-  (let (known (facts-say 0 k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (= v 0) 0 (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (store8 (slot-at t p) 0 v) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (hash-slot t k)))
     (if (and slot (load8 slot 0)) (do (store8 slot 0 v) v)
@@ -313,7 +313,7 @@
   (if (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
-    (and (int? i) (int? c) (= (facts-say 2 i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
+    (and (int? i) (int? c) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
     ;; the same as whether they are equal, but it also says where I ends
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 

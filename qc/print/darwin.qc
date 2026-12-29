@@ -18,14 +18,14 @@
 ;; getrusage(RUSAGE_SELF) gives user and system time in seconds and microseconds.
 (def (process-clock)
   (do
-    (load-word 0 0) (arm 0x910283ff)
+    (load-word 0 0) (lea 31 31 160)
     (arm 0xf90004cb) (arm 0xf90000ca)
     (ins 0x9b007c00 11 11 12) (load-word 12 1000)
     (ins 0x9b00ac00 11 13 12) (ins 0x8b000000 10 10 13)
     (ins 0x9ac00c00 13 11 12) (load-word 12 1000000)
     (ins 0x8b000000 11 11 13) (ins 0x8b000000 10 10 12)
     (arm 0xb9401bed) (arm 0xf9400bec) (arm 0xb9400beb) (arm 0xf94003ea)
-    (bsd 117) (arm 0x910003e1) (load-word 0 0) (arm 0xd10283ff)))
+    (bsd 117) (lea 1 31 0) (load-word 0 0) (lea 31 31 -160)))
 
 ;; Clean the data cache and invalidate instructions for the newly written pages.
 (def (flush-code)
@@ -33,4 +33,4 @@
     (arm 0x54ffffa3) (arm 0xeb0900ff) (arm 0x910100e7) (arm 0xd50b7527)
     (arm 0xd5033b9f)
     (arm 0x54ffffa3) (arm 0xeb09015f) (arm 0x9101014a) (arm 0xd50b7b2a)
-    (arm 0xaa0703ea) (arm 0x8b0600e9)))
+    (copy-place 10 7) (ins 0x8b000000 9 7 6)))

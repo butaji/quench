@@ -266,7 +266,10 @@
             (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (= (number-under m k) 0) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level)))
           (if (< level 2) (go 0 (+ level 1)))))
       (each-field number-placed (fresh 48))
-      (store8 x 32 0) (each-field too-wide x)
+      (store8 x 32 0)
+      (rec go (i 0)
+        (if (< i (load8 KNOWN-COUNT 0))
+          (let (q (fact-at i)) (do (if (and (= (load8 q 8) EVERY) (table-being (load8 q 0))) (too-wide (load8 q 0) EVERY x)) (go (+ i 1))))))
       (if (load8 x 32) (places-with x) (places-made x))))
 (def (places-made x)
   (do

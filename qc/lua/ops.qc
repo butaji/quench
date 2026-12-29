@@ -48,7 +48,7 @@
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
     (not (table? a)) (raw-equal a b)
-    (facts-say 8 a a) (and (table? b) (tables-equal a b))
+    (facts-say F-EQ-OR-META a a) (and (table? b) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 (def (tables-equal (a val) (b val))
@@ -58,7 +58,7 @@
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
-    (let (known (facts-say 0 k t) p (place-in t k known))
+    (let (known (facts-say F-PLACE k t) p (place-in t k known))
       (if (< known -1) (number-at t known)
         p (let (v (field-at t k p)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
@@ -107,10 +107,10 @@
 (def (place-in (t val) (k val) known)
   (if (>= known 0) known (home-place t k)))
 ;; its metatable, 0 at once if the facts say that it never gets one
-(def (meta-in (t val)) val (if (= (facts-say 1 (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
+(def (meta-in (t val)) val (if (= (facts-say F-META (val -1) t) 0) (val 0) (told (under-key META) (meta-of t) t)))
 ;; What stands under name k in t itself, with what the facts say of it. (Facts keep the metatable under 3.)
 (def (under (t val) (k val)) val
-  (let (p (facts-say 0 k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
+  (let (p (facts-say F-PLACE k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
 ;; Facts may say that a list has at least so many elements, from when it is made on.
 (def (count-known (t val)) (int (told 12 (val (count-of t)) t)))
 (def (under-key k) (+ (<< k 1) 1))

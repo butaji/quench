@@ -124,7 +124,7 @@
     (if (and (>= a 0) (or (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.
-(def (fixed r) (and (not (load1 (+ MADE-MORE r) 0)) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
+(def (fixed r) (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
 (def (constant-of r) (load8 (constant-at (made-row r)) 0))
 
 ;; STATE: the values that are alive, each with a register, a word in memory, or both. Numbers are kept + 1, so that 0 is none.
@@ -431,7 +431,7 @@
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (not (load1 (+ MADE-MORE c) 0)) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
+        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
     (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
       (branch-on c when l r op i))))
 
@@ -439,7 +439,7 @@
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
+    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
 (def (same-since r from to)
   (rec go (i (+ from 1))
     (or (>= i to)
@@ -450,13 +450,13 @@
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
   (let (at (made-row a) from (row-a (its-row at)))
-    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a)))
+    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (made-once a) (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
 (def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
 ;; The row that loads a for row i alone, if the same still stands there, or -1.
 (def (loaded-for a i)
   (let (at (made-row a) r (its-row at))
-    (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (not (load1 (+ MADE-MORE a) 0)) (same-since (row-a r) at i)
+    (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (made-once a) (same-since (row-a r) at i)
           (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1)))))))
         at -1)))
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
@@ -773,7 +773,7 @@
         (if (= r (fn-registers f)) (if read (go 0 0))
           (do (if (and (= (load1 (+ PASSED-ON r) 0) read) (not (and calls (alive r))) (wanted-in r open end))
                 (let (had (liked r) p (if calls -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
-                  (if (>= p 0) (do (give-register r p) (if (load1 (+ MADE-MORE r) 0) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
+                  (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
               (go (+ r 1) read))))
       (store8 FIXED-SAFE 0 (loop-some-call (+ open 1) end))
       (if (not (loop-calls (+ open 1) end)) (scan-fixed (+ open 1) end))

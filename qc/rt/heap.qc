@@ -33,8 +33,19 @@
 (def K-SLOTS (+ K-INSIDE MOVED-OUT))   ; the slots of a table that has outgrown those
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
+;; Query IDs for `facts-say` (answered by `heard` in lua/facts.qc).
+(def F-PLACE 0)
+(def F-META 1)
+(def F-PLAIN 2)
+(def F-NAME 3)
+(def F-HAS-INDEX 4)
+(def F-STR-METHOD 5)
+(def F-META-METHOD 6)
+(def F-EQ-OR-META 8)
+(def F-SLOTS-AT 10)
+(def F-VERSION 14)
 ;; A number cannot be a string or list, but it can be a boxed integer.
-(def (number-or-plain? (v val)) (= (facts-say 2 v v) 1))
+(def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (size-of (v val)) (>> (load8 v 0) 16))
