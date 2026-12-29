@@ -375,7 +375,7 @@
       (if (>= e stop)
         (do (if (and (load8 e 0) (> (load8 e 24) 2) (meets base off n e)) (note! e 0))
             (go (- e 64)))))))
-;; The program's own memory up to its rooms never changes, but for a few words of its table: where a function's code is (24) and how hot it is (44),
+;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
 ;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
 (room OBJECTS 16)
@@ -385,7 +385,8 @@
 (room MAPPED-ROWS 16)  ; immutable rows, constants and facts outside the arena
 (def (frozen p)
   (let (at (- p (load8 PROGRAM 0)))
-    (if (not (u< at ROOMS-AT)) (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))
+    (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
+      (not (u< at ROOMS-AT)) (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))
       (and (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44)))))))))
 (def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
