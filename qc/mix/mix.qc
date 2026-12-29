@@ -1475,6 +1475,7 @@
 ;; of it is opened. Word 48 of what is open holds if it is one of those.
 (def MOST-STEP 200)
 (def MOST-OPEN 28)   ; system code and loops of a bound program
+(def MOST-ASKING 40) ; one that asks what the language knows: closed, it would have to find that out each time
 ;; The code of a function that asks what a language knows was made before that knew the program.
 (def (asks-direct f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) TOLD-OF))))
 (def (asks-more f i)
@@ -1506,7 +1507,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT lam 2000 entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or must (load8 t 48)) MOST-STEP (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT lam 2000 entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) (and (load8 BOUND 0) (some-row f 0 asks-direct)) MOST-ASKING MOST-OPEN))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)

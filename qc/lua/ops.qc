@@ -156,9 +156,9 @@
 (def (lua-first (x val)) val (if (list? x) (if (list-count x) (list-at x 0) (val 0)) x))
 (def (lua-pick (x val) i) val (if (list? x) (if (u< i (list-count x)) (list-at x i) (val 0)) (= i 0) x (val 0)))
 (def (lua-rest (l val) n) val (let (m (- (list-count l) n)) (part-to (list-room (if (< m 0) 0 m)) l n)))
-(def (lua-list n) val (list-room n))
+(def (lua-list n (x val)) val (list-room (+ n (count-in x))))   ; room for n values and those in x
 (def (lua-list-put (l val) (v val)) val (list-add l v))
-(def (lua-list-join (l val) (x val)) val (let (r (list-room (+ (list-count l) (count-in x)))) (do (part-to r l 0) (part-to r x 0))))
+(def (lua-list-join (l val) (x val)) val (part-to l x 0))
 ;; a variable <close> is declared; the last n of them are closed
 (def (lua-open-var (v val) (name val)) val
   (do (if (lua-truth v) (if (= (meta-method v "__close") 0) (says "variable '" name "' got a non-closable value")))

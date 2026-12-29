@@ -52,7 +52,7 @@
 (def (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
-(def (tried (l val)) val (lua-list-join (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
+(def (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (def (lib-pcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
 

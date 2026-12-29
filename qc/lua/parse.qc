@@ -271,7 +271,7 @@
       at)))
 ;; n registers from the argument stack as single list; `open`: the last single is a list itself, or its only value
 (def (list-of-args from n open)
-  (let (l (emit-op lua-list (plain-constant (- n open)) 0 -1))
+  (let (l (emit-op lua-list (plain-constant (- n 1)) (if open (arg (+ from n -1)) 0) -1))   ; register 0 is one value
     (rec go (i 0)
       (if (< i (- n open)) (do (emit lua-list-put l l (arg (+ from i))) (go (+ i 1)))
         open (emit lua-list-join l l (arg (+ from i)))))

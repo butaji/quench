@@ -8,13 +8,13 @@
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (lua-first (lua-call-4 f a b c d))))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (list-args f (lua-list-join (list-3 a b c) d))))
+  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (list-args f (list-with (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
+  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (list-with (list-3 a b c) (list-2 d e)))))
 (kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (lua-call-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e g) (list-args f (lua-list-join (list-3 a b c) (list-3 d e g)))))
+  (if (= (kind-of f) K-FN) (enters f a b c d e g) (list-args f (list-with (list-3 a b c) (list-3 d e g)))))
 (kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
@@ -60,7 +60,10 @@
 (def (list-counts (l val) n) val (do (store8 (address l) 8 n) l))
 (def (count-in (x val)) (if (list? x) (list-count x) 1))
 (def (part-to (r val) (x val) from) val
-  (let (n (count-in x)) (rec go (i from) (if (< i n) (do (list-add r (lua-pick x i)) (go (+ i 1))) r))))
+  (let (n (- (count-in x) from) at (list-count r))
+    (if (<= n 0) r (one? x) (list-add r x)
+      (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
+(def (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
 (def (list-1 (a val)) val (list-put (list-counts (list-room 1) 1) 0 a))
 (def (list-2 (a val) (b val)) val (list-put (list-put (list-counts (list-room 2) 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-room 3) 3) 0 a) 1 b) 2 c))
@@ -126,7 +129,7 @@
     K-FN (let (n (list-count l)) (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
     (let (m (meta-method f "__call"))
       (if (= m 0) (no-function f)
-        (list-args m (lua-list-join (list-1 f) l))))))
+        (list-args m (list-with (list-1 f) l))))))
 
 (def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 ;; The name with text t: always the same string.
@@ -313,7 +316,15 @@
       (lua-function? h) (do (lua-call-3 h t k v) v)
       (lua-set-index h k v))))
 (def (lua-append (t val) (k val) (l val)) val
-  (let (n (count-in l) from (int48 k)) (rec go (i 0) (if (< i n) (do (raw-set t (int-word (+ from i)) (lua-pick l i)) (go (+ i 1))) l))))
+  (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (beyond? (list-of t)))))
+    (do
+      (if (and next (not (roomy? (list-of t) (+ had n)))) (store8 t 16 (block-grown K-ARRAY (list-of t) (+ had n 1))))
+      (rec go (i 0)
+        (if (< i n)
+          (let (v (lua-pick l i))
+            (if (and next (= (count-of t) (+ had i)) (!= v 0)) (list-end t (+ had i) v) (raw-set t (int-word (+ from i)) v))
+            (go (+ i 1)))
+          l)))))
 
 ;; TEXT
 (def (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
