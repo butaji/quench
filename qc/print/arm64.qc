@@ -131,12 +131,12 @@
 (def (print-store op d0 a n i)
   (let (d (come-from d0 i) s (if (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) FLOATS RDX) q (if (fixed-zero d) -1 (find-place d s -1 0 0)))
     (choose-address a n i (bit-of d))
-    ;; Two consecutive zero word stores, printed backwards.
+    ;; Two consecutive word stores to adjacent offsets, printed backwards.
     (let (p (here-at) base (load8 MEMORY 0) k (load8 MEMORY 24))
-      (if (and (= op 23) (= q -1) (!= base NOWHERE) (= (load8 MEMORY 8) NOWHERE)
+      (if (and (= op 23) (< q FLOATS) (!= base NOWHERE) (= (load8 MEMORY 8) NOWHERE)
                (u< k 248) (= (& k 7) 0) (< (+ i 1) (fn-count (load8 PRINTED 0))) (= (its-op (+ i 1)) 23)
-               (< p (text-end (load8 SIDE 0))) (= (load4 p 0) (| 0xf800001f (<< base 5) (<< (+ k 8) 12))))
-        (store4 p 0 (| 0xa9007c1f (<< k 12) (<< base 5)))
+               (< p (text-end (load8 SIDE 0))) (= (& (load4 p 0) (^ 31 -1)) (| 0xf8000000 (<< base 5) (<< (+ k 8) 12))))
+        (store4 p 0 (| 0xa9000000 (<< k 12) (<< (& (load4 p 0) 31) 10) (<< base 5) (& q 31)))
         (access-row 1 (access-size op) q)))
     (address-ready) (ready d q s)))
 
