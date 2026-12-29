@@ -146,14 +146,14 @@
   (if (not (or (= (facts-say F-SLOT-TYPE (val 0) v) 7) (fits? (slot-type (layout-of t) p) v))) (record-shape t p v))
   (store8 (slot-at t p) 0 v) v)
 ;; a layout with the first n keys of l and room for more
-(def (layout-copy (l val) n room own) val
+(closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
     (if (and (not own) (load8 JIT 0)) (store8 r 72 (if (= n 0) 0 (& (load8 l 72) SHAPE-MASK))))
     (rec go (i 0) (if (< i n) (do (if (at from i) (key-put r i (at from i))) (go (+ i 1))) r))))
 
 ;; The shared layout behind l when k comes next; 0 if there is none and k is no name of the program, or if too many go on from l.
 ;; A name of the program stands there only once, so its address says enough.
-(def (layout-with (l val) (k val)) val
+(closed (layout-with (l val) (k val)) val
   (let (n (keys-count l) name (lasts? k))
     (rec go (x (loadv l 48) many 0)
       (if (= x 0) (if (and name (< n MOST-SHARED) (< many MOST-SHARED)) (layout-new l k) x)
@@ -225,7 +225,7 @@
 (rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
-(def (block-grown kind (b val) room) val
+(closed (block-grown kind (b val) room) val
   (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
     (if (grow-object b had more) b
       (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy (+ (int r) 8) (+ (int b) 8) (* 8 (block-room b))) r)))))
@@ -260,23 +260,23 @@
             (if (= r 0) (do (own-layout t) (map-add t k v))
               (layout-fits? l r) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0)
               (do (own-layout t) (map-add t k v)))))))))
-(def (slots-for (t val) n)
+(closed (slots-for (t val) n)
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (slots-room (layout-of t))))
     (if (<= n room) 0
       out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
       (let (to (word-block K-SLOTS (max n (* 2 room)))) (do (copy (+ (int to) 8) (+ (int t) FIRST-SLOT) (* 8 room)) (slots-out t to))))))
-(def (slots-out (t val) (to val))
+(closed (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (slots-room (layout-of t)))) (store8 t 8 (+ (layout-word t) OUT))))
       (kept-from t) (store8 t FIRST-SLOT to) 0))
-(def (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
-(def (map-add (t val) (k val) (v val))
+(closed (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
+(closed (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
       (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Whole numbers that stand close enough move into the list first: as far as every sixth place of it is used.
-(def (numbers-move (t val))
+(closed (numbers-move (t val))
   (let (l (layout-of t) many (fresh 1024) end (keys-count l))
     (do
       (clear-bytes many 1024)
@@ -293,7 +293,7 @@
                     (do (if (and (u< k room) (nth-slot t i)) (do (at-set (list-of t) (+ k 1) (nth-slot t i)) (nth-slot-set t i (val 0))))
                         (go (+ i 1))))))
               (if (at (list-of t) (+ (count-of t) 1)) (list-takes t (count-of t)))) 0)))))
-(def (map-again (t val))
+(closed (map-again (t val))
   (numbers-move t)
   (let (l (layout-of t) n (keys-count l)
         kept (rec go (i n) (if (and (> i 0) (not (key-home? (at (keys-of l) (- i 1)) i))) (go (- i 1)) i))

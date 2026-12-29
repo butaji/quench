@@ -42,7 +42,9 @@
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) delta (- from base) bytes (- (load8 r 8) base))
         (rec go (src records f (fn FIRST-OWN))
           (if (< src from)
-            (do (if (fn-rows src)
+            ;; Row addresses start at BASE. Code offsets fit in 28 bits, below the QC arena.
+            (let (full (>= (fn-rows src) base) src (if full src (- src 24)))
+                (if full
                   (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))))
                 (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
                 (copy8 (+ f 32) (+ src 32) 4)
