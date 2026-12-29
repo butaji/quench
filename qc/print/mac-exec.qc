@@ -1,6 +1,10 @@
 ;; Darwin arm64 executable pages are 16 KiB.  The system call layer in
 ;; darwin.qc maps QC's Linux-numbered syscall 10 to BSD mprotect.
-(def (stack-guarded handler bytes) 0)
+;; Protected coroutine pages raise SIGBUS. SA_SIGINFO | SA_NODEFER permits repeated overflows.
+(def (stack-guarded handler bytes)
+  (let (a (fresh 24))
+    (store8 a 0 handler) (store8 a 16 (<< 0x50 32))
+    (if (< (sys 13 10 a 0) 0) (sys 231 125))))
 (def (large-pages at bytes) 0)
 
 ;; execve replaces quench with codesign.  Arguments are C strings and path is
