@@ -35,13 +35,22 @@
   (let (end (end-of pc f) next (+ end ROW))
     (ended-from end at 0 (row-a end))
     (if (!= (row-op next) 2) 0 (int (reg-of at (row-a next))) YES NO)))
-(def (answered-if pc f at yes) (past pc f at (way pc f at yes)))
+;; Both ways of an `if`, up to where they meet. If they have answered the `if` behind it, the ways of that one are gone too, so that all meet again
+;; behind the last: what comes there is run, and mixed, once. Then the exit says where that is.
+(def (met pc f at exit)
+  (if (< exit -1)
+      (let (next (+ (end-of pc f) ROW) then (ways next f at (= exit YES)))
+        (if then then (- -4 (/ (- (end-of next f) (fn-rows f)) ROW))))
+    exit))
+(def (ways pc f at yes) (met pc f at (if yes (way pc f at 1) (way pc f at 0))))
+(def (ways-of pc f at op (x val) (y val) (z val))
+  (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 (def (ended-from end at i n) (ended-at (+ end (row-place end) (* 8 i)) at n))
 (def (ended-at p at n) (if n (do (ended-at (+ p 8) at (- n 1)) (store8 (reg-slot at (load8 p 0)) 0 (val 0)))))
 (def (past pc f at exit)
   (if (not exit) (run-part (+ (end-of pc f) ROW) at f)
-    (< exit -1) (answered-if (+ (end-of pc f) ROW) f at (= exit YES))
+    (< exit -1) (run-part (row-at (fn-rows f) (- -3 exit)) at f)
     exit))
 ;; STEPS. An item names an operation and the operand taking the previous result.
 ;; Five fit in a word. The low ten bits hold the operation plus one, the high two select D, A or B.
@@ -99,12 +108,12 @@
                   (if v
                     (do (store8 (reg-slot at (row-d pc)) 0 (told pc v (val 0)))
                         (if (feeds pc (+ pc ROW) 2)
-                          (let (next (+ pc ROW)) (past next f at (if (int v) (way next f at 1) (way next f at 0))))
+                          (let (next (+ pc ROW)) (past next f at (ways next f at (int v))))
                           (run-part (+ pc ROW) at f)))
                     (do (spill-slots (deopt-info F-LIVE-AT pc f) at)
                         (store8 at 0 (deopt-run step (int y)))
                         -1)))
-                (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
+                (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
                 (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))))
       (or (= op 0) (= op 55))
         (let (p (row-at (if live f (fn-constants f)) (pool-place pc)))
@@ -124,7 +133,7 @@
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with then (+ pc ROW) at f live (val 0))
             (go-on-with 0 (row-at f (pool-place pc)) at f live (val 0))))
       (case op
-        2 (past pc f at (if (int (reg-of at (row-a pc))) (way pc f at 1) (way pc f at 0)))
+        2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc)) (val 0)))
                (run-part (behind-call pc (row-b pc)) at f))
         (3 4) 0

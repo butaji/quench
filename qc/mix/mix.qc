@@ -1210,7 +1210,13 @@
 ;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, then for each value:
 ;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8.
 ;; Behind the head: how many words of objects that go round were loaded and how: the object's value << 32, place << 8 and operation.
-(def LOOP-HEAD 312)
+(def LOOP-HEAD 320)
+;; ONE THAT KNOWS MORE isn't walked in rounds that will be walked again: what it does is part of what the general one may do. Once the guesses of a
+;; loop and of all around it have held without it, its word SETTLED says so, and those that were SKIPPED in it are walked too.
+(def SETTLED 312)
+(room SKIPPED 8)
+(def (skipped t g) (store8 SKIPPED 0 1))
+(def (settled-around) (let (l (load8 LOOPS 0)) (if l (load8 l SETTLED) 1)))
 (def HOLDS-LOOPS 304)     ; then none go round: a loop within is walked once more for each of its own rounds, and that would add up
 (def MOST-READS 4)
 ;; WHAT GOES ROUND IN MEMORY. A round begins with an object that is a value of the loop and loads a word of it, though the round before knew that word.
@@ -1270,7 +1276,7 @@
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
-    (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS)
+    (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
     (store8 LIMIT 0 (min limit (+ work (load8 UNROLLED-WORK 0))))
     (store8 LOOPS 0 l)
@@ -1291,15 +1297,15 @@
 (def (looped t place from to until end g)
   (if (and (>= place 0) (not (repeats t place to)))
     (let (l (space LOOP-HEAD) k (join t) next (+ to 1))
-      (store8 l 248 0) (store8 l 264 -1) (store8 l 0 place) (store8 l 8 t) (store8 l 16 0) (store8 l 24 k) (store8 l 208 0) (store8 l 40 (load8 LOOPS 0)) (store8 LOOPS 0 l)
+      (store8 l 248 0) (store8 l 264 -1) (store8 l SETTLED (settled-around)) (store8 l 0 place) (store8 l 8 t) (store8 l 16 0) (store8 l 24 k) (store8 l 208 0) (store8 l 40 (load8 LOOPS 0)) (store8 LOOPS 0 l)
       (written t from to to k)
       (walk t from to (rest 0 k 0 t next until end))
       (store8 LOOPS 0 (load8 l 40))
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     (and (not g) (>= place 0) (load8 t 40) (all-rounds t place from to until end)) 0
-    (let (beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
-      (store8 l 248 0) (store8 l 264 0) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
+    (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
+      (store8 l 248 0) (store8 l 264 0) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
       (clear-bytes (+ l 48) (* 19 8))
       (store8 l 200 (load8 HELD 0)) (store8 l 208 beliefs) (store8 l 216 g) (store8 l 224 from) (store8 l 232 to)
@@ -1321,6 +1327,7 @@
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (if (not (& (load8 p 0) 1)) (note! (load8 p 0) (+ (load8 p 8) 1))) (go (+ i 1)))))
         (if (> (load8 l 248) 0) (store8 l 248 0))
+        (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (load1 (+ l 72 (& i 127)) 0) (note! (entry i) 0)) (go (+ i 1)))))
         (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and (not g) (not (load8 GENERAL 0)) (load8 t 40) (wished l)))
@@ -1330,16 +1337,18 @@
           (store8 LOOPS 0 l)
           (store8 l 16 (put 5 0 0 0))
           (if (not g) (do (store8 k 0 (trail)) (store8 k 40 (rows)) (store8 k 48 before-it) (store8 k 64 (load8 ENTRY-COUNT 0))))
-          (if (or (not two) (granted l known-loop nothing t l))
+          (if (or (not two) (granted l (if (load8 l SETTLED) known-loop skipped) nothing t l))
               (do (if two (store8 GENERAL 0 1))
                   (walk t from to (if (>= place 0) (rest 0 k 0 t 0 0 0) 0))
                   (store8 GENERAL 0 general)))
           (store8 LOOPS 0 outer)
+          (if (and (not (load8 l 48)) (load8 SKIPPED 0) around-it (not (load8 l SETTLED))) (do (store8 l SETTLED 1) (store8 l 48 1)))
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (do (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
                   (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (store8 SPACE-AT 0 round-space)
                   (round))
-            (do (place! (row (load8 l 16)) (put 4 0 0 0))
+            (do (store8 SKIPPED 0 (| (load8 SKIPPED 0) was))
+                (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
 (def (repeats t place to) (rec go (i place) (and (< i to) (or (and (= (row-op (source t i)) 6) (= (row-place (source t i)) place)) (go (+ i 1))))))
 ;; Once an entry goes round, its original value is no longer needed. Mark it with -1.

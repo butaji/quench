@@ -728,3 +728,34 @@ do
   assert(first.b == 7 and total(last) == 45150 and #list == 3 and list[1].b == 100 and list[3].b == 300)
   assert(box.x.b == 9 and call() == 11 and box.s == "n13" and box.i == (1 << 60) + 17)
 end
+-- What comes behind an `if` whose test has two ways is compiled once, not once per way.
+do
+  local function kept(a, b, c, d)
+    for i = 1, 40000 do
+      a = a + 1.5 b = b * 0.5 c = c - 1 d = d + i
+      if a > 1e6 or a < -1e6 then a = 0 end
+      if b > 1e6 or b < -1e6 then b = 0 end
+      if c > 1e6 or c < -1e6 then c = 0 end
+      if d > 1e6 or d < -1e6 then d = 0 end
+      if a > 1e6 or a < -1e6 then a = 1 end
+      if b > 1e6 or b < -1e6 then b = 1 end
+      if c > 1e6 or c < -1e6 then c = 1 end
+      if d > 1e6 or d < -1e6 then d = 1 end
+      if a > 1e6 or a < -1e6 then a = 2 end
+      if b > 1e6 or b < -1e6 then b = 2 end
+      if c > 1e6 or c < -1e6 then c = 2 end
+      if d > 1e6 or d < -1e6 then d = 2 end
+      if a > 1e6 or a < -1e6 then a = 3 end
+      if b > 1e6 or b < -1e6 then b = 3 end
+      if c > 1e6 or c < -1e6 then c = 3 end
+      if d > 1e6 or d < -1e6 then d = 3 end
+      if a > 1e6 or a < -1e6 then a = 4 end
+      if b > 1e6 or b < -1e6 then b = 4 end
+      if c > 1e6 or c < -1e6 then c = 4 end
+      if d > 1e6 or d < -1e6 then d = 4 end
+    end
+    return a, b, c, d
+  end
+  local a, b, c, d = kept(1, 2, 3, 4)
+  assert(a == 60001 and b == 0 and c == -39997 and d == 399955)
+end
