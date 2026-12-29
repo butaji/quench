@@ -561,6 +561,35 @@
       (if (not n) (if (< count MOST-VERSIONS) (let (m (new-version f)) (store8 (nth KEYS m) 0 key) (store2 p 2 m) m))
         (= (load8 (nth KEYS n) 0) key) n
         (go (+ ORIGIN (* 4 n)) (+ count 1))))))
+;; BY NUMBER. A function that calls itself and compares what it gets with a constant is made once for each number that it is called with, as long as those
+;; are few: there the comparison is done, and so are the rounds that the number counts. Where they are many, or not known, one function serves all.
+(room DECIDED-BY 65536)          ; 0: not looked at, else 128 + a bit for each such parameter
+(room CALLS-ITSELF 65536)
+(room BY-NUMBER 65536)           ; 1 for a version that was made for a number
+(room MORE-KNOWN 8)              ; something about this was found that a new search could use
+(def (parameter-only? f r) (and (> r 0) (< r (fn-params (fn f))) (< r 7) (rec go (i 0) (or (= i (fn-count (fn f))) (let (at (row-at (fn-rows (fn f)) i)) (and (not (and (writes (row-op at)) (not (case (row-op at) (O-ARGS lua-set-index lua-field) 1 0)) (= (row-d at) r))) (go (+ i 1))))))))
+(def (decided-by f)
+  (let (p (+ DECIDED-BY f))
+    (if (load1 p 0) (load1 p 0)
+      (let (m (rec go (i 1 m 128)
+                (if (>= i (fn-count (fn f))) m
+                  (let (r (row-at (fn-rows (fn f)) i) k (- r ROW) op (row-op r))
+                    (go (+ i 1)
+                        (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le))
+                              (let (x (if (= (row-a r) (row-d k)) (row-b r) (= (row-b r) (row-d k)) (row-a r) 0)) (if (parameter-only? f x) (| m (<< 1 x)) m))
+                            m))))))
+        (do (store1 p 0 m) m)))))
+(def (numbers-known t i n f)
+  (let (m (decided-by f))
+    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument t i k)) (go (+ k 1) (if (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))) (mingled h (+ (<< (lo x) 3) k)) h)))))))
+(def (by-number pc t i n f)
+  (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (+ BY-NUMBER was) 0)))
+    (if (and from (= (origin from) f) (not (load1 (+ CALLS-ITSELF f) 0))) (do (store1 (+ CALLS-ITSELF f) 0 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
+    (if (and from (or had (= was 0) (!= (origin was) f)))
+      (let (h (if (load1 (+ CALLS-ITSELF f) 0) (numbers-known t i n f) 0) v (if h (version f h) 0))
+        (if (and h (not v)) (do (store1 (+ DECIDED-BY f) 0 128) (store8 MORE-KNOWN 0 1)))
+        (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (store1 (+ TO-WALK v) 0 1) (user-note (fn v) FOR-NUMBER)))
+        (store8 (call-at pc) 16 v)))))
 ;; Object m holds, itself or in what it holds, objects of several kinds under one name.
 (def (mixed-in? s depth)
   (or (= s ANYTHING) (and (one-of s) (> (many-in s) 1) (some-of s table-being)) (and (one-of s) (some-of s table-being) (> depth 0) (rec go (i 0) (and (< i (many-in s)) (or (mixed? (being-at s i) (- depth 1)) (go (+ i 1))))))))
@@ -709,15 +738,16 @@
       (rec go (q (load8 (fact-of-both m EVERY) 48))
         (and q (or (and (some? q) (if (= (load8 q 8) ANY-KEY) (some-of (being-in q) callable?) (and (method-name? (load8 q 8)) (!= (load8 q 8) (int (loadv ROOTS R-INDEX))))))
                  (go (load8 q 48))))))))
-(def (only-version pc f one)
+(def (only-version pc f one t i n)
   (let (at (call-at pc) one (and one (>= f (load8 FIRST-LUA 0)) (not (& (fn-notes (fn f)) LISTED))))
     (store8 at 0 (if one f 0)) (store8 at 8 0)
+    (if (and one (> n 0)) (by-number pc t i n f))
     (if one (version-at pc f) f)))
 (def (call-seen p t i n all s)
   (rec go (k 0)
     (if (< k (many-in s))
       (let (m (being-at s k))
-        (if (and (one-of m) (is-function m)) (one-called p t i n all (only-version (lo (value-of t 0)) (origin (>> m 8)) (= (many-in s) 1)))
+        (if (and (one-of m) (is-function m)) (one-called p t i n all (only-version (lo (value-of t 0)) (origin (>> m 8)) (= (many-in s) 1) t i n))
           (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
         (go (+ k 1))))))
 ;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
@@ -961,19 +991,20 @@
       (spread)
       (if (load8 GIVEN-UP 0) 0
         (rec go (n (load8 FIRST-LUA 0) any 0)
-          (if (>= n end) any
+          (if (>= n (made)) any
             (and (load1 (+ TO-WALK n) 0) (reached? n)) (do (store1 (+ TO-WALK n) 0 0) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
         (and (methods-known?) (has-methods?)) (do (join! (fact-place OPEN METHODS) 0 0 NIL) (round))
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
+(def (more-known) (let (m (load8 MORE-KNOWN 0)) (do (store8 MORE-KNOWN 0 0) m)))
 (def (program-seen)
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
-    (rec again (k 0) (searched g) (if (and (< k MOST-WAYS) (not (load8 GIVEN-UP 0)) (| (versions-made) (more-set))) (do (facts-forgotten) (again (+ k 1)))))
+    (rec again (k 0) (searched g) (if (and (< k MOST-WAYS) (not (load8 GIVEN-UP 0)) (| (versions-made) (more-set) (more-known))) (do (facts-forgotten) (again (+ k 1)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (do (store8 (fn n) 48 (load8 p 16)) (store8 (fn n) 56 (load8 p 24)))) (go (+ n 1))))))

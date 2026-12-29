@@ -778,3 +778,14 @@ do
   for i = 1, 4 do calls = 0 assert(o:f(1, 4, i % 3) == 3) end
   assert(sum == 84040)
 end
+-- Functions that call themselves with a known number: few numbers, many, some that change on the way, and none.
+do
+  local n, seen = 0, {}
+  local function down(k, step) n = n + 1 if k == 0 then return step end seen[k] = (seen[k] or 0) + step return down(k - 1, step) + 1 end
+  local function up(k, most) n = n + 1 if k >= most then return k end for i = 1, k do n = n + i end return up(k + 1, most) + up(k + 2, most) end
+  local function changed(k) n = n + 1 if k < 1 then return 0 end k = k - 1 return changed(k) + k end
+  local function both(k, s) if k == 0 then return s end if s == 9 then s = 0 end return both(k - 1, s + 1) end
+  assert(down(6, 2) == 8 and down(40, 1) == 41 and down("3" + 0, 5) == 8 and seen[3] == 8 and seen[40] == 1)
+  assert(up(1, 7) == 155 and changed(12) == 66 and changed(2.5) == 2.0 and both(12, 3) == 6 and not pcall(down, nil, 1))
+  assert(n == 399)
+end

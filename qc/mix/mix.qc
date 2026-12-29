@@ -1612,6 +1612,8 @@
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
 (def MOST-ENTERED 160)
+;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
+(def MOST-FOR-NUMBER 20)
 ;; WORK discounts an opened call to one, but its registers still occupy 16-bit names.
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
@@ -1627,7 +1629,7 @@
 (def (enters-bound? t g lam)
   (let (f (fn g))
     (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (most-bound)) (or lam (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (most-bound)) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) (most-rows))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
@@ -1679,7 +1681,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (load8 t 48) (not asks) (not stop) (or (not loops) (and (not (real-loop)) (some-argument t i r carries 0))) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must (load8 t 48)) MOST-STEP (load8 GENERAL 0) (most-left) lam 2000 entered (if (and loops (load8 loops 40)) (* 2 (most-entered)) (most-entered)) (and (load8 BOUND 0) (asks-more f)) MOST-ASKING (not (or (not (load8 BOUND 0)) (in-round))) (most-left) (most-open)))))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must (load8 t 48)) MOST-STEP (load8 GENERAL 0) (most-left) lam 2000 (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered (if (and loops (load8 loops 40)) (* 2 (most-entered)) (most-entered)) (and (load8 BOUND 0) (asks-more f)) MOST-ASKING (not (or (not (load8 BOUND 0)) (in-round))) (most-left) (most-open)))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)
