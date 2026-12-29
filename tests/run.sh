@@ -134,9 +134,13 @@ check_output "capture (x)" "7	x" target/capture x
 check_output "capture (y)" "7	y" target/capture y
 # A word of memory that goes round has a kind that holds before the first round too.
 echo 'local function f(t, n) local c = 0 for i = 1, n do if t.a == 7 then c = c + 1 end t.a = i t.b = i * 1.5 end return c end
-for j = 1, 2 do local t = {a = nil} t.a = nil print(f(t, j * 7)) end' >target/goes-round.lua
+for j = 1, 6 do local t = {a = nil} t.a = nil print(f(t, j * 7)) end' >target/goes-round.lua
 target/quench aot target/goes-round.lua target/goes-round
 check_output "goes round" "0
+1
+1
+1
+1
 1" target/goes-round
 # Even a nearly empty heap must fit a single request larger than the initial budget.
 awk 'BEGIN { printf "print(#(\""; for (i=0;i<70000;i++) printf "x"; print "\" .. arg[1]))" }' >target/large-string.lua
