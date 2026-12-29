@@ -75,6 +75,8 @@
     (if (and (= base NOWHERE) (in-items disp)) (do (access-at write size r 16 0) (load-word 16 disp))
       (= base NOWHERE) (do (access-at write size r 22 (- disp (+ (table) ROOMS-AT))) (arm-note TO-FIXED disp))
       (= index NOWHERE) (access-at write size r base disp)
+      (!= disp 0) (do (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r 16 index)
+                      (lea 16 base disp))
       (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r base index))))
 (def (print-load op d a n i)
   (let (to (goal d (if (and (= (its-kind d) NUM) (= op 19)) FLOATS RAX)))
