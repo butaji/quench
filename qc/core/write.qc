@@ -147,16 +147,31 @@
   (let (op (row-op r) g (if (= op 9) (row-a r) op))
     (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (& (fn-notes (fn g)) (| STILL FORM)))) (= (fact-uses (fact (row-d r))) 0))))
 (def (with-args r g) (do (call g r) (rec go (r (+ r ROW)) (if (and (u< (- (row-op (- r ROW)) 9) 4) (= (row-op r) 11)) (do (call g r) (go (+ r ROW)))))))
-;; Only what a row that does something reads counts, and what gives that: values that are just handed round a loop count for nothing.
+;; Link an unread definition to its register until a use asks for it. Its last-reader field is free until LIVES.
+;; NEW-ROW holds 1 for kept rows, otherwise a link (row + 2, or 0 at the end).
+(room WANTED 8)
 (def (read-from n)
-  (if (rec go (i (- n 1) new 0)
-        (if (< i 0) new
-          (let (r (row i))
-            (if (or (load4 (new-row i) 0) (= (row-op r) 11) (unread r)) (go (- i 1) new)
-              (do (with-args r marked) (go (- i 1) 1))))))
-      (read-from n)
-    (rec go (i 0) (if (< i n) (do (if (not (load4 (new-row i) 0)) (store2 (row i) 0 GONE)) (go (+ i 1)))))))
-(def (marked r) (do (store4 (new-row (/ (- r (row 0)) ROW)) 0 1) (reads r uses! 1)))
+  (rec go (i (- n 1))
+    (if (>= i 0)
+      (let (r (row i))
+        (if (unread r)
+          (let (f (fact (row-d r))) (store4 (new-row i) 0 (fact-last f)) (store4 f 0 (+ i 2)))
+          (= (row-op r) O-ARGS) (store4 (new-row i) 0 0)
+          (with-args r marked))
+        (go (- i 1)))))
+  (rec drain ()
+    (let (p (load8 WANTED 0))
+      (if p (do (store8 WANTED 0 (load4 (new-row (- p 2)) 0)) (with-args (row (- p 2)) marked) (drain)))))
+  (rec go (i 0) (if (< i n) (do (if (!= (load4 (new-row i) 0) 1) (store2 (row i) 0 GONE)) (go (+ i 1))))))
+(def (marked r) (store4 (new-row (/ (- r (row 0)) ROW)) 0 1) (reads r wanted 0))
+(def (wanted d x)
+  (let (f (fact d) head (fact-last f))
+    (uses! d 1)
+    (if head
+      (do (store4 f 0 0)
+          (rec go (p head)
+            (let (link (new-row (- p 2)) next (load4 link 0))
+              (if next (go next) (do (store4 link 0 (load8 WANTED 0)) (store8 WANTED 0 head)))))))))
 ;; A jump to the immediately following end is already there. Leaves may
 ;; still point to their opening row until the final numbering.
 (def (falls-through i p)
@@ -223,7 +238,6 @@
 (def (only-needed f)
   (let (n (rows) params (fn-params f) registers (load8 REGISTERS 0))
     (rec go (i 0) (if (< i registers) (do (store8 (fact i) 0 (<< (kind i) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
-    (rec go (i 0) (if (< i n) (do (store4 (new-row i) 0 0) (go (+ i 1)))))
     (read-from n)
     (needless (- n 1))))
 
