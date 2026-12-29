@@ -9,9 +9,7 @@
   (store4 p 0 cmd) (store4 p 4 size) (store4 p 8 offset)
   (copy (+ p offset) (+ path 8) (load8 path 0)))
 (use "qx/reach.qc")
-(def (room-in-file bytes bad)
-  (if (>= bytes 256) (let (pad (& (- 0 (load8 CODE-SIZE 0)) 31)) (if pad (code-space pad))) 0)
-  (code-space bytes))
+(def (room-in-file bytes bad) (code-space bytes))
 (def (other-segment) 0)
 ;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
 (def (copy-loop p)
