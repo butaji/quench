@@ -179,6 +179,7 @@
       (33 34 35) (let (k (& v 63))
         (if (= k 0) (+ a 1)
           (and deep (= inner op) (< (+ (& (lo ib) 63) k) 64)) (+ (make op ia (int-const (+ (& (lo ib) 63) k))) 1)
+          (and (= op 33) deep (= inner 24) (<= k 3)) (+ (make 24 (make 33 ia b) (int-const (<< (lo ib) k))) 1)
           (and (= op 34) deep (= inner 33) (= (& (lo ib) 63) k) (range ia 0 (>> -1 k))) (+ ia 1)
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
           0))
