@@ -817,11 +817,10 @@
     f))
 (def (closure-of n) (let (n (origin n)) (| (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN) (<< n 8))))
 (def (walked n)
-  (let (mark (made) kept (load8 OWN-AT 0))
-    (mix (entry-with-facts n (fn execute)) (fn n))
+  (let (kept (load8 OWN-AT 0))
+    (residual (entry-with-facts n (fn execute)) 0 1 (fn n))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)) (if (away? n) (away (load8 RESULT-WHAT 0)))))
-    (forgotten mark)
     (store8 OWN-AT 0 kept)))
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
 (def (being-of (v val))
