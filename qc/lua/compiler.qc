@@ -193,4 +193,3 @@
           (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong "usage: quench aot FILE.lua OUT\n"))
       (do (store8 JIT 0 hot) (store8 LOOP-HEAT 0 16384) (store8 OSR-HOOK 0 osr-try) (lua-file sp 1)))))
-(use "mix/licm.qc")

@@ -8,7 +8,6 @@
 (def (printed body program mark)
   (let (open (function))
     (forms-opened body (fn open))
-    (licm (fn open))
     (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (note program SELFLESS))
     (print-code open program)
     (let (code (fn-code (fn open)))
