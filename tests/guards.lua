@@ -73,3 +73,21 @@ do
     end
     assert(hot(A.new(1), 10000) == 4999 * 7 + 5001 * 100)
 end
+-- a method of texts is looked up once, until somebody writes another
+do
+    local function cut(s, n) local r for i = 1, n do r = s:sub(1, 2) end return r end
+    local sub = string.sub
+    assert(cut("hello", 100) == "he" and cut("hello", 100000) == "he")
+    string.sub = function(s, a, b) return "X" .. sub(s, a, b) end
+    assert(cut("hello", 1000) == "Xhe")
+    string.sub = sub
+    assert(cut("hello", 100000) == "he" and cut({sub = function() return 5 end}, 3) == 5 and not pcall(cut, 5, 3) and cut("a", 3) == "a")
+end
+-- a list that grows beside a key that is no place of it, and one that reaches keys written before
+do
+    local t = {[0] = 5} for i = 1, 10 do t[i] = i end assert(#t == 10 and t[0] == 5 and t[10] == 10)
+    local u = {} u[-3] = 1 u[5] = 5 u[3] = 3 for i = 1, 4 do u[i] = u[i] or i * 10 end
+    assert(#u == 5 and u[3] == 3 and u[4] == 40 and u[-3] == 1) u[6] = 6 assert(#u == 6)
+    local w = {} w[100] = 1 w[0] = 0 for i = 1, 99 do w[i] = i end assert(#w == 100) w[101] = 2 assert(#w == 101 and w[0] == 0)
+    local id = {[t] = 1, [u] = 2, [w] = 3} assert(id[t] == 1 and id[u] == 2 and id[w] == 3)
+end

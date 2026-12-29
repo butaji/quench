@@ -83,10 +83,12 @@
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. For a name that a class has: the object's layout at 24, its class at 18, the cell with the method at 32. At 40 the class that
 ;; has none under this name, where the object's slot is there and holds nil. At 48 the next site that counts on a class, + 1.
+;; Where texts were met, 24 holds MET-TEXTS instead: the class is that of their metatable.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
 (def SITE-WORDS 7)
 (def LEARNS 16)
+(def MET-TEXTS 1)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 (def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (int (known-as K-SLOTS (loadv t FIRST-SLOT)))) (<< p 3)))
@@ -117,8 +119,11 @@
       (slot-get (hash-slot m k)))))
 ;; Do the sites still say what they said when this code was made?
 (def (stands?) (let (turn (facts-say F-TURN (val 0) (val 0))) (or (= turn -1) (= (- turn 1) (load8 TURN 0)))))
+(def (meets-text? (t val) site) (and (= (load8 site 24) MET-TEXTS) (str? t) (stands?)))
 (def (lua-index-inherited (t val) site) val
-  (if (and (laid? t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
+  (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
+    (if (meets-text? t site) (told (+ site 2) (loadv (load8 site 32) 0) t) (index-learnt t site))
+    (and (laid? t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
     (told (+ site 2) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -143,15 +148,21 @@
                 (if (= v 0) (go h (class-wanted h) (+ i 1))
                   (and absent (= (raw-kind v) K-FN))
                     (cell-learnt t site first (cell-for first k v)))))))))))
+(def (text-method-learnt site (k val) (v val))
+  (let (h (index-of-meta (loadv ROOTS R-STRINGS)) own (if (and (= (load8 CLASSED 0) 1) (table? h)) (class-made h 80) NO-CLASS))
+    (if (or (= own NO-CLASS) (!= (raw-kind v) K-FN) (not (relied own)) (not (more-learnt? site))) 0
+      (let (cell (cell-for own k v)) (if cell (do (store8 site 24 MET-TEXTS) (store8 site 32 cell) (counted! site) 1) 0)))))
 (def (cell-learnt (t val) site c cell) (if cell (do (store8 site 24 (layout-word t)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))
 (rare (index-learnt (t val) site) val
+  (if (meets-text? t site) (loadv (load8 site 32) 0) (index-learnt-anew t site)))
+(def (index-learnt-anew (t val) site) val
   (if (and (table? t) (= (class-in t) NO-CLASS)) (class-given t (meta-of t)))
   (let (cell (if (table? t) (cell-known t (loadv site 0)) 0))
     (if (and cell (>= (& (load1 site 20) 127) LEARNS)) (loadv cell 0) (index-looked-up t site))))
 (def (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k))
     (do
-      (if (not (table? t)) (unusual! site)
+      (if (not (table? t)) (if (not (and (str? t) (str? k) (text-method-learnt site k v))) (unusual! site))
         (and (str? k) (more-learnt? site))
           (let (p (name-place t k)) (if p (remember-name site t p) (and (not (own? (layout-of t))) (= (inside t) INSIDE)) (behind-learnt t site k 1))))
       (if (and (object-word? v) (= (load1 v 0) K-FN))

@@ -1,7 +1,8 @@
 ;; TABLES: a list part and a layout.
 ;;
 ;; The list holds the values of the keys 1..count, and the last of them is never nil, so count is a border. Its room behind them may hold values of
-;; further keys, as an array of C with gaps does. BEYOND says that a whole number that is none of 1..count may have a value, there or in the layout.
+;; further keys, as an array of C with gaps does. BEYOND says that a whole number that is none of 1..count may have a value, there or in the layout, and
+;; KEYS-AHEAD that one from count + 1 on may: only then has a list that gets longer to look for the next.
 ;; All other keys stand in the layout, which says at which place of `slots` the value of a key lies. Tables that got the same names of the
 ;; program as keys in the same order share one layout, so one comparison says where all their fields are. A table with other keys, or with many,
 ;; has a layout of its own: that is a hash with its keys in the order they came.
@@ -32,12 +33,14 @@
 (def (meta-of (t val)) val (if (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
 (def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
+(def KEYS-AHEAD (<< 1 30))
 (def (beyond? (list val)) (>> (load4 list 12) 31))
+(def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
 (rare (give-list (t val)) (do (list-set t (object K-ARRAY 2 16)) 0))
 (def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t) 0))
-(def (goes-beyond (t val)) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) BEYOND))))
+(def (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
 (def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
@@ -86,7 +89,7 @@
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (def (key-identity (b val))
-  (let (id (& (load4 b 12) (- BEYOND 1)))
+  (let (id (& (load4 b 12) (- KEYS-AHEAD 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
 (def (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
@@ -206,7 +209,7 @@
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
   (let (i (rarely i) list (list-of t) n (load4 list 8))   ; where both are the same i goes on: it need not wait for what was written there last
-    (if (and (= i n) (!= v 0) (roomy? list (+ i 1)) (not (beyond? list))) (list-end-in list i v)
+    (if (and (= i n) (!= v 0) (roomy? list (+ i 1)) (not (keys-ahead? list))) (list-end-in list i v)
       (list-beyond t i k v))))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (def (list-end (t val) n (v val)) (list-end-in (list-of t) n v))
@@ -215,7 +218,7 @@
     (if (and (= i n) (!= v 0)) (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
-          (goes-beyond t) (at-set list (+ i 1) v) 0)
+          (goes-beyond t 1) (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
@@ -232,7 +235,7 @@
     (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
-      (if (beyond? list) (list-takes t (+ n 1)) 0))))
+      (if (keys-ahead? list) (list-takes t (+ n 1)) 0))))
 (def (list-takes (t val) n)
   (let (list (list-of t) room (room-in-list list)
         n (rec go (n n) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n)))
@@ -269,7 +272,7 @@
 (def (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
-      (do (if (int? k) (goes-beyond t) (kept-from t)) (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
+      (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Whole numbers that stand close enough move into the list first: as far as every sixth place of it is used.
@@ -283,7 +286,7 @@
                      (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* 6 have) far)) far best))))))
         (if room
           (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
-              (goes-beyond t)
+              (goes-beyond t 1)
               (rec go (i 0)
                 (if (< i end)
                   (let (k (list-index (at (keys-of l) i)))
