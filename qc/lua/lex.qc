@@ -27,8 +27,10 @@
             (do (raw-set (loadv ROOTS R-NAMES) (lasting (str-of p (- q p))) (int-word kind)) (go (+ q 1) (+ kind 1))))))))
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
-(def (alpha? c) (or (u< (- (| c 32) 'a') 26) (= c '_')))
-(def (alnum? c) (or (alpha? c) (digit? c)))
+(def ALNUM-LO 0x03ff000000000000)
+(def ALNUM-HI 0x07fffffe87fffffe)
+(def (alpha? c) (and (u< (- c 64) 64) (& (>> ALNUM-HI (- c 64)) 1)))
+(def (alnum? c) (and (< c 128) (& (>> (if (< c 64) ALNUM-LO ALNUM-HI) (& c 63)) 1)))
 
 (def (at-line line (what val)) val
   (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
