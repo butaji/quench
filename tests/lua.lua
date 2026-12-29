@@ -435,3 +435,44 @@ do
   end
   assert(hole())
 end
+
+-- lists that are filled in any order, with gaps, and walked while they get emptied
+do
+  local seed = 12345
+  local function random(n) seed = (seed * 1103515245 + 12345) % 2147483648 return seed // 65536 % n + 1 end
+  for round = 1, 200 do
+    local t, other, base = {}, {}, random(4) == 1 and random(200) or 0
+    if round % 3 == 0 then t.name = 1 other.name = 1 end
+    local span = ({4, 16, 30, 60, 300})[random(5)]
+    for step = 1, random(120) do
+      local k, op = base + random(span) - (random(8) == 1 and 3 or 0), random(10)
+      if op < 7 then t[k] = step other['k' .. k] = step
+      elseif op < 9 then t[k] = nil other['k' .. k] = nil
+      else
+        local n = #t
+        assert((n == 0 or t[n] ~= nil) and t[n + 1] == nil)
+        if op == 9 then t[n + 1] = step other['k' .. n + 1] = step elseif n > 0 then t[n] = nil other['k' .. n] = nil end
+      end
+      assert(t[k] == other['k' .. k])
+    end
+    for k = -3, base + span + 5 do assert(t[k] == other['k' .. k]) end
+    local left = 0
+    for k, v in next, t do
+      local name = k == 'name' and k or 'k' .. k
+      assert(other[name] == v)
+      if k == 'name' or k % 3 > 0 then left = left + 1 else t[k] = nil other[name] = nil end
+    end
+    for _ in next, other do left = left - 1 end
+    assert(left == 0)
+  end
+  for _, n in next, {5, 31, 100, 1000} do
+    local down, halves = {}, {[0] = 7}
+    for i = n, 1, -1 do down[i] = i end
+    for i = n // 2 + 1, n do halves[i] = i end
+    for i = 1, n // 2 do halves[i] = i end
+    assert(#down == n and #halves == n and halves[0] == 7)
+    for i = 1, n do assert(down[i] == i and halves[i] == i) end
+    for k in next, down do down[k] = nil end
+    assert(next(down) == nil and #down == 0)
+  end
+end

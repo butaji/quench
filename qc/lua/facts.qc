@@ -866,7 +866,7 @@
             (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s 16)
               (let (l (layout-of v))
                 (stands-at (fact-of-both s META) (meta-of v))
-                (rec go (i 0) (if (< i (count-of v)) (do (stands-at (fact-of-both s ELEMENT) (at (list-of v) (+ i 1))) (go (+ i 1)))))
+                (rec go (i 0) (if (< i (listed v)) (do (stands-at (fact-of-both s ELEMENT) (at (list-of v) (+ i 1))) (go (+ i 1)))))
                 (rec go (i 0)
                   (if (< i (keys-count l))
                     (let (key (at (keys-of l) i) k (if (str? key) (int (named key)) ELEMENT) x (at (slots-of v) i))
