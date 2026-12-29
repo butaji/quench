@@ -20,9 +20,10 @@
   (let (rows (fn-rows f) end (+ (fn-facts f) (fact-bytes f)) delta (- (moved-in rows (- end rows)) rows))
     (store8 f 0 (+ rows delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta))))
 ;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls. What lies from FROM on has been moved.
+(def (shipped? f from) (u< (- (fn-rows f) from) (- (take 0) from)))
 (def (ship-with n from)
   (let (f (fn n))
-    (if (and (= (load4 f 44) 2) (u< (fn-rows f) from))
+    (if (and (= (load4 f 44) 2) (not (shipped? f from)))
       (do (ship f)
           (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (not (rare g))) (ship-with g from)) (go (+ i 1))))))))))
 ;; The offset in each function record names its block in the open image, plus one.
@@ -67,7 +68,7 @@
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0))
           (if opens (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) ASKS) (ship-with n from)) (go (+ n 1))))))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (u< (fn-rows f) from) (ship f)) (gone-rows f)) (go (+ n 1)))))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (gone-rows f)) (go (+ n 1)))))))
         (if opens (blocks-kept))
         ;; Keep new allocations off the last page of deferred compiler data.
         (store8 (fn 0) 8 (pages (take 0)))
