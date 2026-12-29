@@ -23,8 +23,18 @@
       (if (!= m 0) (let (r (lua-first (lua-call-1 m v))) (if (str? r) r (fails "'__tostring' must return a string")))
         (str-join (str-join (type-name v) (str-text ": 0x")) (hex-text (+ 0x55550000 (* 32 (identity-of v))) 0 14))))))
 
+;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
+(def (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
+(def (append-text (out val) (s val) from n) val
+  (let (used (str-len out) end (+ used n)
+        r (if (<= (+ BYTES end) (size-of out)) out
+            (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
+    (copy (+ (int r) BYTES used) (+ (int s) BYTES from) n)
+    (store4 r 8 end) r))
+(def (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
 (def (lib-print (f val) (l val)) val
-  (let (n (list-count l) line (rec go (i 0 s (str-text "")) (if (= i n) (str-join s (str-text "\n")) (go (+ i 1) (str-join (if i (str-join s (str-text "\t")) s) (shown (list-at l i)))))))
+  (let (n (list-count l) line (rec go (i 0 s (text-buffer))
+        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter 9)) s) (shown (list-at l i)))))))
     (do (write-text 1 line) (lua-nothing))))
 (def (lib-write (f val) (l val)) val
   (rec go (i 1) (if (< i (list-count l)) (do (write-text 1 (need-text i "write" (list-at l i))) (go (+ i 1))) (lua-pick l 0))))
@@ -69,11 +79,11 @@
           r)))))
 (def (lib-format (f val) (l val)) val
   (let (s (need-text 1 "format" (lua-pick l 0)) n (str-len s))
-    (rec go (i 0 from 0 arg 1 out (str-text ""))
-      (if (>= i n) (str-join out (str-part s from (- n from)))
+    (rec go (i 0 from 0 arg 1 out (text-buffer))
+      (if (>= i n) (let (r (append-text out s from (- n from))) (str-part r 0 (str-len r)))
         (!= (str-byte s i) '%') (go (+ i 1) from arg out)
-        (= (byte-or-0 s (+ i 1)) '%') (go (+ i 2) (+ i 2) arg (str-join out (str-part s from (- (+ i 1) from))))
-        (let (out (str-join out (str-part s from (- i from)))
+        (= (byte-or-0 s (+ i 1)) '%') (go (+ i 2) (+ i 2) arg (append-text out s from (- (+ i 1) from)))
+        (let (out (append-text out s from (- i from))
               i (+ i 1)
               flags (rec more (i i) (case (byte-or-0 s i) ('-' '0' '+' ' ' '#') (more (+ i 1)) i))
               left (flag s i flags '-') zero (flag s i flags '0') plus (flag s i flags '+')
@@ -81,7 +91,7 @@
               point (= (byte-or-0 s w) '.') p (if point (number-end s (+ w 1)) w) digits- (if point (whole-in s (+ w 1) p) -1)
               c (byte-or-0 s p) v (lua-pick l arg))
           (if (>= arg (list-count l)) (bad-argument (+ arg 1) "format" (val 0) (case c 's' "string" "number"))
-            (go (+ p 1) (+ p 1) (+ arg 1) (str-join out (padded (plussed (formatted c v (+ arg 1) digits-) (and plus (!= c 's'))) width left (and zero (not left) (!= c 's')))))))))))
+            (go (+ p 1) (+ p 1) (+ arg 1) (append-all out (padded (plussed (formatted c v (+ arg 1) digits-) (and plus (!= c 's'))) width left (and zero (not left) (!= c 's')))))))))))
 (def (plussed (s val) plus) val (if (and plus (!= (str-byte s 0) '-')) (str-join (str-text "+") s) s))
 (def (byte-or-0 (s val) i) (if (< i (str-len s)) (str-byte s i) 0))
 (def (flag (s val) from to c) (rec go (i from) (if (>= i to) 0 (= (str-byte s i) c) 1 (go (+ i 1)))))

@@ -136,6 +136,7 @@ finds() {
     check_output "$1 (aot)" "$3" "target/$1"
     check_output "$1 (default)" "$3" target/quench "target/$1.lua"
 }
+finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
 finds redirect 'local s = {}; local t = setmetatable({}, {__newindex = s}); for i = 1, 2 do t.x = i; assert(t.x == nil and s.x == i) end; print(s.x)' 2

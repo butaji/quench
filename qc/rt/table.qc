@@ -38,8 +38,10 @@
 (def R-EMPTY 0)
 (def R-LAST-ID 8)
 (def R-EMPTY-ARRAY 16)
+;; Smallest power of two covering n slots, with a power-of-two minimum.
+(def (capacity n least) (<< 1 (bits-of (- (max n least) 1))))
 (def (new-layout count room own) val
-  (let (size (rec go (n (if own 8 16)) (if (< n (* 2 room)) (go (* 2 n)) n))
+  (let (size (capacity (* 2 room) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 0)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table bytes first (l val)) val
@@ -182,7 +184,7 @@
   (let (n (count-of t) room (room-in-list (list-of t)))
     (if (and (= i n) (!= v 0)) (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
-        (do (if (>= i room) (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (rec go (n 4) (if (<= n i) (go (* 2 n)) n))))))
+        (do (if (>= i room) (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (capacity (+ i 1) FIRST-ROOM)))))
           (goes-beyond t) (at-set (list-of t) (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
