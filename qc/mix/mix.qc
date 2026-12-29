@@ -1294,7 +1294,8 @@
 ;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, then for each value:
 ;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8.
 ;; Behind the head: how many words of objects that go round were loaded and how: the object's value << 32, place << 8 and operation.
-(def LOOP-HEAD 320)
+(def LOOP-HEAD 328)
+(def WERE-THERE 320)     ; how many entries there were in front of it: only what one of these holds may go round, the others are made anew in each round
 ;; ONE THAT KNOWS MORE isn't walked in rounds that will be walked again: what it does is part of what the general one may do. Once the guesses of a
 ;; loop and of all around it have held without it, its word SETTLED says so, and those that were SKIPPED in it are walked too.
 (def SETTLED 312)
@@ -1399,7 +1400,7 @@
           (let (p (loop-item l i) c (load8 p 0)) (store4 c 4 0) (store8 p 40 (seen-what (now-in c))) (go (+ i 1)))))
       ;; what stands in objects when it begins, and room for as many values more
       (let (at (do (rec go (i (first-entry)) (if (< i (+ (load8 ENTRY-COUNT 0) MOST-READS)) (do (space ROUND-ITEM) (go (+ i 1))))) (space (* 8 128))))
-        (store8 l 240 at)
+        (store8 l 240 at) (store8 l WERE-THERE (load8 ENTRY-COUNT 0))
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (store8 (+ at (* 8 (& i 127))) 0 (load8 (entry i) 32)) (go (+ i 1))))))
       (let (round-space (load8 SPACE-AT 0))
       (rec round ()
@@ -1466,7 +1467,7 @@
         (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
         (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
-    (if (< i (load8 l 56))
+    (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
