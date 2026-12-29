@@ -167,9 +167,8 @@
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
         needs (+ used want SPARE) more (> needs size)
         size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (* 3 size-then)) at)
-        to (if (or more (!= old at)) at-then (+ new size)) room (fresh 4096))
+        to (if (or more (!= old at)) at-then (+ new size)))
     (do
-      (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             budget (budget-after live want))
         (do
