@@ -1,7 +1,7 @@
 ;; The upper 16 bits are stable across a collection. Never specialize on
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
-(def PROF-SIZE 272)       ; hits 1, misses 1, pad 6, alias 8, 6 params * 32, 4 upvals * 16
+(def PROF-SIZE 272)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 8, 6 params * 32, 4 upvals * 16
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
@@ -111,11 +111,18 @@
     (store8 a 24 code)
     (store8 (prof n) 8 id)
     (if (all-wide? n) code (compile-guard n id))))
+;; A function's score is its entries and the loop rounds done between them.
+;; Only one whose score says that it will pay for its compiling is looked at.
+(def WORTH 1500)
+(def (scored! n more) (let (p (prof n) score (+ (load4 p 4) more)) (do (store4 p 4 score) score)))
 (def (heat n at)
-  (let (p (prof n) hits (load1 p 0))
-    (observe-entry n at hits)
-    (store1 p 0 (+ hits 1))
-    (if (= hits 7) (compile-live n))))
+  (let (p (prof n) now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2) score (scored! n (+ 1 (max 0 (- now last)))))
+    (store2 p 2 now)
+    (if (> score WORTH)
+      (let (hits (load1 p 0))
+        (observe-entry n at hits)
+        (store1 p 0 (+ hits 1))
+        (if (= hits 7) (compile-live n))))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (def (guard-miss n at)
