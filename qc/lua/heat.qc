@@ -58,7 +58,7 @@
   (if (and (= k 0) (= lo LOWEST) (= hi HIGHEST)) 1
     (= k (of-form num-val)) (float? v)
     (and (= lo AT-HAND) (= hi -1)) (small? v)
-    (and (= k K-TABLE) (!= lay 0)) (and (object-word? v) (= (load1 v 0) K-TABLE) (or (= (& lay -2) 0) (= (load8 v 8) (& lay -2))) (or (= (& lay 1) 0) (= (load8 v 24) 0)))
+    (and (= k K-TABLE) (!= lay 0)) (and (object-word? v) (if (& lay 1) (= (load2 v 0) (header K-TABLE 1 0)) (= (load1 v 0) K-TABLE)) (or (= (& lay -2) 0) (= (load8 v 8) (& lay -2))))
     (> k 0) (and (object-word? v) (= (load1 v 0) k))
     (and (= lo 1) (= hi BELOW-TAG)) (object-word? v)
     (= lo hi) (= (int v) lo)
