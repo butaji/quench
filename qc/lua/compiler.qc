@@ -234,7 +234,7 @@
     (rec go (p (+ state STATE-OBJECTS)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (in-stone p next (if (is-function (kind-of (val p))) next (+ p 8))) (go next)))))
     (take (- end (take 0)))
     state))
-(def (build-app entry)
+(closed (build-app entry)
   (store8 AOT-MIX 0 1)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
