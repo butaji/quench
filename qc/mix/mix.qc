@@ -614,14 +614,15 @@
 ;; A way: the way before it 8, how many notes 8, its values 8, how many 8, the landing's last item before it 8, then address and value of each note.
 ;; A value: its item (later next value) 8, register + 1 8, lo 8, hi 8, plain number + 1 8, lo 8, hi 8, what 8.
 ;; What is learned before the first ways part, or once they have met again, is known behind the join too: until then it is the one in UNPARTED, and
-;; its mark and row move on. Word 48: the join that was there before it, 56: the frames where it was opened.
-(def JOINED 72)
+;; its mark and row move on. Word 48: the join that was there before it, 56: the frames where it was opened, 64: how many entries
+;; there were, 72: from which word on SPACE is free once it is done, or 0.
+(def JOINED 80)
 (room UNPARTED 8)
 (def (moves-on now) (let (k (load8 UNPARTED 0)) (do (if k (do (store8 k 0 (trail)) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)))) (store8 UNPARTED 0 now) k)))
 (def (join t)
   (let (k (space JOINED))
     (store8 k 48 (moves-on k)) (store8 k 56 (load8 HELD 0))
-    (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)) k))
+    (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)) (store8 k 72 0) k))
 (def (join-item k i) (+ k JOINED (* 16 i)))
 (def (joins k cell of)
   (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ (load8 k 32) 1))))
@@ -766,8 +767,9 @@
         (ways (load8 w 0))))))
 ;; The join is done: each landing gets a block around all that was written since the join was opened, and what follows is walked behind it.
 ;; First every way brings along those slots that only others have changed.
+(room NO-PLACE 8)
 (def (go-on k t next to end)
-  (let (at (load8 k 8) from (rows) mark (load8 k 0) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
+  (let (at (load8 k 8) from (rows) mark (load8 k 0) back (load8 k 72) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
     (if n (undo mark))   ; where nobody arrives, what the others know stays
     (rec go (g (load8 k 16))
       (if g
@@ -784,14 +786,23 @@
     (rec go (i (- n 1) g (rec reverse (g (load8 k 16) last 0)
                           (if g (do (store8 g 32 last) (reverse (load8 g 24) g)) last)))
       (if g
-        (let (close (put O-END 0 0 0))
+        (let (close (put O-END 0 0 0) more (load8 g 32))
           (row! (row (+ at i)) O-LOOP close 0 (>> close 16))
           (undo mark)
           (note! HELD (load8 k 56))
           (landed g)
           (store8 UNPARTED 0 (let (k (load8 k 48)) (if (and (= n 1) k) (if (load8 k 16) 0 k) 0)))
+          (if (and back (= n 1)) (given-back back))
           (walk t next to end)
-          (go (- i 1) (load8 g 32)))))))
+          (go (- i 1) more))))))
+;; A call that has answered needs nothing any more of what was made for it from word BACK of SPACE on; what was noted there isn't undone.
+;; There stand how many notes and arrivals there were before it.
+(def (given-back back)
+  (let (from (+ TRAIL (* 16 (load8 (+ SPACE back) 0))))
+    (rec go (p (- (+ TRAIL (* 16 (trail))) 16))
+      (if (>= p from) (do (if (u< (- (load8 p 0) (+ SPACE back)) (- (load8 SPACE-AT 0) back)) (store8 p 0 NO-PLACE)) (go (- p 16)))))
+    (store8 ARRIVED-AT 0 (load8 (+ SPACE back) 8))
+    (store8 SPACE-AT 0 back)))
 ;; Make room for N blocks at row AT and move the rows from FROM on to row P.
 (def (blocks-range hi lo shift at n p m)
   (rec go (i (- hi 1))
@@ -1531,7 +1542,7 @@
                        parts parts
                        asks (question t i i d asks to end)
                        stop (apart (if truth APART CARRIED) t next d stop to end)
-                       (let (g (space 32) k (join t)) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
+                       (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
               inner (space 64) key (call-key t r) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
           (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must) (store8 inner 56 (mingled key bound))
