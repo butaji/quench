@@ -172,14 +172,6 @@
               end (if (and (at-hand-step? (- k 1)) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 255)
               (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 37) (<< (- k 1) 32) all) best)))))))))
-(def (steps-chosen plan f sets)
-  (let (n (fn-count f) rows (fn-rows f))
-    (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
-    (rec go (i (- n 1) next 0)
-      (if (>= i 0)
-        (let (r (row-at rows i))
-          (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next 1)))
-          (go (- i 1) (next-rows r next)))))))
 (def (next-rows r next) (if (nothing-row r) next (two-rows (just (if (= (row-op r) O-ELSE) O-RET (row-op r))) next)))
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
@@ -222,7 +214,13 @@
     (store8 (- kept 8) 0 (| rows fast))))
 (def (steps-written f rows n fast)
   (let (source (fn-rows f) plan (own (* 8 (+ n 1))) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW) sets (if (not fast) (reads-later f)))
-    (if (not fast) (steps-chosen plan f sets))
+    (if (not fast) (do
+      (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
+      (rec go (i (- n 1) next 0)
+        (if (>= i 0)
+          (let (r (row-at source i))
+            (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next 1)))
+            (go (- i 1) (next-rows r next)))))))
     ;; A step in front may read the constant of a row where another begins: there it has to stand in the pool.
     (rec go (i 0 k base end 0)
       (if (< i n)
