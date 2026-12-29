@@ -5,7 +5,6 @@
 (def (reached-block n) (load8 (+ PLACES (* 8 n)) 0))
 (def (lies-at n) (let (b (reached-block n)) (if b (load8 b 8) 0)))
 (def (block-behind b) (+ b BLOCK (* 8 (load4 b 20))))
-(def (block-of code) (rec go (b BLOCKS) (if (= b (block-end)) (wrong "code without a block\n") (= (load8 b 0) code) b (go (block-behind b)))))
 ;; Texts and objects. For each word of the memory behind the table 4 bytes: where the one that it lies in begins, + 1; and for the first word of each
 ;; where that will lie, 1 as long as it is only known to be reached. RULES: what the language says of its objects.
 (room ITEMS (<< 1 24))
@@ -48,7 +47,7 @@
 (def (visit-code n fresh)
     (let (f (fn n) offset (load4 f 44)
           b (if offset (let (b (saved-block offset)) (store8 b 0 (fn-code f)) b)
-                (and (< fresh (block-end)) (= (load8 fresh 0) (fn-code f))) fresh (block-of (fn-code f)))
+                (and (< fresh (block-end)) (= (load8 fresh 0) (fn-code f))) fresh (wrong "code without a block\n"))
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store4 (+ SEEN-BLOCKS (* 4 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
       (store8 (+ PLACES (* 8 n)) 0 b)
