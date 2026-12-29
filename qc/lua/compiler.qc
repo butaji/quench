@@ -274,7 +274,7 @@
     (sys 3 (load8 FD 0))
     (if (!= (signed (load8 OUTPUT 0)) 0) (wrong "cannot sign program"))))
 (def (lua-file sp at)
-  (if (>= at (load8 sp 0)) (wrong "usage: quench FILE.lua ARGS..\n") (do (loaders) (lua-main sp at run-file))))
+  (if (>= at (load8 sp 0)) (wrong "usage: quench FILE.lua ARGS..\n") (lua-main sp at run-file)))
 (def (quench sp)
   (let (cmd (do (resumed 1) (if (> (load8 sp 0) 1) (c-text (load8 sp 16)) (str-text ""))))
     (if (str-same cmd (str-text "--no-jit")) (do (classes-on) (lua-file sp 2))

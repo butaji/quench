@@ -251,8 +251,10 @@
           (raw-set u (name-of "charpattern") (let (s (str-room 14)) (do (store8 s BYTES 0x5dfd2dc27f2d005b) (store8 s (+ BYTES 8) 0x2a5dbf2d805b) s)))))
       (let (d (part "debug")) (do (lib d "traceback" lib-traceback 0) (lib d "getinfo" lib-getinfo 0) (lib d "sethook" lib-sethook 0) (lib d "getmetatable" lib-getmetatable 0) (lib d "setmetatable" lib-setmetatable 0)))
       (let (p (part "package"))
-        (do (raw-set p (name-of "loaded") (loadv ROOTS R-LOADED)) (raw-set p (name-of "path") (str-text "./?.lua;./?/init.lua")) (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table)) 0))
-      (arg-made) 0)))
+        (raw-set p (name-of "loaded") (loadv ROOTS R-LOADED)) (raw-set p (name-of "path") (str-text "./?.lua;./?/init.lua"))
+        (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table))
+        (arg-made)
+        (lib g "load" lib-load 0) (lib g "loadfile" lib-loadfile 0) (lib g "dofile" lib-dofile 0) (lib-with g "require" lib-require 0 p) 0))))
 (def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
 (def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
