@@ -254,7 +254,7 @@
           (go (+ i 1)))))
     (slots-out t slots) (layout-set t l)))
 (def (no-homes (names val))
-  (rec go (i 0) (if (< i (keys-count (layout-of names))) (let (k (nth-slot names i)) (do (if (str? k) (store4 k 12 0)) (go (+ i 1)))))))
+  (rec go (i 0) (if (< i (keys-count names)) (do (store4 (at (keys-of names) i) 12 0) (go (+ i 1))))))
 ;; PLAIN NUMBERS. A field stands as a plain number behind the slots of its table if it always holds the same kind of number, and if all who ask for it know
 ;; that. SEEN: a set of tables was asked for name k. NUMBER of a table and a name: 0 or how far, as `number-place` wants it. A table that is there from
 ;; the start has its slots elsewhere already: there each such number is an object of its own, and NUMBER is less than 0 by its address.
@@ -812,7 +812,7 @@
       v)))))
 ;; The name with text t, 0: there is none yet
 (def (name-with t)
-  (let (names (layout-of (loadv ROOTS R-NAMES)) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
+  (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
     (store8 p 0 (header K-STR PLAIN size)) (str-init (val p) n) (copy (+ p BYTES) (+ t 8) n)
     (let (key (if (= n 1) (loadv (letter-slot (load1 p BYTES)) 0) (val p)) i (place-of names key)) (if (< i 0) 0 (int (at (keys-of names) i))))))
 ;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.

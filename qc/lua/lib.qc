@@ -183,7 +183,7 @@
     (heap-start) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
-    (let (names (new-table)) (map-made names 256) (store8 ROOTS R-NAMES names))
+    (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable") 0))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))

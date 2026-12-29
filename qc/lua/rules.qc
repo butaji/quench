@@ -141,10 +141,11 @@
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (name-made t) (val k))))
 (rare (name-made t) val (str-text t))
-(def (named (x val)) val
-  (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
+(def (named (x val)) val (intern-name x 1))
 (rare (add-name (x val)) val
-  (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
+  (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)
+        l (if (= n (block-room (keys-of l))) (layout-copy l n (* 2 n) 1) l))
+    (store8 ROOTS R-NAMES l) (key-put l n x) (store4 l 8 (+ n 1)) x))
 (def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (under m (name-like t)))))
 (def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))

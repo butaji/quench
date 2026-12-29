@@ -1,5 +1,5 @@
 ;; LEXER: the next word of a Lua text. The text lies outside the heap. Names and short texts are one object each (NAMES), so the
-;; same name is the same word everywhere; a reserved name stands there with its kind.
+;; same name is the same word everywhere. Reserved names come first, in token order.
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
@@ -20,11 +20,11 @@
 (def RESERVED "and break do else elseif end false for function goto if in local nil not or repeat return then true until while ")
 
 (def (reserved-start)
-    (rec go (p (+ RESERVED 8) kind AND)
+    (rec go (p (+ RESERVED 8))
       (if (= (load1 p 0) 0) 0
         (rec word (q p)
           (if (!= (load1 q 0) ' ') (word (+ q 1))
-            (do (raw-set (loadv ROOTS R-NAMES) (lasting (str-of p (- q p))) (int-word kind)) (go (+ q 1) (+ kind 1))))))))
+            (do (add-name (str-of p (- q p))) (go (+ q 1))))))))
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
 (def ALNUM-LO 0x03ff000000000000)
@@ -83,27 +83,25 @@
 (def (is-token kind (v val)) (do (store8 ROOTS R-TOKEN v) (s TOK kind)))
 (def (sign n kind) (do (skip n) (s TOK kind)))
 
+(def (name-at (key val) i literal) val
+  (if (and (not literal) (<= i (- WHILE AND))) (int-word (+ AND i)) key))
+(def (intern-name (x val) literal) val
+  (let (l (loadv ROOTS R-NAMES) i (place-of l x))
+    (if (< i 0) (add-name x) (name-at (at (keys-of l) i) i literal))))
 ;; Short identifiers fit in one or two padded words. Probe the names table before allocating a string.
 (def (identifier p n literal) val
-  (if (and n (<= n 8) (<= (+ p 8) (g END)))
-    (let (word (& (load8 p 0) (>> -1 (* 8 (- 8 n)))) t (loadv ROOTS R-NAMES) l (layout-of t)
-          hash (nonzero-hash (hash-word n word)))
-      (rec go (h hash)
+  (if (and n (<= n 16) (<= (+ p (align8 n)) (g END)))
+    (let (long (> n 8) mask (>> -1 (* 8 (- (align8 n) n)))
+          a (load8 p 0) a (if long a (& a mask)) b (if long (& (load8 p 8) mask) 0)
+          l (loadv ROOTS R-NAMES) h (hash-word n a))
+      (rec go (h (nonzero-hash (if long (hash-word h b) h)))
         (let (i (- (bucket-word l h) 1))
           (if (u< i (keys-count l))
             (let (key (at (keys-of l) i))
-              (if (and (= (str-len key) n) (= (load8 key BYTES) word)) (if literal key (nth-slot t i)) (go (+ h 1))))
+              (if (and (= (str-len key) n) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
+                (name-at key i literal) (go (+ h 1))))
             (add-name (str-of p n))))))
-    (and (> n 8) (<= n 16) (<= (+ p 16) (g END)))
-    (let (w0 (load8 p 0) w1 (& (load8 p 8) (>> -1 (* 8 (- 16 n)))) t (loadv ROOTS R-NAMES) l (layout-of t)
-          hash (nonzero-hash (hash-word (hash-word n w0) w1)))
-      (rec go (h hash)
-        (let (i (- (bucket-word l h) 1))
-          (if (u< i (keys-count l))
-            (let (key (at (keys-of l) i))
-              (if (and (= (str-len key) n) (= (load8 key BYTES) w0) (= (load8 key (+ BYTES 8)) w1)) (if literal key (nth-slot t i)) (go (+ h 1))))
-            (add-name (str-of p n))))))
-    (if literal (literal-name p n) (named (str-of p n)))))
+    (intern-name (str-of p n) literal)))
 (def (next)
   (let (c (blank) start (g POS))
     (s START start)
@@ -168,11 +166,7 @@
               (is-token STRING (identifier from n 1)))
             (or (= c 92) (= c 10) (= c 13)) (decode end)
             (go (+ p 1))))))))
-(def (string-token p n) (is-token STRING (literal-name p n)))
-;; A quoted keyword names the key itself. Its slot holds the token number.
-(def (literal-name p n) val
-  (let (text (str-of p n) l (layout-of (loadv ROOTS R-NAMES)) i (place-of l text))
-    (if (< i 0) (add-name text) (at (keys-of l) i))))
+(def (string-token p n) (is-token STRING (named (str-of p n))))
 (def (decode end)
   (let (room (map-room (+ 8 (- (g END) (g POS)))) size (+ 8 (- (g END) (g POS))))
     (do (skip 1)
