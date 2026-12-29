@@ -28,13 +28,13 @@
 (def (class-wanted (t val))
   (let (m (meta-of t) c (if (= m 0) 0 (= (layout-word m) (load8 INDEX-ONLY 0)) (class-made (loadv m FIRST-SLOT) 80) (class-made m 82)))
     (class-put t c) c))
-(def (class-made (h val) at)
+(closed (class-made (h val) at)
   (if (not (class-table? h)) NO-CLASS
     (load2 (layout-of h) at) (load2 (layout-of h) at)
     (= (load8 CLASS-COUNT 0) (- MOST-CLASSES 1)) NO-CLASS
     (let (c (+ (load8 CLASS-COUNT 0) 1)) (do (store8 CLASS-COUNT 0 c) (store2 (layout-of h) at c) c))))
 ;; Can h be a class? Then it has a layout of its own from now on, which isn't shared but lies where the shared ones do.
-(def (class-table? (h val))
+(closed (class-table? (h val))
   (and (table? h) (not (own? (layout-of h))) (= (inside h) INSIDE)
     (do (if (not (load8 (layout-of h) 80))
           (let (l (layout-of h) n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 r 8 (load8 l 8)) (store8 r 72 -1) (store8 r 80 (<< 1 32)) (layout-set h r))))
@@ -47,7 +47,7 @@
 (def (class-turned c)
   (if (and c (load1 (+ CLASS-TURNS c) 0))
     (do (store1 (+ CLASS-TURNS c) 0 (min 255 (+ (load1 (+ CLASS-TURNS c) 0) 1))) (all-turned))))
-(def (all-turned)
+(closed (all-turned)
   (store8 TURN 0 (+ (load8 TURN 0) 1)) (store8 CELL-COUNT 0 0) (clear-bytes CELL-INDEX (* 4 MOST-CELLS))
   (rec go (s (load8 SITES 0))
     (if s (let (next (load8 s 48)) (do (store1 s 20 0) (store2 s 18 0) (store8 s 24 0) (store8 s 32 0) (store8 s 40 0) (store8 s 48 0) (go (- next 1))))))
@@ -60,11 +60,11 @@
 (room CELL-INDEX (* 4 MOST-CELLS))      ; 2 bytes for each of twice as many as there are cells: a cell's number + 1
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
 (def (cell-key n) (+ CELL-NAMES (<< n 3) -8))
-(def (cell-note name)
+(closed (cell-note name)
   (rec go (h (>> (* name 0x9e3779b97f4a7c15) 48))
     (let (p (+ CELL-INDEX (<< (& h (- (* 2 MOST-CELLS) 1)) 1)) n (load2 p 0))
       (if (or (= n 0) (= (load8 (cell-key n) 0) name)) p (go (+ h 1))))))
-(def (cell-for c (k val) (v val))
+(closed (cell-for c (k val) (v val))
   (let (name (cell-name c k) p (cell-note name) n (load2 p 0))
     (if n (class-cell n)
       (let (n (+ (load8 CELL-COUNT 0) 1) at (class-cell n))

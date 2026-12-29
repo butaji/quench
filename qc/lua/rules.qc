@@ -191,12 +191,12 @@
       (idiv-of a b))))
 (def (num-op k (a num) (b num)) num
   (case k A-ADD (f+ a b) A-SUB (f- a b) A-MUL (f* a b) A-MOD (float-mod a b) A-IDIV (floor (f/ a b)) A-DIV (f/ a b) A-POW (power-of a b) (fneg a)))
-(def (float-mod (a num) (b num)) num
+(closed (float-mod (a num) (b num)) num
   (if (or (not (f= a a)) (not (f= b b)) (f= b 0.0) (odd-num a)) F-NAN
     (odd-num b) (if (or (f= a 0.0) (= (f< a 0.0) (f< b 0.0))) a b)
     (let (r (float-rest a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r))))
 ;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
-(def (float-rest (a num) (b num)) num
+(closed (float-rest (a num) (b num)) num
   (let (minus (f< a 0.0) x (magnitude a) y (magnitude b)
         r (rec go (x x)
             (if (f< x y) x
@@ -213,13 +213,13 @@
       (f<= a 0.0) (if (f= a 0.0) (if (f< b 0.0) F-INF 0.0) F-NAN)
       (exp-of (f* b (log-of a))))))
 ;; ln x = e ln 2 + 2 atanh((m-1)/(m+1)), m in 0.7 .. 1.4
-(def (log-of (x num)) num
+(closed (log-of (x num)) num
   (if (odd-num x) x
     (let (e (- (& (>> (int x) 52) 2047) 1023) m (num (| (& (int x) (- (<< 1 52) 1)) (<< 1023 52))) high (f< (num 0x3ff6a09e667f3bcd) m)
           m (if high (f* m 0.5) m) e (+ e high) z (f/ (f- m 1.0) (f+ m 1.0)) w (f* z z)
           s (rec go (k 23 s 0.0) (if (< k 1) s (go (- k 2) (f+ (f* s w) (f/ 1.0 (float k)))))))
       (f+ (f* (float e) (num 0x3fe62e42fefa39ef)) (f* 2.0 (f* z s))))))
-(def (exp-of (x num)) num
+(closed (exp-of (x num)) num
   (if (f< 709.8 x) F-INF (f< x -745.2) 0.0
     (let (n (trunc (floor (f+ (f* x (num 0x3ff71547652b82fe)) 0.5))) r (f- (f- x (f* (float n) (num 0x3fe62e42fee00000))) (f* (float n) (num 0x3dea39ef35793c73)))
           s (rec go (k 14 s 1.0) (if (= k 0) s (go (- k 1) (f+ 1.0 (f/ (f* s r) (float k)))))))

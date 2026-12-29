@@ -150,7 +150,7 @@
                 (= first PLAIN) (go next next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
             q))))))
-(def (clear-ahead p n)
+(closed (clear-ahead p n)
   (rec go (q p end (+ p n))
     (if (<= (+ q 256) end)
       (do (four q 0) (four q 32) (four q 64) (four q 96) (four q 128) (four q 160) (four q 192) (four q 224) (go (+ q 256) end))
@@ -158,7 +158,7 @@
 ;; Allow for both survivor spaces in a 1 MiB working set. As copying gets
 ;; expensive, give new objects up to four times the live size. When the two
 ;; copies alone reach 1.25 MiB, resume normal growth with up to 16 MiB extra.
-(def (collect want)
+(closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
         needs (+ used want SPARE) more (> needs size)
