@@ -271,7 +271,7 @@
     (rec go (i i)
       (if (and (< i end) (< (load8 FIXED-COUNT 0) FIXED-LIMIT))
         (if (= (its-op i) 5) (go (+ (closed-by i) 1))
-          (do (reads (its-row i) hold-fixed 0) (go (+ i 1))))))))
+          (do (if (!= (its-op i) 1) (reads (its-row i) hold-fixed 0)) (go (+ i 1))))))))
 (def (scan-fixed-deep i end deep)
   (if (and (< i end) (< (load8 FIXED-COUNT 0) FIXED-LIMIT))
     (let (op (its-op i))

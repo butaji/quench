@@ -568,3 +568,16 @@ do
   local w = {"", "\0", "a", "ab", "ab\0", "ab\0c", "abc", "abcdefgg\255", "abcdefgh", "abcdefgh\0", "abcdefghi", "b", long, long .. "\0", long .. "a", long .. "q", long .. "qa", long .. "\200", "\127", "\128z", "\255"}
   for i = 1, #w do for j = 1, #w do assert((w[i] < w[j]) == (i < j) and (w[i] <= w[j]) == (i <= j) and (w[i] == w[j]) == (i == j)) end end
 end
+-- Rests and quotients by numbers that are known: made without dividing.
+do
+local s = 0
+local function f(a)
+  s = (s * 31 + a % 3 + (a // 3) * 7 + a % 500 + a // 500 + a % 1000003 + a // 1000003 + a % 7 + a // 7 + a % 65535 + a // 65535 + a % 10 + a // 10 + a % 641 + a % 99999999999 + a // 99999999999 + a % 100000000003) % 1000000007
+end
+for i = -3000, 3000 do f(i) f(i * 500) f(i * 1000003) f(i * 65535 + 1) f(i * 65535 - 1) f(i * 65535) end
+local x = 12345
+for i = 1, 20000 do x = (x * 1103515245 + 12345) % 281474976710656 // 2 f(x) f(-x) end
+assert(s == 328601588)
+local t = {} for i = 1, 100000 do local r = (i * 7919) & 65535 t[r % 13 + 1] = (t[r % 13 + 1] or 0) + r // 13 end
+local o = 0 for i = 1, 13 do o = o * 3 + t[i] end assert(o == 15445323991877)
+end
