@@ -97,9 +97,10 @@
 (family STEPS lua-step STEP-COUNT)
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
-(room FIRST-STEP (+ (* 2 FED-D) (* STEP-COUNT 8) (* 2 MAKERS BUCKETS)) steps-start)
+(room FIRST-STEP (+ (* 3 FED-D) (* STEP-COUNT 8) (* 2 MAKERS BUCKETS)) steps-start)
 (def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
 (def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
+(def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
@@ -117,6 +118,7 @@
       (let (ops (items-of k) p (first-place (row-meant (item-op ops)))
             p (if (or (>= k PRODUCTS) (and (= p first) (more-items ops)))
                 (product-place p (+ STEP-COUNT 1 (/ (max 0 (- k PRODUCTS)) TAKERS)) ops) p))
+        (if (not (more-items ops)) (store1 (+ ONE-STEP (- ops 1)) 0 (+ k 1)))
         (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (def (goes-with ops r f sets d stored)
@@ -192,12 +194,6 @@
         (or (= op O-ELSE) (= op O-END)) (go (row-place q))
         (and (= op O-IF) (= (row-a q) t)) (go (if yes (+ to 1) (row-place q)))
         (place! r to)))))
-(room ONE-STEP FED-D one-step-start)
-(def (one-step-start p)
-  (rec go (k 0)
-    (if (< k 59)
-      (do (store1 (+ p (- (ops-of k) 1)) 0 (+ k 1)) (go (+ k 1)))
-      (store1 (+ p (- (just lua-add-if) 1)) 0 134))))
 (def (fast-step r)
   (let (op (row-op r))
     (if (= op O-CALL) (+ 59 (- (row-a r) lua-one-2))
