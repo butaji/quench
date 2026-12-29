@@ -43,23 +43,12 @@
 ;; MAKE gives a function its code, when it is first asked for: so mix and the printer work only for what the program reaches.
 (room MAKE 8)
 (def (relocating) (load8 MAKE 0))
-;; Place direct dependencies together. Closed functions start a new group, so visit
-;; them in discovery order after their callers. Each function enters the queue once.
-(room POSTPONED (* 2 65536))
-(room WAIT-COUNT 8)
 ;; What only one function that stands apart leads to lies behind all else, in a segment of its own: a run that doesn't ask for it has none of its pages.
 ;; Whether they are visited, that function, the count of blocks in front of them and where their code begins.
 (room FAR-CODE 32)
-(room IS-POSTPONED 65536)
 (def (visit n)
-  (if (or (not (& (load4 (fn n) 32) CLOSED)) (load8 RULES 0)) (visit-now n)
-    (load1 (+ IS-POSTPONED n) 0) 0
-    (and (rare n) (not (load8 FAR-CODE 0))) (store8 FAR-CODE 8 n)
-    (let (k (load8 WAIT-COUNT 0)) (do (store1 (+ IS-POSTPONED n) 0 1) (store2 (+ POSTPONED (* 2 k)) 0 n) (store8 WAIT-COUNT 0 (+ k 1))))))
-(def (begin-others i)
-  (if (< i (load8 WAIT-COUNT 0))
-    (do (visit-now (load2 (+ POSTPONED (* 2 i)) 0)) (begin-others (+ i 1)))
-    (store8 WAIT-COUNT 0 0)))
+  (if (and (rare n) (& (load4 (fn n) 32) CLOSED) (not (load8 RULES 0)) (not (load8 FAR-CODE 0)))
+    (store8 FAR-CODE 8 n) (visit-now n)))
 (def (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 (def (saved-block offset) (+ (load8 (fn 1) 8) (- offset 1)))
@@ -162,12 +151,10 @@
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (visit-now main)
-  (begin-others 0)
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
-      (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))
-          (begin-others 0))))
-  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (visit-now (load8 FAR-CODE 8)) (begin-others 0))))
+      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
+  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (visit-now (load8 FAR-CODE 8)))))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the
@@ -298,12 +285,14 @@
            (if (= (& w 31) r) (if load 2 1) 0))
         0))
     3))
+(def PATH-LIMIT 300)
+(room SEEN-PATH (* 8 PATH-LIMIT))
 (def (seen-path p depth)
-  (rec go (i 0) (if (= i depth) 0 (or (= (load8 (+ POSTPONED (* 8 i)) 0) p) (go (+ i 1))))))
+  (rec go (i 0) (if (= i depth) 0 (or (= (load8 (+ SEEN-PATH (* 8 i)) 0) p) (go (+ i 1))))))
 (def (safe-reg p at end r fuel depth)
   (if (or (= fuel 0) (< p at) (>= p end)) 0
     (if (seen-path p depth) 1
-      (do (store8 (+ POSTPONED (* 8 depth)) 0 p)
+      (do (store8 (+ SEEN-PATH (* 8 depth)) 0 p)
         (let (w (load4 p 0) e (eff w r))
           (if (& e 1) 0
             (& e 2) 1
@@ -408,9 +397,9 @@
                                  (clean-loop (+ p 8) at end rm s p (+ s 8) 400)
                                  (clean-loop (+ p 8) at end lim s p (+ s 8) 400)
                                  (safe-loop (+ p 8) at end rd s p (+ s 8) 400)
-                                 (safe-reg (+ s 12) at end rm 300 0)
-                                 (safe-reg (+ s 12) at end lim 300 0)
-                                 (safe-reg (+ s 12) at end rd 300 0)
+                                 (safe-reg (+ s 12) at end rm PATH-LIMIT 0)
+                                 (safe-reg (+ s 12) at end lim PATH-LIMIT 0)
+                                 (safe-reg (+ s 12) at end rd PATH-LIMIT 0)
                                (guard-ok p at lim (+ s 8)))
                             (do
                               (store4 p 0 (| 0x91000000 (<< (+ disp 8) 10) (<< rn 5) rm))
