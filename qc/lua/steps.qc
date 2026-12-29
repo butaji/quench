@@ -28,7 +28,7 @@
     18 (less-if) 19 (two-rows (as-b lua-le) (as-a O-IF)) 20 (two-rows (as-a lua-lt) (as-a O-IF))
     21 (two-rows (as-a lua-le) (as-a O-IF)) 22 (two-rows (just O-CONST) (as-b lua-set-index)) 23 (as-a lua-set-index) (as-b lua-set-index)))
 (def NAMELESS 100)            ; those before this one take constants that are no names
-(def PRODUCTS 133)            ; the first of them
+(def PRODUCTS 132)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -67,19 +67,18 @@
     117 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
     118 (three-rows (just O-CONST) (as-b lua-sub) (as-b lua-index))
     119 (four-rows (just O-CONST) (as-b lua-pick) (just O-CONST) (as-b lua-pick))
-    120 (four-rows (just O-CONST) (just O-CONST) (as-b lua-closure) (as-a O-STORE8))
+    120 (four-rows (just O-CONST) (as-a lua-mul) (as-a lua-mul) (as-a lua-add))
     121 (two-rows (just lua-mul) (as-b lua-sub))
     122 (two-rows (just lua-sub) (as-a lua-add))
     123 (two-rows (just one?) (as-a O-IF))
-    124 (three-rows (just O-CONST) (as-b lua-pick) (just O-MOVE))
+    124 (three-rows (just lua-truth) (as-a O-IF) (two-rows (just O-CONST) (less-if)))
     125 (four-rows (just O-CONST) (as-b lua-sub) (just O-CONST) (as-d lua-set-index))
     126 (two-rows (just lua-mul) (as-a lua-sub))
     127 (two-rows (just lua-mul) (just lua-mul))
     128 (two-rows (just lua-mul) (as-a lua-add))
     129 (four-rows (just O-LOADV) (just O-CONST) (as-b lua-index) (just O-CONST))
-    130 (three-rows (just lua-field) (just O-CONST) (just O-CONST))
-    131 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (just O-CONST))
-    132 (two-rows (just O-STORE8) (just O-STORE8))
+    130 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (just O-CONST))
+    131 (two-rows (just O-STORE8) (just O-STORE8))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
