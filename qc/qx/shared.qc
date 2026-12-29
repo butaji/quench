@@ -11,13 +11,11 @@
       (and (< i (fn-params f))
         (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
           (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1))))))))
-(def (ship f) (if (open-block f) (ship-open f) (gone-rows f)))
 (def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 0)))
-(def (ship-open f)
-  (let (n (fn-count f) rows (moved-in (fn-rows f) (* ROW n)))
-    (store8 f 8 (moved-in (fn-constants f) (* 8 (rec go (i 0 most 0) (if (= i n) most (let (r (row-at rows i)) (go (+ i 1) (if (= (row-op r) 0) (max most (+ (pool-place r) 1)) most))))))))
-    (store8 f 16 (moved-in (fn-facts f) (fact-bytes f)))
-    (store8 f 0 rows)))
+;; finish packs rows, constants and facts together. Move the whole span once.
+(def (ship f)
+  (let (rows (fn-rows f) end (+ (fn-facts f) (fact-bytes f)) delta (- (moved-in rows (- end rows)) rows))
+    (store8 f 0 (+ rows delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
 (def (blocks-kept)
@@ -55,7 +53,7 @@
     (if rules (image name rooms main gap after start end)
       (let (after (pages (take 0)))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
-        (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (load4 f 44) (ship f) (gone-rows f)) (go (+ n 1))))))
+        (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (= (load4 f 44) 2) (ship f) (gone-rows f)) (go (+ n 1))))))
         (blocks-kept)
         ;; Keep new allocations off the last page of deferred compiler data.
         (store8 (fn 0) 8 (pages (take 0)))
