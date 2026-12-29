@@ -109,7 +109,7 @@
           (if (and (>= off 16) (= (& off 7) 0) (< k 4))
             (let (up (upvals n k) uk (load8 up 0) uv (load8 up 8))
               (if (= uk 1) (const uv VAL)
-                (= uk K-FN) (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
+                (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
                 -1))
             -1))
         -1))))
