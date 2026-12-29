@@ -540,6 +540,9 @@
 (def (make-load op a0 off)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off))
     (if (and (= op 39) (slots base)) (now-in (slot base at))
+      ;; A declared function keeps its arity when its code changes.
+      (and (= op 17) (!= base NONE) (= (made-op base) 53) (= (& at (- FN 1)) FN-ARITY)
+           (>= at (* FIRST-OWN FN)) (< at (* (made) FN)) (& (fn-notes (fn (/ at FN))) VALUE)) (int-const (fn-params (fn (/ at FN))))
       (and (= base NONE) (frozen at)) (const (loaded at op) (result op))
       (let (x base first (and (= op 16) (= at 0) (!= x NONE) (= (kind x) VAL)) p (if first (equal-place 16 x 0) 0)
             v (if first (load8 p 0) (recall base at op)))
@@ -1063,6 +1066,7 @@
                       (if (and (load8 t 40) (known x)) (do (note! (+ t 40) (| LOWEST (load8 t 40))) (local-frame new (lo x)))
                           (load8 t 40) (wrong "dynamic frame in static function\n")
                           (put op new x 0)))
+          (= op 53) (put op (made! new op 0 0) 0 0)
           (put op new 0 0))
         (if (!= op 12) (set-value t d new))))))
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
@@ -1462,7 +1466,7 @@
 (def (mix f value)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
   (let (n (function) out (fn n))
-    (store2 out 38 (- (fn-params f) 1))
+    (store2 out FN-ARITY (- (fn-params f) 1))
     (store4 out 40 (& (fn-notes f) 0x300))
     (residual f out 1 value)
     n))

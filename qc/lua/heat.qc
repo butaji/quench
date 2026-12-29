@@ -62,7 +62,7 @@
 ;; Keep an alias slot for the compiled body and front it with a specialized guard until widened.
 (def (published n code)
   (let (old (alias-of n) id (if old old (function)) a (fn id))
-    (store2 a 38 (fn-params (fn n)))
+    (store2 a FN-ARITY (fn-params (fn n)))
     (store8 a 24 code)
     (store8 (+ ALIASES (* n 8)) 0 id)
     (if (all-wide? n) code (compile-guard n id))))

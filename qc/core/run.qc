@@ -73,7 +73,11 @@
         (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
-                (step-on then (+ pc ROW) pc at f live (if live (val (call op x y z)) (told pc (val (call op x y z)) (val 0)))))
+                ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
+                (let (v (val (call op x y z)))
+                  (if (and (!= (& then 0xffff) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z))
+                    (go-on-with then (+ pc ROW) at f live v)
+                    (step-on then (+ pc ROW) pc at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
