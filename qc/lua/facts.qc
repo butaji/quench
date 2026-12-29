@@ -788,6 +788,7 @@
     (= pc F-ARITH-RARE) (const 0 INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED)) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
+    (or (= pc F-ALIAS) (= pc F-FITS)) (const 0 INT)
     (u< (- pc F-DEOPT) 8) (const 0 INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
