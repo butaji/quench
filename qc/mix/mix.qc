@@ -1048,16 +1048,17 @@
   (let (g (space 80))
     (store8 g 0 EACH-ON) (store8 g 8 t) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) (store8 g 32 next) (store8 g 40 to) (store8 g 48 end)
     (store8 g 56 (load8 LOOPS 0)) (store8 g 64 (load8 GOAL 0)) (store8 g 72 (load8 LIMIT 0)) g))
-(def (goes-ahead g)
+(def (goes-ahead g x)
   (let (loops (load8 LOOPS 0) goal (load8 GOAL 0) limit (load8 LIMIT 0))
     (store8 LOOPS 0 (load8 g 56)) (store8 GOAL 0 (load8 g 64)) (store8 LIMIT 0 (load8 g 72))
+    (if (not (or (formed x) (known x))) (note! (+ (load8 g 8) 48) 2))
     (walk (load8 g 8) (load8 g 32) (load8 g 40) (load8 g 48))
     (store8 LOOPS 0 loops) (store8 GOAL 0 goal) (store8 LIMIT 0 limit)))
 (def (deliver g x)
   (if (load8 g 0) (note! HELD (load8 g 24)))   ; the frames of those who are left are gone
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
-    EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g))
+    EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g x))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (cell (load8 g 56) (load8 g 64)) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
     (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
   0)
@@ -1632,7 +1633,8 @@
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 ;; A member of a family is its function bound to one number. What it calls with a known value works for that number alone, so far more
-;; of it is opened. Word 48 of what is open holds if it is one of those.
+;; of it is opened. Word 48 is 1 on entry. After a result without a known value or form it is 2 on that path:
+;; split again only for a call that carries a form, to avoid copying the rest for every combination of fallback paths.
 (def MOST-STEP 200)
 (def MOST-OPEN 28)   ; system code and loops of a bound program
 (def MOST-ASKING 80) ; one that asks what the language knows: closed, it would have to find that out each time
@@ -1677,7 +1679,7 @@
             next (behind i r) d (row-d r) n (fn-places f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
-        (let (parts (and (load8 t 48) (not asks) (not stop) (or (not loops) (and (not (real-loop)) (some-argument t i r carries 0))) (ahead-of t d next to end)))
+        (let (parts (and (load8 t 48) (not asks) (not stop) (or (and (not loops) (= (load8 t 48) 1)) (and (not (real-loop)) (some-argument t i r carries 0))) (ahead-of t d next to end)))
         (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must (load8 t 48)) MOST-STEP (load8 GENERAL 0) (most-left) lam 2000 (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered (if (and loops (load8 loops 40)) (* 2 (most-entered)) (most-entered)) (and (load8 BOUND 0) (asks-more f)) MOST-ASKING (not (or (not (load8 BOUND 0)) (in-round))) (most-left) (most-open)))))
         (let (target (if (= asks 1) flows
                        parts parts
@@ -1686,7 +1688,7 @@
                        (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
               inner (space 64) key (call-key t r) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
-          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 must) (store8 inner 56 (mingled key bound))
+          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 t) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before 1)))
           (enter inner)
