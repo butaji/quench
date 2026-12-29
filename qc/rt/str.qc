@@ -6,7 +6,10 @@
 (def (str-len (s val)) (load4 s 8))
 (def (home-of (s val)) (load4 s 12))
 ;; Its bytes come next, so only its last word is cleared.
-(def (str-room n) val (let (size (& (+ BYTES 7 n) -8) s (object K-STR PLAIN size)) (do (store8 (+ (int s) size -8) 0 0) (store8 s 8 n) (store8 s 16 0) s)))
+(def (str-size n) (+ BYTES (align8 n)))
+(def (str-init (s val) n)
+  (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n) (store8 s 16 0))
+(def (str-room n) val (let (s (object K-STR PLAIN (str-size n))) (str-init s n) s))
 ;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)
@@ -41,7 +44,6 @@
   (if (= a b) 1
     (!= (load8 a 0) (load8 b 0)) 0
     (!= (str-len a) (str-len b)) 0
-    (= (str-len a) 1) 0
     (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (def (parted p q bytes)

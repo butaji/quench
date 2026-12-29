@@ -782,11 +782,9 @@
       v)))))
 ;; The name with text t, 0: there is none yet
 (def (name-with t)
-  (let (names (layout-of (loadv ROOTS R-NAMES)) n (load8 t 0))
-    (rec go (i 0)
-      (if (= i (keys-count names)) 0
-        (let (k (at (keys-of names) i))
-          (if (and (!= k 0) (= (str-len k) n) (rec same (j 0) (or (= j n) (and (= (str-byte k j) (load1 (+ t j) 8)) (same (+ j 1)))))) (int k) (go (+ i 1))))))))
+  (let (names (layout-of (loadv ROOTS R-NAMES)) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
+    (store8 p 0 (header K-STR PLAIN size)) (str-init (val p) n) (copy (+ p BYTES) (+ t 8) n)
+    (let (i (place-of names (val p))) (if (< i 0) 0 (int (at (keys-of names) i))))))
 ;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.
 (def (asked-in s k)
   (if (and (load8 PROVING 0) (> (many-in s) 1) (> k ANY-KEY) (not (lacks? s k)))
