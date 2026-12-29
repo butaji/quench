@@ -13,10 +13,10 @@
 (rare (text-needed i name (v val)) val (let (s (text-of v)) (if (= s 0) (bad-argument i name v "string") s)))
 
 (def HEX "0123456789abcdef0123456789ABCDEF")
-(def (hex-text n from least) val
+(closed (hex-text n from least) val
   (let (b (fresh 24))
     (rec go (n n k 0) (if (or n (< k least)) (do (store1 (+ b (- 23 k)) 0 (load1 (+ HEX 8 from (& n 15)) 0)) (go (>> n 4) (+ k 1))) (str-of (+ b (- 24 k)) k)))))
-(def (shown (v val)) val
+(closed (shown (v val)) val
   (if (= v 0) (str-text "nil") (= v TRUE) (str-text "true") (= v FALSE) (str-text "false")
     (or (str? v) (number? v)) (text-of v)
     (let (m (meta-method v "__tostring"))
@@ -25,21 +25,21 @@
 
 ;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
 (def (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
-(def (append-text (out val) (s val) from n) val
+(closed (append-text (out val) (s val) from n) val
   (let (used (str-len out) end (+ used n)
         r (if (<= (+ BYTES end) (size-of out)) out
             (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
     (copy (+ (int r) BYTES used) (+ (int s) BYTES from) n)
     (store4 r 8 end) r))
 (def (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
-(def (lib-print (f val) (l val)) val
+(closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
         (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter 9)) s) (shown (list-at l i)))))))
     (do (write-text 1 line) (lua-nothing))))
-(def (lib-write (f val) (l val)) val
+(closed (lib-write (f val) (l val)) val
   (rec go (i 1) (if (< i (list-count l)) (do (write-text 1 (need-text i "write" (list-at l i))) (go (+ i 1))) (lua-pick l 0))))
 (def (lib-type (f val) (v val)) val (type-name v))
-(def (lib-tostring (f val) (v val)) val (shown v))
+(closed (lib-tostring (f val) (v val)) val (shown v))
 (def (lib-tonumber (f val) (v val)) val (as-number v))
 (def (lib-next (f val) (t val) (k val)) val (if (table? t) (next-pair t k) (bad-argument 1 "next" t "table")))
 (def (lib-setmetatable (f val) (t val) (m val)) val
@@ -49,16 +49,16 @@
     (do (meta-set t m) t)))
 
 ;; ERRORS. What is thrown is what pcall gives: false and the error.
-(def (lib-error (f val) (v val)) val (fail v))
+(closed (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
 (def (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
-(def (lib-pcall (f val) (l val)) val
+(closed (lib-pcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
 
 ;; TEXTS
 (def (lower c) (if (u< (- c 'A') 26) (+ c 32) c))
-(def (lib-lower (f val) (a val)) val
+(closed (lib-lower (f val) (a val)) val
   (let (s (need-text 1 "lower" a) n (str-len s))
     (if (= n 1) (letter (lower (str-byte s 0)))
       (let (r (str-part s 0 n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (lower (str-byte r i))) (go (+ i 1))) r))))))
@@ -69,7 +69,7 @@
         (if (> i j) (str-text "")
           (and (= i 1) (= j n)) s
           (str-part s (- i 1) (- (+ j 1) i)))))))
-(def (padded (s val) width left zero) val
+(closed (padded (s val) width left zero) val
   (let (n (str-len s) more (- width n))
     (if (<= more 0) s
       (= width 1) (letter (if zero '0' ' '))
@@ -79,7 +79,7 @@
           (if left (copy at (+ (int s) BYTES) n)
             (do (if sign- (store1 at 0 (str-byte s 0))) (copy (+ at more sign-) (+ (int s) BYTES sign-) (- n sign-))))
           r)))))
-(def (lib-format (f val) (l val)) val
+(closed (lib-format (f val) (l val)) val
   (let (s (need-text 1 "format" (lua-pick l 0)) n (str-len s))
     (rec go (i 0 from 0 arg 1 out (text-buffer))
       (if (>= i n) (let (r (append-text out s from (- n from))) (str-part r 0 (str-len r)))
@@ -99,7 +99,7 @@
 (def (flag (s val) from to c) (rec go (i from) (if (>= i to) 0 (= (str-byte s i) c) 1 (go (+ i 1)))))
 (def (number-end (s val) i) (if (digit? (byte-or-0 s i)) (number-end s (+ i 1)) i))
 (def (whole-in (s val) from to) (rec go (i from n 0) (if (< i to) (go (+ i 1) (+ (* n 10) (- (str-byte s i) '0'))) n)))
-(def (formatted c (v val) arg p) val
+(closed (formatted c (v val) arg p) val
   (case c
     's' (let (s (shown v)) (if (and (>= p 0) (< p (str-len s))) (str-part s 0 p) s))
     ('d' 'i') (let (s (int-text (need-int arg "format" v))) (if (> p 0) (padded s p 0 1) s))
@@ -125,7 +125,7 @@
 ;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
 (def (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
 (def (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
-(def (turned (x num) quarter) num
+(closed (turned (x num) quarter) num
   (if (odd-num x) F-NAN
     (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
           r (f- a w) e (f- (f- a r) w) q (+ (trunc n) quarter) z (f* r r)
@@ -136,9 +136,9 @@
                 (f* z (f+ (num 0x3ec71de357b1fe7d) (f* z (f+ (num 0xbe5ae5e68a2b9ceb) (f* z (num 0x3de5d93a5acfd57c))))))))))))))))
       (if (& q 2) (f- 0.0 y) y))))
 
-(def (lib-clock (f val)) val
+(closed (lib-clock (f val)) val
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
-(def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
+(closed (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
 (def (fresh-name t) val (add-name (string-from (+ t 8) (load8 t 0) 0)))
 (def (lib (t val) name f listed) val

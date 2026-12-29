@@ -54,7 +54,7 @@
               (num (if (> (- 1074 s) 2045) 0x7ff0000000000000 (+ m (<< (- 1074 s) 52)))))))))))   ; m's highest bit goes on into the exponent
 
 ;; the number written in p..q, or nil
-(def (number-in p q) val
+(closed (number-in p q) val
   (let (neg (= (load1 p 0) '-') p (if (or neg (= (load1 p 0) '+')) (+ p 1) p))
     (if (>= p q) (val 0)
       (and (< (+ p 1) q) (= (load1 p 0) '0') (= (| (load1 p 1) 32) 'x')) (hex-in (+ p 2) q neg)
@@ -143,7 +143,7 @@
     (if (and (= (load8 b 0) 0) (!= p end)) p
       (do (store1 p -1 (+ '0' (big-over b 10))) (go (- p 1))))))
 
-(def (int-text n) val
+(closed (int-text n) val
   (let (b (fresh 24) neg (< n 0) at (rec go (n (if neg n (- 0 n)) p (+ b 24)) (let (p (- p 1)) (do (store1 p 0 (- '0' (% n 10))) (if (> n -10) p (go (/ n 10) p)))))
         at (if neg (do (store1 at -1 '-') (- at 1)) at))
     (str-of at (- (+ b 24) at))))
@@ -159,7 +159,7 @@
           (go (- q 1) (+ o 1)))))))
 (def (sign-text (x num) o) (if (< (int x) 0) (do (store1 o 0 '-') (+ o 1)) o))
 ;; writes x with p digits behind the point; gives the length. `out` has room for 400 + p
-(def (fixed-text (x num) p out)
+(closed (fixed-text (x num) p out)
   (if (odd-num x) (odd-text x out)
     (let (b (fresh BIG) end (+ (fresh 2000) 2000) from (do (decimals b x p) (big-digits b end)) n (- end from))
       (- (digits-text from n (- n 1 p) (- 0 p) (sign-text x out)) out))))
@@ -171,7 +171,7 @@
         (do (decimals b x (- p 1 g))
           (if (> (- end (big-digits b end)) p) (go (+ g 1)) g))))))
 ;; like C's %.{p}g
-(def (short-text (x num) p out)
+(closed (short-text (x num) p out)
   (if (odd-num x) (odd-text x out)
     (let (p (max p 1) end (+ (fresh 2000) 2000) g (digits-of x p end) d (- end p) o (sign-text x out)
           n (rec go (n p) (if (and (> n 1) (= (load1 (+ d n) -1) '0')) (go (- n 1)) n)))
@@ -180,7 +180,7 @@
 (def (power-text g q)
   (let (a (if (< g 0) (- 0 g) g) q (do (store1 q 0 'e') (store1 q 1 (if (< g 0) '-' '+')) (if (>= a 100) (do (store1 q 2 (+ '0' (/ a 100))) (+ q 3)) (+ q 2))))
     (do (store1 q 0 (+ '0' (% (/ a 10) 10))) (store1 q 1 (+ '0' (% a 10))) (+ q 2))))
-(def (num-text (x num)) val
+(closed (num-text (x num)) val
   (let (out (fresh 64) n (short-text x 14 out)
         plain (rec go (i 0) (if (= i n) 1 (let (c (load1 (+ out i) 0)) (if (or (digit? c) (= c '-')) (go (+ i 1)) 0)))))
     (if plain (do (store1 (+ out n) 0 '.') (store1 (+ out n) 1 '0') (str-of out (+ n 2))) (str-of out n))))
