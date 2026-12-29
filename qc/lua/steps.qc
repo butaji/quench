@@ -68,7 +68,7 @@
     116 (two-rows (just O-CONST) (as-b lua-pick))
     117 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
     118 (three-rows (just O-CONST) (as-b lua-sub) (as-b lua-index))
-    119 (four-rows (just O-CONST) (as-b lua-pick) (just O-CONST) (as-b lua-pick))
+    119 (four-rows (just lua-add) (as-d O-CONST) (as-b lua-lt) (as-a O-IF))
     120 (four-rows (just O-CONST) (as-a lua-mul) (as-a lua-mul) (as-a lua-add))
     121 (two-rows (just lua-mul) (as-b lua-sub))
     122 (two-rows (just lua-sub) (as-a lua-add))
