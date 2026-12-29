@@ -578,18 +578,26 @@
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
     (label-here check)
     ;; body: eight stores at p + j*stride, then p += 8*stride (x2)
-    (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
-    (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
-    (ins (access-code 1 3 valp) valp 13 0) ; str val, [x13]        j6
-    (ins (| 0x8b000000 (<< 1 10)) 13 13 2) ; add x13, x13, x2, lsl #1  p6
-    (ins sc0 valp 13 2)                  ; j5
-    (ins (access-code 1 3 valp) valp 13 0) ; j4
-    (ins (| 0x8b000000 (<< 2 10)) 13 16 2) ; add x13, x16, x2, lsl #2  p4
-    (ins sc0 valp 13 2)                  ; j3
-    (ins (access-code 1 3 valp) valp 13 0) ; j2
-    (ins (| 0x8b000000 (<< 1 10)) 13 16 2) ; add x13, x16, x2, lsl #1  p2
-    (ins sc0 valp 16 2)                  ; j1
-    (ins (access-code 1 3 valp) valp 16 0) ; j0
+    (if (and (< stepp 0) (= stepval 1))
+      (let (stp (| 0xa9000200 (<< valp 10) valp))
+        (ins (| 0x91000000 (<< 64 10)) 16 16 0)
+        (arm (| stp (<< 6 15)))
+        (arm (| stp (<< 4 15)))
+        (arm (| stp (<< 2 15)))
+        (arm stp))
+      (do
+        (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
+        (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
+        (ins (access-code 1 3 valp) valp 13 0) ; str val, [x13]        j6
+        (ins (| 0x8b000000 (<< 1 10)) 13 13 2) ; add x13, x13, x2, lsl #1  p6
+        (ins sc0 valp 13 2)                  ; j5
+        (ins (access-code 1 3 valp) valp 13 0) ; j4
+        (ins (| 0x8b000000 (<< 2 10)) 13 16 2) ; add x13, x16, x2, lsl #2  p4
+        (ins sc0 valp 13 2)                  ; j3
+        (ins (access-code 1 3 valp) valp 13 0) ; j2
+        (ins (| 0x8b000000 (<< 1 10)) 13 16 2) ; add x13, x16, x2, lsl #1  p2
+        (ins sc0 valp 16 2)                  ; j1
+        (ins (access-code 1 3 valp) valp 16 0))) ; j0
     (label-here loopu)
     ;; setup: x16 = element pointer, x2 = stride bytes, x17 = last pointer for eight
     (jump ALWAYS check)                  ; b check

@@ -124,7 +124,9 @@
          (and (= (made-op b) 25) (= (made-a b) a)) (+ (made-b b) 1) 0)
     32 (if (= a b) (no)
          (and (= (made-op a) 32) (= (made-b a) b)) (+ (made-a a) 1)
-         (and (= (made-op a) 32) (= (made-a a) b)) (+ (made-b a) 1) 0)
+         (and (= (made-op a) 32) (= (made-a a) b)) (+ (made-b a) 1)
+         (and (= (made-op b) 32) (= (made-b b) a)) (+ (made-a b) 1)
+         (and (= (made-op b) 32) (= (made-a b) a)) (+ (made-b b) 1) 0)
     (30 31) (if (or (= a b) (and (= (made-op a) op) (or (= (made-a a) b) (= (made-b a) b)))) (+ a 1)
                 (and (= (made-op b) op) (or (= (made-a b) a) (= (made-b b) a))) (+ b 1) 0)
     36 (if (= a b) (yes)
@@ -183,7 +185,8 @@
       30 (if (= v 0) (no)
            (= v -1) (+ a 1)
            (and (low-mask v) (range a 0 v)) (+ a 1)
-           (and deep (low-mask v) (or (= inner 31) (= inner 24)) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
+           (and deep (= inner 31) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
+           (and deep (low-mask v) (= inner 24) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (= inner 31) (= (& (lo ib) v) v)) (+ b 1)
            (and deep (= inner 33) (>= v 0) (= (>> v (& (lo ib) 63)) 0)) (no)
            0)
@@ -195,6 +198,8 @@
           (and deep (= inner op) (< (+ (& (lo ib) 63) k) 64)) (+ (make op ia (int-const (+ (& (lo ib) 63) k))) 1)
           (and (= op 34) deep (= inner 33) (= (& (lo ib) 63) k) (range ia 0 (>> -1 k))) (+ ia 1)
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
+          (and (= op 34) deep (= inner 30) (= (& (lo ib) (<< -1 k)) 0)) (no)
+          (and (= op 35) deep (= inner 30) (>= (lo ib) 0) (= (>> (lo ib) k) 0)) (no)
           (and (= op 33) deep (or (= inner 34) (= inner 35)) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (<< -1 k))) 1)
           0))
       36 (if (and (range a 0 1) (= v 1)) (+ a 1)
@@ -205,6 +210,7 @@
            ;; Whose upper bits are v lies in one piece, above or below all that ia can be.
            (and deep (= inner 34) (= (>> (<< v (lo ib)) (lo ib)) v) (let (l (<< v (lo ib))) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 (lo ib)) 1)))))) (no)
            (and deep (= inner 35) (let (k (& (lo ib) 63)) (and (> k 0) (= (>>> (<< v k) k) v) (let (l (<< v k)) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 k) 1)))))))) (no)
+           (and deep (= inner 33) (!= (& v (- (<< 1 (& (lo ib) 63)) 1)) 0)) (no)
            (and (= v 0) (or (= inner 25) (= inner 32))) (+ (make 36 ia ib) 1)
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            0)
@@ -348,7 +354,7 @@
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
     (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL)))
-        (and (< off (+ o m)) (< o (+ off n)) (or (= b base) (not (apart-kinds base off b o))))   ; two objects are the same or apart
+        (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
       (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
@@ -1652,7 +1658,11 @@
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
 (def MOST-ROWS 200)      ; no further one is opened where the first has as many rows already that do something
-(def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
+;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
+(def (room-to-open? from)
+  (rec go (i (rows) n MOST-ROWS)
+    (if (not n) 0 (< (- i from) n) 1
+      (go (- i 1) (- n (does (row-op (row (- i 1)))))))))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
@@ -1661,9 +1671,9 @@
 (def (enters-bound? t g lam)
   (let (f (fn g))
     (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (most-bound)) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
-         (or lam (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
+         (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 ;; A member of a family is its function bound to one number. What it calls with a known value works for that number alone, so far more
