@@ -1027,7 +1027,8 @@
     (store8 GOAL 0 (load8 g 48))
     ;; what is behind both comes after one of them alone only if nobody goes the other way
     (let (yes (load8 g 8) no (load8 g 16) before-it (if (and (load8 yes 16) (load8 no 16)) 0 (load8 yes 48))) (do (store8 yes 48 before-it) (store8 no 48 before-it)))
-    (if (>= (load8 g 0) APART) (do (go-on (load8 g 8) t i until behind) (go-on (load8 g 16) t i until behind))
+    (if (= (load8 g 0) CARRIED) (do (go-on (load8 g 16) t i until behind) (go-on (load8 g 8) t i until behind))
+      (= (load8 g 0) APART) (do (go-on (load8 g 8) t i until behind) (go-on (load8 g 16) t i until behind))
       (let (e (row-place (source t i)) stop (if-end t i))
         (go-on (load8 g 8) t (+ i 1) e behind)
         (go-on (load8 g 16) t (if (= e stop) e (+ e 1)) stop behind)))
