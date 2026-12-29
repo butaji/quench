@@ -280,7 +280,8 @@
 (def (remember base off op v)
   (let (n (load8 ENTRY-COUNT 0) e (entry n) slot (mem-slot base off op))
     (note! ENTRY-COUNT (+ n 1))
-    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! (+ e 40) (load8 slot 0)) (note! slot (+ n 1)) (note! e 1)))
+    (note! (+ e 40) (load8 slot 0)) (note! slot (+ n 1))
+    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! e 1)))
 (def (value-cell? p n) (and (u< (- p ENTRIES) (<< n 6)) (= (& (- p ENTRIES) 63) 32) (load8 (- p 32) 0) (>= (load8 (- p 8) 0) 16)))
 ;; Which entry says what stands at base + off, and what that is, + 1.
 (def (standing base off op)
