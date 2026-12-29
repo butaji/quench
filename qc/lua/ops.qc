@@ -43,6 +43,10 @@
     (len-other v)))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (if (= v 0) 0 (if (= v FALSE) 0 1)))
+(def (lua-add-if (c val) (k val) (x val)) val
+  (if (ints? x k)
+      (int-val (- (- (+ (int-of x) (int-of k)) (* (= c 0) (int-of k))) (* (= c FALSE) (int-of k))))
+      (if (lua-truth c) (lua-add x k) x)))
 (def (lua-flip t) (= t 0))
 (def (lua-not (v val)) (lua-flip (lua-truth v)))
 (def (lua-bool t) val (val (if t TRUE FALSE)))
