@@ -17,12 +17,16 @@
 (def MAKERS 8)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (two-rows (just O-CONST) (as-b lua-index)) 2 (just O-LOADV) 3 (just O-MOVE) 4 (just lua-index) 5 (just lua-add) 6 (just lua-mul) (just lua-sub)))
-(def TAKERS 23)
+(def TAKERS 28)
 (def (taker i)
   (case i 0 (just O-CONST) 1 (just O-LOADV) 2 (as-b lua-index) 3 (as-a lua-index) 4 (two-rows (just O-CONST) (as-b lua-index)) 5 (as-b lua-add) 6 (as-a lua-add) 7 (just lua-add)
     8 (as-b lua-sub) 9 (as-a lua-sub) 10 (as-b lua-mul) 11 (as-a lua-mul) 12 (just lua-mul) 13 (as-a O-LOADV) 14 (as-a O-RET) 15 (as-d lua-set-index) 16 (as-a lua-one-1)
     17 (as-b lua-one-1) 18 (two-rows (as-a lua-truth) (as-a O-IF)) 19 (two-rows (as-b lua-eq) (as-a O-IF)) 20 (two-rows (as-b lua-ne) (as-a O-IF))
-    21 (two-rows (as-b lua-lt) (as-a O-IF)) (two-rows (as-b lua-le) (as-a O-IF))))
+    21 (two-rows (as-b lua-lt) (as-a O-IF)) 22 (two-rows (as-b lua-le) (as-a O-IF))
+    23 (two-rows (as-a lua-lt) (as-a O-IF)) 24 (two-rows (as-a lua-le) (as-a O-IF))
+    25 (three-rows (as-a lua-add) (just O-CONST) (as-a lua-mul))
+    26 (three-rows (as-a lua-add) (just lua-mul) (just lua-mul))
+    27 (three-rows (just O-CONST) (as-a lua-lt) (as-a O-IF))))
 (def NAMELESS 103)            ; those before this one take constants that are no names
 (def PRODUCTS 109)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
@@ -83,7 +87,7 @@
   (let (kept (= (& ops 0xffff) KEEP) ops (if kept (>> ops 16) ops))
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
-      (and (nothing-row r) (= (fed ops) 0)) (goes-with ops (+ r ROW) f sets d)
+      (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d)
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (>> ops 16) (+ r ROW) f sets (row-d r))
       0)))
 ;; Is the constant in front of row r a name?
