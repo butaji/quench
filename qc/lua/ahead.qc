@@ -6,7 +6,8 @@
 (room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays, 3: never done
 (room ROW-VALUE 8)        ; the new pool, indexed by row
 (room REG-KNOWN (<< 1 16))    ; in the end: a row behind reads it
-(room MAIN 24)                ; the main function 8, its frame 8, the row that may not be done 8
+;; The names are asked for before anything is done ahead: to make one later could need the room that has just run out.
+(room MAIN 40)                ; the main function 8, its frame 8, the row that may not be done 8, the names arg 8 and _G 8
 (def (main-row i) (row-at (fn-rows (load8 MAIN 0)) i))
 (def (known-now? r) (load1 (+ REG-KNOWN r) 0))
 (def (knows! r yes) (store1 (+ REG-KNOWN r) 0 yes))
@@ -28,7 +29,7 @@
         (and (>= op lua-add) (<= op lua-le) (not (thing? (row-a r))) (not (thing? (row-b r))))
         (and (!= g NONE) (known-now? g) (let (f (now-in-reg g)) (and (= (kind-of f) K-FN) (or (= (number-of f) lib-tonumber) (= (number-of f) lib-tostring))))))))
 (def (names-arg? i)
-  (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (now-in-reg (row-b r)) (name-of "arg")))))
+  (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (load8 (reg-slot (load8 MAIN 8) (row-b r)) 0) (load8 MAIN 24)))))
 (def (do-row (pc val)) val
   (let (r (int pc) op (row-op r) at (load8 MAIN 8))
     (if (= op O-CALL) (store8 (reg-slot at (row-d r)) 0 (invoke r at (row-a r) (row-b r)))
@@ -93,14 +94,14 @@
 (def (row-constant f i) (let (r (row-at (fn-rows f) i)) (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0)))
 ;; Something may look at the arguments of the command line that this can't see.
 (def (peeks? n)
-  (let (arg (name-of "arg") g (name-of "_G"))
+  (let (arg (load8 MAIN 24) g (load8 MAIN 32))
     (rec go (m (load8 FIRST-LUA 0) i 0)
       (and (< m (made))
         (if (= i (fn-count (fn m))) (go (+ m 1) 0)
-          (let (c (row-constant (fn m) i)) (or (= c (int g)) (and (= c (int arg)) (!= m n)) (go m (+ i 1)))))))))
+          (let (c (row-constant (fn m) i)) (or (= c g) (and (= c arg) (!= m n)) (go m (+ i 1)))))))))
 ;; Gives the main function N of a program, with all done that can be.
 (def (run-ahead n) val
-  (let (f (fn n) regs (fn-registers f) at (frame regs) limit (do (arg-made) (collect 0) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) kept (map-room (+ size 520)))
+  (let (f (fn n) regs (fn-registers f) at (frame regs) limit (do (arg-made) (collect 0) (store8 MAIN 24 (name-of "arg")) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) kept (map-room (+ size 520)))
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS 64) (copy8 (+ kept 512) base (>> size 3))
     (store8 HEAP 8 (- (+ free (>> (load8 HEAP 24) 1)) SPARE))

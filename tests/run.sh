@@ -121,6 +121,13 @@ if [ "$host" = linux ]; then
 fi
 target/quench aot tests/ahead.lua target/ahead
 target/ahead
+# More than there is room for while the program is built: all of it happens at the run.
+echo 'local m = {}
+function m:rows() local t = {} for i = 1, 100 do t[i] = {i} end return #t end
+function m:all(n) for _ = 1, n do if self:rows() ~= 100 then return "short" end end return "full" end
+print(m:all(9000))' >target/roomy.lua
+target/quench aot target/roomy.lua target/roomy
+check_output "ahead (no room)" "full" target/roomy
 echo 'local a, b = 7, arg[1]; local function f() return a, b end; print(f())' >target/capture.lua
 target/quench aot target/capture.lua target/capture
 check_output "capture (x)" "7	x" target/capture x
