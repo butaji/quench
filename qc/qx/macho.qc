@@ -129,7 +129,7 @@
     (store4 start 320 0xd1000677)  ; sub x23, x19, #1 (false)
     (store4 start 324 0xd1000a7c)  ; sub x28, x19, #2 (true)
     (store4 start 328 0x9341fe7d)  ; asr x29, x19, #1 (int zero)
-    (store4 start 332 0x17ffffd6)  ; b 164
+    (store4 start 332 0x14000025)  ; b 480
     (store8 at 40 rooms)
     ;; Deferred rows stay in the file. Allocate after the last word copied at startup.
     (if (not rules) (store8 at 8 (+ memory first)))
@@ -139,6 +139,8 @@
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))  ; b release or records
+    (store4 start 480 0x9e67027f)  ; fmov d31, x19 (AT-HAND in float bank)
+    (store4 start 484 0x17ffffb0)  ; b 164
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h (+ data skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ (- pad skip) 16))))
 
