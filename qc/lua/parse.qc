@@ -301,18 +301,19 @@
   (let (at (- (load8 NAMED 8) 16))
     (if (< at TURNS-1) (syntax "too many table fields"))
     (store8 at 0 what) (store8 at 8 before) (store8 NAMED 8 at)))
-(def (name-given i (name val))
+(def (name-given i (name val) spare)
   (let (n (if (< i 0) 0 (load8 (local i) 24)))
     (if (= n 0) 0
       (let (many (load8 n 0))
         (if (or (>= (load4 many 4) MOST-SHARED) (>= (place-of (loadv many 8) name) 0)) 0
           (rec go (k (load8 n 8))
-            (if (= k 0) (do (store8 n 8 (named-entry name (load8 n 8))) (store4 many 4 (+ (max (load4 many 4) (keys-count (loadv many 8))) 1)) 0)
+            (if (= k 0) (do (store8 n 8 (named-entry name (load8 n 8))) (store4 many 4 (+ (max spare (max (load4 many 4) (keys-count (loadv many 8)))) 1)) 0)
               (= (loadv k 0) name) 0
               (go (load8 k 8)))))))))
 ;; the local that holds the table in register a, or -1
 (def (named-local (name val) a) (let (i (find name)) (if (and (>= i (g F-LOCALS)) (= (load2 (local i) 12) a)) i -1)))
-(def (named-by (name val) kind a b) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b))) 0))
+;; A name may stand up to GAP places further on, where other tables have it. A table with methods is made once, so it gets room for that.
+(def (named-by (name val) kind a b spare) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b)) spare) 0))
 ;; behind a name: does a = come?
 (def (assigns) (let (p (g POS) line (g LINE) r (and (= (blank) '=') (!= (peek 1) '='))) (s POS p) (s LINE line) r))
 (def (set t k v) (emit lua-set-index v t k))
@@ -709,7 +710,7 @@
                       0))
                   kind (e-kind) a (e-a) b (e-b))
               (if (!= kind X-INDEX) (assigned name 0))
-              (named-by name kind a b)
+              (named-by name kind a b GAP)
               (assign-to kind a b (function-body method (if (= kind X-INDEX) (- -2 (max -1 (named-local name a))) -1))))))
       LOCAL (do (next)
           (if (= (g TOK) FUNCTION)
@@ -810,7 +811,7 @@
         (if (= (g TOK) '=')
           (let (kind (e-kind) a (e-a) b (e-b))
             (if (not-target? kind) (syntax "syntax error"))
-            (if named (named-by x kind a b))
+            (if named (named-by x kind a b 0))
             (next)
             (expression 0)
             (if (= (g TOK) ',')
