@@ -84,7 +84,7 @@
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
-(def BUCKETS 16)
+(def BUCKETS 32)
 (room PAIRS (* 2 MAKERS BUCKETS))
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
 (def (product-place p h ops)
