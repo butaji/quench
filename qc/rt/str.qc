@@ -9,7 +9,8 @@
 (def (str-size n) (+ BYTES (max (align8 n) 8)))
 (def (str-init (s val) n)
   (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n) (store8 s 16 0))
-(def (str-room n) val (let (s (object K-STR PLAIN (str-size n))) (str-init s n) s))
+(def (str-room n) val (string-room n 1))
+(def (string-room n own) val (let (s (room-for K-STR PLAIN (str-size n) own)) (str-init s n) s))
 ;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)
@@ -19,7 +20,8 @@
     (if s s (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))))
 (def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))
 ;; bytes outside the heap
-(def (str-of p n) val (if (= n 1) (letter (load1 p 0)) (let (s (str-room n)) (do (copy (+ (int s) BYTES) p n) s))))
+(def (str-of p n) val (string-from p n 1))
+(def (string-from p n own) val (if (= n 1) (letter (load1 p 0)) (let (s (string-room n own)) (do (copy (+ (int s) BYTES) p n) s))))
 (def (str-text t) val (str-of (+ t 8) (load8 t 0)))
 (def (str-part (s val) from n) val (if (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (copy (+ (int r) BYTES) (+ (int s) BYTES from) n) r))))
 (def (str-join (a val) (b val)) val

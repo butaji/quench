@@ -24,7 +24,7 @@
       (if (= (load1 p 0) 0) 0
         (rec word (q p)
           (if (!= (load1 q 0) ' ') (word (+ q 1))
-            (do (add-name (str-of p (- q p))) (go (+ q 1))))))))
+            (do (add-name (string-from p (- q p) 0)) (go (+ q 1))))))))
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
 (def ALNUM-LO 0x03ff000000000000)
@@ -104,7 +104,7 @@
             (let (key (at keys i))
               (if (and (= (str-len key) n) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
                 (name-at key i literal) (go (+ h 1))))
-            (add-name (str-of p n))))))
+            (add-name (string-from p n 0))))))
     (intern-name (str-of p n) literal)))
 (def (next)
   (let (c (blank) start (g POS))
