@@ -348,7 +348,7 @@
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
 (def (lua-for-next (last val) (c val) (i val)) val
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
-  (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
+  (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (int-val (+ (int-of i) (int-of c)))))
     (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
