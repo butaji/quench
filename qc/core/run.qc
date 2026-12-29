@@ -62,7 +62,7 @@
 (def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
 ;; A constant feeds B. Its flag passes the preceding value through to A or D.
-;; With D, the consumer shares A with the row before the producer.
+;; With D, the consumer shares A with the row before the producer and its result is dead.
 (def (paired-source pc) (- pc (* 3 ROW)))
 (def ACROSS-D (+ FED-D 1 O-SITE))
 (def ACROSS (+ FED-A 1 O-CONST))
@@ -89,7 +89,7 @@
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (val (call op x y z)))
-                  (if (and (!= (item then) KEEP) (!= inputs FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z))
+                  (if (and (!= (item then) KEEP) (or third (and (!= inputs FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z))))
                     (go-on-with then (+ pc ROW) at f live v)
                     (step-on then (+ pc ROW) pc at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.

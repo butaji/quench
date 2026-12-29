@@ -159,7 +159,10 @@
           (if (and (= (row-op r) O-CONST) (!= (row-d r) d) (= (fed rest) FED-B) (= op (row-meant (item-op rest)))
                 (>= op FIRST-OWN) (= (row-d q) d) (takes? (fed ops) q d)
                 (if (= (item ops) ACROSS) (= (fn-params (fn op)) 2)
-                  (and (= (fn-params (fn op)) 3) (not (nothing-row (- r ROW))) (not (nothing-row (paired-source q)))
+                  (and (= (fn-params (fn op)) 3)
+                       ;; A following constant reads nothing, so its liveness bit accounts for every later read of D.
+                       (= (row-op (+ q ROW)) O-CONST) (spent sets (row-number f (+ q ROW)) d)
+                       (not (nothing-row (- r ROW))) (not (nothing-row (paired-source q)))
                        (= (row-a q) (row-a (paired-source q))))))
             (goes-with rest q f sets (row-d r)) 0))
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (more-items ops) (+ r ROW) f sets (row-d r))
