@@ -1,7 +1,7 @@
 ;; The upper 16 bits are stable across a collection. Never specialize on
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
-(def PROF-SIZE 272)       ; hits 1, misses 1, first steps 1, pad 5, alias 8, 6 params * 32, 4 upvals * 16
+(def PROF-SIZE 272)       ; hits 1, misses 1, pad 6, alias 8, 6 params * 32, 4 upvals * 16
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
@@ -58,7 +58,7 @@
   (if (and (= k 0) (= lo LOWEST) (= hi HIGHEST)) 1
     (= k (of-form num-val)) (float? v)
     (and (= lo AT-HAND) (= hi -1)) (small? v)
-    (and (= k K-TABLE) (!= lay 0)) (and (object-word? v) (= (load1 v 0) K-TABLE) (or (= (& lay -2) 0) (= (load8 v 8) (& lay -2))) (or (= (& lay 1) 0) (= (load8 v 24) 0)))
+    (and (= k K-TABLE) (!= lay 0)) (and (object-word? v) (if (& lay 1) (= (load2 v 0) (header K-TABLE 1 0)) (= (load1 v 0) K-TABLE)) (or (= (& lay -2) 0) (= (load8 v 8) (& lay -2))))
     (> k 0) (and (object-word? v) (= (load1 v 0) k))
     (and (= lo 1) (= hi BELOW-TAG)) (object-word? v)
     (= lo hi) (= (int v) lo)
