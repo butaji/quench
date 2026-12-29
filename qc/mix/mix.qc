@@ -1652,7 +1652,11 @@
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
 (def MOST-ROWS 200)      ; no further one is opened where the first has as many rows already that do something
-(def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
+;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
+(def (room-to-open? from)
+  (rec go (i (rows) n MOST-ROWS)
+    (if (not n) 0 (< (- i from) n) 1
+      (go (- i 1) (- n (does (row-op (row (- i 1)))))))))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
@@ -1663,7 +1667,7 @@
     (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
          (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
-         (or lam (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
+         (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
 ;; A member of a family is its function bound to one number. What it calls with a known value works for that number alone, so far more
