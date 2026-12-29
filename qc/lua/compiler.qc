@@ -63,7 +63,7 @@
         (let (pc (lo v) f (lo base) rows (fn-rows f))
           (if (and (< (load8 REGISTERS 0) 8192) (or (= (load8 LIVE-FN 0) 0) (= f (fn (load8 LIVE-FN 0)))) (= (row-op pc) lua-index-at) (> pc rows) (= (row-op (- pc ROW)) O-SITE) (< (fn-registers f) 63) (steps-of f))
             (let (site (row-at (fn-constants f) (pool-place (- pc ROW))) l (site-layout site) p (load2 site 16))
-              (if (and l (not (own? (val l))) (> p 0) (<= p 30) (= (& (load1 site 20) 128) 0))
+              (if (and l (>= (load8 site 8) 0) (not (own? (val l))) (> p 0) (<= p 30) (= (& (load1 site 20) 128) 0))
                 (let (ts (load8 l 72) ty (slot-type (val l) p))
                   (if (or (= ty 1) (= ty 2))
                     (do (store8 l 72 (| ts LOWEST)) (store8 DEOPT-SITE 0 site) (const (| (<< (/ (- f (functions)) FN) 24) (step-at f (/ (- (- pc ROW) rows) ROW))) INT))
