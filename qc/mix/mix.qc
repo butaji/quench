@@ -159,6 +159,8 @@
       24 (if (= v 0) (+ a 1) 0)
       25 (+ (make 24 a (int-const (- 0 v))) 1)
       26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
+      40 (if (= v 0x8000000000000000) (+ a 1) 0)
+      41 (if (= v 0) (+ a 1) 0)
       42 (if (= v 0x3ff0000000000000) (+ a 1) (= v 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
       43 (let (e (& (>> v 52) 2047)) (if (and (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
       27 (if (= v 1) (+ a 1) (and (>= (lo a) 0) (power v)) (+ (make 34 a (int-const (power v))) 1) (divides v a) (+ (over a v) 1) 0)
@@ -242,6 +244,11 @@
           (and (= op 30) (< nh 0)) (do (narrow a nl -1) (narrow b nl -1))
           (and (= op 24) (known b)) (let (x (- nl (lo b)) y (- nh (lo b))) (if (<= x y) (narrow a x y)))   ; also where the sum may wrap: the range moves as a whole
           (and (= op 24) (sums-fit a b)) (do (summand a b nl nh) (summand b a nl nh))
+          (and (= op 25) (known a)) (let (x (- (lo a) nh) y (- (lo a) nl)) (if (<= x y) (narrow b x y)))
+          (and (= op 25) (!= (lo b) LOWEST) (sum-fits (lo a) (- 0 (hi b))) (sum-fits (hi a) (- 0 (lo b))))
+            (do (narrow a (if (sum-fits nl (lo b)) (+ nl (lo b)) LOWEST) (if (sum-fits nh (hi b)) (+ nh (hi b)) HIGHEST))
+                (narrow b (if (and (!= nh LOWEST) (sum-fits (lo a) (- 0 nh))) (- (lo a) nh) LOWEST)
+                          (if (and (!= nl LOWEST) (sum-fits (hi a) (- 0 nl))) (- (hi a) nl) HIGHEST)))
           (and (= op 34) (known b))
             (let (v (lo b))
               (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))))))))
