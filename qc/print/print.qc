@@ -915,7 +915,8 @@
         open))))
 
 ;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across two needs a step more
-;; each time round. In a longer one the same goes for its last 16 bytes, the test and the jump back. So a block says at which of the 4 starts in a
+;; each time round. In a longer one the same goes for its last 16 bytes, the test and the jump back. A function begins in the first 48 bytes of a
+;; line, or a call to it gets only 16 at once. So a block says at which of the 4 starts in a
 ;; line, 16 bytes apart, one of its loops would: 4 bits, or 0 if all are bad.
 (def (split-at i bad)
   (if (= i (load8 WAITING-COUNT 0)) (if (= bad 15) 0 bad)
@@ -1019,7 +1020,7 @@
     (if (load8 FRAMED 0) (save-values))
     (all-die)))
 (def (placed f source)
-  (let (size (texts-below (+ RAREST 8)) bad (split-at 0 0) end (code-space 0)
+  (let (size (texts-below (+ RAREST 8)) loops (split-at 0 0) bad (if (= loops 7) loops (| loops 8)) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
