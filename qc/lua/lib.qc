@@ -255,6 +255,8 @@
       (arg-made) 0)))
 (def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
+(def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
+(def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
 (room USER 8 build-library)   ; the first object after the texts
 ;; A closed image keeps its objects in place. In an open image they must be
@@ -268,9 +270,9 @@
             (do (store8 FIRST-LUA 0 (made))
                 ;; The spent snapshot and any space before new objects are one opaque block.
                 (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
-                (store8 HEAP 16 objects) (store8 HEAP 24 (- end objects))
+                (moving-objects objects end)
                 (survivors (+ at SPACE-SIZE) (vals)))
-            (do (store8 HEAP 72 objects) (store8 HEAP 80 end) (+ at SPACE-SIZE))))
+            (do (fixed-objects objects end) (+ at SPACE-SIZE))))
       (spaces! at SPACE-SIZE at at INITIAL) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
@@ -279,15 +281,24 @@
 ;; QX builds the library in the target arena. OWN is scratch until the collector
 ;; packs the live objects into the same state format used for a finished program.
 (def (build-library p)
-  (do
-    (store8 PROGRAM 0 (functions)) (store8 p 0 (take 0))
+  (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
+    (store8 PROGRAM 0 (functions)) (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
     (store8 ROOT-SIZE 0 (+ R-FILES 24)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable")
-    (library) (state)))
+    ;; Only the __index transition must keep its identity across the library and
+    ;; user tables. Make it first so it owns the empty layout's shared key array.
+    (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))
+      (library)
+      (store8 empty 48 index))
+    ;; Collect permanent data first with the library as roots, then the library itself.
+    (fixed-objects objects (load8 HEAP 0)) (moving-objects layouts (take 0))
+    (store8 (fn 0) 8 (survivors (load8 p 0) (vals)))
+    (fixed-objects 0 0) (moving-objects objects layouts)
+    (state)))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
