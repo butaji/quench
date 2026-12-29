@@ -244,4 +244,4 @@
         (if (= (load8 sp 0) 4)
           (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong "usage: quench aot FILE.lua OUT\n"))
-      (do (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 MOST-DONE 0 (<< 1 19)) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+      (do (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 MOST-DONE 0 (<< 1 18)) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
