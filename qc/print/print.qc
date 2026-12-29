@@ -690,7 +690,7 @@
     (let (l (loop-of open)) (agree (load8 l 8) 0) (label-here (load8 l 56)))))
 (def (again-from l)
   (let (j (load8 l 48))
-    (if (or (< j 0) (>= (load8 SIDE 0) COLD)) (do (back-to (load8 l 8)) (jump-to (load8 l 24)))
+    (if (< j 0) (do (back-to (load8 l 8)) (jump-to (load8 l 24)))
       (let (way (leaving-way j))
         (left-from j way)
         (agree (load8 l 8) 0)
