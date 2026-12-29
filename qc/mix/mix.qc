@@ -54,11 +54,13 @@
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
-(room EQUAL (* 65536 16))
+(def EQUAL-MASK 0x3fff)
+(def EQUAL-BYTES (* (+ EQUAL-MASK 1) 8))
+(room EQUAL EQUAL-BYTES)
 (def (equal-place op a b)
-  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) 0x1ffff))
+  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) EQUAL-MASK))
     (let (p (+ EQUAL (* 8 i)) r (load8 p 0))
-      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) 0x1ffff))))))
+      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) EQUAL-MASK))))))
 
 ;; CONSTANTS: op 0 with the value and the kind.
 (def (const v k)
@@ -538,6 +540,9 @@
 (def (make-load op a0 off)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off))
     (if (and (= op 39) (slots base)) (now-in (slot base at))
+      ;; A declared function keeps its arity when its code changes.
+      (and (= op 17) (!= base NONE) (= (made-op base) 53) (= (& at (- FN 1)) FN-ARITY)
+           (>= at (* FIRST-OWN FN)) (< at (* (made) FN)) (& (fn-notes (fn (/ at FN))) VALUE)) (int-const (fn-params (fn (/ at FN))))
       (and (= base NONE) (frozen at)) (const (loaded at op) (result op))
       (let (x base first (and (= op 16) (= at 0) (!= x NONE) (= (kind x) VAL)) p (if first (equal-place 16 x 0) 0)
             v (if first (load8 p 0) (recall base at op)))
@@ -775,7 +780,7 @@
     (rec go (i 0)
       (if (< i (load8 first 8))
         (let (e (+ first WAY (* 16 i)) p (load8 e 0))
-          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) (* 65536 16))) (note! p (load8 e 8))
+          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) EQUAL-BYTES)) (note! p (load8 e 8))
               (and p (alive-cell? p) (>= p (entry (load8 ENTRY-COUNT 0)))) (remember (load8 (- e 64) 8) (load8 (- e 48) 8) (load8 (- e 32) 8) (- (load8 (- e 16) 8) 1)))
           (go (+ i 1)))))))
 (def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
@@ -1052,6 +1057,7 @@
       (stores op) (make-store op (value-of t a) b (value-of t d))
       (two op) (set-value t d (moved (make op (value-of t a) (value-of t b)) (source-kind t d)))
       (one op) (set-value t d (moved (make op (value-of t a) 0) (source-kind t d)))
+      (= op 56) (put op 0 (value-of t a) 0)
       (let (new (fresh-register (source-kind t d)))
         (if (= op 13) (do (made! new 13 a b) (ranged! new 4096 (<< 1 47)) (put op new a b))
           (= op 12) (do (forget-all) (put-call t 0 r 12 0))
@@ -1060,6 +1066,7 @@
                       (if (and (load8 t 40) (known x)) (do (note! (+ t 40) (| LOWEST (load8 t 40))) (local-frame new (lo x)))
                           (load8 t 40) (wrong "dynamic frame in static function\n")
                           (put op new x 0)))
+          (= op 53) (put op (made! new op 0 0) 0 0)
           (put op new 0 0))
         (if (!= op 12) (set-value t d new))))))
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
@@ -1331,6 +1338,8 @@
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
 (def MOST-ENTERED 80)
+;; WORK discounts an opened call to one, but its registers still occupy 16-bit names.
+(def MOST-INLINE-REGISTERS 16384)
 (def MOST-ROWS 90)      ; no further one is opened where the first has as many rows already that do something
 (def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
@@ -1339,7 +1348,8 @@
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (enters-bound? t g)
   (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
+    (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
@@ -1396,7 +1406,7 @@
             (or asks stop) (answered target)
             (go-on (load8 target 8) t next to end))))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
-(def (frames f i) (= (row-op (row-at (fn-rows f) i)) 52))
+(def (frames f i) (let (op (row-op (row-at (fn-rows f) i))) (or (= op 52) (= op 56))))
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 (def (closed t i r g to end static)
   (if static (wrong "static call escaped specialization\n"))
@@ -1459,7 +1469,7 @@
 (def (mix f value)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
   (let (n (function) out (fn n))
-    (store2 out 38 (- (fn-params f) 1))
+    (store2 out FN-ARITY (- (fn-params f) 1))
     (store4 out 40 (& (fn-notes f) 0x300))
     (residual f out 1 value)
     n))
@@ -1485,7 +1495,7 @@
   (undo 0)
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
   (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-  (nested) (finish out)
+  (nested) (only-needed out) (put-off) (finish out)
   (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
   (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))
 ;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made.
@@ -1493,7 +1503,7 @@
   (rec go (i 0)
     (or (= i (fn-count f))
       (let (r (row-at (fn-rows f) i) op (row-op r))
-        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52))
+        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56))
              (or (not (stores op)) (and (& notes MAKES) (just-made f (- i 1) (row-a r))))
              (or (not (callee r)) (& (fn-notes (fn (callee r))) notes))
              (go (+ i 1)))))))

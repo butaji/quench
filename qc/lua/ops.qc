@@ -33,7 +33,7 @@
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
-        (if (!= m 0) (lua-first (lua-call-2 m a b)) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
+        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (let (m (method-named v (loadv ROOTS R-LEN)))
@@ -53,8 +53,8 @@
     (facts-say F-EQ-OR-META a a) (and (table? b) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
-(def (tables-equal (a val) (b val))
-  (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b))))))
+(rare (tables-equal (a val) (b val))
+  (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
 (def (lua-lt (a val) (b val)) (if (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (ints? a b) (< (int-of a) (int-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells
@@ -68,7 +68,7 @@
         (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
-;; The byte at 20 counts learning attempts.
+;; The byte at 20 counts learning attempts; slot 22 holds __index's slot in the metatable when m == h.
 (def SITE-WORDS 5)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
@@ -77,11 +77,15 @@
   (if (and (table? t) (= (load8 t 8) (load8 site 8)))
     (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v v (index-missed t (loadv site 0))))
     (index-behind t site)))
-(rare (index-behind (t val) site) val
+(def (inherited-at (t val) site) val
   (if (and (table? t) (= (load8 t 8) (load8 site 24)))
-    (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
+    (let (m (meta-of t) mp (load2 site 22)
+          h (if (and mp (table? m) (= (load8 m 8) (load8 site 32))) (loadv (slot-at m mp) 0) (if m (field-get m (loadv ROOTS R-INDEX)) m))
+          v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v v (index-learnt t site)))
     (index-learnt t site)))
+(rare (index-behind (t val) site) val (inherited-at t site))
+(def (lua-index-inherited (t val) site) val (inherited-at t site))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
     (do
@@ -89,11 +93,13 @@
         (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
           (if p (remember-name site t p)
             (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) q (name-place h k))
-              (if (and q (not (own? (layout-of t)))) (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)))))))
+              (if (and q (not (own? (layout-of t))))
+                (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)
+                    (store2 site 22 (if (= m h) (name-place m (loadv ROOTS R-INDEX)) 0))))))))
       (lua-index t k))))
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (load8 t 8) (load8 site 8)))
-    (let (p (slot-at t (load2 site 16))) (if (loadv p 0) (do (store8 p 0 v) v) (set-learnt t site v)))
+    (let (p (slot-at t (load2 site 16))) (if (or (loadv p 0) (= (meta-of t) 0)) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
@@ -138,7 +144,7 @@
       (do (store8 o 8 (+ (open-depth) 1)) (store8 o 16 v) (store8 o 24 (loadv ROOTS R-OPEN)) (store8 ROOTS R-OPEN o) (val 0)))))
 (def (lua-close-vars (n val)) val (rec go (n (int n)) (if (= n 0) (val 0) (do (closed-one (val 0)) (go (- n 1))))))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.
-(kin (lua-one-0 (f val)) val (lua-first (lua-call-0 f)))
+(kin (lua-one-0 (f val)) val (if (= (kind-of f) K-FN) (lua-first (enters f 0 0 0 0 0 0)) (lua-first (lua-call-0 f))))
 (kin (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (list-args f (lua-nothing))))
 (kin (lua-one-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a 0 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-1 f a))))
 (kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (listed-1 f a)))

@@ -23,9 +23,9 @@
     8 (as-b lua-sub) 9 (as-a lua-sub) 10 (as-b lua-mul) 11 (as-a lua-mul) 12 (just lua-mul) 13 (as-a O-LOADV) 14 (as-a O-RET) 15 (as-d lua-set-index) 16 (as-a lua-one-1)
     17 (as-b lua-one-1) 18 (two-rows (as-a lua-truth) (as-a O-IF)) 19 (two-rows (as-b lua-eq) (as-a O-IF)) 20 (two-rows (as-b lua-ne) (as-a O-IF))
     21 (two-rows (as-b lua-lt) (as-a O-IF)) 22 (two-rows (as-b lua-le) (as-a O-IF))
-    23 (two-rows (as-a lua-lt) (as-a O-IF)) 24 (two-rows (as-a lua-le) (as-a O-IF))))
+    23 (two-rows (as-a lua-lt) (as-a O-IF)) (two-rows (as-a lua-le) (as-a O-IF))))
 (def NAMELESS 103)            ; those before this one take constants that are no names
-(def PRODUCTS 114)            ; the first of them
+(def PRODUCTS 117)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -54,6 +54,10 @@
     111 (three-rows (just lua-mul) (just O-CONST) (as-b lua-set-index))
     112 (two-rows (just lua-mul) (as-b lua-div))
     113 (two-rows (just lua-add) (as-a lua-div))
+    ;; A three-row taker cannot follow a two-row maker in one word.
+    114 (four-rows (just lua-sub) (as-a lua-add) (just O-CONST) (as-a lua-mul))
+    115 (four-rows (just lua-mul) (as-a lua-add) (just lua-mul) (just lua-mul))
+    116 (four-rows (just lua-add) (just O-CONST) (as-a lua-lt) (as-a O-IF))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (>> m 16) 32 16)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -128,14 +132,44 @@
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
 ;; Bound steps put both targets and constants in a:b as one ROW index from f. The condition moves to d.
+;; WHERE A JUMP REALLY GOES. One that lands on another jump goes on from there, and one that lands on the test of what it has just tested itself knows
+;; which way that goes. So `and` and `or` in a condition make no value and test nothing twice. From the last row on, so what lies behind is done.
+;; Only rows are changed that nobody but the steps reads.
+(def (jumps-aimed rows n)
+  (rec go (i (- n 1))
+    (if (>= i 0)
+      (let (r (row-at rows i) op (row-op r))
+        (if (= op O-LEAVE) (store2 r 0 O-ELSE))
+        (case op
+          O-IF (aimed rows r (row-a r) 0)
+          (O-ELSE O-LEAVE) (let (known (and i (= (row-op (- r ROW)) O-IF))) (aimed rows r (if known (row-a (- r ROW)) NONE) 1))
+          0)
+        (go (- i 1))))))
+;; Row r jumps behind row PLACE. Register T holds a truth that is known there: YES or not.
+(def (aimed rows r t yes)
+  (rec go (to (row-place r))
+    (let (q (row-at rows (+ to 1)) op (row-op q))
+      (if (nothing-row q) (go (+ to 1))
+        (= op O-ELSE) (go (row-place q))
+        (and (= op O-IF) (= (row-a q) t)) (go (if yes (+ to 1) (row-place q)))
+        (place! r to)))))
 (def (steps-made f)
   (steps-start)
-  (let (mark (load8 OWN-AT 0) sets (reads-later f) n (fn-count f) plan (own (* 8 (+ n 1))) rows (fn-rows f) from (if (keeps-rows) (row-room 0) rows) base (/ (- from f) ROW) pool (/ (- (fn-constants f) f) ROW))
+  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (keeps-rows) (row-room (* ROW n)) kept))
+    (if (!= rows kept) (copy8 rows kept n))
+    (jumps-aimed rows n)
+    (store8 f 0 rows)
+    (steps-written f rows n)
+    (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
+    (store8 OWN-AT 0 mark)
+    (store8 f 0 kept)
+    (store8 (- kept 8) 0 rows)))
+(def (steps-written f rows n)
+  (let (sets (reads-later f) plan (own (* 8 (+ n 1))) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW))
     (steps-chosen plan f sets)
     (rec go (i 0 k base)
-      (if (< i n) (do (store4 (nth plan i) 0 k) (go (+ i 1) (+ k (not (nothing-row (row-at rows i))))))
-        (if (!= from rows) (row-room (* ROW (- k base))))))
-    (rec go (i 0 to from)
+      (if (< i n) (do (store4 (nth plan i) 0 k) (go (+ i 1) (+ k (not (nothing-row (row-at rows i))))))))
+    (rec go (i 0 to rows)
       (if (< i n)
         (let (r (row-at rows i) op (row-op r) w (row-width r))
           (if (nothing-row r) (go (+ i 1) to)
@@ -145,7 +179,5 @@
               (if (or (u< (- op 2) 2) (u< (- op 6) 2))
                 (let (target (load4 (nth plan (+ (row-place r) (!= op O-LEAVE))) 0))
                   (store2 to 2 (row-a r)) (store4 to 4 target)))
-              (go (+ i w) (+ to (* w ROW))))))))
-    (store8 OWN-AT 0 mark)
-    (store8 (- rows 8) 0 from)))
+              (go (+ i w) (+ to (* w ROW))))))))))
 (def (nothing-row r) (or (= (row-op r) O-END) (= (row-op r) O-LOOP)))

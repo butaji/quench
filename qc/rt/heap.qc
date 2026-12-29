@@ -44,6 +44,7 @@
 (def F-EQ-OR-META 8)
 (def F-SLOTS-AT 10)
 (def F-VERSION 14)
+(def F-WALKS 16)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
@@ -133,6 +134,15 @@
         (store8 q 96 0) (store8 q 104 0) (store8 q 112 0) (store8 q 120 0)
         (go (+ i 128)))
       (rec one (i i) (if (< i n) (let (q (+ p i)) (store8 q 0 0) (store8 q 8 0) (store8 q 16 0) (store8 q 24 0) (one (+ i 32))))))))
+;; Behind the top of the stack of values lies what calls that are over have left. New ones find it in their registers, so it goes now, while it is
+;; known that nothing reads it. Each of those calls began with its function, so whoever finds only 0 for longer than any of them is past the last.
+(def LONGEST-FRAME (<< 1 14))
+(def (clear-above from)
+  (rec go (p from end (+ from LONGEST-FRAME))
+    (if (< p end)
+      (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
+        (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
+        (go (+ p 32) end)))))
 ;; Keep a small budget while survivors fit in half of it. Grow with live data, leaving SPARE before the next space.
 (def (collect want)
   (only-at-run)
@@ -147,7 +157,9 @@
             growth (if (>= live SPARE) (* 2 live) 0))
         (do
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
+          (clear-above (vals))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
+          (if growth (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
 ;; Forward an embedded slot block through its table. A forwarding address is even, so it cannot look like K-INSIDE.
 (def (carried p)

@@ -6,7 +6,7 @@
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (lua-first (lua-call-4 f a b c d))))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
@@ -70,28 +70,48 @@
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
+;; The steps of a function stand where the word in front of its rows says.
+(def (steps-of f) (load8 (- (fn-rows f) 8) 0))
+;; A walked function finds its values where its registers begin: who calls puts them behind the top of the stack of values. What it doesn't get is
+;; nil, and its other registers hold what was there: the collector clears all that lies behind the top, so whatever stands there is a value.
+(def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
+  (let (at (vals))
+    (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
+    (walk-on at body)))
+(def (walk-on at body) val
+  ;; In larger frames, stale references beyond the seven arguments can keep whole graphs alive.
+  (let (n (fn-registers body))
+    (if (> n 16) (clear-bytes (+ at 56) (<< (- n 7) 3)))
+    (top-at (+ at (<< n 3))))
+  (counted)
+  (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
+    (if (!= v GONE-ON) (val v)
+      (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))))
+(room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
-;; Facts may know a version of the function that is made for this call.
-(def (version-of n) (let (m (facts-say F-VERSION (val 0) (val 0))) (if (= m -1) n m)))
-(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (version-of (number-of f)) f a b c d e g)))
+;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
+(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
+    (if (and (facts-say F-WALKS (val 0) (val 0)) (= (fn-code body) (load8 WALK-CODE 0))) (walked-with f a b c d e g body)
+      (val (call (if (= version -1) n version) f a b c d e g)))))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n))
     (if (not (steps-of body))
-      (do (steps-made body) (if (not (load8 JIT 0)) (store8 body 24 (code-of lua-walk)))))
+      (do (steps-made body) (if (not (load8 JIT 0)) (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
-      (execute-live f a b c d e g body))))
+      (walked-with f a b c d e g body))))
 ;; The same where nothing is compiled while the program runs.
-(def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (execute-live f a b c d e g (fn (number-of f))))
+(def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (walked-with f a b c d e g (fn (number-of f))))
 
 ;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
 (def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))
-(def (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
-(def (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
-(def (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
+(rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
+(rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
+(rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
 (def (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)
@@ -107,9 +127,9 @@
 (def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
-(def (add-name (x val)) val
+(rare (add-name (x val)) val
   (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
-(def (meta-method (v val) t) val (if (= (meta v) 0) (val 0) (method-named v (name-like t))))
+(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (under m (name-like t)))))
 (def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
@@ -172,7 +192,7 @@
 
 ;; a number, or a string that reads like one; else nil
 (def (as-number (v val)) val (if (whole? v) (int-val (int-of v)) (float? v) (num-val (num-of v)) (str? v) (text-number v) (val 0)))
-(def (text-number (s val)) val
+(rare (text-number (s val)) val
   (let (n (str-len s) b (+ (int s) BYTES) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
         to (rec go (i n) (if (and (> i from) (white (str-byte s (- i 1)))) (go (- i 1)) i)))
     (if (= to from) (val 0) (number-in (+ b from) (+ b to)))))
@@ -188,9 +208,11 @@
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
       (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
+;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
+(rare (meta-call-2 (m val) (a val) (b val)) val (lua-first (lua-call-2 m a b)))
 (def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
-    (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
+    (if (!= m 0) (meta-call-2 m a b) (arith-fails k a b x bits))))
 
 ;; COMPARING
 ;; Arithmetic makes no other words that are no number than these two.
@@ -214,7 +236,7 @@
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
       (let (m (either-method a b name))
-        (if (!= m 0) (lua-truth (lua-first (lua-call-2 m a b)))
+        (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))
 ;; i < x, i <= x
 (def (int-num i (x num) or-same)
@@ -241,7 +263,7 @@
         (if (!= one -1) (val one)
           (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
-(rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
+(rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.

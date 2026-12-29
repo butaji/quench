@@ -6,6 +6,8 @@
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
+;; the same for argument K of N
+(def (nth-arg at r k n) val (if (< k n) (reg-of at r) (val 0)))
 ;; What the row at pc of a program gives or stores, from the object at BASE. A language that knows more of it than its value may say so to mix.
 (told (told pc (v val) (base val)) val v)
 ;; a question of the language itself, which its facts answer; without them nobody knows
@@ -71,7 +73,11 @@
         (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
-                (step-on then (+ pc ROW) pc at f live (if live (val (call op x y z)) (told pc (val (call op x y z)) (val 0)))))
+                ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
+                (let (v (val (call op x y z)))
+                  (if (and (!= (& then 0xffff) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z))
+                    (go-on-with then (+ pc ROW) at f live v)
+                    (step-on then (+ pc ROW) pc at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
@@ -116,12 +122,12 @@
       18 (val (load4 p 0)) 19 (val (load8 p 0))
       (val (calc op x (int (reg-of at b)))))))
 (def (invoke pc at g n) val
-  (let (p (+ pc ROW) x (arg-of at (row-d p)) y (arg-of at (row-a p)) z (arg-of at (row-b p)))
+  (let (p (+ pc ROW) x (nth-arg at (row-d p) 0 n) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
     (if (<= n 3) (val (call g x y z))
-      (let (p (+ p ROW) u (arg-of at (row-d p)) v (arg-of at (row-a p)) w (arg-of at (row-b p)))
+      (let (p (+ p ROW) u (nth-arg at (row-d p) 3 n) v (nth-arg at (row-a p) 4 n) w (nth-arg at (row-b p) 5 n))
         (if (<= n 6) (val (call g x y z u v w))
           (let (p (+ p ROW))
-            (val (call g x y z u v w (arg-of at (row-d p)) (arg-of at (row-a p))))))))))
+            (val (call g x y z u v w (nth-arg at (row-d p) 6 n) (nth-arg at (row-a p) 7 n)))))))))
 ;; Entry for the register calling convention. The first argument is the
 ;; program, followed by the seven values of a call.
 (def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
@@ -150,18 +156,6 @@
     (let (q (+ p (* ROW (/ k 3))))
       (store8 (+ LATER 8 (* 8 k)) 0 (arg-of at (case (% k 3) 0 (row-d q) 1 (row-a q) (row-b q))))
       (invoke-later p at n (+ k 1)))))
-;; The steps of a function stand where the word in front of its rows says.
-(def (steps-of f) (load8 (- (fn-rows f) 8) 0))
-(def (live-frame-size f) (let (n (fn-registers f) min-n (if (> (fn-params f) 3) 7 3)) (if (< n min-n) min-n n)))
-(def (execute-live (w val) (x val) (y val) (z val) (a val) (b val) (c val) f) val
-  (let (at (frame (live-frame-size f)) s (steps-of f))
-    (counted)
-    (store8 at 0 w) (store8 at 8 x) (store8 at 16 y)
-    (if (> (fn-params f) 3) (do (store8 at 24 z) (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)))
-    (let (v (call (row-op s) s at f))
-      (if (!= v GONE-ON) (val v)
-        (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64)))))))
-
 ;; Run a unary function before it has machine code.
 (def (apply-one n arg)
   (int (execute (fn n) (val arg) (val 0) (val 0) (val 0) (val 0) (val 0) (val 0))))

@@ -53,6 +53,7 @@
 ;; 40 f+  41 f-  42 f*  43 f/  44 fsqrt  45 f=  46 f<  47 f<=  48 float (of a signed whole number)  49 trunc (to one)  50 floor (a float)
 ;; 51 vals d         the top of the stack of values, which the collector walks from its bottom to there
 ;; 52 frame d a      room for a values on it, all 0, until the function returns
+;; 56 top-at a       the top of the stack of values is a until the function returns; what lies below it now holds values or what once were some
 ;; 53 functions d    the function table of the program that runs
 ;; 54 rarely d a    d = a, and the way that comes here is cold
 ;; 63               stands for no operation
@@ -61,7 +62,7 @@
 (def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
   + 24 2 - 25 2 * 26 2 / 27 2 % 28 2 mulh 29 2 & 30 2 | 31 2 ^ 32 2 << 33 2 >> 34 2 >>> 35 2 = 36 2 < 37 2 u< 38 2
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1
-  vals 51 0 frame 52 1 functions 53 0
+  vals 51 0 frame 52 1 functions 53 0 top-at 56 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
   let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 ")
 
@@ -104,7 +105,8 @@
 (def (fn-code f) (load8 f 24))
 (def (fn-count f) (load4 f 32))
 (def (fn-registers f) (load2 f 36))
-(def (fn-params f) (load2 f 38))
+(def FN-ARITY 38)
+(def (fn-params f) (load2 f FN-ARITY))
 (def (facts-size regs params) (+ (* regs FACT) (* params 16)))
 (def (fact-bytes f) (facts-size (fn-registers f) (fn-params f)))
 (def (param-range f i) (+ (fn-facts f) (facts-size (fn-registers f) i)))

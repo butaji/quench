@@ -1,6 +1,7 @@
 ;; Darwin arm64 executable pages are 16 KiB.  The system call layer in
 ;; darwin.qc maps QC's Linux-numbered syscall 10 to BSD mprotect.
 (def (stack-guarded handler bytes) 0)
+(def (large-pages at bytes) 0)
 
 ;; execve replaces quench with codesign.  Arguments are C strings and path is
 ;; already a raw C string supplied by the image writer.

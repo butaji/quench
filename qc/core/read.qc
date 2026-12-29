@@ -301,7 +301,7 @@
           facts (own (* n FACT)))
       (rec go (i 0) (if (< i n) (do (store8 (+ facts (* i FACT)) 0 (<< (load1 (+ kinds i) 0) 48)) (go (+ i 1)))))
       (store8 f 16 facts)
-      (store2 f 38 n)
+      (store2 f FN-ARITY n)
       ;; Where the text of its parameters and of its body starts waits where its constants and rows will be.
       (store8 f 8 params)
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
@@ -333,7 +333,7 @@
     (rec go (k 0) (if (< k n) (do (member of k) (go (+ k 1)))))))
 (def (member of k)
   (let (whole (fn of) f (fn (function)) n (- (fn-params whole) 1))
-    (store2 f 38 n) (store4 f 40 (| (fn-notes whole) VALUE MEMBER))
+    (store2 f FN-ARITY n) (store4 f 40 (| (fn-notes whole) VALUE MEMBER))
     (start)
     (rec go (i 1) (if (<= i n) (do (register (fact-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
     (push (put-constant k INT NONE))
