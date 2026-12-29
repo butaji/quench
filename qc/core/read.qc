@@ -392,7 +392,7 @@
 ;; The first 16 KiB of the rooms are for small globals.
 (room ROOMS 16)
 (def (roomed n)
-  (let (size (& (+ n 15) -16) cursor (if (<= (+ (load8 ROOMS 8) size) 16384) 8 0) at (load8 ROOMS cursor))
+  (let (size (& (+ n 15) -16) cursor (if (and (<= size 1024) (<= (+ (load8 ROOMS 8) size) 16384)) 8 0) at (load8 ROOMS cursor))
     (store8 ROOMS cursor (+ at size))
     (+ (load8 PROGRAM 0) ROOMS-AT at)))
 

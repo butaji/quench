@@ -222,11 +222,14 @@
   (let (p (here-at))
     (and (= (label-at l) (+ p 4)) (= (text-with (+ p 4)) (load8 SIDE 0)) (= (its-op i) 2)
       (let (w (load4 p 0) r (& w 31)
-            rep (if (= r 31) 0
+            rep (if (= (& w 0xfffffc00) 0x1e604000) (| 0x1e600c00 r (<< r 5) (<< (& (>> w 5) 31) 16) (<< cc 12))
+                  (= r 31) 0
                   (= w (| 0x91000400 r (<< r 5))) (| 0x9a800400 r (<< r 5) (<< r 16) (<< cc 12))
                   (= (& w 0xffe0ffe0) 0xaa0003e0) (| 0x9a800000 r (<< r 5) (& w 0x1f0000) (<< cc 12))
                   (= w (| 0xcb0003e0 r (<< r 16))) (| 0xda800400 r (<< r 5) (<< r 16) (<< cc 12))
                   (= w (| 0xd2800000 r)) (| 0x9a800000 r (<< r 5) (<< 31 16) (<< cc 12))
+                  (= w (| 0xd2800020 r)) (| 0x9a800400 r (<< r 5) (<< 31 16) (<< cc 12))
+                  (= w (| 0x92800000 r)) (| 0xda800000 r (<< r 5) (<< 31 16) (<< cc 12))
                   0))
         (and rep
           (rec go (k (+ i 1) end (closed-by i)) (or (= k end) (case (its-op k) (0 1 3 24 25) (go (+ k 1) end) 0)))
@@ -289,8 +292,12 @@
   (if (and (= op 37) (fixed-zero (row-b r))) (test-branch (row-a r) when l (logical-immediate 0x8000000000000000))
     (and (= op 36) (fixed-zero (row-b r))) (test-branch (row-a r) (not when) l 0)
     (tests-again op) (compare op (row-a r) (row-b r) -1 when l i)
-    (let (mask (if (and (>= (sum-of c i) 0) (= (row-op r) 30) (fixed (row-b r))) (logical-immediate (constant-of (row-b r))) 0))
-      (test-branch (if mask (row-a r) c) when l mask))))
+    (let (and-ok (and (>= (sum-of c i) 0) (= (row-op r) 30) (fixed (row-b r)))
+          u (if (and and-ok (= (constant-of (row-b r)) 1)) (sum-of (row-a r) i) -1)
+          sr (if (and (>= u 0) (or (= (its-op u) 34) (= (its-op u) 35)) (fixed (row-b (its-row u)))) (its-row u) 0)
+          mask (if sr (logical-immediate (<< 1 (& (constant-of (row-b sr)) 63)))
+                 and-ok (logical-immediate (constant-of (row-b r))) 0))
+      (test-branch (if sr (row-a sr) mask (row-a r) c) when l mask))))
 ;; A single bit uses TBZ/TBNZ if the function fits. Decode the bit from the rotation.
 ;; A spill between the test and branch may restore a register, so keep those separate.
 (def (test-branch a when l mask)
