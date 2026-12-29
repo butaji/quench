@@ -640,7 +640,7 @@
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (room UNHURRIED 8)
 (room MOST-WALKED 8)        ; or 0: once a walk has had so many rows it opens no more functions
-(def (most-done) (<< 1 (if (load8 UNHURRIED 0) 23 18)))
+(def (most-done) (<< 1 (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) 23 18)))
 (room WISHES 8)
 (def (wish r g)
   (if (not (load8 GENERAL 0))

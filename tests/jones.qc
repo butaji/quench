@@ -135,7 +135,8 @@
         (check (and (same-body a b) (same-body a (project op (fn n)))) "Lua projection mismatch\n")
         (check (same-body a identity) "Lua Jones mismatch\n")
         (native b)
-        (check (= (call b 0 (int-word 42)) (int-word 42)) "Lua residual failed\n")))))
+        (check (= (call b 0 (int-word 42)) (int-word 42)) "Lua residual failed\n")
+        (clear-givens)))))
 ;; Verify the transition itself. Correct outputs alone would also pass
 ;; with the compiler disabled or a guard that always fell back.
 (def (check-guards)
