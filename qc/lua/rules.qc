@@ -262,12 +262,18 @@
   (let (v (if (and (str? k) (not (perhaps-in? (layout-of t) k))) (val 0)
              (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
     (if v v (index-missed t k))))
+(def (index-missed-body (t val) (k val) (m val)) val
+  (let (h (under m (told 3 (loadv ROOTS R-INDEX) m)))
+    (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))
+(rare (index-missed-meta (t val) (k val) (m val)) val (index-missed-body t k m))
 (def (index-missed (t val) (k val)) val
   (let (m (meta-in t))
-    (if (or (= m 0) (= (facts-say F-HAS-INDEX k t) 0)) (val 0)
-      (let (one (facts-say F-META-METHOD k m))
-        (if (!= one -1) (val one)
-          (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
+    (if (= m 0) (val 0)
+      (let (has (facts-say F-HAS-INDEX k t))
+        (if (= has 0) (val 0)
+          (= has 2) (index-missed-meta t k m)
+          (let (one (facts-say F-META-METHOD k m))
+            (if (!= one -1) (val one) (index-missed-body t k m))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))

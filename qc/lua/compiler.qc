@@ -41,6 +41,7 @@
 (def (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
+    (= what F-HAS-INDEX) (const 2 INT)
     (= what F-ARITH-RARE) (const (and (load8 LIVE-FN 0) (not (or (known-num? v) (known-num? base)))) INT)
     (= what F-CALLEE)
       (let (top (load8 CALLEE-TOP 0))
