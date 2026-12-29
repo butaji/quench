@@ -1418,7 +1418,7 @@
 (def (real-loop) (rec go (l (load8 LOOPS 0)) (if (and l (< (load8 l 264) 0)) (go (load8 l 40)) l)))
 (def (read-round x off op)
   (let (l (real-loop))
-    (if (and l (not (load8 l HOLDS-LOOPS)) (u< off 16) (>= op 18) (= (kind x) VAL) (there? x) (< (load8 l 264) MOST-READS))
+    (if (and l (not (load8 l HOLDS-LOOPS)) (u< off 32) (>= op 18) (= (kind x) VAL) (there? x) (< (load8 l 264) MOST-READS))
       (rec go (i 0)
         (if (< i (load8 l 32))
           (if (and (= (load8 (loop-item l i) 8) x) (not (& (load8 (loop-item l i) 0) 1)))
