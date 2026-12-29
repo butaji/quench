@@ -352,5 +352,4 @@
 
 (def (fixed-update i stop) 0)
 
-(def (triple-update i stop) 0)
 (def (print-arm-loop basep idxp stepp stepval limitp valp disp old) 0)

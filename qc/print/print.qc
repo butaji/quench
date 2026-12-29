@@ -721,20 +721,14 @@
               (if (or (= op 24) (fixed (come-from a i))) 0 (if (>= n 0) (+ n 1) 0))))))
       (if (or (fixed (come-from a i)) (< n 0)) 0 (+ n 1)))))
 (def (print-together i stop)
-  (let (u (triple-update i stop))
-    (if u u
-      (let (u (fixed-update i stop))
-        (if u u
-          (let (u (update-pair i stop))
-            (if u u
-              (if (!= (its-op i) 23) 0
-                (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
-                  (if (and (!= WIDEST 1) (> n 1))
-                    (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
-                    (if (copies? i stop)
-                      (let (cp (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i))
-                        (if cp 8 0))
-                      0)))))))))))
+  (let (fixed (fixed-update i stop) paired (if (not fixed) (update-pair i stop)))
+    (if fixed fixed paired paired
+      (let (r (its-row i) n (if (!= WIDEST 1) (zeros-to i stop)))
+        (if (> n 1) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
+          (copies? i stop)
+            (let (q (its-row (- i 4)))
+              (if (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) 8 0))
+          0)))))
 ;; Prints the rows from i down to the one behind STOP.
 (def (print-rows i stop)
   (if (> i stop)
@@ -743,7 +737,7 @@
         (= op 8) (do (never-behind) (return-from (- i 1) a stop))
         (= op 6) (let (l (loop-of (row-place r))) (again-from l) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
-        (let (together (print-together i stop))
+        (let (together (if (= op 23) (print-together i stop)))
           (if together 0
             (is-call op) (print-call i 0)
             (= op 12) (print-system i)
