@@ -7,7 +7,7 @@
 
 ;; The arguments grow down from the rows, the locals down from the capture flags.
 ;; Start inside a page so the first entries of each pair share it.
-(def ARG-BYTES (+ (<< 1 21) 2048))
+(def ARG-BYTES (+ (<< 1 21) (>> PAGE 1)))
 (room CALLS-AND-ROWS (+ ARG-BYTES (<< 1 28)))
 (def OPEN-ROWS (+ CALLS-AND-ROWS ARG-BYTES))
 (room OPEN-POOL (<< 1 26))

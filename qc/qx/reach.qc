@@ -38,25 +38,23 @@
   (each-item after end object-bytes put-object d))
 (def (put-text-item p n d) (do (copy8 (+ (moved-to p) d) p (>> n 3)) d))
 (def (put-object p n d) (do (copy8 (+ (moved-to p) d) p (>> n 3)) (ask-rules MOVED-TO p (+ (moved-to p) d)) d))
-(room SEEN-BLOCKS (* 4 65536))  ; in the order of their first call
+(room SEEN-BLOCKS (* 2 65536))  ; in the order of their first call
 (room SEEN-COUNT 8)
 ;; MAKE gives a function its code, when it is first asked for: so mix and the printer work only for what the program reaches.
 (room MAKE 8)
 (def (relocating) (load8 MAKE 0))
-;; ONE THING AFTER THE OTHER: code that is needed at the same time lies together. What is `closed` begins something else, as compiling does, so it waits
-;; until all that belongs to what is being visited has its place.
-(room POSTPONED (* 8 1024))
+;; Place direct dependencies together. Closed functions start a new group, so visit
+;; them in discovery order after their callers. Each function enters the queue once.
+(room POSTPONED (* 2 65536))
 (room WAIT-COUNT 8)
 (room IS-POSTPONED 65536)
 (def (visit n)
   (if (or (not (& (load4 (fn n) 32) CLOSED)) (load8 RULES 0)) (visit-now n)
-    (not (load1 (+ IS-POSTPONED n) 0)) (let (k (load8 WAIT-COUNT 0)) (do (store1 (+ IS-POSTPONED n) 0 1) (store8 (+ POSTPONED (* 8 k)) 0 n) (store8 WAIT-COUNT 0 (+ k 1))))))
-;; Each of them takes its place, and then what these begin in turn, that of the last one first: it is nearest to it.
-(def (begin-others from to)
-  (do
-    (rec go (k from) (if (< k to) (let (p (+ POSTPONED (* 8 k)) n (load8 p 0)) (do (store8 p 0 (load8 WAIT-COUNT 0)) (visit-now n) (go (+ k 1))))))
-    (rec go (k (- to 1) end (load8 WAIT-COUNT 0))
-      (if (>= k from) (let (start (load8 (+ POSTPONED (* 8 k)) 0)) (do (begin-others start end) (go (- k 1) start)))))))
+    (not (load1 (+ IS-POSTPONED n) 0)) (let (k (load8 WAIT-COUNT 0)) (do (store1 (+ IS-POSTPONED n) 0 1) (store2 (+ POSTPONED (* 2 k)) 0 n) (store8 WAIT-COUNT 0 (+ k 1))))))
+(def (begin-others i)
+  (if (< i (load8 WAIT-COUNT 0))
+    (do (visit-now (load2 (+ POSTPONED (* 2 i)) 0)) (begin-others (+ i 1)))
+    (store8 WAIT-COUNT 0 0)))
 (def (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 (def (saved-block offset) (+ (load8 (fn 1) 8) (- offset 1)))
@@ -65,7 +63,7 @@
           b (if offset (let (b (saved-block offset)) (store8 b 0 (fn-code f)) b)
                 (and (< fresh (block-end)) (= (load8 fresh 0) (fn-code f))) fresh (wrong "code without a block\n"))
           new (= (load8 b 8) 0))
-      (if new (do (store8 b 8 1) (store4 (+ SEEN-BLOCKS (* 4 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
+      (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
       (store8 (+ PLACES (* 8 n)) 0 b)
       (if new (each-need b visit-need))))
 ;; A machine call needs code. Only a function passed to mix and its open callees need rows.
@@ -79,13 +77,12 @@
     (let (g (callee (row-at (fn-rows f) i)))
       (if g (if (or (rare g) (& (load4 (fn g) 32) CLOSED)) (visit g) (visit-open g)))
       (visit-rows f (+ i 1)))))
-(def (seen-block i) (reached-block (load4 (+ SEEN-BLOCKS (* 4 i)) 0)))
-;; The parts that an open program may be given at any time come first.
-(room PARTS-FROM 8)
-(def (place-code) (do (place-blocks (load8 PARTS-FROM 0) (load8 SEEN-COUNT 0)) (place-blocks 0 (load8 PARTS-FROM 0))))
-(def (place-blocks i end)
-  (if (< i end)
-    (let (b (seen-block i)) (store8 b 8 (room-in-file (block-bytes b) (>> (load4 b 16) 24))) (place-blocks (+ i 1) end))))
+(def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
+(def (seen-block i) (reached-block (seen-number i)))
+(def (place-code)
+  (rec go (i 0)
+    (if (< i (load8 SEEN-COUNT 0))
+      (let (b (seen-block i)) (store8 b 8 (room-in-file (block-bytes b) (>> (load4 b 16) 24))) (go (+ i 1))))))
 (def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
 (def (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
@@ -154,14 +151,12 @@
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
-  (store8 WAIT-COUNT 0 0) (store8 PARTS-FROM 0 0)
   (visit-now main)
-  (begin-others 0 (load8 WAIT-COUNT 0))
+  (begin-others 0)
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
-      (do (store8 PARTS-FROM 0 (load8 SEEN-COUNT 0)) (store8 WAIT-COUNT 0 0)
-          (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))
-          (begin-others 0 (load8 WAIT-COUNT 0))))))
+      (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))
+          (begin-others 0)))))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the
