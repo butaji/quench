@@ -154,7 +154,7 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Keep a small budget while survivors fit in half of it. Grow with live data, leaving SPARE before the next space.
+;; The budget to the next collection is four times what lives, so that a small heap stays in the cache, and at most 8 MB. Leave SPARE before the next space.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 88) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -164,7 +164,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            least (if (< live 4096) INITIAL (max (<< 1 23) (min (<< 1 25) (* 8 live))))
+            least (max INITIAL (min (<< 1 23) (* 4 live)))
             growth (if (>= live SPARE) (* 2 live) 0))
         (do
           (if more (sys 11 at (* 3 size)))
