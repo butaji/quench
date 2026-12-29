@@ -96,10 +96,10 @@
       (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (if (!= kind K-STR) (empty p bytes)) (val p))
       (do (collect bytes) (object kind first bytes)))))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
-;; The newest object only gets longer: nothing lies behind it yet.
+;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
 (def (grow-object (b val) had more)
   (let (end (+ (int b) had))
-    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
+    (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (- (+ (load8 HEAP 40) (load8 HEAP 24)) SPARE)))
       (do (store8 HEAP 0 (+ end more)) (clear-ahead end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
       0)))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
