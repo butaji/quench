@@ -53,9 +53,11 @@
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
     (not (table? a)) (raw-equal a b)
-    (facts-say F-EQ-OR-META a a) (and (table? b) (tables-equal a b))
+    (facts-say F-EQ-OR-META a a) (and (table? b) (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
+;; It has no metatable, or one that only says where to look on.
+(def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
@@ -85,17 +87,15 @@
 (def (site-layout site) (& (load8 site 8) LOW-48))
 (def (remember-name site (t val) p) (if (= (inside t) INSIDE) (store8 site 8 (layout-word t))) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
 (def (lua-index-at (t val) site) val
-  (let (l (facts-say F-SITE-LAY (val site) (val 0)))
-    (if (> l 0)
-      (if (and (table? t) (= (layout-word t) l))
-        (let (v (loadv (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) 0))
-          (if v (told (+ site 2) v t) (val 0)))
-        (val 0))
-      (let (l (facts-say F-SITE-LAY (val site) t))
-        (if (and (table? t) (if (> l 0) (= (layout-word t) l) (= (layout-word t) (load8 site 8))))
-          (let (v (loadv (if (> l 0) (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) (site-slot t (load2 site 16))) 0))
-            (if v (told (+ site 2) v t) (index-empty t site)))
-          (index-behind t site))))))
+  (if (and (table? t) (= (layout-word t) (load8 site 8)))
+    (let (v (loadv (site-slot t (load2 site 16)) 0))
+      (if v (told (+ site 2) v t)
+        (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
+        (nameless t site)))
+    (index-behind t site)))
+;; Nil, a new field, or something that is no table was met at this name.
+(def UNUSUAL 128)
+(def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
 ;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
 (room INDEX-ONLY 8)
 (def (index-of-meta (m val)) val
@@ -122,13 +122,13 @@
 ;; The slot is there and holds nil. The four words of 4 bytes at 32 remember the layouts of the classes behind the object, none of which has the name.
 (def CLASSES 4)
 (def (low-word (t val)) (load4 t 8))   ; all of a layout's address, without the tag
-(rare (index-empty (t val) site) val
-  (rec go (t t i 0)
-    (let (h (index-of-meta (meta-of t)))
-      (if (= h 0) h
-        (and (< i CLASSES) (table? h) (= (low-word h) (load4 (+ site (<< i 2)) 32))) (go h (+ i 1))
-        (nameless t site)))))
-(rare (nameless (t val) site) val (let (h (class-with t site)) (index-missed t (loadv site 0))))
+(def (empty-behind? (t val) site)
+  (let (m (meta-of t)) (or (= m 0) (and (= (layout-word m) (load8 INDEX-ONLY 0)) (classes-empty? (loadv m FIRST-SLOT) site)))))
+(rare (classes-empty? (h val) site)
+  (rec go (h h i 0)
+    (and (table? h) (= (low-word h) (load4 (+ site (<< i 2)) 32))
+      (let (m (meta-of h)) (or (= m 0) (and (< i (- CLASSES 1)) (= (layout-word m) (load8 INDEX-ONLY 0)) (go (loadv m FIRST-SLOT) (+ i 1))))))))
+(rare (nameless (t val) site) val (let (h (do (unusual! site) (class-with t site))) (index-missed t (loadv site 0))))
 ;; The first class behind the object that may have the name. The site remembers those before it.
 (def (class-with (t val) site) val
   (rec go (h (index-of-meta (meta-of t)) i 0)
@@ -144,6 +144,7 @@
             (let (owner (class-with t site) q (name-place owner k))
               (if (and q (not (own? (layout-of t))) (= (inside t) INSIDE) (= (inside owner) INSIDE))
                 (do (store8 site 24 (layout-word t)) (store8 site 48 (layout-word owner)) (store2 site 18 q)))))))
+      (if (not (table? t)) (unusual! site))
       (let (v (lua-index t k))
         (do (if (and (object-word? v) (= (load1 v 0) K-FN))
               (let (old (load2 site 22) fn-id (number-of v))
@@ -156,14 +157,13 @@
   (let (m (meta-of t))
     (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX))))))
 (def (lua-set-at (t val) site (v val)) val
-  (let (l (facts-say F-SITE-LAY (val site) t))
-    (if (and (table? t) (if (> l 0) (= (layout-word t) l) (= (layout-word t) (load8 site 8))) (site-fits? site v))
-      (let (p (if (> l 0) (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) (site-slot t (load2 site 16))))
-        (if (or (loadv p 0) (bare-table? t) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
-      (set-learnt t site v))))
+  (if (and (table? t) (= (layout-word t) (load8 site 8)) (site-fits? site v))
+    (let (p (site-slot t (load2 site 16)))
+      (if (or (loadv p 0) (bare-table? t) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
+    (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
-    (do (if p (remember-name site t p)) (lua-set-index t k v))))
+    (do (if p (remember-name site t p) (unusual! site)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own. Only addresses move on when
 ;; the finished program is laid out, no distances: so facts have to say where such a table stands, also if T is no constant.

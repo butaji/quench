@@ -503,7 +503,27 @@
 ;; Only the end that x lies behind moves: down to 0 first.
 (def (wider q g x) (believe q g (if (>= (lo x) (load8 q 16)) (load8 q 16) (>= (lo x) 0) 0 LOWEST) (if (<= (hi x) (load8 q 24)) (load8 q 24) HIGHEST)))
 (def (within q x) (and (>= (lo x) (load8 q 16)) (<= (hi x) (load8 q 24))))
+;; Code that may leave asks once whether a slot has the form its rounds wish: before the loop, and behind each round that made it anew. So such a loop
+;; stays one, and whoever brings another form goes on in the interpreter from its head.
+(def (leaves-head? l) (and (load8 LEAVER 0) (not (load8 l 216)) (>= (load8 l 0) 0) (call (load8 LEAVER 0) (load8 l 8) LOOP-HEAD-ROW 1)))
+(def LOOP-HEAD-ROW -1)
+(def (has-form? x g) (or (formed x) (known x) (= (being x) (of-form g))))
+;; Afterwards x has form W. If it is known to have another, the wish is over.
+(def (granted-or-left c q l)
+  (let (w (load8 q 32) x (now-in c))
+    (if (or (<= w 0) (not (leaves-head? l)) (and (has-form? x w) (plain x w))) 0
+      (has-form? x w) (store8 q 32 -1)
+      (let (is (fresh-register INT) mark (trail) was (load8 UNPARTED 0))
+        (put (+ w 1) is x 0)
+        (let (from (parting is))
+          (place! (row from) (put 3 0 0 0))
+          (goes-away (load8 l 8) LOOP-HEAD-ROW)
+          (undo mark)
+          (place! (row (row-place (row from))) (put 4 0 0 0))
+          (being! x (of-form w)) (one-way-on was))))
+    (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
 (def (slot-guessed c q l)
+  (granted-or-left c q l)
   (if (load8 q 0)
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
       (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST))
@@ -518,6 +538,7 @@
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
 (def (slot-kept c q l)
+  (if (load8 q 0) (granted-or-left c q l))
   (let (x (now-in c) e (- (load8 q 8) 1) broken (load8 l 48))
     (store8 l 48 (| broken 1))
     (if (not (load8 q 0))
@@ -635,13 +656,16 @@
 ;; What is learned before the first ways part, or once they have met again, is known behind the join too: until then it is the one in UNPARTED, and
 ;; its mark and row move on. Word 48: the join that was there before it, 56: the frames where it was opened, 64: how many entries
 ;; there were, 72: from which word on SPACE is free once it is done, or 0.
-(def JOINED 80)
+(def JOINED 96)
 (room UNPARTED 8)
-(def (moves-on now) (let (k (load8 UNPARTED 0)) (do (if k (do (store8 k 0 (trail)) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)))) (store8 UNPARTED 0 now) k)))
+;; Two joins from one row, for the answers yes and no, move on together: word 88 is the other one.
+(def (moves-on now) (let (k (load8 UNPARTED 0)) (do (if k (do (moved-on k) (if (load8 k 88) (moved-on (load8 k 88))))) (store8 UNPARTED 0 now) k)))
+(def (moved-on k) (do (store8 k 0 (trail)) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0))))
+(def (come-to? k) (or (load8 k 16) (and (load8 k 88) (load8 (load8 k 88) 16))))
 (def (join t)
   (let (k (space JOINED))
     (store8 k 48 (moves-on k)) (store8 k 56 (load8 HELD 0))
-    (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)) (store8 k 72 0) k))
+    (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)) (store8 k 72 0) (store8 k 80 (load8 LOOPS 0)) (store8 k 88 0) k))
 (def (join-item k i) (+ k JOINED (* 16 i)))
 (def (joins k cell of)
   (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ (load8 k 32) 1))))
@@ -723,7 +747,10 @@
         (if (formed y) (put (made-b y) j (made-a y) 0) (!= y j) (put 1 j y 0))))))
 ;; A jump to a landing names it by where mix keeps it, until the join is done and it has a row.
 (def PENDING (<< 1 31))
-(def (arrive k)
+;; Nothing has parted since the join was opened: this way is the only one, and what it knows simply stays.
+(def STRAIGHT -1)
+(def (arrive k) (if (and (load8 UNPARTED 0) (or (= (load8 UNPARTED 0) k) (= (load8 UNPARTED 0) (load8 k 88))) (not (come-to? k)) (= (load8 LOOPS 0) (load8 k 80))) (do (note! (+ k 16) STRAIGHT) 0) (arrive-parted k)))
+(def (arrive-parted k)
   (let (loaded (round-words k round-loaded 0) items (load8 k 32) values (space (* VALUE-OF items)) mark (load8 k 0) at (load8 ARRIVED-AT 0) n (- (trail) mark)
         ;; how many entries there were when the join was opened
         known (load8 k 64)
@@ -787,7 +814,11 @@
 ;; The join is done: each landing gets a block around all that was written since the join was opened, and what follows is walked behind it.
 ;; First every way brings along those slots that only others have changed.
 (room NO-PLACE 8)
+;; The join that was there before is the one in UNPARTED again, if nobody has come to it yet.
+(def (outer-again k) (let (k (load8 k 48)) (store8 UNPARTED 0 (if (and k (come-to? k)) 0 k))))
 (def (go-on k t next to end)
+  (if (= (load8 k 16) STRAIGHT) (do (outer-again k) (note! HELD (load8 k 56)) (if (load8 k 72) (given-back (load8 k 72))) (walk t next to end)) (go-on-parted k t next to end)))
+(def (go-on-parted k t next to end)
   (let (at (load8 k 8) from (rows) mark (load8 k 0) back (load8 k 72) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
     (if n (undo mark))   ; where nobody arrives, what the others know stays
     (rec go (g (load8 k 16))
@@ -810,7 +841,7 @@
           (undo mark)
           (note! HELD (load8 k 56))
           (landed g)
-          (store8 UNPARTED 0 (let (k (load8 k 48)) (if (and (= n 1) k) (if (load8 k 16) 0 k) 0)))
+          (if (= n 1) (outer-again k) (store8 UNPARTED 0 0))
           (if (and back (= n 1)) (given-back back))
           (walk t next to end)
           (go (- i 1) more))))))
@@ -1058,7 +1089,7 @@
   (let (g (space SPLIT))
     (store8 g 0 how) (store8 g 8 yes) (store8 g 16 no) (store8 g 24 (load8 HELD 0)) (store8 g 88 behind) (store8 g 32 i) (store8 g 40 0) (store8 g 48 (load8 GOAL 0))
     (store8 g 56 t) (store8 g 64 d) (store8 g 72 until) (store8 g 80 0)
-    (store8 UNPARTED 0 0)   ; two joins from one row: neither moves on
+    (store8 yes 88 no) (store8 no 88 yes)
     g))
 ;; A value that is 0 or 1 and is told on or stored before it is tested, in rows next..: where what follows that test begins, or 0.
 ;; Such a call gets a way for 0 and one for 1, and each of them decides the test by itself.
@@ -1190,6 +1221,16 @@
   (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (made-by-form? v) (int-const 1) (tested v)) other (if (= e stop) e (+ e 1)))
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if (and (known c) (= (lo c) 0)) (walk t other stop behind) (walk t (+ i 1) e behind)))
+      (let (yes (goes-away-in t (+ i 1) e) no (if yes 0 (goes-away-in t other stop)))
+      (if (or yes no)
+        (let (was (load8 UNPARTED 0) from (parting c) mark (trail))
+          (if yes (goes-away t yes))
+          (let (else (put 3 0 0 0))
+            (place! (row from) else)
+            (if no (goes-away t no))
+            (place! (row else) (put 4 0 0 0)))
+          (undo mark) (learn c no) (one-way-on was)
+          (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if yes (walk t other stop behind) (walk t (+ i 1) e behind))))
       (let (turned (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0))
             c (if turned (tested (made-a c)) c)
             behind (after t i stop to end)
@@ -1201,7 +1242,7 @@
           (undo mark) (learn c 0)
           (if turned (walk t (+ i 1) e behind) (walk t other stop behind))
           (place! (row else) (put 4 0 0 0)))
-        (closed-ways behind)))))
+        (closed-ways behind)))))))
 ;; The register that rows i..end write and that alone is read behind them, or NONE.
 (def (asked-behind t i end)
   (rec go (k i d NONE)
@@ -1350,7 +1391,7 @@
         (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (load1 (+ l 72 (& i 127)) 0) (note! (entry i) 0)) (go (+ i 1)))))
-        (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and (not g) (not (load8 GENERAL 0)) (load8 t 40) (< (load8 ROWS-DONE 0) (load8 MOST-DONE 0)) (wished l)))
+        (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and (not g) (not (load8 GENERAL 0)) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (load8 MOST-DONE 0)) (wished l)))
           (store8 l 24 k) (store8 l 48 0) (store8 l 56 (load8 ENTRY-COUNT 0)) (store8 l 64 (first-entry))
           (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i) c (load8 p 0)) (if (& c 1) (remember (load8 (loop-item l (>> c 32)) 8) (& (>> c 8) 0xffffff) (& (>> c 1) 127) (load8 p 8))) (go (+ i 1)))))
           (if (and (not g) (>= place 0)) (written t from to to k))
@@ -1592,7 +1633,22 @@
             (go-on (load8 target 8) t next to end))))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
+;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
+;; it writes what is needed there, gives the register with the function's result, and this way is over.
+(room LEAVER 8)
 (def (closed t i r g to end static)
+  (if (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g 1)) (goes-away t g) (closed-call t i r g to end static)))
+(def (goes-away t g) (deliver (load8 (root t) 16) (call (load8 LEAVER 0) t g 0)))
+;; Do rows i..to do nothing but leave? Then the other way is the only one behind them.
+;; Those who left don't come to the joins that were open.
+(def (one-way-on was) (do (store8 UNPARTED 0 (if (and was (come-to? was)) 0 was)) (moves-on (load8 UNPARTED 0))))
+(def (goes-away-in t i to)
+  (and (load8 LEAVER 0)
+    (rec go (i i)
+      (and (< i to)
+        (let (r (source t i) op (row-op r) g (callee r))
+          (if g (and (rare g) (call (load8 LEAVER 0) t g 1) g) (or (< op 2) (loads op) (one op) (two op)) (go (+ i 1)) 0))))))
+(def (closed-call t i r g to end static)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
     (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (not (part? g))))

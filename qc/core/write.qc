@@ -121,9 +121,9 @@
           (if (writes op) (take-out (row-d r) now))
           (if (not (u< (- op 2) 4)) (store8 (nth sets i) 0 (and i (!= op O-ARGS) (in-set now (made-before rows i)))))
           (if (!= op O-ARGS) (reads r put-into now))
-          (if (= (+ i 1) (load8 LIVE-QUERY 0)) (store8 LIVE-MASK 0 (load8 now 0)))
           (if (is-call op)
             (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) 11)) (do (reads (row-at rows k) put-into now) (more (+ k 1))))))
+          (if (= (+ i 1) (load8 LIVE-QUERY 0)) (store8 LIVE-MASK 0 (load8 now 0)))
           (go (- i 1) (if (= op O-LOOP) i first)))
         (if (< first n) (round-reads rows sets words first n 0))))))
 ;; A loop header already includes the reads of every enclosing loop.
