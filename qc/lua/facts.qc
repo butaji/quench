@@ -589,7 +589,9 @@
       (let (h (if (load1 (+ CALLS-ITSELF f) 0) (numbers-known t i n f) 0) v (if h (version f h) 0))
         (if (and h (not v)) (do (store1 (+ DECIDED-BY f) 0 128) (store8 MORE-KNOWN 0 1)))
         (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (store1 (+ TO-WALK v) 0 1) (user-note (fn v) FOR-NUMBER)))
-        (store8 (call-at pc) 16 v)))))
+        ;; A walk can come here several times, in a loop that is laid out. With a second number, or none, the call goes to f itself until the next search.
+        (if (and had (!= v was)) (store1 (+ TO-WALK from) 0 1))
+        (store8 (call-at pc) 16 (if (and had (!= v was)) f v v (load1 (+ CALLS-ITSELF f) 0) f 0))))))
 ;; Object m holds, itself or in what it holds, objects of several kinds under one name.
 (def (mixed-in? s depth)
   (or (= s ANYTHING) (and (one-of s) (> (many-in s) 1) (some-of s table-being)) (and (one-of s) (some-of s table-being) (> depth 0) (rec go (i 0) (and (< i (many-in s)) (or (mixed? (being-at s i) (- depth 1)) (go (+ i 1))))))))
@@ -621,7 +623,7 @@
         (let (pc (row-at (fn-rows (fn n)) i) at (call-at pc) f (load8 at 0)
               v (if f (let (key (key-for pc f (if (load8 at 16) (load8 at 16) f))) (if key (version f key) 0)) 0)
               moves (and v (!= v (load8 at 16))))
-          (do (if moves (store8 at 16 v))
+          (do (if moves (store8 at 16 v) (and f (= (load8 at 16) f)) (store8 at 16 0))
               (go n (+ i 1) (| other moves))))))))
 ;; SET FIRST. A table that is there from the start may get a field only when the program runs, but each time before anybody reads it. Then nobody ever
 ;; finds nil there, just as if it had been made with it. SET holds such fields: the table 8, the name 8. Of up to 64 fields at once a bit says that
@@ -760,10 +762,9 @@
 (def (self-for t i f) ; 0: it's no method call, -1: no object has it
   (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
 (def (having s k f)
-  (let (to (+ SETS (load8 SETS-TOP 0)) found (| (<< to 8) (& s 255)))
-    (store8 to 0 0)
-    (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i) q (own-fact)) (do (join-under! q m k) (if (may-be-function? q f) (added m found)) (go (+ i 1))))))
-    (case (load8 to 0) 0 -1 1 (load8 to 8) (the-same found))))
+  (rec go (i 0 found -1)
+    (if (= i (many-in s)) found
+      (let (m (being-at s i) q (own-fact)) (do (join-under! q m k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
 (def (one-called p t i n all f)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
     (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
