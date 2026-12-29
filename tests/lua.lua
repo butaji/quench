@@ -604,3 +604,18 @@ assert(s == 328601588)
 local t = {} for i = 1, 100000 do local r = (i * 7919) & 65535 t[r % 13 + 1] = (t[r % 13 + 1] or 0) + r // 13 end
 local o = 0 for i = 1, 13 do o = o * 3 + t[i] end assert(o == 15445323991877)
 end
+-- A joined step may read a register only after the rows in front of it have written there.
+do
+local function squares(n, a, b, c)
+  local x, y, z = 1.5, 0.5, 0.5
+  for i = 1, n do x = a * b + c y = x * x z = x * x a = a + 1.0 end
+  return y, z
+end
+local function twice(n, a, b, c)
+  local x, y, z = 1.5, 0.5, 0.5
+  for i = 1, n do x = a * b + c x = y * y z = x * x a = a + 1.0 end
+  return x, z
+end
+local y, z = squares(3, 2.0, 3.0, 0.5) assert(y == 156.25 and z == 156.25)
+y, z = twice(3, 2.0, 3.0, 0.5) assert(y == 0.25 and z == 0.0625)
+end
