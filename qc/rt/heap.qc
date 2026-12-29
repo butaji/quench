@@ -146,15 +146,6 @@
     (if (<= (+ q 256) end)
       (do (four q 0) (four q 32) (four q 64) (four q 96) (four q 128) (four q 160) (four q 192) (four q 224) (go (+ q 256) end))
       (rec one (q q) (if (< q end) (do (four q 0) (one (+ q 32))))))))
-;; Behind the top of the stack of values lies what calls that are over have left. New ones find it in their registers, so it goes now, while it is
-;; known that nothing reads it. Each of those calls began with its function, so whoever finds only 0 for longer than any of them is past the last.
-(def LONGEST-FRAME (<< 1 14))
-(def (clear-above from)
-  (rec go (p from end (+ from LONGEST-FRAME))
-    (if (< p end)
-      (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
-        (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
-        (go (+ p 32) end)))))
 ;; Allow for both survivor spaces in a 1 MiB working set. As copying gets
 ;; expensive, give new objects up to four times the live size. When the two
 ;; copies alone reach 1.25 MiB, resume normal growth with up to 16 MiB extra.
@@ -174,7 +165,7 @@
             budget (max (+ live (>> live 1) want) room-left))
         (do
           (if more (sys 11 at (* 3 size)))
-          (clear-above (vals)) (store8 HELD-FROM 0 0)
+          (store8 HELD-FROM 0 0)
           (if (>= budget (<< 1 21)) (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.

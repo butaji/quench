@@ -76,23 +76,19 @@
 ;; The word before the rows holds the aligned step address. Bit zero requests fusion on entry, immediately for loops and after one call otherwise.
 (def (step-word f) (load8 (- (fn-rows f) 8) 0))
 (def (steps-of f) (& (step-word f) -2))
-;; A walked function finds its values where its registers begin: who calls puts them behind the top of the stack of values. What it doesn't get is
-;; nil, and its other registers hold what was there: the collector clears all that lies behind the top, so whatever stands there is a value.
+;; Set up the first twelve words in free stack space. Only the function's registers become live.
 (def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
   (let (at (vals))
-    (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
-    (walk-on at body)))
-(rare (clear-rest at n) (clear-bytes (+ at 56) (<< (- n 7) 3)))
+    (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) (store8 at 56 0)
+    (four at 64)
+    (let (n (fn-registers body))
+      (if (> n 12) (clear-bytes (nth at 12) (<< (- n 12) 3)))
+      (top-at (+ at (<< n 3))))
+    (counted)
+    (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
+      (if (!= v GONE-ON) (val v) (walk-later)))))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
-(def (walk-on at body) val
-  ;; In larger frames, stale references beyond the seven arguments can keep whole graphs alive.
-  (let (n (fn-registers body))
-    (if (> n 16) (clear-rest at n))
-    (top-at (+ at (<< n 3))))
-  (counted)
-  (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
-    (if (!= v GONE-ON) (val v) (walk-later))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
 ;; A finished program knows if it can only be one of two: one test tells them apart, and both are called as they are.
