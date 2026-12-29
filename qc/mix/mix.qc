@@ -1613,9 +1613,8 @@
 (def (carries any k x) (formed x))
 (def (tells any k x) (known x))
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
-;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
-;; steps disappear that at most this many rows that do something are left. Inside another opening it then counts as the one
-;; call that it replaces. One that calls itself is not opened for its first round alone.
+;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
+;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
 (def MOST-LEFT 24)
 (room AOT-MIX 8)
 (def (most-left) (if (load8 AOT-MIX 0) 80 MOST-LEFT))
@@ -1628,7 +1627,7 @@
 (def MOST-ENTERED 160)
 ;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
 (def MOST-FOR-NUMBER 20)
-;; WORK discounts an opened call to one, but its registers still occupy 16-bit names.
+;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
@@ -1710,7 +1709,7 @@
           (enter inner)
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
-          (if (not static) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
+          (if (= facts 1) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
           (if (and needed (not (load8 TOO-MANY 0))) (note! NEEDED 0))
           (if (and (or static needed) (load8 TOO-MANY 0)) 0
               (load8 TOO-MANY 0)
