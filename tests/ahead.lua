@@ -171,3 +171,15 @@ for _ = 1, #arg + 2 do
   each({t, u}, function(l) each(l, function(x) s = s .. x end) end)
   assert(s == "16394394" and m == 9 and u[2] == "9")
 end
+-- The string metatable can be changed through the result of getmetatable.
+do
+  local mt = getmetatable("")
+  local saved = mt.__index
+  for i = 1, 3 do
+    mt.__index = {sub = function() return i end}
+    collectgarbage()
+    assert(("abc"):sub(2) == i)
+    mt.__index = saved
+    assert(("abc"):sub(2) == "bc")
+  end
+end
