@@ -577,30 +577,34 @@
 ;; A simple counted store loop, unrolled eight times. x16 walks the flags as
 ;; a pointer, x2 is the stride and x17 the limit for eight stores at once.
 (def (print-arm-loop basep idxp stepp stepval limitp valp disp old)
-  (let (done (label) tail (label) tl (label) check (label) loopu (label)
+  (let (done (label) tail (label) tl (label) loopu (label)
+        contig (and (< stepp 0) (= stepval 1))
         sc0 (| (access-code 1 3 valp) 0x206800))
     (label-here done)
     ;; tail: extend x17 from limit-7*step back to the end pointer, then one at a time
     (jump 10 tl)                         ; b.ge tl
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    (ins 0x8b000000 16 16 2)            ; add x16, x16, x2
+    (if contig
+      (ins (| 0x91000000 (<< 8 10)) 16 16 0) ; add x16, x16, #8
+      (ins 0x8b000000 16 16 2))              ; add x16, x16, x2
     (ins (access-code 1 3 valp) valp 16 0) ; str val, [x16]
     (label-here tl)
     (jump 11 done)                       ; b.lt done
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    (ins 0xcb000000 17 17 2)             ; sub x17, x17, x2
-    (ins (| 0x8b000000 (<< 3 10)) 17 17 2) ; add x17, x17, x2, lsl #3
+    (if contig
+      (arm 0x9100e231)                  ; add x17, x17, #56
+      (do
+        (ins 0xcb000000 17 17 2)             ; sub x17, x17, x2
+        (ins (| 0x8b000000 (<< 3 10)) 17 17 2))) ; add x17, x17, x2, lsl #3
     (label-here tail)
-    ;; check: while pointer <= limit-7*step
+    ;; bottom of loopu: while pointer <= limit-7*step
     (jump 10 loopu)                      ; b.ge loopu
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    (label-here check)
-    ;; body: eight stores at p + j*stride, then p += 8*stride (x2)
-    (if (and (< stepp 0) (= stepval 1))
+    ;; body: eight stores at p + j*stride, then p += 8*stride
+    (if contig
       (do
-        (ins (| 0x91000000 (<< 64 10)) 16 16 0)
-        (arm 0xad010200)
-        (arm 0xad000200))
+        (arm 0xac820200)                ; stp q0, q0, [x16], #64
+        (arm 0xad010200))               ; stp q0, q0, [x16, #32]
       (do
         (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
         (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
@@ -615,12 +619,18 @@
         (ins sc0 valp 16 2)                  ; j1
         (ins (access-code 1 3 valp) valp 16 0))) ; j0
     (label-here loopu)
-    ;; setup: x16 = element pointer, x2 = stride bytes, x17 = last pointer for eight
-    (jump ALWAYS check)                  ; b check
-    (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
-    (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
-    (if (and (< stepp 0) (= stepval 1)) (arm (| 0x4e080c00 (<< valp 5))))
-    (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))) ; x2 = stride bytes
+    ;; guard before loopu: skip straight to tail if < 8 elements remain
+    (jump 11 tail)                       ; b.lt tail
+    (ins 0xeb000000 31 17 16)           ; cmp x17, x16
+    ;; setup: x16 = element pointer, x17 = last pointer for eight (and x2 = stride bytes when strided)
+    (if contig
+      (do
+        (arm 0xd100e231)                ; sub x17, x17, #56
+        (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
+      (do
+        (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
+        (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
+        (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))))) ; x2 = stride bytes
     (ins (| 0x8b000000 (<< 3 10)) 16 16 idxp) ; add x16, x16, idx, lsl #3
     (ins (| 0x8b000000 (<< 3 10)) 17 16 limitp) ; add x17, x16, limit, lsl #3
     (lea 16 basep disp)
