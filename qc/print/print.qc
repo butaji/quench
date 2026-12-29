@@ -527,7 +527,7 @@
 ;; r is wanted in register `to`, one of BITS, which are all filled in front of the row at hand.
 (def (passed-over r to bits)
   (if (= r NONE) 0
-    (fixed r) (load-word to (constant-of r))
+    (fixed r) (let (v (constant-of r) fr (fixed-reg v)) (if (>= fr 0) (copy-place to fr) (load-word to v)))
     (and (< (register-of r) 0) (!= (its-kind r) NUM) (& (>> FREE-WORDS to) 1) (= (owner to) -1)) (give-register r to)
     (do (find-place r RAX -1 bits bits) (copy-place to (register-of r)))))
 (def (argument-of i k) (let (r (its-row (+ i 1 (/ k 3)))) (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r))))

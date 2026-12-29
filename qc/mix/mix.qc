@@ -212,7 +212,7 @@
       (case op
         24 (if (sums-fit a b) (both (+ al bl) (+ ah bh)) (all))
         25 (if (and (!= bl LOWEST) (sum-fits al (- 0 bh)) (sum-fits ah (- 0 bl))) (both (- al bh) (- ah bl)) (all))
-        26 (if (and (>= al 0) (>= bl 0) (< ah (<< 1 31)) (< bh (<< 1 31))) (both (* al bl) (* ah bh)) (all))
+        26 (if (and (>= bl 0) (> al (- 0 (<< 1 31))) (< ah (<< 1 31)) (< bh (<< 1 31))) (both (* al (if (< al 0) bh bl)) (* ah (if (< ah 0) bl bh))) (all))
         27 (if (and (>= al 0) (> bl 0)) (both 0 ah) (all))
         28 (if (> bl 0) (both (if (>= al 0) 0 (- 1 bh)) (- bh 1)) (all))
         30 (if (>= bl 0) (both 0 (if (>= al 0) (min ah bh) bh)) (>= al 0) (both 0 ah)
