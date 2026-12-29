@@ -205,7 +205,7 @@
         24 (if (sums-fit a b) (both (+ al bl) (+ ah bh)) (all))
         25 (if (and (!= bl LOWEST) (sum-fits al (- 0 bh)) (sum-fits ah (- 0 bl))) (both (- al bh) (- ah bl)) (all))
         26 (if (and (>= bl 0) (> al (- 0 (<< 1 31))) (< ah (<< 1 31)) (< bh (<< 1 31))) (both (* al (if (< al 0) bh bl)) (* ah (if (< ah 0) bl bh))) (all))
-        27 (if (and (>= al 0) (> bl 0)) (both 0 ah) (all))
+        27 (if (and (>= al 0) (> bl 0)) (both (/ al bh) (/ ah bl)) (all))
         28 (if (> bl 0) (both (if (>= al 0) 0 (- 1 bh)) (- bh 1)) (all))
         30 (if (>= bl 0) (both 0 (if (>= al 0) (min ah bh) bh)) (>= al 0) (both 0 ah)
              (and (< ah 0) (< bh 0)) (both (- 0 (<< 2 (top-bit (- -1 (min al bl))))) (min ah bh)) (wide al ah bl bh))
@@ -247,7 +247,13 @@
                           (if (and (!= nl LOWEST) (sum-fits (hi a) (- 0 nl))) (- (hi a) nl) HIGHEST)))
           (and (= op 34) (known b))
             (let (v (lo b))
-              (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1))))))))))
+              (if (and (u< v 64) (= (< (<< nl v) 0) (< (<< nh v) 0)) (= (>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1)))))
+          (and (= op 35) (known b))
+            (let (v (lo b))
+              (if (and (> v 0) (< v 64) (= (>>> (<< nl v) v) nl) (= (>>> (<< nh v) v) nh)) (narrow a (<< nl v) (| (<< nh v) (- (<< 1 v) 1)))))
+          (and (= op 33) (known b))
+            (let (v (lo b))
+              (if (and (> v 0) (< v 64) (= (>>> (<< (lo a) v) v) (lo a)) (= (>>> (<< (hi a) v) v) (hi a))) (narrow a (>>> nl v) (>>> nh v)))))))))
 ;; If a + b cannot wrap, l <= a + b <= h implies l - max(b) <= a <= h - min(b).
 ;; A difference that wrapped gives no bound on that side.
 (def (summand a b l h)
