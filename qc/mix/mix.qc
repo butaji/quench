@@ -828,13 +828,12 @@
         (ways (load8 w 0))))))
 ;; The join is done: each landing gets a block around all that was written since the join was opened, and what follows is walked behind it.
 ;; First every way brings along those slots that only others have changed.
-(room NO-PLACE 8)
 ;; The join that was there before is the one in UNPARTED again, if nobody has come to it yet.
 (def (outer-again k) (let (k (load8 k 48)) (store8 UNPARTED 0 (if (and k (come-to? k)) 0 k))))
 (def (go-on k t next to end)
-  (if (= (load8 k 16) STRAIGHT) (do (outer-again k) (note! HELD (load8 k 56)) (if (load8 k 72) (given-back (load8 k 72))) (walk t next to end)) (go-on-parted k t next to end)))
+  (if (= (load8 k 16) STRAIGHT) (do (outer-again k) (note! HELD (load8 k 56)) (given-back k) (walk t next to end)) (go-on-parted k t next to end)))
 (def (go-on-parted k t next to end)
-  (let (at (load8 k 8) from (rows) mark (load8 k 0) back (load8 k 72) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
+  (let (at (load8 k 8) from (rows) mark (load8 k 0) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
     (if n (undo mark))   ; where nobody arrives, what the others know stays
     (rec go (g (load8 k 16))
       (if g
@@ -857,18 +856,22 @@
           (note! HELD (load8 k 56))
           (landed g)
           (if (= n 1) (outer-again k) (store8 UNPARTED 0 0))
-          (if (and back (= n 1)) (given-back back))
+          (if (= n 1) (given-back k))
           (if (not more) (join-over k))
           (walk t next to end)
           (go (- i 1) more))))))
-;; A call that has answered needs nothing any more of what was made for it from word BACK of SPACE on; what was noted there isn't undone.
-;; There stand how many notes and arrivals there were before it.
-(def (given-back back)
-  (let (base (+ SPACE back) span (- (load8 SPACE-AT 0) back) from (+ TRAIL (<< (load8 base 0) 4)))
-    (rec go (p (- (+ TRAIL (<< (trail) 4)) 16))
-      (if (>= p from) (do (if (u< (- (load8 p 0) base) span) (store8 p 0 NO-PLACE)) (go (- p 16)))))
-    (store8 ARRIVED-AT 0 (load8 base 8))
-    (store8 SPACE-AT 0 back)))
+;; A call that has answered needs nothing any more of what was made for it from word BACK of SPACE on, nor the notes of it. There stand how many notes
+;; and arrivals there were before it. The join around it takes its mark anew when ways part; one that a way has come to meanwhile keeps its mark, so all stays.
+(def (given-back k)
+  (let (back (load8 k 72) base (+ SPACE back) span (- (load8 SPACE-AT 0) back) from (+ TRAIL (<< (load8 base 0) 4)))
+    (if (and back (or (load8 UNPARTED 0) (not (load8 k 48))))
+      (do
+        (rec go (p from to from end (+ TRAIL (<< (trail) 4)))
+          (if (= p end) (store8 TRAIL-AT 0 (>> (- to TRAIL) 4))
+            (u< (- (load8 p 0) base) span) (go (+ p 16) to end)
+            (do (if (!= p to) (do (store8 to 0 (load8 p 0)) (store8 to 8 (load8 p 8)))) (go (+ p 16) (+ to 16) end))))
+        (store8 ARRIVED-AT 0 (load8 base 8))
+        (store8 SPACE-AT 0 back)))))
 ;; Make room for N blocks at row AT and move the rows from FROM on to row P.
 (def (blocks-range hi lo shift at n p m)
   (rec go (i (- hi 1))
@@ -1734,6 +1737,7 @@
     (residual f out 1 value)
     n))
 ;; With no destination the walk ends at its result facts.
+(room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
@@ -1768,7 +1772,10 @@
     (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
     (if out
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-        (if (not skip) (do (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off)))
+        (if (not skip)
+          (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (store8 OWN-AT 0 mark))))
+        (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out)
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
         (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))

@@ -365,7 +365,8 @@
         'b' (declare MAKES)
         'd' (if (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (read-constant)) (close)))
         'c' (declare CLOSED)
-        (wrong "no def, rare, form, told, born, late, kin, family, room, use or own"))
+        'a' (declare (| CLOSED RARE))   ; apart: closed, and only few runs ask for it
+        (wrong "no def, closed, apart, rare, form, told, born, late, kin, family, room, use or own"))
       (define))))
 ;; (family NAME F n) gives n consecutive functions. Save the source name and
 ;; the first argument k in place of rows and constants until F is numbered.

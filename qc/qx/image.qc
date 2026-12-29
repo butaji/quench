@@ -41,6 +41,7 @@
       (if (= k n) (do (clear-bytes (- p n) n) (+ (behind-table) (<< (- p n FREE-LINES) 4)))
         (>= p end) (let (at (whole-loops bad free)) (do (rec skip (q p) (if (< q (free-line at)) (do (store1 q 0 1) (skip (+ q 1))))) (store8 FREE-FROM 0 (+ at (<< n 4))) at))
         (go (+ p 1) (if (and (load1 p 0) (or k (not (splits? bad (<< (- p FREE-LINES) 4))))) (+ k 1) 0))))))
+(def (other-segment) (let (at (+ (pages (load8 FREE-FROM 0)) PAGE)) (do (store8 FREE-FROM 0 at) (store8 FREE-START 0 (free-line at)) at)))
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
 ;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
@@ -75,7 +76,8 @@
         (store8 stub 28 0x0f000000e7b8c789) (store1 stub 36 5)                     ; mov edi, eax; mov eax, 231; syscall
         (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
         (if data (lies-in-file lies data from data 6))
-        (lies-in-file (+ lies data) size code size 5)
+        (let (apart (load8 FAR-CODE 24) whole (if apart (- (& apart (- 0 PAGE)) PAGE code) size) behind (+ whole PAGE))
+          (do (lies-in-file (+ lies data) whole code whole 5) (if apart (lies-in-file (+ lies data behind) (- size behind) (+ code behind) (- size behind) 5))))
         (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
         (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
         (lies-in-file 0 0 (+ at VALUES-AT) ROOMS-AT 6)

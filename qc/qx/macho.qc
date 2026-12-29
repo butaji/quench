@@ -10,6 +10,7 @@
   (copy (+ p offset) (+ path 8) (load8 path 0)))
 (use "qx/reach.qc")
 (def (room-in-file bytes bad) (code-space bytes))
+(def (other-segment) 0)
 ;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
 (def (copy-loop p)
   (store4 p 0 0xa8c10560)    ; ldp x0, x1, [x11], #16

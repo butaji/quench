@@ -47,10 +47,15 @@
 ;; them in discovery order after their callers. Each function enters the queue once.
 (room POSTPONED (* 2 65536))
 (room WAIT-COUNT 8)
+;; What only one function that stands apart leads to lies behind all else, in a segment of its own: a run that doesn't ask for it has none of its pages.
+;; Whether they are visited, that function, the count of blocks in front of them and where their code begins.
+(room FAR-CODE 32)
 (room IS-POSTPONED 65536)
 (def (visit n)
   (if (or (not (& (load4 (fn n) 32) CLOSED)) (load8 RULES 0)) (visit-now n)
-    (not (load1 (+ IS-POSTPONED n) 0)) (let (k (load8 WAIT-COUNT 0)) (do (store1 (+ IS-POSTPONED n) 0 1) (store2 (+ POSTPONED (* 2 k)) 0 n) (store8 WAIT-COUNT 0 (+ k 1))))))
+    (load1 (+ IS-POSTPONED n) 0) 0
+    (and (rare n) (not (load8 FAR-CODE 0))) (store8 FAR-CODE 8 n)
+    (let (k (load8 WAIT-COUNT 0)) (do (store1 (+ IS-POSTPONED n) 0 1) (store2 (+ POSTPONED (* 2 k)) 0 n) (store8 WAIT-COUNT 0 (+ k 1))))))
 (def (begin-others i)
   (if (< i (load8 WAIT-COUNT 0))
     (do (visit-now (load2 (+ POSTPONED (* 2 i)) 0)) (begin-others (+ i 1)))
@@ -82,7 +87,8 @@
 (def (place-code)
   (rec go (i 0)
     (if (< i (load8 SEEN-COUNT 0))
-      (let (b (seen-block i)) (store8 b 8 (room-in-file (block-bytes b) (>> (load4 b 16) 24))) (go (+ i 1))))))
+      (let (b (seen-block i)) (if (and (= i (load8 FAR-CODE 16)) (load8 FAR-CODE 8)) (store8 FAR-CODE 24 (other-segment)))
+        (store8 b 8 (room-in-file (block-bytes b) (>> (load4 b 16) 24))) (go (+ i 1))))))
 (def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
 (def (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
@@ -158,7 +164,8 @@
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))
-          (begin-others 0)))))
+          (begin-others 0))))
+  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (visit-now (load8 FAR-CODE 8)) (begin-others 0))))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the
