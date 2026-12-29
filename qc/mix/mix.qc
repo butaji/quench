@@ -128,7 +128,7 @@
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
          0)
     0))
-(def (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (rec go (n 1) (if (= (<< 1 n) v) n (go (+ n 1)))) 0))
+(rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
 (def (low-mask v) (and (>= v 0) (= (& v (+ v 1)) 0)))
 (def (rule-known op a b v)
   (let (inner (made-op a) ia (made-a a) ib (made-b a) deep (and (two inner) (known ib)))
@@ -201,7 +201,8 @@
 (def (wide al ah bl bh)
   (let (n (top-bit (| (^ al (>>> al 63)) (^ ah (>>> ah 63)) (^ bl (>>> bl 63)) (^ bh (>>> bh 63))))) (if (< n 62) (both (- 0 (<< 2 n)) (- (<< 2 n) 1)) (all))))
 ;; The number of the highest bit of v that is set; 0 for 0. At 62 the mask 2 << 62 - 1 is still the highest number.
-(def (top-bit v) (rec go (n 62) (if (or (= n 0) (& (>> v n) 1)) n (go (- n 1)))))
+;; Keep at most 53 bits so conversion to binary64 is exact even just below a power of two.
+(def (top-bit v) (let (x (& v HIGHEST) k (if (>> x 53) 10 0)) (- (+ k (>> (int (float (| (>> x k) 1))) 52)) 1023)))
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
