@@ -76,6 +76,8 @@
 ;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk
 ;;   uses 2       how many rows read it
 ;;   kind 1       where it may live: 0 a word the collector must see (it may be an address), 1 a plain number, 2 a float
+;;   place 1      where mix keeps what it knows of it, + 1: two that never live at the same time share one. Of register 0, whose place is 0: how many
+;;                places there are. 0: each has its own.
 ;; Relations (i < n) are values of rows like any other: mix makes equal rows once and knows which way it stands in.
 ;; Only parameter ranges survive mix. Other ranges follow from the rows.
 (def FACT 8)
@@ -84,6 +86,8 @@
 (def (fact-last f) (load4 f 0))
 (def (fact-uses f) (load2 f 4))
 (def (fact-kind f) (load1 f 6))
+(def (fact-place-in f) (load1 f 7))
+(def (fn-places f) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
 (def INT 1)
 (def NUM 2)

@@ -407,7 +407,7 @@
 (def (plain-kind g) (fact-kind (fn-facts (fn g))))
 ;; What function g gives for x, + 1, if no test is open on its way and it calls nothing.
 (def (applied g x)
-  (let (f (fn g) n (fn-registers f) cells (space (* 8 n)) t (space 48))
+  (let (f (fn g) n (fn-places f) cells (space (* 8 n)) t (space 48))
     (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if k 0 (+ x 1))) (go (+ k 1)))))
     (store8 t 0 f) (store8 t 8 cells) (store8 t 24 0) (store8 t 40 0)
     (rec go (i 0)
@@ -1096,7 +1096,7 @@
 ;; AN ACT is one walk through a function: function 8, where its registers' values stand 8 (1 + the new register, 0 = none yet), the target of
 ;; its `ret`s 8, outer act 8, its loop if it calls itself last 8.
 (def (act-fn t) (load8 t 0))
-(def (cell t r) (+ (load8 t 8) (* 8 r)))
+(def (cell t r) (+ (load8 t 8) (* 8 (if (u< (- r 1) (- NONE 1)) (let (k (fact-place-in (+ (fn-facts (act-fn t)) (* r FACT)))) (if k (- k 1) r)) r))))
 (def (value-of t r) (let (v (if (= r NONE) 0 (load8 (cell t r) 0))) (if v (simple (- v 1)) (int-const 0))))
 (def (set-value t r new) (note! (cell t r) (+ new 1)))
 (def (source t i) (row-at (fn-rows (act-fn t)) i))
@@ -1550,7 +1550,7 @@
                     (or (not (load8 BOUND 0)) (> (fn-count f) 10)))))) (closed t i r g to end static)
       (let (mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0) loops (load8 LOOPS 0)
             limit (load8 LIMIT 0) unparted (moves-on (load8 UNPARTED 0)) outer (load8 ENTERED 0) arrived (load8 ARRIVED-AT 0) goal (load8 GOAL 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0)
-            next (behind i r) d (row-d r) n (fn-registers f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
+            next (behind i r) d (row-d r) n (fn-places f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
@@ -1650,7 +1650,7 @@
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
-  (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-registers f) cells (space (* 8 registers)))
+  (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-places f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
     (rec go (i bound)
       (if (< i registers)
