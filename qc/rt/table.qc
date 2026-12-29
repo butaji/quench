@@ -104,17 +104,18 @@
 ;; A bucket filled by a later layout was empty when this layout was made.
 (def (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (def (place-for (l val) (k val) h)
-  (rec go (h h)
-    (let (i (- (bucket-word l h) 1))
-      (if (not (u< i (keys-count l))) -1
-        (let (key (at (keys-of l) i)) (or (= key k) (same-contents key k))) i
-        (go (+ h 1))))))
+  (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l))
+    (rec go (h h)
+      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 8) 1))
+        (if (not (u< i cnt)) -1
+          (let (key (at keys i)) (or (= key k) (same-contents key k))) i
+          (go (+ h 1)))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
-  (let (h (hash-of k))
+  (let (h (hash-of k) idx (int (index-of l)) mask (load4 l 16))
     (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
     (rec go (h h)
-      (let (b (bucket l h))
+      (let (b (+ idx (<< (& h mask) 2)))
         (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
 (def (slot-type (l val) p)
   (let (ts (load8 l 72)) (if (or (= ts -1) (> p 30)) 3 (& (>> ts (<< (- p 1) 1)) 3))))
