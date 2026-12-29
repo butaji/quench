@@ -76,17 +76,22 @@
     (store8 HEAP 0 new) (store8 HEAP 8 (+ new bytes)) (store8 HEAP 16 (min old new)) (store8 HEAP 24 (* 2 size))
     (store8 HEAP 56 old) (store8 HEAP 64 end) (store8 HEAP 88 at) (store8 HEAP 96 bytes) 0))
 
+;; A new object holds nothing yet, but for a string (see str-room). Its room is cleared here, in steps of 32 bytes, where the next stores find it at hand.
+(def (empty p bytes)
+  (do (store8 p 8 0) (store8 p 16 0) (store8 p 24 0)
+      (if (> bytes 32) (do (four p 32) (if (> bytes 64) (do (four p 64) (if (> bytes 96) (do (four p 96) (if (> bytes 128) (rec go (q (+ p 128) end (+ p bytes)) (if (< q end) (do (four q 0) (go (+ q 32) end))))))))))) 0))
+(def (four p at) (do (store8 (+ p at) 0 0) (store8 (+ p at) 8 0) (store8 (+ p at) 16 0) (store8 (+ p at) 24 0) 0))
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
     (if (<= q (load8 HEAP 8))
-      (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (val p))
+      (do (store8 HEAP 0 q) (store8 p 0 (header kind first bytes)) (if (!= kind K-STR) (empty p bytes)) (val p))
       (do (collect bytes) (object kind first bytes)))))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
 (def (grow-object (b val) had more)
   (let (end (+ (int b) had))
     (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (load8 HEAP 8)))
-      (do (store8 HEAP 0 (+ end more)) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
+      (do (store8 HEAP 0 (+ end more)) (clear-ahead end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
       0)))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (def (lasts? (v val)) (or (= v 0) (!= (tag-of v) 0) (not (or (u< (- (int v) (load8 HEAP 16)) (load8 HEAP 24)) (and (>= (int v) (load8 HEAP 72)) (< (int v) (load8 HEAP 80)))))))
@@ -168,7 +173,7 @@
             least (if (< live (>> INITIAL 1)) INITIAL (< live (>> SPARE 3)) (>> SPARE 1) SPARE)
             growth (if (>= live SPARE) (* 2 live) 0))
         (do
-          (if more (sys 11 at (* 3 size)) (clear-ahead new made))
+          (if more (sys 11 at (* 3 size)))
           (clear-above (vals))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
           (if growth (large-pages at-then (* 3 size-then)))

@@ -5,7 +5,8 @@
 (def (str? (v val)) (= (kind-of v) K-STR))
 (def (str-len (s val)) (load4 s 8))
 (def (home-of (s val)) (load4 s 12))
-(def (str-room n) val (let (s (object K-STR PLAIN (& (+ BYTES 7 n) -8))) (do (store8 s 8 n) s)))
+;; Its bytes come next, so only its last word is cleared.
+(def (str-room n) val (let (size (& (+ BYTES 7 n) -8) s (object K-STR PLAIN size)) (do (store8 (+ (int s) size -8) 0 0) (store8 s 8 n) (store8 s 16 0) s)))
 ;; A TEXT OF ONE BYTE is there from the start, once for each byte, and nobody makes another. So two of them are equal only if they are the same.
 (def R-LETTERS 24)
 (def R-LUA 32)
