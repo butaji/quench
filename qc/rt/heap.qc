@@ -1,7 +1,7 @@
 ;; HEAP: Lua's words, objects, and the collector that copies all that is alive.
 ;;
 ;; A word: 0 is nil. The upper 16 bits are the tag: 0 an address, 1..0xfff9 a float (its bits + 2^48), and the ones below.
-;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16; from word `first` on all words are values, those before are
+;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16 + class * 2^48; from word `first` on all words are values, those before are
 ;; plain; first = PLAIN: all are plain; first = NUMBERS + n: values from word 1 on, and the last n words are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
 (def TAG 48)
 (def T-BOOL 0xfffe)
@@ -57,11 +57,12 @@
 (def F-USUAL 28)
 (def F-ALIAS 42)
 (def F-FITS 44)
+(def F-TURN 46)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
-(def (size-of (v val)) (>> (load8 v 0) 16))
+(def (size-of (v val)) (load4 v 2))
 (def PLAIN 255)
 (def NUMBERS 128)
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
@@ -79,6 +80,10 @@
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
+;; What methods of classes are (rt/class.qc).
+(def MOST-CELLS 1024)
+(room CELL-COUNT 8)
+(room CELLS (* 8 MOST-CELLS))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def (heap-start) (do (store8 HEAP 32 (vals)) (let (size (<< 1 26) at (map-room (* 3 size))) (spaces! at size at at INITIAL))))
 (def (spaces! at size old end bytes)
@@ -119,6 +124,7 @@
     (store8 HEAP 48 to)
     (updated ROOTS (+ ROOTS 512) 0)
     (updated stack (vals) 0)
+    (updated CELLS (+ CELLS (<< (load8 CELL-COUNT 0) 3)) 0)
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
     (updated to to (+ HEAP 48))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
@@ -136,7 +142,7 @@
         (if (< at end-of)
           (do (update-word at from size) (go (+ at 8) end-of q))
           (if (and end (< q (load8 end 0)))
-            (let (h (load8 q 0) next (+ q (>> h 16)) first (& (>> h 8) 255))
+            (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
               (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
                 (= first PLAIN) (go next next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
@@ -175,7 +181,7 @@
       (lies-in-table? h) (let (at (<< (& (>> h 8) 255) 3) g (load8 (- p at) 0)) (+ at (if (& g 1) (carried-off (- p at) g) g)))
       (carried-off p h))))
 (def (carried-off p h)
-  (let (to (load8 HEAP 48) n (>> h 16))
+  (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))
     (store8 HEAP 48 (+ to n))
     (store8 to 0 h) (store8 to 8 (load8 p 8))
     (if (> n 16) (do (store8 to 16 (load8 p 16)) (store8 to 24 (load8 p 24))

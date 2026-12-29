@@ -326,6 +326,7 @@
   (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
+    (if (and slot (= k (loadv ROOTS R-INDEX)) (= (load8 CLASSED 0) 1) (load8 slot 0)) (index-changed))
     (if (or (and slot (load8 slot 0)) (no-newindex? (meta-of t)) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (field-set t k v slot)) v))

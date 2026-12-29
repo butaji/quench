@@ -39,6 +39,8 @@
 ;; A name's site and the row that asks it are one step.
 (def (left-marked r) (let (w (left-word r)) (store8 w 0 (| (load8 w 0) (<< 1 (& (>> r 3) 63))))))
 (def (left-note f r n)
+  (if (not (and n (not (compiled? n)))) (left-counted f r n)))
+(def (left-counted f r n)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW)))
   (if (= (row-op r) O-SITE) (unusual! (row-at (fn-constants f) (pool-place r)))
     (left-marked r))

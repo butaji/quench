@@ -81,7 +81,8 @@
         (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
-;; Direct layout at 8, slot at 16. For an inherited name the object's layout at 24, its owner's at 48, the slot there at 18, and at 32 the classes before the owner.
+;; Direct layout at 8, slot at 16. For a name that a class has: the object's layout at 24, its class at 18, the cell with the method at 32. At 40 the class that
+;; has none under this name, where the object's slot is there and holds nil. At 48 the next site that counts on a class, + 1.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
 (def SITE-WORDS 7)
@@ -90,7 +91,9 @@
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 (def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (load8 t FIRST-SLOT)) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
-(def (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))))
+(def (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
+;; In a class nothing fits, nor as an __index: a write there may end what others count on.
+(def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))
 (def (lua-index-at (t val) site) val
   (if (and (table? t) (= (layout-word t) (load8 site 8)))
     (let (v (loadv (site-slot t (load2 site 16)) 0))
@@ -101,8 +104,6 @@
 ;; Nil, a new field, or something that is no table was met at this name.
 (def UNUSUAL 128)
 (def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
-;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
-(room INDEX-ONLY 8)
 (def (index-of-meta (m val)) val
   (if (= m 0) m (= (layout-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
 (rare (index-in (m val)) val
@@ -110,52 +111,49 @@
     (if (key-at? l k INDEX-HOME)
       (do (if (and (= (keys-count l) 1) (>= (layout-word m) 0) (not (own? l))) (store8 INDEX-ONLY 0 l)) (loadv (slot-at m INDEX-HOME) 0))
       (slot-get (hash-slot m k)))))
+;; Do the sites still say what they said when this code was made?
+(def (stands?) (let (turn (facts-say F-TURN (val 0) (val 0))) (or (= turn -1) (= turn (+ (load8 TURN 0) 1)))))
 (def (lua-index-inherited (t val) site) val
-  (if (and (table? t) (= (layout-word t) (load8 site 24)))
-    (let (h (index-of-meta (loadv t 24))
-          c1 (load4 site 32)
-          h (if (and c1 (table? h) (= (low-word h) c1)) (index-of-meta (meta-of h)) h)
-          v (if (and (table? h) (= (layout-word h) (load8 site 48))) (loadv (site-slot h (load2 site 18)) 0) (index-further h site)))
-      (if v (told (+ site 2) v t) (index-learnt t site)))
+  (if (and (table? t) (= (layout-word t) (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
+    (told (+ site 2) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
-(rare (index-further (h val) site) val
-  (rec go (h h i 1)
-    (if (not (table? h)) (val 0)
-      (= (layout-word h) (load8 site 48)) (loadv (site-slot h (load2 site 18)) 0)
-      (and (< i CLASSES) (= (low-word h) (load4 (+ site (<< i 2)) 32))) (go (index-of-meta (meta-of h)) (+ i 1))
-      (val 0))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
-;; The slot is there and holds nil. The four words of 4 bytes at 32 remember the layouts of the classes behind the object, none of which has the name.
-(def CLASSES 4)
-(def (low-word (t val)) (load4 t 8))   ; all of a layout's address, without the tag
 (def (empty-behind? (t val) site)
-  (let (m (meta-of t)) (or (= m 0) (and (= (layout-word m) (load8 INDEX-ONLY 0)) (classes-empty? (loadv m FIRST-SLOT) site)))))
-(rare (classes-empty? (h val) site)
-  (rec go (h h i 0)
-    (and (table? h) (= (low-word h) (load4 (+ site (<< i 2)) 32))
-      (let (m (meta-of h)) (or (= m 0) (and (< i (- CLASSES 1)) (= (layout-word m) (load8 INDEX-ONLY 0)) (go (loadv m FIRST-SLOT) (+ i 1))))))))
-(rare (nameless (t val) site) val (let (h (do (unusual! site) (class-with t site))) (index-missed t (loadv site 0))))
-;; The first class behind the object that may have the name. The site remembers those before it.
-(def (class-with (t val) site) val
-  (rec go (h (index-of-meta (meta-of t)) i 0)
-    (if (and (table? h) (< i CLASSES) (not (own? (layout-of h))) (< (place-of (layout-of h) (loadv site 0)) 0))
-      (do (store4 (+ site (<< i 2)) 32 (low-word h)) (go (index-of-meta (meta-of h)) (+ i 1)))
-      h)))
+  (let (c (class-in t)) (or (= c 0) (and (= c (load2 site 40)) (stands?)))))
+(rare (nameless (t val) site) val
+  (let (k (loadv site 0) v (do (unusual! site) (index-missed t k)))
+    (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0)) v)))
+(def (more-learnt? site) (let (n (load1 site 20)) (and (< (& n 127) LEARNS) (do (store1 site 20 (+ n 1)) 1))))
+(def (counted! site) (if (not (load8 site 48)) (do (store8 site 48 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
+;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
+(def MOST-BEHIND 8)
+(def (behind-learnt (t val) site (k val) absent)
+  (if (= (load8 CLASSED 0) 1)
+    (let (first (class-wanted t))
+      (rec go (h t c first i 0)
+        (if (= c 0) (if absent (cell-learnt t site first (cell-for first k (val 0))) (do (store2 site 40 first) (counted! site)))
+          (or (= c NO-CLASS) (= i MOST-BEHIND) (not (relied c))) 0
+          (let (h (index-of-meta (meta-of h)) own (if (table? h) (class-made h 80) NO-CLASS))
+            (if (or (= own NO-CLASS) (not (relied own))) 0
+              (let (p (name-place h k) v (if p (loadv (site-slot h p) 0) (val 0)))
+                (if (= v 0) (go h (class-wanted h) (+ i 1))
+                  (and absent (= (raw-kind v) K-FN))
+                    (cell-learnt t site first (cell-for first k v)))))))))))
+(def (cell-learnt (t val) site c cell) (if cell (do (store8 site 24 (layout-word t)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))
 (rare (index-learnt (t val) site) val
-  (let (k (loadv site 0))
+  (if (and (table? t) (= (class-in t) NO-CLASS)) (class-given t (meta-of t)))
+  (let (cell (if (table? t) (cell-known t (loadv site 0)) 0))
+    (if (and cell (>= (& (load1 site 20) 127) LEARNS)) (loadv cell 0) (index-looked-up t site))))
+(def (index-looked-up (t val) site) val
+  (let (k (loadv site 0) v (lua-index t k))
     (do
-      (if (and (< (& (load1 site 20) 127) LEARNS) (table? t) (str? k))
-        (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
-          (if p (remember-name site t p)
-            (let (owner (class-with t site) q (name-place owner k))
-              (if (and q (not (own? (layout-of t))) (= (inside t) INSIDE) (= (inside owner) INSIDE))
-                (do (store8 site 24 (layout-word t)) (store8 site 48 (layout-word owner)) (store2 site 18 q)))))))
-      (if (not (table? t)) (unusual! site))
-      (let (v (lua-index t k))
-        (do (if (and (object-word? v) (= (load1 v 0) K-FN))
-              (let (old (load2 site 22) fn-id (number-of v))
-                (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
-            v)))))
+      (if (not (table? t)) (unusual! site)
+        (and (str? k) (more-learnt? site))
+          (let (p (name-place t k)) (if p (remember-name site t p) (and (not (own? (layout-of t))) (= (inside t) INSIDE)) (behind-learnt t site k 1))))
+      (if (and (object-word? v) (= (load1 v 0) K-FN))
+        (let (old (load2 site 22) fn-id (number-of v))
+          (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
+      v)))
 (def (site-fits? site (v val))
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
     (fits? (if (= ty -1) (load1 site 21) ty) v)))

@@ -8,6 +8,7 @@
 ;; Shared layouts lie in the program's memory. They never move, and what one says of a key never changes: so mix can know it.
 ;; Those that go on from one another share keys and index as long as they are one line; a place from `count` on belongs to a later one.
 (use "rt/str.qc")
+(use "rt/class.qc")
 ;; table: header, layout, list (count + identity, then elements), metatable, then the slots it was made with, or where a block with more of them is
 (def (count-of (t val)) (load4 (list-of t) 8))
 (def (count-set (t val) n) (store4 (list-of t) 8 n))
@@ -29,7 +30,7 @@
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
 (def (meta-of (t val)) val (if (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
-(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0)))) 0))
+(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (room-in-list (list val)) (- (block-room list) 1))
@@ -125,7 +126,7 @@
 (def (slot-type (l val) p)
   (let (ts (load8 l 72)) (if (or (= ts -1) (> p 20)) 7 (& (>> ts (* 3 (- p 1))) 7))))
 (def (fits? ty (v val))
-  (if (or (= ty 7) (= v 0)) 1 (= ty 0) 0 (= ty 1) (float? v) (= ty 2) (small? v) (= ty 4) (table? v) 1))
+  (if (= ty 7) 1 (= ty 0) 0 (= v 0) 1 (= ty 1) (float? v) (= ty 2) (small? v) (= ty 4) (table? v) 1))
 (def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 (table? v) 4 7))
 ;; Three bits per slot: float (1), small integer (2), table (4), or mixed (7). A sealed layout cannot widen.
 (def SHAPE-MASK (- (<< 1 60) 1))
@@ -163,7 +164,7 @@
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (if (not (load8 JIT 0)) -1 (= n 0) 0 (& (load8 l 72) SHAPE-MASK))) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
-    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) r)))
+    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (if (load8 CLASSED 0) (store8 r 80 (load8 l 80))) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
@@ -247,6 +248,7 @@
 
 (def (field-set (t val) (k val) (v val) slot)
   (let (l (layout-of t))
+    (if (load8 l 80) (class-written l (slot-get slot) v))
     (if slot (do (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t (slot-place t slot) v)) 0)
       (= v 0) 0
       (let (n (keys-count l))

@@ -39,3 +39,37 @@ end
 for i = 1, 12 do local a, b, c, d, e = round(1, -1, -1, 0.0, 1) assert(a == -1 and b == -1 and c == -1 and d == 0 and e == -1) end
 for i = 1, 12 do local a, b, c, d, e = round(7, 0, 2, 0.0, 0) assert(a == 0 and b == 0 and c == 2 and d == 0 and e == 0) end
 print("guards ok")
+
+-- What a class holds may change while others count on it.
+do
+    local A = {} function A.new(x) return setmetatable({x = x}, {__index = A}) end
+    function A:get() return self.x end function A:who() return "A" end
+    local B = setmetatable({}, {__index = A}) function B.new(x) return setmetatable({x = x}, {__index = B}) end
+    function B:who() return "B" end
+    local C = {} C.__index = C function C:who() return "C" end function C:get() return -1 end
+    local function run(o, n)
+        local s, w = 0
+        for _ = 1, n do s = s + o:get() w = o:who() if o.zz then s = s + 1000 end end
+        return s .. w
+    end
+    local a, b, c = A.new(1), B.new(2), setmetatable({}, C)
+    local function all(want) local got = run(a, 10) .. run(b, 10) .. run(c, 10) assert(got == want, got) end
+    for _ = 1, 300 do all("10A20B-10C") end
+    function A:get() return 7 end all("70A70B-10C")
+    function B:get() return 8 end all("70A80B-10C")
+    B.get = nil all("70A70B-10C")
+    A.zz = true all("10070A10070B-10C")
+    B.zz = false all("10070A70B-10C")
+    C.__index = A all("10070A70B10070A")
+    setmetatable(a, C) all("10070A70B10070A")
+    C.zz, C.__index = nil, C setmetatable(B, {__index = C}) all("-10C-10B-10C")
+    local m = {__index = A} local d = setmetatable({x = 9}, m)
+    assert(run(d, 3) == "3021A") m.__index = B assert(run(d, 3) == "-3B")
+    setmetatable(d, nil) assert(not pcall(run, d, 3))
+    local function hot(o, n)
+        local s = 0
+        for i = 1, n do if i == 5000 then function A:get() return 100 end end s = s + o:get() end
+        return s
+    end
+    assert(hot(A.new(1), 10000) == 4999 * 7 + 5001 * 100)
+end
