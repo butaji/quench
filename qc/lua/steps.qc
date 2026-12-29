@@ -64,7 +64,7 @@
     122 (two-rows (just lua-add) (as-b lua-index)) 123 (two-rows (just lua-add) (as-a lua-add))
     124 (two-rows (just lua-mul) (as-b lua-add)) 125 (two-rows (just lua-mul) (as-b lua-sub))
     126 (two-rows (just lua-sub) (named-get)) 127 (two-rows (just lua-sub) (as-a lua-sub)) 128 (two-rows (just lua-sub) (as-a O-RET))
-    129 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (taker 21))
+    129 (four-rows (just O-CONST) (as-b lua-index) ACROSS (taker 21))
     130 (four-rows (just O-CONST) (just O-CONST) (just O-CONST) (named-get))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
@@ -107,6 +107,12 @@
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d)
+      ;; The consumer overwrites the earlier value. The normal match checks the lifetime of the constant.
+      (= (item ops) ACROSS)
+        (let (q (+ r ROW) rest (more-items ops))
+          (if (and (= (row-op r) O-CONST) (!= (row-d r) d) (= (row-op q) (item-op rest))
+                (= (row-a q) d) (= (row-d q) d) (= (fed rest) FED-B) (>= (row-op q) FIRST-OWN) (= (fn-params (fn (row-op q))) 2))
+            (goes-with rest q f sets (row-d r)) 0))
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept (spent sets (row-number f r) d))))) (goes-with (more-items ops) (+ r ROW) f sets (row-d r))
       0)))
 ;; Is the constant in front of row r a name?

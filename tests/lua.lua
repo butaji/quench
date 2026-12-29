@@ -129,6 +129,16 @@ seq = 0
 local ok, e = pcall(function() local a <close> = mark(4, true) local b <close> = mark(5, true) error("first", 0) end)
 assert(not ok and e == "new" and seq == 54 and fails("local t <close> = 3", "variable 't' got a non-closable value"))
 
+-- A named write can widen its slot before a comparison against a constant.
+do
+  local function negative(t, x) t.x = x if t.x < 0 then return true end return false end
+  local t = {x = 1}
+  for i = 1, 32 do assert(not negative(t, i)) end
+  assert(negative(t, -0.5) and t.x == -0.5)
+  assert(negative(t, setmetatable({}, {__lt = function() return true end})))
+  assert(not negative(t, 0))
+end
+
 -- An existing false value still bypasses __newindex. Deletion restores it.
 do
   local writes = {}

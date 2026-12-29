@@ -80,7 +80,7 @@
             X-CELL (emit-op O-LOADV a 8 to)
             X-UP (emit-op O-LOADV 0 (up-word a) to)
             X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
-            X-INDEX (emit-op lua-index a (key-reg a b) to)
+            X-INDEX (let (k (key-reg a b)) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to)))
             X-CALL (do (one-result (row-of a)) (if (< to 0) b (do (store2 (row-of a) 2 to) to)))
             X-MANY (emit-op lua-first a 0 to)
             0))

@@ -72,11 +72,12 @@
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
-;; The byte at 20 counts learning attempts.
+;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
+;; A shared layout only widens, so an older type can only send more writes through set-learnt.
 (def SITE-WORDS 5)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
-(def (remember-name site (t val) p) (store8 site 8 (layout-of t)) (store2 site 16 p))
+(def (remember-name site (t val) p) (store8 site 8 (layout-of t)) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
 (def (lua-index-at (t val) site) val
   (if (and (table? t) (= (layout-of t) (load8 site 8)))
     (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v (told (+ site 2) v t) (index-missed t (loadv site 0))))
@@ -105,11 +106,11 @@
               (let (old (load2 site 22) fn-id (number-of v))
                 (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
             v)))))
-(def (site-fits? (l val) site (v val))
+(def (site-fits? site (v val))
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
-    (fits? (if (= ty -1) (slot-type l (load2 site 16)) ty) v)))
+    (fits? (if (= ty -1) (load1 site 21) ty) v)))
 (def (lua-set-at (t val) site (v val)) val
-  (if (and (table? t) (= (layout-of t) (load8 site 8)) (site-fits? (layout-of t) site v))
+  (if (and (table? t) (= (layout-of t) (load8 site 8)) (site-fits? site v))
     (let (p (slot-at t (load2 site 16))) (if (or (loadv p 0) (= (meta-of t) 0)) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
