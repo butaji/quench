@@ -87,9 +87,15 @@
 (def (zero-place p)
   (if (>= p NATIVE) (copy-place p -1)
     (< p FLOATS) (load-word p 0) (ins 0x9e670000 p 31 0)))
+;; Behind-table offsets only grow: at most 256 bytes for alignment, then one unsigned offset.
+(def (base24-safe size disp)
+  (let (floor (load8 IMAGE-FLOOR 0) d (- disp floor))
+    (and floor (>= d 0) (= (& d (- (<< 1 size) 1)) 0) (u< d (- (<< 4095 size) 256)))))
 (def (access-row write size r)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) scale (load8 MEMORY 16) disp (load8 MEMORY 24))
-    (if (and (= base NOWHERE) (in-items disp)) (do (access-at write size r 16 0) (load-word 16 disp))
+    (if (and (= base NOWHERE) (in-items disp) (base24-safe size disp))
+        (do (access-at write size r 24 0) (arm-note TO-OFFSET disp))
+      (and (= base NOWHERE) (in-items disp)) (do (access-at write size r 16 0) (load-word 16 disp))
       (= base NOWHERE) (do (access-at write size r 22 (- disp (+ (table) ROOMS-AT))) (arm-note TO-FIXED disp))
       (= index NOWHERE) (access-at write size r base disp)
       (!= disp 0) (do (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r 16 index)
@@ -248,8 +254,8 @@
                   (ins (| 0xeb000000 (if shifted (shift-bits sr) 0)) 31 p q))
                 (ready b q t))))
         (ready a p s)))))))
-;; x24 through x26 are available to QC. Calls already save every live value.
-(def FREE-WORDS 0x07005feb)
+;; x25 and x26 are available to QC; x24 is behind the table. Calls already save every live value.
+(def FREE-WORDS 0x06005feb)
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
@@ -433,7 +439,7 @@
             (let ()
               (choose-address base off i (bit-of d2))
               (let (mb (load8 MEMORY 0) mi (load8 MEMORY 8) md (load8 MEMORY 24))
-                (if (and (= mb NOWHERE) (= mi NOWHERE) (in-items md) (= (& md 7) 0))
+                (if (and (= mb NOWHERE) (= mi NOWHERE) (in-items md) (= (& md 7) 0) (not (base24-safe 3 md)))
                   (do
                     (access-at 1 3 q 16 0)
                     (address-ready)

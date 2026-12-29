@@ -1175,6 +1175,7 @@
             TO-NEAR (let (way (- (placed-at (label-at to) at) (+ from 1))) (if (small way) (store1 from 0 way) (wrong "a short jump that is too far\n")))
             TO-ADDRESS (needs b (- from at) (+ TO-ADDRESS (* 8 behind)) (- to (table)))
             TO-WHOLE (needs-whole b (- from at) to)
+            TO-OFFSET (needs b (- from at) TO-OFFSET (- to (table)))
             TO-WORD (let (end (code-space 0) word (word-behind to i w)) (do (if (= word end) (needs-whole b (- word at) to)) (reach from word)))
             (needs b (- from at) TO-FUNCTION to))
           (go (+ i 1)))))

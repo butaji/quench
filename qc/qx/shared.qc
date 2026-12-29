@@ -1,5 +1,6 @@
 (use "core/write.qc")
 (room FD 8)
+(room IMAGE-FLOOR 8)
 (room AS-VALUE 65536)         ; 1: a function that is asked for as a value, so that its record is needed too
 
 ;; Move compiler state into the finished program's address space.
@@ -48,6 +49,7 @@
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
 ;; them it is open: it can still mix, so it takes along the rows that new facts can improve, and the list of its blocks.
 (def (finished name rooms main make gap after start rules)
+  (store8 IMAGE-FLOOR 0 after)
   (let (end (take 0))
     (demand main make gap after start rules)
     (if rules (image name rooms main gap after start end)

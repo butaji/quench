@@ -46,6 +46,7 @@
 (def TO-WHOLE 4)           ; this value itself, which may be an address below a tag
 (def TO-NEAR 5)            ; a label, whose distance fits into one byte
 (def TO-FIXED 6)           ; an address used in place
+(def TO-OFFSET 7)          ; an offset from behind the table, put into an access instruction
 (def (small v) (= (>>> (<< v 56) 56) v))
 ;; A condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump that is always taken, until something stands in front of it.
 (def ALWAYS 16)

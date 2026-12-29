@@ -122,7 +122,7 @@
     (store4 start 300 0xf8008580)  ; str x0, [x12], #8
     (store4 start 304 0xf10021ad)  ; subs x13, x13, #8
     (store4 start 308 0x54ffffa1)  ; b.ne 0x128
-    (store4 start 312 0x14000001)  ; b 316
+    (store4 start 312 0x91500118)  ; add x24, x8, #0x400000 (behind table)
     (store4 start 316 0xf9400d13)  ; ldr x19, [x8, #24]
     (store4 start 320 0xd1000677)  ; sub x23, x19, #1 (false)
     (store4 start 324 0xd1000a7c)  ; sub x28, x19, #2 (true)
