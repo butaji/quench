@@ -160,7 +160,7 @@
 (def (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (mod-of a b)
   (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
-    (let (r (% a b)) (if (and (!= r 0) (< (^ r b) 0)) (+ r b) r))))
+    (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arith k (a val) (b val)) val
