@@ -35,6 +35,8 @@
         first (& (+ (- (if table-size gap (load8 at 48)) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
+        ;; Spend existing padding before the entries when that frees the last startup page.
+        lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead 0)
         h (own-clear (+ data pad 16)) start (+ h entry) base (<< 1 32) dyld (+ h 320)
         d (- (+ h header) code))
     (put-code d)
@@ -73,7 +75,9 @@
     (store4 start 60 0x5800052a)  ; ldr	x10, 0xe0 <codesize>
     (store4 start 64 0x8b0a012b)  ; add	x11, x9, x10
     ;; Each relocation carries the arity and flags needed before mix opens the rows.
-    (store4 start 68 0x14000007)   ; b 96
+    (store4 start 68 (if skip (| 0x9140016b (<< (>> skip 12) 10)) 0x14000007))  ; add x11, x11, #high, lsl #12 or b 96
+    (store4 start 72 (| 0x9100016b (<< (& skip 4095) 10)))  ; add x11, x11, #low
+    (store4 start 76 0x14000005)  ; b 96
     (store4 start 96 0xa8c10960)   ; ldp x0, x2, [x11], #16
     (store4 start 100 0xb4000100)  ; cbz x0, texts
     (store4 start 104 0xd350fc01)  ; lsr x1, x0, #16
@@ -127,19 +131,21 @@
     (store8 at 32 code-size)
     (store8 at 40 rooms)
     (image-header (+ start 336))
-    (store8 start 416 table-size)
+    ;; Byte distances from the deferred records to their rows and back to the code.
+    (store4 start 416 table-size) (store4 start 420 (+ code-size skip used first))
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h data) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ pad 16))))
+    (out h (+ data skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ (- pad skip) 16))))
 
-;; Open programs also keep the rows and facts in the original records.
+;; Only a function used as a value needs its entry at startup. Direct calls are linked.
+;; Open records keep the other code offsets plus one until mix asks for the rows.
 (def (image-table entries)
   (rec go (n FIRST-OWN p entries)
     (if (= n (made)) (do (store8 p 0 0) (store8 p 8 0) (+ (- p entries) 16))
-      (let (f (fn n))
-        (if (not (load8 RULES 0)) (store8 f 24 0))
-        (if (and (lies-at n) (or (not (load8 RULES 0)) (load1 (+ AS-VALUE n) 0)))
-          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 (- (lies-at n) (code-base))) (go (+ n 1) (+ p 16)))
+      (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (load1 (+ AS-VALUE n) 0)))
+        (if (not (load8 RULES 0)) (store8 f 24 (if (and at (not early)) (+ offset 1) 0)))
+        (if early
+          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 offset) (go (+ n 1) (+ p 16)))
           (go (+ n 1) p))))))
