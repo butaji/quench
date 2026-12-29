@@ -37,7 +37,7 @@
 (def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (list-set t (object K-ARRAY 2 16))))
 (def (goes-beyond (t val)) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) BEYOND))))
 ;; so many places of the list may hold a value
-(def (listed (t val)) (if (beyond? (list-of t)) (room-in-list (list-of t)) (count-of t)))
+(def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
@@ -161,7 +161,7 @@
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
 (def (integer-get (t val) (k val)) val
-  (let (i (list-index k) list (list-of t)) (if (u< i (count-of t)) (at list (+ i 1)) (beside t k))))
+  (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
@@ -195,10 +195,11 @@
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
-  (let (i (rarely i) n (count-of t))   ; where both are the same i goes on: it need not wait for what was written there last
-    (if (and (= i n) (!= v 0) (roomy? (list-of t) (+ i 1)) (not (beyond? (list-of t)))) (list-end t i v)
+  (let (i (rarely i) list (list-of t) n (load4 list 8))   ; where both are the same i goes on: it need not wait for what was written there last
+    (if (and (= i n) (!= v 0) (roomy? list (+ i 1)) (not (beyond? list))) (list-end-in list i v)
       (list-beyond t i k v))))
-(def (list-end (t val) n (v val)) (do (at-set (list-of t) (+ n 1) v) (count-set t (+ n 1)) 0))
+(def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
+(def (list-end (t val) n (v val)) (list-end-in (list-of t) n v))
 (rare (list-beyond (t val) i (k val) (v val))
   (let (n (count-of t) room (room-in-list (list-of t)))
     (if (and (= i n) (!= v 0)) (list-push t v)
@@ -209,7 +210,7 @@
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
 (rare (list-ends (t val) n)
-  (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (count-set t n) 0)))))
+  (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
 (def (block-grown kind (b val) room) val
   (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
