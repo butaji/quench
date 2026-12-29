@@ -217,6 +217,7 @@ impl Scope<'_> {
             Form::List(l, line) => (l, *line),
         };
         let Some((Form::Word(head, _), rest)) = l.split_first() else { return self.bad(line, "a list starts with a name") };
+        if head == "entry-of" && rest.len() == 1 { return self.one(&rest[0], last); }
         if let Some(at) = self.loops.iter().rposition(|r| r.name == *head) {
             let (slots, depth) = (self.loops[at].slots.clone(), self.loops[at].depth);
             if slots.len() != rest.len() { return self.bad(line, &format!("{head} takes {}", slots.len())) }

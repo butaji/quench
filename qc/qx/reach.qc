@@ -74,7 +74,7 @@
 ;; A number from which others of its family may be worked out needs them all.
 (def (visit-value n)
   (if (not (load1 (+ AS-VALUE n) 0))
-    (do (store1 (+ AS-VALUE n) 0 1) (if (load8 RULES 0) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
+    (do (store1 (+ AS-VALUE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
 (def (put-code d)
   (rec go (i 0) (if (< i (load8 SEEN-COUNT 0)) (do (link (seen-block i) d) (go (+ i 1))))))

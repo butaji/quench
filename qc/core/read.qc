@@ -44,7 +44,14 @@
 (def (what w) (load8 w 24))
 (def (meaning w) (load8 w 32))
 (def (bound w) (load8 w 40))
-(def (named-value w) (if (= (what w) 1) (note (fn (meaning w)) VALUE)) (meaning w))
+;; Names 1, 2, 3 denote a function, constant, operation. A family of n has 4 + n.
+;; A plain reference to a family can inspect or bind any member.
+(def (named-value w)
+  (let (n (meaning w))
+    (if (= (what w) 1) (note (fn n) VALUE)
+      (> (what w) 3) (rec go (i 0) (if (< i (- (what w) 4)) (do (note (fn (+ n i)) VALUE) (go (+ i 1))))))
+    n))
+(def (value-name? w) (and (what w) (!= (what w) 3)))
 (def (means w a b) (do (if (what w) (wrong "this is defined twice")) (store8 w 24 a) (store8 w 32 b)))
 
 ;; PIECES of text
@@ -107,7 +114,7 @@
       (= c '"') (read-text)
       (= c 39) (let (v (do (on 1) (letter))) (on 1) v)
       (numeric) (number-read)
-      (let (w (read-word)) (if (u< (- (what w) 1) 2) (named-value w) (wrong "this is no constant"))))))
+      (let (w (read-word)) (if (value-name? w) (named-value w) (wrong "this is no constant"))))))
 
 (room STACK (<< 1 20))                       ; registers of arguments, and what names meant outside
 (room STACK-AT 8)
@@ -137,7 +144,7 @@
       (numeric) (let (v (number-read)) (done (put-constant v (load8 KIND-READ 0) want) to last))
       (let (w (read-word) l (bound w))
         (if (u< (- l 1) LOOP) (done (- l 1) to last)
-          (and (= l 0) (u< (- (what w) 1) 2)) (done (put-constant (named-value w) INT want) to last)
+          (and (= l 0) (value-name? w)) (done (put-constant (named-value w) INT want) to last)
           (wrong "this name has no value"))))))
 
 ;; The rest of a list, in order; the last one gives the value.
@@ -160,6 +167,10 @@
         (if (< op 100) (done (operation op (>> (meaning w) 16) want) to last)
           (< op 107) (let (d (if (= last 1) NONE (= to NONE) (wants) to)) (control op d last) d)
           (done (sugar op want) to last)))
+      (= w (word (+ "entry-of" 8) 8))
+        (let (name (read-word))
+          (if (< (what name) 4) (wrong "entry-of needs a family"))
+          (close) (done (put-constant (meaning name) INT want) to last))
       (wrong "this is no function"))))
 
 ;; Values onto the stack, up to the end of the list; gives how many.
@@ -197,7 +208,7 @@
 (def (offset) (let (c (skip-blank) p (text-at)) (if (constant-next) (let (v (read-constant)) (if (u< v 65536) v (do (at! p) (<< (+ (used) 1) 16)))) (<< (+ (used) 1) 16))))
 (def (constant-next)
   (or (numeric) (= (here) 39)
-    (and (!= (here) '(') (let (p (text-at) w (read-word)) (at! p) (and (= (bound w) 0) (= (what w) 2))))))
+    (and (!= (here) '(') (let (p (text-at) w (read-word)) (at! p) (and (= (bound w) 0) (or (= (what w) 2) (>= (what w) 4)))))))
 (def (memory op d a o) (do (if (u< o 65536) (put op d a o) (put op d (put-op 24 a (- (>> o 16) 1) NONE) 0)) d))
 
 (def (zero) (put-constant 0 INT NONE))
@@ -328,12 +339,12 @@
 ;; (family NAME F n): n functions, one behind the other; number k is F with k as its first value. NAME is the number of the first.
 (def (family)
   (let (w (read-word) of (meaning (read-word)) n (read-constant))
-    (means w 2 (made))
+    (means w (+ n 4) (made))
     (close)
     (rec go (k 0) (if (< k n) (do (member of k) (go (+ k 1)))))))
 (def (member of k)
   (let (whole (fn of) f (fn (function)) n (- (fn-params whole) 1))
-    (store2 f FN-ARITY n) (store4 f 40 (| (fn-notes whole) VALUE MEMBER))
+    (store2 f FN-ARITY n) (store4 f 40 (| (fn-notes whole) MEMBER))
     (start)
     (rec go (i 1) (if (<= i n) (do (register (fact-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
     (push (put-constant k INT NONE))

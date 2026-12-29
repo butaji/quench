@@ -173,7 +173,7 @@
       (if (< i n)
         (let (r (row-at rows i) op (row-op r) w (row-width r))
           (if (nothing-row r) (go (+ i 1) to)
-            (let (step (+ STEPS (load4 (nth plan i) 4)))
+            (let (step (+ (entry-of STEPS) (load4 (nth plan i) 4)))
               (copy8 to r w) (store2 to 0 step)
               (if (= op O-CONST) (store4 to 4 (+ pool (pool-place r))))
               (if (or (u< (- op 2) 2) (u< (- op 6) 2))
