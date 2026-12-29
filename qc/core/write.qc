@@ -2,8 +2,12 @@
 (use "core/rows.qc")
 
 ;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
-(room OWN (<< 1 28))
+(room ROW-COUNT 8)
+(room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
+(room POOL-COUNT 8)
+(room REGISTERS 8)
 (room OWN-AT 8)
+(room OWN (<< 1 28))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (copy-four q p)
   (let (a (load8 p 0) b (load8 p 8) c (load8 p 16) d (load8 p 24)) (store8 q 0 a) (store8 q 8 b) (store8 q 16 c) (store8 q 24 d)))
@@ -38,14 +42,10 @@
 (room TURNS-8 65536)
 
 (room ROWS (<< 1 24))
-(room ROW-COUNT 8)
-(room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
 (room POOL (<< 1 22))
-(room POOL-COUNT 8)
 (room RANGES (* 65536 16))
 (def (range-at r) (+ RANGES (* r 16)))
 (room FACTS (* 65536 FACT))
-(room REGISTERS 8)
 (def UNWRITTEN 3)
 
 (def (start) (store8 ROW-COUNT 0 0) (store8 WORK 0 0) (store8 POOL-COUNT 0 0) (store8 REGISTERS 0 0))

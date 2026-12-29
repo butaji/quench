@@ -284,10 +284,10 @@
 
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
 ;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
-(room ENTRIES (<< 1 24))
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
 (room MEM-HASH (* 8 512))
+(room ENTRIES (<< 1 24))
 (def (mem-slot base off op) (+ MEM-HASH (<< (& (^ (* base 0x9e3779b1) (* off 0x85ebca6b) op) 511) 3)))
 (def (entry i) (+ ENTRIES (<< i 6)))
 (def (size op) (<< 1 (if (= op 39) 3 (& op 3))))
