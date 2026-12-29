@@ -105,7 +105,9 @@
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))
 (def (fn-code f) (load8 f 24))
-(def (fn-count f) (load4 f 32))
+;; The top two bits describe the rows, recomputed when finish replaces them.
+(def FRAMES 0x40000000) (def ASKS 0x80000000)
+(def (fn-count f) (& (load4 f 32) 0x3fffffff))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
 (def (fn-params f) (load2 f FN-ARITY))

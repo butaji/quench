@@ -454,8 +454,10 @@
 (def (some-row f i is) (and (< i (fn-count f)) (or (call is f i) (some-row f (+ i 1) is))))
 (def (row-notes f i r)
   (let (op (row-op r))
-    (if (or (= op 13) (= op 52) (= op 56)) OWNS
-        (is-call op) (if (= (fn (callee r)) f) (if (last-call f i) 0 NONTAIL-SELF) (last-call f i) LASTS 0) 0)))
+    (if (= op 13) OWNS (or (= op 52) (= op 56)) (| OWNS (<< FRAMES 32))
+        (is-call op) (let (g (callee r))
+          (| (if (and g (& (fn-notes (fn g)) TOLD-OF)) (<< ASKS 32) 0)
+             (if (= (fn g) f) (if (last-call f i) 0 NONTAIL-SELF) (last-call f i) LASTS 0))) 0)))
 ;; A compact call holds the target in op and its operands in the row.
 (def (callee r) (let (op (row-op r)) (if (>= op FIRST-OWN) op (= op 9) (row-a r) 0)))
 (def (arity r) (if (>= (row-op r) FIRST-OWN) (fn-params (fn (row-op r))) (row-b r)))
@@ -487,7 +489,7 @@
     (store8 OF-FACTS 0 (fn-facts f))
     (rec go (r 0) (if (< r (fn-registers f)) (do (store8 (made-at r) 0 (if (< r (fn-params f)) -1 n)) (go (+ r 1)))))
     (rec go (i 0 notes (& (fn-notes f) (^ NONTAIL-SELF -1)))
-      (if (= i n) (store4 f 40 notes)
+      (if (= i n) (do (store4 f 40 notes) (store4 f 32 (| n (>> notes 32))))
         (let (r (row-at rows i) made (made-at (row-d r)))
           (store8 AT-ROW 0 i)
           (reads r read-at 0)
