@@ -50,6 +50,7 @@
 (def (kind! r k) (do (store1 (fact r) 6 k) r))
 (def (register k)
   (let (r (load8 REGISTERS 0) f (range-at r))
+    (if (>= r NONE) (wrong "too many registers\n"))
     (store8 REGISTERS 0 (+ r 1))
     (store8 f 0 LOWEST) (store8 f 8 HIGHEST)
     (store8 (fact r) 0 (<< k 48)) r))

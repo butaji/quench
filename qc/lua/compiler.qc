@@ -31,7 +31,7 @@
               (if hit (do (store2 r 0 O-SITE) (store2 next 0 hit)))))
           (go (+ i (row-width r))))))
     (store8 OWN-AT 0 mark)))
-(def (live-hear what a b) (if (or (= what F-WALKS) (= what F-STATIC)) (const 0 INT) -1))
+(def (live-hear what a b) (if (= what F-WALKS) (const 0 INT) -1))
 (def (compile-live n)
   (let (from (code-align) room (fresh 65536))
     (store8 room 0 0)

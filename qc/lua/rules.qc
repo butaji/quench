@@ -6,7 +6,7 @@
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (lua-first (lua-call-4 f a b c d))))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
@@ -127,9 +127,9 @@
 (def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
 (def (named (x val)) val
   (let (known (field-get (loadv ROOTS R-NAMES) x)) (if (!= known 0) known (add-name x))))
-(def (add-name (x val)) val
+(rare (add-name (x val)) val
   (let (x (lasting x)) (do (map-add (loadv ROOTS R-NAMES) x x) x)))
-(def (meta-method (v val) t) val (if (= (meta v) 0) (val 0) (method-named v (name-like t))))
+(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (under m (name-like t)))))
 (def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
@@ -147,9 +147,6 @@
       bits (int-val (bits-op k (as-int x) (as-int y)))
       (and (whole? x) (whole? y) (!= k A-DIV) (!= k A-POW)) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
-(rare (arith-slow k (a val) (b val)) val (arith k a b))
-(def (arith-or-slow k (a val) (b val)) val
-  (if (= (facts-say F-STATIC (val 0) (val 0)) 1) (arith k a b) (arith-slow k a b)))
 (def (bits-op k a b) (case k A-BAND (& a b) A-BOR (| a b) A-BXOR (^ a b) A-SHL (shifted a b) A-SHR (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
   (case k A-ADD (+ a b) A-SUB (- a b) A-MUL (* a b) A-UNM (- 0 a)
