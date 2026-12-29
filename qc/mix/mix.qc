@@ -1263,7 +1263,7 @@
   (let (n (load8 l 32) p (do (space ROUND-ITEM) (loop-item l n)) x (- (load4 c 0) 1) open (load8 OPENING 0))
     (store8 p 48 (and (not open) (= (kind x) VAL) (= k VAL) (not (formed x)) (not (known x))))
     (store8 p 0 c) (store8 p 32 k)
-    (store8 p 16 (if (and open (= k NUM)) LOWEST (lo x)))
+    (store8 p 16 (if (and open (!= k VAL)) LOWEST (lo x)))
     ;; First try the known value itself. A different back edge widens it again.
     (store8 p 24 (if (and (not open) (known x)) (hi x) (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
     (store8 l 32 (+ n 1))))
