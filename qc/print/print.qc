@@ -171,10 +171,18 @@
     (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (+ WANTED (* 4 r)) 0) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Copy the answer before reloading any value that lives in RESULT across the call.
 (def (to-memory d)
-  (rec go (i 0)
+  (rec go (i 0 hold -1 hp -1 hm -1)
     (if (< i (load8 ALIVE-COUNT 0))
-      (let (r (nth-alive i)) (if (!= d r) (memory-only r)) (go (+ i 1)))))
-  (made-at-place d RESULT))
+      (let (r (nth-alive i))
+        (if (= d r) (go (+ i 1) hold hp hm)
+          (let (p (register-of r))
+            (if (< p 0) (go (+ i 1) hold hp hm)
+              (let (m (its-memory r))
+                (no-register r)
+                (if (< hold 0) (go (+ i 1) r p m)
+                  (if (pair-copy p m hp hm) (go (+ i 1) -1 -1 -1)
+                    (do (copy-place hp hm) (go (+ i 1) r p m)))))))))
+      (do (if (>= hold 0) (copy-place hp hm)) (made-at-place d RESULT)))))
 (def (memory-only r) (let (p (register-of r)) (if (>= p 0) (do (copy-place p (its-memory r)) (no-register r)))))
 
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
