@@ -71,7 +71,7 @@
       (if (< known -1) (number-at t known)
         (> known 0) (let (v (field-at t k known)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
-        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
+        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited slot at 18. Both inherited layouts live in the
@@ -177,7 +177,8 @@
 (def (under (t val) (k val)) val
   (let (p (facts-say F-PLACE k t)) (told (under-key (int k)) (if (> p 0) (loadv (slot-at t p) 0) (= p 0) (val 0) (field-get t k)) t)))
 ;; Facts may say that a list has at least so many elements, from when it is made on.
-(def (count-known (t val)) (int (told 12 (val (count-of t)) t)))
+(def (list-count-known (t val) (list val)) (int (told 12 (val (load4 list 8)) t)))
+(def (count-known (t val)) (list-count-known t (list-of t)))
 (def (under-key k) (+ (<< k 1) 1))
 ;; A table for that many elements. A list that doesn't lie in it is made before it.
 (def (lua-table (layout val) (many val)) val
