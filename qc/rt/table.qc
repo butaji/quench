@@ -197,9 +197,9 @@
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))
 (def (slot-place (t val) at) (>> (- at (slots-place t)) 3))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal an object address.
-(def (checked-place (l val) (k val))
+(closed (checked-place (l val) (k val))
   (let (p (home-of k)) (if (key-at? l k p) p 0)))
-(def (key-at? (l val) (k val) p)
+(closed (key-at? (l val) (k val) p)
   (and p (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
@@ -259,7 +259,7 @@
               (let (v (nth-slot t p)) (if (= v 0) 0 (do (nth-slot-set t p (val 0)) (list-push t v)))))))
         0))))
 
-(def (field-set (t val) (k val) (v val) slot)
+(closed (field-set (t val) (k val) (v val) slot)
   (let (l (layout-of t))
     (if (load8 l 80) (class-written l (slot-get slot) v))
     (if (and slot (load8 l 88) (fixed? l (slot-place t slot))) (no-longer-fixed t (slot-place t slot) v))

@@ -140,7 +140,7 @@
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
 (rare (one-other-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (if (= f 0) (no-function f) (listed-5 f a b c d e))))
 (rare (one-other-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (if (= f 0) (no-function f) (listed-6 f a b c d e g))))
-(def (list-args (f val) (l val)) val
+(closed (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)
     K-FN (let (n (list-count l)) (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
@@ -336,7 +336,7 @@
     (if (= h 0) (no-index t)
       (lua-function? h) (do (lua-call-3 h t k v) v)
       (lua-set-index h k v))))
-(def (lua-append (t val) (k val) (l val)) val
+(closed (lua-append (t val) (k val) (l val)) val
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
     (do
       (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY (list-of t) (+ had n 1))))

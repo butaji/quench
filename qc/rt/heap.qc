@@ -107,7 +107,7 @@
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 ;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
-(def (grow-object (b val) had more)
+(closed (grow-object (b val) had more)
   (let (end (+ (int b) had))
     (if (and had (= end (load8 HEAP 0)) (<= (+ end more) (- (+ (load8 HEAP 40) (load8 HEAP 24)) SPARE)))
       (do (store8 HEAP 0 (+ end more)) (clear-bytes end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1)
