@@ -2,12 +2,19 @@
 (use "lua/lib.qc")
 (use "lua/parse.qc")
 (use "lua/steps.qc")
+(def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
+;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
 (def (file-parsed (name val))
-  (store8 ROOTS R-CHUNK name)
-  (let (p (load8 FILE 0) n (load8 FILE 8) f (parse p n))
-    (sys 11 p (+ n 8))
-    f))
-(def (chunk (name val)) val (main-closure (file-parsed name)))
+  (let (fd (sys 2 (+ (int (str-join name (str-text "\0"))) BYTES) 0 0))
+    (if (< fd 0) 0
+      (let (n (sys 8 fd 0 2) p (if (< n 0) -1 (sys 9 0 (+ n 8) 1 2 fd 0)))
+        (sys 3 fd)
+        (if (< p 0) 0
+          (let (source (fresh 16))
+            (store8 ROOTS R-CHUNK name) (store8 source 0 p) (store8 source 8 n)
+            (let (r (catch parse-file (val source)))
+              (sys 11 p (+ n 8))
+              (if (int? r) (int48 r) (throw r)))))))))
 (def (chunk-of (s val)) val
   (store8 ROOTS R-CHUNK (string-name s))
   (list-1 (main-closure (parse (+ (int s) BYTES) (str-len s)))))
@@ -26,15 +33,15 @@
 (closed (lib-require (f val) (a val)) val
   (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
     (if (!= known 0) known
-      (let (path (str-join name (str-text ".lua")))
-        (if (not (file-read path))
+      (let (entry (file-parsed (str-join name (str-text ".lua"))))
+        (if (not entry)
           (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
-          (let (v (lua-one-1 (chunk path) name) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v))
+          (let (v (lua-one-1 (main-closure entry) name) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v))
             (do (raw-set loaded name v) v)))))))
 
 (def (loaders) (let (g (loadv ROOTS R-GLOBALS)) (do (lib g "load" lib-load 0) (lib g "require" lib-require 0) 0)))
 (closed (run-file (l val)) val
-  (let (name (list-at l 0))
-    (if (not (file-read name)) (fail (str-join (str-text "cannot open ") name))
-      (load8 OUTPUT 0) (do (build-app (file-parsed name)) (val TRUE))
-      (do (lua-call-list (chunk name) (list-at l 1)) (val TRUE)))))
+  (let (name (list-at l 0) entry (file-parsed name))
+    (if (not entry) (fail (str-join (str-text "cannot open ") name))
+      (load8 OUTPUT 0) (do (build-app entry) (val TRUE))
+      (do (lua-call-list (main-closure entry) (list-at l 1)) (val TRUE)))))
