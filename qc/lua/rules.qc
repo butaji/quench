@@ -322,8 +322,8 @@
         (and (int? k) (no-meta? t)) (let (list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
         (set-field t k v))))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
-(def (lua-field (t val) (k val) (v val)) val
-  (let (known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (= v 0) 0 (raw-set t k v)) v)))
+(def (lua-field (t val) (k val) (w val)) val
+  (let (v (at-hand w) known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
     (if (and slot (= k (loadv ROOTS R-INDEX)) (= (load8 CLASSED 0) 1) (load8 slot 0)) (index-changed))

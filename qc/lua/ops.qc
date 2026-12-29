@@ -229,7 +229,7 @@
 (def (lua-table (layout val) (many val)) val
   (if (or (= many 0) (room-behind layout)) (table-with layout)
     (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
-(def (lua-cell (v val)) val (let (c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
+(def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (c (allocate (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
