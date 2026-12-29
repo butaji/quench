@@ -43,6 +43,7 @@
 (def (in-range (v val) lo hi k)
   (if (and (= k 0) (= lo LOWEST) (= hi HIGHEST)) 1
     (= k (of-form num-val)) (float? v)
+    (and (= lo AT-HAND) (= hi -1)) (small? v)
     (> k 0) (and (object-word? v) (= (load1 v 0) k))
     (and (= lo 1) (= hi BELOW-TAG)) (object-word? v)
     (= lo hi) (= (int v) lo)
