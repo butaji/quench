@@ -354,8 +354,8 @@
     (store8 (fn id) 24 code)
     (int (val (call id at)))))
 ;; From now on the objects don't move.
-;; From then on there is room for as many new objects as a space holds.
-(def (at-rest) (do (collect 0) (store8 HEAP 8 (+ (load8 HEAP 0) (>> (load8 HEAP 24) 1)))))
+;; Allow allocation to the safe end of the current space.
+(def (at-rest) (do (collect 0) (store8 HEAP 8 (allocation-end))))
 (def (each-object f)
   (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
 ;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it.

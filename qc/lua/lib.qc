@@ -82,7 +82,7 @@
     (if (= m 0) (list-3 (loadv f 16) v (val 0))
       (let (r (lua-call-1 m v)) (list-3 (lua-pick r 0) (lua-pick r 1) (lua-pick r 2))))))
 (def (says? (s val) t) (str-same s (str-text t)))
-(def (heap-used) (+ (- (load8 HEAP 0) (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1))) (- (load8 HEAP 64) (load8 HEAP 56))))
+(def (heap-used) (+ (- (load8 HEAP 0) (load8 HEAP 96)) (- (load8 HEAP 64) (load8 HEAP 56))))
 (closed (lib-collectgarbage (f val) (a val)) val
   (let (what (if (= a 0) (str-text "collect") (need-text 1 "collectgarbage" a)))
     (only-at-run)
@@ -273,8 +273,8 @@
                 ;; The spent snapshot and any space before new objects are one opaque block.
                 (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
                 (moving-objects objects end)
-                (survivors (+ at SPACE-SIZE) (vals)))
-            (do (fixed-objects objects end) (+ at SPACE-SIZE))))
+                (survivors at (vals)))
+            (do (fixed-objects objects end) at)))
       (spaces! at SPACE-SIZE at at INITIAL) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
