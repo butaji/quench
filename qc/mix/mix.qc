@@ -358,11 +358,16 @@
 ;; Can n bytes at base + off and those of entry e be the same memory?
 (room APART-OBJ 8)        ; whether two known objects are certainly not the same
 (def (apart-objects a b)
-  (let (f (load8 APART-OBJ 0) x (being a) y (being b))
-    (and f (!= x y) (call f x y))))
+  (and (!= a b)
+    (or (apart-kinds a 0 b 0)
+        (let (la (recall a 8 19) lb (recall b 8 19))
+          (and la lb (known (- la 1)) (known (- lb 1)) (!= (lo (- la 1)) (lo (- lb 1)))))
+        (let (f (load8 APART-OBJ 0) x (being a) y (being b))
+          (and f (!= x y) (call f x y))))))
 (def (meets base off n e)
-  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
-    (if (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL) (apart-objects b base)) 0
+  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24))
+        wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))
+    (if (and (!= wb NONE) (!= wbase NONE) (= (kind wb) VAL) (= (kind wbase) VAL) (apart-objects wb wbase)) 0
     (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL)))
         (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
