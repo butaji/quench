@@ -18,8 +18,13 @@
         (store8 p 0 v)))))
 (def (undo mark) (undo-in TRAIL TRAIL-AT mark))
 (def (undo-in trail at mark)
-  (let (n (- (load8 at 0) 1) t (+ trail (* 16 n)))
-    (if (>= n mark) (do (store8 (load8 t 0) 0 (load8 t 8)) (store8 at 0 n) (undo-in trail at mark)))))
+  (let (end (load8 at 0))
+    (if (> end mark)
+      (do (rec go (n (- end 1))
+            (let (t (+ trail (<< n 4)))
+              (store8 (load8 t 0) 0 (load8 t 8))
+              (if (> n mark) (go (- n 1)))))
+          (store8 at 0 mark)))))
 ;; What a walk says of the program outlives it, but not the round of a loop that is walked again.
 (room SAID (<< 1 24))
 (room SAID-AT 8)
@@ -352,7 +357,10 @@
   (let (from (first-entry))
     (note! FLOOR from)
     (rec go (i (- (load8 ENTRY-COUNT 0) 1))
-      (if (>= i from) (do (if (and (load8 (entry i) 0) (> (load8 (entry i) 24) 2) (meets base off n (entry i))) (note! (entry i) 0)) (go (- i 1)))))))
+      (if (>= i from)
+        (let (e (entry i))
+          (if (and (load8 e 0) (> (load8 e 24) 2) (meets base off n e)) (note! e 0))
+          (go (- i 1)))))))
 ;; The program's own memory up to its rooms never changes, but for a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
 ;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
@@ -1263,7 +1271,7 @@
   (let (n (load8 l 32) p (do (space ROUND-ITEM) (loop-item l n)) x (- (load4 c 0) 1) open (load8 OPENING 0))
     (store8 p 48 (and (not open) (= (kind x) VAL) (= k VAL) (not (formed x)) (not (known x))))
     (store8 p 0 c) (store8 p 32 k)
-    (store8 p 16 (if (and open (= k NUM)) LOWEST (lo x)))
+    (store8 p 16 (if (and open (!= k VAL)) LOWEST (lo x)))
     ;; First try the known value itself. A different back edge widens it again.
     (store8 p 24 (if (and (not open) (known x)) (hi x) (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
     (store8 l 32 (+ n 1))))
