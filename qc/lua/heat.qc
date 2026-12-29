@@ -70,6 +70,7 @@
     (and (= v 0) (= lo 0) (> k 0) (!= k (of-form num-val))) 1
     (= k (of-form num-val)) (float? v)
     (and (= lo AT-HAND) (= hi -1)) (small? v)
+    (and (= lo LO-30) (= hi HI-30)) (= (>>> (- (int v) LO-30) 31) 0)
     (and (= k K-TABLE) (!= lay 0)) (and (object-word? v) (if (& lay 1) (= (load2 v 0) (header K-TABLE 1 0)) (= (load1 v 0) K-TABLE)) (or (= (& lay -2) 0) (= (load8 v 8) (& lay -2))))
     (and (= k K-FN) (!= lay 0)) (and (object-word? v) (= (load1 v 0) K-FN) (= (load4 v 8) lay))
     (> k 0) (and (object-word? v) (= (load1 v 0) k))
