@@ -6,10 +6,11 @@
 ;; Only parameters that are read and not already exact can carry new facts.
 ;; Leave code and the result interval in every record.
 (def (open-block f)
-  (rec go (i 0)
-    (and (< i (fn-params f))
-      (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
-        (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1)))))))
+  (or (and (= (fn-params f) 0) (<= (fn-count f) 10) (not (& (fn-notes f) (| RARE MEMBER))))
+    (rec go (i 0)
+      (and (< i (fn-params f))
+        (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
+          (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1))))))))
 (def (ship f) (if (open-block f) (ship-open f) (gone-rows f)))
 (def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 0)))
 (def (ship-open f)
