@@ -69,7 +69,7 @@
     119 (four-rows (just O-CONST) (as-b lua-pick) (just O-CONST) (as-b lua-pick))
     120 (four-rows (just O-CONST) (just O-CONST) (as-b lua-closure) (as-a O-STORE8))
     121 (three-rows (just lua-eq) (as-a lua-bool) (as-b lua-one-1))
-    122 (two-rows (just lua-for-next) (as-a O-IF))
+    122 (two-rows (just lua-sub) (as-a lua-add))
     123 (two-rows (just one?) (as-a O-IF))
     124 (three-rows (just O-CONST) (as-b lua-pick) (just O-MOVE))
     125 (three-rows (just O-CONST) (as-a lua-list) (as-a lua-list-join))
