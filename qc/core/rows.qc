@@ -105,6 +105,9 @@
 ;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN 64)
+;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
+(def SMALL-ROOMS (* (+ GONE 1) FN))
+(def SMALL-END 16384)
 (def (fn-rows f) (load8 f 0))
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))

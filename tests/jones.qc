@@ -255,9 +255,10 @@
     (collect 0)
     (check (and (= (size-of block) bytes) (<= (- (load8 HEAP 8) (load8 HEAP 0)) (>> (load8 HEAP 24) 1))) "allocation crosses heap space\n"))
   (check (and (= (square-root 1) 1) (= (square-root 15) 3) (= (square-root 16) 4) (= (square-root (- (<< 1 62) 1)) (- (<< 1 31) 1))) "wrong square root\n")
-  ;; Room for new objects: what lives, and the square root of that times ROOM-WORTH.
+  ;; The budget ends on the first host page boundary at or above live plus the integer square root.
   (let (block (object K-BYTES PLAIN (<< 1 24)) live (do (collect 0) (- (load8 HEAP 64) (load8 HEAP 56))) room (- (load8 HEAP 8) (load8 HEAP 0) live))
-    (check (and (= (size-of block) (<< 1 24)) (>= (* room room) (* live ROOM-WORTH)) (<= (* (- room 4096) (- room 4096)) (* live ROOM-WORTH))) "wrong room between collections\n"))
+    (check (and (= (size-of block) (<< 1 24)) (= (& (+ live room) (- PAGE 1)) 0)
+                (> (* (+ room 1) (+ room 1)) (* live ROOM-WORTH)) (< (* (- room PAGE) (- room PAGE)) (* live ROOM-WORTH))) "wrong room between collections\n"))
   ;; What a value leads to moves, and a list made with its table moves with it. Identical bits in a string are plain bytes.
   (let (t (table-more (new-layout 1 1 0) (with-room 2 0)) s (str-room 32) p (fresh 8) raw (int s) from (list-from (layout-of t)) bits (+ raw from) roots (frame 2))
     (store8 p 0 raw) (store8 s BYTES bits)
