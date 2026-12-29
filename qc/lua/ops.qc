@@ -118,7 +118,7 @@
   (rec go (p (min (keys-count l) 63))
     (if p (do (if (function-object? (loadv (slot-at t p) 0))
                 (do (store8 l 88 (| (load8 l 88) (<< 1 p)))
-                    (if (<= p 20) (store8 l 72 (& (load8 l 72) (^ (<< 7 (* 3 (- p 1))) -1))))))
+                    (if (<= p SHAPED) (store8 l 72 (& (load8 l 72) (^ (<< ANY-SHAPE (shape-at p)) -1))))))
               (go (- p 1))))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
 (def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))

@@ -46,7 +46,7 @@
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
-(def LAYOUT-ROOM 96)     ; word 80 is the metatable of SLIM tables
+(def LAYOUT-ROOM 104)    ; word 80 is the metatable of SLIM tables, word 96 the layout that takes over what this one is too narrow for
 ;; FIXED, word 88: a layout that only one table has may say of its slots 1 to 63 that one keeps the function that it holds. So whoever finds this layout
 ;; knows the function, and a write of anything else gives the table another layout.
 (def (fixed? (l val) p) (and (< p 64) (& (>> (load8 l 88) p) 1)))
@@ -67,7 +67,7 @@
 (closed (new-layout count room own) val
   (let (size (capacity (* 2 room) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
-    (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 0)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
+    (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 NO-SHAPES)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table bytes first inside (l val)) val
   (let (slim (!= inside INSIDE) t (allocate K-TABLE (if (and slim (= first 1) (!= (load8 l 80) 0)) 0 first) (+ inside 8 (* 8 (slots-room l)) bytes) 24))
     (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
@@ -131,34 +131,41 @@
         (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
 (rare (no-longer-fixed (t val) p (v val))
   (if (!= (loadv (slot-at t p) 0) v)
-    (let (l (layout-of t) n (keys-count l) r (layout-copy l n (max n 4) 0))
-      (do (store8 r 8 (load8 l 8)) (store8 r 80 (load8 l 80)) (store8 r 88 (& (load8 l 88) (^ (<< 1 p) -1)))
-          (if (= (load8 l 72) -1) (store8 r 72 -1) (merge-shapes r (<< 7 (* 3 (- p 1)))))
+    (let (l (layout-of t) r (layout-twin l))
+      (do (store8 r 88 (& (load8 l 88) (^ (<< 1 p) -1)))
+          (if (= (load8 l 72) -1) (store8 r 72 -1) (store8 r 72 (| (load8 r 72) (<< ANY-SHAPE (shape-at p)))))
           (layout-set t r)))) 0)
+;; SHAPES: what the first 15 slots have held, four bits each: a float (1), a small whole number (2), a table (4), nil (8). More than one of the first three, or anything else, is ANY-SHAPE.
+;; Bit 60 is always set, so that a collector never takes the word for an address. Live code may count on it once the sign is set: then it stays, and what doesn't fit gets the wider layout.
+(def SHAPED 15) (def ANY-SHAPE 15) (def NO-SHAPES (<< 1 60))
+(def (shape-at p) (<< (- p 1) 2))
 (def (slot-type (l val) p)
-  (let (ts (load8 l 72)) (if (= ts -1) 7 (> p 20) (if (fixed? l p) 0 7) (& (>> ts (* 3 (- p 1))) 7))))
-(def (fits? ty (v val))
-  (if (= ty 7) 1 (= ty 0) 0 (= v 0) 1 (= ty 1) (float? v) (= ty 2) (small? v) (= ty 4) (table? v) 1))
-(def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 (table? v) 4 7))
-;; Three bits per slot: float (1), small integer (2), table (4), or mixed (7). A sealed layout cannot widen.
-(def SHAPE-MASK (- (<< 1 60) 1))
-(closed (merge-shapes (l val) bits)
-  (let (old (load8 l 72) next (| old bits))
-    (if (= next old) 1 (< old 0) 0 (do (store8 l 72 next) 1))))
+  (let (ts (load8 l 72)) (if (= ts -1) ANY-SHAPE (> p SHAPED) (if (fixed? l p) 0 ANY-SHAPE) (let (s (& (>> ts (shape-at p)) 15) one (& s 7)) (if (& one (- one 1)) ANY-SHAPE s)))))
+(def (fits? ty (v val)) (if (= ty ANY-SHAPE) 1 (fits-shape? ty v)))
+(late (fits-shape? ty (v val)) (if (= v 0) (>> ty 3) (case (& ty 7) 1 (float? v) 2 (small? v) 4 (table? v) 0)))
+(def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
+(closed (wide-enough (l val) shapes) val
+  (let (old (load8 l 72) all (| old shapes))
+    (if (= all old) l (>= old 0) (do (store8 l 72 all) l)
+      (loadv l 96) (wide-enough (loadv l 96) shapes)
+      (let (r (layout-twin l)) (do (store8 r 72 (& all (- LOWEST 1))) (store8 l 96 r) r)))))
+;; one with the same keys in the same places
+(def (layout-twin (l val)) val
+  (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 r 8 (load8 l 8)) (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)) r)))
 (rare (record-shape (t val) p (v val))
   (let (l (layout-of t))
     (if (fixed? l p) (no-longer-fixed t p v)
-        (or (own? l) (> p 20) (merge-shapes l (<< (val-shape v) (* 3 (- p 1))))) 0 (own-layout t))))
-(closed (layout-fits? (l val) (r val))
-  (or (= (load8 r 72) -1)
-      (merge-shapes r (& (load8 l 72) (- (<< 1 (* 3 (min (keys-count l) 20))) 1)))))
+        (or (own? l) (> p SHAPED)) 0 (let (r (wide-enough l (<< (val-shape v) (shape-at p)))) (if (!= r l) (layout-set t r) 0)))))
+;; The one that a table of layout l gets where r goes on from l.
+(def (layout-behind (l val) (r val)) val
+  (if (= (load8 r 72) -1) r (wide-enough r (& (load8 l 72) (- (<< 1 (shape-at (+ (min (keys-count l) SHAPED) 1))) 1)))))
 (def (put-slot (t val) p (v val)) val
-  (if (not (or (= (facts-say F-SLOT-TYPE (val 0) v) 7) (fits? (slot-type (layout-of t) p) v))) (record-shape t p v))
+  (if (not (or (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE) (fits? (slot-type (layout-of t) p) v))) (record-shape t p v))
   (store8 (slot-at t p) 0 v) v)
 ;; a layout with the first n keys of l and room for more
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
-    (if (and (not own) (load8 JIT 0)) (store8 r 72 (if (= n 0) 0 (& (load8 l 72) SHAPE-MASK))))
+    (if (and (not own) (load8 JIT 0)) (store8 r 72 (if (= n 0) NO-SHAPES (& (load8 l 72) (- LOWEST 1)))))
     (rec go (i 0) (if (< i n) (do (if (at from i) (key-put r i (at from i))) (go (+ i 1))) r))))
 
 ;; The shared layout behind l when k comes next; 0 if there is none and k is no name of the program, or if too many go on from l.
@@ -175,7 +182,7 @@
         h (if (home-of k) (- (home-of k) 1) (do (store4 k 12 (+ n 1)) n))
         p (if (or (> h (+ n 8)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
-            (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (if (not (load8 JIT 0)) -1 (= n 0) 0 (& (load8 l 72) SHAPE-MASK))) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
+            (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (if (not (load8 JIT 0)) -1 (= n 0) NO-SHAPES (& (load8 l 72) (- LOWEST 1)))) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
     (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (if (load8 CLASSED 0) (do (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)))) r)))
 
@@ -269,8 +276,7 @@
         (if (own? l) (map-add t k v)
           (let (r (if (str? k) (layout-with l k) (val 0)))
             (if (= r 0) (do (own-layout t) (map-add t k v))
-              (layout-fits? l r) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0)
-              (do (own-layout t) (map-add t k v)))))))))
+              (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0)))))))))
 (closed (slots-for (t val) n)
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (slots-room (layout-of t))))
     (if (<= n room) 0

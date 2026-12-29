@@ -810,3 +810,17 @@ do
   n = 0 for i = 1, 6000 do n = n + most(kept, i % 7, 3) end
   assert(n == 23142)
 end
+-- A constructor may write nil where another object with the same names holds a number: code that knows the number's place asks the class for this one.
+do
+  local other = {{last_of = 1}, {first_of = 2}, {first_of = 1, last_of = 2}}
+  local class = {__index = {last_of = 20}}
+  local function last(o) return o.last_of end
+  local list, n = {}, 0
+  for i = 1, 8 do list[i] = setmetatable({first_of = false, last_of = nil}, class) end
+  for i = 9, 16 do list[i] = setmetatable({first_of = i, last_of = i}, class) end
+  for i = 1, 6000 do n = n + last(list[i % 16 + 1]) end
+  assert(n == 97500)
+  for i = 1, 6000 do n = n + last(list[i % 8 + 9]) end
+  list[9].last_of = nil for i = 1, 6000 do n = n + last(list[i % 8 + 9]) end
+  assert(n == 97500 + 75000 + 83250)
+end
