@@ -788,7 +788,7 @@
     (= pc F-ARITH-RARE) (const 0 INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED)) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
-    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN)) (const 0 INT)
+    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN) (= pc F-UNWRITTEN)) (const 0 INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (and (< (full-count (being-at s i)) 0) (go (+ i 1))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
