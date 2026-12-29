@@ -1,2 +1,2 @@
-(use "print/linux-live.qc")
+(own "print/linux-live.qc")
 (use "lua/main.qc")

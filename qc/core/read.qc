@@ -61,10 +61,12 @@
 (def (bound w) (load8 w 40))
 ;; Names 1, 2, 3 denote a function, constant, operation. A family of n has 4 + n.
 ;; A plain reference to a family can inspect or bind any member.
+(room OWN-FILE 8)      ; INWARD while an own file is read, and while a function of one is written
+(def (value-of! n) (let (f (fn n)) (do (note f VALUE) (if (not (load8 OWN-FILE 0)) (store4 f 32 (| (load4 f 32) GIVEN-AWAY))))))
 (def (named-value w)
   (let (n (meaning w))
-    (if (= (what w) 1) (note (fn n) VALUE)
-      (> (what w) 3) (rec go (i 0) (if (< i (- (what w) 4)) (do (note (fn (+ n i)) VALUE) (go (+ i 1))))))
+    (if (= (what w) 1) (value-of! n)
+      (> (what w) 3) (rec go (i 0) (if (< i (- (what w) 4)) (do (value-of! (+ n i)) (go (+ i 1))))))
     n))
 (def (value-name? w) (and (what w) (!= (what w) 3)))
 (def (means w a b) (do (if (what w) (wrong "this is defined twice")) (store4 w 24 a) (store8 w 32 b)))
@@ -333,7 +335,7 @@
       ;; Where the text of its parameters and of its body starts waits where its constants and rows will be.
       (store8 f 8 params)
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
-        (store4 f 32 (& flag CLOSED))
+        (store4 f 32 (| (& flag CLOSED) (load8 OWN-FILE 0)))
         (store4 f 40 (| (& flag 0xffff) (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
       (rec go () (if (closing) (on 1) (do (pass 1) (go))))))))
@@ -344,6 +346,7 @@
     (let (w (do (open) (read-word)) c (load1 (load8 w 8) 0))
       (case c
         'u' (do (skip-blank) (load (own-text)) (close))
+        'o' (let (outside (load8 OWN-FILE 0)) (do (skip-blank) (store8 OWN-FILE 0 INWARD) (load (own-text)) (store8 OWN-FILE 0 outside) (close)))   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
               (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close)))
         'f' (if (= (load1 (load8 w 8) 1) 'o') (declare FORM) (family))
@@ -353,7 +356,7 @@
         'b' (declare MAKES)
         'd' (if (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (read-constant)) (close)))
         'c' (declare CLOSED)
-        (wrong "no def, rare, form, told, born, late, kin, family, room or use"))
+        (wrong "no def, rare, form, told, born, late, kin, family, room, use or own"))
       (define))))
 ;; (family NAME F n) gives n consecutive functions. Save the source name and
 ;; the first argument k in place of rows and constants until F is numbered.
@@ -405,6 +408,7 @@
 (def (write n)
   (let (f (fn n) facts (fn-facts f) params (fn-params f) mark (depth))
     (start)
+    (store8 OWN-FILE 0 (& (load4 f 32) INWARD))
     (at! (load8 f 8))
     (rec go (i 0)
       (if (< i params)

@@ -84,13 +84,13 @@
 (def (place-blocks i end)
   (if (< i end)
     (let (b (seen-block i)) (store8 b 8 (room-in-file (block-bytes b) (>> (load4 b 16) 24))) (place-blocks (+ i 1) end))))
-(def (visit-kin n) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (visit-value n)))
+(def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
 (def (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
 (def (visit-value n)
   (if (not (load1 (+ AS-VALUE n) 0))
-    (do (store1 (+ AS-VALUE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED)) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (do (visit-kin (+ n 1)) (visit-kin (- n 1)))))))
+    (do (store1 (+ AS-VALUE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED) (not (& (load4 (fn n) 32) GIVEN-AWAY))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (let (given (& (load4 (fn n) 32) GIVEN-AWAY)) (visit-kin (+ n 1) given) (visit-kin (- n 1) given))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
 (def (put-code d)
   (rec go (i 0) (if (< i (load8 SEEN-COUNT 0)) (do (link (seen-block i) d) (go (+ i 1))))))
@@ -144,7 +144,7 @@
 
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
-;; mix may be given each function that is a value somewhere and call the three of each form.
+;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
 (def (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
@@ -155,5 +155,5 @@
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (do (store8 PARTS-FROM 0 (load8 SEEN-COUNT 0)) (store8 WAIT-COUNT 0 0)
-          (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (& (fn-notes (fn n)) VALUE)) (visit-value n)) (go (+ n 1)))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))
           (begin-others 0 (load8 WAIT-COUNT 0))))))

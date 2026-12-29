@@ -1,8 +1,8 @@
 (use "lua/ahead.qc")
-(use "mix/project.qc")
-(use "lua/facts.qc")
-(use "lua/rounds.qc")
-(use "lua/objects.qc")
+(own "mix/project.qc")
+(own "lua/facts.qc")
+(own "lua/rounds.qc")
+(own "lua/objects.qc")
 (room OUTPUT 8)
 (def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 

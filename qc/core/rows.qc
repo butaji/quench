@@ -109,9 +109,11 @@
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))
 (def (fn-code f) (load8 f 24))
-;; CLOSED belongs to the definition. The other two high bits are recomputed when finish replaces the rows.
-(def CLOSED 0x20000000) (def FRAMES 0x40000000) (def ASKS 0x80000000)
-(def (fn-count f) (& (load4 f 32) 0x1fffffff))
+;; INWARD: it comes from an `own` file, one that works on programs. A function that only such ones name as a value, as what is done with each row, never
+;; gets into a program: only the others are GIVEN-AWAY.
+;; CLOSED, INWARD and GIVEN-AWAY belong to the definition. The other two high bits are recomputed when finish replaces the rows.
+(def GIVEN-AWAY 0x08000000) (def INWARD 0x10000000) (def CLOSED 0x20000000) (def FRAMES 0x40000000) (def ASKS 0x80000000)
+(def (fn-count f) (& (load4 f 32) 0x07ffffff))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
 (def (fn-params f) (load2 f FN-ARITY))
