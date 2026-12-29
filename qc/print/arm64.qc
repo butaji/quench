@@ -4,7 +4,7 @@
 ;; The entry keeps AT-HAND in x19, the table in x21 and the rooms in x22.
 (use "print/places.qc")
 (def PAGE 16384)
-(def (flush-exec from size) (sys 0x80000000 from size))
+(def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
 (def FLOATS 32)
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (use "print/darwin.qc")
