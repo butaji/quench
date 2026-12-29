@@ -70,7 +70,7 @@
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
 (def (code-align) (let (p (code-space 0)) (code-space (- (pages p) p)) (code-space 0)))
 (def (publish from size)
-  (let (start (& from (- 0 PAGE)) end (pages (+ from size)))
-    (if (= size 0) 0
+  (let (start (& from (- 0 PAGE)) end (pages (+ from (if size size 1))))
+    (if (and (= size 0) (= (& from (- PAGE 1)) 0)) 0
       (let (protected (sys 10 start (- end start) 5))
         (if (< protected 0) protected (flush-exec from size))))))

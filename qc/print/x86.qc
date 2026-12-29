@@ -333,6 +333,8 @@
 (def (save-values) (rm 1 0x89 R15 RSP -8))
 
 (def (code-space n) (take n))
+(def (code-open) (code-align))
+(def (code-close) (code-align))
 ;; Clears 32 bytes at a time, so up to 24 behind the new top too: nothing is there.
 (def (clear-frame)
   (do
