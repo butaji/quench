@@ -106,10 +106,12 @@
   (key-identity (if (= (raw-kind k) K-TABLE) (do (list-made k) (list-of k)) k)))
 (rare (hash-string (k val)) (str-hash k))
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
-(closed (hash-of (k val))
+(def (fast-table-id (k val))
+  (let (id (& (load4 (list-of k) 12) (- KEYS-AHEAD 1))) (if id id (table-identity k))))
+(def (hash-of (k val))
   (let (kind (raw-kind k))
-    (if (= kind K-TABLE) (scrambled (table-identity k))
-      (or (is-function kind) (= kind K-THREAD)) (scrambled (key-identity k))
+    (if (= kind K-TABLE) (scrambled (fast-table-id k))
+      (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- KEYS-AHEAD 1))) (if id id (key-identity k))))
       (= kind K-STR) (hash-string k)
       (= kind K-INT) (hash-boxed k)
       (scrambled (int k)))))
@@ -122,11 +124,12 @@
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (closed (place-for (l val) (k val) h)
-  (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l))
+  (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l)
+        rk (raw-kind k) deep (or (= rk K-STR) (= rk K-INT)))
     (rec go (h h)
       (let (i (- (load4 (+ idx (<< (& h mask) 2)) 8) 1))
         (if (not (u< i cnt)) -1
-          (let (key (at keys i)) (or (= key k) (same-contents key k))) i
+          (let (key (at keys i)) (or (= key k) (and deep (same-contents key k)))) i
           (go (+ h 1)))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
