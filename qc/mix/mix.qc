@@ -1814,14 +1814,17 @@
         (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
         (residual f f 0 0)))))
 
-;; What function n is printed from: X gets its rows with the forms opened.
-(def (forms-opened n x)
+(def (clear-givens)
   (store8 BARE 0 0)
-  (store8 WILL-OPEN 0 0)
-  (copy8 x (fn n) (/ FN 8))
   (clear-bytes GIVEN 64)
   (clear-bytes GIVEN-LAYOUT 64)
-  (store8 GIVEN-RANGES 0 0)
+  (store8 GIVEN-RANGES 0 0))
+
+;; What function n is printed from: X gets its rows with the forms opened.
+(def (forms-opened n x)
+  (clear-givens)
+  (store8 WILL-OPEN 0 0)
+  (copy8 x (fn n) (/ FN 8))
   (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.

@@ -592,8 +592,11 @@
           (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (may-move op) (= (its-kind r) VAL))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
-  (let (at (made-row a) from (row-a (its-row at)))
-    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (made-once a) (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a)))
+  (let (at (made-row a))
+    (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (made-once a))
+      (let (from (row-a (its-row at)))
+        (if (and (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a))
+      a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
 (def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
 ;; The row that loads a for row i alone, if the same still stands there, or -1.
@@ -670,7 +673,7 @@
 (def (first-test open)
   (let (j (rec go (k (+ open 1) last 0)
              (let (op (its-op k))
-               (if (or (= op GONE) (= op 0) (only-block k)) (go (+ k 1) last)
+               (if (or (= op GONE) (= op 0) (only-block k op)) (go (+ k 1) last)
                  (or (= op 1) (two op)) (go (+ k 1) (max last (fact-last (its-fact (row-d (its-row k))))))
                  (and (= op 2) (<= last k)) k -1))))
     (if (and (>= j 0) (not (& (opener j) (| PREDICATED COLD-FIRST COLD-SECOND RARE-ONE))) (>= (leaving-way j) 0) (<= (opener (left-to j (leaving-way j))) open)) j -1)))
@@ -705,14 +708,14 @@
 (def (zeros-to i stop) (rec go (k 0) (if (and (next-to i k 23 stop) (fixed-zero (row-d (its-row (- i k))))) (go (+ k 1)) k)))
 (def (copy-pair? i stop last-load)
   (let (op (its-op last-load))
-    (and (> (- last-load 3) stop) (or (= op 19) (= op 39))
+    (and (or (= op 19) (= op 39))
       (rec go (k 0)
         (or (= k 4)
           (let (d (row-d (its-row (- i k))))
             (and (next-to i k 23 stop) (next-to last-load k op stop) (= (row-d (its-row (- last-load k))) d) (made-once d) (not (alive d)) (= (fact-uses (its-fact d)) 1) (go (+ k 1)))))))))
 ;; Stores after loads, maybe after one sum that makes their base. Gives rows covered, or 0.
 (def (copies? i stop)
-  (if (copy-pair? i stop (- i 4)) 8
+  (if (<= (- i 7) stop) 0 (copy-pair? i stop (- i 4)) 8
     (let (g (its-row (- i 4)) d (row-d g))
       (and (> (- i 8) stop)
            (or (= (its-op (- i 4)) 24) (= (its-op (- i 4)) 25))
@@ -940,7 +943,7 @@
     (rec go (j j n 0 to 0)
       (let (r (its-row j) op (if (or (= n 32) (> (load8 KNOWS-COUNT 0) PROOF-LIMIT) (>= j (fn-count (load8 PRINTED 0)))) 8 (row-op r)))
         (if (= op 3) (go (+ (row-place r) 1) n to)
-          (or (= op 4) (= op GONE) (only-block j)) (go (+ j 1) n to)
+          (or (= op 4) (= op GONE) (only-block j op)) (go (+ j 1) n to)
           (or (u< op 2) (u< (- op 24) 15)) (do (work-out j 4) (store8 (+ PASSED (* 8 n)) 0 j) (go (+ j 1) (+ n 1) to))
           (and (= op 2) (not (& (opener j) PREDICATED)))
             (let (x (known-of (row-a r) 4) l (load8 x 16) h (load8 x 24) side (if (or (> l 0) (< h 0) (= (load8 x 8) c)) 0 (and (= l 0) (= h 0)) 1 (said-of (load8 x 8) i)))
@@ -949,11 +952,11 @@
                                  (do (store8 PASSED-COUNT 0 n) (store8 TESTED 0 t) (beginning j 2)) to))
                 (do (store8 PASSED-COUNT 0 n) (go (+ (if side (row-place r) j) 1) n (beginning j side)))))
           to)))))
-(def (only-block i) (and (= (its-op i) 5) (not (& (opener i) REPEATS))))
+(def (only-block i op) (and (= op 5) (not (& (opener i) REPEATS))))
 ;; Does everybody who comes to the row behind i, a last one of its ways, go straight on from there?
 (def (all-straight i)
   (let (op (if (< i 0) 8 (its-op i)))
-    (if (or (u< op 2) (u< (- op 24) 15) (only-block i)) (all-straight (- i 1))
+    (if (or (u< op 2) (u< (- op 24) 15) (only-block i op)) (all-straight (- i 1))
       (= op 4) (let (open (opener i) place (row-place (its-row open)))
         (if (= (its-op open) 5) (and (goes-straight (- i 1) i) (rec go (k open) (or (= k i) (and (or (!= (its-op k) 7) (!= (row-place (its-row k)) i) (goes-straight (- k 1) i)) (go (+ k 1))))))
           (and (!= place i) (goes-straight (- place 1) i) (goes-straight (- i 1) i))))
