@@ -76,7 +76,12 @@
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
-(def (kept-from (t val)) (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1))) (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0)))))
+(def (has-rounds?) (!= (facts-say F-ROUND (val -1) (val 0)) 0))
+(def (kept-from (t val))
+  (if (has-rounds?)
+    (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1)))
+      (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
+    0))
 (def INITIAL (<< 1 15))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
