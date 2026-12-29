@@ -112,7 +112,8 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (table? t) (= (layout-word t) (load8 site 24)))
     (let (h (index-of-meta (loadv t 24))
-          h (if (and (table? h) (= (low-word h) (load4 site 32))) (index-of-meta (meta-of h)) h)
+          c1 (load4 site 32)
+          h (if (and c1 (table? h) (= (low-word h) c1)) (index-of-meta (meta-of h)) h)
           v (if (and (table? h) (= (layout-word h) (load8 site 48))) (loadv (site-slot h (load2 site 18)) 0) (index-further h site)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
