@@ -30,6 +30,7 @@
 (def (list-of (t val)) val (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
+(def (bare? (t val)) (and (object-word? t) (bare-table? t)))
 (def (meta-of (t val)) val (if (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
 (def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
@@ -250,7 +251,7 @@
     (if (and (= i n) (!= v 0)) (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
-          (goes-beyond t 1) (at-set list (+ i 1) v) 0)
+          (if (not (keys-ahead? list)) (goes-beyond t 1)) (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)

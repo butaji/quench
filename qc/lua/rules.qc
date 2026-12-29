@@ -335,14 +335,15 @@
     (if (!= h 0) (index-with t k h)
       (no-index t))))
 (def (lua-set-index (t val) (k val) (w val)) val
-  (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
-    (let (known (facts-say F-PLACE k t))
-      (if (< known -1) (do (number-put t known w) w)
-        (let (v (at-hand w))
-          (if (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
-              (put-slot t known v)
-            (and (int? k) (no-meta? t)) (let (list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
-            (set-field t k v)))))))
+  (let (known (facts-say F-PLACE k t))
+    (if (and (= known -1) (int? k) (if (= (facts-say F-META (val -1) t) 0) (table? t) (bare? t)))
+        (let (v (at-hand w) list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
+      (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
+      (< known -1) (do (number-put t known w) w)
+      (let (v (at-hand w))
+        (if (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
+            (put-slot t known v)
+          (set-field t k v))))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t) v (if (< known -1) w (at-hand w)) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
