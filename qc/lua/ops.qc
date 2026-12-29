@@ -79,7 +79,7 @@
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
-(def (site-slot (t val) p) (+ (let (behind (load8 t FIRST-SLOT)) (if (>= (layout-word t) 0) (+ (int t) INSIDE) behind)) (<< p 3)))
+(def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (load8 t FIRST-SLOT)) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
 (def (remember-name site (t val) p) (if (= (inside t) INSIDE) (store8 site 8 (layout-word t))) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
 (def (lua-index-at (t val) site) val
