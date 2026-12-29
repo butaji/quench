@@ -58,6 +58,7 @@
           (and (range r 1 BELOW-TAG) (= (& (being r) 255) K-TABLE)
                (or (= (& lay 1) 0) (let (m (recall (base-of r) (+ (added-of r) 24) 39) m (if m m (recall (base-of r) (+ (added-of r) 24) 19))) (and m (known (- m 1)) (= (lo (- m 1)) 0))))
                (or (= (& lay -2) 0) (let (w (recall (base-of r) (+ (added-of r) 8) 19) w (if w w (recall (base-of r) (+ (added-of r) 8) 39))) (and w (known (- w 1)) (= (lo (- w 1)) (& lay -2))))))
+        (and (= k K-FN) (!= lay 0)) (and (range r 1 BELOW-TAG) (= (being r) (| K-FN (<< lay 8))))
         (> k 0) (and (range r 1 BELOW-TAG) (= (& (being r) 255) k))
         (range r l h)))))
 (closed (live-hear what v base)
