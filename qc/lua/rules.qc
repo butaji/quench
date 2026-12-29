@@ -60,11 +60,11 @@
 (def (list-put (l val) i (v val)) val (do (store8 (+ (address l) (<< i 3)) 16 v) l))
 (def (list-counts (l val) n) val (do (store8 (address l) 8 n) l))
 (def (count-in (x val)) (if (list? x) (list-count x) 1))
-(def (part-to (r val) (x val) from) val
+(closed (part-to (r val) (x val) from) val
   (let (n (- (count-in x) from) at (list-count r))
     (if (<= n 0) r (one? x) (list-add r x)
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
-(def (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
+(closed (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
 (def (list-1 (a val)) val (list-put (list-counts (list-sized 1 24) 1) 0 a))
 (def (list-2 (a val) (b val)) val (list-put (list-put (list-counts (list-sized 2 32) 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-sized 3 40) 3) 0 a) 1 b) 2 c))
@@ -164,10 +164,10 @@
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.
-(def (op-name k)
+(closed (op-name k)
   (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
     A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
-(def (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
+(closed (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (mod-of a b)
   (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
@@ -202,9 +202,9 @@
             (if (f< x y) x
               (go (f- x (rec big (n (- (& (>> (int x) 52) 2047) (& (>> (int y) 52) 2047))) (let (z (f* y (two-to n))) (if (f<= z x) z (big (- n 1))))))))))
     (if (or minus (and (f= r 0.0) (< (int a) 0))) (fneg r) r)))
-(def (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
+(closed (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
 (def (magnitude (x num)) num (num (& (int x) HIGHEST)))
-(def (power-of (a num) (b num)) num
+(closed (power-of (a num) (b num)) num
   (let (n (trunc b))
     (if (and (f= (float n) b) (u< (+ n 1024) 2049))
         (let (x (rec go (n (if (< n 0) (- 0 n) n) x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r))))) (if (< n 0) (f/ 1.0 x) x))
@@ -245,7 +245,7 @@
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
 ;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
 (rare (meta-call-2 (m val) (a val) (b val)) val (lua-first (lua-call-2 m a b)))
-(def (arith-meta k (a val) (b val) (x val) bits) val
+(closed (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
     (if (!= m 0) (meta-call-2 m a b) (arith-fails k a b x bits))))
 
@@ -307,7 +307,7 @@
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
-(def (beyond-index (t val) (k val)) val
+(closed (beyond-index (t val) (k val)) val
   (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (let (h (index-of-meta (meta t)))
@@ -348,11 +348,11 @@
           l)))))
 
 ;; TEXT
-(def (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
+(closed (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
 
 ;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
-(def (loop-number (v val) text) val
+(closed (loop-number (v val) text) val
   (let (n (as-number v)) (if (= n 0) (blames text v ")") n)))
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
@@ -399,7 +399,7 @@
 ;; one round of a loop over f, s, c
 (def (lua-each (f val) (s val) (c val)) val
   (if (and (= f (loadv ROOTS R-NEXT)) (table? s)) (next-pair s c) (lua-call-2 f s c)))
-(def (next-pair (t val) (k val)) val
+(closed (next-pair (t val) (k val)) val
   (let (i (place-after t (key-of k)))
     (if (< i 0) (fails "invalid key to 'next'")
       (let (p (next-place t i)) (if (< p 0) (val 0) (list-2 (place-key t p) (place-value t p)))))))
