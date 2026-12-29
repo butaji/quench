@@ -37,7 +37,7 @@
 (def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (list-set t (object K-ARRAY 2 16))))
 (def (goes-beyond (t val)) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) BEYOND))))
 ;; so many places of the list may hold a value
-(def (listed (t val)) (if (beyond? (list-of t)) (room-in-list (list-of t)) (count-of t)))
+(def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
@@ -99,22 +99,21 @@
     K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
     K-INT (if (boxed? b) (= (load8 a 8) (load8 b 8)) 0)
     0))
-(def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load4 l 16)) 2)))
-(def (bucket-word (l val) h) (load4 (bucket l h) 8))
 ;; A bucket filled by a later layout was empty when this layout was made.
 (def (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (def (place-for (l val) (k val) h)
-  (rec go (h h)
-    (let (i (- (bucket-word l h) 1))
-      (if (not (u< i (keys-count l))) -1
-        (let (key (at (keys-of l) i)) (or (= key k) (same-contents key k))) i
-        (go (+ h 1))))))
+  (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l))
+    (rec go (h h)
+      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 8) 1))
+        (if (not (u< i cnt)) -1
+          (let (key (at keys i)) (or (= key k) (same-contents key k))) i
+          (go (+ h 1)))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
-  (let (h (hash-of k))
+  (let (h (hash-of k) idx (int (index-of l)) mask (load4 l 16))
     (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
     (rec go (h h)
-      (let (b (bucket l h))
+      (let (b (+ idx (<< (& h mask) 2)))
         (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
 (def (slot-type (l val) p)
   (let (ts (load8 l 72)) (if (or (= ts -1) (> p 30)) 3 (& (>> ts (<< (- p 1) 1)) 3))))
@@ -161,7 +160,7 @@
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
 (def (integer-get (t val) (k val)) val
-  (let (i (list-index k) list (list-of t)) (if (u< i (count-of t)) (at list (+ i 1)) (beside t k))))
+  (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
@@ -183,8 +182,10 @@
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))
-    (if (or v (not (beyond? list)) (not (own? (layout-of t)))) v
-      (let (p (place-for (layout-of t) k (scrambled (int k)))) (if (< p 0) (val 0) (nth-slot t p))))))
+    (if (or v (not (beyond? list))) v
+      (let (l (layout-of t))
+        (if (not (own? l)) v
+          (let (p (place-for l k (scrambled (int k)))) (if (< p 0) (val 0) (nth-slot t p))))))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
@@ -195,21 +196,22 @@
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       (list-grows t i k v))))
 (late (list-grows (t val) i (k val) (v val))
-  (let (i (rarely i) n (count-of t))   ; where both are the same i goes on: it need not wait for what was written there last
-    (if (and (= i n) (!= v 0) (roomy? (list-of t) (+ i 1)) (not (beyond? (list-of t)))) (list-end t i v)
+  (let (i (rarely i) list (list-of t) n (load4 list 8))   ; where both are the same i goes on: it need not wait for what was written there last
+    (if (and (= i n) (!= v 0) (roomy? list (+ i 1)) (not (beyond? list))) (list-end-in list i v)
       (list-beyond t i k v))))
-(def (list-end (t val) n (v val)) (do (at-set (list-of t) (+ n 1) v) (count-set t (+ n 1)) 0))
+(def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
+(def (list-end (t val) n (v val)) (list-end-in (list-of t) n v))
 (rare (list-beyond (t val) i (k val) (v val))
-  (let (n (count-of t) room (room-in-list (list-of t)))
+  (let (list (list-of t) n (load4 list 8) room (room-in-list list))
     (if (and (= i n) (!= v 0)) (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
-        (do (if (>= i room) (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (capacity (+ i 1) FIRST-ROOM)))))
-          (goes-beyond t) (at-set (list-of t) (+ i 1) v) 0)
+        (let (list (if (>= i room) (let (l (block-grown K-ARRAY list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
+          (goes-beyond t) (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
 (rare (list-ends (t val) n)
-  (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (count-set t n) 0)))))
+  (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
 (def (block-grown kind (b val) room) val
   (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
@@ -217,16 +219,16 @@
       (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy (+ (int r) 8) (+ (int b) 8) (* 8 (block-room b))) r)))))
 (def FIRST-ROOM 4)
 (def (list-push (t val) (v val))
-  (let (n (count-of t))
-    (do
-      (if (not (roomy? (list-of t) (+ n 1))) (do (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (if n (* 2 n) FIRST-ROOM)))) 0) 0)
-      (list-end t n v)
+  (let (list (list-of t) n (load4 list 8))
+    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
+      (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
-      (if (beyond? (list-of t)) (list-takes t (+ n 1)) 0))))
+      (if (beyond? list) (list-takes t (+ n 1)) 0))))
 (def (list-takes (t val) n)
-  (let (n (rec go (n n) (if (and (< n (room-in-list (list-of t))) (at (list-of t) (+ n 1))) (go (+ n 1)) n)))
+  (let (list (list-of t) room (room-in-list list)
+        n (rec go (n n) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n)))
     (do
-      (count-set t n)
+      (store4 list 8 n)
       (if (own? (layout-of t))
         (let (l (layout-of t) old (place-of l (int-word n)) p (place-of l (int-word (+ n 1))))
           (do
@@ -246,9 +248,9 @@
               (layout-fits? l r) (do (slots-for t (keys-count r)) (layout-set t r) (let (p (+ (added-at r) 1)) (if (not (slot-fits? r p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v)) 0)
               (do (own-layout t) (map-add t k v)))))))))
 (def (slots-for (t val) n)
-  (let (out (out-in (layout-word t)) room (if out (block-room (loadv t FIRST-SLOT)) (slots-room (layout-of t))))
+  (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (slots-room (layout-of t))))
     (if (<= n room) 0
-      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
+      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
       (let (to (word-block K-SLOTS (max n (* 2 room)))) (do (copy (+ (int to) 8) (+ (int t) FIRST-SLOT) (* 8 room)) (slots-out t to))))))
 (def (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (slots-room (layout-of t)))) (store8 t 8 (+ (layout-word t) OUT))))
@@ -293,7 +295,7 @@
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (def (next-place (t val) i)
-  (let (n (listed t) list (list-of t) end (+ n (keys-count (layout-of t))))
+  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)) end (+ n (keys-count (layout-of t))))
     (rec go (i i)
       (if (>= i end) -1
         (!= (if (< i n) (at list (+ i 1)) (nth-slot t (- i n))) 0) i
@@ -302,7 +304,7 @@
 (def (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there
 (def (place-after (t val) (k val))
-  (let (i (list-index k) n (listed t))
+  (let (i (list-index k) list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
     (if (= k 0) 0
-      (and (u< i n) (or (at (list-of t) (+ i 1)) (u< i (count-of t)))) (+ i 1)
-      (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list (list-of t))) (min (+ i 1) n) -1)))))   ; it was the last and is gone
+      (and (u< i n) (or (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
+      (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list list)) (min (+ i 1) n) -1)))))   ; it was the last and is gone

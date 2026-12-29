@@ -55,6 +55,8 @@
 (def F-CALLEE 24)
 (def F-ARITH-RARE 26)
 (def F-USUAL 28)
+(def F-ALIAS 42)
+(def F-FITS 44)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
@@ -86,8 +88,9 @@
 
 ;; A new object holds nothing yet, but for a string (see str-room). Its room is cleared here, in steps of 32 bytes, where the next stores find it at hand.
 (def (empty p bytes)
-  (do (store8 p 8 0) (store8 p 16 0) (store8 p 24 0)
-      (if (> bytes 32) (do (four p 32) (if (> bytes 64) (do (four p 64) (if (> bytes 96) (do (four p 96) (if (> bytes 128) (rec go (q (+ p 128) end (+ p bytes)) (if (< q end) (do (four q 0) (go (+ q 32) end))))))))))) 0))
+  (do (store8 p 8 0)
+      (if (> bytes 16) (do (store8 p 16 0) (store8 p 24 0)
+        (if (> bytes 32) (do (four p 32) (if (> bytes 64) (do (four p 64) (if (> bytes 96) (do (four p 96) (if (> bytes 128) (rec go (q (+ p 128) end (+ p bytes)) (if (< q end) (do (four q 0) (go (+ q 32) end))))))))))))) 0))
 (def (four p at) (do (store8 (+ p at) 0 0) (store8 (+ p at) 8 0) (store8 (+ p at) 16 0) (store8 (+ p at) 24 0) 0))
 (born (object kind first bytes) val
   (let (p (load8 HEAP 0) q (+ p bytes))
@@ -134,7 +137,7 @@
         (if (< at end-of)
           (do (update-word at from size) (go (+ at 8) end-of q))
           (if (and end (< q (load8 end 0)))
-            (let (h (load8 q 0) next (+ q (>> h 16)) first (load1 q 1))
+            (let (h (load8 q 0) next (+ q (>> h 16)) first (& (>> h 8) 255))
               (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
                 (= first PLAIN) (go next next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
@@ -153,7 +156,7 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Match survivors up to the initial budget. Always cover the pending request plus half the live bytes in headroom.
+;; Scale the budget from 32 to 512 KiB without a jump. Always allow 1.5 times the live bytes plus the pending request.
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -163,7 +166,8 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (max (>> INITIAL 1) (+ live (max (min live INITIAL) (+ (>> live 1) want)))))
+            least (>> INITIAL 1)
+            budget (max (+ live (>> live 1) want) (if (<= live least) least (+ live (min (* 14 live) (<< 1 24))))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals)) (store8 HELD-FROM 0 0)
@@ -178,7 +182,10 @@
 (def (carried-off p h)
   (let (to (load8 HEAP 48) n (>> h 16))
     (store8 HEAP 48 (+ to n))
-    (copy-four to p) (copy-four (+ to 32) (+ p 32))
-    (if (> n 64) (do (copy-four (+ to 64) (+ p 64)) (if (> n 96) (copy (+ to 96) (+ p 96) (- n 96)))))
+    (store8 to 0 h) (store8 to 8 (load8 p 8))
+    (if (> n 16) (do (store8 to 16 (load8 p 16)) (store8 to 24 (load8 p 24))
+      (if (> n 32) (do (copy-four (+ to 32) (+ p 32))
+        (if (> n 64) (do (copy-four (+ to 64) (+ p 64))
+          (if (> n 96) (copy (+ to 96) (+ p 96) (- n 96)))))))))
     (store8 p 0 to)
     to))

@@ -123,13 +123,16 @@
         (observe-entry n at hits)
         (store1 p 0 (+ hits 1))
         (if (= hits 7) (compile-live n))))))
+;; Code is replaced once it was left so often that making it again, which takes as long as it took last time, is worth that.
+(def LEFT-BEFORE 8)
+(def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
+(def (wears-out p) (store1 p 0 (max LEFT-BEFORE (min (>> (load8 ROWS-DONE 0) 10) 255))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (def (guard-miss n at)
-  (let (p (prof n) misses (+ 1 (load1 p 1)))
-    (store1 p 1 misses)
-    (if (= misses 8)
-      (do (store1 p 1 0)
+  (let (p (prof n))
+    (if (worn-out? (+ p 1))
+      (do
           (rec go (i 1)
             (if (< i (fn-params (fn n)))
               (let (pp (param-prof n i) v (loadv (+ at (* 8 i)) 0)

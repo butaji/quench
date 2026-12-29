@@ -54,6 +54,8 @@
     21 (let (p (fresh 264))
          (store8 p 232 9) (store8 p 240 8) (store8 p 248 7) (clear-pair p 0)
          (and (= (load8 p 232) 9) (= (| (load8 p 240) (load8 p 248)) 0) (= (load8 p 256) 1)))
+    ;; A local and a loop can have the same names as binding forms.
+    22 (= (let (let 3) (rec let (rec let) (if rec (let (- rec 1)) 7))) 7)
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)

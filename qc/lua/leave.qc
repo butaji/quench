@@ -41,11 +41,8 @@
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW)))
   (if (= (row-op r) O-SITE) (unusual! (row-at (fn-constants f) (pool-place r)))
     (left-marked r))
-  (if (= n 0) (let (misses (+ (load8 OSR-LEFT 0) 1)) (do (store8 OSR-LEFT 0 (& misses 7)) (if (= misses 8) (store8 OSR-KEPT 0 0))))
-    (let (p (prof n) misses (+ 1 (load1 p 1)))
-      (store1 p 1 misses)
-      (if (and (= misses 8) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk)))
-        (do (store1 p 1 0) (compile-live n))))))
+  (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
+    (and (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on.
 (def (left-on k at n) val
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info 40)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))

@@ -44,7 +44,9 @@
         (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
 ;; Only an open image needs record 1. The catch chain at byte 16 belongs to this process.
-(def (image-header to) (copy8 to (table) (if (load8 RULES 0) 8 11)) (store8 to 16 0))
+(def (image-header to)
+  (copy8 to (table) (if (load8 RULES 0) 8 11)) (store8 to 16 0)
+  (if (load8 RULES 0) (store8 to 32 0)))
 (def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at n)) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
 
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in

@@ -47,11 +47,14 @@
 (def (lua-not (v val)) (lua-flip (lua-truth v)))
 (def (lua-bool t) val (val (if t TRUE FALSE)))
 (def (lua-some (v val)) (!= v 0))
+(def (plain-eq? (v val)) (or (= v 0) (= (tag-of v) T-BOOL) (and (str? v) (= (str-len v) 1))))
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
+    (plain-eq? b) (= a b)
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
+    (plain-eq? a) 0
     (not (table? a)) (raw-equal a b)
     (facts-say F-EQ-OR-META a a) (and (table? b) (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
@@ -159,7 +162,7 @@
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (layout-word t) (load8 site 8)) (site-fits? site v))
     (let (p (site-slot t (load2 site 16)))
-      (if (or (loadv p 0) (bare-table? t) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
+      (if (or (no-meta? t) (loadv p 0) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
