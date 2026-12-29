@@ -55,8 +55,9 @@
 ;; A machine call needs code. Only a function passed to mix and its open callees need rows.
 (def (visit-open n)
   (visit n)
+  ;; Until blocks-kept assigns offsets, 1 marks closed and 2 marks open.
   (let (f (fn n))
-    (if (not (load4 f 44)) (do (store4 f 44 1) (if (open-block f) (visit-rows f 0))))))
+    (if (not (load4 f 44)) (do (store4 f 44 1) (if (open-block f) (do (store4 f 44 2) (visit-rows f 0)))))))
 (def (visit-rows f i)
   (if (< i (fn-count f))
     (let (g (callee (row-at (fn-rows f) i)))
