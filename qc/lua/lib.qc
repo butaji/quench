@@ -66,6 +66,7 @@
   (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c))
         i (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)) j (if (> j n) n (>= j 0) j (+ n j 1)))
     (if (> i j) (str-text "")
+      (and (= i 1) (= j n)) s
       (str-part s (- i 1) (- (+ j 1) i)))))
 (def (padded (s val) width left zero) val
   (let (n (str-len s) more (- width n))

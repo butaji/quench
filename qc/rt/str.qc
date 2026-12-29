@@ -44,9 +44,9 @@
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
 (def (str-same (a val) (b val))
   (if (= a b) 1
-    (= (str-len b) 1) 0
-    (!= (str-len a) (str-len b)) 0
-    (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))
+    (let (n (str-len b))
+      (if (or (= n 1) (!= (str-len a) n)) 0
+        (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0)))))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (def (parted p q bytes)
   (rec go (p p q q end (+ p bytes))
