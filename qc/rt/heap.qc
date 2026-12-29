@@ -77,7 +77,7 @@
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
 (def (kept-from (t val)) (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1))) (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0)))))
-(def INITIAL (<< 1 16))
+(def INITIAL (<< 1 15))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (room ROOTS 512)
@@ -148,7 +148,7 @@
           q)))))
 ;; Allow for both survivor spaces in a 1 MiB working set. As copying gets
 ;; expensive, give new objects up to four times the live size. When the two
-;; copies alone reach 1.25 MiB, resume normal growth with up to 16 MiB extra.
+;; copies alone reach 1.25 MiB, resume normal growth with 8 MiB extra. Finish the last page before collecting again.
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -158,11 +158,10 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            least (>> INITIAL 1)
             target (<< 1 20) limit (+ target (>> target 2))
             ceiling (if (< live (>> limit 1)) (min limit (max (* 4 live) (- target (* 2 live)))) (+ live (<< 1 23)))
-            room-left (if (<= live least) least (min (* 15 live) ceiling))
-            budget (max (+ live (>> live 1) want) room-left))
+            room-left (if (<= live INITIAL) INITIAL (min (* 15 live) ceiling))
+            budget (pages (max (+ live (>> live 1) want) room-left)))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)
