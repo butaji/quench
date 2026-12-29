@@ -112,7 +112,8 @@
                     (wrong "object offset too far\n"))))
             0)
           (go (+ p 8)))))
-    (fold-loops at (block-bytes b))))
+    (fold-loops at (block-bytes b))
+    (fold-true-loops at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -157,3 +158,49 @@
       (do (store8 PARTS-FROM 0 (load8 SEEN-COUNT 0)) (store8 WAIT-COUNT 0 0)
           (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))
           (begin-others 0 (load8 WAIT-COUNT 0))))))
+
+
+;; When a loop rotates a boolean test whose one way sets the true flag and the
+;; other sets false, both meet before a test of that flag. Skip setting true on
+;; the continuing way: the loop test already guarantees it.
+(def (writes-d w d)
+  (or (= (& w 31) d) (= (>> (& w 0x00007c00) 10) d)))
+(def (is-test w)
+  (or (= (& w 0x7e000000) 0x36000000) (= (& w 0x7e000000) 0x34000000)
+      (= (& w 0x7c000000) 0x14000000) (= (& w 0xfe000010) 0x54000000)))
+(def (mov-to w d s)
+  (and (= (& w 0xffe0ffe0) 0xaa0003e0) (= (& w 31) d) (= (>> (& w 0x001f0000) 16) s)))
+(def (clean q end d)
+  (rec go (q q)
+    (or (>= q end)
+        (let (w (load4 q 0)) (and (or (not (writes-d w d)) (is-test w)) (go (+ q 4)))))))
+(def (pre-ok q lp d)
+  (rec go (q q seen 0)
+    (if (>= q lp) seen
+      (let (w (load4 q 0))
+        (if (mov-to w d 28) (go (+ q 4) 1)
+          (if (and (writes-d w d) (not (is-test w))) (go (+ q 4) 0) (go (+ q 4) seen)))))))
+(def (fold-true-loops at size)
+  (rec go (p at end (+ at size))
+    (if (> (+ p 28) end)
+      0
+      (do
+        (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w3 (load4 (+ p 12) 0)
+              w4 (load4 (+ p 16) 0) w6 (load4 (+ p 24) 0)
+              d (& w1 31) f (>> (& w1 0x001f0000) 16) s (>> (& w4 0x001f0000) 16)
+              raw (>> (& w6 0x0007ffe0) 5) off (if (& raw 0x2000) (- raw 0x4000) raw)
+              lp (+ (+ p 24) (* 4 off))
+              beg (if (> (- lp 64) at) (- lp 64) at)
+              ok (and (= (& w0 0xfffffff0) 0x54000080) (< d 31)
+                      (= f 23) (= (& w1 0xffe0ffe0) 0xaa0003e0)
+                      (= w3 0x14000002)
+                      (= (& w4 0xffe0ffe0) 0xaa0003e0) (= s 28)
+                      (= (& w6 0xfff8001f) (| 0x36000000 d))
+                      (> lp at) (< lp p)
+                      (clean lp p d)
+                      (not (writes-d (load4 (+ p 8) 0) d))
+                      (not (writes-d (load4 (+ p 20) 0) d))
+                      (pre-ok beg lp d)))
+          (do
+            (if ok (store4 p 0 (+ w0 0x20)))
+            (go (+ p 4) end)))))))
