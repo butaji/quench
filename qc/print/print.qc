@@ -208,7 +208,7 @@
             p))))))
 ;; A call-free loop can hold constants in unused registers. Owner -2 is reserved, never a spill candidate.
 ;; Limit the whole nest so the innermost row can still get its operands.
-(def FIXED-LIMIT 4)
+(def FIXED-LIMIT 5)
 (room FIXED-ENTRIES (* 16 FIXED-LIMIT))
 (room FIXED-COUNT 8)
 (room FIXED-SAFE 8)
@@ -226,7 +226,7 @@
       (if (and v (>= p 0)
                (if (load8 FIXED-SAFE 0)
                    (and (= k INT) (not (cheap-constant v)))
-                   (or (= k NUM) (= k VAL)))
+                   (or (= k NUM) (= k VAL) (and (= k INT) (not (cheap-constant v)))))
                (< (fixed-place v (= k NUM)) 0))
         (let (i (load8 FIXED-COUNT 0) e (fixed-entry i))
           (store8 e 0 v) (store8 e 8 p) (store8 (+ OWNER (* 8 p)) 0 -1)
