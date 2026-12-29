@@ -94,13 +94,14 @@
 (def ROOT-SIZE (+ HEAP 88))   ; only the fixed roots and those made by specialization
 (def (root-bytes) (load8 ROOT-SIZE 0))
 ;; What methods of classes are (rt/class.qc).
-(def MOST-CELLS 1024)
+(def MOST-CELLS 128)
 (room CELL-COUNT 8)
-;; Cell numbers start at one. Values grow down and names up on either side of the index.
+;; Cell numbers start at one. Separate arrays let QX pack them with small globals.
 (def CELL-INDEX-BYTES (* 4 MOST-CELLS))
-(room CELL-SPACE (+ (* 16 MOST-CELLS) CELL-INDEX-BYTES))
-(def CELL-INDEX (+ CELL-SPACE (* 8 MOST-CELLS)))
-(def (class-cell n) (- CELL-INDEX (<< n 3)))
+(room CELL-VALUES (* 8 MOST-CELLS))
+(room CELL-KEYS (* 8 MOST-CELLS))
+(room CELL-INDEX CELL-INDEX-BYTES)
+(def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def SPACE-SIZE (<< 1 26))
 (def (spaces! at size old end bytes)
@@ -139,7 +140,7 @@
     (store8 HEAP 48 to)
     (updated ROOTS (+ ROOTS (root-bytes)) 0)
     (updated stack (vals) 0)
-    (updated (class-cell (load8 CELL-COUNT 0)) CELL-INDEX 0)
+    (updated CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)) 0)
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
     (let (end (updated to to (+ HEAP 48))) (if (load8 THREADS 0) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
