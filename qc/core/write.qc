@@ -271,7 +271,7 @@
   (let (p (about x) r (row (load8 p 8)) y (row-a r))
     (if (and (= (load8 p 0) 1) (= (row-op r) 1) (< (load8 (about y) 0) (if (< y (load8 PARAMS-NOW 0)) 1 2)) (or (= (kind x) (kind y)) (and address (= (kind y) VAL)))) (passed-from y address) x)))
 (room PARAMS-NOW 8)
-(def (straight p r) (let (x (load2 p 0)) (if (!= x NONE) (store2 p 0 (passed-from x (and (= p (+ r 4)) (or (loads (row-op r)) (stores (row-op r)))))))))
+(def (passed-through p r) (let (x (load2 p 0)) (if (!= x NONE) (store2 p 0 (passed-from x (and (= p (+ r 4)) (or (loads (row-op r)) (stores (row-op r)))))))))
 (def (offsets-moved params)
   (let (mark (load8 OWN-AT 0) n (rows) k (load8 REGISTERS 0))
     (store8 PARAMS-NOW 0 params)
@@ -288,7 +288,7 @@
                   (if (and more (adds-instead? d (+ o more) 6)) (do (row! r 1 d a 0) (store8 (taken-off d) 0 (+ o more)))
                     o (store8 (taken-off d) 0 o))))
             (go (+ i 1))))))
-    (rec go (i 0) (if (< i n) (do (operands (row i) straight (row i) 1) (go (+ i 1)))))
+    (rec go (i 0) (if (< i n) (do (operands (row i) passed-through (row i) 1) (go (+ i 1)))))
     (store8 OWN-AT 0 mark)))
 
 ;; LATE: a sum or shift that costs one instruction is made where it is read first, and in each way of an `if` that reads it, not in front of the
