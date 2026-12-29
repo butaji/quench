@@ -70,12 +70,6 @@
 (def (handed ops) (!= (fed ops) 0))
 (def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
-;; A constant feeds B. Its flag passes the preceding value through to A or D.
-;; With D, the consumer shares A with the row before the producer and its result is dead.
-(def (paired-source pc) (- pc (* 3 ROW)))
-(def ACROSS-D (+ FED-D 1 O-SITE))
-(def ACROSS (+ FED-A 1 O-CONST))
-(def (across? ops) (or (= (item ops) ACROSS) (= (item ops) ACROSS-D)))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
 (def (go-on-with ops pc at f live (last val))
@@ -88,17 +82,14 @@
 (def (step-on then next pc at f live (v val))
   (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with then next at f live v)))
 (def (run-row pc ops op at f live (last val))
-  (let (pair (across? ops) third (= (item ops) ACROSS-D) inputs (fed ops)
-        pc (if pair (+ pc ROW) pc) ops (if pair (more-items ops) ops)
-        op (if pair (item-op ops) op) then (more-items ops))
+  (let (then (more-items ops))
     (if (>= op FIRST-OWN)
-        (let (y (if pair (let (p (row-at f (pool-place (- pc ROW)))) (if third (val p) (loadv p 0))) (operand ops pc at FED-B last))
-              x (operand inputs (if third (paired-source pc) pc) at FED-A last) z (operand inputs pc at FED-D last))
+        (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
           (if live
               (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (val (call op x y z)))
-                  (if (or (handed then) (and (!= (item then) KEEP) (or third (and (!= inputs FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))))
+                  (if (or (handed then) (and (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
                     (go-on-with then (+ pc ROW) at f live v)
                     (step-on then (+ pc ROW) pc at f live v))))
             ;; Only rows from if through return can take the result as a test or end the call.

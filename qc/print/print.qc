@@ -721,20 +721,13 @@
               (if (or (= op 24) (fixed (come-from a i))) 0 (if (>= n 0) (+ n 1) 0))))))
       (if (or (fixed (come-from a i)) (< n 0)) 0 (+ n 1)))))
 (def (print-together i stop)
-  (let (u (triple-update i stop))
+  (let (u (fixed-update i stop))
     (if u u
-      (let (u (fixed-update i stop))
-        (if u u
-          (let (u (update-pair i stop))
-            (if u u
-              (if (!= (its-op i) 23) 0
-                (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
-                  (if (and (!= WIDEST 1) (> n 1))
-                    (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
-                    (if (copies? i stop)
-                      (let (cp (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i))
-                        (if cp 8 0))
-                      0)))))))))))
+      (!= (its-op i) 23) 0
+      (let (r (its-row i) n (zeros-to i stop) q (its-row (- i 4)))
+        (if (and (!= WIDEST 1) (> n 1)) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
+          (copies? i stop) (if (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) 8 0)
+          0)))))
 ;; Prints the rows from i down to the one behind STOP.
 (def (print-rows i stop)
   (if (> i stop)
