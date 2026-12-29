@@ -1512,12 +1512,53 @@
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (enter t))
   (undo 0)
+  (if out (overwritten-first))
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
   (if out
     (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
       (nested) (only-needed out) (put-off) (finish out)
       (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
       (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))))
+;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
+;; written on every way from here before anything may read them, each like an entry of what is known of memory.
+(def MOST-WRITES 32)
+(room WRITES (+ 8 (* 40 MOST-WRITES)))
+(def (wrote-at s i) (+ s 8 (* 40 i)))
+(def (places-kept) (let (n (+ 8 (* 40 (load8 WRITES 0))) s (space n)) (do (copy s WRITES n) s)))
+(def (places-back s) (copy WRITES s (+ 8 (* 40 (load8 s 0)))))
+;; Only the places for which IS says so stay.
+(def (places-where is x)
+  (rec go (i 0 n 0)
+    (if (= i (load8 WRITES 0)) (store8 WRITES 0 n)
+      (go (+ i 1) (if (call is (wrote-at WRITES i) x) (do (if (!= i n) (copy (wrote-at WRITES n) (wrote-at WRITES i) 40)) (+ n 1)) n)))))
+(def (written-in? e s) (rec go (i 0) (and (< i (load8 s 0)) (let (o (wrote-at s i)) (or (and (= (load8 o 8) (load8 e 8)) (= (load8 o 16) (load8 e 16)) (>= (load8 o 24) (load8 e 24))) (go (+ i 1)))))))
+(def (not-read? e r) (not (meets (base-of (row-a r)) (+ (added-of (row-a r)) (row-b r)) (size (row-op r)) e)))
+(def (not-on? e d) (!= (load8 e 8) d))
+(def (overwritten-first)
+  (let (n (rows) mark (load8 SPACE-AT 0) behind (space (* 8 (+ n 1))))
+    (store8 WRITES 0 0)
+    (rec go (i (- n 1))
+      (if (>= i 0)
+        (let (r (row i) op (row-op r) d (row-d r))
+          (do
+            (case op
+              4 (store8 (nth behind i) 0 (places-kept))
+              3 (let (s (places-kept)) (do (places-back (load8 (nth behind (row-place r)) 0)) (store8 (nth behind i) 0 s)))
+              2 (places-where written-in? (load8 (nth behind (row-place r)) 0))
+              7 (let (o (row (row-place r)) s (load8 (nth behind (if (= (row-op o) 5) (row-place o) (row-place r))) 0)) (if s (places-back s) (store8 WRITES 0 0)))
+              (0 5 11 13 51 53 GONE) 0
+              (if (stores op)
+                    (let (e (space 40))
+                      (do (store8 e 0 1) (store8 e 8 (base-of (row-a r))) (store8 e 16 (+ (added-of (row-a r)) (row-b r))) (store8 e 24 (- op 4))
+                          (if (written-in? e WRITES) (store2 r 0 GONE)
+                            (< (load8 WRITES 0) MOST-WRITES) (do (copy (wrote-at WRITES (load8 WRITES 0)) e 40) (store8 WRITES 0 (+ (load8 WRITES 0) 1))))))
+                (loads op) (places-where not-read? r)
+                (not (or (= op 1) (two op) (one op))) (store8 WRITES 0 0)))
+            (if (writes op)
+              (if (= op 1) (rec on (k 0) (if (< k (load8 WRITES 0)) (let (e (wrote-at WRITES k)) (do (if (= (load8 e 8) d) (do (store8 e 8 (base-of (row-a r))) (store8 e 16 (+ (load8 e 16) (added-of (row-a r)))))) (on (+ k 1))))))
+                (places-where not-on? d)))
+            (go (- i 1))))))
+    (store8 SPACE-AT 0 mark)))
 ;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made.
 (def (quiet f notes)
   (rec go (i 0)
