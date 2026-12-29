@@ -11,8 +11,9 @@
 (room CALLS-AND-ROWS (+ ARG-BYTES (<< 1 28)))
 (def OPEN-ROWS (+ CALLS-AND-ROWS ARG-BYTES))
 (room OPEN-POOL (<< 1 26))
-(room LOCAL-STATE (<< 1 25))
-(def CAUGHT (+ LOCAL-STATE (<< 1 24)))
+(def CAPTURE-COUNT (<< 1 24))
+(room LOCAL-STATE (* 2 CAPTURE-COUNT))
+(def CAUGHT (+ LOCAL-STATE CAPTURE-COUNT))
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
 (def ASSIGNED 2)
@@ -302,7 +303,7 @@
 
 ;; NAMES
 (def CONST 1) (def CLOSE 2)
-;; A local holds name 8, capture id 4, register 2, attribute 1, loop flag 1,
+;; A local holds name 8, capture id 3, upvalue slot 1, register 2, attribute 1, loop flag 1,
 ;; previous binding in the bucket 4 and number of close variables before it 4.
 ;; Bucket links are local indices plus one. Popping restores shadowed names.
 (def NAME-BUCKETS 128)
@@ -316,12 +317,13 @@
   (if n (let (l (local (- n 1))) (+ (load4 l 20) (= (load1 l 14) CLOSE))) 0))
 (rare (new-local (name val) r)
   (let (n (g LOCAL-TOP) l (local n) id (+ (g BORN) 1))
+    (if (>= id CAPTURE-COUNT) (syntax "too many local declarations"))
     (store8 l 0 name) (store8 l 8 (| id (<< r 32)))
     (let (h (head-of name)) (store4 l 16 (load4 h 0)) (store4 h 0 (+ n 1)))
     (store4 l 20 (close-count n))
     (s BORN id) (s LOCAL-TOP (+ n 1))
     n))
-(def (capture-flag i) (+ CAUGHT (load4 (local i) 8)))
+(def (capture-flag i) (+ CAUGHT (& (load4 (local i) 8) (- CAPTURE-COUNT 1))))
 (def (cell? i) (= (load1 (capture-flag i) 0) CELL))
 (def (remark i what)
   (let (p (capture-flag i) old (load1 p 0) new (| old what))
@@ -352,10 +354,14 @@
     (>= i (g F-LOCALS)) (seen (if (cell? i) X-CELL X-VALUE) (load2 (local i) 12) 0)
     (do (remark i BY-FUNCTION) (seen (if (cell? i) X-UP-CELL X-UP) (up-of i) 0))))
 (def MAX-UPVALUES 255)
+;; A local may still name an enclosing slot. Check the reverse link in this function.
+(def (capture-at from k) (+ from (* 8 k)))
 (def (up-of i)
-  (let (from (g F-UPVALUES) n (g F-UPS) at (rec go (k 0) (if (or (= k n) (= (load8 (+ from (* 8 k)) 0) i)) k (go (+ k 1)))))
-    (if (= at n) (do (if (= n MAX-UPVALUES) (syntax "too many upvalues (limit is 255)")) (store8 (+ from (* 8 n)) 0 i) (s F-UPS (+ n 1))))
-    at))
+  (let (from (g F-UPVALUES) n (g F-UPS) l (local i) k (load1 l 11))
+    (if (and (u< k n) (= (load4 (capture-at from k) 0) i)) k
+      (let (p (capture-at from n))
+        (if (= n MAX-UPVALUES) (syntax "too many upvalues (limit is 255)"))
+        (store4 p 0 i) (store1 p 4 k) (store1 l 11 n) (s F-UPS (+ n 1)) n))))
 ;; the word that a new function inside gets for local i: its value, or its cell
 (def (catch-word i)
   (if (and (= i (g F-SELF)) (not (cell? i))) 0
@@ -370,6 +376,9 @@
     (let (n (do (need '(' "'(' expected") (parameters method)))
       (block)
       (close-of END- FUNCTION line)
+      ;; Restore the enclosing slots before forwarding captures or reading the body again.
+      (rec go (k (g F-UPS))
+        (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (store8 (fn 0) 0 first) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-body method self))
         (let (f (function-end n) ups (g F-UPS))
@@ -384,7 +393,7 @@
     (s F-FREE (+ d 1))
     (rec go (k 0)
       (if (< k ups)
-        (let (m (g F-FREE)) (emit O-STORE8 (catch-word (load8 (+ mine (* 8 k)) 0)) d (up-word k)) (s F-FREE m) (go (+ k 1)))))
+        (let (m (g F-FREE)) (emit O-STORE8 (catch-word (load4 (capture-at mine k) 0)) d (up-word k)) (s F-FREE m) (go (+ k 1)))))
     (s F-FREE (+ d 1))
     d))
 ;; Gives how many registers the caller fills, and TAKES-LIST if the arguments come as single list.
