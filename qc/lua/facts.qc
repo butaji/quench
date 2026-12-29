@@ -84,7 +84,7 @@
   (let (at (>> to 8) n (load8 at 0) last (nth at n))
     (if (or (not n) (!= m (load8 last 0))) (do (store8 last 8 m) (store8 at 0 (+ n 1))))))
 (def (lost-union a b) (do (away a) (away b) ANYTHING))
-(def (either a b)
+(closed (either a b)
   (if (< b 0) (if (= (| b 1) (| (of-form num-val) 1)) a (either a K-INT))   ; a whole number may be an object too
     (or (= a ANYTHING) (= b ANYTHING)) (lost-union a b)
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (if (= (& a 255) (& b 255)) (& a 255) 0))
@@ -98,7 +98,7 @@
             (store8 (nth at k) 8 v)
             (go (+ i (= x v)) (+ j (= y v)) (+ k 1))))))))
 ;; Those of set s that are of this kind: it is known to be one of them.
-(def (of-kind s kind)
+(closed (of-kind s kind)
   (if (not (is-set s)) s
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) kind))
       (store8 at 0 0)
@@ -661,7 +661,7 @@
 (def (gives n) (fact-place (+ GETS n) GIVES))
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 ;; Only the facts know which version a call goes to, and where a plain number stands (NEEDED).
-(def (witness t i r g)
+(closed (witness t i r g)
   (do (note! TO-VERSION 0) (witnessed t i r g)
       (or (!= (load8 TO-VERSION 0) 0)
         (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))
