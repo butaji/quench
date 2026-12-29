@@ -190,6 +190,12 @@
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
+(def (arithmetic k (a val) (b val)) val
+  (if (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
+    (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
+    (arith-of k a b)))
+(def (bitwise k (a val) (b val)) val
+  (if (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith-of k a b)))
 (def (arith k (a val) (b val)) val
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)

@@ -142,7 +142,7 @@
 (def (slot-type (l val) p)
   (let (ts (load8 l 72)) (if (= ts -1) ANY-SHAPE (> p SHAPED) (if (fixed? l p) 0 ANY-SHAPE) (let (s (& (>> ts (shape-at p)) 15) one (& s 7)) (if (& one (- one 1)) ANY-SHAPE s)))))
 (def (fits? ty (v val)) (if (= ty ANY-SHAPE) 1 (fits-shape? ty v)))
-(late (fits-shape? ty (v val)) (if (= v 0) (>> ty 3) (case (& ty 7) 1 (float? v) 2 (small? v) 4 (table? v) 0)))
+(late (fits-shape? ty (v val)) (if (and (>> ty 3) (= v 0)) 1 (case (& ty 7) 1 (float? v) 2 (small? v) 4 (table? v) 0)))
 (def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
 (closed (wide-enough (l val) shapes) val
   (let (old (load8 l 72) all (| old shapes))
