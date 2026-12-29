@@ -54,11 +54,13 @@
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
-(room EQUAL (* 65536 16))
+(def EQUAL-MASK 0x7fff)
+(def EQUAL-BYTES (* (+ EQUAL-MASK 1) 8))
+(room EQUAL EQUAL-BYTES)
 (def (equal-place op a b)
-  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) 0x1ffff))
+  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) EQUAL-MASK))
     (let (p (+ EQUAL (* 8 i)) r (load8 p 0))
-      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) 0x1ffff))))))
+      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) EQUAL-MASK))))))
 
 ;; CONSTANTS: op 0 with the value and the kind.
 (def (const v k)
@@ -775,7 +777,7 @@
     (rec go (i 0)
       (if (< i (load8 first 8))
         (let (e (+ first WAY (* 16 i)) p (load8 e 0))
-          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) (* 65536 16))) (note! p (load8 e 8))
+          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) EQUAL-BYTES)) (note! p (load8 e 8))
               (and p (alive-cell? p) (>= p (entry (load8 ENTRY-COUNT 0)))) (remember (load8 (- e 64) 8) (load8 (- e 48) 8) (load8 (- e 32) 8) (- (load8 (- e 16) 8) 1)))
           (go (+ i 1)))))))
 (def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
