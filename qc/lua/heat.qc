@@ -172,10 +172,11 @@
 
 ;; What classes hold has changed: code that counts on it isn't entered any more, and is made again soon. Where it still runs it leaves.
 (def (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
+(def (few-entry n) (code-of (+ FEW-GIVEN (fn-params (fn n)))))
 (closed (retired)
   (store8 OSR-KEPT 0 0)
   (rec go (n (load8 FIRST-LUA 0))
-    (if (< n (made)) (do (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (code-of lua-enter)) (if (!= door body) (sent-on door (code-of lua-enter))) (store1 (prof n) 0 2)))) (go (+ n 1))))))
+    (if (< n (made)) (do (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store1 (prof n) 0 2)))) (go (+ n 1))))))
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)

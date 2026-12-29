@@ -135,6 +135,10 @@
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
       (walked-with f a b c d e g body))))
+;; Code that is replaced sends its callers on to this: they gave only the K values that it takes.
+(def (few-given k (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (val (call (number-of f) f (if (> k 1) a (val 0)) (if (> k 2) b (val 0)) (if (> k 3) c (val 0)) (if (> k 4) d (val 0)) (if (> k 5) e (val 0)) (if (> k 6) g (val 0)))))
+(family FEW-GIVEN few-given 8)
 ;; The same where nothing is compiled while the program runs.
 (def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (walked-with f a b c d e g (fn (number-of f))))
 

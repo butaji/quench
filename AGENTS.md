@@ -33,6 +33,9 @@ caller and callee, the printer, the collector.
   function is compiled wider if that happens often.
 - `aot` mixes the whole program from its entry.
 
+**Default and `aot` are the same projection, with `aot` having a bit more facts, and both come from the interpreter's definition.** So a rule asks for a
+fact, never for the mode. What isn't known doesn't fire. The one real difference is that `--no-jit` makes no machine code at run time.
+
 ## qx and quench
 
 - `qx` optimizes all system programs to the limit. `quench` only does (the system parts the user's program needs) x (the user's program).

@@ -1580,11 +1580,13 @@
 (def (put-call t i r op f)
   (let (n (arity r) m (if (= op 9) (plainer f) 0) p (space (* 8 (+ n 1))) args (+ p 8)
         ;; code made while the program runs may be replaced by the interpreter, which wants all
+        ;; one that is only code says how many values it takes
+        takes (if (and (= op 9) (load8 LEAVER 0) (not (fn-rows (fn f)))) (fn-params (fn f)) 0)
         body (arguments-read (if (and (= op 9) (or (not (load8 LEAVER 0)) (fn-facts (fn f)))) (fn f) 0) p n) d (fresh-register (source-kind t (row-d r))) i (/ (- r (fn-rows (act-fn t))) ROW))
     (rec go (k 0)
       (if (< k n)
         (let (slot (nth args k) a (argument-register t i k))
-          (store8 slot 0 (if (or (= a NONE) (not (read-by body k slot))) NONE
+          (store8 slot 0 (if (or (= a NONE) (not (read-by body k slot)) (and takes (>= k takes))) NONE
             (let (is (source-kind t a)) (passed-as (value-of t a) is (if m (fact-kind (+ (fn-facts (fn m)) (* k FACT))) is)))))
           (go (+ k 1)))))
     (put op d (if m m f) n)

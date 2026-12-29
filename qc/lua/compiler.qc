@@ -178,7 +178,7 @@
     (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
-    (if body (do (sent-on body (fn-code (fn n))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
+    (if body (do (sent-on body (if (= (fn-code (fn n)) (fn-code (fn (alias-of n)))) (fn-code (fn n)) (few-entry n))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (def (entry-slots f loop-row ext live)
   (let (n (fn-registers f) spec OSR-NOW)
