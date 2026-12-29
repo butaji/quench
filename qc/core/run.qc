@@ -165,7 +165,7 @@
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
 (room FUEL 8)
-(def LOOP-FUEL 16384)   ; rounds until a running loop is compiled
+(def LOOP-FUEL 32768)   ; rounds until a running loop is compiled
 (room OSR-HOOK 8)
 ;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
 ;; interpreter goes on 8 and its registers.

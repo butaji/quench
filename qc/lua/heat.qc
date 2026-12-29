@@ -122,7 +122,7 @@
       (let (hits (load1 p 0))
         (observe-entry n at hits)
         (store1 p 0 (+ hits 1))
-        (if (= hits 7) (compile-live n))))))
+        (if (= hits 3) (compile-live n))))))
 ;; Code is replaced once it was left so often that making it again, which takes as long as it took last time, is worth that.
 (def LEFT-BEFORE 8)
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
