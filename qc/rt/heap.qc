@@ -160,16 +160,18 @@
     (rec go (at at end-of q q q)
       (if (<= (+ at 32) end-of)
         (do (update-word at from from-many size) (update-word (+ at 8) from from-many size) (update-word (+ at 16) from from-many size) (update-word (+ at 24) from from-many size) (go (+ at 32) end-of q))
-        (<= (+ at 16) end-of)
-        (do (update-word at from from-many size) (update-word (+ at 8) from from-many size) (go (+ at 16) end-of q))
-        (< at end-of)
-        (do (update-word at from from-many size) (go (+ at 8) end-of q))
-        (if (and end (< q (load8 end 0)))
-          (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
-            (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
-              (= first PLAIN) (go next next next)
-              (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
-          q)))))
+        (do
+          (if (<= (+ at 16) end-of)
+            (do (update-word at from from-many size) (update-word (+ at 8) from from-many size)
+                (if (< (+ at 16) end-of) (update-word (+ at 16) from from-many size)))
+            (< at end-of)
+            (update-word at from from-many size))
+          (if (and end (< q (load8 end 0)))
+            (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
+              (if (< first NUMBERS) (go (+ q (* 8 first)) next next)
+                (= first PLAIN) (go next next next)
+                (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
+            q))))))
 (closed (updated-range at q) (updated at q 0))
 ;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.
 (room THREADS 8) (room THREAD 8) (room FREE-THREADS 8) (room THREAD-COUNT 8)
@@ -196,13 +198,12 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Keep the initial allowance while the live set fits it. Above it the cost of copying sets the allowance
-;; (arXiv 2204.10455). Always fit the pending object and finish the page.
-(def ROOM-WORTH (<< 1 21))
-(def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n: from 1 to 2^62
+;; Allow one live set plus headroom for copying. Double small sets, cap the extra
+;; at 1 MiB until a quarter of the live set is larger.
 (def (budget-after live want)
-  (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0))) extra (if (<= all INITIAL) INITIAL (square-root (* all ROOM-WORTH))))
-    (pages (+ live (max want extra)))))
+  (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
+        extra (max (min all (<< 1 20)) (>> all 2)))
+    (pages (max want (+ INITIAL (+ all extra))))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
