@@ -82,10 +82,11 @@
         (go (+ h 1))))))
 (def (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
-  (store8 l 64 (| (load8 l 64) (<< 1 (& (hash-of k) 63))))
-  (rec go (h (hash-of k))
-    (let (b (bucket l h))
-      (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1))))))
+  (let (h (hash-of k))
+    (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
+    (rec go (h h)
+      (let (b (bucket l h))
+        (if (load4 b 8) (go (+ h 1)) (store4 b 8 (+ p 1)))))))
 (def (slot-type (l val) p)
   (let (ts (load8 l 72)) (if (or (= ts -1) (> p 31)) 3 (& (>> ts (<< (- p 1) 1)) 3))))
 (def (fits? ty (v val))
@@ -93,24 +94,16 @@
 ;; Only code that is made while the program runs asks for the shapes of the slots: a finished program has none.
 (def (slot-fits? (l val) p (v val)) (or (= (facts-say F-SLOT-TYPE (val 0) v) 3) (fits? (slot-type l p) v)))
 (def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 3))
+;; Two bits per slot: float, small integer, or both for any value. A sealed layout cannot widen.
+(def (merge-shapes (l val) bits)
+  (let (old (load8 l 72) next (| old bits))
+    (if (= next old) 1 (< old 0) 0 (do (store8 l 72 next) 1))))
 (rare (record-shape (t val) p (v val))
-  (let (l (layout-of t) ts (load8 l 72))
-    (if (or (own? l) (= ts -1) (= v 0) (> p 31)) 0
-      (let (sh (<< (- p 1) 1) cur (& (>> ts sh) 3) got (val-shape v))
-        (if (or (= cur 3) (= cur got)) 0
-          (< ts 0) (own-layout t)
-          (do (store8 l 72 (| (& ts (^ (<< 3 sh) -1)) (<< (if (= cur 0) got 3) sh))) 0))))))
-;; Merge shared layout l's slot shapes into child layout r; returns 1 if compatible, 0 if r is sealed and incompatible.
+  (let (l (layout-of t))
+    (if (or (own? l) (> p 31) (merge-shapes l (<< (val-shape v) (<< (- p 1) 1)))) 0 (own-layout t))))
 (def (layout-fits? (l val) (r val))
-  (let (rt (load8 r 72) lt (load8 l 72))
-    (if (or (= rt -1) (= lt 0) (= (keys-count l) 0)) 1
-      (let (n (min (keys-count l) 31))
-        (rec go (i 0 ts rt)
-          (if (= i n) (do (if (!= ts rt) (store8 r 72 ts)) 1)
-            (let (sh (<< i 1) a (& (>> lt sh) 3) b (& (>> ts sh) 3))
-              (if (or (= a 0) (= b 3) (= a b)) (go (+ i 1) ts)
-                (< rt 0) 0
-                (go (+ i 1) (| (& ts (^ (<< 3 sh) -1)) (<< (if (= b 0) a 3) sh)))))))))))
+  (or (= (load8 r 72) -1)
+      (merge-shapes r (& (load8 l 72) (- (<< 1 (<< (min (keys-count l) 31) 1)) 1)))))
 ;; a layout with the first n keys of l and room for more
 (def (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
