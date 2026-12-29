@@ -15,7 +15,7 @@
 (def R-LETTERS 24)
 (def R-LUA 32)
 (def (letter-slot c) (+ (int (loadv ROOTS R-LETTERS)) (<< c 3) 16))
-(def (letter c) val
+(closed (letter c) val
   (let (p (letter-slot c) s (loadv p 0))
     (if s s (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))))
 (def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))

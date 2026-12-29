@@ -121,8 +121,8 @@
   (if (laid? t (load8 site 8))
     (let (v (told (+ site 6) (loadv (site-slot t (load2 site 16)) 0) t))
       (if v (told (+ site 2) v t)
-        (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
-        (nameless t site)))
+        (= (facts-say F-USUAL (val site) v) 1) (nameless t site)
+        (absent-at (stands?) t site)))
     (index-behind t site)))
 ;; Nil, a new field, or something that is no table was met at this name.
 (def UNUSUAL 128)
@@ -144,8 +144,8 @@
     (told (+ site 4) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
-(def (empty-behind? (t val) site)
-  (let (c (class-in t)) (or (= c 0) (and (= c (load2 site 46)) (stands?)))))
+(rare (absent-at stable (t val) site) val
+  (let (c (class-in t)) (if (or (= c 0) (and (= c (load2 site 46)) stable)) (val 0) (nameless t site))))
 (rare (nameless (t val) site) val
   (let (k (loadv site 0) v (do (unusual! site) (index-missed t k)))
     (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0)) v)))

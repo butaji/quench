@@ -150,11 +150,11 @@
 
 (def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 ;; The name with text t: always the same string.
-(def (name-of t) val (named (str-text t)))
+(closed (name-of t) val (named (str-text t)))
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (name-made t) (val k))))
 (rare (name-made t) val (str-text t))
-(def (named (x val)) val (intern-name x 1))
+(closed (named (x val)) val (intern-name x 1))
 (rare (add-name (x val)) val
   (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)
         l (if (= n (block-room (keys-of l))) (layout-copy l n (* 2 n) 1) l))
@@ -253,7 +253,7 @@
 ;; COMPARING
 ;; Arithmetic makes no other words that are no number than these two.
 (def (nan-word? (a val)) (= (<< (int a) 1) 0xfff2000000000000))
-(def (raw-equal (a val) (b val))
+(closed (raw-equal (a val) (b val))
   (if (= a b) (not (nan-word? a))
     (str? a) (and (str? b) (str-same a b))
     (and (number? a) (number? b))
@@ -293,7 +293,7 @@
              (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
     (if v v (index-missed t k))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
-(def (index-missed (t val) (k val)) val
+(closed (index-missed (t val) (k val)) val
   (let (m (meta-in t))
     (if (= m 0) (val 0)
       (let (has (facts-say F-HAS-INDEX k t))
@@ -398,7 +398,7 @@
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 
 ;; one round of a loop over f, s, c
-(def (lua-each (f val) (s val) (c val)) val
+(closed (lua-each (f val) (s val) (c val)) val
   (if (and (= f (loadv ROOTS R-NEXT)) (table? s)) (next-pair s c) (lua-call-2 f s c)))
 (closed (next-pair (t val) (k val)) val
   (let (i (place-after t (key-of k)))
