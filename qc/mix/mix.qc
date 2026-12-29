@@ -735,7 +735,7 @@
           (go (- i 1)))))))
 ;; N blocks open at row AT; the rows from FROM on move to row P.
 (def (blocks at n p from)
-  (let (m (- (rows) from) moving (space (* 8 m)))
+  (let (sp (load8 SPACE-AT 0) m (- (rows) from) moving (space (* 8 m)))
     (copy8 moving (row from) m)
     (rec go (i (- from 1))
       (if (>= i at)
@@ -746,6 +746,7 @@
               (if (!= b -1) (place! to b) (and (>= q at) (< q PENDING)) (place! to (+ q n (if (>= q p) m 0))))))
           (go (- i 1)))))
     (copy8 (row (+ p n)) moving m)
+    (store8 SPACE-AT 0 sp)
     (rec go (i 0) (if (< i n) (do (row! (row (+ at i)) 5 0 0 0) (go (+ i 1)))))
     (store8 ROW-COUNT 0 (+ from m n))))
 ;; What is known at a landing. If only one way came, all it knew still holds.
@@ -1232,7 +1233,7 @@
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (do (if (= limit 2) (store8 l 48 2))
                   (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
-                  (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (if (not g) (store8 SPACE-AT 0 round-space))
+                  (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (store8 SPACE-AT 0 round-space)
                   (round))
             (do (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
@@ -1482,6 +1483,7 @@
     (store4 out 40 (& (fn-notes f) 0x300))
     (residual f out 1 value)
     n))
+;; With no destination the walk ends at its result facts.
 (def (residual f out bound value)
   (start) (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
@@ -1503,10 +1505,11 @@
     (enter t))
   (undo 0)
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
-  (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-  (nested) (only-needed out) (put-off) (finish out)
-  (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
-  (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))
+  (if out
+    (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
+      (nested) (only-needed out) (put-off) (finish out)
+      (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
+      (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))))
 ;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made.
 (def (quiet f notes)
   (rec go (i 0)
