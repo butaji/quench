@@ -150,14 +150,17 @@
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
 (def (image-table entries open)
-  (rec go (n FIRST-OWN p entries dest (fn FIRST-OWN))
+  (rec go (n FIRST-OWN p entries dest (fn FIRST-OWN) skipped 0)
     (if (= n (made))
       (do (if open (store4 (fn 1) 16 (- dest (fn FIRST-OWN))))
           (store8 p 0 0) (store4 p 8 0) (+ (- p entries) ENTRY-BYTES))
       (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (load1 (+ AS-VALUE n) 0)))
         (if early (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset)))
-        ;; Slide records down in place. Closed functions have no row, constant or fact pointers.
-        (let (bytes (if open (- FN (if (fn-rows f) 0 24))))
-          (if open (do (store8 f 24 (if (and at (not early)) (+ offset 1) 0))
-                       (copy8 dest (- (+ f FN) bytes) (>> bytes 3))))
-          (go (+ n 1) (if early (+ p ENTRY-BYTES) p) (+ dest bytes)))))))
+        (if (and open (not (load1 (+ KEEP-REC n) 0)))
+          (go (+ n 1) (if early (+ p ENTRY-BYTES) p) dest (+ skipped 1))
+          ;; Slide records down in place. Closed functions have no row, constant or fact pointers.
+          (let (dest (if (and open skipped) (do (store8 dest 0 (- 0 skipped)) (+ dest 8)) dest)
+                bytes (if open (- FN (if (fn-rows f) 0 24)) 0))
+            (if open (do (store8 f 24 (if (and at (not early)) (+ offset 1) 0))
+                         (copy8 dest (- (+ f FN) bytes) (>> bytes 3))))
+            (go (+ n 1) (if early (+ p ENTRY-BYTES) p) (+ dest bytes) 0)))))))
