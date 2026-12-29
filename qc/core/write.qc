@@ -26,6 +26,14 @@
 (def (min a b) (if (< a b) a b))
 (def (max a b) (if (< a b) b a))
 
+;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
+;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
+(room TURNS-1 (<< 1 28))
+(room TURNS-2 (<< 1 28))
+(room TURNS-3 (<< 1 27))
+(room TURNS-4 (* 32 65536))
+(room TURNS-5 (<< 1 27))
+
 (room ROWS (<< 1 24))
 (room ROW-COUNT 8)
 (room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
@@ -209,7 +217,7 @@
 ;; NESTED: what stands behind a block that is left from one place only goes to that place, and who leaves only to leave again leaves at once.
 ;; For a `loop`: how many leave it 4 (one that repeats keeps its place), where what stands behind it stops 4, its new row 4,
 ;; 1 + the loop around it that repeats 4. What is left for from within such a loop stays outside of it.
-(room NESTS (<< 1 24))
+(def NESTS TURNS-3)
 (def (nest i) (+ NESTS (* 16 i)))
 (def STAYS (<< 1 20))
 (def (left! l by) (store4 (nest l) 0 (+ (load4 (nest l) 0) by)))

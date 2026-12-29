@@ -11,7 +11,7 @@
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-FN FN)
-(room PRINTED-ROWS (<< 1 23))
+(def PRINTED-ROWS TURNS-2)
 (room PRINTED-FACTS (<< 1 19))
 (def (its-row i) (row-at (fn-rows (load8 PRINTED 0)) i))
 (def (its-op i) (row-op (its-row i)))
@@ -114,7 +114,7 @@
 ;; BEFORE the walk, one look at the shape: where each register is made, which `if` or `loop` an `end` closes, which ways are rare
 ;; and which loops call something whatever way they repeat.
 ;; Per-register print state (32 bytes): made-row 4, stands-at 4, alive-at 4, memory-of 4, wanted 4, made-more 1, register-of 1, preferred 1, passed-on 1, promote 1.
-(room REG (* 32 65536))
+(def REG TURNS-4)
 (def (reg-at r) (+ REG (<< r 5)))
 ;; Per-row shape info (8 bytes): opener/flags 4, cold-from 1, called-from 1, loop depth 2.
 (room ROW-INFO (<< 1 23))
@@ -869,9 +869,9 @@
 
 ;; WHAT A WAY DECIDES. Behind an `if` or a loop others may test what this way has just made. It goes straight to where they lead.
 ;; BEGINNINGS: for each `if` that is printed the label and the state at the start of its two ways, and the labels and the state in front of what both ways move.
-(room BEGINNINGS (<< 1 22))
+(def BEGINNINGS TURNS-5)
 (room BEGIN-COUNT 8)
-(room STATES (<< 1 26))
+(def STATES TURNS-1)
 (room STATES-AT 8)
 (def (beginning open side) (+ BEGINNINGS (* 56 (>> (opener open) 8)) (* 16 side)))
 (def (begins open side l)
