@@ -2,7 +2,7 @@
 (use "lua/ops.qc")
 
 (def (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
-(def (bad-argument i name (v val) wanted) val
+(rare (bad-argument i name (v val) wanted) val
   (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name))
     (str-join (str-text "' (") (str-join (str-text wanted) (str-join (str-text " expected, got ") (str-join (if (= v 0) (str-text "no value") (type-name v)) (str-text ")")))))))))
 (def (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
