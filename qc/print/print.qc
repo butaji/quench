@@ -1255,6 +1255,7 @@
     (move-all)
     (emit-fixed 0)
     (if (load8 FRAMED 0) (save-values))
+    (if (rec go (l 0) (and (< l (load8 LABEL-COUNT 0)) (or (u< (- (label-at l) (here-at)) REPLACED-BYTES) (go (+ l 1))))) (rest-here))
     (all-die)
     (store8 OWN-AT 0 mark)))
 (def (placed f source)

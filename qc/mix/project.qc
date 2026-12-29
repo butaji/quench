@@ -10,7 +10,7 @@
     (store8 REPLACED 0 (fn-rows (fn body)))
     (forms-opened body (fn open))
     (store8 REPLACED 0 0)
-    (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (note program SELFLESS))
+    (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (user-note program SELFLESS))
     (print-code open program)
     (let (code (fn-code (fn open)))
       (forgotten mark)

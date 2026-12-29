@@ -113,7 +113,10 @@
 ;; gets into a program: only the others are GIVEN-AWAY.
 ;; CLOSED, INWARD and GIVEN-AWAY belong to the definition. The other two high bits are recomputed when finish replaces the rows.
 (def GIVEN-AWAY 0x08000000) (def INWARD 0x10000000) (def CLOSED 0x20000000) (def FRAMES 0x40000000) (def ASKS 0x80000000)
-(def (fn-count f) (& (load4 f 32) 0x07ffffff))
+(def (fn-count f) (& (load4 f 32) 0x01ffffff))
+;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
+(def CATCHES 0x02000000) (def SELFLESS 0x04000000)
+(def (user-note f n) (store4 f 32 (| (load4 f 32) n)))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
 (def (fn-params f) (load2 f FN-ARITY))
@@ -142,7 +145,6 @@
 (def MEMBER 33792) ; FAMILY and LATE: made by `family`
 ;; A family used only through entry-of needs code but no rows after QX.
 (def (entry-only? f) (= (& (fn-notes f) (| MEMBER VALUE)) MEMBER))
-(def SELFLESS 65536) ; it never reads its first argument
 (def MAKES 8192)    ; `born`: a new object of the kind that its first argument says
 ;; Bits 8 and 9 are the result kind. The upper 16 bits of QC notes hold the signed result fact.
 

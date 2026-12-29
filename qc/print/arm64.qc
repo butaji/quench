@@ -211,6 +211,8 @@
   (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if (= (& op 0x7e000000) 0x36000000) 14 cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
     (store4 from 0 (| (& op (if (= bits 14) 0xfff8001f cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
+(def (jump-over from to) (do (store4 from 0 0x14000000) (reach from to)))
+(def (rest-here) (arm 0xd503201f))
 (def (jump cc l) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
 ;; A fixed target outside this code region needs an indirect branch.
 (def (arm-call n tail)

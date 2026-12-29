@@ -75,3 +75,11 @@
     (if (and (= size 0) (= (& from (- PAGE 1)) 0)) 0
       (let (protected (sys 10 start (- end start) 5))
         (if (< protected 0) protected (flush-exec from size))))))
+;; CODE THAT IS REPLACED. Those who call it go to its first instruction, which from now on sends them on. Nothing jumps back into these first bytes.
+(def REPLACED-BYTES 5)
+(def (sent-on from to)
+  (if (!= from to)
+    (let (start (& from (- 0 PAGE)))
+      (if (< (sys 10 start (- (pages (+ from REPLACED-BYTES)) start) 3) 0) (wrong "cannot open machine code"))
+      (jump-over from to)
+      (if (< (publish from REPLACED-BYTES) 0) (wrong "cannot publish machine code")))))

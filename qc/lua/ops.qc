@@ -122,9 +122,9 @@
 (def (meets-text? (t val) site) (and (= (load8 site 24) MET-TEXTS) (str? t) (stands?)))
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
-    (if (meets-text? t site) (told (+ site 2) (loadv (load8 site 32) 0) t) (index-learnt t site))
+    (if (meets-text? t site) (told (+ site 4) (loadv (load8 site 32) 0) t) (index-learnt t site))
     (and (laid? t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?))
-    (told (+ site 2) (loadv (load8 site 32) 0) t)
+    (told (+ site 4) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
 (def (empty-behind? (t val) site)

@@ -330,6 +330,8 @@
       (ready d q s))))
 
 (def (reach from to) (store4 from 0 (- to (+ from 4))))
+(def (jump-over from to) (do (store1 from 0 0xe9) (reach (+ from 1) to)))
+(def (rest-here) (do (b 15) (b 31) (b 0x44) (b 0) (b 0) (put-text)))
 
 (def (system-instruction i) (do (b 15) (b 5) (put-text)))
 

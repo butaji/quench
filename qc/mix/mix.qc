@@ -1595,17 +1595,20 @@
 (def MOST-ENTERED 160)
 ;; WORK discounts an opened call to one, but its registers still occupy 16-bit names.
 (def MOST-INLINE-REGISTERS 16384)
+;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
+;; within a loop one a little larger.
+(def (most-bound) (if (load8 AOT-MIX 0) HIGHEST (load8 LOOPS 0) 25 18))
 (def MOST-ROWS 180)      ; no further one is opened where the first has as many rows already that do something
 (def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
-(def (made-function? any k x) (and (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
+(def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
 (def (enters-bound? t g lam)
   (let (f (fn g))
     (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (or lam (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (<= (fn-count f) (most-bound)) (or lam (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) (most-rows))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
@@ -1698,6 +1701,8 @@
       (and (< i to)
         (let (r (source t i) op (row-op r) g (callee r))
           (if g (and (rare g) (call (load8 LEAVER 0) t g 1) g) (or (< op 2) (loads op) (one op) (two op)) (go (+ i 1)) 0))))))
+;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
+(def (waits-for-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
 (def (closed-call t i r g to end static)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
@@ -1705,7 +1710,7 @@
       (do (set-value t (row-d r) (const (fn-lo f) (fn-result f))) (walk t (behind i r) to end))
       (do
         (if (not (restores? g)) (changed-by g))
-        (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (put-call t i r 9 g))
+        (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
           (if (restores? g) (restored))
           (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
           (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end)))))))
