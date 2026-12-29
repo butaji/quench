@@ -16,7 +16,7 @@
 (room ASKERS-TOP 8)
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room ANY-ROUND 8)
-(def (any-name? f) (case f (lib-next lib-load lib-require) (store8 GIVEN-UP 0 1) 0))
+(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (def (fact-of-both a b) (asked (fact-place a b)))
 (def (asked p)
@@ -732,12 +732,13 @@
 (def (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
 (def (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
-(def (callable? o) (or (= o 0) (= o ANYTHING) (is-function o)))
+;; The two methods that files have do nothing but what is known of them.
+(def (callable? o) (or (= o 0) (= o ANYTHING) (and (is-function o) (not (and (one-of o) (case (>> o 8) (lib-file-text lib-file-shut) 1 0))))))
 (def (methods? m)
   (if (and (!= m UNSEEN) (not (table-being m))) (>= m 0)
     (or (and (!= m UNSEEN) (lost? m) (methods? UNSEEN))
       (rec go (q (load8 (fact-of-both m EVERY) 48))
-        (and q (or (and (some? q) (if (= (load8 q 8) ANY-KEY) (some-of (being-in q) callable?) (and (method-name? (load8 q 8)) (!= (load8 q 8) (int (loadv ROOTS R-INDEX))))))
+        (and q (or (and (some? q) (if (= (load8 q 8) ANY-KEY) (some-of (being-in q) callable?) (and (method-name? (load8 q 8)) (!= (load8 q 8) (int (loadv ROOTS R-INDEX))) (some-of (being-in q) callable?))))
                  (go (load8 q 48))))))))
 (def (only-version pc f one t i n)
   (let (at (call-at pc) one (and one (>= f (load8 FIRST-LUA 0)) (not (& (fn-notes (fn f)) LISTED))))
@@ -792,8 +793,39 @@
       (rec go (i (+ i 1) depth 0)
         (let (op (row-op (row-at (fn-rows f) i)))
           (if (= i end) (= depth 0) (or (= op O-IF) (= op O-LOOP)) (go (+ i 1) (+ depth 1)) (= op O-END) (and (> depth 0) (go (+ i 1) (- depth 1))) (or (> depth 0) (!= op O-ELSE)) (go (+ i 1) depth) 0))))))
-;; What a library function gets it only looks at, all but these, as long as no table has a method that it may call.
-(def (only-looks? f) (and (methods-known?) (case f (0 lib-next lib-pcall lib-error lib-load lib-require) 0 1)))
+;; WHAT A LIBRARY FUNCTION DOES with the objects it gets. It only looks at them, as long as no table has a method that it may call, but for these, and any
+;; function that isn't known: they keep them, call them or give them back; some do that with what is in them, or give a table that the program hasn't made.
+;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
+;; 32 it calls a function that isn't known or writes into what was there before.
+(def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32)
+(def (what-done f)
+  (case f
+    (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
+    (lib-select lib-error lib-traceback) KEEPS
+    (lib-pcall lib-xpcall lib-gsub lib-concat) (+ KEEPS ACTS)
+    (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
+    (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
+    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
+    (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
+    LOOKS))
+(def (only-looks? f) (and (methods-known?) (= (what-done f) LOOKS)))
+;; What only the run can follow, and all that is in it.
+(def (handed-out s) (if (load8 PROVING 0) (do (store8 ASKED-COUNT 0 0) (handed-on s))))
+(def (handed-on s) (each-of s one-handed 0))
+(def (one-handed m x)
+  (do (one-away m 0)
+      (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
+        (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
+            (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (some? (asked q)) (handed-on (being-in q))) (go (load8 q 48)))))))))
+(def (done-with f t i n)
+  (let (what (what-done f))
+    (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
+      (or (& what 1) (not (methods-known?))) (args-away t i n))
+    (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
+    (if (& what 4) (do (join-any! (fact-place UNSEEN ELEMENT)) (rec go (k 1) (if (<= k n) (do (each-of (seen-what (argument t i k)) mixed-up 0) (go (+ k 1)))))))
+    (if (& what 8) (join-any! (fact-place UNSEEN ANY-KEY)))
+    (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
+(def (mixed-up m x) (if (table-being m) (do (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
 (def (library-called p t i n all f)
   (if (= f lib-setmetatable)
         (let (o (argument t i 1) m (argument t i 2))
@@ -804,13 +836,15 @@
       (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (do (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (join! p (fn-lo (fn f)) (fn-hi (fn f)) (what-given (fn f))))
         (any-name? f)
-        (if (not (only-looks? f)) (args-away t i n)))))
+        (done-with f t i n))))
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 ;; The function K, 0 or 1, of the two that s stands for, or -1.
 (def (one-of-two s k)
   (if (and (= (many-in s) 2) (= (& (being-at s 0) 255) K-FN) (= (& (being-at s 1) 255) K-FN) (one-of (being-at s 0)) (one-of (being-at s 1))) (>> (being-at s k) 8) -1))
+;; Is v a whole number that no register holds as a word yet?
+(def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (if (= pc F-SLOT-TYPE) (const 7 INT)
@@ -818,7 +852,8 @@
     (= pc F-ARITH-RARE) (const 0 INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
-    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN) (= pc F-UNWRITTEN)) (const 0 INT)
+    (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN)) (const 0 INT)
+    (= pc F-UNWRITTEN) (const (unwritten? v) INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (and (< (full-count (being-at s i)) 0) (go (+ i 1))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
@@ -947,7 +982,7 @@
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
 (def (being-of (v val))
   (let (k (kind-of v))
-    (if (= v 0) NIL (is-function k) (| k (<< (load8 v 8) 8)) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
+    (if (= v 0) NIL (is-function k) (| k (<< (number-of v) 8)) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
       (float? v) (of-form num-val) (int? v) (of-form int-val) (= (tag-of v) T-MANY) 0 PLAIN-VALUE)))
 (def (stands-at p (v val))
   (let (moves (or (list? v) (and (!= v 0) (= (tag-of v) 0))) tag (- (int v) (address v)))

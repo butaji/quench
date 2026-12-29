@@ -96,7 +96,10 @@
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 (def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (int (known-as K-SLOTS (loadv t FIRST-SLOT)))) (<< p 3)))
-(def (site-layout site) (& (load8 site 8) LOW-48))
+;; Before that both words hold what no value has at 8: nought is the length of the empty text.
+(def NOTHING-MET -1)
+(def (met-there site at) (let (w (load8 site at)) (if (= w NOTHING-MET) 0 w)))
+(def (site-layout site) (& (met-there site 8) LOW-48))
 (closed (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
 ;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
 ;; of its own. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
@@ -105,7 +108,7 @@
   (let (l (layout-of t) w (load8 site 32))
     (if (or (not (load8 CLASSED 0)) (!= (inside t) INSIDE) (> p 63) (fixed? l p)) 0
       (load8 l 80) (do (store8 l 88 (| (load8 l 88) (<< 1 p))) 0)
-      (or (load8 site 8) (load8 site 24) (= w 1)) 0
+      (or (met-there site 8) (met-there site 24) (= w 1)) 0
       (and w (!= (& w -8) (int t))) (do (store8 site 32 1) 0)
       (< (& w 7) ALIKE) (do (store8 site 32 (+ (| w (int t)) 1)) 1)
       (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
@@ -193,7 +196,8 @@
         (let (old (load2 site 22) fn-id (number-of v))
           (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
       v)))
-;; What is kept in an object by code made while the program runs: a number without a word of its own is rare. Whoever leaves here leaves knowing that all others have one.
+;; What is kept in an object: a number too large for its word becomes an object first, since an object may move and the place where it is kept is a plain address.
+;; That is rare. In code made while the program runs whoever leaves here leaves knowing that all others have a word.
 (def (at-hand (v val)) val
   (if (= (facts-say F-UNWRITTEN v v) 1) (let (n (int-of v)) (if (small? (int-word n)) v (boxed-int n))) v))
 (def (site-fits? site (v val))

@@ -40,7 +40,7 @@
 (def (pool-put d (v val) words)
   (let (at (g POOL-TOP) n (>> (- at (g F-POOL)) 3))
     (store8 at 0 v)
-    (if (> words 1) (clear-bytes (+ at 8) (* 8 (- words 1))))
+    (if (> words 1) (do (clear-bytes (+ at 8) (* 8 (- words 1))) (store8 at 8 NOTHING-MET) (store8 at 24 NOTHING-MET)))
     (s POOL-TOP (+ at (* 8 words)))
     (emit O-CONST d n (>> n 16)) d))
 (def (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))

@@ -12,7 +12,7 @@
             (bsd 197)
             (copy-place 5 9) (copy-place 4 8) (copy-place 14 4)
             (arm 0x9a8a1063) (arm 0xf27b015f) (load-word 3 0x1002))
-        (bsd (case n 0 3 1 4 2 5 3 6 8 199 10 74 11 73 59 59 231 1 (wrong "unknown system call"))))
+        (bsd (case n 0 3 1 4 2 5 3 6 8 199 10 74 11 73 59 59 231 1 1002 5 87 10 82 128 96 116 (wrong "unknown system call"))))
         (if (= n 2) (do (arm 0x9a8b0021) (arm 0xf100003f) (load-word 11 0x601)))
         (copy-place 1 6) (copy-place 0 7)))))
 ;; getrusage(RUSAGE_SELF) gives user and system time in seconds and microseconds.

@@ -37,6 +37,7 @@
 (def R-MAIN (+ R-LUA 104))
 (def R-ARG (+ R-LUA 112))
 (def R-NAMES (+ R-LUA 120))
+(def R-FILES (+ R-LUA 128))        ; the metatable of files, and the two that io.read and io.write use
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
@@ -44,7 +45,7 @@
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
 (rare (fails text) val (fail (str-text text)))
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
-(def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE "table" "function")))
+(def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
 (rare (blames text (v val) more) val (says text (type-name v) more))
 
@@ -52,7 +53,8 @@
 (def K-LIST 17)
 (def (list? (v val)) (if (number-or-plain? v) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
-(def (list-sized n prefix) val (let (l (allocate K-LIST 2 (+ 16 (<< n 3)) prefix)) (val (| (address l) (<< T-MANY TAG)))))
+;; Its kind is said, so that a function that gives a list or something else is known to.
+(def (list-sized n prefix) val (let (l (allocate K-LIST 2 (+ 16 (<< n 3)) prefix)) (known-as K-LIST (val (| (address l) (<< T-MANY TAG))))))
 (def (list-room n) val (list-sized n 8))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
@@ -192,9 +194,8 @@
 (def (num-op k (a num) (b num)) num
   (case k A-ADD (f+ a b) A-SUB (f- a b) A-MUL (f* a b) A-MOD (float-mod a b) A-IDIV (floor (f/ a b)) A-DIV (f/ a b) A-POW (power-of a b) (fneg a)))
 (closed (float-mod (a num) (b num)) num
-  (if (or (not (f= a a)) (not (f= b b)) (f= b 0.0) (odd-num a)) F-NAN
-    (odd-num b) (if (or (f= a 0.0) (= (f< a 0.0) (f< b 0.0))) a b)
-    (let (r (float-rest a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r))))
+  (let (r (rest-of a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r)))
+(def (rest-of (a num) (b num)) num (if (or (not (f= b b)) (f= b 0.0) (odd-num a)) (num F-NAN) (odd-num b) a (float-rest a b)))
 ;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
 (closed (float-rest (a num) (b num)) num
   (let (minus (f< a 0.0) x (magnitude a) y (magnitude b)
@@ -316,23 +317,27 @@
     (if (!= h 0) (index-with t k h)
       (no-index t))))
 (def (lua-set-index (t val) (k val) (w val)) val
-  (let (v (at-hand w)) (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k v))
+  (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
     (let (known (facts-say F-PLACE k t))
-      (if (< known -1) (do (number-put t known v) v)
-        (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
-        (put-slot t known v)
-        (and (int? k) (no-meta? t)) (let (list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
-        (set-field t k v))))))
+      (if (< known -1) (do (number-put t known w) w)
+        (let (v (at-hand w))
+          (if (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
+              (put-slot t known v)
+            (and (int? k) (no-meta? t)) (let (list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
+            (set-field t k v)))))))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
-  (let (v (at-hand w) known (facts-say F-PLACE k t) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (= v 0) 0 (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) v (if (< known -1) w (at-hand w)) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (= v 0) 0 (raw-set t k v)) v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
-    (if (and slot (= k (loadv ROOTS R-INDEX)) (= (load8 CLASSED 0) 1) (load8 slot 0)) (index-changed))
     (if (or (and slot (load8 slot 0)) (no-newindex? (meta-of t)) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
-        (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
-          (do (if (int? k) (raw-set t k v) (field-set t k v slot)) v))
+        (raw-put t k v slot)
       (set-further t k v))))
+;; whatever its metatable says; SLOT: where name k stands in it, or 0
+(def (raw-put (t val) (k val) (v val) slot) val
+  (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
+    (do (if (and slot (= k (loadv ROOTS R-INDEX)) (= (load8 CLASSED 0) 1) (load8 slot 0)) (index-changed))
+        (if (int? k) (raw-set t k v) (field-set t k v slot)) v)))
 (rare (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
     (if (= h 0) (no-index t)

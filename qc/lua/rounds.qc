@@ -42,7 +42,7 @@
 (def (follows-one m)
   (let (f (>> m 8))
     (if (not (and (one-of m) (is-function m))) 1 (>= f (load8 FIRST-LUA 0)) (do (calls-in f) 0)
-      (case f (lib-pcall lib-load lib-require) 1 0))))
+      (!= (& (what-done f) ACTS) 0))))
 ;; From older objects only older ones are reached, as long as none gets hold of a new one.
 (room TO-REACH (* 8 65536))
 (room REACH-COUNT 8)

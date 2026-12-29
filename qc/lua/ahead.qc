@@ -35,7 +35,7 @@
 (def (thing-read r x) (if (thing? r) (store8 THINGS 0 (+ (load8 THINGS 0) 1))))
 (def (only-outside? i)
   (let (r (main-row i) op (row-op r) g (if (= op O-CALL) (row-d (+ r ROW)) (u< (- op lua-one-0) 14) (row-a r) NONE))
-    (and (!= g NONE) (thing? g) (let (f (now-in-reg g)) (and (is-function (kind-of f)) (case (number-of f) (lib-print lib-write lib-clock) 1 0)))
+    (and (!= g NONE) (thing? g) (let (f (now-in-reg g)) (and (is-function (kind-of f)) (case (number-of f) (lib-print lib-io-write lib-clock) 1 0)))
       (do (store8 THINGS 0 0) (all-read i thing-read) (= (load8 THINGS 0) 1)))))
 ;; A LOOP is done as a whole if it needs nothing unknown: what it reads or writes that was there before is known, and none of it is the name arg.
 (def (loop-needs r live) (if (if (known-now? r) (= (int (now-in-reg r)) (load8 MAIN 24)) (or (>= r 63) (& (>> live r) 1))) (store8 UNKNOWN 0 1)))

@@ -15,3 +15,4 @@
     (store8 args 40 path)
     (store8 args 48 0)
     (sys 59 code args (+ args 48))))
+(def OPEN-AS 1002) (def OPEN-NEW 0x600) (def OPEN-MORE 0x208)   ; as in linux-exec.qc

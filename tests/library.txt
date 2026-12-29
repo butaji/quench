@@ -1,0 +1,149 @@
+true	true	2	3	5	nil
+1	2
+3	b	b
+false	bad argument #1 to 'select' (index out of range)
+false	bad argument #1 to 'select' (index out of range)
+1	1
+2	2
+1	10
+2	20
+x	1
+true	true
+1	2
+true	x	nil
+2	255	1295	-7	nil	10.0	nil	nil	nil	9223372036854775807
+true	3
+false	x!
+number	0	1	true
+false	bad argument #1 to 'setmetatable' (table expected, got number)
+false	bad argument #1 to 'rawset' (table expected, got number)
+1	2
+nil	c:1: unexpected symbol near <eof>
+5
+2
+xxx	ab,ab,ab				a	--	-
+5	HELLO	hello	olleh	a		A
+104	101	101	nil	111
+Hi		A	3
+false	bad argument #1 to 'char' (value out of range)
+false	bad argument #1 to 'char' (value out of range)
+7	8	3	1	nil	6	2	2	2
+3	3	nil	1	nil	5	4	4
+key	2024	trim|	b	2	x
+5	(a(b)c)	the (quick) fox	aa
+hell0 w0rld	-h-e-l-l-o-	heLlo	ehllo	hheelllloo	a%c	1
+Bob is 42	1bc	aXc	xbc	xaa	1
+false	invalid capture index %2
+true	xaxbxcx	4
+false	malformed pattern (ends with '%')
+false	malformed pattern (missing ']')
+false	bad argument #3 to 'gsub' (string/function/table expected, got boolean)
+false	invalid use of '%' in replacement string
+false	bad argument #1 to 'rep' (string expected, got no value)
+false	missing '[' after '%f' in pattern
+false	malformed pattern (missing arguments to '%b')
+false	invalid replacement value (a table)
+true	nil
+false	invalid capture index %1
+one;two;three;
+a1;b2;
+xxxx
+2	a+b	]	]	^	a-	az09	AZ_	true
+3	    1|2    |00003|+4	ff FF 10	AB	nil true	         a|b         |cd
+1.234500e+03 1.200e-04 1.000000E+100	1e+20 0.1 1E-10	0x1p+0 0x1p-1 -0x1.ap+1	0.333       2.50 2.50      |	5	0.000000e+00
+"a\
+\"b\"\\\0c\0131"	1 0x1.8p+0 0x8000000000000000	1e9999
+false	invalid conversion '%y' to 'format'
+false	bad argument #2 to 'format' (number has no integer representation)
+false	bad argument #2 to 'format' (number expected, got string)
+0,1,m,2,3,4
+4	0	m	3	1-2-3
+nil	0	false	bad argument #2 to 'remove' (position out of bounds)
+false	bad argument #2 to 'insert' (position out of bounds)
+false	wrong number of arguments to 'insert'
+false	wrong number of arguments to 'insert'
+nil	3	2
+nil	nil
+1	2	3
+2	3
+1	2	nil
+nil
+3	0
+false	too many results to unpack
+2.5, x		a	false	invalid value (table) at index 2 in table for 'concat'
+false	invalid value (nil) at index 3 in table for 'concat'
+1,1,2,3	2,3,3	1,2,3
+1 2 3 5 8 9
+9 8 5 3 2 1
+apple fig pear
+false	invalid order function for sorting
+false	attempt to compare string with number
+false	bad argument #2 to 'sort' (function expected, got number)
+206026
+2000	1
+1	1000	2000
+2	-1	3	-2	2.5	1	1.5	inf	-inf	3.1415926535898	9223372036854775807	-9223372036854775808
+1.5574077246549	1.5707963267949	1.5707963267949	0.78539816339745	0.46364760900081	-2.3561944901923	3.1415926535898	1.5707963267949	2.718281828459	2.302585092994	3.0	3.0	4.1918065485788	-inf
+0.3046926540154	1.2661036727795	0.29145679447787	0.46364760900081	0.87605805059819	1.2490457723983	1.5707963266949	-1.1197695149986	2.6905658417935	0.36787944117144	1.6487212707001	485165195.40979	0.69314718055995	-2.302585092994	-0.50636564110976	0.86231887228768	2.1850398632615
+1	-1	1	1.5	-1.5	1.0	false	bad argument #2 to 'fmod' (zero)
+3	-3	5	inf	0.0
+3	nil	8	nil	integer	float	nil	true	180.0	3.1415926535898	1
+50	6	0.61731763595847	177101407732369983	1	3891836817331783281
+false	bad argument #1 to 'random' (interval is empty)
+false	bad argument #1 to 'random' (number has no integer representation)
+578954
+559234
+false	bad argument #1 to 'floor' (number expected, got string)
+false	bad argument #1 to 'floor' (number expected, got no value)
+5	-9223372036854775808
+1709251200	1970-01-01 00:00:00	Fri Feb  5 00:00:00 1971	09/09/01 01:46:40 AM 252 36 36 36 2001 Sun Sunday Sep September 09 01
+2009	2	13	23	31	30	6	44	false
+011970000044 171970161633 331970323222 491970484811 111971121170 271971272766 431971434355 071972070744 231972232333 391972393922 031973020311 181973181870 341973333466 501973495055 141974131344 301974292933 461974454522 101975090911 251975252470 411975404066 051976040455 211976202044 371976363633 531976525222 161977161611 311977323170 471977474766 111978111155 271978272744 431978434333 071979060722 231979222311 381979383870 021980010166 181980171755 341980333344 501980494933 141981131322 301981292911 451981454470 081982080866 241982242455 401982404044 041983040433 201983202022 361983363611 511983525170 151984151566 311984313155 471984474744 111985101033 271985262622 431985424211 061986060570 221986212166 381986373755 021987010144 181987171733 341987333322 501987494911 121988131270 281988282866 441988444455 081989080844 241989242433 401989404022 041990030411 191990191970 351990343566 511990505155 151991141444 311991303033 471991464622 111992101011 261992262570 421992414166 051993050555 211993212144 371993373733 011994010122 171994171711 321994333270 
+false	field 'month' missing in date table
+2.0	nil	string	C	number	string
+true
+[line1][line2][3 4.5][last]
+line1	line2
+	3	4.5
+
+last
+	nil	nil
+2	ne1	5	22
+closed file	file	nil	false	attempt to use a closed file
+true
+nil	/nope/x: No such file or directory	2
+nil	/nope/x: No such file or directory	2
+userdata	file (	false	bad argument #2 to 'open' (invalid mode)
+false	cannot open file '/nope' (No such file or directory)
+ab	c	nil
+Xbc
+Hä€😀	4	104	228	223
+1:97 2:228 4:8364 
+4	7	8	nil	nil	14
+a|ä|€|
+false	invalid UTF-8 code
+100	0	0	0
+0	1	2	0	2	97	98	99	100	0
+-2	-3	hey	9
+24	1.5	3.1415926535898	9
+false	bad argument #2 to 'pack' (integer overflow)
+-5	17
+false	bad argument #2 to 'unpack' (data string too short)
+m
+stack traceback:	table	true	true	string	function
+nil	1	false	function	true
+1	true
+nil	1e+15	-0.0	1e+100	9.007199254741e+15	1e+14
+1    |  2.5|  3.1|true
+a;b;;c	3
+bc	b	abc	
+2998
+T	1
+function:
+false	bad argument #1 to 'len' (string expected, got no value)
+6	5.0
+false	nil
+false	nil
+m
+false	resulting string too large
+2147483648	0	inf	inf
