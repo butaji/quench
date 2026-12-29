@@ -147,7 +147,8 @@
       (if (| (load8 p 0) (load8 p 8) (load8 p 16) (load8 p 24))
         (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (+ p LONGEST-FRAME)))
         (go (+ p 32) end)))))
-;; Scale with survivors up to 8 MiB. Always fit the pending request plus room for 1.5 times the live bytes.
+;; Scale with survivors up to 8 MiB. Always fit the pending request plus room for 1.5 times the live bytes,
+;; and for heaps over 4 MiB keep up to 8 MiB of headroom so scanning large survivors stays amortized O(1).
 (def (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -157,7 +158,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (max INITIAL (max (min (* 12 live) (<< 1 23)) (+ live (>> live 1) want))))
+            budget (max INITIAL (max (max (min (* 12 live) (<< 1 23)) (+ live (>> live 1) want)) (if (>= live (<< 1 22)) (+ live (min live (<< 1 23))) 0))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals))
