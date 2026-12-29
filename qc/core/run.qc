@@ -140,6 +140,7 @@
     (case op
       14 (val (catch x (reg-of at b)))
       15 (val (throw (val x)))
+      53 (val (table))    ; the program whose rows are being interpreted
       39 (told pc (loadv p 0) (reg-of at (row-a pc)))
       16 (val (load1 p 0)) 17 (val (load2 p 0))
       18 (val (load4 p 0)) 19 (val (load8 p 0))

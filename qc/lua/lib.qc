@@ -248,7 +248,7 @@
         (do
           (lib u "char" lib-utf8-char 1) (lib u "len" lib-utf8-len 0) (lib u "codepoint" lib-codepoint 0) (lib u "offset" lib-utf8-offset 0)
           (let (c (bind-lib u "codes" lib-codes 0 2)) (do (store8 c 16 (make-closure lib-next-code 0 0)) (store8 c 24 (make-closure lib-next-code-lax 0 0))))
-          (raw-set u (name-of "charpattern") (let (b (fresh 16)) (do (store8 b 0 0x5dfd2dc27f2d005b) (store8 b 8 0x2a5dbf2d805b) (str-of b 14))))))
+          (raw-set u (name-of "charpattern") (let (s (str-room 14)) (do (store8 s BYTES 0x5dfd2dc27f2d005b) (store8 s (+ BYTES 8) 0x2a5dbf2d805b) s)))))
       (let (d (part "debug")) (do (lib d "traceback" lib-traceback 0) (lib d "getinfo" lib-getinfo 0) (lib d "sethook" lib-sethook 0) (lib d "getmetatable" lib-getmetatable 0) (lib d "setmetatable" lib-setmetatable 0)))
       (let (p (part "package"))
         (do (raw-set p (name-of "loaded") (loadv ROOTS R-LOADED)) (raw-set p (name-of "path") (str-text "./?.lua;./?/init.lua")) (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table)) 0))
@@ -256,28 +256,38 @@
 (def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
 (room FIRST-LUA 8)
-(room USER 8)              ; where the memory of the Lua program begins
-(def (lua-start) (do (store8 PROGRAM 0 (functions)) (store8 FIRST-LUA 0 (made)) (store8 USER 0 (take 0)) (runtime-start) (library)))
-;; A FINISHED PROGRAM: record 0 says at 56 where the state is that it starts from, and at 48 where that ends: a block with ROOTS, and then the
-;; objects. They stay where they are. One of the roots is its main function.
-(def (resumed)
-  (do
-    (store8 PROGRAM 0 (functions))
-    (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8))
-      (heap-start roots) (copy8 ROOTS (+ state 8) (>> roots 3)) (store8 HEAP 72 (+ state size)) (store8 HEAP 80 (load8 (fn 0) 48)) 0)))
+(room USER 8 build-library)   ; the first object after the texts
+;; A closed image keeps its objects in place. In an open image they must be
+;; movable again for the next specialization. Reuse the collector to move them.
+(def (resumed open)
+  (store8 PROGRAM 0 (functions))
+  (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
+        objects (+ state size) end (load8 (fn 0) 48) at (map-room (* 3 SPACE-SIZE)))
+    (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
+    (let (free (if open
+            (do (store8 FIRST-LUA 0 (made))
+                ;; The spent snapshot and any space before new objects are one opaque block.
+                (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
+                (store8 HEAP 16 objects) (store8 HEAP 24 (- end objects))
+                (survivors (+ at SPACE-SIZE) (vals)))
+            (do (store8 HEAP 72 objects) (store8 HEAP 80 end) (+ at SPACE-SIZE))))
+      (spaces! at SPACE-SIZE at at INITIAL) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
-(closed (app sp) (do (resumed) (lua-main sp 0 run-app)))
+(closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
-;; What the parser needs too when it runs in qx.
-(def (runtime-start)
+;; QX builds the library in the target arena. OWN is scratch until the collector
+;; packs the live objects into the same state format used for a finished program.
+(def (build-library p)
   (do
-    (heap-start (+ R-FILES 24)) (tables-start)
+    (store8 PROGRAM 0 (functions)) (store8 p 0 (take 0))
+    (store8 ROOT-SIZE 0 (+ R-FILES 24)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable") 0))
+    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable")
+    (library) (state)))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))

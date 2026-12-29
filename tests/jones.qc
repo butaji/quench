@@ -182,7 +182,7 @@
 (def (leak f x) (+ (fn-rows f) x))
 (def (no-call kind to) (check (!= kind TO-FUNCTION) "empty return still calls out\n"))
 (def (main sp)
-  (lua-start) (open-rows) (loaders)
+  (resumed 1) (open-rows) (loaders)
   (store8 JIT 0 hot)
   (if (> (load8 sp 0) 2)
     (case (load1 (load8 sp 24) 0)
