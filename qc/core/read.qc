@@ -120,12 +120,17 @@
           minus (- 0 n)
           n)))))
 ;; A text is 8 bytes of length and then the bytes, here with a 0 behind them.
-(def (read-text)
+;; Decode in place. Import names live only in the reader. Each distinct literal is taken once.
+(room LITERALS 8192)
+(def (text-into t)
   (on 1)
-  (let (t (take 8))
-    (rec go (p t)
-      (if (= (here) '"') (do (on 1) (take (+ (- p t) 1)) (store8 t 0 (- p t)) t)
-        (do (store1 p 8 (letter)) (go (+ p 1)))))))
+  (rec go (n 0)
+    (if (= (here) '"') (do (on 1) (store8 t 0 n) n)
+      (do (store1 (+ t n) 8 (letter)) (go (+ n 1))))))
+(def (own-text) (let (n (text-into (own 0))) (own (+ n 9))))
+(def (read-text)
+  (let (t (take 0) n (text-into t) p (load8 (intern LITERALS 1023 (+ t 8) n) 8))
+    (if (= (+ t 8) p) (take (+ n 9)) (do (clear-bytes t (+ n 8)) (- p 8)))))
 
 ;; CONSTANTS are worked out at once.
 (def (read-constant)
@@ -400,7 +405,6 @@
     (store8 ROOMS cursor (+ at size))
     (+ (load8 PROGRAM 0) (if (and gap (= cursor 8)) gap ROOMS-AT) at)))
 
-(def (own-text) (let (here (load8 (fn 0) 8)) (store8 (fn 0) 8 (own 0)) (let (t (read-text)) (own (- (load8 (fn 0) 8) t)) (store8 (fn 0) 8 here) t)))
 ;; "a.qc" is read from qc/a.qc, once.
 (def (load name)
   (let (f (intern FILES 1023 (+ name 8) (load8 name 0)))
