@@ -1538,7 +1538,7 @@
 ;; call that it replaces. One that calls itself is not opened for its first round alone.
 (def MOST-LEFT 24)
 (room AOT-MIX 8)
-(def (most-left) (if (load8 AOT-MIX 0) 29 MOST-LEFT))
+(def (most-left) (if (load8 AOT-MIX 0) 80 MOST-LEFT))
 (def (most-entered) (if (load8 AOT-MIX 0) 200 MOST-ENTERED))
 (def (most-rows) (if (load8 AOT-MIX 0) 200 MOST-ROWS))
 (def (most-open) (if (load8 AOT-MIX 0) 100 MOST-OPEN))
