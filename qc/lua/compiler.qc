@@ -43,6 +43,15 @@
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-ARITH-RARE) (const (and (load8 LIVE-FN 0) (not (or (known-num? v) (known-num? base)))) INT)
+    (= what F-SLOTS-AT)
+      (let (lay (recall (base-of base) (+ (added-of base) 8) 19)
+            lay (if lay lay (recall (base-of base) (+ (added-of base) 8) 39)))
+        (if (and lay (known (- lay 1)))
+          (let (l (lo (- lay 1)))
+            (if (and (object-word? (val l)) (= (load1 l 0) K-LAYOUT) (not (own? (val l))) (= (& (load8 l 72) OUT-BIT) 0))
+              (do (store8 l 72 (| (load8 l 72) INLINE-SEAL)) (const 0 INT))
+              -1))
+          -1))
     (= what F-CALLEE)
       (let (top (load8 CALLEE-TOP 0))
         (if (= top 0) -1
@@ -50,7 +59,7 @@
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
         (let (site (lo v) l (load8 site 8) p (load2 site 16))
-          (if (or (not l) (own? (val l)) (= p 0) (> p 31)) (const 3 INT)
+          (if (or (not l) (own? (val l)) (= p 0) (> p 30)) (const 3 INT)
             (let (ts (load8 l 72) ty (slot-type (val l) p))
               (if (= ty 0) -1
                 (do (store8 l 72 (| ts LOWEST)) (const ty INT)))))))
@@ -58,7 +67,7 @@
       (let (site (- what 2) seen (load2 site 22) top (load8 CALLEE-TOP 0) l (load8 site 8) p (load2 site 16))
         (if (and (> seen 0) (< seen 0xffff) (<= (fn-count (fn seen)) 40) (< top 16))
           (do (note! (+ CALLEE-STACK (<< top 3)) seen) (note! CALLEE-TOP (+ top 1))))
-        (if (and l (not (own? (val l))) (> p 0) (<= p 31))
+        (if (and l (not (own? (val l))) (> p 0) (<= p 30))
           (let (ts (load8 l 72) ty (slot-type (val l) p))
             (if (= ty 1) (do (store8 l 72 (| ts LOWEST)) (being! v (of-form num-val)))
               (= ty 2) (do (store8 l 72 (| ts LOWEST)) (narrow v AT-HAND -1) v)
