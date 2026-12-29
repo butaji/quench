@@ -109,6 +109,8 @@ local function rounds(m)
 end
 assert(rounds(0) == "abababcbc" and rounds(1) == "bababcbcbc" and rounds(2) == "cbababcbc")
 assert(fails("goto x", "no visible label 'x' for <goto> at line 1") and fails("::a:: ::a::", "label 'a' already defined on line 1"))
+assert(fails("goto x\ngoto x\nlocal a ::x:: return a", "<goto x> at line 1 jumps into the scope of local 'a'"))
+assert(fails("::x:: local function f() goto x end", "no visible label 'x' for <goto> at line 1"))
 assert(fails("do goto x end local a ::x:: return a", "<goto x> at line 1 jumps into the scope of local 'a'"))
 
 -- <close>: the last one first, out of loops, returns, gotos and errors; an error while closing takes the place of the one before
