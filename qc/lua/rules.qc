@@ -6,7 +6,7 @@
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (lua-first (lua-call-4 f a b c d))))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
