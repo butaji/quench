@@ -45,6 +45,7 @@
 (def F-SLOTS-AT 10)
 (def F-VERSION 14)
 (def F-WALKS 16)
+(def F-STATIC 18)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
