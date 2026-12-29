@@ -99,7 +99,7 @@
       (lua-index t k))))
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (load8 t 8) (load8 site 8)))
-    (let (p (slot-at t (load2 site 16))) (if (loadv p 0) (do (store8 p 0 v) v) (set-learnt t site v)))
+    (let (p (slot-at t (load2 site 16))) (if (or (loadv p 0) (= (meta-of t) 0)) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))

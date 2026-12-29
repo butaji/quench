@@ -27,7 +27,10 @@
         (if (< i (fn-params (fn n)))
           (do (copy8 (param-range f (+ i 1)) (bounds n i) 2) (go (+ i 1)))))
       f)))
-(def (in-range (v val) lo hi) (and (<= lo (int v)) (<= (int v) hi)))
+(def (in-range (v val) lo hi)
+  (if (and (= lo LOWEST) (= hi HIGHEST)) 1
+    (= hi (| lo BELOW-TAG)) (= (>> (int v) TAG) (>> lo TAG))
+    (and (<= lo (int v)) (<= (int v) hi))))
 (def (all-wide? n)
   (rec go (i 0)
     (or (= i (fn-params (fn n)))
