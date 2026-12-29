@@ -153,9 +153,8 @@
 (rare (update-many at w) (store8 at 0 (| (<< T-MANY TAG) (carried (& w LOW-48)))))
 (def (update-word at from from-many size)
   (let (w (load8 at 0))
-    (if (= w 0) 0
-      (if (u< (- w from) size) (store8 at 0 (carried w))
-        (u< (- w from-many) size) (update-many at w)))))
+    (if (u< (- w from) size) (store8 at 0 (carried w))
+      (u< (- w from-many) size) (update-many at w))))
 (def (updated at q end)
   (let (from (load8 HEAP 16) from-many (+ from (<< T-MANY TAG)) size (load8 HEAP 24))
     (rec go (at at end-of q q q)
