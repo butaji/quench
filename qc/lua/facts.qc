@@ -855,7 +855,6 @@
   (if (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
-    (= pc F-ARITH-RARE) (const 0 INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN)) (const 0 INT)

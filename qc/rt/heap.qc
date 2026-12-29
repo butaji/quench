@@ -58,7 +58,6 @@
 (def F-INSIDE 22)
 (def F-ROUND 36) (def F-STANDS 38)
 (def F-CALLEE 24)
-(def F-ARITH-RARE 26)
 (def F-USUAL 28)
 (def F-ALIAS 42)
 (def F-FITS 44)
