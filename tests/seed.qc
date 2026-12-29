@@ -24,6 +24,10 @@
   (rec go (i 0 sum x)
     (if (< i n) (let (t (if (< i 6) (+ sum 1) sum)) (if (= t -100) t (go (+ i 1) t))) sum)))
 
+;; Only the two unconditional words can be cleared together.
+(rare (clear-pair p flag)
+  (if flag (store8 p 232 0)) (store8 p 240 0) (store8 p 248 0) (store8 p 256 1))
+
 (def (test n)
   (case n
     0 (= (add3 1 2 3) 6)
@@ -47,6 +51,9 @@
     17 (= (load2 (do (store4 COUNT 0 0x12345678) COUNT) 2) 0x1234)
     19 (= (through (let (m (fresh 8)) (do (store8 m 0 COUNT) m))) 7)
     20 (and (= (bump 10 7) 13) (= (bump 3 -102) -100) (= (bump 12 0x7fffffffffffffff) 0x8000000000000005))
+    21 (let (p (fresh 264))
+         (store8 p 232 9) (store8 p 240 8) (store8 p 248 7) (clear-pair p 0)
+         (and (= (load8 p 232) 9) (= (| (load8 p 240) (load8 p 248)) 0) (= (load8 p 256) 1)))
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)
