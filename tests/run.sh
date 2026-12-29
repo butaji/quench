@@ -220,7 +220,7 @@ for job in $jobs; do wait "$job" || status=1; done
 # The loop and the print in front must not end what is done ahead: that made Richards 40 times slower.
 # Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
 knows() {
-    (echo 'for i = 1, 3 do local x = i end print(1, os.clock() > 0)'; cat "$1.lua"; echo 'print(os.clock())') > "$1-timed.lua"
+    (echo 'for i = 1, 3 do local x = i end print(1) local t0 = os.clock()'; cat "$1.lua"; echo 'print(os.clock())') > "$1-timed.lua"
     ../quench aot "$1-timed.lua" "../aot/$1-timed"
     (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
         awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
