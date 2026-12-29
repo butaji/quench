@@ -162,11 +162,6 @@
 (room FUEL 8)
 (def LOOP-FUEL 32768)   ; rounds until a running loop is compiled
 (room OSR-HOOK 8)
-;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
-;; interpreter goes on 8 and its registers.
-(def MOST-LEFT-AT-ONCE 8)
-(def LEFT-ROOM (* 64 8))
-(room LEFT-FRAMES (* 8 (* 64 8)))
 (room LEFT-HOOK 8)
 (rare (leave-code many from) val (val (call (load8 LEFT-HOOK 0) many from)))
 (rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
