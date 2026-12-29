@@ -184,9 +184,10 @@
     (and (= (row-op r) 8) (= (row-a r) d))))
 (def (copy-args p at n args k)
   (if (< k n)
-    (let (q (+ p (* ROW (/ k 3))))
-      (store8 (reg-slot args k) 0 (arg-of at (case (% k 3) 0 (row-d q) 1 (row-a q) (row-b q))))
-      (copy-args p at n args (+ k 1)))))
+    (do (store8 (reg-slot args k) 0 (arg-of at (row-d p)))
+        (if (< (+ k 1) n) (store8 (reg-slot args (+ k 1)) 0 (arg-of at (row-a p))))
+        (if (< (+ k 2) n) (store8 (reg-slot args (+ k 2)) 0 (arg-of at (row-b p))))
+        (copy-args (+ p ROW) at n args (+ k 3)))))
 ;; Run a unary function before it has machine code.
 (def (apply-one n arg)
   (int (execute (fn n) (val arg) (val 0) (val 0) (val 0) (val 0) (val 0) (val 0))))
