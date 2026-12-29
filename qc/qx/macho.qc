@@ -25,19 +25,21 @@
     (put-items gap after end (- data at))
     (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 limit)
     data))
+;; Two halfwords for number and arity, one word for notes and one for the offset. Code space is bounded at 2^28 bytes.
+(def ENTRY-BYTES 12)
 (def (image name rooms main gap after state end)
   (store8 CODE-SIZE 0 0)
   (place-code)
   ;; Code follows the entry in the same page. Only the writable segment needs a page boundary.
   (let (at (table) entry 1024 header (+ entry 512) data (pages (+ header (load8 CODE-SIZE 0))) code-size (- data header)
         rules (load8 RULES 0) table-size (if (and (not rules) (opens?)) (* FN (- (made) FIRST-OWN)) 0) memory (behind-table)
-        entries (own (* 16 (+ 1 (- (made) FIRST-OWN))))
+        entries (own (* ENTRY-BYTES (+ 1 (- (made) FIRST-OWN))))
         source (if rules (packed gap after state end) memory) used (image-table entries table-size)
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
-        ;; Spend existing padding before the entries when that frees the last startup page.
-        lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead 0)
+        ;; Align texts to 16 bytes. Spend spare padding up front if it lets us release a whole page.
+        lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
         h (own-clear (+ data pad 16)) start (+ h entry) base (<< 1 32) dyld (+ h 320)
         d (- (+ h header) code))
@@ -77,10 +79,11 @@
     (store4 start 60 0x5800052a)  ; ldr	x10, 0xe0 <codesize>
     (store4 start 64 0x8b0a012b)  ; add	x11, x9, x10
     ;; Each relocation carries the arity and flags needed before mix opens the rows.
-    (store4 start 68 (if skip (| 0x9140016b (<< (>> skip 12) 10)) 0x14000007))  ; add x11, x11, #high, lsl #12 or b 96
+    (store4 start 68 (| 0x9140016b (<< (>> skip 12) 10)))  ; add x11, x11, #high, lsl #12
     (store4 start 72 (| 0x9100016b (<< (& skip 4095) 10)))  ; add x11, x11, #low
-    (store4 start 76 0x14000005)  ; b 96
-    (store4 start 96 0xa8c10960)   ; ldp x0, x2, [x11], #16
+    (store4 start 76 0x14000004)  ; b 92
+    (store4 start 92 0xb9400962)  ; ldr w2, [x11, #8]
+    (store4 start 96 (| 0xf8400560 (<< ENTRY-BYTES 12)))  ; ldr x0, [x11], #ENTRY-BYTES
     (store4 start 100 0xb4000100)  ; cbz x0, texts
     (store4 start 104 0xd350fc01)  ; lsr x1, x0, #16
     (store4 start 108 0x53003c00)  ; uxth w0, w0
@@ -88,7 +91,7 @@
     (store4 start 116 0x8b020122)  ; add x2, x9, x2
     (store4 start 120 0xf9000d82)  ; str x2, [x12, #24]
     (store4 start 124 0xf8026181)  ; stur x1, [x12, #38]
-    (store4 start 128 0x17fffff8)  ; b 96
+    (store4 start 128 0x17fffff7)  ; b 92
     (store4 start 132 0x9150010c)  ; add x12, x8, #0x400, lsl #12
     (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 140))
@@ -148,9 +151,9 @@
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
 (def (image-table entries open)
   (rec go (n FIRST-OWN p entries)
-    (if (= n (made)) (do (store8 p 0 0) (store8 p 8 0) (+ (- p entries) 16))
+    (if (= n (made)) (do (store8 p 0 0) (store4 p 8 0) (+ (- p entries) ENTRY-BYTES))
       (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (load1 (+ AS-VALUE n) 0)))
         (if open (store8 f 24 (if (and at (not early)) (+ offset 1) 0)))
         (if early
-          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 offset) (go (+ n 1) (+ p 16)))
+          (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset) (go (+ n 1) (+ p ENTRY-BYTES)))
           (go (+ n 1) p))))))
