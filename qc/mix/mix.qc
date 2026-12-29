@@ -494,7 +494,13 @@
 ;; Loops within one that knows more now start from better values: what was believed since UNTIL and has no bound is asked again.
 (def (doubt until)
   (rec go (b (load8 BELIEFS 0))
-    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (store8 q 0 0)) (each (+ i BELIEF))))) (go (load8 b 0))))))
+    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
+;; Such a slot is still written in each round. If it begins with a form now, its rounds may keep that; if it had one, only its range is open.
+(def ASKED-AGAIN 3)
+(def (believed-anew q x)
+  (let (g (load8 q 40) f (if (> g 0) g (form-of x)) n (if (> f 0) (plain x f) 0))
+    (store8 q 0 1)
+    (if n (believe q f (lo (- n 1)) HIGHEST))))
 ;; Calls g with each slot, what loop l believes of it, and l.
 (def (guesses l g)
   (rec go (f (load8 l 200) i 0 q (load8 l 208))
@@ -524,6 +530,7 @@
           (being! x (of-form w)) (one-way-on was))))
     (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
 (def (slot-guessed c q l)
+  (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
   (if (load8 q 0)
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
@@ -1407,7 +1414,9 @@
         (rec go (i 0)
           (if (< i (load8 l 32))
             (let (p (loop-item l i) steady (load8 p 48) j (if steady (now-in (load8 p 0)) (fresh-register (load8 p 32))))
-              (if (not steady) (do (put 1 j (written-as (item-now l p) (load8 p 32)) 0) (being! (ranged! j (load8 p 16) (load8 p 24)) (load8 p 40))))
+              (if (not steady)
+                (let (x (written-as (item-now l p) (load8 p 32)))
+                  (goes-in p x (what-both (load8 p 40) (seen-what x))) (put 1 j x 0) (being! (ranged! j (load8 p 16) (load8 p 24)) (load8 p 40))))
               (store8 p 8 j)
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (if (not (& (load8 p 0) 1)) (note! (load8 p 0) (+ (load8 p 8) 1))) (go (+ i 1)))))
@@ -1442,33 +1451,41 @@
     (if (and (load8 c 0) (!= (load8 old 0) -1) (!= (load8 c 0) (load8 old 0)))
       (do (store8 old 0 -1) (loop-value l c (result (load8 (- c 8) 0)))
           (store8 (loop-item l n) 48 0) (store8 (loop-item l n) 40 (seen-what (now-in c))) (store8 l 48 (| (load8 l 48) 1))))))
+;; What is said of loop item p has to hold for x too, which is WHAT: where the rounds begin, one found in a round before has another value than there.
+;; Says if it did not.
+(def (goes-in p x what)
+  (let (l (load8 p 16) h (load8 p 24) same (and (= what (load8 p 40)) (>= (lo x) l) (<= (hi x) h)))
+    (store8 p 40 what)
+    (if (< (lo x) l) (store8 p 16 (if (>= (lo x) (tag l)) (tag l) LOWEST)))
+    (if (> (hi x) h) (store8 p 24 (if (<= (hi x) (| h BELOW-TAG)) (| h BELOW-TAG) HIGHEST)))
+    (not same)))
 ;; What goes round: broken guesses are widened for the next walk.
 (def (again t l) (if (= (load8 l 264) ALL-ROUNDS) (arrive (load8 l 16)) (load8 l 216) (granted (load8 l 216) around around t l) (around t l)))
 (def ROUND TURNS-8)
 (room ROUND-COUNT 8)
 (def (goes-round j x) (let (n (load8 ROUND-COUNT 0) p (+ ROUND (* 16 n))) (store8 p 0 j) (store8 p 8 x) (store8 ROUND-COUNT 0 (+ n 1))))
 (def (around t l)
+  (let (items (load8 l 32))
   (store8 ROUND-COUNT 0 0)
   (guesses l slot-kept)
   (rec go (i 0)
     (if (< i (load8 l 32))
-      (let (p (loop-item l i) x (written-as (item-now l p) (load8 p 32)) l0 (load8 p 16) h0 (load8 p 24) what (what-both (load8 p 40) (seen-what x)))
-        (if (!= what (load8 p 40)) (do (store8 p 40 what) (store8 l 48 (| (load8 l 48) 1))))
-        (if (< (lo x) l0) (do (store8 p 16 (if (>= (lo x) (tag l0)) (tag l0) LOWEST)) (store8 l 48 (| (load8 l 48) 1))))
-        (if (> (hi x) h0) (do (store8 p 24 (if (<= (hi x) (| h0 BELOW-TAG)) (| h0 BELOW-TAG) HIGHEST)) (store8 l 48 (| (load8 l 48) 1))))
+      (let (p (loop-item l i) x (written-as (item-now l p) (load8 p 32)) what (what-both (load8 p 40) (seen-what x)))
+        (if (goes-in p x what) (store8 l 48 (| (load8 l 48) 1)))
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) 1))))
         (go (+ i 1)))))
   (if (not (load8 l 48)) (reads-carried l))
   (if (and (load8 t 40) (not (load8 l 48))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
-  ;; What no longer stands there is left out from now on, but a walk with a wrong guess doesn't tell.
-  (if (not (load8 l 48))
-    (rec go (i (load8 l 64) less 0)
-      (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 less)
-        (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
-        (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
+  ;; What no longer stands there is left out from now on. A walk with a wrong guess tells it too: its rounds knew more, so they lost less. Only where a
+  ;; word of memory becomes a value of the loop the next round knows more.
+  (if (= (load8 l 32) items)
+    (rec go (i (load8 l 64) less 0)
+      (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) less))
+        (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
+        (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
   ;; Save sources that an earlier move will overwrite. The spare byte of each
@@ -1484,7 +1501,7 @@
       (if (< p end)
         (let (d (load8 p 0) x (load8 p 8))
           (store1 (fact d) 7 0) (if (!= d x) (put 1 d x 0)) (go (+ p 16))))))
-  (put-place 6 0 (load8 l 16)))
+  (put-place 6 0 (load8 l 16))))
 
 ;; CALLS
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
