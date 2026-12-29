@@ -36,7 +36,7 @@
           (go (+ i (row-width r))))))
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (store8 OWN-AT 0 mark)))
-(def F-OSR 22)
+(def F-OSR 40)
 ;; What a running loop is compiled for: its row, and for each live register its number and form. Each one stays, with its code: the next call that runs into
 ;; this loop with the same finds it. The one before it 8, code 8, then that.
 (room OSR-SPEC 8)
@@ -51,6 +51,7 @@
 (def (known-num? r) (or (formed r) (range r AT-HAND -1) (= (being r) (of-form num-val)) (= (being r) (of-form int-val)) (and (known r) (float? (val (lo r))))))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
+    (= what F-INSIDE) (const INSIDE INT)
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
