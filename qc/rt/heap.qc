@@ -164,7 +164,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (max INITIAL (max (min (* 8 live) (<< 1 23)) (+ live (>> live 1) want))))
+            budget (if (< live 4096) INITIAL (max (<< 1 23) (max (min (* 8 live) (<< 1 25)) (+ live (>> live 1) want)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals))
