@@ -79,7 +79,10 @@
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
     (walk-on at body)))
 (def (walk-on at body) val
-  (top-at (+ at (<< (fn-registers body) 3)))
+  ;; In larger frames, stale references beyond the seven arguments can keep whole graphs alive.
+  (let (n (fn-registers body))
+    (if (> n 16) (clear-bytes (+ at 56) (<< (- n 7) 3)))
+    (top-at (+ at (<< n 3))))
   (counted)
   (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
     (if (!= v GONE-ON) (val v)
