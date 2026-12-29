@@ -139,6 +139,7 @@ finds() {
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
 finds redirect 'local s = {}; local t = setmetatable({}, {__newindex = s}); for i = 1, 2 do t.x = i; assert(t.x == nil and s.x == i) end; print(s.x)' 2
+finds lifetimes "local n=0 for i=1,3 do if i>1 then $(seq -s " " -f 'local v%g=1' 80) n=n+v1+v80 end end print(n)" 4
 finds wide "local function f(a) return {$(seq -s ', ' -f 'w%g = a' 200)} end local n = 0 for i = 1, 9 do local o = f(i) o.w7 = o.w7 + o.w200 n = n + o.w7 end print(n)" 90
 ) & jobs="$jobs $!"
 bench/awfy/bundle > /dev/null

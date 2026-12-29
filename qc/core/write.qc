@@ -79,7 +79,10 @@
 (def (both-sets to p q words)
   (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (if p (load8 (nth p k) 0) 0) (if q (load8 (nth q k) 0) 0))) (go (+ k 1))))))
 ;; For any other row: 1 if what the row in front of it made is read again behind it.
-(def (made-before rows i) (let (r (row-at rows (- i 1))) (if (= (row-op r) 11) (made-before rows (- i 1)) (row-d r))))
+;; A fused step can cross END and a call's argument rows. Neither holds a result register.
+(def (made-before rows i)
+  (let (r (row-at rows (- i 1)) op (row-op r))
+    (if (or (= op O-ARGS) (= op O-END)) (made-before rows (- i 1)) (writes op) (row-d r) 0)))
 (def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set set d) set))))
 (def (reads-later f) (let (n (fn-count f) sets (own (* 8 n))) (do (both-sets sets 0 0 n) (read-later f sets (>> (+ (fn-registers f) 63) 6)) sets)))
 (def (read-later f sets words)
@@ -98,18 +101,23 @@
             (6 8 15) (both-sets now 0 0 words)
             0)
           (if (writes op) (take-out (row-d r) now))
-          (if (and i (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (in-set now (made-before rows i))))
+          (if (and i (!= op O-ARGS) (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (in-set now (made-before rows i))))
           (if (!= op 11) (reads r put-into now))
           (if (is-call op)
             (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) 11)) (do (reads (row-at rows k) put-into now) (more (+ k 1))))))
           (go (- i 1)))))
-    ;; What the next round reads is read later too.
-    (rec go (i 0)
-      (if (< i n)
-        (let (r (row-at rows i))
-          (if (= (row-op r) 5)
-            (rec inner (k (+ i 1)) (if (< k (row-place r)) (let (set (load8 (nth sets k) 0)) (do (if (> set 1) (both-sets set set (load8 (nth sets i) 0) words) (not set) (store8 (nth sets k) 0 (in-set (load8 (nth sets i) 0) (made-before rows k)))) (inner (+ k 1)))))))
-          (go (+ i 1)))))))
+    (round-reads rows sets words 0 n 0)))
+;; A loop header already includes the reads of every enclosing loop.
+(def (round-reads rows sets words from end outer)
+  (rec go (i from)
+    (if (< i end)
+      (let (r (row-at rows i) p (nth sets i) set (load8 p 0))
+        (if outer
+          (if (> set 1) (both-sets set set outer words)
+            (not set) (store8 p 0 (in-set outer (made-before rows i)))))
+        (if (= (row-op r) O-LOOP)
+          (do (round-reads rows sets words (+ i 1) (row-place r) set) (go (row-place r)))
+          (go (+ i (row-width r))))))))
 ;; Rows that only give their value: without a reader they go.
 (def (idle op) (or (< op 2) (= op 13) (= op 51) (= op 53) (loads op) (one op) (and (two op) (!= op 27) (!= op 28))))
 (def (writes op) (or (< op 2) (= op 9) (= op 10) (u< (- op 12) 3) (u< (- op 51) 3) (= op O-SITE) (loads op) (two op) (one op) (>= op FIRST-OWN)))
@@ -125,14 +133,16 @@
     (if (or (= op 2) (= op 5)) i
       (= op 4)
         (let (outer (load8 ANY 0) from (do (store8 ANY 0 0) (needless (- i 1))) o (row from))
-          (if (if (= (row-op o) 2) (not (load8 ANY 0)) (not (goes from i)))
+          (if (if (= (row-op o) 2) (not (load8 ANY 0)) (and (!= (load4 (new-row from) 0) 2) (!= (load4 (new-row i) 0) 2)))
               (do (if (= (row-op o) 2) (let (e (row (row-place o))) (if (= (row-op e) 3) (store2 e 0 GONE)))) (store8 ANY 0 (or outer (load8 ANY 0)))
                   (gone o) (store2 r 0 GONE))
             (store8 ANY 0 1))
           (needless (- from 1)))
       (and (= op 7) (falls-through i (row-place r))) (do (gone r) (needless (- i 1)))
       (unread r) (do (with-args r gone) (needless (- i 1)))
-      (do (if (not (or (= op 3) (= op 11) (= op GONE))) (store8 ANY 0 1)) (needless (- i 1))))))
+      ;; READ-FROM left 0 or 1. Mark a surviving jump's target, which may be either end of its loop.
+      (do (if (or (= op O-AGAIN) (= op O-LEAVE)) (store4 (new-row (row-place r)) 0 2))
+          (if (not (or (= op 3) (= op 11) (= op GONE))) (store8 ANY 0 1)) (needless (- i 1))))))
 (def (unread r)
   (let (op (row-op r) g (if (= op 9) (row-a r) op))
     (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (& (fn-notes (fn g)) (| STILL FORM)))) (= (fact-uses (fact (row-d r))) 0))))
@@ -153,10 +163,6 @@
   (let (end (if (< p i) (row-place (row p)) p))
     (rec go (j (+ i 1))
       (or (= j end) (and (< j end) (case (row-op (row j)) 3 (go (row-place (row j))) (GONE 4) (go (+ j 1)) 0))))))
-;; Does something between from and to go to the loop that opens at from? While a function is written, a `leave` may name the `loop` row, since
-;; its `end` is not there yet; `finish` puts that right.
-(def (goes from to) (rec go (i (+ from 1)) (and (< i to) (or (and (u< (- (row-op (row i)) 6) 2) (let (p (row-place (row i))) (or (= p from) (= p to)))) (go (+ i 1))))))
-
 ;; NESTED: what stands behind a block that is left from one place only goes to that place, and who leaves only to leave again leaves at once.
 ;; For a `loop`: how many leave it 4 (one that repeats keeps its place), where what stands behind it stops 4, its new row 4,
 ;; 1 + the loop around it that repeats 4. What is left for from within such a loop stays outside of it.
@@ -166,15 +172,17 @@
 (def (left! l by) (store4 (nest l) 0 (+ (load4 (nest l) 0) by)))
 ;; The block that is left right behind block l, or -1.
 (def (left-behind l) (let (i (+ (row-place (row l)) 1) r (row i)) (if (and (< i (rows)) (= (row-op r) 7)) (row-place r) -1)))
-(def (leaves-to l) (let (o (left-behind l)) (if (< o 0) l (leaves-to o))))
 (def (nested)
   (let (n (rows) to (own 0))
     (rec go (i 0) (if (< i n) (do (store4 (nest i) 0 0) (go (+ i 1)))))
-    (rec go (i 0)
-      (if (< i n)
+    ;; A leave behind its target is later, so it already names its final destination.
+    (rec go (i (- n 1))
+      (if (>= i 0)
         (let (r (row i) op (row-op r))
-          (if (= op 7) (let (l (leaves-to (row-place r))) (do (place! r l) (left! l 1))) (= op 6) (left! (row-place r) STAYS))
-          (go (+ i 1)))))
+          (if (= op O-LEAVE)
+            (let (p (row-place r) next (left-behind p) l (if (< next 0) p next)) (place! r l) (left! l 1))
+            (= op O-AGAIN) (left! (row-place r) STAYS))
+          (go (- i 1)))))
     (rec go (i 0)
       (if (< i n)
         (do (if (and (= (row-op (row i)) 5) (= (& (load4 (nest i) 0) (- STAYS 1)) 0) (>= (left-behind i) 0)) (left! (left-behind i) -1))

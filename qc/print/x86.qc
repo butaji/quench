@@ -99,12 +99,12 @@
 (def (short-jumps)
   (rec go (i 0 some 0)
     (if (= i (load8 WAITING-COUNT 0)) some
-      (let (w (+ WAITING (* 32 i)) short (and (= (load8 w 8) TO-LABEL) (comes-short (load8 w 0) (label-at (load8 w 16)))))
+      (let (w (wait-at i) short (and (= (load4 w 8) TO-LABEL) (comes-short (load8 w 0) (label-at (load8 w 16)))))
         (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (| some short)))))))
 (def (comes-short from to) (and (= (text-with to) (text-with from)) (small (- to (+ from 4)))))
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
-(def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (+ WAITING (* 32 (- (load8 WAITING-COUNT 0) 1))) 0) (+ (here-at) 1))))
+(def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (wait-at (- (load8 WAITING-COUNT 0) 1)) 0) (+ (here-at) 1))))
 
 (def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 0) NOWHERE) 0 (| (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (& (>> (load8 MEMORY 0) 3) 1)))))
 (def (memory-form r behind)

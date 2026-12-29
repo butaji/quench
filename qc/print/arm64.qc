@@ -176,10 +176,11 @@
             rep (if (= r 31) 0
                   (= w (| 0x91000400 r (<< r 5))) (| 0x9a800400 r (<< r 5) (<< r 16) (<< cc 12))
                   (= (& w 0xffe0ffe0) 0xaa0003e0) (| 0x9a800000 r (<< r 5) (& w 0x1f0000) (<< cc 12))
+                  (= w (| 0xcb0003e0 r (<< r 16))) (| 0xda800400 r (<< r 5) (<< r 16) (<< cc 12))
                   (= w (| 0xd2800000 r)) (| 0x9a800000 r (<< r 5) (<< 31 16) (<< cc 12))
                   0))
         (and rep
-          (rec go (k (+ i 1) end (closed-by i)) (or (= k end) (case (its-op k) (0 1 3 24) (go (+ k 1) end) 0)))
+          (rec go (k (+ i 1) end (closed-by i)) (or (= k end) (case (its-op k) (0 1 3 24 25) (go (+ k 1) end) 0)))
           (do (noted i PREDICATED) (store4 p 0 rep) 1))))))
 (def (compare op x y to when l i)
   (let (fp (float-test op) sx (small-test op x) sy (small-test op y)
@@ -239,6 +240,7 @@
 (def (float-word d a i) 0)
 ;; ADD and SUB shift the kept word (x19, ASR) in the same instruction.
 (def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
+(def (mul-row r i) (let (x (sum-of r i)) (if (and (>= x 0) (= (its-op x) 26)) x -1)))
 
 (def (print-two op d a b i)
   (let (mask (if (and (u< (- op 30) 3) (fixed b)) (logical-immediate (constant-of b)) 0)
@@ -268,6 +270,16 @@
     (and (u< (- op 24) 2) (fixed b) (= (- 0 (constant-of b)) (kept-constant)))
     (let (to (goal d RAX) p (find-place a RAX to 0 0) code (if (= op 24) 0xcb130000 0x8b130000))
       (ins code to p 0) (ready a p RAX))
+    (and (u< (- op 24) 2)
+         (let (mb (mul-row b i) ma (if (and (< mb 0) (= op 24)) (mul-row a i) -1))
+           (or (>= mb 0) (>= ma 0))))
+    (let (mb (mul-row b i) m (if (>= mb 0) mb (mul-row a i)) mr (its-row m)
+          acc (come-from (if (>= mb 0) a b) i) x (row-a mr) y (row-b mr)
+          to (goal d RAX) ra (find-place acc RAX to 0 0)
+          rn (find-place x RDX -1 (bit to) (bit ra))
+          rm (find-place y 16 -1 (bit to) (| (bit ra) (bit rn))))
+      (ins (| (if (= op 24) 0x9b000000 0x9b008000) (<< ra 10)) to rn rm)
+      (ready y rm 16) (ready x rn RDX) (ready acc ra RAX))
     ;; ADD, SUB and logical operations shift the right input (or left input when commutative) in the same instruction.
     (let (comm (or (= op 24) (u< (- op 30) 3))
           xb (if (or comm (= op 25)) (shifted-row b i) -1)
