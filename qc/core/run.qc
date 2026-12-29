@@ -148,7 +148,8 @@
 (room FUEL 8)
 (room LOOP-HEAT 8)
 (room OSR-HOOK 8)
-(def (counted) (let (n (load8 FUEL 0)) (if n (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))))
+(rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
+(def (counted) (let (n (load8 FUEL 0)) (if n (counted-down n))))
 (def (only-at-run) (if (load8 FUEL 0) (do (store8 FUEL 0 1) (throw 0))))
 (def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 ;; Is nothing left to do from row R on but to give back what register D holds?
