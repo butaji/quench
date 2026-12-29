@@ -118,9 +118,7 @@
 (def (slot-type (l val) p)
   (let (ts (load8 l 72)) (if (or (= ts -1) (> p 20)) 7 (& (>> ts (* 3 (- p 1))) 7))))
 (def (fits? ty (v val))
-  (if (= v 0) 1 (= ty 0) 0 (= ty 1) (float? v) (= ty 2) (small? v) (= ty 4) (table? v) 1))
-;; Only code that is made while the program runs asks for the shapes of the slots: a finished program has none.
-(def (slot-fits? (l val) p (v val)) (or (= (facts-say F-SLOT-TYPE (val 0) v) 7) (fits? (slot-type l p) v)))
+  (if (or (= ty 7) (= v 0)) 1 (= ty 0) 0 (= ty 1) (float? v) (= ty 2) (small? v) (= ty 4) (table? v) 1))
 (def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 (table? v) 4 7))
 ;; Three bits per slot: float (1), small integer (2), table (4), or mixed (7). A sealed layout cannot widen.
 (def SHAPE-MASK (- (<< 1 60) 1))
@@ -133,6 +131,9 @@
 (def (layout-fits? (l val) (r val))
   (or (= (load8 r 72) -1)
       (merge-shapes r (& (load8 l 72) (- (<< 1 (* 3 (min (keys-count l) 20))) 1)))))
+(def (put-slot (t val) p (v val)) val
+  (if (not (or (= (facts-say F-SLOT-TYPE (val 0) v) 7) (fits? (slot-type (layout-of t) p) v))) (record-shape t p v))
+  (store8 (slot-at t p) 0 v) v)
 ;; a layout with the first n keys of l and room for more
 (def (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
@@ -239,13 +240,13 @@
 
 (def (field-set (t val) (k val) (v val) slot)
   (let (l (layout-of t))
-    (if slot (let (p (slot-place t slot)) (do (if (not (slot-fits? l p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v) 0))
+    (if slot (do (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t (slot-place t slot) v)) 0)
       (= v 0) 0
       (let (n (keys-count l))
         (if (own? l) (map-add t k v)
           (let (r (if (str? k) (layout-with l k) (val 0)))
             (if (= r 0) (do (own-layout t) (map-add t k v))
-              (layout-fits? l r) (do (slots-for t (keys-count r)) (layout-set t r) (let (p (+ (added-at r) 1)) (if (not (slot-fits? r p v)) (record-shape t p v)) (store8 (slot-at t p) 0 v)) 0)
+              (layout-fits? l r) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0)
               (do (own-layout t) (map-add t k v)))))))))
 (def (slots-for (t val) n)
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (slots-room (layout-of t))))

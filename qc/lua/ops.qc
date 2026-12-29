@@ -89,7 +89,7 @@
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 (def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (load8 t FIRST-SLOT)) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
-(def (remember-name site (t val) p) (if (= (inside t) INSIDE) (store8 site 8 (layout-word t))) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
+(def (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))))
 (def (lua-index-at (t val) site) val
   (if (and (table? t) (= (layout-word t) (load8 site 8)))
     (let (v (loadv (site-slot t (load2 site 16)) 0))
@@ -157,13 +157,12 @@
 (def (site-fits? site (v val))
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
     (fits? (if (= ty -1) (load1 site 21) ty) v)))
-(def (no-newindex? (t val))
-  (let (m (meta-of t))
-    (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX))))))
+(def (no-newindex? (m val))
+  (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (layout-word t) (load8 site 8)) (site-fits? site v))
     (let (p (site-slot t (load2 site 16)))
-      (if (or (no-meta? t) (loadv p 0) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
+      (if (or (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
     (set-learnt t site v)))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
