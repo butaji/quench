@@ -53,9 +53,9 @@
     (< exit -1) (run-part (row-at (fn-rows f) (- -3 exit)) at f)
     exit))
 ;; STEPS. An item names an operation and the operand taking the previous result.
-;; Five fit in a word. The low ten bits hold the operation plus one, the high two select D, A or B.
+;; Six fit in a word. The low eight bits hold the operation plus one, the high two select D, A or B.
 ;; A call is followed by its function and argument count. Pack functions directly behind core operations.
-(def ITEM-BITS 12)
+(def ITEM-BITS 10)
 (def STEP-GAP (- FIRST-OWN 64))
 (def FED-D (<< 1 (- ITEM-BITS 2)))
 (def FED-A (* 2 FED-D))
