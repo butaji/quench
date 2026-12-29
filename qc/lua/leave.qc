@@ -1,6 +1,6 @@
 ;; LEAVING. What an operation does when its values aren't the usual ones isn't in the code made while the program runs: there the interpreter goes on, in the
 ;; innermost function from the row of that operation, then in each one around it from behind its call. So ways never meet again and no fact is lost.
-;; A row where that has happened once keeps its rare calls when it is compiled again.
+;; A row where that has happened once keeps this one rare call when it is compiled again. In all other rare cases it is still left.
 ;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
 ;; interpreter goes on 8 and its registers.
 (def MOST-LEFT-AT-ONCE 8)
@@ -8,12 +8,17 @@
 (room LEFT-FRAMES (* MOST-LEFT-AT-ONCE LEFT-ROOM))
 (def LEFT-BITS 4096)
 (room LEFT-ROWS (>> LEFT-BITS 3))
-(def (left-word r) (+ LEFT-ROWS (<< (& (>> r 9) (- (>> LEFT-BITS 6) 1)) 3)))
-;; So does one at whose name the interpreter has met nil, a new field, or objects of many layouts.
-(def (usual? site) (< (load1 site 20) 4))
+(def (left-bit r g) (+ (>> r 3) (* g 67)))
+(def (left-word b) (+ LEFT-ROWS (<< (& (>> b 6) (- (>> LEFT-BITS 6) 1)) 3)))
+(def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
+;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
+(def (usual? site) (< (& (load1 site 20) (- NIL-MET 1)) 4))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
-(def (left-before? f r)
-  (let (site (site-before f r)) (if site (not (usual? site)) (& (>> (load8 (left-word r) 0) (& (>> r 3) 63)) 1))))
+(def (left-before? f r g)
+  (let (site (site-before f r) b (left-bit r g))
+    (if (and site (= g nameless)) (& (load1 site 20) NIL-BEHIND)
+      (and site (not (usual? site))) 1
+      (& (>> (load8 (left-word b) 0) (& b 63)) 1))))
 (def (leaves? g) (case g (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further arith-live len-other index-other beside list-grows list-ends index-missed no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
@@ -35,21 +40,20 @@
       (left-at (act-behind t) (+ k 1)))))
 (closed (leave-way t g asked)
   (let (u (row-act t))
-    (if (or (not (or (< g 0) (leaves? g))) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)))) 0
+    (if (or (not (or (< g 0) (leaves? g))) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)) (max g 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
-        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (if n (| n (<< (newest n) 16)) 0))) INT))
+        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (max g 0) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
-;; A name's site and the row that asks it are one step.
-(def (left-marked r) (let (w (left-word r)) (store8 w 0 (| (load8 w 0) (<< 1 (& (>> r 3) 63))))))
-;; BY: the function and which code of it has left. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
+;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
-  (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (= (>> by 16) (newest n))))))
-(def (left-counted f r n counts)
-  (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW)))
-  (if (= (row-op r) O-SITE) (unusual! (row-at (fn-constants f) (pool-place r)))
-    (left-marked r))
+  (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (= (& (>> by 16) 0xffffff) (newest n))))))
+(def (left-counted f r n g counts)
+  (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) 0))
+  ;; A name's site and the row that asks it are one step.
+  (if (and (= g nameless) (= (row-op r) O-SITE)) (nil-met! (row-at (fn-constants f) (pool-place r)))
+    (left-marked (if (= (row-op r) O-SITE) (+ r ROW) r) g))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on.

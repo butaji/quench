@@ -42,7 +42,7 @@
 (def (relied c) (let (p (+ CLASS-TURNS c)) (if (> (load1 p 0) MOST-TURNS) 0 (do (if (not (load1 p 0)) (store1 p 0 1)) 1))))
 ;; Something is written into a class: only what others found there, or didn't find, was counted on.
 (rare (class-written (l val) (old val) (v val))
-  (if (and (load8 CLASSED 0) (!= old v) (or (= old 0) (= (raw-kind old) K-FN) (load2 l 82)))
+  (if (and (load8 CLASSED 0) (!= old v) (or (= old 0) (function-object? old) (load2 l 82)))
     (do (class-turned (load2 l 80)) (class-turned (load2 l 82)))))
 (closed (class-turned c)
   (if (and c (load1 (+ CLASS-TURNS c) 0))
@@ -50,7 +50,7 @@
 (closed (all-turned)
   (store8 TURN 0 (+ (load8 TURN 0) 1)) (store8 CELL-COUNT 0 0) (clear-bytes CELL-INDEX CELL-INDEX-BYTES)
   (rec go (s (load8 SITES 0))
-    (if s (let (next (& (load8 s 40) LOW-48)) (do (store1 s 20 0) (store2 s 18 0) (store8 s 24 0) (store8 s 32 0) (store8 s 40 0) (go (- next 1))))))
+    (if s (let (next (& (load8 s 40) LOW-48)) (do (store1 s 20 0) (store2 s 18 0) (store8 s 24 -1) (store8 s 32 0) (store8 s 40 0) (go (- next 1))))))
   (store8 SITES 0 0)
   (if (load8 TURN-HOOK 0) (call (load8 TURN-HOOK 0))))
 (room TURN-HOOK 8)

@@ -72,7 +72,6 @@
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (list-counts (list-sized 3 40) 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
-(def K-LISTED 19)
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.

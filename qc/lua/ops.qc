@@ -114,7 +114,7 @@
       (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
 (closed (fixes (t val) (l val))
   (rec go (p (min (keys-count l) 63))
-    (if p (do (if (= (raw-kind (loadv (slot-at t p) 0)) K-FN)
+    (if p (do (if (function-object? (loadv (slot-at t p) 0))
                 (do (store8 l 88 (| (load8 l 88) (<< 1 p)))
                     (if (<= p 20) (store8 l 72 (& (load8 l 72) (^ (<< 7 (* 3 (- p 1))) -1))))))
               (go (- p 1))))))
@@ -132,7 +132,9 @@
         (nameless t site)))
     (index-behind t site)))
 ;; Nil, a new field, or something that is no table was met at this name.
-(def UNUSUAL 128)
+(def NIL-BEHIND 128) (def NIL-MET 64) (def UNUSUAL 32)
+;; Live code asks no more for nil than that it is met there once; after that it knows nil where nothing stands behind the object.
+(def (nil-met! site) (store1 site 20 (| (load1 site 20) (if (& (load1 site 20) NIL-MET) NIL-BEHIND NIL-MET))))
 (def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
 (def (index-of-meta (m val)) val
   (if (= m 0) m (= (layout-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
@@ -155,9 +157,9 @@
 (def (empty-behind? (t val) site)
   (let (c (class-in t)) (or (= c 0) (and (= c (load2 site 46)) (stands?)))))
 (rare (nameless (t val) site) val
-  (let (k (loadv site 0) v (do (unusual! site) (index-missed t k)))
+  (let (k (loadv site 0) v (do (nil-met! site) (index-missed t k)))
     (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0)) v)))
-(def (more-learnt? site) (let (n (load1 site 20)) (and (< (& n 127) LEARNS) (do (store1 site 20 (+ n 1)) 1))))
+(def (more-learnt? site) (let (n (load1 site 20)) (and (< (& n (- UNUSUAL 1)) LEARNS) (do (store1 site 20 (+ n 1)) 1))))
 (def (counted! site) (if (not (load8 site 40)) (do (store8 site 40 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
 (def MOST-BEHIND 8)
@@ -184,15 +186,15 @@
   (if (and (table? t) (= (class-in t) NO-CLASS)) (class-given t (meta-of t)))
   ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
   (let (cell (if (table? t) (cell-known t (loadv site 0)) 0))
-    (if (and cell (or (>= (& (load1 site 20) 127) LEARNS) (and (= cell (load8 site 32)) (laid? t (load8 site 24))))) (loadv cell 0) (index-looked-up t site))))
+    (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (laid? t (load8 site 24))))) (loadv cell 0) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k))
     (do
       (if (not (table? t)) (if (not (and (str? t) (str? k) (text-method-learnt site k v))) (unusual! site))
-        (and (= (raw-kind v) K-FN) (str? k) (let (p (name-place t k)) (and p (alike-so-far? site t p)))) 0
+        (and (function-object? v) (str? k) (let (p (name-place t k)) (and p (alike-so-far? site t p)))) 0
         (and (str? k) (more-learnt? site))
           (let (p (name-place t k)) (if p (remember-name site t p) (and (not (own? (layout-of t))) (= (inside t) INSIDE)) (behind-learnt t site k 1))))
-      (if (and (object-word? v) (= (load1 v 0) K-FN))
+      (if (function-object? v)
         (let (old (load2 site 22) fn-id (number-of v))
           (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
       v)))
@@ -240,7 +242,7 @@
     (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
-  (let (c (allocate (if (& (fn-notes (fn f)) LISTED) K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
+  (let (c (allocate (closure-kind f) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
 (def (lua-nothing) val (loadv ROOTS R-NOTHING))
 (def (lua-first (x val)) val (if (list? x) (if (list-count x) (list-at x 0) (val 0)) x))

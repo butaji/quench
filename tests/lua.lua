@@ -789,3 +789,24 @@ do
   assert(up(1, 7) == 155 and changed(12) == 66 and changed(2.5) == 2.0 and both(12, 3) == 6 and not pcall(down, nil, 1))
   assert(n == 399)
 end
+-- The empty text looks like nothing that a site has met before.
+do local s = "" for i = 1, 3 do assert(not pcall(function() s.x = 1 end) and s.x == nil and s:rep(2) == "" and s:len() == 0) end end
+-- Nil, other layouts and other functions at a place that live code knows.
+do
+  local function at(t) return t.v end
+  local plain, other, behind, n = {v = 1}, {w = 1, v = 2}, setmetatable({v = nil}, {__index = {v = 5}}), 0
+  for i = 1, 6000 do n = n + at(plain) end
+  plain.v = nil for i = 1, 6000 do if at(plain) then n = n + 1 end end
+  for i = 1, 6000 do n = n + at(other) + at(behind) if at(plain) then n = 0 end end
+  assert(n == 48000)
+  local same = {check = assert, add = math.max}
+  local function use(a) return same.check(same.add(a, 1)) end
+  for i = 1, 6000 do n = n + use(1) end
+  same.add = math.min for i = 1, 6000 do n = n + use(0) end
+  same.check = function(a) return a + 1 end for i = 1, 6000 do n = n + use(0) end
+  assert(n == 60000)
+  -- A library function that takes its arguments in a list, kept in an object as a method is.
+  local kept = {of = math.max} local function most(o, a, b) return o.of(a, b) end
+  n = 0 for i = 1, 6000 do n = n + most(kept, i % 7, 3) end
+  assert(n == 23142)
+end

@@ -97,7 +97,7 @@
     (= what F-CALLEE)
       (let (at (load8 (equal-place CALLEE-OF v 0) 0)) (if (and at (= (lo base) 0)) (const (lo (- at 1)) INT) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
-    (= what F-USUAL) (const (usual? (lo v)) INT)
+    (= what F-USUAL) (const (and (usual? (lo v)) (= (& (load1 (lo v) 20) (| NIL-BEHIND NIL-MET)) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
@@ -119,7 +119,7 @@
     (and (> what 255) (= (& what 7) 6))
       (let (site (- what 6) seen (load2 site 22) l (site-layout site))
         (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (load2 site 16)))
-          (do (sited-rows (fn seen) 0 0) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< seen 8))))
+          (do (sited-rows (fn seen) 0 0) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
           -1))
     (and (> what 255) (= (& what 7) 2))
       (let (site (- what 2) seen (load2 site 22) l (site-layout site) p (load2 site 16))

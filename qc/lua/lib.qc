@@ -192,7 +192,7 @@
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
 (closed (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
-(def (library-function f listed) val (let (c (allocate (if listed K-LISTED K-FN) 2 32 16)) (do (store8 c 8 f) c)))
+(def (library-function f listed) val (do (if listed (note (fn f) LISTED)) (let (c (allocate (closure-kind f) 2 32 16)) (do (store8 c 8 f) c))))
 (def (lib (t val) name f listed) val (let (c (library-function f listed)) (do (raw-set t (name-of name) c) c)))
 ;; one that needs function G itself: it has it behind its number
 (def (lib-with (t val) name f listed (g val)) val

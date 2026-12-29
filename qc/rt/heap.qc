@@ -27,6 +27,7 @@
 (def K-TABLE 7)
 (def K-LAYOUT 9)
 (def K-FN 11)
+(def K-LISTED 19)   ; one that gets its arguments as one list
 (def K-INT 13)
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
@@ -37,6 +38,8 @@
 (def (lies-in-table? h) (& h PART))
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
+(def (function-object? (v val)) (let (k (raw-kind v)) (or (= k K-FN) (= k K-LISTED))))
+(def (closure-kind n) (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN))
 ;; Query IDs for `facts-say` (answered by `heard` in lua/facts.qc).
 (def F-PLACE 0)
 (def F-META 1)
