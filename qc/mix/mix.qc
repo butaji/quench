@@ -1338,6 +1338,8 @@
 (room RUNS-BOUND 8)
 ;; Inside nested loops allow twice the usual residual work to remove a repeated bound call.
 (def MOST-ENTERED 80)
+;; WORK discounts an opened call to one, but its registers still occupy 16-bit names.
+(def MOST-INLINE-REGISTERS 16384)
 (def MOST-ROWS 90)      ; no further one is opened where the first has as many rows already that do something
 (def (doing from) (rec go (i from n 0) (if (< i (rows)) (go (+ i 1) (+ n (does (row-op (row i))))) n)))
 (room ENTERED 8)         ; + 1 the row where the outermost of them began
@@ -1346,7 +1348,8 @@
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (enters-bound? t g)
   (let (f (fn g))
-    (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
+    (and (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
+         (fn-rows f) (not (fn-facts f)) (not (& (fn-notes f) RARE)) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?)))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or (not (load8 ENTERED 0)) (< (doing (- (load8 ENTERED 0) 1)) MOST-ROWS)))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
