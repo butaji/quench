@@ -74,11 +74,10 @@
         (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
-;; Direct layout at 8, slot at 16. Inherited slot at 18. Both inherited layouts live in the
-;; 4 GiB program mapping, so offsets at 24 and 28 suffice. Zero points at the function table.
+;; Direct layout at 8, slot at 16. For an inherited name the object's layout at 24, its owner's at 48, the slot there at 18, and at 32 the classes before the owner.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 6)
+(def SITE-WORDS 7)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
@@ -97,38 +96,44 @@
           (let (v (loadv (if (> l 0) (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) (site-slot t (load2 site 16))) 0))
             (if v (told (+ site 2) v t) (index-empty t site)))
           (index-behind t site))))))
+;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
+(room INDEX-ONLY 8)
 (def (index-of-meta (m val)) val
-  (if m (let (k (loadv ROOTS R-INDEX) l (layout-of m))
-    (if (key-at? l k INDEX-HOME) (loadv (slot-at m INDEX-HOME) 0) (slot-get (hash-slot m k)))) m))
+  (if (= m 0) m (= (layout-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
+(rare (index-in (m val)) val
+  (let (k (loadv ROOTS R-INDEX) l (layout-of m))
+    (if (key-at? l k INDEX-HOME)
+      (do (if (and (= (keys-count l) 1) (>= (layout-word m) 0) (not (own? l))) (store8 INDEX-ONLY 0 l)) (loadv (slot-at m INDEX-HOME) 0))
+      (slot-get (hash-slot m k)))))
 (def (lua-index-inherited (t val) site) val
-  (if (and (table? t) (= (layout-of t) (val (+ (functions) (load4 site 24)))))
+  (if (and (table? t) (= (layout-word t) (load8 site 24)))
     (let (h (index-of-meta (loadv t 24))
-          h (if (and (table? h) (= (offset-of (layout-of h)) (load4 site 32))) (index-of-meta (meta-of h)) h)
-          v (if (and (table? h) (= (layout-of h) (val (+ (functions) (load4 site 28))))) (loadv (site-slot h (load2 site 18)) 0) (index-further h site)))
+          h (if (and (table? h) (= (low-word h) (load4 site 32))) (index-of-meta (meta-of h)) h)
+          v (if (and (table? h) (= (layout-word h) (load8 site 48))) (loadv (site-slot h (load2 site 18)) 0) (index-further h site)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
 (rare (index-further (h val) site) val
   (rec go (h h i 1)
     (if (not (table? h)) (val 0)
-      (= (offset-of (layout-of h)) (load4 site 28)) (loadv (site-slot h (load2 site 18)) 0)
-      (and (< i CLASSES) (= (offset-of (layout-of h)) (load4 (+ site (<< i 2)) 32))) (go (index-of-meta (meta-of h)) (+ i 1))
+      (= (layout-word h) (load8 site 48)) (loadv (site-slot h (load2 site 18)) 0)
+      (and (< i CLASSES) (= (low-word h) (load4 (+ site (<< i 2)) 32))) (go (index-of-meta (meta-of h)) (+ i 1))
       (val 0))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
-;; The slot is there and holds nil. The four half words at 32 remember the layouts of the classes behind the object, none of which has the name.
+;; The slot is there and holds nil. The four words of 4 bytes at 32 remember the layouts of the classes behind the object, none of which has the name.
 (def CLASSES 4)
-(def (offset-of (l val)) (- (int l) (functions)))
+(def (low-word (t val)) (load4 t 8))   ; all of a layout's address, without the tag
 (rare (index-empty (t val) site) val
   (rec go (t t i 0)
     (let (h (index-of-meta (meta-of t)))
       (if (= h 0) h
-        (and (< i CLASSES) (table? h) (= (offset-of (layout-of h)) (load4 (+ site (<< i 2)) 32))) (go h (+ i 1))
+        (and (< i CLASSES) (table? h) (= (low-word h) (load4 (+ site (<< i 2)) 32))) (go h (+ i 1))
         (nameless t site)))))
 (rare (nameless (t val) site) val (let (h (class-with t site)) (index-missed t (loadv site 0))))
 ;; The first class behind the object that may have the name. The site remembers those before it.
 (def (class-with (t val) site) val
   (rec go (h (index-of-meta (meta-of t)) i 0)
     (if (and (table? h) (< i CLASSES) (not (own? (layout-of h))) (< (place-of (layout-of h) (loadv site 0)) 0))
-      (do (store4 (+ site (<< i 2)) 32 (offset-of (layout-of h))) (go (index-of-meta (meta-of h)) (+ i 1)))
+      (do (store4 (+ site (<< i 2)) 32 (low-word h)) (go (index-of-meta (meta-of h)) (+ i 1)))
       h)))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
@@ -138,7 +143,7 @@
           (if p (remember-name site t p)
             (let (owner (class-with t site) q (name-place owner k))
               (if (and q (not (own? (layout-of t))) (= (inside t) INSIDE) (= (inside owner) INSIDE))
-                (do (store4 site 24 (- (int (layout-of t)) (functions))) (store4 site 28 (- (int (layout-of owner)) (functions))) (store2 site 18 q)))))))
+                (do (store8 site 24 (layout-word t)) (store8 site 48 (layout-word owner)) (store2 site 18 q)))))))
       (let (v (lua-index t k))
         (do (if (and (object-word? v) (= (load1 v 0) K-FN))
               (let (old (load2 site 22) fn-id (number-of v))
@@ -149,7 +154,7 @@
     (fits? (if (= ty -1) (load1 site 21) ty) v)))
 (def (no-newindex? (t val))
   (let (m (meta-of t))
-    (or (= m 0) (not (table? m)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX))))))
+    (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX))))))
 (def (lua-set-at (t val) site (v val)) val
   (let (l (facts-say F-SITE-LAY (val site) t))
     (if (and (table? t) (if (> l 0) (= (layout-word t) l) (= (layout-word t) (load8 site 8))) (site-fits? site v))
