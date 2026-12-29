@@ -198,7 +198,7 @@
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
 ;; Keep the initial allowance while the live set fits it. Above it the cost of copying sets the allowance
 ;; (arXiv 2204.10455). Always fit the pending object and finish the page.
-(def ROOM-WORTH (<< 1 19))
+(def ROOM-WORTH (<< 1 20))
 (def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n: from 1 to 2^62
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0))) extra (if (<= all INITIAL) INITIAL (square-root (* all ROOM-WORTH))))
