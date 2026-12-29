@@ -170,7 +170,8 @@
         to (if (or more (!= old at)) at-then (+ new size)))
     (do
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (budget-after live want))
+            ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
+            budget (max (budget-after live want) (if more 0 (& made (- 0 PAGE)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)

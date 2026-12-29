@@ -262,6 +262,12 @@
   (let (block (object K-BYTES PLAIN (<< 1 24)) live (do (collect 0) (- (load8 HEAP 64) (load8 HEAP 56))) room (- (load8 HEAP 8) (load8 HEAP 0) live))
     (check (and (= (size-of block) (<< 1 24)) (= (& (+ live room) (- PAGE 1)) 0)
                 (> (* (+ room 1) (+ room 1)) (* live ROOM-WORTH)) (< (* (- room PAGE) (- room PAGE)) (* live ROOM-WORTH))) "wrong room between collections\n"))
+  ;; A burst pays for its pages once. An empty round drops the allowance again.
+  (let (bytes (* 8 INITIAL))
+    (object K-BYTES PLAIN (+ bytes 8)) (collect 0)
+    (check (= (- (load8 HEAP 8) (load8 HEAP 0)) bytes) "lost whole allocation pages\n")
+    (collect 0)
+    (check (< (- (load8 HEAP 8) (load8 HEAP 0)) bytes) "idle heap kept burst allowance\n"))
   ;; What a value leads to moves, and a list made with its table moves with it. Identical bits in a string are plain bytes.
   (let (t (table-more (new-layout 1 1 0) (with-room 2 0)) s (str-room 32) p (fresh 8) raw (int s) from (list-from (layout-of t)) bits (+ raw from) roots (frame 2))
     (store8 p 0 raw) (store8 s BYTES bits)
