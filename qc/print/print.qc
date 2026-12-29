@@ -95,7 +95,7 @@
               (store4 (+ OPENER (* 4 i)) 0 open)
               (go (+ i 1) (pop-shape)))
           (= op 6) (do (noted (row-place r) REPEATS) (go (+ i 1) open))
-          (= op 13) (do (store8 FRESH-BYTES 0 (+ (load8 FRESH-BYTES 0) (& (+ (pool-place r) 7) -8))) (go (+ i 1) open))
+          (= op 13) (let (n (+ (load8 FRESH-BYTES 0) (& (+ (pool-place r) 7) -8))) (do (store8 FRESH-BYTES 0 n) (store4 (+ OPENER (* 4 i)) 0 n) (go (+ i 1) open)))
           (= op 56) (do (store8 FRAMED 0 1) (go (+ i 1) open))
           (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open))
           (go (+ i 1) open))))))
@@ -587,8 +587,7 @@
     (if (>= fr 0) (copy-place to fr)
       (if (= v 0) (zero-place to) float (vload-far to v) (load-word to v)))))
 (def (print-fresh d i)
-  (let (before (rec go (j 0 n (if (load8 FRAMED 0) 8 0)) (if (> j i) n (go (+ j 1) (if (= (its-op j) 13) (+ n (& (+ (pool-place (its-row j)) 7) -8)) n)))) to (goal d RAX))
-    (lea to RSP (- 0 before))))
+  (lea (goal d RAX) RSP (- 0 (+ (opener i) (if (load8 FRAMED 0) 8 0)))))
 ;; The function returns v behind row i. What only moves v there goes: a last call is a jump, and each way of an `if` returns by itself.
 (def (return-from i v stop)
   (all-die)
