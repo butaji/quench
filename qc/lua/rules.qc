@@ -1,20 +1,20 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
-(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (listed-2 f a b)))
+  (if (= (kind-of f) K-FN) (lua-first (enters-walked f a b 0 0 0 0)) (asserted? f a) a (lua-first (lua-call-2 f a b))))
+(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters-walked f a b 0 0 0 0) (listed-2 f a b)))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (lua-first (lua-call-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (listed-3 f a b c)))
+  (if (= (kind-of f) K-FN) (enters-walked f a b c 0 0 0) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (lua-call-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
+  (if (= (kind-of f) K-FN) (enters-walked f a b c d 0 0) (list-args f (lua-list-join (list-3 a b c) d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
+  (if (= (kind-of f) K-FN) (enters-walked f a b c d e 0) (list-args f (lua-list-join (list-3 a b c) (list-2 d e)))))
 (kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (lua-call-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e g) (list-args f (lua-list-join (list-3 a b c) (list-3 d e g)))))
+  (if (= (kind-of f) K-FN) (enters-walked f a b c d e g) (list-args f (lua-list-join (list-3 a b c) (list-3 d e g)))))
 (kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
@@ -70,28 +70,49 @@
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
+;; The steps of a function stand where the word in front of its rows says.
+(def (steps-of f) (load8 (- (fn-rows f) 8) 0))
+;; A walked function finds its values where its registers begin: who calls puts them behind the top of the stack of values. What it doesn't get is
+;; nil, and its other registers hold what was there: the collector clears all that lies behind the top, so whatever stands there is a value.
+(def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
+  (let (at (vals))
+    (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
+    (walk-on at body)))
+(def (walk-on at body) val
+  (top-at (+ at (<< (fn-registers body) 3)))
+  (counted)
+  (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
+    (if (!= v GONE-ON) (val v)
+      (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))))
+;; Is nothing compiled while the program runs, so that its code is lua-walk?
+(def WALKS 0xffffffff)      ; in the place of an open image block, which no walked function has
+(def (walks? body) (= (load4 body 44) WALKS))
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
 ;; Facts may know a version of the function that is made for this call.
 (def (version-of n) (let (m (facts-say F-VERSION (val 0) (val 0))) (if (= m -1) n m)))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call (version-of (number-of f)) f a b c d e g)))
+;; The same for one that the interpreter walks most likely: then its values go straight to where it reads them. Compiled programs have few of those.
+(def (enters-walked (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (n (number-of f) body (fn n))
+    (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-with f a b c d e g body) (enters f a b c d e g))))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n))
     (if (not (steps-of body))
-      (do (steps-made body) (if (not (load8 JIT 0)) (store8 body 24 (code-of lua-walk)))))
+      (do (steps-made body) (if (not (load8 JIT 0)) (do (store8 body 24 (code-of lua-walk)) (store4 body 44 WALKS)))))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
-      (execute-live f a b c d e g body))))
+      (walked-with f a b c d e g body))))
 ;; The same where nothing is compiled while the program runs.
-(def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (execute-live f a b c d e g (fn (number-of f))))
+(def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (walked-with f a b c d e g (fn (number-of f))))
 
 ;; `assert` gives back what it gets, so if only the first is wanted that needs no list.
 (def (asserted? (f val) (a val)) (and (= (kind-of f) K-LISTED) (= (number-of f) lib-assert) (lua-truth a)))
-(def (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
-(def (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
-(def (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
+(rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
+(rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
+(rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
 (def (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)

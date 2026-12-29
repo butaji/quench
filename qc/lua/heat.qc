@@ -57,7 +57,7 @@
     (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)
     (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)
     (guard-miss n at)
-    (execute-live w x y z a b c (fn n))))
+    (walked-with w x y z a b c (fn n))))
 ;; Keep an alias slot for the compiled body and front it with a specialized guard until widened.
 (def (published n code)
   (let (old (alias-of n) id (if old old (function)) a (fn id))

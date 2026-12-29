@@ -1049,6 +1049,7 @@
       (stores op) (make-store op (value-of t a) b (value-of t d))
       (two op) (set-value t d (moved (make op (value-of t a) (value-of t b)) (source-kind t d)))
       (one op) (set-value t d (moved (make op (value-of t a) 0) (source-kind t d)))
+      (= op 56) (put op 0 (value-of t a) 0)
       (let (new (fresh-register (source-kind t d)))
         (if (= op 13) (do (made! new 13 a b) (ranged! new 4096 (<< 1 47)) (put op new a b))
           (= op 12) (do (forget-all) (put-call t 0 r 12 0))
@@ -1392,7 +1393,7 @@
             (or asks stop) (answered target)
             (go-on (load8 target 8) t next to end))))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
-(def (frames f i) (= (row-op (row-at (fn-rows f) i)) 52))
+(def (frames f i) (let (op (row-op (row-at (fn-rows f) i))) (or (= op 52) (= op 56))))
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 (def (closed t i r g to end static)
   (if static (wrong "static call escaped specialization\n"))
@@ -1481,7 +1482,7 @@
   (undo 0)
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
   (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-  (nested) (finish out)
+  (nested) (only-needed out) (put-off) (finish out)
   (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
   (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))
 ;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made.
@@ -1489,7 +1490,7 @@
   (rec go (i 0)
     (or (= i (fn-count f))
       (let (r (row-at (fn-rows f) i) op (row-op r))
-        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52))
+        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56))
              (or (not (stores op)) (and (& notes MAKES) (just-made f (- i 1) (row-a r))))
              (or (not (callee r)) (& (fn-notes (fn (callee r))) notes))
              (go (+ i 1)))))))

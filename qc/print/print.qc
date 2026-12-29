@@ -95,6 +95,7 @@
               (go (+ i 1) (pop-shape)))
           (= op 6) (do (noted (row-place r) REPEATS) (go (+ i 1) open))
           (= op 13) (do (store8 FRESH-BYTES 0 (+ (load8 FRESH-BYTES 0) (& (+ (pool-place r) 7) -8))) (go (+ i 1) open))
+          (= op 56) (do (store8 FRAMED 0 1) (go (+ i 1) open))
           (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open))
           (go (+ i 1) open))))))
 (def (noted open bits) (let (o (+ OPENER (* 4 open))) (store4 o 0 (| (load4 o 0) bits))))
@@ -522,6 +523,7 @@
             (= op 14) (print-catch r)
             (= op 15) (do (never-behind) (print-throw r))
             (= op 52) (print-frame d a)
+            (= op 56) (let (p (find-place a RAX -1 0 0)) (do (copy-place R15 p) (ready a p RAX)))
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (= op 0) (print-constant d i)
