@@ -38,13 +38,13 @@
       (if (not (known v)) -1
         (let (site (lo v) l (load8 site 8) p (load2 site 16))
           (if (or (not l) (own? (val l)) (= p 0) (> p 31)) (const 3 INT)
-            (let (ts (load8 l 72) ty (& (>> ts (<< (- p 1) 1)) 3))
+            (let (ts (load8 l 72) ty (slot-type (val l) p))
               (if (= ty 0) -1
                 (do (store8 l 72 (| ts LOWEST)) (const ty INT)))))))
     (and (> what 255) (= (& what 7) 2))
       (let (site (- what 2) l (load8 site 8) p (load2 site 16))
         (if (and l (not (own? (val l))) (> p 0) (<= p 31))
-          (let (ts (load8 l 72) ty (& (>> ts (<< (- p 1) 1)) 3))
+          (let (ts (load8 l 72) ty (slot-type (val l) p))
             (if (= ty 1) (do (store8 l 72 (| ts LOWEST)) (being! v (of-form num-val)))
               (= ty 2) (do (store8 l 72 (| ts LOWEST)) (narrow v AT-HAND -1) v)
               -1))
