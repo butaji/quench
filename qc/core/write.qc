@@ -38,7 +38,7 @@
 (def (clear-bytes p n)
   (rec go (p p n n)
     (if (> n 24) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
-      (>= n 16) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
+      (> n 8) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
       (> n 0) (store8 p 0 0) 0)))
 ;; For whole tables. Objects and frames are nearly always short: one more test for them costs up to 6 %.
 (closed (clear-wide p n)
