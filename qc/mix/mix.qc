@@ -1557,7 +1557,7 @@
   (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
   (if out
     (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-      (nested) (alone-here) (only-needed out)
+      (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out))
  (put-off) (finish out)
       (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
       (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))))
