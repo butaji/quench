@@ -158,12 +158,13 @@
 (def (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
     (if (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= most MOST-WITHIN))
-      (with-room (max most (made-count m)) (and (not (some? (fact-of-both m COUNTED))) (no-nil? m ELEMENT))) 0)))
+      (with-room (max most (made-count m)) (and (not (some? (fact-of-both m COUNTED))) (no-nil? m ELEMENT)))
+      (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
 (def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (load4 l 20)))))
 ;; What f says of each of s if all say the same, or -1.
 (def (same-in-all s f)
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
-(def (list-stands m) (if (< (list-within m) FULL) -1 (list-from (layout-in m))))
+(def (list-stands m) (let (w (list-within m)) (if (or (< w FULL) (& w MAY-MOVE)) -1 (list-from (layout-in m)))))
 (def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
 
 ;; NAMES

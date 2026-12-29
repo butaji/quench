@@ -48,6 +48,7 @@
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
+(def MAY-MOVE 64)   ; it is only where the list begins: a longer one gets another place
 (def (with-room room full) (+ (<< room 8) (if full FULL 0)))
 (def (room-behind (l val)) (>> (load4 l 20) 8))
 (def (list-from (l val)) (+ INSIDE 8 (* 8 (keys-count l))))
@@ -193,10 +194,11 @@
   (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
     (if (grow-object b had more) b
       (let (r (object kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)))) (do (copy (+ (int r) 8) (+ (int b) 8) (* 8 (block-room b))) r)))))
+(def FIRST-ROOM 4)
 (def (list-push (t val) (v val))
   (let (n (count-of t))
     (do
-      (if (not (roomy? (list-of t) (+ n 1))) (do (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (if n (* 2 n) 4)))) 0) 0)
+      (if (not (roomy? (list-of t) (+ n 1))) (do (store8 t 16 (block-grown K-ARRAY (list-of t) (+ 1 (if n (* 2 n) FIRST-ROOM)))) 0) 0)
       (list-end t n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (beyond? (list-of t)) (list-takes t (+ n 1)) 0))))
