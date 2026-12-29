@@ -37,8 +37,8 @@
         entries (own 0) used (image-table entries open) table-size (if open (load4 (fn 1) 16))
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
-        ;; A copy that fits behind the last instruction needs no separate pages.
-        from (if (and (not table-size) (<= (+ last bytes) data)) last data) code-size (- from header)
+        ;; Copy-only bytes can start immediately after code. Deferred tables need a writable mapping.
+        from (if table-size data last) code-size (- from header)
         end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
         ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
@@ -116,7 +116,7 @@
     (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
     ;; Keep the page containing the first deferred record. Closed images can release all the data pages.
     (store8 start 256 release)
-    (store4 start 268 0x8b0a0120)  ; add x0, x9, x10
+    (store4 start 268 (| 0x90000000 (<< (/ data PAGE) 5)))  ; adrp x0, first writable page (four 4 KiB units per page)
     (store4 start 272 0x58ffff81)  ; ldr x1, #-16
     (store4 start 276 0xd2800930)  ; mov x16, #73 (munmap)
     (store4 start 280 0xd4001001)  ; svc #0x80
