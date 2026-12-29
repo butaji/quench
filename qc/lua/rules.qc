@@ -131,7 +131,7 @@
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
     (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-with f a b c d e g body)
-      (!= version -1) (val (call version f a b c d e g))
+      (!= version -1) (direct-call version f a b c d e g)
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1)))
         (if (and (!= seen -1) (= n seen)) (direct-call seen f a b c d e g)
           (!= other -1) (direct-call other f a b c d e g)
