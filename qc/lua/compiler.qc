@@ -83,7 +83,7 @@
             (if (and l (= site (load8 DEOPT-SITE 0)))
               (do (store8 DEOPT-SITE 0 0) (const l INT))
               (const 0 INT))
-            (if (and l (not (own? (val l))) (> p 0) (<= p 30))
+            (if (and l (>= (load8 site 8) 0) (not (own? (val l))) (> p 0) (<= p 30))
               (let (lay (recall (base-of base) (+ (added-of base) 8) 19)
                     lay (if lay lay (recall (base-of base) (+ (added-of base) 8) 39)))
                 (if (and lay (known (- lay 1)) (= (lo (- lay 1)) l)) (const l INT) (const 0 INT)))
