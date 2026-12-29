@@ -12,7 +12,7 @@
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-FN FN)
 (def PRINTED-ROWS TURNS-2)
-(room PRINTED-FACTS (<< 1 19))
+(def PRINTED-FACTS RANGES)
 (def (its-row i) (row-at (fn-rows (load8 PRINTED 0)) i))
 (def (its-op i) (row-op (its-row i)))
 (def (its-fact r) (+ (fn-facts (load8 PRINTED 0)) (* r FACT)))
@@ -233,7 +233,7 @@
 (def (fixed-zero r) (and (fixed r) (= (constant-of r) 0)))
 
 ;; STATE: the values that are alive, each with a register, a word in memory, or both. Numbers are kept + 1, so that 0 is none.
-(room ALIVE (* 4 65536))
+(def ALIVE FACTS)
 (room ALIVE-COUNT 8)
 (def PLACE-COUNT (* 2 FLOATS))
 (room OWNER (* 8 PLACE-COUNT))
@@ -459,9 +459,9 @@
             (go (+ i 1)))))))
 
 ;; MOVES that happen all at once; printed so that none loses what another still needs.
-(room MOVES (* 16 65536))
+(def MOVES ROWS)
 (room MOVE-COUNT 8)
-(room ORDER (* 16 65536))
+(def ORDER POOL)
 (def (move-later to from)
   (if (!= to from) (let (n (load8 MOVE-COUNT 0) m (+ MOVES (* 16 n))) (store8 m 0 to) (store8 m 8 from) (store8 MOVE-COUNT 0 (+ n 1)))))
 (def (move-all)
@@ -993,7 +993,7 @@
         x (& (+ x (>> x 4)) 0x0f0f0f0f0f0f0f0f))
     (>> (* x 0x0101010101010101) 56)))
 ;; How many values of this kind rows OPEN to END make and still need at one time, 3 to 8. ENDING: how many end at a row 4.
-(room ENDING (<< 1 20))
+(def ENDING TURNS-7)
 (def (ending i) (+ ENDING (* 4 (& i 0x3ffff))))
 (def (needed-in kind open end)
   (rec go (k open) (if (<= k end) (do (store4 (ending k) 0 0) (go (+ k 1)))))

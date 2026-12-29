@@ -698,7 +698,7 @@
 ;; All arrivals in order: a walk that is taken back takes back its own.
 ;; WAYS: the landings, items, values and ways of all that arrived, one after the other, and with each arrival where its own end. So SPACE holds nothing
 ;; that outlives the way of a branch that made it. A join that is done has no landing any more that names it, and gives back what stands at the end.
-(room ARRIVED (<< 1 22))
+(def ARRIVED TURNS-7)
 (room ARRIVED-AT 8)
 (def WAYS TURNS-3)
 (room WAYS-AT 8)
