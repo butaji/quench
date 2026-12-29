@@ -102,8 +102,8 @@
 ;; Lists carry a tag. A number may look like an address below its tag.
 (def (update-word at from size)
   (let (w (load8 at 0) p (& w LOW-48))
-    (if (u< (- p from) size)
-      (let (tag (- w p)) (if (or (= tag 0) (= tag (<< T-MANY TAG))) (store8 at 0 (| tag (carried p))))))))
+    (if (u< (- p from) size) (update-moved at p (- w p)))))
+(def (update-moved at p tag) (if (or (= tag 0) (= tag (<< T-MANY TAG))) (store8 at 0 (| tag (carried p)))))
 (def (updated at q end)
   (let (from (load8 HEAP 16) size (load8 HEAP 24))
     (rec go (at at end-of q q q)
