@@ -21,8 +21,8 @@
 ;; State local to the function being parsed.
 (def F-ROWS 128) (def F-POOL 136) (def F-LOCALS 144) (def F-FREE 152) (def F-MOST 160) (def F-UPS 168) (def F-LOOP 176)
 (def F-SELF 184) (def F-MANY 192) (def F-UPVALUES 200) (def F-FRESH 208)
-(def F-FRAME 216) (def F-ROUNDS 224)
-(def F-END 232)
+(def F-FRAME 216) (def F-ROUNDS 224) (def F-HAS-LOOP 232)
+(def F-END 240)
 
 ;; OPEN-ROWS
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
@@ -383,7 +383,7 @@
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           (closure f ups mine))))))
 (def (function-start self mine)
-  (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1)
+  (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-HAS-LOOP 0)
   (s F-SELF self) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS (load8 OPEN-ROUNDS 0)))
 (def (closure f ups mine)
   (let (d (reg))
@@ -464,7 +464,7 @@
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (* 8 (- (g POOL-TOP) (g F-POOL))) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows))
-        (store8 (- to 8) 0 0)
+        (store8 (- to 8) 0 (g F-HAS-LOOP))
         (copy to (+ OPEN-ROWS (* 8 (g F-ROWS))) rows)
         (copy c (+ OPEN-POOL (* 8 (g F-POOL))) pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
@@ -524,7 +524,7 @@
       (emit lua-free m m (+ m 1)))
     (block)))
 (def (rounds-left from) (rec go (i (load8 OPEN-ROUNDS 0)) (if (> i from) (let (w (+ (load8 (nth OPEN-ROUNDS i) 0) 1)) (do (emit lua-floor-back w w 0) (go (- i 1)))))))
-(def (loop-row) (emit O-LOOP 0 (g LOCAL-TOP) 0))       ; the number of locals outside is for `break`
+(def (loop-row) (s F-HAS-LOOP 1) (emit O-LOOP 0 (g LOCAL-TOP) 0))       ; the number of locals outside is for `break`
 (def (ends-at l)
   (let (end (emit O-END 0 0 0))
     (store2 (row-of l) 4 0)

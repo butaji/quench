@@ -24,8 +24,7 @@
 (def (inside-of (l val)) (if (& (load4 l 20) SLIM) (- INSIDE 8) INSIDE))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (> at 0) at (>= (layout-word t) 0) INSIDE (inside-of (layout-of t)))))
 (def (slots-place (t val))
-  (let (behind (load8 t FIRST-SLOT))
-    (if (>= (layout-word t) 0) (+ (int t) INSIDE) (= (inside-of (layout-of t)) INSIDE) behind (+ (int t) (- INSIDE 8)))))
+  (if (>= (layout-word t) 0) (+ (int t) INSIDE) (= (inside-of (layout-of t)) INSIDE) (load8 t FIRST-SLOT) (+ (int t) (- INSIDE 8))))
 (def (list-of (t val)) val (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
