@@ -87,7 +87,15 @@
 ;; a whole hexadecimal number too long for 64 bits wraps
 (def (hex-whole q neg) val
   (let (n (rec go (p (- q 1) k 0 n 0) (if (and (< k 64) (>= (hex-at p q) 0)) (go (- p 1) (+ k 4) (| n (<< (hex-at p q) k))) n))) (int-val (if neg (- 0 n) n))))
-(def (decimal-in p q neg) val
+(def (pow10 k) num
+  (if (= k 0) 1.0
+    (rec go (k k b 10.0 r 1.0)
+      (if (= k 1) (f* r b) (go (>> k 1) (f* b b) (if (& k 1) (f* r b) r))))))
+(def (fast-float n e neg) val
+  (if (= n 0) (signed-num neg 0.0)
+    (let (x (float n))
+      (signed-num neg (if (= e 0) x (> e 0) (f* x (pow10 e)) (f/ x (pow10 (- 0 e))))))))
+(rare (decimal-slow p q neg) val
   (let (b (fresh BIG))
     (do (big-start b 0)
       ;; n: the number while it fits; e: power of ten; long: digits so far
@@ -102,6 +110,27 @@
             (= p q) (if (and fits (not dot)) (int-val (if neg (- 0 n) n)) (signed-num neg (big-float b 0 (tens e))))
             (= (| c 32) 'e') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (signed-num neg (big-float b 0 (tens (+ e x))))))
             (val 0)))))))
+(def (decimal-in p q neg) val
+  (rec go (cur p n 0 e 0 dot 0 seen 0)
+    (let (c (if (< cur q) (load1 cur 0) 0))
+      (if (digit? c)
+          (let (d (- c '0'))
+            (if (or (< n 922337203685477580) (and (= n 922337203685477580) (< d (+ 8 neg))))
+              (go (+ cur 1) (+ (* n 10) d) (- e dot) dot 1)
+              (decimal-slow p q neg)))
+        (and (= c '.') (not dot)) (go (+ cur 1) n e 1 seen)
+        (not seen) (val 0)
+        (= cur q)
+          (if (not dot) (int-val (if neg (- 0 n) n))
+            (or (= n 0) (and (u< n (<< 1 53)) (>= e -22) (<= e 22))) (fast-float n e neg)
+            (decimal-slow p q neg))
+        (= (| c 32) 'e')
+          (let (x (exponent-in (+ cur 1) q))
+            (if (= x NO-POWER) (val 0)
+              (let (e (+ e x))
+                (if (or (= n 0) (and (u< n (<< 1 53)) (>= e -22) (<= e 22))) (fast-float n e neg)
+                  (decimal-slow p q neg)))))
+        (val 0)))))
 (def (tens e) (max -1200 (min 309 e)))
 
 ;; |x| * 10^p, rounded to a whole number
