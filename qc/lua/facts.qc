@@ -139,6 +139,7 @@
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
 ;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
+;; Small whole numbers in the program, such as loop bounds, are thresholds too.
 (room THRESHOLDS 16)
 (def (thresholds)
   (store8 THRESHOLDS 0 (own 0))
@@ -148,6 +149,7 @@
         (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r))
           (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k))))
             (store8 (own 8) 0 (row-constant (fn n) (- i 1))))
+          (if (= op O-CONST) (let (c (row-constant (fn n) i)) (if (small? c) (store8 (own 8) 0 c))))
           (go n (+ i 1))))))
   (store8 THRESHOLDS 8 (own 0))
   (order-bounds (load8 THRESHOLDS 0) (own 0) LOWEST))
@@ -170,7 +172,7 @@
           (< c x) (go (+ p 8) b (max best c))
           (go a p (min best c)))))))
 (def (widened end from x)
-  (if (= (next-bound from end) from) end (next-bound x end)))
+  (next-bound x end))
 ;; x is a register of mix. A whole number that isn't a value yet has the word that it would have.
 (def (join-value! p x) (value-joined join! p x))
 (def (value-joined f p x)
