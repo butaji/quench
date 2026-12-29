@@ -22,7 +22,7 @@
         live (each-item after state object-bytes place-item texts) limit (each-item state end object-bytes place-item live)
         data (own-clear (& (+ (- limit at) 15) -16)))
     (put-items gap after end (- data at))
-    (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 (pages limit))
+    (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 limit)
     data))
 (def (image name rooms main gap after state end)
   (store8 CODE-SIZE 0 0)
