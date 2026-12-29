@@ -88,7 +88,7 @@
     (copy-loop (+ start 140))
     (store4 start 156 0x5800096c)  ; ldr x12, after
     (store4 start 160 (if table-size 0x1400004e 0x1400001a))  ; b defer or release
-    (store4 start 164 0xf9400d13)  ; ldr x19, [x8, #24]
+    (store4 start 164 0x92fffffb)  ; mov x27, #0xffffffffffff
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
     (store4 start 176 0xd2ffff34)  ; mov x20, #0xfff9000000000000

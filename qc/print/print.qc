@@ -212,7 +212,7 @@
 (def (hold-fixed r x)
   (if (and (< (load8 FIXED-COUNT 0) FIXED-LIMIT) (fixed r))
     (let (k (its-kind r) v (constant-of r)
-          allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) 0x0f000020 (choices k))
+          allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) (& FREE-WORDS 0x0f000020) (choices k))
           p (free-in (& allowed (^ SPARE-WORDS -1))))
       (if (and v (>= p 0)
                (if (load8 FIXED-SAFE 0)
@@ -846,7 +846,7 @@
     (if (< i (fn-count f))
       (let (r (row-at (fn-rows f) i) v (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0) k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
-          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (& (fn-notes (fn v)) VALUE)) (or (load1 (+ PASSED-ON (row-d r)) 0) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
+          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (+ PASSED-ON (row-d r)) 0) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Calls stay with their block until its final placement.

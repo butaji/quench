@@ -525,8 +525,10 @@
 (room AT-START (* 8 65536))      ; the bits of each function
 (def (set-at i) (+ SET (* 16 i)))
 (def (set-bit from m k) (rec go (i from) (if (= i (load8 SET-COUNT 0)) 0 (and (= (load8 (set-at i) 0) m) (= (load8 (set-at i) 8) k)) (<< 1 (- i from)) (go (+ i 1)))))
+;; A write proves presence only if __newindex cannot redirect it.
 (def (may-be-set? m k)
   (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
+    (let (meta (fact-of-both m META)) (or (not (some? meta)) (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX)))))
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (def (each-row f x)
   (rec go (n (load8 FIRST-LUA 0) i 0)

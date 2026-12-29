@@ -61,7 +61,7 @@
 (def (operands r g x where)
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) 0))
     (if (or (= op 11) (stores op) (> n 2)) (read1 (+ r 2) g x where))
-    (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op GONE)) (> n 0))
+    (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op O-SITE) (!= op GONE)) (> n 0))
         (read1 (+ r 4) g x where))
     (if (or (= op 11) (= op 14) (two op) (> n 1)) (read1 (+ r 6) g x where))))
 (def (read1 p g x where) (let (r (load2 p 0)) (if (!= r NONE) (call g (if where p r) x))))
@@ -112,7 +112,7 @@
           (go (+ i 1)))))))
 ;; Rows that only give their value: without a reader they go.
 (def (idle op) (or (< op 2) (= op 13) (= op 51) (= op 53) (loads op) (one op) (and (two op) (!= op 27) (!= op 28))))
-(def (writes op) (or (< op 2) (= op 9) (= op 10) (u< (- op 12) 3) (u< (- op 51) 3) (loads op) (two op) (one op) (>= op FIRST-OWN)))
+(def (writes op) (or (< op 2) (= op 9) (= op 10) (u< (- op 12) 3) (u< (- op 51) 3) (= op O-SITE) (loads op) (two op) (one op) (>= op FIRST-OWN)))
 
 ;; FINISH. A row that nobody needs goes, from the last to the first, and so do ways and loops that are empty then. What stays gets its
 ;; numbers without gaps. Then every register learns how often and where it is read last.
