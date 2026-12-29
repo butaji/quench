@@ -26,7 +26,7 @@
 (def R-NOTHING (+ R-LUA 16))
 (def R-GLOBALS (+ R-LUA 24))
 (def R-STRINGS (+ R-LUA 32))       ; the metatable of all-results strings
-(def R-INDEX (+ R-LUA 40))
+(def R-INDEX (+ R-LUA 40)) (def INDEX-HOME 1)
 (def R-NEWINDEX (+ R-LUA 48))
 (def R-NEXT (+ R-LUA 56))
 (def R-LOADED (+ R-LUA 64))
@@ -270,7 +270,7 @@
 (def (beyond-index (t val) (k val)) val
   (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
-  (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-INDEX))))
+  (let (h (index-of-meta (meta t)))
     (if (!= h 0) (index-with t k h)
       (no-index t))))
 (def (lua-set-index (t val) (k val) (v val)) val
