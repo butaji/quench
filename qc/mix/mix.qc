@@ -176,6 +176,7 @@
           (and deep (= inner op) (< (+ (& (lo ib) 63) k) 64)) (+ (make op ia (int-const (+ (& (lo ib) 63) k))) 1)
           (and (= op 34) deep (= inner 33) (= (& (lo ib) 63) k) (range ia 0 (>> -1 k))) (+ ia 1)
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
+          (and (= op 33) deep (or (= inner 34) (= inner 35)) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (<< -1 k))) 1)
           0))
       36 (if (and (range a 0 1) (= v 1)) (+ a 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
