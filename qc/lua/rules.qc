@@ -1,14 +1,14 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserts? f) (if (lua-truth a) a (fail b)) (lua-first (lua-call-2 f a b))))
+  (if (= (kind-of f) K-FN) (lua-first (enters f a b 0 0 0 0)) (asserts? f) (if (lua-truth a) a (fail b)) (one-other-2 f a b)))
 (kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (lua-first (lua-call-3 f a b c))))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (lua-first (lua-call-4 f a b c d))))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (list-args f (list-with (list-3 a b c) d))))
+  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d)))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (list-with (list-3 a b c) (list-2 d e)))))
@@ -127,6 +127,11 @@
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
+(rare (listed-4 (f val) (a val) (b val) (c val) (d val)) val (list-args f (list-with (list-3 a b c) d)))
+(rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
+(rare (one-other-2 (f val) (a val) (b val)) val (lua-first (if (= f 0) (no-function f) (listed-2 f a b))))
+(rare (one-other-3 (f val) (a val) (b val) (c val)) val (lua-first (if (= f 0) (no-function f) (listed-3 f a b c))))
+(rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
 (def (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)
