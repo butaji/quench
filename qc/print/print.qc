@@ -45,16 +45,22 @@
 ;; that end, 4. The straight part stores at least once, 8, or at least twice, 16.
 (def (cold-from i) (load1 (row-info i) 4))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
-;; Does nobody in rows i..end of the loop from OPEN go anywhere but behind it?
-(def (all-stay i open end)
-  (or (= i end)
-    (let (r (its-row i) op (row-op r)) (and (!= op 8) (or (!= op 6) (>= (row-place r) open)) (or (!= op 7) (<= (row-place r) end)) (all-stay (+ i 1) open end)))))
+;; The backward walk has already bounded every inner loop. Use the two opener
+;; slots until shape fills them. A return escapes even the outermost loop.
+(def (all-stay open end)
+  (rec go (i (+ open 1) lo open hi end)
+    (if (= i end)
+      (do (store4 (row-info open) 0 lo) (store4 (row-info end) 0 hi) (and (= lo open) (= hi end)))
+      (let (r (its-row i) op (row-op r) p (row-place r))
+        (if (= op 5) (go (+ p 1) (min lo (opener i)) (max hi (opener p)))
+          (= op 8) (go end lo 0x7fffffff)
+          (go (+ i 1) (if (= op 6) (min lo p) lo) (if (= op 7) (max hi p) hi)))))))
 (def (find-cold i)
   (if (>= i 0)
     (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
       (store1 (row-info i) 4
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
-              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay (+ i 1) i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
+              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
              (if (or (= op 15) (= op 54) (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op))) 3 (is-call op) (not (last-call (load8 PRINTED 0) i)) 0))))
       (find-cold (- i 1)))))
