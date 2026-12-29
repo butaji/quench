@@ -93,11 +93,11 @@
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 (def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (int (known-as K-SLOTS (loadv t FIRST-SLOT)))) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
-(def (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
+(closed (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
 ;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
 ;; of its own. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
 (def ALIKE 7)
-(def (alike-so-far? site (t val) p)
+(closed (alike-so-far? site (t val) p)
   (let (l (layout-of t) w (load8 site 32))
     (if (or (not (load8 CLASSED 0)) (!= (inside t) INSIDE) (> p 63) (fixed? l p)) 0
       (load8 l 80) (do (store8 l 88 (| (load8 l 88) (<< 1 p))) 0)
@@ -105,7 +105,7 @@
       (and w (!= (& w -8) (int t))) (do (store8 site 32 1) 0)
       (< (& w 7) ALIKE) (do (store8 site 32 (+ (| w (int t)) 1)) 1)
       (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
-(def (fixes (t val) (l val))
+(closed (fixes (t val) (l val))
   (rec go (p (min (keys-count l) 63))
     (if p (do (if (= (raw-kind (loadv (slot-at t p) 0)) K-FN)
                 (do (store8 l 88 (| (load8 l 88) (<< 1 p)))
@@ -153,7 +153,7 @@
 (def (counted! site) (if (not (load8 site 40)) (do (store8 site 40 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
 (def MOST-BEHIND 8)
-(def (behind-learnt (t val) site (k val) absent)
+(closed (behind-learnt (t val) site (k val) absent)
   (if (= (load8 CLASSED 0) 1)
     (let (first (class-wanted t))
       (rec go (h t c first i 0)
@@ -165,19 +165,19 @@
                 (if (= v 0) (go h (class-wanted h) (+ i 1))
                   (and absent (= (raw-kind v) K-FN))
                     (cell-learnt t site first (cell-for first k v)))))))))))
-(def (text-method-learnt site (k val) (v val))
+(closed (text-method-learnt site (k val) (v val))
   (let (h (index-of-meta (loadv ROOTS R-STRINGS)) own (if (and (= (load8 CLASSED 0) 1) (table? h)) (class-made h 80) NO-CLASS))
     (if (or (= own NO-CLASS) (!= (raw-kind v) K-FN) (not (relied own)) (not (more-learnt? site))) 0
       (let (cell (cell-for own k v)) (if cell (do (store8 site 24 MET-TEXTS) (store8 site 32 cell) (counted! site) 1) 0)))))
-(def (cell-learnt (t val) site c cell) (if cell (do (store8 site 24 (layout-word t)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))
+(closed (cell-learnt (t val) site c cell) (if cell (do (store8 site 24 (layout-word t)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0) (index-learnt-anew t site)))
-(def (index-learnt-anew (t val) site) val
+(closed (index-learnt-anew (t val) site) val
   (if (and (table? t) (= (class-in t) NO-CLASS)) (class-given t (meta-of t)))
   ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
   (let (cell (if (table? t) (cell-known t (loadv site 0)) 0))
     (if (and cell (or (>= (& (load1 site 20) 127) LEARNS) (and (= cell (load8 site 32)) (laid? t (load8 site 24))))) (loadv cell 0) (index-looked-up t site))))
-(def (index-looked-up (t val) site) val
+(closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k))
     (do
       (if (not (table? t)) (if (not (and (str? t) (str? k) (text-method-learnt site k v))) (unusual! site))

@@ -64,7 +64,7 @@
 (def R-EMPTY-ARRAY 16)
 ;; Smallest power of two covering n slots, with a power-of-two minimum.
 (def (capacity n least) (<< 1 (bits-of (- (max n least) 1))))
-(def (new-layout count room own) val
+(closed (new-layout count room own) val
   (let (size (capacity (* 2 room) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 0)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
@@ -91,16 +91,16 @@
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
-(def (key-identity (b val))
+(closed (key-identity (b val))
   (let (id (& (load4 b 12) (- KEYS-AHEAD 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
-(def (table-identity (k val))
+(closed (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
-(def (identity-of (k val))
+(closed (identity-of (k val))
   (key-identity (if (= (raw-kind k) K-TABLE) (do (list-made k) (list-of k)) k)))
 (rare (hash-string (k val)) (str-hash k))
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
-(def (hash-of (k val))
+(closed (hash-of (k val))
   (let (kind (raw-kind k))
     (if (= kind K-TABLE) (scrambled (table-identity k))
       (= kind K-FN) (scrambled (key-identity k))
@@ -114,15 +114,15 @@
     K-INT (if (boxed? b) (= (load8 a 8) (load8 b 8)) 0)
     0))
 ;; A bucket filled by a later layout was empty when this layout was made.
-(def (place-of (l val) (k val)) (place-for l k (hash-of k)))
-(def (place-for (l val) (k val) h)
+(closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
+(closed (place-for (l val) (k val) h)
   (let (idx (int (index-of l)) mask (load4 l 16) cnt (keys-count l) keys (keys-of l))
     (rec go (h h)
       (let (i (- (load4 (+ idx (<< (& h mask) 2)) 8) 1))
         (if (not (u< i cnt)) -1
           (let (key (at keys i)) (or (= key k) (same-contents key k))) i
           (go (+ h 1)))))))
-(def (key-put (l val) p (k val))
+(closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
   (let (h (hash-of k) idx (int (index-of l)) mask (load4 l 16))
     (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
@@ -142,14 +142,14 @@
 (def (val-shape (v val)) (if (= v 0) 0 (float? v) 1 (small? v) 2 (table? v) 4 7))
 ;; Three bits per slot: float (1), small integer (2), table (4), or mixed (7). A sealed layout cannot widen.
 (def SHAPE-MASK (- (<< 1 60) 1))
-(def (merge-shapes (l val) bits)
+(closed (merge-shapes (l val) bits)
   (let (old (load8 l 72) next (| old bits))
     (if (= next old) 1 (< old 0) 0 (do (store8 l 72 next) 1))))
 (rare (record-shape (t val) p (v val))
   (let (l (layout-of t))
     (if (fixed? l p) (no-longer-fixed t p v)
         (or (own? l) (> p 20) (merge-shapes l (<< (val-shape v) (* 3 (- p 1))))) 0 (own-layout t))))
-(def (layout-fits? (l val) (r val))
+(closed (layout-fits? (l val) (r val))
   (or (= (load8 r 72) -1)
       (merge-shapes r (& (load8 l 72) (- (<< 1 (* 3 (min (keys-count l) 20))) 1)))))
 (def (put-slot (t val) p (v val)) val
