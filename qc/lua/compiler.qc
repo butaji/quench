@@ -71,6 +71,13 @@
     (or (= k 4)
       (let (kind (load8 (upvals target k) 0))
         (and (or (= kind 0) (and (!= f 0) (!= kind K-TABLE) (in-upvalue f (+ 16 (<< k 3)) kind (load8 (upvals target k) 8)))) (go (+ k 1)))))))
+(def (self-guard target i)
+  (let (pp (param-prof target i) l (load8 pp 0) h (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
+    (if (and (= l LO-30) (= h HI-30)) 2
+      (and (= l AT-HAND) (= h -1)) 3
+      (= k (of-form num-val)) 4
+      (and (= k K-TABLE) (!= (& lay -2) 0)) (| (& lay -2) (if (& lay 1) 2 0) (= l 0))
+      0)))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (= what F-INSIDE) (const INSIDE INT)
@@ -84,7 +91,7 @@
           (if (< target (load8 FIRST-LUA 0)) (const 0 INT)
             (= i 0) (const (or (and (= target (load8 LIVE-FN 0)) (= (holder base) 0))
                                (fits-caught? target (let (at (load8 (equal-place CLOSURE-OF base 0) 0)) (if at (loadv (lo (- at 1)) 0) (val 0))))) INT)
-            (const (fits-arg? base target i) INT))))
+            (const (if (fits-arg? base target i) 1 (= target (load8 LIVE-FN 0)) (self-guard target i) 0) INT))))
     (= what F-META)
       (let (m (recall (base-of base) (+ (added-of base) 24) 39)
             m (if m m (recall (base-of base) (+ (added-of base) 24) 19)))

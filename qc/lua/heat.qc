@@ -9,9 +9,6 @@
 (def (upvals n k) (+ (prof n) 208 (<< k 4)))            ; uk 8, uv 8
 (def (alias-of n) (load4 (prof n) 8))
 (def (newest n) (load4 (prof n) 12))
-(def SMALL-30 (<< 1 30))
-(def LO-30 (- (- 0 SMALL-30) HALF))
-(def HI-30 (- (- SMALL-30 1) HALF))
 (def (observe-entry n at hits)
   (do
     (rec go (i 1)
