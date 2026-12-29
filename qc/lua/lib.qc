@@ -63,11 +63,12 @@
     (if (= n 1) (letter (lower (str-byte s 0)))
       (let (r (str-part s 0 n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (lower (str-byte r i))) (go (+ i 1))) r))))))
 (def (lib-sub (f val) (a val) (b val) (c val)) val
-  (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c))
-        i (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)) j (if (> j n) n (>= j 0) j (+ n j 1)))
-    (if (> i j) (str-text "")
-      (and (= i 1) (= j n)) s
-      (str-part s (- i 1) (- (+ j 1) i)))))
+  (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c)))
+    (if (and (= i j) (u< (- i 1) n)) (letter (str-byte s (- i 1)))
+      (let (i (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)) j (if (> j n) n (>= j 0) j (+ n j 1)))
+        (if (> i j) (str-text "")
+          (and (= i 1) (= j n)) s
+          (str-part s (- i 1) (- (+ j 1) i)))))))
 (def (padded (s val) width left zero) val
   (let (n (str-len s) more (- width n))
     (if (<= more 0) s
@@ -110,11 +111,16 @@
     (fails "invalid conversion to 'format'")))
 
 ;; NUMBERS
-(def (lib-sqrt (f val) (x val)) val (num-val (fsqrt (need-number 1 "sqrt" x))))
+(def (lib-sqrt (f val) (x val)) val
+  (num-val (fsqrt (if (float? x) (num-of x) (need-number 1 "sqrt" x)))))
 (def (lib-abs (f val) (x val)) val
-  (if (whole? x) (let (n (int-of x) sign (>>> n 63)) (int-val (^ (+ n sign) sign))) (num-val (magnitude (need-number 1 "abs" x)))))
+  (if (int? x) (let (n (int48 x) sign (>>> n 63)) (int-val (^ (+ n sign) sign)))
+    (float? x) (num-val (magnitude (num-of x)))
+    (if (boxed? x) (let (n (load8 x 8) sign (>>> n 63)) (int-val (^ (+ n sign) sign)))
+      (num-val (magnitude (need-number 1 "abs" x))))))
 (def (lib-floor (f val) (x val)) val
-  (if (whole? x) (int-val (int-of x)) (let (y (num-val (floor (need-number 1 "floor" x))) w (whole-of y)) (if (= w 0) y w))))
+  (if (or (int? x) (boxed? x)) x
+    (let (y (num-val (floor (if (float? x) (num-of x) (need-number 1 "floor" x)))) w (whole-of y)) (if (= w 0) y w))))
 (def (lib-max (f val) (l val)) val
   (rec go (i 1 m (number-needed 1 "max" (lua-pick l 0)))
     (if (< i (list-count l)) (let (v (number-needed (+ i 1) "max" (list-at l i))) (go (+ i 1) (if (lua-lt m v) v m))) m)))
