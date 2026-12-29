@@ -738,7 +738,12 @@
   (if (and (!= m UNSEEN) (not (table-being m))) (>= m 0)
     (or (and (!= m UNSEEN) (lost? m) (methods? UNSEEN))
       (rec go (q (load8 (fact-of-both m EVERY) 48))
-        (and q (or (and (some? q) (if (= (load8 q 8) ANY-KEY) (some-of (being-in q) callable?) (and (method-name? (load8 q 8)) (!= (load8 q 8) (int (loadv ROOTS R-INDEX))) (some-of (being-in q) callable?))))
+        ;; A table under __newindex redirects writes even when no method can be called.
+        (and q (or (and (some? q)
+                     (let (k (load8 q 8) s (being-in q))
+                       (or (= k (int (loadv ROOTS R-NEWINDEX)))
+                           (if (= k ANY-KEY) (or (some-of s table-being) (some-of s callable?))
+                             (and (method-name? k) (!= k (int (loadv ROOTS R-INDEX))) (some-of s callable?))))))
                  (go (load8 q 48))))))))
 (def (only-version pc f one t i n)
   (let (at (call-at pc) one (and one (>= f (load8 FIRST-LUA 0)) (not (& (fn-notes (fn f)) LISTED))))
