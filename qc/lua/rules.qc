@@ -93,7 +93,10 @@
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
     (if (and (facts-say F-WALKS (val 0) (val 0)) (= (fn-code body) (load8 WALK-CODE 0))) (walked-with f a b c d e g body)
-      (val (call (if (= version -1) n version) f a b c d e g)))))
+      (!= version -1) (val (call version f a b c d e g))
+      (let (seen (facts-say F-CALLEE f (val 0)))
+        (if (and (!= seen -1) (= n seen)) (val (call seen f a b c d e g))
+          (val (call n f a b c d e g)))))))
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
