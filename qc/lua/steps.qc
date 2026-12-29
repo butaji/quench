@@ -75,7 +75,7 @@
     125 (three-rows (just O-CONST) (as-a lua-list) (as-a lua-list-join))
     126 (four-rows (just O-CONST) (as-b lua-closure) (just O-LOADV) (just O-STORE8))
     127 (two-rows (just lua-concat) (as-b lua-concat))
-    128 (two-rows (just O-CONST) (as-a lua-close-vars))
+    128 (two-rows (just lua-mul) (as-a lua-add))
     129 (four-rows (just O-LOADV) (just O-CONST) (as-b lua-index) (just O-CONST))
     130 (three-rows (just lua-field) (just O-CONST) (just O-CONST))
     131 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (just O-CONST))
