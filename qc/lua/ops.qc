@@ -94,6 +94,23 @@
 (def (site-slot (t val) p) (+ (if (>= (layout-word t) 0) (+ (int t) INSIDE) (int (known-as K-SLOTS (loadv t FIRST-SLOT)))) (<< p 3)))
 (def (site-layout site) (& (load8 site 8) LOW-48))
 (def (remember-name site (t val) p) (if (= (inside t) INSIDE) (do (store8 site 8 (layout-word t)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
+;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
+;; of its own. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
+(def ALIKE 7)
+(def (alike-so-far? site (t val) p)
+  (let (l (layout-of t) w (load8 site 32))
+    (if (or (not (load8 CLASSED 0)) (!= (inside t) INSIDE) (> p 63) (fixed? l p)) 0
+      (load8 l 80) (do (store8 l 88 (| (load8 l 88) (<< 1 p))) 0)
+      (or (load8 site 8) (load8 site 24) (= w 1)) 0
+      (and w (!= (& w -8) (int t))) (do (store8 site 32 1) 0)
+      (< (& w 7) ALIKE) (do (store8 site 32 (+ (| w (int t)) 1)) 1)
+      (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
+(def (fixes (t val) (l val))
+  (rec go (p (min (keys-count l) 63))
+    (if p (do (if (= (raw-kind (loadv (slot-at t p) 0)) K-FN)
+                (do (store8 l 88 (| (load8 l 88) (<< 1 p)))
+                    (if (<= p 20) (store8 l 72 (& (load8 l 72) (^ (<< 7 (* 3 (- p 1))) -1))))))
+              (go (- p 1))))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
 (def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))
 ;; Does t have the layout that a site remembers? Word 8 of nothing else is ever a layout's address, so it says that t is a table too; but a large whole number
@@ -102,7 +119,7 @@
   (and (object-word? t) (= (load8 t 8) word) (or (>= word 0) (= (load1 t 0) K-TABLE)) (!= (known-as K-TABLE t) 0)))
 (def (lua-index-at (t val) site) val
   (if (laid? t (load8 site 8))
-    (let (v (loadv (site-slot t (load2 site 16)) 0))
+    (let (v (told (+ site 6) (loadv (site-slot t (load2 site 16)) 0) t))
       (if v (told (+ site 2) v t)
         (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
         (nameless t site)))
@@ -163,6 +180,7 @@
   (let (k (loadv site 0) v (lua-index t k))
     (do
       (if (not (table? t)) (if (not (and (str? t) (str? k) (text-method-learnt site k v))) (unusual! site))
+        (and (= (raw-kind v) K-FN) (str? k) (let (p (name-place t k)) (and p (alike-so-far? site t p)))) 0
         (and (str? k) (more-learnt? site))
           (let (p (name-place t k)) (if p (remember-name site t p) (and (not (own? (layout-of t))) (= (inside t) INSIDE)) (behind-learnt t site k 1))))
       (if (and (object-word? v) (= (load1 v 0) K-FN))
