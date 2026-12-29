@@ -1,4 +1,4 @@
-;; STRINGS: header, length 4, home 4, hash (0: not known yet), then the bytes, filled up with zeros to whole words, so that words can be compared.
+;; STRINGS: header, length 4, home 4, hash (0: not known yet), then the bytes, filled up with zeros to whole words, at least one, so that words can be compared.
 ;; Home is 1 + the place where a name of the program most likely stands in a layout, 0: none.
 (use "rt/heap.qc")
 (def BYTES 24)
@@ -6,7 +6,7 @@
 (def (str-len (s val)) (load4 s 8))
 (def (home-of (s val)) (load4 s 12))
 ;; Its bytes come next, so only its last word is cleared.
-(def (str-size n) (+ BYTES (align8 n)))
+(def (str-size n) (+ BYTES (max (align8 n) 8)))
 (def (str-init (s val) n)
   (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n) (store8 s 16 0))
 (def (str-room n) val (let (s (object K-STR PLAIN (str-size n))) (str-init s n) s))

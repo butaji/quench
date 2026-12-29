@@ -693,6 +693,13 @@ do
   local own = {n = 3}
   for i = 1, 5 do own.b = own own.n = i assert(sum(own, 3) == i * 171 + 686) end
 end
+-- An empty text that the program makes equals any other.
+do
+  local s, i = "caught", 6
+  local function after() i = i + 1 return s:sub(i, i) end
+  assert(after() == "" and not (after() ~= "") and after() == s:sub(9, 9) and #after() == 0)
+  local t = {[""] = 1} assert(t[after()] == 1 and t[after() .. ""] == 1)
+end
 -- What a round of a loop makes is given back at its end, unless something older holds it: a field, a list, a variable, a metatable, a function.
 do
   local function pair(a, b) return {a = a, b = b} end
