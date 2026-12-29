@@ -448,11 +448,16 @@
               (do (copy8 (fn next) f (/ FN 8)) (go (+ n 1) (+ next 1)))
               (do (copy8 (own FN) f (/ FN 8)) (go (+ n 1) next)))))))
     (store8 OWN-AT 0 mark))
-  (rec go (n FIRST-OWN)
-    (if (< n (made)) (let (f (fn n) w (fn-code f))
-      (if (or (= (what w) 1) (= (fn-constants f) 0)) (store8 w 32 n))
-      (store8 f 24 0)
-      (go (+ n 1))))))
+  ;; Append the form numbers as one literal while assigning final numbers.
+  (let (t (take 8))
+    (rec go (n FIRST-OWN)
+      (if (< n (made)) (let (f (fn n) w (fn-code f))
+        (if (& (fn-notes f) FORM) (store8 (take 8) 0 n))
+        (if (or (= (what w) 1) (= (fn-constants f) 0)) (store8 w 32 n))
+        (store8 f 24 0)
+        (go (+ n 1)))))
+    (store8 t 0 (- (take 8) (+ t 8)))
+    (if (load8 t 0) (store8 (fn 0) 32 (- (+ t 8) (table))))))
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (def (read name)

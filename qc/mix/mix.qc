@@ -392,16 +392,14 @@
 ;; FORMS. (form (MAKE n) ..) states a way to write a plain number as a value; the two definitions behind it are its test and what takes it apart
 ;; again. In a bound program such a value stays the number it is made of: a register that no row writes, until something needs the value itself.
 (def FORMED 62)
-(room FORMS 64)
+(room FORMS 8)
 (room BOUND 8)           ; 1 while a whole program is bound, 0 while a function of the system is mixed
 ;; A form remembers the register that holds its value, plus one, above the operation.
 ;; Like any fact this belongs to the path that proved it. Undo restores the previous word.
 (def (written-reg x) (load4 (made-entry x) 4))
 (def (written-reg! x w) (note! (made-entry x) (| FORMED (<< w 32))))
 (def (formed x) (= (made-op x) FORMED))
-(def (find-forms)
-  (rec go (g FIRST-OWN n 0)
-    (if (= g (made)) (store8 (+ FORMS n) 0 0) (& (fn-notes (fn g)) FORM) (do (store8 (+ FORMS n) 0 g) (go (+ g 1) (+ n 8))) (go (+ g 1) n))))
+(def (find-forms) (let (offset (load8 (fn 0) 32)) (store8 FORMS 0 (if offset (+ (table) offset) 0))))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
 ;; The form that s says for certain, or 0.
@@ -411,7 +409,7 @@
 (room PLAINER (* 4 65536))
 (room BARE 8)
 (def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))
-(def (form-for k) (rec go (p FORMS) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
+(def (form-for k) (rec go (p (load8 FORMS 0)) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
 (def (passed-as x k want)
   (if (or (= want k) (= want VAL)) (written-as x k)
     (let (g (form-for want) n (plain x g)) (if n (- n 1) (let (x (written-as x VAL) y (fresh-register want)) (do (put (+ g 2) y x 0) y))))))
@@ -449,7 +447,7 @@
   (let (p (equal-place g x 0))
     (if (load8 p 0) (- (load8 p 0) 1)
       (let (y (made! (register (plain-kind (- g 2))) g x 0) work (load8 WORK 0)) (put g y x 0) (store8 WORK 0 work) (note! p (+ y 1)) y))))
-(def (form-of x) (rec go (p FORMS) (let (g (load8 p 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
+(def (form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
   (if (not (formed x)) x
