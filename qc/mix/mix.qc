@@ -1585,6 +1585,7 @@
 ;; One that isn't static goes on as long as it gets another object that is known, or a known number that comes nearer to 0.
 (def (another? previous k x)
   (let (v (value-of previous k) s (being v)) (or (and (known x) (known v) (u< (lo x) (lo v))) (and (= k 0) (> s 0) (> (being x) 0) (!= s (being x))))))
+(def (carries any k x) (formed x))
 (def (tells any k x) (known x))
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. A function that has machine code is opened only if what is known here says more than what its code was made for. It stays open if so many
@@ -1666,7 +1667,7 @@
             next (behind i r) d (row-d r) n (fn-places f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
-        (let (parts (and (load8 t 48) (not asks) (not stop) (not loops) (ahead-of t d next to end)))
+        (let (parts (and (load8 t 48) (not asks) (not stop) (or (not loops) (and (not (real-loop)) (some-argument t i r carries 0))) (ahead-of t d next to end)))
         (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must (load8 t 48)) MOST-STEP (load8 GENERAL 0) (most-left) lam 2000 entered (if (and loops (load8 loops 40)) (* 2 (most-entered)) (most-entered)) (and (load8 BOUND 0) (asks-more f)) MOST-ASKING (not (or (not (load8 BOUND 0)) (in-round))) (most-left) (most-open)))))
         (let (target (if (= asks 1) flows
                        parts parts
