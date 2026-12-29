@@ -1,6 +1,11 @@
 ;; LEAVING. What an operation does when its values aren't the usual ones isn't in the code made while the program runs: there the interpreter goes on, in the
 ;; innermost function from the row of that operation, then in each one around it from behind its call. So ways never meet again and no fact is lost.
 ;; A row where that has happened once keeps its rare calls when it is compiled again.
+;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
+;; interpreter goes on 8 and its registers.
+(def MOST-LEFT-AT-ONCE 8)
+(def LEFT-ROOM (* 64 8))
+(room LEFT-FRAMES (* MOST-LEFT-AT-ONCE LEFT-ROOM))
 (def LEFT-BITS 4096)
 (room LEFT-ROWS (>> LEFT-BITS 3))
 (def (left-word r) (+ LEFT-ROWS (<< (& (>> r 9) (- (>> LEFT-BITS 6) 1)) 3)))

@@ -54,7 +54,11 @@
       (if (and (= k 0) (= l LOWEST) (= h HIGHEST)) 1
         (and (= l 0) (> k 0) (!= k (of-form num-val)) (known r) (= (lo r) 0)) 1
         (= k (of-form num-val)) (or (= (being r) (of-form num-val)) (and (formed r) (= (made-b r) num-val)) (and (known r) (float? (val (lo r)))))
-        (and (= l AT-HAND) (= h -1)) (range r AT-HAND -1)
+        (and (>= l AT-HAND) (<= h -1))
+          (or (range r l h)
+              (and (formed r) (= (made-b r) int-val)
+                   (or (range (made-a r) (+ l HALF) (+ h HALF))
+                       (and (written-reg r) (range (- (written-reg r) 1) l h)))))
         (and (= k K-TABLE) (!= lay 0))
           (and (range r l BELOW-TAG) (= (& (being r) 255) K-TABLE)
                (or (= (& lay 1) 0) (let (m (recall (base-of r) (+ (added-of r) 24) 39) m (if m m (recall (base-of r) (+ (added-of r) 24) 19))) (and m (known (- m 1)) (= (lo (- m 1)) 0))))
