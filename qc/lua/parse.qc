@@ -218,7 +218,7 @@
       '.' (do (next) (let (t (single -1)) (named-index t (take-name))) (go))
       '[' (do (let (t (single -1)) (next) (let (k (value)) (seen X-INDEX t k))) (need ']' "']' expected") (go))
       ':' (do (next)
-            (let (mark (g F-FREE) o (single -1) k (name-reg o (take-name)) f (emit-op lua-index o k -1))
+            (let (mark (g F-FREE) o (single -1) k (name-reg o (take-name)) f (emit-op lua-index o k k))
               (if (not (starts-args)) (syntax "function arguments expected"))
               (call-with mark f o))
             (go))
