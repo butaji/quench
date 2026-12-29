@@ -76,16 +76,17 @@
 ;; The word before the rows holds the aligned step address. Bit zero requests fusion on entry, immediately for loops and after one call otherwise.
 (def (step-word f) (load8 (- (fn-rows f) 8) 0))
 (def (steps-of f) (& (step-word f) -2))
-;; Set up the first twelve words in free stack space. Only the function's registers become live.
+(def (walks? body) (= (fn-code body) (load8 WALK-CODE 0)))
+;; Only steps written in place get lua-walk. Other entries still need the separate step address.
 (def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
   (let (at (vals))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) (store8 at 56 0)
-    (four at 64)
-    (let (n (fn-registers body))
-      (if (> n 12) (clear-bytes (nth at 12) (<< (- n 12) 3)))
-      (top-at (+ at (<< n 3))))
+    ;; Clear in groups of four in free stack space. Publish only the live words.
+    (let (end (nth at (fn-registers body)))
+      (rec zero (p (+ at 64)) (if (< p end) (do (four p 0) (zero (+ p 32)))))
+      (top-at end))
     (counted)
-    (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
+    (let (steps (if (walks? body) (fn-rows body) (steps-of body)) v (call (row-op steps) steps at body))
       (if (!= v GONE-ON) (val v) (walk-later)))))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
@@ -100,7 +101,7 @@
       id target)))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
-    (if (and (facts-say F-WALKS (val 0) (val 0)) (= (fn-code body) (load8 WALK-CODE 0))) (walked-with f a b c d e g body)
+    (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-with f a b c d e g body)
       (!= version -1) (val (call version f a b c d e g))
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1)))
         (if (and (!= seen -1) (= n seen)) (val (call (direct-alias seen f a b c d e g) f a b c d e g))
@@ -116,7 +117,7 @@
     (if (or (not steps) (& steps 1))
       (let (fast (not steps))
         (steps-made body fast (steps-of body))
-        (if (and (not fast) (not (load8 JIT 0)))
+        (if (and (not fast) (not (keeps-rows)))
           (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
