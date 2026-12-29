@@ -273,7 +273,11 @@
   (case op
     36 (if truth (let (l (lo a) h (hi a) x (made-a a))
          (do (narrow a (lo b) (hi b)) (narrow b l h)
-             (if (and (= (made-op a) 16) (= (made-b a) 0) (known b) (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0)) (being! x (call (load8 OF-KIND 0) (being x) (lo b))))))
+             (if (and (= (made-op a) 16) (= (made-b a) 0) (known b))
+               (if (and (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0))
+                 (being! x (call (load8 OF-KIND 0) (being x) (lo b)))
+                 (if (and (= (kind x) VAL) (= (being x) 0) (> (lo b) 0) (< (lo b) 256))
+                   (being! x (lo b)))))))
          (known b) (do (if (= (lo b) 0) (sure a)) (if (= (lo a) (lo b)) (narrow a (+ (lo b) 1) HIGHEST) (= (hi a) (lo b)) (narrow a LOWEST (- (lo b) 1)))))
     37 (if truth (let (l (lo a)) (narrow a LOWEST (- (hi b) 1)) (narrow b (+ l 1) HIGHEST))
          (let (h (hi a)) (note! LAST-LIMIT (+ a 1)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
@@ -281,7 +285,8 @@
          (if truth (let (h (hi b)) (narrow a 0 (- h 1)) (narrow b (+ (lo a) 1) HIGHEST))
            (< (hi a) (lo b)) (narrow a LOWEST -1)
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
-         (and (not truth) (< (hi b) 0)) (narrow a (lo b) -1))
+         (and (not truth) (< (hi b) 0)) (narrow a (lo b) -1)
+         (and truth (< (hi b) 0) (< (hi a) 0)) (narrow a LOWEST (- (hi b) 1)))
     0))
 
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
