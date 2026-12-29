@@ -37,6 +37,7 @@
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
         ;; Spend existing padding before the entries when that frees the last startup page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead 0)
+        release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
         h (own-clear (+ data pad 16)) start (+ h entry) base (<< 1 32) dyld (+ h 320)
         d (- (+ h header) code))
     (put-code d)
@@ -91,7 +92,7 @@
     (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 140))
     (store4 start 156 0x5800096c)  ; ldr x12, after
-    (store4 start 160 (if table-size 0x1400004e 0x1400001a))  ; b defer or release
+    (store4 start 160 (if table-size 0x1400004e 0x1400001b))  ; b defer or release
     (store4 start 164 0x92fffffb)  ; mov x27, #0xffffffffffff
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
@@ -107,10 +108,10 @@
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 code-size)
     (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
-    ;; The arena now owns the entries and texts. Release their original whole pages.
-    (store4 start 264 0x8b0a0120)  ; add x0, x9, x10
-    (store4 start 268 0xcb000161)  ; sub x1, x11, x0
-    (store4 start 272 0x9272c421)  ; and x1, x1, #-16384
+    ;; Keep the page containing the first deferred record. Closed images can release all the data pages.
+    (store8 start 256 release)
+    (store4 start 268 0x8b0a0120)  ; add x0, x9, x10
+    (store4 start 272 0x58ffff81)  ; ldr x1, #-16
     (store4 start 276 0xd2800930)  ; mov x16, #73 (munmap)
     (store4 start 280 0xd4001001)  ; svc #0x80
     ;; The two bookkeeping records precede a gap up to FIRST-OWN. Only their first 88 bytes
@@ -135,7 +136,7 @@
     (store4 start 416 table-size) (store4 start 420 (+ code-size skip used first))
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
-    (store4 start 476 0x17ffffcb)  ; b release
+    (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))  ; b release or records
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h (+ data skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ (- pad skip) 16))))
 
