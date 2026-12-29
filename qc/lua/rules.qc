@@ -95,20 +95,32 @@
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
 ;; A finished program knows if it can only be one of two: one test tells them apart, and both are called as they are.
 ;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
-(def (fits-param? target i (x val)) (= (facts-say F-FITS (val (+ (<< target 8) i)) x) 1))
-(def (direct-alias target (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+(def SMALL-30 (<< 1 30))
+(def LO-30 (- (- 0 SMALL-30) HALF))
+(def HI-30 (- (- SMALL-30 1) HALF))
+(def (fits-param? target i (x val))
+  (let (r (facts-say F-FITS (val (+ (<< target 8) i)) x))
+    (if (= r 1) 1
+      (= r 2) (= (>>> (- (int x) LO-30) 31) 0)
+      (= r 3) (small? x)
+      (= r 4) (float? x)
+      (> r 4) (or (and (= (& r 1) 1) (= x 0))
+                  (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (= (load1 x 0) K-TABLE)) (= (load8 x 8) (& r -4))))
+      0)))
+(def (direct-call target (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (id (facts-say F-ALIAS (val target) (val 0)))
     (if (and (> id 0) (fits-param? target 0 f) (fits-param? target 1 a) (fits-param? target 2 b) (fits-param? target 3 c) (fits-param? target 4 d) (fits-param? target 5 e) (fits-param? target 6 g))
-      id target)))
+      (val (call id f a b c d e g))
+      (val (call target f a b c d e g)))))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
     (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-with f a b c d e g body)
       (!= version -1) (val (call version f a b c d e g))
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1)))
-        (if (and (!= seen -1) (= n seen)) (val (call (direct-alias seen f a b c d e g) f a b c d e g))
-          (!= other -1) (val (call (direct-alias other f a b c d e g) f a b c d e g))
+        (if (and (!= seen -1) (= n seen)) (direct-call seen f a b c d e g)
+          (!= other -1) (direct-call other f a b c d e g)
           (or (!= seen -1) (!= other -1)) (enters-other n f a b c d e g)
-          (val (call (direct-alias n f a b c d e g) f a b c d e g)))))))
+          (direct-call n f a b c d e g))))))
 (rare (enters-other n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call n f a b c d e g)))
 (def (lua-function? (v val)) (is-function (kind-of v)))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
