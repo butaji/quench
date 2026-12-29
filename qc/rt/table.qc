@@ -186,7 +186,7 @@
 (def (checked-place (l val) (k val))
   (let (p (home-of k)) (if (key-at? l k p) p 0)))
 (def (key-at? (l val) (k val) p)
-  (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
+  (and p (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))
