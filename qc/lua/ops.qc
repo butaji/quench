@@ -6,11 +6,11 @@
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (def (lua-add (a val) (b val)) val
-  (if (ints? a b) (int-val (+ (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f+ (num-of a) (num-of b))) (arith A-ADD a b)))
+  (if (and (float? a) (float? b)) (num-val (f+ (num-of a) (num-of b))) (ints? a b) (int-val (+ (int-of a) (int-of b))) (arith A-ADD a b)))
 (def (lua-sub (a val) (b val)) val
-  (if (ints? a b) (int-val (- (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f- (num-of a) (num-of b))) (arith A-SUB a b)))
+  (if (and (float? a) (float? b)) (num-val (f- (num-of a) (num-of b))) (ints? a b) (int-val (- (int-of a) (int-of b))) (arith A-SUB a b)))
 (def (lua-mul (a val) (b val)) val
-  (if (ints? a b) (int-val (* (int-of a) (int-of b))) (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (arith A-MUL a b)))
+  (if (and (float? a) (float? b)) (num-val (f* (num-of a) (num-of b))) (ints? a b) (int-val (* (int-of a) (int-of b))) (arith A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (and (float? a) (float? b)) (num-val (f/ (num-of a) (num-of b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
@@ -55,8 +55,8 @@
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 (def (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (lua-first (lua-call-2 m a b))))))
-(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (ints? a b) (< (int-of a) (int-of b)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (if (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (ints? a b) (<= (int-of a) (int-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)

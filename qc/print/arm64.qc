@@ -139,11 +139,7 @@
 ;; Integer and floating tests use the same flags for branches and cset.
 ;; MI and LS exclude unordered floating-point pairs.
 (def (small-test op a) (and (whole-test op) (fixed a) (add-immediate (constant-of a))))
-(def (right-place b t avoid locked)
-  (let (q (find-place b t -1 avoid locked))
-    (if (and (= q RDX) (= t RDX) (fixed b))
-      (case (^ (constant-of b) (kept-constant)) 0 19 -1 20 q)
-      q)))
+(def (right-place b t avoid locked) (find-place b t -1 avoid locked))
 ;; CMP takes an immediate on the right. Reverse the condition with the operands.
 ;; A branch over ADD r,r,1 can use CSINC r,r,r,cc. Neither arm may have another entry.
 (def (conditional-add i l cc)
@@ -168,7 +164,7 @@
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
-(def (fixed-reg v) (let (k (kept-constant)) (if (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 -1)))
+(def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v (>>> k 1)) 29 (= v 0xfff9000000000000) 20 -1)))
 (def (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
   (rec go (bits (if (< v 0) (^ v -1) v) n 64)
@@ -199,9 +195,7 @@
     40 0x1e602800 41 0x1e603800 42 0x1e600800 43 0x1e601800 (wrong "unknown binary operation")))
 (def (float-word d a i) 0)
 ;; ADD and SUB shift the kept word (x19, ASR) or its complement (x20, LSR) in the same instruction.
-(def (half-word v)
-  (let (kept (kept-constant) hi (>>> kept 1) lo (>> (^ kept -1) 1))
-    (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 (= v lo) 0x8b540400 0)))
+(def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
 
 (def (print-two op d a b i)
   (let (mask (if (and (u< (- op 30) 3) (fixed b)) (logical-immediate (constant-of b)) 0))
@@ -219,6 +213,9 @@
     (and (u< (- op 24) 2) (fixed b) (half-word (constant-of b)))
     (let (to (goal d RAX) p (find-place a RAX to 0 0))
       (ins (^ (half-word (constant-of b)) (<< (- op 24) 30)) to p 0) (ready a p RAX))
+    (and (u< (- op 24) 2) (fixed b) (= (- 0 (constant-of b)) (kept-constant)))
+    (let (to (goal d RAX) p (find-place a RAX to 0 0) code (if (= op 24) 0xcb130000 0x8b130000))
+      (ins code to p 0) (ready a p RAX))
     ;; ADD, SUB and logical operations shift the right input in the same instruction.
     (let (x (if (or (u< (- op 24) 2) (u< (- op 30) 3)) (sum-of b i) -1)
           r (its-row x) shifted (and (>= x 0) (u< (- (row-op r) 33) 3) (fixed (row-b r)))

@@ -91,7 +91,7 @@
     (store4 start 164 0xf9400d13)  ; ldr x19, [x8, #24]
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
-    (store4 start 176 0xaa3303f4)  ; mvn x20, x19
+    (store4 start 176 0xd2ffff34)  ; mov x20, #0xfff9000000000000
     (store4 start 180 0x8b0006cf)  ; add x15, x22, x0, lsl #1
     (store4 start 184 0x8b0001e4)  ; add x4, x15, x0
     (store4 start 188 0x580001f0)  ; ldr	x16, 0xf8 <main>

@@ -17,16 +17,13 @@
 (def MAKERS 8)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (two-rows (just O-CONST) (as-b lua-index)) 2 (just O-LOADV) 3 (just O-MOVE) 4 (just lua-index) 5 (just lua-add) 6 (just lua-mul) (just lua-sub)))
-(def TAKERS 28)
+(def TAKERS 25)
 (def (taker i)
   (case i 0 (just O-CONST) 1 (just O-LOADV) 2 (as-b lua-index) 3 (as-a lua-index) 4 (two-rows (just O-CONST) (as-b lua-index)) 5 (as-b lua-add) 6 (as-a lua-add) 7 (just lua-add)
     8 (as-b lua-sub) 9 (as-a lua-sub) 10 (as-b lua-mul) 11 (as-a lua-mul) 12 (just lua-mul) 13 (as-a O-LOADV) 14 (as-a O-RET) 15 (as-d lua-set-index) 16 (as-a lua-one-1)
     17 (as-b lua-one-1) 18 (two-rows (as-a lua-truth) (as-a O-IF)) 19 (two-rows (as-b lua-eq) (as-a O-IF)) 20 (two-rows (as-b lua-ne) (as-a O-IF))
     21 (two-rows (as-b lua-lt) (as-a O-IF)) 22 (two-rows (as-b lua-le) (as-a O-IF))
-    23 (two-rows (as-a lua-lt) (as-a O-IF)) 24 (two-rows (as-a lua-le) (as-a O-IF))
-    25 (three-rows (as-a lua-add) (just O-CONST) (as-a lua-mul))
-    26 (three-rows (as-a lua-add) (just lua-mul) (just lua-mul))
-    27 (three-rows (just O-CONST) (as-a lua-lt) (as-a O-IF))))
+    23 (two-rows (as-a lua-lt) (as-a O-IF)) 24 (two-rows (as-a lua-le) (as-a O-IF))))
 (def NAMELESS 103)            ; those before this one take constants that are no names
 (def PRODUCTS 114)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
