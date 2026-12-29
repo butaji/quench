@@ -38,10 +38,10 @@
   (do (rex 1 0 m) (if (small v) (do (b 0x83) (pair ext m) (b v)) (do (b 0x81) (pair ext m) (b4 v))) (put-text)))
 (def (shift ext m n) (do (rex 1 0 m) (b 0xc1) (pair ext m) (b n) (put-text)))
 (def (lea r base disp) (rm 1 0x8d r base disp))
-;; r = base + index << scale + disp
-(def (lea-sum r base index scale disp)
+(def (index-fits i n k) (u< k 4))
+(def (lea-sum r base index scale)
   (do (b (| 0x48 (<< (& (>> r 3) 1) 2) (<< (& (>> index 3) 1) 1) (& (>> base 3) 1)))
-      (b 0x8d) (indexed r base index scale disp) (put-text)))
+      (b 0x8d) (indexed r base index scale 0) (put-text)))
 (def (indexed r base index scale disp)
   (do
     (b (| 4 (distance-form base disp) (<< (& r 7) 3)))
@@ -221,7 +221,7 @@
         (and (fixed b) (!= p KEEPS-CONSTANT) (not (is-kept k)))
           (do (with-word (whole-code op) to k) (copy-place to p) (ready a p RAX))
         (let (q (find-place b RDX -1 (bit to) (bit-of a)))
-          (if (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0 0)
+          (if (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0)
             (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
             (do (rr (whole-code op) to q) (copy-place to p)))
           (ready b q RDX)

@@ -311,10 +311,11 @@
         (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
 (def (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
 (def (lua-for-next (last val) (c val) (i val)) val
-  (if (float? i)
+  ;; Only compare tagged words while both counters fit. A larger integer lives in a box.
+  (if (and (int? i) (int? last) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
+    (float? i)
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
-    (and (int? i) (int? c) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (int-val (+ (int-of i) (int-of c))))
     ;; the same as whether they are equal, but it also says where I ends
     (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
 

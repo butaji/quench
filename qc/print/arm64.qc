@@ -44,8 +44,10 @@
   (let (op (add-immediate n))
     (if op (ins op r base 0)
       (do (ins 0x8b000000 r base 17) (load-word 17 n)))))
-(def (lea-sum r base index scale disp)
-  (do (if disp (lea r r disp)) (ins (| 0x8b000000 (<< scale 10)) r base index)))
+(def (lea-sum r base index scale) (ins (| 0x8b000000 (<< scale 10)) r base index))
+;; A register offset replaces the displacement. Scale is zero or log2 of the access width.
+(def (access-size op) (& op 3))
+(def (index-fits i n k) (and (= n 0) (or (= k 0) (= k (access-size (its-op i))))))
 
 ;; A negative source names the zero register, distinct from floating register 31.
 ;; Unscaled signed byte offset or unsigned offset in units of the access width.
@@ -71,16 +73,14 @@
     (if (and (= base NOWHERE) (in-items disp)) (do (access-at write size r 16 0) (load-word 16 disp))
       (= base NOWHERE) (do (access-at write size r 22 (- disp (+ (table) ROOMS-AT))) (arm-note TO-FIXED disp))
       (= index NOWHERE) (access-at write size r base disp)
-      (and (= disp 0) (or (= scale 0) (= scale size)))
-        (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r base index)
-      (do (access-at write size r 16 disp) (lea-sum 16 base index scale 0)))))
+      (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r base index))))
 (def (print-load op d a n i)
   (let (to (goal d (if (and (= (its-kind d) NUM) (= op 19)) FLOATS RAX)))
-    (choose-address a n i 0) (access-row 0 (if (= op 39) 3 (- op 16)) to) (address-ready)))
+    (choose-address a n i 0) (access-row 0 (access-size op) to) (address-ready)))
 (def (fixed-zero r) (and (fixed r) (= (constant-of r) 0)))
 (def (print-store op d a n i)
   (let (s (if (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) FLOATS RDX) q (if (fixed-zero d) -1 (find-place d s -1 0 0)))
-    (choose-address a n i (bit-of d)) (access-row 1 (- op 20) q) (address-ready) (ready d q s)))
+    (choose-address a n i (bit-of d)) (access-row 1 (access-size op) q) (address-ready) (ready d q s)))
 
 ;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
 (def (arm-target op kind to) (arm op) (arm-note kind to))
@@ -111,7 +111,7 @@
 (def CALL-INDEX 12)
 (def (indirect tail index)
   (do (arm (if tail 0xd61f0200 0xd63f0200)) (arm 0xf9400e10)
-      (lea-sum 16 21 index 6 0)))
+      (lea-sum 16 21 index 6)))
 (def (call-table ext index) (indirect (= ext 4) index))
 (def (return-instruction) (arm 0xd65f03c0))
 (def (restore-values) (arm 0xf85f808f))
