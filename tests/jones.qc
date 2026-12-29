@@ -122,7 +122,7 @@
     (observe-entry n at 0)
     (let (op (observed-entry n base) id (fn identity))
       (check (and (= op base) (= (load8 GIVEN-RANGES 0) base)) "missing observed ranges\n")
-      (copy8 (fn-facts id) (+ (fn-facts op) FACT) 2)
+      (rec go (i 0) (if (< i 2) (do (store1 (+ (fn-facts id) (* i FACT)) 6 (fact-kind (+ (fn-facts op) (* (+ i 1) FACT)))) (go (+ i 1)))))
       (copy8 (param-range id 0) (+ GIVEN-RANGE 16) 4)
       (store8 JIT 0 0)
       (check (and (= (observed-entry n base) base) (= (load8 GIVEN-RANGES 0) 0)) "shared interpreter facts\n")
