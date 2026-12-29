@@ -165,8 +165,8 @@
                 (= (call b 0 (int-word 0)) (int-word 0))) "loop residual failed\n")))
 ;; Check the production projection on every parsed function before printing.
 (def (check-file name)
-  (check (file-read (str-join (c-text name) (str-text "\0"))) "cannot read benchmark\n")
-  (let (first (made) last (parse (load8 FILE 0) (load8 FILE 8)) entry (fn execute))
+  (let (first (made) last (file-parsed (c-text name)) entry (fn execute))
+    (check last "cannot read benchmark\n")
     (check (and (<= first last) (= (+ last 1) (made))) "missing parsed functions\n")
     (rec go (i first)
       (if (<= i last)

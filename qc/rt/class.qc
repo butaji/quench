@@ -9,7 +9,6 @@
 (room CLASS-COUNT 8)
 (room CLASS-TURNS MOST-CLASSES)   ; a byte for each: 0 nobody counts on it, else 1 + how often a write has ended that
 (def MOST-TURNS 8)
-(room CELL-NAMES (* 8 MOST-CELLS))   ; name << 16 | class
 ;; Every site that counts on a class, and how often all of them had to forget.
 (room SITES 8)
 (room TURN 8)
@@ -60,18 +59,19 @@
 ;; Where the cell for name k of class c is noted: 0 if there is none yet.
 (room CELL-INDEX (* 4 MOST-CELLS))      ; 2 bytes for each of twice as many as there are cells: a cell's number + 1
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
+(def (cell-key n) (+ CELL-NAMES (<< n 3) -8))
 (def (cell-note name)
   (rec go (h (>> (* name 0x9e3779b97f4a7c15) 48))
     (let (p (+ CELL-INDEX (<< (& h (- (* 2 MOST-CELLS) 1)) 1)) n (load2 p 0))
-      (if (or (= n 0) (= (load8 (+ CELL-NAMES (<< n 3)) -8) name)) p (go (+ h 1))))))
+      (if (or (= n 0) (= (load8 (cell-key n) 0) name)) p (go (+ h 1))))))
 (def (cell-for c (k val) (v val))
   (let (name (cell-name c k) p (cell-note name) n (load2 p 0))
-    (if n (+ CELLS (<< (- n 1) 3))
-      (let (n (load8 CELL-COUNT 0))
-        (if (= n MOST-CELLS) 0
-          (do (store2 p 0 (+ n 1)) (store8 (+ CELL-NAMES (<< n 3)) 0 name) (store8 (+ CELLS (<< n 3)) 0 v) (store8 CELL-COUNT 0 (+ n 1)) (+ CELLS (<< n 3))))))))
+    (if n (class-cell n)
+      (let (n (+ (load8 CELL-COUNT 0) 1) at (class-cell n))
+        (if (<= n MOST-CELLS)
+          (do (store2 p 0 n) (store8 (cell-key n) 0 name) (store8 at 0 v) (store8 CELL-COUNT 0 n) at))))))
 ;; The cell with what t's classes have under k, or 0 if that isn't known.
 (def (cell-known (t val) (k val))
   (let (c (class-in t))
     (if (or (= (- c 1) (- NO-CLASS 1)) (not (str? k)) (perhaps-in? (layout-of t) k)) 0
-      (let (n (load2 (cell-note (cell-name c k)) 0)) (if n (+ CELLS (<< (- n 1) 3)) 0)))))
+      (let (n (load2 (cell-note (cell-name c k)) 0)) (if n (class-cell n) 0)))))

@@ -140,12 +140,6 @@
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
 (def (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
-;; the text of a file, outside the heap: START and LENGTH; 0 if there is none
-(room FILE 16)
-(def (file-read (name val))
-  (let (fd (sys 2 (+ (int (str-join name (str-text "\0"))) BYTES) 0 0))
-    (if (< fd 0) 0
-      (let (n (sys 8 fd 0 2) p (sys 9 0 (+ n 8) 1 2 fd 0)) (do (sys 3 fd) (store8 FILE 0 p) (store8 FILE 8 n) 1)))))
 (def (fresh-name t) val (add-name (string-from (+ t 8) (load8 t 0) 0)))
 (def (lib (t val) name f listed) val
   (let (c (object (if listed K-LISTED K-FN) 2 16)) (do (store8 c 8 f) (raw-set t (fresh-name name) c) c)))
