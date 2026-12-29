@@ -81,6 +81,9 @@ python3 bench/awfy/compare.py --lua /path/to/lua5.4 --runs 1 sieve
 python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit --modes lua,luajit,no-jit bounce
 ```
 
+The goal is one board, 126 numbers: `python3 bench/awfy/board.py` measures start, speed and peak memory of each program in each mode against its
+rivals (Lua 5.4 and 5.5, LuaJIT with its JIT, C++ -O3) and says which are met.
+
 The default comparison includes Lua 5.4 and all three Quench modes. Run one job per
 program to keep individual runs short. Use `--modes no-jit,default,aot` to skip Lua 5.4.
 The script checks each result and emits CSV.
