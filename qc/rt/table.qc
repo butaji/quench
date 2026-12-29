@@ -183,8 +183,10 @@
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))
-    (if (or v (not (beyond? list)) (not (own? (layout-of t)))) v
-      (let (p (place-for (layout-of t) k (scrambled (int k)))) (if (< p 0) (val 0) (nth-slot t p))))))
+    (if (or v (not (beyond? list))) v
+      (let (l (layout-of t))
+        (if (not (own? l)) v
+          (let (p (place-for l k (scrambled (int k)))) (if (< p 0) (val 0) (nth-slot t p))))))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
@@ -294,7 +296,7 @@
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (def (next-place (t val) i)
-  (let (n (listed t) list (list-of t) end (+ n (keys-count (layout-of t))))
+  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)) end (+ n (keys-count (layout-of t))))
     (rec go (i i)
       (if (>= i end) -1
         (!= (if (< i n) (at list (+ i 1)) (nth-slot t (- i n))) 0) i
@@ -303,7 +305,7 @@
 (def (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there
 (def (place-after (t val) (k val))
-  (let (i (list-index k) n (listed t))
+  (let (i (list-index k) list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
     (if (= k 0) 0
-      (and (u< i n) (or (at (list-of t) (+ i 1)) (u< i (count-of t)))) (+ i 1)
-      (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list (list-of t))) (min (+ i 1) n) -1)))))   ; it was the last and is gone
+      (and (u< i n) (or (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
+      (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list list)) (min (+ i 1) n) -1)))))   ; it was the last and is gone
