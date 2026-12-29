@@ -78,15 +78,17 @@
   (let (at (vals))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
     (walk-on at body)))
+(rare (clear-rest at n) (clear-bytes (+ at 56) (<< (- n 7) 3)))
+(rare (walk-later) val
+  (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
 (def (walk-on at body) val
   ;; In larger frames, stale references beyond the seven arguments can keep whole graphs alive.
   (let (n (fn-registers body))
-    (if (> n 16) (clear-bytes (+ at 56) (<< (- n 7) 3)))
+    (if (> n 16) (clear-rest at n))
     (top-at (+ at (<< n 3))))
   (counted)
   (let (v (let (steps (steps-of body)) (call (row-op steps) steps at body)))
-    (if (!= v GONE-ON) (val v)
-      (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))))
+    (if (!= v GONE-ON) (val v) (walk-later))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
 (rare (code-of n) (fn-code (+ (functions) (* n FN))))
 ;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
