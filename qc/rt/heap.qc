@@ -45,7 +45,6 @@
 (def F-SLOTS-AT 10)
 (def F-VERSION 14)
 (def F-WALKS 16)
-(def F-STATIC 18)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
@@ -160,7 +159,7 @@
           (if more (sys 11 at (* 3 size)) (clear-ahead new made))
           (clear-above (vals))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
-          (if growth (sys 28 at-then (* 3 size-then) 14))   ; much is alive: Linux may use pages of 2 MB, so fewer are missed
+          (if growth (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
 ;; Forward an embedded slot block through its table. A forwarding address is even, so it cannot look like K-INSIDE.
 (def (carried p)

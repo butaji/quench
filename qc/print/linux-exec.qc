@@ -9,3 +9,4 @@
 
 ;; Linux images are executable without a platform signature.
 (def (signed path) 0)
+(def (large-pages at bytes) (sys 28 at bytes 14))   ; MADV_HUGEPAGE
