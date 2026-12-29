@@ -105,7 +105,9 @@
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))
 (def (fn-code f) (load8 f 24))
-(def (fn-count f) (load4 f 32))
+;; The top two bits describe the rows, recomputed when finish replaces them.
+(def FRAMES 0x40000000) (def ASKS 0x80000000)
+(def (fn-count f) (& (load4 f 32) 0x3fffffff))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
 (def (fn-params f) (load2 f FN-ARITY))
@@ -119,9 +121,8 @@
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
 (def (rare f) (& (fn-notes (fn f)) RARE))
-;; Found by mix: it is being mixed, it is mixed, it changes nothing that anybody can see.
-(def DOING 2)
-(def DONE 4)
+(def NONTAIL-SELF 2)     ; a non-tail call to itself
+(def VISITED 4)    ; mixing has begun, including when it has finished
 (def STILL 8)
 (def GROWS 16384)   ; the same, but it may make objects, so the collector may move those that are there
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place

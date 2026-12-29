@@ -9,12 +9,12 @@
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d)))
-(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (lua-call-5 f a b c d e)))
+(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d e 0)) (one-other-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (list-args f (list-with (list-3 a b c) (list-2 d e)))))
-(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (lua-call-6 f a b c d e g)))
+  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (= f 0) (no-function f) (listed-5 f a b c d e)))
+(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d e g)) (one-other-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e g) (list-args f (list-with (list-3 a b c) (list-3 d e g)))))
+  (if (= (kind-of f) K-FN) (enters f a b c d e g) (= f 0) (no-function f) (listed-6 f a b c d e g)))
 (kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
@@ -128,10 +128,16 @@
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
 (rare (listed-4 (f val) (a val) (b val) (c val) (d val)) val (list-args f (list-with (list-3 a b c) d)))
+(rare (listed-0 (f val)) val (list-args f (lua-nothing)))
+(rare (listed-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (list-args f (list-with (list-3 a b c) (list-2 d e))))
+(rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (list-with (list-3 a b c) (list-3 d e g))))
+(rare (one-other-0 (f val)) val (lua-first (if (= f 0) (no-function f) (listed-0 f))))
 (rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
 (rare (one-other-2 (f val) (a val) (b val)) val (lua-first (if (= f 0) (no-function f) (listed-2 f a b))))
 (rare (one-other-3 (f val) (a val) (b val) (c val)) val (lua-first (if (= f 0) (no-function f) (listed-3 f a b c))))
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
+(rare (one-other-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (if (= f 0) (no-function f) (listed-5 f a b c d e))))
+(rare (one-other-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (if (= f 0) (no-function f) (listed-6 f a b c d e g))))
 (def (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)

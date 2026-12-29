@@ -13,7 +13,7 @@
       (if (< i (fn-params (fn n)))
         (let (p (param-prof n i) v (loadv (+ at (* 8 i)) 0)
               k (if (= v 0) 0 (object-word? v) (load1 v 0) (float? v) (of-form num-val) 0)
-              lay (if (= k K-TABLE) (| (if (own? (layout-of v)) 0 (int (layout-of v))) (= (meta-of v) 0)) 0)
+              lay (if (= k K-TABLE) (| (if (own? (layout-of v)) 0 (layout-word v)) (= (meta-of v) 0)) 0)
               l (if (= v 0) 0 (object-word? v) 1 (float? v) LOWEST (tag (int v)))
               h (if (= v 0) 0 (object-word? v) BELOW-TAG (float? v) HIGHEST (| l BELOW-TAG)))
           (store8 p 0 (if hits (min (load8 p 0) l) l))

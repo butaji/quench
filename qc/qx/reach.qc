@@ -87,7 +87,14 @@
         (let (to (load4 p 4) from (+ at (need-at p)))
           (case (need-kind p) TO-ADDRESS (reach from (+ d (- (moved-to (+ (table) to)) (need-behind p))))
             TO-FUNCTION (reach from (if place (+ d (lies-at to)) (fn-code (fn to))))
-            TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to)))) 0)
+            TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to))))
+            TO-OFFSET
+              (let (n (- (moved-to (+ (table) to)) (+ (table) TABLE)) w (load4 from 0) size (>> (& w 0xc0000000) 30) clear (^ 0x013ffc00 -1))
+                (if (and (= (& n (- (<< 1 size) 1)) 0) (u< (>> n size) 4096))
+                  (store4 from 0 (| (& w clear) 0x01000000 (<< (>> n size) 10)))
+                  (if (u< n 256) (store4 from 0 (| (& w clear) (<< n 12)))
+                    (wrong "object offset too far\n"))))
+            0)
           (go (+ p 8)))))))
 
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
