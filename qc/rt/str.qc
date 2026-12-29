@@ -6,14 +6,13 @@
 (def (str-len (s val)) (load4 s 8))
 (def (home-of (s val)) (load4 s 12))
 (def (str-room n) val (let (s (object K-STR PLAIN (& (+ BYTES 7 n) -8))) (do (store8 s 8 n) s)))
-;; A TEXT OF ONE BYTE is there from the start, once for each byte, and nobody makes another. So two of them are equal only if they are the same.
+;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)
-(def (letter c) val (loadv (+ (int (loadv ROOTS R-LETTERS)) (<< c 3)) 16))
-(def (letters-start)
-  (let (all (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0))
-    (do (rec go (c 0) (if (< c 256) (let (s (room-for K-STR PLAIN 32 0)) (do (store8 s 8 1) (store8 s BYTES c) (str-hash s) (store8 (+ (int all) (<< c 3)) 16 s) (go (+ c 1))))))
-        (store8 ROOTS R-LETTERS all))))
+(def (letter c) val
+  (let (p (+ (int (loadv ROOTS R-LETTERS)) (<< c 3)) s (loadv p 16))
+    (if s s (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 16 s) s))))
+(def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))
 ;; bytes outside the heap
 (def (str-of p n) val (if (= n 1) (letter (load1 p 0)) (let (s (str-room n)) (do (copy (+ (int s) BYTES) p n) s))))
 (def (str-text t) val (str-of (+ t 8) (load8 t 0)))
