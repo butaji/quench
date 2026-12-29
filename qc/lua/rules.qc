@@ -391,7 +391,8 @@
 (def (lua-for-next (last val) (c val) (i val)) val
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
   (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (int-val (+ (int-of i) (int-of c)))))
-    (float? i)
+    ;; whole first: the first question is what a loop's rounds will wish of the counter
+    (if (int? i) 0 (float? i))
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
       (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
     ;; the same as whether they are equal, but it also says where I ends
