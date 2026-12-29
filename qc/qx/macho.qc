@@ -27,15 +27,16 @@
 (def (image name rooms main gap after state end)
   (store8 CODE-SIZE 0 0)
   (place-code)
-  (let (at (table) h (own-clear (* 2 PAGE)) start (+ h 1024) base (<< 1 32)
+  ;; Code follows the entry in the same page. Only the writable segment needs a page boundary.
+  (let (at (table) entry 1024 header (+ entry 512) data (pages (+ header (load8 CODE-SIZE 0))) code-size (- data header)
         table-size (if (load8 RULES 0) 0 (* FN (- (made) FIRST-OWN))) memory (behind-table)
         entries (own (* 16 (+ 1 (- (made) FIRST-OWN))))
         source (if table-size memory (packed gap after state end)) used (image-table entries)
         first (& (+ (- (if table-size gap (load8 at 48)) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
-        code-size (pages (load8 CODE-SIZE 0)) data (+ PAGE code-size)
-        pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad) dyld (+ h 320)
-        from (own-clear code-size) d (- from code))
+        pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
+        h (own-clear (+ data pad 16)) start (+ h entry) base (<< 1 32) dyld (+ h 320)
+        d (- (+ h header) code))
     (put-code d)
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
     (store4 h 16 11) (store4 h 20 576) (store4 h 24 0x200085)
@@ -48,7 +49,7 @@
     (store4 dyld 72 11) (store4 dyld 76 80)
     (mach-path (+ dyld 152) 14 32 12 "/usr/lib/dyld")
     (mach-path (+ dyld 184) 12 56 24 "/usr/lib/libSystem.B.dylib")
-    (store4 dyld 240 0x80000028) (store4 dyld 244 24) (store8 dyld 248 1024)
+    (store4 dyld 240 0x80000028) (store4 dyld 244 24) (store8 dyld 248 entry)
     ;; LC_BUILD_VERSION. Target the macOS 15 ABI with deployment from macOS 11 on arm64.
     (store4 dyld 264 50) (store4 dyld 268 24) (store4 dyld 272 1)
     (store4 dyld 276 0xb0000) (store4 dyld 280 0xf0000)
@@ -67,13 +68,12 @@
     (store4 start 40 0x58000588)  ; ldr	x8, 0xd8 <base>
     (store4 start 44 0xeb08001f)  ; cmp	x0, x8
     (store4 start 48 0x540004e1)  ; b.ne	0xcc <fail>
-    (store4 start 52 0x1001de69)  ; adr x9, code
+    (store4 start 52 (| 0x10000009 (<< (- header (+ entry 52)) 3)))  ; adr x9, code
     (store4 start 56 0xaa0803f5)  ; mov x21, x8
-    (store4 start 60 (| 0xd2800017 (<< FIRST-OWN 5)))  ; mov x23, FIRST-OWN
-    (store4 start 64 0x5800050a)  ; ldr	x10, 0xe0 <codesize>
-    (store4 start 68 0x8b0a012b)  ; add	x11, x9, x10
+    (store4 start 60 0x5800052a)  ; ldr	x10, 0xe0 <codesize>
+    (store4 start 64 0x8b0a012b)  ; add	x11, x9, x10
     ;; Each relocation carries the arity and flags needed before mix opens the rows.
-    (store4 start 72 0x14000006)   ; b 96
+    (store4 start 68 0x14000007)   ; b 96
     (store4 start 96 0xa8c10960)   ; ldp x0, x2, [x11], #16
     (store4 start 100 0xb4000100)  ; cbz x0, texts
     (store4 start 104 0xd350fc01)  ; lsr x1, x0, #16
@@ -132,7 +132,7 @@
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 0x17ffffcb)  ; b release
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h PAGE) (out from code-size) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h 2048) (+ pad 16))))
+    (out h data) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ pad 16))))
 
 ;; Open programs also keep the rows and facts in the original records.
 (def (image-table entries)
