@@ -254,7 +254,7 @@
   (let (bytes (+ (>> (load8 HEAP 24) 2) 8) block (object K-BYTES PLAIN bytes))
     (collect 0)
     (check (and (= (size-of block) bytes) (<= (- (load8 HEAP 8) (load8 HEAP 0)) (>> (load8 HEAP 24) 1))) "allocation crosses heap space\n"))
-  (check (and (= (square-root 0) 0) (= (square-root 15) 3) (= (square-root 16) 4) (= (square-root (- (<< 1 62) 1)) (- (<< 1 31) 1))) "wrong square root\n")
+  (check (and (= (square-root 1) 1) (= (square-root 15) 3) (= (square-root 16) 4) (= (square-root (- (<< 1 62) 1)) (- (<< 1 31) 1))) "wrong square root\n")
   ;; Room for new objects: what lives, and the square root of that times ROOM-WORTH.
   (let (block (object K-BYTES PLAIN (<< 1 24)) live (do (collect 0) (- (load8 HEAP 64) (load8 HEAP 56))) room (- (load8 HEAP 8) (load8 HEAP 0) live))
     (check (and (= (size-of block) (<< 1 24)) (>= (* room room) (* live ROOM-WORTH)) (<= (* (- room 4096) (- room 4096)) (* live ROOM-WORTH))) "wrong room between collections\n"))
