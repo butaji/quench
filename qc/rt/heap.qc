@@ -164,7 +164,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            least (max INITIAL (min (<< 1 23) (* 4 live)))
+            least (if (< live 4096) INITIAL (max (<< 1 23) (min (<< 1 25) (* 8 live))))
             growth (if (>= live SPARE) (* 2 live) 0))
         (do
           (if more (sys 11 at (* 3 size)))
