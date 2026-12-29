@@ -238,10 +238,14 @@
 (def (list-count-known (t val) (list val)) (int (told 12 (val (load4 list 8)) t)))
 (def (count-known (t val)) (list-count-known t (list-of t)))
 (def (under-key k) (+ (<< k 1) 1))
-;; A table for that many elements. A list that doesn't lie in it is made before it.
+;; A table for as many elements as the low half of `many` says, and as many names as the high half does. A list that doesn't lie in it is made before it.
 (def (lua-table (layout val) (many val)) val
-  (if (or (= many 0) (room-behind layout)) (table-with layout)
+  (if (>> (int many) 32) (table-expected layout many)
+    (or (= many 0) (room-behind layout)) (table-with layout)
     (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
+(closed (table-expected (layout val) (many val)) val
+  (let (n (& (int many) 0xffffffff) t (table-expecting layout (>> (int many) 32)))
+    (if (and n (not (room-behind layout))) (do (give-list-of t (+ n 1)) t) t)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val (make-closure f (& (fn-notes (fn f)) LISTED) ups))
 (def (make-closure f listed ups) val

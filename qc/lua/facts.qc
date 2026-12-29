@@ -717,7 +717,7 @@
       lua-list-join (do (put-in-list (seen-what x) REST (argument t i 1)) (join-value! p x))
       (lua-first lua-pick) (join-pick! p (seen-what x) (if (formed x) LOWEST (lo x)) (if (formed x) HIGHEST (hi x)) (if (= g lua-pick) (lo (argument t i 1)) 0))
       lua-closure (do (joined! (fact-place (+ GETS (lo x)) WHICH) LOWEST HIGHEST NIL) (join! p 1 BELOW-TAG (| (closure-kind (lo x)) (<< (lo x) 8))))
-      lua-table (let (m (| K-TABLE (<< pc 8)) n (lo (argument t i 1))) (do (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
+      lua-table (let (m (| K-TABLE (<< pc 8)) n (& (lo (argument t i 1)) 0xffffffff)) (do (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< pc 8))) (join-value! (word-in (| K-VALS (<< pc 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.

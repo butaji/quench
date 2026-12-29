@@ -38,7 +38,8 @@
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
-(rare (give-list (t val)) (do (list-set t (object K-ARRAY 2 16)) 0))
+(def (give-list-of (t val) room) (do (list-set t (object K-ARRAY 2 (+ 8 (<< room 3)))) 0))
+(rare (give-list (t val)) (give-list-of t 1))
 (closed (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t) 0))
 (closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
@@ -73,6 +74,8 @@
     (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
+;; What a table has room for: its size says it where nothing else lies behind its slots.
+(def (room-inside (t val)) (let (l (layout-of t)) (if (load4 l 20) (keys-count l) (- (>> (size-of t) 3) (/ FIRST-SLOT 8)))))
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
@@ -88,6 +91,9 @@
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
   (if (load4 l 20) (table-more l (more-behind l)) (plain-table 0 1 INSIDE l)))
+;; A table that is expected to get so many names in all.
+(def (table-expecting (l val) names) val
+  (if (load4 l 20) (table-with l) (plain-table (<< (max 0 (- names (slots-room l))) 3) 1 INSIDE l)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
@@ -165,6 +171,7 @@
 ;; a layout with the first n keys of l and room for more
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
+    (store4 r 20 (load4 l 20))   ; the same lies behind the slots of its table
     (if (and (not own) (load8 JIT 0)) (store8 r 72 (if (= n 0) NO-SHAPES (& (load8 l 72) (- LOWEST 1)))))
     (rec go (i 0) (if (< i n) (do (if (at from i) (key-put r i (at from i))) (go (+ i 1))) r))))
 
@@ -278,12 +285,12 @@
             (if (= r 0) (do (own-layout t) (map-add t k v))
               (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0)))))))))
 (closed (slots-for (t val) n)
-  (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (slots-room (layout-of t))))
+  (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
     (if (<= n room) 0
       out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
       (let (to (allocate K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8 (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 (closed (slots-out (t val) (to val))
-  (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (slots-room (layout-of t)))) (store8 t 8 (+ (layout-word t) OUT))))
+  (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))
       (kept-from t) (store8 t FIRST-SLOT to) 0))
 (closed (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
 (closed (map-add (t val) (k val) (v val))

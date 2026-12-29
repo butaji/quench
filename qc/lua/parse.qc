@@ -275,9 +275,10 @@
 (def (constructor)
   (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (g POOL-TOP) many (plain-constant 0) at (g POOL-TOP) t (emit-op lua-table (pool-put (reg) empty 1) many -1) mark (g F-FREE))
     (next)
+    (if (= (load8 NAMED 0) 0) (store8 NAMED 0 many-at))
     (rec go (n 1)
       (s F-FREE mark)
-      (if (= (g TOK) '}') (store8 many-at 0 (- n 1))
+      (if (= (g TOK) '}') (store4 many-at 0 (- n 1))
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
                 (if (and (= (g TOK) NAME) (assigns))
@@ -287,10 +288,29 @@
                   (do (expression 0)
                     (if (and (several) (= (g TOK) '}')) (let (l (all-results) k (constant (reg) (int-word n))) (emit lua-append l t k) n)
                       (let (v (single -1) k (constant (reg) (int-word n))) (emit lua-field v t k) (+ n 1)))))))
-          (if (or (= (g TOK) ',') (= (g TOK) ';')) (do (next) (go n)) (store8 many-at 0 (- n 1))))))
+          (if (or (= (g TOK) ',') (= (g TOK) ';')) (do (next) (go n)) (store4 many-at 0 (- n 1))))))
     (close-of '}' line)
     (s F-FREE mark)
     (seen X-VALUE t 0)))
+;; A local holds the table that its first value makes, and self of `function x:f` stands for those that x makes. The names that the text gives them are
+;; counted in front, so a table gets room for them where it is made. That is only an expectation: any table can get more.
+;; NAMED: the constructor of this value 8, room taken 8, then for each such local where its table's count stands 8 and the last of its names 4, and for
+;; each name itself 8 and the one before it 4.
+(room NAMED (<< 1 28))
+(def (named-entry (what val) before) (let (n (+ (load8 NAMED 8) 1) at (nth NAMED (* 2 n))) (do (store8 NAMED 8 n) (store8 at 0 what) (store8 at 8 before) n)))
+(def (named-at n) (nth NAMED (* 2 n)))
+(def (name-given i (name val))
+  (let (n (if (< i 0) 0 (load8 (local i) 24)))
+    (if (= n 0) 0
+      (let (h (named-at n) many (load8 h 0))
+        (if (or (>= (load4 many 4) MOST-SHARED) (>= (place-of (loadv many 8) name) 0)) 0
+          (rec go (k (load8 h 8))
+            (if (= k 0) (do (store8 h 8 (named-entry name (load8 h 8))) (store4 many 4 (+ (max (load4 many 4) (keys-count (loadv many 8))) 1)) 0)
+              (= (loadv (named-at k) 0) name) 0
+              (go (load8 (named-at k) 8)))))))))
+;; the local that holds the table in register a, or -1
+(def (named-local (name val) a) (let (i (find name)) (if (and (>= i (g F-LOCALS)) (= (load2 (local i) 12) a)) i -1)))
+(def (named-by (name val) kind a b) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b))) 0))
 ;; behind a name: does a = come?
 (def (assigns) (let (p (g POS) line (g LINE) r (and (= (blank) '=') (!= (peek 1) '='))) (s POS p) (s LINE line) r))
 (def (set t k v) (emit lua-set-index v t k))
@@ -298,13 +318,13 @@
 ;; NAMES
 (def CONST 1) (def CLOSE 2)
 ;; A local holds name 8, capture id 3, upvalue slot 1, register 2, attribute 1, loop flag 1,
-;; previous binding in the bucket 4 and number of close variables before it 4.
+;; previous binding in the bucket 4, number of close variables before it 4 and what NAMED says of it 8.
 ;; Each bucket holds a binding index plus one and a candidate field row, four bytes each.
 (def NAME-BUCKETS 128)
 (def HEADS (- CAUGHT (* 8 NAME-BUCKETS)))
 (def (name-bucket hash) (nth HEADS (& hash (- NAME-BUCKETS 1))))
 (def (head-of (name val)) (name-bucket (stored-hash name)))
-(def (local i) (- HEADS (* (+ i 1) 24)))
+(def (local i) (- HEADS (* (+ i 1) 32)))
 (def (pop-locals to)
   (rec go (i (g LOCAL-TOP))
     (if (> i to) (let (l (local (- i 1))) (store4 (head-of (loadv l 0)) 0 (load4 l 16)) (go (- i 1))) (s LOCAL-TOP to))))
@@ -315,7 +335,7 @@
     (if (>= id CAPTURE-COUNT) (syntax "too many local declarations"))
     (store8 l 0 name) (store8 l 8 (| id (<< r 32)))
     (let (h (head-of name)) (store4 l 16 (load4 h 0)) (store4 h 0 (+ n 1)))
-    (store4 l 20 (close-count n))
+    (store4 l 20 (close-count n)) (store8 l 24 0)
     (s BORN id) (s LOCAL-TOP (+ n 1))
     n))
 (def (capture-flag i) (+ CAUGHT (& (load4 (local i) 8) (- CAPTURE-COUNT 1))))
@@ -363,7 +383,7 @@
     (>= i (g F-LOCALS)) (load2 (local i) 12)
     (emit-op O-LOADV 0 (up-word (up-of i)) -1)))
 
-;; FUNCTIONS. self: the local that the function is the value of, or -1. Gives the reg of the new function.
+;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
 (def (function-body method self)
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
@@ -395,7 +415,7 @@
 (def TAKES-LIST 1000)
 (def (parameters method)
   (let (from (g LOCAL-TOP))
-    (if method (new-local (name-of "self") 0))
+    (if method (let (i (new-local (name-of "self") 0)) (if (< (g F-SELF) -1) (store8 (local i) 24 (load8 (local (- -2 (g F-SELF))) 24)))))
     (let (dots (if (= (g TOK) ')') 0
                 (rec go ()
                   (case (g TOK)
@@ -687,7 +707,8 @@
                       0))
                   kind (e-kind) a (e-a) b (e-b))
               (if (!= kind X-INDEX) (assigned name 0))
-              (assign-to kind a b (function-body method -1)))))
+              (named-by name kind a b)
+              (assign-to kind a b (function-body method (if (= kind X-INDEX) (- -2 (max -1 (named-local name a))) -1))))))
       LOCAL (do (next)
           (if (= (g TOK) FUNCTION)
             (do (next)
@@ -745,7 +766,11 @@
               (if (= (g TOK) ',') (do (next) (go (+ n 1))) (+ n 1)))))
     (let (r (reserve n))
       (if (= (g TOK) '=')
-        (do (next) (values r n))
+        (let (outer (load8 NAMED 0))
+          (do (next) (store8 NAMED 0 (if (and (= n 1) (or (= (g TOK) '{') (and (= (g TOK) NAME) (= (token) (name-of "setmetatable"))))) 0 1))
+            (values r n)
+            (if (u< 1 (load8 NAMED 0)) (store8 (local from) 24 (named-entry (val (load8 NAMED 0)) 0)))
+            (store8 NAMED 0 outer)))
         (rec go (i 0) (if (< i n) (do (constant (+ r i) (val 0)) (go (+ i 1))))))
       (s F-FREE (+ r n)) (s F-FRESH (+ r n)))
     (locals-born from first n)))
@@ -783,6 +808,7 @@
         (if (= (g TOK) '=')
           (let (kind (e-kind) a (e-a) b (e-b))
             (if (not-target? kind) (syntax "syntax error"))
+            (if named (named-by x kind a b))
             (next)
             (expression 0)
             (if (= (g TOK) ',')
@@ -883,7 +909,7 @@
 (def (parse-once p n)
   (clear-bytes HEADS (- CAUGHT HEADS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
-  (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
+  (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 0) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
   (new-local (name-of "_ENV") 0)
   (function-start -1 (fresh 8))
