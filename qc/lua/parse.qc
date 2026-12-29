@@ -22,7 +22,7 @@
 
 ;; OPEN-ROWS
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
-(def (emit op d a b)
+(closed (emit op d a b)
   (let (n (g ROW-TOP)) (row! (row-at OPEN-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at OPEN-ROWS (+ n (g F-ROWS))))
 (def (aim! n to) (place! (row-of n) to))
@@ -34,7 +34,7 @@
   (let (r (g F-FREE)) (s F-FREE (+ r n)) (if (> (+ r n) (g F-MOST)) (s F-MOST (+ r n))) (if (> (+ r n) 65000) (syntax "function or expression needs too many registers")) r))
 (def (reg) (reserve 1))
 ;; Constructor counts and layouts change while parsing. Give each constructor its own slots.
-(def (pool-put d (v val) words)
+(closed (pool-put d (v val) words)
   (let (at (g POOL-TOP) n (>> (- at (g F-POOL)) 3))
     (store8 at 0 v)
     (if (> words 1) (do (clear-bytes (+ at 8) (* 8 (- words 1))) (store8 at 8 NOTHING-MET) (store8 at 24 NOTHING-MET)))
@@ -64,7 +64,7 @@
 (def (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
 (def (up-word n) (+ 16 (<< n 3)))
 ;; its value in a reg: in `to`, or wherever it is if to is -1
-(def (single to)
+(closed (single to)
   (let (a (e-a) b (e-b)
         r (case (e-kind)
             (X-VALUE X-PAREN) a
@@ -80,7 +80,7 @@
 ;; the function that gives only the first result stands right before the one that gives all
 (def (one-result r) (if (= (row-op r) O-CALL) (store2 r 4 (- (row-a r) 1)) (store2 r 0 (- (row-op r) 1))))
 ;; r's value to reg `to`; if the row-of before made it just for this, it makes it there
-(def (settle r to)
+(closed (settle r to)
   (if (or (< to 0) (= r to)) r
     (let (last (row-of (- (row-count) 1)))
       (if (made-for r) (store2 last 2 to) (emit O-MOVE to r 0))
@@ -105,12 +105,12 @@
     SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le 0))
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
 (def (expression power-of) (expression-for power-of 0))
-(def (expression-for power-of test)
+(closed (expression-for power-of test)
   (deeper 1) (prefix) (rec go () (let (k (g TOK) p (left-power k)) (if (> p power-of) (do (operator k test) (go)) 0))) (deeper -1))
 (def (a-condition) (expression-for 0 1) (truth))
 (def DEPTH 96)
 (def (deeper n) (s DEPTH (+ (g DEPTH) n)) (if (> (g DEPTH) 200) (syntax "chunk has too many syntax levels")))
-(def (operator k test)
+(closed (operator k test)
   (let (mark (g F-FREE))
     (case k
       (AND OR) (logic k test)
@@ -124,7 +124,7 @@
             ('<' LE EQ NE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
             (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
-(def (logic k test)
+(closed (logic k test)
   (if (and (= k OR) (not test) (= (e-kind) X-VALUE) (e-b)) (chosen (e-a) (- (e-b) 1))
     (let (raw (or test (= (e-kind) X-TRUTH)) v (if raw (truth) (single -1)))
       (let (own (or test (and (not raw) (made-for v))) d (if own v (reg)) copy (if own (row-count) (emit (if raw lua-bool O-MOVE) d v 0)) t (if raw v (emit-op lua-truth v 0 -1))
@@ -142,7 +142,7 @@
 (def (always-true? n d)
   (let (r (row-of n)) (and (= n (- (row-count) 2)) (= (row-op r) O-CONST) (= (row-d r) d) (!= (int (last-constant r)) 0) (!= (last-constant r) FALSE))))
 ;; a and b or c, where b is always true: a alone chooses. The rows from COPY on are written anew.
-(def (chosen d copy)
+(closed (chosen d copy)
   (let (i (row-of (- (row-count) 3)) b (load8 (row-of (- (row-count) 2)) 0) truth (load8 (- i ROW) 0) t (row-a i) whole (= (row-op (- i ROW)) lua-truth))
     (s ROW-TOP (+ (g F-ROWS) copy))
     (if whole (store8 (row-of (emit 0 0 0 0)) 0 truth))
@@ -158,7 +158,7 @@
         (s F-FREE (+ d 1))
         (seen X-VALUE d 0)))))
 
-(def (prefix)
+(closed (prefix)
   (let (mark (g F-FREE))
     (case (g TOK)
       '-' (do (next) (expression UNARY)
@@ -173,7 +173,7 @@
       '~' (do (next) (expression UNARY) (unary lua-bnot mark X-VALUE))
       (simple-one))))
 (def (unary op mark kind) (let (r (single -1)) (s F-FREE mark) (seen kind (emit-op op r 0 -1) 0)))
-(def (simple-one)
+(closed (simple-one)
   (case (g TOK)
     (NUMBER STRING) (do (seen X-VALUE (constant (reg) (token)) 0) (next))
     NIL- (do (seen X-VALUE (constant (reg) (val 0)) 0) (next))
@@ -191,7 +191,7 @@
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int (lasting name)))))
 (def (key-reg t b) (if (>= b 0) b (name-reg t (val (- 0 b)))))
 ;; Local fields can share a guarded slot. Each bucket suggests one row, checked in the current function.
-(def (name-reg t (v val))
+(closed (name-reg t (v val))
   (let (d (reg))
     (if (>= t (g F-FRESH)) (pool-put d v SITE-WORDS)
       (let (h (name-bucket (^ t (stored-hash v))) i (load4 h 4) r (row-of i) x (+ r ROW))
@@ -200,7 +200,7 @@
           (do (emit O-CONST d (row-a r) (row-b r)) d)
           (do (store4 h 4 (row-count)) (pool-put d v SITE-WORDS)))))))
 ;; NAME . key [ key ] : m( ) ( )
-(def (suffixed)
+(closed (suffixed)
   (case (g TOK)
     NAME (let (x (take-name)) (variable x))
     '(' (let (line (g LINE))
@@ -219,7 +219,7 @@
       ('(' '{' STRING) (do (let (mark (g F-FREE) f (single -1)) (call-with mark f -1)) (go))
       0)))
 (def (starts-args) (case (g TOK) ('(' '{' STRING) 1 0))
-(def (close-of end line)
+(closed (close-of end line)
   (if (= (g TOK) end) (next)
     (if (= line (g LINE)) (syntax (case end ')' "')' expected" '}' "'}' expected" "'end' expected"))
       (syntax (case end ')' "')' expected (to close '(' above)" '}' "'}' expected (to close '{' above)" "'end' expected (to close block above)")))))
@@ -230,7 +230,7 @@
 (def ARG-TOP 104)
 (def (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
 (def (arg i) (load2 (arg-at i) 0))
-(def (call-with mark f first)
+(closed (call-with mark f first)
   (let (from (g ARG-TOP))
     (arg! f)
     (if (>= first 0) (arg! first))
@@ -252,7 +252,7 @@
           (seen X-MANY d 1)))
       (s ARG-TOP from))))
 ;; The call of the first one from FROM with the n behind it. Gives its row.
-(def (call-of from n open mark)
+(closed (call-of from n open mark)
   (let (all (or open (> n MOST-ARGS)) l (if all (list-of-args (+ from 1) n open)))
     (if all (do (s ARG-TOP (+ from 1)) (arg! l)))
     (s F-FREE mark)
@@ -261,7 +261,7 @@
       (rec go (i 0) (if (and (not short) (< i m)) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
       at)))
 ;; n registers from the argument stack as single list; `open`: the last single is a list itself, or its only value
-(def (list-of-args from n open)
+(closed (list-of-args from n open)
   (let (l (emit-op lua-list (plain-constant (- n 1)) (if open (arg (+ from n -1)) 0) -1))   ; register 0 is one value
     (rec go (i 0)
       (if (< i (- n open)) (do (emit lua-list-put l l (arg (+ from i))) (go (+ i 1)))
@@ -269,7 +269,7 @@
     l))
 
 ;; A constructor owns its list count and layout. Its interned keys feed lua-field, which never uses a lookup site.
-(def (constructor)
+(closed (constructor)
   (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (g POOL-TOP) many (plain-constant 0) at (g POOL-TOP) t (emit-op lua-table (pool-put (reg) empty 1) many -1) mark (g F-FREE))
     (next)
     (if (= (load8 NAMED 0) 0) (store8 NAMED 0 many-at))
@@ -298,7 +298,7 @@
   (let (at (- (load8 NAMED 8) 16))
     (if (< at TURNS-1) (syntax "too many table fields"))
     (store8 at 0 what) (store8 at 8 before) (store8 NAMED 8 at)))
-(def (name-given i (name val) spare)
+(closed (name-given i (name val) spare)
   (let (n (if (< i 0) 0 (load8 (local i) 24)))
     (if (= n 0) 0
       (let (many (load8 n 0))
@@ -356,35 +356,35 @@
         (born (+ from i))
         (go (+ i 1))))))
 ;; Local names become visible when they get a register. Only the outer _ENV lives at zero.
-(def (find (name val))
+(closed (find (name val))
   (rec go (i (- (load4 (head-of name) 0) 1))
     (if (< i 0) i
       (let (l (local i)) (if (and (= (load8 l 0) name) (or (= i 0) (load2 l 12))) i (go (- (load4 l 16) 1)))))))
-(def (variable (x val))
+(closed (variable (x val))
   (let (i (find x))
     (if (>= i 0) (variable-at i)
       (do (variable-at (find (loadv (local 0) 0))) (let (t (single -1)) (seen X-INDEX t (constant (reg) x)))))))
-(def (variable-at i)
+(closed (variable-at i)
   (if (and (= i (g F-SELF)) (not (cell? i))) (do (remark i BY-FUNCTION) (seen X-VALUE 0 0))
     (>= i (g F-LOCALS)) (seen (if (cell? i) X-CELL X-VALUE) (load2 (local i) 12) 0)
     (do (remark i BY-FUNCTION) (seen (if (cell? i) X-UP-CELL X-UP) (up-of i) 0))))
 (def MAX-UPVALUES 255)
 ;; A local may still name an enclosing slot. Check the reverse link in this function.
 (def (capture-at from k) (+ from (* 8 k)))
-(def (up-of i)
+(closed (up-of i)
   (let (from (g F-UPVALUES) n (g F-UPS) l (local i) k (load1 l 11))
     (if (and (u< k n) (= (load4 (capture-at from k) 0) i)) k
       (let (p (capture-at from n))
         (if (= n MAX-UPVALUES) (syntax "too many upvalues (limit is 255)"))
         (store4 p 0 i) (store1 p 4 k) (store1 l 11 n) (s F-UPS (+ n 1)) n))))
 ;; the word that a new function inside gets for local i: its value, or its cell
-(def (catch-word i)
+(closed (catch-word i)
   (if (and (= i (g F-SELF)) (not (cell? i))) 0
     (>= i (g F-LOCALS)) (load2 (local i) 12)
     (emit-op O-LOADV 0 (up-word (up-of i)) -1)))
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
-(def (function-body method self)
+(closed (function-body method self)
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
     (function-start self mine)
@@ -402,7 +402,7 @@
 (def (function-start self mine)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-HAS-LOOP 0)
   (s F-SELF self) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
-(def (closure f ups mine)
+(closed (closure f ups mine)
   (let (d (reg))
     (emit lua-closure d (plain-constant f) (plain-constant ups))
     (s F-FREE (+ d 1))
@@ -413,7 +413,7 @@
     d))
 ;; Gives how many registers the caller fills, and TAKES-LIST if the arguments come as single list.
 (def TAKES-LIST 1000)
-(def (parameters method)
+(closed (parameters method)
   (let (from (g LOCAL-TOP))
     (if method (let (i (new-local (name-of "self") 0)) (if (< (g F-SELF) -1) (store8 (local i) 24 (load8 (local (- -2 (g F-SELF))) 24)))))
     (let (dots (if (= (g TOK) ')') 0
@@ -430,7 +430,7 @@
         (locals-born from first n)
         (s F-FRESH (g F-FREE))
         (if listed TAKES-LIST (+ n 1))))))
-(def (unpack l first n)
+(closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them.
 (room ROWS-AT 8)
@@ -439,14 +439,14 @@
 (def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 29) at))))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
-(def (tell-ends f)
+(closed (tell-ends f)
   (let (mark (load8 OWN-AT 0))
     ;; The pool is copied. Only the enclosing functions still need their constants.
     (store8 OWN-AT 0 (- (g F-POOL) OWN))
     (scope-ends f (reads-later f) 0 (fn-count f) 0 -1 -1)
     (store8 OWN-AT 0 mark)))
 ;; Merge each child's writes once. Only a top-level loop or one ending an outer then-arm can resume here.
-(def (scope-ends f sets from stop parent guard entry)
+(closed (scope-ends f sets from stop parent guard entry)
   (let (rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6))
     (rec go (i from)
       (if (< i stop)
@@ -477,7 +477,7 @@
                 (each (>> bits 1) (+ d 1) (+ n (& bits 1)))))))))))
 (def (keeps-rows) (or (load8 JIT 0) (load8 OUTPUT 0)))
 ;; Once a second walk is needed, only it should commit the remaining functions.
-(def (function-end n)
+(closed (function-end n)
   (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
     (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
   (let (number (function))
@@ -499,7 +499,7 @@
 ;; Which labels need what is learned, so a text with a `goto` is parsed again too.
 ;; Each block saves its parser state and a link to its enclosing block.
 (def BLOCK-SIZE 48) (def FRAME-TOP 112) (def BLOCK-COUNT 120)
-(def (enter-block b)
+(closed (enter-block b)
   (let (n (g BLOCK-COUNT))
     (store8 b 0 n) (store8 b 8 (g LOCAL-TOP)) (store8 b 16 (g F-FREE)) (store8 b 24 (g F-FRESH)) (store8 b 32 (g WAITING-TOP))
     (store8 b 40 (g FRAME-TOP)) (s FRAME-TOP b) (s BLOCK-COUNT (+ n 1))
@@ -511,7 +511,7 @@
             (if (& (load8 l 32) INTO) (do (store4 l 56 (constant (reg) (val 0))) (s F-FRESH (g F-FREE))))
             (go (load4 l 20)))))
         (ahead first)))))
-(def (leave-block)
+(closed (leave-block)
   (let (b (g FRAME-TOP))
     (close-from (load8 b 8))
     (rec go (k (load4 b 4))
@@ -530,7 +530,7 @@
     (if (= (g FRAME-TOP) (g F-FRAME)) (s WAITING-TOP (load8 b 32)))))
 ;; Each round of a loop in a program that gets finished is marked (lua/rounds.qc). Each open round links its floor register to the enclosing one.
 (room MARKED-COUNT 8)
-(def (a-round)
+(closed (a-round)
   (if (and (load8 OUTPUT 0) (< (load8 MARKED-COUNT 0) 65535))
     (let (m (reserve 2) k (plain-constant (load8 MARKED-COUNT 0)) link (fresh 16))
       (store8 MARKED-COUNT 0 (+ (load8 MARKED-COUNT 0) 1))
@@ -647,12 +647,12 @@
 
 ;; STATEMENTS
 (def (block-ends) (case (g TOK) (EOF END- ELSE ELSEIF UNTIL) 1 0))
-(def (block) (do (deeper 1) (enter-block (fresh BLOCK-SIZE)) (statements) (leave-block) (deeper -1)))
-(def (statements)
+(closed (block) (do (deeper 1) (enter-block (fresh BLOCK-SIZE)) (statements) (leave-block) (deeper -1)))
+(closed (statements)
   (if (block-ends) 0
     (= (g TOK) RETURN) (return)
     (do (statement) (s F-FREE (g F-FRESH)) (statements))))
-(def (return)
+(closed (return)
   (next)
   (let (mark (g F-FREE) from (g ARG-TOP)
         r (if (or (block-ends) (= (g TOK) ';')) (emit-op lua-nothing 0 0 -1)
@@ -666,7 +666,7 @@
     (emit O-RET 0 r 0)
     (if (= (g TOK) ';') (next))
     (s F-FREE mark)))
-(def (statement)
+(closed (statement)
   (let (line (g LINE))
     (case (g TOK)
       ';' (next)
@@ -721,7 +721,7 @@
       LABEL (label-statement line)
       GOTO (goto-statement line)
       (expression-statement))))
-(def (if-chain line)
+(closed (if-chain line)
   (next)
   (let (i (emit O-IF 0 (a-condition) 0) c (row-a (row-of i)) labels (g lua-LABEL-COUNT) waits (g WAITING-TOP))
     (s F-FREE (g F-FRESH))
@@ -756,7 +756,7 @@
             (do (close-of END- line) (aim! i (emit O-END 0 0 0)))))))))
 
 ;; local a <const>, b = x, y
-(def (local-names)
+(closed (local-names)
   (let (from (g LOCAL-TOP) first (g F-FREE)
         n (rec go (n 0)
             (let (name (take-name) i (new-local name 0))
@@ -775,7 +775,7 @@
       (s F-FREE (+ r n)) (s F-FRESH (+ r n)))
     (locals-born from first n)))
 ;; a list of expressions into the n registers from r on
-(def (values r n)
+(closed (values r n)
   (rec go (i 0)
     (expression 0)
     (let (mark (+ r n))
@@ -786,7 +786,7 @@
             (rec pick (k i) (if (< k n) (do (emit lua-pick (+ r k) l (plain-constant (- k i))) (pick (+ k 1))))))
         (do (single (+ r i)) (rec rest (k (+ i 1)) (if (< k n) (do (constant (+ r k) (val 0)) (rest (+ k 1))))))))))
 
-(def (assign-to kind a b r)
+(closed (assign-to kind a b r)
   (case kind
     X-VALUE (settle r a)
     X-CELL (emit O-STORE8 r a 8)
@@ -800,7 +800,7 @@
     (if (>= i 0)
       (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))
         (or (not done) (>= (g F-LOOP) 0) (g lua-LABEL-COUNT) (load1 (capture-flag i) 0)) (remark i ASSIGNED)))))
-(def (expression-statement)
+(closed (expression-statement)
   (let (named (= (g TOK) NAME) x (token) from (g ARG-TOP))
     (suffixed)
     (if (or (= (g TOK) '=') (= (g TOK) ','))
@@ -834,20 +834,20 @@
                   (let (at (+ from (* 3 i))) (assign-to (arg at) (arg (+ at 1)) (arg (+ at 2)) (+ r i)) (go (- i 1)))))
               (s ARG-TOP from)))))
       (case (e-kind) X-CALL (single -1) X-MANY (if (not (e-b)) (syntax "syntax error")) (syntax "syntax error")))))
-(def (target)
+(closed (target)
   (let (kind (e-kind) a (e-a) safe (= kind X-INDEX) b (if safe (key-reg a (e-b)) (e-b)))
     (if (not-target? kind) (syntax "syntax error"))
     (arg! kind)
     (arg! (if (and safe (< a (g F-FRESH))) (emit-op O-MOVE a 0 -1) a))
     (arg! (if (and safe (< b (g F-FRESH))) (emit-op O-MOVE b 0 -1) b))))
 
-(def (for-loop line)
+(closed (for-loop line)
   (next)
   (let (x (take-name) outer (g F-LOOP))
     (case (g TOK) '=' (count-loop x line) (',' IN) (each-loop x line) (syntax "'=' or 'in' expected"))
     (s F-LOOP outer)))
 ;; for i = a, b, c: `last` is the value of i in the last round; the body gets a copy of i only if it assigns to it
-(def (count-loop (x val) line)
+(closed (count-loop (x val) line)
   (next)
   (let (i (fresh-value) b (do (need ',' "',' expected") (fresh-value)) plain (!= (g TOK) ',')
         c (if plain (constant (reg) (int-word 1)) (do (next) (fresh-value))))
@@ -867,7 +867,7 @@
       (aim! skip- (emit O-END 0 0 0)))
     (close-of END- line)))
 ;; for a, b in f, s, c, v: v is a variable <close> around the loop
-(def (each-loop (x val) line)
+(closed (each-loop (x val) line)
   (let (state (new-local (name-of "(for state)") 0) from (do (store1 (local state) 14 CLOSE) (g LOCAL-TOP)) kept (g F-FRESH) free (g F-FREE)
         n (do (new-local x 0) (rec go (n 1) (if (= (g TOK) ',') (do (next) (new-local (take-name) 0) (go (+ n 1))) n)))
         r (do (need IN "'in' expected") (reserve 4)))
@@ -895,7 +895,7 @@
     (close-of END- line)))
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
-(def (parse p n)
+(closed (parse p n)
   (clear-wide CAUGHT (+ (g BORN) 1))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
@@ -906,7 +906,7 @@
         (let (f (parse-once p n))
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
           (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f))))))
-(def (parse-once p n)
+(closed (parse-once p n)
   (clear-wide HEADS (- CAUGHT HEADS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
