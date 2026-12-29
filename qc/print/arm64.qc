@@ -244,6 +244,11 @@
 ;; ADD and SUB shift the kept word (x19, ASR) in the same instruction.
 (def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
 (def (mul-row r i) (let (x (sum-of r i)) (if (and (>= x 0) (= (its-op x) 26)) x -1)))
+(def (fmul-row r i d)
+  (let (at (made-row r))
+    (if (and (>= at 0) (not (alive r)) (made-once r) (= (its-op at) 42) (< (- i at) 64)
+             (let (mr (its-row at)) (and (!= (row-b mr) d) (>= (register-of (row-b mr)) FLOATS) (same-since (row-a mr) at i) (same-since (row-b mr) at i))))
+      at -1)))
 
 (def (print-two op d a b i)
   (let (mask (if (and (u< (- op 30) 3) (fixed b)) (logical-immediate (constant-of b)) 0)
@@ -283,6 +288,16 @@
           rm (find-place y 16 -1 (bit to) (| (bit ra) (bit rn))))
       (ins (| (if (= op 24) 0x9b000000 0x9b008000) (<< ra 10)) to rn rm)
       (ready y rm 16) (ready x rn RDX) (ready acc ra RAX))
+    (and (u< (- op 40) 2)
+         (let (fb (fmul-row b i d) fa (if (and (< fb 0) (= op 40)) (fmul-row a i d) -1))
+           (or (>= fb 0) (>= fa 0))))
+    (let (fb (fmul-row b i d) m (if (>= fb 0) fb (fmul-row a i d)) mr (its-row m)
+          acc (come-from (if (>= fb 0) a b) i) x (row-a mr) y (row-b mr)
+          to (goal d FLOATS) rm (register-of y)
+          ra (find-place acc FLOATS to 0 (bit rm))
+          rn (find-place x (+ FLOATS 1) -1 (bit to) (| (bit rm) (bit ra))))
+      (ins (| (if (= op 40) 0x1f400000 0x1f408000) (<< (& ra 31) 10)) to rn rm)
+      (ready x rn (+ FLOATS 1)) (ready acc ra FLOATS))
     ;; ADD, SUB and logical operations shift the right input (or left input when commutative) in the same instruction.
     (let (comm (or (= op 24) (u< (- op 30) 3))
           xb (if (or comm (= op 25)) (shifted-row b i) -1)
