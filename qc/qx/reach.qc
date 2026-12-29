@@ -111,7 +111,36 @@
                   (if (u< n 256) (store4 from 0 (| (& w clear) (<< n 12)))
                     (wrong "object offset too far\n"))))
             0)
-          (go (+ p 8)))))))
+          (go (+ p 8)))))
+    (fold-loops at (block-bytes b))))
+
+;; Turn the end of a counted for-loop from
+;;   cmp idx, limit; b.ge done; add idx, 1; b loop
+;; into
+;;   add idx, 1; cmp idx, limit; b.le loop; nop
+;; A numeric for variable is dead after its loop, and one branch per round remains.
+(def (fold-loops at size)
+  (rec go (p at end (+ at size))
+    (if (> (+ p 16) end)
+      0
+      (do
+        (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0) w3 (load4 (+ p 12) 0)
+              idx (>> (& w0 0x3e0) 5) lim (>> (& w0 0x1f0000) 16)
+              add (| 0x91000400 (<< idx 5) idx)
+              sub (| 0xd1000400 (<< idx 5) idx)
+              raw (& w3 0x3ffffff) back (if (& raw 0x2000000) (- raw 0x4000000) raw)
+              inc (and (= (& w0 0xffe0001f) 0xeb00001f) (< idx 31) (< lim 31)
+                       (= (& w1 0xff00001f) 0x5400000a) (= (>> (& w1 0x00ffffe0) 5) 3)
+                       (= w2 add) (= (& w3 0xfc000000) 0x14000000) (< back -1) (< (+ back 1) 0x40000))
+              dec (and (= (& w0 0xffe0001f) 0xeb00001f) (< idx 31) (< lim 31)
+                       (= (& w1 0xff00001f) 0x5400000d) (= (>> (& w1 0x00ffffe0) 5) 3)
+                       (= w2 sub) (= (& w3 0xfc000000) 0x14000000) (< back -1) (< (+ back 1) 0x40000)))
+          (if (or inc dec)
+            (do (store4 p 0 w2)
+                (store4 (+ p 4) 0 w0)
+                (store4 (+ p 8) 0 (| 0x54000000 (if inc 13 10) (<< (& (+ back 1) 0x7ffff) 5)))
+                (store4 (+ p 12) 0 0xd503201f)))
+        (go (+ p 4) end))))))
 
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
