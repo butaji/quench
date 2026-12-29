@@ -1557,6 +1557,7 @@
 ;; What function n is printed from: X gets its rows with the forms opened.
 (def (forms-opened n x)
   (store8 BARE 0 0)
+  (store8 WILL-OPEN 0 0)
   (copy8 x (fn n) (/ FN 8))
   (clear-bytes GIVEN 64)
   (clear-bytes GIVEN-LAYOUT 64)
@@ -1565,6 +1566,7 @@
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
+(room WILL-OPEN 8)
 (def (mix f value)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
   (let (n (function) out (fn n))
@@ -1603,14 +1605,16 @@
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (enter t))
   (undo 0)
-  (if out (overwritten-first))
-  (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
-  (if out
-    (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
-      (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out))
- (put-off) (finish out)
-      (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
-      (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))))
+  (let (skip (load8 WILL-OPEN 0))
+    (store8 WILL-OPEN 0 0)
+    (if (and out (not skip)) (overwritten-first))
+    (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
+    (if out
+      (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
+        (if (not skip) (do (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off)))
+        (finish out)
+        (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
+        (note out (| DONE (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)

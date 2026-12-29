@@ -4,7 +4,7 @@
 
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
-  (let (mark (made)) (printed (mix interpreter program) program mark)))
+  (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter program) program mark)))
 (def (printed body program mark)
   (let (open (function))
     (forms-opened body (fn open))
