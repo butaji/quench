@@ -359,7 +359,11 @@
   (let (n (as-number v)) (if (= n 0) (blames text v ")") n)))
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
-  (if (loop-ints? a c)
+  (if (and (int? a) (int? b) (int? c))
+    (let (step- (int48 c))
+      (if (= step- 0) (fails "'for' step is zero")
+        (if (if (> step- 0) (<= (int a) (int b)) (>= (int a) (int b))) a (val 0))))
+    (loop-ints? a c)
     (let (step- (int-of c))
       (if (= step- 0) (fails "'for' step is zero")
         (let (b (loop-number b "bad 'for' limit (number expected, got ") i (int-of a) up (> step- 0))
@@ -375,7 +379,9 @@
     (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) HIGHEST (not (f< (num 0xc3e0000000000000) x)) LOWEST up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
 ;; The first counter already has the loop type. With unit stride an integer limit is the last counter.
 (def (lua-for-last (a val) (c val) (raw val)) val
-  (if (float? a) (num-val (to-num (as-number raw))) (last-whole a c (as-number raw))))
+  (if (and (int? a) (int? raw) (or (= c (int-word 1)) (= c (int-word -1)))) raw
+    (float? a) (num-val (to-num (as-number raw)))
+    (last-whole a c (as-number raw))))
 (def (last-whole (a val) (c val) (b val)) val
   (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
     (int-val
