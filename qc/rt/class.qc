@@ -58,7 +58,7 @@
   (if (relied 0) (do (rec go (c 0) (if (< c MOST-CLASSES) (do (store1 (+ CLASS-TURNS c) 0 (+ MOST-TURNS 1)) (go (+ c 1))))) (all-turned))))
 ;; Where the cell for name k of class c is noted: 0 if there is none yet.
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
-(def (cell-key n) (+ CELL-INDEX CELL-INDEX-BYTES (<< n 3) -8))
+(def (cell-key n) (+ CELL-KEYS (<< n 3) -8))
 (closed (cell-note name)
   (rec go (h (>> (* name 0x9e3779b97f4a7c15) 48))
     (let (p (+ CELL-INDEX (<< (& h (- (* 2 MOST-CELLS) 1)) 1)) n (load2 p 0))

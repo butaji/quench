@@ -52,9 +52,9 @@
         (go (+ i 512)))
       (clear-bytes (+ p i) (- n i)))))
 (def (copy8 to from n)
-  (rec go (i 0)
-    (if (<= (+ i 4) n) (do (copy-four (+ to (<< i 3)) (+ from (<< i 3))) (go (+ i 4)))
-      (< i n) (do (store8 (+ to (<< i 3)) 0 (load8 (+ from (<< i 3)) 0)) (go (+ i 1))))))
+  (rec go (to to from from n n)
+    (if (>= n 4) (do (copy-four to from) (go (+ to 32) (+ from 32) (- n 4)))
+      (> n 0) (do (store8 to 0 (load8 from 0)) (go (+ to 8) (+ from 8) (- n 1))))))
 ;; Bytes at p up to a 0, as a text that ends in 0 too.
 (def (text p)
   (let (n (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n)) t (own (+ n 9)))

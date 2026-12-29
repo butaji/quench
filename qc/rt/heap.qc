@@ -94,13 +94,14 @@
 (def ROOT-SIZE (+ HEAP 88))   ; only the fixed roots and those made by specialization
 (def (root-bytes) (load8 ROOT-SIZE 0))
 ;; What methods of classes are (rt/class.qc).
-(def MOST-CELLS 1024)
+(def MOST-CELLS 128)
 (room CELL-COUNT 8)
-;; Cell numbers start at one. Values grow down and names up on either side of the index.
+;; Cell numbers start at one. Separate arrays let QX pack them with small globals.
 (def CELL-INDEX-BYTES (* 4 MOST-CELLS))
-(room CELL-SPACE (+ (* 16 MOST-CELLS) CELL-INDEX-BYTES))
-(def CELL-INDEX (+ CELL-SPACE (* 8 MOST-CELLS)))
-(def (class-cell n) (- CELL-INDEX (<< n 3)))
+(room CELL-VALUES (* 8 MOST-CELLS))
+(room CELL-KEYS (* 8 MOST-CELLS))
+(room CELL-INDEX CELL-INDEX-BYTES)
+(def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def SPACE-SIZE (<< 1 26))
 (def (spaces! at size old end bytes)
@@ -117,6 +118,10 @@
   (let (p (reserve-object bytes))
     (store8 p 0 (header kind first bytes))
     (if (> bytes prefix) (clear-bytes (+ p prefix) (- bytes prefix))) (val p)))
+(born (allocate-wide kind first bytes prefix) val
+  (let (p (reserve-object bytes))
+    (store8 p 0 (header kind first bytes))
+    (if (> bytes prefix) (clear-wide (+ p prefix) (- bytes prefix))) (val p)))
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 ;; Grow the last object up to the physical limit. The next allocation checks the collection budget.
@@ -139,7 +144,7 @@
     (store8 HEAP 48 to)
     (updated ROOTS (+ ROOTS (root-bytes)) 0)
     (updated stack (vals) 0)
-    (updated (class-cell (load8 CELL-COUNT 0)) CELL-INDEX 0)
+    (updated CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)) 0)
     (let (p (load8 HEAP 72)) (updated p p (+ HEAP 80)))
     (let (end (updated to to (+ HEAP 48))) (if (load8 THREADS 0) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
@@ -147,8 +152,9 @@
 (rare (update-many at w) (store8 at 0 (| (<< T-MANY TAG) (carried (& w LOW-48)))))
 (def (update-word at from from-many size)
   (let (w (load8 at 0))
-    (if (u< (- w from) size) (store8 at 0 (carried w))
-      (u< (- w from-many) size) (update-many at w))))
+    (if (= w 0) 0
+      (if (u< (- w from) size) (store8 at 0 (carried w))
+        (u< (- w from-many) size) (update-many at w)))))
 (def (updated at q end)
   (let (from (load8 HEAP 16) from-many (+ from (<< T-MANY TAG)) size (load8 HEAP 24))
     (rec go (at at end-of q q q)
@@ -220,6 +226,11 @@
 (def (carried-off p h)
   (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))
     (store8 HEAP 48 (+ to n))
-    (copy8 to p (>> n 3))
+    (let (w1 (load8 p 8)) (store8 to 0 h) (store8 to 8 w1))
+    (if (> n 16)
+      (if (> n 24)
+        (do (let (a (load8 p 16) b (load8 p 24)) (store8 to 16 a) (store8 to 24 b))
+            (if (> n 32) (copy8 (+ to 32) (+ p 32) (>> (- n 32) 3))))
+        (store8 to 16 (load8 p 16))))
     (store8 p 0 to)
     to))
