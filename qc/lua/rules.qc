@@ -107,10 +107,18 @@
 (def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
+(def (has-loop? f)
+  (let (rows (fn-rows f) n (fn-count f))
+    (rec go (i 0)
+      (and (< i n) (or (= (row-op (row-at rows i)) O-LOOP) (go (+ i 1)))))))
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (let (n (number-of f) body (fn n))
-    (if (not (steps-of body))
-      (do (steps-made body) (if (not (load8 JIT 0)) (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
+  (let (n (number-of f) body (fn n) p (prof n) steps (steps-of body))
+    (if (or (not steps) (load1 p 2))
+      (let (fast (and (not steps) (not (has-loop? body))))
+        (steps-made body fast steps)
+        (store1 p 2 fast)
+        (if (and (not fast) (not (load8 JIT 0)))
+          (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
     (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
       (walked-with f a b c d e g body))))
@@ -150,7 +158,9 @@
   (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
     A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
 (def (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
-(def (mod-of a b) (let (r (% a b)) (if (and (!= r 0) (< (^ r b) 0)) (+ r b) r)))
+(def (mod-of a b)
+  (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
+    (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arith k (a val) (b val)) val

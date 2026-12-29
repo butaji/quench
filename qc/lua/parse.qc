@@ -27,10 +27,7 @@
 ;; OPEN-ROWS
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (def (emit op d a b)
-  (let (r (row-at OPEN-ROWS (g ROW-TOP)))
-    (store2 r 0 op) (store2 r 2 d) (store2 r 4 a) (store2 r 6 b)
-    (s ROW-TOP (+ (g ROW-TOP) 1))
-    (- (row-count) 1)))
+  (let (n (g ROW-TOP)) (row! (row-at OPEN-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at OPEN-ROWS (+ n (g F-ROWS))))
 (def (aim! n to) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
@@ -834,7 +831,7 @@
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (def (parse p n)
-  (rec go (i (g BORN)) (if (>= i 0) (do (store1 (+ CAUGHT i) 0 0) (go (- i 1)))))
+  (clear-bytes CAUGHT (+ (g BORN) 1))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()

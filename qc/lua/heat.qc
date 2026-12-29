@@ -1,7 +1,7 @@
 ;; The upper 16 bits are stable across a collection. Never specialize on
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
-(def PROF-SIZE 272)       ; hits 1, misses 1, pad 6, alias 8, 6 params * 32, 4 upvals * 16
+(def PROF-SIZE 272)       ; hits 1, misses 1, first steps 1, pad 5, alias 8, 6 params * 32, 4 upvals * 16
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8

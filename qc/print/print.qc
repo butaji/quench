@@ -23,22 +23,20 @@
 (def BOOL-TRUE 0xfffefffffffffffe)
 (def (boolean-only r) (load1 (reg-at r) 27))
 (def (boolean-value v) (if (= v BOOL-TRUE) 1 (= v BOOL-FALSE)))
-(def (boolean-written r rows)
-  (rec check (i 0 ok 1)
-    (if (or (= i rows) (not ok)) ok
-      (let (row (its-row i) op (row-op row))
-        (if (and (writes op) (= (row-d row) r))
-          (if (and (= op 0) (boolean-value (load8 (constant-at i) 0)))
-            (check (+ i 1) 1)
-            (check (+ i 1) (if (and (or (= op 1) (= op 54)) (boolean-only (row-a row))) 1 0)))
-          (check (+ i 1) ok))))))
 (def (boolean-pass rows regs)
-  (rec each (r 0 changed 0)
-    (if (= r regs) changed
-      (let (st (load1 (reg-at r) 26) have (load1 (reg-at r) 27))
-        (if (or have (= st 0) (= (& st 4) 4)) (each (+ r 1) changed)
-          (if (boolean-written r rows)
-            (do (store1 (reg-at r) 27 1) (each (+ r 1) 1))
+  (do
+    (rec scan (i 0)
+      (if (< i rows)
+        (let (row (its-row i) op (row-op row))
+          (if (and (or (= op 1) (= op 54)) (not (boolean-only (row-a row))))
+            (let (at (reg-at (row-d row))) (store1 at 26 (| (load1 at 26) 8))))
+          (scan (+ i 1)))))
+    (rec each (r 0 changed 0)
+      (if (= r regs) changed
+        (let (at (reg-at r) st (load1 at 26) have (load1 at 27))
+          (if (& st 8) (store1 at 26 (& st 7)))
+          (if (and (not have) (or (= st 2) (= st 3)))
+            (do (store1 at 27 1) (each (+ r 1) 1))
             (each (+ r 1) changed)))))))
 (def (grow-booleans rows regs)
   (if (boolean-pass rows regs) (grow-booleans rows regs) 0))
@@ -46,8 +44,7 @@
   (rec finish (r 0) (if (< r regs) (do (store1 (reg-at r) 26 0) (finish (+ r 1))))))
 (def (mark-booleans rows regs)
   (do
-    (rec clear (r 0) (if (< r regs) (do (store1 (reg-at r) 26 0) (store1 (reg-at r) 27 0) (clear (+ r 1)))))
-    ;; Bits: 1 true/false constants write it, 2 copies write it, 4 something else writes it.
+    ;; Bits: 1 true/false constants write it, 2 copies write it, 4 something else writes it, 8 non-boolean copy in current pass.
     (rec first (i 0)
       (if (< i rows)
         (let (row (its-row i) op (row-op row) d (row-d row))
@@ -58,11 +55,12 @@
                   (if (or (= op 1) (= op 54)) (| old 2) (| old 4))))))
           (first (+ i 1)))))
     ;; Registers written only by true/false constants are boolean at once.
-    (rec seed (r 0)
-      (if (< r regs)
-        (do (if (= (load1 (reg-at r) 26) 1) (store1 (reg-at r) 27 1))
-            (seed (+ r 1)))))
-    (grow-booleans rows regs)
+    (let (cand (rec seed (r 0 c 0)
+                 (if (= r regs) c
+                   (let (at (reg-at r) st (load1 at 26))
+                     (if (= st 1) (do (store1 at 27 1) (seed (+ r 1) c))
+                       (seed (+ r 1) (or c (= st 2) (= st 3))))))))
+      (if cand (grow-booleans rows regs)))
     (finish-booleans regs)))
 (def (argument-place i) (& (>> 0x030b0a0908010607 (* 8 i)) 15))
 ;; A comparison whose result a branch tests can leave flags that a following branch on the same operands reuses.
