@@ -39,8 +39,8 @@
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
 (rare (give-list (t val)) (do (list-set t (object K-ARRAY 2 16)) 0))
-(def (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t) 0))
-(def (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
+(closed (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t) 0))
+(closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
 (def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
