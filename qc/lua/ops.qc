@@ -113,7 +113,7 @@
   (rec go (p (min (keys-count l) 63))
     (if p (do (if (function-object? (loadv (slot-at t p) 0))
                 (do (store8 l 88 (| (load8 l 88) (<< 1 p)))
-                    (if (<= p SHAPED) (store8 l 72 (& (load8 l 72) (^ (<< ANY-SHAPE (shape-at p)) -1))))))
+                    (if (and (<= p SHAPED) (!= (load8 l 72) -1)) (store8 l 72 (& (load8 l 72) (^ (<< ANY-SHAPE (shape-at p)) -1))))))
               (go (- p 1))))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
 (def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))
@@ -165,7 +165,7 @@
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
 (def MOST-BEHIND 8)
 (closed (behind-learnt (t val) site (k val) absent)
-  (if (= (load8 CLASSED 0) 1)
+  (if (load8 CLASSED 0)
     (let (first (class-wanted t))
       (rec go (h t c first i 0)
         (if (= c 0) (if absent (cell-learnt t site first (cell-for first k (val 0))) (do (counted! site) (store2 site 46 first)))
@@ -177,7 +177,7 @@
                   (and absent (= (raw-kind v) K-FN))
                     (cell-learnt t site first (cell-for first k v)))))))))))
 (closed (text-method-learnt site (k val) (v val))
-  (let (h (index-of-meta (loadv ROOTS R-STRINGS)) own (if (and (= (load8 CLASSED 0) 1) (table? h)) (class-made h 80) NO-CLASS))
+  (let (h (index-of-meta (loadv ROOTS R-STRINGS)) own (if (and (load8 CLASSED 0) (table? h)) (class-made h 80) NO-CLASS))
     (if (or (= own NO-CLASS) (!= (raw-kind v) K-FN) (not (relied own)) (not (more-learnt? site))) 0
       (let (cell (cell-for own k v)) (if cell (do (store8 site 24 MET-TEXTS) (store8 site 32 cell) (counted! site) 1) 0)))))
 (closed (cell-learnt (t val) site c cell) (if cell (do (store8 site 24 (layout-word t)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))

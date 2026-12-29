@@ -824,3 +824,12 @@ do
   list[9].last_of = nil for i = 1, 6000 do n = n + last(list[i % 8 + 9]) end
   assert(n == 97500 + 75000 + 83250)
 end
+-- Another __index in a metatable ends the code that counts on its classes, more than once.
+do
+  local A, B, s = {f = function() return 1 end}, {f = function() return 2 end}, 0
+  local M = {__index = A} local o = setmetatable({}, M)
+  for i = 1, 2000 do if i == 1000 then M.__index = B end if i == 1500 then M.__index = A end s = s + o:f() end
+  local p = setmetatable({}, {__index = B})
+  for i = 1, 500 do if i == 300 then B.f = A.f end s = s + p:f() end
+  assert(s == 3299)
+end

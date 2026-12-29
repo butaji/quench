@@ -354,7 +354,7 @@
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
-    (do (if (and slot (= k (loadv ROOTS R-INDEX)) (= (load8 CLASSED 0) 1) (load8 slot 0)) (index-changed))
+    (do (if (and slot (= k (loadv ROOTS R-INDEX)) (load8 slot 0)) (index-changed))
         (if (int? k) (raw-set t k v) (field-set t k v slot)) v)))
 (rare (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))

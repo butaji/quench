@@ -3,7 +3,6 @@
 ;; class in both parts, 2 bytes each. The header of an object with such a metatable tells the class: 0 stands for no metatable, NO-CLASS for one that nobody
 ;; knows. So one look at the header says which method an object has. Methods stand in CELLS, which the collector keeps up to date.
 (room CLASSED 8)          ; 0: nobody asks for classes, as in a finished program
-(def CLASSES-OVER 2)
 (def MOST-CLASSES 512)
 (def NO-CLASS 0xffff)
 (room CLASS-COUNT 8)
@@ -19,7 +18,7 @@
 (def (class-put (t val) c) (store2 t 6 c))
 (closed (class-given (t val) (m val))
   (if (load8 CLASSED 0)
-    (do (class-put t (if (= m 0) 0 (= (load8 CLASSED 0) CLASSES-OVER) NO-CLASS (class-known m)))
+    (do (class-put t (if (= m 0) 0 (class-known m)))
         (if (load8 (layout-of t) 80) (class-written (layout-of t) (val 0) (val 1))))))
 (closed (class-known (m val))
   (if (= (layout-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
@@ -37,7 +36,7 @@
 (closed (class-table? (h val))
   (and (table? h) (not (own? (layout-of h))) (= (inside h) INSIDE)
     (do (if (not (load8 (layout-of h) 80))
-          (let (l (layout-of h) n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 r 8 (load8 l 8)) (store8 r 72 -1) (store8 r 80 (<< 1 32)) (layout-set h r))))
+          (let (l (layout-of h) n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 r 8 (load8 l 8)) (store8 r 72 (| (load8 r 72) (- LOWEST 1))) (store8 r 80 (<< 1 32)) (layout-set h r))))
         1)))
 (def (relied c) (let (p (+ CLASS-TURNS c)) (if (> (load1 p 0) MOST-TURNS) 0 (do (if (not (load1 p 0)) (store1 p 0 1)) 1))))
 ;; Something is written into a class: only what others found there, or didn't find, was counted on.
@@ -54,8 +53,9 @@
   (store8 SITES 0 0)
   (if (load8 TURN-HOOK 0) (call (load8 TURN-HOOK 0))))
 (room TURN-HOOK 8)
-;; Another __index in a metatable that has one: objects that have it say so nowhere, so no class is known any more.
-(closed (index-changed) (do (store8 CLASSED 0 CLASSES-OVER) (all-turned)))
+;; Another __index in a metatable that has one: objects that have it say so nowhere, so no class is relied on any more.
+(closed (index-changed)
+  (if (relied 0) (do (rec go (c 0) (if (< c MOST-CLASSES) (do (store1 (+ CLASS-TURNS c) 0 (+ MOST-TURNS 1)) (go (+ c 1))))) (all-turned))))
 ;; Where the cell for name k of class c is noted: 0 if there is none yet.
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
 (def (cell-key n) (+ CELL-INDEX CELL-INDEX-BYTES (<< n 3) -8))

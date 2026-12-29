@@ -68,7 +68,7 @@
 (closed (new-layout count room own) val
   (let (size (capacity (* 2 room) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
-    (do (store8 l 64 1) (store8 l 72 (if (or own (not (load8 JIT 0))) -1 NO-SHAPES)) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
+    (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table bytes first inside (l val)) val
   (let (slim (!= inside INSIDE) t (allocate K-TABLE (if (and slim (= first 1) (!= (load8 l 80) 0)) 0 first) (+ inside 8 (* 8 (slots-room l)) bytes) 24))
     (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
@@ -169,10 +169,14 @@
   (if (not (or (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE) (fits? (slot-type (layout-of t) p) v))) (record-shape t p v))
   (store8 (slot-at t p) 0 v) v)
 ;; a layout with the first n keys of l and room for more
+;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.
+(def (shapes-on) (do (shapes-behind (loadv ROOTS R-EMPTY)) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES)))
+(def (shapes-behind (l val)) (if (!= l 0) (do (store8 l 72 (- LOWEST 1)) (shapes-behind (loadv l 48)) (shapes-behind (loadv l 56))) 0))
+(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) s (& s (- LOWEST 1)))))
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
     (store4 r 20 (load4 l 20))   ; the same lies behind the slots of its table
-    (if (and (not own) (load8 JIT 0)) (store8 r 72 (if (= n 0) NO-SHAPES (& (load8 l 72) (- LOWEST 1)))))
+    (if (not own) (store8 r 72 (shapes-from l)))
     (rec go (i 0) (if (< i n) (do (if (at from i) (key-put r i (at from i))) (go (+ i 1))) r))))
 
 ;; The shared layout behind l when k comes next; 0 if there is none and k is no name of the program, or if too many go on from l.
@@ -189,9 +193,9 @@
         h (if (home-of k) (- (home-of k) 1) (do (store4 k 12 (+ n 1)) n))
         p (if (or (> h (+ n 8)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
-            (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (if (not (load8 JIT 0)) -1 (= n 0) NO-SHAPES (& (load8 l 72) (- LOWEST 1)))) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
+            (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
-    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (if (load8 CLASSED 0) (do (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)))) r)))
+    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
