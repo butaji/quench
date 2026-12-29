@@ -301,7 +301,7 @@
 (room GIVEN-RANGES 8)
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
-(room MEM-HASH (* 8 512))
+(def MEM-HASH (+ TURNS-8 8192))
 (room ENTRIES (<< 1 24))
 (def (mem-slot base off op) (+ MEM-HASH (<< (& (^ (* base 0x9e3779b1) (* off 0x85ebca6b) op) 511) 3)))
 (def (entry i) (+ ENTRIES (<< i 6)))
@@ -1663,7 +1663,7 @@
 ;; A call that was opened and turned out too large isn't opened again when the loop around it, or the function around that, is walked once more: what is
 ;; known there only gets less. Which one it is: the calls on the way to it, and what each is bound to.
 (def MANY-CLOSED 512)
-(room KEPT-CLOSED (* 8 MANY-CLOSED))
+(def KEPT-CLOSED (+ TURNS-8 12288))
 (def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
 (def (call-key t r) (mingled (+ (load8 t 56) (load8 GENERAL 0)) r))
 (def (closed-at key) (+ KEPT-CLOSED (<< (& key (- MANY-CLOSED 1)) 3)))
@@ -1852,7 +1852,7 @@
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)
-(room WRITES (+ 8 (* 40 MOST-WRITES)))
+(def WRITES TURNS-8)
 (def (wrote-at s i) (+ s 8 (* 40 i)))
 (def (places-kept) (let (n (+ 8 (* 40 (load8 WRITES 0))) s (space n)) (do (copy s WRITES n) s)))
 (def (places-back s) (copy WRITES s (+ 8 (* 40 (load8 s 0)))))
