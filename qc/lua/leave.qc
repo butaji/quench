@@ -27,7 +27,7 @@
       (rec go (r 0) (if (< r (fn-registers f)) (do (if (& (>> live r) 1) (make-store 23 (int-const (+ out 8 (<< r 3))) 0 (make-load 39 at (<< r 3)))) (go (+ r 1)))))
       (make-store 23 (int-const out) 0 (int-const (| (<< (/ (- f (functions)) FN) 40) (<< i 8) d (if (and k (gives-first? (row-op pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
-(def (leave-way t g asked)
+(closed (leave-way t g asked)
   (let (u (row-act t))
     (if (or (not (or (< g 0) (leaves? g))) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
