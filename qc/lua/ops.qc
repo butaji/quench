@@ -71,10 +71,11 @@
         (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
-;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
+;; Direct layout at 8, slot at 16. Inherited slot at 18. Both inherited layouts live in the
+;; 4 GiB program mapping, so offsets at 24 and 28 suffice. Zero points at the function table.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 5)
+(def SITE-WORDS 4)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 (def (remember-name site (t val) p) (store8 site 8 (layout-of t)) (store2 site 16 p) (store1 site 21 (slot-type (layout-of t) p)))
@@ -92,9 +93,9 @@
   (if m (let (k (loadv ROOTS R-INDEX) l (layout-of m))
     (if (key-at? l k INDEX-HOME) (loadv (slot-at m INDEX-HOME) 0) (slot-get (hash-slot m k)))) m))
 (def (lua-index-inherited (t val) site) val
-  (if (and (table? t) (= (layout-of t) (load8 site 24)))
+  (if (and (table? t) (= (layout-of t) (val (+ (functions) (load4 site 24)))))
     (let (h (index-of-meta (meta-of t))
-          v (if (and (table? h) (= (layout-of h) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
+          v (if (and (table? h) (= (layout-of h) (val (+ (functions) (load4 site 28))))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -106,7 +107,7 @@
           (if p (remember-name site t p)
             (let (h (index-of-meta (meta-of t)) q (name-place h k))
               (if (and q (not (own? (layout-of t))))
-                (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)))))))
+                (do (store4 site 24 (- (int (layout-of t)) (functions))) (store4 site 28 (- (int (layout-of h)) (functions))) (store2 site 18 q)))))))
       (let (v (lua-index t k))
         (do (if (and (object-word? v) (= (load1 v 0) K-FN))
               (let (old (load2 site 22) fn-id (number-of v))

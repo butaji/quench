@@ -277,7 +277,7 @@
         open (emit lua-list-join l l (arg (+ from i)))))
     l))
 
-;; The constructor owns two constants: how many elements it lists, and its layout. Add each distinct name as it is read.
+;; A constructor owns its list count and layout. Its interned keys feed lua-field, which never uses a lookup site.
 (def (constructor)
   (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (pool-top) many (plain-constant 0) at (pool-top) t (emit-op lua-table (pool-put (reg) empty 1) many -1) mark (g F-FREE))
     (next)
@@ -287,7 +287,7 @@
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
                 (if (and (= (g TOK) NAME) (assigns))
-                  (let (name (take-name) k (constant (reg) name) l (loadv at 0))
+                  (let (name (take-name) k (plain-constant (int name)) l (loadv at 0))
                     (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
                     (next) (emit lua-field (value) t k) n)
                   (do (expression 0)
