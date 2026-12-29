@@ -132,10 +132,10 @@
          0)
     0))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
-;; A / V in whole numbers without dividing: a times 2^(62+n) / v, rounded up, with v < 2^n. Right for all a below 2^62, one too low for a negative one.
+;; Choose 2^(n-1) < v <= 2^n so floor(2^(62+n) / v) + 1 fits a signed word. Correct the quotient for negative a.
 (def (divides v a) (and (> v 2) (< v (<< 1 47)) (range a (- 0 (<< 1 61)) (<< 1 61))))
 (rare (over a v)
-  (let (n (+ (top-bit v) 1)
+  (let (n (+ (top-bit (- v 1)) 1)
         by (rec go (k (+ n 62) q 0 r 1) (if (= k 0) (+ q 1) (let (r (+ r r) more (not (< r v))) (go (- k 1) (+ q q more) (if more (- r v) r)))))
         q (make 35 (make 29 a (int-const by)) (int-const (- n 2))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))

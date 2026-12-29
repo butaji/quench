@@ -1,4 +1,11 @@
 -- What went wrong once in Lua programs, and loops that get hot in every way a loop can end. Says nothing when all is right.
+do
+    local function split(x) return x // 65536, x % 65536 end
+    for i = -16, 16 do
+        local q, r = split(i * 65536 - 1)
+        assert(q == i - 1 and r == 65535)
+    end
+end
 local a, b
 a = 1
 local function counter() local n, m n = 2 m = n return function() n = n + 1 return n, m end end
