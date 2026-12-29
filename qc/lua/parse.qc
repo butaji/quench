@@ -100,9 +100,8 @@
 (def (several) (or (= (e-kind) X-CALL) (= (e-kind) X-MANY)))
 
 ;; operators: how strongly they hold their left and right side
-(def (left-power k)
-  (case k OR 1 AND 2 ('<' '>' LE GE NE EQ) 3 '|' 4 '~' 5 '&' 6 (SHL SHR) 7 CONCAT 9 ('+' '-') 10 ('*' '/' IDIV '%') 11 '^' 14 0))
-(def (right-power k) (case k CONCAT 8 '^' 13 (left-power k)))
+(def (left-power k) (load1 (+ TOKEN-INFO k) 256))
+(def (right-power k) (load1 (+ TOKEN-INFO k) 512))
 (def UNARY 12)
 (def (op-of k)
   (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' lua-pow IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor

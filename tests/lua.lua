@@ -76,6 +76,10 @@ local function fails(src, want)
   if f then local ok, e = pcall(f) return not ok and ends(e, want) end
   return ends(m, want)
 end
+-- Nonprinting source bytes must never alias the tokens for a name or a keyword.
+assert(not load("local \001a=1") and not load("local a\140z=2"))
+assert(load("return '\001\140'")() == "\001\140")
+assert(2^3^2 == 512 and -2^2 == -4 and 2^-2 == 0.25)
 local x, y, z = load("return ~0, ~5, ~2.0")()
 assert(x == -1 and y == -6 and z == -3 and ~setmetatable({}, {__bnot = function() return "bn" end}) == "bn")
 assert(fails("return ~3.5", "number has no integer representation") and fails("return ~{}", "bitwise operation on a table value"))
