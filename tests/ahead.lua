@@ -161,3 +161,13 @@ for _ = 1, #arg + 2 do
   local flags = {} for i = 1, 30 do flags[i] = true end
   assert(sieve(flags, 30) == 10)
 end
+-- A function that gets functions is made for each of them: what each keeps stays its own.
+local function each(t, f) for i = 1, #t do f(t[i]) end end
+for _ = 1, #arg + 2 do
+  local t, s, m, u = {3, 9, 4}, 0, 0, {}
+  each(t, function(x) s = s + x end)
+  each(t, function(x) if x > m then m = x end end)
+  each(t, function(x) u[#u + 1] = x .. "" end)
+  each({t, u}, function(l) each(l, function(x) s = s .. x end) end)
+  assert(s == "16394394" and m == 9 and u[2] == "9")
+end
