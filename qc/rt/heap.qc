@@ -87,7 +87,7 @@
     (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1)))
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
-(def INITIAL (<< 1 15))
+(def INITIAL (<< 1 14))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (def ROOT-CAPACITY 512)
@@ -198,12 +198,12 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Allow one live set plus headroom for copying. Double small sets, cap the extra
-;; at 1 MiB until a quarter of the live set is larger.
+;; Start with INITIAL. Add half a live set up to INITIAL to the copying allowance
+;; so a small live set can still fit in the first allocation page.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
         extra (max (min all (<< 1 20)) (>> all 2)))
-    (pages (max want (+ INITIAL (+ all extra))))))
+    (pages (max (max want INITIAL) (+ all extra (min (>> all 1) INITIAL))))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
