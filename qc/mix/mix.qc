@@ -1214,7 +1214,7 @@
 (room NOT-UNROLLED (* 8 MANY-LOOPS))
 (def (loop-key t) (+ (lo (value-of t 0)) (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (load8 f 8) 1)) n))))
 (def (all-rounds t place from to until end)
-  (let (key (loop-key t) known (+ NOT-UNROLLED (* 8 (& (^ key (>> key 9)) (- MANY-LOOPS 1))))) (and (load8 UNROLLED-WORK 0) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
+  (let (key (loop-key t) known (+ NOT-UNROLLED (* 8 (& (^ key (>> key 9)) (- MANY-LOOPS 1))))) (and (load8 UNROLLED-WORK 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
 (def (rounds-from t place from to until end known key)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
