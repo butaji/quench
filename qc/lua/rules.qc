@@ -269,7 +269,7 @@
         (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
           (do (if (int? k) (raw-set t k v) (!= v 0) (field-set t k v slot)) v))
       (set-further t k v))))
-(def (set-further (t val) (k val) (v val)) val
+(rare (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
     (if (= h 0) (no-index t)
       (lua-function? h) (do (lua-call-3 h t k v) v)

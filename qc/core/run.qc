@@ -152,12 +152,13 @@
       (invoke-later p at n (+ k 1)))))
 ;; The steps of a function stand where the word in front of its rows says.
 (def (steps-of f) (load8 (- (fn-rows f) 8) 0))
+(def (live-frame-size f) (let (n (fn-registers f) min-n (if (> (fn-params f) 3) 7 3)) (if (< n min-n) min-n n)))
 (def (execute-live (w val) (x val) (y val) (z val) (a val) (b val) (c val) f) val
-  (let (at (frame (frame-size f)))
+  (let (at (frame (live-frame-size f)) s (steps-of f))
     (counted)
     (store8 at 0 w) (store8 at 8 x) (store8 at 16 y)
     (if (> (fn-params f) 3) (do (store8 at 24 z) (store8 at 32 a) (store8 at 40 b) (store8 at 48 c)))
-    (let (v (call (row-op (steps-of f)) (steps-of f) at f))
+    (let (v (call (row-op s) s at f))
       (if (!= v GONE-ON) (val v)
         (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64)))))))
 
