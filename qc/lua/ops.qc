@@ -68,7 +68,7 @@
         (let (i (list-index k) list (list-of t) v (if (u< i (count-known t)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited slot at 18, receiver and __index layouts at 24 and 32.
-;; The byte at 20 counts learning attempts.
+;; The byte at 20 counts learning attempts; slot 22 holds __index's slot in the metatable when m == h.
 (def SITE-WORDS 5)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
@@ -77,11 +77,15 @@
   (if (and (table? t) (= (load8 t 8) (load8 site 8)))
     (let (v (loadv (slot-at t (load2 site 16)) 0)) (if v v (index-missed t (loadv site 0))))
     (index-behind t site)))
-(rare (index-behind (t val) site) val
+(def (inherited-at (t val) site) val
   (if (and (table? t) (= (load8 t 8) (load8 site 24)))
-    (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
+    (let (m (meta-of t) mp (load2 site 22)
+          h (if (and mp (table? m) (= (load8 m 8) (load8 site 32))) (loadv (slot-at m mp) 0) (if m (field-get m (loadv ROOTS R-INDEX)) m))
+          v (if (and (table? h) (= (load8 h 8) (load8 site 32))) (loadv (slot-at h (load2 site 18)) 0) (val 0)))
       (if v v (index-learnt t site)))
     (index-learnt t site)))
+(rare (index-behind (t val) site) val (inherited-at t site))
+(def (lua-index-inherited (t val) site) val (inherited-at t site))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
     (do
@@ -89,7 +93,9 @@
         (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
           (if p (remember-name site t p)
             (let (m (meta-of t) h (if m (field-get m (loadv ROOTS R-INDEX)) m) q (name-place h k))
-              (if (and q (not (own? (layout-of t)))) (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)))))))
+              (if (and q (not (own? (layout-of t))))
+                (do (store8 site 24 (layout-of t)) (store8 site 32 (layout-of h)) (store2 site 18 q)
+                    (store2 site 22 (if (= m h) (name-place m (loadv ROOTS R-INDEX)) 0))))))))
       (lua-index t k))))
 (def (lua-set-at (t val) site (v val)) val
   (if (and (table? t) (= (load8 t 8) (load8 site 8)))
