@@ -173,8 +173,8 @@
     (store8 PROGRAM 0 (functions))
     (heap-start)
     (let (state (load8 (fn 0) 56)) (do (copy8 ROOTS (+ state 8) 64) (store8 HEAP 72 (+ state STATE-OBJECTS)) (store8 HEAP 80 (load8 (fn 0) 48)) 0))))
-(def (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
-(def (app sp) (do (resumed) (lua-main sp 0 run-app)))
+(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
+(closed (app sp) (do (resumed) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
 ;; What the parser needs too when it runs in qx.
@@ -192,7 +192,7 @@
 ;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
 (def STACK-SIZE (<< 1 26))
 (room STACK-TOP 8)
-(def (overflowed signal info)
+(closed (overflowed signal info)
   (if (u< (- (load8 STACK-TOP 0) (load8 info 16)) (+ STACK-SIZE STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (def (lua-main sp at run)

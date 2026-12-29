@@ -12,7 +12,7 @@
     (store8 OWN-AT 0 mark)
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
-(def (compile-asked n)
+(closed (compile-asked n)
   (let (f (fn n) code (fn-code f) from (if (or (= code (code-of lua-enter)) (= code (code-of lua-walk))) n (| code (fn-rows f)) 0 (fn-constants f)) mark (load8 OWN-AT 0))
     (if (and from (>= n (load8 FIRST-LUA 0)))
       (do (store8 f 24 (if (not (reached? from)) 0 (and code (plainer n)) (door (plainer n)) (compile-now from)))
@@ -49,7 +49,7 @@
 (room CALLEE-STACK 128)
 (room CALLEE-TOP 8)
 (def (known-num? r) (or (range r AT-HAND -1) (= (being r) (of-form num-val)) (and (known r) (float? (val (lo r))))))
-(def (live-hear what v base)
+(closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
     (= what F-HAS-INDEX) (const 2 INT)
@@ -130,7 +130,7 @@
     (store1 p 1 misses)
     (if (and (= misses 8) (!= (fn-code body) (code-of lua-enter)) (!= (fn-code body) (code-of lua-walk)))
       (do (store1 p 1 0) (compile-live n)))))
-(def (deopt-walk info site) val
+(closed (deopt-walk info site) val
   (let (body (fn (>> info 24)) step (+ (steps-of body) (* (- (& info 0xffffff) 1) ROW)) at (vals) n (fn-registers body))
     (copy8 at DEOPT-FRAME n)
     (clear-bytes DEOPT-FRAME (<< n 3))
@@ -201,7 +201,7 @@
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
       code)))
-(rare (osr-try f loop-row at)
+(closed (osr-try f loop-row at)
   (store8 FUEL 0 (- 0 LOOP-FUEL))
   (scored! (/ (- f (functions)) FN) LOOP-FUEL)
   (let (id (let (old (load8 OSR-FN 0)) (if old old (let (n (function)) (store2 (fn n) FN-ARITY 1) (store8 OSR-FN 0 n) n)))
@@ -214,7 +214,7 @@
 (def (each-object f)
   (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
 ;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it.
-(def (asked-only p)
+(closed (asked-only p)
   (if (table? (val p))
     (let (t (val p) l (layout-of t) m (table-id t))
       (rec go (i 0)

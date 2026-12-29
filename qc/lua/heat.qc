@@ -149,7 +149,7 @@
                 (ugo (+ k 1)))))
           (compile-live n)))))
 
-(def (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+(closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
     (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
