@@ -348,7 +348,7 @@
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
     (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL)))
-        (and (< off (+ o m)) (< o (+ off n)) (or (= b base) (not (apart-kinds base off b o))))   ; two objects are the same or apart
+        (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
       (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
       (apart-from base off b o) 0
       (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
