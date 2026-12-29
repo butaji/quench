@@ -42,7 +42,8 @@
 (closed (lib-tostring (f val) (v val)) val (shown v))
 (def (lib-tonumber (f val) (v val)) val (as-number v))
 (closed (lib-next (f val) (t val) (k val)) val (if (table? t) (next-pair t k) (bad-argument 1 "next" t "table")))
-(closed (lib-setmetatable (f val) (t val) (m val)) val
+;; Open: which metatable an object gets is what the facts of a finished program begin with.
+(def (lib-setmetatable (f val) (t val) (m val)) val
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
     (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
@@ -62,7 +63,7 @@
   (let (s (need-text 1 "lower" a) n (str-len s))
     (if (= n 1) (letter (lower (str-byte s 0)))
       (let (r (str-part s 0 n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (lower (str-byte r i))) (go (+ i 1))) r))))))
-(closed (lib-sub (f val) (a val) (b val) (c val)) val
+(def (lib-sub (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c)))
     (if (and (= i j) (u< (- i 1) n)) (letter (str-byte s (- i 1)))
       (let (i (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)) j (if (> j n) n (>= j 0) j (+ n j 1)))

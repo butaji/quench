@@ -245,7 +245,8 @@
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
 ;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
 (rare (meta-call-2 (m val) (a val) (b val)) val (lua-first (lua-call-2 m a b)))
-(closed (arith-meta k (a val) (b val) (x val) bits) val
+;; Open: closed, nobody would know any more that adding two numbers gives a number.
+(def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
     (if (!= m 0) (meta-call-2 m a b) (arith-fails k a b x bits))))
 
