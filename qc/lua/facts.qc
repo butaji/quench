@@ -782,6 +782,7 @@
   (if (= pc F-SLOT-TYPE) (const 3 INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
+    (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (u< (- pc F-DEOPT) 8) (const 0 INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)

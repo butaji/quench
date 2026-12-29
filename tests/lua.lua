@@ -687,3 +687,9 @@ do
   late.b = {}
   assert(sum(late) == 35)
 end
+-- A number field of a table that is there from the start, read by a function that may get nil too.
+do
+  local function sum(t, d) if d <= 0 then return 2 end return t.n * 3 + sum(t.b, d - 1) * 7 end
+  local own = {n = 3}
+  for i = 1, 5 do own.b = own own.n = i assert(sum(own, 3) == i * 171 + 686) end
+end

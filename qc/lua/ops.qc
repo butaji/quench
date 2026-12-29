@@ -132,8 +132,9 @@
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
     (do (if p (remember-name site t p)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
-;; far, a multiple of 8 below 0, + 1 for floats.
-(def (number-place (t val) known) (- (+ (int t) (inside t)) (& known -8)))
+;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own. Only addresses move on when
+;; the finished program is laid out, no distances: so facts have to say where such a table stands, also if T is no constant.
+(def (number-place (t val) known) (- (+ (let (at (facts-say F-STANDS (val 0) t)) (if (> at 0) at (int t))) (inside t)) (& known -8)))
 (def (is-float known) (& known 1))
 (def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
 (def (number-put (t val) known (v val)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v))))
