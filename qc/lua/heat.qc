@@ -1,12 +1,13 @@
 ;; The upper 16 bits are stable across a collection. Never specialize on
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
-(def PROF-SIZE 272)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 8, 6 params * 32, 4 upvals * 16
+(def PROF-SIZE 272)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
 (def (upvals n k) (+ (prof n) 208 (<< k 4)))            ; uk 8, uv 8
-(def (alias-of n) (load8 (prof n) 8))
+(def (alias-of n) (load4 (prof n) 8))
+(def (newest n) (load4 (prof n) 12))
 (def (observe-entry n at hits)
   (do
     (rec go (i 1)
@@ -118,7 +119,7 @@
   (let (old (alias-of n) id (if old old (function)) a (fn id))
     (store2 a FN-ARITY (fn-params (fn n)))
     (store8 a 24 code)
-    (store8 (prof n) 8 id)
+    (store4 (prof n) 8 id)
     (if (all-wide? n) code (compile-guard n id))))
 ;; A function's score is its entries and the loop rounds done between them.
 ;; Only one whose score says that it will pay for its compiling is looked at.

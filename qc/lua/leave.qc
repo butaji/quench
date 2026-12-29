@@ -32,20 +32,21 @@
   (let (u (row-act t))
     (if (or (not (or (< g 0) (leaves? g))) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
-        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (load8 LIVE-FN 0)) INT))
+        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
 ;; A name's site and the row that asks it are one step.
 (def (left-marked r) (let (w (left-word r)) (store8 w 0 (| (load8 w 0) (<< 1 (& (>> r 3) 63))))))
-(def (left-note f r n)
-  (if (not (and n (not (compiled? n)))) (left-counted f r n)))
-(def (left-counted f r n)
+;; BY: the function and which code of it has left. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
+(def (left-note f r by)
+  (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (= (>> by 16) (newest n))))))
+(def (left-counted f r n counts)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW)))
   (if (= (row-op r) O-SITE) (unusual! (row-at (fn-constants f) (pool-place r)))
     (left-marked r))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
-    (and (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
+    (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on.
 (def (left-on k at n) val
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info 40)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))

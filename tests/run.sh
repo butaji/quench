@@ -142,6 +142,11 @@ check_output "goes round" "0
 1
 1
 1" target/goes-round
+# Thousands of calls that go on in replaced code must not have the newest made again: this took 2.2 seconds, and takes 0.01.
+echo 'local sum, calls = 0, 0
+local function f(a, b) calls = calls + 1 if calls > 12000 then return 1 end local x = f(a, b - 1) sum = (sum + (tonumber(x) or 1)) % 100003 return a end
+for r = 1, 10 do calls = 0 f(4, 2.5) end print(sum)' >target/deep.lua
+check_output "deep (default)" 79958 sh -c 'ulimit -t 1; exec target/quench target/deep.lua'
 target/quench aot tests/late.lua target/late
 target/late
 # Even a nearly empty heap must fit a single request larger than the initial budget.
