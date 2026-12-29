@@ -2,6 +2,11 @@
 (use "lua/system.qc")
 (use "lua/parse.qc")
 (use "lua/steps.qc")
+;; All decoded tokens fit in the source suffix starting at the first one.
+;; Release that scratch space even when a syntax error unwinds the parser.
+(def (read-chunk reader (source val)) val
+  (let (r (catch reader source) p (load8 DECODED 0))
+    (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) r))
 (def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
 ;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
 (def (file-parsed (name val))
@@ -12,7 +17,7 @@
         (if (< p 0) 0
           (let (source (fresh 16))
             (store8 ROOTS R-CHUNK name) (store8 source 0 p) (store8 source 8 n)
-            (let (r (catch parse-file (val source)))
+            (let (r (read-chunk parse-file (val source)))
               (sys 11 p (+ n 8))
               (if (int? r) (int48 r) (throw r)))))))))
 (def (chunk-of (s val)) val (list-1 (main-closure (parse (+ (int s) BYTES) (str-len s)))))
@@ -26,7 +31,7 @@
   (let (s (if (lua-function? a) (pieces a) (need-text 1 "load" a)) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
         name (if (!= name 0) (chunk-name (need-text 2 "load" name)) (lua-function? a) (str-text "=(load)") (string-name s))
         text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
-        r (do (store8 ROOTS R-CHUNK name) (catch chunk-of text)))
+        r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
     (if big (sys 11 (int text) n))
     (in-env r env)))
 (def (chunk-name (s val)) val (case (byte-or-0 s 0) ('=' '@') (str-part s 1 (- (str-len s) 1)) (string-name s)))
