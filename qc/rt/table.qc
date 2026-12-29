@@ -99,8 +99,6 @@
     K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
     K-INT (if (boxed? b) (= (load8 a 8) (load8 b 8)) 0)
     0))
-(def (bucket (l val) h) (+ (int (index-of l)) (<< (& h (load4 l 16)) 2)))
-(def (bucket-word (l val) h) (load4 (bucket l h) 8))
 ;; A bucket filled by a later layout was empty when this layout was made.
 (def (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (def (place-for (l val) (k val) h)
