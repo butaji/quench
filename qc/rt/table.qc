@@ -113,7 +113,9 @@
 (def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) INSIDE) (int (slots-of t))) (<< p 3))))
 ;; A hint can come from a larger layout. Slot zero reads the odd header, which cannot equal an object address.
 (def (checked-place (l val) (k val))
-  (let (p (home-of k)) (if (> p (keys-count l)) 0 (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k) p 0)))
+  (let (p (home-of k)) (if (key-at? l k p) p 0)))
+(def (key-at? (l val) (k val) p)
+  (and (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (i (place-for (layout-of t) k (scrambled (int k)))) (if (< i 0) (val 0) (at (slots-of t) i))))
