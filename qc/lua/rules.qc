@@ -210,9 +210,10 @@
       (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
 ;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
+(rare (meta-call-2 (m val) (a val) (b val)) val (lua-first (lua-call-2 m a b)))
 (def (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
-    (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
+    (if (!= m 0) (meta-call-2 m a b) (arith-fails k a b x bits))))
 
 ;; COMPARING
 ;; Arithmetic makes no other words that are no number than these two.
@@ -236,7 +237,7 @@
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
       (let (m (either-method a b name))
-        (if (!= m 0) (lua-truth (lua-first (lua-call-2 m a b)))
+        (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))
 ;; i < x, i <= x
 (def (int-num i (x num) or-same)
@@ -263,7 +264,7 @@
         (if (!= one -1) (val one)
           (let (h (under m (told 3 (loadv ROOTS R-INDEX) m))) (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
-(rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (lua-first (lua-call-2 h t k)) (lua-index h k)))
+(rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.

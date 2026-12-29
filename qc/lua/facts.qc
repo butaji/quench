@@ -700,7 +700,7 @@
     (if (< n end)
       (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i 7) (or (certain (being-in (gets n i))) (any (+ i 1))))))
             (let (m (function) facts (own (facts-size 7 7)))
-              (store2 (fn m) 38 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
+              (store2 (fn m) FN-ARITY 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
               (rec each (i 0) (if (< i 7) (let (g (if i (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store4 (+ PLAINER (<< n 2)) 0 m)))
           (go (+ n 1) end)))))

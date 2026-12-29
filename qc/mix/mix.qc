@@ -54,11 +54,13 @@
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
-(room EQUAL (* 65536 16))
+(def EQUAL-MASK 0x3fff)
+(def EQUAL-BYTES (* (+ EQUAL-MASK 1) 8))
+(room EQUAL EQUAL-BYTES)
 (def (equal-place op a b)
-  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) 0x1ffff))
+  (rec go (i (& (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)) EQUAL-MASK))
     (let (p (+ EQUAL (* 8 i)) r (load8 p 0))
-      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) 0x1ffff))))))
+      (if (or (= r 0) (and (= (made-op (- r 1)) op) (= (made-a (- r 1)) a) (= (made-b (- r 1)) b))) p (go (& (+ i 1) EQUAL-MASK))))))
 
 ;; CONSTANTS: op 0 with the value and the kind.
 (def (const v k)
@@ -538,6 +540,9 @@
 (def (make-load op a0 off)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off))
     (if (and (= op 39) (slots base)) (now-in (slot base at))
+      ;; A declared function keeps its arity when its code changes.
+      (and (= op 17) (!= base NONE) (= (made-op base) 53) (= (& at (- FN 1)) FN-ARITY)
+           (>= at (* FIRST-OWN FN)) (< at (* (made) FN)) (& (fn-notes (fn (/ at FN))) VALUE)) (int-const (fn-params (fn (/ at FN))))
       (and (= base NONE) (frozen at)) (const (loaded at op) (result op))
       (let (x base first (and (= op 16) (= at 0) (!= x NONE) (= (kind x) VAL)) p (if first (equal-place 16 x 0) 0)
             v (if first (load8 p 0) (recall base at op)))
@@ -775,7 +780,7 @@
     (rec go (i 0)
       (if (< i (load8 first 8))
         (let (e (+ first WAY (* 16 i)) p (load8 e 0))
-          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) (* 65536 16))) (note! p (load8 e 8))
+          (if (or (u< (- p RANGES) (* 65536 16)) (u< (- p BEING) (<< 1 19)) (u< (- p EQUAL) EQUAL-BYTES)) (note! p (load8 e 8))
               (and p (alive-cell? p) (>= p (entry (load8 ENTRY-COUNT 0)))) (remember (load8 (- e 64) 8) (load8 (- e 48) 8) (load8 (- e 32) 8) (- (load8 (- e 16) 8) 1)))
           (go (+ i 1)))))))
 (def (knows-again way) (rec go (i 0) (if (< i (load8 way 8)) (do (note! (load8 (+ way WAY (* 16 i)) 0) (load8 (+ way (+ WAY 8) (* 16 i)) 0)) (go (+ i 1))))))
@@ -1061,6 +1066,7 @@
                       (if (and (load8 t 40) (known x)) (do (note! (+ t 40) (| LOWEST (load8 t 40))) (local-frame new (lo x)))
                           (load8 t 40) (wrong "dynamic frame in static function\n")
                           (put op new x 0)))
+          (= op 53) (put op (made! new op 0 0) 0 0)
           (put op new 0 0))
         (if (!= op 12) (set-value t d new))))))
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
@@ -1460,7 +1466,7 @@
 (def (mix f value)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
   (let (n (function) out (fn n))
-    (store2 out 38 (- (fn-params f) 1))
+    (store2 out FN-ARITY (- (fn-params f) 1))
     (store4 out 40 (& (fn-notes f) 0x300))
     (residual f out 1 value)
     n))
