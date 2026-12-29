@@ -54,7 +54,7 @@
   (if (= (fed ops) which) last (reg-of at (source-of pc which))))
 (def KEEP 64)
 (def (handed ops) (!= (fed ops) 0))
-(def TAIL (+ 9 FED-A))     ; what the row in front made is given back at once: a last call takes no room
+(def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (- (& ops (- FED-D 1)) 1))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
@@ -77,9 +77,9 @@
             ;; Only rows from if through return can take the result as a test or end the call.
             (feeds pc (+ pc ROW) 2) (let (next (+ pc ROW)) (past next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0))))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f))))
-      (= op 0) (step-on then (+ pc ROW) pc at f live (loadv (row-at (if live f (fn-constants f)) (pool-place pc)) 0))
-      (and live (= op 55)) ; what takes the place of a constant instead of the constant
-        (go-on-with then (+ pc ROW) at f live (val (row-at f (pool-place pc))))
+      (or (= op 0) (= op 55))
+        (let (p (row-at (if live f (fn-constants f)) (pool-place pc)))
+          (step-on then (+ pc ROW) pc at f live (if (= op 0) (loadv p 0) (val p))))
       (= op 1) (step-on then (+ pc ROW) pc at f live (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (& then 0xffff) (row-a pc)) n (if live (& (>> then 16) 0xffff) (row-b pc)) then (>> then 32))
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (invoke-later (+ pc ROW) at n 0) GONE-ON)

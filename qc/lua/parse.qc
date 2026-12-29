@@ -36,19 +36,17 @@
 (def (reserve n)
   (let (r (g F-FREE)) (s F-FREE (+ r n)) (if (> (+ r n) (g F-MOST)) (s F-MOST (+ r n))) (if (> (+ r n) 65000) (syntax "function or expression needs too many registers")) r))
 (def (reg) (reserve 1))
-(def (constant d (v val))
-  (let (v (lasting v) from (+ OPEN-POOL (<< (g F-POOL) 3)) n (- (g POOL-TOP) (g F-POOL))
-        at (rec go (i 0) (if (>= i n) i (= (load8 (+ from (<< i 3)) 0) v) i (go (+ i SITE-WORDS)))))
-    (if (>= at n) (own-constant d v) (do (emit O-CONST d at (>> at 16)) d))))
 (def (pool-top) (+ OPEN-POOL (<< (g POOL-TOP) 3)))
-;; one that no other row shares
-(def (own-constant d (v val))
+;; Constructor counts and layouts change while parsing. Give each constructor its own slots.
+(def (pool-put d (v val) words)
   (let (n (- (g POOL-TOP) (g F-POOL)))
-    (store8 (pool-top) 0 v) (clear-bytes (+ (pool-top) 8) (* 8 (- SITE-WORDS 1))) (s POOL-TOP (+ (g POOL-TOP) SITE-WORDS))
-    (emit O-CONST d n (>> n 16))
-    d))
+    (store8 (pool-top) 0 v)
+    (if (> words 1) (clear-bytes (+ (pool-top) 8) (* 8 (- words 1))))
+    (s POOL-TOP (+ (g POOL-TOP) words))
+    (emit O-CONST d n (>> n 16)) d))
+(def (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
 (def (last-constant r) val (loadv (+ OPEN-POOL (<< (+ (g F-POOL) (pool-place r)) 3)) 0))
-(def (plain-constant n) (constant (reg) (val n)))
+(def (plain-constant n) (pool-put (reg) (val n) 1))
 
 ;; EXPRESSIONS. What was just read is described, not yet fetched, so that it can also be assigned to, tested or called:
 (room E 24)
@@ -78,7 +76,7 @@
             X-CELL (emit-op O-LOADV a 8 to)
             X-UP (emit-op O-LOADV 0 (up-word a) to)
             X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
-            X-INDEX (emit-op lua-index a (key-reg b) to)
+            X-INDEX (emit-op lua-index a (key-reg a b) to)
             X-CALL (do (one-result (row-of a)) (if (< to 0) b (do (store2 (row-of a) 2 to) to)))
             X-MANY (emit-op lua-first a 0 to)
             0))
@@ -196,7 +194,16 @@
 (def (take-name) val (if (= (g TOK) NAME) (let (x (token)) (next) x) (do (syntax "<name> expected") (val 0))))
 ;; Emit a name with the access that uses it, even when an assignment evaluates its right side first.
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int (lasting name)))))
-(def (key-reg b) (if (< b 0) (constant (reg) (val (- 0 b))) b))
+;; A read, a constant and an operation can precede a write to the same field. Share only the guarded slot hint.
+(def (key-reg t b)
+  (if (>= b 0) b
+    (let (d (reg) v (val (- 0 b)))
+      (rec go (i 2)
+        (if (or (> i 4) (> i (row-count))) (pool-put d v SITE-WORDS)
+          (let (r (row-of (- (row-count) i)) x (+ r ROW))
+            (if (and (= (row-op r) O-CONST) (= (row-a x) t) (= (row-d r) (row-b x)) (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (last-constant r) v))
+              (do (emit O-CONST d (row-a r) (row-b r)) d)
+              (go (+ i 1)))))))))
 ;; NAME . key [ key ] : m( ) ( )
 (def (suffixed)
   (case (g TOK)
@@ -268,12 +275,11 @@
 
 ;; The constructor owns two constants: how many elements it lists, and its layout. Add each distinct name as it is read.
 (def (constructor)
-  (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (pool-top) many (own-constant (reg) empty) at (pool-top) t (emit-op lua-table (own-constant (reg) empty) many -1) mark (g F-FREE))
+  (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (pool-top) many (plain-constant 0) at (pool-top) t (emit-op lua-table (pool-put (reg) empty 1) many -1) mark (g F-FREE))
     (next)
     (rec go (n 1)
       (s F-FREE mark)
-      (store8 many-at 0 (- n 1))
-      (if (= (g TOK) '}') 0
+      (if (= (g TOK) '}') (store8 many-at 0 (- n 1))
         (let (n (case (g TOK)
                 '[' (do (next) (let (k (value)) (need ']' "']' expected") (need '=' "'=' expected") (set t k (value))) n)
                 (if (and (= (g TOK) NAME) (assigns))
@@ -655,7 +661,7 @@
     X-CELL (emit O-STORE8 r a 8)
     X-UP-CELL (emit O-STORE8 r (emit-op O-LOADV 0 (up-word a) -1) 8)
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
-    X-INDEX (set a (key-reg b) r)
+    X-INDEX (set a (key-reg a b) r)
     (syntax "syntax error")))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
@@ -697,7 +703,7 @@
               (s ARG-TOP from)))))
       (case (e-kind) X-CALL (single -1) X-MANY (if (not (e-b)) (syntax "syntax error")) (syntax "syntax error")))))
 (def (target)
-  (let (kind (e-kind) a (e-a) safe (= kind X-INDEX) b (if safe (key-reg (e-b)) (e-b)))
+  (let (kind (e-kind) a (e-a) safe (= kind X-INDEX) b (if safe (key-reg a (e-b)) (e-b)))
     (if (not-target? kind) (syntax "syntax error"))
     (arg! kind)
     (arg! (if (and safe (< a (g F-FRESH))) (emit-op O-MOVE a 0 -1) a))
