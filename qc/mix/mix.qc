@@ -128,7 +128,7 @@
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
          0)
     0))
-(def (power v) (rec go (n 0) (if (= n 63) 0 (= (<< 1 n) v) n (go (+ n 1)))))
+(def (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (rec go (n 1) (if (= (<< 1 n) v) n (go (+ n 1)))) 0))
 (def (low-mask v) (and (>= v 0) (= (& v (+ v 1)) 0)))
 (def (rule-known op a b v)
   (let (inner (made-op a) ia (made-a a) ib (made-b a) deep (and (two inner) (known ib)))
@@ -138,6 +138,7 @@
       25 (+ (make 24 a (int-const (- 0 v))) 1)
       26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
       42 (if (= v 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
+      43 (let (e (& (>> v 52) 2047)) (if (and (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
       27 (if (= v 1) (+ a 1) (>= (lo a) 0) (let (n (power v)) (if n (+ (make 34 a (int-const n)) 1) 0)) 0)
       28 (if (and (>= (lo a) 0) (or (= v 1) (power v))) (+ (make 30 a (int-const (- v 1))) 1) 0)
       30 (if (= v 0) (no)
