@@ -67,16 +67,29 @@
 (def (being-at s i) (if (is-set s) (load8 (+ (>> s 8) (* 8 i)) 8) s))
 (def (each-of s f x) (rec go (i 0) (if (< i (many-in s)) (do (call f (being-at s i) x) (go (+ i 1))))))
 (def (among m s) (rec go (i 0) (and (< i (many-in s)) (or (= (being-at s i) m) (go (+ i 1))))))
-(def (all-among a b) (rec go (i 0) (or (= i (many-in a)) (and (among (being-at a i) b) (go (+ i 1))))))
-(def (added m to) (if (not (among m to)) (let (n (load8 (>> to 8) 0)) (do (store8 (+ (>> to 8) (* 8 n)) 8 m) (store8 (>> to 8) 0 (+ n 1))))))
+(def (all-among a b)
+  (rec go (i 0 j 0)
+    (if (= i (many-in a)) 1 (= j (many-in b)) 0
+      (let (x (being-at a i) y (being-at b j))
+        (and (not (u< x y)) (go (+ i (= x y)) (+ j 1)))))))
+;; Sets are ordered. Filtering by kind can turn the leading unknown into the next member.
+(def (added m to)
+  (let (at (>> to 8) n (load8 at 0) last (nth at n))
+    (if (or (not n) (!= m (load8 last 0))) (do (store8 last 8 m) (store8 at 0 (+ n 1))))))
+(def (lost-union a b) (do (away a) (away b) ANYTHING))
 (def (either a b)
   (if (< b 0) (if (= (| b 1) (| (of-form num-val) 1)) a (either a K-INT))   ; a whole number may be an object too
-    (or (= a ANYTHING) (= b ANYTHING) (> (+ (many-in a) (many-in b)) MOST-IN-SET)) (do (away a) (away b) ANYTHING)
-    (all-among a b) b
-    (all-among b a) a
-    (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (if (= (& a 255) (& b 255)) (& a 255) 0)))
-      (store8 at 0 0) (each-of a added to) (each-of b added to)
-      (the-same to))))
+    (or (= a ANYTHING) (= b ANYTHING)) (lost-union a b)
+    (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (if (= (& a 255) (& b 255)) (& a 255) 0))
+          n (many-in a) m (many-in b))
+      (rec go (i 0 j 0 k 0)
+        (if (and (= i n) (= j m))
+          (if (= k m) b (= k n) a (do (store8 at 0 k) (the-same to)))
+          (= k MOST-IN-SET) (lost-union a b)
+          (let (x (if (< i n) (being-at a i) -1) y (if (< j m) (being-at b j) -1)
+                v (if (u< x y) x y))
+            (store8 (nth at k) 8 v)
+            (go (+ i (= x v)) (+ j (= y v)) (+ k 1))))))))
 ;; Those of set s that are of this kind: it is known to be one of them.
 (def (of-kind s kind)
   (if (not (is-set s)) s
