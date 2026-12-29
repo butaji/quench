@@ -35,8 +35,10 @@
 (def (str-hash (s val))
   (let (h (stored-hash s))
     (if h h
-      (let (end (+ (int s) (size-of s))
-            h (rec go (p (+ (int s) BYTES) h (str-len s)) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (nonzero-hash h))))
+      (let (n (str-len s)
+            h (if (<= n 8) (nonzero-hash (hash-word n (load8 s BYTES)))
+                (let (end (+ (int s) (size-of s)))
+                  (rec go (p (+ (int s) BYTES) h n) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (nonzero-hash h))))))
         (do (store8 s 16 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (def (lasting (v val)) val
