@@ -50,7 +50,7 @@
 ;; How a register was made and what object it holds: op, a, b, being in 32 bytes; op NONE for parameters and for registers that are written more than once.
 (room MADE (* 65536 32))
 (def (made-entry r) (+ MADE (<< r 5)))
-(def (made-op r) (load8 (made-entry r) 0))
+(def (made-op r) (load4 (made-entry r) 0))
 (def (made-a r) (load8 (made-entry r) 8))
 (def (made-b r) (load8 (made-entry r) 16))
 (def (made! r op a b) (let (m (made-entry r)) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 m 24 0) r))
@@ -382,6 +382,10 @@
 (def FORMED 62)
 (room FORMS 64)
 (room BOUND 8)           ; 1 while a whole program is bound, 0 while a function of the system is mixed
+;; A form remembers the register that holds its value, plus one, above the operation.
+;; Like any fact this belongs to the path that proved it. Undo restores the previous word.
+(def (written-reg x) (load4 (made-entry x) 4))
+(def (written-reg! x w) (note! (made-entry x) (| FORMED (<< w 32))))
 (def (formed x) (= (made-op x) FORMED))
 (def (find-forms)
   (rec go (g FIRST-OWN n 0)
@@ -422,7 +426,10 @@
 ;; The number in x, + 1, if x has form g for certain.
 (def (plain x g)
   (if (formed x) (if (= (made-b x) g) (+ (made-a x) 1) 0)
-    (= (being x) (of-form g)) (let (n (applied (+ g 2) x)) (do (if n (let (p (equal-place 1 (as-form g (- n 1)) VAL)) (if (not (load8 p 0)) (note! p (+ x 1))))) (if n n (+ (taken-apart x (+ g 2)) 1))))
+    (= (being x) (of-form g))
+      (let (n (applied (+ g 2) x))
+        (if n (let (v (as-form g (- n 1))) (if (and (formed v) (not (written-reg v))) (written-reg! v (+ x 1))) n)
+          (+ (taken-apart x (+ g 2)) 1)))
     (not (known x)) 0
     (let (is (applied (+ g 1) x)) (if (and is (known (- is 1)) (lo (- is 1))) (applied (+ g 2) x) 0))))
 ;; What it was made of, by the third function G of its form.
@@ -434,13 +441,13 @@
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
   (if (not (formed x)) x
-    (let (p (equal-place 1 x VAL))
-      (if (not (load8 p 0))
+    (do
+      (if (not (written-reg x))
         (let (g (made-b x) n (made-a x) y (applied g n))
-          (if y (note! p y)
+          (if y (written-reg! x y)
             (do (changed-by g)
-                (let (y (fresh-register VAL) work (load8 WORK 0)) (put g y n 0) (store8 WORK 0 work) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (note! p (+ y 1)))))))
-      (moved (- (load8 p 0) 1) k))))
+                (let (y (fresh-register VAL) work (load8 WORK 0)) (put g y n 0) (store8 WORK 0 work) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (written-reg! x (+ y 1)))))))
+      (moved (- (written-reg x) 1) k))))
 ;; A call of one of the three: gives the result + 1, or 0.
 (def (form-call g x)
   (case (if (load8 FORMS 0) (form-part g) 3)
@@ -696,7 +703,8 @@
       (if (> (load8 e 32) 0)
         (let (n (plain x (load8 e 32)))
           (if n (do (put 1 (load8 e 24) (- n 1) 0) (store8 v 32 n) (store8 v 40 (lo (- n 1))) (store8 v 48 (hi (- n 1)))) (store8 e 32 -1))))
-      (if (formed x) (put (made-b x) j (made-a x) 0) (!= x j) (put 1 j x 0)))))
+      (let (y (if (and (formed x) (written-reg x)) (- (written-reg x) 1) x))
+        (if (formed y) (put (made-b y) j (made-a y) 0) (!= y j) (put 1 j y 0))))))
 ;; A jump to a landing names it by where mix keeps it, until the join is done and it has a row.
 (def PENDING (<< 1 31))
 (def (arrive k)
