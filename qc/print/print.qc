@@ -914,15 +914,16 @@
         (store8 KEPT-AT 0 (- s KEPT))
         open))))
 
-;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across two needs a step more
-;; each time round. In a longer one the same goes for its last 16 bytes, the test and the jump back. A function begins in the first 48 bytes of a
-;; line, or a call to it gets only 16 at once. So a block says at which of the 4 starts in a
-;; line, 16 bytes apart, one of its loops would: 4 bits, or 0 if all are bad.
+;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across a line more than its
+;; length asks for needs a step more each time round. In one of more than two lines that goes for its last 16 bytes, the test and the jump back. A
+;; jump back from code that hardly runs makes no loop. A function begins in the first 48 bytes of a line, or a call to it gets only 16 at once. So a
+;; block says at which of the 4 starts in a line, 16 bytes apart, one of these would lie badly: 4 bits. What leaves no start is not asked for.
 (def (split-at i bad)
-  (if (= i (load8 WAITING-COUNT 0)) (if (= bad 15) 0 bad)
+  (if (= i (load8 WAITING-COUNT 0)) bad
     (let (w (wait-at i) end (+ (placed-at (load8 w 0) 0) (if (= (load4 w 8) TO-LABEL) 4 0))
-          to (case (load4 w 8) (TO-NEAR TO-LABEL) (placed-at (label-at (load8 w 16)) 0) end) from (min (- end 1) (max to (- end (if (= (load4 w 8) TO-NEAR) 128 16)))))
-      (split-at (+ i 1) (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (!= (>> (+ from (<< k 4)) 6) (>> (+ end (<< k 4) -1) 6)) k)))))))))
+          to (if (text-with (load8 w 0)) end (case (load4 w 8) (TO-NEAR TO-LABEL) (placed-at (label-at (load8 w 16)) 0) end)) from (min (- end 1) (if (<= (- end to) 128) to (- end 16))) lines (>> (- end from 1) 6)
+          too (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (> (- (>> (+ end (<< k 4) -1) 6) (>> (+ from (<< k 4)) 6)) lines) k))))))
+      (split-at (+ i 1) (if (= too 15) bad too)))))
 (def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
 ;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 3, its bad starts 1, how many
@@ -1020,7 +1021,7 @@
     (if (load8 FRAMED 0) (save-values))
     (all-die)))
 (def (placed f source)
-  (let (size (texts-below (+ RAREST 8)) loops (split-at 0 0) bad (if (= loops 7) loops (| loops 8)) end (code-space 0)
+  (let (size (texts-below (+ RAREST 8)) bad (split-at 0 8) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
