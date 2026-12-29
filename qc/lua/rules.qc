@@ -151,8 +151,8 @@
         (list-args m (list-with (list-1 f) l))))))
 
 (def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
-;; The name with text t: always the same string.
-(closed (name-of t) val (named (str-text t)))
+;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
+(closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (name-made t) (val k))))
 (rare (name-made t) val (str-text t))

@@ -101,8 +101,8 @@
   (let (l (loadv ROOTS R-NAMES) i (place-of l x))
     (if (< i 0) (add-name x) (name-at (at (keys-of l) i) i literal))))
 ;; Short identifiers fit in one or two padded words. Probe the names table before allocating a string.
-(def (identifier p n literal) val
-  (if (and n (<= n 16) (<= (+ p (align8 n)) (g END)))
+(def (identifier p n literal end) val
+  (if (and n (<= n 16) (<= (+ p (align8 n)) end))
     (let (long (> n 8) mask (>> -1 (* 8 (- (align8 n) n)))
           a (load8 p 0) a (if long a (& a mask)) b (if long (& (load8 p 8) mask) 0)
           l (loadv ROOTS R-NAMES) idx (int (index-of l)) lmask (load4 l 16) cnt (keys-count l) keys (keys-of l)
@@ -122,7 +122,7 @@
     (if (= kind NAME)
         (let (end (g END)
               p (rec go (p (+ start 1)) (if (and (< p end) (word-kind (load1 p 0))) (go (+ p 1)) p))
-              x (identifier start (- p start) 0))
+              x (identifier start (- p start) 0 end))
           (s POS p)
           (if (small? x) (s TOK (int48 x)) (is-token NAME x)))
       (= kind NUMBER) (read-number)
@@ -184,7 +184,7 @@
           (if (= c end)
             (let (n (- p from))
               (s POS (+ p 1))
-              (is-token STRING (identifier from n 1)))
+              (is-token STRING (identifier from n 1 end-b)))
             (or (= c 92) (= c 10) (= c 13)) (decode end)
             (go (+ p 1))))))))
 (def (string-token p n) (is-token STRING (named (str-of p n))))
