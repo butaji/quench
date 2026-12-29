@@ -159,7 +159,7 @@
   (let (l (facts-say F-SITE-LAY (val site) t))
     (if (and (table? t) (if (> l 0) (= (layout-word t) l) (= (layout-word t) (load8 site 8))) (site-fits? site v))
       (let (p (if (> l 0) (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) (site-slot t (load2 site 16))))
-        (if (or (loadv p 0) (bare-table? t) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
+        (if (or (no-meta? t) (loadv p 0) (no-newindex? t)) (do (store8 p 0 v) v) (set-learnt t site v)))
       (set-learnt t site v))))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
