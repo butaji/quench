@@ -193,7 +193,7 @@
 
 ;; a number, or a string that reads like one; else nil
 (def (as-number (v val)) val (if (whole? v) (int-val (int-of v)) (float? v) (num-val (num-of v)) (str? v) (text-number v) (val 0)))
-(def (text-number (s val)) val
+(rare (text-number (s val)) val
   (let (n (str-len s) b (+ (int s) BYTES) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
         to (rec go (i n) (if (and (> i from) (white (str-byte s (- i 1)))) (go (- i 1)) i)))
     (if (= to from) (val 0) (number-in (+ b from) (+ b to)))))
@@ -209,7 +209,7 @@
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
       (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
-(def (arith-meta k (a val) (b val) (x val) bits) val
+(rare (arith-meta k (a val) (b val) (x val) bits) val
   (let (m (either-method a b (op-name k)))
     (if (!= m 0) (lua-first (lua-call-2 m a b)) (arith-fails k a b x bits))))
 
