@@ -137,7 +137,7 @@
          (or (>= i last)
              (let (op (its-op i)) (and (not (and (may-move op) (= (its-kind a) VAL))) (not (and (writes op) (= (row-d (its-row i)) a))) (go (+ i 1))))))))
 (def (at-source p i)
-  (let (d (load2 p 0) seen (load4 (reg-at d) 4) a (- (& seen 0xffff) 1))
+  (let (d (load2 p 0) seen (load4 (reg-at d) 4) a (- (& seen 0x3fffffff) 1))
     (if (and (>= a 0) (or (>> seen 30) (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.

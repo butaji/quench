@@ -170,7 +170,7 @@
           (if more (sys 11 at (* 3 size)))
           (clear-above (vals))
           (store8 HEAP 40 (+ 1 (load8 HEAP 40)))
-          (if growth (large-pages at-then (* 3 size-then)))
+          (if (>= least (<< 1 21)) (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end (max (max least (load8 HEAP 96)) (+ growth want))))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
