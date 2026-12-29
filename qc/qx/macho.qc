@@ -30,10 +30,10 @@
   (place-code)
   ;; Code follows the entry in the same page. Only the writable segment needs a page boundary.
   (let (at (table) entry 1024 header (+ entry 512) data (pages (+ header (load8 CODE-SIZE 0))) code-size (- data header)
-        table-size (if (load8 RULES 0) 0 (* FN (- (made) FIRST-OWN))) memory (behind-table)
+        rules (load8 RULES 0) table-size (if (and (not rules) (opens?)) (* FN (- (made) FIRST-OWN)) 0) memory (behind-table)
         entries (own (* 16 (+ 1 (- (made) FIRST-OWN))))
-        source (if table-size memory (packed gap after state end)) used (image-table entries)
-        first (& (+ (- (if table-size gap (load8 at 48)) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
+        source (if rules (packed gap after state end) memory) used (image-table entries table-size)
+        first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
         pad (- (pages (+ table-size bytes)) table-size bytes) end (+ data table-size bytes pad)
         ;; Spend existing padding before the entries when that frees the last startup page.
@@ -131,6 +131,8 @@
     (store4 start 328 0x9341fe7d)  ; asr x29, x19, #1 (int zero)
     (store4 start 332 0x17ffffd6)  ; b 164
     (store8 at 40 rooms)
+    ;; Deferred rows stay in the file. Allocate after the last word copied at startup.
+    (if (not rules) (store8 at 8 (+ memory first)))
     (image-header (+ start 336))
     ;; Byte distances from the deferred records to their rows and back to the code.
     (store4 start 416 table-size) (store4 start 420 (+ code-size skip used first))
@@ -142,11 +144,11 @@
 
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
-(def (image-table entries)
+(def (image-table entries open)
   (rec go (n FIRST-OWN p entries)
     (if (= n (made)) (do (store8 p 0 0) (store8 p 8 0) (+ (- p entries) 16))
       (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (load1 (+ AS-VALUE n) 0)))
-        (if (not (load8 RULES 0)) (store8 f 24 (if (and at (not early)) (+ offset 1) 0)))
+        (if open (store8 f 24 (if (and at (not early)) (+ offset 1) 0)))
         (if early
           (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store8 p 8 offset) (go (+ n 1) (+ p 16)))
           (go (+ n 1) p))))))

@@ -30,8 +30,9 @@
                 (store8 up 0 0)
                 (let (u (loadv w off)
                       uk (if (or (= u 0) (float? u) (int? u) (= (tag-of u) T-BOOL)) 1
-                           (and (object-word? u) (= (load1 u 0) K-FN) (let (id (load4 u 8)) (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))))) K-FN 0)
-                      uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8) 0))
+                           (and (object-word? u) (= (load1 u 0) K-FN) (let (id (load4 u 8)) (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))))) K-FN
+                           (and (object-word? u) (= (load1 u 0) K-TABLE) (not (own? (layout-of u)))) K-TABLE 0)
+                      uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8) (= uk K-TABLE) (| (layout-word u) (= (meta-of u) 0)) 0))
                   (if (not hits) (do (store8 up 0 uk) (store8 up 8 uv))
                     (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (store8 up 0 0))))
               (ugo (+ k 1)))))))))
@@ -67,6 +68,7 @@
 (def (in-upvalue (w val) off kind v)
   (if (= kind 0) 1
     (= kind 1) (= (load8 w off) v)
+    (= kind K-TABLE) (let (u (loadv w off)) (and (object-word? u) (if (& v 1) (= (load2 u 0) (header K-TABLE 1 0)) (= (load1 u 0) K-TABLE)) (= (load8 u 8) (& v -2))))
     (let (u (loadv w off)) (and (object-word? u) (= (load1 u 0) K-FN) (= (load4 u 8) v)))))
 (def (all-wide? n)
   (and
