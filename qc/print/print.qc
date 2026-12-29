@@ -531,17 +531,48 @@
 
 ;; LOOPS that are open, innermost last: the row that opens it, the state at its start, the state behind it, the two labels, what the function
 ;; returns behind it or NONE.
-(room OPEN-LOOPS (* 48 1024))
+(room OPEN-LOOPS (* 64 1024))
 (room LOOP-COUNT 8)
-(def (loop-of open) (rec go (l (+ OPEN-LOOPS (* 48 (- (load8 LOOP-COUNT 0) 1)))) (if (= (load8 l 0) open) l (go (- l 48)))))
+(def (loop-of open) (rec go (l (+ OPEN-LOOPS (* 64 (- (load8 LOOP-COUNT 0) 1)))) (if (= (load8 l 0) open) l (go (- l 64)))))
 
+;; A LOOP TESTS WHERE IT REPEATS, not only at its start: so a round has one jump. That is the loop's first test, if it is made of plain values that
+;; nobody else reads and one way of it only leaves. Gives its row or -1.
+(def (first-test open)
+  (let (j (rec go (k (+ open 1)) (let (op (its-op k)) (if (or (= op GONE) (= op 0) (only-block k) (and (or (= op 1) (two op)) (<= (fact-last (its-fact (row-d (its-row k)))) (used-by k)))) (go (+ k 1)) (= op 2) k -1))))
+    (if (and (>= j 0) (not (& (opener j) (| PREDICATED COLD-FIRST COLD-SECOND RARE-ONE))) (>= (leaving-way j) 0)) j -1)))
+(def (used-by k) (rec go (k k) (if (= (its-op k) 2) k (go (+ k 1)))))
+;; Which way of the `if` at j only leaves: 0, 1, or -1: none. Who comes to the loop's end leaves it too.
+(def (leaving-way j)
+  (let (place (row-place (its-row j)) end (closed-by j) last (and (= (its-op (+ end 1)) 4) (= (its-op (opener (+ end 1))) 5)))
+    (if (only-leaves (+ j 1) place last) 0 (only-leaves (if (= place end) end (+ place 1)) end last) 1 -1)))
+(def (only-leaves i end last) (if (= i end) last (let (op (its-op i)) (if (or (< op 2) (= op GONE)) (only-leaves (+ i 1) end last) (= op 7) (= (+ i 1) end) 0))))
+(def (left-from i start end)
+  (let (leaves (and (> i start) (= (its-op i) 7)) to (if leaves (row-place (its-row i)) (+ end 1)) l (loop-of (opener to)))
+    (way-to (- i leaves) start to (load8 l 32) (load8 l 16) (load8 l 40))))
+;; Is the test at j the first one of an open loop?
+(def (tested-again j) (rec go (i 0) (and (< i (load8 LOOP-COUNT 0)) (or (= (load8 (+ OPEN-LOOPS (* 64 i)) 48) j) (go (+ i 1))))))
+;; The way that stays begins here, in the state of the loop's start.
+(def (stays-from open side)
+  (rec go (i (- (load8 LOOP-COUNT 0) 1))
+    (if (>= i 0)
+      (let (l (+ OPEN-LOOPS (* 64 i)))
+        (if (and (= (load8 l 48) open) (!= (leaving-way open) side)) (do (agree (load8 l 8) 0) (label-here (load8 l 56)))
+          (go (- i 1)))))))
+(def (again-from l)
+  (let (j (load8 l 48))
+    (if (or (< j 0) (>= (load8 SIDE 0) COLD)) (do (back-to (load8 l 8)) (jump-to (load8 l 24)))
+      (let (way (leaving-way j) end (if way (closed-by j) (row-place (its-row j))))
+        (left-from (- end 1) (if (not way) j (= end (row-place (its-row j))) (- end 1) (row-place (its-row j))) (closed-by j))
+        (agree (load8 l 8) 0)
+        (print-branch (row-a (its-row j)) way (load8 l 56) j)
+        (rec go (k (- j 1)) (if (> k (load8 l 0)) (do (if (!= (its-op k) 5) (print-rows k (- k 1))) (go (- k 1)))))))))
 ;; Prints the rows from i down to the one behind STOP.
 (def (print-rows i stop)
   (if (> i stop)
     (let (r (its-row i) op (row-op r) d (row-d r) a (row-a r))
       (if (= op 4) (print-rows (- (print-end i NONE) 1) stop)
         (= op 8) (do (never-behind) (return-from (- i 1) a stop))
-        (= op 6) (let (l (loop-of (row-place r))) (back-to (load8 l 8)) (jump-to (load8 l 24)) (print-rows (- i 1) stop))
+        (= op 6) (let (l (loop-of (row-place r))) (again-from l) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
         (do
           (if (is-call op) (print-call i 0)
@@ -582,7 +613,7 @@
       (and (is-call op) (= (row-d r) v) (not (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)))) (do (print-call i 1) (print-rows (- i 1) stop))
       (do (print-return v) (print-rows i stop)))))
 ;; Prints what `end` i closes, and gives the row that opens it. If the function returns v behind it, v is no NONE.
-(def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (print-if open i v))))
+(def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (do (if (= (row-place (its-row open)) i) (stays-from open 1)) (print-if open i v)))))
 (def (stops i) (let (op (its-op i)) (or (u< (- op 6) 3) (= op 15))))
 
 ;; How many more of the values that both want the way at hand wants in registers than state S does, or, if a loop goes round this way, how many
@@ -614,7 +645,7 @@
 (def (home-again) (do (let (home (load8 DETOUR 0)) (if home (do (store8 DETOUR 0 0) (store8 SIDE 0 (- home 1))))) (load8 SIDE 0)))
 (def (for-the-rare open)
   (let (k (rec go (k (- open 1)) (if (and (>= k 0) (or (u< (its-op k) 2) (u< (- (its-op k) 24) 15))) (go (- k 1)) k)) by (if (and (>= k 0) (= (its-op k) 4)) (opener k) -1))
-    (if (and (>= by 0) (= (its-op by) 2) (!= (row-place (its-row by)) k) (& (opener by) (| COLD-FIRST COLD-SECOND)) (< (load8 SIDE 0) (text-for by)))
+    (if (and (>= by 0) (= (its-op by) 2) (!= (row-place (its-row by)) k) (not (tested-again by)) (& (opener by) (| COLD-FIRST COLD-SECOND)) (< (load8 SIDE 0) (text-for by)))
       (let (last (- (if (& (opener by) COLD-SECOND) (row-place (its-row by)) k) 1) to (if (stops last) 0 (decided last (+ k 1))))
         (if (and to (= (load8 TESTED 0) NONE) (= (label-at (load8 to 0)) (here-at)))
           (do (store8 DETOUR 0 (+ (load8 SIDE 0) 1)) (store8 SIDE 0 (text-for by)) (jump-to (load8 to 0))))))))
@@ -638,10 +669,11 @@
         cold-second (and two (& about COLD-SECOND)))
     (if cold-second (cold-branch open place end c s behind v 1)
       cold-first (cold-branch open place end c s behind v 0)
-      (let (other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (keep)) s) start (here-at) l (label-new))
+      (let (other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (if (!= place end) (stays-from open 1)) (keep)) s) start (here-at) l (label-new))
         (begins open 1 l)
         (if two (way-to (- place 1) open end behind s v) (print-rows (- place 1) open))
         (unmade open)
+        (stays-from open 0)
         (begins open 0 (label-new))
         (if (and (< side COLD) (> (loaded-by other (and two (= (its-op (- place 1)) 6) (!= (its-op (- end 1)) 6))) 0))
             (let (mine (keep) first (label-new))
@@ -765,14 +797,14 @@
               (do (print-rows k (- k 1)) (go 0))
           (go (+ i 1)))))))
 (def (whole-sum? r) (and (u< (- (row-op r) 24) 12) (= (its-kind (row-d r)) INT) (fixed (row-b r))))
-(def (looping) (rec go (i 0) (and (< i (load8 LOOP-COUNT 0)) (or (& (opener (load8 (+ OPEN-LOOPS (* 48 i)) 0)) REPEATS) (go (+ i 1))))))
+(def (looping) (rec go (i 0) (and (< i (load8 LOOP-COUNT 0)) (or (& (opener (load8 (+ OPEN-LOOPS (* 64 i)) 0)) REPEATS) (go (+ i 1))))))
 ;; The state at a loop's start must be known at each `again`, before its rows are walked: all that is made before the loop and read in it or
 ;; behind it. With a call on its usual way they lie in memory there, else in registers as far as they go.
 (def (print-loop open end v) (if (& (opener open) REPEATS) (print-repeated open end v) (print-block open end v)))
 ;; One that never repeats is only a place to leave for.
 (def (print-block open end v)
-  (let (l (+ OPEN-LOOPS (* 48 (load8 LOOP-COUNT 0))) s (keep))
-    (store8 l 0 open) (store8 l 40 v) (store8 l 16 s) (store8 l 32 (label-new))
+  (let (l (+ OPEN-LOOPS (* 64 (load8 LOOP-COUNT 0))) s (keep))
+    (store8 l 0 open) (store8 l 40 v) (store8 l 16 s) (store8 l 32 (label-new)) (store8 l 48 -1)
     (store8 LOOP-COUNT 0 (+ (load8 LOOP-COUNT 0) 1))
     (way-to (- end 1) open end NONE s v)
     (store8 LOOP-COUNT 0 (- (load8 LOOP-COUNT 0) 1))
@@ -788,7 +820,7 @@
     (rec go (r 0 left left)
       (or (< left 0) (and (< r (fn-registers (load8 PRINTED 0))) (go (+ r 1) (if (and (= (= (its-kind r) NUM) (= kind NUM)) (load1 (+ PASSED-ON r) 0) (wanted-in r open end)) (- left 1) left)))))))
 (def (print-repeated open end v)
-  (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (+ OPEN-LOOPS (* 48 (load8 LOOP-COUNT 0))) old (load8 FIXED-COUNT 0))
+  (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (+ OPEN-LOOPS (* 64 (load8 LOOP-COUNT 0))) old (load8 FIXED-COUNT 0))
     (passed-on f open end 0)
     (rec go (i 0)
       (if (< i (load8 ALIVE-COUNT 0))
@@ -808,7 +840,7 @@
         ;; A way that leaves the loop goes on in one of the states that are kept.
         (let (old (load8 ELSEWHERE 0)) (do (elsewhere-in KEPT KEPT-AT) (elsewhere-in STATES STATES-AT) (scan-fixed (+ open 1) end) (store8 ELSEWHERE 0 old))))
       (let (start (keep) top (label) before (elsewhere start))
-        (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind)
+        (store8 l 0 open) (store8 l 40 v) (store8 l 8 start) (store8 l 16 s) (store8 l 24 top) (store8 l 32 behind) (store8 l 48 (first-test open)) (store8 l 56 (label))
         (store8 LOOP-COUNT 0 (+ (load8 LOOP-COUNT 0) 1))
         (way-to (- end 1) open end NONE s v)
         (store8 ELSEWHERE 0 before)
