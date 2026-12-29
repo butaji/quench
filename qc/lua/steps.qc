@@ -73,7 +73,7 @@
     123 (two-rows (just one?) (as-a O-IF))
     124 (three-rows (just O-CONST) (as-b lua-pick) (just O-MOVE))
     125 (three-rows (just O-CONST) (as-a lua-list) (as-a lua-list-join))
-    126 (four-rows (just O-CONST) (as-b lua-closure) (just O-LOADV) (just O-STORE8))
+    126 (two-rows (just lua-mul) (as-a lua-sub))
     127 (two-rows (just lua-concat) (as-b lua-concat))
     128 (two-rows (just lua-mul) (as-a lua-add))
     129 (four-rows (just O-LOADV) (just O-CONST) (as-b lua-index) (just O-CONST))
