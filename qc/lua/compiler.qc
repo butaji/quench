@@ -90,6 +90,7 @@
             m (if m m (recall (base-of base) (+ (added-of base) 24) 19)))
         (if (and m (known (- m 1)) (= (lo (- m 1)) 0)) (const 0 INT) -1))
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
+    (= what F-ROUND) (const 0 INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
     (= what F-ARITH-RARE) (const (and (load8 LIVE-FN 0) (not (or (known-num? v) (known-num? base)))) INT)

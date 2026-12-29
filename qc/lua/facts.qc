@@ -15,6 +15,7 @@
 (room BY-READER (<< 4 READER-BITS))
 (room ASKERS-TOP 8)
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
+(room ANY-ROUND 8)
 (def (any-name? f) (case f (lib-next lib-load lib-require) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (def (fact-of-both a b) (asked (fact-place a b)))
@@ -815,7 +816,7 @@
   (if (= pc F-SLOT-TYPE) (const 7 INT)
     (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
     (= pc F-ARITH-RARE) (const 0 INT)
-    (= pc F-ROUND) (if (load8 PROVING 0) base (const (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED)) INT))
+    (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (or (= pc F-USUAL) (= pc F-ALIAS) (= pc F-FITS) (= pc F-TURN) (= pc F-UNWRITTEN)) (const 0 INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))

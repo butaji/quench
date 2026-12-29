@@ -76,7 +76,12 @@
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
-(def (kept-from (t val)) (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1))) (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0)))))
+(def (has-rounds?) (!= (facts-say F-ROUND (val -1) (val 0)) 0))
+(def (kept-from (t val))
+  (if (has-rounds?)
+    (let (new (+ (load8 HEAP 40) (>> (load8 HEAP 24) 1)))
+      (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
+    0))
 (def INITIAL (<< 1 15))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
@@ -150,10 +155,13 @@
               (= first PLAIN) (go next next next)
               (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
           q)))))
-;; HOW MUCH ROOM. With little room much is copied often, with much room it costs memory. Where both cost the same at the margin, the room is the square
-;; root of what lives times the ROOM-WORTH bytes that one round of copying weighs (arXiv 2204.10455). On top comes once more what lives, and the page is finished.
-(def ROOM-WORTH (<< 1 22))
+;; Keep the initial allowance while the live set fits it. Above it the cost of copying sets the allowance
+;; (arXiv 2204.10455). Always fit the pending object and finish the page.
+(def ROOM-WORTH (<< 1 19))
 (def (square-root n) (rec go (x (<< 1 32)) (let (y (>> (+ x (/ n x)) 1)) (if (< y x) (go y) x))))   ; n: from 1 to 2^62
+(def (budget-after live want)
+  (let (extra (if (<= live INITIAL) INITIAL (square-root (* live ROOM-WORTH))))
+    (pages (+ live (max want extra)))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) new) used (+ made (- (load8 HEAP 64) old))
@@ -163,7 +171,7 @@
     (do
       (store8 room 0 0)
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (pages (+ live (max want (max INITIAL (square-root (* (max live 1) ROOM-WORTH)))))))
+            budget (budget-after live want))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)

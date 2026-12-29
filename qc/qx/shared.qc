@@ -3,7 +3,10 @@
 (room OPEN-ROWS-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 (room IMAGE-FLOOR 8)
-(room AS-VALUE 65536)         ; 1: a function that is asked for as a value, so that its record is needed too
+;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both.
+(room RECORD-USE 65536)
+(def (entry-needed n) (& (load1 (+ RECORD-USE n) 0) 1))
+(def (record-needed n) (& (load1 (+ RECORD-USE n) 0) 2))
 
 ;; Move compiler state into the finished program's address space.
 ;; Only parameters that are read and not already exact can carry new facts.
@@ -28,13 +31,31 @@
           (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (not (rare g))) (ship-with g from)) (go (+ i 1))))))))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
+(def (keep-need kind to)
+  (if (and (or (= kind TO-FUNCTION) (= kind TO-VALUE)) (u< to (made))) (keep-rec to)))
+(def (keep-rec n)
+  (if (not (record-needed n))
+    (let (f (fn n) b (reached-block n))
+      (store1 (+ RECORD-USE n) 0 (| (entry-needed n) 2))
+      (if (fn-rows f)
+        (rec go (i 0)
+          (if (< i (fn-count f))
+            (let (g (callee (row-at (fn-rows f) i)))
+              (do (if g (keep-rec g)) (go (+ i 1)))))))
+      (if b (each-need b keep-need))
+      (if (& (fn-notes f) FAMILY)
+        (do (if (and (< (+ n 1) (made)) (& (fn-notes (fn (+ n 1))) FAMILY)) (keep-rec (+ n 1)))
+            (if (and (> n FIRST-OWN) (& (fn-notes (fn (- n 1))) FAMILY)) (keep-rec (- n 1))))))))
 (def (blocks-kept)
   (let (start (take 0))
     (store8 (fn 1) 8 start)
     (rec go (i 0)
       (if (< i (load8 SEEN-COUNT 0))
-        (let (n (seen-number i) b (reached-block n) to (moved-in b (- (block-behind b) b)))
-          (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0) (go (+ i 1)))))))
+        (let (n (seen-number i))
+          (if (record-needed n)
+            (let (b (reached-block n) to (moved-in b (- (block-behind b) b)))
+              (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0)))
+          (go (+ i 1)))))))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
 (rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
@@ -42,13 +63,15 @@
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) delta (- from base) bytes (- (load8 r 8) base))
         (rec go (src records f (fn FIRST-OWN))
           (if (< src from)
-            ;; Row addresses start at BASE. Code offsets fit in 28 bits, below the QC arena.
-            (let (full (>= (fn-rows src) base) src (if full src (- src 24)))
-                (if full
-                  (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))))
-                (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
-                (copy8 (+ f 32) (+ src 32) 4)
-                (go (+ src FN) (+ f FN)))))
+            (let (w (load8 src 0))
+              (if (< w 0) (go (+ src 8) (+ f (* (- 0 w) FN)))
+                ;; Row addresses start at BASE. Code offsets fit in 28 bits, below the QC arena.
+                (let (full (>= w base) src (if full src (- src 24)))
+                  (if full
+                    (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))))
+                  (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
+                  (copy8 (+ f 32) (+ src 32) 4)
+                  (go (+ src FN) (+ f FN)))))))
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
@@ -71,7 +94,12 @@
         (let (from (take 0))
           (if opens (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) ASKS) (ship-with n from)) (go (+ n 1))))))
           (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (gone-rows f)) (go (+ n 1)))))))
-        (if opens (blocks-kept))
+        (if opens
+          (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (entry-needed n)) (keep-rec n)) (go (+ n 1)))))
+              (let (off (load8 (fn 0) 32))
+                (if off (rec go (p (+ (table) off))
+                          (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
+              (blocks-kept)))
         ;; Keep new allocations off the last page of deferred compiler data.
         (store8 (fn 0) 8 (pages (take 0)))
         (image name rooms main gap after (take 0) (take 0))))))

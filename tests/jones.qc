@@ -255,6 +255,9 @@
     (collect 0)
     (check (and (= (size-of block) bytes) (<= (- (load8 HEAP 8) (load8 HEAP 0)) (>> (load8 HEAP 24) 1))) "allocation crosses heap space\n"))
   (check (and (= (square-root 1) 1) (= (square-root 15) 3) (= (square-root 16) 4) (= (square-root (- (<< 1 62) 1)) (- (<< 1 31) 1))) "wrong square root\n")
+  (check (and (= (budget-after 0 0) INITIAL) (= (budget-after INITIAL 0) (* 2 INITIAL))
+              (= (budget-after 1 INITIAL) (+ INITIAL PAGE)) (= (budget-after ROOM-WORTH 0) (* 2 ROOM-WORTH)))
+         "wrong small heap budget\n")
   ;; The budget ends on the first host page boundary at or above live plus the integer square root.
   (let (block (object K-BYTES PLAIN (<< 1 24)) live (do (collect 0) (- (load8 HEAP 64) (load8 HEAP 56))) room (- (load8 HEAP 8) (load8 HEAP 0) live))
     (check (and (= (size-of block) (<< 1 24)) (= (& (+ live room) (- PAGE 1)) 0)

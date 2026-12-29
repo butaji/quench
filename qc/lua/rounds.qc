@@ -106,4 +106,6 @@
   (if (= (row-op pc) lua-mark)
     (let (id (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0)
           end (rec go (r pc) (if (and (= (row-op r) lua-free) (= (row-a r) (row-d pc))) r (go (+ r (* ROW (row-width r)))))))
-      (store1 (+ ROUNDS id) 0 (| (load1 (+ ROUNDS id) 0) (if (round-proved? n pc end) PROVED UNPROVED))))))
+      (let (ok (round-proved? n pc end))
+        (if ok (store8 ANY-ROUND 0 1))
+        (store1 (+ ROUNDS id) 0 (| (load1 (+ ROUNDS id) 0) (if ok PROVED UNPROVED)))))))

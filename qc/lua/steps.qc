@@ -30,7 +30,7 @@
     18 (less-if) 19 (two-rows (as-b lua-le) (as-a O-IF)) 20 (two-rows (as-a lua-lt) (as-a O-IF))
     21 (two-rows (as-a lua-le) (as-a O-IF)) 22 (two-rows (just O-CONST) (as-b lua-set-index)) 23 (as-a lua-set-index) (as-b lua-set-index)))
 (def NAMELESS 100)            ; those before this one take constants that are no names
-(def PRODUCTS 133)            ; the first of them
+(def PRODUCTS 134)            ; the first of them
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (ops-of k)
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -82,6 +82,7 @@
     130 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (just O-CONST))
     131 (two-rows (just O-STORE8) (just O-STORE8))
     132 (six-rows (just lua-sub) (as-a lua-add) (as-d O-CONST) (as-b lua-mul) (as-a lua-mul) (as-a lua-add))
+    133 (just lua-add-if)
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -195,7 +196,8 @@
 (def (one-step-start p)
   (rec go (k 0)
     (if (< k 59)
-      (do (store1 (+ p (- (ops-of k) 1)) 0 (+ k 1)) (go (+ k 1))))))
+      (do (store1 (+ p (- (ops-of k) 1)) 0 (+ k 1)) (go (+ k 1)))
+      (store1 (+ p (- (just lua-add-if) 1)) 0 134))))
 (def (fast-step r)
   (let (op (row-op r))
     (if (= op O-CALL) (+ 59 (- (row-a r) lua-one-2))
