@@ -735,7 +735,7 @@
           (go (- i 1)))))))
 ;; N blocks open at row AT; the rows from FROM on move to row P.
 (def (blocks at n p from)
-  (let (m (- (rows) from) moving (space (* 8 m)))
+  (let (sp (load8 SPACE-AT 0) m (- (rows) from) moving (space (* 8 m)))
     (copy8 moving (row from) m)
     (rec go (i (- from 1))
       (if (>= i at)
@@ -746,6 +746,7 @@
               (if (!= b -1) (place! to b) (and (>= q at) (< q PENDING)) (place! to (+ q n (if (>= q p) m 0))))))
           (go (- i 1)))))
     (copy8 (row (+ p n)) moving m)
+    (store8 SPACE-AT 0 sp)
     (rec go (i 0) (if (< i n) (do (row! (row (+ at i)) 5 0 0 0) (go (+ i 1)))))
     (store8 ROW-COUNT 0 (+ from m n))))
 ;; What is known at a landing. If only one way came, all it knew still holds.
@@ -1232,7 +1233,7 @@
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (do (if (= limit 2) (store8 l 48 2))
                   (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
-                  (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (if (not g) (store8 SPACE-AT 0 round-space))
+                  (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (store8 SPACE-AT 0 round-space)
                   (round))
             (do (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
