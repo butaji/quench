@@ -15,3 +15,8 @@ end
 local base = {w = 7} base.__index = base
 local function c(v) return setmetatable({v = v}, base) end
 local names, s = {"v", "w"}, 0 for i = 1, 4 do local t = c(i) t.v = t.v + 1 s = s + t[names[i % 2 + 1]] + t.w end assert(s == 50)
+-- What was caught, or handed over between coroutines, stays an object when the next step makes one.
+local co = coroutine.create(function() for i = 1, 3000 do coroutine.yield({i}) end end)
+for i = 1, 3000 do local ok, t = coroutine.resume(co) assert(ok and t[1] == i) end
+local function made(i) if i % 2 == 0 then error({i}) end return {i} end
+for i = 1, 3000 do local ok, t = pcall(made, i) assert(ok == (i % 2 == 1) and t[1] == i) end

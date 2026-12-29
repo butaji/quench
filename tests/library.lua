@@ -59,3 +59,10 @@ local function f55(...) do print(next({}),next({7}),pcall(next,{},"x"),type(next
 local function f56(...) do print(string.format("%-5s|%5s|%5.1f|%s",1,2.5,3.14159,{} ~= nil)) print(("a,b,,c"):gsub(",",";")) print(("abc"):sub(-2),("abc"):sub(2,-2),("abc"):sub(0),("abc"):sub(5)) print(#("x"):rep(1000,"ab")) end end f56(...)
 local function f57(...) do print(string.format("%s",setmetatable({},{__tostring=function() return "T" end})),#table.pack(("x"):byte(1,-1))) print(tostring(print):sub(1,9)) print(pcall(string.len)) print(("5"+1),"10"/2) end end f57(...)
 local function f58(...) do print(pcall(error)) print(pcall(error,nil)) print(select(2,pcall(error,"m",0))) print(pcall(string.rep,"x",1e10)) print(math.floor(2^31+0.5),math.floor(-0.0),7//0.0,-7%math.huge) end end f58(...)
+do
+  local function many(...) return ... end
+  local keys = {[print]=1, [select]=2, [many]=3}
+  local keep = {}
+  for i = 1, 4000 do keep[i] = {i} end
+  assert(keys[print] == 1 and keys[select] == 2 and keys[many] == 3)
+end

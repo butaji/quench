@@ -28,6 +28,7 @@
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-LISTED 19)   ; one that gets its arguments as one list
+(def (is-function s) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED)))
 (def K-INT 13)
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
@@ -38,7 +39,7 @@
 (def (lies-in-table? h) (& h PART))
 (def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
-(def (function-object? (v val)) (let (k (raw-kind v)) (or (= k K-FN) (= k K-LISTED))))
+(def (function-object? (v val)) (is-function (raw-kind v)))
 (def (closure-kind n) (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN))
 ;; Query IDs for `facts-say` (answered by `heard` in lua/facts.qc).
 (def F-PLACE 0)
@@ -63,6 +64,7 @@
 (def F-FITS 44)
 (def F-TURN 46)
 (def F-UNWRITTEN 48)
+(def F-BOOL 50)
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))

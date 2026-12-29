@@ -45,7 +45,9 @@
 (def (lua-truth (v val)) (if (= v 0) 0 (if (= v FALSE) 0 1)))
 (def (lua-add-if (c val) (k val) (x val)) val
   (if (ints? x k)
-      (int-val (- (- (+ (int-of x) (int-of k)) (* (= c 0) (int-of k))) (* (= c FALSE) (int-of k))))
+      (if (= (facts-say F-BOOL c c) 1)
+          (int-val (+ (int-of x) (* (- FALSE c) (int-of k))))
+          (int-val (- (- (+ (int-of x) (int-of k)) (* (= c 0) (int-of k))) (* (= c FALSE) (int-of k)))))
       (if (lua-truth c) (lua-add x k) x)))
 (def (lua-flip t) (= t 0))
 (def (lua-not (v val)) (lua-flip (lua-truth v)))
@@ -241,8 +243,9 @@
   (if (or (= many 0) (room-behind layout)) (table-with layout)
     (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
-(def (lua-closure f ups) val
-  (let (c (allocate (closure-kind f) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
+(def (lua-closure f ups) val (make-closure f (& (fn-notes (fn f)) LISTED) ups))
+(def (make-closure f listed ups) val
+  (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
 (def (lua-nothing) val (loadv ROOTS R-NOTHING))
 (def (lua-first (x val)) val (if (list? x) (if (list-count x) (list-at x 0) (val 0)) x))

@@ -110,7 +110,7 @@
           (or (!= seen -1) (!= other -1)) (enters-other n f a b c d e g)
           (val (call (direct-alias n f a b c d e g) f a b c d e g)))))))
 (rare (enters-other n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call n f a b c d e g)))
-(def (lua-function? (v val)) (let (k (kind-of v)) (or (= k K-FN) (= k K-LISTED))))
+(def (lua-function? (v val)) (is-function (kind-of v)))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val

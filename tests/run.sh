@@ -131,7 +131,7 @@ target/threads > target/threads.log
 target/quench aot tests/ahead.lua target/ahead
 target/ahead
 target/quench aot tests/moved.lua target/moved
-for pad in $(seq 0 40); do target/moved $pad; done
+for pad in $(seq 0 40); do target/moved $pad; target/quench --no-jit tests/moved.lua $pad; done
 # More than there is room for while the program is built: all of it happens at the run.
 echo 'local m = {}
 function m:rows() local t = {} for i = 1, 100 do t[i] = {i} end return #t end

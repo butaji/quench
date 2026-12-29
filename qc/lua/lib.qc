@@ -192,11 +192,11 @@
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
 (closed (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
-(def (library-function f listed) val (do (if listed (note (fn f) LISTED)) (let (c (allocate (closure-kind f) 2 32 16)) (do (store8 c 8 f) c))))
-(def (lib (t val) name f listed) val (let (c (library-function f listed)) (do (raw-set t (name-of name) c) c)))
-;; one that needs function G itself: it has it behind its number
+(def (listing f) (do (note (fn f) LISTED) f))
+(def (bind-lib (t val) name f listed ups) val (let (c (make-closure (if listed (listing f) f) listed ups)) (do (raw-set t (name-of name) c) c)))
+(def (lib (t val) name f listed) val (bind-lib t name f listed 0))
 (def (lib-with (t val) name f listed (g val)) val
-  (let (c (lib t name f listed)) (do (store8 c 16 g) c)))
+  (let (c (bind-lib t name f listed 1)) (do (store8 c 16 g) c)))
 (def (part name) val
   (let (t (new-table) k (name-of name)) (do (raw-set (loadv ROOTS R-GLOBALS) k t) (raw-set (loadv ROOTS R-LOADED) k t) t)))
 (def (standard-made n) val (let (t (file-of n)) (do (standard-set n t) t)))
@@ -210,17 +210,17 @@
         (do
           (store8 ROOTS R-NEXT next) (store8 ROOTS R-LOADED loaded) (raw-set loaded (name-of "_G") g)
           (lib g "print" lib-print 1) (lib g "type" lib-type 0) (lib g "tostring" lib-tostring 0) (lib g "tonumber" lib-tonumber 0) (lib g "error" lib-error 0) (lib g "assert" lib-assert 1)
-          (lib g "pcall" lib-pcall 1) (lib g "xpcall" lib-xpcall 1) (lib g "select" lib-select 1) (lib-with g "pairs" lib-pairs 0 next) (lib-with g "ipairs" lib-ipairs 0 (library-function lib-next-element 0))
+          (lib g "pcall" lib-pcall 1) (lib g "xpcall" lib-xpcall 1) (lib g "select" lib-select 1) (lib-with g "pairs" lib-pairs 0 next) (lib-with g "ipairs" lib-ipairs 0 (make-closure lib-next-element 0 0))
           (lib g "getmetatable" lib-getmetatable 0) (lib g "setmetatable" lib-setmetatable 0) (lib g "rawequal" lib-rawequal 0) (lib g "rawlen" lib-rawlen 0) (lib g "rawget" lib-rawget 0)
           (lib g "rawset" lib-rawset 0) (lib g "collectgarbage" lib-collectgarbage 0) (lib g "warn" lib-warn 1)))
       (let (s (part "string") m (new-table))
         (do
           (lib s "len" lib-len 0) (lib s "sub" lib-sub 0) (lib s "byte" lib-byte 0) (lib s "char" lib-char 1) (lib s "upper" lib-upper 0) (lib s "lower" lib-lower 0) (lib s "rep" lib-rep 0)
-          (lib s "reverse" lib-reverse 0) (lib s "format" lib-format 1) (lib s "find" lib-find 0) (lib s "match" lib-match 0) (lib-with s "gmatch" lib-gmatch 0 (library-function lib-next-match 0))
+          (lib s "reverse" lib-reverse 0) (lib s "format" lib-format 1) (lib s "find" lib-find 0) (lib s "match" lib-match 0) (lib-with s "gmatch" lib-gmatch 0 (make-closure lib-next-match 0 0))
           (lib s "gsub" lib-gsub 0) (lib s "pack" lib-string-pack 1) (lib s "packsize" lib-packsize 0) (lib s "unpack" lib-string-unpack 0) (lib s "dump" lib-dump 0)
           (raw-set m (loadv ROOTS R-INDEX) s) (store8 ROOTS R-STRINGS m)))
       (let (t (part "coroutine"))
-        (do (lib t "create" lib-create 0) (lib t "resume" lib-resume 1) (lib t "yield" lib-yield 1) (lib-with t "wrap" lib-wrap 0 (library-function lib-wrapped 1))
+        (do (lib t "create" lib-create 0) (lib t "resume" lib-resume 1) (lib t "yield" lib-yield 1) (lib-with t "wrap" lib-wrap 0 (make-closure (listing lib-wrapped) 1 0))
           (lib t "status" lib-costatus 0) (lib t "running" lib-running 0) (lib t "isyieldable" lib-isyieldable 0) (lib t "close" lib-close 0)))
       (let (t (part "table"))
         (do
@@ -236,7 +236,7 @@
         (do
           (lib o "clock" lib-clock 0) (lib o "time" lib-time 0) (lib o "date" lib-date 0) (lib o "exit" lib-exit 0) (lib o "getenv" lib-getenv 0) (lib o "remove" lib-os-remove 0) (lib o "rename" lib-os-rename 0)
           (lib o "tmpname" lib-tmpname 0) (lib o "difftime" lib-difftime 0) (lib o "setlocale" lib-setlocale 0) (lib o "execute" lib-execute 0)))
-      (let (i (part "io") m (new-table) w (new-table) line (library-function lib-next-line 0))
+      (let (i (part "io") m (new-table) w (new-table) line (make-closure lib-next-line 0 0))
         (do
           (store8 ROOTS R-FILES m) (raw-set m (loadv ROOTS R-INDEX) w) (raw-set m (name-of "__name") (str-text "FILE*")) (lib m "__tostring" lib-file-text 0) (lib m "__close" lib-file-shut 0)
           (lib w "read" lib-file-read 1) (lib w "write" lib-file-write 1) (lib-with w "lines" lib-file-lines 1 line) (lib w "close" lib-file-close 0) (lib w "seek" lib-file-seek 0) (lib w "flush" lib-file-flush 0)
@@ -247,7 +247,7 @@
       (let (u (part "utf8"))
         (do
           (lib u "char" lib-utf8-char 1) (lib u "len" lib-utf8-len 0) (lib u "codepoint" lib-codepoint 0) (lib u "offset" lib-utf8-offset 0)
-          (store8 (lib-with u "codes" lib-codes 0 (library-function lib-next-code 0)) 24 (library-function lib-next-code-lax 0))
+          (let (c (bind-lib u "codes" lib-codes 0 2)) (do (store8 c 16 (make-closure lib-next-code 0 0)) (store8 c 24 (make-closure lib-next-code-lax 0 0))))
           (raw-set u (name-of "charpattern") (let (b (fresh 16)) (do (store8 b 0 0x5dfd2dc27f2d005b) (store8 b 8 0x2a5dbf2d805b) (str-of b 14))))))
       (let (d (part "debug")) (do (lib d "traceback" lib-traceback 0) (lib d "getinfo" lib-getinfo 0) (lib d "sethook" lib-sethook 0) (lib d "getmetatable" lib-getmetatable 0) (lib d "setmetatable" lib-setmetatable 0)))
       (let (p (part "package"))

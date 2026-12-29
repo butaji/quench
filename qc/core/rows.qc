@@ -96,7 +96,7 @@
 ;; For unsigned values of at most 53 bits, conversion is exact even just below a power of two.
 (def (bits-of n) (if n (- (>> (int (float n)) 52) 1022) 0))
 ;; The kind of what an operation gives.
-(def (result op) (if (= op 39) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
+(def (result op) (if (or (= op 39) (= op 14)) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
 
 ;; A FUNCTION is 64 bytes in the program's table; used as a value it is its number there.
 ;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 2, what its result is below 0 (as in mix.qc) 2, open image block offset + 1 (4),
