@@ -65,6 +65,9 @@ if [ "$mode" = quick ]; then
     exec target/quench --no-jit "$@"
 fi
 
+# All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
+asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
+[ "$asks" -le 22 ] || { echo "$asks places ask for the mode, 22 are left: ask for a fact" >&2; exit 1; }
 (
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between

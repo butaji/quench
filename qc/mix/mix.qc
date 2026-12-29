@@ -563,7 +563,7 @@
 (def (within q x) (and (>= (lo x) (load8 q 16)) (<= (hi x) (load8 q 24))))
 ;; Code that may leave asks once whether a slot has the form its rounds wish: before the loop, and behind each round that made it anew. So such a loop
 ;; stays one, and whoever brings another form goes on in the interpreter from its head.
-(def (leaves-head? l) (and (load8 LEAVER 0) (not (load8 l 216)) (>= (load8 l 0) 0) (call (load8 LEAVER 0) (load8 l 8) LOOP-HEAD-ROW 1)))
+(def (leaves-head? l) (and (not (load8 l 216)) (>= (load8 l 0) 0) (leaves (load8 l 8) LOOP-HEAD-ROW 1)))
 (def LOOP-HEAD-ROW -1)
 (def (has-form? x g) (or (formed x) (known x) (= (being x) (of-form g))))
 ;; Afterwards x has form W. If it is known to have another, the wish is over.
@@ -1597,10 +1597,9 @@
   (do (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)))
 (def (put-call t i r op f)
   (let (n (arity r) m (if (= op 9) (plainer f) 0) p (space (* 8 (+ n 1))) args (+ p 8)
-        ;; code made while the program runs may be replaced by the interpreter, which wants all
-        ;; one that is only code says how many values it takes
-        takes (if (and (= op 9) (load8 LEAVER 0) (not (fn-rows (fn f)))) (fn-params (fn f)) 0)
-        body (arguments-read (if (and (= op 9) (or (not (load8 LEAVER 0)) (fn-facts (fn f)))) (fn f) 0) p n) d (fresh-register (source-kind t (row-d r))) i (/ (- r (fn-rows (act-fn t))) ROW))
+        ;; one that is only code says how many values it takes, and who gets code only later wants all
+        takes (if (and (= op 9) (not (fn-rows (fn f)))) (fn-params (fn f)) 0)
+        body (arguments-read (if (and (= op 9) (not (gets-code? (fn f)))) (fn f) 0) p n) d (fresh-register (source-kind t (row-d r))) i (/ (- r (fn-rows (act-fn t))) ROW))
     (rec go (k 0)
       (if (< k n)
         (let (slot (nth args k) a (argument-register t i k))
@@ -1753,22 +1752,23 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over.
 (room LEAVER 8)
+(def (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i r g to end static)
-  (if (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g 1)) (goes-away t g) (closed-call t i r g to end static)))
-(def (goes-away t g) (deliver (load8 (root t) 16) (call (load8 LEAVER 0) t g 0)))
+  (if (leaves t g 1) (goes-away t g) (closed-call t i r g to end static)))
+(def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))
 ;; Do rows i..to do nothing but leave? Then the other way is the only one behind them.
 ;; Those who left don't come to the joins that were open.
 (def (one-way-on was) (do (store8 UNPARTED 0 (if (and was (come-to? was)) 0 was)) (moves-on (load8 UNPARTED 0))))
 (def (goes-away-in t i to)
-  (and (load8 LEAVER 0)
-    (rec go (i i)
-      (and (< i to)
-        (let (r (source t i) op (row-op r) g (callee r))
-          (if g (and (rare g) (call (load8 LEAVER 0) t g 1) g) (or (< op 2) (loads op) (one op) (two op)) (go (+ i 1)) 0))))))
+  (rec go (i i)
+    (and (< i to)
+      (let (r (source t i) op (row-op r) g (callee r))
+        (if g (and (rare g) (leaves t g 1) g) (or (< op 2) (loads op) (one op) (two op)) (go (+ i 1)) 0)))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
 (room LIVE-FN 8)
-(def (waits-for-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f)) (!= f (fn (load8 LIVE-FN 0)))))
+(def (gets-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
+(def (waits-for-code? f) (and (gets-code? f) (!= f (fn (load8 LIVE-FN 0)))))
 (def (closed-call t i r g to end static)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
