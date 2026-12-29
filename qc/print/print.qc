@@ -1171,7 +1171,7 @@
 ;; needs 4; then
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
-(room BLOCKS (<< 1 23))
+(def BLOCKS (- (+ TEXTS (* 3 TEXT-SIZE)) 8192))
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct

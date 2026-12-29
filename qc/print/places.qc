@@ -15,7 +15,7 @@
 (room TEXTS (* 4 TEXT-SIZE))
 (room TEXT-AT 32)        ; where each begins now
 (room SIDE 8)            ; which one is written: 0, CALLING, COLD or RAREST
-(def (text-end side) (+ TEXTS (* (+ side 8) (/ TEXT-SIZE 8))))
+(def (text-end side) (- (+ TEXTS (* (+ side 8) (/ TEXT-SIZE 8))) 8192))
 (def (text-size side) (- (text-end side) (load8 (+ TEXT-AT side) 0)))
 (def (texts-below side) (rec go (s 0 n 0) (if (= s side) n (go (+ s 8) (+ n (text-size s))))))
 (def (text-with p) (<< (/ (- p TEXTS 1) TEXT-SIZE) 3))
@@ -27,12 +27,12 @@
 (def (disp-of p) (if (< p VALUES) (- 0 (+ (load8 FRESH-BYTES 0) (* 8 (- (+ p 1) NATIVE)))) (* 8 (- p VALUES))))
 
 ;; LABELS and what still waits for an address. A label is the place of an instruction in one of the two texts.
-(room LABELS (<< 1 20))
+(def LABELS (- (+ TEXTS TEXT-SIZE) 8192))
 (room LABEL-COUNT 8)
 (def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
 (def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
 (def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
-(room WAITING (<< 1 22))
+(def WAITING (- (+ TEXTS (* 2 TEXT-SIZE)) 8192))
 (room WAITING-COUNT 8)
 (def (wait-at i) (+ WAITING (* 32 i)))
 (def (add-wait at kind to behind)
