@@ -78,7 +78,7 @@
 ;; 4 GiB program mapping, so offsets at 24 and 28 suffice. Zero points at the function table.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 4)
+(def SITE-WORDS 6)
 (def LEARNS 16)
 (def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
@@ -95,32 +95,50 @@
       (let (l (facts-say F-SITE-LAY (val site) t))
         (if (and (table? t) (if (> l 0) (= (layout-word t) l) (= (layout-word t) (load8 site 8))))
           (let (v (loadv (if (> l 0) (slot-at t (facts-say F-SITE-SLOT (val site) (val 0))) (site-slot t (load2 site 16))) 0))
-            (if v (told (+ site 2) v t) (index-missed t (loadv site 0))))
+            (if v (told (+ site 2) v t) (index-empty t site)))
           (index-behind t site))))))
 (def (index-of-meta (m val)) val
   (if m (let (k (loadv ROOTS R-INDEX) l (layout-of m))
     (if (key-at? l k INDEX-HOME) (loadv (slot-at m INDEX-HOME) 0) (slot-get (hash-slot m k)))) m))
 (def (lua-index-inherited (t val) site) val
   (if (and (table? t) (= (layout-of t) (val (+ (functions) (load4 site 24)))))
-    (let (q (load2 site 18) h (index-of-meta (loadv t 24))
-          h (if (& q 0x8000)
-              (if (and (table? h) (not (perhaps-in? (layout-of h) (loadv site 0)))) (index-of-meta (meta-of h)) (val 0))
-              h)
-          v (if (and (table? h) (= (layout-of h) (val (+ (functions) (load4 site 28))))) (loadv (site-slot h (& q 0x7fff)) 0) (val 0)))
+    (let (h (index-of-meta (loadv t 24))
+          h (if (and (table? h) (= (offset-of (layout-of h)) (load4 site 32))) (index-of-meta (meta-of h)) h)
+          v (if (and (table? h) (= (layout-of h) (val (+ (functions) (load4 site 28))))) (loadv (site-slot h (load2 site 18)) 0) (index-further h site)))
       (if v (told (+ site 2) v t) (index-learnt t site)))
     (index-learnt t site)))
+(rare (index-further (h val) site) val
+  (rec go (h h i 1)
+    (if (not (table? h)) (val 0)
+      (= (offset-of (layout-of h)) (load4 site 28)) (loadv (site-slot h (load2 site 18)) 0)
+      (and (< i CLASSES) (= (offset-of (layout-of h)) (load4 (+ site (<< i 2)) 32))) (go (index-of-meta (meta-of h)) (+ i 1))
+      (val 0))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
+;; The slot is there and holds nil. The four half words at 32 remember the layouts of the classes behind the object, none of which has the name.
+(def CLASSES 4)
+(def (offset-of (l val)) (- (int l) (functions)))
+(rare (index-empty (t val) site) val
+  (rec go (t t i 0)
+    (let (h (index-of-meta (meta-of t)))
+      (if (= h 0) h
+        (and (< i CLASSES) (table? h) (= (offset-of (layout-of h)) (load4 (+ site (<< i 2)) 32))) (go h (+ i 1))
+        (nameless t site)))))
+(rare (nameless (t val) site) val (let (h (class-with t site)) (index-missed t (loadv site 0))))
+;; The first class behind the object that may have the name. The site remembers those before it.
+(def (class-with (t val) site) val
+  (rec go (h (index-of-meta (meta-of t)) i 0)
+    (if (and (table? h) (< i CLASSES) (not (own? (layout-of h))) (< (place-of (layout-of h) (loadv site 0)) 0))
+      (do (store4 (+ site (<< i 2)) 32 (offset-of (layout-of h))) (go (index-of-meta (meta-of h)) (+ i 1)))
+      h)))
 (rare (index-learnt (t val) site) val
   (let (k (loadv site 0))
     (do
       (if (and (< (& (load1 site 20) 127) LEARNS) (table? t) (str? k))
         (let (more (store1 site 20 (+ (load1 site 20) 1)) p (name-place t k))
           (if p (remember-name site t p)
-            (let (h (index-of-meta (meta-of t))
-                  deep (and (table? h) (not (perhaps-in? (layout-of h) k)))
-                  owner (if deep (index-of-meta (meta-of h)) h) q (name-place owner k))
+            (let (owner (class-with t site) q (name-place owner k))
               (if (and q (not (own? (layout-of t))) (= (inside t) INSIDE) (= (inside owner) INSIDE))
-                (do (store4 site 24 (- (int (layout-of t)) (functions))) (store4 site 28 (- (int (layout-of owner)) (functions))) (store2 site 18 (if deep (| q 0x8000) q))))))))
+                (do (store4 site 24 (- (int (layout-of t)) (functions))) (store4 site 28 (- (int (layout-of owner)) (functions))) (store2 site 18 q)))))))
       (let (v (lua-index t k))
         (do (if (and (object-word? v) (= (load1 v 0) K-FN))
               (let (old (load2 site 22) fn-id (number-of v))
