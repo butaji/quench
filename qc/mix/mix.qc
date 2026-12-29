@@ -1532,7 +1532,7 @@
   (start)
   (store8 EQUAL-NOW 0
     (let (n (if (and bound (= (& value (- FN 1)) 0) (u< (- value (fn FIRST-OWN)) (* FN (- (made) FIRST-OWN)))) (fn-count value) (if bound 0 (fn-count f))))
-      (if (<= n 4096) 0x3fff (<= n 12288) 0x7fff 0x1ffff)))
+      (if (<= n 1024) 0x1fff (<= n 4096) 0x3fff (<= n 12288) 0x7fff 0x1ffff)))
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (space 56) registers (fn-registers f) cells (space (* 8 registers)))
