@@ -64,9 +64,9 @@
     (finish-booleans regs)))
 (def (argument-place i) (& (>> 0x030b0a0908010607 (* 8 i)) 15))
 ;; A comparison whose result a branch tests can leave flags that a following branch on the same operands reuses.
-(room ROW-NOTE (<< 1 18))
-(def (row-note i) (if (< i (<< 1 18)) (load1 (+ ROW-NOTE i) 0) 0))
-(def (set-row-note i v) (if (< i (<< 1 18)) (store1 (+ ROW-NOTE i) 0 v) 0))
+(room ROW-NOTE-AT 8)
+(def (row-note i) (load1 (+ (load8 ROW-NOTE-AT 0) i) 0))
+(def (set-row-note i v) (store1 (+ (load8 ROW-NOTE-AT 0) i) 0 v))
 (def (is-float-test op) (or (= op 45) (= op 46) (= op 47)))
 (def (writes-reg r from to)
   (rec go (i from)
@@ -92,7 +92,7 @@
     0))
 (def (mark-compare-chains rows)
   (do
-    (rec clear (i 0) (if (< i rows) (do (set-row-note i 0) (clear (+ i 1)))))
+    (clear-bytes (load8 ROW-NOTE-AT 0) rows)
     (rec scan (i 0)
       (if (< i rows)
         (let (row (its-row i) op (row-op row) cond (row-a row))
@@ -197,7 +197,7 @@
           (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open))
           (go (+ i 1) open))))))
 (def (noted open bits) (let (o (row-info open)) (store4 o 0 (| (load4 o 0) bits))))
-(room SHAPES (<< 1 18))
+(def SHAPES ROWS)
 (room SHAPE-COUNT 8)
 (def (push-shape open) (do (store8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0 open) (store8 SHAPE-COUNT 0 (+ (load8 SHAPE-COUNT 0) 1))))
 (def (pop-shape) (do (store8 SHAPE-COUNT 0 (- (load8 SHAPE-COUNT 0) 1)) (load8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0)))
@@ -651,7 +651,7 @@
 
 ;; LOOPS that are open, innermost last: the row that opens it, the state at its start, the state behind it, the two labels, what the function
 ;; returns behind it or NONE.
-(room OPEN-LOOPS (* 64 1024))
+(def OPEN-LOOPS TURNS-8)
 (room LOOP-COUNT 8)  ; all open blocks 4, repeating ones 4
 (def (loop-at i) (+ OPEN-LOOPS (* 64 i)))
 (def (loop-of open) (loop-at (- (load2 (row-info open) 6) 1)))
@@ -1229,7 +1229,8 @@
             any))
       (promote-floats))))
 (def (print-text f rows params source)
-  (do
+  (let (mark (load8 OWN-AT 0))
+    (store8 ROW-NOTE-AT 0 (own rows))
     (store8 PRINTED 0 PRINTED-FN)
     (copy8 PRINTED-FN f (/ FN 8))
     (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
@@ -1260,7 +1261,8 @@
     (move-all)
     (emit-fixed 0)
     (if (load8 FRAMED 0) (save-values))
-    (all-die)))
+    (all-die)
+    (store8 OWN-AT 0 mark)))
 (def (placed f source)
   (let (size (texts-below (+ RAREST 8)) bad (split-at 0 8) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))

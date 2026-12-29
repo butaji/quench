@@ -1440,7 +1440,7 @@
           (store8 (loop-item l n) 48 0) (store8 (loop-item l n) 40 (seen-what (now-in c))) (store8 l 48 (| (load8 l 48) 1))))))
 ;; What goes round: broken guesses are widened for the next walk.
 (def (again t l) (if (= (load8 l 264) ALL-ROUNDS) (arrive (load8 l 16)) (load8 l 216) (granted (load8 l 216) around around t l) (around t l)))
-(room ROUND 65536)
+(def ROUND TURNS-8)
 (room ROUND-COUNT 8)
 (def (goes-round j x) (let (n (load8 ROUND-COUNT 0) p (+ ROUND (* 16 n))) (store8 p 0 j) (store8 p 8 x) (store8 ROUND-COUNT 0 (+ n 1))))
 (def (around t l)

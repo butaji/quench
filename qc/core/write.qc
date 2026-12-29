@@ -35,6 +35,7 @@
 (room TURNS-5 (<< 1 27))
 (room TURNS-6 (<< 1 24))
 (room TURNS-7 (<< 1 22))
+(room TURNS-8 65536)
 
 (room ROWS (<< 1 24))
 (room ROW-COUNT 8)
