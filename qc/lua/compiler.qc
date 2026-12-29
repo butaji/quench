@@ -72,7 +72,7 @@
       (if (not (known v)) (const 0 INT)
         (let (target (>> (lo v) 8) i (& (lo v) 255))
           (if (< target (load8 FIRST-LUA 0)) (const 0 INT)
-            (= i 0) (const (rec ugo (k 0) (or (= k 4) (and (= (load8 (upvals target k) 0) 0) (ugo (+ k 1))))) INT)
+            (= i 0) (const (or (and (= target (load8 LIVE-FN 0)) (= (holder base) 0)) (rec ugo (k 0) (or (= k 4) (and (= (load8 (upvals target k) 0) 0) (ugo (+ k 1)))))) INT)
             (const (fits-arg? base target i) INT))))
     (= what F-META)
       (let (m (recall (base-of base) (+ (added-of base) 24) 39)
