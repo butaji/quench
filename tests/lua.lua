@@ -400,3 +400,11 @@ do
   put(t)
   assert(get(t) == 3 and get('') == nil and not pcall(put, ''))
 end
+
+do
+  local function hole()
+    local t = {nil, 2, 3}
+    return t[1] == nil and t[2] == 2 and t[3] == 3
+  end
+  assert(hole())
+end
