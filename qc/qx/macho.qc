@@ -66,7 +66,7 @@
     (store4 start 0 0xd1002027)  ; sub	x7, x1, #0x8
     (store4 start 4 0xf90000e0)  ; str	x0, [x7]
     (store4 start 8 0x58000680)  ; ldr	x0, 0xd8 <base>
-    (store4 start 12 0xd2c00021)  ; mov	x1, #0x100000000
+    (store4 start 12 0x58000d21)  ; ldr x1, mapped bytes
     (store4 start 16 0xd2800062)  ; mov	x2, #0x3
     (store4 start 20 0xd2820043)  ; mov	x3, #0x1002
     (store4 start 24 0x92800004)  ; mov	x4, #-0x1
@@ -103,8 +103,8 @@
     (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
     (store4 start 172 0x8b000116)  ; add x22, x8, x0
     (store4 start 176 0xd2ffff34)  ; mov x20, #0xfff9000000000000
-    (store4 start 180 0x8b0006cf)  ; add x15, x22, x0, lsl #1
-    (store4 start 184 0x8b0001e4)  ; add x4, x15, x0
+    (store4 start 180 0x580001a4)  ; ldr x4, stack base
+    (store4 start 184 0xaa0403ef)  ; mov x15, x4
     (store4 start 188 0x580001f0)  ; ldr	x16, 0xf8 <main>
     (store4 start 192 0x8b090210)  ; add	x16, x16, x9
     (store4 start 196 0xd63f0200)  ; blr	x16
@@ -113,6 +113,8 @@
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 code-size)
+    ;; Share a page between the downward QC stack and upward values. Leave each its full GiB.
+    (store8 start 232 (+ at (<< 1 32) (- PAGE (>> PAGE 3))))
     (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
     ;; Keep the page containing the first deferred record. Closed images can release all the data pages.
     (store8 start 256 release)
@@ -141,6 +143,7 @@
     (image-header (+ start 336))
     ;; Byte distances from the deferred records to their rows and back to the code.
     (store4 start 420 (+ code-size skip used first))
+    (store8 start 432 (+ (<< 5 30) PAGE))
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))  ; b release or records
