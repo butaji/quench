@@ -1279,14 +1279,21 @@
     (rec go (i (load8 l 64))
       (if (< i (load8 l 56))
         (do (if (and (load8 (entry i) 0) (!= (load8 (entry i) 32) (load8 (+ (load8 l 240) (* 8 (& i 127))) 0))) (brings-along l (+ (entry i) 32))) (go (+ i 1))))))
-  ;; A new value that is the register of another one is saved first.
-  (rec go (p ROUND)
-    (if (< p (+ ROUND (* 16 (load8 ROUND-COUNT 0))))
-      (let (x (load8 p 8))
-        (if (rec before (o ROUND) (and (< o p) (or (= (load8 o 0) x) (before (+ o 16))))) (let (s (fresh-register (kind x))) (put 1 s x 0) (store8 p 8 s)))
-        (go (+ p 16)))))
-  (rec go (p ROUND)
-    (if (< p (+ ROUND (* 16 (load8 ROUND-COUNT 0)))) (do (if (!= (load8 p 0) (load8 p 8)) (put 1 (load8 p 0) (load8 p 8) 0)) (go (+ p 16)))))
+  ;; A failed guess restarts the walk. Its new destinations have no registers yet.
+  (if (load8 l 48) (store8 ROUND-COUNT 0 0))
+  ;; Save sources that an earlier move will overwrite. The spare byte of each
+  ;; destination's fact is set while planning the moves and cleared as they are emitted.
+  (let (end (+ ROUND (* 16 (load8 ROUND-COUNT 0))))
+    (rec go (p ROUND)
+      (if (< p end)
+        (let (x (load8 p 8))
+          (if (load1 (fact x) 7) (let (s (fresh-register (kind x))) (put 1 s x 0) (store8 p 8 s)))
+          (store1 (fact (load8 p 0)) 7 1)
+          (go (+ p 16)))))
+    (rec go (p ROUND)
+      (if (< p end)
+        (let (d (load8 p 0) x (load8 p 8))
+          (store1 (fact d) 7 0) (if (!= d x) (put 1 d x 0)) (go (+ p 16))))))
   (put-place 6 0 (load8 l 16)))
 
 ;; CALLS
