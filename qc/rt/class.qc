@@ -17,15 +17,15 @@
 (def (classes-on) (do (store8 CLASSED 0 1) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX))))))
 (def (class-in (t val)) (load2 t 6))
 (def (class-put (t val) c) (store2 t 6 c))
-(def (class-given (t val) (m val))
+(closed (class-given (t val) (m val))
   (if (load8 CLASSED 0)
     (do (class-put t (if (= m 0) 0 (= (load8 CLASSED 0) CLASSES-OVER) NO-CLASS (class-known m)))
         (if (load8 (layout-of t) 80) (class-written (layout-of t) (val 0) (val 1))))))
-(def (class-known (m val))
+(closed (class-known (m val))
   (if (= (layout-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
 (def (class-number (h val) at) (let (c (if (table? h) (load2 (layout-of h) at) 0)) (if c c NO-CLASS)))
 ;; The number of the class behind t, which gets one now if it can.
-(def (class-wanted (t val))
+(closed (class-wanted (t val))
   (let (m (meta-of t) c (if (= m 0) 0 (= (layout-word m) (load8 INDEX-ONLY 0)) (class-made (loadv m FIRST-SLOT) 80) (class-made m 82)))
     (class-put t c) c))
 (closed (class-made (h val) at)
@@ -44,7 +44,7 @@
 (rare (class-written (l val) (old val) (v val))
   (if (and (load8 CLASSED 0) (!= old v) (or (= old 0) (= (raw-kind old) K-FN) (load2 l 82)))
     (do (class-turned (load2 l 80)) (class-turned (load2 l 82)))))
-(def (class-turned c)
+(closed (class-turned c)
   (if (and c (load1 (+ CLASS-TURNS c) 0))
     (do (store1 (+ CLASS-TURNS c) 0 (min 255 (+ (load1 (+ CLASS-TURNS c) 0) 1))) (all-turned))))
 (closed (all-turned)
@@ -55,7 +55,7 @@
   (if (load8 TURN-HOOK 0) (call (load8 TURN-HOOK 0))))
 (room TURN-HOOK 8)
 ;; Another __index in a metatable that has one: objects that have it say so nowhere, so no class is known any more.
-(def (index-changed) (do (store8 CLASSED 0 CLASSES-OVER) (all-turned)))
+(closed (index-changed) (do (store8 CLASSED 0 CLASSES-OVER) (all-turned)))
 ;; Where the cell for name k of class c is noted: 0 if there is none yet.
 (room CELL-INDEX (* 4 MOST-CELLS))      ; 2 bytes for each of twice as many as there are cells: a cell's number + 1
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
@@ -71,7 +71,7 @@
         (if (<= n MOST-CELLS)
           (do (store2 p 0 n) (store8 (cell-key n) 0 name) (store8 at 0 v) (store8 CELL-COUNT 0 n) at))))))
 ;; The cell with what t's classes have under k, or 0 if that isn't known.
-(def (cell-known (t val) (k val))
+(closed (cell-known (t val) (k val))
   (let (c (class-in t))
     (if (or (= (- c 1) (- NO-CLASS 1)) (not (str? k)) (perhaps-in? (layout-of t) k)) 0
       (let (n (load2 (cell-note (cell-name c k)) 0)) (if n (class-cell n) 0)))))

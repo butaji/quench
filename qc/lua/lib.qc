@@ -1,7 +1,7 @@
 ;; LUA'S LIBRARY, as much of it as the benchmarks use. A function gets itself and its arguments; a listed one gets them as a list.
 (use "lua/ops.qc")
 
-(def (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
+(closed (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (rare (bad-argument i name (v val) wanted) val
   (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name))
     (str-join (str-text "' (") (str-join (str-text wanted) (str-join (str-text " expected, got ") (str-join (if (= v 0) (str-text "no value") (type-name v)) (str-text ")")))))))))
@@ -24,14 +24,14 @@
         (str-join (str-join (type-name v) (str-text ": 0x")) (hex-text (+ 0x55550000 (* 32 (identity-of v))) 0 14))))))
 
 ;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
-(def (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
+(closed (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
 (closed (append-text (out val) (s val) from n) val
   (let (used (str-len out) end (+ used n)
         r (if (<= (+ BYTES end) (size-of out)) out
             (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
     (copy (+ (int r) BYTES used) (+ (int s) BYTES from) n)
     (store4 r 8 end) r))
-(def (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
+(closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
         (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter 9)) s) (shown (list-at l i)))))))
@@ -41,8 +41,8 @@
 (def (lib-type (f val) (v val)) val (type-name v))
 (closed (lib-tostring (f val) (v val)) val (shown v))
 (def (lib-tonumber (f val) (v val)) val (as-number v))
-(def (lib-next (f val) (t val) (k val)) val (if (table? t) (next-pair t k) (bad-argument 1 "next" t "table")))
-(def (lib-setmetatable (f val) (t val) (m val)) val
+(closed (lib-next (f val) (t val) (k val)) val (if (table? t) (next-pair t k) (bad-argument 1 "next" t "table")))
+(closed (lib-setmetatable (f val) (t val) (m val)) val
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
     (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
@@ -52,7 +52,7 @@
 (closed (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
-(def (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
+(closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (closed (lib-pcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
 
@@ -62,7 +62,7 @@
   (let (s (need-text 1 "lower" a) n (str-len s))
     (if (= n 1) (letter (lower (str-byte s 0)))
       (let (r (str-part s 0 n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (lower (str-byte r i))) (go (+ i 1))) r))))))
-(def (lib-sub (f val) (a val) (b val) (c val)) val
+(closed (lib-sub (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c)))
     (if (and (= i j) (u< (- i 1) n)) (letter (str-byte s (- i 1)))
       (let (i (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)) j (if (> j n) n (>= j 0) j (+ n j 1)))
@@ -119,12 +119,12 @@
 (def (lib-floor (f val) (x val)) val
   (if (or (int? x) (boxed? x)) x
     (let (y (num-val (floor (if (float? x) (num-of x) (need-number 1 "floor" x)))) w (whole-of y)) (if (= w 0) y w))))
-(def (lib-max (f val) (l val)) val
+(closed (lib-max (f val) (l val)) val
   (rec go (i 1 m (number-needed 1 "max" (lua-pick l 0)))
     (if (< i (list-count l)) (let (v (number-needed (+ i 1) "max" (list-at l i))) (go (+ i 1) (if (lua-lt m v) v m))) m)))
 ;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
-(def (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
-(def (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
+(closed (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
+(closed (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
 (closed (turned (x num) quarter) num
   (if (odd-num x) F-NAN
     (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
