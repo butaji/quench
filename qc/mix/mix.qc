@@ -128,7 +128,7 @@
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
          0)
     0))
-(def (power v) (rec go (n 0) (if (= n 63) 0 (= (<< 1 n) v) n (go (+ n 1)))))
+(rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
 (def (low-mask v) (and (>= v 0) (= (& v (+ v 1)) 0)))
 (def (rule-known op a b v)
   (let (inner (made-op a) ia (made-a a) ib (made-b a) deep (and (two inner) (known ib)))
@@ -138,6 +138,7 @@
       25 (+ (make 24 a (int-const (- 0 v))) 1)
       26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
       42 (if (= v 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
+      43 (let (e (& (>> v 52) 2047)) (if (and (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
       27 (if (= v 1) (+ a 1) (>= (lo a) 0) (let (n (power v)) (if n (+ (make 34 a (int-const n)) 1) 0)) 0)
       28 (if (and (>= (lo a) 0) (or (= v 1) (power v))) (+ (make 30 a (int-const (- v 1))) 1) 0)
       30 (if (= v 0) (no)
@@ -200,7 +201,8 @@
 (def (wide al ah bl bh)
   (let (n (top-bit (| (^ al (>>> al 63)) (^ ah (>>> ah 63)) (^ bl (>>> bl 63)) (^ bh (>>> bh 63))))) (if (< n 62) (both (- 0 (<< 2 n)) (- (<< 2 n) 1)) (all))))
 ;; The number of the highest bit of v that is set; 0 for 0. At 62 the mask 2 << 62 - 1 is still the highest number.
-(def (top-bit v) (rec go (n 62) (if (or (= n 0) (& (>> v n) 1)) n (go (- n 1)))))
+;; Keep at most 53 bits so conversion to binary64 is exact even just below a power of two.
+(def (top-bit v) (let (x (& v HIGHEST) k (if (>> x 53) 10 0)) (- (+ k (>> (int (float (| (>> x k) 1))) 52)) 1023)))
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
@@ -1279,14 +1281,21 @@
     (rec go (i (load8 l 64))
       (if (< i (load8 l 56))
         (do (if (and (load8 (entry i) 0) (!= (load8 (entry i) 32) (load8 (+ (load8 l 240) (* 8 (& i 127))) 0))) (brings-along l (+ (entry i) 32))) (go (+ i 1))))))
-  ;; A new value that is the register of another one is saved first.
-  (rec go (p ROUND)
-    (if (< p (+ ROUND (* 16 (load8 ROUND-COUNT 0))))
-      (let (x (load8 p 8))
-        (if (rec before (o ROUND) (and (< o p) (or (= (load8 o 0) x) (before (+ o 16))))) (let (s (fresh-register (kind x))) (put 1 s x 0) (store8 p 8 s)))
-        (go (+ p 16)))))
-  (rec go (p ROUND)
-    (if (< p (+ ROUND (* 16 (load8 ROUND-COUNT 0)))) (do (if (!= (load8 p 0) (load8 p 8)) (put 1 (load8 p 0) (load8 p 8) 0)) (go (+ p 16)))))
+  ;; A failed guess restarts the walk. Its new destinations have no registers yet.
+  (if (load8 l 48) (store8 ROUND-COUNT 0 0))
+  ;; Save sources that an earlier move will overwrite. The spare byte of each
+  ;; destination's fact is set while planning the moves and cleared as they are emitted.
+  (let (end (+ ROUND (* 16 (load8 ROUND-COUNT 0))))
+    (rec go (p ROUND)
+      (if (< p end)
+        (let (x (load8 p 8))
+          (if (load1 (fact x) 7) (let (s (fresh-register (kind x))) (put 1 s x 0) (store8 p 8 s)))
+          (store1 (fact (load8 p 0)) 7 1)
+          (go (+ p 16)))))
+    (rec go (p ROUND)
+      (if (< p end)
+        (let (d (load8 p 0) x (load8 p 8))
+          (store1 (fact d) 7 0) (if (!= d x) (put 1 d x 0)) (go (+ p 16))))))
   (put-place 6 0 (load8 l 16)))
 
 ;; CALLS
