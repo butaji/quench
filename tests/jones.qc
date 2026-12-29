@@ -245,9 +245,9 @@
   (let (f (native (project (fn above-both) 4095)))
     (check (and (= (call f -1) 1) (= (call f 4095) 0) (= (call f 4096) 3)) "reversed comparison failed\n"))
   ;; A row number can occupy all 16 low bits, even though a register cannot.
-  (let (g (space 40))
+  (let (g WAYS)
     (start) (store8 ROW-COUNT 0 65535) (store8 g 32 65535)
-    (put-place 7 0 (+ PENDING (- g SPACE)))
+    (put-place 7 0 (+ PENDING (- g WAYS)))
     (blocks 65535 1 65536 65536)
     (check (= (row-place (row 65536)) 65535) "lost jump to row 65535\n"))
   ;; Even with over half a space alive, new objects must not reach the next space.
