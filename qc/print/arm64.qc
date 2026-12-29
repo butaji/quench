@@ -425,9 +425,16 @@
   (case op 24 0x8b000000 25 0xcb000000 26 0x9b007c00 27 0x9ac00c00 29 0x9b407c00
     30 0x8a000000 31 0xaa000000 32 0xca000000 33 0x9ac02000 34 0x9ac02400 35 0x9ac02800
     40 0x1e602800 41 0x1e603800 42 0x1e600800 43 0x1e601800 (wrong "unknown binary operation")))
-(def (load-float to at i)
+(def (next-float-load i)
+  (rec go (k (+ i 1) n (fn-count (load8 PRINTED 0)))
+    (if (>= k n) 0
+      (let (op (its-op k))
+        (if (or (= op GONE) (= op 0) (= op 19) (= op 39)) (go (+ k 1) n)
+          (= op 1))))))
+(def (load-float to at i can-pair)
   (choose-address (row-a (its-row at)) (row-b (its-row at)) i 0)
-  (access-row 0 3 to)
+  (if (not (and can-pair (pair-mem 0 to (load8 MEMORY 0) (load8 MEMORY 24) (next-float-load i))))
+    (access-row 0 3 to))
   (address-ready))
 (def (float-word d a i)
   (let (float (and (= (its-kind d) NUM) (!= (its-kind a) NUM))
@@ -444,7 +451,7 @@
         (and loaded (or (< at 0) (kept-step? (constant-of (row-b r))))
           (let (to (goal d FLOATS))
             (if (>= at 0) (add-far to to (constant-of (row-b r))))
-            (load-float to from i)
+            (load-float to from i (< at 0))
             1))))))
 ;; ADD and SUB shift the kept word (x19, ASR) in the same instruction.
 (def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
