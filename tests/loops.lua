@@ -185,3 +185,20 @@ for step = 1, 9 do
     end
   end
 end
+
+-- A loop reads a word of what stands in a field, which was a number when it began.
+do
+  local C, D = {}, {}
+  D.__index = {}
+  local function run(n)
+    local o, p, s = setmetatable({b=1}, {}), setmetatable({c=1}, D), 0
+    for i = 1, n do
+      if p.d == nil then s = s + 3 end
+      local q = o.c
+      if q == nil then p.d = i end
+      if i % 367 == 0 then setmetatable(o, D) end
+    end
+    return s, p.d
+  end
+  for _ = 1, 6 do assert(run(3000) == 3) end
+end

@@ -956,12 +956,14 @@
               (go d (+ i 1) (if (and w (= (kind x) VAL) (not (formed x)) (> s 0) (= (& s 255) (& (seen-what x) 255))) (round-word-of x p c mark i g a) a)))))))))
 (def (round-word-of x p c mark i g a)
   (if (and (= (kind x) VAL) (not (formed x)) (or (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) (& (>> c 1) 127)) (or (there? x) (and (= i IN-MEMORY) (not (known x)) (there? (load8 (- (load8 p 0) 24) 0)))))) (call g a x (| mark (<< i 32))) a))
-(def (round-word x c)
+;; A word of x, which may be no object: then the same one of another is loaded, that of the object where CELL finds x, or what the program begins with. Nobody asks for it.
+(def (object-at cell) (if (and (u< (- cell ENTRIES) (<< 1 24)) (there? (load8 (- cell 24) 0))) (written-as (load8 (- cell 24) 0) INT) (let (r (made! (register INT) 53 0 0)) (do (put 53 r 0 0) r))))
+(def (word-of x c cell)
   (let (op (& (>> c 1) 127) off (& (>> c 8) 0xffffff))
     (if (or (there? x) (recall (base-of x) (+ (added-of x) off) op)) (make-load op x off)
-      ;; What stands in memory may be no object after all: then the one it stands in is asked, whatever that gives, as nobody asks for it.
-      (let (a (written-as x INT) o (written-as (load8 (- (memory-cell c) 24) 0) INT) r (make-load op (make 24 o (make 26 (make 25 a o) (make 38 (make 25 a (int-const 1)) (int-const BELOW-TAG)))) off))
+      (let (a (written-as x INT) o (object-at cell) r (make-load op (make 24 o (make 26 (make 25 a o) (make 38 (make 25 a (int-const 1)) (int-const BELOW-TAG)))) off))
         (do (remember (base-of x) (+ (added-of x) off) op r) r)))))
+(def (round-word x c) (word-of x c (memory-cell c)))
 (def (round-loaded a x c) (do (round-word x c) a))
 (def (round-noted a x c) (do (store8 (on-ways VALUE-OF) 0 c) (+ a 1)))
 (def (memory-cell c) (let (l (real-loop)) (load8 (loop-item l (>> (load8 (+ l 272 (* 8 (>> c 48))) 0) 32)) 0)))
@@ -1567,7 +1569,7 @@
 ;; WHAT GOES ROUND IN MEMORY. A round begins with an object that is a value of the loop and loads a word of it, though the round before knew that word.
 ;; Then the word is a value of the loop too, whose cell says which one instead: a round that doesn't know it loads it at its end.
 (def (item-now l p)
-  (let (c (load8 p 0)) (if (& c 1) (make-load (& (>> c 1) 127) (written-as (now-in (load8 (loop-item l (>> c 32)) 0)) VAL) (& (>> c 8) 0xffffff)) (now-in c))))
+  (let (c (load8 p 0) cell (if (& c 1) (load8 (loop-item l (>> c 32)) 0) 0)) (if cell (word-of (written-as (now-in cell) VAL) c cell) (now-in c))))
 (def (real-loop) (rec go (l (load8 LOOPS 0)) (if (and l (< (load8 l 264) 0)) (go (load8 l 40)) l)))
 (def (read-round x off op)
   (let (l (real-loop))
@@ -1913,7 +1915,7 @@
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
         facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
-      (or (not (fn-rows f)) (not (fn-facts f)) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
+      (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
           (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
@@ -1957,7 +1959,7 @@
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
-;; it writes what is needed there, gives the register with the function's result, and this way is over.
+;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (room LEAVER 8)
 (def (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i r g to end static)
