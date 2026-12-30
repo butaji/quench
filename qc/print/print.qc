@@ -1337,12 +1337,12 @@
 (def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
 ;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 3, its bad starts 1, how many
-;; needs 4; then
+;; needs 4, instruction bytes before padding and literals 8; then
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
 (def BLOCKS (- (+ TEXTS (* 3 TEXT-SIZE)) 8192))
 (room BLOCKS-SIZE 8)
-(def BLOCK 24)
+(def BLOCK 32)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
 (def (block-bytes b) (& (load4 b 16) 0xffffff))
 (def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
@@ -1475,7 +1475,7 @@
 (closed (placed f source)
   (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
-    (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
+    (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 b 24 size) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
     (store8 f 24 at)
     (rec go (i 0)

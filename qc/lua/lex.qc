@@ -56,9 +56,11 @@
 (def (newline)
   (let (a (peek 0) b (peek 1)) (do (s LINE (+ (g LINE) 1)) (skip (eol-step a b)))))
 ;; Leave POS at the next token and return its first byte, or zero at the end.
-(closed (blank)
+(def (blank)
+  (let (c (peek 0)) (if (and (> c 32) (!= c '-')) c (past-blank c))))
+(closed (past-blank first)
   (let (end (g END))
-    (rec go (p (g POS))
+    (rec go (p (+ (g POS) (= first 32)))
       (let (c (if (< p end) (load1 p 0) 0))
         (if (= c 32) (go (+ p (if (and (<= (+ p 8) end) (= (load8 p 0) 0x2020202020202020)) 8 1)))
           (eol? c) (do (s LINE (+ (g LINE) 1)) (go (+ p (eol-step c (if (< (+ p 1) end) (load1 p 1) 0)))))
