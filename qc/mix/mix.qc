@@ -59,9 +59,10 @@
 ;; little. Where mix may walk for longer the first is larger.
 (def EQUAL-BYTES (<< 1 21))
 (room EQUAL EQUAL-BYTES)
+(room EQUAL-START 8)
 (def (equal-place op a b)
   (let (hash (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)))
-    (rec table-of (size (max 4096 (>> (most-done) 6)) h hash)
+    (rec table-of (size (load8 EQUAL-START 0) h hash)
       (let (from (+ EQUAL (- size 4096)) mask (- size 8) last (= size (<< 1 20)))
         (rec go (i (* 8 h) tries 4)
           (let (p (+ from (& i mask)) r (load8 p 0))
@@ -219,8 +220,7 @@
       30 (if (= v 0) (no)
            (= v -1) (+ a 1)
            (and (low-mask v) (range a 0 v)) (+ a 1)
-           (and deep (= inner 31) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
-           (and deep (= inner 32) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
+           (and deep (or (= inner 31) (= inner 32)) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (low-mask v) (or (= inner 24) (= inner 25)) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (= inner 31) (= (& (lo ib) v) v)) (+ b 1)
            (and deep (= inner 33) (>= v 0) (= (>> v (& (lo ib) 63)) 0)) (no)
@@ -241,6 +241,8 @@
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
           (and (= op 34) deep (= inner 30) (= (& (lo ib) (<< -1 k)) 0)) (no)
           (and (= op 35) deep (= inner 30) (>= (lo ib) 0) (= (>> (lo ib) k) 0)) (no)
+          (and (or (= op 34) (= op 35)) deep (or (= inner 31) (= inner 32)) (= (>> (lo ib) k) 0)) (+ (make op ia b) 1)
+          (and (= op 33) deep (or (= inner 24) (= inner 31) (= inner 32)) (= (<< (lo ib) k) 0)) (+ (make 33 ia b) 1)
           (and (= op 33) deep (or (= inner 34) (= inner 35)) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (<< -1 k))) 1)
           0))
       36 (if (or (< (hi a) v) (> (lo a) v)) (no)
@@ -272,7 +274,11 @@
                                  (= inner 35)
                                  (and (= inner 26) (> (lo ib) 0) (muls-fit (lo ia) (hi ia) (lo ib) (hi ib))))) (+ (make 37 ia b) 1) 0)
       ;; Only one number of those a can be is not below.
-      38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1) (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
+      38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1)
+           (and (> v 0) (>= (lo a) 0) (< (hi a) v)) (yes)
+           (and (> v 0) (or (>= (lo a) v) (< (hi a) 0))) (no)
+           (and (< v 0) (>= (lo a) 0)) (yes)
+           (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0))))
 
 ;; BETWEEN: what the result of an operation lies in, into LOW and HIGH.
@@ -450,18 +456,19 @@
         (let (f (load8 APART-OBJ 0) x (being a) y (being b))
           (and f (!= x y) (call f x y))))))
 (def (meets base off n e)
-  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24))
-        wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))
-    (if (and (!= wb NONE) (!= wbase NONE) (= (kind wb) VAL) (= (kind wbase) VAL) (apart-objects wb wbase)) 0
-    (if (or (= b base) (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL)))
-        (and (< off (+ o m)) (< o (+ off n)))   ; two objects are the same or apart
-      (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
-      (apart-from base off b o) 0
-      (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
-      (apart-kinds base off b o) 0
-      (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
-            bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
-        (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l)))))))))
+  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
+    (if (= b base) (and (< off (+ o m)) (< o (+ off n)))
+      (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
+        (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
+      (let (wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))
+        (if (and (!= wb NONE) (!= wbase NONE) (= (kind wb) VAL) (= (kind wbase) VAL) (apart-objects wb wbase)) 0
+          (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
+          (apart-from base off b o) 0
+          (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
+          (apart-kinds base off b o) 0
+          (let (l (if (= base NONE) off (+ (lo base) off)) h (if (= base NONE) off (+ (hi base) off))
+                bl (if (= b NONE) o (+ (lo b) o)) bh (if (= b NONE) o (+ (hi b) o)))
+            (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))))
 (def (apart-kinds x p y q) (let (j (kind-at x p) k (kind-at y q)) (and j k (!= j k))))
 ;; Is x + p an element of what y holds, behind its first Q bytes?
 (def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL) (let (k (kind-at x 0)) (and k (= k (kind-at y 0)))))))
@@ -742,7 +749,7 @@
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (room UNHURRIED 8)
 (room MOST-WALKED 8)        ; or 0: once a walk has had so many rows it opens no more functions
-(def (most-done) (<< 1 (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) 23 18)))
+(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) (<< 1 23) (<< 1 18)))
 (room WISHES 8)
 (def (wish r g)
   (if (not (load8 GENERAL 0))
@@ -2010,6 +2017,7 @@
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)
   (store8 TRAIL-AT 0 0)
+  (store8 EQUAL-START 0 (>> (most-done) 6))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)

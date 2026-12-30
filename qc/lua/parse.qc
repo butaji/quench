@@ -49,7 +49,7 @@
 (closed (pool-put d (v val) words)
   (let (at (g POOL-TOP) n (>> (- at (g F-POOL)) 3))
     (store8 at 0 v)
-    (if (> words 1) (do (clear-bytes (+ at 8) (* 8 (- words 1))) (store8 at 8 NOTHING-MET) (store8 at 24 NOTHING-MET)))
+    (if (> words 1) (do (store8 at 8 NOTHING-MET) (store8 at 16 0) (store8 at 24 NOTHING-MET) (store8 at 32 0) (store8 at 40 0)))
     (s POOL-TOP (+ at (* 8 words)))
     (emit O-CONST d n (>> n 16)) d))
 (def (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
@@ -451,11 +451,18 @@
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (closed (tell-ends f)
-  (let (mark (load8 OWN-AT 0))
-    ;; The pool is copied. Only the enclosing functions still need their constants.
-    (store8 OWN-AT 0 (- (g F-POOL) OWN))
-    (scope-ends f (reads-later f) 0 (fn-count f) 0 -1 -1)
-    (store8 OWN-AT 0 mark)))
+  (let (rows (fn-rows f) n (fn-count f)
+        first (rec scan (i 0)
+                (if (>= i n) n
+                  (let (r (row-at rows i) op (row-op r))
+                    (if (or (= op O-IF) (= op O-LOOP)) i
+                      (scan (+ i (row-width r))))))))
+    (if (< first n)
+      (let (mark (load8 OWN-AT 0))
+        ;; The pool is copied. Only the enclosing functions still need their constants.
+        (store8 OWN-AT 0 (- (g F-POOL) OWN))
+        (scope-ends f (reads-later f) first n 0 -1 -1)
+        (store8 OWN-AT 0 mark)))))
 ;; Merge each child's writes once. Only a top-level loop or one ending an outer then-arm can resume here.
 (closed (scope-ends f sets from stop parent guard entry)
   (let (rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6))

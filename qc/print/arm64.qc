@@ -350,6 +350,13 @@
         (and rep
           (rec go (k (+ i 1) end (closed-by i)) (or (= k end) (case (its-op k) (0 1 3 24 25 32) (go (+ k 1) end) 0)))
           (do (noted i PREDICATED) (store4 p 0 rep) 1))))))
+;; A load that fills with zeros gives a value that is not negative.
+(def (nonneg r i)
+  (let (at (made-row r) row (if (>= at 0) (its-row at) 0) op (if (>= at 0) (row-op row) 0))
+    (and (>= at 0) (made-once r)
+         (or (u< (- op 16) 3)
+             (and (= op 34) (fixed (row-b row)) (!= (& (constant-of (row-b row)) 63) 0))
+             (and (= op 30) (fixed (row-b row)) (>= (constant-of (row-b row)) 0))))))
 (closed (compare op x0 y0 to when l i)
   (let (x (come-from x0 i) y (come-from y0 i) fp (float-test op) note (row-note i)
         sx (or (small-test op x) (and fp (= note 0) (fixed-zero x) (not (fixed-zero y)))) sy (small-test op y)
@@ -368,7 +375,13 @@
         bfalse (if bv (if (fixed x) (= (constant-of x) BOOL-FALSE) (= (constant-of y) BOOL-FALSE)) 0)
         ba (if bv (if (fixed x) y x) 0)
         bt (if bv (if bfalse when (not when)) 0))
-    (if (and (> note 0) (= to -1))
+    (if (and (= to -1) (not fp) (or (= op 37) (= op 38))
+             (fixed-zero x) (or (= op 38) (nonneg y i)))
+      (do (test-branch y when l 0 i) 0)
+      (if (and (= to -1) (not fp) (or (= op 37) (= op 38))
+               (fixed-zero y) (or (= op 38) (nonneg x i)))
+        (do (if (not when) (jump ALWAYS l)) 0)
+        (if (and (> note 0) (= to -1))
       (if (conditional-add i l cc) 0 (jump cc l))
       (do
         (if (= to -1)
@@ -387,7 +400,7 @@
             (do (if fp (ins 0x1e602000 0 p q)
                   (ins (| 0xeb000000 (if shifted (shift-bits sr) 0)) 31 p q))
                 (ready b q t))))
-        (ready a p s)))))))
+        (ready a p s)))))))))
 ;; x24, x25 and x29 hold the table behind the table, and 32 and 64 KiB behind it.
 (def FREE-WORDS 0x04005feb)
 (def SPARE-WORDS 0x400a)
