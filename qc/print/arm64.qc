@@ -681,8 +681,15 @@
         0))
     0))
 
-;; A simple counted store loop, unrolled eight times. x16 walks the flags as
-;; a pointer, x2 is the stride and x17 the limit for eight stores at once.
+;; Emit pairs backwards. x16 walks the block, x2 holds the byte stride.
+(def (stride-shift) (if (>= STRIDE-STORES 8) 3 (>= STRIDE-STORES 4) 2 1))
+(def (stride-pairs st valp)
+  (rec go (j (- (<< 1 (stride-shift)) 2))
+    (let (p (if j 13 16))
+      (ins (| st 0x206800) valp p 2)
+      (ins st valp p 0)
+      (if j (do (ins (| 0x8b000000 (<< (if (= j 4) 2 1) 10)) 13 (if (= j 6) 13 16) 2)
+                (go (- j 2)))))))
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx)
         ps (if (fixed step) -1 (register-of step)) psv (if (fixed step) (constant-of step) 0)
@@ -696,9 +703,9 @@
   (let (done (label) tail (label) tl (label) loopu (label)
         contig (= step -1)
         st (access-code 1 3 valp)
-        sc0 (| st 0x206800))
+        stride-add (| 0x8b000000 (<< (stride-shift) 10)))
     (label-here done)
-    ;; tail: extend x17 from limit-7*step back to the end pointer, then one at a time
+    ;; tail: extend x17 from the batch limit back to the end pointer, then one at a time
     (jump 10 tl)                         ; b.ge tl
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
     (if contig
@@ -712,41 +719,28 @@
       (arm 0x9100e231)                  ; add x17, x17, #56
       (do
         (ins 0xcb000000 17 17 2)             ; sub x17, x17, x2
-        (ins (| 0x8b000000 (<< 3 10)) 17 17 2))) ; add x17, x17, x2, lsl #3
+        (ins stride-add 17 17 2)))
     (label-here tail)
-    ;; bottom of loopu: while pointer <= limit-7*step
+    ;; bottom of loopu: while pointer <= the batch limit
     (jump 10 loopu)                      ; b.ge loopu
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    ;; body: eight stores at p + j*stride, then p += 8*stride
     (if contig
       (do
         (arm 0xac820200)                ; stp q0, q0, [x16], #64
         (arm 0xad010200))               ; stp q0, q0, [x16, #32]
-      (do
-        (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
-        (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
-        (ins st valp 13 0)                   ; str val, [x13]          j6
-        (ins (| 0x8b000000 (<< 1 10)) 13 13 2) ; add x13, x13, x2, lsl #1  p6
-        (ins sc0 valp 13 2)                  ; j5
-        (ins st valp 13 0)                   ; j4
-        (ins (| 0x8b000000 (<< 2 10)) 13 16 2) ; add x13, x16, x2, lsl #2  p4
-        (ins sc0 valp 13 2)                  ; j3
-        (ins st valp 13 0)                   ; j2
-        (ins (| 0x8b000000 (<< 1 10)) 13 16 2) ; add x13, x16, x2, lsl #1  p2
-        (ins sc0 valp 16 2)                  ; j1
-        (ins st valp 16 0)))                 ; j0
+      (do (ins stride-add 16 16 2) (stride-pairs st valp)))
     (label-here loopu)
-    ;; guard before loopu: skip straight to tail if < 8 elements remain
+    ;; guard before loopu: skip straight to tail for a partial batch
     (jump 11 tail)                       ; b.lt tail
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
-    ;; setup: x16 = element pointer, x17 = last pointer for eight (and x2 = stride bytes when strided)
+    ;; setup: x16 = element pointer, x17 = last batch start (and x2 = stride bytes when strided)
     (if contig
       (do
         (arm 0xd100e231)                ; sub x17, x17, #56
         (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
       (do
         (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
-        (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
+        (ins (| 0xcb000000 (<< (stride-shift) 10)) 17 17 2)
         (if (>= step 0) (ins 0xd37df000 2 step 0) (load-word 2 (<< (- 0 step) 3))))) ; x2 = stride bytes
     (let (b (if (= disp 0) basep 16))
       (ins (| 0x8b000000 (<< 3 10)) 16 b idxp) ; add x16, b, idx, lsl #3
