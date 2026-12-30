@@ -609,7 +609,7 @@
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64))
+    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 1024))
       (let (r (its-row at))
         (if (and (same-since (row-a r) at i) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i))) at -1))
       -1)))
