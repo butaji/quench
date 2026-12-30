@@ -2,9 +2,10 @@
 ;; innermost function from the row of that operation, then in each one around it from behind its call. So ways never meet again and no fact is lost.
 ;; A row where that has happened once keeps this one rare call when it is compiled again. In all other rare cases it is still left.
 ;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
-;; interpreter goes on 8 and its registers.
+;; interpreter goes on 8 and its registers. A whole number that no register holds as a value yet is left as it is: the last word has a bit for each of them.
 (def MOST-LEFT-AT-ONCE 8)
-(def LEFT-ROOM (* 64 8))
+(def LEFT-ROOM (* 65 8))
+(def AS-NUMBERS (* 64 8))
 (room LEFT-FRAMES (* MOST-LEFT-AT-ONCE LEFT-ROOM))
 (def LEFT-BITS 4096)
 (room LEFT-ROWS (>> LEFT-BITS 3))
@@ -34,7 +35,13 @@
   (if (not t) k
     (let (pc (lo (value-of t 0)) f (bound-to t) at (value-of t 3) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
           live (& (live-mask-at f i) (^ (<< 1 d) -1)))
-      (rec go (r 0) (if (< r (fn-registers f)) (do (if (& (>> live r) 1) (make-store 23 (int-const (+ out 8 (<< r 3))) 0 (make-load 39 at (<< r 3)))) (go (+ r 1)))))
+      (rec go (r 0 numbers 0)
+        (if (< r (fn-registers f))
+          (if (& (>> live r) 1)
+            (let (v (make-load 39 at (<< r 3)) number (unwritten? v))
+              (make-store 23 (int-const (+ out 8 (<< r 3))) 0 (if number (made-a v) v)) (go (+ r 1) (| numbers (<< number r))))
+            (go (+ r 1) numbers))
+          (if numbers (make-store 23 (int-const (+ out AS-NUMBERS)) 0 (int-const numbers)))))
       (make-store 23 (int-const out) 0 (int-const (| (<< (origin (/ (- f (functions)) FN)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 (closed (leave-way t g asked)
@@ -55,14 +62,25 @@
     (left-marked (if (= (row-op r) O-SITE) (+ r ROW) r)))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
-;; The function around it stands below on the stack, and all of them are there before the first goes on.
+;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
+;; may move all others.
+(def (each-number from at what)
+  (rec go (r 0 numbers (load8 from AS-NUMBERS)) (if numbers (do (if (& numbers 1) (store8 (nth at r) 0 (call what (load8 (nth from (+ r 1)) 0)))) (go (+ r 1) (>>> numbers 1))))))
+(closed (nothing-yet n) (- n n))
+(closed (number-left n) (int (int-val n)))
+(room OUTMOST-LEFT 8)
+(def (numbers-left k at)
+  (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)))
+    (each-number from at number-left)
+    (clear-bytes (+ from 8) (- LEFT-ROOM 8))
+    (if (< k (load8 OUTMOST-LEFT 0)) (let (next (+ from LEFT-ROOM)) (numbers-left (+ k 1) (- at (<< (fn-registers (fn (>> (load8 next 0) 40))) 3)))))))
 (closed (left-on k at n) val
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info 40)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))
     (copy at (+ from 8) size)
-    (clear-bytes (+ from 8) size)
+    (each-number from at nothing-yet)
     (top-at (+ at size))
     (if k (let (v (left-on (- k 1) (+ at size) n)) (store8 (+ at (<< (& info 63) 3)) 0 (if (& info 64) (lua-first v) v))))
-    (if (not k) (left-note body r n))
+    (if (not k) (do (numbers-left 0 at) (left-note body r n)))
     (let (step (+ (steps-of body) (* (- (step-at body (/ (- r (fn-rows body)) ROW)) 1) ROW)) v (call (row-op step) step at body))
       (if (!= v GONE-ON) (val v) (walk-later)))))
-(closed (left-walk many from) val (left-on many (vals) from))
+(closed (left-walk many from) val (do (store8 OUTMOST-LEFT 0 many) (left-on many (vals) from)))
