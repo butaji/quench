@@ -203,18 +203,18 @@
 ;; That is rare. In code made while the program runs whoever leaves here leaves knowing that all others have a word.
 (def (at-hand (v val)) val
   (if (= (facts-say F-UNWRITTEN v v) 1) (let (n (int-of v)) (if (small? (int-word n)) v (boxed-int n))) v))
-(def (site-fits? site (v val))
-  (let (ty (facts-say F-SLOT-TYPE (val site) v))
-    (fits? (if (= ty -1) (load1 site 21) ty) v)))
 (def (no-newindex? (m val))
   (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
   (let (v (at-hand w) base (matched-base t (load8 site 8)))
     (if base
-      (if (site-fits? site v)
-        (let (p (site-slot base site))
-          (if (or (= (facts-say F-META (val 0) t) 0) (loadv p 0) (no-newindex? (loadv t 24))) (do (store8 p 0 v) v) (set-learnt t site v)))
-        (set-learnt t site v))
+      (let (ty (facts-say F-SLOT-TYPE (val site) v))
+        (if (fits? (if (= ty -1) (load1 site 21) ty) v)
+          (let (p (site-slot base site))
+            (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (loadv p 0) (no-newindex? (loadv t 24)))
+              (do (store8 p 0 v) v)
+              (set-learnt t site v)))
+          (set-learnt t site v)))
       (set-learnt t site v))))
 (rare (set-learnt (t val) site (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place t k) 0))
