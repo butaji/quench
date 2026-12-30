@@ -1718,7 +1718,6 @@
 ;; One that isn't static goes on as long as it gets another object that is known, or a known number that comes nearer to 0.
 (def (another? previous k x)
   (let (v (value-of previous k) s (being v)) (or (and (known x) (known v) (u< (lo x) (lo v))) (and (= k 0) (> s 0) (> (being x) 0) (!= s (being x))))))
-(def (carries any k x) (formed x))
 (def (tells any k x) (known x))
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
@@ -1755,12 +1754,11 @@
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
 (room PROVING 8)          ; as many rows more while nothing is printed and only what is known counts
-;; A member of a family is its function bound to one number. What it calls with a known value works for that number alone, so far more
-;; of it is opened. Word 48 is 1 on entry. After a result without a known value or form it is 2 on that path:
-;; split again only for a call that carries a form, to avoid copying the rest for every combination of fallback paths.
+;; A family member binds one number. Word 48 starts at 1. After an unknown result without a form it becomes 2 on that path.
+;; Split only short calls while results stay known or keep their form. Reserve the full step budget for these and mandatory calls.
 (def MOST-STEP 200)
 (def MOST-OPEN 28)   ; system code and loops of a bound program
-(def MOST-ASKING 80) ; one that asks what the language knows: closed, it would have to find that out each time
+(def MOST-ASKING 80) ; a joined step or a call that would otherwise ask the language at run time
 ;; The code of a function that asks what a language knows was made before that knew the program.
 (def (asks-more f)
   (or (& (load4 f 32) ASKS) (and (load8 HEARD 0) (& (fn-notes f) FAMILY) (some-row f 0 asks-through))))
@@ -1802,8 +1800,8 @@
             next (behind i r) d (row-d r) n (fn-places f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
-        (let (parts (and (load8 t 48) (not asks) (not stop) (or (and (not loops) (= (load8 t 48) 1)) (and (not (real-loop)) (some-argument t i r carries 0))) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must (load8 t 48)) MOST-STEP (load8 GENERAL 0) MOST-LEFT lam 2000 (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) (and (load8 BOUND 0) (asks-more f)) MOST-ASKING (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT MOST-OPEN))))
+        (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-LEFT) (ahead-of t d next to end)))
+        (if (not static) (store8 LIMIT 0 (+ work (load8 PROVING 0) (if (or needed must parts) MOST-STEP (load8 t 48) MOST-ASKING (load8 GENERAL 0) MOST-LEFT lam 2000 (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered (if (and loops (load8 loops 40)) (* 2 MOST-ENTERED) MOST-ENTERED) (and (load8 BOUND 0) (asks-more f)) MOST-ASKING (not (or (not (load8 BOUND 0)) (in-round))) MOST-LEFT MOST-OPEN))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)
