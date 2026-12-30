@@ -312,6 +312,9 @@
   (case op
     36 (if truth (let (l (lo a) h (hi a) x (made-a a))
          (do (narrow a (lo b) (hi b)) (narrow b l h)
+             (if (and (= (kind a) VAL) (= (kind b) VAL))
+               (if (and (= (being a) 0) (!= (being b) 0)) (being! a (being b))
+                   (and (= (being b) 0) (!= (being a) 0)) (being! b (being a))))
              (if (and (or (= (made-op a) 16) (= (made-op a) 17)) (= (made-b a) 0) (known b))
                (let (k (& (lo b) 255))
                  (if (and (load8 OF-KIND 0) (> (being x) 255) (= (& (being x) 255) 0))
