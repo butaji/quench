@@ -1153,7 +1153,7 @@
             (go (+ i 1)))))))
 (closed (searched (g val))
   (let (end (made))
-    (store8 PROVING 0 12)
+    (store8 PROVING 0 1)
     (set-known)
     (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (join! (fact-of-both (table-id (loadv ROOTS R-ARG)) ELEMENT) 1 BELOW-TAG K-STR)
