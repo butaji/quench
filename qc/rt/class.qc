@@ -11,9 +11,10 @@
 ;; Every site that counts on a class, and how often all of them had to forget.
 (room SITES 8)
 (room TURN 8)
+;; In JS the prototype itself occupies the metadata slot and supplies the class at offset 80.
 ;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
 (room INDEX-ONLY 8)
-(def (classes-on) (do (store8 CLASSED 0 1) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX))))))
+(def (classes-on) (do (store8 CLASSED 0 1) (if (not JS) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX)))))))
 (def (class-in (t val)) (load2 t 6))
 (def (class-put (t val) c) (store2 t 6 c))
 (closed (class-given (t val) (m val))
@@ -21,11 +22,11 @@
     (do (class-put t (if (= m 0) 0 (class-known m)))
         (if (load8 (layout-of t) 80) (class-written (layout-of t) (val 0) (val 1))))))
 (closed (class-known (m val))
-  (if (= (meta-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
+  (if JS (class-number m 80) (= (meta-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
 (def (class-number (h val) at) (let (c (if (table? h) (load2 (layout-of h) at) 0)) (if c c NO-CLASS)))
 ;; The number of the class behind t, which gets one now if it can.
 (closed (class-wanted (t val))
-  (let (m (meta-of t) c (if (= m 0) 0 (= (meta-word m) (load8 INDEX-ONLY 0)) (class-made (loadv m FIRST-SLOT) 80) (class-made m 82)))
+  (let (m (meta-of t) c (if (= m 0) 0 JS (class-made m 80) (= (meta-word m) (load8 INDEX-ONLY 0)) (class-made (loadv m FIRST-SLOT) 80) (class-made m 82)))
     (class-put t c) c))
 (closed (class-made (h val) at)
   (if (not (class-table? h)) NO-CLASS

@@ -50,7 +50,7 @@
 (def (bare? (t val)) (and (object-word? t) (bare-table? t)))
 (def (of-number (t val) i) val (loadv (+ (int (loadv ROOTS R-COMPACTS)) i (<< (load2 t 6) 4)) 0))
 (def (meta-of (t val)) val (if (compact? t) (of-number t 8) (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
-(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (if (or (= (load1 t 1) 0) (not (surely-harmless? m))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
+(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
 ;; WATCHED: a table whose metatable has __newindex. Its list counts nothing, so whoever writes an element that isn't known to be there finds that out

@@ -215,7 +215,7 @@
       (if (= m 0) (no-function f)
         (list-args m (list-with (list-1 f) l))))))
 
-(def (meta (v val)) val (if (number? v) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
+(def (meta (v val)) val (if (or JS (number? v)) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
@@ -372,15 +372,16 @@
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
 ;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
 (def (index-missed (t val) (k val)) val
-  (let (row (facts-say F-BEHIND k t) m (if (= row -1) (meta-in t) (val 0)))
-    (if (!= row -1) (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t) (= m 0) (val 0)
-      (let (has (facts-say F-HAS-INDEX k t))
-        (if (= has 0) (val 0)
-          (= has 2) (index-behind-meta t k)
-          (let (one (facts-say F-META-METHOD k m))
-            (if (!= one -1) (val one)
-              (let (h (under m (told 3 (loadv ROOTS R-INDEX) m)))
-                (if (= h 0) h (table? h) (if (= (facts-say F-PLACE k h) -1) (index-chain h k) (lua-index h k)) (index-with t k h))))))))))
+  (if JS (let (p (meta-of t)) (if p (index-chain p k) p))
+    (let (row (facts-say F-BEHIND k t) m (if (= row -1) (meta-in t) (val 0)))
+      (if (!= row -1) (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t) (= m 0) (val 0)
+        (let (has (facts-say F-HAS-INDEX k t))
+          (if (= has 0) (val 0)
+            (= has 2) (index-behind-meta t k)
+            (let (one (facts-say F-META-METHOD k m))
+              (if (!= one -1) (val one)
+                (let (h (under m (told 3 (loadv ROOTS R-INDEX) m)))
+                  (if (= h 0) h (table? h) (if (= (facts-say F-PLACE k h) -1) (index-chain h k) (lua-index h k)) (index-with t k h)))))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
@@ -423,9 +424,9 @@
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
-    (do (if (and slot (= k (loadv ROOTS R-INDEX)) (load8 slot 0)) (index-changed))
+    (do (if (and (not JS) slot (= k (loadv ROOTS R-INDEX)) (load8 slot 0)) (index-changed))
         (if (int? k) (raw-set t k v) (field-set t k v slot))
-        (if (= k (loadv ROOTS R-NEWINDEX)) (newindex-comes t)) v)))
+        (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
   (rec go (t t n MOST-TABLES)
     (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))

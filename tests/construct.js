@@ -58,3 +58,14 @@ console.log(sparse.length, sparse[2], sparse.push(3));
 let dense = Array(5,6);
 console.log(dense.length,dense[0],dense[1],String(6));
 try { new Array(-1); } catch { console.log("bad length"); }
+// A prototype can itself inherit. Lua hook names are ordinary JS properties.
+function Parent() {}
+Parent.prototype.__index = {value: 11};
+Parent.prototype.__newindex = {};
+Parent.prototype.read = function() { return this.x; };
+function Child(x) { this.x = x; }
+Child.prototype = new Parent();
+const child = new Child(7);
+console.log(child.read(), child.__index.value);
+Parent.prototype.read = function() { return this.x + 1; };
+console.log(child.read(), child.x);
