@@ -48,7 +48,13 @@
 (room FAR-CODE 32)
 (def (visit n)
   (if (and (rare n) (& (load4 (fn n) 32) CLOSED) (not (load8 RULES 0)) (not (load8 FAR-CODE 0)))
-    (store8 FAR-CODE 8 n) (visit-now n)))
+    (store8 FAR-CODE 8 n)
+    (or (load8 RULES 0) (not (rare n))) (visit-now n)
+    (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
+;; In an open program what is called rarely waits until all else is there, and what it leads to lies behind that. So the pages of a usual run lie close
+;; together. How many wait, and how many blocks lie in front.
+(room SELDOM (* 2 65536)) (room SELDOM-SEEN 65536) (room SELDOM-COUNT 16)
+(def (visit-seldom i) (if (< i (load8 SELDOM-COUNT 0)) (do (visit-now (load2 (+ SELDOM (* 2 i)) 0)) (visit-seldom (+ i 1)))))
 (def (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 (def (saved-block offset) (+ (load8 (fn 1) 8) (- offset 1)))
@@ -62,7 +68,7 @@
       (if new (each-need b visit-need))))
 ;; A machine call needs code. Only a function passed to mix and its open callees need rows.
 (def (visit-open n)
-  (visit n)
+  (visit-now n)
   ;; Until blocks-kept assigns offsets, 1 marks closed and 2 marks open.
   (let (f (fn n))
     (if (not (load4 f 44)) (do (store4 f 44 1) (if (open-block f) (do (store4 f 44 2) (visit-rows f 0)))))))
@@ -75,7 +81,8 @@
 (def (seen-block i) (reached-block (seen-number i)))
 (def (place-code)
   (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
-    (place-range 0 split)
+    (place-range 0 (load8 SELDOM-COUNT 8))
+    (place-range (load8 SELDOM-COUNT 8) split)
     (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
 ;; Keep family steps together and put the code that works on programs last.
 (closed (place-range from end)
@@ -168,10 +175,13 @@
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (visit-now main)
+  (store8 SELDOM-COUNT 8 (load8 SEEN-COUNT 0))
+  (visit-seldom 0)
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
-  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (visit-now (load8 FAR-CODE 8)))))
+  (visit-seldom 0)
+  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (let (i (load8 SELDOM-COUNT 0)) (do (visit-now (load8 FAR-CODE 8)) (visit-seldom i))))))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the

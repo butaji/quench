@@ -6,7 +6,6 @@
     (sys 10 (- v bytes) PAGE 0) (sys 10 (+ v bytes) PAGE 0)
     (store8 a 0 handler) (store8 a 16 (<< 0x50 32))
     (if (< (sys 13 10 a 0) 0) (sys 231 125))))
-(def (large-pages at bytes) 0)
 
 ;; execve replaces quench with codesign.  Arguments are C strings and path is
 ;; already a raw C string supplied by the image writer.
