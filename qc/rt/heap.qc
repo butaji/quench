@@ -246,15 +246,14 @@
   (only-at-run)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         needs (+ used want SPARE) more (> needs size)
-        size-then (if more (expanded-space needs) size) at-then (if more (map-room (all-spaces size-then)) at)
+        size-then (if more (& (+ needs needs (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (all-spaces size-then)) at)
         paired (and (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ at (all-spaces size) (- 0 size))))
     (do
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            threads (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0)
-            budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) threads want (if more 0 made)))
+            budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want more made))
         (do
           (if more (sys 11 at (all-spaces size)))
           (store8 HELD-FROM 0 0)
