@@ -419,8 +419,14 @@
 (def (wide-ones d) (ymm-op 1 0x76 d d d))
 (def (wide-and d a b) (ymm-op 1 0xdb d a b))
 (def (wide-without d a b) (ymm-op 1 0xdf d b a))      ; a, but not where b is
+(def (wide-with d mask) (ymm-op 1 0xeb d d mask))
 (def (wide-pick d new mask) (wide-byte 3 0x4b d d new (<< mask 4)))
 ;; To label L if some lane of MASK is on (ON 1) or none is.
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
 (def (wide-back) (do (b 0xc3) (put-text)))
+(def (lanes-begin) 0)
+(def (lanes-end) 0)
+(def (wide-const-reg v) 0)
+(def (wide-word-reg off) 0)
+(def (wide-not d a) (do (wide-without d d a) (wide-ones d)))
 (use "print/lanes.qc")

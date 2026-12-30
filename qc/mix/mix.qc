@@ -179,8 +179,8 @@
          (and (= (made-op a) (made-op b)) (or (= (made-op a) 24) (= (made-op a) 32)) (known (made-b a)) (known (made-b b)))
            (if (= (made-b a) (made-b b)) (+ (make 36 (made-a a) (made-a b)) 1)
              (= (made-a a) (made-a b)) (if (= (lo (made-b a)) (lo (made-b b))) (yes) (no)) 0) 0)
-    37 (if (or (< (hi a) (lo b)) (and (>= (lo a) 0) (>= (lo b) 0) (holds 38 a b))) (yes)
-         (or (= a b) (>= (lo a) (hi b)) (bounded-by b a) (holds 36 a b) (holds 36 b a) (holds 37 b a)
+    37 (if (or (< (hi a) (lo b)) (holds 37 a b) (and (>= (lo a) 0) (>= (lo b) 0) (holds 38 a b))) (yes)
+         (or (= a b) (>= (lo a) (hi b)) (bounded-by b a) (holds 36 a b) (holds 36 b a) (holds 37 b a) (holds-not 37 a b)
              (and (>= (lo a) 0) (>= (lo b) 0) (holds-not 38 a b))) (no)
          (and (known a) (= (made-op b) 24) (known (made-b b)) (sums-fit (made-a b) (made-b b)) (!= (lo (made-b b)) LOWEST) (sum-fits (lo a) (- 0 (lo (made-b b)))))
            (+ (make 37 (int-const (- (lo a) (lo (made-b b)))) (made-a b)) 1)
@@ -202,7 +202,7 @@
            (if (= (made-b a) (made-b b)) (+ (make 37 (made-a a) (made-a b)) 1)
              (= (made-a a) (made-a b)) (if (< (lo (made-b a)) (lo (made-b b))) (yes) (no)) 0) 0)
     38 (if (= a b) (no)
-         (holds 38 a b) (yes)
+         (or (holds 38 a b) (and (>= (lo a) 0) (holds 37 a b))) (yes)
          (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a)) (no)
          (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
@@ -276,6 +276,8 @@
            (and deep (= inner 34) (= (>> (<< v (lo ib)) (lo ib)) v) (let (l (<< v (lo ib))) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 (lo ib)) 1)))))) (no)
            (and deep (= inner 35) (let (k (& (lo ib) 63)) (and (> k 0) (= (>>> (<< v k) k) v) (let (l (<< v k)) (or (< (hi ia) l) (> (lo ia) (| l (- (<< 1 k) 1)))))))) (no)
            (and deep (= inner 33) (!= (& v (- (<< 1 (& (lo ib) 63)) 1)) 0)) (no)
+           (and deep (= inner 33) (let (k (& (lo ib) 63)) (and (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia)))))
+             (+ (make 36 ia (int-const (>>> v (& (lo ib) 63)))) 1)
            (and (= v 0) (or (= inner 25) (= inner 32))) (+ (make 36 ia ib) 1)
            (and deep (= inner 24)) (+ (make 36 ia (int-const (- v (lo ib)))) 1)
            (and deep (= inner 26) (!= (lo ib) 0) (or (!= v LOWEST) (!= (lo ib) -1)) (muls-fit (lo ia) (hi ia) (lo ib) (hi ib))) (if (= (% v (lo ib)) 0) (+ (make 36 ia (int-const (/ v (lo ib)))) 1) (no))
@@ -482,7 +484,8 @@
         (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
       (let (wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))
         (if (and (!= wb NONE) (!= wbase NONE) (= (kind wb) VAL) (= (kind wbase) VAL) (apart-objects wb wbase)) 0
-          (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
+          (and (!= wb NONE) (= (made-op wb) 13) (or (= wbase NONE) (= (kind wbase) VAL) (and (!= wb wbase) (= (made-op wbase) 13)))) 0
+          (and (!= wbase NONE) (= (made-op wbase) 13) (or (= wb NONE) (= (kind wb) VAL))) 0
           (apart-from base off b o) 0
           (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
           (apart-kinds base off b o) 0

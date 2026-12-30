@@ -155,8 +155,7 @@
 ;; Keep small rounds inside the shared page. In the middle space the next allocation checks the budget.
 (closed (grow-object (b val) had more)
   (let (end (+ (int b) had) new (load8 HEAP 96))
-    (if (not had) 0
-      (and (= end (load8 HEAP 0)) (> end new) (<= (+ end more) (if (= new (load8 HEAP 64)) (load8 HEAP 8) (- (allocation-end) SPARE)))) (longer HEAP b end more)
+    (if (and (= end (load8 HEAP 0)) (> end new) (<= (+ end more) (if (= new (load8 HEAP 64)) (load8 HEAP 8) (- (allocation-end) SPARE)))) (longer HEAP b end more)
       (and (= end (load8 REGION 0)) (of-round? b) (<= (+ end more) (load8 REGION 8))) (longer REGION b end more)
       0)))
 (def (longer at (b val) end more) (do (store8 at 0 (+ end more)) (clear-wide end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1))
@@ -267,13 +266,11 @@
       (lies-in-table? h) (carried-within p h)
       (carried-off p h))))
 ;; Whole groups of four words are copied without a look at the size: what is too much lies where the next object comes, or in the room behind the last one.
-(def (four-words to p at)
-  (let (a (load8 p at) b (load8 p (+ at 8)) c (load8 p (+ at 16)) d (load8 p (+ at 24)))
-    (store8 to at a) (store8 to (+ at 8) b) (store8 to (+ at 16) c) (store8 to (+ at 24) d)))
 (closed (carried-off p h)
   (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))
     (store8 HEAP 48 (+ to n))
-    (four-words to p 0)
-    (if (> n 32) (if (<= n 64) (four-words to p 32) (copy8-wide (+ to 32) (+ p 32) (>> (- n 32) 3))))
+    (copy-four to p)
+    (if (> n 32) (do (copy-four (+ to 32) (+ p 32))
+      (rec go (i 64) (if (< i n) (do (copy-four (+ to i) (+ p i)) (go (+ i 32)))))))
     (store8 p 0 to)
     to))
