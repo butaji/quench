@@ -56,7 +56,7 @@
       (and (= (load1 v 0) K-STR) (= (load4 v 8) 1))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (ints? a b) (if (= (facts-say F-PLAIN a a) -1) (= a b) (= (int-of a) (int-of b)))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
@@ -70,8 +70,8 @@
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
-(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (ints? a b) (if (= (facts-say F-PLAIN a a) -1) (< (int a) (int b)) (< (int-of a) (int-of b))) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (if (ints? a b) (if (= (facts-say F-PLAIN a a) -1) (<= (int a) (int b)) (<= (int-of a) (int-of b))) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (ahead (index-non-int (t val) (k val)) val
   (let (p (home-place t k))

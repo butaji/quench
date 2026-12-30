@@ -94,3 +94,17 @@ function choose(n) {
   return v;
 }
 console.log(choose(1),choose(2),choose(3));
+function Holder() {}
+Holder.x = 4;
+Holder.bump = function() { this.x += 1; return this.x; };
+const plain = {x:10, bump:Holder.bump};
+function step(obj, key) { return obj[key](); }
+for (let i=0;i<2000;i++) {
+  step(plain,"bump");
+  step(Holder,"bump");
+}
+console.log(plain.x, Holder.x, Holder["bump"]());
+Holder[1] = 7;
+console.log(Holder[1], Holder.prototype === Holder["prototype"]);
+const a1=Array(2,3), a2=Array(4,5);
+console.log(a1===a2,a1[0],a2[0]);

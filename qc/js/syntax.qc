@@ -193,7 +193,7 @@
 (closed (js-array)
   (variable-at 0)
   (named-index (single -1) (name-of "Array"))
-  (let (a (member-base (single -1))
+  (let (a (single -1)
         p (emit-op lua-index a (name-reg a (js-prototype)) -1)
         many-at (g POOL-TOP) t (emit-op js-instance p (plain-constant 0) -1) mark (g F-FREE))
     (next)
@@ -233,7 +233,7 @@
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
 (def (js-home (f val)) val
-  (if (not (is-function (kind-of f))) f (loadv f 16) (loadv f 16)
+  (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
       (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
       (store8 f 16 t) t)))
@@ -244,8 +244,8 @@
 (closed (js-construct)
   (next)
   (variable (take-name))
-  (rec go () (if (= (g TOK) '.') (do (next) (named-index (member-base (single -1)) (take-name)) (go))))
-  (let (f (before-next) h (member-base f) p (emit-op lua-index h (name-reg h (js-prototype)) -1) t (emit-op js-instance p (plain-constant 0) -1))
+  (rec go () (if (= (g TOK) '.') (do (next) (named-index (single -1) (take-name)) (go))))
+  (let (f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) t (emit-op js-instance p (plain-constant 0) -1))
     (if (!= (g TOK) '(') (syntax "'(' expected"))
     (call-with (g F-FREE) f t)
     (seen X-VALUE (emit-op js-result (single -1) t -1) 0)))

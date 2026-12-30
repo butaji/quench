@@ -390,7 +390,8 @@
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
+  (if (and JS (lua-function? t)) (lua-index (js-home t) k)
+    (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (let (h (index-of-meta (meta t)))
     (if (!= h 0) (index-with t k h)
@@ -430,13 +431,14 @@
         (if (int? k) (raw-set t k v) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (rec go (t t n MOST-TABLES)
-    (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
-      (if (= h 0) (no-index t)
-        (lua-function? h) (do (lua-call-3 h t k v) v)
-        (= n 0) (fails "'__newindex' chain too long; possible loop")
-        (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
-        (go h (- n 1))))))
+  (if JS (if (lua-function? t) (do (raw-set (js-home t) (key-of k) v) v) (no-index t))
+    (rec go (t t n MOST-TABLES)
+      (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
+        (if (= h 0) (no-index t)
+          (lua-function? h) (do (lua-call-3 h t k v) v)
+          (= n 0) (fails "'__newindex' chain too long; possible loop")
+          (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
+          (go h (- n 1)))))))
 (closed (lua-append (t val) (k val) (l val)) val
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
     (do
@@ -502,9 +504,10 @@
         (> step- 0) (+ i (* step- (unsigned-over (- end i) step-)))
         (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
 (closed (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
+(rare (for-next-big (c val) (i val)) val (int-val (+ (int-of i) (int-of c))))
 (def (lua-for-next (last val) (c val) (i val)) val
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
-  (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (int-val (+ (int-of i) (int-of c)))))
+  (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (for-next-big c i)))
     ;; whole first: the first question is what a loop's rounds will wish of the counter
     (if (int? i) 0 (float? i))
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
