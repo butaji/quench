@@ -56,14 +56,14 @@
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
-;; They stand in tables of 1024 places, 2048 and so on, each used once the one before has no room near where a value belongs: a small function touches
-;; little. Where mix may walk for longer the first is larger.
+;; Pack two register numbers and the operation. Fold in the high bits too: constants can differ only there.
+;; After four misses try the next table, twice as large. Only the final table probes until it finds room.
 (def EQUAL-BYTES (<< 1 21))
 (room EQUAL EQUAL-BYTES)
 (room EQUAL-START 8)
 (def (equal-place op a b)
-  (let (hash (^ (* op 0x9e3779b1) (* a 0x85ebca6b) (* b 0xc2b2ae35)))
-    (rec table-of (size (load8 EQUAL-START 0) h hash)
+  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15))
+    (rec table-of (size (load8 EQUAL-START 0) h (^ hash (>>> hash 32)))
       (let (from (+ EQUAL (- size 4096)) mask (- size 8) last (= size (<< 1 20)))
         (rec go (i (* 8 h) tries 4)
           (let (p (+ from (& i mask)) r (load8 p 0))
@@ -2073,7 +2073,7 @@
 ;; With no destination the walk ends at its result facts.
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)
-  (store8 EQUAL-START 0 (>> (most-done) 6))
+  (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
