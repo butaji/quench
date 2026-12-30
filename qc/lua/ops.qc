@@ -70,7 +70,7 @@
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
-(rare (index-non-int (t val) (k val)) val
+(ahead (index-non-int (t val) (k val)) val
   (let (p (home-place t k))
     (if p (let (v (field-at t k p)) (if v v (index-missed t k)))
       (index-away t k))))

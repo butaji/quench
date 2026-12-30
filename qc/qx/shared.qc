@@ -12,7 +12,7 @@
 ;; Only parameters that are read and not already exact can carry new facts.
 ;; Leave code and the result interval in every record.
 (def (open-block f)
-  (or (and (= (fn-params f) 0) (<= (fn-count f) 10) (not (& (fn-notes f) (| RARE MEMBER))))
+  (or (and (= (fn-params f) 0) (<= (fn-count f) 10) (not (& (fn-notes f) MEMBER)) (or (not (& (fn-notes f) RARE)) (& (fn-notes f) LATE)))
     (rec go (i 0)
       (and (< i (fn-params f))
         (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
@@ -28,7 +28,7 @@
   (let (f (fn n))
     (if (and (= (load4 f 44) 2) (not (shipped? f from)))
       (do (ship f)
-          (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (not (rare g))) (ship-with g from)) (go (+ i 1))))))))))
+          (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (ship-with g from)) (go (+ i 1))))))))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
 (def (keep-need kind to)
