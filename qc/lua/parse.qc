@@ -5,12 +5,19 @@
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
 
-;; Locals grow down from the rows, capture flags down from the constants.
-;; Keep short argument and field lists on the same two pages.
-(def OPEN-ROWS (+ TURNS-2 ARG-BYTES))
-(def CAPTURE-COUNT SIDE-SPACE)
+;; The pad below the constants holds rows, arguments, name buckets, locals,
+;; field links and capture flags, in that order downwards. Overflow uses
+;; TURNS-2 for rows, locals and arguments. Field links skip the capture flags.
+(def NEAR-ROWS 384)
+(def NEAR-LOCALS 32)
 (def NEAR-ARGS 64)
-(def CAUGHT (- OWN (>> WORK-PAD 1)))
+(def CAPTURE-COUNT SIDE-SPACE)
+(def CAUGHT (+ (- OWN WORK-PAD) 512))
+(def FIRST-ROW (- OWN (* ROW NEAR-ROWS)))
+(def FAR-ROWS (+ TURNS-2 ARG-BYTES))
+(def NAME-BUCKETS 128)
+(def HEADS (- FIRST-ROW (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
+(room OPEN-ROWS 8)
 (room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
@@ -22,11 +29,14 @@
 (def F-FRAME 216) (def F-ROUNDS 224) (def F-HAS-LOOP 232)
 (def F-END 240)
 
-;; OPEN-ROWS
+;; Row indices survive a single move of the active prefix, even during a nested parse.
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
-  (let (n (g ROW-TOP)) (row! (row-at OPEN-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
-(def (row-of n) (row-at OPEN-ROWS (+ n (g F-ROWS))))
+  (let (n (g ROW-TOP))
+    (if (and (= n NEAR-ROWS) (= (load8 OPEN-ROWS 0) FIRST-ROW))
+      (do (copy8 FAR-ROWS FIRST-ROW NEAR-ROWS) (store8 OPEN-ROWS 0 FAR-ROWS)))
+    (row! (row-at (load8 OPEN-ROWS 0) n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
+(def (row-of n) (row-at (load8 OPEN-ROWS 0) (+ n (g F-ROWS))))
 (def (aim! n to) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
 (def (emit-to op l)
@@ -228,7 +238,7 @@
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
 (def MOST-ARGS 6)
-(def (arg-at i) (- (if (< i NEAR-ARGS) OPEN-ROWS (- OPEN-ROWS SIDE-SPACE)) (* (+ i 1) 2)))
+(def (arg-at i) (- (if (< i NEAR-ARGS) FIRST-ROW (- FAR-ROWS SIDE-SPACE)) (* (+ i 1) 2)))
 (def ARG-TOP 104)
 (def (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
 (def (arg i) (load2 (arg-at i) 0))
@@ -293,9 +303,8 @@
     (seen X-VALUE t 0)))
 ;; A local holds the table that its first value makes, and self of `function x:f` stands for those that x makes. The names that the text gives them are
 ;; counted in front, so a table gets room for them where it is made. That is only an expectation: any table can get more.
-;; Parsing runs before mix. Grow the constructor and field lists down from
-;; the constant pool. Each pair holds a constructor or name and a link.
-(def NAMED (- OWN 16))
+;; Each pair holds a constructor or name and a link.
+(def NAMED (- HEADS (* NEAR-LOCALS 32) 16))
 (def (named-entry (what val) before)
   (let (p (load8 NAMED 8) at (- (if (= p CAUGHT) (- p SIDE-SPACE) p) 16))
     (if (< at TURNS-1) (syntax "too many table fields"))
@@ -322,11 +331,9 @@
 ;; A local holds name 8, capture id 3, upvalue slot 1, register 2, attribute 1, loop flag 1,
 ;; previous binding in the bucket 4, number of close variables before it 4 and what NAMED says of it 8.
 ;; Each bucket holds a binding index plus one and a candidate field row, four bytes each.
-(def NAME-BUCKETS 128)
-(def HEADS (- OPEN-ROWS (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
 (def (name-bucket hash) (nth HEADS (& hash (- NAME-BUCKETS 1))))
 (def (head-of (name val)) (name-bucket (stored-hash name)))
-(def (local i) (- HEADS (* (+ i 1) 32)))
+(def (local i) (- (if (< i NEAR-LOCALS) HEADS FAR-ROWS) (* (+ i 1) 32)))
 (def (pop-locals to)
   (rec go (i (g LOCAL-TOP))
     (if (> i to) (let (l (local (- i 1))) (store4 (head-of (loadv l 0)) 0 (load4 l 16)) (go (- i 1))) (s LOCAL-TOP to))))
@@ -334,7 +341,7 @@
   (if n (let (l (local (- n 1))) (+ (load4 l 20) (= (load1 l 14) CLOSE))) 0))
 (rare (new-local (name val) r)
   (let (n (g LOCAL-TOP) l (local n) id (+ (g BORN) 1))
-    (if (or (>= id CAPTURE-COUNT) (< l (- OPEN-ROWS SIDE-SPACE (* 2 NEAR-ARGS)))) (syntax "too many local declarations"))
+    (if (or (>= id CAPTURE-COUNT) (>= n (>> SIDE-SPACE 5))) (syntax "too many local declarations"))
     ;; Replays retain capture facts. A fresh declaration can reuse a byte left by mix.
     (if (> id (load8 KNOWN-LOCALS 0)) (do (store1 (- CAUGHT id) 0 0) (store8 KNOWN-LOCALS 0 id)))
     (store8 l 0 name) (store8 l 8 (| id (<< r 32)))
@@ -488,7 +495,7 @@
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows))
         (store8 (- to 8) 0 (g F-HAS-LOOP))
-        (copy to (+ OPEN-ROWS (* 8 (g F-ROWS))) rows)
+        (copy to (row-of 0) rows)
         (copy c (g F-POOL) pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
@@ -900,7 +907,7 @@
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
-  (store8 KNOWN-LOCALS 0 0)
+  (store8 OPEN-ROWS 0 FIRST-ROW) (store8 KNOWN-LOCALS 0 0)
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
