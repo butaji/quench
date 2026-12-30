@@ -611,8 +611,6 @@
 (room NEAR-HERE 8)                ; and what is known of its version near the end, or 0
 (def (version-at pc f)
   (let (v (load8 (call-at pc) 16)) (if (and v (= (origin v) f)) (do (note! TO-VERSION v) v) f)))
-(def MOST-VERSIONS 64)          ; of one function
-(def MOST-WAYS 6)               ; how often what the versions know may lead to others
 (closed (copied-lists from to n)
   (rec go (i 0)
     (if (< i n)

@@ -105,7 +105,6 @@
       -1)))
 ;; VERSIONS BY NUMBER (lua/facts.qc) of functions that have code of their own. One has the rows of its function and is made right behind the code that asks for it.
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
-(def MOST-NUMBERED 32)
 (room FREE-NUMBERED 16)      ; numbers for functions to come, from and to: mixing gives back all that it takes itself
 (room ASKED-NUMBERED 8)      ; the first of them that has no code yet
 (def (first-numbered n) (+ ORIGIN (* 4 n) 2))

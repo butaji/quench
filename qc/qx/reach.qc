@@ -1,6 +1,7 @@
 ;; WHAT THE PROGRAM REACHES, from its first function on: only that goes into the file, one behind the other. Functions, texts and objects are followed
 ;; by the same walk: a block says which of them it needs, and an object which others it leads to.
 ;; A program that can still mix is open: its rows may name any text, so all texts stay, where they are.
+(use "qx/blocks.qc")
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
 (def (reached-block n) (load8 (+ PLACES (* 8 n)) 0))
 (def (lies-at n) (let (b (reached-block n)) (if b (load8 b 8) 0)))
@@ -77,12 +78,12 @@
   (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
     (place-range 0 split)
     (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
-;; Keep family steps together and put the code that works on programs last.
+;; Keep first-use order within each group.
 (closed (place-range from end)
   (rec go (i from group 0)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= group (if (& (load4 f 32) INWARD) 2 (!= (& (fn-notes f) MEMBER) MEMBER)))
+        (if (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES)))
           (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))

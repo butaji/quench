@@ -3,6 +3,7 @@
 ;; A word: 0 is nil. The upper 16 bits are the tag: 0 an address, 1..0xfff9 a float (its bits + 2^48), and the ones below.
 ;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16 + class * 2^48; from word `first` on all words are values, those before are
 ;; plain; first = PLAIN: all are plain; first = NUMBERS + n: values from word 1 on, and the last n words are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
+(use "qx/blocks.qc")
 (def TAG 48)
 (def T-BOOL 0xfffe)
 (def T-INT 0xffff)
@@ -96,7 +97,6 @@
 (def (region?) (load8 REGION 40))   ; only a finished program has one
 (def REGIONAL (<< 1 20))     ; in the number of a round that has some,
 (def IN-REGION (<< 1 40))    ; and in what a constructor knows of its table (lua-table)
-(def INITIAL (<< 1 14))
 ;; Each half can hold the live set and new objects, and behind them what a copy writes too much.
 (def HALF-SPACE (>> INITIAL 1))
 (def FIRST-BUDGET (- HALF-SPACE 64))
@@ -116,7 +116,6 @@
 (room CELL-INDEX CELL-INDEX-BYTES)
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
-(def SPACE-SIZE (<< 1 26))
 ;; What is copied from: an outer space, the middle one, and the region.
 (def (space-size) (if (region?) (/ (load8 HEAP 24) 3) (>> (load8 HEAP 24) 1)))
 (def (all-spaces size) (* (if (region?) 4 3) size))
@@ -250,7 +249,6 @@
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
 ;; Allow twice the live set, and up to HEADROOM beyond it: a small live set gets three times its size and so half the collections, a large one costs no
 ;; third copy of memory (aot Havlak 44 to 35 MB at the same time). It always covers the pending request. The stack is read each time, so it counts as live.
-(def HEADROOM (<< 1 18))
 ;; Only next to nothing alive gets along with the small halves: with a quarter of one, each collection would come after too little work.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))

@@ -4,6 +4,7 @@
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/write.qc")
+(use "qx/blocks.qc")
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
 (def (trail) (load8 TRAIL-AT 0))
@@ -1812,22 +1813,13 @@
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
-;; What is left of a call may have MOST-OPEN rows; MOST-ASKING if it stays a question to the language otherwise, or stands outside of loops; MOST-ENTERED if
-;; it is bound to what is known: a function or a step.
-(def MOST-OPEN 28)
-(def MOST-ASKING 80)
-(def MOST-ENTERED 400)
-(def MOST-LOOP-ROWS 500)    ; how many rows a loop that is known may walk before its rounds stay
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
-;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
-(def MOST-FOR-NUMBER 20)
 ;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
-(def MOST-ROWS 300)      ; no further one is opened where the first has as many rows already that do something
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)
   (rec go (i (rows) n MOST-ROWS)
