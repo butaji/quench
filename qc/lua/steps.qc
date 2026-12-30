@@ -31,11 +31,11 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def PRODUCTS 182)            ; the first of them
+(def PRODUCTS 186)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
-(def (at-hand-step? k) (u< (- k FIRST-NUMBERED) (- NUMBERED-END FIRST-NUMBERED)))
+(def (at-hand-step? k) (or (u< (- k FIRST-NUMBERED) (- NUMBERED-END FIRST-NUMBERED)) (= k 182)))
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
@@ -129,6 +129,11 @@
     179 (two-rows (just O-CONST) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (just O-RET))))
     180 (two-rows (just lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))
     181 (five-rows (just O-CONST) (as-b lua-index) (as-a O-CONST) (as-a lua-lt) (as-a O-IF))
+    ;; More long compositions, within the six items that fit a word.
+    182 (five-rows (just O-NUMBER) (as-b lua-sub) (as-b lua-index) (just lua-truth) (as-a O-IF))
+    183 (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first))
+    184 (five-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-a lua-mul))
+    185 (four-rows (just lua-mul) (as-b lua-add) (just lua-mul) (as-b lua-add))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
