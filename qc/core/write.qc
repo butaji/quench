@@ -635,8 +635,6 @@
 
 ;; A load after both ways of an `if` can use the value that one way already loaded, when it loaded the same place before the `if`.
 ;; The other way reloads it after its own write to the base; the old load row goes and its register is renamed up to its next write.
-(room JOIN-LT 8)
-(room JOIN-MT 8)
 (def (reads-reg? r x)
   (let (op (row-op r))
     (if (< op FIRST-OWN)
@@ -740,7 +738,7 @@
                      (not (writes-of? rows (+ i 1) slow-end l0dest))
                      (pure-range? rows (+ i 1) slow-end)
                      (let (q (row-at rows lt)) (not (reads-reg? q tmp))))
-              (do (store8 JOIN-LT 0 lt) (store8 JOIN-MT 0 i) 1)
+              (let (p (+ (<< lt 32) (+ i 1))) p)
               (go (+ i 1))))
           (go (+ i 1)))))))
 (closed (join-one rows n params i)
@@ -762,14 +760,15 @@
                         (reads-of? rows (+ i 1) n l0d) (writes-of? rows (+ i 1) n l0d)
                         (not (usages-ok? rows n i d)))
                   0
-                  (if (slow-pair? rows n params slow-start slow-end base l0d)
-                    (let (lt (load8 JOIN-LT 0) mt (load8 JOIN-MT 0) lt-r (row-at rows lt) mt-r (row-at rows mt))
-                      (do (store2 (+ lt-r 2) 0 base)
-                          (store2 mt-r 0 op) (store2 mt-r 2 l0d) (store2 mt-r 4 base) (store2 mt-r 6 off)
-                          (store2 l1 0 GONE)
-                          (rename-uses rows n i d l0d)
-                          1))
-                    0))))))))))
+                  (let (pair (slow-pair? rows n params slow-start slow-end base l0d))
+                    (if pair
+                      (let (lt (>> pair 32) mt (- (& pair 0xffffffff) 1) lt-r (row-at rows lt) mt-r (row-at rows mt))
+                        (do (store2 (+ lt-r 2) 0 base)
+                            (store2 mt-r 0 op) (store2 mt-r 2 l0d) (store2 mt-r 4 base) (store2 mt-r 6 off)
+                            (store2 l1 0 GONE)
+                            (rename-uses rows n i d l0d)
+                            1))
+                      0)))))))))))
 (def (join-loads rows n params)
   (rec go (i 1)
     (if (< i n)
