@@ -71,11 +71,30 @@
               (or last (> tries 1)) (go (+ i 8) (- tries 1))
               (table-of (* 2 size) (>> h 3)))))))))
 
-;; CONSTANTS: op 0 with the value and the kind.
+;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
+;; Not in a function of the system: mix reads that again, and what follows a call there tells it how the answer is used.
+;; CONSTANTS says where one was made last: it is that one still if the register is there and was made so.
+(room CONSTANTS 8192)
+(def (constant-is? r v k) (let (m (made-entry r)) (and (>= r 0) (< r (load8 REGISTERS 0)) (= (load4 m 0) 0) (= (load8 m 8) v) (= (load8 m 16) k))))
+(def (new-const v k) (let (r (register k)) (do (if (not (load8 BOUND 0)) (put-const r v)) (made! r 0 v k) (ranged! r v v))))
 (def (const v k)
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
-      (let (r (put-const (register k) v)) (made! r 0 v k) (note! p (+ r 1)) (ranged! r v v)))))
+      (let (at (+ CONSTANTS (& (>> (* (+ v k) 0x9e3779b1) 20) 8184)) had (- (load8 at 0) 1)
+            r (if (and (load8 BOUND 0) (constant-is? had v k)) had (new-const v k)))
+        (do (store8 at 0 (+ r 1)) (note! p (+ r 1)) r)))))
+(closed (constants-first)
+  (let (all (load8 REGISTERS 0) old (rows)
+        n (rec go (r 0 n 0) (if (= r all) n (go (+ r 1) (+ n (= (made-op r) 0))))))
+    (rec go (i (- old 1))
+      (if (>= i 0)
+        (let (to (row (+ i n)))
+          (store8 to 0 (load8 (row i) 0))
+          (if (and (< (row-op to) 8) (& (>> 0xec (row-op to)) 1)) (place! to (+ (row-place to) n)))
+          (go (- i 1)))))
+    (store8 ROW-COUNT 0 0)
+    (rec go (r 0) (if (< r all) (do (if (= (made-op r) 0) (put-const r (made-a r))) (go (+ r 1)))))
+    (store8 ROW-COUNT 0 (+ old n))))
 (def (simple r) (if (and (known r) (!= (made-op r) 0)) (let (c (const (lo r) (kind r))) (if (and (being r) (not (being c))) (being! c (being r)) c)) r))
 (def (int-const v) (const v INT))
 
@@ -2043,6 +2062,7 @@
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (enter t))
   (undo 0)
+  (if (load8 BOUND 0) (constants-first))
   (store8 SPACE-AT 0 0)   ; the walk is over: nothing that it kept is asked again
   (let (skip (load8 WILL-OPEN 0))
     (store8 WILL-OPEN 0 0)
