@@ -1004,7 +1004,7 @@
     (= pc F-NUMBERED) (const (if (and (known base) (= (lo base) (load8 (load8 NEAR-HERE 0) 16))) (load8 (fact-place (load8 (load8 NEAR-HERE 0) 0) NEAR-VERSION) 16) 0) INT)
     (= pc F-UNWRITTEN) (const (unwritten? v) INT)
     (= pc F-GIVES) v
-    (= pc F-ONE) (const 0 INT)
+    (= pc F-ONE) (const (not (many? (seen-what v) (lo v) (hi v))) INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
       (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1)))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)

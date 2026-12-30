@@ -57,7 +57,7 @@
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
 ;; Pack two register numbers and the operation. Fold in the high bits too: constants can differ only there.
-;; After four misses try the next table, twice as large. Only the final table probes until it finds room.
+;; An odd stride visits every slot in a power-of-two table. After four misses try the next table unless this is the last.
 (def EQUAL-BYTES (<< 1 21))
 (room EQUAL EQUAL-BYTES)
 (room EQUAL-START 8)
@@ -68,7 +68,7 @@
         (rec go (i (* 8 h) tries 4)
           (let (p (+ from (& i mask)) r (load8 p 0))
             (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
-              (or last (> tries 1)) (go (+ i 8) (- tries 1))
+              (or last (> tries 1)) (go (+ i (| 8 (& (>>> h 13) -8))) (- tries 1))
               (table-of (* 2 size) (>> h 3)))))))))
 
 ;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
