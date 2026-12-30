@@ -166,7 +166,7 @@ brk	20	ffTTTTTTTTTTTTTTTTTTffff
 brk2	20	ffTTTTTTTTTTTTTTTTTTTfff
 two	20	ffTfTfTfTfTfTfTfTfTfffff
 down	20	ffTTTTTTTTTTTTTTTTTTffff
-false	7000	true	0
+false	70000	true	0
 1	true	2	1	3.0
 2	true	2	1	4.5
 9	true	2	1	2
