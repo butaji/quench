@@ -101,7 +101,8 @@
             (go (+ i (= x v)) (+ j (= y v)) (+ k 1))))))))
 ;; Those of set s that are of this kind: it is known to be one of them.
 (def (pair-apart a b)
-  (if (or (< a 0) (< b 0) (= a 0) (= b 0)) 0
+  (if (= b -1) (and (> a 255) (not (is-set a)) (not (from-before? a)))
+    (or (< a 0) (< b 0) (= a 0) (= b 0)) 0
     (let (ka (& a 255) kb (& b 255))
       (if (and (!= ka 0) (!= kb 0) (!= ka kb)) 1
         (and (!= ka 0) (!= kb 0) (> a 255) (> b 255) (not (is-set a)) (not (is-set b)) (!= a b))))))

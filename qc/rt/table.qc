@@ -251,7 +251,7 @@
 (def (list-index (k val)) (if (int? k) (- (int-of k) LIST-BASE) -1))
 (def (list-key i) val (int-word (+ i LIST-BASE)))
 (def (integer-get (t val) (k val)) val
-  (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t k))))
+  (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t i))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
@@ -272,14 +272,14 @@
 (closed (key-at? (l val) (k val) p)
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
-(rare (beside (t val) (k val)) val
+(rare (beside (t val) i) val
   (let (list (list-of t))
     (if (not (beyond? list)) (val 0)
-      (let (i (list-index k) v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
+      (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
         (if v v
           (let (l (layout-of t))
             (if (not (own? l)) v
-              (let (p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
+              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
