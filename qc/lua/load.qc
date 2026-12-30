@@ -8,7 +8,7 @@
 (def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
 ;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
 (closed (file-parsed (name val))
-  (let (fd (sys 2 (+ (int (str-join name (str-text "\0"))) BYTES) 0 0))
+  (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
     (if (< fd 0) 0
       (let (n (sys 8 fd 0 2) p (if (< n 0) -1 (sys 9 0 (+ n 8) 1 2 fd 0)))
         (sys 3 fd)

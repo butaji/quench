@@ -71,7 +71,7 @@
       1 (do (put 10 (register VAL) 0 1) (put 11 1 NONE NONE))
       (put increment (register VAL) 0 1))
     (put 8 0 2 0)
-    (finish f)
+    (finish f 1)
     (ship f)
     f))
 (def (write-twice unused n p) (let (x (int-val n)) (store8 p 0 x) (store8 p 8 x)))

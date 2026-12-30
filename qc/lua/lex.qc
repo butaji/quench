@@ -104,16 +104,17 @@
   (let (l (loadv ROOTS R-NAMES) i (place-of l x))
     (if (< i 0) (add-name x) (name-at (at (keys-of l) i) i literal))))
 ;; Short identifiers fit in one or two padded words. Probe the names table before allocating a string.
+;; The names index only grows. A nonzero bucket is the word offset in the keys array.
 (closed (identifier p n literal end) val
   (if (and n (<= n 16) (<= (+ p (align8 n)) end))
-    (let (long (> n 8) mask (>> -1 (* 8 (- (align8 n) n)))
+    (let (long (> n 8) mask (>> -1 (* -8 n))
           a (load8 p 0) a (if long a (& a mask)) b (if long (& (load8 p 8) mask) 0)
-          l (loadv ROOTS R-NAMES) idx (+ (int (index-of l)) 8) lmask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
+          l (loadv ROOTS R-NAMES) idx (+ (int (index-of l)) 8) lmask (load4 l 16) keys (int (keys-of l))
           h (hash-word n a) h0 (nonzero-hash (if long (hash-word h b) h)))
       (rec go (h h0)
-        (let (i (- (load4 (+ idx (<< (& h lmask) 2)) 0) 1))
-          (if (u< i cnt)
-            (let (key (loadv (+ keys (<< i 3)) 0))
+        (let (slot (load4 (+ idx (<< (& h lmask) 2)) 0))
+          (if slot
+            (let (i (- slot 1) key (loadv (+ keys (<< slot 3)) 0))
               (if (and (= (str-len key) n) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
                 (name-at key i literal) (go (+ h 1))))
             (let (s (if (= n 1) (letter a) (let (s (string-room n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))

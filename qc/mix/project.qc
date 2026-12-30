@@ -28,7 +28,7 @@
       (put 9 d m n)
       (put-args args n)
       (put 8 0 d 0))
-    (finish f)
+    (finish f 0)
     (printed w 0 mark)))
 (def (forgotten mark)
   (clear-bytes (fn mark) (- (fn (made)) (fn mark)))
