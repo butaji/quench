@@ -249,7 +249,10 @@
   (let (n (& (int many) 0xffffffff) t (table-expecting layout (>> (int many) 32)))
     (if (and n (not (room-behind layout))) (do (give-list-of t (+ n 1)) t) t)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
-(def (lua-closure f ups) val (make-closure f (& (fn-notes (fn f)) LISTED) ups))
+(def (lua-closure f ups) val
+  (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (+ 16 (<< ups 3))
+        c (allocate-as kind (header kind 2 bytes) bytes bytes))
+    (do (store8 c 8 f) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
