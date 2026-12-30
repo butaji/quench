@@ -127,7 +127,7 @@
     (let (room (>> more 8) at (list-from l) t (plain-table spot (+ 16 (<< room 3)) 0 l) list (val (+ (int t) at)))
       (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store8 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
-(def (table-with (l val)) val (laid-table HEAP l))
+(late (table-with (l val)) val (laid-table HEAP l))
 (def (laid-table at (l val)) val
   (if (load4 l 20) (table-more at l (more-behind l)) (plain-table at 0 0 l)))
 ;; A table that is expected to get so many names in all.

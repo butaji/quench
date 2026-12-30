@@ -249,6 +249,7 @@
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
   (if (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
+    (= (int many) 0) (table-with layout)   ; the usual one: all is known of it but the layout
     (table-with-both HEAP layout (int many))))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) t (table-expecting at layout (>> many 32)))
