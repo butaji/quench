@@ -8,11 +8,13 @@
 (def (plain-list? (t val)) (and (table? t) (no-meta? t)))
 
 (closed (lib-insert (f val) (l val)) val
-  (let (many (list-count l) t (need-list 1 "insert" (lua-pick l 0)) end (+ (length-of t) 1))
+  (let (many (list-count l) t (need-list 1 "insert" (lua-pick l 0)))
     (do
-      (if (= many 2) (put-at t end (list-at l 1))
+      (if (= many 2)
+        (let (v (list-at l 1))
+          (if (and (!= v 0) (plain-list? t)) (list-push t v) (put-at t (+ (length-of t) 1) v)))
         (!= many 3) (int (fails "wrong number of arguments to 'insert'"))
-        (let (i (need-int 2 "insert" (list-at l 1)))
+        (let (end (+ (length-of t) 1) i (need-int 2 "insert" (list-at l 1)))
           (if (u< (- i 1) end)
               (do (if (< i end) (do (put-at t end (get-at t (- end 1))) (moved-up t i (- end 1) (+ i 1)))) (put-at t i (list-at l 2)))
             (int (wrong-argument 2 "insert" (str-text "position out of bounds"))))))
@@ -23,16 +25,24 @@
     (rec go (i (- end from)) (if (> i 0) (do (put-at t (+ to i -1) (get-at t (+ from i -1))) (go (- i 1)))))))
 (def (copy-back p q n) (rec go (i (- n 1)) (if (>= i 0) (do (store8 (+ q (<< i 3)) 0 (load8 (+ p (<< i 3)) 0)) (go (- i 1))))))
 (closed (lib-remove (f val) (a val) (at val)) val
-  (let (t (need-list 1 "remove" a) n (length-of t) i (int-or 2 "remove" at n))
-    (do
-      (if (and (!= i n) (u< n (- i 1))) (int (wrong-argument 2 "remove" (str-text "position out of bounds"))))
-      (let (v (get-at t i))
+  (let (t (need-list 1 "remove" a))
+    (if (and (= at 0) (plain-list? t))
+      (let (list (list-of t) n (load4 list 8))
+        (if (= n 0) (val 0)
+          (let (v (at list n))
+            (do (at-set list n (val 0))
+                (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends t (- n 1)) (store4 list 8 (- n 1)))
+                v))))
+      (let (n (length-of t) i (int-or 2 "remove" at n))
         (do
-          (if (and (plain-list? t) (u< (- i 1) (count-of t)) (= n (count-of t)))
-              (let (p (+ (int (list-of t)) 8 (<< i 3))) (copy8 p (+ p 8) (- n i)))
-            (rec go (i i) (if (< i n) (do (put-at t i (get-at t (+ i 1))) (go (+ i 1))))))
-          (put-at t (max i n) (val 0))
-          v)))))
+          (if (and (!= i n) (u< n (- i 1))) (int (wrong-argument 2 "remove" (str-text "position out of bounds"))))
+          (let (v (get-at t i))
+            (do
+              (if (and (plain-list? t) (u< (- i 1) (count-of t)) (= n (count-of t)))
+                  (let (p (+ (int (list-of t)) 8 (<< i 3))) (copy8 p (+ p 8) (- n i)))
+                (rec go (i i) (if (< i n) (do (put-at t i (get-at t (+ i 1))) (go (+ i 1))))))
+              (put-at t (max i n) (val 0))
+              v)))))))
 (closed (lib-pack (f val) (l val)) val
   (let (t (new-table)) (do (if (list-count l) (lua-append t (int-word 1) l)) (raw-set t (named (str-text "n")) (int-word (list-count l))) t)))
 (def MOST-VALUES 1000000)
@@ -44,6 +54,21 @@
         (if (and (> i 0) (plain-list? t) (<= j (count-of t)))
           (let (l (fresh-list n)) (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) n) l)
           (let (l (fixed-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (get-at t (+ i k))) (go (+ k 1))) l))))))))
+(closed (concat-strings (list val) (between val) sep i j) val
+  (let (total (rec sum (k i n 0)
+                (if (> k j) n
+                  (let (v (at list k)) (if (str? v) (sum (+ k 1) (+ n (str-len v))) -1)))))
+    (if (< total 0) (val 0)
+      (let (seplen (if sep (str-len between) 0)
+            r (str-room (+ total (* (- j i) seplen)))
+            dst (+ (int r) BYTES))
+        (rec fill (k i pos dst)
+          (let (v (at list k) vn (str-len v))
+            (copy pos (+ (int v) BYTES) vn)
+            (if (= k j) r
+              (let (p (+ pos vn))
+                (if sep (do (copy p (+ (int between) BYTES) seplen) (fill (+ k 1) (+ p seplen)))
+                  (fill (+ k 1) p))))))))))
 (closed (lib-concat (f val) (a val) (b val) (c val) (d val)) val
   (let (t (need-list 1 "concat" a) between (if (= b 0) (val 0) (need-text 2 "concat" b)) sep (and (!= between 0) (> (str-len between) 0))
         i (int-or 3 "concat" c 1) j (if (= d 0) (length-of t) (need-int 4 "concat" d))
@@ -53,11 +78,13 @@
         (let (v (if plain (at (list-of t) i) (get-at t i)))
           (if (or (str? v) (number? v)) (text-of v)
             (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))))
-      (rec go (i i out (text-buffer))
-        (let (v (if plain (at (list-of t) i) (get-at t i)))
-          (if (not (or (str? v) (number? v)))
-              (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))
-            (let (out (append-all out (text-of v))) (if (= i j) (text-done out) (go (+ i 1) (if sep (append-all out between) out))))))))))
+      (let (fast (if plain (concat-strings (list-of t) between sep i j) (val 0)))
+        (if (!= fast 0) fast
+          (rec go (i i out (text-buffer))
+            (let (v (if plain (at (list-of t) i) (get-at t i)))
+              (if (not (or (str? v) (number? v)))
+                  (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))
+                (let (out (append-all out (text-of v))) (if (= i j) (text-done out) (go (+ i 1) (if sep (append-all out between) out))))))))))))
 (closed (lib-move (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (t (need-list 1 "move" a) from (need-int 2 "move" b) end (need-int 3 "move" c) to (need-int 4 "move" d) u (if (= e 0) t (need-list 5 "move" e)))
     (do
