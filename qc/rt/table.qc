@@ -107,7 +107,8 @@
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; What a table has room for: its size says it where nothing else lies behind its slots.
-(def (room-inside (t val)) (let (l (layout-of t)) (if (load4 l 20) (keys-count l) (- (>> (size-of t) 3) (/ FIRST-SLOT 8)))))
+(def (room-in-layout (t val) (l val)) (if (load4 l 20) (keys-count l) (- (>> (size-of t) 3) (/ FIRST-SLOT 8))))
+(def (room-inside (t val)) (room-in-layout t (layout-of t)))
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
@@ -141,13 +142,18 @@
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (def (fast-table-id (k val))
   (let (id (& (load4 (list-of k) 12) (- HARMLESS 1))) (if id id (table-identity k))))
-(def (hash-of-kind (k val) kind)
-  (if (= kind K-TABLE) (scrambled (fast-table-id k))
-    (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- HARMLESS 1))) (if id id (key-identity k))))
-    (= kind K-STR) (hash-string k)
+;; Small enough to open at a lookup: the two common keys first, the rest and an uncached hash stay cold.
+(def (hash-table-key (k val)) (scrambled (fast-table-id k)))
+(def (hash-string-key (k val)) (let (s (stored-hash k)) (if s s (hash-string k))))
+(def (hash-rest (k val) kind)
+  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- HARMLESS 1))) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
     (scrambled (int k))))
-(def (hash-of (k val)) (hash-of-kind k (raw-kind k)))
+(def (hash-key (k val) kind)
+  (if (= kind K-TABLE) (hash-table-key k)
+    (= kind K-STR) (hash-string-key k)
+    (hash-rest k kind)))
+(def (hash-of (k val)) (hash-key k (raw-kind k)))
 ;; Distinct words can still be equal strings or boxed integers. Both keys have already been hashed.
 (rare (same-contents (a val) (b val))
   (case (raw-kind a)
@@ -156,15 +162,15 @@
     0))
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val))
-  (let (kind (raw-kind k)) (place-for l k (hash-of-kind k kind) (or (= kind K-STR) (= kind K-INT)))))
-(closed (place-for (l val) (k val) h dup)
+  (let (kind (raw-kind k)) (place-for l k (hash-key k kind) kind)))
+(closed (place-for (l val) (k val) h kind)
   (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
     (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8))
       (rec go (h h)
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
             (let (key (loadv (+ keys (<< i 3)) 0))
-              (or (= key k) (and dup (same-contents key k)))) i
+              (or (= key k) (and (or (= kind K-STR) (= kind K-INT)) (same-contents key k)))) i
             (go (+ h 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
@@ -260,11 +266,13 @@
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
-  (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))
-    (if (or v (not (beyond? list))) v
-      (let (l (layout-of t))
-        (if (not (own? l)) v
-          (let (p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))
+  (let (list (list-of t))
+    (if (not (beyond? list)) (val 0)
+      (let (i (list-index k) v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
+        (if v v
+          (let (l (layout-of t))
+            (if (not (own? l)) v
+              (let (p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
@@ -361,9 +369,10 @@
           (if (= r 0) (do (own-layout t) (map-add t k v))
             (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0))))))))
 (closed (slots-for (t val) n)
-  (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
+  (let (word (layout-word t) out (out-in word)
+        room (if out (block-room (loadv t FIRST-SLOT)) (room-in-layout t (known-as K-LAYOUT (val (& word LOW-48))))))
     (if (<= n room) 0
-      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS t cur (max n (* 2 room)))) 0)
+      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS t (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
       (let (to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 (closed (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))

@@ -82,3 +82,27 @@ local function filled(n)
   return #q
 end
 print(filled(20000 + #arg))
+
+-- A list has room for all its keys from the start: that doesn't put anything there. Only a loop that fills all of it does.
+local G, some = {l = {}}, 3 + #arg * 0
+for i = 1, some do G.l[i] = 5 end
+G.l = {}
+print(G.l[1], G.l[2], G.l[3])
+local function part(n, odd)
+  local t, u, s = {}, {}, 0
+  for i = 1, 8 do if i % 2 == odd then t[i] = i end; if i < n then u[i] = i else u[i] = -i end end
+  for i = 1, 8 do s = s * 3 + (t[i] or 100) + u[i] end
+  local w = {}
+  for i = 1, 8 do if i > n then break end; w[i] = 7 end
+  return s, w[1], w[5], w[8]
+end
+print(part(4, 1)); print(part(8, 0))
+local function cut(n, odd)
+  local t = {}
+  for i = 1, 8 do if i % 2 == odd then t[i] = i end end
+  local w, v = {}, {}
+  for i = 1, 8 do if i > n then break end; w[i] = 7 end
+  for i = 1, 8 do if i == n then goto on end; v[i] = 3; ::on:: end
+  return w[1], w[5], w[8], v[2], v[4], v[8]
+end
+for i = 1, 3 + #arg do print(cut(4 * (i % 2 + 1), 1)) end

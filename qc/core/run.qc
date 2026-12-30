@@ -73,8 +73,8 @@
   (if (= (fed ops) which) last (reg-of at (source-of pc which))))
 (def KEEP 64)
 ;; A constant marked D keeps the last value through it: the constant itself goes to its register, what came before stays last for the next row.
-(def (keeps-last? ops) (and (= (& ops 255) 1) (= (& ops FED-B) FED-D)))
-(def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
+(def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
+(def (handed ops) (and (!= (fed ops) 0) (!= (& ops 1023) (+ 1 FED-D))))
 (def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))

@@ -240,6 +240,8 @@
 (def (list-stands m) (let (w (list-within m)) (if (or (< w FULL) (& w MAY-MOVE)) -1 (list-from (layout-in m)))))
 (def (inside-in m) (let (l (layout-in m)) (if (= l 0) INSIDE (inside-of l))))
 (def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
+;; Those that a list has from the start are nil until they are written, but for what its constructor puts there.
+(def (all-filled? m) (<= (full-count m) (load8 (fact-of-both m COVER) 24)))
 
 ;; NAMES
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
@@ -820,7 +822,7 @@
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< pc 8))) (join-value! (word-in (| K-VALS (<< pc 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
-        (do (join! (fact-place pc GIVES) 0 0 NIL) (let (n (min (arity r) (fn-params (fn g))))
+        (do (join! (fact-place pc GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place pc COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))
@@ -991,7 +993,7 @@
     (= pc F-UNWRITTEN) (const (unwritten? v) INT)
   (let (op (if (and (> pc F-INSIDE) (not (& pc 1))) (row-op pc) 0) s (seen-what base))
     (if (= pc 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
-      (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (go (+ i 1)))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
+      (and (> pc 3) (& pc 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> pc 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1)))))) (never-nil? s (>> pc 1)))) (join! x 0 0 NIL)) (each-under x s (>> pc 1)) (if (!= (>> pc 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= pc 0) (do (note! NEEDED 0) (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= pc 14) (let (v (load8 TO-VERSION 0)) (do (note! NEEDED 0) (const (if v v -1) INT)))
       (= pc F-WALKS) (const 0 INT)
@@ -1168,6 +1170,39 @@
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
 (def (more-known) (let (m (load8 MORE-KNOWN 0)) (do (store8 MORE-KNOWN 0 0) m)))
+;; A LIST THAT A LOOP FILLS. A table goes straight into a loop from 1 on that puts something under each number, and nobody else has it before that ends: whoever
+;; reads it finds no gap. So its loop's limit says how many elements it has for certain (COVER), as if its constructor had put them there.
+(def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
+(def (one-put? at r) (and (= (row-op at) lua-set-index) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)))
+(def (reads-it? at r) (let (x (fresh 16)) (do (store8 x 0 r) (store8 x 8 0) (reads at is-it x) (load8 x 8))))
+;; Do rows i..end, a round of loop l, put something into list r under number k on each way? -1: somebody else may see the list, or the round may end early.
+;; (What is put somewhere stays in its register.)
+(closed (puts? f i end r k l)
+  (rec go (i i put 0)
+    (if (>= i end) put
+      (let (at (row-at (fn-rows f) i) op (row-op at) to (row-place at))
+        (if (one-put? at r) (go (+ i 1) (or put (= (row-b at) k)))
+          (or (reads-it? at r) (= op O-RET) (and (writes op) (!= op lua-set-index) (or (= (row-d at) r) (= (row-d at) k))) (and (= op O-LEAVE) (>= to (row-place (row-at (fn-rows f) l)))) (and (= op O-AGAIN) (<= to l))) -1
+          (= op O-LOOP) (if (< (puts? f (+ i 1) to r k l) 0) -1 (go (+ to 1) put))
+          (= op O-IF)
+            (let (last (branch-end (fn-rows f) i) a (puts? f (+ i 1) to r k l) b (if (= last to) 0 (puts? f (+ to 1) last r k l)))
+              (if (or (< a 0) (< b 0)) -1 (go (+ last 1) (or put (and a b)))))
+          (go (+ i (row-width at)) put))))))
+(closed (filled-by f pc r)
+  (let (at (+ pc (* ROW (row-width pc))) op (row-op at) i (row-d at))
+    (if (= op lua-for-first)
+        (let (l (+ (row-within f at) 3) loop- (row-at (fn-rows f) l))
+          (if (and (= (row-op (+ at ROW)) O-IF) (= (row-op loop-) O-LOOP) (!= i r) (one-in? f i at) (one-in? f (row-b at) at) (not (reads-it? at r))
+                   (> (puts? f (+ l 1) (- (row-place loop-) 4) r i l) 0))
+            (+ (load8 (fact-place at COVER) 16) HALF) 0))
+      (or (is-a-branch op) (and (writes op) (= (row-d at) r))) 0
+      (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-within f at) 1) (fn-count f)) 0) (filled-by f at (row-d at)) 0)
+      (reads-it? at r) 0
+      (filled-by f at r))))
+(def (is-a-branch op) (u< (- op O-IF) 7))
+(def (filled-here pc x n)
+  (if (= (runs-now pc) lua-table) (let (p (fact-place (| K-TABLE (<< pc 8)) COVER)) (store8 p 24 (max (load8 p 24) (filled-by (fn n) pc (row-d pc)))))))
+(def (runs-now pc) (if (is-call (row-op pc)) (callee pc) 0))
 (closed (program-seen)
   (clear-givens)
   (thresholds)
@@ -1178,5 +1213,5 @@
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
-          (places) (rounds-seen) (plain-selves))
+          (each-row filled-here 0) (places) (rounds-seen) (plain-selves))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (clear-givens)))))

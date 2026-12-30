@@ -72,7 +72,7 @@
     113 (four-rows (just lua-each) (as-a lua-first) (as-a lua-some) (as-a O-IF))
     114 (two-rows (just O-CONST) (as-b lua-pick))
     115 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
-    116 (six-rows (just lua-mul) KEEP (as-b lua-add) (as-d O-CONST) (as-b lua-lt) (as-a O-IF))
+    116 (six-rows (just lua-mul) KEEP (as-b lua-add) (as-a O-CONST) (as-b lua-lt) (as-a O-IF))
     117 (two-rows (just lua-mul) (as-b lua-sub))
     118 (two-rows (just one?) (as-a O-IF))
     119 (three-rows (just lua-truth) (as-a O-IF) (two-rows (just O-CONST) (less-if)))
@@ -131,7 +131,7 @@
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
-      (keeps-last? ops) (if (= (row-op r) O-CONST) (goes-with (more-items ops) (+ r ROW) f sets d 1) 0)
+      (keeps-last? ops) (if (= (row-op r) O-CONST) (goes-with (more-items ops) (+ r ROW) f sets d (= (fed ops) FED-D)) 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (by-name? r f))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
             (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
