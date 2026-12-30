@@ -91,7 +91,7 @@
 (def SITE-WORDS 6)
 (def LEARNS 16)
 (def MET-TEXTS 1)
-(def (name-place (t val) (k val)) (if (or (not (table? t)) (own? (layout-of t))) 0 (let (p (home-place t k)) (if p p (perhaps-in? (layout-of t) k) (+ 1 (place-of (layout-of t) k)) 0))))
+(def (name-place (t val) (k val)) (if (not (table? t)) 0 (let (l (layout-of t)) (if (own? l) 0 (let (p (home-place t k)) (if p p (+ 1 (place-of l k))))))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 ;; Before that both words hold what no value has at 8: nought is the length of the empty text.
 (def NOTHING-MET -1)
