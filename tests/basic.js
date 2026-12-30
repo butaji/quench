@@ -79,3 +79,19 @@ holes[64] = 88;
 holes[-1] = 17;
 for (let i=0; i<64; i++) holes[i] = i;
 console.log(holes[-1], holes[0], holes[1], holes[63], holes[64], holes[65]);
+function scoped(arg) {
+  function read() { return later + arg + index; }
+  var arg;
+  for (var index = 0; index < 3; index++) {}
+  if (arg) { var later = 7; }
+  var later;
+  return read();
+}
+console.log(scoped(4), scoped(6));
+function split() {
+  var first = Math.max(2, 3), second = [1, 4], last = first + second[1];
+  function inner() { var last = 9; return last; }
+  return last + inner();
+}
+console.log(split());
+console.log(Math.round(-1.5), Math.round(-0.5), Math.round(0.49999999999999994), Math.round(0.5), Math.round(1.5));

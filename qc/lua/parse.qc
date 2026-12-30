@@ -424,7 +424,7 @@
     (copy outer P PARSER-SIZE)
     (function-start self mine)
     (let (n (if (and JS (= method 2)) 1 (do (need '(' "'(' expected") (parameters method))))
-      (if JS (need '{' "'{' expected"))
+      (if JS (do (need '{' "'{' expected") (js-vars)))
       (block)
       (close-of (if JS '}' END-) line)
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
