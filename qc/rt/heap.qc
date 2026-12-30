@@ -248,15 +248,14 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Allow twice the live set plus up to one initial allocation, always covering the pending request. The stack is read each time, so it counts as live.
+;; Allow twice the live set, and up to HEADROOM beyond it: a small live set gets three times its size and so half the collections, a large one costs no
+;; third copy of memory (aot Havlak 44 to 35 MB at the same time). It always covers the pending request. The stack is read each time, so it counts as live.
+(def HEADROOM (<< 1 18))
 ;; Only next to nothing alive gets along with the small halves: with a quarter of one, each collection would come after too little work.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
-        need (max (+ live want) (+ (<< all 1) (min all INITIAL))))
+        need (max (+ live want) (+ (<< all 1) (min all HEADROOM))))
     (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
-(def (budget-want lp want)
-  (if want (max (budget-after lp want) (pages (max (+ lp want) (max (+ (* 3 lp) (min lp INITIAL)) INITIAL))))
-    (budget-after lp want)))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
@@ -269,7 +268,7 @@
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
-            budget (max (budget-want (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& made (- 0 PAGE)))))
+            budget (max (budget-after (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& made (- 0 PAGE)))))
         (do
           (if more (sys 11 at (all-spaces size)))
           (store8 HELD-FROM 0 0)
