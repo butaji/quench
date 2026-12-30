@@ -331,10 +331,13 @@
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
-          (let (p (rec go (p 0 best -1)
-                    (if (= p PLACE-COUNT) best
-                      (and (& (>> all p) 1) (not (& (>> locked p) 1)) (>= (owner p) 0) (or (= best -1) (< (load8 (+ TOUCHED (* 8 p)) 0) (load8 (+ TOUCHED (* 8 best)) 0)))) (go (+ p 1) p)
-                      (go (+ p 1) best))))
+          (let (p (rec go (bits (& all (^ locked -1)) best -1 bt HIGHEST)
+                    (if (= bits 0) best
+                      (let (p (ctz bits) next (& bits (- bits 1)))
+                        (if (>= (owner p) 0)
+                          (let (t (load8 (+ TOUCHED (* 8 p)) 0))
+                            (if (or (= best -1) (< t bt)) (go next p t) (go next best bt)))
+                          (go next best bt))))))
             (memory-only (owner p))
             p))))))
 ;; A call-free loop can hold constants in unused registers. Owner -2 is reserved, never a spill candidate.
