@@ -693,10 +693,10 @@
 ;; Emit pairs backwards. x16 walks the block, x2 holds the byte stride.
 (def (stride-pairs st valp)
   (rec go (j (- (<< 1 STRIDE-SHIFT) 2))
-    (let (p (if j 13 16))
+    (let (p (if j 13 16) pow (and (> j 0) (= (& j (- j 1)) 0)))
       (ins (| st 0x206800) valp p 2)
       (ins st valp p 0)
-      (if j (do (ins (| 0x8b000000 (<< (if (= j 4) 2 1) 10)) 13 (if (= j 6) 13 16) 2)
+      (if j (do (ins (| 0x8b000000 (<< (if pow (- (bits-of j) 1) 1) 10)) 13 (if pow 16 13) 2)
                 (go (- j 2)))))))
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx)
