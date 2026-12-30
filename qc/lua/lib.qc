@@ -258,25 +258,25 @@
         (lib g "load" lib-load 0) (lib g "loadfile" lib-loadfile 0) (lib g "dofile" lib-dofile 0) (lib-with g "require" lib-require 0 p) 0))))
 (def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
 
-(def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
 (room USER 8 build-library)   ; the first object after the texts
 ;; A closed image keeps its objects in place. In an open image they must be
-;; movable again for the next specialization. Reuse the collector to move them.
+;; movable again for the next specialization. Start in the upper half so the
+;; first collection can grow from the beginning of the page.
 (def (resumed open)
   (store8 PROGRAM 0 (functions))
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
-        objects (+ state size) end (load8 (fn 0) 48) at (map-room (* 3 SPACE-SIZE)))
+        objects (+ state size) end (load8 (fn 0) 48) at (map-room (* 3 SPACE-SIZE)) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (let (free (if open
             (do (store8 FIRST-LUA 0 (made))
                 ;; The spent snapshot and any space before new objects are one opaque block.
                 (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
                 (moving-objects objects end)
-                (survivors at (vals)))
-            (do (fixed-objects objects end) at)))
-      (spaces! at SPACE-SIZE at at INITIAL) (store8 HEAP 0 free) 0)))
+                (survivors start (vals)))
+            (do (fixed-objects objects end) start)))
+      (spaces! at SPACE-SIZE start start FIRST-BUDGET) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
