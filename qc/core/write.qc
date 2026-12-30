@@ -448,7 +448,7 @@
     (store8 p 0 (+ again 1))
     (let (d (if (= again 1) x (register (kind x))) m (row-late r to m))
       (store2 (row-at to (- m 1)) 2 d)
-      (store8 p 32 (+ d 1))
+      (store4 p 32 (+ d 1))
       m)))
 (def (late-asked x again to m) (if (and (!= x NONE) (waiting-slot x)) (made-here x (and (or again (> (last-read x) (load8 late-ROW 0))) (address-only? x)) to m) m))
 (def (ask-one x to) (store8 late-MADE 0 (late-asked x 0 to (load8 late-MADE 0))))
