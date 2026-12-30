@@ -108,7 +108,6 @@
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; What a table has room for: its size says it where nothing else lies behind its slots.
 (def (room-in-layout (t val) (l val)) (if (load4 l 20) (keys-count l) (- (>> (size-of t) 3) (/ FIRST-SLOT 8))))
-(def (room-inside (t val)) (room-in-layout t (layout-of t)))
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
@@ -371,15 +370,23 @@
         (let (r (if (str? k) (layout-with l k) (val 0)))
           (if (= r 0) (do (own-layout t) (map-add t k v))
             (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0))))))))
+;; The first spill needs only n slots. Subsequent growth doubles the block.
 (closed (slots-for (t val) n)
   (let (word (layout-word t) out (out-in word)
         room (if out (block-room (loadv t FIRST-SLOT)) (room-in-layout t (known-as K-LAYOUT (val (& word LOW-48))))))
     (if (<= n room) 0
       out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS t (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
-      (let (to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
+      (let (to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 n)) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
+;; Once its first slot points outside, a table can shed the rest unless a list or numbers follow.
+;; Leave a plain object so a walk before the next collection still lands on an object boundary.
 (closed (slots-out (t val) (to val))
-  (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))
-      (kept-from t) (store8 t FIRST-SLOT to) 0))
+  (let (word (layout-word t))
+    (if (not (out-in word))
+      (let (l (layout-of t) keep (+ FIRST-SLOT 8) tail (- (size-of t) keep))
+        (if (load4 l 20) (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (keys-count l)))
+          (> tail 0) (do (store4 t 2 keep) (store8 (+ (int t) keep) 0 (header K-BYTES PLAIN tail))))
+        (store8 t 8 (+ word OUT))))
+    (kept-from t) (store8 t FIRST-SLOT to) 0))
 (closed (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
 (closed (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
