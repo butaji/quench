@@ -53,7 +53,7 @@
     (s POOL-TOP (+ at (* 8 words)))
     (emit O-CONST d n (>> n 16)) d))
 (def (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
-(def (last-constant r) val (loadv (nth (g F-POOL) (pool-place r)) 0))
+(def (pool-slot r) (nth (g F-POOL) (pool-place r)))
 (def (plain-constant n) (pool-put (reg) (val n) 1))
 
 ;; EXPRESSIONS. What was just read is described, not yet fetched, so that it can also be assigned to, tested or called:
@@ -152,7 +152,7 @@
           (seen (if truths X-TRUTH X-VALUE) d (if (and (= k AND) (not truths) (always-true? (+ i 1) d)) (+ copy 1) 0)))))))
 ;; Only row n makes the value in d, and it is neither nil nor false.
 (def (always-true? n d)
-  (let (r (row-of n)) (and (= n (- (row-count) 2)) (= (row-op r) O-CONST) (= (row-d r) d) (!= (int (last-constant r)) 0) (!= (last-constant r) FALSE))))
+  (let (r (row-of n)) (and (= n (- (row-count) 2)) (= (row-op r) O-CONST) (= (row-d r) d) (lua-truth (loadv (pool-slot r) 0)))))
 ;; a and b or c, where b is always true: a alone chooses. The rows from COPY on are written anew.
 (closed (chosen d copy)
   (let (i (row-of (- (row-count) 3)) b (load8 (row-of (- (row-count) 2)) 0) truth (load8 (- i ROW) 0) t (row-a i) whole (= (row-op (- i ROW)) lua-truth))
@@ -175,8 +175,8 @@
     (case (g TOK)
       '-' (do (next) (expression UNARY)
             (let (last (row-of (- (row-count) 1)) a (e-a))
-              (if (and (>= a mark) (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (= (row-op last) O-CONST) (= (row-d last) a) (number? (last-constant last)))
-                (do (s ROW-TOP (- (g ROW-TOP) 1)) (constant a (lua-unm (last-constant last))) 0)
+              (if (and (>= a mark) (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (= (row-op last) O-CONST) (= (row-d last) a) (number? (loadv (pool-slot last) 0)))
+                (store8 (pool-slot last) 0 (lasting (lua-unm (loadv (pool-slot last) 0))))
                 (unary lua-unm mark X-VALUE))))
       NOT (do (next) (expression UNARY)
             (let (raw (= (e-kind) X-TRUTH) t (if raw (e-a) (single -1)))
@@ -208,7 +208,7 @@
     (if (>= t (g F-FRESH)) (pool-put d v SITE-WORDS)
       (let (h (name-bucket (^ t (stored-hash v))) i (load4 h 4) r (row-of i) x (+ r ROW))
         (if (and (< (+ i 1) (row-count)) (= (row-op r) O-CONST) (= (row-a x) t) (= (row-d r) (row-b x))
-                 (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (last-constant r) v))
+                 (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (loadv (pool-slot r) 0) v))
           (do (emit O-CONST d (row-a r) (row-b r)) d)
           (do (store4 h 4 (row-count)) (pool-put d v SITE-WORDS)))))))
 ;; NAME . key [ key ] : m( ) ( )
