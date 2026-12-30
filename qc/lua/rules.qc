@@ -79,7 +79,8 @@
 (def (number-of (f val)) (load4 f 8))
 ;; a function gets itself and always six words more: what isn't given is nil
 ;; A call that stays one, so that the function's number stays seen as what the caller needs.
-;; The word before the rows holds the aligned step address. Bit zero requests fusion on entry, immediately for loops and after one call otherwise.
+;; The word before the rows holds the aligned step address. Bit zero requests fusion on entry.
+;; Avoid a new page for single steps when fusion is cheap. Estimate three words per row for the plan, live sets and pointers.
 (def (step-word f) (load8 (- (fn-rows f) 8) 0))
 (def (steps-of f) (& (step-word f) -2))
 (def (walks? body) (= (fn-code body) (load8 WALK-CODE 0)))
@@ -143,7 +144,8 @@
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) steps (step-word body))
     (if (or (not steps) (& steps 1))
-      (let (fast (not steps))
+      (let (fast (and (not steps) (let (bytes (* ROW (fn-count body)))
+              (or (>= (* 3 bytes) WORK-PAD) (<= bytes (& (- 0 (row-room 0)) (- PAGE 1)))))))
         (steps-made body fast (steps-of body))
         (if (and (not fast) (not (keeps-rows)))
           (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))

@@ -199,7 +199,7 @@
   (let (op (row-op r))
     (if (= op O-CALL) (+ 59 (- (row-a r) lua-one-2))
       (- (load1 (+ ONE-STEP (- (just op) 1)) 0) 1))))
-;; Only fusion rewrites jumps. On first entry without a loop, read the original rows directly.
+;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
 (closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
