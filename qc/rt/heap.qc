@@ -179,14 +179,14 @@
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
 ;; Lists carry T-MANY on roots/stacks; inside the heap only a table's layout word (offset 8) carries OUT = T-MANY, and the main function
 ;; of a finished program may keep a list that was made ahead.
-(rare (update-many at w) (store8 at 0 (| (<< T-MANY TAG) (carried (& w LOW-48)))))
+(rare (update-tagged at w) (store8 at 0 (| (& w (^ LOW-48 -1)) (carried (& w LOW-48)))))
 (def (update-plain at from size)
   (let (w (load8 at 0))
     (if (u< (- w from) size) (store8 at 0 (carried w)))))
 (def (update-word at from from-many size)
   (let (w (load8 at 0))
     (if (u< (- w from) size) (store8 at 0 (carried w))
-      (u< (- w from-many) size) (update-many at w))))
+      (u< (- w from-many) size) (update-tagged at w))))
 (closed (updated-range at q)
   (let (from (load8 HEAP 16) from-many (+ from (<< T-MANY TAG)) size (load8 HEAP 24))
     (rec go (at at)
@@ -207,7 +207,7 @@
             (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
               (if (= (& h 255) K-TABLE)
                   (if (and (chosen-forms) (& first COMPACT)) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
-                    (do (update-word (+ q 8) from from-many size)
+                    (do (let (w (load8 q 8)) (if (u< (- (& w LOW-48) from) size) (update-tagged (+ q 8) w)))
                         (go (+ q 16) (if (< first NUMBERS) next (= first NUMBERS) (+ q 24) (- next (* 8 (- first NUMBERS)))) next)))
                 (< first NUMBERS)
                   (if (= (& h 255) K-LISTED)
