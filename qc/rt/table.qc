@@ -288,14 +288,16 @@
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
-(def (ends-there? i (list val) n (v val)) (and (= i n) (!= v 0) (roomy? list (+ i 1)) (not (keys-ahead? list))))
+(def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
 (late (list-grows (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))   ; where both are the same i goes on: it need not wait for what was written there last
-    (if (ends-there? i list n v) (list-end-in list i v) (list-beyond t i k v))))
+    (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 (late (grows-or-asks (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))
-    (if (ends-there? i list n v) (list-end-in list i v) (set-beyond t i k v))))
+    (if (at-end? i list n v) (at-end t list i v) (set-beyond t i k v))))
+(def (at-end (t val) (list val) n (v val)) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-longer t v)))
+(grows (list-longer (t val) (v val)) (list-push t v))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (def (list-end (t val) n (v val)) (list-end-in (list-of t) n v))
 (rare (list-beyond (t val) i (k val) (v val))

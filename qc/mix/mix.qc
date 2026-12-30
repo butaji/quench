@@ -518,16 +518,19 @@
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
 ;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
 (def (changed-by g) (changed (fn-notes (fn g))))
-(def (leaves-less notes) (if (& notes STILL) 0 (& notes (| GROWS MAKES)) 1 2))
+(def (leaves-less notes) (if (& notes STILL) 0 (and (& notes (| GROWS MAKES)) (not (enlarges? notes))) 1 2))
+;; `grows`: makes room for what its first argument holds, and nothing of that one's kind gets another layout.
+(def (enlarges? notes) (and (& notes MAKES) (= (& (>> notes 8) 3) INT)))
 (def (changed notes) (case (leaves-less notes) 0 0 1 (moves) (forget-all)))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
-(def (restored)
+(def (restored notes what)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
     (note! FLOOR from)
     (rec go (i from)
       (if (< i end)
         (let (e (entry i))
           (do (if (not (load8 e 0)) 0
+                  (stands-still? e notes what) 0
                   (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
                   (note! e 0))
               (go (+ i 1))))))
@@ -538,6 +541,10 @@
       (let (base (base-of (- x 1)) at (+ (added-of (- x 1)) (load8 e 16)))
         (if (and (!= base NONE) (not (recall base at op)))
           (let (r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r base at) (remember base at op r))))))))
+;; The word that says how an object is laid out, if that is known: neither the collector nor what makes room changes it.
+(def (stands-still? e notes what)
+  (let (b (load8 e 8) v (load8 e 32))
+    (and (= (load8 e 24) 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))))
 (def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (= op 18) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
 ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
 (def (moves)
@@ -1923,7 +1930,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ROUND) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f))) MOST-ASKING MOST-OPEN))))
+        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING MOST-OPEN))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)
@@ -1977,7 +1984,7 @@
       (do
         (if (not (restores? g)) (changed-by g))
         (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
-          (if (and (restores? g) (not (& (fn-notes f) STILL))) (restored))
+          (if (and (restores? g) (not (& (fn-notes f) STILL))) (restored (fn-notes f) (if (arity r) (being (argument t i 0)) 0)))
           (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
           (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end)))))))
 (room RESULT-LO 8)
@@ -2218,7 +2225,7 @@
       (let (r (row-at (fn-rows f) i) op (row-op r))
         (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56))
              (or (not (stores op)) (and (& notes MAKES) (or (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))))
-             (or (not (callee r)) (& (fn-notes (fn (callee r))) notes))
+             (or (not (callee r)) (and (& (fn-notes (fn (callee r))) notes) (not (enlarges? (fn-notes (fn (callee r)))))))
              (go (+ i 1)))))))
 (def (number-in-room? f i r)
   (and (= (row-op r) O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) INT)
