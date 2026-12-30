@@ -790,6 +790,15 @@
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
     (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field)) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
+    (if
+      ;; Lookup on a function reads its property table. The first access
+      ;; can also create the table and write its prototype.
+      (and JS (= g js-home)) (let (m (seen-what x) slot (if (and (one-of m) (is-function m) (not (is-set m))) (word-in m 16) 0))
+        (if (table-being m) (join-value! p x)
+            (and slot (some? slot) (not (some-nil? slot))) (join-fact! p slot)
+            (do (join-any! (fact-of-both UNSEEN (int (named (js-prototype))))) (join-any! p))))
+      (and JS (= g js-instance)) (do (got-away x) (join-any! p))
+      (and JS (= g js-result)) (do (join-value! p x) (join-value! p (argument t i 1)))
     (case g
       lua-index (let (k (key-in (argument t i 1))) (do (told-apart (seen-what (argument t i 1))) (row-asks pc (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (k (key-in (argument t i 1)) v (argument t i 2))
@@ -825,7 +834,7 @@
         (do (join! (fact-place pc GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place pc COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
-            (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))
+            (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
 (def (called-away s k)
   (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place s ANY-KEY))

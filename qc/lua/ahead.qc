@@ -193,7 +193,7 @@
 ;; Plain words, including untagged truth values, stay in the pool. Only moving values need closure slots.
 (closed (main-with n) val
   (let (f (load8 MAIN 0) c (lua-closure (/ (- f (functions)) FN) (+ n 1)))
-    (store8 f 8 (load8 ROW-VALUE 0)) (store8 c 16 (loadv ROOTS R-GLOBALS))
+    (store8 f 8 (load8 ROW-VALUE 0)) (store8 c (up-word 0) (loadv ROOTS R-GLOBALS))
     (rec go (i 0 k 1)
       (if (< i (fn-count f))
         (let (r (main-row i) how (load1 (+ ROW-DONE i) 0) keep (= how 2))

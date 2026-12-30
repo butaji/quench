@@ -58,11 +58,13 @@ target/args-js one two
 ```
 
 The subset covers numeric and string expressions, 32-bit bitwise operations, simple declarations,
-functions, closures, object fields, dense array literals, conditionals, while loops and counted
+functions, closures, [constructors and prototype methods](tests/construct.js), dense array literals,
+conditionals, while loops and counted
 for loops with an increment or decrement. It includes `console.log`, selected `Math` functions and
 `scriptArgs`. The argument at index zero names the script or executable.
 
-This is experimental. Constructors, prototypes, exceptions and regular expressions are unsupported.
+This is experimental. Exceptions and regular expressions are unsupported. Constructors currently require
+a simple name and parentheses.
 Array length is set at construction. Scoping, coercion, missing values, numeric precision and
 method calls can differ from ECMAScript. Some unsupported programs can produce incorrect results.
 

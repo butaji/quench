@@ -120,11 +120,13 @@ echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
 build "js/$host.qc" target/quench-js
-expected=$(cat tests/basic.txt)
-check_output "JS (no JIT)" "$expected" target/quench-js --no-jit tests/basic.js
-check_output "JS (default)" "$expected" target/quench-js tests/basic.js
-target/quench-js aot tests/basic.js target/basic-js
-check_output "JS (aot)" "$expected" target/basic-js
+for name in basic construct; do
+    expected=$(cat "tests/$name.txt")
+    check_output "$name (no JIT)" "$expected" target/quench-js --no-jit "tests/$name.js"
+    check_output "$name (default)" "$expected" target/quench-js "tests/$name.js"
+    target/quench-js aot "tests/$name.js" "target/$name-js"
+    check_output "$name (aot)" "$expected" "target/$name-js"
+done
 target/quench-js aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench-js --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench-js tests/args.js two three

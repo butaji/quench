@@ -1,0 +1,50 @@
+console.log("begin");
+function Pair(a,b){this.a=a;this.b=b;}
+Pair.prototype.f = function(x){return this.a + this.b + x;};
+function f(C, n){
+  const x = new C(n,4);
+  return x.f(1);
+}
+console.log(f(Pair,1));
+function Counter(n){ this.n = n; }
+Counter.prototype.f = function(k) { this.n += k; return this.n; };
+console.log(f(Counter,1),f(Pair,2));
+function test(a,b,c,d,e,f) {this.s=a+b+c+d+e+f;}
+const z=new test(1,2,3,4,5,6);
+console.log(z.s);
+let r=0;
+for(let i=0;i<5000;++i) r+=Math.floor(Math.sqrt(i));
+console.log(r);
+function Vector(x,y) {this.x=x;this.y=y;}
+Vector.prototype.sum = function () {return this.x + this.y;};
+function run(n) {
+  let total=0;
+  for(let i=0; i<n; i++) {
+    let p = new Vector(i,1);
+    total += p.sum();
+  }
+  return total;
+}
+console.log(run(15000));
+Vector.prototype.sum = function () {return this.x - this.y;};
+console.log(run(5000));
+let p=new Vector(5,2);
+Vector.prototype = {sum:function(){return -1;}};
+let q=new Vector(1,2);
+console.log(p.sum(),q.sum());
+function Point(x,y) {
+  this.x = x;
+  this.y = y;
+}
+Point.prototype.sum = function() { return this.x + this.y; };
+Point.count = 2;
+let a = new Point(3,4), b = new Point(10,5);
+console.log(a.sum(), b.sum(), Point.count);
+a.x++;
+console.log(a.sum(), b.x);
+function override() { this.x = 1; return {x:3}; }
+const c = new override();
+console.log(c.x);
+function factory(n) { return function(k) { this.value = k + n; }; }
+const F = factory(2), t = new F(8);
+console.log(t.value);

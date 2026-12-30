@@ -260,9 +260,9 @@
   (if (or (>> many 32) (= many 0) (room-behind layout)) (table-with-both REGION layout many) (table-and-list REGION layout many)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
-  (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (+ 16 (<< ups 3))
+  (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
         c (allocate-as kind (header kind 2 bytes) bytes bytes))
-    (do (store8 c 8 f) c)))
+    (do (store8 c 8 f) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
