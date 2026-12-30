@@ -243,7 +243,7 @@
 (def (under-key k) (+ (<< k 1) 1))
 ;; A table for as many elements as the low half of `many` says, and as many names as the high half does. A list that doesn't lie in it is made before it.
 (def (lua-table (layout val) (many val)) val
-  (if (and (= (facts-say F-ROUND (val -2) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
+  (if (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
     (>> (int many) 32) (table-expected layout (int many))
     (or (= (int many) 0) (room-behind layout)) (table-with layout)
     (table-and-list HEAP layout (int many))))

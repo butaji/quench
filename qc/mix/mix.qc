@@ -1819,7 +1819,7 @@
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
-(def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
+(def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)
   (rec go (i (rows) n MOST-ROWS)
@@ -1836,10 +1836,10 @@
     (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
          (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0)))
          (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
-           (and (or unhurried (and (not for-num) (<= cnt 36)))
+           (and (or unhurried (and (not for-num) (<= cnt MOST-STRAIGHT)))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
-                  (and (or unhurried (<= cnt (if (and (not loops) (not fams)) 36 (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
+                  (and (or unhurried (<= cnt (if (and (not loops) (not fams)) MOST-STRAIGHT (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
