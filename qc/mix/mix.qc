@@ -260,7 +260,6 @@
            0)
       ;; What is known of a comes first: what a was made from may say less.
       37 (if (>= (lo a) v) (no) (< (hi a) v) (yes)
-           (and (= v 1) (= (lo a) 0)) (+ (make 36 a (int-const 0)) 1)
            (and deep (= inner 24) (sums-fit ia ib) (!= (lo ib) LOWEST) (sum-fits v (- 0 (lo ib))))
            (+ (make 37 ia (int-const (- v (lo ib)))) 1)
            (and (= inner 25) (known ia) (!= (lo ib) LOWEST) (sum-fits (lo ia) (- 0 (hi ib))) (sum-fits (lo ia) (- 0 (lo ib))) (!= v LOWEST) (sum-fits (lo ia) (- 0 v)))
