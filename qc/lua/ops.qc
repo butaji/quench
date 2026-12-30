@@ -248,7 +248,7 @@
     (or (= (int many) 0) (room-behind layout)) (table-with layout)
     (table-and-list HEAP layout (int many))))
 (def (table-and-list at (layout val) many) val
-  (let (list (object-in K-ARRAY at 2 (+ 16 (<< many 3))) t (laid-table at layout)) (do (store8 t 16 list) t)))
+  (let (bytes (+ 16 (<< many 3)) list (if (> many 64) (allocate-wide K-ARRAY at 2 bytes 8) (object-in K-ARRAY at 2 bytes)) t (laid-table at layout)) (do (store8 t 16 list) t)))
 (closed (table-expected (layout val) many) val (table-with-both HEAP layout many))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) t (table-expecting at layout (>> many 32)))

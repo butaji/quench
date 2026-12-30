@@ -288,7 +288,6 @@
 ;; movable again for the next specialization. Start in the upper half so the
 ;; first collection can grow from the beginning of the page.
 (closed (resumed open)
-  (store8 PROGRAM 0 (functions))
   (if (region?) (store8 REGION 40 INITIAL))
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
         objects (+ state size) end (load8 (fn 0) 48) at (map-room (all-spaces SPACE-SIZE)) start (+ at HALF-SPACE))
@@ -309,7 +308,7 @@
 ;; packs the live objects into the same state format used for a finished program.
 (closed (build-library p)
   (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
-    (store8 PROGRAM 0 (functions)) (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
+    (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
     (store8 ROOT-SIZE 0 (+ R-METHODS 8)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))

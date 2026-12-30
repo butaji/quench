@@ -2,7 +2,7 @@
 ;; fallthrough, -1 for return or the destination row plus one for a jump, and slot zero carries the return.
 ;; LIVE: 1 when running the program. Then qx has bound it to the rows of one step (`run-step`), each step goes on to the one that the next row names,
 ;; and what a function returns is what its last step gives.
-(use "core/rows.qc")
+(use "core/program.qc")
 (use "qx/blocks.qc")
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))

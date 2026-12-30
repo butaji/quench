@@ -1,5 +1,5 @@
 ;; The function that is being written, by a parser or by mix, and how it is finished.
-(use "core/rows.qc")
+(use "core/program.qc")
 
 ;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
 (room ROW-COUNT 8)

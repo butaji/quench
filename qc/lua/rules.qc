@@ -19,6 +19,8 @@
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
 (use "core/run.qc")
+;; Quench extends its own program in place.
+(def (table) (functions))
 (use "rt/table.qc")
 (use "lua/number.qc")
 
@@ -102,7 +104,7 @@
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
-(rare (code-of n) (fn-code (+ (functions) (* n FN))))
+(rare (code-of n) (fn-code (fn n)))
 ;; A finished program knows if it can only be one of two: one test tells them apart, and both are called as they are.
 ;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
 (def SMALL-30 (<< 1 30))

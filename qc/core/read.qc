@@ -1,6 +1,24 @@
 ;; QC text to rows, in two walks: the first finds every definition, the second writes each function's rows in one go, straight from the text.
 (use "core/write.qc")
 (use "core/run.qc")
+;; QX builds in a separate arena.
+(room PROGRAM 8)
+(def (table) (load8 PROGRAM 0))
+;; Not at 2^40 itself: the same code of Towers ran 13 % slower there than at four other places (measured, Xeon 2.3 GHz; the cause isn't known).
+(def PROGRAM-AT (<< 5 38))
+;; A program is made at the addresses it will have when it runs, so nothing is ever moved; its table comes first. Where the program that makes it
+;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.
+(def (program at)
+  ;; mmap: read and write, private, nothing behind it, exactly there or not at all, no memory until it is touched
+  ;; Darwin and older Linux kernels may treat the address as a hint.
+  (let (size (<< 1 32) p (sys 9 at size 3 0x104022 -1 0))
+    (if (= p at) (program-at at)
+      (do (if (>= p 0) (sys 11 p size)) (program (+ at (<< 1 33)))))))
+(def (program-at at)
+  (store8 PROGRAM 0 at)
+  (store8 (fn 0) 0 FIRST-OWN)
+  (store8 (fn 0) 8 (+ at TABLE)))
+
 ;; Calls in the program being read have rows and no machine code yet.
 (def (invoke pc at g n) val
   (let (f (fn g) args (frame (frame-size f)))
@@ -403,7 +421,7 @@
         cursor (if (and (<= size 1024) (<= (+ gap (load8 ROOMS 8) size) SMALL-END)) 8 (< size (<< 1 24)) 16 0)
         at (load8 ROOMS cursor))
     (store8 ROOMS cursor (+ at size))
-    (+ (load8 PROGRAM 0) (if (and gap (= cursor 8)) gap ROOMS-AT) at)))
+    (+ (table) (if (and gap (= cursor 8)) gap ROOMS-AT) at)))
 
 ;; "a.qc" is read from qc/a.qc, once.
 (closed (load name)
