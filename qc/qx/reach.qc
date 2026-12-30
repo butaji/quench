@@ -126,7 +126,8 @@
     (fold-top-loops at (block-bytes b))
     (fold-loop-bounds at (block-bytes b))
     (fold-step-loops at (block-bytes b))
-    (fold-self-tail-calls at (block-bytes b))))
+    (fold-self-tail-calls at (block-bytes b))
+    (if (load8 RULES 0) (fold-countdowns at (block-bytes b)) 0)))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -481,6 +482,92 @@
       (if (and (>= to 0) (or (and (>= to dead) (< to (+ dead 12))) (= to ret)))
         0
         (tail-targets-ok (+ p 4) end at dead ret)))))
+
+(def (branch-word? w)
+  (or (= (& w 0x7c000000) 0x14000000)
+      (= (& w 0xff000010) 0x54000000)
+      (= (& w 0x7e000000) 0x34000000)
+      (= (& w 0x7e000000) 0x36000000)))
+(def (pc-word? w)
+  (or (= (& w 0xff000000) 0x58000000) (= (& w 0xff000000) 0x5c000000)
+      (= (& w 0xff000000) 0x18000000) (= (& w 0xff000000) 0x98000000)
+      (= (& w 0xff000000) 0xd8000000)))
+(def (no-control? w)
+  (and (not (branch-word? w)) (not (pc-word? w))
+       (!= w 0xd65f03c0) (!= w 0xd61f0000) (!= w 0xd63f0000)))
+;; End of a counted loop: add idx, 1; cmp idx, limit; b.lt head.
+;; When the body doesn't read idx elsewhere, count down so each round ends
+;; with subs and one branch; put the final value back when the loop is done.
+(def (uses-idx? w idx)
+  (if (branch-word? w)
+      (if (or (= (& w 0x7e000000) 0x34000000) (= (& w 0x7e000000) 0x36000000)) (= (& w 31) idx) 0)
+    (= (>> w 24) 0x1e) 0
+    (if (pc-word? w) 1
+      (or (= (& w 31) idx) (= (& (>> w 5) 31) idx)
+          (= (& (>> w 10) 31) idx) (= (& (>> w 16) 31) idx)))))
+(def (body-clean q stop lo hi after idx)
+  (if (>= q stop) 1
+    (let (w (load4 q 0))
+      (if (branch-word? w)
+          (let (to (branch-target q w))
+            (if (and (!= (& w 0xfc000000) 0x94000000)
+                     (or (and (>= to lo) (<= to hi)) (> to after)))
+                (body-clean (+ q 4) stop lo hi after idx)
+              0))
+        (if (uses-idx? w idx) 0
+          (if (no-control? w) (body-clean (+ q 4) stop lo hi after idx) 0))))))
+(def (find-movz p lo idx)
+  (if (< p lo) -1
+    (let (w (load4 p 0))
+      (if (and (= (& w 0xffe0001f) (| 0xd2800000 idx))) p (find-movz (- p 4) lo idx)))))
+(def (guard-target q end idx limit)
+  (if (>= q end) -1
+    (let (w (load4 q 0))
+      (if (uses-idx? w idx)
+        (if (and (= w (| 0xf100001f (<< limit 10) (<< idx 5)))
+                 (< (+ q 4) end)
+                 (let (wb (load4 (+ q 4) 0))
+                   (and (= (& wb 0xff000010) 0x54000000) (or (= (& wb 15) 10) (= (& wb 15) 12)))))
+          q
+          -2)
+        (guard-target (+ q 4) end idx limit)))))
+(def (patch-guard q idx)
+  (do (store4 q 0 (| 0xf100001f (<< idx 5)))
+      (store4 (+ q 4) 0 (| (& (load4 (+ q 4) 0) 0xfffffff0) 13))
+      0))
+(closed (fold-countdowns at size)
+  (let (end (+ at size))
+    (rec go (p (+ at 8))
+      (if (> (+ p 8) end)
+        0
+        (do
+          (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0)
+                idx (& w0 31) lim (>> (& w1 0x003ffc00) 10)
+                add (and (< idx 31) (= w0 (| 0x91000400 (<< idx 5) idx)))
+                cmp (and (< lim 4096) (= w1 (| 0xf100001f (<< lim 10) (<< idx 5))))
+                to (branch-target (+ p 8) w2)
+                lt (and (= (& w2 0xff00001f) 0x5400000b) (>= to at) (< to p))
+                le (and (= (& w2 0xff00001f) 0x5400000d) (>= to at) (< to p)))
+            (if (and (or lt le) add cmp)
+              (let (mv (find-movz (- to 4) (max at (- to 96)) idx))
+                (if (>= mv 0)
+                  (let (start (>> (& (load4 mv 0) 0x001fffe0) 5)
+                        count (- (+ lim (if le 1 0)) start)
+                        gq (guard-target (+ mv 4) to idx lim))
+                    (if (and (> count 0) (< count 65536) (>= gq -1)
+                             (body-clean to p to p (+ p 8) idx)
+                             (or (= gq -1) (> (branch-target (+ gq 4) (load4 (+ gq 4) 0)) p)))
+                      (do
+                        (store4 mv 0 (| (& (load4 mv 0) 0xffe0001f) (<< count 5)))
+                        (if (>= gq 0) (patch-guard gq idx) 0)
+                        (store4 p 0 (| 0xf1000400 (<< idx 5) idx))
+                        (store4 (+ p 4) 0 (| 0x54000001 (<< (& (/ (- to (+ p 4)) 4) 0x7ffff) 5)))
+                        (store4 (+ p 8) 0 (| 0xd2800000 (<< (+ lim (if le 1 0)) 5) idx))
+                        1)
+                      0))
+                  0))
+              0))
+          (go (+ p 4)))))))
 (closed (fold-self-tail-calls at size)
   (let (end (+ at size) rets (count-rets at end 0))
     (rec go (p (+ at 4))
