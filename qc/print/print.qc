@@ -603,13 +603,18 @@
 (def (sum-of a i)
   (let (at (made-row a))
     (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
-(def (same-since r from to)
-  (rec go (i (+ from 1))
-    (or (>= i to)
-      (let (op (its-op i))
-        ;; A read inside the second arm cannot follow the first.
-        (if (and (= op 2) (< (row-place (its-row i)) to) (< to (closed-by i))) (go (+ (row-place (its-row i)) 1))
-          (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (may-move op) (= (its-kind r) VAL))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1))))))))
+(closed (same-since r from to)
+  (if (>= (+ from 1) to) 1
+    (let (is-val (= (its-kind r) VAL) multi (not (made-once r)))
+      (rec go (i (+ from 1))
+        (or (>= i to)
+          (let (op (its-op i))
+            ;; A read inside the second arm cannot follow the first.
+            (if (and (= op 2) (< (row-place (its-row i)) to) (< to (closed-by i))) (go (+ (row-place (its-row i)) 1))
+              (and (not (and (= op 5) (& (opener i) REPEATS)))
+                   (not (and is-val (may-move op)))
+                   (not (and multi (writes op) (= (row-d (its-row i)) r)))
+                   (go (+ i 1))))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
   (let (at (made-row a))
