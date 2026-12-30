@@ -62,6 +62,13 @@
       (>= n 2) (do (let (a (load8 from 0) b (load8 from 8)) (store8 to 0 a) (store8 to 8 b))
                    (if (> n 2) (store8 to 16 (load8 from 16)) 0))
       (> n 0) (store8 to 0 (load8 from 0)) 0)))
+(closed (copy8-wide to from n)
+  (rec go (to to from from n n)
+    (if (>= n 16)
+      (do (copy-four to from) (copy-four (+ to 32) (+ from 32))
+          (copy-four (+ to 64) (+ from 64)) (copy-four (+ to 96) (+ from 96))
+          (go (+ to 128) (+ from 128) (- n 16)))
+      (copy8 to from n))))
 ;; Bytes at p up to a 0, as a text that ends in 0 too.
 (def (text p)
   (let (n (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n)) t (own (+ n 9)))

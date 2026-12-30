@@ -283,7 +283,7 @@
 (closed (block-grown kind (b val) room) val
   (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
     (if (grow-object b had more) b
-      (let (n (block-room b) r (allocate kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8 (+ (int r) 8) (+ (int b) 8) n) r))))
+      (let (n (block-room b) r (allocate kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8-wide (+ (int r) 8) (+ (int b) 8) n) r))))
 (def FIRST-ROOM 4)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
@@ -341,7 +341,7 @@
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
     (if (<= n room) 0
       out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
-      (let (to (allocate K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8 (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
+      (let (to (allocate K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 (closed (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))
       (kept-from t) (store8 t FIRST-SLOT to) 0))

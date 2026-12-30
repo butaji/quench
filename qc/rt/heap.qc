@@ -260,7 +260,7 @@
                   (= n 48) (let (c (load8 p 32) d (load8 p 40)) (store8 to 32 c) (store8 to 40 d))
                   (= n 40) (store8 to 32 (load8 p 32))
                   (let (c (load8 p 32) d (load8 p 40) e (load8 p 48)) (store8 to 32 c) (store8 to 40 d) (store8 to 48 e)))
-                (copy8 (+ to 32) (+ p 32) (>> (- n 32) 3)))))
+                (copy8-wide (+ to 32) (+ p 32) (>> (- n 32) 3)))))
         (store8 to 16 (load8 p 16))))
     (store8 p 0 to)
     to))
