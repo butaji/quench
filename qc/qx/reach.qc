@@ -135,7 +135,8 @@
     (fold-loop-bounds at (block-bytes b))
     (fold-step-loops at (block-bytes b))
     (fold-self-tail-calls at (block-bytes b))
-    (if (load8 RULES 0) (do (fold-countdowns at (block-bytes b)) (fold-index-loops at (block-bytes b))) 0)))
+    (fold-countdowns at (block-bytes b))
+    (fold-index-loops at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop

@@ -19,6 +19,7 @@
 (def WORTH 500)  ; entries plus loop rounds
 (def SMALL-BLOCK 40)  ; rows covered by WORTH
 (def COST-PER-ROW 30) ; minimum score per row for larger blocks
+(def LOOP-FUEL 8192)  ; rounds until a running loop is compiled
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))

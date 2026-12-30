@@ -308,10 +308,11 @@
 ;; The newest object only gets longer: nothing lies behind it yet.
 ;; A list that lies in its table isn't an object of its own, and what is known of a list doesn't tell (`list-of`): the header does.
 (closed (block-grown kind (t val) (b val) room) val   ; for table t
-  (let (had (if (= (& (load8 b 0) 255) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
-    (if (grow-object b had more) b (of-round? t) (block-moved REGION kind b room) (block-moved HEAP kind b room))))
-(def (block-moved at kind (b val) room) val
-  (let (n (block-room b) r (allocate-wide kind at (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8-wide (+ (int r) 8) (+ (int b) 8) n) r))
+  (let (bytes (* 8 (+ room 1)) had (if (= (& (load8 b 0) 255) kind) (size-of b) 0))
+    (if (= b (loadv ROOTS R-EMPTY-ARRAY)) (object-in K-ARRAY (grows-in t) 2 bytes)
+      (grow-object b had (- bytes had)) b
+      (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
+        (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b)) r))))
 (def FIRST-ROOM 4)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
