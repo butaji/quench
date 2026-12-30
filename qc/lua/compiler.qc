@@ -194,6 +194,7 @@
     (= what F-ROUND) (const 0 INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
+    (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-CALLEE)
       (let (at (load8 (equal-place CALLEE-OF v 0) 0)) (if (and at (= (lo base) 0)) (const (lo (- at 1)) INT) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
