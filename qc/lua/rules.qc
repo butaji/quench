@@ -433,7 +433,7 @@
   (if (and (int? a) (int? b) (int? c))
     (let (step- (int48 c))
       (if (= step- 0) (fails "'for' step is zero")
-        (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
+        (if (if (> step- 0) (<= (int a) (int b)) (>= (int a) (int b))) a (val 0))))
     (for-first-other b c a)))
 ;; Open, not rare: a finished program learns here what its loop counters are (Havlak would execute 65 % more instructions).
 (def (for-first-other (b val) (c val) (a val)) val

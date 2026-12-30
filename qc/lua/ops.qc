@@ -68,8 +68,8 @@
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
-(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int a) (int b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int a) (int b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (ahead (index-non-int (t val) (k val)) val
   (let (p (home-place t k))
