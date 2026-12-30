@@ -486,6 +486,9 @@
           (if (not bits) n
             (do (if (& bits 1) (store8 (row-room 8) 0 d))
                 (each (>> bits 1) (+ d 1) (+ n (& bits 1)))))))))))
+(room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
+(def (ahead?) (load8 OUTPUT 0))
+
 (def (keeps-rows) (or (load8 JIT 0) (ahead?)))
 ;; Once a second walk is needed, only it should commit the remaining functions.
 (closed (function-end n)
