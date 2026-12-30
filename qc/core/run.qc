@@ -17,6 +17,7 @@
 (told (form-asked what (v val)) 0)
 (def CHOSEN -2)
 (def (chosen-forms) (form-asked CHOSEN (val 0)))
+(def (block-on key) (form-asked key (val 0)))
 (told (deopt-info what pc f) 0)
 (def (interpret f at) val
   (run-part (fn-rows f) at f)

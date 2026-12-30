@@ -21,3 +21,8 @@
 (def INITIAL (<< 1 14))
 (def HEADROOM (<< 1 18))   ; extra allocation above twice the live set
 (def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space
+
+;; Runtime blocks selected by qx (defaults) or aot (from program facts).
+(def B-REGION -3)   ; per-round region allocation
+(def B-THREADS -4)  ; coroutine/thread GC scanning
+(def (default-blocks what) (if (= what B-THREADS) 1 0))

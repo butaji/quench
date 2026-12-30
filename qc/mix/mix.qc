@@ -1867,10 +1867,13 @@
 ;; nothing, so that the others get the same code as without it.
 (room ASKED-FORM 8)       ; the last answer that is still open, + 1
 (def ASKED-LATER -3)
-(def (form-answer) (if (load8 HEARD 0) (call (load8 HEARD 0) CHOSEN 0 0) (or (load8 BOUND 0) (load8 OPENING 0)) (const 0 INT) ASKED-LATER))
+(def (form-answer what)
+  (if (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
+    (or (load8 BOUND 0) (load8 OPENING 0)) (const (default-blocks what) INT)
+    ASKED-LATER))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (note! NEEDED (call (load8 WITNESS 0) t i r g)))
-  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))

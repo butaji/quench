@@ -20,14 +20,20 @@
     (store8 OWN-AT 0 mark)
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
-(def (form-heard pc v base) (if (= pc CHOSEN) (const 1 INT) -1))
+(closed (aot-blocks pc)
+  (case pc
+    CHOSEN (if (or (load8 PROVING 0) (load8 OTHER-FORMS 0)) 1 0)
+    B-REGION (if (!= (& (load8 ANY-ROUND 0) 2) 0) 1 0)
+    B-THREADS (if (or (load8 GIVEN-UP 0) (!= (& (load8 ANY-ROUND 0) 4) 0)) 1 0)
+    (default-blocks pc)))
+(def (form-heard pc v base) (if (< pc -1) (const (aot-blocks pc) INT) -1))
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
 (def (made-anew n)
   (let (f (fn n) mark (load8 OWN-AT 0) end (made) hears (load8 HEARD 0) x (fn (function)))
     (store8 HEARD 0 form-heard) (forms-opened n x) (print-code (- (made) 1) 0) (store8 HEARD 0 hears)
     (let (code (fn-code x)) (forgotten end) (store4 f 44 0) (store8 f 24 code) (store8 OWN-AT 0 mark))))
 (closed (compile-asked n)
-  (if (and (< n (load8 FIRST-LUA 0)) (load8 OTHER-FORMS 0) (asks-form? (fn n))) (made-anew n) (compile-own n)))
+  (if (and (< n (load8 FIRST-LUA 0)) (asks-form? (fn n))) (made-anew n) (compile-own n)))
 (def (compile-own n)
   (let (f (fn n) code (fn-code f) from (if (or (= code (code-of lua-enter)) (= code (code-of lua-walk))) n (| code (fn-rows f)) 0 (fn-constants f)) mark (load8 OWN-AT 0))
     (if (and from (>= n (load8 FIRST-LUA 0)))
@@ -164,7 +170,8 @@
 ;; The function whose closure x is known to be, or 0.
 (def (own-closure x) (let (s (being x)) (if (is-function s) (max 0 (>> s 8)) 0)))
 (closed (live-hear what v base)
-  (if (or (= what F-WALKS) (= what CHOSEN)) (const 0 INT)
+  (if (= what F-WALKS) (const 0 INT)
+    (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))
         (let (id (alias-of (lo v))) (if (and id (or (= (lo v) (load8 LIVE-FN 0)) (< (most-bound) HIGHEST))) (const id INT) -1))

@@ -289,7 +289,7 @@
 ;; first collection can grow from the beginning of the page.
 (closed (resumed open)
   (store8 PROGRAM 0 (functions))
-  (store8 REGION 40 INITIAL)
+  (if (region?) (store8 REGION 40 INITIAL))
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
         objects (+ state size) end (load8 (fn 0) 48) at (map-room (all-spaces SPACE-SIZE)) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
