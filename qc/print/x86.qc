@@ -213,6 +213,7 @@
 ;; This register always holds the program's AT-HAND, (fn 0) 24.
 (def KEEPS-CONSTANT 14)
 (def (cheap-constant v) (u< (if (< v 0) (- 0 v) v) 2147483648))
+(def (cheap-image v) 0)
 (def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT -1))
 (def (is-kept v) (= v (kept-constant)))
 ;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
