@@ -1,5 +1,4 @@
 ;; THE LIBRARY'S NUMBERS.
-(use "lua/lib.qc")
 (def (lib-sqrt (f val) (x val)) val
   (num-val (fsqrt (if (float? x) (num-of x) (need-number 1 "sqrt" x)))))
 (def (lib-abs (f val) (x val)) val

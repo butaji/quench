@@ -1,7 +1,6 @@
 ;; THE LIBRARY'S WAY OUT: os, io, and what else isn't a computation. Time is UTC.
 (use "lua/text.qc")
 (use "lua/threads.qc")
-(use "lua/math.qc")
 (def (set-named (t val) name (v val)) (do (raw-set t (named (str-text name)) v) 0))
 (def (path-of (s val)) val (str-join s (str-text "\0")))
 (def (error-text n) val
