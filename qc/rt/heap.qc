@@ -207,7 +207,7 @@
             (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
               (if (= (& h 255) K-TABLE)
                   (if (and (chosen-forms) (& first COMPACT)) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
-                    (do (update-word (+ q 8) from from-many size)
+                    (do (let (w (load8 q 8) p (& w LOW-48)) (if (u< (- p from) size) (store8 q 8 (| (& w (^ LOW-48 -1)) (carried p)))))
                         (go (+ q 16) (if (< first NUMBERS) next (= first NUMBERS) (+ q 24) (- next (* 8 (- first NUMBERS)))) next)))
                 (< first NUMBERS)
                   (if (= (& h 255) K-LISTED)

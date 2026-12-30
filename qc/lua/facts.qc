@@ -343,16 +343,16 @@
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
 (def (unlike k x) (if (and (holds? (load8 x 8) k) (= (same-value (fact-of-both (load8 x 8) k)) 0)) (store8 x 0 1)))
-(closed (only-behind? m)
-  (rec go (i 0 behind 0)
-    (if (= i (load8 KNOWN-COUNT 0)) behind
-      (let (q (fact-at i))
-        (if (or (not (some? q)) (not (one-of (being-in q))) (not (among m (being-in q))) (and (= (load8 q 0) (>> m 8)) (= (load8 q 8) ROW-GIVES))) (go (+ i 1) behind)
-          (and (= (load8 q 8) META) (go (+ i 1) 1)))))))
+;; ROW-GIVES needs no field link. Use that word for the uses of its table, 1 as a metatable and 2 elsewhere.
+(def (table-use m q)
+  (if (and (table-being m) (not (from-before? m)))
+    (let (pc (>> m 8) k (load8 q 8))
+      (if (not (and (= k ROW-GIVES) (= (load8 q 0) pc)))
+        (let (r (fact-place pc ROW-GIVES)) (store8 r 48 (| (load8 r 48) (if (= k META) 1 2))))))))
 (closed (one-is-enough? f i m x)
   (do (store8 x 0 0) (store8 x 8 m) (each-name m unlike x)
       (and (= (load8 x 0) 0) (not (lost? m)) (not (some? (fact-of-both m ELEMENT))) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m META)))
-        (< (root-bytes) ROOT-CAPACITY) (only-behind? m)
+        (< (root-bytes) ROOT-CAPACITY)
         (let (r (row-d (row-at (fn-rows f) i)))
           (and (rec go (k 0) (or (= k i) (and (or (!= (row-op (row-at (fn-rows f) k)) O-LOOP) (< (first-use f r (+ k 1) i) 0)) (go (+ k 1)))))
                (given-once? f r (+ i 1)))))))
@@ -403,8 +403,9 @@
   (do
       (rec go (i 0)
         (if (< i (load8 KNOWN-COUNT 0))
-          (let (m (load8 (fact-at i) 0))
-            (do (if (and (= (load8 (fact-at i) 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (and (or n (farthest m)) (<= n MOST-SHARED)) (do (at-home (val (>> m 8)) n m) (store8 (fact-place m BIRTH) 16 1)))))
+          (let (q (fact-at i) m (load8 q 0) s (being-in q))
+            (do (if (one-of s) (each-of s table-use q))
+                (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (and (or n (farthest m)) (<= n MOST-SHARED)) (do (at-home (val (>> m 8)) n m) (store8 (fact-place m BIRTH) 16 1)))))
                 (go (+ i 1))))))
       (rec go (n (load8 FIRST-LUA 0))
         (if (< n (made))
@@ -416,7 +417,8 @@
                               (if (or far more (and c (<= c MOST-SHARED)))
                                 (let (l (new-layout c c 0)) (do (store4 l 20 more) (all-stand m l) (store8 (fact-of-both m BIRTH) 16 l)
                                     ;; the constant of the row stands right before it
-                                    (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0 (if (one-is-enough? (fn n) i m x) (one-for-all pc m l x) (int l))))))))
+                                    (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0
+                                            (if (and (= (load8 (fact-place pc ROW-GIVES) 48) 1) (one-is-enough? (fn n) i m x)) (one-for-all pc m l x) (int l))))))))
                         (row (+ i 1))))))
               (go (+ n 1)))))))
 ;; The metatable that each table m has from birth: 0 none, -1 not known.
@@ -869,7 +871,6 @@
           (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
         (go (+ k 1))))))
 ;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
-(def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
 (def (may-be-function? q f) (rec go (i 0) (and (< i (many-in (being-in q))) (or (let (m (being-at (being-in q) i)) (if (one-of m) (and (is-function m) (= (origin (>> m 8)) f)) (callable? m) 1 (= m K-FN))) (go (+ i 1))))))
 (closed (method-name-at t) ; of the call at its row, or 0
   (let (pc (lo (value-of t 0)) in (bound-to t) wide (= (row-op pc) O-CALL) at (last-put in (if wide (row-d (+ pc ROW)) (row-a pc)) pc)
@@ -1185,7 +1186,6 @@
 (def (more-known) (let (m (load8 MORE-KNOWN 0)) (do (store8 MORE-KNOWN 0 0) m)))
 ;; A LIST THAT A LOOP FILLS. A table goes straight into a loop from 1 on that puts something under each number, and nobody else has it before that ends: whoever
 ;; reads it finds no gap. So its loop's limit says how many elements it has for certain (COVER), as if its constructor had put them there.
-(def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
 (def (one-put? at r) (and (= (row-op at) lua-set-index) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)))
 (def (reads-it? at r) (let (x (fresh 16)) (do (store8 x 0 r) (store8 x 8 0) (reads at is-it x) (load8 x 8))))
 ;; Or it goes into another table first, as in t[i] = {}, and row HOME does that. Then t[i] is the same list as long as neither t nor i changes, and nobody looks
@@ -1230,7 +1230,6 @@
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-within f at) 1) (fn-count f)) 0) (filled-by f at (row-d at)) 0)
       (reads-it? at r) 0
       (filled-by f at r))))
-(def (is-a-branch op) (u< (- op O-IF) 7))
 (def (needed-here pc x n)
   (let (op (runs-now pc))
     (if (= op lua-open-var) (need-block B-CLOSE)
