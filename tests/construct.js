@@ -69,3 +69,28 @@ const child = new Child(7);
 console.log(child.read(), child.__index.value);
 Parent.prototype.read = function() { return this.x + 1; };
 console.log(child.read(), child.x);
+Object.prototype.derive=function(base){
+ function Surrogate(){}
+ Surrogate.prototype=base.prototype;
+ this.prototype=new Surrogate();
+ this.parent=base;
+};
+function Box(v){this.x=v;}
+Box.prototype.get=function(){return this.x;};
+function Derived(x,y){Derived.parent.call(this,x);this.y=y;}
+Derived.derive(Box);
+const item=new Derived(17,5);
+console.log(item.get(),item.y,Box.prototype.get.call(item));
+const l=[1,2,3];
+console.log(l.pop(),l.length,l.pop(),l.length);
+function choose(n) {
+  let v=0;
+  switch(n) {
+    case 1: v+=1;
+    case ++v: v+=10; break;
+    case 3: return 33;
+    default: v+=100;
+  }
+  return v;
+}
+console.log(choose(1),choose(2),choose(3));
