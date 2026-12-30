@@ -305,7 +305,7 @@
     (check (and (= (size-of block) bytes) (= (- (load8 HEAP 8) (load8 HEAP 0)) (- (space-size) SPARE))) "allocation crosses heap space\n"))
   (let (m (<< 1 20) edge (>> HEADROOM 1))
     (check (and (= (heap-budget 0 0 0 0 (- (>> PAGE 1) 1)) FIRST-BUDGET)
-                (= (heap-budget 0 0 0 0 (>> PAGE 1)) PAGE)
+                (= (heap-budget 0 0 0 0 (>> PAGE 1)) (max FIRST-BUDGET PAGE))
                 (= (budget-after 0 1 0) (single-budget THREAD-WORTH 0))
                 (= (heap-budget 0 0 0 1 m) FIRST-BUDGET)
                 (= (single-budget 0 0) FIRST-BUDGET) (= (single-budget 8 (- (>> HALF-SPACE 2) 16)) FIRST-BUDGET)
