@@ -353,7 +353,10 @@
 ;; A load that fills with zeros gives a value that is not negative.
 (def (nonneg r i)
   (let (at (made-row r) row (if (>= at 0) (its-row at) 0) op (if (>= at 0) (row-op row) 0))
-    (and (>= at 0) (made-once r) (u< (- op 16) 3))))
+    (and (>= at 0) (made-once r)
+         (or (u< (- op 16) 3)
+             (and (= op 34) (fixed (row-b row)) (!= (& (constant-of (row-b row)) 63) 0))
+             (and (= op 30) (fixed (row-b row)) (>= (constant-of (row-b row)) 0))))))
 (closed (compare op x0 y0 to when l i)
   (let (x (come-from x0 i) y (come-from y0 i) fp (float-test op) note (row-note i)
         sx (or (small-test op x) (and fp (= note 0) (fixed-zero x) (not (fixed-zero y)))) sy (small-test op y)
