@@ -308,7 +308,7 @@
         (let (w (load4 p 0) e (eff w r))
           (if (& e 1) 0
             (& e 2) 1
-            (or (= w 0xd503201f) (= w 0xd65f03c0)) 1
+            (and (= w 0xd65f03c0) (!= r 0)) 1
             (and (= (& w 0x7c000000) 0x14000000) (= (& w 0xfc000000) 0x94000000)) 1
             (= (& w 0x7c000000) 0x14000000)
               (safe-reg (branch-target p w) at end r (- fuel 1) (+ depth 1))
@@ -317,7 +317,7 @@
                 (= (& w 0x7e000000) 0x36000000))
               (and (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))
                    (safe-reg (branch-target p w) at end r (- fuel 1) (+ depth 1)))
-            0))))))
+            (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))))))))
 (closed (clean-loop p at end r stop H T fuel)
   (if (= p stop) 1
     (if (or (= fuel 0) (< p at) (>= p end)) 0
