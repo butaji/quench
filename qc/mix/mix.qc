@@ -1953,7 +1953,7 @@
       (do
         (if (not (restores? g)) (changed-by g))
         (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
-          (if (restores? g) (restored))
+          (if (and (restores? g) (not (& (fn-notes f) STILL))) (restored))
           (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
           (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end)))))))
 (room RESULT-LO 8)
