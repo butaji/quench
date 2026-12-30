@@ -119,7 +119,7 @@
 (def (rule-one op a) (if (and (= op 49) (= (made-op a) 48) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53))) (+ (made-a a) 1) 0))
 (def (sums-fit a b) (and (sum-fits (lo a) (lo b)) (sum-fits (hi a) (hi b))))
 (def (bounded-by j b) (let (l (load8 LOOPS 0)) (and l (= (load8 l 248) (+ j 1)) (= (load8 l 256) b))))
-(def (rule op a b)
+(closed (rule op a b)
   (case op
     24 (if (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)))
          (+ (make 24 (make 24 (made-a a) (made-a b)) (int-const (+ (lo (made-b a)) (lo (made-b b))))) 1)
@@ -199,7 +199,7 @@
   (or (and (in-bits al ah 31) (in-bits bl bh 31))
       (and (in-bits al ah 47) (in-bits bl bh 15))
       (and (in-bits al ah 15) (in-bits bl bh 47))))
-(def (rule-known op a b v)
+(closed (rule-known op a b v)
   (let (inner (made-op a) ia (made-a a) ib (made-b a) deep (and (two inner) (known ib)))
     (if (and (!= v 0) deep (= inner op) (or (= op 24) (= op 26) (u< (- op 30) 3)) (not (and (= op 30) (low-mask v) (range a 0 v)))) (+ (make op ia (int-const (calc op (lo ib) v))) 1)
     (case op
@@ -279,7 +279,7 @@
 (def (both l h) (do (store8 LOW 0 l) (store8 HIGH 0 h)))
 (def (all) (both LOWEST HIGHEST))
 (def (sum-fits a b) (let (s (+ a b)) (>= (& (^ a s) (^ b s)) 0)))
-(def (between op a b)
+(closed (between op a b)
   (let (al (lo a) ah (hi a) bl (if (two op) (lo b) 0) bh (if (two op) (hi b) 0) k (= bl bh))
     (if (or (u< (- op 36) 3) (u< (- op 45) 3)) (both 0 1)
       (case op
@@ -775,7 +775,7 @@
             1))))))
 (def (nothing t l) 0)
 ;; An object's first byte says what it is and never changes, so what is known of it outlives every call.
-(def (make-load op a0 off)
+(closed (make-load op a0 off)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off))
     (if (and (= op 39) (slots base)) (now-in (slot base at))
       ;; A declared function keeps its arity when its code changes.
@@ -812,7 +812,7 @@
       (let (w (if (= op 23) (recall base at (if (= as 19) 39 19)) (if (<= (+ (& at 7) (size op)) 8) (recall base (& at -8) 19) 0)))
         (and w (or (and (= op 23) (= (holder (- w 1)) (holder is)))
                    (and (known is) (known (- w 1)) (= (if (= op 23) (lo (- w 1)) (& (>> (lo (- w 1)) (<< (& at 7) 3)) (narrower as))) (if (= op 23) (lo is) (& (lo is) (narrower as))))))))))
-(def (make-store op a0 off w)
+(closed (make-store op a0 off w)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
         as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) is (if (formed w) w v) e (if private 0 (standing base at as)))
     (if private (note! (slot base at) (+ (moved v VAL) 1))
@@ -943,7 +943,7 @@
 ;; Nothing has parted since the join was opened: this way is the only one, and what it knows simply stays.
 (def STRAIGHT -1)
 (def (arrive k) (if (and (load8 UNPARTED 0) (or (= (load8 UNPARTED 0) k) (= (load8 UNPARTED 0) (load8 k 88))) (not (come-to? k)) (= (load8 LOOPS 0) (load8 k 80))) (do (note! (+ k 16) STRAIGHT) 0) (arrive-parted k)))
-(def (arrive-parted k)
+(closed (arrive-parted k)
   (let (loaded (round-words k round-loaded 0) items (load8 k 32) values (do (store8 WAYS-AT 0 (ways-end)) (on-ways (* VALUE-OF items))) mark (load8 k 0) at (load8 ARRIVED-AT 0) n (- (trail) mark)
         ;; how many entries there were when the join was opened
         known (load8 k 64)
@@ -1012,7 +1012,7 @@
 (def (outer-again k) (let (k (load8 k 48)) (store8 UNPARTED 0 (if (and k (come-to? k)) 0 k))))
 (def (go-on k t next to end)
   (if (= (load8 k 16) STRAIGHT) (do (outer-again k) (note! HELD (load8 k 56)) (given-back k) (walk t next to end)) (go-on-parted k t next to end)))
-(def (go-on-parted k t next to end)
+(closed (go-on-parted k t next to end)
   (let (at (load8 k 8) from (rows) mark (load8 k 0) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
     (if n (undo mark))   ; where nobody arrives, what the others know stays
     (rec go (g (load8 k 16))
@@ -1449,7 +1449,7 @@
   (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 (def (parting c) (do (moves-on 0) (put 2 0 c 0)))
-(def (branch t i r to end)
+(closed (branch t i r to end)
   (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (made-by-form? v) (int-const 1) (tested v)) other (if (= e stop) e (+ e 1)))
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if (and (known c) (= (lo c) 0)) (walk t other stop behind) (walk t (+ i 1) e behind)))
@@ -1586,7 +1586,7 @@
     (if (load8 TOO-MANY 0) 0
       (and (load8 k 16) (= n UNROLLED-ROUNDS)) (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
-(def (looped t place from to until end g)
+(closed (looped t place from to until end g)
   (if (and (>= place 0) (not (repeats t place to)))
     (let (l (space LOOP-HEAD) k (join t) next (+ to 1))
       (store8 l 248 0) (store8 l 264 -1) (store8 l SETTLED (settled-around)) (store8 l 0 place) (store8 l 8 t) (store8 l 16 0) (store8 l 24 k) (store8 l 208 0) (store8 l 40 (load8 LOOPS 0)) (store8 LOOPS 0 l)
@@ -1668,7 +1668,7 @@
 (def ROUND TURNS-8)
 (room ROUND-COUNT 8)
 (def (goes-round j x) (let (n (load8 ROUND-COUNT 0) p (+ ROUND (* 16 n))) (store8 p 0 j) (store8 p 8 x) (store8 ROUND-COUNT 0 (+ n 1))))
-(def (around t l)
+(closed (around t l)
   (let (items (load8 l 32))
   (store8 ROUND-COUNT 0 0)
   (guesses l slot-kept)
@@ -1839,7 +1839,7 @@
   (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
-(def (call-made t i r g to end)
+(closed (call-made t i r g to end)
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
         facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
@@ -2033,7 +2033,7 @@
 (def (written-in? e s) (rec go (i 0) (and (< i (load8 s 0)) (let (o (wrote-at s i)) (or (and (= (load8 o 8) (load8 e 8)) (= (load8 o 16) (load8 e 16)) (>= (load8 o 24) (load8 e 24))) (go (+ i 1)))))))
 (def (not-read? e r) (not (meets (base-of (row-a r)) (+ (added-of (row-a r)) (row-b r)) (size (row-op r)) e)))
 (def (not-on? e d) (!= (load8 e 8) d))
-(def (overwritten-first)
+(closed (overwritten-first)
   (let (n (rows) mark (load8 SPACE-AT 0) behind (space (* 8 (+ n 1))))
     (store8 WRITES 0 0)
     (rec go (i (- n 1))
