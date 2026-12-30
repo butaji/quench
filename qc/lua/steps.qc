@@ -14,7 +14,7 @@
 (def (called-with g n) (three-rows (just O-CALL) (just g) n))
 (def (ends-with g n) (four-rows (just O-CALL) (just g) n TAIL))
 (def (with-if op) (two-rows (just op) (as-a O-IF)))
-(def (round-if op) (two-rows (just O-ROUND) (with-if op)))
+(def (round-if op) (two-rows (just O-ROUND) (two-rows (as-a op) (as-a O-IF))))
 ;; Bind all takers to the three common loads. For other rows only bind the combinations below.
 ;; Feeding the next row directly avoids a register write and read.
 (def (named-get) (two-rows (just O-CONST) (as-b lua-index)))
@@ -134,7 +134,7 @@
       (keeps-last? ops) (if (= (row-op r) O-CONST) (goes-with (more-items ops) (+ r ROW) f sets d 1) 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (by-name? r f))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
-            (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets NONE 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
+            (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
             (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1)))
       0)))
 ;; Is the constant in front of row r a name?

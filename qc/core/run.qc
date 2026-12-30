@@ -122,7 +122,7 @@
                               (do (store8 FUEL 0 (+ n 1)) 0))))
           (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live (val 0))
-            (go-on-with (row-at f (pool-place pc)) (if (= op O-ROUND) then 0) at f live (val 0))))
+            (go-on-with (row-at f (pool-place pc)) (if (= op O-ROUND) then 0) at f live (if (= op O-ROUND) last (val 0)))))
       (case op
         2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc)) (val 0)))
