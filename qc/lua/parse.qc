@@ -451,11 +451,18 @@
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (closed (tell-ends f)
-  (let (mark (load8 OWN-AT 0))
-    ;; The pool is copied. Only the enclosing functions still need their constants.
-    (store8 OWN-AT 0 (- (g F-POOL) OWN))
-    (scope-ends f (reads-later f) 0 (fn-count f) 0 -1 -1)
-    (store8 OWN-AT 0 mark)))
+  (let (rows (fn-rows f) n (fn-count f)
+        first (rec scan (i 0)
+                (if (>= i n) n
+                  (let (r (row-at rows i) op (row-op r))
+                    (if (or (= op O-IF) (= op O-LOOP)) i
+                      (scan (+ i (row-width r))))))))
+    (if (< first n)
+      (let (mark (load8 OWN-AT 0))
+        ;; The pool is copied. Only the enclosing functions still need their constants.
+        (store8 OWN-AT 0 (- (g F-POOL) OWN))
+        (scope-ends f (reads-later f) first n 0 -1 -1)
+        (store8 OWN-AT 0 mark)))))
 ;; Merge each child's writes once. Only a top-level loop or one ending an outer then-arm can resume here.
 (closed (scope-ends f sets from stop parent guard entry)
   (let (rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6))
