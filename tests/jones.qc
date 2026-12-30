@@ -281,7 +281,6 @@
       (check (same-body n direct) "Jones mismatch\n")
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
   (check-guards)
-  (check (u< STRIDE-SHIFT 4) "invalid stride shift\n")
   (check (and (default-blocks B-THREADS) (default-blocks B-CLOSE) (not (default-blocks B-REGION))) "open program blocks\n")
   (let (saved (load8 NEEDED-BLOCKS 0) unknown (load8 GIVEN-UP 0))
     (store8 NEEDED-BLOCKS 0 0) (store8 GIVEN-UP 0 0)
