@@ -522,7 +522,10 @@
     LOWEST))
 ;; Objects of two kinds, or an object and a room.
 (def (apart-from x p y q)
-  (if (= x NONE) (and (!= y NONE) (a-room p) (= (kind (whose y)) VAL)) (= y NONE) (apart-from y q x p) 0))
+  (if (= x NONE)
+      (and (!= y NONE) (= (kind (whose y)) VAL)
+           (or (a-room p) (let (f (load8 APART-OBJ 0) s (being (whose y))) (and f s (call f s -1)))))
+    (= y NONE) (apart-from y q x p) 0))
 ;; The kind of the object that base + off lies in, or 0.
 (def (kind-at base off)
   (if (= base NONE) (if (and (not (a-room off)) (< (- off (load8 OBJECTS 0)) MOST-STONE)) (& (load1 (stone off) 0) (- FOREVER 1)) 0)
