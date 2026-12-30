@@ -72,7 +72,7 @@
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (size-of (v val)) (load4 v 2))
 (def PLAIN 255)
-(def NUMBERS 128)
+(def NUMBERS 128)   ; + 0 on a table: only layout and list pointers precede its plain elements
 (def COMPACT 64)   ; + n: a table with one word in front of its values (rt/table.qc), and the last n words are plain
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
@@ -208,7 +208,7 @@
               (if (= (& h 255) K-TABLE)
                   (if (and (chosen-forms) (& first COMPACT)) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
                     (do (update-word (+ q 8) from from-many size)
-                        (go (+ q 16) (if (< first NUMBERS) next (- next (* 8 (- first NUMBERS)))) next)))
+                        (go (+ q 16) (if (< first NUMBERS) next (= first NUMBERS) (+ q 24) (- next (* 8 (- first NUMBERS)))) next)))
                 (< first NUMBERS)
                   (if (= (& h 255) K-LISTED)
                       (do (rec each (at (+ q 16)) (if (< at next) (do (update-word at from from-many size) (each (+ at 8)))))
