@@ -65,7 +65,8 @@
     (if (and (<= (+ p 32) end) (= (| (| (^ (load8 p 0) (load8 q 0)) (^ (load8 p 8) (load8 q 8))) (| (^ (load8 p 16) (load8 q 16)) (^ (load8 p 24) (load8 q 24)))) 0)) (go (+ p 32) (+ q 32) end)
       (rec one (p p q q) (if (>= p end) 0 (= (load8 p 0) (load8 q 0)) (one (+ p 8) (+ q 8)) (lower-first (load8 p 0) (load8 q 0)))))))
 ;; Of two words that differ: 1 if the first has the lower byte where they part, else 2.
-(closed (lower-first x y) (rec go (x x y y) (if (= (& (^ x y) 255) 0) (go (>> x 8) (>> y 8)) (- 2 (< (& x 255) (& y 255))))))
+(closed (lower-first x y)
+  (let (s (& (ctz (^ x y)) -8)) (- 2 (< (& (>> x s) 255) (& (>> y s) 255)))))
 ;; What lies behind the end of a text is 0, so a text comes before all that go on from it.
 (closed (str-less (a val) (b val))
   (let (way (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (min (size-of a) (size-of b)) BYTES))) (if way (= way 1) (< (str-len a) (str-len b)))))
