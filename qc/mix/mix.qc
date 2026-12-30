@@ -90,7 +90,7 @@
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
       (and ka (or (= op 24) (= op 26) (u< (- op 30) 3) (= op 36) (= op 40) (= op 42) (= op 45))) (made-new op b a)
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
-(def (made-new op a b)
+(closed (made-new op a b)
   (let (r (if (one op) (rule-one op a) (known b) (or-else (rule-known op a b (lo b)) op a b) (rule op a b)))
     (if r (- r 1)
       ;; A common addend cancels modulo a word. Signed order also needs both sums to fit.
@@ -685,7 +685,7 @@
           (place! (row (row-place (row from))) (put 4 0 0 0))
           (being! x (of-form w)) (one-way-on was))))
     (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
-(def (slot-guessed c q l)
+(closed (slot-guessed c q l)
   (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
   (if (load8 q 0)
@@ -701,7 +701,7 @@
         (store8 q 48 j)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
-(def (slot-kept c q l)
+(closed (slot-kept c q l)
   (if (load8 q 0) (granted-or-left c q l))
   (let (x (now-in c) e (- (load8 q 8) 1) broken (load8 l 48))
     (store8 l 48 (| broken 1))
@@ -755,7 +755,7 @@
 (def (wished l) (rec go (f (load8 l 200) i 0 q (load8 l 208)) (and f (if (= i (load8 f 8)) (go (load8 f 16) 0 q) (or (load8 q 32) (go f (+ i 1) (+ q BELIEF)))))))
 ;; Tests the wishes of general loop G from the values of now: if all hold, YES is what follows, else NO. Says if NO can be reached.
 (def (granted g yes no t l) (granted-from g yes no t l (load8 g 200) 0 (load8 g 208)))
-(def (granted-from g yes no t l f i q)
+(closed (granted-from g yes no t l f i q)
   (if (not f) (do (call yes t l) 0)
     (= i (load8 f 8)) (granted-from g yes no t l (load8 f 16) 0 q)
     (let (c (+ (load8 f 0) (* 8 i)) x (now-in c) w (load8 q 32) next (+ q BELIEF))
@@ -1093,7 +1093,7 @@
             (let (cell (space 8)) (do (landed-item item cell) (remember base at op (- (load8 cell 0) 1))))))))))
 (def (left-alone? g e) (and (not (a-word? (load8 e 0))) (not (all-bring? g e)) (load8 (load8 e 56) 8)))
 (def (brings? way e) (rec go (v (load8 e 48)) (and v (or (on-way? way v) (go (load8 v 0))))))
-(def (others-know g)
+(closed (others-know g)
   (if (rec go (e (load8 g 40)) (and e (or (left-alone? g e) (go (load8 e 40)))))
     (rec ways (way (load8 g 8) first 1)
       (if way
@@ -1121,7 +1121,7 @@
 (def (says-same e p first)
   (and (>= p (entry (load8 FLOOR 0))) (>= (- e (* 16 4)) (+ first WAY))
        (rec go (i 1) (or (= i 5) (let (q (+ p (* 8 i)) was (- e (* 16 (- 5 i)))) (and (= (load8 was 0) q) (= (load8 was 8) (load8 q 0)) (go (+ i 1))))))))
-(def (all-know first)
+(closed (all-know first)
   (let (start (+ first WAY) end (+ start (<< (load8 first 8) 4)))
     (rec ways (way first)
       (if way
@@ -1146,7 +1146,7 @@
   (let (p (+ way WAY) end (+ p (<< (load8 way 8) 4)))
     (rec go (p p) (if (< p end) (do (note! (load8 p 0) (load8 p 8)) (go (+ p 16)))))))
 ;; The same register from all, a form that all have, or a new register in what all lie in.
-(def (landed-item e cell)
+(closed (landed-item e cell)
   (let (x (load8 e 56))
     (rec go (v (load8 e 48) none 0 kinds 1 room 0 one -1 what NOT-SEEN lo HIGHEST hi LOWEST plo HIGHEST phi LOWEST)
       (if v
@@ -1269,7 +1269,7 @@
 ;; AGAINST: + 1 the constant that it is compared with there, or 0.
 (room FLOWS 8)
 (room AGAINST 8)
-(def (flow t i d to)
+(closed (flow t i d to)
   (store8 AGAINST 0 0)
   (rec go (i i d d turned 0)
     (let (g (at-goal t i))
@@ -1382,7 +1382,7 @@
 (room TOO-MANY 8)
 (room LOOPS 8)
 ;; Walks rows i up to `to`, then what comes behind them.
-(def (walk t i to end)
+(closed (walk t i to end)
   (store8 ROWS-DONE 0 (+ (load8 ROWS-DONE 0) 1))
   (if (>= i to) (ended end)
     (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0))) (do (store8 TOO-MANY 0 1) 0)
@@ -1408,7 +1408,7 @@
 (def (holding x s there)
   (if (or (not s) (formed x) (known x)) x (let (new (and (>= (being x) 0) (= (& (being x) 255) 0))) (do (if there (narrow x 1 BELOW-TAG)) (if new (being! x s)) (if (or (load8 FORMS 0) (and new (not (load8 OPENING 0)))) (said x)) x))))
 (def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0))) 0))
-(def (step t r op a b)
+(closed (step t r op a b)
   (let (d (row-d r))
     (if (= op 0) (set-value t d (const (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0) (source-kind t d)))
       (= op 1) (set-value t d (holding (moved (value-of t a) (source-kind t d)) (& b 255) (& b IS-THERE)))
@@ -2013,7 +2013,7 @@
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (copies-joined) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out)
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
@@ -2092,7 +2092,7 @@
         (if (stores op) (and (= op 23) (= (row-a r) d) (= (row-b r) 0))
           (and (not (callee r)) (not (u< (- op 2) 7)) (not (= op 10)) (not (= op 12)) (not (= op 15)) (go (+ k 1))))))))
 (def (alone-here) (let (mark (load8 SPACE-AT 0) again (alone-round)) (do (store8 SPACE-AT 0 mark) (if again (alone-here)))))
-(def (alone-round)
+(closed (alone-round)
   (let (n (rows) first (rec any (i 0) (if (>= i n) -1 (>= (makes-one i) 0) i (any (+ i 1)))))
     (if (< first 0) 0
       (let (bytes (* 8 (+ (load8 REGISTERS 0) 1)) at (space (* 3 bytes)))
