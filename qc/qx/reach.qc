@@ -77,12 +77,12 @@
   (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
     (place-range 0 split)
     (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
-;; Keep families together up to 4 KiB per member. Other indirect or rare blocks go last from 2 KiB.
+;; Keep families together up to 4 KiB per member. Other blocks go last from 9 KiB, or 2 KiB for indirect or rare calls.
 (def (place-range from end)
   (rec go (i from group 0)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= group (if (= (& (fn-notes f) MEMBER) MEMBER) (if (< size 4096) 0 2) (and (>= size 2048) (or (entry-needed n) (rare n))) 2 1))
+        (if (= group (if (= (& (fn-notes f) MEMBER) MEMBER) (if (< size 4096) 0 2) (and (>= size 2048) (or (>= size 9216) (entry-needed n) (rare n))) 2 1))
           (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))
