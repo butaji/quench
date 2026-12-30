@@ -251,7 +251,7 @@
       (put-arguments (- n 1))
       (depth! (- (depth) 1))
       d)
-    (51 53 60) (do (close) (put-op op 0 0 want))
+    (51 53) (do (close) (put-op op 0 0 want))
     12 (let (n (arguments) d (made-in want INT)) (put 12 d 0 n) (put-arguments n) d)
     13 (let (k (read-constant) d (made-in want INT)) (close) (put 13 d k (>> k 16)) d)
     15 (let (r (used)) (close) (put 15 0 r 0) r)

@@ -128,13 +128,16 @@
       (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
 (def (lua-index-at (t val) site) val
-  (let (base (matched-base t (load8 site 8)))
-    (if base
-      (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
-        (if v (told (+ site 2) v t)
-          (do (seldom) (or (= (facts-say F-META (val 0) t) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)))) (val 0)
-          (nameless t site)))
-      (= (facts-say F-TURN t t) -1) (do (seldom) (from-class t site)) (index-behind t site))))
+  (let (word (load8 site 8))
+    (if (not (and (object-word? t) (= (load8 t 8) word))) (if (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site)) (index-behind t site))
+      (>= word 0) (slot-met t (+ (int (known-as K-TABLE t)) INSIDE) site)
+      (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
+      (index-behind t site))))
+(late (slot-met (t val) base site) val
+  (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
+    (if v (told (+ site 2) v t)
+      (do (seldom t) (or (= (facts-say F-META (val 0) t) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)))) (val 0)
+      (nameless t site))))
 ;; Nil, a new field, or something that is no table was met at this name.
 (def NIL-BEHIND 128) (def NIL-MET 64) (def UNUSUAL 32)
 ;; Live code asks no more for nil than that it is met there once; after that it knows nil where nothing stands behind the object.

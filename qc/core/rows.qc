@@ -58,8 +58,8 @@
 ;; 53 functions d    the function table of the program that runs
 ;; 54 rarely d a    d = a, and the way that comes here is cold
 ;; 59 top-moves a    the same, but it stays so: who has called gives back his own
-;; 60 seldom         nothing, but the way that comes here is cold: so it is printed apart from what always runs. Only for a way that parts in all code:
-;;                  behind a test that facts decide it would be said of what always runs
+;; 60 seldom a       nothing, but the way that comes here is cold, if a isn't known: so it is printed apart from what always runs. It must be what the test
+;;                  in front asks: where facts decide that, the way is the only one
 ;; 57 number d k    only in a step: d = the word of the whole number k, a + 65536 * b
 ;; 63               stands for no operation
 
@@ -67,7 +67,7 @@
 (def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
   + 24 2 - 25 2 * 26 2 / 27 2 % 28 2 mulh 29 2 & 30 2 | 31 2 ^ 32 2 << 33 2 >> 34 2 >>> 35 2 = 36 2 < 37 2 u< 38 2
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1
-  vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 0
+  vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
   let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 ")
 

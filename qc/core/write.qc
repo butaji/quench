@@ -122,7 +122,7 @@
 (def (reads r g x) (operands r g x 0))
 ;; Core opcodes 0..63 that read fields d (+2), a (+4), and b (+6).
 (def READS-D 0x0000000000f00800)
-(def READS-A 0x6f57ffffffffcd06)
+(def READS-A 0x7f57ffffffffcd06)
 (def READS-B 0x0000ef7fff004800)
 ;; WHERE: the place in the row that names it instead.
 (def (operands r g x where)
