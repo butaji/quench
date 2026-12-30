@@ -490,5 +490,5 @@
     (do (store8 ROOTS R-OPEN (loadv top 24)) (if (lua-truth v) (lua-call-2 (meta-method v "__close") v err)) TRUE)))
 ;; An error while closing takes the place of the one before.
 (closed (unwound depth (err val)) val
-  (if (<= (open-depth) depth) err
+  (if (or (not (block-on B-CLOSE)) (<= (open-depth) depth)) err
     (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (lua-pick r 1))))))

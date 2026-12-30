@@ -53,8 +53,8 @@
       (if (< i (load8 SEEN-COUNT 0))
         (let (n (seen-number i))
           (if (record-needed n)
-            (let (b (reached-block n) to (moved-in b (- (block-behind b) b)))
-              (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0)))
+            (let (b (reached-block n) data (+ b 16) to (moved-in data (- (block-behind b) data)))
+              (store4 (fn n) 44 (+ (- to start) 1))))
           (go (+ i 1)))))))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
 (rare (open-rows)
@@ -72,6 +72,7 @@
                   (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
                   (copy8 (+ f 32) (+ src 32) 4)
                   (go (+ src FN) (+ f FN)))))))
+        (free-records records from)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
@@ -103,7 +104,10 @@
                 (if off (rec go (p (+ (table) off))
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
               (blocks-kept)))
-        ;; Keep new allocations off the last page of deferred compiler data.
-        (store8 (fn 0) 8 (pages (take 0)))
         (image name rooms main gap after (take 0) (take 0))))))
 (def (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
+
+;; Startup consumed the prefix of the first record page. Keep the page containing the first row.
+(rare (free-records records from)
+  (let (start (& records (- 0 PAGE)) end (& from (- 0 PAGE)))
+    (if (< start end) (sys 11 start (- end start)))))
