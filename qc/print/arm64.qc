@@ -42,7 +42,16 @@
         (if (or (= i 0) (not (<< bits (- 64 shift))))
           (arm (| (if inv 0x92800000 0xd2800000) (<< i 21) (<< k 5) r))
           (do (if k (arm (| 0xf2800000 (<< i 21) (<< (& (>> v shift) 65535) 5) r))) (go (- i 1))))))))
-(def (vload-far r v) (arm-target (| 0x5c000000 (& r 31)) TO-WORD v))
+;; A float constant that fits the eight-bit floating immediate moves without a word in memory.
+(def (float-imm v)
+  (if (not (= (& v 0xffffffffffff) 0)) -1
+    (let (e (& (>>> v 52) 2047) b (if (= (& e 0x400) 0) 1 0))
+      (if (not (= (& e 0x3fc) (if b 0x3fc 0))) -1
+        (| (if (< v 0) 128 0) (<< b 6) (<< (& e 3) 4) (& (>>> v 48) 15))))))
+(def (vload-far r v)
+  (let (imm (float-imm v))
+    (if (>= imm 0) (arm (| 0x1e601000 (<< imm 13) (& r 31)))
+      (arm-target (| 0x5c000000 (& r 31)) TO-WORD v))))
 (def (lea-far r kind to) (load-word r to))
 ;; ADD and SUB encode 12 bits at bit 0 or 12. Negate and set flags for CMP and CMN.
 (def (add-immediate v)
