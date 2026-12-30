@@ -27,7 +27,7 @@
     data))
 ;; Two halfwords for number and arity, one word for notes and one for the offset. Code space is bounded at 2^28 bytes.
 (def ENTRY-BYTES 12)
-(def (image name rooms main gap after state end)
+(closed (image name rooms main gap after state end)
   (store8 CODE-SIZE 0 0)
   (place-code)
   ;; Code follows the entry in the same page. Only the writable segment needs a page boundary.
@@ -156,7 +156,7 @@
 
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
-(def (image-table entries open)
+(closed (image-table entries open)
   (rec go (n FIRST-OWN p entries dest (fn FIRST-OWN) skipped 0)
     (if (= n (made))
       (do (if open (store4 (fn 1) 16 (- dest (fn FIRST-OWN))))

@@ -563,7 +563,7 @@
 (def (short-jumps) (if (>= (texts-below (+ RAREST 8)) 32768) (do (store8 LONG-BRANCHES 0 1) 1) 0))
 (def (first-print) (store8 LONG-BRANCHES 0 0))
 
-(def (fixed-update i stop)
+(closed (fixed-update i stop)
   (if (> (- i 2) stop)
     (let (rs (its-row i) rm (its-row (- i 1)) rl (its-row (- i 2))
           base (row-a rs) off (row-b rs) d2 (row-d rs) d0 (row-d rl) d1 (row-b rm)
@@ -596,7 +596,7 @@
 
 ;; A simple counted store loop, unrolled eight times. x16 walks the flags as
 ;; a pointer, x2 is the stride and x17 the limit for eight stores at once.
-(def (print-arm-loop basep idxp stepp stepval limitp valp disp old)
+(closed (print-arm-loop basep idxp stepp stepval limitp valp disp old)
   (let (done (label) tail (label) tl (label) loopu (label)
         contig (and (< stepp 0) (= stepval 1))
         sc0 (| (access-code 1 3 valp) 0x206800))

@@ -27,7 +27,7 @@
 (def BOOL-TRUE 0xfffefffffffffffe)
 (def (boolean-only r) (load1 (reg-at r) 27))
 (def (boolean-value v) (if (= v BOOL-TRUE) 1 (= v BOOL-FALSE)))
-(def (boolean-pass rows regs)
+(closed (boolean-pass rows regs)
   (do
     (rec scan (i 0)
       (if (< i rows)
@@ -289,7 +289,7 @@
   (if (>= (memory-of r) 0) (memory-of r)
     (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (reg-at r) 16) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Copy the answer before reloading any value that lives in RESULT across the call.
-(def (to-memory d)
+(closed (to-memory d)
   (let (n (load8 ALIVE-COUNT 0))
     (rec go (i 0)
       (if (< i n)
@@ -351,7 +351,7 @@
     (if (< i 0) (if bank -1 (fixed-reg v))
       (let (e (fixed-entry i) p (load8 e 8))
         (if (and (= (load8 e 0) v) (= (class p) bank)) p (go (- i 1)))))))
-(def (hold-fixed r x)
+(closed (hold-fixed r x)
   (if (and (< (load8 FIXED-COUNT 0) FIXED-LIMIT) (fixed r))
     (let (k (its-kind r) v (constant-of r)
           allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) (& FREE-WORDS 0x0f000020) (choices k))
@@ -459,7 +459,7 @@
 (def (kept-register e) (& e 0xffff))
 (def (register-in e) (- (& (>> e 16) 0xffff) 1))
 (def (memory-in e) (- (>> e 32) 1))
-(def (back-to s)
+(closed (back-to s)
   (do (all-die)
       (rec go (i 0)
         (if (< i (load8 s 0))
@@ -496,7 +496,7 @@
 ;; Two ways part here. The one at hand wants STATE; the other one, printed already, wants S. In front of them both stands what S wants and
 ;; what only this way needs, and with MORE in a register too what only this way has there; the moves from there to STATE are printed at the
 ;; start of this way. If it is a RARE one, what only it needs goes to memory there, and not in front of both.
-(def (agree s more rare)
+(closed (agree s more rare)
   (let (mine (keep))
     (back-to s)
     (rec go (i 0)
@@ -552,7 +552,7 @@
 (def (call-known n) (call-place 2 n))
 (def (missing n) (rec go (k n) (if (< k 8) (do (load-word (argument-place k) 0) (go (+ k 1))))))
 
-(def (print-call i tail)
+(closed (print-call i tail)
   (let (r (its-row i) op (row-op r) d (row-d r))
     (if (not tail) (reload-fixed))
     (if (not tail) (to-memory d))
@@ -742,7 +742,7 @@
            (copy-pair? i stop (- i 5))
            9))))
 ;; Final offset + 1 when choose-address folds to a base register and no index; 0 otherwise.
-(def (plain-n a n i)
+(closed (plain-n a n i)
   (let (at (sum-of (come-from a i) i))
     (if (>= at 0)
       (let (r (its-row at) op (row-op r))
@@ -765,7 +765,7 @@
                 (if (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) cp 0))
               0)))))))
 ;; Prints the rows from i down to the one behind STOP.
-(def (print-rows i stop)
+(closed (print-rows i stop)
   (if (> i stop)
     (let (r (its-row i) op (row-op r) d (row-d r) a (row-a r))
       (if (= op 4) (print-rows (- (print-end i NONE) 1) stop)
@@ -806,7 +806,7 @@
   (and (> g 0)
     (or (and (= g (load8 PRINTED-ID 0)) (> (load8 RET-KIND 0) 0))
         (and (fixed v) (!= (constant-of v) 0) (= (fn-lo (fn g)) (constant-of v)) (= (fn-hi (fn g)) (constant-of v))))))
-(def (tail-call-at i v stop)
+(closed (tail-call-at i v stop)
   (if (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)) -1
     (rec go (i i v v same 1)
       (if (<= i stop) -1
@@ -909,7 +909,7 @@
     (store8 KEPT-AT 0 (- s KEPT))
     open))
 ;; The way whose last row is i goes on behind row END, where the state is S and the label BEHIND, or NONE if it lies right behind.
-(def (leads-on i end behind s v)
+(closed (leads-on i end behind s v)
   (let (to (if (and (= v NONE) (not (stops i))) (decided i (+ end 1)) 0) test (load8 TESTED 0))
     (back-to (if (not to) s (= test NONE) (load8 to 8) (load8 to 16)))
     (if to (do (jump-to (load8 to 0)) (if (!= test NONE) (print-branch test 0 (load8 to 8) (+ i 1))) (rec go (k (- (load8 PASSED-COUNT 0) 1)) (if (>= k 0) (let (j (load8 (+ PASSED (* 8 k)) 0)) (print-rows j (- j 1)) (go (- k 1))))))
@@ -955,7 +955,7 @@
       (know d d LOWEST HIGHEST))))
 ;; What a test that everybody at row i has passed said of register r: 0: it isn't 0, 1: it is, 2: there was none. If one way of an `if` stops, who
 ;; stands behind it came by the other.
-(def (said-of r i)
+(closed (said-of r i)
   (if (not (made-once r)) 2
     (rec go (k i n 64)
       (if (or (= n 0) (<= k (made-row r))) 2
@@ -970,7 +970,7 @@
 (room TESTED 8)
 (room PASSED (* 8 32))
 (room PASSED-COUNT 8)
-(def (decided i j)
+(closed (decided i j)
   (rec go (k 0) (if (< k (load8 KNOWS-COUNT 0)) (do (store1 (reg-at (load8 (+ KNOWS (* 32 k)) 0)) 25 0) (go (+ k 1)))))
   (store8 KNOWS-COUNT 0 0) (store8 TESTED 0 NONE)
   (let (from (rec go (k i) (if (and (<= (- i k) PROOF-LIMIT) (>= k 0) (u< (its-op k) 2)) (go (- k 1)) k))
@@ -1066,7 +1066,7 @@
     (if (= n 0) r
       (let (at (made-row r) row (if (>= at 0) (its-row at) 0))
         (if (and (>= at open) (= (row-op row) 1)) (go (row-a row) (- n 1)) r)))))
-(def (shifted-loop open end)
+(closed (shifted-loop open end)
   (rec go (k (+ open 1) found 0 good 1)
     (if (and good (< k end))
       (let (op (its-op k))
@@ -1093,7 +1093,7 @@
           (if (!= found NONE) NONE (go (+ k 1) (if (= (row-a r) idx) (row-b r) (row-a r))))
           (go (+ k 1) found)))
       found)))
-(def (loop-limit open end idx)
+(closed (loop-limit open end idx)
   (rec go (k (+ open 1) found NONE bad 0)
     (if (< k end)
       (let (r (its-row k) op (row-op r))
@@ -1107,7 +1107,7 @@
       (if bad NONE found))))
 ;; Finds a simple store loop whose base, index, step, limit and value can be read from registers.
 ;; ADDRESS is scratch here: no row is printed before the result is used.
-(def (note-simple-loop open end)
+(closed (note-simple-loop open end)
   (store2 ADDRESS 0 0)
   (let (spec (shifted-loop open end) srow (if spec (its-row (- spec 1)) 0)
         arow (if spec (its-row (made-row (row-a srow))) 0)

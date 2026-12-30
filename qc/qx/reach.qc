@@ -105,7 +105,7 @@
         (do (store4 from 0 (| (& w keep) bits (<< (& rel 0x1ff) 12))) 1)
         0))))
 ;; Resolve each reference once at its final address. A block placed in a file is written D bytes further on.
-(def (link b d)
+(closed (link b d)
   (let (place (load8 b 8) at (if place (+ place d) (load8 b 0)))
     (if place (copy at (load8 b 0) (block-bytes b)))
     (rec go (p (+ b BLOCK))
@@ -160,7 +160,7 @@
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
 ;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
-(def (demand main make gap after start rules)
+(closed (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
