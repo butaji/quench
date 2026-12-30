@@ -547,7 +547,8 @@
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
 ;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
 (def (changed-by g) (changed (fn-notes (fn g))))
-(def (changed notes) (if (& notes STILL) 0 (& notes (| GROWS MAKES)) (moves) (forget-all)))
+(def (leaves-less notes) (if (& notes STILL) 0 (& notes (| GROWS MAKES)) 1 2))
+(def (changed notes) (case (leaves-less notes) 0 0 1 (moves) (forget-all)))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
 (def (restored)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
@@ -1220,7 +1221,7 @@
           (go (load8 v 0)
               (or none (= r 0))
               (and kinds (load8 v 32) 1)
-              (or room (let (rx (- r 1)) (and (formed rx) (not (& (fn-notes (fn (made-b rx))) STILL)))))
+              (max room (let (rx (- r 1)) (if (formed rx) (leaves-less (fn-notes (fn (made-b rx)))) 0)))
               (if (or (!= vl vh) (not one)) 0 (or (= vl 0) (= vl one)) one (= one -1) vl 0)
               (what-both what (load8 v 56))
               (min lo vl) (max hi vh)
@@ -1228,7 +1229,7 @@
         (if none (note! cell 0)
           x (note! cell x)
           kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) plo phi)) 1))
-          (do (if room (forget-all))
+          (do (case room 2 (forget-all) 1 (moves) 0)
               (if (> one 0) (made! (load8 e 16) ONE-OR-NIL one 0))
               (note! cell (+ (being! (ranged! (load8 e 16) lo hi) what) 1))))))))
 ;; 1 + the register that is right on every way: it brings that one, or a number that is all this register can be there. 0: none.
