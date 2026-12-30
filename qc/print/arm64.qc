@@ -125,7 +125,7 @@
       (!= disp 0) (do (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r 16 index)
                       (lea 16 base disp))
       (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r base index))))
-(def (pair-mem write r base k next-ok)
+(closed (pair-mem write r base k next-ok)
   (let (p (here-at))
     (if (and next-ok (!= base NOWHERE) (!= base 21) (!= base 22) (!= base 24) (= (& k 7) 0) (< p (text-end (load8 SIDE 0))) (!= p (load8 (+ LABEL-AT (load8 SIDE 0)) 0)))
       (let (w (load4 p 0) q2 (& w 31) fp (>= r FLOATS) r5 (& r 31)
