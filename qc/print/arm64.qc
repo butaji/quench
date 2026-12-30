@@ -338,7 +338,7 @@
         swap (or sx (>= xa 0)) a (if swap y x) b (if swap x y)
         shifted (or (>= xb 0) (>= xa 0)) sr (its-row (if (>= xb 0) xb xa))
         a (if shifted (come-from a i) a) b (if shifted (come-from (row-a sr) i) b)
-        rbase (if (and (= note 2) fp) (case op 45 0 46 12 47 10 -1) -1)
+        rbase (if (= note 2) (case op 36 0 37 12 38 8 45 0 46 12 47 10 -1) -1)
         base (if (>= rbase 0) rbase (case op 36 0 37 (if swap 12 11) 38 (if swap 8 3) 45 0 46 (if swap 12 4) 47 (if swap 10 9) -1))
         cc (^ base (not when))
         bv (and (not fp) (= op 36)
@@ -348,7 +348,7 @@
         bfalse (if bv (if (fixed x) (= (constant-of x) BOOL-FALSE) (= (constant-of y) BOOL-FALSE)) 0)
         ba (if bv (if (fixed x) y x) 0)
         bt (if bv (if bfalse when (not when)) 0))
-    (if (and (> note 0) (= to -1) fp)
+    (if (and (> note 0) (= to -1))
       (if (conditional-add i l cc) 0 (jump cc l))
       (do
         (if (= to -1)
