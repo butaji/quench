@@ -45,13 +45,19 @@
           (let (l (fresh-list n)) (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) n) l)
           (let (l (fixed-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (get-at t (+ i k))) (go (+ k 1))) l))))))))
 (closed (lib-concat (f val) (a val) (b val) (c val) (d val)) val
-  (let (t (need-list 1 "concat" a) between (if (= b 0) (str-text "") (need-text 2 "concat" b)) i (int-or 3 "concat" c 1) j (if (= d 0) (length-of t) (need-int 4 "concat" d)))
+  (let (t (need-list 1 "concat" a) between (if (= b 0) (val 0) (need-text 2 "concat" b)) sep (and (!= between 0) (> (str-len between) 0))
+        i (int-or 3 "concat" c 1) j (if (= d 0) (length-of t) (need-int 4 "concat" d))
+        plain (and (> i 0) (plain-list? t) (<= j (count-of t))))
     (if (> i j) (str-text "")
+      (= i j)
+        (let (v (if plain (at (list-of t) i) (get-at t i)))
+          (if (or (str? v) (number? v)) (text-of v)
+            (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))))
       (rec go (i i out (text-buffer))
-        (let (v (get-at t i))
+        (let (v (if plain (at (list-of t) i) (get-at t i)))
           (if (not (or (str? v) (number? v)))
               (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))
-            (let (out (append-all out (text-of v))) (if (= i j) (text-done out) (go (+ i 1) (append-all out between))))))))))
+            (let (out (append-all out (text-of v))) (if (= i j) (text-done out) (go (+ i 1) (if sep (append-all out between) out))))))))))
 (closed (lib-move (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (t (need-list 1 "move" a) from (need-int 2 "move" b) end (need-int 3 "move" c) to (need-int 4 "move" d) u (if (= e 0) t (need-list 5 "move" e)))
     (do
