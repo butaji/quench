@@ -218,7 +218,7 @@
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
       bits (int-val (bits-op k (as-int x) (as-int y)))
-      (and (whole? x) (whole? y) (!= k A-DIV) (!= k A-POW)) (int-val (int-op k (int-of x) (int-of y)))
+      (and (!= k A-DIV) (!= k A-POW) (not (float? x)) (not (float? y))) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
 (def (bits-op k a b) (case k A-BAND (& a b) A-BOR (| a b) A-BXOR (^ a b) A-SHL (shifted a b) A-SHR (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
@@ -269,10 +269,11 @@
         to (rec go (i n) (if (and (> i from) (white (str-byte s (- i 1)))) (go (- i 1)) i)))
     (if (= to from) (val 0) (number-in (+ b from) (+ b to)))))
 (def (white c) (or (= c 32) (u< (- c 9) 5)))
-;; the whole number that a float is, or the number itself, or nil. One processor makes the highest number of all that are too large: no float is that one.
+;; Both conversions must agree. Truncation can saturate at HIGHEST, which rounds up to 2^63 as a float.
+(def (same-integer (x num) n) (and (= (trunc x) n) (!= n HIGHEST) (f= (float n) x)))
 (def (whole-of (v val)) val
   (if (whole? v) v
-    (float? v) (let (x (num-of v) n (trunc x)) (if (and (f= (float n) x) (!= n HIGHEST)) (int-val n) (val 0)))
+    (float? v) (let (x (num-of v) n (trunc x)) (if (same-integer x n) (int-val n) (val 0)))
     (val 0)))
 (def (as-int (v val)) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
@@ -294,10 +295,9 @@
   (if (= a b) (not (nan-word? a))
     (str? a) (and (str? b) (str-same a b))
     (and (number? a) (number? b))
-      (if (and (whole? a) (whole? b)) (= (int-of a) (int-of b))
-        (and (float? a) (float? b)) (f= (num-of a) (num-of b))
-        (whole? a) (let (w (whole-of b)) (and (!= w 0) (= (int-of w) (int-of a))))
-        (raw-equal b a))
+      (if (float? a) (if (float? b) (f= (num-of a) (num-of b)) (same-integer (num-of a) (int-of b)))
+        (float? b) (same-integer (num-of b) (int-of a))
+        (= (int-of a) (int-of b)))
     0))
 (rare (less-fails (a val) (b val)) val
   (let (s (type-name a) t (type-name b))
