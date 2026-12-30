@@ -641,7 +641,7 @@
             (and (> n 2) (= (row-d r) x)))))))
 (def (writes-reg? r x) (and (writes (row-op r)) (= (row-d r) x)))
 (def (pure-row? op)
-  (or (u< op 2) (u< (- op 16) 4) (= op 39) (u< (- op 24) 15) (u< (- op 40) 11)))
+  (or (u< op 2) (= op 60) (u< (- op 16) 4) (= op 39) (u< (- op 24) 15) (u< (- op 40) 11)))
 (def (pure-range? rows a b)
   (rec go (i a) (or (= i b) (and (pure-row? (row-op (row-at rows i))) (go (+ i 1))))))
 (def (reads-of? rows a b x)

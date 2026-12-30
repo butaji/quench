@@ -243,7 +243,7 @@
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (num-val (num-op k (to-num a) (to-num b)))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
-    (do (seldom) (arith k a b))))
+    (arith k a b)))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
 (def (arith k (a val) (b val)) val

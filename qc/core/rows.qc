@@ -58,7 +58,8 @@
 ;; 53 functions d    the function table of the program that runs
 ;; 54 rarely d a    d = a, and the way that comes here is cold
 ;; 59 top-moves a    the same, but it stays so: who has called gives back his own
-;; 60 seldom         nothing, but the way that comes here is cold: so it is printed apart from what always runs
+;; 60 seldom         nothing, but the way that comes here is cold: so it is printed apart from what always runs. Only for a way that parts in all code:
+;;                  behind a test that facts decide it would be said of what always runs
 ;; 57 number d k    only in a step: d = the word of the whole number k, a + 65536 * b
 ;; 63               stands for no operation
 

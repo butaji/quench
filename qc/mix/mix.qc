@@ -1990,7 +1990,7 @@
   (rec go (i i)
     (and (< i to)
       (let (r (source t i) op (row-op r) g (callee r))
-        (if g (and (rare g) (leaves t g 1) g) (or (< op 2) (loads op) (one op) (two op)) (go (+ i 1)) 0)))))
+        (if g (and (rare g) (leaves t g 1) g) (or (< op 2) (loads op) (one op) (two op) (= op 60)) (go (+ i 1)) 0)))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
 (room LIVE-FN 8)
@@ -2144,7 +2144,7 @@
               3 (let (s (places-kept)) (do (places-back (load8 (nth behind (row-place r)) 0)) (store8 (nth behind i) 0 s)))
               2 (places-where written-in? (load8 (nth behind (row-place r)) 0))
               7 (let (o (row (row-place r)) s (load8 (nth behind (if (= (row-op o) 5) (row-place o) (row-place r))) 0)) (if s (places-back s) (store8 WRITES 0 0)))
-              (0 5 11 13 51 53 GONE) 0
+              (0 5 11 13 51 53 60 GONE) 0
               (if (stores op)
                     (let (e (space 40))
                       (do (store8 e 0 1) (store8 e 8 (base-of (row-a r))) (store8 e 16 (+ (added-of (row-a r)) (row-b r))) (store8 e 24 (- op 4))
