@@ -188,8 +188,7 @@
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
-(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (name-made t) (val k))))
-(rare (name-made t) val (str-text t))
+(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
 (closed (named (x val)) val (intern-name x 1))
 (rare (add-name (x val)) val
   (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)

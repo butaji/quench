@@ -21,7 +21,7 @@
 ;; bytes outside the heap
 (def (str-of p n) val (string-from p n 1))
 (def (string-from p n own) val (if (= n 1) (letter (load1 p 0)) (let (s (string-room n own)) (do (copy (+ (int s) BYTES) p n) s))))
-(def (str-text t) val (str-of (+ t 8) (load8 t 0)))
+(rare (str-text t) val (str-of (+ t 8) (load8 t 0)))
 (closed (str-part (s val) from n) val (if (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (copy (+ (int r) BYTES) (+ (int s) BYTES from) n) r))))
 (closed (str-join (a val) (b val)) val
   (let (n (str-len a) m (str-len b))
