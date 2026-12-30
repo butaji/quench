@@ -102,7 +102,7 @@
 (def FIRST-BUDGET (- HALF-SPACE 64))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
-(def ROOT-CAPACITY 512)
+(def ROOT-CAPACITY 4096)
 (room ROOTS ROOT-CAPACITY)
 (def ROOT-SIZE (+ HEAP 88))   ; only the fixed roots and those made by specialization
 (def (root-bytes) (load8 ROOT-SIZE 0))
