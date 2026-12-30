@@ -140,13 +140,14 @@
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (closed (place-for (l val) (k val) h)
-  (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
-        rk (raw-kind k) deep (or (= rk K-STR) (= rk K-INT)))
-    (rec go (h h)
-      (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
-        (if (not (u< i cnt)) -1
-          (let (key (loadv (+ keys (<< i 3)) 0)) (or (= key k) (and deep (same-contents key k)))) i
-          (go (+ h 1)))))))
+  (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
+    (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
+          rk (raw-kind k) deep (or (= rk K-STR) (= rk K-INT)))
+      (rec go (h h)
+        (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
+          (if (not (u< i cnt)) -1
+            (let (key (loadv (+ keys (<< i 3)) 0)) (or (= key k) (and deep (same-contents key k)))) i
+            (go (+ h 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
   (let (h (hash-of k) idx (+ (int (index-of l)) 8) mask (load4 l 16))
