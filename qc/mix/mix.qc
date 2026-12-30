@@ -1587,11 +1587,24 @@
 (def (next-round t l)
   (let (n (+ (load8 l 240) 1) from (load8 l 224) to (load8 l 232) k (join t))
     (store8 l 240 n) (store8 l 16 k)
-    (written t from to to k)
+    (written t from to (load8 l 0) k)   ; the next round reads it
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
       (and (load8 k 16) (= n UNROLLED-ROUNDS)) (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
+;; THE FIRST ROUND BY ITSELF. What it finds out and no round changes is known when the loop begins: what a value is, where its words lie, how many there are.
+;; That goes for loops that hold no other one, and not again within such a round. BEGUN: the row of the one that begins now, + 1.
+(room BEGUN 8)
+(def (inmost? t place to) (rec go (i (+ place 1)) (or (>= i to) (and (or (!= (row-op (source t i)) 5) (not (repeats t i (row-place (source t i))))) (go (+ i 1))))))
+(def (by-itself? t place to)
+  (and (!= (load8 BEGUN 0) (+ place 1)) (rec go (l (load8 LOOPS 0)) (or (not l) (and (!= (load8 l 264) ALL-ROUNDS) (go (load8 l 40))))) (inmost? t place to)))
+(def (first-round t place from to until end)
+  (let (l (space LOOP-HEAD) k (do (clear-bytes l LOOP-HEAD) (join t)) behind (do (written t from to to k) (rest 0 k 0 t 0 0 0)) next (join t) outer (load8 LOOPS 0))
+    (store8 l 0 place) (store8 l 8 t) (store8 l 16 next) (store8 l 24 k) (store8 l 40 outer) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
+    (written t from to place next)
+    (store8 LOOPS 0 l) (walk t from to behind) (store8 LOOPS 0 outer)
+    (store8 BEGUN 0 (+ place 1)) (go-on next t place (+ to 1) behind) (store8 BEGUN 0 0)
+    (go-on k t (+ to 1) until end)))
 (closed (looped t place from to until end g)
   (if (and (>= place 0) (not (repeats t place to)))
     (let (l (space LOOP-HEAD) k (join t) next (+ to 1))
@@ -1602,6 +1615,7 @@
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     (and (not g) (>= place 0) (load8 UNHURRIED 0) (all-rounds t place from to until end)) 0
+    (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (by-itself? t place to)) (first-round t place from to until end)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)

@@ -368,4 +368,23 @@
 
 (def (fixed-update i stop) 0)
 
-(def (print-arm-loop basep idxp stepp stepval limitp valp disp old) 0)
+;; N words are stored while more than MORE come behind.
+(def (fill-round how op n more)
+  (let (l (label))
+    (jump 13 l) (if more (ri 7 RAX more)) (ri 5 RAX n) (ri 0 RDX (* 8 n))
+    (memory! RDX NOWHERE 0 0) (vmem-as how op FLOATS) (label-here l)))
+;; A loop that only fills words side by side: four at a time, then one by one. RAX: how many come behind the next one, RDX: where that lies.
+(def (print-filled base idx step limit value disp once old)
+  (let (pb (register-of base) pi (register-of idx))
+    (if (and (fixed step) (= (constant-of step) 1) (u< pb FLOATS) (u< pi FLOATS) (word-4 disp) (or (fixed limit) (>= (register-of limit) 0)))
+      (let (l (label-new))
+        (fill-round 0x7b 0x11 1 0) (jump 12 l) (rr 0x85 RAX RAX)
+        (let (rest (label-new))
+          (fill-round 0x7e 0x7f 4 3) (jump 12 rest) (ri 7 RAX 3))
+        (vex 2 5 0 FLOATS 0 0) (b 0x59) (rip-rel FLOATS TO-WORD (constant-of value) 0) (put-text)
+        (memory! pb pi 3 disp) (mem 1 0x8d RDX 0) (put-text)
+        (if once (let (some (label-new)) (load-word RAX 0) (jump 13 some)))
+        (rr 0x2b RAX pi) (if (fixed limit) (load-word RAX (constant-of limit)) (copy-place RAX (register-of limit)))
+        (emit-fixed old)
+        1)
+      0)))

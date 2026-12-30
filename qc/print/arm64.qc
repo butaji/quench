@@ -606,9 +606,18 @@
 
 ;; A simple counted store loop, unrolled eight times. x16 walks the flags as
 ;; a pointer, x2 is the stride and x17 the limit for eight stores at once.
-(closed (print-arm-loop basep idxp stepp stepval limitp valp disp old)
+(def (print-filled base idx step limit value disp once old)
+  (let (pb (register-of base) pi (register-of idx)
+        ps (if (fixed step) -1 (register-of step)) psv (if (fixed step) (constant-of step) 0)
+        pl (if (fixed limit) (fixed-place (constant-of limit) 0) (register-of limit)) pv (fixed-place (constant-of value) 0))
+    (if (and (plain-register pb) (plain-register pi) (if (= ps -1) (> psv 0) (plain-register ps)) (plain-register pl) (plain-register pv)
+             (!= pb pi) (!= pb ps) (!= pb pl) (!= pb pv) (!= pi ps) (!= pi pl) (!= pi pv) (!= ps pl) (!= ps pv) (!= pl pv))
+      (print-arm-loop pb pi (if (= ps -1) (- 0 psv) ps) pl pv disp once old) 0)))
+(def (plain-register p) (and (u< p 32) (!= p 16) (!= p 17)))
+;; STEP: the register of the step, or - the step.
+(closed (print-arm-loop basep idxp step limitp valp disp once old)
   (let (done (label) tail (label) tl (label) loopu (label)
-        contig (and (< stepp 0) (= stepval 1))
+        contig (= step -1)
         sc0 (| (access-code 1 3 valp) 0x206800))
     (label-here done)
     ;; tail: extend x17 from limit-7*step back to the end pointer, then one at a time
@@ -660,12 +669,12 @@
       (do
         (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
         (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
-        (if (>= stepp 0) (ins 0xd37df000 2 stepp 0) (load-word 2 (<< stepval 3))))) ; x2 = stride bytes
+        (if (>= step 0) (ins 0xd37df000 2 step 0) (load-word 2 (<< (- 0 step) 3))))) ; x2 = stride bytes
     (ins (| 0x8b000000 (<< 3 10)) 16 16 idxp) ; add x16, x16, idx, lsl #3
-    (ins (| 0x8b000000 (<< 3 10)) 17 16 limitp) ; add x17, x16, limit, lsl #3
+    (ins (| 0x8b000000 (<< 3 10)) 17 16 (if once 17 limitp)) ; add x17, x16, limit, lsl #3
+    (if once (do (ins 0x9a80a000 17 limitp idxp) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; csel x17, limit, idx, ge
     (lea 16 basep disp)
     ;; initial test
-    (jump 11 done)                       ; b.lt done
-    (ins 0xeb000000 31 limitp idxp)     ; cmp limit, idx
+    (if (not once) (do (jump 11 done) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; b.lt done
     (emit-fixed old)
     1))
