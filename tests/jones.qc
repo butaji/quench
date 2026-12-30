@@ -76,6 +76,8 @@
     f))
 (def (write-twice unused n p) (let (x (int-val n)) (store8 p 0 x) (store8 p 8 x)))
 (def (check-rows gen)
+  ;; A form or nil can end in the same byte as a closure.
+  (check (not (or (is-function (- K-FN 256)) (is-function (- K-LISTED 256)))) "form mistaken for a function\n")
   (let (f (fn (project-with gen (fn write-twice) 0))
         builds (rec go (i 0 n 0)
                  (if (< i (fn-count f)) (go (+ i 1) (+ n (= (callee (row-at (fn-rows f) i)) int-val))) n)))

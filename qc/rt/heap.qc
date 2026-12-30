@@ -28,7 +28,7 @@
 (def K-LAYOUT 9)
 (def K-FN 11)
 (def K-LISTED 19)   ; one that gets its arguments as one list
-(def (is-function s) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED)))
+(def (is-function s) (if (< s 0) 0 (or (= (& s 255) K-FN) (= (& s 255) K-LISTED))))
 (def K-INT 13)
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
