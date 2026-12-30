@@ -227,6 +227,9 @@
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
         need (max (+ live want) (+ (<< all 1) (min all INITIAL))))
     (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
+(def (budget-want lp want)
+  (if want (max (budget-after lp want) (pages (max (+ lp want) (max (+ (* 3 lp) (min lp INITIAL)) INITIAL))))
+    (budget-after lp want)))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old))
@@ -239,7 +242,7 @@
       (if paired (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
-            budget (max (budget-after (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& made (- 0 PAGE)))))
+            budget (max (budget-want (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& made (- 0 PAGE)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)
