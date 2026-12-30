@@ -141,12 +141,12 @@
 (closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (closed (place-for (l val) (k val) h)
   (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
-    (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
-          rk (raw-kind k) deep (or (= rk K-STR) (= rk K-INT)))
+    (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8))
       (rec go (h h)
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
-            (let (key (loadv (+ keys (<< i 3)) 0)) (or (= key k) (and deep (same-contents key k)))) i
+            (let (key (loadv (+ keys (<< i 3)) 0))
+              (or (= key k) (and (object-word? k) (let (rk (load1 k 0)) (or (= rk K-STR) (= rk K-INT))) (same-contents key k)))) i
             (go (+ h 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
@@ -239,7 +239,7 @@
 (closed (checked-place (l val) (k val))
   (let (p (home-of k)) (if (key-at? l k p) p 0)))
 (closed (key-at? (l val) (k val) p)
-  (and p (<= p (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
+  (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
   (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))
