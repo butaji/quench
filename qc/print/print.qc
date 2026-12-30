@@ -957,6 +957,7 @@
 (def (known-of r deep)
   (let (e (knows r) i (made-row r))
     (if e e
+        (and (made-once r) (>= i 0) (= (its-op i) 0)) (work-out i 0)
         (and deep (made-once r) (>= i 0) (lasts (its-row i))) (work-out i (- deep 1))
         (know r r LOWEST HIGHEST))))
 (def (lasts k)
