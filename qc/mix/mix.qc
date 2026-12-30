@@ -220,8 +220,7 @@
       30 (if (= v 0) (no)
            (= v -1) (+ a 1)
            (and (low-mask v) (range a 0 v)) (+ a 1)
-           (and deep (= inner 31) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
-           (and deep (= inner 32) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
+           (and deep (or (= inner 31) (= inner 32)) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (low-mask v) (or (= inner 24) (= inner 25)) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (= inner 31) (= (& (lo ib) v) v)) (+ b 1)
            (and deep (= inner 33) (>= v 0) (= (>> v (& (lo ib) 63)) 0)) (no)
@@ -242,6 +241,8 @@
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
           (and (= op 34) deep (= inner 30) (= (& (lo ib) (<< -1 k)) 0)) (no)
           (and (= op 35) deep (= inner 30) (>= (lo ib) 0) (= (>> (lo ib) k) 0)) (no)
+          (and (or (= op 34) (= op 35)) deep (or (= inner 31) (= inner 32)) (= (>> (lo ib) k) 0)) (+ (make op ia b) 1)
+          (and (= op 33) deep (or (= inner 24) (= inner 31) (= inner 32)) (= (<< (lo ib) k) 0)) (+ (make 33 ia b) 1)
           (and (= op 33) deep (or (= inner 34) (= inner 35)) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (<< -1 k))) 1)
           0))
       36 (if (or (< (hi a) v) (> (lo a) v)) (no)
@@ -273,7 +274,11 @@
                                  (= inner 35)
                                  (and (= inner 26) (> (lo ib) 0) (muls-fit (lo ia) (hi ia) (lo ib) (hi ib))))) (+ (make 37 ia b) 1) 0)
       ;; Only one number of those a can be is not below.
-      38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1) (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
+      38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1)
+           (and (> v 0) (>= (lo a) 0) (< (hi a) v)) (yes)
+           (and (> v 0) (or (>= (lo a) v) (< (hi a) 0))) (no)
+           (and (< v 0) (>= (lo a) 0)) (yes)
+           (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0))))
 
 ;; BETWEEN: what the result of an operation lies in, into LOW and HIGH.
