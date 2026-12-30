@@ -219,7 +219,7 @@
     (each-result f to store-lane 0)
     (put 8 0 0 0)
     (made-there (rows))
-    (finish x)
+    (finish x 0)
     n))
 (def (put-new op a b) (let (d (register INT)) (do (put op d a b) d)))
 (def (put-number v) (put-const (register INT) v))
@@ -251,7 +251,7 @@
             (do (if (or (= op 2) (= op 3) (u< (- op 5) 3)) (place! (row (load4 (+ new (* 4 i)) 0)) (load4 (+ new (* 4 (row-place r))) 0)))
                 (go (+ i 1)))))))
     (copy8 RANGES (param-range f 0) (* 2 (fn-params f)))
-    (finish f)))
+    (finish f 0)))
 ;; The rows from FROM up to TO are nothing but steps and ways between them: 1 if they hold MOST times `again`.
 (def (only-steps? f from to most)
   (rec go (i from n 0)

@@ -412,7 +412,7 @@
       (put 9 d of (+ n 1))
       (put-arguments (+ n 1))
       (put 8 0 d 0))
-    (finish f)))
+    (finish f 1)))
 ;; Small globals share the table header page when it has room after the core operations.
 ;; Large rooms start at 512 MiB so code can name the others in four bytes.
 (room ROOMS 32)
@@ -452,7 +452,7 @@
     (at! (load8 f 0))
     (if (closing) (done (zero) NONE 1) (body NONE 1))
     (forget mark)
-    (finish f)))
+    (finish f 1)))
 
 ;; Keep low numbers for packed operations. Move the partial page of likely
 ;; entries to the end so new functions share it. Never split a family or form.

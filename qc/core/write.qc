@@ -770,7 +770,8 @@
       (do (if (and (= (row-op (row-at rows (- i 1))) 4) (loads (row-op (row-at rows i))))
             (join-one rows n params i))
           (go (+ i 1))))))
-(closed (finish f)
+;; Only reusable rows need compact scratch places for subsequent walks by mix.
+(closed (finish f share)
   (only-needed f)
   (let (n (rows) params (fn-params f) registers (load8 REGISTERS 0))
     (let (to (own 0)
@@ -796,7 +797,7 @@
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 (| m (& (load4 f 32) (| CLOSED INWARD GIVEN-AWAY)))) (store2 f 36 k)
       (join-loads to m params)
       (pair-fields to m)
-      (lives f))))
+      (lives f share))))
 (def (some-row f i is) (and (< i (fn-count f)) (or (call is f i) (some-row f (+ i 1) is))))
 (def (asks-form f i) (let (g (callee (row-at (fn-rows f) i))) (and g (= (fn-params (fn g)) 2) (& (fn-notes (fn g)) TOLD-OF))))
 (def (asks-form? f) (and (fn-rows f) (some-row f 0 asks-form)))
@@ -830,7 +831,7 @@
 (def (made-at r) (+ NEW-REGISTERS (* 8 r)))
 (def (read-at r x) (let (f (fact-of r)) (store4 f 0 (load8 AT-ROW 0)) (store2 f 4 (+ (fact-uses f) 1))))
 (def (read-in r start) (if (< (load8 (made-at r) 0) start) (let (f (fact-of r)) (if (< (fact-last f) (load8 AT-ROW 0)) (store4 f 0 (load8 AT-ROW 0))))))
-(closed (lives f)
+(closed (lives f share)
   (let (n (fn-count f) rows (fn-rows f))
     (store8 OF-FACTS 0 (fn-facts f))
     (rec go (r 0) (if (< r (fn-registers f)) (do (store8 (made-at r) 0 (if (< r (fn-params f)) -1 n)) (go (+ r 1)))))
@@ -849,7 +850,7 @@
             (do (store8 AT-ROW 0 (row-place r))
                 (rec in (j i) (if (< j (row-place r)) (do (reads (row-at rows j) read-in i) (in (+ j 1)))))))
           (go (- i 1)))))
-    (places-shared f n rows)))
+    (if share (places-shared f n rows))))
 ;; A register takes the first place whose last owner is dead. In a loop that owner has to come from the same loop: what a place holds when a loop begins
 ;; is alive there.
 (def MOST-PLACES 254)
