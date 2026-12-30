@@ -136,7 +136,8 @@
     (fold-step-loops at (block-bytes b))
     (fold-self-tail-calls at (block-bytes b))
     (fold-countdowns at (block-bytes b))
-    (fold-index-loops at (block-bytes b))))
+    (fold-index-loops at (block-bytes b))
+    (fold-peepholes at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -759,4 +760,22 @@
                             (= (load4 (+ l 4) 0) 0xd65f03c0)
                             (tail-targets-ok at end at p (+ l 4)))))
               (store4 p 0 (| 0x14000000 (& (/ (- at p) 4) 0x3ffffff)))))
+          (go (+ p 4)))))))
+
+;; Branch-target-safe local peepholes: drop b +4, forward store-to-load, drop mov swap.
+(closed (fold-peepholes at size)
+  (let (end (+ at size))
+    (rec go (p at)
+      (if (< (+ p 4) end)
+        (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0)
+              unscaled (and (= (& w0 0xffe00c00) 0xf8000000) (= (& w1 0xffe00c00) 0xf8400000) (= (& w0 0x001ff3e0) (& w1 0x001ff3e0)))
+              scaled (and (= (& w0 0xffc00000) 0xf9000000) (= (& w1 0xffc00000) 0xf9400000) (= (& w0 0x003fffe0) (& w1 0x003fffe0))))
+          (if (= w0 0x14000001)
+            (store4 p 0 0xd503201f)
+            (and (or unscaled scaled) (< (& w1 31) 31) (no-branch-to at end (+ p 4) (+ p 4)))
+            (store4 (+ p 4) 0 (if (= (& w0 31) (& w1 31)) 0xd503201f (| 0xaa0003e0 (& w1 31) (<< (& w0 31) 16))))
+            (and (= (& w0 0xffe0ffe0) 0xaa0003e0) (= (& w1 0xffe0ffe0) 0xaa0003e0)
+                 (= (& w0 31) (& (>> w1 16) 31)) (= (& (>> w0 16) 31) (& w1 31))
+                 (no-branch-to at end (+ p 4) (+ p 4)))
+            (store4 (+ p 4) 0 0xd503201f))
           (go (+ p 4)))))))
