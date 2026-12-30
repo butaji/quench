@@ -113,6 +113,11 @@
     (if (= i (if (is-set a) (many-in a) 1)) 1
       (let (x (if (is-set a) (being-at a i) a))
         (if (any-overlap x b) 0 (go (+ i 1)))))))
+(closed (in-both a b)
+  (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) (& a 255)))
+    (store8 at 0 0)
+    (rec go (i 0) (if (< i (many-in a)) (do (if (any-overlap (being-at a i) b) (added (being-at a i) to)) (go (+ i 1)))))
+    (case (load8 at 0) 0 a 1 (load8 at 8) (the-same to))))
 (closed (of-kind s kind)
   (if (not (is-set s)) s
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< at 8) kind))
@@ -469,8 +474,10 @@
 (def (number-from m n)
   (if (not (from-before? m)) n
     (let (o (- (- 0 (& n -8)) 8) to (to-now o) t (where-now m)) (if (or (= to -1) (= t -1)) (wrong "a number has no place yet\n") (+ (- (+ t INSIDE) (+ to 8)) (& n 1))))))
+(def (alike? s k) (rec go (i 1) (or (>= i (many-in s)) (and (= (number-under (being-at s i) k) (number-under (being-at s 0) k)) (go (+ i 1))))))
 (closed (place-of-all s k)
-  (if (<= k ANY-KEY) -1 (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
+  (if (<= k ANY-KEY) -1 (not (or (load8 PROVING 0) (alike? s k))) (wrong "a plain number is asked for by who doesn't know it\n")
+      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
       (or (= (many-in s) 0) (rec go (i 0) (and (< i (many-in s)) (or (not (home-in? (being-at s i) (val k))) (go (+ i 1)))))) -1
     (= k (int (loadv ROOTS R-NEWINDEX))) -1
     (home-of (val k))))
@@ -965,7 +972,11 @@
     (= pc F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
     (= pc F-BEHELD) (beheld (seen-what base) v)
     (or (= pc F-USUAL) (= pc F-TURN)) (const 0 INT)
-    (= pc F-ALIAS) (const (if (load8 NEAR-HERE 0) (lo v) 0) INT)
+    ;; What the whole program knows of the object that a function is called for holds as well where it is opened.
+    (= pc F-ALIAS)
+      (let (p (gets (lo v) 1))
+        (do (if (and (not (load8 PROVING 0)) (not (away? (lo v))) (some? p)) (as-known p base))
+            (const (if (load8 NEAR-HERE 0) (lo v) 0) INT)))
     (= pc F-FITS) (const 1 INT)
     (= pc F-ENDS-WITH) (const (ends-by (lo v)) INT)
     (= pc F-NEAR-END) (const (load8 (load8 NEAR-HERE 0) 16) VAL)
@@ -1058,8 +1069,10 @@
     (do (narrow v (load8 p 16) (load8 p 24))
         (let (s (if (and (= (being-in p) PLAIN-VALUE) (not (many? PLAIN-VALUE (load8 p 16) (load8 p 24)))) NO-OBJECT (being-in p))) (if s (being! v (what-with s (what-of v)))))
         (simple v))))
-;; Both hold: the one that says more.
-(def (what-with a b) (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) a))
+;; Both hold: one object says more than a set, and of two sets counts what they have in common. All who ask for a plain number of an object have to know it
+;; (PLAIN NUMBERS), so a value must never turn into more objects than those it was known as.
+(def (what-with a b)
+  (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) (and (one-of b) (is-set a)) (in-both a b) a))
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 (def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))

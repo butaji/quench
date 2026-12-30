@@ -115,7 +115,7 @@
 ;; One that calls itself has versions for the numbers near its end (lua/compiler.qc).
 (def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))
 (def (direct-call target (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (let (id (facts-say F-ALIAS (val target) (val 0)))
+  (let (id (facts-say F-ALIAS (val target) a))
     (if (and (> id 0) (fits-param? target 0 f) (fits-param? target 1 a) (fits-param? target 2 b) (fits-param? target 3 c) (fits-param? target 4 d) (fits-param? target 5 e) (fits-param? target 6 g))
       (let (k (facts-say F-ENDS-WITH (val target) (val 0)))
         (if (= k 0) (val (call id f a b c d e g)) (toward-end (| id (<< target 16) (<< k 32)) f a b c d e g)))
