@@ -118,7 +118,7 @@
 (def UNARY 12)
 (def (op-of k)
   (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' (if JS lua-bxor lua-pow) IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor
-    SHL lua-shl SHR lua-shr JS-USHR (if JS js-ushr 0) EQ lua-eq NE lua-ne '<' lua-lt LE lua-le 0))
+    SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le (if (and JS (= k JS-USHR)) js-ushr 0)))
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
 (def (expression power-of) (expression-for power-of 0))
 (closed (expression-for power-of test)
@@ -198,12 +198,8 @@
             (let (raw (= (e-kind) X-TRUTH) t (if raw (e-a) (single -1)))
               (s F-FREE mark) (seen X-TRUTH (emit-op (if raw lua-flip lua-not) t 0 -1) 0)))
       '#' (if JS (syntax "unexpected symbol") (do (next) (expression UNARY) (unary lua-len mark X-VALUE)))
-      '+' (if JS (do (next) (expression UNARY) (unary js-number mark X-VALUE)) (syntax "unexpected symbol"))
-      (JS-INC JS-DEC) (if JS (js-prefix) (syntax "unexpected symbol"))
-      JS-NEW (if JS (js-construct) (syntax "unexpected symbol"))
-      JS-TYPEOF (if JS (do (next) (expression UNARY) (unary js-typeof mark X-VALUE)) (syntax "unexpected symbol"))
       '~' (do (next) (expression UNARY) (unary lua-bnot mark X-VALUE))
-      (simple-one))))
+      (if JS (js-prefix-or-value mark) (simple-one)))))
 (def (unary op mark kind) (let (r (single -1)) (s F-FREE mark) (seen kind (emit-op op r 0 -1) 0)))
 (closed (simple-one)
   (case (g TOK)
@@ -424,7 +420,7 @@
     (copy outer P PARSER-SIZE)
     (function-start self mine)
     (let (n (if (and JS (= method 2)) 1 (do (need '(' "'(' expected") (parameters method))))
-      (if JS (need '{' "'{' expected"))
+      (if JS (do (need '{' "'{' expected") (js-vars)))
       (block)
       (close-of (if JS '}' END-) line)
       ;; Restore the enclosing slots before forwarding captures or reading the body again.

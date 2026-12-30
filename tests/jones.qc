@@ -199,9 +199,13 @@
 (def (leak f x) (+ (fn-rows f) x))
 (def (no-call kind to) (check (!= kind TO-FUNCTION) "empty return still calls out\n"))
 (ahead (plus-one x) (+ x 1))
+;; Unreachable definitions do not need their callees.
+(def (unused-body x) (absent x))
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
   (resumed 1) (open-rows)
+  ;; A dead arm may name an implementation this projection never loads.
+  (check (= (if (and 0 (absent)) (absent) (or 1 (absent)) 7 (absent)) 7) "constant arm\n")
   (let (p (fn plus-offset) a (mix p 7))
     (store8 OUTPUT 0 1)
     (check (same-body a (mix p 7)) "output changed specialization\n")
