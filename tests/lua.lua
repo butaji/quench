@@ -88,6 +88,12 @@ assert(fails("return 'a' + 1", "attempt to add a 'string' with a 'number'") and 
 assert(fails("local a <const> = 5 return function() a = 6 end", "attempt to assign to const variable 'a'"))
 assert(fails("local a <foo> = 5", "unknown attribute 'foo'") and fails("(a) = 1", "syntax error near '='"))
 assert(fails("return 1 2", "<eof> expected near '2'") and fails("break", "break outside loop at line 1"))
+-- Delimiters at every byte in a word, including an escaped quote and a partial close.
+for i = 0, 8 do
+  local x = string.rep("x", i)
+  assert(load("return [=[\r\n" .. x .. "]!\n\ry]=]")() == x .. "]!\ny")
+  assert(load("--" .. x .. "\rreturn 'a" .. x .. "\\'b'")() == "a" .. x .. "'b")
+end
 assert(fails("--[[ x", "unfinished long comment (starting at line 1) near <eof>") and fails("return 'abc", "unfinished string near <eof>"))
 
 -- goto: on, back, out of loops that are hot, with new locals each round
