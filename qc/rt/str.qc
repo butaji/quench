@@ -47,10 +47,10 @@
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
 (def (str-same (a val) (b val))
   (if (= a b) 1
-    (let (n (str-len b))
-      (if (or (= n 1) (!= (str-len a) n)) 0
-        (<= n 8) (= (load8 a BYTES) (load8 b BYTES))
-        (<= n 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
+    (let (na (str-len a) nb (str-len b))
+      (if (or (!= na nb) (= na 1)) 0
+        (<= na 8) (= (load8 a BYTES) (load8 b BYTES))
+        (<= na 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
         (let (ha (stored-hash a) hb (stored-hash b))
           (if (and ha hb (!= ha hb)) 0
             (rec go (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
