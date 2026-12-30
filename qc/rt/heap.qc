@@ -156,7 +156,8 @@
     (let (p (load8 HEAP 72)) (updated p (+ HEAP 80)))
     (let (end (updated to (+ HEAP 48))) (if (load8 THREADS 0) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
-;; Lists carry T-MANY on roots/stacks; inside the heap only a table's layout word (offset 8) carries OUT = T-MANY.
+;; Lists carry T-MANY on roots/stacks; inside the heap only a table's layout word (offset 8) carries OUT = T-MANY, and the main function
+;; of a finished program may keep a list that was made ahead.
 (rare (update-many at w) (store8 at 0 (| (<< T-MANY TAG) (carried (& w LOW-48)))))
 (def (update-plain at from size)
   (let (w (load8 at 0))
@@ -186,6 +187,7 @@
                 (= (& h 255) K-TABLE)
                   (do (update-word (+ q 8) from from-many size)
                       (go (+ q 16) (if (< first NUMBERS) next (- next (* 8 (- first NUMBERS)))) next))
+                (= (& h 255) K-LISTED) (do (updated-range (+ q 16) next) (go next next next))
                 (< first NUMBERS) (go (+ q (* 8 first)) next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
             q))))))
