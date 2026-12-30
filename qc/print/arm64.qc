@@ -343,7 +343,8 @@
                   (= w (| 0x92e00000 r)) (| 0xda800000 r (<< r 5) (<< 31 16) (<< cc 12))
                   0))
         (and rep
-          (rec go (k (+ i 1) end (closed-by i)) (or (= k end) (case (its-op k) (0 1 3 24 25 32) (go (+ k 1) end) 0)))
+          (rec go (k (+ i 1) end (closed-by i))
+            (or (= k end) (let (op (its-op k)) (and (or (= op 0) (= op 1) (= op 3) (u< (- op 24) 15) (u< (- op 40) 11) (= op GONE)) (go (+ k 1) end)))))
           (do (noted i PREDICATED) (store4 p 0 rep) 1))))))
 ;; A load that fills with zeros gives a value that is not negative.
 (def (nonneg r i)
