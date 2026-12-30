@@ -238,7 +238,9 @@
            (and (= inner 25) (known ia)) (+ (make 36 ib (int-const (- (lo ia) v))) 1)
            (and deep (= inner 32)) (+ (make 36 ia (int-const (^ (lo ib) v))) 1)
            0)
-      37 (if (and deep (= inner 24) (sums-fit ia ib) (!= (lo ib) LOWEST) (sum-fits v (- 0 (lo ib))))
+      ;; What is known of a comes first: what a was made from may say less.
+      37 (if (>= (lo a) v) (no) (< (hi a) v) (yes)
+           (and deep (= inner 24) (sums-fit ia ib) (!= (lo ib) LOWEST) (sum-fits v (- 0 (lo ib))))
            (+ (make 37 ia (int-const (- v (lo ib)))) 1)
            (and (= v 0) (= inner 25) (!= (lo ib) LOWEST) (sum-fits (lo ia) (- 0 (hi ib))) (sum-fits (hi ia) (- 0 (lo ib)))) (+ (make 37 ia ib) 1)
            (and deep (= v 0) (= inner 32) (>= (lo ib) 0)) (+ (make 37 ia b) 1)
