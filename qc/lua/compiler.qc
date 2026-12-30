@@ -419,7 +419,7 @@
     (store8 state 0 (header K-VALS PLAIN (+ 8 roots)))
     (copy8 (+ state 8) ROOTS (>> roots 3))
     (store8 OBJECTS 0 objects) (store8 OBJECTS 8 end)
-    (rec go (p objects) (if (< p end) (let (next (+ p (size-of (val p)))) (do (in-stone p next (if (is-function (kind-of (val p))) (if (empty-home? (val p)) (+ p 16) next) (+ p 8))) (go next)))))
+    (rec go (p objects) (if (< p end) (let (next (+ p (size-of (val p)))) (do (in-stone p next (if (is-function (kind-of (val p))) (if (and JS (empty-home? (val p))) (+ p 16) next) (+ p 8))) (go next)))))
     (take (- end (take 0)))
     (store8 (fn 0) 56 state) (store8 (fn 0) 48 end) state))
 ;; Here a question for the form of an object is one that has an answer.

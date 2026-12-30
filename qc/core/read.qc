@@ -297,15 +297,24 @@
       (let (w (read-word) r (call read-value))
         (bind w r) (go (+ n 1))))))
 
+;; A constant test selects its arm before names in the other arm need definitions.
+;; Negative results stand for false (-1) or true (-2), other results are registers.
+(def (test-input)
+  (let (start (rows) regs (load8 REGISTERS 0) c (used) r (row start))
+    (if (and (= (rows) (+ start 1)) (= (row-op r) O-CONST) (= (row-d r) c) (= (kind c) INT))
+      (let (n (pool-place r))
+        (store8 REGISTERS 0 regs) (store8 ROW-COUNT 0 start) (store8 POOL-COUNT 0 n)
+        (- -1 (!= (load8 (+ POOL (* 8 n)) 0) 0)))
+      c)))
+(def (skip-rest) (rec go () (if (closing) (on 1) (do (pass 1) (go)))))
 ;; X (= C) A X (= C) A .. E: the first way whose test is true; a case may name several C in brackets.
 (def (read-ways x to last)
   (if (closing) (do (on 1) (done (put-constant 0 INT to) to last))
     (only) (do (ex to last) (close))
-    (let (c (if (= x NONE) (used) (= (skip-blank) '(') (do (on 1) (keys x (used))) (put-op 36 x (used) NONE)) i (put 2 0 c 0))
-      (ex to last)
-      (other i)
-      (read-ways x to last)
-      (end))))
+    (let (c (if (= x NONE) (test-input) (= (skip-blank) '(') (do (on 1) (keys x (used))) (put-op 36 x (used) NONE)))
+      (if (= c -1) (do (pass 1) (read-ways x to last))
+        (= c -2) (do (ex to last) (skip-rest))
+        (let (i (put 2 0 c 0)) (ex to last) (other i) (read-ways x to last) (end))))))
 ;; (A B): either of them
 (def (keys x k) (let (c (put-op 36 x k NONE)) (if (closing) (do (on 1) c) (put-op 31 c (keys x (used)) NONE))))
 ;; The rows `else` and `end` close what is open: OPENED says which row waits for its place.
@@ -317,10 +326,13 @@
 
 (def (joined op to last)
   (if (only) (do (ex to last) (close))
-    (let (i (put 2 0 (used) 0))
-      (if (= op 105) (do (joined op to last) (other i) (done (put-constant 0 INT (if (= last 1) NONE to)) to last))
-        (do (done (put-constant 1 INT (if (= last 1) NONE to)) to last) (other i) (joined op to last)))
-      (end))))
+    (let (c (test-input) stop (= op 106) target (if (= last 1) NONE to))
+      (if (< c 0)
+        (if (= c (- -1 stop)) (do (skip-rest) (done (put-constant stop INT target) to last)) (joined op to last))
+        (let (i (put 2 0 c 0))
+          (if stop (do (done (put-constant 1 INT target) to last) (other i) (joined op to last))
+            (do (joined op to last) (other i) (done (put-constant 0 INT target) to last)))
+          (end))))))
 
 ;; A rec's record on the stack: the row of its loop, how many variables, their registers.
 (def (repeat to last)

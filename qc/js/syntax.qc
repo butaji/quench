@@ -75,6 +75,12 @@
           new (emit-op (if (= op JS-INC) lua-add lua-sub) old (constant (reg) (int-word 1)) -1))
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
+(def (js-prefix-or-value mark)
+  (case (g TOK)
+    ('+' JS-TYPEOF) (let (op (if (= (g TOK) '+') js-number js-typeof)) (next) (expression UNARY) (unary op mark X-VALUE))
+    (JS-INC JS-DEC) (js-prefix)
+    JS-NEW (js-construct)
+    (simple-one)))
 (closed (js-prefix)
   (let (op (g TOK) name (do (next) (token)))
     (suffixed)
@@ -186,7 +192,7 @@
 (def (js-ushr (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
 (def (js-prototype) val (name-of "prototype"))
 ;; A function's first cell holds its properties, created only on first use.
-(def (empty-home? (f val)) (and JS (> (size-of f) 16) (= (load8 f 16) 0)))
+(def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
 (def (js-home (f val)) val
   (if (not (is-function (kind-of f))) f (loadv f 16) (loadv f 16)
     (let (t (new-table))
