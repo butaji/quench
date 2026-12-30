@@ -257,15 +257,15 @@
                   (close-of ')' line)
                   open))))
           n (- (g ARG-TOP) from 1))
-      (if (or (not open) (> n MOST-ARGS)) (let (at (call-of from n open mark)) (seen X-CALL at (row-d (row-of at))))
+      (if (or (not open) (> n MOST-ARGS) (= (arg (+ from n)) (g F-MANY))) (let (at (call-of from n open mark)) (seen X-CALL at (row-d (row-of at))))
         ;; only the run can tell if the last one is one value, as it mostly is, or a list
         (let (i (emit O-IF 0 (emit-op one? (arg (+ from n)) 0 -1) 0) free (g F-FREE) d (row-d (row-of (call-of from n 0 mark))) e (emit O-ELSE 0 0 0))
           (s F-FREE free) (aim! i e) (call-of from n 1 mark) (aim! e (emit O-END 0 0 0))
           (seen X-MANY d 1)))
       (s ARG-TOP from))))
-;; The call of the first one from FROM with the n behind it. Gives its row.
+;; The call of the first one from FROM with the n behind it. Gives its row. Nobody writes into a list that he got, so one alone goes on as it is.
 (closed (call-of from n open mark)
-  (let (all (or open (> n MOST-ARGS)) l (if all (list-of-args (+ from 1) n open)))
+  (let (all (or open (> n MOST-ARGS)) l (if (not all) 0 (and open (= n 1)) (arg (+ from 1)) (list-of-args (+ from 1) n open)))
     (if all (do (s ARG-TOP (+ from 1)) (arg! l)))
     (s F-FREE mark)
     (let (k (if all CALL-LIST n) m (if all 2 (+ n 1)) d (reg) call (+ lua-call-0 (* 2 k)) short (<= call lua-call-1)

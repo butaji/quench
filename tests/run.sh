@@ -208,6 +208,11 @@ finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1)
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
 finds redirect 'local function put(t,v) t.x=v return t.x end local d = {} local p = setmetatable({}, {__newindex=d}) for i=1,3 do print(put({x=1},i),put(p,i),d.x) end' "$(printf '1\tnil\t1\n2\tnil\t2\n3\tnil\t3')"
 finds lifetimes "local n=0 for i=1,3 do if i>1 then $(seq -s " " -f 'local v%g=1' 80) n=n+v1+v80 end end print(n)" 4
+finds opened 'local C = {} C.__index = C local k = 0
+local function get() return #arg end
+local function run(a, b, ...) k = k + 1 function C:get() return self.v + k end local o = setmetatable({v = get() + a}, C) if o:get() == 9 then return "early", b end print(o:get(), b, ...) return k, b end
+function main(...) local function more(x) return function() return x + #arg end end print(run(1, 2, 3)) print((run(7))) print(more(5)(), select("#", ...)) if k > 1 then return end print("never") end
+main(arg[1], nil) print(k, main == nil)' "$(printf '2\t2\t3\n1\t2\nearly\n5\t2\n2\tfalse')"
 finds wide "local function f(a) return {$(seq -s ', ' -f 'w%g = a' 200)} end local n = 0 for i = 1, 9 do local o = f(i) o.w7 = o.w7 + o.w200 n = n + o.w7 end print(n)" 90
 ) & jobs="$jobs $!"
 bench/awfy/bundle > /dev/null
@@ -238,10 +243,10 @@ for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
-# The loop and the print in front must not end what is done ahead: that made Richards 40 times slower.
+# The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
 # Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
 knows() {
-    (echo 'for i = 1, 3 do local x = i end print(1) local t0 = os.clock()'; cat "$1.lua"; echo 'print(os.clock())') > "$1-timed.lua"
+    (echo 'for i = 1, 3 do local x = i end print(1) local t0 = os.clock() local function main(...)'; cat "$1.lua"; echo 'end main(...) print(os.clock())') > "$1-timed.lua"
     ../quench aot "$1-timed.lua" "../aot/$1-timed"
     (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
         awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
