@@ -234,7 +234,7 @@
         ;; A closed step ships only code. Check the actual block for calls.
         (if empty
           (do (check (and (not (fn-rows f)) (load4 f 44) (= (call n 0 0 0) (int (lua-nothing)))) "empty return still needs its frame\n")
-              (each-need (saved-block (load4 f 44)) no-call))
+              (each-need (saved-block f) no-call))
           (do (check (fn-rows f) "a step has no rows\n")
               (check (not (some-row f 0 unresolved)) "a step still asks what its rows are\n")))
         (go (+ k 1)))))

@@ -53,8 +53,8 @@
       (if (< i (load8 SEEN-COUNT 0))
         (let (n (seen-number i))
           (if (record-needed n)
-            (let (b (reached-block n) to (moved-in b (- (block-behind b) b)))
-              (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0)))
+            (let (b (reached-block n) data (+ b 16) to (moved-in data (- (block-behind b) data)))
+              (store4 (fn n) 44 (+ (- to start) 1))))
           (go (+ i 1)))))))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
 (rare (open-rows)
