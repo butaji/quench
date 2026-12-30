@@ -144,6 +144,7 @@
           (check (= (call (native wide) 0 0) (int-word 123)) "unobserved branch lost\n"))))))
 ;; Verify the transition itself. Correct outputs alone would also pass
 ;; with the compiler disabled or a guard that always fell back.
+(def (budget-after live want) (heap-budget live 0 want 0))
 (def (check-guards)
   (store8 JIT 0 hot)
   (let (src "return function(x) if x then return x else return 123 end end"
@@ -303,7 +304,11 @@
     (collect 0)
     (check (and (= (size-of block) bytes) (= (- (load8 HEAP 8) (load8 HEAP 0)) (- (space-size) SPARE))) "allocation crosses heap space\n"))
   (let (m (<< 1 20) edge (>> HEADROOM 1))
-    (check (and (= (budget-after 0 0) FIRST-BUDGET) (= (budget-after 8 (- (>> HALF-SPACE 2) 16)) FIRST-BUDGET)
+    (check (and (= (heap-budget 0 0 0 (- (>> PAGE 1) 1)) FIRST-BUDGET)
+                (= (heap-budget 0 0 0 (>> PAGE 1)) PAGE)
+                (= (heap-budget 0 1 0 0) (budget-after THREAD-WORTH 0))
+                (= (expanded-space m) (* 2 m)) (= (expanded-space (+ m 1)) (* 3 m))
+                (= (budget-after 0 0) FIRST-BUDGET) (= (budget-after 8 (- (>> HALF-SPACE 2) 16)) FIRST-BUDGET)
                 (= (budget-after 8 (- (>> HALF-SPACE 2) 8)) INITIAL) (= (budget-after 1 INITIAL) (+ INITIAL PAGE))
                 (= (budget-after (/ INITIAL 4) 0) INITIAL) (= (budget-after INITIAL 0) (* 3 INITIAL))
                 (= (budget-after (+ INITIAL 8) 0) (+ (* 3 INITIAL) PAGE))

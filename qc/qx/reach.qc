@@ -5,7 +5,7 @@
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
 (def (reached-block n) (load8 (+ PLACES (* 8 n)) 0))
 (def (lies-at n) (let (b (reached-block n)) (if b (load8 b 8) 0)))
-(def (block-behind b) (+ b BLOCK (* 8 (load4 b 20))))
+(def (block-behind b) (+ b BLOCK (* 8 (>> (load8 b 16) 45))))
 ;; Texts and objects. For each word of the memory behind the table 4 bytes: where the one that it lies in begins, + 1; and for the first word of each
 ;; where that will lie, 1 as long as it is only known to be reached. RULES: what the language says of its objects.
 (room ITEMS (<< 1 24))
@@ -91,7 +91,7 @@
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
         (if (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES)))
-          (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
+          (store8 b 8 (room-in-file size (& (load1 b 19) 15))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))
 (def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
@@ -129,7 +129,7 @@
                   0 (wrong "object offset too far\n")))
             0)
           (go (+ p 8)))))
-    (fold-block at (load8 b 24))))
+    (fold-block at (instruction-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -477,9 +477,6 @@
 
 ;; A last self-call whose result is ignored before the function's only return
 ;; of a constant can jump in place of the call.
-(def (count-rets p end n)
-  (if (>= p end) n
-    (count-rets (+ p 4) end (+ n (= (load4 p 0) 0xd65f03c0)))))
 (def (tail-targets-ok p end at dead ret)
   (if (>= p end) 1
     (let (w (load4 p 0) to (branch-target p w))
@@ -573,8 +570,8 @@
                       k (& (>> aw 10) 63) off (mem-offset bw tmp) rt (& bw 31)
                       newstart (+ (<< start k) off) newlim (+ (<< lim k) off))
                   (if (and (>= off 0) (<= newstart 65535) (< newlim 4096)
-                           (do (set-idx-ctx at end to p (+ p 8) idx tmp) (body-cold-ok to p))
-                           (no-branch-to to p q (+ q 4)) (tmp-killed-next? q p tmp))
+                           (do (set-idx-ctx at end to p (+ p 8) idx tmp) (body-cold-ok to p q))
+                           (tmp-killed-next? q p tmp))
                     (do
                       (store4 mv 0 (| (& (load4 mv 0) 0xffe0001f) (<< newstart 5)))
                       (if (>= gq 0) (patch-guard gq idx 11))
@@ -658,22 +655,13 @@
                     (if (no-control? w)
                         (cold-safe (+ q 4) (+ steps 1))
                       0)))))))))))
-(def (body-cold-ok q stop)
-  (if (>= q stop) 1
-    (let (w (load4 q 0))
-      (if (branch-word? w)
-          (let (t (branch-target q w) after (load8 (+ IDX-CTX 32) 0))
-            (if (and (> t after) (= (cold-safe t 0) 0))
-                0
-              (body-cold-ok (+ q 4) stop)))
-        (body-cold-ok (+ q 4) stop)))))
-(def (no-branch-to q stop a b)
-  (if (>= q stop) 1
-    (let (w (load4 q 0))
-      (if (branch-word? w)
-          (let (t (branch-target q w))
-            (if (or (= t a) (= t b)) 0 (no-branch-to (+ q 4) stop a b)))
-        (no-branch-to (+ q 4) stop a b)))))
+(def (body-cold-ok q stop pair)
+  (rec go (p q)
+    (if (>= p stop) 1
+      (let (to (branch-target p (load4 p 0)))
+        (and (!= to pair) (!= to (+ pair 4))
+             (or (<= to (load8 IDX-CTX 32)) (cold-safe to 0))
+             (go (+ p 4)))))))
 (def (scan-idx-body q stop to hi after idx found)
   (if (>= q stop) found
     (let (w (load4 q 0))
@@ -698,12 +686,14 @@
                   (scan-idx-body (+ q 4) stop to hi after idx found)
                 -1))))))))
 (closed (fold-self-tail-calls at size)
-  (let (end (+ at size) rets (count-rets at end 0))
-    (rec go (p (+ at 4))
+  (let (end (+ at size)
+        rets (rec count (q at n 0)
+               (if (or (>= q end) (> n 1)) n (count (+ q 4) (+ n (= (load4 q 0) 0xd65f03c0))))))
+    (rec go (p (if (= rets 1) (+ at 4) end))
       (if (> (+ p 20) end) 0
         (do
           (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0) w3 (load4 (+ p 12) 0))
-            (if (and (= rets 1) (= w0 0xf81f8c9e)
+            (if (and (= w0 0xf81f8c9e)
                      (= (& w1 0xfc000000) 0x94000000) (= (branch-target (+ p 4) w1) at)
                      (= w2 0xf840849e)
                      (= (& w3 0xfc000000) 0x14000000)

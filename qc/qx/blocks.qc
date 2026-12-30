@@ -34,10 +34,14 @@
 (def LEFT-BEFORE 8)
 (def (miss-limit work looping) (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255)))
 
+;; Strided batches of 2, 4 or 8 stores. Contiguous fills use vector pairs.
+(def STRIDE-STORES 4)
+
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
 (def HEADROOM (<< 1 16))   ; extra allocation above the live set
 (def THREAD-WORTH 8192)   ; charge per live thread
+(def SPARE (<< 1 20))      ; reserved at the end of a space
 (def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space
 
 ;; Leave space for the tail of a copy in either half of the first block.
@@ -45,6 +49,13 @@
 (def FIRST-BUDGET (- HALF-SPACE 64))
 (def (heap-target live threads)
   (let (all (+ live (* THREAD-WORTH threads))) (+ all (min (<< all 1) HEADROOM))))
+
+;; Keep the nearest whole pages of the previous window within the same mapping.
+(def (heap-budget live threads want previous)
+  (let (need (max (+ live want) (heap-target live threads)))
+    (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
+         (& (+ previous (>> PAGE 1)) (- 0 PAGE)))))
+(def (expanded-space needs) (& (+ needs needs 0xfffff) (- 0 0x100000)))
 
 ;; A negative question names one bit. QX assumes an open program can start threads.
 (def B-ROUND -1)    ; reclaim a whole round

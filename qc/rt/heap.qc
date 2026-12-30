@@ -97,7 +97,6 @@
 (def (region?) (block-on B-REGION))   ; only a finished program has one
 (def REGIONAL (<< 1 20))     ; in the number of a round that has some,
 (def IN-REGION (<< 1 40))    ; and in what a constructor knows of its table (lua-table)
-(def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (def ROOT-CAPACITY 4096)
 (room ROOTS ROOT-CAPACITY)
@@ -243,26 +242,19 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Budget one live set plus up to two more, capped at HEADROOM extra. Count the stack and
-;; threads because each collection visits them. Always leave room for the pending request.
-;; Only next to nothing alive gets along with the small halves: with a quarter of one, each collection would come after too little work.
-(def (budget-after live want)
-  (let (threads (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0)
-        need (max (+ live want) (heap-target live threads)))
-    (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         needs (+ used want SPARE) more (> needs size)
-        size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (all-spaces size-then)) at)
+        size-then (if more (expanded-space needs) size) at-then (if more (map-room (all-spaces size-then)) at)
         paired (and (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ at (all-spaces size) (- 0 size))))
     (do
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            ;; Round usage to the nearest page so a short tail does not cost a whole page. A new mapping starts fresh.
-            budget (max (budget-after (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& (+ made (>> PAGE 1)) (- 0 PAGE)))))
+            threads (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0)
+            budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) threads want (if more 0 made)))
         (do
           (if more (sys 11 at (all-spaces size)))
           (store8 HELD-FROM 0 0)
