@@ -150,8 +150,8 @@
     (= kind K-INT) (hash-boxed k)
     (scrambled (int k))))
 (def (hash-key (k val) kind)
-  (if (= kind K-TABLE) (hash-table-key k)
-    (= kind K-STR) (hash-string-key k)
+  (if (= kind K-STR) (hash-string-key k)
+    (= kind K-TABLE) (hash-table-key k)
     (hash-rest k kind)))
 (def (hash-of (k val)) (hash-key k (raw-kind k)))
 ;; Distinct words can still be equal strings or boxed integers. Both keys have already been hashed.
