@@ -18,8 +18,8 @@
 (closed (lib-max (f val) (l val)) val (furthest l "max" 1))
 (closed (lib-min (f val) (l val)) val (furthest l "min" 0))
 ;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
-(closed (lib-sin (f val) (x val)) val (num-val (turned (need-number 1 "sin" x) 0)))
-(closed (lib-cos (f val) (x val)) val (num-val (turned (need-number 1 "cos" x) 1)))
+(def (lib-sin (f val) (x val)) val (num-val (turned (if (float? x) (num-of x) (need-number 1 "sin" x)) 0)))
+(def (lib-cos (f val) (x val)) val (num-val (turned (if (float? x) (num-of x) (need-number 1 "cos" x)) 1)))
 (closed (turned (x num) quarter) num
   (if (odd-num x) F-NAN
     (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
@@ -63,8 +63,8 @@
         (= base 0) (log-of x)
         (let (b (need-number 2 "log" base) r (f/ (log-of x) (log-of b)) n (floor (f+ r 0.5)))
           (if (and (f< (magnitude (f- r n)) 0.000000001) (f= (power-of b n) x)) n r))))))
-(closed (lib-deg (f val) (x val)) val (num-val (f* (need-number 1 "deg" x) (num 0x404ca5dc1a63c1f8))))
-(closed (lib-rad (f val) (x val)) val (num-val (f* (need-number 1 "rad" x) (num 0x3f91df46a2529d39))))
+(def (lib-deg (f val) (x val)) val (num-val (f* (if (float? x) (num-of x) (need-number 1 "deg" x)) (num 0x404ca5dc1a63c1f8))))
+(def (lib-rad (f val) (x val)) val (num-val (f* (if (float? x) (num-of x) (need-number 1 "rad" x)) (num 0x3f91df46a2529d39))))
 (closed (lib-fmod (f val) (a val) (b val)) val
   (let (a (number-needed 1 "fmod" a) b (number-needed 2 "fmod" b))
     (if (and (whole? a) (whole? b)) (let (n (int-of a) by (int-of b)) (if (= by 0) (wrong-argument 2 "fmod" (str-text "zero")) (int-val (if (= by -1) 0 (% n by)))))
