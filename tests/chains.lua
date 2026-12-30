@@ -12,3 +12,14 @@ try(function() e.x = 1 end)
 local t = {} for i = 1, 1500 do t = setmetatable({}, {__index = t, __newindex = t}) end
 try(function() return t.x end)
 try(function() t.x = 5 return t.x end)
+
+-- Reserved array space does not prove a key exists before its first write.
+for i = 1, 200 do
+  local calls = 0
+  local t = setmetatable({}, {__newindex = function(t, k, x)
+    calls = calls + 1
+    rawset(t, k, x)
+  end})
+  t[1] = 42
+  assert(calls == 1 and t[1] == 42)
+end

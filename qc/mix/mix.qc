@@ -4,6 +4,7 @@
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/write.qc")
+(use "qx/blocks.qc")
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
 (def (trail) (load8 TRAIL-AT 0))
@@ -70,11 +71,30 @@
               (or last (> tries 1)) (go (+ i 8) (- tries 1))
               (table-of (* 2 size) (>> h 3)))))))))
 
-;; CONSTANTS: op 0 with the value and the kind.
+;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
+;; Not in a function of the system: mix reads that again, and what follows a call there tells it how the answer is used.
+;; CONSTANTS says where one was made last: it is that one still if the register is there and was made so.
+(room CONSTANTS 8192)
+(def (constant-is? r v k) (let (m (made-entry r)) (and (>= r 0) (< r (load8 REGISTERS 0)) (= (load4 m 0) 0) (= (load8 m 8) v) (= (load8 m 16) k))))
+(def (new-const v k) (let (r (register k)) (do (if (not (load8 BOUND 0)) (put-const r v)) (made! r 0 v k) (ranged! r v v))))
 (def (const v k)
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
-      (let (r (put-const (register k) v)) (made! r 0 v k) (note! p (+ r 1)) (ranged! r v v)))))
+      (let (at (+ CONSTANTS (& (>> (* (+ v k) 0x9e3779b1) 20) 8184)) had (- (load8 at 0) 1)
+            r (if (and (load8 BOUND 0) (constant-is? had v k)) had (new-const v k)))
+        (do (store8 at 0 (+ r 1)) (note! p (+ r 1)) r)))))
+(closed (constants-first)
+  (let (all (load8 REGISTERS 0) old (rows)
+        n (rec go (r 0 n 0) (if (= r all) n (go (+ r 1) (+ n (= (made-op r) 0))))))
+    (rec go (i (- old 1))
+      (if (>= i 0)
+        (let (to (row (+ i n)))
+          (store8 to 0 (load8 (row i) 0))
+          (if (and (< (row-op to) 8) (& (>> 0xec (row-op to)) 1)) (place! to (+ (row-place to) n)))
+          (go (- i 1)))))
+    (store8 ROW-COUNT 0 0)
+    (rec go (r 0) (if (< r all) (do (if (= (made-op r) 0) (put-const r (made-a r))) (go (+ r 1)))))
+    (store8 ROW-COUNT 0 (+ old n))))
 (def (simple r) (if (and (known r) (!= (made-op r) 0)) (let (c (const (lo r) (kind r))) (if (and (being r) (not (being c))) (being! c (being r)) c)) r))
 (def (int-const v) (const v INT))
 
@@ -1588,7 +1608,7 @@
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ASKING))))
+    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
@@ -1812,22 +1832,13 @@
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
-;; What is left of a call may have MOST-OPEN rows; MOST-ASKING if it stays a question to the language otherwise, or stands outside of loops; MOST-ENTERED if
-;; it is bound to what is known: a function or a step.
-(def MOST-OPEN 28)
-(def MOST-ASKING 80)
-(def MOST-ENTERED 400)
-(def MOST-LOOP-ROWS 500)    ; how many rows a loop that is known may walk before its rounds stay
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
-;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
-(def MOST-FOR-NUMBER 20)
 ;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
-(def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
-(def MOST-ROWS 300)      ; no further one is opened where the first has as many rows already that do something
+(def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)
   (rec go (i (rows) n MOST-ROWS)
@@ -1844,10 +1855,10 @@
     (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
          (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0)))
          (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
-           (and (or unhurried (and (not for-num) (<= cnt 36)))
+           (and (or unhurried (and (not for-num) (<= cnt MOST-STRAIGHT)))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
-                  (and (or unhurried (<= cnt (if (and (not loops) (not fams)) 36 (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
+                  (and (or unhurried (<= cnt (if (and (not loops) (not fams)) MOST-STRAIGHT (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
@@ -1875,10 +1886,13 @@
 ;; nothing, so that the others get the same code as without it.
 (room ASKED-FORM 8)       ; the last answer that is still open, + 1
 (def ASKED-LATER -3)
-(def (form-answer) (if (load8 HEARD 0) (call (load8 HEARD 0) CHOSEN 0 0) (or (load8 BOUND 0) (load8 OPENING 0)) (const 0 INT) ASKED-LATER))
+(def (form-answer what)
+  (if (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
+    (or (load8 BOUND 0) (load8 OPENING 0)) (const (default-blocks what) INT)
+    ASKED-LATER))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (note! NEEDED (call (load8 WITNESS 0) t i r g)))
-  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
@@ -1902,7 +1916,7 @@
             next (behind i r) d (row-d r) n (fn-places f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
-        (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ASKING) (ahead-of t d next to end)))
+        (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ROUND) (ahead-of t d next to end)))
         (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f))) MOST-ASKING MOST-OPEN))))
         (let (target (if (= asks 1) flows
                        parts parts
@@ -2048,6 +2062,7 @@
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (enter t))
   (undo 0)
+  (if (load8 BOUND 0) (constants-first))
   (store8 SPACE-AT 0 0)   ; the walk is over: nothing that it kept is asked again
   (let (skip (load8 WILL-OPEN 0))
     (store8 WILL-OPEN 0 0)

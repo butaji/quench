@@ -1,6 +1,7 @@
 ;; WHAT THE PROGRAM REACHES, from its first function on: only that goes into the file, one behind the other. Functions, texts and objects are followed
 ;; by the same walk: a block says which of them it needs, and an object which others it leads to.
 ;; A program that can still mix is open: its rows may name any text, so all texts stay, where they are.
+(use "qx/blocks.qc")
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
 (def (reached-block n) (load8 (+ PLACES (* 8 n)) 0))
 (def (lies-at n) (let (b (reached-block n)) (if b (load8 b 8) 0)))
@@ -48,7 +49,13 @@
 (room FAR-CODE 32)
 (def (visit n)
   (if (and (rare n) (& (load4 (fn n) 32) CLOSED) (not (load8 RULES 0)) (not (load8 FAR-CODE 0)))
-    (store8 FAR-CODE 8 n) (visit-now n)))
+    (store8 FAR-CODE 8 n)
+    (or (load8 RULES 0) (not (rare n))) (visit-now n)
+    (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
+;; In an open program what is called rarely waits until all else is there, and what it leads to lies behind that. So the pages of a usual run lie close
+;; together. How many wait, and how many blocks lie in front.
+(room SELDOM (* 2 65536)) (room SELDOM-SEEN 65536) (room SELDOM-COUNT 16)
+(def (visit-seldom i) (if (< i (load8 SELDOM-COUNT 0)) (do (visit-now (load2 (+ SELDOM (* 2 i)) 0)) (visit-seldom (+ i 1)))))
 (def (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 (def (saved-block offset) (+ (load8 (fn 1) 8) (- offset 1)))
@@ -62,7 +69,7 @@
       (if new (each-need b visit-need))))
 ;; A machine call needs code. Only a function passed to mix and its open callees need rows.
 (def (visit-open n)
-  (visit n)
+  (visit-now n)
   ;; Until blocks-kept assigns offsets, 1 marks closed and 2 marks open.
   (let (f (fn n))
     (if (not (load4 f 44)) (do (store4 f 44 1) (if (open-block f) (do (store4 f 44 2) (visit-rows f 0)))))))
@@ -75,14 +82,15 @@
 (def (seen-block i) (reached-block (seen-number i)))
 (def (place-code)
   (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
-    (place-range 0 split)
+    (place-range 0 (load8 SELDOM-COUNT 8))
+    (place-range (load8 SELDOM-COUNT 8) split)
     (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
-;; Small family members go first. Defer rare blocks at 1 KiB and other blocks at one page.
+;; Keep first-use order within each group.
 (closed (place-range from end)
   (rec go (i from group 0)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= group (if (>= size (if (rare n) 1024 PAGE)) 2 (!= (& (fn-notes f) MEMBER) MEMBER)))
+        (if (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES)))
           (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))
@@ -127,7 +135,9 @@
     (fold-loop-bounds at (block-bytes b))
     (fold-step-loops at (block-bytes b))
     (fold-self-tail-calls at (block-bytes b))
-    (if (load8 RULES 0) (do (fold-countdowns at (block-bytes b)) (fold-index-loops at (block-bytes b))) 0)))
+    (fold-countdowns at (block-bytes b))
+    (fold-index-loops at (block-bytes b))
+    (fold-peepholes at (block-bytes b))))
 
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
@@ -168,10 +178,13 @@
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (visit-now main)
+  (store8 SELDOM-COUNT 8 (load8 SEEN-COUNT 0))
+  (visit-seldom 0)
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
-  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (visit-now (load8 FAR-CODE 8)))))
+  (visit-seldom 0)
+  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (let (i (load8 SELDOM-COUNT 0)) (do (visit-now (load8 FAR-CODE 8)) (visit-seldom i))))))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the
@@ -747,4 +760,22 @@
                             (= (load4 (+ l 4) 0) 0xd65f03c0)
                             (tail-targets-ok at end at p (+ l 4)))))
               (store4 p 0 (| 0x14000000 (& (/ (- at p) 4) 0x3ffffff)))))
+          (go (+ p 4)))))))
+
+;; Branch-target-safe local peepholes: drop b +4, forward store-to-load, drop mov swap.
+(closed (fold-peepholes at size)
+  (let (end (+ at size))
+    (rec go (p at)
+      (if (< (+ p 4) end)
+        (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0)
+              unscaled (and (= (& w0 0xffe00c00) 0xf8000000) (= (& w1 0xffe00c00) 0xf8400000) (= (& w0 0x001ff3e0) (& w1 0x001ff3e0)))
+              scaled (and (= (& w0 0xffc00000) 0xf9000000) (= (& w1 0xffc00000) 0xf9400000) (= (& w0 0x003fffe0) (& w1 0x003fffe0))))
+          (if (= w0 0x14000001)
+            (store4 p 0 0xd503201f)
+            (and (or unscaled scaled) (< (& w1 31) 31) (no-branch-to at end (+ p 4) (+ p 4)))
+            (store4 (+ p 4) 0 (if (= (& w0 31) (& w1 31)) 0xd503201f (| 0xaa0003e0 (& w1 31) (<< (& w0 31) 16))))
+            (and (= (& w0 0xffe0ffe0) 0xaa0003e0) (= (& w1 0xffe0ffe0) 0xaa0003e0)
+                 (= (& w0 31) (& (>> w1 16) 31)) (= (& (>> w0 16) 31) (& w1 31))
+                 (no-branch-to at end (+ p 4) (+ p 4)))
+            (store4 (+ p 4) 0 0xd503201f))
           (go (+ p 4)))))))

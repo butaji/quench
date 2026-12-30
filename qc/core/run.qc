@@ -3,6 +3,7 @@
 ;; LIVE: 1 when running the program. Then qx has bound it to the rows of one step (`run-step`), each step goes on to the one that the next row names,
 ;; and what a function returns is what its last step gives.
 (use "core/rows.qc")
+(use "qx/blocks.qc")
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
@@ -15,8 +16,8 @@
 ;; 1 in a finished program. Only that has objects whose form was chosen for them, so nothing else asks which one an object has: a finished program makes
 ;; the functions that do ask anew.
 (told (form-asked what (v val)) 0)
-(def CHOSEN -2)
 (def (chosen-forms) (form-asked CHOSEN (val 0)))
+(def (block-on key) (form-asked key (val 0)))
 (told (deopt-info what pc f) 0)
 (def (interpret f at) val
   (run-part (fn-rows f) at f)
@@ -168,7 +169,6 @@
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
 (room FUEL 8)
-(def LOOP-FUEL 32768)   ; rounds until a running loop is compiled
 (room OSR-HOOK 8)
 (room LEFT-HOOK 8)
 (rare (leave-code many from) val (val (call (load8 LEFT-HOOK 0) many from)))

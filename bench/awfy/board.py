@@ -1,5 +1,5 @@
-"""Startup and peak RSS must each be at most 0.75x the reference.
-no-jit against the better of Lua 5.4 and 5.5, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
+"""Each program: at least 2x the speed of the reference, startup and peak RSS at most 0.75x of it.
+no-jit against the better of Lua 5.4 and LuaJIT without its JIT, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
 import math
@@ -11,15 +11,15 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
-speed = {"no-jit": 1.75, "default": 1.25, "aot": 1.1}
+SPEED, MODES = 2.0, "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--lua", default="lua5.4,lua5.5", help="the rivals of no-jit, with commas")
+parser.add_argument("--lua", default="lua5.4,luajit -joff", help="the rivals of no-jit, with commas")
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
 parser.add_argument("--cpp", default="target/harness")
 parser.add_argument("--cpp-dir", type=Path, help="per-program C++ executables with the same arguments and output as the Lua scripts")
 parser.add_argument("--static-cpp-dir", type=Path, help="also require each AOT file to be smaller than its static C++ executable")
-parser.add_argument("--modes", default=",".join(speed))
+parser.add_argument("--modes", default=MODES)
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--starts", type=int, default=15)
 parser.add_argument("programs", nargs="*")
@@ -59,7 +59,6 @@ if "aot" in options.modes and not options.cpp_dir:
     print("C++ startup uses the shared harness with Bounce as a proxy. Use --cpp-dir to measure each program.", file=sys.stderr)
 table = {}
 sizes = options.static_cpp_dir and "aot" in options.modes
-print("Minimum speedup", ", ".join(f"{m} {speed[m]:g}x" for m in options.modes.split(",")))
 print("mode     program      start ms            x      run ms                x      peak KiB             x", "  size bytes" if sizes else "")
 for name, title, inner in programs:
     source = f"target/awfy/{name}.lua"
@@ -67,7 +66,7 @@ for name, title, inner in programs:
         subprocess.run([options.quench, "aot", source, out / name], check=True)
     cpp = ([str(options.cpp_dir / name)], False) if options.cpp_dir else ([options.cpp], True)
     modes = {
-        "no-jit": ([options.quench, "--no-jit", source], [([lua, source], False) for lua in options.lua.split(",")]),
+        "no-jit": ([options.quench, "--no-jit", source], [([*lua.split(), source], False) for lua in options.lua.split(",")]),
         "default": ([options.quench, source], [([options.luajit, source], False)]),
         "aot": ([str(out / name)], [cpp]),
     }
@@ -76,7 +75,7 @@ for name, title, inner in programs:
         mine, *theirs = measured(name, title, inner, [(ours, False), *rivals])
         best = [min(column) for column in zip(*theirs)]
         ratios = [mine[0] / best[0], best[1] / mine[1], mine[2] / best[2]]
-        met = [ratios[0] <= 0.75, ratios[1] >= speed[mode], ratios[2] <= 0.75]
+        met = [ratios[0] <= 0.75, ratios[1] >= SPEED, ratios[2] <= 0.75]
         table[mode, name] = ratios, met
         cells = [f"{a:8.{d}f} /{b:8.{d}f} {x:5.2f}{' +' if ok else ' -'}" for a, b, x, ok, d in zip(mine, best, ratios, met, (2, 1, 0))]
         if mode == "aot" and sizes:

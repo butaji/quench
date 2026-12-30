@@ -1,0 +1,55 @@
+;; Image policy. QX binds these constants when it builds the tools and the runtime.
+;; First pack blocks with all these notes. Defer blocks with any of these flags.
+(def FIRST-NOTES MEMBER)
+(def DEFER-FLAGS INWARD)
+
+;; Maximum work left by opening a block, in rows.
+(def MOST-OPEN 28)
+(def MOST-ASKING 80)       ; a question to the language or a call outside loops
+(def MOST-ENTERED 400)     ; a bound function or step
+(def MOST-FOR-NUMBER 20)   ; recursive specialization on a number
+(def MOST-LOOP-ROWS 500)   ; work spent unfolding a known loop
+(def MOST-ROUND 64)        ; a round whose number isn't known; with 80 the largest compile of Queens takes 170 KB more
+(def MOST-ROWS 300)        ; stop opening calls when the caller reaches this size
+
+;; Row limits while the caller waits for code.
+(def MOST-STRAIGHT 36)
+(def MOST-FREQUENT 25)
+(def (bound-rows looping) (if looping MOST-FREQUENT 18))
+(def (frequent-rows own around) (if (>= own around) MOST-FREQUENT (max 8 (/ (* 22 own) around))))
+
+;; Version limits and the minimum score for compiling a block.
+(def MOST-VERSIONS 64)  ; versions per function
+(def MOST-WAYS 6)  ; rounds of propagation
+(def MOST-NUMBERED 32)  ; versions bound to a number
+(def WORTH 500)  ; entries plus loop rounds
+(def SMALL-BLOCK 40)  ; rows covered by WORTH
+(def COST-PER-ROW 30) ; minimum score per row for larger blocks
+(def LOOP-FUEL 8192)  ; rounds until a running loop is compiled
+
+(def (entry-cost rows)
+  (if (> rows SMALL-BLOCK) (* COST-PER-ROW rows) WORTH))
+(def (numbered-score rows) (* 200 rows))
+(def (numbered-work rows) (* 1000 rows))
+(def LEFT-BEFORE 8)
+(def (miss-limit work looping) (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255)))
+
+;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
+(def INITIAL (<< 1 14))
+(def HEADROOM (<< 1 16))   ; extra allocation above the live set
+(def THREAD-WORTH 8192)   ; charge per live thread
+(def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space
+
+;; Leave space for the tail of a copy in either half of the first block.
+(def HALF-SPACE (>> INITIAL 1))
+(def FIRST-BUDGET (- HALF-SPACE 64))
+(def (heap-target live threads)
+  (let (all (+ live (* THREAD-WORTH threads))) (+ all (min (<< all 1) HEADROOM))))
+
+;; A negative question names one bit. QX assumes an open program can start threads.
+(def B-ROUND -1)    ; reclaim a whole round
+(def CHOSEN -2)     ; specialized object layouts
+(def B-THREADS -4)  ; scan coroutine roots
+(def B-REGION -8)   ; reclaim part of a round
+(def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
+(def (default-blocks key) (= key B-THREADS))

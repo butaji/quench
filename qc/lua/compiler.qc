@@ -20,14 +20,18 @@
     (store8 OWN-AT 0 mark)
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
-(def (form-heard pc v base) (if (= pc CHOSEN) (const 1 INT) -1))
+(closed (aot-blocks pc)
+  (if (= pc CHOSEN) (if (or (load8 PROVING 0) (load8 OTHER-FORMS 0)) 1 0)
+    (and (load8 GIVEN-UP 0) (default-blocks pc)) 1
+    (selected? (load8 NEEDED-BLOCKS 0) pc)))
+(def (form-heard pc v base) (if (< pc -1) (const (aot-blocks pc) INT) -1))
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
 (def (made-anew n)
   (let (f (fn n) mark (load8 OWN-AT 0) end (made) hears (load8 HEARD 0) x (fn (function)))
     (store8 HEARD 0 form-heard) (forms-opened n x) (print-code (- (made) 1) 0) (store8 HEARD 0 hears)
     (let (code (fn-code x)) (forgotten end) (store4 f 44 0) (store8 f 24 code) (store8 OWN-AT 0 mark))))
 (closed (compile-asked n)
-  (if (and (< n (load8 FIRST-LUA 0)) (load8 OTHER-FORMS 0) (asks-form? (fn n))) (made-anew n) (compile-own n)))
+  (if (and (< n (load8 FIRST-LUA 0)) (asks-form? (fn n))) (made-anew n) (compile-own n)))
 (def (compile-own n)
   (let (f (fn n) code (fn-code f) from (if (or (= code (code-of lua-enter)) (= code (code-of lua-walk))) n (| code (fn-rows f)) 0 (fn-constants f)) mark (load8 OWN-AT 0))
     (if (and from (>= n (load8 FIRST-LUA 0)))
@@ -105,7 +109,6 @@
       -1)))
 ;; VERSIONS BY NUMBER (lua/facts.qc) of functions that have code of their own. One has the rows of its function and is made right behind the code that asks for it.
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
-(def MOST-NUMBERED 32)
 (room FREE-NUMBERED 16)      ; numbers for functions to come, from and to: mixing gives back all that it takes itself
 (room ASKED-NUMBERED 8)      ; the first of them that has no code yet
 (def (first-numbered n) (+ ORIGIN (* 4 n) 2))
@@ -121,8 +124,8 @@
 (def (ends-with? n k) (and (< k (fn-params (fn n))) (& (>> (decided-by n) k) 1) (calls-itself? n) (short-end? (fn n) (decided-at n k))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
 (def NEAR-HITS 272)
-(def (ripe-at n) (* 200 (fn-count (fn n))))     ; each time saves some 40 ns, and a row that mix walks costs 100
-(def (most-walked n) (* 1000 (fn-count (fn n))))
+(def (ripe-at n) (numbered-score (fn-count (fn n))))
+(def (most-walked n) (numbered-work (fn-count (fn n))))
 (def (ripe? n) (>= (load8 (prof n) NEAR-HITS) (ripe-at n)))
 (def (calls-itself? n) (do (if (= n (load8 LIVE-FN 0)) (store1 (+ CALLS-ITSELF n) 0 1)) (load1 (+ CALLS-ITSELF n) 0)))
 ;; The row that compares parameter k with a constant first; the constant stands in front.
@@ -165,7 +168,8 @@
 ;; The function whose closure x is known to be, or 0.
 (def (own-closure x) (let (s (being x)) (if (is-function s) (max 0 (>> s 8)) 0)))
 (closed (live-hear what v base)
-  (if (or (= what F-WALKS) (= what CHOSEN)) (const 0 INT)
+  (if (= what F-WALKS) (const 0 INT)
+    (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))
         (let (id (alias-of (lo v))) (if (and id (or (= (lo v) (load8 LIVE-FN 0)) (< (most-bound) HIGHEST))) (const id INT) -1))
@@ -195,6 +199,7 @@
     (= what F-ROUND) (const 0 INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
+    (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-CALLEE)
       (let (at (load8 (equal-place CALLEE-OF v 0) 0)) (if (and at (= (lo base) 0)) (const (lo (- at 1)) INT) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
@@ -262,12 +267,12 @@
     (let (body (mix entry f) code (if (> (load8 ROWS-DONE 0) most) (do (store1 (+ DECIDED-BY n) 0 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
       (store8 UNHURRIED 0 0) (store8 MOST-WALKED 0 0)
       code)))
-;; Opening a callee pays per call: one called for every call of its caller is opened up to 25 rows, a rarer one up to its share.
+;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
 (closed (as-often f)
   (let (n (/ (- f (fn 0)) FN))
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
       (let (own (load4 (prof n) 4) around (max 1 (load8 OFTEN 8)))
-        (if (>= own around) 25 (max 8 (/ (* 22 own) around)))))))
+        (frequent-rows own around)))))
 (closed (compile-live n)
   (numbered-room) (store2 (first-numbered n) 0 0)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
@@ -286,7 +291,7 @@
       (store8 OFTEN 0 0) (numbered-made code 16)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store8 LIVE-FN 0 0)
-      (wears-out (+ (prof n) 1) (if (some-row (fn n) 0 loop-row?) 10 1))
+      (wears-out (+ (prof n) 1) (some-row (fn n) 0 loop-row?))
       (store8 (fn n) 24 (published n code)))
     (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
@@ -332,7 +337,7 @@
     (let (code (do (store8 WILL-OPEN 0 1) (printed (mix (fn osr-entry) f) 0 m)))
       (numbered-made 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
-      (wears-out OSR-LEFT 10)
+      (wears-out OSR-LEFT 1)
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))

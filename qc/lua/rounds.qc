@@ -167,12 +167,12 @@
 ;; Where nothing else holds, a table lies in the region.
 (def (table-fate pc x n)
   (if (and (= (runs pc) lua-table) (= (load8 (fate pc) 0) DIES))
-    (let (f (fn n) at (+ (fn-constants f) (* 8 (pool-place (last-put f (row-b pc) pc))))) (do (store8 ANY-ROUND 0 (| (load8 ANY-ROUND 0) 2)) (store8 at 0 (| (load8 at 0) IN-REGION))))))
+    (let (f (fn n) at (+ (fn-constants f) (* 8 (pool-place (last-put f (row-b pc) pc))))) (do (need-block B-REGION) (store8 at 0 (| (load8 at 0) IN-REGION))))))
 ;; It ends where its number is loaded again for the rows that close it.
 (closed (round-here pc x n)
   (if (= (row-op pc) lua-mark)
     (let (id (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0)
           end (rec go (r pc) (if (and (= (row-op r) lua-free) (= (row-a r) (row-d pc))) (- r ROW) (go (+ r (* ROW (row-width r)))))))
       (let (ok (round-proved? n pc end id))
-        (if ok (store8 ANY-ROUND 0 (| (load8 ANY-ROUND 0) 1)))
+        (if ok (need-block B-ROUND))
         (store1 (+ ROUNDS id) 0 (| (load1 (+ ROUNDS id) 0) (if ok PROVED UNPROVED)))))))

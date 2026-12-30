@@ -97,10 +97,10 @@ python3 bench/awfy/compare.py --lua /path/to/lua5.4 --runs 1 sieve
 python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit --modes lua,luajit,no-jit bounce
 ```
 
-`python3 bench/awfy/board.py --cpp-dir DIR` measures all 126 targets. Each program competes against the better of Lua 5.4 and 5.5
-per metric in no-JIT mode, LuaJIT with JIT enabled in default mode, and C++ in AOT mode.
-Startup and peak RSS must each be at most 75% of the reference. Minimum full workload speedups
-are 1.75× for no-JIT, 1.25× for default and 1.1× for AOT.
+`python3 bench/awfy/board.py --cpp-dir DIR` measures all 126 targets. Each program competes against the better of Lua 5.4 and LuaJIT
+without its JIT per metric in no-JIT mode, LuaJIT with JIT enabled in default mode, and C++ in AOT mode.
+Startup and peak RSS must each be at most 75% of the reference. Full workloads must run at
+least twice as fast in every mode.
 Add `--static-cpp-dir STATIC_DIR` for 14 more checks. Each AOT file must be strictly smaller
 in bytes than its corresponding static C++ executable.
 Use one C++ executable per program in DIR, named by the first column of `bench/awfy/programs.txt`, with the same arguments and output
