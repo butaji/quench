@@ -1,3 +1,12 @@
+-- A learned field can become nil and acquire an __index while the program runs ahead.
+local function read(t) return t.value end
+local record = {value=4}
+assert(read(record) == 4)
+record.value = nil
+assert(read(record) == nil)
+setmetatable(record, {__index=function() return 7 end})
+assert(read(record) == 7)
+
 -- What is done ahead ends in the way of a call that gets several values. The way not taken gives no value.
 local function two(a) return a, 2 end
 os.clock(two(1))
