@@ -99,9 +99,13 @@
 ;; What is read lies in a wide register, else it comes into scratch register S first. Printed backwards: LANE-READY comes behind the row in the text.
 (def (in-wide? r) (u< (- (wide-of r) 1) (- IN-TABLE 1)))
 (def (table-at r) (+ LANE-TABLE (* 8 LANES (- (wide-of r) IN-TABLE))))
-(def (lane-in r s) (if (in-wide? r) (wide-of r) s))
+(def (lane-hoisted r)
+  (if (wide-of r) 0
+    (let (q (lane-row (load4 (life r) 0)))
+      (if (= (row-op q) 0) (wide-const-reg (constant-lane r)) (wide-word-reg (row-b q))))))
+(def (lane-in r s) (if (in-wide? r) (wide-of r) (let (h (lane-hoisted r)) (if h h s))))
 (def (lane-ready r s)
-  (if (in-wide? r) 0
+  (if (or (in-wide? r) (lane-hoisted r)) 0
     (wide-of r) (wide-load s (table-at r))
     (let (q (lane-row (load4 (life r) 0))) (if (= (row-op q) 0) (wide-all s (constant-lane r)) (wide-word s (row-b q))))))
 ;; Scratch 0 becomes the lanes that go the parting ways around W and are still in the loop, if I is in it.

@@ -425,4 +425,6 @@
 (def (wide-back) (do (b 0xc3) (put-text)))
 (def (lanes-begin) 0)
 (def (lanes-end) 0)
+(def (wide-const-reg v) 0)
+(def (wide-word-reg off) 0)
 (use "print/lanes.qc")
