@@ -789,7 +789,7 @@
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (or (= op 0) (= op 53)) (print-constant d i)
-            (or (= op 1) (= op 54)) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind d) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
+            (or (= op 1) (= op 54)) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a i) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind d) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
             (= op 13) (print-fresh d i)
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED (load8 VALUES-TOP 0))) (lea to R15 (* 8 top)) (holes top))
             (loads op) (print-load op d a (row-b r) i)
@@ -797,9 +797,11 @@
             (print-one op d a))
           (print-rows (- i (max together 1)) stop))))))
 ;; d lies in memory only and is what a is, which nobody behind this row reads: a takes its word, and nothing moves.
-(def (same-word d a)
+(def (same-word d a i)
   (let (m (memory-of d))
-    (and (< (register-of d) 0) (not (alive a)) (= (its-kind d) (its-kind a)) (do (dies d) (give-memory a m) 1))))
+    (and (< (register-of d) 0) (not (alive a))
+         ;; as another kind only right behind a: the collector would change one of the two
+         (or (= (its-kind d) (its-kind a)) (and (!= (its-kind d) NUM) (!= (its-kind a) NUM) (made-once a) (>= (made-row a) 0) (same-since (if (= (its-kind a) VAL) a d) (made-row a) i))) (do (dies d) (give-memory a m) 1))))
 (def (print-constant d i)
   (let (v (literal-at i) float (and (= (its-kind d) NUM) (>= (register-of d) 0)) to (goal d (if float FLOATS RAX)) fr (if float -1 (fixed-reg v)))
     (if (>= fr 0) (copy-place to fr)
