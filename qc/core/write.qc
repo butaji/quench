@@ -146,7 +146,10 @@
 (def (take-out d set) (let (p (nth set (>> d 6))) (store8 p 0 (& (load8 p 0) (^ (<< 1 (& d 63)) -1)))))
 ;; Set TO becomes what is in P, in Q or in both; 0 is the empty set.
 (def (both-sets to p q words)
-  (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (if p (load8 (nth p k) 0) 0) (if q (load8 (nth q k) 0) 0))) (go (+ k 1))))))
+  (if (not (| p q)) (clear-bytes to (<< words 3))
+    (not q) (if (!= to p) (copy8 to p words))
+    (not p) (if (!= to q) (copy8 to q words))
+    (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (load8 (nth p k) 0) (load8 (nth q k) 0))) (go (+ k 1)))))))
 ;; For any other row: 1 if what the row in front of it made is read again behind it.
 ;; A fused step can cross END and a call's argument rows. Neither holds a result register.
 (def (made-before rows i)
