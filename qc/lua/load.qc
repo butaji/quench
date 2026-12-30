@@ -41,26 +41,6 @@
 (def (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
 (closed (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
 (closed (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
-;; f has the table `package` behind its number.
-(closed (lib-require (f val) (a val)) val
-  (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
-    (if (!= known 0) known
-      (let (package (loadv f 16) before (field-get package (str-text "preload")) ready (if (table? before) (field-get before name) (val 0)) path (field-get package (str-text "path")))
-        (if (!= ready 0) (required name (lua-one-2 ready name (str-text ":preload:")))
-          (rec go (i 0)
-            (if (or (not (str? path)) (>= i (str-len path))) (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
-              (let (end (rec far (e i) (if (and (< e (str-len path)) (!= (str-byte path e) ';')) (far (+ e 1)) e)) file (place-named path i end name) entry (file-parsed file))
-                (if entry (required name (lua-one-2 (main-closure entry) name file)) (go (+ end 1)))))))))))
-(def (required (name val) (v val)) val
-  (let (loaded (loadv ROOTS R-LOADED) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v)) (do (raw-set loaded name v) v)))
-;; path from i to end, with the name for each ?; a dot in it is a border between folders
-(def (place-named (path val) i end (name val)) val
-  (let (i (if (and (= (byte-or-0 path i) '.') (= (byte-or-0 path (+ i 1)) '/')) (+ i 2) i))
-    (rec go (i i out (text-buffer))
-      (if (>= i end) (text-done out)
-        (!= (str-byte path i) '?') (go (+ i 1) (append-text out path i 1))
-        (go (+ i 1) (rec put (k 0 out out) (if (= k (str-len name)) out (put (+ k 1) (if (= (str-byte name k) '.') (append-all out (letter '/')) (append-text out name k 1))))))))))
-
 (closed (run-file (l val)) val
   (let (name (list-at l 0) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
