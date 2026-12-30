@@ -103,6 +103,20 @@
 (def (frame-end at body)
   (let (end (nth at (fn-registers body)) known (nth at WRITTEN-AHEAD)) (do (if (> end known) (clear-bytes known (- end known))) end)))
 ;; A last call (core/run.qc) of what is walked takes over the frame AT, unless only the first result counts.
+;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
+;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
+(def (remembers? op) (u< (- op lua-one-0) 12))
+(def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
+  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& pc 2040) 2)))
+    (if (= (+ (load8 p 0) 1) (int f))
+      (let (body (load8 p 8) to (load8 p 16) v (if body (walk-frame to (frame-begun (vals) f a b c d e (val 0)) body) (val (call to f a b c d e))))
+        (if (& (- op lua-one-0) 1) v (lua-first v)))
+      (called-first p op f a b c d e))))
+(rare (called-first p op (f val) (a val) (b val) (c val) (d val) (e val)) val
+  (if (= (kind-of f) K-FN)
+    (let (n (number-of f) body (fn n) walked (walks? body))
+      (do (store8 p 0 (- (int f) 1)) (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) n)) (store8 SOON-NOTED 0 8192))))
+  (val (call op f a b c d e)))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))

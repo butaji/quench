@@ -242,8 +242,12 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
+;; What the places of calls went to last (lua/rules.qc), by address: 256 of 32 bytes.
+(room SOON 8192)
+(room SOON-NOTED 8)   ; so many bytes of it are to be cleared
 (closed (collect want)
   (only-at-run)
+  (clear-bytes SOON (load8 SOON-NOTED 0)) (store8 SOON-NOTED 0 0)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         needs (+ used want SPARE) more (> needs size)
         size-then (if more (& (+ needs needs (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (all-spaces size-then)) at)

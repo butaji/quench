@@ -93,7 +93,7 @@
 (def (jump cc l)
   (let (way (- (label-at l) (here-at)) n (load8 JUMPS 0) near (and (same-text l) (< way 128)) short (or near (load1 (+ SHORT n) 0)))
     (store8 JUMPS 0 (+ n 1)) (note-jump cc l (here-at) (if short 2 (= cc ALWAYS) 5 6))
-    (if short (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (waits TO-NEAR l 0) (b 0))
+    (if short (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (waits TO-NEAR l n) (b 0))
       (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
     (put-text)))
 ;; A jump back is printed before the place that it goes to. So the first print of a function tells which of them are SHORT, by their number, and the
@@ -104,6 +104,12 @@
     (if (= i (load8 WAITING-COUNT 0)) some
       (let (w (wait-at i) short (and (= (load4 w 8) TO-LABEL) (comes-short (load8 w 0) (label-at (load8 w 16)))))
         (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (| some short)))))))
+;; The second print may join fewer ways than the first, so that one comes out too far: that one is printed long then.
+(def (too-far)
+  (rec go (i 0 some 0)
+    (if (= i (load8 WAITING-COUNT 0)) some
+      (let (w (wait-at i) far (and (= (load4 w 8) TO-NEAR) (not (small (- (label-at (load8 w 16)) (+ (load8 w 0) 1))))))
+        (do (if far (store1 (+ SHORT (load8 w 24)) 0 0)) (go (+ i 1) (| some far)))))))
 (def (comes-short from to) (and (= (text-with to) (text-with from)) (small (- to (+ from 4)))))
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))

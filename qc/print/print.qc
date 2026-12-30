@@ -1422,7 +1422,7 @@
     (first-print) (store8 PRINTED-ONCE 0 0)
     (store8 PRINTED-ID 0 n)
     (print-text f rows params source)
-    (if (short-jumps) (do (store8 PRINTED-ONCE 0 1) (print-text f rows params source)))
+    (if (short-jumps) (do (store8 PRINTED-ONCE 0 1) (rec go () (do (print-text f rows params source) (if (too-far) (do (clear-bytes AGAIN-AT (load8 AGAIN-COUNT 0)) (go)))))))
     (placed f source)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)

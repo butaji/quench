@@ -686,6 +686,7 @@
 ;; A signed 14-bit displacement reaches 8191 instructions forward. Reprint larger functions with long tests.
 (room LONG-BRANCHES 8)
 (def (short-jumps) (if (>= (texts-below (+ RAREST 8)) 32768) (do (store8 LONG-BRANCHES 0 1) 1) 0))
+(def (too-far) 0)
 (def (first-print) (store8 LONG-BRANCHES 0 0))
 
 (closed (fixed-update i stop)

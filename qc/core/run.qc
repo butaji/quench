@@ -98,7 +98,7 @@
           (if live
               (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
-                (let (v (val (call op x y z)))
+                (let (v (if (remembers? op) (called-at pc op x y z (val 0) (val 0) (val 0)) (val (call op x y z))))
                   (if (or (handed then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
                     (go-on-with (+ pc ROW) then at f live v)
                     (step-on pc then (+ pc ROW) at f live v))))
@@ -126,7 +126,7 @@
                          (taken-over at f (nth-arg at (row-a p) 1 n) (nth-arg at (row-b p) 2 n) (nth-arg at (row-d q) 3 n) (nth-arg at (row-a q) 4 n) (nth-arg at (row-b q) 5 n)
                            (nth-arg at (row-d (+ q ROW)) 6 n))
                          (do (store8 LATER 0 (rarely g)) (copy-args p at n (+ LATER 8) 0) GONE-ON)))
-                   (step-on pc then (behind-call pc n) at f live (if live (invoke pc at g n) (told pc (invoke pc at g n) (val 0))))))
+                   (step-on pc then (behind-call pc n) at f live (if live (invoke pc at g n 1) (told pc (invoke pc at g n 0) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
         (if (and (= op 6) (let (n (load8 FUEL 0))
@@ -139,7 +139,7 @@
             (go-on-with (row-at f (pool-place pc)) (if (= op O-ROUND) then 0) at f live (if (= op O-ROUND) last (val 0)))))
       (case op
         2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
-        10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc)) (val 0)))
+        10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc) 0) (val 0)))
                (run-part (behind-call pc (row-b pc)) at f))
         (3 4) 0
         (6 7) (+ (row-place pc) 1)

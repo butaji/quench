@@ -22,7 +22,9 @@
 ;; Calls in the program being read have rows and no machine code yet.
 (def (takes-over? op (f val)) 0)
 (def (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val)) 0)
-(def (invoke pc at g n) val
+(def (remembers? op) 0)
+(def (called-at pc op (x val) (y val) (z val) (u val) (v val) (w val)) val (val (call op x y z)))
+(def (invoke pc at g n live) val
   (let (f (fn g) args (frame (frame-size f)))
     (if (!= (fn-params f) n) (wrong "wrong number of arguments"))
     (copy-args (+ pc ROW) at n args 0)
