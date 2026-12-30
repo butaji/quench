@@ -394,10 +394,11 @@
       (no-index t))))
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
-    (if (not (table? t)) (if (= t 0) (no-index t) (let (v (at-hand w)) (do (set-further t k v) v)))
-      (and (= known -1) (int? k))
-        (let (v (at-hand w) list (list-of t)) (do (set-in t k v list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)) v))
-      (set-index-named t k w known))))
+    (do (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
+          (and (= known -1) (int? k))
+            (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
+          (set-index-named t k w known))
+        w)))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (< known -1) (do (number-put t known w) w)
     (let (v (at-hand w))
