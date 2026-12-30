@@ -34,8 +34,8 @@
   (let (m (method-named v (loadv ROOTS R-LEN)))
     (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value"))))
 (def (lua-len (v val)) val
-  (if (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
-    (str? v) (int-val (str-len v))
+  (if (str? v) (int-val (str-len v))
+    (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
     (len-other v)))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (if (= v 0) 0 (if (= v FALSE) 0 1)))

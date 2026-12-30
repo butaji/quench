@@ -19,11 +19,12 @@
       (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (str-byte s (- n 1 i))) (go (+ i 1))) r))))))
 (def (lib-sub (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= b c) i (= c 0) -1 (need-int 3 "sub" c)))
-    (if (and (= i j) (u< (- i 1) n)) (letter (str-byte s (- i 1)))
-      (let (i (text-from i n) j (text-to j n))
-        (if (> i j) (str-text "")
-          (and (= i 1) (= j n)) s
-          (str-part s (- i 1) (- (+ j 1) i)))))))
+    (known-as K-STR
+      (if (and (= i j) (u< (- i 1) n)) (letter (str-byte s (- i 1)))
+        (let (i (text-from i n) j (text-to j n))
+          (if (> i j) (str-text "")
+            (and (= i 1) (= j n)) s
+            (str-part s (- i 1) (- (+ j 1) i))))))))
 (def (lib-byte (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "byte" a) n (str-len s) i (int-or 2 "byte" b 1))
     (if (and (= c 0) (u< (- i 1) n)) (byte-val (str-byte s (- i 1))) (bytes-of s (text-from i n) (text-to (int-or 3 "byte" c i) n)))))
