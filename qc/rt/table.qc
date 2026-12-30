@@ -305,10 +305,12 @@
 (def MOST-GAP 24)
 (ahead (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
-;; The newest object only gets longer: nothing lies behind it yet.
-;; A list that lies in its table isn't an object of its own, and what is known of a list doesn't tell (`list-of`): the header does.
+;; Split an embedded list from its table before growing it. The last object can grow in place,
+;; and if it moves the collector no longer sees the old elements as part of the table.
 (closed (block-grown kind (t val) (b val) room) val   ; for table t
-  (let (bytes (* 8 (+ room 1)) had (if (= (& (load8 b 0) 255) kind) (size-of b) 0))
+  (if (lies-in-table? (load8 b 0))
+    (do (store4 t 2 (- (int b) (int t))) (store2 b 0 (header K-ARRAY 2 0))))
+  (let (bytes (* 8 (+ room 1)) had (size-of b))
     (if (= b (loadv ROOTS R-EMPTY-ARRAY)) (object-in K-ARRAY (grows-in t) 2 bytes)
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
@@ -342,7 +344,7 @@
         (note-in-list m HARMLESS))))
 ;; # of a table with a metatable: one that is watched looks where its list ends.
 (closed (border-of (t val))
-  (if (list-says? t WATCHED) (let (list (list-of t) room (room-in-list list)) (rec go (n 0) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n))) (count-of t)))
+  (if (list-says? t WATCHED) (rec go (n 0) (if (integer-get t (int-word (+ n 1))) (go (+ n 1)) n)) (count-of t)))
 (def (note-in-list (t val) bits) (do (list-made t) (let (l (list-of t)) (store4 l 12 (| (load4 l 12) bits))) 0))
 (closed (watched (t val)) (do (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
 ;; A metatable in use gets __newindex.

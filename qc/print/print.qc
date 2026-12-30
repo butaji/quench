@@ -1328,7 +1328,7 @@
   (rec go (i 0 sum 0)
     (if (= i (load8 STRAIGHT-COUNT 0)) sum
       (let (r (+ STRAIGHTS (* 16 i)) from (+ (load4 r 0) at) to (+ (load4 r 4) at))
-        (go (+ i 1) (+ sum (* (load8 r 8) (+ (* 4 (touched from to 6)) (touched from to 5)))))))))
+        (go (+ i 1) (+ sum (* (load8 r 8) (+ (* 4 (touched from to LINE-SHIFT)) (touched from to FETCH-SHIFT)))))))))
 (def (least-from at) (min (min (start-costs at) (start-costs (+ at 16))) (min (start-costs (+ at 32)) (start-costs (+ at 48)))))
 (closed (choose-start n)
   (if (and (> n 0) (<= n MOST-NOTES)) (find-runs n) (store8 STRAIGHT-COUNT 0 0))

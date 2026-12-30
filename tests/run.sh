@@ -68,6 +68,20 @@ fi
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 24 ] || { echo "$asks places ask for the mode, 24 are left: ask for a fact" >&2; exit 1; }
+# What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
+for pair in 'x86-64 arm64' 'linux mac'; do
+    set -- $pair
+    [ "$(grep -o '^(def [^ ]*' "qc/on/$1.qc")" = "$(grep -o '^(def [^ ]*' "qc/on/$2.qc")" ] || { echo "qc/on: $1 and $2 differ in names" >&2; exit 1; }
+done
+(
+for pair in 'main x86-64 linux' 'mac arm64 mac'; do
+    set -- $pair
+    rm -rf "target/on-$1" && mkdir "target/on-$1" && cp -R qc "target/on-$1/qc" && rm "target/on-$1"/qc/on/*
+    cp "qc/on/$2.qc" "qc/on/$3.qc" "target/on-$1/qc/on/"
+    (cd "target/on-$1" && ../qx "qx/$1.qc" qx)
+    rm -rf "target/on-$1"
+done
+) & jobs=$!
 (
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
@@ -89,7 +103,7 @@ awk 'BEGIN {
 }' >target/spill.qc
 build ../target/spill.qc target/spill
 target/spill
-) & jobs=$!
+) & jobs="$jobs $!"
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
 (
@@ -211,6 +225,17 @@ pcall(function() for i in function() return 1 end, nil, nil, t do error("closed"
 finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
+finds detached 'local rows, n = {}, tonumber(arg[1]) or 5
+for i = 1, 32 do
+  local t = {}
+  for j = 1, n do t[j] = {string.rep("x", 4096+i)} end
+  for j = 1, n do t[j] = false end
+  rows[i] = t
+end
+collectgarbage()
+print(collectgarbage("count") < 128 and #rows == 32 and #rows[1] == n)' true
+finds redirected-list 'local t=setmetatable({}, {__newindex=function(a,k,v) rawset(a,k,{v}) end})
+for i=1,257 do t[i]=i end print(t[257][1],#t,rawlen(t))' "257	257	257"
 finds redirect 'local function put(t,v) t.x=v return t.x end local d = {} local p = setmetatable({}, {__newindex=d}) for i=1,3 do print(put({x=1},i),put(p,i),d.x) end' "$(printf '1\tnil\t1\n2\tnil\t2\n3\tnil\t3')"
 finds lifetimes "local n=0 for i=1,3 do if i>1 then $(seq -s " " -f 'local v%g=1' 80) n=n+v1+v80 end end print(n)" 4
 finds opened 'local C = {} C.__index = C local k = 0

@@ -31,7 +31,7 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def PRODUCTS 181)            ; the first of them
+(def PRODUCTS 182)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
@@ -128,6 +128,7 @@
     178 (two-rows (just lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (as-a lua-one-1))))
     179 (two-rows (just O-CONST) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (just O-RET))))
     180 (two-rows (just lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))
+    181 (five-rows (just O-CONST) (as-b lua-index) (as-a O-CONST) (as-a lua-lt) (as-a O-IF))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -176,7 +177,7 @@
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
       (= ops TAIL) (if (gives-back d r f) r 0)
-      (keeps-last? ops) (if (= (row-op r) O-CONST) (goes-with (more-items ops) (+ r ROW) f sets d (= (fed ops) FED-D)) 0)
+      (keeps-last? ops) (if (and (= (row-op r) O-CONST) (!= (row-d r) d)) (goes-with (more-items ops) (+ r ROW) f sets d (= (fed ops) FED-D)) 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
       (and (= (row-op r) O-CALL) (= (item-op ops) O-CALL) (more-items ops))
         (let (rest (more-items ops) tail (more-items (more-items rest)))

@@ -53,6 +53,8 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 - **DRY/SSOT:** each rule and each fact stands in one place, in the code and in what runs. No second form, no caches.
 - **Make any problem we have a definition, which can be optimized by Futamura-like flow:** before something is solved by hand, write down what it means,
   its facts and its prices, and let mix or qx make the solution. A cheap probe comes first; what brings nothing isn't built.
+- **Machines and systems don't touch each other:** the rules are the same for all. What was measured on one (page size, room of the heap, wide registers)
+  is a fact in its own file in [qc/on](qc/on), and no other machine or system reads that file.
 - **Less is more:** the smallest code that wins. A repair replaces code before it adds any; code that nobody can name a need for goes.
 - Push often, with plain `git push`, only to `v2-minimal`, no force push. Run `sh tests/run.sh` before: it checks all that works so far, and what works only grows:
   the same results in all three modes, and the Jones test.

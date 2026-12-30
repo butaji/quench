@@ -155,8 +155,7 @@
 ;; Keep small rounds inside the shared page. In the middle space the next allocation checks the budget.
 (closed (grow-object (b val) had more)
   (let (end (+ (int b) had) new (load8 HEAP 96))
-    (if (not had) 0
-      (and (= end (load8 HEAP 0)) (> end new) (<= (+ end more) (if (= new (load8 HEAP 64)) (load8 HEAP 8) (- (allocation-end) SPARE)))) (longer HEAP b end more)
+    (if (and (= end (load8 HEAP 0)) (> end new) (<= (+ end more) (if (= new (load8 HEAP 64)) (load8 HEAP 8) (- (allocation-end) SPARE)))) (longer HEAP b end more)
       (and (= end (load8 REGION 0)) (of-round? b) (<= (+ end more) (load8 REGION 8))) (longer REGION b end more)
       0)))
 (def (longer at (b val) end more) (do (store8 at 0 (+ end more)) (clear-wide end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1))
