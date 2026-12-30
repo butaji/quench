@@ -871,7 +871,6 @@
           (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
         (go (+ k 1))))))
 ;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
-(def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
 (def (may-be-function? q f) (rec go (i 0) (and (< i (many-in (being-in q))) (or (let (m (being-at (being-in q) i)) (if (one-of m) (and (is-function m) (= (origin (>> m 8)) f)) (callable? m) 1 (= m K-FN))) (go (+ i 1))))))
 (closed (method-name-at t) ; of the call at its row, or 0
   (let (pc (lo (value-of t 0)) in (bound-to t) wide (= (row-op pc) O-CALL) at (last-put in (if wide (row-d (+ pc ROW)) (row-a pc)) pc)
@@ -1187,7 +1186,6 @@
 (def (more-known) (let (m (load8 MORE-KNOWN 0)) (do (store8 MORE-KNOWN 0 0) m)))
 ;; A LIST THAT A LOOP FILLS. A table goes straight into a loop from 1 on that puts something under each number, and nobody else has it before that ends: whoever
 ;; reads it finds no gap. So its loop's limit says how many elements it has for certain (COVER), as if its constructor had put them there.
-(def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
 (def (one-put? at r) (and (= (row-op at) lua-set-index) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)))
 (def (reads-it? at r) (let (x (fresh 16)) (do (store8 x 0 r) (store8 x 8 0) (reads at is-it x) (load8 x 8))))
 ;; Or it goes into another table first, as in t[i] = {}, and row HOME does that. Then t[i] is the same list as long as neither t nor i changes, and nobody looks
@@ -1232,7 +1230,6 @@
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-within f at) 1) (fn-count f)) 0) (filled-by f at (row-d at)) 0)
       (reads-it? at r) 0
       (filled-by f at r))))
-(def (is-a-branch op) (u< (- op O-IF) 7))
 (def (needed-here pc x n)
   (let (op (runs-now pc))
     (if (= op lua-open-var) (need-block B-CLOSE)
