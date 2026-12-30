@@ -1927,7 +1927,9 @@
 (def KEPT-CLOSED (+ TURNS-8 12288))
 (def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
 (def (call-key t i g) (mingled (+ (load8 t 56) (<< (load8 GENERAL 0) 24)) (+ (<< g 32) i)))
-(def (closed-at key) (+ KEPT-CLOSED (<< (& key (- MANY-CLOSED 1)) 3)))
+;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So each has eight places.
+(def (closed-at key)
+  (rec go (n 0) (let (at (+ KEPT-CLOSED (<< (& (+ key n) (- MANY-CLOSED 1)) 3)) k (load8 at 0)) (if (or (= k 0) (= k key) (= n 7)) at (go (+ n 1))))))
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (room NEEDED 8)
