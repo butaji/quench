@@ -54,10 +54,11 @@
          (if more 0 (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
 (def SPACE-UNIT (<< 1 20))
 
-;; A negative question names one bit. QX assumes an open program can start threads.
+;; A negative question names one bit. QX assumes an open program can start threads and register closers.
 (def B-ROUND -1)    ; reclaim a whole round
 (def CHOSEN -2)     ; specialized object layouts
 (def B-THREADS -4)  ; scan coroutine roots
 (def B-REGION -8)   ; reclaim part of a round
+(def B-CLOSE -16)  ; unwind open resources
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
-(def (default-blocks key) (= key B-THREADS))
+(def (default-blocks key) (or (= key B-THREADS) (= key B-CLOSE)))
