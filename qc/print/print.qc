@@ -1227,7 +1227,7 @@
       (if (< (load8 FIXED-SAFE 0) 2)
         ;; A way that leaves the loop goes on in one of the states that are kept.
         (let (old (load8 ELSEWHERE 0)) (do (elsewhere-in KEPT KEPT-AT) (elsewhere-in STATES STATES-AT) (scan-fixed (+ open 1) end) (store8 ELSEWHERE 0 old))))
-      (let (start (keep) top (label) before (elsewhere start) simple (load2 ADDRESS 0))
+      (let (start (keep) top (label) before (elsewhere start) simple (load2 ADDRESS 0) last (here-at) notes (load8 NOTED 0) waits (load8 WAITING-COUNT 0))
         (let (ok (if simple (print-filled (load2 ADDRESS 2) (load2 ADDRESS 4) (load2 ADDRESS 6) (load2 ADDRESS 8) (load2 ADDRESS 10) (load2 ADDRESS 12) (= simple 2) old) 0))
           (if ok
             (do
@@ -1243,10 +1243,52 @@
               (unmade open)
               (agree start 0 0)
               (label-here top)
+              (tests-at-end last notes waits top)
               (emit-fixed old) (store4 LOOP-COUNT 4 (- (looping) 1))
               (store4 LOOP-COUNT 0 (- (load4 LOOP-COUNT 0) 1))
               (store8 KEPT-AT 0 (- s KEPT))
               open)))))))
+
+;; THE FIRST TEST OF A ROUND STANDS AT THE LOOP'S END TOO, if one way of it goes straight to a later part of the round: that way would jump there and once more
+;; back. So what stands from the loop's start H up to behind that test, C bytes, is written again in front of the jump back at E, which leads behind the test now.
+;; All before E moves by as much, so that jump is as long as it was.
+(room AGAIN-AT 32768)   ; for each loop of the function, in the order of printing: is it so? The second print does the same
+(room AGAIN-COUNT 8)
+(room PRINTED-ONCE 8)
+(def MOST-AGAIN 40)       ; bytes
+(def (always-taken? i) (& (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))
+(def (note-size i) (load4 (+ JUMP-NOTES (* 16 i)) 12))
+;; Short jumps have to stay short.
+(def (stay-short? e c first n) (rec go (i first) (or (= i n) (and (or (!= (note-size i) 2) (< (note-to i) e) (small (- (+ (note-to i) c) (note-end i)))) (go (+ i 1))))))
+(closed (tests-at-end last notes waits top)
+  (let (h (here-at) n (load8 NOTED 0) k (load8 AGAIN-COUNT 0) first (+ notes 1))
+    (store8 AGAIN-COUNT 0 (+ k 1))
+    (if (and (= (load8 SIDE 0) 0) (< k 32768) (> n first) (<= n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
+      (let (test (- n 1) c (- (note-end test) h) j (note-to test) e (- last (note-size notes)))
+        (if (not (load8 PRINTED-ONCE 0))
+          (store1 (+ AGAIN-AT k) 0 (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))))
+        (if (load1 (+ AGAIN-AT k) 0) (tests-again-at h e c first waits top))))))
+(closed (tests-again-at h e c first waits top)
+  (let (from (- h c) n (load8 NOTED 0) many (load8 WAITING-COUNT 0) test (label))
+    (copy from h (- e h)) (copy (- e c) from c)
+    (store8 (+ TEXT-AT (load8 SIDE 0)) 0 from)
+    (store8 (+ LABELS (* 8 test)) 0 (+ h c))
+    (rec go (l top) (if (<= l test) (let (at (label-at l)) (do (if (and (>= at h) (< at e)) (store8 (+ LABELS (* 8 l)) 0 (- at c))) (go (+ l 1))))))
+    (rec go (i waits)
+      (if (< i many)
+        (let (w (wait-at i) at (load8 w 0))
+          (if (u< (- at e) (note-size (- first 1))) (store8 w 16 test)
+            (and (>= at h) (< at e))
+              (do (store8 w 0 (- at c)) (if (< at (+ h c)) (let (new (add-wait (+ (- at h) (- e c)) 0 (load8 w 16) (load8 w 24))) (store8 new 8 (load4 w 8))))))
+          (go (+ i 1)))))
+    ;; the notes, from the last to the first: the jump back, the test again, and those in front
+    (let (note (+ JUMP-NOTES (* 16 first)) size (* 16 (- n first)) last (+ JUMP-NOTES (* 16 (- n 1))) to (load8 last 8))
+      (copy (- from (+ size 16)) note size) (copy (+ note 16) (- from (+ size 16)) size)
+      (store8 note 0 e) (store8 note 8 to)
+      (store4 note -8 (+ (* 2 test) 1))
+      (store8 NOTED 0 (+ n 1))
+      (rec go (i (+ first 1)) (if (<= i n) (let (at (+ JUMP-NOTES (* 16 i))) (do (store8 at 0 (- (load8 at 0) c)) (go (+ i 1)))))))
+    (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 from)))
 
 ;; WHERE A LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and half of one at best. What it goes through between two jumps is
 ;; a run, and each line that a run touches costs a step. A start that costs the least is taken, of 16 in a line: 4 places 16 bytes apart, and up to three empty
@@ -1276,7 +1318,7 @@
         (if (>= k i) (let (p (nth ORDER k)) (store8 p 0 (+ (load8 p 0) 1))))
         (run-from to k w)
         (run-from (- end (load4 (+ JUMP-NOTES (* 16 i)) 12)) i w)   ; a jump that lies across a line itself costs more
-        (if (not (& (load8 (+ JUMP-NOTES (* 16 i)) 8) 1)) (run-from end (- i 1) w))
+        (if (not (always-taken? i)) (run-from end (- i 1) w))
         (go (+ i 1) (- depth (load8 (nth ORDER i) 0)))))))
 (def (touched from to size) (- (>> (- to 1) size) (>> from size)))
 (def (start-costs at)
@@ -1346,10 +1388,10 @@
 (def (print-code n source)
   (let (f (fn n) rows (fn-count f) params (fn-params f))
     (if (> params 8) (wrong "more than eight parameters\n"))
-    (first-print)
+    (first-print) (store8 PRINTED-ONCE 0 0)
     (store8 PRINTED-ID 0 n)
     (print-text f rows params source)
-    (if (short-jumps) (print-text f rows params source))
+    (if (short-jumps) (do (store8 PRINTED-ONCE 0 1) (print-text f rows params source)))
     (placed f source)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
@@ -1398,7 +1440,7 @@
     (clear-bytes REG (<< (fn-registers f) 5))
     (promote-floats 0)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
-    (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0)
+    (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
     (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))

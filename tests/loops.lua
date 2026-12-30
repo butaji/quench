@@ -25,3 +25,16 @@ for i = 1, 30 do
   local q = by(b, 10, -4 - z, false)
   if i == 30 then print(r, s, q, b[1]) end
 end
+
+-- Loops compiled one after the other: what mix knew in one walk must not be there in the next.
+local function chained(t, n)
+  local c, k, i = 2, 1, 1
+  while i <= n do t[k] = (t[i + 1] or (t[i + 2] or c)); i = i + 1 end
+  return c, k, t[1]
+end
+for q = 1, 40 do
+  local t = {}
+  for i = 1, q % 9 * 3 do t[i] = i * 1.5 end
+  local r = table.pack(pcall(chained, t, q % 25))
+  if q % 9 < 3 then print(q, r[1], r[2], r[3], r[4]) end
+end

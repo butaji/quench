@@ -2017,7 +2017,6 @@
 ;; With no destination the walk ends at its result facts.
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)
-  (store8 TRAIL-AT 0 0)
   (store8 EQUAL-START 0 (>> (most-done) 6))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
@@ -2049,7 +2048,7 @@
   (store8 SPACE-AT 0 0)   ; the walk is over: nothing that it kept is asked again
   (let (skip (load8 WILL-OPEN 0))
     (store8 WILL-OPEN 0 0)
-    (if (and out (not skip)) (overwritten-first))
+    (if (and out (not skip)) (do (overwritten-first) (undo 0)))
     (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
     (if out
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
