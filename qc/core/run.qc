@@ -109,7 +109,7 @@
                  (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (copy-args (+ pc ROW) at n (+ LATER 8) 0) GONE-ON)
                    (step-on pc then (behind-call pc n) at f live (if live (invoke pc at g n) (told pc (invoke pc at g n) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
-      (and live (< op 8))
+      (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
         (if (and (= op 6) (let (n (load8 FUEL 0))
                             (if (= n 0) 0
                               (> n 0) (do (counted-down n) 0)
@@ -117,7 +117,7 @@
                               (do (store8 FUEL 0 (+ n 1)) 0))))
           (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live (val 0))
-            (go-on-with (row-at f (pool-place pc)) 0 at f live (val 0))))
+            (go-on-with (row-at f (pool-place pc)) (if (= op O-ROUND) then 0) at f live (val 0))))
       (case op
         2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc)) (val 0)))

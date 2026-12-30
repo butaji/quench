@@ -14,10 +14,11 @@
 (def (called-with g n) (three-rows (just O-CALL) (just g) n))
 (def (ends-with g n) (four-rows (just O-CALL) (just g) n TAIL))
 (def (with-if op) (two-rows (just op) (as-a O-IF)))
+(def (round-if op) (two-rows (just O-ROUND) (with-if op)))
 ;; Bind all takers to the three common loads. For other rows only bind the combinations below.
 ;; Feeding the next row directly avoids a register write and read.
 (def (named-get) (two-rows (just O-CONST) (as-b lua-index)))
-(def (row-meant op) (case op (O-SITE O-NUMBER) O-CONST lua-index-at lua-index lua-set-at lua-set-index op))
+(def (row-meant op) (case op (O-SITE O-NUMBER) O-CONST O-ROUND O-AGAIN lua-index-at lua-index lua-set-at lua-set-index op))
 (def MAKERS 3)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (named-get) (just O-LOADV)))
@@ -30,9 +31,9 @@
     18 (less-if) 19 (two-rows (as-b lua-le) (as-a O-IF)) 20 (two-rows (as-a lua-lt) (as-a O-IF))
     21 (two-rows (as-a lua-le) (as-a O-IF)) 22 (two-rows (just O-CONST) (as-b lua-set-index)) 23 (as-a lua-set-index) (as-b lua-set-index)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def PRODUCTS 140)            ; the first of them
+(def PRODUCTS 144)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
-(def FIRST-NUMBERED 125)
+(def FIRST-NUMBERED 127)
 (def (at-hand-step? k) (u< (- k FIRST-NUMBERED) (- PRODUCTS FIRST-NUMBERED)))
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
@@ -49,12 +50,12 @@
     40 (just lua-pick) 41 (just lua-rest) 42 (just lua-list) 43 (just lua-list-put) 44 (just lua-list-join) 45 (just lua-open-var) 46 (just lua-close-vars)
     47 (just lua-one-0) 48 (just lua-call-0) 49 (just lua-one-1) 50 (just lua-call-1) 51 (just lua-set-index) 52 (just lua-field) 53 (just lua-append)
     54 (just lua-for-first) 55 (just lua-for-last) 56 (just lua-for-next) 57 (just lua-each) 58 (just one?)
-    87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-AGAIN))
+    87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-ROUND))
     94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-MOVE) (just O-MOVE))
     97 (two-rows (just lua-field) (just O-CONST))
     98 (named-get)
     99 (two-rows (just lua-nothing) (as-a O-RET))
-    100 (two-rows (just lua-add) (just O-AGAIN))
+    100 (two-rows (just lua-add) (just O-ROUND))
     101 (two-rows (just O-MOVE) (just O-IF))
     102 (two-rows (just O-MOVE) (with-if lua-truth))
     103 (three-rows (just O-CONST) (as-b lua-set-index) (named-get))
@@ -80,12 +81,14 @@
     122 (two-rows (just O-STORE8) (just O-STORE8))
     123 (six-rows (just lua-sub) (as-a lua-add) (as-d O-CONST) (as-b lua-mul) (as-a lua-mul) (as-a lua-add))
     124 (just lua-add-if)
-    125 (numbered (as-b lua-add)) 126 (numbered (as-b lua-sub)) 127 (numbered (as-a lua-sub)) 128 (numbered (as-b lua-mul))
-    129 (numbered (two-rows (as-b lua-eq) (as-a O-IF))) 130 (numbered (two-rows (as-b lua-ne) (as-a O-IF))) 131 (numbered (less-if))
-    132 (numbered (two-rows (as-b lua-le) (as-a O-IF))) 133 (numbered (two-rows (as-a lua-lt) (as-a O-IF))) 134 (numbered (two-rows (as-a lua-le) (as-a O-IF)))
-    135 (numbered (two-rows (as-b lua-add) (just O-AGAIN))) 136 (numbered (two-rows (as-b lua-add) (as-b lua-set-index)))
-    137 (numbered (two-rows (as-b lua-sub) (as-b lua-index))) 138 (numbered (three-rows (as-b lua-sub) (just O-CONST) (as-d lua-set-index)))
-    139 (numbered (as-b lua-mod))
+    ;; The end of a loop's round with the test at its head.
+    125 (two-rows (just lua-add) (round-if lua-le)) 126 (two-rows (just lua-add) (round-if lua-lt))
+    127 (numbered (as-b lua-add)) 128 (numbered (as-b lua-sub)) 129 (numbered (as-a lua-sub)) 130 (numbered (as-b lua-mul))
+    131 (numbered (two-rows (as-b lua-eq) (as-a O-IF))) 132 (numbered (two-rows (as-b lua-ne) (as-a O-IF))) 133 (numbered (less-if))
+    134 (numbered (two-rows (as-b lua-le) (as-a O-IF))) 135 (numbered (two-rows (as-a lua-lt) (as-a O-IF))) 136 (numbered (two-rows (as-a lua-le) (as-a O-IF)))
+    137 (numbered (two-rows (as-b lua-add) (just O-ROUND))) 138 (numbered (two-rows (as-b lua-add) (as-b lua-set-index)))
+    139 (numbered (two-rows (as-b lua-sub) (as-b lua-index))) 140 (numbered (three-rows (as-b lua-sub) (just O-CONST) (as-d lua-set-index)))
+    141 (numbered (as-b lua-mod)) 142 (numbered (two-rows (as-b lua-add) (round-if lua-le))) 143 (numbered (two-rows (as-b lua-add) (round-if lua-lt)))
     (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS)))))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
@@ -130,7 +133,9 @@
       (= ops TAIL) (if (gives-back d r f) r 0)
       (keeps-last? ops) (if (= (row-op r) O-CONST) (goes-with (more-items ops) (+ r ROW) f sets d 1) 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
-      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (by-name? r f)) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1))
+      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (by-name? r f))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
+            (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets NONE 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
+            (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1)))
       0)))
 ;; Is the constant in front of row r a name?
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
