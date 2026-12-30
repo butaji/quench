@@ -631,15 +631,16 @@
 (closed (print-arm-loop basep idxp step limitp valp disp once old)
   (let (done (label) tail (label) tl (label) loopu (label)
         contig (= step -1)
-        sc0 (| (access-code 1 3 valp) 0x206800))
+        st (access-code 1 3 valp)
+        sc0 (| st 0x206800))
     (label-here done)
     ;; tail: extend x17 from limit-7*step back to the end pointer, then one at a time
     (jump 10 tl)                         ; b.ge tl
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
     (if contig
-      (ins (| 0x91000000 (<< 8 10)) 16 16 0) ; add x16, x16, #8
-      (ins 0x8b000000 16 16 2))              ; add x16, x16, x2
-    (ins (access-code 1 3 valp) valp 16 0) ; str val, [x16]
+      (arm (| 0xf8008600 (& valp 31)))   ; str val, [x16], #8
+      (do (ins 0x8b000000 16 16 2)           ; add x16, x16, x2
+          (ins st valp 16 0)))               ; str val, [x16]
     (label-here tl)
     (jump 11 done)                       ; b.lt done
     (ins 0xeb000000 31 17 16)           ; cmp x17, x16
@@ -660,16 +661,16 @@
       (do
         (ins (| 0x8b000000 (<< 3 10)) 16 16 2) ; add x16, x16, x2, lsl #3
         (ins sc0 valp 13 2)                  ; str val, [x13, x2]      j7
-        (ins (access-code 1 3 valp) valp 13 0) ; str val, [x13]        j6
+        (ins st valp 13 0)                   ; str val, [x13]          j6
         (ins (| 0x8b000000 (<< 1 10)) 13 13 2) ; add x13, x13, x2, lsl #1  p6
         (ins sc0 valp 13 2)                  ; j5
-        (ins (access-code 1 3 valp) valp 13 0) ; j4
+        (ins st valp 13 0)                   ; j4
         (ins (| 0x8b000000 (<< 2 10)) 13 16 2) ; add x13, x16, x2, lsl #2  p4
         (ins sc0 valp 13 2)                  ; j3
-        (ins (access-code 1 3 valp) valp 13 0) ; j2
+        (ins st valp 13 0)                   ; j2
         (ins (| 0x8b000000 (<< 1 10)) 13 16 2) ; add x13, x16, x2, lsl #1  p2
         (ins sc0 valp 16 2)                  ; j1
-        (ins (access-code 1 3 valp) valp 16 0))) ; j0
+        (ins st valp 16 0)))                 ; j0
     (label-here loopu)
     ;; guard before loopu: skip straight to tail if < 8 elements remain
     (jump 11 tail)                       ; b.lt tail
