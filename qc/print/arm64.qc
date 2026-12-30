@@ -453,8 +453,11 @@
             (if (>= at 0) (add-far to to (constant-of (row-b r))))
             (load-float to from i (< at 0))
             1))))))
-;; ADD and SUB shift the kept word (x19, ASR) in the same instruction.
-(def (half-word v) (let (hi (>>> (kept-constant) 1)) (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400 0)))
+;; ADD and SUB shift the kept word (x19, ASR) or x27 (LSR #1 = 0x7fffffffffff) in the same instruction.
+(def (half-word v)
+  (let (hi (>>> (kept-constant) 1))
+    (if (= v hi) 0x8b930400 (= v (- 0 hi)) 0xcb930400
+      (= v 0x7fffffffffff) 0x8b5b0400 (= v (- 0 0x7fffffffffff)) 0xcb5b0400 0)))
 (def (mul-row r i) (let (x (sum-of r i)) (if (and (>= x 0) (= (its-op x) 26)) x -1)))
 (def (not-row r i)
   (let (x (sum-of r i)) (if (and (>= x 0) (= (its-op x) 32) (fixed (row-b (its-row x))) (= (constant-of (row-b (its-row x))) -1)) x -1)))
@@ -502,8 +505,9 @@
     (and (u< (- op 24) 2) (fixed b) (half-word (constant-of b)))
     (let (to (goal d RAX) p (find-place a RAX to 0 0))
       (ins (^ (half-word (constant-of b)) (<< (- op 24) 30)) to p 0) (ready a p RAX))
-    (and (u< (- op 24) 2) (fixed b) (= (- 0 (constant-of b)) (kept-constant)))
-    (let (to (goal d RAX) p (find-place a RAX to 0 0) code (if (= op 24) 0xcb130000 0x8b130000))
+    (and (u< (- op 24) 2) (fixed b) (>= (fixed-reg (- 0 (constant-of b))) 0))
+    (let (to (goal d RAX) p (find-place a RAX to 0 0) r (fixed-reg (- 0 (constant-of b)))
+          code (| (if (= op 24) 0xcb000000 0x8b000000) (<< r 16)))
       (ins code to p 0) (ready a p RAX))
     (and (u< (- op 24) 2)
          (let (mb (mul-row b i) ma (if (and (< mb 0) (= op 24)) (mul-row a i) -1))
