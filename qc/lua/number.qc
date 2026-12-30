@@ -11,7 +11,7 @@
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))
 (def (whole? (v val)) (if (int? v) 1 (float? v) 0 (boxed? v)))
 
-(def BIG 12000)
+(def BIG 12000)   ; formatting
 (def (big-word b i) (load4 (+ b (<< i 2)) 8))
 (def (big-set b i x) (store4 (+ b (<< i 2)) 8 x))
 (def (big-start b n) (do (store8 b 0 2) (big-set b 0 n) (big-set b 1 (>> n 32)) (big-trim b)))
@@ -45,11 +45,14 @@
 
 ;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie
 (def (fneg (x num)) num (num (^ (int x) LOWEST)))
+;; 800 decimal digits fit in 84 limbs (10^3 < 2^10). Scaling adds at most
+;; 1075 binary and 309 decimal places, so 150 limbs plus the count suffice.
+;; For hex, two + s <= 53 - n. Copy the count and ceil(n/64) words.
 (closed (big-float b two ten) num
-  (let (n (big-bits b) c (fresh BIG))
+  (let (n (big-bits b) c (fresh 608))
     (if (= n 0) 0.0
       (rec go (s (min 1074 (- 53 n two (>>> (* ten 217706) 16))))
-        (do (copy c b (+ 16 (* 4 (load8 b 0)))) (big-scaled c (+ two s) ten)
+        (do (copy8 c b (>> (+ n 127) 6)) (big-scaled c (+ two s) ten)
           (let (m (| (big-word c 0) (if (> (load8 c 0) 1) (<< (big-word c 1) 32) 0)))
             (if (> m (<< 1 53)) (go (- s 1))
               (num (if (> (- 1074 s) 2045) 0x7ff0000000000000 (+ m (<< (- 1074 s) 52)))))))))))   ; m's highest bit goes on into the exponent
@@ -84,7 +87,7 @@
         (and (= (load1 p 0) '.') (not dot)) (go (+ p 1) n e digits 1 some)
         (= (| (load1 p 0) 32) 'p') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (scaled n (+ e x) neg)))
         (val 0)))))
-(def (scaled n e neg) val (let (b (fresh BIG)) (do (big-start b n) (signed-num neg (big-float b (max -5000 (min 5000 e)) 0)))))
+(def (scaled n e neg) val (let (b (fresh 16)) (do (big-start b n) (signed-num neg (big-float b (max -5000 (min 5000 e)) 0)))))
 ;; a whole hexadecimal number too long for 64 bits wraps
 (closed (hex-whole q neg) val
   (let (n (rec go (p (- q 1) k 0 n 0) (if (and (< k 64) (>= (hex-at p q) 0)) (go (- p 1) (+ k 4) (| n (<< (hex-at p q) k))) n))) (int-val (if neg (- 0 n) n))))
@@ -98,7 +101,7 @@
     (let (x (float n))
       (signed-num neg (if (= e 0) x (> e 0) (f* x (pow10 e)) (f/ x (pow10 (- 0 e))))))))
 (rare (decimal-slow p q neg) val
-  (let (b (fresh BIG))
+  (let (b (fresh 344))
     (do (big-start b 0)
       ;; n: the number while it fits; e: power of ten; long: digits so far
       (rec go (p p n 0 e 0 long 0 dot 0 seen 0 fits 1)
