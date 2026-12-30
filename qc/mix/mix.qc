@@ -43,7 +43,7 @@
 ;; stands in the 4 bytes behind the object's first word. GIVEN: the same for the parameters of the function that mix gets.
 (def (given-range f i) (if (and (= (load8 GIVEN-RANGES 0) f) (< i 8)) (+ GIVEN-RANGE (<< i 4)) (param-range f i)))
 ;; What object r is, if it is one, as far as a load of its first byte has shown it too.
-(def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) 0))))
+(def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) (let (u (recall r 0 17)) (if (and u (known (- u 1))) (& (lo (- u 1)) 255) 0))))))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
 ;; How a register was made and what object it holds: op, a, b, being in 32 bytes; op NONE for parameters and for registers that are written more than once.
 (def MADE TURNS-4)
@@ -80,7 +80,12 @@
 
 ;; MAKE: a value from an operation without memory.
 (def (make op a0 b0)
-  (if (and (= op 36) (load8 FORMS 0) (known b0) (made-by-form? a0) (< (seen-what a0) SOME-FORM) (!= (seen-what (const (lo b0) VAL)) (seen-what a0))) (int-const 0) (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
+  (if (and (= op 36) (load8 FORMS 0)
+           (or (and (known b0) (made-by-form? a0) (< (seen-what a0) SOME-FORM) (!= (seen-what (const (lo b0) VAL)) (seen-what a0)))
+               (and (known a0) (made-by-form? b0) (< (seen-what b0) SOME-FORM) (!= (seen-what (const (lo a0) VAL)) (seen-what b0)))
+               (and (made-by-form? a0) (made-by-form? b0) (< (seen-what a0) SOME-FORM) (< (seen-what b0) SOME-FORM) (!= (seen-what a0) (seen-what b0)))))
+    (int-const 0)
+    (make-word op (written-as a0 INT) (if (one op) 0 (written-as b0 INT)))))
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (or (and (!= op 27) (!= op 28)) (!= (lo b) 0))) (const (calc op (lo a) (lo b)) (result op))
@@ -93,6 +98,9 @@
       (and (= (made-op a) 24) (= (made-op b) 24) (= (made-b a) (made-b b))
            (case op (25 36) 1 37 (and (sums-fit (made-a a) (made-b a)) (sums-fit (made-a b) (made-b b))) 0))
         (make op (made-a a) (made-a b))
+      (and (= (made-op a) 24) (= (made-op b) 24) (= (made-a a) (made-a b))
+           (case op (25 36) 1 37 (and (sums-fit (made-a a) (made-b a)) (sums-fit (made-a b) (made-b b))) 0))
+        (make op (made-b a) (made-b b))
       (do (between op a b)
           (if (= (load8 LOW 0) (load8 HIGH 0)) (const (load8 LOW 0) (result op))
             (let (p (equal-place op a b))
