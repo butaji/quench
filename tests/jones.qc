@@ -41,7 +41,7 @@
   (let (a (& x 255) b (- (& y 255) 128) s (+ a b))
     (if (> s 255) (> b 0) (< s 0) (< b 0) 1)))
 (def (above-both k x) (+ (if (< k x) 2 0) (u< k x)))
-(def (ordered x y) (if (< x y) 7 2))
+(def (ordered x y) (let (less 7 other 2) (if (< x y) less other)))   ; in a bound program all constants stand in front
 (def (relations op x y)
   (if (< x y) (if (or (= y (+ x op)) (< y (+ x op))) 3 7) 2))
 (def (same-words a b n)
