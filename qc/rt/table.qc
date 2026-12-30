@@ -101,8 +101,10 @@
 (def (plain-table at bytes numbers (l val)) val
   (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
     (if (= inside 0) (allocate-in K-TABLE at (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8)
-      (let (slim (!= inside INSIDE) first (if numbers (+ NUMBERS numbers) slim (= (load8 l 80) 0) 1)
-            t (if (> bytes 512) (allocate-wide K-TABLE at first size 24) (allocate-in K-TABLE at (header K-TABLE first size) size 24)))
+      (let (slim (!= inside INSIDE)
+            first (if numbers (+ NUMBERS numbers) (and slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
+            prefix (if (= first NUMBERS) size 24)
+            t (if (> bytes 512) (allocate-wide K-TABLE at first size prefix) (allocate-in K-TABLE at (header K-TABLE first size) size prefix)))
         (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
@@ -111,6 +113,7 @@
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
+(def PLAIN-LIST 32)
 (def MAY-MOVE 64)   ; it is only where the list begins: a longer one gets another place
 (def (with-room room full) (+ (<< room 8) (if full FULL 0)))
 (def (more-behind (l val)) (& (load4 l 20) (- LISTED-TOO 1)))
@@ -119,7 +122,7 @@
 (def (table-more spot (l val) more) val
   (if (< more FULL) (plain-table spot (<< more 3) more l)
     (let (room (>> more 8) at (list-from l) t (plain-table spot (+ 16 (<< room 3)) 0 l) list (val (+ (int t) at)))
-      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store4 list 8 room)) t))))
+      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store8 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val (laid-table HEAP l))
 (def (laid-table at (l val)) val
