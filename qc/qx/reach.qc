@@ -123,6 +123,7 @@
           (go (+ p 8)))))
     (fold-loops at (block-bytes b))
     (fold-true-loops at (block-bytes b))
+    (fold-top-loops at (block-bytes b))
     (fold-loop-bounds at (block-bytes b))
     (fold-step-loops at (block-bytes b))
     (fold-self-tail-calls at (block-bytes b))))
@@ -216,6 +217,39 @@
           (do
             (if ok (store4 p 0 (+ w0 0x20)))
             (go (+ p 4) end)))))))
+
+(def (any-to q end tgt)
+  (if (>= q end) 0
+    (let (to (branch-target q (load4 q 0)))
+      (or (and (>= to 0) (= to tgt)) (any-to (+ q 4) end tgt)))))
+(closed (fold-top-loops at size)
+  (let (end (+ at size))
+    (rec go (p (+ at 4))
+      (if (> (+ p 12) end) 0
+        (do
+          (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0)
+                d (& w0 31)
+                is-mov (and (= (& w0 0xffe0ffe0) 0xaa0003e0) (= (>> (& w0 0x001f0000) 16) 28) (< d 31))
+                lp (if (and is-mov (= (& w2 0xfc000000) 0x14000000)) (branch-target (+ p 8) w2) -1))
+            (if (and is-mov (>= lp at) (< lp p))
+              (let (c0 (load4 lp 0) c1 (load4 (+ lp 4) 0)
+                    idx (>> (& c0 0x3e0) 5) lim (>> (& c0 0x1f0000) 16)
+                    reg-cmp (and (= (& c0 0xffe0001f) 0xeb00001f) (< lim 31))
+                    cmp (and (< idx 31) (!= idx d) (or (and reg-cmp (!= lim d)) (= (& c0 0xff80001f) 0xf100001f)))
+                    inc (and cmp (= w1 (| 0x91000400 (<< idx 5) idx)) (= (& c1 0xff00001f) 0x5400000a))
+                    dec (and cmp (= w1 (| 0xd1000400 (<< idx 5) idx)) (= (& c1 0xff00001f) 0x5400000d))
+                    done (if (or inc dec) (branch-target (+ lp 4) c1) -1))
+                (if (and (or inc dec) (>= done (+ p 12)) (< done end)
+                         (pre-ok (max at (- lp 64)) lp d)
+                         (clean lp p d)
+                         (or (= done (+ p 12)) (and (<= (+ p 16) end) (not (any-to at end (+ p 12))))))
+                  (do
+                    (store4 p 0 w1)
+                    (store4 (+ p 4) 0 c0)
+                    (store4 (+ p 8) 0 (| 0x54000000 (if inc 11 12) (<< (& (/ (- (+ lp 8) (+ p 8)) 4) 0x7ffff) 5)))
+                    (if (!= done (+ p 12))
+                      (store4 (+ p 12) 0 (| 0x14000000 (& (/ (- done (+ p 12)) 4) 0x3ffffff)))))))))
+          (go (+ p 4)))))))
 
 
 ;; A back edge that continues only within a limit has just checked the same
