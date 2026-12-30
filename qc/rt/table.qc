@@ -140,13 +140,18 @@
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (def (fast-table-id (k val))
   (let (id (& (load4 (list-of k) 12) (- HARMLESS 1))) (if id id (table-identity k))))
-(def (hash-of-kind (k val) kind)
-  (if (= kind K-TABLE) (scrambled (fast-table-id k))
-    (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- HARMLESS 1))) (if id id (key-identity k))))
-    (= kind K-STR) (hash-string k)
+;; Small enough to open at a lookup: the two common keys first, the rest and an uncached hash stay cold.
+(def (hash-table-key (k val)) (scrambled (fast-table-id k)))
+(def (hash-string-key (k val)) (let (s (stored-hash k)) (if s s (hash-string k))))
+(def (hash-rest (k val) kind)
+  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- HARMLESS 1))) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
     (scrambled (int k))))
-(def (hash-of (k val)) (hash-of-kind k (raw-kind k)))
+(def (hash-key (k val) kind)
+  (if (= kind K-TABLE) (hash-table-key k)
+    (= kind K-STR) (hash-string-key k)
+    (hash-rest k kind)))
+(def (hash-of (k val)) (hash-key k (raw-kind k)))
 ;; Distinct words can still be equal strings or boxed integers. Both keys have already been hashed.
 (rare (same-contents (a val) (b val))
   (case (raw-kind a)
@@ -155,7 +160,7 @@
     0))
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val))
-  (let (kind (raw-kind k)) (place-for l k (hash-of-kind k kind) (or (= kind K-STR) (= kind K-INT)))))
+  (let (kind (raw-kind k)) (place-for l k (hash-key k kind) (or (= kind K-STR) (= kind K-INT)))))
 (closed (place-for (l val) (k val) h dup)
   (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
     (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8))
