@@ -191,9 +191,8 @@
   (store8 (slot-at t p) 0 v) v)
 ;; a layout with the first n keys of l and room for more
 ;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.
-(def (shapes-on) (do (shapes-behind (loadv ROOTS R-EMPTY)) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES)))
-(def (shapes-behind (l val)) (if (!= l 0) (do (store8 l 72 (- LOWEST 1)) (shapes-behind (loadv l 48)) (shapes-behind (loadv l 56))) 0))
-(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) s (& s (- LOWEST 1)))))
+(def (shapes-on) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES))
+(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) (if (= (load8 (loadv ROOTS R-EMPTY) 72) -1) -1 (- LOWEST 1)) (& s (- LOWEST 1)))))
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
     (store4 r 20 (load4 l 20))   ; the same lies behind the slots of its table
