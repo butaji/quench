@@ -329,7 +329,7 @@
         (numberless? m) (harmless-now m)
         (note-in-list m HARMLESS))))
 ;; # of a table with a metatable: one that is watched looks where its list ends.
-(def (border-of (t val))
+(closed (border-of (t val))
   (if (list-says? t WATCHED) (let (list (list-of t) room (room-in-list list)) (rec go (n 0) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n))) (count-of t)))
 (def (note-in-list (t val) bits) (do (list-made t) (let (l (list-of t)) (store4 l 12 (| (load4 l 12) bits))) 0))
 (closed (watched (t val)) (do (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
