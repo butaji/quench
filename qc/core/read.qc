@@ -20,6 +20,8 @@
   (store8 (fn 0) 8 (+ at TABLE)))
 
 ;; Calls in the program being read have rows and no machine code yet.
+(def (takes-over? op (f val)) 0)
+(def (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val)) 0)
 (def (invoke pc at g n) val
   (let (f (fn g) args (frame (frame-size f)))
     (if (!= (fn-params f) n) (wrong "wrong number of arguments"))
