@@ -216,6 +216,35 @@
            (= (mask-key (- i 1)) key)
            (or (and (bool-is d) (in-wide? d) (bool-move-fixed r))
                (= op 0) (= op 1) (= op 54) (= op 19) (= op 48))))))
+;; True if two parting ways lie in opposite arms of some enclosing if.
+(def (disjoint-ways? wa wb)
+  (and wa wb (if (= (way-if wa) (way-if wb)) (!= (second-way wa) (second-way wb))
+               (> wa wb) (disjoint-ways? (way-at (way-if wa)) wb)
+               (disjoint-ways? wa (way-at (way-if wb))))))
+(def (bool-false-reg? r)
+  (and (= (bool-is r) 2)
+       (let (l (load4 (life r) 0))
+         (and (!= l NONE) (= (row-op (lane-row l)) 0) (= (bool-mask-const r) 0)))))
+;; True if lanes-stay at if-row k (taking arm `second`) guarantees boolean mask register d is all-ones.
+(def (stay-proves-true? d k second)
+  (let (c (answer-at k) l (load4 (life c) 0))
+    (if (= c d) (= second (turned? k))
+      (and (!= l NONE)
+           (let (q (lane-row l))
+             (and (= (row-op q) 36)
+                  (or (and (= (row-a q) d) (bool-false-reg? (row-b q)))
+                      (and (= (row-b q) d) (bool-false-reg? (row-a q))))
+                  (!= second (turned? k))))))))
+(def (lane-already-true? d i w)
+  (and (in-loop i) (= (bool-is d) 2)
+       (let (from (load8 LANE-LOOP 0))
+         (rec go (j (- i 1))
+           (if (<= j from) 0
+             (let (r (lane-row j) op (row-op r))
+               (if (and (writes op) (= (row-d r) d) (not (disjoint-ways? w (way-at j)))) 0
+                 (and (= op 2) (round? (+ (* 2 j) 1)) (stay-proves-true? d j 0)) 1
+                 (and (= op 3) (round? (+ (* 2 (lane-if j)) 2)) (stay-proves-true? d (lane-if j) 1)) 1
+                 (go (- j 1)))))))))
 (def (lane-write r i)
   (let (d (row-d r) op (row-op r) a (row-a r) w (parting-at i) parted (parts? d i w)
         kreg (if (and (or parted (not (in-wide? d))) (= op 0) (!= (bool-is d) 2))
@@ -227,9 +256,10 @@
         to (if (or parted (not (in-wide? d))) 1 (wide-of d))
         fixed (if (and parted (bool-is d) (in-wide? d)) (bool-move-fixed r) 0))
     (if fixed
-      (let (m (lane-mask w i))
-        (if (= fixed 1) (wide-without (wide-of d) (wide-of d) m) (wide-with (wide-of d) m))
-        (if (and (= m 0) (not (prev-builds-mask? i (mask-key i)))) (lanes-on w i)))
+      (if (and (= fixed 2) (lane-already-true? d i w)) 0
+        (let (m (lane-mask w i))
+          (if (= fixed 1) (wide-without (wide-of d) (wide-of d) m) (wide-with (wide-of d) m))
+          (if (and (= m 0) (not (prev-builds-mask? i (mask-key i)))) (lanes-on w i))))
       (do
         (if parted
           (let (m (lane-mask w i))
