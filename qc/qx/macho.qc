@@ -47,20 +47,17 @@
         d (- (+ h header) code))
     (put-code d)
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
-    (store4 h 16 11) (store4 h 20 576) (store4 h 24 0x200085)
+    (store4 h 16 7) (store4 h 20 368) (store4 h 24 0x200085)
     (mach-segment (+ h 32) "__PAGEZERO" 0 base 0 0 0)
     (mach-segment (+ h 104) "__TEXT" base data 0 data 5)
     (mach-segment (+ h 176) "__DATA" (+ base data) (- end data) data (- end data) 3)
     (mach-segment (+ h 248) "__LINKEDIT" (+ base end) PAGE end 16 1)
-    (store4 dyld 0 0x80000022) (store4 dyld 4 48)
-    (store4 dyld 48 2) (store4 dyld 52 24) (store4 dyld 56 end) (store4 dyld 64 end)
-    (store4 dyld 72 11) (store4 dyld 76 80)
-    (mach-path (+ dyld 152) 14 32 12 "/usr/lib/dyld")
-    (mach-path (+ dyld 184) 12 56 24 "/usr/lib/libSystem.B.dylib")
-    (store4 dyld 240 0x80000028) (store4 dyld 244 24) (store8 dyld 248 entry)
+    ;; Only the dynamic linker is needed: the program makes its own system calls.
+    (mach-path dyld 14 32 12 "/usr/lib/dyld")
+    (store4 dyld 32 0x80000028) (store4 dyld 36 24) (store8 dyld 40 entry)
     ;; LC_BUILD_VERSION. Target the macOS 15 ABI with deployment from macOS 11 on arm64.
-    (store4 dyld 264 50) (store4 dyld 268 24) (store4 dyld 272 1)
-    (store4 dyld 276 0xb0000) (store4 dyld 280 0xf0000)
+    (store4 dyld 56 50) (store4 dyld 60 24) (store4 dyld 64 1)
+    (store4 dyld 68 0xb0000) (store4 dyld 72 0xf0000)
     ;; dyld passes argc and argv. Map QC's writable arena at the address
     ;; chosen by qx. Only code pointers in the table need the image slide.
     (store4 start 0 0xd1002027)  ; sub	x7, x1, #0x8
