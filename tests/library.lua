@@ -80,3 +80,10 @@ for i = 0, 255 do
   local t = {[c] = i}
   assert(t[table.concat({"", c, ""})] == i and table.concat({"", ""}, c) == c)
 end
+
+do
+  local m = {__eq = function(a,b) return a.id < b.id end}
+  local a,b = setmetatable({id=1},m), setmetatable({id=2},m)
+  assert((nil or a) == b and b ~= a and "x" ~= a and nil ~= b)
+  assert(string.sub("abc", "-2", "-2") == "b" and string.sub("abc", 0, 0) == "")
+end

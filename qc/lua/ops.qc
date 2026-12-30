@@ -58,8 +58,9 @@
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
-    ;; the second is the constant, if one is
-    (not (and (table? b) (table? a))) (if (or (plain-eq? b) (plain-eq? a)) 0 (raw-equal a b))
+    ;; A literal on the right can settle equality by identity alone.
+    (plain-eq? b) 0
+    (not (and (table? b) (table? a))) (raw-equal a b)
     (facts-say F-EQ-OR-META a a) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))

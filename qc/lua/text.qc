@@ -18,7 +18,7 @@
     (if (<= n 1) s
       (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (str-byte s (- n 1 i))) (go (+ i 1))) r))))))
 (def (lib-sub (f val) (a val) (b val) (c val)) val
-  (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= c 0) -1 (need-int 3 "sub" c)))
+  (let (s (need-text 1 "sub" a) n (str-len s) i (need-int 2 "sub" b) j (if (= b c) i (= c 0) -1 (need-int 3 "sub" c)))
     (if (and (= i j) (u< (- i 1) n)) (letter (str-byte s (- i 1)))
       (let (i (text-from i n) j (text-to j n))
         (if (> i j) (str-text "")
