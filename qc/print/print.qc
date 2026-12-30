@@ -162,7 +162,7 @@
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
-             (if (or (= op 15) (= op 54) (cold-call? r)) 3 (is-call op) (and (not (last-call (load8 PRINTED 0) i)) (do (if (not (& behind 2)) (store8 FIRST-CALL 0 i)) 1)) 0))))
+             (if (or (= op 15) (= op 54) (= op 60) (cold-call? r)) 3 (is-call op) (and (not (last-call (load8 PRINTED 0) i)) (do (if (not (& behind 2)) (store8 FIRST-CALL 0 i)) 1)) 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (def (called-from i) (load1 (row-info i) 5))
@@ -793,6 +793,7 @@
             (= op 14) (print-catch r)
             (= op 15) (do (never-behind) (print-throw r))
             (= op 52) (print-frame d a)
+            (= op 60) 0
             (or (= op 56) (= op 59)) (let (p (find-place a RAX -1 0 0)) (do (copy-place R15 p) (ready a p RAX)))
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
