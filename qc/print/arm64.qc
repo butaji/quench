@@ -59,8 +59,12 @@
     (if (u< n 4096) (| op (<< n 10))
       (= (& n 0xfff000) n) (| op 0x400000 (>> n 2)) 0)))
 (def (lea r base n)
-  (let (op (add-immediate n))
+  (let (op (add-immediate n) an (if (< n 0) (- 0 n) n))
     (if op (ins op r base 0)
+      (and (!= n LOWEST) (u< an 0x1000000))
+      (let (code (if (< n 0) 0xd1000000 0x91000000))
+        (ins (| code (<< (& an 4095) 10)) r r 0)
+        (ins (| code 0x400000 (<< (>> an 12) 10)) r base 0))
       (do (ins 0x8b000000 r base 17) (load-word 17 n)))))
 (def (lea-sum r base index scale) (ins (| 0x8b000000 (<< scale 10)) r base index))
 ;; A register offset replaces the displacement. Scale is zero or log2 of the access width.
