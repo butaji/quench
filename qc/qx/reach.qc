@@ -107,6 +107,7 @@
 ;; Resolve each reference once at its final address. A block placed in a file is written D bytes further on.
 (closed (link b d)
   (let (place (load8 b 8) at (if place (+ place d) (load8 b 0)))
+    (store8 LINK-D 0 d)
     (if place (copy at (load8 b 0) (block-bytes b)))
     (rec go (p (+ b BLOCK))
       (if (< p (block-behind b))
@@ -299,8 +300,23 @@
                         3))))))))))))
 (def PATH-LIMIT 300)
 (room SEEN-PATH (* 8 PATH-LIMIT))
+(room LINK-D 8)
 (def (seen-path p depth)
   (rec go (i 0) (if (= i depth) 0 (or (= (load8 (+ SEEN-PATH (* 8 i)) 0) p) (go (+ i 1))))))
+;; Which register passes argument k of a call, or -1.
+(def (argument-reg k) (case k 0 7 1 6 2 1 3 8 4 9 5 10 6 11 7 3 -1))
+;; How many arguments the function whose code begins at TO takes, or -1 if none begins there.
+(def (params-at to)
+  (rec go (i 0)
+    (if (= i (load8 SEEN-COUNT 0)) -1
+      (let (n (seen-number i)) (if (= (+ (lies-at n) (load8 LINK-D 0)) to) (fn-params (fn n)) (go (+ i 1)))))))
+;; A call or tail jump to TARGET: r is dead at it if it is not passed as an argument.
+(def (tail-safe target r)
+  (let (n (params-at target))
+    (if (< n 0) 0
+      (rec go (k 0) (if (= k n) 1 (= (argument-reg k) r) 0 (go (+ k 1)))))))
+(def (safe-to to at end r fuel depth)
+  (if (or (< to at) (>= to end)) (tail-safe to r) (safe-reg to at end r fuel depth)))
 (closed (safe-reg p at end r fuel depth)
   (if (or (= fuel 0) (< p at) (>= p end)) 0
     (if (seen-path p depth) 1
@@ -309,14 +325,15 @@
           (if (& e 1) 0
             (& e 2) 1
             (and (= w 0xd65f03c0) (!= r 0)) 1
-            (and (= (& w 0x7c000000) 0x14000000) (= (& w 0xfc000000) 0x94000000)) 1
+            (and (= (& w 0x7c000000) 0x14000000) (= (& w 0xfc000000) 0x94000000))
+              (safe-to (branch-target p w) at end r (- fuel 1) (+ depth 1))
             (= (& w 0x7c000000) 0x14000000)
-              (safe-reg (branch-target p w) at end r (- fuel 1) (+ depth 1))
+              (safe-to (branch-target p w) at end r (- fuel 1) (+ depth 1))
             (or (= (& w 0xff000010) 0x54000000)
                 (= (& w 0x7e000000) 0x34000000)
                 (= (& w 0x7e000000) 0x36000000))
               (and (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))
-                   (safe-reg (branch-target p w) at end r (- fuel 1) (+ depth 1)))
+                   (safe-to (branch-target p w) at end r (- fuel 1) (+ depth 1)))
             (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))))))))
 (closed (clean-loop p at end r stop H T fuel)
   (if (= p stop) 1
