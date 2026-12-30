@@ -3,7 +3,6 @@
 (own "lua/facts.qc")
 (own "lua/rounds.qc")
 (own "lua/objects.qc")
-(room OUTPUT 8)
 (def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
@@ -104,12 +103,12 @@
 (def (first-numbered n) (+ ORIGIN (* 4 n) 2))
 ;; NEAR THE END. A function that calls itself spends nearly all its time a few calls before the end, which a comparison with a constant decides. There a
 ;; version for the number holds all calls that are still to come.
-(def NEAR-END 2)
+(def (near-limit) (if (and (ahead?) (= (most-bound) HIGHEST)) 4 2))
 ;; The argument that says when function n comes to its end, or 0.
 (def (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
 ;; The number from which on a call of n with x as argument k is as good as over, if x gets nearer to it from round to round, else 0.
 (def (near-end n k x)
-  (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way NEAR-END))) VAL)))
+  (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit)))) VAL)))
 (def (abs-of n) (max n (- 0 n)))
 (def (ends-with? n k) (and (< k (fn-params (fn n))) (& (>> (decided-by n) k) 1) (calls-itself? n) (short-end? (fn n) (decided-at n k))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
@@ -173,13 +172,13 @@
             (const (if (fits-arg? base target i) 1 (or (= target (load8 LIVE-FN 0)) (and (alias-of target) (> (fn-count (fn target)) (most-bound)))) (self-guard target i) 0) INT))))
     (= what F-NUMBERED)
       (let (n (>> (lo v) 3) k (& (lo v) 7))
-        (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) NEAR-END)) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
+        (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) (near-limit))) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
     ;; The argument that says when function v comes to its end, if it calls itself.
     (= what F-ENDS-WITH) (const (if (alias-of (lo v)) (ends-by (lo v)) 0) INT)
     ;; The number from which on a call of itself is as good as over, if this argument gets nearer to it from round to round.
     (= what F-NEAR-END)
       (let (n (>> (lo v) 3) k (& (lo v) 7) near (near-end n k base) way (if (< (steps-by base) 0) -1 1))
-        (do (if (!= (lo near) 0) (rec go (i NEAR-END) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
+        (do (if (!= (lo near) 0) (rec go (i (near-limit)) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
             near))
     (= what F-META)
       (let (m (recall (base-of base) (+ (added-of base) 24) 39)
@@ -365,9 +364,9 @@
   (at-rest)
   (let (gap (load8 USER 0)
         start (do (open-rows) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
-    (finished (text (load8 OUTPUT 0)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
+    (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
-    (if (!= (signed (load8 OUTPUT 0)) 0) (wrong "cannot sign program"))))
+    (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
 (def (lua-file sp at)
   (if (>= at (load8 sp 0)) (wrong "usage: quench FILE.lua ARGS..\n") (lua-main sp at run-file)))
 (def (command? p s)

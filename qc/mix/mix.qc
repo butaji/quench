@@ -4,6 +4,8 @@
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/write.qc")
+(room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
+(def (ahead?) (load8 OUTPUT 0))
 
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
@@ -161,6 +163,10 @@
               (if (< (lo (made-b a)) 0) (or (holds-not 37 b (made-a a)) (holds 37 (made-a a) b) (holds 36 (made-a a) b) (holds 36 b (made-a a))) 0)) (yes)
          (and (= (made-op a) 24) (known (made-b a)) (sums-fit (made-a a) (made-b a))
               (if (> (lo (made-b a)) 0) (or (holds 37 b (made-a a)) (holds-not 37 (made-a a) b) (holds 36 (made-a a) b) (holds 36 b (made-a a))) 0)) (no)
+         (and (= (made-op b) 24) (known (made-b b)) (sums-fit (made-a b) (made-b b))
+              (if (> (lo (made-b b)) 0) (or (holds-not 37 (made-a b) a) (holds 37 a (made-a b)) (holds 36 a (made-a b)) (holds 36 (made-a b) a)) 0)) (yes)
+         (and (= (made-op b) 24) (known (made-b b)) (sums-fit (made-a b) (made-b b))
+              (if (< (lo (made-b b)) 0) (or (holds 37 (made-a b) a) (holds-not 37 a (made-a b)) (holds 36 a (made-a b)) (holds 36 (made-a b) a)) 0)) (no)
          (and (= (made-op a) 24) (is (made-b a) -1) (> (lo (made-a a)) LOWEST))
            (+ (make 36 (make 37 b (made-a a)) (int-const 0)) 1)
          (and (= (made-op b) 24) (is (made-b b) 1) (< (hi (made-a b)) HIGHEST))
@@ -204,6 +210,7 @@
            (and deep (low-mask v) (= inner 24) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (= inner 31) (= (& (lo ib) v) v)) (+ b 1)
            (and deep (= inner 33) (>= v 0) (= (>> v (& (lo ib) 63)) 0)) (no)
+           (and deep (= inner 33) (< v 0) (= (>> (^ v -1) (& (lo ib) 63)) 0)) (+ a 1)
            0)
       31 (if (= v 0) (+ a 1) (= v -1) (+ b 1)
            (and deep (= inner 30) (= (| (lo ib) v) -1)) (+ (make 31 ia b) 1) 0)
@@ -716,7 +723,7 @@
       (and (= base NONE) (frozen at)) (const (loaded at op) (result op))
       (let (x base first (and (= op 16) (= at 0) (!= x NONE) (= (kind x) VAL)) p (if first (equal-place 16 x 0) 0)
             v (if first (load8 p 0) (recall base at op))
-            w (if v 0 (< op 19) (if (<= (+ (& at 7) (size op)) 8) (recall base (& at -8) 19) 0) (recall base at (if (= op 19) 39 19))))
+            w (if v 0 (< op 19) (if (<= (+ (& at 7) (size op)) 8) (let (u (recall base (& at -8) 19)) (if u u (recall base (& at -8) 39))) 0) (recall base at (if (= op 19) 39 19))))
         (if v (- v 1)
           (and w (= op 19)) (written-as (- w 1) INT)
           (and w (= op 39)) (moved (- w 1) VAL)
@@ -1492,7 +1499,7 @@
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work (if (load8 t 40) MOST-ROWS MOST-LEFT))))
+    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (ahead?)) MOST-LOOP-ROWS MOST-LEFT))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
@@ -1715,6 +1722,7 @@
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
+(def MOST-LOOP-ROWS 500)    ; how many rows a loop that is known may walk before its rounds stay
 (def MOST-ROWS 300)      ; no further one is opened where the first has as many rows already that do something
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)

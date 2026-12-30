@@ -76,10 +76,12 @@
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
     (do (meta-set t m) t)))
 
-;; ERRORS. What is thrown is what pcall gives: false and the error.
 (closed (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
+(use "lua/math.qc")
+
+;; What is thrown is what pcall gives: false and the error.
 (closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (closed (lib-pcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
