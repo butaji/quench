@@ -247,12 +247,12 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Allow twice the live set, and up to HEADROOM beyond it: a small live set gets three times its size and so half the collections, a large one costs no
-;; third copy of memory (aot Havlak 44 to 35 MB at the same time). It always covers the pending request. The stack is read each time, so it counts as live.
+;; Budget one live set plus up to two more, capped at HEADROOM extra. Count the stack and
+;; threads because each collection visits them. Always leave room for the pending request.
 ;; Only next to nothing alive gets along with the small halves: with a quarter of one, each collection would come after too little work.
 (def (budget-after live want)
   (let (all (+ live (if (block-on B-THREADS) (* THREAD-WORTH (load8 THREAD-COUNT 0)) 0))
-        need (max (+ live want) (+ (<< all 1) (min all HEADROOM))))
+        need (max (+ live want) (+ all (min (<< all 1) HEADROOM))))
     (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
   (only-at-run)

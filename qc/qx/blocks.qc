@@ -19,7 +19,7 @@
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
-(def HEADROOM (<< 1 18))   ; extra allocation above twice the live set
+(def HEADROOM (<< 1 16))   ; extra allocation above the live set
 (def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space
 
 ;; Runtime blocks selected by qx (defaults) or aot (from program facts).
