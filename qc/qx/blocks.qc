@@ -26,7 +26,10 @@
 (def WORTH 500)  ; entries plus loop rounds
 (def SMALL-BLOCK 40)  ; rows covered by WORTH
 (def COST-PER-ROW 30) ; minimum score per row for larger blocks
-(def LOOP-FUEL 8192)  ; rounds until a running loop is compiled
+(def LOOP-FUEL 8192)  ; rounds until a running loop is looked at
+;; Compiling a loop where it runs costs about as much as walking so many rounds for each row of its function, and is lost if the function ends soon.
+(def ROUNDS-PER-ROW 500)
+(def MOST-ROUNDS-WALKED (* 4 LOOP-FUEL))
 
 (def (entry-cost rows)
   (if (> rows SMALL-BLOCK) (* COST-PER-ROW rows) WORTH))
