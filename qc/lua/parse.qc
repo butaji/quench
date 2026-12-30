@@ -478,7 +478,7 @@
             (do (if (and parent (writes op)) (put-into (row-d r) parent)
                   (and (= op O-AGAIN) (= (row-place r) entry)) (store2 r 4 (+ entry 1)))
                 (go (+ i (row-width r))))))))))
-(def (named-ends inside later words)
+(closed (named-ends inside later words)
   (rec go (k 0 n 0)
     (if (= k words) n
       (let (bits (& (load8 (nth inside k) 0) (^ (load8 (nth later k) 0) -1) (if k -1 -2)))
@@ -565,7 +565,7 @@
     (rec go (i l)
       (let (r (row-of i) next (row-place r)) (place! r end) (if next (go next))))))
 ;; the variables <close> from local LEVEL on are closed
-(def (close-from level)
+(closed (close-from level)
   (let (top (g LOCAL-TOP))
     (if (< level top)
       (let (n (- (close-count top) (load4 (local level) 20)))
@@ -602,7 +602,7 @@
   (if (not (or (g lua-LABEL-COUNT) (g WAITING-TOP) (g SEEN-LABELS-KNOWN))) (clear-wide LABEL-NAMES (* 8 LABEL-BUCKETS))))
 (def (open-label l k)
   (let (h (label-bucket (loadv l 0))) (store4 l 28 (load4 h 0)) (store4 h 0 k)))
-(def (label-seen (name val) back)
+(closed (label-seen (name val) back)
   (rec go (k (load4 (label-bucket name) 0))
     (if k (let (l (linked-label k))
       (if (and (g F-FRAME) (<= (load4 l 8) (load4 (g F-FRAME) 0))) 0
