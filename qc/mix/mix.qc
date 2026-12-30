@@ -1589,7 +1589,7 @@
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ASKING))))
+    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
@@ -1897,7 +1897,7 @@
             next (behind i r) d (row-d r) n (fn-places f) bound (if entered (+ (const (int (fn g)) (fact-kind (fn-facts f))) 1) static (load8 t 40) 0)
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
-        (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ASKING) (ahead-of t d next to end)))
+        (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ROUND) (ahead-of t d next to end)))
         (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f))) MOST-ASKING MOST-OPEN))))
         (let (target (if (= asks 1) flows
                        parts parts

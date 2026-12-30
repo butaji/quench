@@ -9,6 +9,5 @@
 
 ;; Linux images are executable without a platform signature.
 (def (signed path) 0)
-(def (large-pages at bytes) (sys 28 at bytes 14))   ; MADV_HUGEPAGE
 ;; how the library opens files: the number of the call, and what is added to the way they are used if they are made new, or written behind their end
 (def OPEN-AS 2) (def OPEN-NEW 576) (def OPEN-MORE 1088)

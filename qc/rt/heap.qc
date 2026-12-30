@@ -270,7 +270,6 @@
         (do
           (if more (sys 11 at (all-spaces size)))
           (store8 HELD-FROM 0 0)
-          (if (>= budget (<< 1 21)) (large-pages at-then (* 3 size-then)))
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (rare (carried-within p h)
