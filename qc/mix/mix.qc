@@ -1869,7 +1869,7 @@
            (and (or unhurried (and (not for-num) (<= cnt MOST-STRAIGHT)))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
-                  (and (or unhurried (<= cnt (if (and (not loops) (not fams)) MOST-STRAIGHT (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
+                  (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))

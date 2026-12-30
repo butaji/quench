@@ -195,9 +195,9 @@
         (= op O-MOVE) (if moves-left (register-holds f (row-a r) 0 BOOLS (- moves-left 1)) 0)
         (or (= op O-LOADV) (= op O-SITE) (= op lua-index) (= op lua-index-inherited) (= op lua-table) (gives-first? op) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE 0))))
 (def (range-of-truth? w) (or (= w TRUE) (= w FALSE)))
-;; A small function that calls no other is opened where it is called, however much is known of its arguments: only a larger one is called past its door.
+;; Use the same leaf budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (or (some-row f 0 loop-row?) (some-row f 0 calls-lua?)) 0 MOST-STRAIGHT))
+(def (opened-to f) (if (some-row f 0 calls-lua?) 0 (leaf-rows (some-row f 0 loop-row?))))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (< what -1) (const (default-blocks what) INT)
