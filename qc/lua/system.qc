@@ -2,7 +2,7 @@
 (use "lua/text.qc")
 (use "lua/threads.qc")
 (def (set-named (t val) name (v val)) (do (raw-set t (named (str-text name)) v) 0))
-(def (path-of (s val)) val (str-join s (str-text "\0")))
+(def (path-of (s val)) val (if (& (str-len s) 7) s (str-join s (letter 0))))
 (def (error-text n) val
   (str-text (case n 1 "Operation not permitted" 2 "No such file or directory" 9 "Bad file descriptor" 13 "Permission denied" 17 "File exists" 20 "Not a directory" 21 "Is a directory" 39 "Directory not empty"
     "Input/output error")))
