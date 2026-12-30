@@ -2030,13 +2030,20 @@
     (rec go (k 0) (if (< k n) (do (set-value t k (load8 (+ args (* 8 k)) 0)) (go (+ k 1)))))
     (again t (load8 t 32))))
 
+;; A family member may select any earlier function when bound. Each earlier
+;; body needs this walk once, even if it leads to another member.
+(room MIXED-TO 8)
+(def (mix-before n)
+  (rec go ()
+    (let (k (max FIRST-OWN (load8 MIXED-TO 0)))
+      (if (< k n) (do (store8 MIXED-TO 0 (+ k 1)) (if (fn-count (fn k)) (mixed k)) (go))))))
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
 (def (mixed n)
   (let (f (fn n))
     (if (not (& (fn-notes f) VISITED))
       (do
         (note f VISITED)
-        (if (= (& (fn-notes f) MEMBER) MEMBER) (rec go (k FIRST-OWN) (if (< k n) (do (mixed k) (go (+ k 1))))))   ; what it calls is only known once it is bound
+        (if (= (& (fn-notes f) MEMBER) MEMBER) (mix-before n))
         (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
         (residual f f 0 0)))))
 

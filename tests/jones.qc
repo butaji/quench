@@ -199,6 +199,8 @@
 (def (leak f x) (+ (fn-rows f) x))
 (def (no-call kind to) (check (!= kind TO-FUNCTION) "empty return still calls out\n"))
 (ahead (plus-one x) (+ x 1))
+;; Unreachable definitions do not need their callees.
+(def (unused-body x) (absent x))
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
   (resumed 1) (open-rows)
