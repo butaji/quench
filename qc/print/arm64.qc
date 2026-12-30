@@ -268,7 +268,7 @@
       (if (< (publish p 16) 0) (wrong "cannot publish machine code")))))
 (def REST-BYTES 4)
 (def (rest-here) (arm 0xd503201f))
-(def (jump cc l) (note-jump cc l (here-at)) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
+(def (jump cc l) (note-jump cc l (here-at) 4) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
 ;; A fixed target outside this code region needs an indirect branch.
 (def (arm-call n tail)
   (let (to (fn-code (fn n)))

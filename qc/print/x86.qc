@@ -91,9 +91,9 @@
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (rip-rel r TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
-  (let (way (- (label-at l) (here-at)) n (load8 JUMPS 0) near (and (same-text l) (< way 128)))
-    (store8 JUMPS 0 (+ n 1)) (note-jump cc l (here-at))
-    (if (or near (load1 (+ SHORT n) 0)) (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (if (not near) (waits TO-NEAR l 0)) (b way))
+  (let (way (- (label-at l) (here-at)) n (load8 JUMPS 0) near (and (same-text l) (< way 128)) short (or near (load1 (+ SHORT n) 0)))
+    (store8 JUMPS 0 (+ n 1)) (note-jump cc l (here-at) (if short 2 (= cc ALWAYS) 5 6))
+    (if short (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (if (not near) (waits TO-NEAR l 0)) (b way))
       (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
     (put-text)))
 ;; A jump back is printed before the place that it goes to. So the first print of a function tells which of them are SHORT, by their number, and the

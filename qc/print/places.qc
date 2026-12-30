@@ -65,10 +65,10 @@
 (def (memory! base index scale disp) (do (store8 MEMORY 0 base) (store8 MEMORY 8 index) (store8 MEMORY 16 scale) (store8 MEMORY 24 disp)))
 
 (room NOTED 8)             ; how many jumps of the usual text are noted
-(def (note-jump cc l end)
+(def (note-jump cc l end size)
   (let (n (load8 NOTED 0))
     (if (= (load8 SIDE 0) 0)
-      (do (if (< n MOST-NOTES) (do (store8 (+ JUMP-NOTES (* 16 n)) 0 end) (store8 (+ JUMP-NOTES (* 16 n)) 8 (+ (* 2 l) (= cc ALWAYS))))) (store8 NOTED 0 (+ n 1))))))
+      (do (if (< n MOST-NOTES) (do (store8 (+ JUMP-NOTES (* 16 n)) 0 end) (store8 (+ JUMP-NOTES (* 16 n)) 8 (+ (* 2 l) (= cc ALWAYS) (<< size 32))))) (store8 NOTED 0 (+ n 1))))))
 (def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) (jump-size)))))
 (def (take-back-jump)
   (do (if (waits-here) (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1)))

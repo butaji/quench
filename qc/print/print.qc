@@ -1201,13 +1201,13 @@
 ;; WHERE A LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and half of one at best. What it goes through between two jumps is
 ;; a run, and each line that a run touches costs a step. A start that costs the least is taken, of 16 in a line: 4 places 16 bytes apart, and up to three empty
 ;; instructions in front of the function. A block says which of the 4 places cost more: 4 bits.
-(room JUMP-NOTES (<< 1 16))  ; each jump: its end 8, its label * 2 + whether it is always taken 8
+(room JUMP-NOTES (<< 1 16))  ; each jump: its end 8, its label * 2 + whether it is always taken 4, its bytes 4
 (def MOST-NOTES (<< 1 12))
 (def STRAIGHTS ROWS)              ; from 4, to 4, weight 8
 (room STRAIGHT-COUNT 8)
 (room BAD-STARTS 8)
 (def (note-end i) (load8 (+ JUMP-NOTES (* 16 i)) 0))
-(def (note-to i) (let (at (label-at (>> (load8 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
+(def (note-to i) (let (at (label-at (>> (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
 ;; The first jump that ends behind AT: they are noted from the last to the first.
 (def (jump-behind at n) (rec go (lo 0 hi n) (if (= lo hi) (- lo 1) (let (k (/ (+ lo hi) 2)) (if (> (note-end k) at) (go (+ k 1) hi) (go lo k))))))
 (def (run-from at k w)
@@ -1225,6 +1225,7 @@
             depth (+ depth (>= k i)) w (<< 1 (* 3 (min depth 4))))
         (if (>= k i) (let (p (nth ORDER k)) (store8 p 0 (+ (load8 p 0) 1))))
         (run-from to k w)
+        (run-from (- end (load4 (+ JUMP-NOTES (* 16 i)) 12)) i w)   ; a jump that lies across a line itself costs more
         (if (not (& (load8 (+ JUMP-NOTES (* 16 i)) 8) 1)) (run-from end (- i 1) w))
         (go (+ i 1) (- depth (load8 (nth ORDER i) 0)))))))
 (def (touched from to size) (- (>> (- to 1) size) (>> from size)))
