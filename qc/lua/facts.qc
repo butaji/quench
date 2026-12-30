@@ -225,11 +225,13 @@
 (def (indexed-within? m)
   (let (p (fact-of-both m INDEXED))
     (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (load8 p 24) (- MOST-WITHIN HALF)))))
+;; A reserved element can still be absent when __newindex receives the write.
+(def (writes-here? m) (let (meta (fact-of-both m META)) (or (not (some? meta)) (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
     (if (indexed-within? m)
       (with-room (max most (made-count m))
-        (and (no-nil? m ELEMENT)
+        (and (no-nil? m ELEMENT) (writes-here? m)
              (or (not (some? (fact-of-both m COUNTED)))
                  (= (load8 (fact-of-both m COVER) 24) most))))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
@@ -719,7 +721,7 @@
 ;; A write proves presence only if __newindex cannot redirect it.
 (closed (may-be-set? m k)
   (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
-    (let (meta (fact-of-both m META)) (or (not (some? meta)) (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX)))))
+    (writes-here? m)
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (def (each-row f x)
   (rec go (n (load8 FIRST-LUA 0) i 0)
