@@ -45,7 +45,7 @@
 ;; stands in the 4 bytes behind the object's first word. GIVEN: the same for the parameters of the function that mix gets.
 (def (given-range f i) (if (and (= (load8 GIVEN-RANGES 0) f) (< i 8)) (+ GIVEN-RANGE (<< i 4)) (param-range f i)))
 ;; What object r is, if it is one, as far as a load of its first byte has shown it too.
-(def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) (let (u (recall r 0 17)) (if (and u (known (- u 1))) (& (lo (- u 1)) 255) 0))))))
+(def (what-of r) (if (being r) (being r) (let (n (load8 (equal-place 16 r 0) 0)) (if (and n (known (- n 1))) (lo (- n 1)) (let (u (recall r 0 17)) (if (and u (known (- u 1))) (& (lo (- u 1)) 255) (let (w (recall r 0 19)) (if (and w (known (- w 1))) (& (lo (- w 1)) 255) 0))))))))
 (def (is r v) (and (= (lo r) v) (= (hi r) v)))
 ;; How a register was made and what object it holds: op, a, b, being in 32 bytes; op NONE for parameters and for registers that are written more than once.
 (def MADE TURNS-4)
@@ -207,13 +207,15 @@
            (= v -1) (+ a 1)
            (and (low-mask v) (range a 0 v)) (+ a 1)
            (and deep (= inner 31) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
+           (and deep (= inner 32) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (low-mask v) (= inner 24) (= (& (lo ib) v) 0)) (+ (make 30 ia b) 1)
            (and deep (= inner 31) (= (& (lo ib) v) v)) (+ b 1)
            (and deep (= inner 33) (>= v 0) (= (>> v (& (lo ib) 63)) 0)) (no)
            (and deep (= inner 33) (< v 0) (= (>> (^ v -1) (& (lo ib) 63)) 0)) (+ a 1)
            0)
       31 (if (= v 0) (+ a 1) (= v -1) (+ b 1)
-           (and deep (= inner 30) (= (| (lo ib) v) -1)) (+ (make 31 ia b) 1) 0)
+           (and deep (= inner 30) (= (| (lo ib) v) -1)) (+ (make 31 ia b) 1)
+           (and deep (= inner 32) (= (| (lo ib) v) v)) (+ (make 31 ia b) 1) 0)
       32 (if (= v 0) (+ a 1) 0)
       (33 34 35) (let (k (& v 63))
         (if (= k 0) (+ a 1)
@@ -226,6 +228,7 @@
           0))
       36 (if (and (range a 0 1) (= v 1)) (+ a 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
+           (and (= v 0) (= inner 36) (known ib) (= (lo ib) 1) (range ia 0 1)) (+ (make 36 ia (int-const 0)) 1)
            ;; An equality cannot put bits back that a mask removed.
            (and deep (= inner 30) (!= (& v (lo ib)) v)) (no)
            (and deep (= inner 31) (!= (| v (lo ib)) v)) (no)
