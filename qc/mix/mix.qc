@@ -65,10 +65,10 @@
   (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15))
     (rec table-of (size (load8 EQUAL-START 0) h (^ hash (>>> hash 32)))
       (let (from (+ EQUAL (- size 4096)) mask (- size 8) last (= size (<< 1 20)))
-        (rec go (i (* 8 h) tries 4)
-          (let (p (+ from (& i mask)) r (load8 p 0))
+        (rec go (i h tries (if last 0 4))
+          (let (p (+ from (& (<< i 3) mask)) r (load8 p 0))
             (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
-              (or last (> tries 1)) (go (+ i (| 8 (& (>>> h 13) -8))) (- tries 1))
+              (!= tries 1) (go (+ i (| 1 (>> h 16))) (- tries 1))
               (table-of (* 2 size) (>> h 3)))))))))
 
 ;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
