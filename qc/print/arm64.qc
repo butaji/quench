@@ -344,7 +344,7 @@
                   0))
         (and rep
           (rec go (k (+ i 1) end (closed-by i))
-            (or (= k end) (let (op (its-op k)) (and (or (= op 0) (= op 1) (= op 3) (u< (- op 24) 15) (u< (- op 40) 11) (= op GONE)) (go (+ k 1) end)))))
+            (or (= k end) (let (op (its-op k)) (and (or (u< op 2) (= op 3) (= op 11) (u< (- op 16) 4) (u< (- op 24) 27) (= op GONE)) (go (+ k 1) end)))))
           (do (noted i PREDICATED) (store4 p 0 rep) 1))))))
 ;; A load that fills with zeros gives a value that is not negative.
 (def (nonneg r i)
