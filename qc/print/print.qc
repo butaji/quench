@@ -588,7 +588,7 @@
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (or (fixed (row-b r)) (same-since (row-b r) at i))) (row-op r) 0))
+        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i))) (row-op r) 0))
     (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
       (branch-on c when l r op i))))
 
@@ -598,7 +598,7 @@
   (let (at (made-row a))
     (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64))
       (let (r (its-row at))
-        (if (and (same-since (row-a r) at i) (or (fixed (row-b r)) (same-since (row-b r) at i))) at -1))
+        (if (and (same-since (row-a r) at i) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i))) at -1))
       -1)))
 (closed (same-since r from to)
   (if (>= (+ from 1) to) 1
@@ -617,7 +617,7 @@
   (let (at (made-row a))
     (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (made-once a))
       (let (from (row-a (its-row at)))
-        (if (and (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (same-since a at i))) (come-from from i) a))
+        (if (and (not (fixed from)) (same-since from at i) (or (!= (its-kind a) VAL) (= (its-kind from) VAL) (same-since a at i))) (come-from from i) a))
       a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
 (def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
@@ -991,8 +991,8 @@
           (or (u< op 2) (u< (- op 24) 15)) (do (work-out j 4) (store8 (+ PASSED (* 8 n)) 0 j) (go (+ j 1) (+ n 1) to))
           (and (= op 2) (not (& (opener j) PREDICATED)))
             (let (x (known-of (row-a r) 4) l (load8 x 16) h (load8 x 24) side (if (or (> l 0) (< h 0) (= (load8 x 8) c)) 0 (and (= l 0) (= h 0)) 1 (said-of (load8 x 8) i)))
-              (if (= side 2) (let (t (load8 x 8) at (made-row t))
-                               (if (and (made-once t) (>= at 0) (tests-again (its-op at)) (!= t c) (<= at i) (same-since (row-a (its-row at)) at (+ i 1)) (same-since (row-b (its-row at)) at (+ i 1)))
+              (if (= side 2) (let (t (load8 x 8) at (made-row t) ar (if (>= at 0) (its-row at) 0))
+                               (if (and (made-once t) (>= at 0) (tests-again (its-op at)) (!= t c) (<= at i) (same-since (row-a ar) at (+ i 1)) (or (fixed (row-b ar)) (= (row-b ar) (row-a ar)) (same-since (row-b ar) at (+ i 1))))
                                  (do (store8 PASSED-COUNT 0 n) (store8 TESTED 0 t) (beginning j 2)) to))
                 (do (store8 PASSED-COUNT 0 n) (go (+ (if side (row-place r) j) 1) n (beginning j side)))))
           to)))))

@@ -352,14 +352,11 @@
   (let (h (index-of-meta (meta t)))
     (if (!= h 0) (index-with t k h)
       (no-index t))))
-;; A place of a list is all that a step of the interpreter has opened; the rest is a call.
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
-    (if (and (= known -1) (int? k) (table? t))
+    (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
+      (and (= known -1) (int? k))
         (let (v (at-hand w) list (list-of t)) (do (set-in t k v list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)) v))
-      (set-index-named t k w known))))
-(def (set-index-named (t val) (k val) (w val) known) val
-  (do (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
       (< known -1) (do (number-put t known w) w)
       (let (v (at-hand w))
         (if (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))

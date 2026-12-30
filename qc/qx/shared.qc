@@ -57,7 +57,7 @@
               (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0)))
           (go (+ i 1)))))))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
-(rare (open-rows all)
+(rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
     (if records
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) delta (- from base) bytes (- (load8 r 8) base))
@@ -67,7 +67,7 @@
               (if (< w 0) (go (+ src 8) (+ f (* (- 0 w) FN)))
                 ;; Row addresses start at BASE. Code offsets fit in 28 bits, below the QC arena.
                 (let (full (>= w base) src (if full src (- src 24)))
-                  (if (and full (or all (not (& (load4 src 32) OTHERWISE))))
+                  (if full
                     (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))))
                   (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
                   (copy8 (+ f 32) (+ src 32) 4)
@@ -95,7 +95,7 @@
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0))
           (if opens (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) ASKS) (ship-with n from)) (go (+ n 1))))))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (and opens (reached-block n) (asks-form? f)) (do (user-note f OTHERWISE) (ship f)) (gone-rows f)) (go (+ n 1)))))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (and opens (reached-block n) (asks-form? f)) (ship f) (gone-rows f)) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
               (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (entry-needed n)) (keep-rec n)) (go (+ n 1)))))

@@ -870,12 +870,15 @@
           (let (g (on-ways 48))
             (store8 g 0 0) (store8 g 8 0) (store8 g 16 k) (store8 g 24 (load8 k 16)) (store8 g 32 -1) (store8 g 40 0) (store8 k 16 g)
             g)
-      (or (not (load8 k 24)) (same-step k values (load8 (load8 g 8) 16) 0)) g
+      (or (not (load8 k 24)) (same-step k values (load8 (load8 g 8) 16) 0 (and (real-loop) (not (load8 g 24)) (< (load8 REGISTERS 0) 1024)))) g
       (go (load8 g 24)))))
-(def (same-step k a b i)
+(def (same-step k a b i split-val)
   (or (= i (load8 k 32))
-    (let (at (* VALUE-OF i) x (load8 (+ a at) 16) y (load8 (+ b at) 16) known-x (= x (load8 (+ a at) 24)) known-y (= y (load8 (+ b at) 24)))
-      (and (or (!= (load8 (join-item k i) 8) INT) (and (= known-x known-y) (or (not known-x) (= x y)))) (same-step k a b (+ i 1))))))
+    (let (at (* VALUE-OF i) x (load8 (+ a at) 16) y (load8 (+ b at) 16) known-x (= x (load8 (+ a at) 24)) known-y (= y (load8 (+ b at) 24)) of (load8 (join-item k i) 8))
+      (and (if (= of INT) (and (= known-x known-y) (or (not known-x) (= x y)))
+               (and split-val (= of VAL)) (or (not (and known-x known-y)) (= x y))
+               1)
+           (same-step k a b (+ i 1) split-val)))))
 ;; All arrivals in order: a walk that is taken back takes back its own.
 ;; WAYS: the landings, items, values and ways of all that arrived, one after the other, and with each arrival where its own end. So SPACE holds nothing
 ;; that outlives the way of a branch that made it. A join that is done has no landing any more that names it, and gives back what stands at the end.
