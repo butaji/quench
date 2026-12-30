@@ -43,11 +43,14 @@
 ;; Leave space for the tail of a copy in either half of the first block.
 (def HALF-SPACE (>> INITIAL 1))
 (def FIRST-BUDGET (- HALF-SPACE 64))
-(def (heap-budget live threads want more made)
+;; When little survives a full window, the bytes reclaimed estimate the next batch.
+;; Keep that distance exact. Page rounding can put the next collection inside a live batch.
+(def (heap-budget live threads want made freed)
   (let (all (+ live (* THREAD-WORTH threads))
         need (max (+ live want) (+ all (min (<< all 1) HEADROOM))))
-    (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
-         (if more 0 (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
+    (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
+      (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
+           (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
 (def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.

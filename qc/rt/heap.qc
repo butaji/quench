@@ -253,7 +253,9 @@
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want more made))
+            ;; A round or region already reclaims batches. Its collections see only part of the work.
+            freed (if (block-on (+ B-ROUND B-REGION)) 0 (- used live))
+            budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if more 0 made) freed))
         (do
           (if more (sys 11 at (all-spaces size)))
           (store8 HELD-FROM 0 0)
