@@ -140,6 +140,7 @@
 (def (rule-one op a) (if (and (= op 49) (= (made-op a) 48) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53))) (+ (made-a a) 1) 0))
 (def (sums-fit a b) (and (sum-fits (lo a) (lo b)) (sum-fits (hi a) (hi b))))
 (def (bounded-by j b) (let (l (load8 LOOPS 0)) (and l (= (load8 l 248) (+ j 1)) (= (load8 l 256) b))))
+(def (fneg? r) (and (= (made-op r) 42) (known (made-b r)) (= (lo (made-b r)) 0xbff0000000000000)))
 (closed (rule op a b)
   (case op
     24 (if (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)))
@@ -198,6 +199,10 @@
            (+ (make 36 (make 37 b (made-a a)) (int-const 0)) 1)
          (and (= (made-op b) 24) (is (made-b b) 1) (< (hi (made-a b)) HIGHEST))
            (+ (make 36 (make 37 (made-a b) a) (int-const 0)) 1)
+         (and (is a 0) (= (made-op b) 25) (!= (lo (made-b b)) LOWEST)
+              (sum-fits (lo (made-a b)) (- 0 (hi (made-b b))))
+              (sum-fits (hi (made-a b)) (- 0 (lo (made-b b)))))
+           (+ (make 37 (made-b b) (made-a b)) 1)
          (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)) (sums-fit (made-a a) (made-b a)) (sums-fit (made-a b) (made-b b)))
            (if (= (made-b a) (made-b b)) (+ (make 37 (made-a a) (made-a b)) 1)
              (= (made-a a) (made-a b)) (if (< (lo (made-b a)) (lo (made-b b))) (yes) (no)) 0) 0)
@@ -208,6 +213,10 @@
          (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
          0)
+    40 (if (fneg? b) (+ (make 41 a (made-a b)) 1) (fneg? a) (+ (make 41 b (made-a a)) 1) 0)
+    41 (if (fneg? b) (+ (make 40 a (made-a b)) 1) 0)
+    42 (if (and (fneg? a) (fneg? b)) (+ (make 42 (made-a a) (made-a b)) 1) 0)
+    43 (if (and (fneg? a) (fneg? b)) (+ (make 43 (made-a a) (made-a b)) 1) 0)
     45 (if (or (holds 45 a b) (holds 45 b a)) (yes)
          (or (holds-not 45 a b) (holds-not 45 b a) (holds 46 a b) (holds 46 b a)) (no) 0)
     46 (if (holds 46 a b) (yes)
@@ -238,7 +247,7 @@
       26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
       40 (if (= v 0x8000000000000000) (+ a 1) 0)
       41 (if (= v 0) (+ a 1) 0)
-      42 (if (= v 0x3ff0000000000000) (+ a 1) (= v 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
+      42 (if (= v 0x3ff0000000000000) (+ a 1) (= v 0x4000000000000000) (+ (make 40 a a) 1) (= v 0xbff0000000000000) (if (fneg? a) (+ (made-a a) 1) 0) 0)  ; twice as much is a sum, which is ready sooner
       43 (let (e (& (>> v 52) 2047)) (if (and (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
       27 (if (= v 1) (+ a 1) (and (>= (lo a) 0) (power v)) (+ (make 34 a (int-const (power v))) 1) (divides v a) (+ (over a v) 1) 0)
       28 (if (= v 1) (no)
@@ -301,6 +310,7 @@
            (and deep (= v 0) (or (and (or (= inner 31) (= inner 32)) (>= (lo ib) 0))
                                  (and (= inner 30) (< (lo ib) 0))
                                  (= inner 35)
+                                 (and (= inner 33) (let (k (& (lo ib) 63)) (and (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia)))))
                                  (and (= inner 26) (> (lo ib) 0) (muls-fit (lo ia) (hi ia) (lo ib) (hi ib))))) (+ (make 37 ia b) 1) 0)
       ;; Only one number of those a can be is not below.
       38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1)
