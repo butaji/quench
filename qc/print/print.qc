@@ -648,6 +648,7 @@
 ;; A sum of two that is read more than twice stands in a register: its parts needn't.
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
+(def (shifted-at a i) (let (x (sum-of a i)) (and (>= x 0) (= (its-op x) 33) (fixed (row-b (its-row x))))))
 (closed (choose-address a n i locked)
   (let (at (sum-of (come-from a i) i) r (its-row at))
     (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (word-4 (+ n (constant-of (row-b r))))) (choose-address (row-a r) (+ n (constant-of (row-b r))) i locked)
@@ -656,7 +657,10 @@
       (fixed a) (let (p (fixed-place (constant-of a) 0))
                   (if (>= p 0) (addressed a NONE 0 n locked)
                     (if (near (+ (constant-of a) n)) (addressed NONE NONE 0 (+ (constant-of a) n) locked) (addressed a NONE 0 n locked))))
-      (and (>= at 0) (= (row-op r) 24) (<= (fact-uses (its-fact a)) 2)) (if (fixed (row-b r)) (indexed-by a (row-b r) (row-a r) n i locked) (indexed-by a (row-a r) (row-b r) n i locked))
+      (and (>= at 0) (= (row-op r) 24) (<= (fact-uses (its-fact a)) 2))
+        (if (or (fixed (row-b r)) (and (not (shifted-at (row-b r) i)) (shifted-at (row-a r) i)))
+          (indexed-by a (row-b r) (row-a r) n i locked)
+          (indexed-by a (row-a r) (row-b r) n i locked))
       (addressed a NONE 0 n locked))))
 (def (indexed-by sum a b n i locked)
   (let (x (sum-of b i) s (its-row x) k (if (and (>= x 0) (= (row-op s) 33) (fixed (row-b s))) (constant-of (row-b s)) 0)
@@ -714,7 +718,7 @@
   (let (j (rec go (k (+ open 1) last 0)
              (let (op (its-op k))
                (if (or (= op GONE) (= op 0) (only-block k op)) (go (+ k 1) last)
-                 (or (= op 1) (two op)) (go (+ k 1) (max last (fact-last (its-fact (row-d (its-row k))))))
+                 (or (= op 1) (one op) (two op)) (go (+ k 1) (max last (fact-last (its-fact (row-d (its-row k))))))
                  (and (= op 2) (<= last k)) k -1))))
     (if (and (>= j 0) (not (& (opener j) (| PREDICATED COLD-FIRST COLD-SECOND RARE-ONE))) (>= (leaving-way j) 0) (<= (opener (left-to j (leaving-way j))) open)) j -1)))
 ;; Which way of the `if` at j only leaves: 0, 1, or -1: none. Who comes to the loop's end leaves it too.
