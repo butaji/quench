@@ -525,14 +525,17 @@
     (let (at (sum-of c i)
           and-ok (and (>= at 0) (= (row-op r) 30) (fixed (row-b r)))
           sh-ok (if (and (>= at 0) (u< (- (row-op r) 33) 3) (fixed (row-b r))) (& (constant-of (row-b r)) 63) 0)
-          u (if (and and-ok (= (constant-of (row-b r)) 1)) (sum-of (row-a r) i) -1)
+          u (if and-ok (sum-of (row-a r) i) -1)
           sr (if (and (>= u 0) (or (= (its-op u) 34) (= (its-op u) 35)) (fixed (row-b (its-row u)))) (its-row u) 0)
-          mask (if sr (logical-immediate (<< 1 (& (constant-of (row-b sr)) 63)))
-                 and-ok (logical-immediate (constant-of (row-b r)))
+          m (if and-ok (constant-of (row-b r)) 0)
+          k (if sr (& (constant-of (row-b sr)) 63) 0)
+          sm (if (and sr (= (>> (<< m k) k) m)) (logical-immediate (<< m k)) 0)
+          mask (if sm sm
+                 and-ok (logical-immediate m)
                  sh-ok (logical-immediate (if (= (row-op r) 33) (>> -1 sh-ok) (<< -1 sh-ok))) 0))
       (if (and (>= at 0) (= (row-op r) 30) (not mask))
         (test-reg (row-a r) (row-b r) when l i)
-        (test-branch (if sr (row-a sr) mask (row-a r) c) when l mask i)))))
+        (test-branch (if sm (row-a sr) mask (row-a r) c) when l mask i)))))
 ;; A single bit uses TBZ/TBNZ if the function fits. Decode the bit from the rotation.
 ;; A spill between the test and branch may restore a register, so keep those separate.
 (closed (test-branch a when l mask i)
