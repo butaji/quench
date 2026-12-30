@@ -4,9 +4,6 @@
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/write.qc")
-(room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
-(def (ahead?) (load8 OUTPUT 0))
-
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
 (def (trail) (load8 TRAIL-AT 0))
@@ -1509,7 +1506,7 @@
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (ahead?)) MOST-LOOP-ROWS MOST-LEFT))))
+    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-LEFT))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
@@ -1747,7 +1744,7 @@
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
     (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (ahead?))) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (& (load4 f 32) FOR-NUMBER) 0 (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
+         (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0))) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (& (load4 f 32) FOR-NUMBER) 0 (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
@@ -1783,7 +1780,7 @@
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
         facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
-      (or (not (fn-rows f)) (not (fn-facts f)) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (ahead?))))
+      (or (not (fn-rows f)) (not (fn-facts f)) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
           (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
