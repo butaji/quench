@@ -103,7 +103,7 @@
 (def (first-numbered n) (+ ORIGIN (* 4 n) 2))
 ;; NEAR THE END. A function that calls itself spends nearly all its time a few calls before the end, which a comparison with a constant decides. There a
 ;; version for the number holds all calls that are still to come.
-(def (near-limit) (if (and (ahead?) (= (most-bound) HIGHEST)) 3 2))
+(def (near-limit) (if (and (ahead?) (= (most-bound) HIGHEST)) 4 2))
 ;; The argument that says when function n comes to its end, or 0.
 (def (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
 ;; The number from which on a call of n with x as argument k is as good as over, if x gets nearer to it from round to round, else 0.
