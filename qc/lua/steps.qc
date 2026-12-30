@@ -22,14 +22,14 @@
 (def MAKERS 3)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (named-get) (just O-LOADV)))
-(def TAKERS 25)
+(def TAKERS 23)
 (def (less-if) (two-rows (as-b lua-lt) (as-a O-IF)))
 (def (taker i)
   (case i 0 (just O-CONST) 1 (just O-LOADV) 2 (as-b lua-index) 3 (as-a lua-index) 4 (named-get) 5 (as-a O-LOADV) 6 (as-a O-RET) 7 (as-a lua-one-1) 8 (as-b lua-one-1)
     9 (two-rows (as-a lua-truth) (as-a O-IF)) 10 (two-rows (as-b lua-eq) (as-a O-IF)) 11 (two-rows (as-b lua-ne) (as-a O-IF))
-    12 (less-if) 13 (two-rows (as-b lua-le) (as-a O-IF)) 14 (two-rows (as-a lua-lt) (as-a O-IF)) 15 (two-rows (as-a lua-le) (as-a O-IF))
-    16 (as-d lua-set-index) 17 (two-rows (just O-CONST) (as-b lua-set-index)) 18 (as-a lua-set-index) 19 (as-b lua-set-index)
-    20 (as-b lua-add) 21 (as-b lua-sub) 22 (as-a lua-sub) 23 (as-b lua-mul) (as-a lua-mul)))
+    12 (less-if) 13 (two-rows (as-a lua-lt) (as-a O-IF)) 14 (two-rows (as-a lua-le) (as-a O-IF))
+    15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
+    19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
 (def PRODUCTS 144)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
