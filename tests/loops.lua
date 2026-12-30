@@ -169,3 +169,19 @@ local function check(n)
   assert(t.n == n and t[1] == 11 and t[2] == 22)
 end
 check(1000)
+
+-- Empty, partial and complete batches must leave the gaps untouched.
+for step = 1, 9 do
+  for last = 0, 48 do
+    local t = {}
+    for i = 1, 56 do t[i] = true end
+    local k = 2
+    while k <= last do
+      t[k] = false
+      k = k + step
+    end
+    for i = 1, 56 do
+      assert(t[i] == (i < 2 or i > last or (i - 2) % step ~= 0))
+    end
+  end
+end
