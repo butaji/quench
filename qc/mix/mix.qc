@@ -1805,7 +1805,7 @@
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
-(room OFTEN 8) ; the size up to which a program's function is opened, asked per callee by who knows how often each is called
+(room OFTEN 16) ; asks per callee up to which size it is opened; behind it how often the caller was called
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
     (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)

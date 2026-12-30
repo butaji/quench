@@ -157,10 +157,12 @@
 (def (plain-text? (p val)) (rec go (i 0) (if (= i (str-len p)) 1 (special? (str-byte p i)) 0 (go (+ i 1)))))
 ;; where text p stands in s from i on, or -1
 (closed (text-in (s val) (p val) i)
-  (let (n (str-len p) last (- (str-len s) n) at (+ (int s) BYTES) by (+ (int p) BYTES) c (load1 by 0))
+  (let (n (str-len p) last (- (str-len s) n) at (+ (int s) BYTES) by (+ (int p) BYTES) c (load1 by 0)
+        cword (* c 0x0101010101010101))
     (if (= n 0) (if (> i last) -1 i)
       (rec go (i i)
         (if (> i last) -1
+          (and (<= (+ i 7) last) (not (match-byte (^ (load8 (+ at i) 0) cword)))) (go (+ i 8))
           (and (= (load1 (+ at i) 0) c) (rec same (k 1) (or (= k n) (and (= (load1 (+ at i k) 0) (load1 (+ by k) 0)) (same (+ k 1)))))) i
           (go (+ i 1)))))))
 (closed (found-in (s val) (p val) from plain find) val
