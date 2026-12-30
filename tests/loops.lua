@@ -114,3 +114,12 @@ local function far(s, n)
   return table.concat(d, " ")
 end
 for i = 1, 2 do print(far(i, #arg + 1 + i)) end
+-- a list that goes into another table first and is filled there
+local function grid(n, stop)
+  local g = {}
+  for y = 1, 3 do g[y] = {} for x = 1, 8 do if x == stop then break end; g[y][x] = x * y % 3 == 0 and n or x end end
+  for y = 1, 3 do local r = {}; g[y + 3] = r; for x = 1, 8 do if x == n then g[y + 3] = {} end; g[y + 3][x] = x end end
+  local s = "" for y = 1, 6 do s = s .. tostring(g[y][1]) .. tostring(g[y][3]) .. tostring(g[y][8]) .. " " end
+  return s
+end
+for i = 1, 2 do print(grid(#arg + i, 9), grid(#arg + i * 2, 4 * i)) end
