@@ -135,7 +135,9 @@
         (if (and (!= seen -1) (= n seen)) (direct-call seen f a b c d e g)
           (!= other -1) (direct-call other f a b c d e g)
           (or (!= seen -1) (!= other -1)) (enters-other n f a b c d e g)
-          (direct-call n f a b c d e g))))))
+          ;; None of the functions that it can be takes more than so many values, F among them.
+          (case (facts-say F-CALLEE f (val 2)) 1 (val (call n f)) 2 (val (call n f a)) 3 (val (call n f a b)) 4 (val (call n f a b c)) 5 (val (call n f a b c d))
+            (direct-call n f a b c d e g)))))))
 (rare (enters-other n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call n f a b c d e g)))
 (def (lua-function? (v val)) (is-function (kind-of v)))
 ;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet

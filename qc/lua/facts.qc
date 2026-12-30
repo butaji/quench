@@ -905,13 +905,16 @@
 ;; The function K, 0 or 1, of the two that s stands for, or -1.
 (def (one-of-two s k)
   (if (and (= (many-in s) 2) (= (& (being-at s 0) 255) K-FN) (= (& (being-at s 1) 255) K-FN) (one-of (being-at s 0)) (one-of (being-at s 1))) (>> (being-at s k) 8) -1))
+(def (most-taken s)
+  (if (< (many-in s) 2) -1
+    (rec go (i 0 n 0) (if (= i (many-in s)) n (let (f (being-at s i)) (if (and (= (& f 255) K-FN) (one-of f)) (go (+ i 1) (max n (fn-params (fn (>> f 8))))) -1))))))
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard pc v base)
   (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
   (if (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
-    (= pc F-CALLEE) (const (one-of-two (seen-what v) (lo base)) INT)
+    (= pc F-CALLEE) (const (if (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (or (= pc F-USUAL) (= pc F-TURN)) (const 0 INT)
