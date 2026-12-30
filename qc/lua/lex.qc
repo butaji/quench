@@ -3,7 +3,6 @@
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
-(use "js/syntax.qc")
 (def PARSER-SIZE 272) (room P PARSER-SIZE)
 (def (g n) (load8 P n))
 (def (s n v) (do (store8 P n v) 0))

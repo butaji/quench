@@ -1,5 +1,6 @@
 (def JS 0)
 (use "lua/compiler.qc")
+(own "js/syntax.qc")
 ;; The three projections, one behind the other.
 (def (generator) (let (m (fn mix)) (mix m m)))
 (def (project-with gen interpreter program) (apply-one (apply-one gen interpreter) program))
