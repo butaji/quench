@@ -125,13 +125,21 @@
 
 ;; Calls g with each register that row r reads, and x.
 (def (reads r g x) (operands r g x 0))
+;; Core opcodes 0..63 that read fields d (+2), a (+4), and b (+6).
+(def READS-D 0x0000000000f00800)
+(def READS-A 0x7f57ffffffffcd06)
+(def READS-B 0x0000ef7fff004800)
 ;; WHERE: the place in the row that names it instead.
 (def (operands r g x where)
-  (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) 0))
-    (if (or (= op 11) (stores op) (> n 2)) (read1 (+ r 2) g x where))
-    (if (or (= op 1) (= op 2) (= op 8) (= op 10) (= op 11) (= op 14) (= op 15) (and (>= op 16) (< op FIRST-OWN) (!= op 51) (!= op 53) (!= op O-SITE) (!= op GONE)) (> n 0))
-        (read1 (+ r 4) g x where))
-    (if (or (= op 11) (= op 14) (two op) (> n 1)) (read1 (+ r 6) g x where))))
+  (let (op (row-op r))
+    (if (< op FIRST-OWN)
+      (do (if (& (>> READS-D op) 1) (read1 (+ r 2) g x where))
+          (if (& (>> READS-A op) 1) (read1 (+ r 4) g x where))
+          (if (& (>> READS-B op) 1) (read1 (+ r 6) g x where)))
+      (let (n (fn-params (fn op)))
+        (if (> n 2) (read1 (+ r 2) g x where))
+        (if (> n 0) (read1 (+ r 4) g x where))
+        (if (> n 1) (read1 (+ r 6) g x where))))))
 (def (read1 p g x where) (let (r (load2 p 0)) (if (!= r NONE) (call g (if where p r) x))))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (>= op 24) (< op 48) (!= op 39) (!= op 44)))
