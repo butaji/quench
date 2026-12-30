@@ -136,7 +136,7 @@
       1))
 
 (def (stack-call print x bytes) (do (if bytes (ri 0 RSP bytes)) (call print x) (if bytes (ri 0 RSP (- 0 bytes)))))
-(def (call-near n) (do (b 0xe8) (far TO-FUNCTION n 0) (put-text)))
+(def (call-near n) (do (b 0xe8) (if (lanes? n) (far TO-LABEL (- n (load8 LANED 0)) 0) (far TO-FUNCTION n 0)) (put-text)))
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))
 ;; rax = number of the function; rdx is free
 (def CALL-INDEX RAX)
@@ -388,3 +388,38 @@
         (emit-fixed old)
         1)
       0)))
+
+;; WIDE REGISTERS hold LANES words each: ymm0 to 14, of which 0 and 1 are scratch. TABLE is the first argument.
+(def LANES 4)
+(def WIDE-FREE 0x7ffc)
+(def (ymm-op map op d a b) (vrr map 5 0 op d a b))
+(def (wide-byte map op d a b x) (do (vex map 5 0 d a b) (b op) (pair d b) (b x) (put-text)))
+(def (wide-does op) (case op (1 24 25 30 31 32 33 34 36 37) 1 (40 41 42 43 44 45 46 47 48 50 54) 1 0))
+(def (wide-two op d a b)
+  (case op 24 (ymm-op 1 0xd4 d a b) 25 (ymm-op 1 0xfb d a b) 30 (ymm-op 1 0xdb d a b) 31 (ymm-op 1 0xeb d a b) 32 (ymm-op 1 0xef d a b)
+    36 (ymm-op 2 0x29 d a b) 37 (ymm-op 2 0x37 d b a)
+    40 (ymm-op 1 0x58 d a b) 41 (ymm-op 1 0x5c d a b) 42 (ymm-op 1 0x59 d a b) 43 (ymm-op 1 0x5e d a b)
+    (wide-byte 1 0xc2 d a b (- op 45))))
+(def (wide-shift op d a n) (do (vex 1 5 0 0 d a) (b 0x73) (pair (if (= op 33) 6 2) a) (b n) (put-text)))
+(def (wide-one op d a) (case op 44 (ymm-op 1 0x51 d 0 a) 50 (wide-byte 3 9 d 0 a 9) (if (!= d a) (ymm-op 1 0x28 d 0 a) 0)))
+;; Each half of the word becomes the lower bits of a float; their sum is rounded once.
+(def (float-lanes d a)
+  (do (ymm-op 1 0x58 d d 0)
+      (ymm-op 1 0x5c d d 1) (wide-all 1 0x4530000080100000)
+      (ymm-op 1 0xef d d 1) (wide-all 1 0x4530000080000000)
+      (wide-shift 34 d a 32)
+      (wide-byte 3 2 0 0 a 0x55) (wide-all 0 0x4330000000000000)))
+(def (wide-all d v) (do (vex 2 5 0 d 0 0) (b 0x19) (rip-rel d TO-WORD v 0) (put-text)))
+(def (wide-word d off) (do (vex 2 5 0 d 0 7) (b 0x19) (memory-at d 7 off) (put-text)))
+(def (wide-first d)
+  (do (ymm-op 1 0xd4 d d 0) (wide-word 0 0)
+      (vex 2 5 0 d 0 0) (b 0x22) (rip-rel d TO-WORD 0x03020100 0) (put-text)))
+(def (wide-store v off) (do (vex 1 5 0 v 0 7) (b 0x11) (memory-at v 7 off) (put-text)))
+(def (wide-ones d) (ymm-op 1 0x76 d d d))
+(def (wide-and d a b) (ymm-op 1 0xdb d a b))
+(def (wide-without d a b) (ymm-op 1 0xdf d b a))      ; a, but not where b is
+(def (wide-pick d new mask) (wide-byte 3 0x4b d d new (<< mask 4)))
+;; To label L if some lane of MASK is on (ON 1) or none is.
+(def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
+(def (wide-back) (do (b 0xc3) (put-text)))
+(use "print/lanes.qc")

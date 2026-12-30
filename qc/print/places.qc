@@ -91,3 +91,7 @@
       (if (< (sys 10 start (- (pages (+ from REPLACED-BYTES)) start) 3) 0) (wrong "cannot open machine code"))
       (jump-over from to)
       (if (< (publish from REPLACED-BYTES) 0) (wrong "cannot publish machine code")))))
+;; Functions that are computed in lanes: how many the function at hand has, and the number of the first. Each lies in its rarest text, at the label that
+;; has its place among them.
+(room LANED 16)
+(def (lanes? n) (u< (- n (load8 LANED 0)) (load8 LANED 8)))

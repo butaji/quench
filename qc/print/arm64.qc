@@ -752,3 +752,8 @@
     (if (not once) (do (jump 11 done) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; b.lt done
     (emit-fixed old)
     1))
+;; It has no wide registers yet: nothing fits.
+(def LANES 1)
+(def (wide-does op) 0)
+(def (lanes-fit f) 0)
+(def (print-lanes f begin) 0)

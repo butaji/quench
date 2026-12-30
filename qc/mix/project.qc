@@ -1,6 +1,7 @@
 (use "core/run.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
+(use "mix/lanes.qc")
 
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
@@ -11,7 +12,9 @@
     (forms-opened body (fn open))
     (store8 REPLACED 0 0)
     (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (user-note program SELFLESS))
+    (laned (fn open))
     (print-code open program)
+    (store8 LANED 8 0)
     (let (code (fn-code (fn open)))
       (forgotten mark)
       code)))
