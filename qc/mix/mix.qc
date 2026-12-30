@@ -1805,10 +1805,11 @@
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
+(room OFTEN 8) ; the size up to which a program's function is opened, asked per callee by who knows how often each is called
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
     (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0))) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (& (load4 f 32) FOR-NUMBER) 0 (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
+         (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0))) (<= (fn-count f) (if (load8 UNHURRIED 0) HIGHEST (& (load4 f 32) FOR-NUMBER) 0 (and (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) 36 (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))) (or lam (& (load4 f 32) FOR-NUMBER) (not (and (some-row f 0 loop-row?) (some-row f 0 family-call?))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
 (def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
