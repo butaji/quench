@@ -270,7 +270,7 @@
     (do
       ;; When growing, discard the unused outer space before copying. The last
       ;; four-word copy from a full region can read into the following page.
-      (if more (if (= source at) (sys 11 (+ at span PAGE) (- size PAGE)) (sys 11 at size)))
+      (if more (do (seldom) (sys 11 (if (= source at) (+ at span PAGE) at) (- size PAGE))))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
@@ -278,7 +278,7 @@
             freed (if (block-on (+ B-ROUND B-REGION)) -1 (- used live))
             budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if more 0 made) freed))
         (do
-          (if more (sys 11 source (if (= source at) (+ span PAGE) span)))
+          (if more (do (seldom) (sys 11 (if (= source at) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
