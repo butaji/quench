@@ -72,7 +72,7 @@
     113 (four-rows (just lua-each) (as-a lua-first) (as-a lua-some) (as-a O-IF))
     114 (two-rows (just O-CONST) (as-b lua-pick))
     115 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
-    116 (six-rows (just lua-mul) (just lua-mul) (just lua-add) (as-d O-CONST) (as-b lua-lt) (as-a O-IF))
+    116 (six-rows (just lua-mul) KEEP (as-b lua-add) (as-d O-CONST) (as-b lua-lt) (as-a O-IF))
     117 (two-rows (just lua-mul) (as-b lua-sub))
     118 (two-rows (just one?) (as-a O-IF))
     119 (three-rows (just lua-truth) (as-a O-IF) (two-rows (just O-CONST) (less-if)))
