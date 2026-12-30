@@ -163,9 +163,9 @@
   (let (s (str-join (str-text "/tmp/lua_") (hex-text (& (do (only-at-run) (if (= (load8 CHANCE 8) 0) (seeded-now)) (chance)) 0xffffffff) 0 8)) p (path-of s)) (do (sys 3 (sys OPEN-AS (+ (int p) BYTES) (+ 1 OPEN-NEW) 0x180)) s)))
 (closed (lib-tmpfile (f val)) val (let (s (lib-tmpname (val 0)) t (open-or-fail s "w+")) (do (lib-os-remove (val 0) s) t)))
 ;; The function that `lines` gives has behind its number: the file, the formats and whether it closes the file at the end.
-(def (lines-of (f val) (t val) (l val) shuts) val (let (g (make-closure (number-of (loadv f 16)) 0 3)) (do (store8 g 16 t) (store8 g 24 l) (store8 g 32 (int-word shuts)) g)))
+(def (lines-of (f val) (t val) (l val) shuts) val (let (g (make-closure (number-of (loadv f 16)) 0 3)) (do (store8 g 16 t) (store8 g 24 (val (address l))) (store8 g 32 (int-word shuts)) g)))
 (closed (lib-next-line (f val)) val
-  (let (t (loadv f 16) t (if (= (file-word t 1) (int-word -1)) (fails "file is already closed") t) r (read-as t (loadv f 24) 0))
+  (let (t (loadv f 16) t (if (= (file-word t 1) (int-word -1)) (fails "file is already closed") t) r (read-as t (val (| (int (loadv f 24)) (<< T-MANY TAG))) 0))
     (do (if (and (= (lua-first r) 0) (= (loadv f 32) (int-word 1))) (file-closed t)) r)))
 (closed (lib-file-lines (f val) (l val)) val (lines-of f (need-file "lines" (lua-pick l 0)) (lua-rest l 1) 0))
 (closed (lib-io-lines (f val) (l val)) val

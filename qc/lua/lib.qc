@@ -90,6 +90,26 @@
     (if (= (lua-pick r 0) FALSE) (list-with (list-1 (val FALSE)) (lua-call-1 (lua-pick l 1) (unwound depth (lua-pick r 1)))) r)))
 (def (as-list (x val)) val (part-to (list-room (count-in x)) x 0))
 
+;; f has the table `package` behind its number.
+(closed (lib-require (f val) (a val)) val
+  (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
+    (if (!= known 0) known
+      (let (package (loadv f 16) before (field-get package (str-text "preload")) ready (if (table? before) (field-get before name) (val 0)) path (field-get package (str-text "path")))
+        (if (!= ready 0) (required name (lua-one-2 ready name (str-text ":preload:")))
+          (rec go (i 0)
+            (if (or (not (str? path)) (>= i (str-len path))) (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
+              (let (end (rec far (e i) (if (and (< e (str-len path)) (!= (str-byte path e) ';')) (far (+ e 1)) e)) file (place-named path i end name) entry (file-parsed file))
+                (if entry (required name (lua-one-2 (main-closure entry) name file)) (go (+ end 1)))))))))))
+(def (required (name val) (v val)) val
+  (let (loaded (loadv ROOTS R-LOADED) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v)) (do (raw-set loaded name v) v)))
+;; path from i to end, with the name for each ?; a dot in it is a border between folders
+(def (place-named (path val) i end (name val)) val
+  (let (i (if (and (= (byte-or-0 path i) '.') (= (byte-or-0 path (+ i 1)) '/')) (+ i 2) i))
+    (rec go (i i out (text-buffer))
+      (if (>= i end) (text-done out)
+        (!= (str-byte path i) '?') (go (+ i 1) (append-text out path i 1))
+        (go (+ i 1) (rec put (k 0 out out) (if (= k (str-len name)) out (put (+ k 1) (if (= (str-byte name k) '.') (append-all out (letter '/')) (append-text out name k 1))))))))))
+
 (closed (lib-select (f val) (l val)) val
   (let (n (- (list-count l) 1) a (lua-pick l 0))
     (if (and (str? a) (= (str-len a) 1) (= (str-byte a 0) '#')) (int-word n)
@@ -280,7 +300,7 @@
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET) (store8 HEAP 0 free) 0)))
-(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
+(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (val (| (int (list-at l 1)) (<< T-MANY TAG)))) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
@@ -321,6 +341,6 @@
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (give-list-of t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1) a) (go (+ i 1)))))
-      (let (r (catch run (list-2 name l)))
+      (let (r (catch run (list-2 name (val (address l)))))
         (if (= r TRUE) 0
           (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))

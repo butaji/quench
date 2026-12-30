@@ -231,7 +231,7 @@
 ;; Every object used as a key has a second word. Only strings set a hint there. Verify it for every key.
 (def (home-place (t val) (k val))
   (if (number-or-plain? k) 0 (object-word? k) (checked-place (layout-of t) k) 0))
-(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) (inside t)) (slots-place t)) (<< p 3))))
+(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) (inside t)) (= fixed -2) (load8 t FIRST-SLOT) (slots-place t)) (<< p 3))))
 (def (nth-slot (t val) i) val (loadv (slot-at t (+ i 1)) 0))
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))
 (def (slot-place (t val) at) (>> (- at (slots-place t)) 3))
