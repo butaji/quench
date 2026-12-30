@@ -1,6 +1,6 @@
 # Quench, the minimal version
 
-Lua, defined in QC (QuenchCode), and made fast by one partial evaluator, `mix`. The test suite checks all 14 Lua
+Lua and a JavaScript subset share QC (QuenchCode) rows and one partial evaluator, `mix`. The test suite checks all 14 Lua
 programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes. The full version is on `v2-experimental`.
 
 ## Build and run
@@ -42,6 +42,46 @@ in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
 runs the adjacent `quench aot FILE.lua OUT`.
+
+## JavaScript subset
+
+The full test run builds `target/quench-js`. QX binds the language and host when building each executable.
+Both frontends use the same expression parser, register and scope management, closures, object storage,
+collector, interpreter, specialization and code generation. [JS rules](qc/js/syntax.qc) select the
+tokens, operations and small library needed for the [examples](tests/basic.js).
+
+```sh
+target/quench-js --no-jit tests/basic.js
+target/quench-js tests/basic.js
+target/quench-js aot tests/args.js target/args-js
+target/args-js one two
+```
+
+The subset covers numeric and string expressions, 32-bit bitwise operations, simple declarations,
+functions, closures, object fields, dense array literals, conditionals, while loops and counted
+for loops with an increment or decrement. It includes `console.log`, selected `Math` functions and
+`scriptArgs`. The argument at index zero names the script or executable.
+
+This is experimental. Constructors, prototypes, exceptions and regular expressions are unsupported.
+Array length is set at construction. Scoping, coercion, missing values, numeric precision and
+method calls can differ from ECMAScript. Some unsupported programs can produce incorrect results.
+
+### Per-workload performance goals on Apple Silicon
+
+Compare each mode with each reference independently. Require identical verified work,
+median elapsed time at most 50% of the reference and median startup at most 75%.
+Measure peak RSS in a fresh process for each run. Exclude AOT compilation from runtime.
+
+| Suite | Mode | References | Maximum peak RSS ratio |
+|---|---|---|---:|
+| Lua/AWFY | No JIT | Lua 5.4 and LuaJIT with JIT off | 0.75 |
+| Lua/AWFY | Default | LuaJIT | 0.75 |
+| Lua/AWFY | AOT | C++ | 0.75 |
+| JS/V8 v7 | No JIT | QuickJS, Node with JIT off and Bun with JIT off | 0.25 |
+| JS/V8 v7 | Default | Latest stable Node and Bun 1.5 | 0.25 |
+| JS/V8 v7 | AOT | C | 0.75 |
+
+The V8 v7 suite still needs language features beyond the subset above.
 
 ## One definition for each decision
 

@@ -1,4 +1,4 @@
-;; PARSER: Lua text to written, in single go, straight from the text.
+;; PARSER: Lua or JavaScript directly to rows. QX binds the language.
 ;;
 ;; Register 0 is the function itself, for its upvalues; then come its parameters, its locals and values on the way. A local that a function
 ;; inside catches is copied into it. If a write can reach a capture again, they share a cell.
@@ -108,13 +108,17 @@
 (def (all-results) (case (e-kind) X-CALL (e-b) X-MANY (e-a) (single -1)))
 (def (several) (or (= (e-kind) X-CALL) (= (e-kind) X-MANY)))
 
+;; A later operand can increment a local that was read on the left.
+(def (before-next)
+  (single (if (and JS (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (< (e-a) (g F-FRESH))) (reg) -1)))
+
 ;; operators: how strongly they hold their left and right side
 (def (left-power k) (load1 (+ TOKEN-INFO k) 256))
 (def (right-power k) (load1 (+ TOKEN-INFO k) 512))
 (def UNARY 12)
 (def (op-of k)
-  (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' lua-pow IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor
-    SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le 0))
+  (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' (if JS lua-bxor lua-pow) IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor
+    SHL lua-shl SHR lua-shr JS-USHR (if JS js-ushr 0) EQ lua-eq NE lua-ne '<' lua-lt LE lua-le 0))
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
 (def (expression power-of) (expression-for power-of 0))
 (closed (expression-for power-of test)
@@ -125,6 +129,7 @@
     (rec go (left first)
       (let (k (g TOK) p (left-power k))
         (if (> p power-of) (do (operator k test left) (go 0)) 0))))
+  (if (and JS (= power-of 0) (= (g TOK) '?')) (js-choice))
   (deeper -1))
 (def (a-condition) (expression-for 0 1) (truth))
 (def DEPTH 96)
@@ -133,7 +138,7 @@
   (let (mark (g F-FREE))
     (case k
       (AND OR) (logic k test)
-      (let (l (single -1))
+      (let (l (before-next))
         (next)
         (expression (right-power k))
         (let (r (single -1))
@@ -147,7 +152,7 @@
             (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 (closed (logic k test)
-  (if (and (= k OR) (not test) (= (e-kind) X-VALUE) (e-b)) (chosen (e-a) (- (e-b) 1))
+  (if (and (not JS) (= k OR) (not test) (= (e-kind) X-VALUE) (e-b)) (chosen (e-a) (- (e-b) 1))
     (let (raw (or test (= (e-kind) X-TRUTH)) v (if raw (truth) (single -1)))
       (let (own (or test (and (not raw) (made-for v))) d (if own v (reg)) copy (if own (row-count) (emit (if raw lua-bool O-MOVE) d v 0)) t (if raw v (emit-op lua-truth v 0 -1))
             i (emit O-IF 0 t 0) other (if (= k OR) (emit O-ELSE 0 0 0) i))
@@ -191,7 +196,9 @@
       NOT (do (next) (expression UNARY)
             (let (raw (= (e-kind) X-TRUTH) t (if raw (e-a) (single -1)))
               (s F-FREE mark) (seen X-TRUTH (emit-op (if raw lua-flip lua-not) t 0 -1) 0)))
-      '#' (do (next) (expression UNARY) (unary lua-len mark X-VALUE))
+      '#' (if JS (syntax "unexpected symbol") (do (next) (expression UNARY) (unary lua-len mark X-VALUE)))
+      JS-NEW (syntax "constructors are not supported")
+      JS-TYPEOF (if JS (do (next) (expression UNARY) (unary js-typeof mark X-VALUE)) (syntax "unexpected symbol"))
       '~' (do (next) (expression UNARY) (unary lua-bnot mark X-VALUE))
       (simple-one))))
 (def (unary op mark kind) (let (r (single -1)) (s F-FREE mark) (seen kind (emit-op op r 0 -1) 0)))
@@ -202,9 +209,11 @@
     TRUE- (do (seen X-VALUE (plain-constant TRUE) 0) (next))
     FALSE- (do (seen X-VALUE (plain-constant FALSE) 0) (next))
     DOTS (do (if (not (g F-MANY)) (syntax "cannot use '...' outside a vararg function")) (seen X-MANY (g F-MANY) 0) (next))
+    '[' (if JS (js-array) (syntax "unexpected symbol"))
     '{' (constructor)
     FUNCTION (do (next) (seen X-VALUE (function-body 0 -1) 0))
-    (suffixed)))
+    (if JS (let (x (token)) (suffixed)
+      (if (js-step? (g TOK)) (do (js-step x (g TOK) 1) (next)))) (suffixed))))
 
 (def (need kind what) (if (= (g TOK) kind) (next) (syntax what)))
 (def (not-target? (k val)) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN)))
@@ -233,11 +242,11 @@
     (case (g TOK)
       '.' (do (next) (let (t (single -1)) (named-index t (take-name))) (go))
       '[' (do (let (t (single -1)) (next) (let (k (value)) (seen X-INDEX t k))) (need ']' "']' expected") (go))
-      ':' (do (next)
+      ':' (if JS 0 (do (next)
             (let (mark (g F-FREE) o (single -1) k (name-reg o (take-name)) f (emit-op lua-index o k k))
               (if (not (starts-args)) (syntax "function arguments expected"))
               (call-with mark f o))
-            (go))
+            (go)))
       ('(' '{' STRING) (do (let (mark (g F-FREE) f (single -1)) (call-with mark f -1)) (go))
       0)))
 (def (starts-args) (case (g TOK) ('(' '{' STRING) 1 0))
@@ -262,7 +271,7 @@
             (let (line (g LINE))
               (next)
               (if (= (g TOK) ')') (do (next) 0)
-                (let (open (rec go () (expression 0) (if (= (g TOK) ',') (do (next) (arg! (single -1)) (go)) (several) 1 (do (arg! (single -1)) 0))))
+                (let (open (rec go () (expression 0) (if (= (g TOK) ',') (do (arg! (before-next)) (next) (go)) (and (not JS) (several)) 1 (do (arg! (single -1)) 0))))
                   (if open (arg! (all-results)))
                   (close-of ')' line)
                   open))))
@@ -333,7 +342,7 @@
 ;; A name may stand up to GAP places further on, where other tables have it. A table with methods is made once, so it gets room for that.
 (def (named-by (name val) kind a b spare) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b)) spare) 0))
 ;; behind a name: does a = come?
-(def (assigns) (let (p (g POS) line (g LINE) r (and (= (blank) '=') (!= (peek 1) '='))) (s POS p) (s LINE line) r))
+(def (assigns) (let (p (g POS) line (g LINE) r (and (= (blank) (if JS ':' '=')) (!= (peek 1) '='))) (s POS p) (s LINE line) r))
 (def (set t k v) (emit lua-set-index v t k))
 
 ;; NAMES
@@ -410,8 +419,9 @@
     (copy outer P PARSER-SIZE)
     (function-start self mine)
     (let (n (do (need '(' "'(' expected") (parameters method)))
+      (if JS (need '{' "'{' expected"))
       (block)
-      (close-of END- line)
+      (close-of (if JS '}' END-) line)
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
       (rec go (k (g F-UPS))
         (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
@@ -569,10 +579,10 @@
       (emit lua-mark m k 0) (emit lua-floor (+ m 1) k 0)
       (store8 link 0 (g F-ROUNDS)) (store8 link 8 (+ m 1)) (store8 link 16 id) (s F-ROUNDS link)
       (s F-FREE (+ m 2)) (s F-FRESH (+ m 2))
-      (block)
+      (if JS (js-body) (block))
       (s F-ROUNDS (load8 link 0))
       (let (k (plain-constant id)) (do (emit lua-free m m k) (emit lua-floor-back (+ m 1) (+ m 1) k))))
-    (block)))
+    (if JS (js-body) (block))))
 (def (rounds-left all goes)   ; one that a `goto` may stay in names none
   (rec go (p (g F-ROUNDS))
     (if p (let (w (load8 p 8)) (emit lua-floor-back w w (plain-constant (if goes 0 (load8 p 16)))) (if all (go (load8 p 0)))))))
@@ -678,12 +688,12 @@
             (goes-there l INTO))))))
 
 ;; STATEMENTS
-(def (block-ends) (case (g TOK) (EOF END- ELSE ELSEIF UNTIL) 1 0))
+(def (block-ends) (if JS (or (= (g TOK) EOF) (= (g TOK) '}')) (case (g TOK) (EOF END- ELSE ELSEIF UNTIL) 1 0)))
 (closed (block) (do (deeper 1) (enter-block (fresh BLOCK-SIZE)) (statements) (leave-block) (deeper -1)))
 (closed (statements)
   (if (block-ends) 0
     (= (g TOK) RETURN) (return)
-    (do (statement) (s F-FREE (g F-FRESH)) (statements))))
+    (do (if JS (js-statement) (statement)) (s F-FREE (g F-FRESH)) (statements))))
 (closed (return)
   (next)
   (let (mark (g F-FREE) from (g ARG-TOP)
@@ -698,23 +708,23 @@
     (emit O-RET 0 r 0)
     (if (= (g TOK) ';') (next))
     (s F-FREE mark)))
+(def (while-loop line counting)
+  (let (outer (g F-LOOP) l (loop-row) i (emit O-IF 0 (a-condition) 0) kept (g F-FRESH))
+    (s F-FREE kept)
+    (s F-LOOP l)
+    (if JS (js-iteration counting) (do (need DO "'do' expected") (a-round)))
+    (s F-FRESH kept)
+    (emit-to O-AGAIN l)
+    (aim! i (emit O-END 0 0 0))
+    (ends-at l)
+    (s F-LOOP outer)
+    (if (not JS) (close-of END- line))))
 (closed (statement)
   (let (line (g LINE))
     (case (g TOK)
       ';' (next)
       IF (do (if-chain line) 0)
-      WHILE (do (next)
-          (let (outer (g F-LOOP) l (loop-row))
-            (let (i (emit O-IF 0 (a-condition) 0))
-              (s F-FREE (g F-FRESH))
-              (need DO "'do' expected")
-              (s F-LOOP l)
-              (let (kept (g F-FRESH)) (do (a-round) (s F-FRESH kept)))
-              (emit-to O-AGAIN l)
-              (aim! i (emit O-END 0 0 0))
-              (ends-at l)
-              (s F-LOOP outer)
-              (close-of END- line))))
+      WHILE (do (next) (if JS (need '(' "'(' expected")) (while-loop line 0))
       DO (do (next) (block) (close-of END- line))
       FOR (for-loop line)
       REPEAT (do (next)
@@ -835,7 +845,8 @@
 (closed (expression-statement)
   (let (named (= (g TOK) NAME) x (token) from (g ARG-TOP))
     (suffixed)
-    (if (or (= (g TOK) '=') (= (g TOK) ','))
+    (if (and JS (case (g TOK) ('=' JS-INC JS-DEC JS-PLUS JS-MINUS) 1 0)) (js-update x)
+      (or (= (g TOK) '=') (= (g TOK) ','))
       (do
         (if (= (g TOK) '=')
           (let (kind (e-kind) a (e-a) b (e-b))

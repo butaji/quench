@@ -38,7 +38,7 @@
 (closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
-        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter 9)) s) (shown (list-at l i)))))))
+        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i)) (shown (list-at l i))))))))
     (do (write-text 1 line) (lua-nothing))))
 (closed (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
@@ -279,7 +279,8 @@
         (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table))
         (arg-made)
         (lib g "load" lib-load 0) (lib g "loadfile" lib-loadfile 0) (lib g "dofile" lib-dofile 0) (lib-with g "require" lib-require 0 p) 0))))
-(def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (name-of "arg") t))))
+(def (argument-name) val (name-of (if JS "scriptArgs" "arg")))
+(def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t))))
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
@@ -318,7 +319,7 @@
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))
-      (library)
+      (if JS (js-library) (library))
       (store8 empty 48 index))
     ;; Collect permanent data first with the library as roots, then the library itself.
     (fixed-objects objects (load8 HEAP 0)) (moving-objects layouts (take 0))
@@ -344,6 +345,7 @@
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (give-list-of HEAP t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1) a) (go (+ i 1)))))
+      (if JS (raw-set t (name-of "length") (int-word (+ n 1))))
       (let (r (catch run (list-2 name (val (address l)))))
         (if (= r TRUE) 0
-          (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
+          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
