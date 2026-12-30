@@ -74,9 +74,16 @@
           (or (if (not (held-object? m)) (!= m K-STR) (old? m) (or (= k ANY-KEY) (some-new? (fact-place m k))) 0) (go (+ i 1))))))))
 ;; Does variable R get something new in row PC of the round that is read behind it, or in the next one?
 (closed (stays-in pc n)
-  (let (f (fn n) r (row-d pc) at (/ (- pc (fn-rows f)) ROW) from (/ (- (load8 THIS-ROUND 16) (fn-rows f)) ROW) to (/ (- (load8 THIS-ROUND 24) (fn-rows f)) ROW)
-        head (rec go (i from) (if (or (= i 0) (= (row-op (row-at (fn-rows f) i)) O-LOOP)) (+ i 1) (go (- i 1)))))
-    (and (writes (row-op pc)) (or (>= (first-use f r (+ to 1) (fn-count f)) 0) (>= (first-use f r head to) 0)) (new-in? f pc 0))))
+  (let (f (fn n)) (and (writes (row-op pc)) (read-later? f (row-d pc) (row-within f (load8 THIS-ROUND 16)) (row-within f (load8 THIS-ROUND 24))) (new-in? f pc 0))))
+(def (row-within f pc) (/ (- pc (fn-rows f)) ROW))
+;; Behind the round, or in the next one of this loop or of one around it.
+(closed (read-later? f r from to)
+  (or (>= (first-use f r (+ to 1) (fn-count f)) 0)
+    (rec go (i 0 inner 0)
+      (if (= i from) (>= (first-use f r inner to) 0)
+        (and (= (row-op (row-at (fn-rows f) i)) O-LOOP) (> (branch-end (fn-rows f) i) to))
+          (or (>= (first-use f r (+ i 1) from) 0) (go (+ i 1) (+ i 1)))
+        (go (+ i 1) inner)))))
 (def (among-ops op) (case op (lua-len lua-eq lua-ne lua-lt lua-le lua-not lua-bool lua-truth lua-flip lua-some lua-for-first lua-for-last lua-for-next lua-mark lua-floor lua-floor-back lua-free) 1 0))   ; what they give is no object
 (closed (new-in? f pc depth)
   (let (op (row-op pc))

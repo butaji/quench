@@ -38,3 +38,19 @@ for q = 1, 40 do
   local r = table.pack(pcall(chained, t, q % 25))
   if q % 9 < 3 then print(q, r[1], r[2], r[3], r[4]) end
 end
+
+-- What an inner loop makes is read at the start of the outer one's next round.
+local function made(i) return {v = i} end
+local function kept(n)
+  local keep, s = nil, 0
+  for i = 1, n do
+    if keep then s = s + keep.v end
+    for j = 1, 3 do
+      local t, u = made(j * i), made(5)
+      s = s + u.v; keep = t
+    end
+    s = s + made(77).v
+  end
+  return s
+end
+print(kept(2000 + #arg))
