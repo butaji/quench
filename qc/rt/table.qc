@@ -42,8 +42,9 @@
 (def (listed-too? (l val)) (and (chosen-forms) (& (load4 l 20) LISTED-TOO)))
 (def (slots-place (t val))
   (if (compact? t) (int t)
-    (let (word (load8 t 8) l (val (& word LOW-48)))
-      (if (>= word 0) (+ (int t) INSIDE) (not (listed-too? l)) (load8 t FIRST-SLOT) (own? l) (load8 t INSIDE) (+ (int t) (- INSIDE 8))))))
+    (let (word (load8 t 8))
+      (if (>= word 0) (+ (int t) INSIDE)
+        (let (l (layout-of t)) (if (not (listed-too? l)) (load8 t FIRST-SLOT) (own? l) (load8 t INSIDE) (+ (int t) (- INSIDE 8))))))))
 (def (list-of (t val)) val
   (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
