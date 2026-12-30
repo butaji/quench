@@ -225,11 +225,11 @@
 (def MOST-WITHIN 8192)
 (def (indexed-within? m)
   (let (p (fact-of-both m INDEXED))
-    (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (load8 p 24) (- MOST-WITHIN HALF)))))
+    (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF)))))
 ;; A reserved element can still be absent when __newindex receives the write.
 (def (redirected? m) (and (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
-  (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
+  (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF JS))
     (if (indexed-within? m)
       (with-room (max most (made-count m))
         (and (no-nil? m ELEMENT) (not (redirected? m))
@@ -552,7 +552,7 @@
 (def (made-count m) (if (from-before? m) (load4 (load8 (>> m 8) 16) 8) (load8 (fact-of-both m MADE-WITH) 16)))
 ;; Key x of a table of s stands in its list for certain.
 (def (in-list? s x)
-  (let (n (if (formed x) (made-a x) x) one (if (= n x) (- 1 HALF) 1) least (least-count s))
+  (let (n (if (formed x) (made-a x) x) one (if (= n x) (- LIST-BASE HALF) LIST-BASE) least (least-count s))
     (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
 (def (join-strings p k) (join-index p (table-id (loadv ROOTS R-STRINGS)) k))

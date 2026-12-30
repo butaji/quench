@@ -74,3 +74,8 @@ let group = new Group("One");
   let count = +args[args.length - 1], first = Group.all[0], a = 0, b = 0;
   console.log(first.name + " " + a + " " + b);
 })([0]);
+let holes = [];
+holes[64] = 88;
+holes[-1] = 17;
+for (let i=0; i<64; i++) holes[i] = i;
+console.log(holes[-1], holes[0], holes[1], holes[63], holes[64], holes[65]);
