@@ -111,7 +111,7 @@
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& pc 4088) 2)))
     (if (= (+ (load8 p 0) 1) (int f))
-      (let (body (load8 p 8) to (load8 p 16) v (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (val (call to f a b c d e))))
+      (let (body (load8 p 8) to (load8 p 16) v (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (val (call to f a b c d e (val 0)))))
         (if (& (- op lua-one-0) 1) v (lua-first v)))
       (called-first p op f a b c d e))))
 (rare (called-first p op (f val) (a val) (b val) (c val) (d val) (e val)) val

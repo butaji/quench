@@ -101,3 +101,20 @@ do
     for i = 1, 700 do s = s + f(setmetatable({x = 4}, M), setmetatable({x = 4}, M), nil, P) end
     assert(s == 2500)
 end
+-- A caller that learns a single result must still handle another callee and other return paths.
+do
+    local function one(x) return x end
+    local function several(x) if x then return x, 2 end end
+    local function pass(f, x) return f(x) end
+    local function check(f, x, n)
+        local a, b = pass(f, x)
+        assert(select("#", pass(f, x)) == n and a == x and b == (n == 2 and 2 or nil))
+    end
+    for i = 1, 4000 do check(one, i, 1) end
+    for i = 1, 4000 do check(several, i, 2) check(several, nil, 0) check(one, nil, 1) end
+end
+-- A remembered call must still supply nil to the last parameter after warmup.
+do
+    local function sixth(a, b, c, d, e, f) return f end
+    for i = 1, 8000 do assert(sixth(i, 2, 3, 4) == nil) end
+end
