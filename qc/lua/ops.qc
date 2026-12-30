@@ -56,7 +56,7 @@
       (and (= (load1 v 0) K-STR) (= (load4 v 8) 1))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
-  (if (ints? a b) (if (= (facts-say F-PLAIN a a) -1) (= a b) (= (int-of a) (int-of b)))
+  (if (ints? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
