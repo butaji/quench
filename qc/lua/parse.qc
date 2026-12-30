@@ -481,11 +481,12 @@
 (closed (named-ends inside later words)
   (rec go (k 0 n 0)
     (if (= k words) n
-      (let (bits (& (load8 (nth inside k) 0) (^ (load8 (nth later k) 0) -1) (if k -1 -2)))
-        (go (+ k 1) (rec each (bits bits d (<< k 6) n n)
+      (let (base (<< k 6)
+            bits (& (load8 (nth inside k) 0) (^ (load8 (nth later k) 0) -1) (if k -1 -2)))
+        (go (+ k 1) (rec each (bits bits n n)
           (if (not bits) n
-            (do (if (& bits 1) (store8 (row-room 8) 0 d))
-                (each (>> bits 1) (+ d 1) (+ n (& bits 1)))))))))))
+            (do (store8 (row-room 8) 0 (+ base (ctz bits)))
+                (each (& bits (- bits 1)) (+ n 1))))))))))
 (room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
 (def (ahead?) (load8 OUTPUT 0))
 
