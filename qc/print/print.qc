@@ -807,22 +807,25 @@
     (or (and (= g (load8 PRINTED-ID 0)) (> (load8 RET-KIND 0) 0))
         (and (fixed v) (!= (constant-of v) 0) (= (fn-lo (fn g)) (constant-of v)) (= (fn-hi (fn g)) (constant-of v))))))
 (closed (tail-call-at i v stop)
-  (if (or (load8 FRAMED 0) (load8 FRESH-BYTES 0)) -1
-    (rec go (i i v v same 1)
-      (if (<= i stop) -1
-        (let (r (its-row i) op (row-op r))
-          (if (or (= op GONE) (= op 11)) (go (- i 1) v same)
-            (= op 0) (go (- i 1) v (and same (!= (row-d r) v)))
-            (= op 1) (go (- i 1) (if (= (row-d r) v) (row-a r) v) same)
-            (and (= op 39) (= (row-d r) v) (= (load8 RET-KIND 0) 2) (fixed (row-a r))
-                 (= (constant-of (row-a r)) (load8 RET-VAL 0)) (= (row-b r) (load8 RET-OFF 0)))
-              (go (- i 1) v 0)
-            (and (is-call op) (or (and same (= (row-d r) v)) (same-ret? (callee r) v))) i
-            -1))))))
+  (let (framed (load8 FRAMED 0))
+    (if (> (load8 FRESH-BYTES 0) (if framed 8 0)) -1
+      (rec go (i i v v same 1)
+        (if (<= i stop) -1
+          (let (r (its-row i) op (row-op r))
+            (if (or (= op GONE) (= op 11)) (go (- i 1) v same)
+              (= op 0) (go (- i 1) v (and same (!= (row-d r) v)))
+              (= op 1) (go (- i 1) (if (= (row-d r) v) (row-a r) v) same)
+              (and (= op 39) (= (row-d r) v) (= (load8 RET-KIND 0) 2) (fixed (row-a r))
+                   (= (constant-of (row-a r)) (load8 RET-VAL 0)) (= (row-b r) (load8 RET-OFF 0)))
+                (go (- i 1) v 0)
+              (and (is-call op)
+                   (or (not framed) (= (if (>= op FIRST-OWN) (fn-params (fn op)) (row-b r)) 0))
+                   (or (and same (= (row-d r) v)) (same-ret? (callee r) v))) i
+              -1)))))))
 (closed (return-from i v stop)
   (all-die)
   (let (tc (tail-call-at i v stop))
-    (if (>= tc 0) (do (print-call tc 1) (print-rows (- tc 1) stop))
+    (if (>= tc 0) (do (print-call tc 1) (if (load8 FRAMED 0) (restore-values)) (print-rows (- tc 1) stop))
       (let (r (its-row i) op (if (> i stop) (row-op r) 0))
         (if (or (= op GONE) (= op 11)) (return-from (- i 1) v stop)
           (= op 1) (return-from (- i 1) (if (= (row-d r) v) (row-a r) v) stop)
