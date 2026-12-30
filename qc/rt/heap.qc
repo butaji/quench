@@ -88,6 +88,9 @@
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
 (def INITIAL (<< 1 14))
+;; Each half can hold the live set and new objects. Leave one word for the two-word copy of a header-only object.
+(def HALF-SPACE (>> INITIAL 1))
+(def FIRST-BUDGET (- HALF-SPACE 8))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (def ROOT-CAPACITY 512)
@@ -105,10 +108,11 @@
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 (def SPACE-SIZE (<< 1 26))
+(def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
 (def (spaces! at size old end bytes)
   (let (middle (+ at size) small (<= bytes INITIAL)
-        new (if small end middle) limit (if small (+ old INITIAL) (+ new (min bytes (- size SPARE)))))
-    (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (min old middle)) (store8 HEAP 24 (* 2 size))
+        new (if small end middle) limit (if small (+ old bytes) (+ new (min bytes (- size SPARE)))))
+    (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (if (< old middle) at middle)) (store8 HEAP 24 (* 2 size))
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
 (rare (more-room bytes) (do (collect bytes) (reserve-object bytes)))
@@ -201,19 +205,22 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Start with INITIAL. Add half a live set up to INITIAL to the copying allowance
-;; so a small live set can still fit in the first allocation page.
+;; Add half a live set up to INITIAL. Round small allowances to one half or both.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
-        extra (max (min all (<< 1 20)) (>> all 2)))
-    (pages (max (max (+ live want) INITIAL) (+ all extra (min (>> all 1) INITIAL))))))
+        extra (max (min all (<< 1 20)) (>> all 2))
+        need (max (+ live want) (+ all extra (min (>> all 1) INITIAL))))
+    (if (< need HALF-SPACE) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old))
         needs (+ used want SPARE) more (> needs size)
         size-then (if more (& (+ needs needs 0xfffff) (- 0 0x100000)) size) at-then (if more (map-room (* 3 size-then)) at)
-        to (if (or more (!= old at)) at-then (+ new size)))
+        paired (and (< old new) (< (- (load8 HEAP 0) old) HALF-SPACE))
+        to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
+      ;; For a copy within the first page, only the occupied half can contain source pointers.
+      (if paired (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
             budget (max (budget-after live want) (if more 0 (& made (- 0 PAGE)))))
