@@ -1,6 +1,4 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
-(use "lua/system.qc")
-(use "lua/parse.qc")
 (use "lua/steps.qc")
 ;; All decoded tokens fit in the source suffix starting at the first one.
 ;; Release that scratch space even when a syntax error unwinds the parser.

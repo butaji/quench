@@ -1,5 +1,6 @@
 ;; LUA'S LIBRARY: the basic functions, and `string.format`; the others are in text.qc, lists.qc, math.qc and system.qc. A function gets itself and its arguments; a listed one gets them as a list.
 (use "lua/ops.qc")
+(use "lua/load.qc")
 
 (closed (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (rare (wrong-argument i name (why val)) val

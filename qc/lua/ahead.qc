@@ -2,7 +2,7 @@
 ;; metatables stand in the finished program as objects. Rows and whole loops are done in order. A row that needs an argument of the command
 ;; line stays if it only computes, and one that shows plain values stays too: nothing done later changes them. The first other one ends it. If a call
 ;; turns out to need the outside, all starts again and ends before it.
-(use "lua/load.qc")
+(use "lua/system.qc")
 (def MOST-ROUNDS (<< 1 20))
 (def MOST-AHEAD (<< 1 18))   ; bytes of objects: a word needs up to three of the FACT-COUNT facts
 (room ROW-DONE (<< 1 16))     ; 1: done now, 2: and its value is read by a row that stays, 3: never done
