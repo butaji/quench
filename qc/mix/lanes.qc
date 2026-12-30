@@ -2,10 +2,8 @@
 ;; whenever it is asked for that counter. So it may be worked out ahead: when the counter comes to a value that is not in the table, a function of its own
 ;; fills the table for that one and those behind it, in the lanes of wide registers. It has no effect, and it ends: its own loop is ends-by-count.
 (use "core/write.qc")
-(def LANE-RESULTS 64)
 (def FEWEST-ROUNDS 8)        ; of the loop inside: below that the table costs what the lanes save
 (def MOST-UNASKED 65536)      ; rounds for a counter that is never asked for may not cost much
-(def MOST-RESULTS 8)
 (room LANE-ROWS 8)           ; the rows of the function at hand 8
 (room LANE-SETS 8)
 (def (at-lane i) (row-at (load8 LANE-ROWS 0) i))
@@ -25,36 +23,118 @@
 (def (all-writes f r from to ok) (rec go (i from) (or (>= i to) (and (or (not (and (writes (lane-op i)) (= (row-d (at-lane i)) r))) (call ok f r i)) (go (+ i 1))))))
 (def (by-one f r i) (= (grows-by f r i) 1))
 (def (upward f r i) (> (grows-by f r i) 0))
+;; Before the one `again` lies, first of its `if`, the way of those who leave.
+(def (grows-if-stays f r i)
+  (or (upward f r i)
+    (rec go (q (- i 1)) (and (>= q 0) (or (and (= (lane-op q) 2) (> (lane-place q) i) (let (g (again-in q (branch-end (fn-rows f) q))) (> g (lane-place q)))) (go (- q 1)))))))
 (def (starts-low f r i) (and (from-constant? f i) (<= 0 (constant-from f i))))
 ;; The rows from FROM up to TO hold nothing that a lane can't do.
 (def (lane-row? f i)
   (let (r (at-lane i) op (row-op r))
     (or (= op 0) (and (wide-does op) (or (not (or (= op 33) (= op 34))) (constant-lane? f (row-b r)))))))
 (def (compares op) (or (u< (- op 36) 3) (u< (- op 45) 3)))
-;; The end of the loop from row P is reached: `again` stands on one way of an `if` that asks for i < most, and i only grows. Gives most, or 0.
-(def (ends-by-count f from p to)
+;; The loop from row P to TO ends: its `again`, at row G, stands behind an `if` that says i < most, and i grows in each round. Gives most, or 0.
+(def (ends-by-count f p g to)
   (rec go (i (+ p 1))
-    (if (= i to) 0
-      (let (r (at-lane i))
-        (if (and (= (row-op r) 2) (let (g (again-in p to)) (and (< i g) (< g (row-place r)))))
-          (let (c (written-by (row-a r) 0 (fn-count f)) t (at-lane (max c 0)) most (if (and (>= c 0) (= (row-op t) 37) (constant-lane? f (row-b t))) (lane-constant f (row-b t)) 0) n (row-a t))
-            (if (and (>= most FEWEST-ROUNDS) (<= most MOST-UNASKED) (all-writes f n (+ p 1) to upward) (steady? f n (+ p 1) (again-in p to)) (!= (written-by n from p) -1) (all-writes f n from p starts-low)) most (go (+ i 1))))
-          (go (+ i 1)))))))
-(def (again-in p to) (rec go (i p at -1) (if (= i to) at (go (+ i 1) (if (= (lane-op i) 6) (if (= at -1) i to) at)))))
+    (if (= i g) 0
+      (let (r (at-lane i) e (if (= (row-op r) 2) (row-place r) 0) n (counts-up f (row-a r) (< g e)))
+        (if (and e (< g (branch-end (fn-rows f) i)) (>= n 0) (all-writes f n (+ p 1) g grows-if-stays) (steady? f n (+ p 1) g) (!= (written-by n 0 p) -1) (all-writes f n 0 p starts-low)) (load8 LANE-MOST 0) (go (+ i 1)))))))
+(room LANE-MOST 8)
+;; The register that answer C, or its opposite, holds below a constant: LANE-MOST. -1: none.
+(def (counts-up f c yes)
+  (let (k (written-by c 0 (fn-count f)) r (at-lane (max k 0)) a (row-a r) b (row-b r))
+    (if (< k 0) -1
+      (and (= (row-op r) 36) (constant-lane? f b) (= (lane-constant f b) 0)) (counts-up f a (not yes))
+      (!= (row-op r) 37) -1
+      (let (low (if yes a b) high (if yes b a))
+        (if (and (constant-lane? f high) (let (m (lane-constant f high)) (do (store8 LANE-MOST 0 m) (and (>= m FEWEST-ROUNDS) (<= m MOST-UNASKED))))) low -1)))))
 ;; Whoever comes to row G has come through a row that writes r.
 (def (steady? f r from g) (rec go (i from) (and (< i g) (or (and (writes (lane-op i)) (= (row-d (at-lane i)) r) (rec way (k (+ i 1) deep 0) (or (= k g) (let (op (lane-op k)) (and (not (and (= deep 0) (or (= op 3) (= op 4)))) (way (+ k 1) (+ deep (= op 2) (- 0 (= op 4))))))))) (go (+ i 1))))))
-;; What the lanes need of a loop's rows: one `again`; and nothing is written where only lanes come that are out of the loop.
-(def (still? from to) (rec go (i from) (or (>= i to) (and (not (writes (lane-op i))) (go (+ i 1))))))
-(def (lane-loop? f p to)
-  (let (g (again-in p to))
-    (and (> g 0) (< g to)
-      (rec go (i (+ p 1))
-        (or (= i to)
-          (let (r (at-lane i) op (row-op r) e (row-place r))
-            (and (or (= op 4) (= op 6) (and (= op 7) (or (= e to) (= e p))) (and (= op 3) (or (< g i) (> g e) (still? e to)))
-                     (and (= op 2) (part-by-answer? f i) (or (< g i) (> g e) (still? e to)))
-                     (lane-row? f i))
-                 (go (+ i 1)))))))))
+
+;; WHERE THE ROWS GO. In the lanes there are only steps, `if` and one loop. So a block that is left from inside is written another way: what comes behind it
+;; goes to where the only one who gets there leaves it, or behind the `if` or block in which all meet again.
+(room LANE-COMES 8)          ; for each `end` how many ways come there 4; for each row if the loop can go round behind it 4
+(room LANE-LAST 8)           ; the last row
+(room LANE-MEET 8)           ; the `end` where those meet who stop now
+(room LANE-GOING 32)         ; the new loop's row + 1, 0 outside of it 8; its `end` in the old rows 8; 1 if more is done behind it 8; 1: all leave it there 8
+(room LANE-LOST 8)           ; 1: it can't be written so
+(def (told-at i) (+ (load8 LANE-COMES 0) (* 8 i)))
+(def (comes-to i) (load4 (told-at i) 0))
+(def (goes-round? i) (load4 (told-at i) 4))
+(def (comes! i n) (store4 (told-at i) 0 (+ (comes-to i) n)))
+(def (lane-place i) (row-place (at-lane i)))
+;; Rows I up to STOP, reached or not. Gives if STOP is.
+(def (comings i here stop)
+  (if (>= i stop) here
+    (let (op (lane-op i) e (lane-place i))
+      (case op
+        2 (let (other (= (lane-op e) 3) end (if other (lane-place e) e))
+            (comes! end (comings (+ i 1) here e))
+            (comes! end (if other (comings (+ e 1) here end) here))
+            (comings (+ end 1) (> (comes-to end) 0) stop))
+        5 (do (comes! e (comings (+ i 1) here e)) (comings (+ e 1) (> (comes-to e) 0) stop))
+        7 (do (comes! e here) (comings (+ i 1) 0 stop))
+        (comings (+ i 1) (if (= op 6) 0 here) stop)))))
+(def (ways-told from to)
+  (store8 LANE-LAST 0 to)
+  (store8 LANE-COMES 0 (own (* 8 (+ to 2)))) (clear-bytes (load8 LANE-COMES 0) (* 8 (+ to 2)))
+  (comings from 1 (+ to 1))
+  (rec go (i (- to 1))
+    (if (>= i from)
+      (let (op (lane-op i) e (lane-place i))
+        (store4 (told-at i) 4 (if (= op 6) 1 (or (= op 3) (= op 7)) (goes-round? e) (| (goes-round? (+ i 1)) (if (= op 2) (goes-round? (+ e (= (lane-op e) 3))) 0))))
+        (go (- i 1))))))
+;; From row I to the end nothing is done.
+(def (idle? i)
+  (or (>= i (load8 LANE-LAST 0))
+    (let (op (lane-op i)) (if (or (= op 3) (= op 7)) (idle? (lane-place i)) (and (= op 4) (idle? (+ i 1)))))))
+(def (lost) (store8 LANE-LOST 0 1))
+(def (out-of-loop) (put 7 0 0 0))         ; its place follows when the loop is written
+;; What is written when somebody comes to the `end` at row E: what follows it, if it is the only one.
+(def (come-to f e)
+  (let (inside (load8 LANE-GOING 0))
+    (if (= e (load8 LANE-LAST 0)) (if inside (if (load8 LANE-GOING 16) (lost) (out-of-loop)) (and (!= (load8 LANE-MEET 0) -1) (!= (load8 LANE-MEET 0) e)) (lost) 0)
+      (and inside (= e (load8 LANE-GOING 8)) (load8 LANE-GOING 24)) (out-of-loop)
+      (= (comes-to e) 1) (written-on f (+ e 1))
+      (!= e (load8 LANE-MEET 0)) (lost)
+      0)))
+(def (put-step f i)
+  (let (r (at-lane i)) (if (= (row-op r) 0) (put-const (+ (row-d r) 1) (pool-of f i)) (put (row-op r) (+ (row-d r) 1) (+ (row-a r) 1) (+ (row-b r) 1)))))
+;; Writes what is done from row I on, with each register one further, until it is left.
+(def (written-on f i)
+  (let (r (at-lane i) op (row-op r) e (row-place r))
+    (case (if (> i (load8 LANE-LAST 0)) O-RET op)
+      8 0
+      2 (written-if f i e)
+      3 (come-to f e)
+      4 (come-to f i)
+      5 (if (= e (load8 LANE-GOING 8)) (written-loop f i e)
+          (let (met (load8 LANE-MEET 0) meet (> (comes-to e) 1))
+            (do (if meet (store8 LANE-MEET 0 e)) (written-on f (+ i 1)) (store8 LANE-MEET 0 met) (if meet (written-on f (+ e 1))))))
+      6 (put-place 6 0 (- (load8 LANE-GOING 0) 1))
+      7 (come-to f e)
+      (do (put-step f i) (written-on f (+ i 1))))))
+(def (written-loop f i e)
+  (let (met (load8 LANE-MEET 0) all (or (= (farthest-end i e) e) (> (comes-to e) 1)) more (and all (comes-to e) (not (idle? (+ e 1)))) at (put-place 5 0 0))
+    (store8 LANE-GOING 0 (+ at 1)) (store8 LANE-GOING 16 more) (store8 LANE-GOING 24 all) (store8 LANE-MEET 0 -2)
+    (written-on f (+ i 1))
+    (let (end (put 4 0 0 0)) (rec go (i at) (if (< i end) (do (if (or (= i at) (= (row-op (row i)) 7)) (place! (row i) end)) (go (+ i 1))))))
+    (store8 LANE-GOING 0 0) (store8 LANE-MEET 0 met)
+    (if more (written-on f (+ e 1)))))
+(def (written-if f i e)
+  (let (other (= (lane-op e) 3) end (if other (lane-place e) e) met (load8 LANE-MEET 0) meet (> (comes-to end) 1) c (+ (row-a (at-lane i)) 1)
+        ;; Whoever leaves the loop does so before the others go round.
+        turned (and (load8 LANE-GOING 0) (goes-round? (+ i 1)) (not (goes-round? (+ e other))) (not (idle? (+ e other))))
+        ask (if turned (let (d (register INT)) (do (put 36 d c (put-const (register INT) 0)) (put-place 2 d 0))) (put-place 2 c 0)))
+    (if meet (store8 LANE-MEET 0 end))
+    (if turned (written-other f e other) (written-on f (+ i 1)))
+    (let (at (put-place 3 0 0))
+      (place! (row ask) at)
+      (if turned (written-on f (+ i 1)) (written-other f e other))
+      (place! (row at) (put 4 0 0 0)))
+    (store8 LANE-MEET 0 met)
+    (if meet (written-on f (+ end 1)))))
+(def (written-other f e other) (if other (written-on f (+ e 1)) (come-to f e)))
 
 ;; What is known of each register, a byte: it is read there, written there, written in the loop around but not there, and in front of there.
 (def READ-THERE 1) (def FOUND 2) (def LOOPED 4) (def IN-FRONT 8)
@@ -70,6 +150,7 @@
         (if there (reads r used-there READ-THERE))
         (if (writes (row-op r)) (used-there (row-d r) (if there FOUND (< i from) (| LOOPED IN-FRONT) LOOPED)))
         (go (+ i 1))))))
+(def (alive-at-open? r open) (in-set (load8 (nth (load8 LANE-SETS 0) open) 0) r))
 (def (kind-there f r) (fact-kind (+ (fn-facts f) (* r FACT))))
 (def (only-asked? f r) (let (i (written-by r 0 (fn-count f))) (and (>= i 0) (rec go (k 0) (or (= k (fn-count f)) (and (or (= (lane-op k) 2) (not (reads-reg? (at-lane k) r))) (go (+ k 1))))))))
 (def (result? r to) (and (& (use-of r) FOUND) (in-set (load8 (nth (load8 LANE-SETS 0) to) 0) r)))
@@ -84,7 +165,7 @@
       (let (u (use-of r) k (kind-there f r))
         (if (not (& u (| READ-THERE FOUND))) (go (+ r 1) same found)
           (& u FOUND)
-            (if (or (& u IN-FRONT) (in-set (load8 (nth (load8 LANE-SETS 0) open) 0) r)) 0
+            (if (or (& u IN-FRONT) (alive-at-open? r open)) 0
               (result? r to) (if (= k VAL) 0 (go (+ r 1) same (+ found 1)))
               (go (+ r 1) same found))
           (& u LOOPED)
@@ -127,19 +208,14 @@
 (def (free-there? q x t first behind)
   (let (op (row-op q))
     (and (!= op 5) (!= op 6) (not (writes-reg? q x)) (or first behind (not (reads-reg? q x)) (and (= op 1) (= (row-d q) t))))))
-(def (lane-function f from to)
+(def (lane-function f from p to)
   (let (n (function) x (fn n) k (fn-registers f))
     (start) (register INT) (registers-again f) (store2 x FN-ARITY 1)
     (load-lane (load8 LANE-COUNTER 0) 0 0) (each-same f load-lane 0)
     (rec go (r 0) (if (< r k) (do (if (and (= (use-of r) READ-THERE) (constant-lane? f r)) (put-const (+ r 1) (lane-constant f r))) (go (+ r 1)))))
-    (let (on (- (rows) from))
-      (rec go (i from)
-        (if (<= i to)
-          (let (r (at-lane i) op (row-op r))
-            (do (if (= op 0) (put-const (+ (row-d r) 1) (pool-of f i))
-                  (or (= op 2) (= op 3) (u< (- op 5) 3)) (put-place op (+ (row-a r) 1) (+ (row-place r) on))
-                  (put op (+ (row-d r) 1) (+ (row-a r) 1) (+ (row-b r) 1)))
-                (go (+ i 1)))))))
+    (store8 LANE-LOST 0 0) (store8 LANE-MEET 0 -1) (store8 LANE-GOING 0 0) (store8 LANE-GOING 8 (lane-place p))
+    (ways-told from to)
+    (written-on f from)
     (each-result f to store-lane 0)
     (put 8 0 0 0)
     (made-there (rows))
@@ -161,7 +237,7 @@
       (if (< i count)
         (let (r (at-lane i) op (row-op r))
           (if (= i open)
-            (do (put 13 table (+ LANE-RESULTS (* 8 MOST-RESULTS LANES)) 0)
+            (do (put 13 table (+ LANE-TABLE (* 8 MOST-RESULTS LANES)) 0)
                 (each-same f store-there table)
                 (put 24 base (load8 LANE-COUNTER 0) (put-number (- 0 LANES)))))
           (store4 (+ new (* 4 i)) 0 (rows))
@@ -176,30 +252,50 @@
                 (go (+ i 1)))))))
     (copy8 RANGES (param-range f 0) (* 2 (fn-params f)))
     (finish f)))
-;; The rows in front of the loop at P that belong to it: steps, and an `if` that holds nothing else.
+;; The rows from FROM up to TO are nothing but steps and ways between them: 1 if they hold MOST times `again`.
+(def (only-steps? f from to most)
+  (rec go (i from n 0)
+    (if (= i to) (= n most)
+      (let (op (lane-op i) e (lane-place i))
+        (and (or (u< (- op 2) 4) (and (= op 6) (>= e from)) (and (= op 7) (<= e to)) (lane-row? f i)) (go (+ i 1) (+ n (= op 6))))))))
+;; The `end` in front of row I closes this row.
+(def (opened-at end open)
+  (rec go (i (- end 1)) (if (= i open) i (or (and (= (lane-op i) 2) (= (branch-end (load8 LANE-ROWS 0) i) end)) (and (= (lane-op i) 5) (= (lane-place i) end))) i (go (- i 1)))))
+;; Where the steps begin that lead to row P.
 (def (lane-start f p open)
   (rec go (i p)
     (if (= i (+ open 1)) i
-      (let (op (lane-op (- i 1)) k (if (= op 4) (asked-at (- i 1) open) -1))
+      (let (op (lane-op (- i 1)) k (if (= op 4) (opened-at (- i 1) open) open))
         (if (lane-row? f (- i 1)) (go (- i 1))
-          (and (>= k 0) (only-steps? f k (- i 1))) (go k)
+          (and (> k open) (only-steps? f k (- i 1) 0)) (go k)
           i)))))
-(def (asked-at end open)
-  (rec go (i (- end 1)) (if (= i open) -1 (and (= (lane-op i) 2) (= (branch-end (load8 LANE-ROWS 0) i) end)) i (go (- i 1)))))
-(def (only-steps? f from to)
-  (rec go (i from) (or (= i to) (and (or (lane-row? f i) (= (lane-op i) 3) (= (lane-op i) 4) (and (= (lane-op i) 2) (part-by-answer? f i))) (go (+ i 1))))))
-(def (part-by-answer? f i) (compares (lane-op (max 0 (written-by (row-a (at-lane i)) 0 (fn-count f))))))
-;; Tries the loop at row P, inside the one at OPEN. Gives 1 if F now asks a new function.
-(def (laned-loop? f p open)
-  (let (to (row-place (at-lane p)) end (row-place (at-lane open)) mark (made))
-    (and (lane-loop? f p to)
-      (let (from (lane-start f p open))
-        (and (ends-by-count f from p to)
-          (do (if (not (load8 LANE-SETS 0)) (store8 LANE-SETS 0 (reads-later f))) (parts-told f open from to end))
-          (answers-there? f from to)
-          (let (n (lane-function f from to))
-            (if (lanes-fit (fn n)) (do (laned-rows f open from to n) 1)
-              (do (forgotten mark) 0))))))))
+;; The `end` behind which all are that leave the rows from P to TO.
+(def (farthest-end p to) (rec go (i p far to) (if (>= i to) far (go (+ i 1) (if (= (lane-op i) 7) (max far (lane-place i)) far)))))
+;; The `if` or block around row P, inside the loop at OPEN, or OPEN.
+(def (opened-around p open)
+  (rec go (i (- p 1)) (if (or (<= i open) (and (or (= (lane-op i) 2) (= (lane-op i) 5)) (> (branch-end (load8 LANE-ROWS 0) i) p))) (max i open) (go (- i 1)))))
+;; Tries the loop at row P, inside the one at OPEN, with as much around it as may be: BLOCK is what is tried. Gives 1 if F now asks a new function.
+(def (laned-loop? f p open block)
+  (let (to (branch-end (fn-rows f) block))
+    (if (not (or (only-steps? f block to 1) (= block p))) 0
+      (let (around (opened-around block open))
+        (or (and (!= around open) (laned-loop? f p open around))
+          (and (only-steps? f block to 1) (laned-block? f p open block to)))))))
+(def (laned-block? f p open block to)
+  (let (end (lane-place open) mark (made) from (lane-start f block open))
+    (and
+      (do (if (not (load8 LANE-SETS 0)) (store8 LANE-SETS 0 (reads-later f))) (parts-told f open from to end))
+      (answers-there? f from to)
+      (let (n (lane-function f from p to))
+        (if (and (not (load8 LANE-LOST 0)) (in-lanes? (fn n)) (lanes-fit (fn n))) (do (store8 LANE-ROWS 0 (fn-rows f)) (laned-rows f open from to n) 1)
+          (do (store8 LANE-ROWS 0 (fn-rows f)) (forgotten mark) 0))))))
+;; Its loop ends for any counter, and behind `again` nobody writes any more.
+(def (in-lanes? f)
+  (store8 LANE-ROWS 0 (fn-rows f))
+  (let (p (rec go (i 0) (if (= (lane-op i) 5) i (go (+ i 1)))) to (lane-place p) g (again-in p to))
+    (and (> g 0) (< g to) (still? g to) (ends-by-count f p g to))))
+(def (again-in p to) (rec go (i p at -1) (if (= i to) at (go (+ i 1) (if (= (lane-op i) 6) (if (= at -1) i to) at)))))
+(def (still? from to) (rec go (i from) (or (>= i to) (and (not (writes (lane-op i))) (go (+ i 1))))))
 (closed (laned f)
   (store8 LANED 0 (made)) (store8 LANED 8 0)
   (if (> LANES 1)
@@ -207,7 +303,7 @@
       (do (store8 LANE-ROWS 0 (fn-rows f)) (store8 LANE-SETS 0 0)
         (if (rec go (i 0 open -1)
               (if (= i (fn-count f)) 0
-                (= (lane-op i) 5) (if (and (>= open 0) (laned-loop? f i open)) 1 (go (+ i 1) i))
+                (= (lane-op i) 5) (if (and (>= open 0) (laned-loop? f i open i)) 1 (go (+ i 1) i))
                 (go (+ i 1) (if (and (>= open 0) (= i (row-place (at-lane open)))) (around-lane open) open))))
           (do (store8 LANED 8 (+ n 1)) (again (+ n 1))))))))
 (def (around-lane open) (rec go (i (- open 1)) (if (< i 0) -1 (and (= (lane-op i) 5) (> (row-place (at-lane i)) open)) i (go (- i 1)))))

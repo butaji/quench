@@ -5,7 +5,8 @@
 (use "print/places.qc")
 (room LANE-FN 8)
 (room LANE-LIFE 8)         ; for each register: the row that writes it first 4, the last one that needs it 4. The one behind them is the lanes that still go round
-(room LANE-WIDE 8)         ; its wide register, or 0: it is the same in all lanes, and read from where it lies
+(room LANE-WIDE 8)         ; its wide register, or 0: it is the same in all lanes, and read from where it lies; from IN-TABLE on: its words lie in the table
+(def IN-TABLE 128)
 (room LANE-WAY 8)          ; for each row the innermost way of an `if` around it: 2 * the row of the `if` + 1, or + 2 for its `else`; 0: none
 (room LANE-LOOP 24)        ; the row of the loop 8, its end 8, its `again` 8
 (room LANE-OWNERS 64)
@@ -20,10 +21,18 @@
 (def (in-loop i) (and (> i (load8 LANE-LOOP 0)) (< i (load8 LANE-LOOP 8))))
 (def (round? w)
   (let (e (row-place (lane-row (way-if w))) g (load8 LANE-LOOP 16))
-    (if (second-way w) (and (< e g) (< g (row-place (lane-row e)))) (and (< (way-if w) g) (< g e)))))
+    (and (> (way-if w) (load8 LANE-LOOP 0)) (if (second-way w) (and (< e g) (< g (row-place (lane-row e)))) (and (< (way-if w) g) (< g e))))))
 ;; Lanes that don't go a way that leads to `again` are out of the loop. So only the other ways part the lanes.
 (def (parting-way w) (if (and w (round? w)) (parting-way (way-at (way-if w))) w))
+(def (parting-at i) (let (w (parting-way (way-at i))) (if (and w (in-loop i) (< (way-if w) (load8 LANE-LOOP 0))) 0 w)))
 (def (lives-to r i) (if (< (load4 (life r) 4) i) (store4 (life r) 4 i)))
+;; Row R asks if an answer is 0. Lanes that go by it go by the answer itself, the other way.
+(def (lane-constant? r v) (let (q (lane-row (load4 (life r) 0))) (and (= (row-op q) 0) (= (constant-lane r) v))))
+(def (answers? r) (let (op (row-op (lane-row (load4 (life r) 0)))) (or (u< (- op 36) 3) (u< (- op 45) 3))))
+(def (opposite? r) (and (lane-constant? (row-b r) 0) (answers? (row-a r))))
+(def (answer-row k) (lane-row (load4 (life (row-a (lane-row k))) 0)))
+(def (turned? k) (let (q (answer-row k)) (and (= (row-op q) 36) (opposite? q))))
+(def (answer-at k) (row-a (if (turned? k) (answer-row k) (lane-row k))))
 (def (read-as-is r) (and (= (row-op r) 19) (row-b r)))
 (def (lanes-read f)
   (let (n (fn-count f) k (fn-registers f))
@@ -39,50 +48,76 @@
               ;; written once, and the same for all
               (if (= (load4 l 0) NONE) (do (store4 l 0 i) (store1 (+ (load8 LANE-WIDE 0) d) 0 (or (= op 0) (read-as-is r))))
                 (store1 (+ (load8 LANE-WIDE 0) d) 0 0))))
-          (case op 2 (do (lives-to (row-a r) (branch-end (fn-rows f) i)) (go (+ i 1) (+ (* 2 i) 1)))
+          (if (= op 48) (lives-to (row-a r) (+ i 1)))
+          (if (and (= op 36) (opposite? r)) (store1 (+ (load8 LANE-WIDE 0) (row-d r)) 0 1))
+          (case op 2 (do (lives-to (answer-at i) (branch-end (fn-rows f) i)) (go (+ i 1) (+ (* 2 i) 1)))
             3 (do (way! i up) (go (+ i 1) (+ way 1)))
             4 (if (= i (load8 LANE-LOOP 8)) (go (+ i 1) way) (do (way! i up) (go (+ i 1) up)))
             5 (do (store8 LANE-LOOP 0 i) (store8 LANE-LOOP 8 (row-place r)) (store4 (life k) 0 i) (store4 (life k) 4 (row-place r)) (go (+ i 1) way))
             6 (do (store8 LANE-LOOP 16 i) (go (+ i 1) way))
             (go (+ i 1) way)))))))
-;; Gives each register its wide one, which may be that of a value read last by the row that writes it: 1 if there are enough. What a loop writes and somebody reads behind it stays from the loop's begin on: lanes that are
-;; ready keep it while others go round.
+;; Gives each register its wide one, which may be that of a value read last by the row that writes it: 1 if that works. What a loop writes and somebody
+;; reads behind it stays from the loop's begin on: lanes that are ready keep it while others go round. If there are too few, the value that is needed
+;; longest goes to the table, one that the loop doesn't write before others, and all is tried again.
+(def MOST-IN-TABLE 8)
 (closed (lanes-fit f)
   (lanes-read f)
-  (let (n (fn-count f) k (fn-registers f) from (load8 LANE-LOOP 0) to (load8 LANE-LOOP 8))
-    (rec go (r 1) (if (< r k) (let (l (life r)) (do (if (and (> (load4 l 0) from) (< (load4 l 0) to) (> (load4 l 4) to)) (store4 l 0 from)) (go (+ r 1))))))
-    (clear-bytes LANE-OWNERS 64)
-    (rec go (i 0)
-      (if (= i n) 1
-        (if (rec each (r 1)
-              (if (> r k) 1
-                (not (= (load4 (life r) 0) i)) (each (+ r 1))
-                (wide-of r) (do (store1 (+ (load8 LANE-WIDE 0) r) 0 0) (each (+ r 1)))
-                (let (w (rec free (w 0) (if (= w 16) 0 (and (& (>> WIDE-FREE w) 1) (<= (load4 (+ LANE-OWNERS (* 4 w)) 0) i)) w (free (+ w 1)))))
-                  (if (not w) 0
-                    (do (store4 (+ LANE-OWNERS (* 4 w)) 0 (load4 (life r) 4))
-                        (store1 (+ (load8 LANE-WIDE 0) r) 0 w)
-                        (each (+ r 1)))))))
-          (go (+ i 1))
-          0)))))
+  (let (k (fn-registers f) from (load8 LANE-LOOP 0) to (load8 LANE-LOOP 8))
+    (rec go (r 1)
+      (if (< r k)
+        (let (l (life r) w (+ (load8 LANE-WIDE 0) r))
+          (do (if (and (> (load4 l 0) from) (< (load4 l 0) to) (> (load4 l 4) to)) (store4 l 0 from))
+              (store1 w 0 (if (load1 w 0) 0 1))
+              (go (+ r 1))))))
+    (store1 (+ (load8 LANE-WIDE 0) k) 0 1)
+    (rec go (n 0)
+      (let (r (first-without (fn-count f) k))
+        (if (< r 0) 1
+          (if (= n MOST-IN-TABLE) 0
+            (let (out (needed-longest f k r))
+              (and out (do (store1 (+ (load8 LANE-WIDE 0) out) 0 (+ IN-TABLE n)) (go (+ n 1)))))))))))
+;; Goes through all registers that want a wide one, in the order of their rows. Gives the first that finds none, or -1.
+(def (first-without n k)
+  (clear-bytes LANE-OWNERS 64)
+  (rec go (i 0)
+    (if (= i n) -1
+      (let (r (rec each (r 1)
+                (if (> r k) -1
+                  (or (!= (load4 (life r) 0) i) (= (wide-of r) 0) (>= (wide-of r) IN-TABLE)) (each (+ r 1))
+                  (let (w (rec free (w 0) (if (= w 16) 0 (and (& (>> WIDE-FREE w) 1) (<= (load4 (+ LANE-OWNERS (* 4 w)) 0) i)) w (free (+ w 1)))))
+                    (if (not w) r
+                      (do (store4 (+ LANE-OWNERS (* 4 w)) 0 (load4 (life r) 4)) (store1 (+ (load8 LANE-WIDE 0) r) 0 w) (each (+ r 1))))))))
+        (if (< r 0) (go (+ i 1)) r)))))
+(def (needed-longest f k at)
+  (let (i (load4 (life at) 0))
+    (rec go (r 1 best 0 most 0)
+      (if (= r k) best
+        (let (l (life r) w (wide-of r) long (+ (* 2 (load4 l 4)) (not (written-inside? r))))
+          (if (and (!= w 0) (< w IN-TABLE) (<= (load4 l 0) i) (> (load4 l 4) i) (not (answers? r)) (not (floated? r)) (> long most)) (go (+ r 1) r long) (go (+ r 1) best most)))))))
+(def (written-inside? r) (rec go (i (load8 LANE-LOOP 0)) (and (< i (load8 LANE-LOOP 8)) (or (and (writes (row-op (lane-row i))) (= (row-d (lane-row i)) r)) (go (+ i 1))))))
+(def (floated? r) (rec go (i 0) (and (< i (fn-count (load8 LANE-FN 0))) (or (and (= (row-op (lane-row i)) 48) (= (row-a (lane-row i)) r)) (go (+ i 1))))))
 ;; What is read lies in a wide register, else it comes into scratch register S first. Printed backwards: LANE-READY comes behind the row in the text.
-(def (lane-in r s) (let (w (wide-of r)) (if w w s)))
+(def (in-wide? r) (u< (- (wide-of r) 1) (- IN-TABLE 1)))
+(def (table-at r) (+ LANE-TABLE (* 8 LANES (- (wide-of r) IN-TABLE))))
+(def (lane-in r s) (if (in-wide? r) (wide-of r) s))
 (def (lane-ready r s)
-  (if (not (wide-of r))
-    (let (q (lane-row (load4 (life r) 0))) (if (= (row-op q) 0) (wide-all s (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place q))) 0)) (wide-word s (row-b q))))))
-;; Scratch 0 becomes the lanes that go the parting-way ways around W and are still in the loop, if I is in it.
+  (if (in-wide? r) 0
+    (wide-of r) (wide-load s (table-at r))
+    (let (q (lane-row (load4 (life r) 0))) (if (= (row-op q) 0) (wide-all s (constant-lane r)) (wide-word s (row-b q))))))
+;; Scratch 0 becomes the lanes that go the parting ways around W and are still in the loop, if I is in it.
 (def (lanes-on w i)
   (if (not w) (if (in-loop i) (wide-one 1 0 (wide-of (going))) (wide-ones 0))
-    (let (k (way-if w) c (wide-of (row-a (lane-row k))))
-      (if (second-way w) (wide-without 0 0 c) (wide-and 0 0 c))
-      (lanes-on (parting-way (way-at k)) i))))
+    (let (k (way-if w) c (wide-of (answer-at k)))
+      (if (!= (second-way w) (turned? k)) (wide-without 0 0 c) (wide-and 0 0 c))
+      (lanes-on (parting-at k) i))))
 ;; 1 if the lanes that don't write register D at row I need what it held.
 (def (parts? d i w)
   (if w (let (e (row-place (lane-row (way-if w)))) (or (< (load4 (life d) 0) (if (second-way w) e (way-if w))) (> (load4 (life d) 4) (if (second-way w) (row-place (lane-row e)) e))))
     (and (in-loop i) (> (load4 (life d) 4) (load8 LANE-LOOP 8)))))
 (def (lane-write r i)
-  (let (d (row-d r) op (row-op r) a (row-a r) w (parting-way (way-at i)) parted (parts? d i w) moved (and parted (= op 1) (wide-of a)) to (if parted 1 (wide-of d)))
-    (if parted (do (wide-pick (wide-of d) (if moved moved 1) 0) (lanes-on w i)))
+  (let (d (row-d r) op (row-op r) a (row-a r) w (parting-at i) parted (parts? d i w) moved (and (or parted (not (in-wide? d))) (= op 1) (in-wide? a)) from (if moved (wide-of a) 1) to (if (or parted (not (in-wide? d))) 1 (wide-of d)))
+    (if parted (do (if (in-wide? d) (wide-pick (wide-of d) from 0) (wide-store-some from (table-at d) 0)) (lanes-on w i))
+      (not (in-wide? d)) (wide-store from (table-at d)))
     (if moved 0
       (= op 0) (wide-all to (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place r))) 0))
       (= op 19) (if (row-b r) (wide-word to (row-b r)) (wide-first to))
@@ -91,11 +126,13 @@
       (two op) (do (wide-two op to (lane-in a 0) (lane-in (row-b r) 1)) (lane-ready a 0) (lane-ready (row-b r) 1))
       (do (wide-one (if (= op 54) 1 op) to (lane-in a 1)) (lane-ready a 1)))))
 (def (constant-lane r) (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place (lane-row (load4 (life r) 0))))) 0))
+;; The other way of an `if` around goes round: who doesn't go it is out of the loop as it is.
+(def (leaves-so? w) (and w (or (round? (+ (^ (- w 1) 1) 1)) (leaves-so? (way-at (way-if w))))))
 ;; Only lanes of WAY, which goes round, stay in the loop.
 (def (lanes-stay k second out)
-  (let (m (wide-of (going)) c (wide-of (row-a (lane-row k))))
+  (let (m (wide-of (going)) c (wide-of (answer-at k)))
     (wide-any m 0 out)
-    (if second (wide-without m m c) (wide-and m m c))))
+    (if (!= second (turned? k)) (wide-without m m c) (wide-and m m c))))
 (closed (print-lanes f begin)
   (lanes-fit f)
   (let (round (label) out (label))
@@ -107,9 +144,9 @@
             2 (if (round? (+ (* 2 i) 1)) (lanes-stay i 0 out))
             3 (let (k (lane-if i)) (if (round? (+ (* 2 k) 2)) (lanes-stay k 1 out)))
             4 (if (= i (load8 LANE-LOOP 8)) (label-here out))
-            5 (do (label-here round) (wide-ones (wide-of (going))))
+            5 (do (label-here round) (wide-one 1 (wide-of (going)) 0) (lanes-on (parting-at i) i))
             6 (wide-any (wide-of (going)) 1 round)
-            7 (do (wide-without (wide-of (going)) (wide-of (going)) 0) (lanes-on (parting-way (way-at i)) i))
+            7 (if (not (leaves-so? (way-at i))) (do (wide-without (wide-of (going)) (wide-of (going)) 0) (lanes-on (parting-at i) i)))
             (if (and (writes op) (wide-of (row-d r))) (lane-write r i)))
           (go (- i 1)))))
     (label-here begin)))
