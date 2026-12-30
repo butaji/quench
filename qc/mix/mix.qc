@@ -2013,7 +2013,7 @@
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (if (load8 REPLACED 0) (fold-copies)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (if (load8 REPLACED 0) (do (fold-copies) (pair-fields))) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out)
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
