@@ -857,6 +857,7 @@ do
   local sum = 0 for k in next, b do sum = sum + k end
   assert(sum == 5050 + 1055 + 1030 + 3055)
 -- Long field lists and argument lists must leave locals and captures intact on a replay.
+end
 do
   local fields, args = "", ""
   for i = 1, 130 do
