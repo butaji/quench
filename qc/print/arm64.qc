@@ -71,7 +71,7 @@
 ;; Unscaled signed byte offset or unsigned offset in units of the access width.
 (def (access-code write size r)
   (| 0x38000000 (<< size 30) (if (and (= size 3) (>= r FLOATS)) 0x4000000 0) (if write 0 0x400000)))
-(def (access-at write size r base n)
+(closed (access-at write size r base n)
   (let (op (access-code write size r) r (& r 31))
     (if (u< (+ n 256) 512) (ins (| op (<< (& n 511) 12)) r base 0)
       (and (u< (>> n size) 4096) (= (<< (>> n size) size) n)) (ins (| op 0x1000000 (<< (>> n size) 10)) r base 0)
@@ -89,7 +89,7 @@
             r1 (if (= d1 low) to1 to2) r2 (if (= d1 low) to2 to1) base (place-base from1))
         (arm (| (if fp 0x6d400000 0xa9400000) (& r1 31) (<< (& base 31) 5) (<< (& r2 31) 10) (<< (& (>> low 3) 127) 15))) 1)
       0)))
-(def (copy-place to from)
+(closed (copy-place to from)
   (if (= to from) 0
     (and (>= to NATIVE) (>= from NATIVE)) (do (copy-place to RDX) (copy-place RDX from))
     (>= to NATIVE)
