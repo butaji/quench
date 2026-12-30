@@ -318,7 +318,7 @@
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
-(def (narrow r l h)
+(closed (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
     (if (and (<= nl nh) (or (!= nl (lo r)) (!= nh (hi r))))
       (let (f (range-at r) op (made-op r) a (made-a r) b (made-b r))
@@ -890,7 +890,7 @@
 (def (ways-over from)
   (let (n (load8 ARRIVED-AT 0))
     (if (and (> n from) (not (load8 (load8 (arrival (- n 1)) 0) 16))) (do (store8 ARRIVED-AT 0 (- n 1)) (ways-over from)))))
-(def (depart to)
+(closed (depart to)
   (let (n (- (load8 ARRIVED-AT 0) 1) g (if (< n 0) 0 (load8 (arrival n) 0)))
     (if (>= n to)
       (do (store8 ARRIVED-AT 0 n)
@@ -997,7 +997,7 @@
     (store8 v 0 0) (store8 (if tail tail (+ e 48)) 0 v) (store8 e 56 v)))
 ;; After the last arrival, thread values by item in arrival-list order.
 ;; Keep the first value on each way. The item kind shares its word with the count.
-(def (thread-values g)
+(closed (thread-values g)
   (rec ways (w (load8 g 8))
     (if w
       (let (from (load8 w 16) end (+ from (* VALUE-OF (load8 w 24))))
@@ -1168,7 +1168,7 @@
               (if (> one 0) (made! (load8 e 16) ONE-OR-NIL one 0))
               (note! cell (+ (being! (ranged! (load8 e 16) lo hi) what) 1))))))))
 ;; 1 + the register that is right on every way: it brings that one, or a number that is all this register can be there. 0: none.
-(def (right-on-all g e)
+(closed (right-on-all g e)
   (let (x (rec go (v (load8 e 48) best -1)
             (if v
               (let (r (load8 v 8))
@@ -1566,7 +1566,7 @@
 (def (all-rounds t place from to until end)
   (let (key (call-key t (+ place 1) 0) known (closed-at key))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
-(def (rounds-from t place from to until end known key)
+(closed (rounds-from t place from to until end known key)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
@@ -2113,7 +2113,7 @@
                           (rec in (k i) (if (< k end) (let (r (row k)) (do (if (and (writes (row-op r)) (not (alone-owner (row-d r)))) (store8 (nth (load8 ALONE 16) (row-d r)) 0 c)) (in (+ k 1)))))))))
                   (go (+ i 1))))))
           (if (load8 ALONE 32) (do (alone-seen n) (alone-words) (alone-written n)) 0))))))
-(def (alone-seen n)
+(closed (alone-seen n)
   (rec go (i 0 end 0 next 1)
     (if (< i n)
       (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (begun-at i next))
