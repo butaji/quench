@@ -71,6 +71,7 @@
 (def (size-of (v val)) (load4 v 2))
 (def PLAIN 255)
 (def NUMBERS 128)
+(def COMPACT 64)   ; + n: a table with one word in front of its values (rt/table.qc), and the last n words are plain
 (def (header kind first bytes) (| kind (<< first 8) (<< bytes 16)))
 
 ;; Collection copies survivors between the two outer spaces. Allocate behind them when
@@ -120,10 +121,11 @@
   (let (p (load8 HEAP 0) q (+ p bytes))
     (if (<= q (load8 HEAP 8)) (do (store8 HEAP 0 q) p) (more-room bytes))))
 ;; The constructor writes the prefix before publishing. Only the remaining words need zeroing.
-(born (allocate kind first bytes prefix) val
+(born (allocate-as kind h bytes prefix) val
   (let (p (reserve-object bytes))
-    (store8 p 0 (header kind first bytes))
+    (store8 p 0 h)
     (if (> bytes prefix) (clear-bytes (+ p prefix) (- bytes prefix))) (val p)))
+(born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind first bytes prefix) val
   (let (p (reserve-object bytes))
     (store8 p 0 (header kind first bytes))
@@ -185,8 +187,9 @@
             (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
               (if (= first PLAIN) (go next next next)
                 (= (& h 255) K-TABLE)
-                  (do (update-word (+ q 8) from from-many size)
-                      (go (+ q 16) (if (< first NUMBERS) next (- next (* 8 (- first NUMBERS)))) next))
+                  (if (& first COMPACT) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
+                    (do (update-word (+ q 8) from from-many size)
+                      (go (+ q 16) (if (< first NUMBERS) next (- next (* 8 (- first NUMBERS)))) next)))
                 (= (& h 255) K-LISTED) (do (updated-range (+ q 16) next) (go next next next))
                 (< first NUMBERS) (go (+ q (* 8 first)) next next)
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
@@ -220,7 +223,7 @@
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
         need (max (+ live want) (+ (<< all 1) (min all INITIAL))))
-    (if (< need HALF-SPACE) FIRST-BUDGET (pages (max need INITIAL)))))
+    (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
   (only-at-run)
   (let (at (load8 HEAP 40) size (>> (load8 HEAP 24) 1) new (+ at size) old (load8 HEAP 56) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old))

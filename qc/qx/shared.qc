@@ -57,7 +57,7 @@
               (store4 (fn n) 44 (+ (- to start) 1)) (store8 to 0 0) (store8 to 8 0)))
           (go (+ i 1)))))))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
-(rare (open-rows)
+(rare (open-rows all)
   (let (r (fn 1) records (load8 r 24))
     (if records
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) delta (- from base) bytes (- (load8 r 8) base))
@@ -67,7 +67,7 @@
               (if (< w 0) (go (+ src 8) (+ f (* (- 0 w) FN)))
                 ;; Row addresses start at BASE. Code offsets fit in 28 bits, below the QC arena.
                 (let (full (>= w base) src (if full src (- src 24)))
-                  (if full
+                  (if (and full (or all (not (& (load4 src 32) OTHERWISE))))
                     (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))))
                   (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
                   (copy8 (+ f 32) (+ src 32) 4)
@@ -82,6 +82,7 @@
 ;; Page by page: the system keeps what came in one piece in one piece, and then a run loads all of it for one page that it needs.
 (def (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at (min n 4096))) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
 
+(room LAST-GIVEN 8)    ; list of: next, function, lo, hi
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
 ;; them it is open: it can still mix, so it takes along the rows that new facts can improve, and the list of its blocks.
@@ -94,9 +95,10 @@
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0))
           (if opens (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) ASKS) (ship-with n from)) (go (+ n 1))))))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (gone-rows f)) (go (+ n 1)))))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (and opens (reached-block n) (asks-form? f)) (do (user-note f OTHERWISE) (ship f)) (gone-rows f)) (go (+ n 1)))))))
         (if opens
-          (do (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (entry-needed n)) (keep-rec n)) (go (+ n 1)))))
+          (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
+              (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (entry-needed n)) (keep-rec n)) (go (+ n 1)))))
               (let (off (load8 (fn 0) 32))
                 (if off (rec go (p (+ (table) off))
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))

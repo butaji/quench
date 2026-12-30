@@ -64,7 +64,7 @@
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 ;; It has no metatable, or one that only says where to look on.
-(def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)))))
+(def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
@@ -138,11 +138,11 @@
 (def (nil-met! site) (store1 site 20 (| (load1 site 20) (if (& (load1 site 20) NIL-MET) NIL-BEHIND NIL-MET))))
 (def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
 (def (index-of-meta (m val)) val
-  (if (= m 0) m (= (layout-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
+  (if (= m 0) m (= (meta-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
 (rare (index-in (m val)) val
-  (let (k (loadv ROOTS R-INDEX) l (layout-of m))
+  (let (k (loadv ROOTS R-INDEX) l (meta-layout m))
     (if (key-at? l k INDEX-HOME)
-      (do (if (and (= (keys-count l) 1) (>= (layout-word m) 0) (not (own? l))) (store8 INDEX-ONLY 0 l)) (loadv (slot-at m INDEX-HOME) 0))
+      (do (if (and (= (keys-count l) 1) (>= (meta-word m) 0) (not (own? l))) (store8 INDEX-ONLY 0 l)) (loadv (slot-at m INDEX-HOME) 0))
       (slot-get (hash-slot m k)))))
 ;; Do the sites still say what they said when this code was made?
 (def (stands?) (let (turn (facts-say F-TURN (val 0) (val 0))) (or (= turn -1) (= (- turn 1) (load8 TURN 0)))))
@@ -207,7 +207,7 @@
   (let (ty (facts-say F-SLOT-TYPE (val site) v))
     (fits? (if (= ty -1) (load1 site 21) ty) v)))
 (def (no-newindex? (m val))
-  (or (= m 0) (= (layout-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (layout-of m) (loadv ROOTS R-NEWINDEX)))))
+  (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
   (let (v (at-hand w) base (matched-base t (load8 site 8)))
     (if base

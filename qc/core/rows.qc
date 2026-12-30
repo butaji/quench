@@ -122,6 +122,8 @@
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
+;; Of functions of a language: OTHERWISE, its rows are only for a program with other answers than it was printed for.
+(def OTHERWISE 0x04000000)
 (def (user-note f n) (store4 f 32 (| (load4 f 32) n)))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
@@ -133,6 +135,7 @@
 (def (fn-result f) (& (>> (fn-notes f) 8) 3))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
+(def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
 (def (rare f) (& (fn-notes (fn f)) RARE))
@@ -162,7 +165,7 @@
 (def (fn n) (+ (table) (* n FN)))
 (def (kept-constant) (load8 (fn 0) 24))
 (def (made) (load8 (fn 0) 0))
-(def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (store8 (fn n) 48 LOWEST) (store8 (fn n) 56 HIGHEST) n))
+(def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
 (def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
 ;; A program is made at the addresses it will have when it runs, so nothing is ever moved; its table comes first. Where the program that makes it
 ;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.

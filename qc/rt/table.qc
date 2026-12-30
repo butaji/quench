@@ -14,25 +14,38 @@
 (def (count-of (t val)) (load4 (list-of t) 8))
 (def R-NEWINDEX (+ R-LUA 48))
 (def (count-set (t val) n) (store4 (list-of t) 8 n))
-(def (layout-word (t val)) (load8 t 8))    ; the layout; tagged like a list if the slots lie in a block of their own, whose address stands where the first was
+(def (layout-word (t val)) (if (compact? t) (int (of-number t 0)) (load8 t 8)))    ; the layout; tagged like a list if the slots lie in a block of their own, whose address stands where the first was
 (def OUT (<< T-MANY TAG))
 (def (out-in word) (< word 0))
+;; Who is a metatable is asked for its names by the library, so it is never compact.
+(def (meta-word (m val)) (load8 m 8))
+(def (meta-layout (m val)) val (known-as K-LAYOUT (val (& (meta-word m) LOW-48))))
 (def (layout-of (t val)) val (known-as K-LAYOUT (val (& (layout-word t) LOW-48))))
 (def (layout-set (t val) (l val)) (store8 t 8 (if (out-in (layout-word t)) (+ (int l) OUT) (int l))))
 (def INSIDE 24)            ; a slot counts from 1, so the first is at INSIDE + 8
 (def FIRST-SLOT (+ INSIDE 8))
-;; A finished program makes tables without a word for the metatable where it knows it: the layout holds it, and is tagged too. Such a table never gets
-;; another layout or more slots.
+;; A finished program that knows a table's metatable and all of its names makes it without a word for the metatable: the layout holds it (word 80). Such a
+;; table never gets another layout or more slots. COMPACT: if nobody asks for its elements or who it is, then it has one word in front of its slots, a header
+;; that holds the number of the layout (word 104). LISTED-TOO: else layout and list stand where every table has them, and the layout is tagged.
 (def SLIM (<< 1 30))
-(def (inside-of (l val)) (if (& (load4 l 20) SLIM) (- INSIDE 8) INSIDE))
-(def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (> at 0) at (>= (layout-word t) 0) INSIDE (inside-of (layout-of t)))))
+(def LISTED-TOO (<< 1 29))
+(def MOST-COMPACT 4096)
+(room COMPACT-LAYOUTS (* 8 MOST-COMPACT))   ; while they are chosen. Afterwards R-COMPACTS has layout and metatable of each, two words from 16 times its number on
+(room COMPACT-COUNT 8)
+(room OTHER-FORMS 8)   ; does any table have another form than the usual one?
+(def R-COMPACTS (+ R-LUA 160))
+(def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (chosen-forms) (& (load1 t 1) COMPACT) 0)))
+(def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
+(def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (chosen-forms) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
 (def (slots-place (t val))
-  (if (>= (layout-word t) 0) (+ (int t) INSIDE) (= (inside t) INSIDE) (load8 t FIRST-SLOT) (+ (int t) (- INSIDE 8))))
-(def (list-of (t val)) val (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
+  (if (compact? t) (int t) (>= (load8 t 8) 0) (+ (int t) INSIDE) (if (chosen-forms) (!= (inside-of (val (& (load8 t 8) LOW-48))) INSIDE) 0) (+ (int t) (- INSIDE 8)) (load8 t FIRST-SLOT)))
+(def (list-of (t val)) val
+  (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
 (def (bare? (t val)) (and (object-word? t) (bare-table? t)))
-(def (meta-of (t val)) val (if (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
+(def (of-number (t val) i) val (loadv (+ (int (loadv ROOTS R-COMPACTS)) i (<< (load2 t 6) 4)) 0))
+(def (meta-of (t val)) val (if (compact? t) (of-number t 8) (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
 (def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (if (or (= (load1 t 1) 0) (not (surely-harmless? m))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
@@ -46,7 +59,7 @@
 (def (harmless-now (m val)) (do (store8 m 16 (loadv ROOTS R-HARMLESS-ARRAY)) 1))
 (def (surely-harmless? (m val))
   (or (= (facts-say F-EQ-OR-META m m) 0)
-      (if (= m 0) 0 (numberless? m) (if (= (layout-word m) (load8 INDEX-ONLY 0)) (harmless-now m) 0) (list-says? m HARMLESS))))
+      (if (= m 0) 0 (numberless? m) (if (= (meta-word m) (load8 INDEX-ONLY 0)) (harmless-now m) 0) (list-says? m HARMLESS))))
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
@@ -62,7 +75,7 @@
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
-(def LAYOUT-ROOM 104)    ; word 80 is the metatable of SLIM tables, word 96 the layout that takes over what this one is too narrow for
+(def LAYOUT-ROOM 112)    ; word 80 is the metatable of compact tables, word 104 their number, word 96 the layout that takes over what this one is too narrow for
 ;; FIXED, word 88: a layout that only one table has may say of its slots 1 to 63 that one keeps the function that it holds. So whoever finds this layout
 ;; knows the function, and a write of anything else gives the table another layout.
 (def (fixed? (l val) p) (and (< p 64) (& (>> (load8 l 88) p) 1)))
@@ -84,10 +97,12 @@
   (let (size (capacity (+ room (>> room 2)) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
-(def (plain-table bytes first inside (l val)) val
-  (let (slim (!= inside INSIDE) kind K-TABLE first (if (and slim (= first 1) (!= (load8 l 80) 0)) 0 first) size (+ inside 8 (* 8 (slots-room l)) bytes)
-        t (if (> bytes 512) (allocate-wide kind first size 24) (allocate kind first size 24)))
-    (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))
+(def (plain-table bytes numbers (l val)) val
+  (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
+    (if (= inside 0) (allocate-as K-TABLE (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8)
+      (let (slim (!= inside INSIDE) first (if numbers (+ NUMBERS numbers) slim (= (load8 l 80) 0) 1)
+            t (if (> bytes 512) (allocate-wide K-TABLE first size 24) (allocate K-TABLE first size 24)))
+        (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; What a table has room for: its size says it where nothing else lies behind its slots.
@@ -97,19 +112,19 @@
 (def FULL 128)
 (def MAY-MOVE 64)   ; it is only where the list begins: a longer one gets another place
 (def (with-room room full) (+ (<< room 8) (if full FULL 0)))
-(def (more-behind (l val)) (& (load4 l 20) (- SLIM 1)))
+(def (more-behind (l val)) (& (load4 l 20) (- LISTED-TOO 1)))
 (def (room-behind (l val)) (>> (more-behind l) 8))
 (def (list-from (l val)) (+ (inside-of l) 8 (* 8 (keys-count l))))
 (def (table-more (l val) more) val
-  (if (< more FULL) (plain-table (<< more 3) (if more (+ NUMBERS more) 1) (inside-of l) l)
-    (let (room (>> more 8) at (list-from l) t (plain-table (+ 16 (<< room 3)) 1 (inside-of l) l) list (val (+ (int t) at)))
-      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (store8 t 16 list) (if (& more FULL) (count-set t room)) t))))
+  (if (< more FULL) (plain-table (<< more 3) more l)
+    (let (room (>> more 8) at (list-from l) t (plain-table (+ 16 (<< room 3)) 0 l) list (val (+ (int t) at)))
+      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store4 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (def (table-with (l val)) val
-  (if (load4 l 20) (table-more l (more-behind l)) (plain-table 0 1 INSIDE l)))
+  (if (load4 l 20) (table-more l (more-behind l)) (plain-table 0 0 l)))
 ;; A table that is expected to get so many names in all.
 (def (table-expecting (l val) names) val
-  (if (load4 l 20) (table-with l) (plain-table (<< (max 0 (- names (slots-room l))) 3) 1 INSIDE l)))
+  (if (load4 l 20) (table-with l) (plain-table (<< (max 0 (- names (slots-room l))) 3) 0 l)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) (store8 ROOTS R-HARMLESS-ARRAY (room-for K-ARRAY 2 16 0)) (store4 (loadv ROOTS R-HARMLESS-ARRAY) 12 HARMLESS) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
@@ -231,8 +246,9 @@
   (let (p (home-place t k)) (if p (slot-at t p) (hash-slot t k))))
 ;; Every object used as a key has a second word. Only strings set a hint there. Verify it for every key.
 (def (home-place (t val) (k val))
-  (if (number-or-plain? k) 0 (object-word? k) (checked-place (layout-of t) k) 0))
-(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed 0) fixed (= fixed 0) (+ (int t) (inside t)) (= fixed -2) (load8 t FIRST-SLOT) (slots-place t)) (<< p 3))))
+  (if (or (number-or-plain? k) (not (object-word? k))) 0 (compact? t) (home-in-compact t k) (checked-place (layout-of t) k)))
+(rare (home-in-compact (t val) (k val)) (checked-place (layout-of t) k))
+(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (load8 t FIRST-SLOT) (slots-place t)) (<< p 3))))
 (def (nth-slot (t val) i) val (loadv (slot-at t (+ i 1)) 0))
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))
 (def (slot-place (t val) at) (>> (- at (slots-place t)) 3))

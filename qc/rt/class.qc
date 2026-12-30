@@ -21,11 +21,11 @@
     (do (class-put t (if (= m 0) 0 (class-known m)))
         (if (load8 (layout-of t) 80) (class-written (layout-of t) (val 0) (val 1))))))
 (closed (class-known (m val))
-  (if (= (layout-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
+  (if (= (meta-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
 (def (class-number (h val) at) (let (c (if (table? h) (load2 (layout-of h) at) 0)) (if c c NO-CLASS)))
 ;; The number of the class behind t, which gets one now if it can.
 (closed (class-wanted (t val))
-  (let (m (meta-of t) c (if (= m 0) 0 (= (layout-word m) (load8 INDEX-ONLY 0)) (class-made (loadv m FIRST-SLOT) 80) (class-made m 82)))
+  (let (m (meta-of t) c (if (= m 0) 0 (= (meta-word m) (load8 INDEX-ONLY 0)) (class-made (loadv m FIRST-SLOT) 80) (class-made m 82)))
     (class-put t c) c))
 (closed (class-made (h val) at)
   (if (not (class-table? h)) NO-CLASS

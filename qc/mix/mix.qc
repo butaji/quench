@@ -1466,9 +1466,10 @@
       (let (turned (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0))
             c (if turned (tested (made-a c)) c)
             behind (after t i stop to end)
-            from (parting c) mark (trail) room (load8 SPACE-AT 0))
+            from (parting c) mark (trail) room (load8 SPACE-AT 0) work (load8 WORK 0))
         (learn c 1)
         (if turned (walk t other stop behind) (walk t (+ i 1) e behind))
+        (if (= (load8 ASKED-FORM 0) (+ v 1)) (store8 WORK 0 work))
         (let (else (put 3 0 0 0))
           (place! (row from) else)
           (undo mark) (learn c 0) (store8 SPACE-AT 0 room) (store8 UNPARTED 0 0)
@@ -1834,10 +1835,16 @@
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (room NEEDED 8)
+;; Which form does an object have (core/run.qc)? Only a finished program can tell; for all others there is one. What stands behind that question costs
+;; nothing, so that the others get the same code as without it.
+(room ASKED-FORM 8)       ; the last answer that is still open, + 1
+(def ASKED-LATER -3)
+(def (form-answer) (if (load8 HEARD 0) (call (load8 HEARD 0) CHOSEN 0 0) (or (load8 BOUND 0) (load8 OPENING 0)) (const 0 INT) ASKED-LATER))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (note! NEEDED (call (load8 WITNESS 0) t i r g)))
-  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
+      (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (closed (call-made t i r g to end)
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
@@ -1979,7 +1986,7 @@
 (def (residual f out bound value)
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
-  (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
+  (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 TRAIL-AT 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-places f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
     (rec go (i bound)

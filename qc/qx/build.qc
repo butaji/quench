@@ -5,12 +5,15 @@
 (def (mixed-and-printed n) (do (mixed n) (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (closed (print-opened n)
-  (let (f (fn n) mark (load8 OWN-AT 0) kept (own FN) x (own FN))
+  (let (f (fn n) mark (load8 OWN-AT 0) kept (own FN) x (own FN) asks (asks-form? f))
     (copy8 kept f (/ FN 8))
     (forms-opened n x)
     (copy8 f x (/ FN 8))
     (print n)
-    (store8 kept 24 (fn-code f)) (store8 kept 48 (fn-lo f)) (store8 kept 56 (fn-hi f))
+    (store8 kept 24 (fn-code f))
+    ;; What it gives with one answer isn't all that it gives with another. So it counts only once all is printed, for a program that has no other.
+    (if asks (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo f)) (store8 l 24 (fn-hi f)) (store8 LAST-GIVEN 0 l)))
+      (gives-between kept (fn-lo f) (fn-hi f)))
     (copy8 f kept (/ FN 8))
     (store8 OWN-AT 0 mark)))
 ;; Keep one AOT implementation for both command lines.
