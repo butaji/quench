@@ -33,7 +33,7 @@
           (let (w (& (>> v (* i 16)) 65535)) (go (+ i 1) (+ ones (= w 65535)) (+ zeros (= w 0))))
           (let (m (max ones zeros) mask (if (and (not p) (< m 3)) (logical-immediate v) 0))
             (if mask (ins (| mask 0x20000000) r 31 0)
-              (and (not p) (< m 2)) (arm-target (| 0x58000000 r) TO-WORD v)
+              (< m 2) (arm-target (| 0x58000000 r) TO-WORD v)
               (do (literal-word r v (> ones zeros)) (if p (arm-note TO-FIXED p))))))))))
 (def (literal-word r v inv)
   (let (bits (if inv (^ v -1) v))
