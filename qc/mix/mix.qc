@@ -989,12 +989,13 @@
               to-end (rec go (src src-start to way-start seen 0)
                        (if (= src src-end) to
                          (let (from (load8 src 0)
-                               bit (if (= from ENTRY-COUNT) 1 (= from FLOOR) 2 (= from LAST-LIMIT) 4 (= from HELD) 8 0))
-                           (if (or (and bit (& seen bit))
-                                   (and (u< (- from SPACE) (<< 1 28)) (>= from k))
-                                   (and (u< (- from ENTRIES) (<< 1 24)) (or (< from floor-e) (and (>= from dead-e) (= (load8 (+ ENTRIES (& (- from ENTRIES) -64)) 0) 0)))))
-                             (go (+ src 16) to seen)
-                             (do (store8 to 0 from) (store8 to 8 (load8 from 0)) (go (+ src 16) (+ to 16) (| seen bit)))))))
+                               drop (if (u< (- from SPACE) (<< 1 28)) (>= from k)
+                                      (u< (- from ENTRIES) (<< 1 24)) (or (< from floor-e) (and (>= from dead-e) (= (load8 (+ ENTRIES (& (- from ENTRIES) -64)) 0) 0)))
+                                      -1))
+                           (if (> drop 0) (go (+ src 16) to seen)
+                             (let (bit (if (< drop 0) (if (= from ENTRY-COUNT) 1 (= from FLOOR) 2 (= from LAST-LIMIT) 4 (= from HELD) 8 0) 0))
+                               (if (and bit (& seen bit)) (go (+ src 16) to seen)
+                                 (do (store8 to 0 from) (store8 to 8 (load8 from 0)) (go (+ src 16) (+ to 16) (| seen bit)))))))))
               w (>> (- to-end way-start) 4))
           (store8 way 8 w)
           (store8 (arrival at) 8 to-end)))
@@ -1953,7 +1954,7 @@
       (do
         (if (not (restores? g)) (changed-by g))
         (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
-          (if (restores? g) (restored))
+          (if (and (restores? g) (not (& (fn-notes f) STILL))) (restored))
           (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
           (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end)))))))
 (room RESULT-LO 8)

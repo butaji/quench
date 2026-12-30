@@ -129,7 +129,7 @@
     (if base
       (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
         (if v (told (+ site 2) v t)
-          (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)) (val 0)
+          (or (= (facts-say F-META (val 0) t) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site))) (val 0)
           (nameless t site)))
       (index-behind t site))))
 ;; Nil, a new field, or something that is no table was met at this name.
