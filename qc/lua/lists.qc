@@ -58,7 +58,11 @@
   (let (total (rec sum (k i n 0)
                 (if (> k j) n
                   (let (v (at list k)) (if (str? v) (sum (+ k 1) (+ n (str-len v))) -1)))))
+    ;; A one-byte result is already a canonical string in the list or the separator.
     (if (< total 0) (val 0)
+      (and (not sep) (<= total 1))
+        (rec find (k i) (let (v (at list k)) (if (or (= total 0) (str-len v)) v (find (+ k 1)))))
+      (and (= total 0) (= j (+ i 1))) between
       (let (seplen (if sep (str-len between) 0)
             r (str-room (+ total (* (- j i) seplen)))
             dst (+ (int r) BYTES))

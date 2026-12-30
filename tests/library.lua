@@ -73,3 +73,10 @@ do
   local x, y, z = table.unpack({1, 2, 3, 4}, 2, 4)
   assert(x == 2 and y == 3 and z == 4)
 end
+
+-- One-byte results must still compare and index by their byte, including NUL.
+for i = 0, 255 do
+  local c = string.char(i)
+  local t = {[c] = i}
+  assert(t[table.concat({"", c, ""})] == i and table.concat({"", ""}, c) == c)
+end
