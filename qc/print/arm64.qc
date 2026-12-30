@@ -280,6 +280,11 @@
   (do (arm (if tail 0xd61f0200 0xd63f0200)) (arm 0xf9400e10)
       (lea-sum 16 21 index 6)))
 (def (call-table ext index) (indirect (= ext 4) index))
+(def (call-place ext n)
+  (let (at (+ (<< n 6) 24))
+    (arm (if (= ext 4) 0xd61f0200 0xd63f0200))
+    (arm (| 0xf9400210 (<< (& at 0xff8) 7)))       ; ldr x16, [x16, #low]
+    (arm (| 0x914002b0 (<< (>> at 12) 10)))))      ; add x16, x21, #high
 (def (return-instruction) (arm 0xd65f03c0))
 (def (restore-values) (arm 0xf85f808f))
 (def (save-values) (arm 0xf81f808f))

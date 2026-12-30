@@ -142,6 +142,7 @@
 (def CALL-INDEX RAX)
 ;; EXT 4 jumps instead; the number lies in register P, which nobody needs any more.
 (def (call-table ext p) (do (rex-bits (<< (>> p 3) 1) 0) (b 0xff) (b (| 0x44 (<< ext 3))) (b (| (<< (& p 7) 3) RDX)) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 p 6)))
+(def (call-place ext n) (do (b 0xff) (rip-rel ext TO-ADDRESS (+ (table) (<< n 6) 24) 0) (put-text)))
 
 (def (bytes3 x) (do (b x) (b (>> x 8)) (b (>> x 16)) (put-text)))
 ;; It leaves where to go on, r15, and the catch around it.
