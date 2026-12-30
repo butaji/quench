@@ -131,22 +131,25 @@
                       (lea 16 base disp))
       (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r base index))))
 (closed (pair-mem write r base k next-ok)
-  (let (p (here-at))
-    (if (and next-ok (!= base NOWHERE) (!= base 21) (!= base 22) (!= base 24) (= (& k 7) 0) (< p (text-end (load8 SIDE 0))) (!= p (load8 (+ LABEL-AT (load8 SIDE 0)) 0)))
-      (let (w (load4 p 0) q2 (& w 31) fp (>= r FLOATS) r5 (& r 31)
+  (let (p (here-at) end (text-end (load8 SIDE 0)) lbl (load8 (+ LABEL-AT (load8 SIDE 0)) 0))
+    (if (and next-ok (!= base NOWHERE) (!= base 21) (!= base 22) (!= base 24) (= (& k 7) 0) (< p end) (!= p lbl))
+      (let (fp (>= r FLOATS) r5 (& r 31)
             ur (| (if fp (if write 0xfc000000 0xfc400000) (if write 0xf8000000 0xf8400000)) (<< base 5))
             us (| ur 0x1000000)
-            op (if fp (if write 0x6d000000 0x6d400000) (if write 0xa9000000 0xa9400000))
-            ok (or write (and (>= r 0) (!= r5 q2) (or fp (!= r base))))
-            w0 (& w (^ 31 -1)))
-        (if (not ok) 0
-          (let (up (or (and (u< (+ k 256) 504) (= w0 (| ur (<< (& (+ k 8) 511) 12))))
-                       (and (u< (- k 256) 248) (= w0 (| us (<< (>> (+ k 8) 3) 10)))))
-                dn (and (not up) (or (and (u< (+ k 248) 504) (= w0 (| ur (<< (& (- k 8) 511) 12))))
-                                     (and (u< (- k 264) 248) (= w0 (| us (<< (>> (- k 8) 3) 10)))))))
+            op (if fp (if write 0x6d000000 0x6d400000) (if write 0xa9000000 0xa9400000)))
+        (rec try (p p)
+          (let (w (load4 p 0) q2 (& w 31) w0 (& w (^ 31 -1))
+                ok (or write (and (>= r 0) (!= r5 q2) (or fp (!= r base))))
+                up (and ok (or (and (u< (+ k 256) 504) (= w0 (| ur (<< (& (+ k 8) 511) 12))))
+                               (and (u< (- k 256) 248) (= w0 (| us (<< (>> (+ k 8) 3) 10))))))
+                dn (and ok (not up) (or (and (u< (+ k 248) 504) (= w0 (| ur (<< (& (- k 8) 511) 12))))
+                                        (and (u< (- k 264) 248) (= w0 (| us (<< (>> (- k 8) 3) 10)))))))
             (if (or up dn)
               (let (lo (if up k (- k 8)) r1 (if up r5 q2) r2 (if up q2 r5))
                 (do (store4 p 0 (| op (<< (& (>> lo 3) 127) 15) (<< r2 10) (<< base 5) r1)) 1))
+              (and write (= (& w 0xffe0ffe0) 0xaa0003e0) (!= q2 base) (or fp (< r 0) (!= q2 r5))
+                   (< (+ p 4) end) (!= (+ p 4) lbl))
+                (try (+ p 4))
               0))))
       0)))
 (closed (print-load op d a n i)
@@ -670,10 +673,11 @@
         (ins 0x8b000000 17 17 2)            ; add x17, x17, x2
         (ins (| 0xcb000000 (<< 3 10)) 17 17 2) ; sub x17, x17, x2, lsl #3
         (if (>= step 0) (ins 0xd37df000 2 step 0) (load-word 2 (<< (- 0 step) 3))))) ; x2 = stride bytes
-    (ins (| 0x8b000000 (<< 3 10)) 16 16 idxp) ; add x16, x16, idx, lsl #3
-    (ins (| 0x8b000000 (<< 3 10)) 17 16 (if once 17 limitp)) ; add x17, x16, limit, lsl #3
-    (if once (do (ins 0x9a80a000 17 limitp idxp) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; csel x17, limit, idx, ge
-    (lea 16 basep disp)
+    (let (b (if (= disp 0) basep 16))
+      (ins (| 0x8b000000 (<< 3 10)) 16 b idxp) ; add x16, b, idx, lsl #3
+      (ins (| 0x8b000000 (<< 3 10)) 17 b (if once 17 limitp)) ; add x17, b, limit, lsl #3
+      (if once (do (ins 0x9a80a000 17 limitp idxp) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; csel x17, limit, idx, ge
+      (if (!= disp 0) (lea 16 basep disp)))
     ;; initial test
     (if (not once) (do (jump 11 done) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; b.lt done
     (emit-fixed old)
