@@ -797,7 +797,8 @@
         (if (table-being m) (join-value! p x)
             (and slot (some? slot) (not (some-nil? slot))) (join-fact! p slot)
             (do (join-any! (fact-of-both UNSEEN (int (named (js-prototype))))) (join-any! p))))
-      (and JS (= g js-instance)) (do (got-away x) (join-any! p))
+      (and JS (= g js-instance)) (do (handed-out (seen-what x)) (join-any! p))
+      (and JS (= g js-number)) (join-any! p)
       (and JS (= g js-raise)) (do (got-away x) (join-any! p))
       (and JS (= g js-result)) (do (join-value! p x) (join-value! p (argument t i 1)))
     (case g
@@ -929,7 +930,7 @@
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
     (lib-select lib-error lib-traceback) KEEPS
     (js-protect lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
-    (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
+    (js-push lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
@@ -1022,7 +1023,7 @@
       (= pc 6) (object-behind s v)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op (if JS lua-sub lua-add)) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)

@@ -50,7 +50,7 @@
     33 (just lua-le) 34 (just lua-index) 35 (just lua-table) 36 (just lua-cell) 37 (just lua-closure) 38 (just lua-nothing) 39 (just lua-first)
     40 (just lua-pick) 41 (just lua-rest) 42 (just lua-list) 43 (just lua-list-put) 44 (just lua-list-join) 45 (just lua-open-var) 46 (just (if JS js-raise lua-close-vars))
     47 (just lua-one-0) 48 (just lua-call-0) 49 (just lua-one-1) 50 (just lua-call-1) 51 (just lua-set-index) 52 (just lua-field) 53 (just lua-append)
-    54 (just (if JS js-home lua-for-first)) 55 (just (if JS js-instance lua-for-last)) 56 (just (if JS js-result lua-for-next)) 57 (just lua-each) 58 (just one?)
+    54 (just (if JS js-home lua-for-first)) 55 (just (if JS js-instance lua-for-last)) 56 (just (if JS js-result lua-for-next)) 57 (just (if JS js-number lua-each)) 58 (just one?)
     87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-ROUND))
     94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-MOVE) (just O-MOVE))
     97 (two-rows (just lua-field) (just O-CONST))
