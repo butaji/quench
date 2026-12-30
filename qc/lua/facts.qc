@@ -224,7 +224,7 @@
 (def MOST-WITHIN 8192)
 (def (indexed-within? m)
   (let (p (fact-of-both m INDEXED))
-    (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (+ (load8 p 24) HALF) MOST-WITHIN))))
+    (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (load8 p 24) (- MOST-WITHIN HALF)))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
     (if (indexed-within? m)

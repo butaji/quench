@@ -106,3 +106,11 @@ local function cut(n, odd)
   return w[1], w[5], w[8], v[2], v[4], v[8]
 end
 for i = 1, 3 + #arg do print(cut(4 * (i % 2 + 1), 1)) end
+-- keys that are known to be 1 or more, but not how large: the list may get another place
+local to = {2, 3, 4, 5, 6, 7, 8, 1}
+local function far(s, n)
+  local d = {} for i = 1, 8 do d[i] = -1 end d[s] = 0
+  for i = 1, n do local v = to[i] if d[v] == nil then return "lost" end if d[v] < 0 then d[v] = i end end
+  return table.concat(d, " ")
+end
+for i = 1, 2 do print(far(i, #arg + 1 + i)) end
