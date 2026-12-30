@@ -92,7 +92,7 @@
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
   (let (way (- (label-at l) (here-at)) n (load8 JUMPS 0) near (and (same-text l) (< way 128)))
-    (store8 JUMPS 0 (+ n 1))
+    (store8 JUMPS 0 (+ n 1)) (note-jump cc l (here-at))
     (if (or near (load1 (+ SHORT n) 0)) (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (if (not near) (waits TO-NEAR l 0)) (b way))
       (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
     (put-text)))
@@ -339,6 +339,7 @@
 
 (def (reach from to) (store4 from 0 (- to (+ from 4))))
 (def (jump-over from to) (do (store1 from 0 0xe9) (reach (+ from 1) to)))
+(def REST-BYTES 5)
 (def (rest-here) (do (b 15) (b 31) (b 0x44) (b 0) (b 0) (put-text)))
 
 (def (system-instruction i) (do (b 15) (b 5) (put-text)))

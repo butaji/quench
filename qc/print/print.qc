@@ -1198,22 +1198,46 @@
               (store8 KEPT-AT 0 (- s KEPT))
               open)))))))
 
-;; WHERE A SHORT LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and one that lies across a line more than its
-;; length asks for needs a step more each time round. One of up to 32 bytes is taken in at once from half a line. In one of more than two lines that goes for its last 16 bytes, the test and the jump back. A
-;; jump back from code that hardly runs makes no loop. A function begins in the first 48 bytes of a line, or a call to it gets only 16 at once. So a
-;; block says at which of the 4 starts in a line, 16 bytes apart, one of these would lie badly: 4 bits. What leaves no start is not asked for, but counted (+ BIT 8).
-(def (split-at i bad)
-  (if (= i (load8 WAITING-COUNT 0)) bad
-    (let (w (wait-at i) end (+ (placed-at (load8 w 0) 0) (case (load4 w 8) TO-LABEL 4 TO-NEAR 1 0))
-          to (if (text-with (load8 w 0)) end (case (load4 w 8) (TO-NEAR TO-LABEL) (placed-at (label-at (load8 w 16)) 0) end)) from (min (- end 1) (if (<= (- end to) 128) to (- end 16))) size (if (<= (- end to) 32) 5 6) lines (>> (- end from 1) size)
-          too (rec go (k 0 bad bad) (if (= k 4) bad (go (+ k 1) (| bad (<< (> (- (>> (+ end (<< k 4) -1) size) (>> (+ from (<< k 4)) size)) lines) k))))))
-      (split-at (+ i 1) (if (= (& too 15) 15) (+ bad 256) too)))))
-;; Up to three empty instructions in front of the function, if a loop finds its start by that.
-(def (loops-lost) (>> (split-at 0 8) 8))
-(def (start-loops-whole)
-  (rec go (k 0 best (here-at) lost (loops-lost))
-    (if (or (= lost 0) (= k 3)) (store8 (+ TEXT-AT (load8 SIDE 0)) 0 best)
-      (let (now (do (rest-here) (loops-lost))) (if (< now lost) (go (+ k 1) (here-at) now) (go (+ k 1) best lost))))))
+;; WHERE A LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and half of one at best. What it goes through between two jumps is
+;; a run, and each line that a run touches costs a step. A start that costs the least is taken, of 16 in a line: 4 places 16 bytes apart, and up to three empty
+;; instructions in front of the function. A block says which of the 4 places cost more: 4 bits.
+(room JUMP-NOTES (<< 1 16))  ; each jump: its end 8, its label * 2 + whether it is always taken 8
+(def MOST-NOTES (<< 1 12))
+(def STRAIGHTS ROWS)              ; from 4, to 4, weight 8
+(room STRAIGHT-COUNT 8)
+(room BAD-STARTS 8)
+(def (note-end i) (load8 (+ JUMP-NOTES (* 16 i)) 0))
+(def (note-to i) (let (at (label-at (>> (load8 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
+;; The first jump that ends behind AT: they are noted from the last to the first.
+(def (jump-behind at n) (rec go (lo 0 hi n) (if (= lo hi) (- lo 1) (let (k (/ (+ lo hi) 2)) (if (> (note-end k) at) (go (+ k 1) hi) (go lo k))))))
+(def (run-from at n w)
+  (let (k (jump-behind at n) c (load8 STRAIGHT-COUNT 0) r (+ STRAIGHTS (* 16 c)))
+    (if (>= k 0) (do (store4 r 0 (- at (here-at))) (store4 r 4 (- (note-end k) (here-at))) (store8 r 8 w) (store8 STRAIGHT-COUNT 0 (+ c 1))))))
+;; A run counts 8 times as much for each loop around it. ORDER holds the loops: from 8, to 8.
+(def (find-runs n)
+  (store8 STRAIGHT-COUNT 0 0)
+  (run-from (here-at) n 1)
+  (let (loops (rec go (i 0 c 0) (if (= i n) c (let (to (note-to i) end (note-end i)) (if (and to (< to end)) (do (in-order c to end) (go (+ i 1) (+ c 1))) (go (+ i 1) c))))))
+    (rec go (i 0)
+      (if (< i n)
+        (let (end (note-end i) w (rec around (j 0 w 1) (if (or (= j loops) (> w 512)) w (let (o (+ ORDER (* 16 j))) (around (+ j 1) (if (and (< (load8 o 0) end) (>= (load8 o 8) end)) (* w 8) w))))))
+          (if (note-to i) (run-from (note-to i) n w))
+          (if (not (& (load8 (+ JUMP-NOTES (* 16 i)) 8) 1)) (run-from end n w))
+          (go (+ i 1)))))))
+(def (touched from to size) (- (>> (- to 1) size) (>> from size)))
+(def (start-costs at)
+  (rec go (i 0 sum 0)
+    (if (= i (load8 STRAIGHT-COUNT 0)) sum
+      (let (r (+ STRAIGHTS (* 16 i)) from (+ (load4 r 0) at) to (+ (load4 r 4) at))
+        (go (+ i 1) (+ sum (* (load8 r 8) (+ (* 4 (touched from to 6)) (touched from to 5)))))))))
+(def (least-from at) (min (min (start-costs at) (start-costs (+ at 16))) (min (start-costs (+ at 32)) (start-costs (+ at 48)))))
+(def (choose-start n)
+  (if (and (> n 0) (<= n MOST-NOTES)) (find-runs n) (store8 STRAIGHT-COUNT 0 0))
+  (store8 BAD-STARTS 0 0)
+  (if (load8 STRAIGHT-COUNT 0)
+    (let (rests (rec go (k 1 best 0 least (least-from 0)) (if (= k 4) best (let (now (+ (least-from (* k REST-BYTES)) k)) (if (< now least) (go (+ k 1) k now) (go (+ k 1) best least))))) at (* rests REST-BYTES) least (least-from at))
+      (rec go (k 0) (if (< k rests) (do (rest-here) (go (+ k 1)))))
+      (rec go (k 0) (if (< k 4) (do (if (> (start-costs (+ at (<< k 4))) least) (store8 BAD-STARTS 0 (| (load8 BAD-STARTS 0) (<< 1 k)))) (go (+ k 1))))))))
 (def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
 ;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 3, its bad starts 1, how many
@@ -1317,7 +1341,7 @@
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
     (promote-floats)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
-    (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0)
+    (store8 LABEL-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 FRAMED 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0)
     (clear-bytes REG (<< (fn-registers f) 5))
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
@@ -1343,11 +1367,11 @@
     (emit-fixed 0)
     (if (load8 FRAMED 0) (save-values))
     (if (rec go (l 0) (and (< l (load8 LABEL-COUNT 0)) (or (u< (- (label-at l) (here-at)) REPLACED-BYTES) (go (+ l 1))))) (rest-here))
-    (start-loops-whole)
+    (choose-start (load8 NOTED 0))
     (all-die)
     (store8 OWN-AT 0 mark)))
 (def (placed f source)
-  (let (size (texts-below (+ RAREST 8)) bad (& (split-at 0 8) 15) end (code-space 0)
+  (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
