@@ -142,7 +142,7 @@
         (let (wide (call compiler (fn n)))
           (check (same-body wide (mix op (fn n))) "compiler retained observed facts\n")
           (check (= (call (native wide) 0 0) (int-word 123)) "unobserved branch lost\n"))))))
-(def (single-budget live want) (budget-after live 0 want))
+(def (single-budget live want) (heap-budget live 0 want 0 0))
 ;; Verify the transition itself. Correct outputs alone would also pass
 ;; with the compiler disabled or a guard that always fell back.
 (def (check-guards)
@@ -279,6 +279,7 @@
       (check (same-body n direct) "Jones mismatch\n")
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
   (check-guards)
+  (check (u< (- STRIDE-SHIFT 1) 3) "invalid stride shift\n")
   (check (and (default-blocks B-THREADS) (not (default-blocks B-REGION))) "open program blocks\n")
   (let (saved (load8 NEEDED-BLOCKS 0) unknown (load8 GIVEN-UP 0))
     (store8 NEEDED-BLOCKS 0 0) (store8 GIVEN-UP 0 0)
@@ -306,7 +307,7 @@
   (let (m (<< 1 20) edge (>> HEADROOM 1))
     (check (and (= (heap-budget 0 0 0 0 (- (>> PAGE 1) 1)) FIRST-BUDGET)
                 (= (heap-budget 0 0 0 0 (>> PAGE 1)) (max FIRST-BUDGET PAGE))
-                (= (budget-after 0 1 0) (single-budget THREAD-WORTH 0))
+                (= (heap-budget 0 1 0 0 0) (single-budget THREAD-WORTH 0))
                 (= (heap-budget 0 0 0 1 m) FIRST-BUDGET)
                 (= (single-budget 0 0) FIRST-BUDGET) (= (single-budget 8 (- (>> HALF-SPACE 2) 16)) FIRST-BUDGET)
                 (= (single-budget 8 (- (>> HALF-SPACE 2) 8)) INITIAL) (= (single-budget 1 INITIAL) (+ INITIAL PAGE))
