@@ -46,7 +46,7 @@
   (if (boolean-pass rows regs) (grow-booleans rows regs) 0))
 (def (finish-booleans regs)
   (rec finish (r 0) (if (< r regs) (do (store1 (reg-at r) 26 0) (finish (+ r 1))))))
-(def (mark-booleans rows regs)
+(closed (mark-booleans rows regs)
   (do
     ;; Bits: 1 true/false constants write it, 2 copies write it, 4 something else writes it, 8 non-boolean copy in current pass.
     (rec first (i 0)
@@ -96,7 +96,7 @@
     (let (p (row-place (its-row (+ j 1))))
       (if (and (< p rows) (= (its-op p) 3)) (mark-chain (+ p 1) a b fp from rows) 0))
     0))
-(def (mark-compare-chains rows)
+(closed (mark-compare-chains rows)
   (do
     (clear-bytes (load8 ROW-NOTE-AT 0) rows)
     (rec scan (i 0)
@@ -172,7 +172,7 @@
           (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
       (find-calls (- i 1) open end))))
 ;; A detached function cannot refer back to its source record or instructions.
-(def (shape n source)
+(closed (shape n source)
   (store1 (row-info n) 4 0) (find-cold (- n 1))
   (rec go (i 0 open -1)
     (if (< i n)
@@ -213,7 +213,7 @@
 ;; A collector updates a value, never a plain copy of its address.
 (def (may-move op) (or (is-call op) (= op 14)))
 ;; A plain copy is read at its source while that stays put, and needs no row at all if it does for as long as the copy is read (+ BIT 30).
-(def (read-at-source n)
+(closed (read-at-source n)
   (rec go (i 0)
     (if (< i n)
       (let (r (its-row i) d (row-d r))
@@ -326,7 +326,7 @@
 (def (free-in bits)
   (let (m (& bits (load8 FREE-MASK 0)))
     (if (= m 0) -1 (ctz m))))
-(def (pick kind hint avoid locked)
+(closed (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
@@ -474,7 +474,7 @@
 (def ORDER POOL)
 (def (move-later to from)
   (if (!= to from) (let (n (load8 MOVE-COUNT 0) m (+ MOVES (* 16 n))) (store8 m 0 to) (store8 m 8 from) (store8 MOVE-COUNT 0 (+ n 1)))))
-(def (move-all)
+(closed (move-all)
   (let (n (load8 MOVE-COUNT 0)
         done (rec go (i 0 left n done 0 found 0)
           (if (= left 0) done
@@ -571,7 +571,7 @@
           (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))))
 
-(def (print-system i)
+(closed (print-system i)
   (let (r (its-row i))
     (to-memory (row-d r))
     (system-instruction i)
@@ -625,7 +625,7 @@
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
-(def (choose-address a n i locked)
+(closed (choose-address a n i locked)
   (let (at (sum-of (come-from a i) i) r (its-row at))
     (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (word-4 (+ n (constant-of (row-b r))))) (choose-address (row-a r) (+ n (constant-of (row-b r))) i locked)
       (and (>= at 0) (= (row-op r) 24) (fixed (row-a r)) (not (fixed (row-b r))) (word-4 (+ n (constant-of (row-a r))))) (choose-address (row-b r) (+ n (constant-of (row-a r))) i locked)
@@ -652,7 +652,7 @@
     (if (!= a NONE) (ready a p RAX))))
 
 ;; `frame`: r15 steps over the new values for the rest of the function; what the rows behind want on the stack of values goes there now.
-(def (print-frame d a)
+(closed (print-frame d a)
   (do
     (rec go (i 0)
       (if (< i (load8 ALIVE-COUNT 0))
@@ -879,7 +879,7 @@
     (begins open second l)
     (if second (before-both open kept-l l) (before-both open l kept-l))
     (parted-at c (not second) l open)))
-(def (print-if open end v)
+(closed (print-if open end v)
   (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (< side (text-for open)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
@@ -999,7 +999,7 @@
       0)))
 (def (goes-straight i end) (or (stops i) (and (= (its-op i) 4) (all-straight i)) (!= (decided i (+ end 1)) 0)))
 (def (text-for open) (if (not (& (opener open) RARE-ONE)) CALLING (< (load8 SIDE 0) COLD) COLD RAREST))
-(def (rare-way from stop s behind usual l open v)
+(closed (rare-way from stop s behind usual l open v)
   (let (side (load8 SIDE 0) before (elsewhere usual))
     (store8 SIDE 0 (text-for open))
     (way-to from stop (closed-by open) behind s v)
@@ -1129,7 +1129,7 @@
           (store2 ADDRESS 2 base) (store2 ADDRESS 4 idx) (store2 ADDRESS 6 step)
           (store2 ADDRESS 8 limit) (store2 ADDRESS 10 value)
           (store2 ADDRESS 12 (row-b srow))))))
-(def (print-repeated open end v)
+(closed (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
         words (if calls 0 (needed-in INT open end)) floats (if calls 0 (needed-in NUM open end)))
     (store8 GOES-FAR 0 (or (!= v NONE) (leaves-far? open end) (all-straight end)))
@@ -1215,7 +1215,7 @@
     (if (>= k 0) (do (store4 r 0 (- at (here-at))) (store4 r 4 (- (note-end k) (here-at))) (store8 r 8 w) (store8 STRAIGHT-COUNT 0 (+ c 1))))))
 ;; Walk jumps backwards. A back edge adds a loop through jump k inclusive.
 ;; ORDER counts loops ending at each jump. Only the weight saturates.
-(def (find-runs n)
+(closed (find-runs n)
   (store8 STRAIGHT-COUNT 0 0)
   (run-from (here-at) (- n 1) 1)
   (clear-bytes ORDER (* 8 n))
@@ -1235,7 +1235,7 @@
       (let (r (+ STRAIGHTS (* 16 i)) from (+ (load4 r 0) at) to (+ (load4 r 4) at))
         (go (+ i 1) (+ sum (* (load8 r 8) (+ (* 4 (touched from to 6)) (touched from to 5)))))))))
 (def (least-from at) (min (min (start-costs at) (start-costs (+ at 16))) (min (start-costs (+ at 32)) (start-costs (+ at 48)))))
-(def (choose-start n)
+(closed (choose-start n)
   (if (and (> n 0) (<= n MOST-NOTES)) (find-runs n) (store8 STRAIGHT-COUNT 0 0))
   (store8 BAD-STARTS 0 0)
   (if (load8 STRAIGHT-COUNT 0)
@@ -1310,7 +1310,7 @@
   (let (op (row-op row))
     (used-as r (if (float-read-op op) AS-FLOAT (= op 1) (float-kept (row-d row)) (and (= op 23) (= r (row-d row))) 0 NOT-FLOAT))))
 ;; One that gets NUM may let those that it is moved to or from follow.
-(def (promote-floats)
+(closed (promote-floats)
   (let (f (load8 PRINTED 0))
     (rec go (r 0) (if (< r (fn-registers f)) (do (store1 (reg-at r) 24 0) (go (+ r 1)))))
     (rec go (i 0)
@@ -1324,7 +1324,7 @@
             (if (and (= (its-kind r) INT) (= (load1 (reg-at r) 24) (| WRITTEN AS-FLOAT))) (do (store1 (its-fact r) 6 NUM) (go (+ r 1) 1)) (go (+ r 1) any))
             any))
       (promote-floats))))
-(def (scan-returns rows)
+(closed (scan-returns rows)
   (rec go (i 0 kind 0 rv 0 off 0)
     (if (= i rows) (do (store8 RET-KIND 0 kind) (store8 RET-VAL 0 rv) (store8 RET-OFF 0 off))
       (!= (its-op i) 8) (go (+ i 1) kind rv off)
@@ -1336,7 +1336,7 @@
           (= kind 0) (go (+ i 1) k v o)
           (and (= k kind) (= v rv) (= o off)) (go (+ i 1) kind rv off)
           (store8 RET-KIND 0 0))))))
-(def (print-text f rows params source)
+(closed (print-text f rows params source)
   (let (mark (load8 OWN-AT 0))
     (store8 ROW-NOTE-AT 0 (own rows))
     (store8 PRINTED 0 PRINTED-FN)
@@ -1374,7 +1374,7 @@
     (choose-start (load8 NOTED 0))
     (all-die)
     (store8 OWN-AT 0 mark)))
-(def (placed f source)
+(closed (placed f source)
   (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
