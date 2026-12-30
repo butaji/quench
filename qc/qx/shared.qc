@@ -33,7 +33,7 @@
 ;; Restore its address only when a program reaches it.
 (def (keep-need kind to)
   (if (and (or (= kind TO-FUNCTION) (= kind TO-VALUE)) (u< to (made))) (keep-rec to)))
-(def (keep-rec n)
+(closed (keep-rec n)
   (if (not (record-needed n))
     (let (f (fn n) b (reached-block n))
       (store1 (+ RECORD-USE n) 0 (| (entry-needed n) 2))
@@ -46,7 +46,7 @@
       (if (& (fn-notes f) FAMILY)
         (do (if (and (< (+ n 1) (made)) (& (fn-notes (fn (+ n 1))) FAMILY)) (keep-rec (+ n 1)))
             (if (and (> n FIRST-OWN) (& (fn-notes (fn (- n 1))) FAMILY)) (keep-rec (- n 1))))))))
-(def (blocks-kept)
+(closed (blocks-kept)
   (let (start (take 0))
     (store8 (fn 1) 8 start)
     (rec go (i 0)
@@ -85,7 +85,7 @@
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
 ;; them it is open: it can still mix, so it takes along the rows that new facts can improve, and the list of its blocks.
-(def (finished name rooms main make gap after start rules)
+(closed (finished name rooms main make gap after start rules)
   (store8 IMAGE-FLOOR 0 after)
   (let (end (take 0))
     (demand main make gap after start rules)

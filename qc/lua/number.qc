@@ -118,7 +118,7 @@
                   (go (+ p 1) (+ e (- 1 dot)) dot long)))
           (and (= c '.') (not dot)) (go (+ p 1) e 1 long)
           (let (x (decimal-power p q c)) (if (= x NO-POWER) (val 0) (signed-num neg (big-float b 0 (tens (+ e x)))))))))))
-(def (decimal-in p q neg) val
+(closed (decimal-in p q neg) val
   (rec go (p p n 0 e 0 dot 0 seen 0)
     (let (c (if (< p q) (load1 p 0) 0))
       (if (digit? c)

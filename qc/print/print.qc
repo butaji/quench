@@ -79,7 +79,7 @@
     (if (>= i to) 0
       (let (row (its-row i) op (row-op row))
         (if (and (writes op) (= (row-d row) r)) 1 (go (+ i 1)))))))
-(def (same-flag-compare j a b fp from rows)
+(closed (same-flag-compare j a b fp from rows)
   ;; The comparison at j is tested by the branch at j+1 and uses the flags of cmp/fcmp a, b.
   (if (and (< (+ j 1) rows)
            (if fp (is-float-test (its-op j)) (is-int-test (its-op j)))
@@ -152,7 +152,7 @@
         (if (= op 5) (go (+ p 1) (min lo (opener i)) (max hi (opener p)))
           (= op 8) (go end lo 0x7fffffff)
           (go (+ i 1) (if (= op 6) (min lo p) lo) (if (= op 7) (max hi p) hi)))))))
-(def (find-cold i)
+(closed (find-cold i)
   (if (>= i 0)
     (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
       (store1 (row-info i) 4
@@ -443,7 +443,7 @@
 (def KEPT TURNS-6)
 (room KEPT-AT 8)
 (def (keep) (keep-in KEPT KEPT-AT))
-(def (keep-in room at)
+(closed (keep-in room at)
   (let (s (+ room (load8 at 0)) n (load8 ALIVE-COUNT 0))
     (store8 s 0 n)
     (let (bits (rec go (i 0 bits 0)
@@ -731,7 +731,7 @@
           (let (d (row-d (its-row (- i k))))
             (and (next-to i k 23 stop) (next-to last-load k op stop) (= (row-d (its-row (- last-load k))) d) (made-once d) (not (alive d)) (= (fact-uses (its-fact d)) 1) (go (+ k 1)))))))))
 ;; Stores after loads, maybe after one sum that makes their base. Gives rows covered, or 0.
-(def (copies? i stop)
+(closed (copies? i stop)
   (if (<= (- i 7) stop) 0 (copy-pair? i stop (- i 4)) 8
     (let (g (its-row (- i 4)) d (row-d g))
       (and (> (- i 8) stop)
@@ -754,7 +754,7 @@
               (plain-n (row-a r) (- n (constant-of (row-b r))) i)
               (if (or (= op 24) (fixed (come-from a i))) 0 (if (>= n 0) (+ n 1) 0))))))
       (if (or (fixed (come-from a i)) (< n 0)) 0 (+ n 1)))))
-(def (print-together i stop)
+(closed (print-together i stop)
   (let (fixed (fixed-update i stop))
     (if fixed fixed
       (let (r (its-row i) n (if (!= WIDEST 1) (zeros-to i stop)))
@@ -819,7 +819,7 @@
               (go (- i 1) v 0)
             (and (is-call op) (or (and same (= (row-d r) v)) (same-ret? (callee r) v))) i
             -1))))))
-(def (return-from i v stop)
+(closed (return-from i v stop)
   (all-die)
   (let (tc (tail-call-at i v stop))
     (if (>= tc 0) (do (print-call tc 1) (print-rows (- tc 1) stop))
@@ -869,7 +869,7 @@
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is in the last one already stays there.
 ;; Gives the row that opens it.
-(def (cold-branch open place end c s behind v second)
+(closed (cold-branch open place end c s behind v second)
   (let (usual (do (if second (way-to (- place 1) open end NONE s v) (if (or (!= place end) (!= v NONE)) (way-to (- end 1) place end NONE s v)))
                   (if (or second (!= place end) (!= v NONE)) (unmade open))
                   (keep))
@@ -944,7 +944,7 @@
         (know r r LOWEST HIGHEST))))
 (def (lasts k)
   (let (op (row-op k)) (or (= op 0) (and (or (= op 1) (u< (- op 24) 15)) (made-once (row-a k)) (or (= op 1) (made-once (row-b k)))))))
-(def (work-out i deep)
+(closed (work-out i deep)
   (let (r (its-row i) op (row-op r) d (row-d r) a (if (or (= op 1) (and (u< (- op 24) 15) (!= op 31))) (known-of (row-a r) deep) 0) b (if (u< (- op 24) 15) (known-of (row-b r) deep) 0) v (if b (load8 b 16) 0) one (and b (= v (load8 b 24))))
     (if (= op 0) (let (c (load8 (constant-at i) 0)) (know d d c c))
       (= op 1) (know d (load8 a 8) (load8 a 16) (load8 a 24))
@@ -1282,7 +1282,7 @@
         (go (if (= op 12) (behind i r) (+ i 1)) (if (= op 5) (min 32 (* w 4)) (and (= op 4) (= (its-op (opener i)) 5)) (max 2 (/ w 4)) w))))))
 (def (often r w) (store1 (reg-at r) 23 (min 255 (+ (load1 (reg-at r) 23) w))))
 ;; In what mix made of an interpreter and a program, SOURCE, any number may be the program's own: there only the functions of programs are looked for.
-(def (need-constants b f source)
+(closed (need-constants b f source)
   (passed-on f 0 (fn-count f) 15)
   (rec go (i 0)
     (if (< i (fn-count f))
@@ -1398,7 +1398,7 @@
     b))
 ;; ADD-WAIT clears the upper half of each kind. Use it as a bucket head while placing.
 ;; A placed word's address and link replace the source and displacement we just consumed.
-(def (word-behind v i w)
+(closed (word-behind v i w)
   (let (hash (>> (* v 0x9e3779b97f4a7c15) 32)
         bucket (wait-at (>> (* hash (load8 WAITING-COUNT 0)) 32)) head (load4 bucket 12))
     (rec go (k head)

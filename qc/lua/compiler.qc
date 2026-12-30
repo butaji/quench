@@ -144,7 +144,7 @@
   (if (>= (+ (load8 FREE-NUMBERED 0) MOST-NUMBERED) (load8 FREE-NUMBERED 8))
     (let (n (made)) (do (rec go (i 0) (if (< i (* 2 MOST-NUMBERED)) (do (function) (go (+ i 1))))) (store8 FREE-NUMBERED 0 n) (store8 FREE-NUMBERED 8 (made)))))
   (store8 ASKED-NUMBERED 0 (load8 FREE-NUMBERED 0)))
-(def (number-version n key)
+(closed (number-version n key)
   (rec go (p (first-numbered n) count 0)
     (let (m (load2 p 0))
       (if (and m (= (load8 (nth KEYS m) 0) key)) m
@@ -237,7 +237,7 @@
 (own "lua/leave.qc")
 ;; Makes the code of all versions that were asked for, also by each other. If one takes too much work, its function gets no more of them, and CODE stands
 ;; for those that it has, or what it had before. Those nearest to the end come first. Each further one may take four times the work: it holds the one before.
-(def (numbered-made code part)
+(closed (numbered-made code part)
   (let (m (load8 ASKED-NUMBERED 0) live (load8 LIVE-FN 0))
     (if (< m (load8 FREE-NUMBERED 0))
       (let (n (origin m) mark (load8 OWN-AT 0))
@@ -247,7 +247,7 @@
           (store8 (fn m) 24 (if made made (= n live) code (fn-code (fn (alias-of n))))))
         (store8 OWN-AT 0 mark) (store8 LIVE-FN 0 live)
         (numbered-made code (max 1 (/ part 4)))))))
-(def (numbered-code n key f most)
+(closed (numbered-code n key f most)
   (let (entry (specialized-entry n) k (+ (& key 7) 1) mark (made))
     (store8 (+ GIVEN-RANGE (<< k 4)) 0 (>>> key 3)) (store8 (+ GIVEN-RANGE (<< k 4)) 8 (>>> key 3))
     (store8 (+ GIVEN (<< k 3)) 0 0) (store8 (+ GIVEN-LAYOUT (<< k 3)) 0 0)
@@ -379,7 +379,7 @@
   (rec go (i 0)
     (let (c (load1 (+ p i) 0))
       (if (= i (load8 s 0)) (= c 0) (and (= c (load1 (+ s i) 8)) (go (+ i 1)))))))
-(def (quench sp)
+(closed (quench sp)
   (let (cmd (if (> (load8 sp 0) 1) (load8 sp 16) (wrong "usage: quench FILE.lua ARGS..\n")) aot (command? cmd "aot"))
     (resumed aot)
     (store8 FIRST-LUA 0 (made))

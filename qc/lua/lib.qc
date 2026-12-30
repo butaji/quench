@@ -287,7 +287,7 @@
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
 ;; first collection can grow from the beginning of the page.
-(def (resumed open)
+(closed (resumed open)
   (store8 PROGRAM 0 (functions))
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
         objects (+ state size) end (load8 (fn 0) 48) at (map-room (* 3 SPACE-SIZE)) start (+ at HALF-SPACE))
@@ -335,7 +335,7 @@
   
   (if (u< (- (+ (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)) STACK-SIZE) (load8 info 16)) (* 3 STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
-(def (lua-main sp at run)
+(closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
