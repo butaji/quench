@@ -771,7 +771,7 @@
 (closed (print-together i stop)
   (let (fixed (fixed-update i stop))
     (if fixed fixed
-      (let (r (its-row i) n (if (!= WIDEST 1) (zeros-to i stop)))
+      (let (r (its-row i) n (if (and (!= WIDEST 1) (fixed-zero (row-d r))) (zeros-to i stop) 0))
         (if (> n 1) (do (print-zeros (row-a r) (- (row-b r) (* 8 (- n 1))) n i) n)
           (let (cp (copies? i stop))
             (if (> cp 0)
