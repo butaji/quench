@@ -21,7 +21,9 @@
 (def (packed gap after state end)
   (let (at (behind-table) texts (each-item at gap text-bytes place-item (+ at 8))
         live (each-item after state object-bytes place-item texts) limit (each-item state end object-bytes place-item live)
-        data (own-clear (& (+ (- limit at) 15) -16)))
+        bytes (- limit at) data (own (& (+ bytes 15) -16)))
+    (store8 data 0 0)
+    (if (& bytes 8) (store8 (+ data bytes) 0 0))
     (put-items gap after end (- data at))
     (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 limit)
     data))
@@ -43,8 +45,10 @@
         ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
-        h (own-clear (+ data pad 16)) start (+ h entry) base (<< 1 32) dyld (+ h 320)
+        size (+ from pad 16) h (own size) start (+ h entry) base (<< 1 32) dyld (+ h 320)
         d (- (+ h header) code))
+    ;; place-code packs whole words. Only the header and padding need zeros.
+    (clear-bytes h header) (clear-bytes (+ h last) (- size last))
     (put-code d)
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
     (store4 h 16 7) (store4 h 20 368) (store4 h 24 0x200085)
@@ -149,7 +153,7 @@
     (store4 start 488 0x91402319)  ; add x25, x24, #0x8000
     (store4 start 492 0x17ffffae)  ; b 164
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-    (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h data) (+ (- pad skip) 16))))
+    (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h from) (+ (- pad skip) 16))))
 
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
