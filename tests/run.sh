@@ -225,6 +225,8 @@ pcall(function() for i in function() return 1 end, nil, nil, t do error("closed"
 finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
+finds redirected-list 'local t=setmetatable({}, {__newindex=function(a,k,v) rawset(a,k,{v}) end})
+for i=1,257 do t[i]=i end print(t[257][1],#t,rawlen(t))' "257	257	257"
 finds redirect 'local function put(t,v) t.x=v return t.x end local d = {} local p = setmetatable({}, {__newindex=d}) for i=1,3 do print(put({x=1},i),put(p,i),d.x) end' "$(printf '1\tnil\t1\n2\tnil\t2\n3\tnil\t3')"
 finds lifetimes "local n=0 for i=1,3 do if i>1 then $(seq -s " " -f 'local v%g=1' 80) n=n+v1+v80 end end print(n)" 4
 finds opened 'local C = {} C.__index = C local k = 0

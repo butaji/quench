@@ -227,12 +227,12 @@
   (let (p (fact-of-both m INDEXED))
     (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (load8 p 24) (- MOST-WITHIN HALF)))))
 ;; A reserved element can still be absent when __newindex receives the write.
-(def (writes-here? m) (let (meta (fact-of-both m META)) (or (not (some? meta)) (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))
+(def (redirected? m) (and (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
     (if (indexed-within? m)
       (with-room (max most (made-count m))
-        (and (no-nil? m ELEMENT) (writes-here? m)
+        (and (no-nil? m ELEMENT) (not (redirected? m))
              (or (not (some? (fact-of-both m COUNTED)))
                  (= (load8 (fact-of-both m COVER) 24) most))))
       ;; An embedded list stays in the table even after it grows out. Reserve half a first block.
@@ -432,7 +432,7 @@
         (do (if (and (= (load8 q 8) BIRTH) (table-being m) (not (from-before? m)) (load8 q 16) (not (load8 q 24))) (call g m (load8 q 16)))
             (go (+ i 1)))))))
 (def (cut m l)
-  (let (to (ever-behind m)) (if (and (>= to 0) (never-moves? m) (or (= to 0) (lacks? (being-in (fact-of-both m META)) (int (loadv ROOTS R-NEWINDEX)))))
+  (let (to (ever-behind m)) (if (and (>= to 0) (never-moves? m) (not (redirected? m)))
     (let (n (+ (load8 COMPACT-COUNT 0) 1) listed (or (>= n MOST-COMPACT) (some? (fact-of-both m IDENTITY))))
       (do (store8 OTHER-FORMS 0 1) (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0))) (store8 l 80 to)
           (if listed 0 (do (store8 l 104 n) (store8 (nth COMPACT-LAYOUTS n) 0 l) (store8 COMPACT-COUNT 0 n))))))))
@@ -723,7 +723,7 @@
 ;; A write proves presence only if __newindex cannot redirect it.
 (closed (may-be-set? m k)
   (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
-    (writes-here? m)
+    (not (redirected? m))
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (def (each-row f x)
   (rec go (n (load8 FIRST-LUA 0) i 0)
@@ -802,6 +802,8 @@
         (join-value! p v)
         (if (= g lua-field) (join! (fact-place (seen-what x) (made-with k)) 0 0 NIL))
         (if (= (many-in (seen-what x)) 1) (join! (fact-place (seen-what x) (given-alone k)) 0 0 NIL))
+        ;; A __newindex method can keep all three arguments and write a different value.
+        (if (and (= g lua-set-index) (some-of (seen-what x) redirected?)) (do (got-away x) (args-away t i 2)))
         (put-under (seen-what x) k join-value! v)
         (if (= k ELEMENT) (each-of (seen-what x) key-of-list (argument t i 1)))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
