@@ -274,9 +274,9 @@
     (collect 0) (collect 0)
     (check (= (size-of b) 8) "lost empty object during collection\n"))
   ;; Even with over half a space alive, new objects must not reach the next space.
-  (let (bytes (+ (>> (load8 HEAP 24) 2) 8) block (object K-BYTES PLAIN bytes))
+  (let (bytes (+ (>> (space-size) 1) 8) block (object K-BYTES PLAIN bytes))
     (collect 0)
-    (check (and (= (size-of block) bytes) (= (- (load8 HEAP 8) (load8 HEAP 0)) (- (>> (load8 HEAP 24) 1) SPARE))) "allocation crosses heap space\n"))
+    (check (and (= (size-of block) bytes) (= (- (load8 HEAP 8) (load8 HEAP 0)) (- (space-size) SPARE))) "allocation crosses heap space\n"))
   (let (m (<< 1 20))
     (check (and (= (budget-after 0 0) FIRST-BUDGET) (= (budget-after 8 (- (>> HALF-SPACE 2) 16)) FIRST-BUDGET)
                 (= (budget-after 8 (- (>> HALF-SPACE 2) 8)) INITIAL) (= (budget-after 1 INITIAL) (+ INITIAL PAGE))
