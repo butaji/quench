@@ -4,6 +4,11 @@
 ;; The entry keeps AT-HAND in x19, the table in x21 and the rooms in x22.
 (use "print/places.qc")
 (def PAGE 16384)
+;; Only linked instructions can be folded. Literal words follow the code.
+(def (fold-block at size)
+  (fold-loops at size) (fold-true-loops at size) (fold-top-loops at size)
+  (fold-loop-bounds at size) (fold-step-loops at size) (fold-self-tail-calls at size)
+  (fold-counted at size) (fold-peepholes at size))
 (def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
 (def FLOATS 32)
 (def KEEPS-FLOAT 63)       ; d31 holds AT-HAND: what a float and its word differ by

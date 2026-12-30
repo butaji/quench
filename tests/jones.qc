@@ -210,6 +210,23 @@
       'f' (project (fn sized) -7)
       (project (fn stuck) -7)))
   (if (> (load8 sp 0) 1) (do (check-file (load8 sp 16)) (sys 231 0)))
+  ;; Literal bits can look like a store followed by a redundant load.
+  (let (p (fresh 8))
+    (store8 p 0 0xf9400020f9000020)
+    (check (= (load4 p 4) 0xf9400020) "literal changed by instruction folding\n"))
+  ;; The final branch belongs to the next block until its four bytes are included.
+  (let (p (fresh 24) mark (load8 OWN-AT 0))
+    (store4 p 0 0xd2800002) (store4 p 4 0xd503201f) (store4 p 8 0x91000442)
+    (store4 p 12 0xf100285f) (store4 p 16 0x54ffffab)
+    (fold-counted p 16)
+    (check (= (load4 p 8) 0x91000442) "loop crossed a block boundary\n")
+    (fold-counted p 20)
+    (check (= (load4 p 8) 0xf1000442) "complete countdown missed\n")
+    ;; Only the second load can be reached without its store.
+    (store4 p 0 0x14000004) (store4 p 4 0xf9000020) (store4 p 8 0xf9400020)
+    (store4 p 12 0xf9000020) (store4 p 16 0xf9400020)
+    (fold-peepholes p 20)
+    (check (and (= (load4 p 8) 0xd503201f) (= (load4 p 16) 0xf9400020) (= mark (load8 OWN-AT 0))) "branch target or scratch lost\n"))
   (rec go (k 0)
     (if (< k STEP-COUNT)
       (let (n (+ STEPS k) f (fn n) empty (= (items-of k) (two-rows (just lua-nothing) (as-a O-RET))))

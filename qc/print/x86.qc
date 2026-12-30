@@ -1,5 +1,6 @@
 (use "print/places.qc")
 (def PAGE 4096)
+(def (fold-block at size) 0)
 (def (flush-exec from size) 0)
 (def FLOATS 16)
 (def KEEPS-FLOAT 31)       ; the constant that is kept, once more: it is what a float and its word differ by
