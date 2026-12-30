@@ -472,7 +472,7 @@
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)
-  (program (<< 1 40))
+  (program PROGRAM-AT)
   (store8 ROOMS 0 (<< 1 29)) (store8 ROOMS 16 SMALL-END)
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))

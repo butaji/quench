@@ -165,6 +165,8 @@
 (def (made) (load8 (fn 0) 0))
 (def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
 (def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
+;; Not at 2^40 itself: the same code of Towers ran 13 % slower there than at four other places (measured, Xeon 2.3 GHz; the cause isn't known).
+(def PROGRAM-AT (<< 5 38))
 ;; A program is made at the addresses it will have when it runs, so nothing is ever moved; its table comes first. Where the program that makes it
 ;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.
 (def (program at)
