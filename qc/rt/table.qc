@@ -265,11 +265,13 @@
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) (k val)) val
-  (let (list (list-of t) i (list-index k) v (if (and (beyond? list) (u< i (room-in-list list))) (at list (+ i 1)) (val 0)))
-    (if (or v (not (beyond? list))) v
-      (let (l (layout-of t))
-        (if (not (own? l)) v
-          (let (p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))
+  (let (list (list-of t))
+    (if (not (beyond? list)) (val 0)
+      (let (i (list-index k) v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
+        (if v v
+          (let (l (layout-of t))
+            (if (not (own? l)) v
+              (let (p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
