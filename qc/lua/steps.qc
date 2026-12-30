@@ -25,11 +25,11 @@
 (def TAKERS 25)
 (def (less-if) (two-rows (as-b lua-lt) (as-a O-IF)))
 (def (taker i)
-  (case i 0 (just O-CONST) 1 (just O-LOADV) 2 (as-b lua-index) 3 (as-a lua-index) 4 (named-get) 5 (as-b lua-add) 6 (as-b lua-sub) 7 (as-a lua-sub)
-    8 (as-b lua-mul) 9 (as-a lua-mul) 10 (as-a O-LOADV) 11 (as-a O-RET) 12 (as-d lua-set-index) 13 (as-a lua-one-1) 14 (as-b lua-one-1)
-    15 (two-rows (as-a lua-truth) (as-a O-IF)) 16 (two-rows (as-b lua-eq) (as-a O-IF)) 17 (two-rows (as-b lua-ne) (as-a O-IF))
-    18 (less-if) 19 (two-rows (as-b lua-le) (as-a O-IF)) 20 (two-rows (as-a lua-lt) (as-a O-IF))
-    21 (two-rows (as-a lua-le) (as-a O-IF)) 22 (two-rows (just O-CONST) (as-b lua-set-index)) 23 (as-a lua-set-index) (as-b lua-set-index)))
+  (case i 0 (just O-CONST) 1 (just O-LOADV) 2 (as-b lua-index) 3 (as-a lua-index) 4 (named-get) 5 (as-a O-LOADV) 6 (as-a O-RET) 7 (as-a lua-one-1) 8 (as-b lua-one-1)
+    9 (two-rows (as-a lua-truth) (as-a O-IF)) 10 (two-rows (as-b lua-eq) (as-a O-IF)) 11 (two-rows (as-b lua-ne) (as-a O-IF))
+    12 (less-if) 13 (two-rows (as-b lua-le) (as-a O-IF)) 14 (two-rows (as-a lua-lt) (as-a O-IF)) 15 (two-rows (as-a lua-le) (as-a O-IF))
+    16 (as-d lua-set-index) 17 (two-rows (just O-CONST) (as-b lua-set-index)) 18 (as-a lua-set-index) 19 (as-b lua-set-index)
+    20 (as-b lua-add) 21 (as-b lua-sub) 22 (as-a lua-sub) 23 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
 (def PRODUCTS 144)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
@@ -199,7 +199,7 @@
   (let (op (row-op r))
     (if (= op O-CALL) (+ 59 (- (row-a r) lua-one-2))
       (- (load1 (+ ONE-STEP (- (just op) 1)) 0) 1))))
-;; Only fusion rewrites jumps. On first entry without a loop, read the original rows directly.
+;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
 (closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
