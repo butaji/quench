@@ -16,7 +16,6 @@
 ;; 1 in a finished program. Only that has objects whose form was chosen for them, so nothing else asks which one an object has: a finished program makes
 ;; the functions that do ask anew.
 (told (form-asked what (v val)) 0)
-(def CHOSEN -2)
 (def (chosen-forms) (form-asked CHOSEN (val 0)))
 (def (block-on key) (form-asked key (val 0)))
 (told (deopt-info what pc f) 0)

@@ -84,7 +84,7 @@
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
-(def (has-rounds?) (!= (facts-say F-ROUND (val -1) (val 0)) 0))
+(def (has-rounds?) (!= (facts-say F-ROUND (val B-ROUND) (val 0)) 0))
 (def (kept-from (t val))
   (if (has-rounds?)
     (let (new (load8 HEAP 96))
@@ -97,9 +97,6 @@
 (def (region?) (block-on B-REGION))   ; only a finished program has one
 (def REGIONAL (<< 1 20))     ; in the number of a round that has some,
 (def IN-REGION (<< 1 40))    ; and in what a constructor knows of its table (lua-table)
-;; Each half can hold the live set and new objects, and behind them what a copy writes too much.
-(def HALF-SPACE (>> INITIAL 1))
-(def FIRST-BUDGET (- HALF-SPACE 64))
 (def SPARE (<< 1 20))
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (def ROOT-CAPACITY 4096)
@@ -250,8 +247,8 @@
 ;; threads because each collection visits them. Always leave room for the pending request.
 ;; Only next to nothing alive gets along with the small halves: with a quarter of one, each collection would come after too little work.
 (def (budget-after live want)
-  (let (all (+ live (if (block-on B-THREADS) (* THREAD-WORTH (load8 THREAD-COUNT 0)) 0))
-        need (max (+ live want) (+ all (min (<< all 1) HEADROOM))))
+  (let (threads (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0)
+        need (max (+ live want) (heap-target live threads)))
     (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
   (only-at-run)

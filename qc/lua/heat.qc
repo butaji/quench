@@ -129,9 +129,8 @@
 (def (scored! n more) (let (p (prof n) score (+ (load4 p 4) more)) (do (store4 p 4 score) score)))
 ;; Code is replaced once it was left so often that making it again, which takes as long as it took last time, is worth that.
 ;; A leave from a loop costs all its rounds in the interpreter, so there far fewer are waited for.
-(def LEFT-BEFORE 8)
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
-(def (wears-out p by) (store1 p 0 (max LEFT-BEFORE (min (>> (load8 ROWS-DONE 0) by) 255))))
+(def (wears-out p looping) (store1 p 0 (miss-limit (load8 ROWS-DONE 0) looping)))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (closed (guard-miss n at)
@@ -188,6 +187,6 @@
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2) score (scored! n (+ 1 (max 0 (- now last)))))
     (store2 p 2 now)
-    (if (and (> score WORTH) (> score (let (rows (fn-count (fn n))) (if (> rows SMALL-BLOCK) (* COST-PER-ROW rows) WORTH))))
+    (if (and (> score WORTH) (> score (entry-cost (fn-count (fn n)))))
       (hot-hit n f a b c d e g))
     0))
