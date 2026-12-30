@@ -47,15 +47,15 @@
 ;; Leave space for the tail of a copy in either half of the first block.
 (def HALF-SPACE (>> INITIAL 1))
 (def FIRST-BUDGET (- HALF-SPACE 64))
-(def (heap-target live threads)
-  (let (all (+ live (* THREAD-WORTH threads))) (+ all (min (<< all 1) HEADROOM))))
-
+(def (budget-after live threads want)
+  (let (all (+ live (* THREAD-WORTH threads))
+        need (max (+ live want) (+ all (min (<< all 1) HEADROOM))))
+    (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
 ;; Keep the nearest whole pages of the previous window within the same mapping.
-(def (heap-budget live threads want previous)
-  (let (need (max (+ live want) (heap-target live threads)))
-    (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
-         (& (+ previous (>> PAGE 1)) (- 0 PAGE)))))
-(def (expanded-space needs) (& (+ needs needs 0xfffff) (- 0 0x100000)))
+(def (heap-budget live threads want more made)
+  (max (budget-after live threads want)
+       (if more 0 (& (+ made (>> PAGE 1)) (- 0 PAGE)))))
+(def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads.
 (def B-ROUND -1)    ; reclaim a whole round
