@@ -45,6 +45,10 @@
 (closed (lasting (v val)) val
   (if (lasts? v) v
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
+(closed (str-same-long (a val) (b val))
+  (let (ha (stored-hash a) hb (stored-hash b))
+    (if (and ha hb (!= ha hb)) 0
+      (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0))))
 (def (str-same (a val) (b val))
   (if (= a b) 1
     (let (nb (str-len b))
@@ -53,12 +57,7 @@
           (if (!= na nb) 0
             (<= nb 8) (= (load8 a BYTES) (load8 b BYTES))
             (<= nb 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
-            (let (ha (stored-hash a) hb (stored-hash b))
-              (if (and ha hb (!= ha hb)) 0
-                (rec go (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
-                  (if (>= p end) 1
-                    (!= (load8 p 0) (load8 q 0)) 0
-                    (go (+ p 8) (+ q 8) end)))))))))))
+            (str-same-long a b)))))))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (closed (parted p q bytes)
   (rec go (p p q q end (+ p bytes))
