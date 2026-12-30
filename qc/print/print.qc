@@ -153,6 +153,7 @@
         (if (= op 5) (go (+ p 1) (min lo (opener i)) (max hi (opener p)))
           (= op 8) (go end lo 0x7fffffff)
           (go (+ i 1) (if (= op 6) (min lo p) lo) (if (= op 7) (max hi p) hi)))))))
+(room FIRST-CALL 8)     ; the first row that calls something, if that isn't rare
 (closed (find-cold i)
   (if (>= i 0)
     (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
@@ -160,7 +161,7 @@
         (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 5))))
               3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
-             (if (or (= op 15) (= op 54) (cold-call? r)) 3 (is-call op) (not (last-call (load8 PRINTED 0) i)) 0))))
+             (if (or (= op 15) (= op 54) (cold-call? r)) 3 (is-call op) (and (not (last-call (load8 PRINTED 0) i)) (do (if (not (& behind 2)) (store8 FIRST-CALL 0 i)) 1)) 0))))
       (find-cold (- i 1)))))
 ;; Whoever goes from here on calls something before the loop from OPEN to END repeats, or never comes there: the same for each row, 1 or 0.
 (def (called-from i) (load1 (row-info i) 5))
@@ -174,7 +175,7 @@
       (find-calls (- i 1) open end))))
 ;; A detached function cannot refer back to its source record or instructions.
 (closed (shape n source)
-  (store1 (row-info n) 4 0) (find-cold (- n 1))
+  (store1 (row-info n) 4 0) (store8 FIRST-CALL 0 n) (find-cold (- n 1))
   (rec go (i 0 open -1)
     (if (< i n)
       (let (r (its-row i) op (row-op r))
@@ -873,12 +874,26 @@
         (if (and to (= (load8 TESTED 0) NONE) (= (label-at (load8 to 0)) (here-at)))
           (do (store8 DETOUR 0 (+ (load8 SIDE 0) 1)) (store8 SIDE 0 (text-for by)) (jump-to (load8 to 0))))))))
 (def (parted-at c when l open) (if (all-straight (- open 1)) (all-die) (do (for-the-rare open) (print-branch c when l open))))
+;; WHO CALLS PAYS. An argument that a call needs in memory goes there where the way with the function's first call begins, not at the function's start: a way
+;; that calls nothing stores nothing. Not in a loop, which would store it again each round. S is what stands behind both ways, or 0: what it has in memory,
+;; both need there, if none of them is rare.
+(def (stored-behind? s r)
+  (rec go (i 0) (and s (< i (load8 s 0)) (let (e (kept-value s i)) (if (= (kept-register e) r) (>= (memory-in e) 0) (go (+ i 1)))))))
+(closed (caller-stores s open)
+  (if (and (not (looping)) (< open (load8 FIRST-CALL 0)))
+    (rec go (i 0)
+      (if (< i (load8 ALIVE-COUNT 0))
+        (let (r (nth-alive i) m (memory-of r) p (if (>= (register-of r) 0) (register-of r) (- (load1 (reg-at r) 22) 1)))
+          (if (and (< (made-row r) 0) (>= m 0) (made-once r) (>= p 0) (or (= (owner p) r) (and (= (owner p) -1) (& (>> (choices (its-kind r)) p) 1)))
+                   (or (& (opener open) RARE-ONE) (not (stored-behind? s r))))
+            (do (if (< (register-of r) 0) (give-register r p)) (copy-place m p) (no-memory r)))
+          (go (+ i 1)))))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is in the last one already stays there.
 ;; Gives the row that opens it.
 (closed (cold-branch open place end c s behind v second)
   (let (usual (do (if second (way-to (- place 1) open end NONE s v) (if (or (!= place end) (!= v NONE)) (way-to (- end 1) place end NONE s v)))
-                  (if (or second (!= place end) (!= v NONE)) (unmade open))
+                  (if (or second (!= place end) (!= v NONE)) (do (unmade open) (caller-stores s open)))
                   (keep))
         kept-l (label-new) l (label))
     (begins open (not second) kept-l)
@@ -892,11 +907,12 @@
         cold-second (and two (& about COLD-SECOND)))
     (if cold-second (cold-branch open place end c s behind v 1)
       cold-first (cold-branch open place end c s behind v 0)
-      (let (before (elsewhere s) other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (if (!= place end) (stays-from open 1)) (keep)) s) start (here-at) l (label-new))
+      (let (before (elsewhere s) other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (caller-stores s open) (if (!= place end) (stays-from open 1)) (keep)) s) start (here-at) l (label-new))
         (store8 ELSEWHERE 0 before)
         (begins open 1 l)
         (if two (way-to (- place 1) open end behind s v) (print-rows (- place 1) open))
         (unmade open)
+        (caller-stores s open)
         (stays-from open 0)
         (begins open 0 (label-new))
         (if (and (< side COLD) (> (loaded-by other (and two (= (its-op (- place 1)) 6) (!= (its-op (- end 1)) 6))) 0))
@@ -1068,6 +1084,7 @@
     (way-to from stop (closed-by open) behind s v)
     (store8 ELSEWHERE 0 before)
     (unmade open)
+    (caller-stores s open)
     (made-late usual open)
     (agree usual (not (looping)) 1)
     (label-here l)
@@ -1088,7 +1105,7 @@
 (def (print-loop open end v) (if (& (opener open) REPEATS) (print-repeated open end v) (print-block open end v)))
 ;; One that never repeats is only a place to leave for.
 (def (print-block open end v)
-  (let (l (loop-at (load4 LOOP-COUNT 0)) s (keep))
+  (let (l (loop-at (load4 LOOP-COUNT 0)) s (do (caller-stores 0 open) (keep)))
     (store8 l 16 s) (store8 l 32 (label-new)) (enter-loop l open v -1)
     (way-to (- end 1) open end NONE s v)
     (store4 LOOP-COUNT 0 (- (load4 LOOP-COUNT 0) 1))
