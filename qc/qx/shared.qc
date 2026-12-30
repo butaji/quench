@@ -72,6 +72,8 @@
                   (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
                   (copy8 (+ f 32) (+ src 32) 4)
                   (go (+ src FN) (+ f FN)))))))
+        ;; The startup copy already consumed the prefix of the first page. Keep the page containing the first row.
+        (let (start (& records (- 0 PAGE)) end (& from (- 0 PAGE))) (if (< start end) (sys 11 start (- end start))))
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
