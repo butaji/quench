@@ -389,12 +389,13 @@
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
     (do
       (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY (list-of t) (+ had n 1))))
-      (rec go (i 0)
-        (if (< i n)
-          (let (v (lua-pick l i))
-            (if (and next (= (count-of t) (+ had i)) (!= v 0)) (list-end t (+ had i) v) (raw-set t (int-word (+ from i)) v))
-            (go (+ i 1)))
-          l)))))
+      (let (list (if next (list-of t) (val 0)))
+        (rec go (i 0 fast next)
+          (if (< i n)
+            (let (v (if fast (list-at l i) (lua-pick l i)))
+              (if (and fast (!= v 0)) (do (list-end-in list (+ had i) v) (go (+ i 1) 1))
+                (do (raw-set t (int-word (+ from i)) v) (go (+ i 1) 0))))
+            l))))))
 
 ;; TEXT
 (closed (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
