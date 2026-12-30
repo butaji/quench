@@ -1,0 +1,7 @@
+false	'__index' chain too long; possible loop
+false	'__index' chain too long; possible loop
+false	'__newindex' chain too long; possible loop
+false	'__newindex' chain too long; possible loop
+false	'__newindex' chain too long; possible loop
+true	nil
+true	5

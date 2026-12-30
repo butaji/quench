@@ -325,10 +325,18 @@
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
-(rare (index-away (t val) (k val)) val
-  (let (v (if (and (str? k) (not (perhaps-in? (layout-of t) k))) (val 0)
-             (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
-    (if v v (index-missed t k))))
+(def (looked-up (t val) (k val)) val
+  (if (and (str? k) (not (perhaps-in? (layout-of t) k))) (val 0)
+    (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
+(rare (index-away (t val) (k val)) val (let (v (looked-up t k)) (if v v (index-missed t k))))
+;; From table to table, where no fact says how the way goes on. It may lead back to where it was.
+(def MOST-TABLES 2000)
+(rare (index-chain (t val) (k val)) val
+  (rec go (t t n MOST-TABLES)
+    (let (v (looked-up t k))
+      (if v v
+        (let (h (index-of-meta (meta-of t)))
+          (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (fails "'__index' chain too long; possible loop") (go h (- n 1))))))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
 ;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
 (def (index-missed (t val) (k val)) val
@@ -340,7 +348,7 @@
           (let (one (facts-say F-META-METHOD k m))
             (if (!= one -1) (val one)
               (let (h (under m (told 3 (loadv ROOTS R-INDEX) m)))
-                (if (= h 0) h (table? h) (if (and (= (facts-say F-PLACE k h) -1) (str? k) (not (perhaps-in? (layout-of h) k))) (index-missed h k) (lua-index h k)) (index-with t k h))))))))))
+                (if (= h 0) h (table? h) (if (= (facts-say F-PLACE k h) -1) (index-chain h k) (lua-index h k)) (index-with t k h))))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
@@ -371,11 +379,13 @@
 (rare (set-beyond (t val) i (k val) (v val))
   (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))
 (rare (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k))
-        ok (if (and slot (load8 slot 0)) 1
-             (let (m (meta-of t))
-               (or (no-newindex? m) (and (int? k) (!= (integer-get t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
-    (if ok (raw-put t k v slot) (set-further t k v))))
+  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
+    (if (keeps-own? t k slot) (raw-put t k v slot) (set-further t k v))))
+;; Name or number k goes into t itself: something stands there, or no metatable asks for it.
+(def (keeps-own? (t val) (k val) slot)
+  (if (and slot (load8 slot 0)) 1
+    (let (m (meta-of t))
+      (or (no-newindex? m) (and (int? k) (!= (integer-get t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
@@ -383,10 +393,13 @@
         (if (int? k) (raw-set t k v) (field-set t k v slot))
         (if (= k (loadv ROOTS R-NEWINDEX)) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
-    (if (= h 0) (no-index t)
-      (lua-function? h) (do (lua-call-3 h t k v) v)
-      (lua-set-index h k v))))
+  (rec go (t t n MOST-TABLES)
+    (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
+      (if (= h 0) (no-index t)
+        (lua-function? h) (do (lua-call-3 h t k v) v)
+        (= n 0) (fails "'__newindex' chain too long; possible loop")
+        (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
+        (go h (- n 1))))))
 (closed (lua-append (t val) (k val) (l val)) val
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
     (do
