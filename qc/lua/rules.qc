@@ -87,23 +87,18 @@
 ;; Only steps written in place get lua-walk. Other entries still need the separate step address.
 ;; The way that already knows its body walks skips the walk test. Body stands third, where the steps take it.
 (def (walked-rows (f val) (a val) body (c val) (d val) (e val) (g val) (b val)) val
-  (let (at (vals))
-    (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) (store8 at 56 0)
-    (let (end (nth at (fn-registers body)))
-      (if (> end (+ at 64)) (clear-bytes (+ at 64) (- end at 64)))
-      (top-at end))
-    (counted)
-    (let (steps (fn-rows body) v (call (row-op steps) steps at body))
-      (if (!= v GONE-ON) (val v) (walk-later)))))
+  (let (at (frame-begun (vals) f a b c d e g)) (walk-frame (fn-rows body) at body)))
 (def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
-  (let (at (vals))
-    (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) (store8 at 56 0)
-    (let (end (nth at (fn-registers body)))
-      (if (> end (+ at 64)) (clear-bytes (+ at 64) (- end at 64)))
-      (top-at end))
-    (counted)
-    (let (steps (if (walks? body) (fn-rows body) (steps-of body)) v (call (row-op steps) steps at body))
-      (if (!= v GONE-ON) (val v) (walk-later)))))
+  (let (at (frame-begun (vals) f a b c d e g)) (walk-frame (if (walks? body) (fn-rows body) (steps-of body)) at body)))
+;; Who calls writes the first registers itself, so what it knows to be nil costs no register; the rest of a call is the same for all.
+(def WRITTEN-AHEAD 12)
+(def (frame-begun at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+  (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
+      (store8 at 56 0) (store8 at 64 0) (store8 at 72 0) (store8 at 80 0) (store8 at 88 0) at))
+(closed (walk-frame steps at body) val
+  (do
+    (let (end (nth at (fn-registers body)) known (nth at WRITTEN-AHEAD)) (do (if (> end known) (clear-bytes known (- end known))) (top-at end)))
+    (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
@@ -138,23 +133,25 @@
       (let (near (facts-say F-NEAR-END (val at) x) v (if (= near (val 0)) 0 (facts-say F-NUMBERED (val at) near)))
         (if (and (> v 0) (= x near)) (val (call v f a b c d e g))
           (do (if (and (= v 0) (!= near (val 0)) (= x near)) (call (load8 CAME-NEAR 0) (>> at 3))) (val (call (& id 0xffff) f a b c d e g))))))))
-(def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
+(late (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
-    (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-rows f a body c d e g b)
+    (if (facts-say F-WALKS (val 0) (val 0)) (if (walks? body) (walked-rows f a body c d e g b) (enters-other f a b c d e g n))
       (!= version -1) (direct-call version f a b c d e g)
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1)))
         (if (and (!= seen -1) (= n seen)) (direct-call seen f a b c d e g)
           (!= other -1) (direct-call other f a b c d e g)
-          (or (!= seen -1) (!= other -1)) (enters-other n f a b c d e g)
+          (or (!= seen -1) (!= other -1)) (enters-other f a b c d e g n)
           ;; None of the functions that it can be takes more than so many values, F among them.
           (case (facts-say F-CALLEE f (val 2)) 1 (val (call n f)) 2 (val (call n f a)) 3 (val (call n f a b)) 4 (val (call n f a b c)) 5 (val (call n f a b c d))
             (direct-call n f a b c d e g)))))))
-(rare (enters-other n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (val (call n f a b c d e g)))
+(rare (enters-other (f val) (a val) (b val) (c val) (d val) (e val) (g val) n) val (val (call n f a b c d e g)))
 (def (lua-function? (v val)) (is-function (kind-of v)))
-;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet
+;; the door from machine code into the interpreter: the code of each Lua function that has none of its own yet. What a build may do is counted here: it
+;; keeps the rows, so no function has lua-walk then and every call comes through this door.
 (use "lua/heat.qc")
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) steps (step-word body))
+    (counted)
     (if (or (not steps) (& steps 1))
       (let (fast (and (not steps) (let (bytes (* ROW (fn-count body)))
               (or (>= (* 3 bytes) WORK-PAD) (<= bytes (& (- 0 (row-room 0)) (- PAGE 1)))))))
