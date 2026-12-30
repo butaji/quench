@@ -594,7 +594,7 @@
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
+        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (or (fixed (row-b r)) (same-since (row-b r) at i))) (row-op r) 0))
     (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
       (branch-on c when l r op i))))
 
@@ -602,7 +602,10 @@
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
+    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64))
+      (let (r (its-row at))
+        (if (and (same-since (row-a r) at i) (or (fixed (row-b r)) (same-since (row-b r) at i))) at -1))
+      -1)))
 (closed (same-since r from to)
   (if (>= (+ from 1) to) 1
     (let (is-val (= (its-kind r) VAL) multi (not (made-once r)))
