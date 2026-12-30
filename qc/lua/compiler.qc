@@ -167,7 +167,7 @@
                 (store4 (+ ORIGIN (* 4 m)) 0 n) (store8 (nth KEYS m) 0 key) (store2 p 0 m) m)))))))
 ;; The function whose closure x is known to be, or 0.
 (def (only-closure x) val (let (at (load8 (equal-place CLOSURE-OF x 0) 0)) (if at (loadv (lo (- at 1)) 0) (val 0))))
-(def (own-closure x) (let (s (being x)) (if (is-function s) (max 0 (>> s 8)) 0)))
+(def (own-closure x) (let (s (being x)) (if (is-function s) (>> s 8) 0)))
 ;; WHAT A FUNCTION GIVES, as its own rows say it, whatever they are called with: always one value, or always true or false. Then no caller tests that.
 (def ONE-VALUE 1) (def BOOLS 2)
 (room GIVES-ALWAYS 65536)     ; 1 + that
