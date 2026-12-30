@@ -970,6 +970,11 @@
       (and (= op 36) (or (< (load8 a 24) v) (> (load8 a 16) (load8 b 24)))) (know d d 0 0)
       (and (= op 36) one (= (load8 a 16) (load8 a 24))) (know d d 1 1)
       (and (= op 37) (or (< (load8 a 24) v) (>= (load8 a 16) (load8 b 24)))) (let (t (< (load8 a 24) v)) (know d d t t))
+      (and (= op 24) one (= (load8 a 16) (load8 a 24))) (let (t (+ (load8 a 16) v)) (know d d t t))
+      (and (= op 25) one (= (load8 a 16) (load8 a 24))) (let (t (- (load8 a 16) v)) (know d d t t))
+      (and (= op 38) (= (< (load8 a 16) 0) (< (load8 a 24) 0)) (= (< v 0) (< (load8 b 24) 0))
+           (or (u< (load8 a 24) v) (not (u< (load8 a 16) (load8 b 24)))))
+        (let (t (u< (load8 a 24) v)) (know d d t t))
       (know d d LOWEST HIGHEST))))
 ;; What a test that everybody at row i has passed said of register r: 0: it isn't 0, 1: it is, 2: there was none. If one way of an `if` stops, who
 ;; stands behind it came by the other.
