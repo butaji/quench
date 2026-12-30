@@ -293,7 +293,7 @@
 (def (nan-word? (a val)) (= (<< (int a) 1) 0xfff2000000000000))
 (def (raw-equal (a val) (b val))
   (if (= a b) (not (nan-word? a))
-    (str? a) (and (str? b) (str-same a b))
+    (and (str? b) (str? a)) (str-same a b)
     (and (number? a) (number? b))
       (if (float? a) (if (float? b) (f= (num-of a) (num-of b)) (same-integer (num-of a) (int-of b)))
         (float? b) (same-integer (num-of b) (int-of a))

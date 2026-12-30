@@ -158,8 +158,9 @@
          (and (= (made-op a) (made-op b)) (or (= (made-op a) 24) (= (made-op a) 32)) (known (made-b a)) (known (made-b b)))
            (if (= (made-b a) (made-b b)) (+ (make 36 (made-a a) (made-a b)) 1)
              (= (made-a a) (made-a b)) (if (= (lo (made-b a)) (lo (made-b b))) (yes) (no)) 0) 0)
-    37 (if (< (hi a) (lo b)) (yes)
-         (or (= a b) (>= (lo a) (hi b)) (bounded-by b a) (holds 36 a b) (holds 36 b a) (holds 37 b a)) (no)
+    37 (if (or (< (hi a) (lo b)) (and (>= (lo a) 0) (>= (lo b) 0) (holds 38 a b))) (yes)
+         (or (= a b) (>= (lo a) (hi b)) (bounded-by b a) (holds 36 a b) (holds 36 b a) (holds 37 b a)
+             (and (>= (lo a) 0) (>= (lo b) 0) (holds-not 38 a b))) (no)
          (and (known a) (= (made-op b) 24) (known (made-b b)) (sums-fit (made-a b) (made-b b)) (!= (lo (made-b b)) LOWEST) (sum-fits (lo a) (- 0 (lo (made-b b)))))
            (+ (make 37 (int-const (- (lo a) (lo (made-b b)))) (made-a b)) 1)
          (and (= (made-op b) 24) (= (made-a b) a) (known (made-b b)) (sums-fit a (made-b b))) (if (> (lo (made-b b)) 0) (yes) (no))
@@ -180,9 +181,10 @@
            (if (= (made-b a) (made-b b)) (+ (make 37 (made-a a) (made-a b)) 1)
              (= (made-a a) (made-a b)) (if (< (lo (made-b a)) (lo (made-b b))) (yes) (no)) 0) 0)
     38 (if (= a b) (no)
+         (holds 38 a b) (yes)
+         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a)) (no)
          (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
            (if (>= (^ (lo a) (lo b)) 0) (+ (make 37 a b) 1) (< (lo a) 0) (no) (yes))
-         (or (holds 36 a b) (holds 36 b a) (holds 38 b a)) (no)
          0)
     0))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
@@ -316,7 +318,7 @@
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
-(def (narrow r l h)
+(closed (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
     (if (and (<= nl nh) (or (!= nl (lo r)) (!= nh (hi r))))
       (let (f (range-at r) op (made-op r) a (made-a r) b (made-b r))
@@ -888,7 +890,7 @@
 (def (ways-over from)
   (let (n (load8 ARRIVED-AT 0))
     (if (and (> n from) (not (load8 (load8 (arrival (- n 1)) 0) 16))) (do (store8 ARRIVED-AT 0 (- n 1)) (ways-over from)))))
-(def (depart to)
+(closed (depart to)
   (let (n (- (load8 ARRIVED-AT 0) 1) g (if (< n 0) 0 (load8 (arrival n) 0)))
     (if (>= n to)
       (do (store8 ARRIVED-AT 0 n)
@@ -995,7 +997,7 @@
     (store8 v 0 0) (store8 (if tail tail (+ e 48)) 0 v) (store8 e 56 v)))
 ;; After the last arrival, thread values by item in arrival-list order.
 ;; Keep the first value on each way. The item kind shares its word with the count.
-(def (thread-values g)
+(closed (thread-values g)
   (rec ways (w (load8 g 8))
     (if w
       (let (from (load8 w 16) end (+ from (* VALUE-OF (load8 w 24))))
@@ -1166,7 +1168,7 @@
               (if (> one 0) (made! (load8 e 16) ONE-OR-NIL one 0))
               (note! cell (+ (being! (ranged! (load8 e 16) lo hi) what) 1))))))))
 ;; 1 + the register that is right on every way: it brings that one, or a number that is all this register can be there. 0: none.
-(def (right-on-all g e)
+(closed (right-on-all g e)
   (let (x (rec go (v (load8 e 48) best -1)
             (if v
               (let (r (load8 v 8))
@@ -1565,7 +1567,7 @@
 (def (all-rounds t place from to until end)
   (let (key (call-key t (+ place 1) 0) known (closed-at key))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
-(def (rounds-from t place from to until end known key)
+(closed (rounds-from t place from to until end known key)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
@@ -2020,7 +2022,7 @@
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (if (load8 REPLACED 0) (do (copies-joined) (pair-fields))) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (put-off) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out)
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
@@ -2118,7 +2120,7 @@
                           (rec in (k i) (if (< k end) (let (r (row k)) (do (if (and (writes (row-op r)) (not (alone-owner (row-d r)))) (store8 (nth (load8 ALONE 16) (row-d r)) 0 c)) (in (+ k 1)))))))))
                   (go (+ i 1))))))
           (if (load8 ALONE 32) (do (alone-seen n) (alone-words) (alone-written n)) 0))))))
-(def (alone-seen n)
+(closed (alone-seen n)
   (rec go (i 0 end 0 next 1)
     (if (< i n)
       (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (begun-at i next))

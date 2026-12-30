@@ -206,9 +206,8 @@
   (store8 (slot-at t p) 0 v) v)
 ;; a layout with the first n keys of l and room for more
 ;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.
-(def (shapes-on) (do (shapes-behind (loadv ROOTS R-EMPTY)) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES)))
-(def (shapes-behind (l val)) (if (!= l 0) (do (store8 l 72 (- LOWEST 1)) (shapes-behind (loadv l 48)) (shapes-behind (loadv l 56))) 0))
-(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) s (& s (- LOWEST 1)))))
+(def (shapes-on) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES))
+(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) (if (= (load8 (loadv ROOTS R-EMPTY) 72) -1) -1 (- LOWEST 1)) (& s (- LOWEST 1)))))
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
     (store4 r 20 (load4 l 20))   ; the same lies behind the slots of its table
@@ -346,14 +345,17 @@
 (closed (field-set (t val) (k val) (v val) slot)
   (let (l (layout-of t))
     (if (load8 l 80) (class-written l (slot-get slot) v))
-    (if (and slot (load8 l 88) (fixed? l (slot-place t slot))) (no-longer-fixed t (slot-place t slot) v))
-    (if slot (do (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t (slot-place t slot) v)) 0)
+    (if slot
+      (if (and (= (load8 l 88) 0) (= (load8 l 72) -1))
+        (do (store8 slot 0 v) 0)
+        (let (p (slot-place t slot))
+          (if (and (load8 l 88) (fixed? l p)) (no-longer-fixed t p v))
+          (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t p v)) 0))
       (= v 0) 0
-      (let (n (keys-count l))
-        (if (own? l) (map-add t k v)
-          (let (r (if (str? k) (layout-with l k) (val 0)))
-            (if (= r 0) (do (own-layout t) (map-add t k v))
-              (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0)))))))))
+      (if (own? l) (map-add t k v)
+        (let (r (if (str? k) (layout-with l k) (val 0)))
+          (if (= r 0) (do (own-layout t) (map-add t k v))
+            (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0))))))))
 (closed (slots-for (t val) n)
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
     (if (<= n room) 0
@@ -371,28 +373,29 @@
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Whole numbers that stand close enough move into the list first: as far as every sixth place of it is used.
 (closed (numbers-move (t val))
-  (let (l (layout-of t) many (fresh 1024) end (keys-count l))
+  (let (l (layout-of t) keys (keys-of l) many (fresh 1024) end (keys-count l))
     (do
       (clear-wide many 1024)
-      (rec go (i 0) (if (< i end) (let (k (list-index (at (keys-of l) i))) (do (if (and (>= k 0) (nth-slot t i)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
+      (rec go (i 0) (if (< i end) (let (k (list-index (at keys i))) (do (if (and (>= k 0) (nth-slot t i)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
       (let (room (rec go (b 0 have (count-of t) best 0)
                    (if (> b 40) best
                      (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* 6 have) far)) far best))))))
         (if room
           (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
               (goes-beyond t 1)
-              (rec go (i 0)
-                (if (< i end)
-                  (let (k (list-index (at (keys-of l) i)))
-                    (do (if (and (u< k room) (nth-slot t i)) (do (at-set (list-of t) (+ k 1) (nth-slot t i)) (nth-slot-set t i (val 0))))
-                        (go (+ i 1))))))
-              (if (and (at (list-of t) (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t)))) 0)))))
+              (let (list (list-of t))
+                (rec go (i 0)
+                  (if (< i end)
+                    (let (k (list-index (at keys i)))
+                      (do (if (and (u< k room) (nth-slot t i)) (do (at-set list (+ k 1) (nth-slot t i)) (nth-slot-set t i (val 0))))
+                          (go (+ i 1))))))
+                (if (and (at list (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t))))) 0)))))
 (closed (map-again (t val))
   (if (beyond? (list-of t)) (numbers-move t))
   (let (l (layout-of t) n (keys-count l) keys (keys-of l)
         kept (rec go (i n) (if (and (> i 0) (not (key-home? (at keys (- i 1)) i))) (go (- i 1)) i))
         live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (!= (nth-slot t i) 0)))) c))
-        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS 1 (+ 8 (* 8 room)) 8))
+        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS 1 (+ 8 (* 8 room)) (+ 8 (* 8 live))))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) 0)

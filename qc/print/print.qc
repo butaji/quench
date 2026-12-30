@@ -316,13 +316,7 @@
 (room ELSEWHERE 8)
 (def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (| old (load8 s 8))) old)))
 (def (elsewhere-in room at) (rec go (s room) (if (< s (+ room (load8 at 0))) (do (elsewhere s) (go (+ s 16 (* 8 (load8 s 0))))))))
-(def (ctz x)
-  (let (s (if (& x 0xffffffff) 0 32) x (>> x s) n s
-        s (if (& x 0xffff) 0 16) x (>> x s) n (+ n s)
-        s (if (& x 0xff) 0 8) x (>> x s) n (+ n s)
-        s (if (& x 0xf) 0 4) x (>> x s) n (+ n s)
-        s (if (& x 0x3) 0 2) x (>> x s) n (+ n s))
-    (+ n (= (& x 1) 0))))
+(def (ctz x) (- (& (>> (int (float (& x (- 0 x)))) 52) 2047) 1023))
 (def (free-in bits)
   (let (m (& bits (load8 FREE-MASK 0)))
     (if (= m 0) -1 (ctz m))))
@@ -388,7 +382,7 @@
       (and (!= op 12) (!= op 14) (!= op 15) (!= op 52) (!= op 56) (safe-global (+ i 1) end)))))
 ;; A whole function may keep the addresses of often used image constants in registers.
 (def (scan-fixed-all i end)
-  (if (< i end)
+  (if (and (< i end) (< (load8 FIXED-COUNT 0) FIXED-LIMIT))
     (do (if (!= (its-op i) 1) (reads (its-row i) hold-fixed 0))
         (scan-fixed-all (+ i 1) end))))
 (def (scan-fixed-deep i end deep)
@@ -594,7 +588,7 @@
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (same-since (row-b r) at i)) (row-op r) 0))
+        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (or (fixed (row-b r)) (same-since (row-b r) at i))) (row-op r) 0))
     (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
       (branch-on c when l r op i))))
 
@@ -602,14 +596,22 @@
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
 (def (sum-of a i)
   (let (at (made-row a))
-    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64) (same-since (row-a (its-row at)) at i) (same-since (row-b (its-row at)) at i)) at -1)))
-(def (same-since r from to)
-  (rec go (i (+ from 1))
-    (or (>= i to)
-      (let (op (its-op i))
-        ;; A read inside the second arm cannot follow the first.
-        (if (and (= op 2) (< (row-place (its-row i)) to) (< to (closed-by i))) (go (+ (row-place (its-row i)) 1))
-          (and (not (and (= op 5) (& (opener i) REPEATS))) (not (and (may-move op) (= (its-kind r) VAL))) (not (and (writes op) (= (row-d (its-row i)) r))) (go (+ i 1))))))))
+    (if (and (>= at 0) (not (alive a)) (made-once a) (u< (- (its-op at) 24) 12) (< (- i at) 64))
+      (let (r (its-row at))
+        (if (and (same-since (row-a r) at i) (or (fixed (row-b r)) (same-since (row-b r) at i))) at -1))
+      -1)))
+(closed (same-since r from to)
+  (if (>= (+ from 1) to) 1
+    (let (is-val (= (its-kind r) VAL) multi (not (made-once r)))
+      (rec go (i (+ from 1))
+        (or (>= i to)
+          (let (op (its-op i))
+            ;; A read inside the second arm cannot follow the first.
+            (if (and (= op 2) (< (row-place (its-row i)) to) (< to (closed-by i))) (go (+ (row-place (its-row i)) 1))
+              (and (not (and (= op 5) (& (opener i) REPEATS)))
+                   (not (and is-val (may-move op)))
+                   (not (and multi (writes op) (= (row-d (its-row i)) r)))
+                   (go (+ i 1))))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
   (let (at (made-row a))

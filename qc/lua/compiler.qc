@@ -121,8 +121,8 @@
 (def (ends-with? n k) (and (< k (fn-params (fn n))) (& (>> (decided-by n) k) 1) (calls-itself? n) (short-end? (fn n) (decided-at n k))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
 (def NEAR-HITS 272)
-(def (ripe-at n) (* 1000 (fn-count (fn n))))    ; each time saves some 40 ns, and a row that mix walks costs 100
-(def (most-walked n) (ripe-at n))
+(def (ripe-at n) (* 200 (fn-count (fn n))))     ; each time saves some 40 ns, and a row that mix walks costs 100
+(def (most-walked n) (* 1000 (fn-count (fn n))))
 (def (ripe? n) (>= (load8 (prof n) NEAR-HITS) (ripe-at n)))
 (def (calls-itself? n) (do (if (= n (load8 LIVE-FN 0)) (store1 (+ CALLS-ITSELF n) 0 1)) (load1 (+ CALLS-ITSELF n) 0)))
 ;; The row that compares parameter k with a constant first; the constant stands in front.
