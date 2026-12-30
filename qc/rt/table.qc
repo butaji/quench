@@ -68,8 +68,10 @@
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
-(def (give-list-of at (t val) room) (do (list-set t (object-in K-ARRAY at 2 (+ 8 (<< room 3)))) 0))
-(rare (give-list (t val)) (if (of-round? t) (give-list-of REGION t 1) (give-list-of HEAP t 1)))
+(def (new-list-at at n) val
+  (let (bytes (+ 16 (<< n 3)))
+    (if (> n 64) (allocate-wide K-ARRAY at 2 bytes 8) (object-in K-ARRAY at 2 bytes))))
+(rare (give-list (t val)) (do (list-set t (new-list-at (grows-in t) 0)) 0))
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
     (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS)) 0))

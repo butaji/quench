@@ -343,7 +343,7 @@
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
-      (give-list-of HEAP t (+ n 1 JS)) (count-set t (+ n JS)) (raw-set t (int-word 0) name)
+      (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS)) (raw-set t (int-word 0) name)
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (if JS (raw-set t (name-of "length") (int-word (+ n 1))))
       (let (r (catch run (list-2 name (val (address l)))))
