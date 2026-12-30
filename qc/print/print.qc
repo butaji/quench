@@ -392,7 +392,7 @@
 (def (safe-global i end)
   (if (>= i end) 1
     (let (op (its-op i))
-      (and (!= op 12) (!= op 14) (!= op 15) (!= op 52) (!= op 56) (safe-global (+ i 1) end)))))
+      (and (!= op 12) (!= op 14) (!= op 15) (!= op 52) (!= op 56) (!= op 59) (safe-global (+ i 1) end)))))
 ;; A whole function may keep the addresses of often used image constants in registers.
 (def (scan-fixed-all i end)
   (if (and (< i end) (< (load8 FIXED-COUNT 0) FIXED-LIMIT))
@@ -785,7 +785,7 @@
             (= op 14) (print-catch r)
             (= op 15) (do (never-behind) (print-throw r))
             (= op 52) (print-frame d a)
-            (= op 56) (let (p (find-place a RAX -1 0 0)) (do (copy-place R15 p) (ready a p RAX)))
+            (or (= op 56) (= op 59)) (let (p (find-place a RAX -1 0 0)) (do (copy-place R15 p) (ready a p RAX)))
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (or (= op 0) (= op 53)) (print-constant d i)

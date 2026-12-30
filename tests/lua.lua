@@ -878,3 +878,16 @@ do
   local src = "local x=0 local function get() return x end " .. fields .. "return (function(...) return ({...})[131] end)(" .. args .. "get())"
   for i = 1, 2 do assert(assert(load(src))() == 130) end
 end
+-- A last call takes over the frame of its caller, also where it needs a larger one, and what its registers hold lives through collections.
+do
+  local function wide(self, a, b) local t, u, v, w, x, y, z, p, q, r = {a}, {b}, a, b, a + b, a - b, {}, 1, 2, {self}; collectgarbage() return t[1] + u[1] + x + y + p + q + #r + r[1].n end
+  local o = {n = 5, wide = wide}
+  function o:pass(a, b) return self:wide(a, b) end
+  local function round(n, s) if n == 0 then return s end return round(n - 1, {s[1] + 1}) end
+  local function none() return end
+  local function gives() return none() end
+  for i = 1, 20 do assert(o:pass(i, 2) == 3 * i + 11) end
+  assert(round(100000, {0})[1] == 100000 and select('#', gives()) == 0 and select('#', (gives())) == 1)
+  assert(not pcall(function() return o.missing(1, 2) end))
+  assert(coroutine.wrap(function(a) return o:pass(coroutine.yield(a), 2) end)(1) == 1)
+end

@@ -98,9 +98,24 @@
   (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
       (store8 at 56 0) (store8 at 64 0) (store8 at 72 0) (store8 at 80 0) (store8 at 88 0) at))
 (closed (walk-frame steps at body) val
-  (do
-    (let (end (nth at (fn-registers body)) known (nth at WRITTEN-AHEAD)) (do (if (> end known) (clear-bytes known (- end known))) (top-at end)))
+  (do (top-at (frame-end at body))
     (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
+(def (frame-end at body)
+  (let (end (nth at (fn-registers body)) known (nth at WRITTEN-AHEAD)) (do (if (> end known) (clear-bytes known (- end known))) end)))
+;; LAST CALLS (core/run.qc). What is walked takes over the frame AT; anything else is called when that is gone.
+(late (frame-taken at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+  (let (body (fn (number-of f)))
+    (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (val (call (row-op (fn-rows body)) (fn-rows body) at body)))))
+(def (walked? (f val)) (and (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
+(late (later g (f val) (a val) (b val) (c val) (d val) (e val) (h val))
+  (do (store8 LATER 0 (rarely g)) (store8 LATER 8 f) (store8 LATER 16 a) (store8 LATER 24 b) (store8 LATER 32 c) (store8 LATER 40 d) (store8 LATER 48 e) (store8 LATER 56 h) (val GONE-ON)))
+(kin (lua-last-0 (at val) (f val)) val (if (walked? f) (frame-taken (int at) f 0 0 0 0 0 0) (later lua-call-0 f 0 0 0 0 0 0)))
+(kin (lua-last-1 (at val) (f val) (a val)) val (if (walked? f) (frame-taken (int at) f a 0 0 0 0 0) (later lua-call-1 f a 0 0 0 0 0)))
+(kin (lua-last-2 (at val) (f val) (a val) (b val)) val (if (walked? f) (frame-taken (int at) f a b 0 0 0 0) (later lua-call-2 f a b 0 0 0 0)))
+(kin (lua-last-3 (at val) (f val) (a val) (b val) (c val)) val (if (walked? f) (frame-taken (int at) f a b c 0 0 0) (later lua-call-3 f a b c 0 0 0)))
+(kin (lua-last-4 (at val) (f val) (a val) (b val) (c val) (d val)) val (if (walked? f) (frame-taken (int at) f a b c d 0 0) (later lua-call-4 f a b c d 0 0)))
+(kin (lua-last-5 (at val) (f val) (a val) (b val) (c val) (d val) (e val)) val (if (walked? f) (frame-taken (int at) f a b c d e 0) (later lua-call-5 f a b c d e 0)))
+(kin (lua-last-6 (at val) (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (walked? f) (frame-taken (int at) f a b c d e g) (later lua-call-6 f a b c d e g)))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always

@@ -76,7 +76,12 @@
 ;; A constant marked D keeps the last value through it: the constant itself goes to its register, what came before stays last for the next row.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 (def (handed ops) (and (!= (fed ops) 0) (!= (& ops 1023) (+ 1 FED-D))))
-(def TAIL FED-A)          ; no operation bits: defer a last call, distinct from feeding a return
+(def TAIL FED-A)          ; no operation bits: a last call, distinct from feeding a return. Its function gets the frame of who calls first, takes it over
+;; if it can, and gives what the call gives, or GONE-ON.
+(def (last-one p at g n)
+  (let (q (+ p ROW) r (+ q ROW))
+    (int (val (call g (val at) (nth-arg at (row-d p) 0 n) (nth-arg at (row-a p) 1 n) (nth-arg at (row-b p) 2 n) (nth-arg at (row-d q) 3 n) (nth-arg at (row-a q) 4 n)
+      (nth-arg at (row-b q) 5 n) (nth-arg at (row-d r) 6 n))))))
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
 (def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
 ;; Keep the row cursor first through continuations so mix can prove progress even when a helper stays out of line.
@@ -95,7 +100,7 @@
     (if (>= op FIRST-OWN)
         (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
           (if live
-              (if (= then TAIL) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON)
+              (if (= then TAIL) (int (val (call op (val at) x y z)))
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (val (call op x y z)))
                   (if (or (handed then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
@@ -119,7 +124,7 @@
       (= op O-NUMBER) (step-on pc then (+ pc ROW) at f live (val (- (pool-place pc) HALF)))
       (= op 1) (step-on pc then (+ pc ROW) at f live (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
-                 (if (and live (= then TAIL)) (do (store8 LATER 0 (rarely g)) (copy-args (+ pc ROW) at n (+ LATER 8) 0) GONE-ON)
+                 (if (and live (= then TAIL)) (last-one (+ pc ROW) at g n)
                    (step-on pc then (behind-call pc n) at f live (if live (invoke pc at g n) (told pc (invoke pc at g n) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
