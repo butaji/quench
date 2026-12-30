@@ -77,12 +77,12 @@
   (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
     (place-range 0 split)
     (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
-;; Keep small family members first. Place large blocks last, with a lower threshold for rare and indirect calls.
+;; Small family members go first. Large blocks go last, with a lower threshold for rare calls.
 (def (place-range from end)
   (rec go (i from group 0)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= group (if (= (& (fn-notes f) MEMBER) MEMBER) (if (< size 4096) 0 2) (>= size (if (rare n) 2048 (entry-needed n) 4096 9216)) 2 1))
+        (if (= group (if (>= size (if (rare n) 2048 4096)) 2 (!= (& (fn-notes f) MEMBER) MEMBER)))
           (store8 b 8 (room-in-file size (>> (load4 b 16) 24))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))
