@@ -13,3 +13,5 @@ number object function undefined
 4 4 5
 10
 6
+-0 -Infinity NaN Infinity -Infinity -0 s0
+-Infinity -0 -Infinity

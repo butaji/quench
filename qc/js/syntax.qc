@@ -31,9 +31,12 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (let (n (num-of x)) (and (f= n n) (not (f= n 0.0))))
       (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val)) val
+(def (js-text (x val) display) val
   (if (= x 0) (str-text "undefined")
-    (float? x) (let (n (whole-of x)) (if n (shown n) (shown x))) (shown x)))
+    (float? x) (let (n (num-of x))
+      (if (and display (= (int n) LOWEST)) (str-text "-0")
+        (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
+        (let (i (whole-of x)) (shown (if i i x))))) (shown x)))
 (closed (js-library)
   (let (g (new-table))
     (store8 ROOTS R-GLOBALS g) (store8 ROOTS R-LOADED (new-table))

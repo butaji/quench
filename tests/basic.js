@@ -47,3 +47,5 @@ let x = 4;
 console.log(x, x++, x);
 console.log(x + x++);
 console.log(x);
+console.log(-6 % 2, 1 / (-6 % 2), 0 / 0, 1 / 0, -1 / 0, -0, "s" + (-6 % 2));
+console.log(1 / -0, -2 * 0, 1 / (-2 * 0));
