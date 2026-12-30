@@ -4,7 +4,7 @@
 (use "print/print.qc")
 (def (mixed-and-printed n) (do (mixed n) (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
-(def (print-opened n)
+(closed (print-opened n)
   (let (f (fn n) mark (load8 OWN-AT 0) kept (own FN) x (own FN))
     (copy8 kept f (/ FN 8))
     (forms-opened n x)
@@ -14,7 +14,7 @@
     (copy8 f kept (/ FN 8))
     (store8 OWN-AT 0 mark)))
 ;; Keep one AOT implementation for both command lines.
-(def (main sp)
+(closed (main sp)
   (let (name (text (load8 sp 16)) n (load8 name 0))
     (if (and (> n 4) (= (load4 (+ name n) 4) 0x61756c2e))
       (let (self (text (load8 sp 8)) dir (rec go (i (load8 self 0)) (if (or (= i 0) (= (load1 (+ self i) 7) '/')) i (go (- i 1))))
@@ -28,7 +28,7 @@
       (build name (load8 sp 24) (= (load8 sp 0) 3)))))
 
 ;; BEST: 0 leaves mix out. So the slow seed only has to write a qx that works, and that one makes the real one.
-(def (build name out-name best)
+(closed (build name out-name best)
   (store8 UNHURRIED 0 1)
   (if (>= PAGE SMALL-END) (store8 ROOMS 24 SMALL-ROOMS))
   (let (m (read name) w (word (+ "open-rows" 8) 9))

@@ -141,12 +141,13 @@
 (closed (place-of (l val) (k val)) (place-for l k (hash-of k)))
 (closed (place-for (l val) (k val) h)
   (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
-    (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8))
+    (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8)
+          dup (and (object-word? k) (let (rk (load1 k 0)) (or (= rk K-STR) (= rk K-INT)))))
       (rec go (h h)
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
             (let (key (loadv (+ keys (<< i 3)) 0))
-              (or (= key k) (and (object-word? k) (let (rk (load1 k 0)) (or (= rk K-STR) (= rk K-INT))) (same-contents key k)))) i
+              (or (= key k) (and dup (same-contents key k)))) i
             (go (+ h 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)

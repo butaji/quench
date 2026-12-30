@@ -369,10 +369,11 @@
 (rare (set-beyond (t val) i (k val) (v val))
   (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))
 (rare (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
-    (if (or (and slot (load8 slot 0)) (no-newindex? (meta-of t)) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
-        (raw-put t k v slot)
-      (set-further t k v))))
+  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k))
+        ok (if (and slot (load8 slot 0)) 1
+             (let (m (meta-of t))
+               (or (no-newindex? m) (and (int? k) (!= (integer-get t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
+    (if ok (raw-put t k v slot) (set-further t k v))))
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
@@ -388,12 +389,13 @@
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
     (do
       (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY (list-of t) (+ had n 1))))
-      (rec go (i 0)
-        (if (< i n)
-          (let (v (lua-pick l i))
-            (if (and next (= (count-of t) (+ had i)) (!= v 0)) (list-end t (+ had i) v) (raw-set t (int-word (+ from i)) v))
-            (go (+ i 1)))
-          l)))))
+      (let (list (if next (list-of t) (val 0)))
+        (rec go (i 0 fast next)
+          (if (< i n)
+            (let (v (if fast (list-at l i) (lua-pick l i)))
+              (if (and fast (!= v 0)) (do (list-end-in list (+ had i) v) (go (+ i 1) 1))
+                (do (raw-set t (int-word (+ from i)) v) (go (+ i 1) 0))))
+            l))))))
 
 ;; TEXT
 (closed (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
@@ -407,7 +409,7 @@
   (if (and (int? a) (int? b) (int? c))
     (let (step- (int48 c))
       (if (= step- 0) (fails "'for' step is zero")
-        (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
+        (if (if (> step- 0) (<= (int a) (int b)) (>= (int a) (int b))) a (val 0))))
     (loop-ints? a c)
     (let (step- (int-of c))
       (if (= step- 0) (fails "'for' step is zero")

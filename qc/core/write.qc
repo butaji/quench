@@ -146,7 +146,10 @@
 (def (take-out d set) (let (p (nth set (>> d 6))) (store8 p 0 (& (load8 p 0) (^ (<< 1 (& d 63)) -1)))))
 ;; Set TO becomes what is in P, in Q or in both; 0 is the empty set.
 (def (both-sets to p q words)
-  (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (if p (load8 (nth p k) 0) 0) (if q (load8 (nth q k) 0) 0))) (go (+ k 1))))))
+  (if (not (| p q)) (clear-bytes to (<< words 3))
+    (not q) (if (!= to p) (copy8 to p words))
+    (not p) (if (!= to q) (copy8 to q words))
+    (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (load8 (nth p k) 0) (load8 (nth q k) 0))) (go (+ k 1)))))))
 ;; For any other row: 1 if what the row in front of it made is read again behind it.
 ;; A fused step can cross END and a call's argument rows. Neither holds a result register.
 (def (made-before rows i)
@@ -166,7 +169,7 @@
     (store8 LIVE-QUERY 0 0)
     (store8 OWN-AT 0 mark)
     (load8 LIVE-MASK 0)))
-(def (read-later f sets words)
+(closed (read-later f sets words)
   (let (n (fn-count f) rows (fn-rows f) now (own (* 8 words)))
     (both-sets now 0 0 words)
     (rec go (i (- n 1) first n)
@@ -212,7 +215,7 @@
 (def (uses! r by) (let (f (fact r)) (store2 f 4 (+ (fact-uses f) by))))
 (def (gone r) (do (reads r uses! -1) (store2 r 0 GONE)))
 ;; From row i backward to the opening of what ends behind it: gives the opening row. ANY: a row that does something stands in between.
-(def (needless i)
+(closed (needless i)
   (let (r (row i) op (if (< i 0) 2 (row-op r)))
     (if (or (= op 2) (= op 5)) i
       (= op 4)
@@ -233,7 +236,7 @@
 (def (with-args r g) (do (call g r) (rec go (r (+ r ROW)) (if (and (u< (- (row-op (- r ROW)) 9) 4) (= (row-op r) 11)) (do (call g r) (go (+ r ROW)))))))
 ;; Link an unread definition to its register until a use asks for it. Its last-reader field is free until LIVES.
 ;; NEW-ROW holds 1 for kept rows, otherwise a link (row + 2, or 0 at the end).
-(def (read-from n)
+(closed (read-from n)
   (rec go (i (- n 1))
     (if (>= i 0)
       (let (r (row i))
@@ -270,7 +273,7 @@
 (def (left! l by) (store4 (nest l) 0 (+ (load4 (nest l) 0) by)))
 ;; The block that is left right behind block l, or -1.
 (def (left-behind l) (let (i (+ (row-place (row l)) 1) r (row i)) (if (and (< i (rows)) (= (row-op r) 7)) (row-place r) -1)))
-(def (nested)
+(closed (nested)
   (let (n (rows) to (own 0))
     (rec go (i 0) (if (< i n) (do (store4 (nest i) 0 0) (go (+ i 1)))))
     ;; A leave behind its target is later, so it already names its final destination.
@@ -293,7 +296,7 @@
             (do (if (and (= op 7) (< (row-place r) around)) (left! (row-place r) 1)) (go (+ i 1) around))))))
     (let (m (nest-rows 0 n to 0)) (do (copy8 (row 0) to m) (store8 ROW-COUNT 0 m)))))
 ;; Writes rows i.. up to `stop` behind the M that are there, and gives how many there are then.
-(def (nest-rows i stop to m)
+(closed (nest-rows i stop to m)
   (if (>= i stop) m
     (let (r (row i) op (row-op r) p (row-place r) next (row-at to m))
       (case op
@@ -330,7 +333,7 @@
 (def (taken-off r) (+ (load8 TAKEN-OFF 0) (* 8 r)))
 (def (off r) (if (= r NONE) 0 (load8 (taken-off r) 0)))
 (def MOST-READERS 24)
-(def (adds-instead? x c deep)
+(closed (adds-instead? x c deep)
   (and (= (load8 (about x) 0) 1) (!= (kind x) NUM) (load8 (about x) 24)
     (rec go (n (load8 (about x) 24) left MOST-READERS)
       (or (not n)
@@ -349,7 +352,7 @@
   (let (p (about x) r (row (load8 p 8)) y (row-a r))
     (if (and (= (load8 p 0) 1) (= (row-op r) 1) (< (load8 (about y) 0) (if (< y (load8 PARAMS-NOW 0)) 1 2)) (or (= (kind x) (kind y)) (and address (= (kind y) VAL)))) (passed-from y address) x)))
 (def (passed-through p r) (let (x (load2 p 0)) (if (!= x NONE) (store2 p 0 (passed-from x (and (= p (+ r 4)) (or (loads (row-op r)) (stores (row-op r)))))))))
-(def (offsets-moved params)
+(closed (offsets-moved params)
   (let (mark (load8 OWN-AT 0) n (rows) k (load8 REGISTERS 0))
     (store8 PARAMS-NOW 0 params)
     (know-rows)
@@ -465,7 +468,7 @@
 (def (held-again h)
   (let (n (if h (load8 h 0) 0)) (store8 WAITS 0 n) (rec go (i 0) (if (< i n) (do (waiting! i (load8 (nth h i) 8)) (go (+ i 1)))))))
 (def (late-way from to- h to m) (do (held-again h) (only-for from to-) (late-rows from to- to m)))
-(def (late-rows i stop to m)
+(closed (late-rows i stop to m)
   (if (>= i stop) m
     (let (r (row i) op (row-op r) p (row-place r))
       (case op
@@ -493,7 +496,7 @@
                 m (if (and (writes op) (> (load8 (about (row-d r)) 0) 1)) (some-made changes? i (+ i 1) to m) m))
             (late-rows (+ i 1) stop to (row-late r to m))))))))
 
-(def (finish f)
+(closed (finish f)
   (only-needed f)
   (let (n (rows) params (fn-params f) registers (load8 REGISTERS 0))
     (let (to (own 0)
@@ -549,7 +552,7 @@
 (def (made-at r) (+ NEW-REGISTERS (* 8 r)))
 (def (read-at r x) (let (f (fact-of r)) (store4 f 0 (load8 AT-ROW 0)) (store2 f 4 (+ (fact-uses f) 1))))
 (def (read-in r start) (if (< (load8 (made-at r) 0) start) (let (f (fact-of r)) (if (< (fact-last f) (load8 AT-ROW 0)) (store4 f 0 (load8 AT-ROW 0))))))
-(def (lives f)
+(closed (lives f)
   (let (n (fn-count f) rows (fn-rows f))
     (store8 OF-FACTS 0 (fn-facts f))
     (rec go (r 0) (if (< r (fn-registers f)) (do (store8 (made-at r) 0 (if (< r (fn-params f)) -1 n)) (go (+ r 1)))))

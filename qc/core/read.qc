@@ -181,7 +181,7 @@
 ;; Is the next form the last one of its list?
 (def (only) (let (p (text-at)) (if (closing) (wrong "a value is missing")) (pass 1) (let (r (closing)) (at! p) r)))
 
-(def (form to last)
+(closed (form to last)
   (let (w (do (on 1) (read-word)) l (bound w) want (if (= last 1) NONE to))
     (if (u< LOOP (+ l 1)) (round (- l LOOP) last)
       (= (what w) 1) (let (n (arguments) f (fn (meaning w)))
@@ -215,7 +215,7 @@
           (go (+ i 1))))))
 (def (fit is wanted) (or (= is wanted) (and (= is INT) (= wanted VAL))))
 
-(def (operation op n want)
+(closed (operation op n want)
   (case op
     10 (let (n (arguments) f (pushed (- (depth) n)) d (made-in want INT))
       (put 10 d f (- n 1))
@@ -241,7 +241,7 @@
 
 (def (zero) (put-constant 0 INT NONE))
 (def (put-not r want) (put-op 36 r (zero) want))
-(def (sugar op want)
+(closed (sugar op want)
   (let (before (load8 REGISTERS 0) a (used))
     (if (< op 111) (do
           (close)
@@ -315,7 +315,7 @@
         (depth! record))
       (end)
       (forget mark))))
-(def (round record last)
+(closed (round record last)
   (if (= last 0) (wrong "a rec goes round only as the last thing"))
   (let (mark (depth) n (pushed (+ record 1)))
     ;; All new values are made before the first is written.
@@ -333,7 +333,7 @@
 
 ;; DEFINITIONS, first walk
 (def (type w) (if (= w (word (+ "val" 8) 3)) VAL (= w (word (+ "int" 8) 3)) INT (= w (word (+ "num" 8) 3)) NUM NONE))
-(def (declare flag)
+(closed (declare flag)
   (do (skip-blank)
     (let (w (do (on 1) (read-word)) n (function) f (fn n) mark (depth))
       ;; Until numbering, the code field names the definition.
@@ -354,7 +354,7 @@
       (rec go () (if (closing) (on 1) (do (pass 1) (go))))
       (forget mark))))
 
-(def (define)
+(closed (define)
   (case (skip-blank)
     0 0
     (let (w (do (open) (read-word)) c (load1 (load8 w 8) 0))
@@ -406,7 +406,7 @@
     (+ (load8 PROGRAM 0) (if (and gap (= cursor 8)) gap ROOMS-AT) at)))
 
 ;; "a.qc" is read from qc/a.qc, once.
-(def (load name)
+(closed (load name)
   (let (f (intern FILES 1023 (+ name 8) (load8 name 0)))
     (if (load8 f 24) 0
       (let (path (own (+ 4 (load8 name 0))) back (text-at))
@@ -422,7 +422,7 @@
           (at! back))))))
 
 ;; Second walk: the rows of function n.
-(def (write n)
+(closed (write n)
   (let (f (fn n) facts (fn-facts f) params (fn-params f) mark (depth))
     (start)
     (store8 OWN-FILE 0 (& (load4 f 32) INWARD))
@@ -439,7 +439,7 @@
 ;; Keep low numbers for packed operations. Move the partial page of likely
 ;; entries to the end so new functions share it. Never split a family or form.
 ;; A constant that already used a function number pins the original order.
-(def (number-functions)
+(closed (number-functions)
   (let (mark (load8 OWN-AT 0) rest (own 0)
         pinned (rec go (n FIRST-OWN used 0)
           (if (= n (made)) used
@@ -471,7 +471,7 @@
     (if (load8 t 0) (store8 (fn 0) 32 (- (+ t 8) (table))))))
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
-(def (read name)
+(closed (read name)
   (program (<< 1 40))
   (store8 ROOMS 0 (<< 1 29)) (store8 ROOMS 16 SMALL-END)
   (at! (+ NAMES 8))

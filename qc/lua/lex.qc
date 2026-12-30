@@ -31,7 +31,7 @@
 (def (precedence k)
   (case k OR 1 AND 2 ('<' '>' LE GE NE EQ) 3 '|' 4 '~' 5 '&' 6 (SHL SHR) 7 CONCAT 9 ('+' '-') 10 ('*' '/' IDIV '%') 11 '^' 14 0))
 (room TOKEN-INFO 768 token-info)
-(def (token-info p)
+(closed (token-info p)
   (rec go (c 0)
     (if (< c 256)
       (do (store1 (+ p c) 0 (if (or (u< (- (| c 32) 'a') 26) (= c '_')) NAME (digit? c) NUMBER 0))
@@ -56,7 +56,7 @@
 (def (newline)
   (let (a (peek 0) b (peek 1)) (do (s LINE (+ (g LINE) 1)) (skip (eol-step a b)))))
 ;; Leave POS at the next token and return its first byte, or zero at the end.
-(def (blank)
+(closed (blank)
   (let (end (g END))
     (rec go (p (g POS))
       (let (c (if (< p end) (load1 p 0) 0))
@@ -101,7 +101,7 @@
   (let (l (loadv ROOTS R-NAMES) i (place-of l x))
     (if (< i 0) (add-name x) (name-at (at (keys-of l) i) i literal))))
 ;; Short identifiers fit in one or two padded words. Probe the names table before allocating a string.
-(def (identifier p n literal end) val
+(closed (identifier p n literal end) val
   (if (and n (<= n 16) (<= (+ p (align8 n)) end))
     (let (long (> n 8) mask (>> -1 (* 8 (- (align8 n) n)))
           a (load8 p 0) a (if long a (& a mask)) b (if long (& (load8 p 8) mask) 0)

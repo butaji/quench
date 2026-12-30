@@ -24,7 +24,7 @@
 (def (code-close) (code-space 0))
 (def (arm word) (let (p (advance-text 4)) (store4 p 0 word) p))
 (def (ins op d a b) (arm (| op (& d 31) (<< (& a 31) 5) (<< (& b 31) 16))))
-(def (load-word r v)
+(closed (load-word r v)
   ;; MOVZ and MOVN leave the other halfwords all zero or all one.
   (let (p (address-of-word v))
     (if (in-items p) (arm-target (| 0x58000000 r) TO-WORD v)
@@ -59,7 +59,7 @@
     (if (u< n 4096) (| op (<< n 10))
       (= (& n 0xfff000) n) (| op 0x400000 (>> n 2)) 0)))
 (def (lea-fits v) (and (!= v LOWEST) (u< (if (< v 0) (- 0 v) v) 0x1000000)))
-(def (lea r base n)
+(closed (lea r base n)
   (let (op (add-immediate n) an (if (< n 0) (- 0 n) n))
     (if op (ins op r base 0)
       (lea-fits n)
@@ -193,7 +193,7 @@
 (def (q-pair-at load)
   (and (= (load8 MEMORY 8) NOWHERE)
        (q-pair load (load8 MEMORY 0) (load8 MEMORY 24))))
-(def (q-address)
+(closed (q-address)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) scale (load8 MEMORY 16) disp (load8 MEMORY 24))
     (if (= base NOWHERE)
       (do (if (= index NOWHERE) (load-word 16 disp) 0) 1)
@@ -263,7 +263,7 @@
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
     (store4 from 0 (| (& op (if (= bits 14) 0xfff8001f cond 0xff00001f 0xfc000000)) (<< (& delta (- (<< 1 bits) 1)) (if cond 5 0))))))
 ;; A replacement can be in the image, outside the signed 26-bit word displacement of B.
-(def (jump-over from to)
+(closed (jump-over from to)
   (store4 from 0 0x14000000)
   (if (u< (+ (- to from) (<< 1 27)) (<< 1 28)) (reach from to)
     (let (p (code-open))
@@ -310,7 +310,7 @@
 
 ;; A catch record holds x15, LR, the outer record, and the resume address.
 (def CAUGHT-VALUES 0)
-(def (catch-call x)
+(closed (catch-call x)
   (do
     (arm 0xa8c2788f)
     (arm 0xf9000ab1) (arm 0xf9400891)
@@ -394,7 +394,7 @@
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
 (def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
-(def (logical-immediate v)
+(closed (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
   (rec go (bits (if (< v 0) (^ v -1) v) n 64)
     (let (h (>> n 1) half (& bits (- (<< 1 h) 1)))

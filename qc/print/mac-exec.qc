@@ -9,7 +9,7 @@
 
 ;; execve replaces quench with codesign.  Arguments are C strings and path is
 ;; already a raw C string supplied by the image writer.
-(def (signed path)
+(closed (signed path)
   (let (args (fresh 56) code (+ "/usr/bin/codesign\0" 8))
     (store8 args 0 code)
     (store8 args 8 (+ "-fs\0" 8))
