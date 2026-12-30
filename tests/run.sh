@@ -68,6 +68,20 @@ fi
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 24 ] || { echo "$asks places ask for the mode, 24 are left: ask for a fact" >&2; exit 1; }
+# What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
+for pair in 'x86-64 arm64' 'linux mac'; do
+    set -- $pair
+    [ "$(grep -o '^(def [^ ]*' "qc/on/$1.qc")" = "$(grep -o '^(def [^ ]*' "qc/on/$2.qc")" ] || { echo "qc/on: $1 and $2 differ in names" >&2; exit 1; }
+done
+(
+for pair in 'main x86-64 linux' 'mac arm64 mac'; do
+    set -- $pair
+    rm -rf "target/on-$1" && mkdir "target/on-$1" && cp -R qc "target/on-$1/qc" && rm "target/on-$1"/qc/on/*
+    cp "qc/on/$2.qc" "qc/on/$3.qc" "target/on-$1/qc/on/"
+    (cd "target/on-$1" && ../qx "qx/$1.qc" qx)
+    rm -rf "target/on-$1"
+done
+) & jobs=$!
 (
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
@@ -89,7 +103,7 @@ awk 'BEGIN {
 }' >target/spill.qc
 build ../target/spill.qc target/spill
 target/spill
-) & jobs=$!
+) & jobs="$jobs $!"
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
 (

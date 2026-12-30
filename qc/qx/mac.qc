@@ -1,3 +1,5 @@
+(use "on/arm64.qc")
+(use "on/mac.qc")
 (use "print/arm64.qc")
 (use "qx/macho.qc")
 (use "qx/build.qc")

@@ -1,3 +1,5 @@
+(use "on/x86-64.qc")
+(use "on/linux.qc")
 (use "print/x86.qc")
 (use "qx/image.qc")
 (use "qx/build.qc")

@@ -1,4 +1,4 @@
-;; Image policy. QX binds these constants when it builds the tools and the runtime.
+;; Image policy, the same for every machine and system: what was measured on one of them stands in on/. QX binds these constants when it builds the tools and the runtime.
 ;; First pack blocks with all these notes. Defer blocks with any of these flags.
 (def FIRST-NOTES MEMBER)
 (def DEFER-FLAGS INWARD)
@@ -34,12 +34,8 @@
 (def LEFT-BEFORE 8)
 (def (miss-limit work looping) (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255)))
 
-;; Strided batches of 2, 4 or 8 stores. Contiguous fills use vector pairs.
-(def STRIDE-SHIFT 2)
-
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
-(def HEADROOM (<< 1 16))   ; extra allocation above the live set
 (def THREAD-WORTH 8192)   ; charge per live thread
 (def SPARE (<< 1 20))      ; reserved at the end of a space
 (def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space

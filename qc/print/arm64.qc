@@ -3,7 +3,6 @@
 ;; are temporary words within one instruction selection. x18 belongs to Darwin.
 ;; The entry keeps AT-HAND in x19, the table in x21 and the rooms in x22.
 (use "print/places.qc")
-(def PAGE 16384)
 ;; Only linked instructions can be folded. Literal words follow the code.
 (def (fold-block at size)
   (fold-loops at size) (fold-true-loops at size) (fold-top-loops at size)
@@ -751,7 +750,6 @@
     (emit-fixed old)
     1))
 ;; It has no wide registers yet: nothing fits.
-(def LANES 1)
 (def (wide-does op) 0)
 (def (lanes-fit f) 0)
 (def (print-lanes f begin) 0)
