@@ -273,9 +273,11 @@
 (def (liked r) (- (let (from (copy-of r) p (if from (load1 (reg-at from) 22) 0)) (if p p (load1 (reg-at r) 22))) 1))
 ;; What a value is a copy of, or 0: in one register, the move costs nothing.
 (def (copy-of r) (if (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 1)) (let (a (row-a (its-row (made-row r)))) (if (fixed a) 0 a)) 0))
-(def (give-register r p)
+;; An argument's register and one from a state that is kept say only where r is now: where it was before stays what it likes.
+(def (give-register r p) (do (if (not (and (< (made-row r) 0) (load1 (reg-at r) 22))) (store1 (reg-at r) 22 (+ p 1))) (stands-in r p)))
+(def (stands-in r p)
   (let (at (reg-at r))
-    (do (lives-now r) (store1 at 22 (if (and (< (made-row r) 0) (load1 at 22)) (load1 at 22) (+ p 1))) (store1 at 21 (+ p 1)) (set-owner p (+ r 1)) (touch p))))
+    (do (lives-now r) (if (not (load1 at 22)) (store1 at 22 (+ p 1))) (store1 at 21 (+ p 1)) (set-owner p (+ r 1)) (touch p))))
 (def (touch p) (let (t (+ (load8 TIME 0) 1)) (store8 TIME 0 t) (store8 (+ TOUCHED (* 8 p)) 0 t) p))
 (def (no-register r)
   (let (p (register-of r))
@@ -470,7 +472,7 @@
       (rec go (i 0)
         (if (< i (load8 s 0))
           (let (e (kept-value s i) r (kept-register e))
-            (if (>= (register-in e) 0) (give-register r (register-in e)))
+            (if (>= (register-in e) 0) (stands-in r (register-in e)))
             (if (>= (memory-in e) 0) (give-memory r (memory-in e)))
             (go (+ i 1)))))))
 
@@ -549,12 +551,12 @@
 (def (passed-over r to bits)
   (if (= r NONE) 0
     (fixed r) (let (v (constant-of r) fr (fixed-reg v)) (if (>= fr 0) (copy-place to fr) (load-word to v)))
-    (and (< (register-of r) 0) (!= (its-kind r) NUM) (& (>> FREE-WORDS to) 1) (= (owner to) -1)) (give-register r to)
+    (and (< (register-of r) 0) (!= (its-kind r) NUM) (& (>> FREE-WORDS to) 1) (= (owner to) -1)) (stands-in r to)
     (do (find-place r RAX -1 bits bits) (copy-place to (register-of r)))))
 (def (argument-of i k) (let (r (its-row (+ i 1 (/ k 3)))) (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r))))
 (def (pass-all i n place bits)
   (rec go (k 0) (if (< k n) (do (passed-over (argument-of i k) (call place k) bits) (go (+ k 1))))))
-(def (call-far x) (call-table 2 CALL-INDEX))
+(def (call-far p) (call-table 2 p))
 (def (call-known n) (call-place 2 n))
 (def (missing n) (rec go (k n) (if (< k 8) (do (load-word (argument-place k) 0) (go (+ k 1))))))
 
@@ -570,10 +572,10 @@
           (if (> n 2) (passed-over d (argument-place 2) ARGUMENT-BITS)))
       (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
       (fixed (row-a r)) (let (n (constant-of (row-a r))) (if tail (call-place 4 n) (stepped call-known n)) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
-      (and tail (or (< (register-of (row-a r)) 0) (not (& ARGUMENT-BITS (bit-of (row-a r))))))
+      (not (& ARGUMENT-BITS (bit-of (row-a r))))
         (let (a (row-a r) p (find-place a RAX -1 ARGUMENT-BITS ARGUMENT-BITS))
-          (do (call-table 4 p) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))
-      (do (if tail (call-table 4 CALL-INDEX) (stepped call-far 0))
+          (do (if tail (call-table 4 p) (stepped call-far p)) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))
+      (do (call-table 4 CALL-INDEX)
           (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))))
 
@@ -637,6 +639,7 @@
           (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1)))))))
         at -1)))
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
+;; A sum of two that is read more than twice stands in a register: its parts needn't.
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
 (closed (choose-address a n i locked)
@@ -647,7 +650,7 @@
       (fixed a) (let (p (fixed-place (constant-of a) 0))
                   (if (>= p 0) (addressed a NONE 0 n locked)
                     (if (near (+ (constant-of a) n)) (addressed NONE NONE 0 (+ (constant-of a) n) locked) (addressed a NONE 0 n locked))))
-      (and (>= at 0) (= (row-op r) 24)) (if (fixed (row-b r)) (indexed-by a (row-b r) (row-a r) n i locked) (indexed-by a (row-a r) (row-b r) n i locked))
+      (and (>= at 0) (= (row-op r) 24) (<= (fact-uses (its-fact a)) 2)) (if (fixed (row-b r)) (indexed-by a (row-b r) (row-a r) n i locked) (indexed-by a (row-a r) (row-b r) n i locked))
       (addressed a NONE 0 n locked))))
 (def (indexed-by sum a b n i locked)
   (let (x (sum-of b i) s (its-row x) k (if (and (>= x 0) (= (row-op s) 33) (fixed (row-b s))) (constant-of (row-b s)) 0)

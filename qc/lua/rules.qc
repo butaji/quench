@@ -85,8 +85,8 @@
 (def (steps-of f) (& (step-word f) -2))
 (def (walks? body) (= (fn-code body) (load8 WALK-CODE 0)))
 ;; Only steps written in place get lua-walk. Other entries still need the separate step address.
-;; The way that already knows its body walks skips the walk test.
-(def (walked-rows (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
+;; The way that already knows its body walks skips the walk test. Body stands third, where the steps take it.
+(def (walked-rows (f val) (a val) body (c val) (d val) (e val) (g val) (b val)) val
   (let (at (vals))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) (store8 at 56 0)
     (let (end (nth at (fn-registers body)))
@@ -140,7 +140,7 @@
           (do (if (and (= v 0) (!= near (val 0)) (= x near)) (call (load8 CAME-NEAR 0) (>> at 3))) (val (call (& id 0xffff) f a b c d e g))))))))
 (def (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
-    (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-rows f a b c d e g body)
+    (if (and (facts-say F-WALKS (val 0) (val 0)) (walks? body)) (walked-rows f a body c d e g b)
       (!= version -1) (direct-call version f a b c d e g)
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1)))
         (if (and (!= seen -1) (= n seen)) (direct-call seen f a b c d e g)
