@@ -115,7 +115,7 @@
   (let (floor (load8 IMAGE-FLOOR 0) d (- disp floor))
     (and floor (>= d 0) (= (& d (- (<< 1 size) 1)) 0)
          (u< d (- 0x18000 256)))))
-(def (access-row write size r)
+(closed (access-row write size r)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) scale (load8 MEMORY 16) disp (load8 MEMORY 24))
     (if (and (= base NOWHERE) (in-items disp) (base24-safe size disp))
         (do (access-at write size r 24 0) (arm-note TO-OFFSET disp))
@@ -328,7 +328,7 @@
 (def (shifted-row r i)
   (let (x (sum-of r i)) (if (and (>= x 0) (u< (- (its-op x) 33) 3) (fixed (row-b (its-row x)))) x -1)))
 (def (shift-bits r) (| (<< (- (row-op r) 33) 22) (<< (& (constant-of (row-b r)) 63) 10)))
-(def (conditional-add i l cc)
+(closed (conditional-add i l cc)
   (let (p (here-at))
     (and (= (label-at l) (+ p 4)) (= (text-with (+ p 4)) (load8 SIDE 0)) (= (its-op i) 2)
       (let (w (load4 p 0) r (& w 31)
@@ -428,7 +428,7 @@
         (test-branch (if sr (row-a sr) mask (row-a r) c) when l mask i)))))
 ;; A single bit uses TBZ/TBNZ if the function fits. Decode the bit from the rotation.
 ;; A spill between the test and branch may restore a register, so keep those separate.
-(def (test-branch a when l mask i)
+(closed (test-branch a when l mask i)
   (let (cadd (and (>= i 0) (conditional-add i l when))
         branch (if cadd 0 (do (jump when l) (here-at))) p (find-place a RAX -1 0 0))
     (if (and (not cadd) (= branch (here-at)) (or (not mask) (and (= (& mask 0x40fc00) 0x400000) (not (load8 LONG-BRANCHES 0)))))
