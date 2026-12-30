@@ -88,9 +88,8 @@
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
 (def (go-on-with pc ops at f live (last val))
   (if (not live) (run-part pc at f)
-    ops (go-on-behind (if (skips? ops) (more-items ops) ops) pc at f last)
-    (int (call (row-op pc) pc at f))))
-(def (go-on-behind ops pc at f (last val)) (if ops (run-step ops pc at f last) (go-on-with pc 0 at f 1 last)))
+    (let (ops (if (skips? ops) (more-items ops) ops))
+      (if ops (run-step ops pc at f last) (int (call (row-op pc) pc at f))))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
 (def (behind-call pc n) (+ pc ROW (* ROW (arg-rows n))))
