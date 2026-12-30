@@ -280,7 +280,7 @@
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET) (store8 HEAP 0 free) 0)))
-(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (list-at l 1)) (val TRUE)))
+(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (val (| (int (list-at l 1)) (<< T-MANY TAG)))) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
@@ -321,6 +321,6 @@
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (give-list-of t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1) a) (go (+ i 1)))))
-      (let (r (catch run (list-2 name l)))
+      (let (r (catch run (list-2 name (val (address l)))))
         (if (= r TRUE) 0
           (do (write-text 2 (str-join (str-text "lua: ") (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
