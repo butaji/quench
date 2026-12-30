@@ -264,8 +264,8 @@
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
-            ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
-            budget (max (budget-after (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& made (- 0 PAGE)))))
+            ;; Round usage to the nearest page so a short tail does not cost a whole page. A new mapping starts fresh.
+            budget (max (budget-after (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& (+ made (>> PAGE 1)) (- 0 PAGE)))))
         (do
           (if more (sys 11 at (all-spaces size)))
           (store8 HELD-FROM 0 0)
