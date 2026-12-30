@@ -173,27 +173,35 @@
 
 ;; CONDITIONS: number of the machine's condition, + 32: the two operands change places, + 64: also not when they can't be ordered.
 (def (condition op) (case op 36 4 37 12 38 2 46 39 47 35 45 68 -1))
-;; A constant stands second, where it needs no register.
-(def (constant-first a b) (and (fixed a) (word-4 (constant-of a)) (not (fixed b))))
-(def (condition-of op a b) (if (and (whole-test op) (constant-first a b)) (case op 36 4 37 15 7) (condition op)))
+;; A constant stands second, where it needs no register, and so does a word that only this row reads.
+(def (other-first a b i) (and (not (fixed b)) (if (fixed a) (word-4 (constant-of a)) (and (>= (read-here a i) 0) (< (read-here b i) 0)))))
+(def (condition-of op a b i) (if (and (whole-test op) (other-first a b i)) (case op 36 4 37 15 7) (condition op)))
 
 ;; An operation of register r and the word v, which lies behind the code.
 (def (with-word op r v) (do (rex 1 r 0) (code op) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 ;; Compares a and b for test op; flags are set.
 (def (compare op a b i)
   (if (whole-test op)
-      (if (constant-first a b) (compare op b a i)
+      (if (other-first a b i) (compare op b a i)
         (and (fixed b) (word-4 (constant-of b)))
           (let (p (find-place a RAX -1 0 0)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
         (and (fixed b) (not (is-kept (constant-of b)))) (let (p (find-place a RAX -1 0 0)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
+        (>= (read-here b i) 0) (let (p (find-place a RDX -1 0 0)) (address-of (read-here b i) i (bit-of a)) (mem 1 0x3b p 0) (put-text) (address-ready) (ready a p RDX))
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
     (let (over (!= op 45) x (if over b a) y (if over a b) p (float-place x FLOATS -1 0 0 i) q (float-place y (+ FLOATS 1) -1 0 (bit-of x) i))
-      (vrr 1 1 0 0x2e p 0 q) (float-ready x p FLOATS i) (float-ready y q (+ FLOATS 1) i))))
-;; A word that only this row reads, as a float, is loaded where floats lie.
-(def (loaded-float x i) (let (at (if (or (fixed x) (= (its-kind x) NUM)) -1 (loaded-for x i))) (if (and (>= at 0) (> (its-op at) 18)) at -1)))
-(def (float-place x s hint avoid locked i) (if (>= (loaded-float x i) 0) s (find-place x s hint avoid locked)))
-(def (float-ready x p s i) (let (at (loaded-float x i)) (if (< at 0) (ready x p s) (load-float s at i))))
-(def (load-float to at i) (do (choose-address (row-a (its-row at)) (row-b (its-row at)) i 0) (vmem 0x10 to) (address-ready)))
+      (with-float 1 0x2e p 0 y q i) (float-ready x p FLOATS i))))
+;; to = v op y. A constant and a word that only this row reads are read by the instruction itself.
+(def (with-float pp op to v y q i)
+  (let (at (read-here y i))
+    (if (>= at 0) (do (address-of at i 0) (vmem-as (| (<< (^ v 15) 3) pp) op to) (address-ready))
+      (and (= q (+ FLOATS 1)) (fixed y) (constant-of y)) (do (vex 1 pp 0 to v 0) (b op) (rip-rel to TO-WORD (constant-of y) 0) (put-text))
+      (do (vrr 1 pp 0 op to v q) (ready y q (+ FLOATS 1))))))
+;; The row that loads a word which only row i reads, or -1: the instruction reads it by itself.
+(def (read-here x i) (let (at (if (or (fixed x) (= (its-kind x) NUM)) -1 (loaded-for x i))) (if (and (>= at 0) (> (its-op at) 18)) at -1)))
+(def (address-of at i locked) (choose-address (row-a (its-row at)) (row-b (its-row at)) i locked))
+(def (float-place x s hint avoid locked i) (if (>= (read-here x i) 0) s (find-place x s hint avoid locked)))
+(def (float-ready x p s i) (let (at (read-here x i)) (if (< at 0) (ready x p s) (load-float s at i))))
+(def (load-float to at i) (do (address-of at i 0) (vmem 0x10 to) (address-ready)))
 (def FREE-WORDS 0x3fea)
 (def SPARE-WORDS 0x3008)
 ;; This register always holds the program's AT-HAND, (fn 0) 24.
@@ -211,7 +219,7 @@
   (if (highest-bits op r i)
       (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
-    (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r)) (not when)) l) (compare op (row-a r) (row-b r) i))
+    (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r) i) (not when)) l) (compare op (row-a r) (row-b r) i))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
     (= op 45) (let (unlike (if when (label-new) l)) (do (jump (if when 4 5) l) (jump 10 unlike) (compare op (row-a r) (row-b r) i)))   ; or they can't be ordered
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
@@ -291,12 +299,11 @@
   (let (to (goal d RAX))
     (if (= op 45) (do (rr 0x23 to RDX) (rr 0x1b6 RDX RDX) (rex 0 0 RDX) (code 0x19b) (pair 0 RDX) (put-text)))
     (rr 0x1b6 to RAX)
-    (rex 0 0 RAX) (code (+ 0x190 (& (condition-of op a b) 15))) (pair 0 RAX) (put-text)
+    (rex 0 0 RAX) (code (+ 0x190 (& (condition-of op a b i) 15))) (pair 0 RAX) (put-text)
     (compare op a b i)))
 (def (print-floats op d a b i)
   (let (to (goal d FLOATS) p (float-place a FLOATS to 0 0 i) q (float-place b (+ FLOATS 1) -1 (bit to) (bit-of a) i))
-    (vrr 1 3 0 (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p q)
-    (float-ready b q (+ FLOATS 1) i)
+    (with-float 3 (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p b q i)
     (float-ready a p FLOATS i)))
 (def (print-one op d a)
   (if (= op 49)
