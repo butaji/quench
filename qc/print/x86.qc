@@ -423,4 +423,6 @@
 ;; To label L if some lane of MASK is on (ON 1) or none is.
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
 (def (wide-back) (do (b 0xc3) (put-text)))
+(def (lanes-begin) 0)
+(def (lanes-end) 0)
 (use "print/lanes.qc")
