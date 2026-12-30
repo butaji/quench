@@ -31,10 +31,9 @@
 (def (copy-four q p)
   (let (a (load8 p 0) b (load8 p 8) c (load8 p 16) d (load8 p 24)) (store8 q 0 a) (store8 q 8 b) (store8 q 16 c) (store8 q 24 d)))
 (def (copy to from n)
-  (rec go (to to from from n n)
-    (if (>= n 64) (do (copy-four to from) (copy-four (+ to 32) (+ from 32)) (go (+ to 64) (+ from 64) (- n 64)))
-      (>= n 8) (do (store8 to 0 (load8 from 0)) (go (+ to 8) (+ from 8) (- n 8)))
-      (rec one (to to from from n n) (if (> n 0) (do (store1 to 0 (load1 from 0)) (one (+ to 1) (+ from 1) (- n 1))) 0)))))
+  (let (n (max 0 n))
+    (copy8 to from (>> n 3))
+    (rec go (i (& n -8)) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))) 0))))
 ;; Whole words: what begins in the last one is cleared to its end.
 (def (clear-bytes p n)
   (rec go (p p n n)
