@@ -283,7 +283,7 @@
 (closed (block-grown kind (b val) room) val
   (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
     (if (grow-object b had more) b
-      (let (n (block-room b) r (allocate kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8-wide (+ (int r) 8) (+ (int b) 8) n) r))))
+      (let (n (block-room b) r (allocate-wide kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8-wide (+ (int r) 8) (+ (int b) 8) n) r))))
 (def FIRST-ROOM 4)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
@@ -341,7 +341,7 @@
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
     (if (<= n room) 0
       out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
-      (let (to (allocate K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
+      (let (to (allocate-wide K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 (closed (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))
       (kept-from t) (store8 t FIRST-SLOT to) 0))
@@ -371,16 +371,17 @@
                         (go (+ i 1))))))
               (if (and (at (list-of t) (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t)))) 0)))))
 (closed (map-again (t val))
-  (numbers-move t)
+  (if (beyond? (list-of t)) (numbers-move t))
   (let (l (layout-of t) n (keys-count l)
         kept (rec go (i n) (if (and (> i 0) (not (key-home? (at (keys-of l) (- i 1)) i))) (go (- i 1)) i))
         live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (!= (nth-slot t i) 0)))) c))
-        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (word-block K-SLOTS room) keys (keys-of l))
+        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS 1 (+ 8 (* 8 room)) 8) keys (keys-of l))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) 0)
-          (and (>= i kept) (= (nth-slot t i) 0)) (go (+ i 1) c)
-          (do (if (at keys i) (key-put r c (at keys i))) (at-set to c (nth-slot t i)) (go (+ i 1) (+ c 1)))))
+          (let (v (nth-slot t i))
+            (if (and (>= i kept) (= v 0)) (go (+ i 1) c)
+              (do (if (at keys i) (key-put r c (at keys i))) (at-set to c v) (go (+ i 1) (+ c 1)))))))
       (slots-out t to) (layout-set t r) 0)))
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
