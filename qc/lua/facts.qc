@@ -416,7 +416,7 @@
       (let (q (fact-at i) m (load8 q 0))
         (do (if (and (= (load8 q 8) BIRTH) (table-being m) (not (from-before? m)) (load8 q 16) (not (load8 q 24))) (call g m (load8 q 16)))
             (go (+ i 1)))))))
-(def (cut m l) (let (to (ever-behind m)) (if (and (>= to 0) (never-moves? m)) (do (store4 l 20 (| (load4 l 20) SLIM)) (store8 l 80 to)))))
+(def (cut m l) (let (to (ever-behind m)) (if (and (>= to 0) (never-moves? m) (or (= to 0) (lacks? (being-in (fact-of-both m META)) (int (loadv ROOTS R-NEWINDEX))))) (do (store4 l 20 (| (load4 l 20) SLIM)) (store8 l 80 to)))))
 ;; The objects have moved to their last places.
 (def (metatables-now) (each-site metatable-now))
 (def (metatable-now m l) (if (load8 l 80) (store8 l 80 (to-now (load8 l 80)))))
@@ -425,6 +425,7 @@
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
 (def (layout-in m) val (let (at (>> m 8)) (if (from-before? m) (layout-of (val at)) (val (load8 (fact-of-both m BIRTH) 16)))))
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
+;; (nor may the program know where __newindex stands: who writes it has more to do)
 ;; below -1: it stands as a number behind the slots of each
 (def (number-from m n)
   (if (not (from-before? m)) n
@@ -432,6 +433,7 @@
 (closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
       (or (= (many-in s) 0) (rec go (i 0) (and (< i (many-in s)) (or (not (home-in? (being-at s i) (val k))) (go (+ i 1)))))) -1
+    (= k (int (loadv ROOTS R-NEWINDEX))) -1
     (home-of (val k))))
 ;; LISTS of values, by the row that makes them. The puts stand right behind it. What comes from another list or call may be in any place behind those.
 (def NOTHING (| K-LIST 512))

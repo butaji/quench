@@ -12,6 +12,7 @@
 (use "rt/class.qc")
 ;; table: header, layout, list (count + identity, then elements), metatable, then the slots it was made with, or where a block with more of them is
 (def (count-of (t val)) (load4 (list-of t) 8))
+(def R-NEWINDEX (+ R-LUA 48))
 (def (count-set (t val) n) (store4 (list-of t) 8 n))
 (def (layout-word (t val)) (load8 t 8))    ; the layout; tagged like a list if the slots lie in a block of their own, whose address stands where the first was
 (def OUT (<< T-MANY TAG))
@@ -32,16 +33,29 @@
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
 (def (bare? (t val)) (and (object-word? t) (bare-table? t)))
 (def (meta-of (t val)) val (if (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
-(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
+(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (if (or (= (load1 t 1) 0) (not (surely-harmless? m))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
+;; WATCHED: a table whose metatable has __newindex. Its list counts nothing, so whoever writes an element that isn't known to be there finds that out
+;; where a list has to grow, and no other write has to ask. HARMLESS says of a metatable in use that it has none; if it gets one, its tables are looked for.
+(def WATCHED (<< 1 29))
+(def HARMLESS (<< 1 28))
+(def (list-says? (t val) bit) (& (load4 (list-of t) 12) bit))
+(def R-HARMLESS-ARRAY (+ R-LUA 152))   ; the list of metatables that hold no numbers
+(def (numberless? (m val)) (= (list-of m) (loadv ROOTS R-EMPTY-ARRAY)))
+(def (harmless-now (m val)) (do (store8 m 16 (loadv ROOTS R-HARMLESS-ARRAY)) 1))
+(def (surely-harmless? (m val))
+  (or (= (facts-say F-EQ-OR-META m m) 0)
+      (if (= m 0) 0 (numberless? m) (if (= (layout-word m) (load8 INDEX-ONLY 0)) (harmless-now m) 0) (list-says? m HARMLESS))))
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
 (def (give-list-of (t val) room) (do (list-set t (object K-ARRAY 2 (+ 8 (<< room 3)))) 0))
 (rare (give-list (t val)) (give-list-of t 1))
-(closed (list-made (t val)) (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t) 0))
+(closed (list-made (t val))
+  (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
+    (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS)) 0))
 (closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
 (def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
@@ -96,11 +110,11 @@
 ;; A table that is expected to get so many names in all.
 (def (table-expecting (l val) names) val
   (if (load4 l 20) (table-with l) (plain-table (<< (max 0 (- names (slots-room l))) 3) 1 INSIDE l)))
-(def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) 0))
+(def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) (store8 ROOTS R-HARMLESS-ARRAY (room-for K-ARRAY 2 16 0)) (store4 (loadv ROOTS R-HARMLESS-ARRAY) 12 HARMLESS) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (closed (key-identity (b val))
-  (let (id (& (load4 b 12) (- KEYS-AHEAD 1)))
+  (let (id (& (load4 b 12) (- HARMLESS 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
 (closed (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
@@ -109,11 +123,11 @@
 (rare (hash-string (k val)) (str-hash k))
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (def (fast-table-id (k val))
-  (let (id (& (load4 (list-of k) 12) (- KEYS-AHEAD 1))) (if id id (table-identity k))))
+  (let (id (& (load4 (list-of k) 12) (- HARMLESS 1))) (if id id (table-identity k))))
 (def (hash-of (k val))
   (let (kind (raw-kind k))
     (if (= kind K-TABLE) (scrambled (fast-table-id k))
-      (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- KEYS-AHEAD 1))) (if id id (key-identity k))))
+      (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- HARMLESS 1))) (if id id (key-identity k))))
       (= kind K-STR) (hash-string k)
       (= kind K-INT) (hash-boxed k)
       (scrambled (int k)))))
@@ -236,20 +250,25 @@
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
-(def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8))))
-(def (set-in (t val) (k val) (v val) (list val) n)
+(def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
+(def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
     (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
-      (list-grows t i k v))))
+      raw (list-grows t i k v)
+      (grows-or-asks t i k v))))
+(def (ends-there? i (list val) (v val)) (and (= i (load4 list 8)) (!= v 0) (roomy? list (+ i 1)) (not (keys-ahead? list))))
+;; Two functions, so that the first, which touches nothing but the list, says so.
 (late (list-grows (t val) i (k val) (v val))
-  (let (i (rarely i) list (list-of t) n (load4 list 8))   ; where both are the same i goes on: it need not wait for what was written there last
-    (if (and (= i n) (!= v 0) (roomy? list (+ i 1)) (not (keys-ahead? list))) (list-end-in list i v)
-      (list-beyond t i k v))))
+  (let (i (rarely i) list (list-of t))   ; where both are the same i goes on: it need not wait for what was written there last
+    (if (ends-there? i list v) (list-end-in list i v) (list-beyond t i k v))))
+(late (grows-or-asks (t val) i (k val) (v val))
+  (let (i (rarely i) list (list-of t))
+    (if (ends-there? i list v) (list-end-in list i v) (set-beyond t i k v))))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (def (list-end (t val) n (v val)) (list-end-in (list-of t) n v))
 (rare (list-beyond (t val) i (k val) (v val))
   (let (list (list-of t) n (load4 list 8) room (room-in-list list))
-    (if (and (= i n) (!= v 0))
+    (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (if (u< i room) (do (list-end-in list n v) (if (keys-ahead? list) (list-takes t (+ n 1)) 0)) (list-push t v))
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
@@ -283,6 +302,28 @@
             (if (< p 0) 0
               (let (v (nth-slot t p)) (if (= v 0) 0 (do (nth-slot-set t p (val 0)) (list-push t v)))))))
         0))))
+
+;; What a table gets as its metatable, seldom one that is known to be harmless and hardly ever another than before.
+(rare (meta-changes (t val) (m val))
+  (do (if (list-says? t WATCHED) (let (l (list-of t)) (do (store4 l 12 (& (load4 l 12) (^ WATCHED -1))) (list-takes t 0))))
+      (if (= m 0) 0
+        (!= (field-get m (loadv ROOTS R-NEWINDEX)) 0) (watched t)
+        (numberless? m) (harmless-now m)
+        (note-in-list m HARMLESS))))
+;; # of a table with a metatable: one that is watched looks where its list ends.
+(def (border-of (t val))
+  (if (list-says? t WATCHED) (let (list (list-of t) room (room-in-list list)) (rec go (n 0) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n))) (count-of t)))
+(def (note-in-list (t val) bits) (do (list-made t) (let (l (list-of t)) (store4 l 12 (| (load4 l 12) bits))) 0))
+(closed (watched (t val)) (do (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
+;; A metatable in use gets __newindex.
+(rare (newindex-comes (m val))
+  (if (list-says? m HARMLESS)
+    (do (list-made m) (let (l (list-of m)) (store4 l 12 (& (load4 l 12) (^ HARMLESS -1))))
+        (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80)))))
+(closed (watched-in (m val) p end)
+  (if (< p end)
+    (do (let (t (val p)) (if (and (= (raw-kind t) K-TABLE) (= (meta-of t) m) (not (list-says? t WATCHED))) (watched t)))
+        (watched-in m (+ p (size-of (val p))) end))))
 
 (closed (field-set (t val) (k val) (v val) slot)
   (let (l (layout-of t))
@@ -327,7 +368,7 @@
                   (let (k (list-index (at (keys-of l) i)))
                     (do (if (and (u< k room) (nth-slot t i)) (do (at-set (list-of t) (+ k 1) (nth-slot t i)) (nth-slot-set t i (val 0))))
                         (go (+ i 1))))))
-              (if (at (list-of t) (+ (count-of t) 1)) (list-takes t (count-of t)))) 0)))))
+              (if (and (at (list-of t) (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t)))) 0)))))
 (closed (map-again (t val))
   (numbers-move t)
   (let (l (layout-of t) n (keys-count l)

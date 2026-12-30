@@ -62,7 +62,7 @@
 (def (sign-value c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 26) (- (| c 32) 87) -1))
 (closed (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
 (def (lib-rawequal (f val) (a val) (b val)) val (lua-bool (raw-equal a b)))
-(def (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (count-of v)) (str? v) (int-word (str-len v)) (wrong-argument 1 "rawlen" (str-text "table or string expected"))))
+(def (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (wrong-argument 1 "rawlen" (str-text "table or string expected"))))
 (def (need-table i name (v val)) val (if (table? v) v (bad-argument i name v "table")))
 (closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (def (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
@@ -285,7 +285,7 @@
 (closed (build-library p)
   (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
     (store8 PROGRAM 0 (functions)) (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
-    (store8 ROOT-SIZE 0 (+ R-FILES 24)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
+    (store8 ROOT-SIZE 0 (+ R-HARMLESS-ARRAY 8)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)

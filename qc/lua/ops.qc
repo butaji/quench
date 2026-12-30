@@ -32,7 +32,7 @@
         (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
 (rare (len-other (v val)) val
   (let (m (method-named v (loadv ROOTS R-LEN)))
-    (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (count-of v)) (blames "attempt to get length of a " v " value"))))
+    (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value"))))
 (def (lua-len (v val)) val
   (if (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
     (str? v) (int-val (str-len v))
@@ -116,7 +116,7 @@
                     (if (and (<= p SHAPED) (!= (load8 l 72) -1)) (store8 l 72 (& (load8 l 72) (^ (<< ANY-SHAPE (shape-at p)) -1))))))
               (go (- p 1))))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
-(def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX))) 0 (slot-type l p)))
+(def (site-type site (l val) p) (if (or (load8 l 80) (= (loadv site 0) (loadv ROOTS R-INDEX)) (= (loadv site 0) (loadv ROOTS R-NEWINDEX))) 0 (slot-type l p)))
 ;; A layout match gives the base of the slots. Only a table can hold a layout
 ;; address at 8, but the tagged address of outside slots can also be a boxed integer.
 (def (matched-base (t val) word)

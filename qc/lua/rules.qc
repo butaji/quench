@@ -27,7 +27,6 @@
 (def R-GLOBALS (+ R-LUA 24))
 (def R-STRINGS (+ R-LUA 32))       ; the metatable of all-results strings
 (def R-INDEX (+ R-LUA 40)) (def INDEX-HOME 1)
-(def R-NEWINDEX (+ R-LUA 48))
 (def R-NEXT (+ R-LUA 56))
 (def R-LOADED (+ R-LUA 64))
 (def R-OPEN (+ R-LUA 72))
@@ -352,8 +351,8 @@
       (no-index t))))
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
-    (if (and (= known -1) (int? k) (if (= (facts-say F-META (val -1) t) 0) (table? t) (bare? t)))
-        (let (v (at-hand w) list (list-of t)) (do (set-in t k v list (list-count-known t list)) v))
+    (if (and (= known -1) (int? k) (table? t))
+        (let (v (at-hand w) list (list-of t)) (do (set-in t k v list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)) v))
       (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
       (< known -1) (do (number-put t known w) w)
       (let (v (at-hand w))
@@ -363,6 +362,9 @@
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t) v (if (< known -1) w (at-hand w)) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
+;; Element I isn't there, or there is no room. Only the metatable of a table that is watched has a say.
+(rare (set-beyond (t val) i (k val) (v val))
+  (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))
 (rare (set-field (t val) (k val) (v val)) val
   (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
     (if (or (and slot (load8 slot 0)) (no-newindex? (meta-of t)) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
@@ -372,7 +374,8 @@
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
     (do (if (and slot (= k (loadv ROOTS R-INDEX)) (load8 slot 0)) (index-changed))
-        (if (int? k) (raw-set t k v) (field-set t k v slot)) v)))
+        (if (int? k) (raw-set t k v) (field-set t k v slot))
+        (if (= k (loadv ROOTS R-NEWINDEX)) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
   (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
     (if (= h 0) (no-index t)

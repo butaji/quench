@@ -842,3 +842,18 @@ do
   assert(require("probe") == p and p.loaded.probe == p)
   package = p
 end
+-- Writes into a list ask for no metatable: who gives a table one with __newindex, or gives __newindex to one in use, sees to it that they still get there.
+do
+  local seen, plain, late = 0, {}, {__index = {}}
+  local M = {__newindex = function(t, k, v) seen = seen + 1 if k % 2 == 0 then rawset(t, k, v) end end}
+  local function fill(t, from, to) for i = from, to do t[i] = i end end
+  local a, b, c = setmetatable({1, 2, 3}, M), setmetatable({}, late), setmetatable({7}, {__newindex = plain})
+  fill(a, 1, 9) assert(seen == 6 and a[#a] and a[#a + 1] == nil and rawlen(a) == #a and a[5] == nil and a[8] == 8)
+  fill(b, 1, 100) assert(seen == 6 and #b == 100)
+  for i = 1, 3 do late["__newindex"] = i == 2 and M.__newindex or nil fill(b, i * 100 + 1, i * 100 + 10) end
+  assert(seen == 16 and b[201] == nil and b[202] == 202 and rawget(b, 110) == 110)
+  fill(c, 1, 3) assert(c[1] == 1 and c[2] == nil and plain[3] == 3)
+  setmetatable(a, nil) fill(a, 5, 12) assert(seen == 16 and #a == 12)
+  local sum = 0 for k in next, b do sum = sum + k end
+  assert(sum == 5050 + 1055 + 1030 + 3055)
+end
