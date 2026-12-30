@@ -277,7 +277,7 @@
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
-(rare (list-ends (t val) n)
+(ahead (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
 (closed (block-grown kind (b val) room) val

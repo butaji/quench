@@ -88,10 +88,11 @@
 ;; a whole hexadecimal number too long for 64 bits wraps
 (closed (hex-whole q neg) val
   (let (n (rec go (p (- q 1) k 0 n 0) (if (and (< k 64) (>= (hex-at p q) 0)) (go (- p 1) (+ k 4) (| n (<< (hex-at p q) k))) n))) (int-val (if neg (- 0 n) n))))
-(def (pow10 k) num
-  (if (= k 0) 1.0
-    (rec go (k k b 10.0 r 1.0)
-      (if (= k 1) (f* r b) (go (>> k 1) (f* b b) (if (& k 1) (f* r b) r))))))
+(room POW10 184 pow10-start)
+(def (pow10-start p)
+  (rec go (i 0 x 1.0)
+    (if (< i 23) (do (store8 (+ p (<< i 3)) 0 (int x)) (go (+ i 1) (f* x 10.0))))))
+(def (pow10 k) num (num (load8 (+ POW10 (<< k 3)) 0)))
 (def (fast-float n e neg) val
   (if (= n 0) (signed-num neg 0.0)
     (let (x (float n))

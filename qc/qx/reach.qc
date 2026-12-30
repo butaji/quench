@@ -69,7 +69,7 @@
 (def (visit-rows f i)
   (if (< i (fn-count f))
     (let (g (callee (row-at (fn-rows f) i)))
-      (if g (if (or (rare g) (& (load4 (fn g) 32) CLOSED)) (visit g) (visit-open g)))
+      (if g (if (or (and (rare g) (not (& (fn-notes (fn g)) LATE))) (& (load4 (fn g) 32) CLOSED)) (visit g) (visit-open g)))
       (visit-rows f (+ i 1)))))
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))
