@@ -423,7 +423,8 @@
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
 ;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
-(def (changed-by g) (if (& (fn-notes (fn g)) STILL) 0 (& (fn-notes (fn g)) (| GROWS MAKES)) (moves) (forget-all)))
+(def (changed-by g) (changed (fn-notes (fn g))))
+(def (changed notes) (if (& notes STILL) 0 (& notes (| GROWS MAKES)) (moves) (forget-all)))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
 (def (restored)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
@@ -546,7 +547,7 @@
       (if (not (written-reg x))
         (let (g (made-b x) n (made-a x) y (applied g n))
           (if y (written-reg! x y)
-            (do (changed-by g)
+            (do (changed (& (fn-notes (fn g)) (if (load8 LOOPS 0) STILL -1)))   ; a loop would keep registers for all that such a rare way leaves
                 (let (y (fresh-register VAL) work (load8 WORK 0)) (put g y n 0) (store8 WORK 0 work) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (written-reg! x (+ y 1)))))))
       (moved (- (written-reg x) 1) k))))
 ;; A call of one of the three: gives the result + 1, or 0.
@@ -2066,15 +2067,21 @@
                   (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0)))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
           (go (+ i 1) end (or any (!= o 0)) next))))))
-;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made.
+;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made, and a number into a word of a room.
 (def (quiet f notes)
   (rec go (i 0)
     (or (= i (fn-count f))
       (let (r (row-at (fn-rows f) i) op (row-op r))
         (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56))
-             (or (not (stores op)) (and (& notes MAKES) (just-made f (- i 1) (row-a r))))
+             (or (not (stores op)) (and (& notes MAKES) (or (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))))
              (or (not (callee r)) (& (fn-notes (fn (callee r))) notes))
              (go (+ i 1)))))))
+(def (number-in-room? f i r)
+  (and (= (row-op r) O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) INT)
+    (rec go (i i)
+      (and (>= i 0)
+        (let (w (row-at (fn-rows f) i))
+          (if (and (writes (row-op w)) (= (row-d w) (row-a r))) (and (= (row-op w) O-CONST) (a-room (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0))) (go (- i 1))))))))
 ;; Is what register a holds behind row i the object that a call right before has made?
 (def (just-made f i a)
   (and (>= i 0)
