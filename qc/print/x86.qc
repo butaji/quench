@@ -427,4 +427,5 @@
 (def (lanes-end) 0)
 (def (wide-const-reg v) 0)
 (def (wide-word-reg off) 0)
+(def (wide-not d a) (do (wide-without d d a) (wide-ones d)))
 (use "print/lanes.qc")

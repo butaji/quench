@@ -860,6 +860,7 @@
       (wide-pick 17 v mask)
       (wide-load 17 off)))
 (def (wide-ones d) (arm (| 0x6f07e7e0 d)))
+(def (wide-not d a) (arm (| 0x6e205800 d (<< a 5))))
 (def (wide-and d a b) (neon-3 0x4e201c00 d a b))
 (def (wide-without d a b) (neon-3 0x4e601c00 d a b))
 (def (wide-any mask on l)

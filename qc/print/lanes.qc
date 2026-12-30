@@ -111,9 +111,11 @@
 ;; Scratch 0 becomes the lanes that go the parting ways around W and are still in the loop, if I is in it.
 (def (lanes-on w i)
   (if (not w) (if (in-loop i) (wide-one 1 0 (wide-of (going))) (wide-ones 0))
-    (let (k (way-if w) c (wide-of (answer-at k)))
-      (if (!= (second-way w) (turned? k)) (wide-without 0 0 c) (wide-and 0 0 c))
-      (lanes-on (parting-at k) i))))
+    (let (k (way-if w) c (wide-of (answer-at k)) p (parting-at k))
+      (if (and (not p) (not (in-loop i)))
+        (if (!= (second-way w) (turned? k)) (wide-not 0 c) (wide-one 1 0 c))
+        (do (if (!= (second-way w) (turned? k)) (wide-without 0 0 c) (wide-and 0 0 c))
+            (lanes-on p i))))))
 ;; 1 if the lanes that don't write register D at row I need what it held.
 (def (parts? d i w)
   (if w (let (e (row-place (lane-row (way-if w)))) (or (< (load4 (life d) 0) (if (second-way w) e (way-if w))) (> (load4 (life d) 4) (if (second-way w) (row-place (lane-row e)) e))))
