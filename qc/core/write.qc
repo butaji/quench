@@ -142,7 +142,7 @@
         (if (> n 1) (read1 (+ r 6) g x where))))))
 (def (read1 p g x where) (let (r (load2 p 0)) (if (!= r NONE) (call g (if where p r) x))))
 ;; Operations on two registers without memory, and on one.
-(def (two op) (and (>= op 24) (< op 48) (!= op 39) (!= op 44)))
+(def (two op) (and (u< (- op 24) 24) (& (>> 0xef7fff (- op 24)) 1)))
 ;; Unary opcodes 44, 48–50 and 54 occupy bits 0, 4–6 and 10 relative to 44.
 (def (one op) (and (u< (- op 44) 11) (& (>> 0x471 (- op 44)) 1)))
 (def (loads op) (or (u< (- op 16) 4) (= op 39)))
@@ -154,10 +154,12 @@
 (def (take-out d set) (let (p (nth set (>> d 6))) (store8 p 0 (& (load8 p 0) (^ (<< 1 (& d 63)) -1)))))
 ;; Set TO becomes what is in P, in Q or in both; 0 is the empty set.
 (def (both-sets to p q words)
-  (if (not (| p q)) (clear-bytes to (<< words 3))
-    (not q) (if (!= to p) (copy8 to p words))
-    (not p) (if (!= to q) (copy8 to q words))
-    (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (load8 (nth p k) 0) (load8 (nth q k) 0))) (go (+ k 1)))))))
+  (if (= words 1)
+    (store8 to 0 (| (if p (load8 p 0) 0) (if q (load8 q 0) 0)))
+    (if (not (| p q)) (clear-bytes to (<< words 3))
+      (not q) (if (!= to p) (copy8 to p words))
+      (not p) (if (!= to q) (copy8 to q words))
+      (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (load8 (nth p k) 0) (load8 (nth q k) 0))) (go (+ k 1))))))))
 ;; For any other row: 1 if what the row in front of it made is read again behind it.
 ;; A fused step can cross END and a call's argument rows. Neither holds a result register.
 (def (made-before rows i)
