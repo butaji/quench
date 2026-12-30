@@ -1481,6 +1481,7 @@
       (two op) (set-value t d (moved (make op (value-of t a) (value-of t b)) (source-kind t d)))
       (one op) (set-value t d (moved (make op (value-of t a) 0) (source-kind t d)))
       (or (= op 56) (= op 59)) (put op 0 (value-of t a) 0)
+      (= op 60) (put op 0 0 0)
       (let (new (fresh-register (source-kind t d)))
         (if (= op 13) (do (made! new 13 a b) (ranged! new 4096 (<< 1 47)) (put op new a b))
           (= op 12) (do (forget-all) (put-call t 0 r 12 0))

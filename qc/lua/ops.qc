@@ -70,8 +70,8 @@
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
-(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (do (seldom) (less a b "__lt"))))
+(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (do (seldom) (less a b "__le"))))
 ;; tables, functions, cells
 (ahead (index-non-int (t val) (k val)) val
   (let (p (home-place t k))
@@ -83,7 +83,7 @@
       (if (< known -1) (number-at t known)
         (> known 0) (let (v (field-at t k known)) (if v v (index-missed t k)))
         (= known 0) (index-missed t k)
-        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t k))) (if v v (index-missed t k)))
+        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (do (seldom) (beside t k)))) (if v v (index-missed t k)))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.
@@ -125,16 +125,16 @@
 (def (matched-base (t val) word)
   (if (and (object-word? t) (= (load8 t 8) word))
     (if (>= word 0) (+ (int (known-as K-TABLE t)) INSIDE)
-      (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
+      (do (seldom) (= (load1 t 0) K-TABLE)) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
 (def (lua-index-at (t val) site) val
   (let (base (matched-base t (load8 site 8)))
     (if base
       (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
         (if v (told (+ site 2) v t)
-          (or (= (facts-say F-META (val 0) t) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site))) (val 0)
+          (or (= (facts-say F-META (val 0) t) 0) (do (seldom) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site))) (val 0)
           (nameless t site)))
-      (= (facts-say F-TURN t t) -1) (from-class t site) (index-behind t site))))
+      (= (facts-say F-TURN t t) -1) (do (seldom) (from-class t site)) (index-behind t site))))
 ;; Nil, a new field, or something that is no table was met at this name.
 (def NIL-BEHIND 128) (def NIL-MET 64) (def UNUSUAL 32)
 ;; Live code asks no more for nil than that it is met there once; after that it knows nil where nothing stands behind the object.
@@ -214,7 +214,7 @@
           (let (ty (facts-say F-SLOT-TYPE (val site) v))
             (if (fits? (if (= ty -1) (load1 site 21) ty) v)
               (let (p (site-slot base site))
-                (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (loadv p 0) (no-newindex? (loadv t 24)))
+                (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (loadv p 0) (do (seldom) (no-newindex? (loadv t 24))))
                   (store8 p 0 v)
                   (set-learnt t site v)))
               (set-learnt t site v)))

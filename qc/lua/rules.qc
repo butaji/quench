@@ -103,7 +103,7 @@
   (do (top-moves (nth at (fn-registers body)))   ; not many: that was asked when it was noted
     (let (v (call (row-op steps) steps at body)) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
 (def (frame-end at body)
-  (let (n (fn-registers body)) (do (if (> n MOST-LEFT) (clear-bytes (+ at 56) (- (<< n 3) 56))) (nth at n))))
+  (let (n (fn-registers body)) (do (if (> n MOST-LEFT) (do (seldom) (clear-bytes (+ at 56) (- (<< n 3) 56)))) (nth at n))))
 ;; A last call (core/run.qc) of what is walked takes over the frame AT, unless only the first result counts.
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
@@ -111,7 +111,7 @@
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& pc 4088) 2)))
     (if (= (+ (load8 p 0) 1) (int f))
-      (let (body (load8 p 8) to (load8 p 16) v (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (val (call to f a b c d e (val 0)))))
+      (let (body (load8 p 8) to (load8 p 16) v (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (do (seldom) (val (call to f a b c d e (val 0))))))
         (if (& (- op lua-one-0) 1) v (lua-first v)))
       (called-first p op f a b c d e))))
 (rare (called-first p op (f val) (a val) (b val) (c val) (d val) (e val)) val
@@ -243,7 +243,7 @@
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (num-val (num-op k (to-num a) (to-num b)))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
-    (arith k a b)))
+    (do (seldom) (arith k a b))))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
 (def (arith k (a val) (b val)) val
