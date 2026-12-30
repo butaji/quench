@@ -332,8 +332,11 @@
 (def STACK-SIZE (<< 1 26))
 (room STACK-TOP 8)
 (closed (overflowed signal info)
-  
-  (if (u< (- (+ (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)) STACK-SIZE) (load8 info 16)) (* 3 STACK-SIZE)) (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139)))
+  (let (addr (load8 info 16)
+        base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
+    (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
+            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
+      (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
 ;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
 (closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
