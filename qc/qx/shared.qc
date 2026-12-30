@@ -103,7 +103,5 @@
                 (if off (rec go (p (+ (table) off))
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
               (blocks-kept)))
-        ;; Keep new allocations off the last page of deferred compiler data.
-        (store8 (fn 0) 8 (pages (take 0)))
         (image name rooms main gap after (take 0) (take 0))))))
 (def (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
