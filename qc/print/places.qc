@@ -14,6 +14,7 @@
 (def COLD 16)
 (def RAREST 24)
 (room TEXT-AT 32)        ; where each begins now
+(room LABEL-AT 32)       ; last label placed in each side
 (room SIDE 8)            ; which one is written: 0, CALLING, COLD or RAREST
 (room FRESH-BYTES 8)     ; the lowest words of the frame: `fresh` rows and the saved r15
 (room LABEL-COUNT 8)
@@ -37,7 +38,7 @@
 (def LABELS (- (+ TEXTS TEXT-SIZE) 8192))
 (def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
 (def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
-(def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
+(def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 (here-at)) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
 (def WAITING (- (+ TEXTS (* 2 TEXT-SIZE)) 8192))
 (def (wait-at i) (+ WAITING (* 32 i)))
 (def (add-wait at kind to behind)

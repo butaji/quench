@@ -48,7 +48,8 @@
   (rec go (i 0) (or (= i n) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (go (+ i 8))))))
 (def (same-body x y)
   (let (a (fn x) b (fn y))
-    (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY) -1)) 0) (= (fn-lo a) (fn-lo b)) (= (fn-hi a) (fn-hi b))
+    (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY) -1)) 0)
+         (= (fn-result a) (fn-result b)) (= (fn-lo a) (fn-lo b)) (= (fn-hi a) (fn-hi b))
          (same-words (fn-facts a) (fn-facts b) (fact-bytes a))
          (same-words (fn-rows a) (fn-rows b) (* ROW (fn-count a)))
          (rec go (i 0)
@@ -136,7 +137,11 @@
         (check (same-body a identity) "Lua Jones mismatch\n")
         (native b)
         (check (= (call b 0 (int-word 42)) (int-word 42)) "Lua residual failed\n")
-        (clear-givens)))))
+        (clear-givens)
+        ;; The compiler outlives the observation. Without it nil takes the other branch.
+        (let (wide (call compiler (fn n)))
+          (check (same-body wide (mix op (fn n))) "compiler retained observed facts\n")
+          (check (= (call (native wide) 0 0) (int-word 123)) "unobserved branch lost\n"))))))
 ;; Verify the transition itself. Correct outputs alone would also pass
 ;; with the compiler disabled or a guard that always fell back.
 (def (check-guards)
