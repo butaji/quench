@@ -265,7 +265,7 @@
 (def (seen-through? n from) (or (names? n (load8 MAIN 32)) (rec go (m from) (and (< m (made)) (or (peeks? m) (go (+ m 1)))))))
 ;; Gives the main function N of a program, with all done that can be.
 (closed (run-ahead n) val
-  (let (f (fn n) at (frame MOST-OPENED-REGISTERS) limit (do (arg-made) (collect 0) (store8 MAIN 24 (name-of "arg")) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) roots (root-bytes) kept (map-room (+ size roots)) first-new (made))
+  (let (f (fn n) at (frame MOST-OPENED-REGISTERS) limit (do (arg-made) (collect 0) (store8 MAIN 24 (argument-name)) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) roots (root-bytes) kept (map-room (+ size roots)) first-new (made))
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS (>> roots 3)) (copy8 (+ kept roots) base (>> size 3))
     (store8 HEAP 8 (+ free MOST-AHEAD))

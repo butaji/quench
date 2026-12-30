@@ -5,7 +5,8 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(def (lua-add (a val) (b val)) val (arithmetic A-ADD a b))
+(def (lua-add (a val) (b val)) val
+  (if (and JS (or (str? a) (str? b))) (str-join (js-text a) (js-text b)) (arithmetic A-ADD a b)))
 (def (lua-sub (a val) (b val)) val (arithmetic A-SUB a b))
 (def (lua-mul (a val) (b val)) val (arithmetic A-MUL a b))
 (def (lua-div (a val) (b val)) val
@@ -13,7 +14,8 @@
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
-  (if (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith A-MOD a b)))
+  (if JS (num-val (rest-of (to-num a) (to-num b)))
+    (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith A-MOD a b)))
 (def (lua-pow (a val) (b val)) val (arith A-POW a b))
 (def (lua-idiv (a val) (b val)) val
   (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith A-IDIV a b)))
@@ -38,7 +40,7 @@
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
     (len-other v)))
 ;; truth: 0 or not
-(def (lua-truth (v val)) (if (= v 0) 0 (if (= v FALSE) 0 1)))
+(def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 JS (js-truth v) 1))
 (def (lua-add-if (c val) (k val) (x val)) val
   (if (ints? x k)
       (if (= (facts-say F-BOOL c c) 1)

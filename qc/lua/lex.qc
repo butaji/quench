@@ -3,6 +3,7 @@
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
+(use "js/syntax.qc")
 (def PARSER-SIZE 272) (room P PARSER-SIZE)
 (def (g n) (load8 P n))
 (def (s n v) (do (store8 P n v) 0))
@@ -20,7 +21,7 @@
 (def RESERVED "and break do else elseif end false for function goto if in local nil not or repeat return then true until while ")
 
 (closed (reserved-start)
-    (rec go (p (+ RESERVED 8))
+    (rec go (p (+ (if JS JS-WORDS RESERVED) 8))
       (if (= (load1 p 0) 0) 0
         (rec word (q p)
           (if (!= (load1 q 0) ' ') (word (+ q 1))
@@ -34,10 +35,10 @@
 (closed (token-info p)
   (rec go (c 0)
     (if (< c 256)
-      (do (store1 (+ p c) 0 (if (or (u< (- (| c 32) 'a') 26) (= c '_')) NAME (digit? c) NUMBER 0))
-          (let (power (precedence c))
+      (do (store1 (+ p c) 0 (if (or (u< (- (| c 32) 'a') 26) (= c '_') (and JS (= c '$'))) NAME (digit? c) NUMBER 0))
+          (let (power (if JS (js-power c) (precedence c)))
             (store1 (+ p c) 256 power)
-            (store1 (+ p c) 512 (- power (or (= c CONCAT) (= c '^')))))
+            (store1 (+ p c) 512 (- power (and (not JS) (or (= c CONCAT) (= c '^'))))))
           (go (+ c 1))))))
 (def (word-kind c) (load1 (+ TOKEN-INFO c) 0))
 
@@ -58,7 +59,7 @@
 ;; Leave POS at the next token and return its first byte, or zero at the end.
 (def (blank)
   (let (c (peek 0) c (if (= c 32) (do (skip 1) (peek 0)) c))
-    (if (and (> c 32) (!= c '-')) c (past-blank))))
+    (if (and (> c 32) (!= c (if JS '/' '-'))) c (past-blank))))
 (closed (past-blank)
   (let (end (g END))
     (rec go (p (g POS))
@@ -67,7 +68,9 @@
           (eol? c) (do (s LINE (+ (g LINE) 1)) (go (+ p (eol-step c (if (< (+ p 1) end) (load1 p 1) 0)))))
           (u< (- c 9) 5) (go (+ p 1))
           (do (s POS p)
-            (if (and (= c '-') (= (peek 1) '-'))
+            (if (and JS (= c '/') (= (peek 1) '/')) (do (rest-of-line) (go (g POS)))
+              (and JS (= c '/') (= (peek 1) '*')) (do (js-comment) (go (g POS)))
+              (and (not JS) (= c '-') (= (peek 1) '-'))
               (do (skip 2)
                 (let (level (if (= (peek 0) '[') (long-level '[') -1))
                   (if (>= level 0) (do (skip (+ level 2)) (long-end level "unfinished long comment (starting at line " (g LINE))) (rest-of-line)))
@@ -99,7 +102,7 @@
 (def (sign n kind) (do (skip n) (s TOK kind)))
 
 (def (name-at (key val) i literal) val
-  (if (and (not literal) (<= i (- WHILE AND))) (int-word (+ AND i)) key))
+  (if literal key JS (let (k (js-word i)) (if k (int-word k) key)) (<= i (- WHILE AND)) (int-word (+ AND i)) key))
 (def (intern-name (x val) literal) val
   (let (l (loadv ROOTS R-NAMES) i (place-of l x))
     (if (< i 0) (add-name x) (name-at (at (keys-of l) i) i literal))))
@@ -129,6 +132,7 @@
               x (do (s POS p) (identifier start (- p start) 0 end)))
           (if (small? x) (s TOK (int48 x)) (is-token NAME x)))
       (= kind NUMBER) (read-number)
+      (and JS (case c ('+' '-' '=' '!' '&' '|' '[' '~') 1 0)) (js-sign c (peek 1))
       (u< (- c '(') 6) (sign 1 c)   ; ( ) * + , - need no lookahead after blank
       (let (d (peek 1))
         (case c
@@ -137,7 +141,7 @@
           '=' (if (= d '=') (sign 2 EQ) (sign 1 c))
           '~' (if (= d '=') (sign 2 NE) (sign 1 c))
           '<' (case d '=' (sign 2 LE) '<' (sign 2 SHL) (sign 1 c))
-          '>' (case d '=' (sign 2 GE) '>' (sign 2 SHR) (sign 1 c))
+          '>' (case d '=' (sign 2 GE) '>' (if (and JS (= (peek 2) '>')) (sign 3 JS-USHR) (sign 2 SHR)) (sign 1 c))
           '/' (if (= d '/') (sign 2 IDIV) (sign 1 c))
           ':' (if (= d ':') (sign 2 LABEL) (sign 1 c))
           '.' (if (digit? d) (read-number) (!= d '.') (sign 1 c) (= (peek 2) '.') (sign 3 DOTS) (sign 2 CONCAT))

@@ -1,0 +1,49 @@
+// Closures and calls
+function sumTo(n) {
+  let total = 0;
+  while (n > 0) {
+    total += n;
+    n--;
+  }
+  return total;
+}
+const obj = {x: 3, y: 4};
+obj.x++;
+console.log(sumTo(100), obj.x, Math.sqrt(81));
+/* truth */
+if (!0 && !"" && "ok") { console.log("ok" + 3); } else { console.log("fail"); }
+function fact(n) { if (n <= 1) return 1; return n * fact(n - 1); }
+console.log(fact(8), -7 % 3, 1 + 2 * 3);
+function makeCounter(n) {
+  return function(delta) { n += delta; return n; };
+}
+const count = makeCounter(1);
+console.log(count(5), count(-3));
+let i = 0, total = 0;
+while (i < 30000) {
+  if ((i % 2) === 0) { total += i; }
+  i++;
+}
+console.log(total);
+console.log(0 || 2, false || 5, "" || "yes", !false, !0, 3 && 5);
+const items = [3,4,10];
+items[0] += 2;
+var sum = 0;
+for (let i=0; i < items.length; ++i) {
+  sum += items[i];
+}
+console.log(items.length, items[0], sum);
+for (let j=20;j>0;j--) {
+  if (j === 5) break;
+  sum += j;
+}
+console.log(sum);
+console.log(items[0] ? items[1] : 0, 0 ? count(10) : count(1));
+console.log(-1 >>> 0, -9 >> 2, 1 << 31, 1 << 33, 4294967295 ^ 1, 3.75 | 0);
+let pos = 0;
+console.log(items[pos++], items[pos++], pos);
+console.log(typeof pos, typeof obj, typeof count, typeof missing);
+let x = 4;
+console.log(x, x++, x);
+console.log(x + x++);
+console.log(x);

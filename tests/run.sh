@@ -119,6 +119,18 @@ reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
+build "js/$host.qc" target/quench-js
+expected=$(cat tests/basic.txt)
+check_output "JS (no JIT)" "$expected" target/quench-js --no-jit tests/basic.js
+check_output "JS (default)" "$expected" target/quench-js tests/basic.js
+target/quench-js aot tests/basic.js target/basic-js
+check_output "JS (aot)" "$expected" target/basic-js
+target/quench-js aot tests/args.js target/args-js
+check_output "JS arguments (no JIT)" "2 one" target/quench-js --no-jit tests/args.js one
+check_output "JS arguments (default)" "3 two" target/quench-js tests/args.js two three
+check_output "JS arguments (aot)" "2 one" target/args-js one
+check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
+echo "Basic JavaScript passed in all 3 modes"
 without=$([ "$host" = mac ] && echo no-overflow) || true
 target/quench tests/guards.lua $without
 target/quench --no-jit tests/guards.lua $without

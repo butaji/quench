@@ -1,3 +1,4 @@
+(def JS 0)
 (use "lua/compiler.qc")
 ;; The three projections, one behind the other.
 (def (generator) (let (m (fn mix)) (mix m m)))
