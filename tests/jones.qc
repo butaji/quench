@@ -322,6 +322,12 @@
   (let (block (object K-BYTES PLAIN (<< 1 24)) live (do (collect 0) (- (load8 HEAP 64) (load8 HEAP 56))))
     (check (and (= (size-of block) (<< 1 24))
                 (= (- (load8 HEAP 8) (load8 HEAP 0)) (min (pages (+ live HEADROOM)) (- (space-size) SPARE)))) "wrong room between collections\n"))
+  (let (live (* 3 HEADROOM))
+    (check (and (= (heap-budget live 0 8 live 0) (* 5 HEADROOM))
+                (= (heap-budget live 0 8 live -1) (* 4 HEADROOM))
+                (= (heap-budget live 0 0 live 0) (* 4 HEADROOM))
+                (= (heap-budget live 0 8 0 0) (* 4 HEADROOM))
+                (= (heap-budget INITIAL 0 8 INITIAL 0) (* 2 INITIAL))) "wrong full-survival budget\n"))
   ;; An exact batch ends off-page. An explicit collection, extra survivors or a large request must not select it.
   (let (made (* 2 HEADROOM) batch (+ made 32) edge (- (>> batch 2) 8))
     (check (and (= (heap-budget edge 0 8 made batch) batch)

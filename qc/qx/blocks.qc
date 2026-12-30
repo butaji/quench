@@ -47,7 +47,9 @@
 ;; Keep that distance exact. Page rounding can put the next collection inside a live batch.
 (def (heap-budget live threads want made freed)
   (let (all (+ live (* THREAD-WORTH threads))
-        need (max (+ live want) (+ all (min (<< all 1) HEADROOM))))
+        ;; If everything survived, allow another live set, capped at twice the usual headroom.
+        extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all 1) HEADROOM))
+        need (max (+ live want) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
