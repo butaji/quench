@@ -369,10 +369,11 @@
 (rare (set-beyond (t val) i (k val) (v val))
   (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))
 (rare (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
-    (if (or (and slot (load8 slot 0)) (no-newindex? (meta-of t)) (and (int? k) (!= (integer-get t k) 0)) (= (field-get (meta-of t) (loadv ROOTS R-NEWINDEX)) 0))
-        (raw-put t k v slot)
-      (set-further t k v))))
+  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k))
+        ok (if (and slot (load8 slot 0)) 1
+             (let (m (meta-of t))
+               (or (no-newindex? m) (and (int? k) (!= (integer-get t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
+    (if ok (raw-put t k v slot) (set-further t k v))))
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
@@ -407,7 +408,7 @@
   (if (and (int? a) (int? b) (int? c))
     (let (step- (int48 c))
       (if (= step- 0) (fails "'for' step is zero")
-        (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
+        (if (if (> step- 0) (<= (int a) (int b)) (>= (int a) (int b))) a (val 0))))
     (loop-ints? a c)
     (let (step- (int-of c))
       (if (= step- 0) (fails "'for' step is zero")
