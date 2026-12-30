@@ -253,11 +253,16 @@
            0)
       ;; What is known of a comes first: what a was made from may say less.
       37 (if (>= (lo a) v) (no) (< (hi a) v) (yes)
+           (and (= v 1) (= (lo a) 0)) (+ (make 36 a (int-const 0)) 1)
            (and deep (= inner 24) (sums-fit ia ib) (!= (lo ib) LOWEST) (sum-fits v (- 0 (lo ib))))
            (+ (make 37 ia (int-const (- v (lo ib)))) 1)
+           (and (= inner 25) (known ia) (!= (lo ib) LOWEST) (sum-fits (lo ia) (- 0 (hi ib))) (sum-fits (lo ia) (- 0 (lo ib))) (!= v LOWEST) (sum-fits (lo ia) (- 0 v)))
+           (+ (make 37 (int-const (- (lo ia) v)) ib) 1)
            (and (= v 0) (= inner 25) (!= (lo ib) LOWEST) (sum-fits (lo ia) (- 0 (hi ib))) (sum-fits (hi ia) (- 0 (lo ib)))) (+ (make 37 ia ib) 1)
-           (and deep (= v 0) (= inner 32) (>= (lo ib) 0)) (+ (make 37 ia b) 1)
-           (and deep (= v 0) (= inner 35)) (+ (make 37 ia b) 1) 0)
+           (and deep (= v 0) (or (and (or (= inner 31) (= inner 32)) (>= (lo ib) 0))
+                                 (and (= inner 30) (< (lo ib) 0))
+                                 (= inner 35)
+                                 (and (= inner 26) (> (lo ib) 0) (muls-fit (lo ia) (hi ia) (lo ib) (hi ib))))) (+ (make 37 ia b) 1) 0)
       ;; Only one number of those a can be is not below.
       38 (if (= v 0) (no) (= v 1) (+ (make 36 a (int-const 0)) 1) (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0))))
