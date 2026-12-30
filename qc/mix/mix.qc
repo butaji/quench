@@ -1993,7 +1993,8 @@
     (rec go (i bound)
       (if (and (< i 8) (< i (fn-params f)))
         (let (raw (load8 (+ GIVEN-LAYOUT (<< i 3)) 0) lay (& raw -2) x (load8 (+ cells (* 8 i)) 0))
-          (if x (do (if lay (remember (- x 1) 8 19 (const lay INT)))
+          ;; An argument that may be nil has no memory that could be loaded again.
+          (if (and x (> (lo (- x 1)) 0)) (do (if lay (remember (- x 1) 8 19 (const lay INT)))
                     (if (& raw 1) (do (remember (- x 1) 24 39 (const 0 VAL)) (remember (- x 1) 6 17 (const 0 INT))))))
           (go (+ i 1)))))
     (rec go (i 0) (if (< i 8) (do (if (and (load8 BARE 0) (certain (load8 (+ GIVEN (<< i 3)) 0))) (store8 (+ cells (* 8 i)) 0 (let (s (certain (load8 (+ GIVEN (<< i 3)) 0)) b (given-range f i)) (+ (as-form s (if (= (fact-lo b) (fact-hi b)) (const (fact-lo b) (plain-kind s)) (- (load8 (+ cells (* 8 i)) 0) 1))) 1)))) (go (+ i 1)))))

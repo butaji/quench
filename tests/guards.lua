@@ -91,3 +91,13 @@ do
     local w = {} w[100] = 1 w[0] = 0 for i = 1, 99 do w[i] = i end assert(#w == 100) w[101] = 2 assert(#w == 101 and w[0] == 0)
     local id = {[t] = 1, [u] = 2, [w] = 3} assert(id[t] == 1 and id[u] == 2 and id[w] == 3)
 end
+-- an argument that was a table until now is nil: nothing is read from it behind a call either
+do
+    local M, P = {__index = function() return 5 end}, {x = 1, y = 2}
+    local function f(a, b, c, d) local s = 0 if type(d) == "number" then s = s + d end if type(c) == "table" then s = s + (c.x or 0) end return s end
+    local function g(a, b, c) return f(c, a, a, a, b) end
+    local s = 0
+    for i = 1, 2500 do s = s + g(P, nil, "s") end
+    for i = 1, 700 do s = s + f(setmetatable({x = 4}, M), setmetatable({x = 4}, M), nil, P) end
+    assert(s == 2500)
+end

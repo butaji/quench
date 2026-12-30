@@ -216,7 +216,7 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Allow twice the live set plus up to one initial allocation, always covering the pending request.
+;; Allow twice the live set plus up to one initial allocation, always covering the pending request. The stack is read each time, so it counts as live.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
         need (max (+ live want) (+ (<< all 1) (min all INITIAL))))
@@ -233,7 +233,7 @@
       (if paired (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; Reuse whole pages just filled in this allocation space. A new mapping starts fresh.
-            budget (max (budget-after live want) (if more 0 (& made (- 0 PAGE)))))
+            budget (max (budget-after (+ live (- (vals) (load8 HEAP 32))) want) (if more 0 (& made (- 0 PAGE)))))
         (do
           (if more (sys 11 at (* 3 size)))
           (store8 HELD-FROM 0 0)

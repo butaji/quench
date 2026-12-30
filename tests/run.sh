@@ -171,6 +171,9 @@ echo 'local sum, calls = 0, 0
 local function f(a, b) calls = calls + 1 if calls > 12000 then return 1 end local x = f(a, b - 1) sum = (sum + (tonumber(x) or 1)) % 100003 return a end
 for r = 1, 10 do calls = 0 f(4, 2.5) end print(sum)' >target/deep.lua
 check_output "deep (default)" 79958 sh -c 'ulimit -t 1; exec target/quench target/deep.lua'
+# A deep stack is read by every collection, so there must be fewer of them: this took more than a minute, and takes 0.2 seconds.
+echo 'local function f(a, b) local a = b if type(a) == "number" and a > 0 then s = s + f(a - 1, a) end return 1 end print(pcall(f, 1, 2.5))' >target/endless.lua
+check_output "endless (default)" "false	stack overflow" sh -c 'ulimit -t 2; exec target/quench target/endless.lua'
 target/quench aot tests/late.lua target/late
 target/late
 # Even a nearly empty heap must fit a single request larger than the initial budget.

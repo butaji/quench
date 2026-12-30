@@ -89,6 +89,7 @@
     (copy8 (+ s 16) (+ (prof n) 16) 32)
     (store8 s 272 id)
     s))
+;; What the function doesn't take is nobody's: it isn't kept.
 (def (guard-call spec (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (n (load8 spec 0) p (load8 spec 8))
     (if (and (or (< p 2) (in-range x (load8 spec 16) (load8 spec 24) (load8 spec 32) (load8 spec 40)))
@@ -102,7 +103,7 @@
              (in-upvalue w 32 (load8 spec 240) (load8 spec 248))
              (in-upvalue w 40 (load8 spec 256) (load8 spec 264)))
       (val (call (load8 spec 272) w x y z a b c))
-      (guard-missed n w x y z a b c))))
+      (guard-missed n w (if (< p 2) (val 0) x) (if (< p 3) (val 0) y) (if (< p 4) (val 0) z) (if (< p 5) (val 0) a) (if (< p 6) (val 0) b) (if (< p 7) (val 0) c)))))
 (rare (guard-missed n (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (at (frame 7))
     (store8 at 0 w) (store8 at 8 x) (store8 at 16 y) (store8 at 24 z)

@@ -284,7 +284,8 @@
     (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
-    (if body (do (sent-on body (if (= (fn-code (fn n)) (fn-code (fn (alias-of n)))) (fn-code (fn n)) (few-entry n))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
+    ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
+    (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
 (def (came-near n) (let (p (prof n) hits (+ (load8 p NEAR-HITS) 1)) (do (store8 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n)))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
