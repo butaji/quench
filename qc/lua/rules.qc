@@ -452,9 +452,8 @@
     (let (n (int-of b))
       (if (< n 1) (val 0)
         (> n MOST-FILLED) (fills-far a)
-        (let (l (empty-list n)) (do (list-set t l) (store4 l 8 n) a))))))
+        (let (l (new-list-at HEAP n)) (do (list-set t l) (store4 l 8 n) a))))))
 (rare (fills-far (a val)) val a)
-(closed (empty-list n) val (if (> n 64) (allocate-wide K-ARRAY HEAP 2 (+ 16 (<< n 3)) 8) (object-in K-ARRAY HEAP 2 (+ 16 (<< n 3)))))
 ;; Open, not rare: a finished program learns here what its loop counters are (Havlak would execute 65 % more instructions).
 (def (for-first-other (b val) (c val) (a val)) val
   (if (loop-ints? a c)
