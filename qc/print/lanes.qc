@@ -204,6 +204,18 @@
 (def (parts? d i w)
   (if w (let (e (row-place (lane-row (way-if w)))) (or (< (load4 (life d) 0) (if (second-way w) e (way-if w))) (> (load4 (life d) 4) (if (second-way w) (row-place (lane-row e)) e))))
     (and (in-loop i) (> (load4 (life d) 4) (load8 LANE-LOOP 8)))))
+;; Key identifying the exact mask built by lanes-on (0 if none / not built in scratch 0).
+(def (mask-key i)
+  (let (w (parting-at i))
+    (if (= (lane-mask w i) 0) (+ 1 (<< w 1) (in-loop i)) 0)))
+;; True if emitting row i-1 (which executes right before row i) is a parted lane-write that builds the same mask into scratch 0 without clobbering it.
+(def (prev-builds-mask? i key)
+  (and key (> i 0)
+    (let (r (lane-row (- i 1)) op (row-op r) d (row-d r) w (parting-at (- i 1)))
+      (and (writes op) (wide-of d) (parts? d (- i 1) w)
+           (= (mask-key (- i 1)) key)
+           (or (and (bool-is d) (in-wide? d) (bool-move-fixed r))
+               (= op 0) (= op 1) (= op 54) (= op 19) (= op 48))))))
 (def (lane-write r i)
   (let (d (row-d r) op (row-op r) a (row-a r) w (parting-at i) parted (parts? d i w)
         kreg (if (and (or parted (not (in-wide? d))) (= op 0) (!= (bool-is d) 2))
@@ -217,12 +229,12 @@
     (if fixed
       (let (m (lane-mask w i))
         (if (= fixed 1) (wide-without (wide-of d) (wide-of d) m) (wide-with (wide-of d) m))
-        (if (= m 0) (lanes-on w i)))
+        (if (and (= m 0) (not (prev-builds-mask? i (mask-key i)))) (lanes-on w i)))
       (do
         (if parted
           (let (m (lane-mask w i))
             (if (in-wide? d) (wide-pick (wide-of d) from m) (wide-store-some from (table-at d) m))
-            (if (= m 0) (lanes-on w i)))
+            (if (and (= m 0) (not (prev-builds-mask? i (mask-key i)))) (lanes-on w i)))
           (not (in-wide? d)) (wide-store from (table-at d)))
         (if moved 0
           (= op 0) (let (v (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place r))) 0))
