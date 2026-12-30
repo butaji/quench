@@ -49,6 +49,13 @@
 (closed (blocks-kept)
   (let (start (take 0))
     (store8 (fn 1) 8 start)
+    ;; Prefix saved blocks with the functions whose result depends on the chosen form.
+    (rec mark (n FIRST-OWN p start)
+      (if (< n (made))
+        (let (f (fn n))
+          (if (or (fn-rows f) (entry-needed n)) (keep-rec n))
+          (mark (+ n 1) (if (asks-form? f) (do (store2 p 0 n) (+ p 2)) p)))
+        (do (store2 p 0 0) (take (- (+ p 2) start)))))
     (rec go (i 0)
       (if (< i (load8 SEEN-COUNT 0))
         (let (n (seen-number i))
@@ -107,7 +114,6 @@
           (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (and opens (reached-block n) (asks-form? f)) (ship f) (gone-rows f)) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
-              (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (fn-rows (fn n)) (entry-needed n)) (keep-rec n)) (go (+ n 1)))))
               (let (off (load8 (fn 0) 32))
                 (if off (rec go (p (+ (table) off))
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))

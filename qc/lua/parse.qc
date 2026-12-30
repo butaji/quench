@@ -501,14 +501,15 @@
               (scope-ends f sets (+ i 1) end inside then (if resume i entry))
               (if parent (both-sets parent parent inside words))
               (if (not loop) (put-into (row-a r) inside))
-              (place! e (- (row-room 0) e))
+              (place! e (row-room 0))
               (store2 e 4 (named-ends inside (load8 (nth sets end) 0) words))
               (if loop (store2 r 4 (named-ends inside (load8 (nth sets i) 0) words)))
               (store8 OWN-AT 0 mark)
               (go (+ end 1)))
             (do (if (and parent (writes op)) (put-into (row-d r) parent)
                   (and (= op O-AGAIN) (= (row-place r) entry)) (store2 r 4 (+ entry 1)))
-                (go (+ i (row-width r))))))))))
+                (go (+ i (row-width r))))))))
+    (if (not parent) (store8 ROWS-AT 0 (align8 (load8 ROWS-AT 0))))))
 (closed (named-ends inside later words)
   (rec go (k 0 n 0)
     (if (= k words) n
@@ -516,7 +517,7 @@
             bits (& (load8 (nth inside k) 0) (^ (load8 (nth later k) 0) -1) (if k -1 -2)))
         (go (+ k 1) (rec each (bits bits n n)
           (if (not bits) n
-            (do (store8 (row-room 8) 0 (+ base (ctz bits)))
+            (do (store2 (row-room 2) 0 (+ base (ctz bits)))
                 (each (& bits (- bits 1)) (+ n 1))))))))))
 (room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
 (def (ahead?) (load8 OUTPUT 0))

@@ -52,8 +52,9 @@
 (def (ways-of pc f at op (x val) (y val) (z val))
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
-(def (ended-from end at i n) (ended-at (+ end (row-place end) (* 8 i)) at n))
-(def (ended-at p at n) (if n (do (ended-at (+ p 8) at (- n 1)) (store8 (reg-slot at (load8 p 0)) 0 (val 0)))))
+;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
+(def (ended-from end at i n) (ended-at (+ (| (& end 0xffffffff00000000) (row-place end)) (* 2 i)) at n))
+(def (ended-at p at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
 (def (past pc f at exit)
   (if (not exit) (run-part (+ (end-of pc f) ROW) at f)
     (< exit -1) (run-part (row-at (fn-rows f) (- -3 exit)) at f)

@@ -200,8 +200,7 @@
       (store8 f 16 t) t)))
 (def (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
-    (if (table? p)
-      (let (m (new-table)) (raw-set m (loadv ROOTS R-INDEX) p) (meta-set t m))) t))
+    (if (table? p) (meta-set t p)) t))
 (def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
 (closed (js-construct)
   (next)

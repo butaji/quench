@@ -141,7 +141,7 @@
 (def (nil-met! site) (store1 site 20 (| (load1 site 20) (if (& (load1 site 20) NIL-MET) NIL-BEHIND NIL-MET))))
 (def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
 (def (index-of-meta (m val)) val
-  (if (= m 0) m (= (meta-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
+  (if (or JS (= m 0)) m (= (meta-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
 (rare (index-in (m val)) val
   (let (k (loadv ROOTS R-INDEX) l (meta-layout m))
     (if (key-at? l k INDEX-HOME)
@@ -207,7 +207,7 @@
 (def (at-hand (v val)) val
   (if (= (facts-say F-UNWRITTEN v v) 1) (let (n (int-of v)) (if (small? (int-word n)) v (boxed-int n))) v))
 (def (no-newindex? (m val))
-  (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
+  (or JS (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
   (let (v (at-hand w) base (matched-base t (load8 site 8)))
     (do (if base
