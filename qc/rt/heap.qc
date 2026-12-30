@@ -216,10 +216,10 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Add half a live set up to INITIAL. Round small allowances to one half or both.
+;; Allocate room for several times a live set before collecting it again, and round allowances to pages.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
-        extra (max (min all (<< 1 20)) (>> all 2))
+        extra (<< all 3)
         need (max (+ live want) (+ all extra (min (>> all 1) INITIAL))))
     (if (< need HALF-SPACE) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
