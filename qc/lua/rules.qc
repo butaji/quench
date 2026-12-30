@@ -92,20 +92,18 @@
   (let (at (frame-begun (vals) f a b c d e g)) (walk-frame (fn-rows body) at body)))
 (def (walked-with (f val) (a val) (b val) (c val) (d val) (e val) (g val) body) val
   (let (at (frame-begun (vals) f a b c d e g)) (walk-frame (if (walks? body) (fn-rows body) (steps-of body)) at body)))
-;; Who calls writes the first registers itself, so what it knows to be nil costs no register; the rest of a call is the same for all.
-(def WRITTEN-AHEAD 12)
+;; The other registers begin with what frames that are done left there: nobody reads one before it is written, and a collection ends what is left over (rt/heap.qc).
 (def (frame-begun at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
-  (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
-      (store8 at 56 0) (store8 at 64 0) (store8 at 72 0) (store8 at 80 0) (store8 at 88 0) at))
+  (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) at))
 (closed (walk-frame steps at body) val
   (do (top-at (frame-end at body))
     (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
 ;; The same in the step that calls, which can't own the stack: it puts the top back itself.
 (late (walked-here steps at body) val
-  (do (top-moves (frame-end at body))
+  (do (top-moves (nth at (fn-registers body)))   ; not many: that was asked when it was noted
     (let (v (call (row-op steps) steps at body)) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
 (def (frame-end at body)
-  (let (end (nth at (fn-registers body)) known (nth at WRITTEN-AHEAD)) (do (if (> end known) (clear-bytes known (- end known))) end)))
+  (let (n (fn-registers body)) (do (if (> n MOST-LEFT) (clear-bytes (+ at 56) (- (<< n 3) 56))) (nth at n))))
 ;; A last call (core/run.qc) of what is walked takes over the frame AT, unless only the first result counts.
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
@@ -117,7 +115,7 @@
         (if (& (- op lua-one-0) 1) v (lua-first v)))
       (called-first p op f a b c d e))))
 (rare (called-first p op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (and (= (kind-of f) K-FN) (!= (fn-code (fn (number-of f))) (code-of lua-enter)))   ; else it is on its first way in
+  (if (and (= (kind-of f) K-FN) (<= (fn-registers (fn (number-of f))) MOST-LEFT) (!= (fn-code (fn (number-of f))) (code-of lua-enter)))   ; else it is on its first way in
     (let (n (number-of f) body (fn n) walked (walks? body))
       (do (store8 p 0 (- (int f) 1)) (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) n)) (store8 SOON-NOTED 0 16384))))
   (val (call op f a b c d e)))

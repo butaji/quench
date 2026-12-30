@@ -173,7 +173,7 @@
   (do
     (store8 HEAP 48 to)
     (updated-range ROOTS (+ ROOTS (root-bytes)))
-    (updated-range stack (vals))
+    (updated-range stack (vals)) (left-over (load8 THREAD 0) (vals))
     (updated-range CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)))
     (let (p (load8 HEAP 72)) (updated p (+ HEAP 80)))
     (let (end (updated to (+ HEAP 48))) (if (and (block-on B-THREADS) (load8 THREADS 0)) (threads-moved end) end))))
@@ -221,9 +221,11 @@
 ;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.
 (room THREADS 8) (room THREAD 8) (room FREE-THREADS 8) (room THREAD-COUNT 8)
 ;; A block: the next one, the catch to go on from, the end and the start of its values, who resumed it or the next free one, its state, whether this collection
-;; has seen it, and three values: its object, what is to be closed, its function. Its stack of values begins behind them.
-(def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72)
+;; has seen it, and three values: its object, what is to be closed, its function; then whether it has run since the last collection. Its stack of values begins behind them.
+(def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72) (def T-RAN 80)
 (def THREAD-VALUES 96)
+(def THREAD-BYTES (<< 1 24))   ; of each stack
+(room MAIN-THREAD THREAD-VALUES)
 (def SUSPENDED 1) (def RUNNING 2) (def NORMAL 3)
 (def (block-free b)
   (do (store8 b T-STATE 0) (store8 THREAD-COUNT 0 (- (load8 THREAD-COUNT 0) 1)) (store8 b T-RESUMER (load8 FREE-THREADS 0)) (store8 FREE-THREADS 0 b)))
@@ -241,7 +243,18 @@
       (do (threads-swept) end))))
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
-    (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
+    (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c))
+              (if (and (load8 c T-RAN) (!= c (load8 THREAD 0))) (do (store8 c T-RAN 0) (left-over c (load8 c (if (load8 c T-STATE) T-TOP T-BOTTOM)))))
+              (go (load8 c T-NEXT))))))
+;; What frames that are done have left above the TOP of the values of block C (0: there is only one) would become a register of the next frame and lead to nothing:
+;; it goes. A frame begins with its function and has at most MOST-LEFT words that may be nil, so behind eight times as many without a value there is none.
+(def MOST-LEFT 128)
+(closed (left-over c top)
+  (let (end (if (and c (!= c MAIN-THREAD)) (+ c THREAD-BYTES -2048) (+ (& top (- 0 (<< 1 30))) VALUES-BYTES)))
+    (rec go (at top none 0)
+      (if (or (= top 0) (= none (* 8 MOST-LEFT)) (>= at end)) 0   ; no top: qx reads this and has no such stack
+        (= (load8 at 0) 0) (go (+ at 8) (+ none 1))
+        (do (store8 at 0 0) (go (+ at 8) 0))))))
 ;; What the places of calls went to last (lua/rules.qc), by address: 512 of 32 bytes.
 (room SOON 16384)
 (room SOON-NOTED 8)   ; so many bytes of it are to be cleared

@@ -2,9 +2,7 @@
 ;; to go on. Who goes on there is a `throw` with that as the innermost catch. So machines need no more than these two for it.
 (use "lua/lists.qc")
 ;; The object: the block that it runs in, 0 once it has ended, then what is still to be closed after an error, and the error.
-(def THREAD-BYTES (<< 1 24))   ; of each stack
 (def THREAD-GUARD (<< 1 14))
-(room MAIN-THREAD THREAD-VALUES)
 (room COMING 16)               ; who goes on next; and whether the one that gives back control has failed
 (def (thread-new block) val (let (o (object K-THREAD 3 40)) (do (store8 o 16 block) (store8 block T-OBJECT o) o)))
 (def (block-of (t val)) (load8 t 16))
@@ -26,7 +24,7 @@
 (closed (parked (v val)) val
   (let (from (load8 THREAD 0) to (load8 COMING 0))
     (do
-      (store8 from T-RECORD (load8 (fn 0) 16)) (store8 from T-TOP (vals)) (store8 from T-OPEN (loadv ROOTS R-OPEN))
+      (store8 from T-RECORD (load8 (fn 0) 16)) (store8 from T-TOP (vals)) (store8 from T-RAN 1) (store8 from T-OPEN (loadv ROOTS R-OPEN))
       (store8 THREAD 0 to) (store8 HEAP 32 (load8 to T-BOTTOM)) (store8 ROOTS R-OPEN (loadv to T-OPEN)) (store8 to T-OPEN 0) (store8 (fn 0) 16 (load8 to T-RECORD))
       (throw v))))
 (def (passed-to to (v val)) val (do (store8 COMING 0 to) (store8 to T-STATE RUNNING) (catch parked v)))
