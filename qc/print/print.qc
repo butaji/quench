@@ -495,8 +495,8 @@
 
 ;; Two ways part here. The one at hand wants STATE; the other one, printed already, wants S. In front of them both stands what S wants and
 ;; what only this way needs, and with MORE in a register too what only this way has there; the moves from there to STATE are printed at the
-;; start of this way.
-(def (agree s more)
+;; start of this way. If it is a RARE one, what only it needs goes to memory there, and not in front of both.
+(def (agree s more rare)
   (let (mine (keep))
     (back-to s)
     (rec go (i 0)
@@ -504,7 +504,7 @@
         (let (e (kept-value mine i) r (kept-register e) p (register-in e) m (memory-in e))
           (let (new (not (alive r)))
             (do (if (and (>= p 0) (< (register-of r) 0) (or new more)) (let (q (if (= (owner p) -1) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
-                (if new (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
+                (if (and new (not (and rare (>= (register-of r) 0)))) (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
                           (< (register-of r) 0) (its-memory r)))))
           (let (from (if (>= (register-of r) 0) (register-of r) (memory-of r)))
             (if (and (>= p 0) (!= p (register-of r))) (move-later p from))
@@ -710,13 +710,13 @@
 ;; The way that stays begins here, in the state of the loop's start.
 (def (stays-from open side)
   (if (and (load2 (row-info open) 6) (!= (leaving-way open) side))
-    (let (l (loop-of open)) (agree (load8 l 8) 0) (label-here (load8 l 56)))))
+    (let (l (loop-of open)) (agree (load8 l 8) 0 0) (label-here (load8 l 56)))))
 (def (again-from l)
   (let (j (load8 l 48))
     (if (< j 0) (do (back-to (load8 l 8)) (jump-to (load8 l 24)))
       (let (way (leaving-way j))
         (left-from j way)
-        (agree (load8 l 8) 0)
+        (agree (load8 l 8) 0 0)
         (print-branch (row-a (its-row j)) way (load8 l 56) j)
         (rec go (k (- j 1)) (if (> k (load8 l 0)) (do (if (!= (its-op k) 5) (print-rows k (- k 1))) (go (- k 1)))))))))
 ;; WORDS SIDE BY SIDE are cleared together, and four that are loaded and then stored in the same order are copied together. Gives how many rows
@@ -897,13 +897,13 @@
               (store8 SIDE 0 COLD)
               (back-to other)
               (jump-to l)
-              (agree mine (not (looping)))
+              (agree mine (not (looping)) 0)
               (let (l2 (label-new))
                 (before-both open first l2)
                 (store8 SIDE 0 side)
                 (parted-at c 0 l2 open)))
           (do
-            (agree other (not (looping)))
+            (agree other (not (looping)) 0)
             (before-both open (label-new) l)
             (if (and (not (all-straight (- open 1))) (only-jump start)) (print-branch c 1 (take-back-jump) open) (parted-at c 0 l open))))))
     (store8 KEPT-AT 0 (- s KEPT))
@@ -1006,7 +1006,7 @@
     (store8 ELSEWHERE 0 before)
     (unmade open)
     (made-late usual open)
-    (agree usual (not (looping)))
+    (agree usual (not (looping)) 1)
     (label-here l)
     (store8 SIDE 0 side)))
 
@@ -1034,7 +1034,10 @@
 ;; r comes from before the loop, is read in it, or in a loop around it from its `again` on, and has no register behind it.
 (def (wanted-in r open end)
   (and (< (made-row r) open) (not (fixed r))
-    (if (alive r) (and (< (register-of r) 0) (load1 (reg-at r) 23)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end))))
+    (if (alive r) (and (< (register-of r) 0) (load1 (reg-at r) 23)) (and (or (load1 (reg-at r) 23) (load8 GOES-FAR 0)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end)))))
+(room GOES-FAR 8)      ; the loop at hand returns a value or goes on elsewhere: what the walk behind it has seen isn't all that is needed
+;; Does a way out of the loop go on elsewhere than right behind it?
+(def (leaves-far? open end) (rec go (i open) (and (< i end) (or (and (u< (- (its-op i) 6) 2) (or (< (row-place (its-row i)) open) (> (row-place (its-row i)) end))) (go (+ i 1))))))
 (def (popcount x)
   (let (x (- x (& (>> x 1) 0x5555555555555555))
         x (+ (& x 0x3333333333333333) (& (>> x 2) 0x3333333333333333))
@@ -1129,6 +1132,7 @@
 (def (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
         words (if calls 0 (needed-in INT open end)) floats (if calls 0 (needed-in NUM open end)))
+    (store8 GOES-FAR 0 (or (!= v NONE) (leaves-far? open end) (all-straight end)))
     (note-simple-loop open end)
     (read-often f open end)
     (if (not calls)
@@ -1187,7 +1191,7 @@
               (way-to (- end 1) open end NONE s v)
               (store8 ELSEWHERE 0 before)
               (unmade open)
-              (agree start 0)
+              (agree start 0 0)
               (label-here top)
               (emit-fixed old) (store4 LOOP-COUNT 4 (- (looping) 1))
               (store4 LOOP-COUNT 0 (- (load4 LOOP-COUNT 0) 1))
