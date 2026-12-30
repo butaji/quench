@@ -108,6 +108,11 @@
   (if (or (in-wide? r) (lane-hoisted r)) 0
     (wide-of r) (wide-load s (table-at r))
     (let (q (lane-row (load4 (life r) 0))) (if (= (row-op q) 0) (wide-all s (constant-lane r)) (wide-word s (row-b q))))))
+;; Register holding the active mask directly (without copying into scratch 0), or 0 when lanes-on must build it.
+(def (lane-mask w i)
+  (if (not w) (if (in-loop i) (wide-of (going)) 0)
+    (let (k (way-if w))
+      (if (and (not (parting-at k)) (not (in-loop i)) (= (second-way w) (turned? k))) (wide-of (answer-at k)) 0))))
 ;; Scratch 0 becomes the lanes that go the parting ways around W and are still in the loop, if I is in it.
 (def (lanes-on w i)
   (if (not w) (if (in-loop i) (wide-one 1 0 (wide-of (going))) (wide-ones 0))
@@ -122,7 +127,10 @@
     (and (in-loop i) (> (load4 (life d) 4) (load8 LANE-LOOP 8)))))
 (def (lane-write r i)
   (let (d (row-d r) op (row-op r) a (row-a r) w (parting-at i) parted (parts? d i w) moved (and (or parted (not (in-wide? d))) (= op 1) (in-wide? a)) from (if moved (wide-of a) 1) to (if (or parted (not (in-wide? d))) 1 (wide-of d)))
-    (if parted (do (if (in-wide? d) (wide-pick (wide-of d) from 0) (wide-store-some from (table-at d) 0)) (lanes-on w i))
+    (if parted
+      (let (m (lane-mask w i))
+        (if (in-wide? d) (wide-pick (wide-of d) from m) (wide-store-some from (table-at d) m))
+        (if (= m 0) (lanes-on w i)))
       (not (in-wide? d)) (wide-store from (table-at d)))
     (if moved 0
       (= op 0) (wide-all to (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place r))) 0))
@@ -151,9 +159,15 @@
             2 (if (round? (+ (* 2 i) 1)) (lanes-stay i 0 out))
             3 (let (k (lane-if i)) (if (round? (+ (* 2 k) 2)) (lanes-stay k 1 out)))
             4 (if (= i (load8 LANE-LOOP 8)) (label-here out))
-            5 (do (label-here round) (wide-one 1 (wide-of (going)) 0) (lanes-on (parting-at i) i))
+            5 (let (w (parting-at i) m (lane-mask w i))
+                (label-here round)
+                (if (and (not w) (not (in-loop i))) (wide-ones (wide-of (going)))
+                  (do (wide-one 1 (wide-of (going)) m) (if (= m 0) (lanes-on w i)))))
             6 (wide-any (wide-of (going)) 1 round)
-            7 (if (not (leaves-so? (way-at i))) (do (wide-without (wide-of (going)) (wide-of (going)) 0) (lanes-on (parting-at i) i)))
+            7 (if (not (leaves-so? (way-at i)))
+                (let (w (parting-at i) m (lane-mask w i))
+                  (wide-without (wide-of (going)) (wide-of (going)) m)
+                  (if (= m 0) (lanes-on w i))))
             (if (and (writes op) (wide-of (row-d r))) (lane-write r i)))
           (go (- i 1)))))
     (lanes-end)
