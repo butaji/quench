@@ -118,11 +118,18 @@
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
 (def (expression power-of) (expression-for power-of 0))
 (closed (expression-for power-of test)
-  (deeper 1) (prefix) (rec go () (let (k (g TOK) p (left-power k)) (if (> p power-of) (do (operator k test) (go)) 0))) (deeper -1))
+  (deeper 1)
+  ;; Only the first operator can have the leading literal as its left operand.
+  (let (first (g TOK))
+    (prefix)
+    (rec go (left first)
+      (let (k (g TOK) p (left-power k))
+        (if (> p power-of) (do (operator k test left) (go 0)) 0))))
+  (deeper -1))
 (def (a-condition) (expression-for 0 1) (truth))
 (def DEPTH 96)
 (def (deeper n) (s DEPTH (+ (g DEPTH) n)) (if (> (g DEPTH) 200) (syntax "chunk has too many syntax levels")))
-(closed (operator k test)
+(closed (operator k test left)
   (let (mark (g F-FREE))
     (case k
       (AND OR) (logic k test)
@@ -133,7 +140,10 @@
           (s F-FREE mark)
           (case k
             ('>' GE) (seen X-TRUTH (emit-op (if (= k '>') lua-lt lua-le) r l -1) 0)
-            ('<' LE EQ NE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
+            ;; Put literals on the right. Two tables must keep their order for __eq.
+            (EQ NE) (seen X-TRUTH (if (case left (NUMBER STRING NIL- TRUE- FALSE-) 1 0)
+                                       (emit-op (op-of k) r l -1) (emit-op (op-of k) l r -1)) 0)
+            ('<' LE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
             (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 (closed (logic k test)
