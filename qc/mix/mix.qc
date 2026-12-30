@@ -4,6 +4,8 @@
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/write.qc")
+(room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
+(def (ahead?) (load8 OUTPUT 0))
 
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
@@ -1491,7 +1493,7 @@
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work (if (load8 t 40) MOST-ROWS MOST-LEFT))))
+    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (ahead?)) MOST-LOOP-ROWS MOST-LEFT))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
@@ -1714,6 +1716,7 @@
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
+(def MOST-LOOP-ROWS 500)    ; how many rows a loop that is known may walk before its rounds stay
 (def MOST-ROWS 300)      ; no further one is opened where the first has as many rows already that do something
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)

@@ -486,7 +486,7 @@
           (if (not bits) n
             (do (if (& bits 1) (store8 (row-room 8) 0 d))
                 (each (>> bits 1) (+ d 1) (+ n (& bits 1)))))))))))
-(def (keeps-rows) (or (load8 JIT 0) (load8 OUTPUT 0)))
+(def (keeps-rows) (or (load8 JIT 0) (ahead?)))
 ;; Once a second walk is needed, only it should commit the remaining functions.
 (closed (function-end n)
   (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
@@ -542,7 +542,7 @@
 ;; Each round of a loop in a program that gets finished is marked (lua/rounds.qc). Each open round links its floor register to the enclosing one.
 (room MARKED-COUNT 8)
 (closed (a-round)
-  (if (and (load8 OUTPUT 0) (< (load8 MARKED-COUNT 0) 65535))
+  (if (and (ahead?) (< (load8 MARKED-COUNT 0) 65535))
     (let (m (reserve 2) k (plain-constant (load8 MARKED-COUNT 0)) link (fresh 16))
       (store8 MARKED-COUNT 0 (+ (load8 MARKED-COUNT 0) 1))
       (emit lua-mark m k 0) (emit lua-floor (+ m 1) k 0)

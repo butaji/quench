@@ -64,5 +64,5 @@
 (closed (run-file (l val)) val
   (let (name (list-at l 0) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
-      (load8 OUTPUT 0) (do (build-app entry) (val TRUE))
+      (ahead?) (do (build-app entry) (val TRUE))
       (do (lua-call-list (main-closure entry) (list-at l 1)) (val TRUE)))))
