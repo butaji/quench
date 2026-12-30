@@ -47,16 +47,18 @@
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
 (def (str-same (a val) (b val))
   (if (= a b) 1
-    (let (na (str-len a) nb (str-len b))
-      (if (or (!= na nb) (= na 1)) 0
-        (<= na 8) (= (load8 a BYTES) (load8 b BYTES))
-        (<= na 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
-        (let (ha (stored-hash a) hb (stored-hash b))
-          (if (and ha hb (!= ha hb)) 0
-            (rec go (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
-              (if (>= p end) 1
-                (!= (load8 p 0) (load8 q 0)) 0
-                (go (+ p 8) (+ q 8) end)))))))))
+    (let (nb (str-len b))
+      (if (= nb 1) 0
+        (let (na (str-len a))
+          (if (!= na nb) 0
+            (<= nb 8) (= (load8 a BYTES) (load8 b BYTES))
+            (<= nb 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
+            (let (ha (stored-hash a) hb (stored-hash b))
+              (if (and ha hb (!= ha hb)) 0
+                (rec go (p (+ (int a) BYTES) q (+ (int b) BYTES) end (+ (int a) (size-of a)))
+                  (if (>= p end) 1
+                    (!= (load8 p 0) (load8 q 0)) 0
+                    (go (+ p 8) (+ q 8) end)))))))))))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (closed (parted p q bytes)
   (rec go (p p q q end (+ p bytes))
