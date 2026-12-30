@@ -1,5 +1,6 @@
 ;; LUA'S LIBRARY: the basic functions, and `string.format`; the others are in text.qc, lists.qc, math.qc and system.qc. A function gets itself and its arguments; a listed one gets them as a list.
 (use "lua/ops.qc")
+(use "lua/load.qc")
 
 (closed (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (rare (wrong-argument i name (why val)) val
@@ -288,7 +289,7 @@
     (store8 ROOT-SIZE 0 (+ R-HARMLESS-ARRAY 8)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
-    (store8 ROOTS R-NAMES (new-layout 0 256 0)) (reserved-start)
+    (store8 ROOTS R-NAMES (new-layout 0 384 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable")
     ;; Only the __index transition must keep its identity across the library and

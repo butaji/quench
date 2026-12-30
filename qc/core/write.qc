@@ -20,12 +20,13 @@
 (room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
-;; Two 256 MiB work areas meet inside a 16 KiB page. The first also serves
+;; Two work areas meet inside a 16 KiB page. The first also serves
 ;; stacks growing down from OWN while the second grows up.
 (def WORK-PAD 8192)
 (def WORK-SIZE (+ (<< 1 28) WORK-PAD))
-(room TURNS-1 (* 2 WORK-SIZE))
-(def OWN (+ TURNS-1 WORK-SIZE))
+(def SIDE-SPACE (<< 1 24))
+(room TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
+(def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (copy-four q p)
   (let (a (load8 p 0) b (load8 p 8) c (load8 p 16) d (load8 p 24)) (store8 q 0 a) (store8 q 8 b) (store8 q 16 c) (store8 q 24 d)))
@@ -70,8 +71,8 @@
 
 ;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
-;; A parser can keep pending arguments below its unfinished rows.
-(def ARG-BYTES (+ (<< 1 21) WORK-PAD))
+;; Each stack can skip a side area.
+(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE WORK-PAD))
 (room TURNS-2 (+ ARG-BYTES (<< 1 28)))
 (room TURNS-3 (<< 1 27))
 (room TURNS-4 (* 32 65536))

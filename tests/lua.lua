@@ -856,4 +856,13 @@ do
   setmetatable(a, nil) fill(a, 5, 12) assert(seen == 16 and #a == 12)
   local sum = 0 for k in next, b do sum = sum + k end
   assert(sum == 5050 + 1055 + 1030 + 3055)
+-- Long field lists and argument lists must leave locals and captures intact on a replay.
+do
+  local fields, args = "", ""
+  for i = 1, 130 do
+    fields = fields .. "do local t={} t.x=1 x=x+t.x end "
+    args = args .. i .. ","
+  end
+  local src = "local x=0 local function get() return x end " .. fields .. "return (function(...) return ({...})[131] end)(" .. args .. "get())"
+  for i = 1, 2 do assert(assert(load(src))() == 130) end
 end

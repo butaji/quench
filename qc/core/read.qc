@@ -436,7 +436,8 @@
     (forget mark)
     (finish f)))
 
-;; Pack likely entries before direct calls, retaining source order within each group.
+;; Keep low numbers for packed operations. Move the partial page of likely
+;; entries to the end so new functions share it. Never split a family or form.
 ;; A constant that already used a function number pins the original order.
 (def (number-functions)
   (let (mark (load8 OWN-AT 0) rest (own 0)
@@ -447,7 +448,12 @@
               (go (+ n 1) (| used (& (fn-notes f) VALUE)))))))
     (if (not pinned)
       (rec go (n FIRST-OWN next FIRST-OWN)
-        (if (= n (made)) (copy8 (fn next) rest (* (- n next) (/ FN 8)))
+        (if (= n (made))
+          (let (cut (& next (- 0 (/ SMALL-END FN)))
+                split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
+                tail (* FN (- next split)))
+            (copy (own tail) (fn split) tail)
+            (copy (fn split) rest (* FN (- n split))))
           (let (f (fn n))
             (if (load4 (fn-code f) 28)
               (do (copy8 (fn next) f (/ FN 8)) (go (+ n 1) (+ next 1)))

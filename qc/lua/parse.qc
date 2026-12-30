@@ -5,11 +5,13 @@
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
 
-;; The arguments grow down from the rows, the locals down from the capture flags.
+;; Locals grow down from the rows, capture flags down from the constants.
+;; Keep short argument and field lists on the same two pages.
 (def OPEN-ROWS (+ TURNS-2 ARG-BYTES))
-(def CAPTURE-COUNT (<< 1 24))
-(room LOCAL-STATE (* 2 CAPTURE-COUNT))
-(def CAUGHT (+ LOCAL-STATE CAPTURE-COUNT))
+(def CAPTURE-COUNT SIDE-SPACE)
+(def NEAR-ARGS 64)
+(def CAUGHT (- OWN (>> WORK-PAD 1)))
+(room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
 (def ASSIGNED 2)
@@ -226,7 +228,7 @@
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
 (def MOST-ARGS 6)
-(def (arg-at i) (- OPEN-ROWS (* (+ i 1) 2)))
+(def (arg-at i) (- (if (< i NEAR-ARGS) OPEN-ROWS (- OPEN-ROWS SIDE-SPACE)) (* (+ i 1) 2)))
 (def ARG-TOP 104)
 (def (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
 (def (arg i) (load2 (arg-at i) 0))
@@ -295,7 +297,7 @@
 ;; the constant pool. Each pair holds a constructor or name and a link.
 (def NAMED (- OWN 16))
 (def (named-entry (what val) before)
-  (let (at (- (load8 NAMED 8) 16))
+  (let (p (load8 NAMED 8) at (- (if (= p CAUGHT) (- p SIDE-SPACE) p) 16))
     (if (< at TURNS-1) (syntax "too many table fields"))
     (store8 at 0 what) (store8 at 8 before) (store8 NAMED 8 at)))
 (closed (name-given i (name val) spare)
@@ -321,7 +323,7 @@
 ;; previous binding in the bucket 4, number of close variables before it 4 and what NAMED says of it 8.
 ;; Each bucket holds a binding index plus one and a candidate field row, four bytes each.
 (def NAME-BUCKETS 128)
-(def HEADS (- CAUGHT (* 8 NAME-BUCKETS)))
+(def HEADS (- OPEN-ROWS (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
 (def (name-bucket hash) (nth HEADS (& hash (- NAME-BUCKETS 1))))
 (def (head-of (name val)) (name-bucket (stored-hash name)))
 (def (local i) (- HEADS (* (+ i 1) 32)))
@@ -332,13 +334,15 @@
   (if n (let (l (local (- n 1))) (+ (load4 l 20) (= (load1 l 14) CLOSE))) 0))
 (rare (new-local (name val) r)
   (let (n (g LOCAL-TOP) l (local n) id (+ (g BORN) 1))
-    (if (>= id CAPTURE-COUNT) (syntax "too many local declarations"))
+    (if (or (>= id CAPTURE-COUNT) (< l (- OPEN-ROWS SIDE-SPACE (* 2 NEAR-ARGS)))) (syntax "too many local declarations"))
+    ;; Replays retain capture facts. A fresh declaration can reuse a byte left by mix.
+    (if (> id (load8 KNOWN-LOCALS 0)) (do (store1 (- CAUGHT id) 0 0) (store8 KNOWN-LOCALS 0 id)))
     (store8 l 0 name) (store8 l 8 (| id (<< r 32)))
     (let (h (head-of name)) (store4 l 16 (load4 h 0)) (store4 h 0 (+ n 1)))
     (store4 l 20 (close-count n)) (store8 l 24 0)
     (s BORN id) (s LOCAL-TOP (+ n 1))
     n))
-(def (capture-flag i) (+ CAUGHT (& (load4 (local i) 8) (- CAPTURE-COUNT 1))))
+(def (capture-flag i) (- CAUGHT (& (load4 (local i) 8) (- CAPTURE-COUNT 1))))
 (def (cell? i) (= (load1 (capture-flag i) 0) CELL))
 (def (remark i what)
   (let (p (capture-flag i) old (load1 p 0) new (| old what))
@@ -896,7 +900,7 @@
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
-  (clear-wide CAUGHT (+ (g BORN) 1))
+  (store8 KNOWN-LOCALS 0 0)
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
@@ -907,7 +911,7 @@
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
           (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f))))))
 (closed (parse-once p n)
-  (clear-wide HEADS (- CAUGHT HEADS))
+  (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
