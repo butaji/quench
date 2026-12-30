@@ -132,7 +132,7 @@
       (= r 3) (small? x)
       (= r 4) (float? x)
       (> r 4) (or (and (= (& r 1) 1) (= x 0))
-                  (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (= (load1 x 0) K-TABLE)) (= (load8 x 8) (& r -4))))
+                  (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (< (& r -4) 0) (= (load1 x 0) K-TABLE) 1) (= (load8 x 8) (& r -4))))
       0)))
 ;; One that calls itself has versions for the numbers near its end (lua/compiler.qc).
 (def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))
@@ -233,7 +233,8 @@
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arithmetic k (a val) (b val)) val
-  (if (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
+  (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (num-val (num-op k (to-num a) (to-num b)))
+    (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val

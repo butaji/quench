@@ -225,11 +225,11 @@
 (def MOST-WITHIN 8192)
 (def (indexed-within? m)
   (let (p (fact-of-both m INDEXED))
-    (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- 1 HALF)) (<= (load8 p 24) (- MOST-WITHIN HALF)))))
+    (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF)))))
 ;; A reserved element can still be absent when __newindex receives the write.
 (def (redirected? m) (and (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
-  (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF))
+  (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF JS))
     (if (indexed-within? m)
       (with-room (max most (made-count m))
         (and (no-nil? m ELEMENT) (not (redirected? m))
@@ -552,7 +552,7 @@
 (def (made-count m) (if (from-before? m) (load4 (load8 (>> m 8) 16) 8) (load8 (fact-of-both m MADE-WITH) 16)))
 ;; Key x of a table of s stands in its list for certain.
 (def (in-list? s x)
-  (let (n (if (formed x) (made-a x) x) one (if (= n x) (- 1 HALF) 1) least (least-count s))
+  (let (n (if (formed x) (made-a x) x) one (if (= n x) (- LIST-BASE HALF) LIST-BASE) least (least-count s))
     (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
 (def (join-strings p k) (join-index p (table-id (loadv ROOTS R-STRINGS)) k))
@@ -790,6 +790,17 @@
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
     (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field)) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
+    (if
+      ;; Lookup on a function reads its property table. The first access
+      ;; can also create the table and write its prototype.
+      (and JS (= g js-home)) (let (m (seen-what x) slot (if (and (one-of m) (is-function m) (not (is-set m))) (word-in m 16) 0))
+        (if (table-being m) (join-value! p x)
+            (and slot (some? slot) (not (some-nil? slot))) (join-fact! p slot)
+            (do (join-any! (fact-of-both UNSEEN (int (named (js-prototype))))) (join-any! p))))
+      (and JS (= g js-instance)) (do (handed-out (seen-what x)) (join-any! p))
+      (and JS (= g js-number)) (join-any! p)
+      (and JS (= g js-raise)) (do (got-away x) (join-any! p))
+      (and JS (= g js-result)) (do (join-value! p x) (join-value! p (argument t i 1)))
     (case g
       lua-index (let (k (key-in (argument t i 1))) (do (told-apart (seen-what (argument t i 1))) (row-asks pc (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (k (key-in (argument t i 1)) v (argument t i 2))
@@ -825,7 +836,7 @@
         (do (join! (fact-place pc GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place pc COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
-            (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))
+            (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
 (def (called-away s k)
   (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place s ANY-KEY))
@@ -918,8 +929,8 @@
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
     (lib-select lib-error lib-traceback) KEEPS
-    (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
-    (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
+    (js-protect lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
+    (js-new-array js-push lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
@@ -936,6 +947,7 @@
 (closed (done-with f t i n)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (seen-what (argument t i k))) (go (+ k 1)))))
   (let (what (what-done f))
+    (if (and JS (or (= f js-new-array) (= f js-push))) (join-any! (fact-of-both UNSEEN (int (named (name-of "length"))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
@@ -1012,7 +1024,7 @@
       (= pc 6) (object-behind s v)
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op (if JS lua-sub lua-add)) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
       v)))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
@@ -1135,7 +1147,7 @@
     (if (list? v) (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1)))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)
-            (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s 16)
+            (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s (if (empty-home? v) 24 16))
               (let (l (layout-of v))
                 (stands-at (fact-of-both s META) (meta-of v))
                 (rec go (i 0) (if (< i (listed v)) (do (stands-at (fact-of-both s ELEMENT) (at (list-of v) (+ i 1))) (go (+ i 1)))))

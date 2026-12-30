@@ -38,7 +38,7 @@
 (closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
-        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i)) (shown (list-at l i))))))))
+        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
     (do (write-text 1 line) (lua-nothing))))
 (closed (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
@@ -328,7 +328,7 @@
     (state)))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
-(def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c 16 (loadv ROOTS R-GLOBALS)) c)))
+(def (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))
 ;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
 (def STACK-SIZE (<< 1 26))
 (room STACK-TOP 8)
@@ -343,8 +343,8 @@
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
-      (give-list-of HEAP t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
-      (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1) a) (go (+ i 1)))))
+      (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS)) (raw-set t (int-word 0) name)
+      (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (if JS (raw-set t (name-of "length") (int-word (+ n 1))))
       (let (r (catch run (list-2 name (val (address l)))))
         (if (= r TRUE) 0

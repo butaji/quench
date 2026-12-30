@@ -193,7 +193,7 @@
     (min least
       (if (= op O-CONST) (if (range-of-truth? (row-constant f i)) BOOLS ONE-VALUE) (= op lua-bool) BOOLS
         (= op O-MOVE) (if moves-left (register-holds f (row-a r) 0 BOOLS (- moves-left 1)) 0)
-        (or (= op O-LOADV) (= op O-SITE) (= op lua-index) (= op lua-index-inherited) (= op lua-table) (gives-first? op) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE 0))))
+        (or (= op O-LOADV) (= op O-SITE) (= op O-NUMBER) (= op lua-index) (= op lua-index-at) (= op lua-index-inherited) (= op lua-table) (= op lua-len) (= op lua-concat) (= op lua-closure) (gives-first? (called-by r)) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE 0))))
 (def (range-of-truth? w) (or (= w TRUE) (= w FALSE)))
 ;; Use the same leaf budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
@@ -419,7 +419,7 @@
     (store8 state 0 (header K-VALS PLAIN (+ 8 roots)))
     (copy8 (+ state 8) ROOTS (>> roots 3))
     (store8 OBJECTS 0 objects) (store8 OBJECTS 8 end)
-    (rec go (p objects) (if (< p end) (let (next (+ p (size-of (val p)))) (do (in-stone p next (if (is-function (kind-of (val p))) next (+ p 8))) (go next)))))
+    (rec go (p objects) (if (< p end) (let (next (+ p (size-of (val p)))) (do (in-stone p next (if (is-function (kind-of (val p))) (if (empty-home? (val p)) (+ p 16) next) (+ p 8))) (go next)))))
     (take (- end (take 0)))
     (store8 (fn 0) 56 state) (store8 (fn 0) 48 end) state))
 ;; Here a question for the form of an object is one that has an answer.

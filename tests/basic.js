@@ -47,3 +47,35 @@ let x = 4;
 console.log(x, x++, x);
 console.log(x + x++);
 console.log(x);
+console.log(-6 % 2, 1 / (-6 % 2), 0 / 0, 1 / 0, -1 / 0, -0, "s" + (-6 % 2));
+console.log(1 / -0, -2 * 0, 1 / (-2 * 0));
+let v = 4, w = 1;
+console.log(++v, --v, v, w = v = 9);
+console.log(v += (v = 3), v);
+while (--w > 3) ++v;
+console.log(w, v);
+let link = {next: {next: {next: null}}}, peek;
+while ((peek = link.next) != null) link = peek;
+console.log(link.next == null);
+let j = 0;
+console.log(items[j] = (j = 2), items[0], items[2], j);
+let rounds=0;
+do { rounds++; } while (rounds < 7);
+console.log(rounds, +"32", +true, +false, +"", +"bad");
+function Box(n) { this.value=n; }
+let ns = {Box: Box};
+let box = new ns.Box(7);
+console.log(box.value);
+console.log(items.push(12, 42), items[3], items[4], items.length, items.push());
+function Group(name) { this.name = name; Group.all.push(this); }
+Group.all = [];
+let group = new Group("One");
+(function(args) {
+  let count = +args[args.length - 1], first = Group.all[0], a = 0, b = 0;
+  console.log(first.name + " " + a + " " + b);
+})([0]);
+let holes = [];
+holes[64] = 88;
+holes[-1] = 17;
+for (let i=0; i<64; i++) holes[i] = i;
+console.log(holes[-1], holes[0], holes[1], holes[63], holes[64], holes[65]);

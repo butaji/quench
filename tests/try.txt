@@ -1,0 +1,8 @@
+1 undefined 42 8 5
+10
+312500000
+undefined
+33
+ok
+inner outer
+caught

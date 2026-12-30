@@ -58,12 +58,16 @@ target/args-js one two
 ```
 
 The subset covers numeric and string expressions, 32-bit bitwise operations, simple declarations,
-functions, closures, object fields, dense array literals, conditionals, while loops and counted
+functions, closures, [constructors and prototype methods](tests/construct.js), dense array literals with `push`,
+[throw and try/catch](tests/try.js), assignment expressions, conditionals, while, do/while and counted
 for loops with an increment or decrement. It includes `console.log`, selected `Math` functions and
 `scriptArgs`. The argument at index zero names the script or executable.
 
-This is experimental. Constructors, prototypes, exceptions and regular expressions are unsupported.
-Array length is set at construction. Scoping, coercion, missing values, numeric precision and
+This is experimental. Finally blocks, jumps across protected scopes and regular expressions are unsupported. Constructors currently require
+a simple or dotted name and parentheses.
+Array length is set at construction and updated by `push`. Top-level functions that capture only globals are available before their declarations.
+Nested declarations and functions that capture local bindings still depend on declaration order.
+Scoping, coercion, missing values, numeric precision and
 method calls can differ from ECMAScript. Some unsupported programs can produce incorrect results.
 
 ### Per-workload performance goals on Apple Silicon

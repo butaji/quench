@@ -6,7 +6,7 @@
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (def (lua-add (a val) (b val)) val
-  (if (and JS (or (str? a) (str? b))) (str-join (js-text a) (js-text b)) (arithmetic A-ADD a b)))
+  (if (and JS (or (str? a) (str? b))) (str-join (js-text a 0) (js-text b 0)) (arithmetic A-ADD a b)))
 (def (lua-sub (a val) (b val)) val (arithmetic A-SUB a b))
 (def (lua-mul (a val) (b val)) val (arithmetic A-MUL a b))
 (def (lua-div (a val) (b val)) val
@@ -244,25 +244,21 @@
 (def (list-count-known (t val) (list val)) (int (told 12 (val (load4 list 8)) t)))
 (def (count-known (t val)) (list-count-known t (list-of t)))
 (def (under-key k) (+ (<< k 1) 1))
-;; A table for as many elements as the low half of `many` says, and as many names as the high half does. A list that doesn't lie in it is made before it.
+
+;; The low word counts list elements, the high word reserves named slots.
+;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
   (if (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
-    (>> (int many) 32) (table-expected layout (int many))
-    (or (= (int many) 0) (room-behind layout)) (table-with layout)
-    (table-and-list HEAP layout (int many))))
-(def (table-and-list at (layout val) many) val
-  (let (bytes (+ 16 (<< many 3)) list (if (> many 64) (allocate-wide K-ARRAY at 2 bytes 8) (object-in K-ARRAY at 2 bytes)) t (laid-table at layout)) (do (store8 t 16 list) t)))
-(closed (table-expected (layout val) many) val (table-with-both HEAP layout many))
+    (table-with-both HEAP layout (int many))))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) t (table-expecting at layout (>> many 32)))
-    (if (and n (not (room-behind layout))) (do (give-list-of at t (+ n 1)) t) t)))
-(ahead (table-in-region (layout val) many) val
-  (if (or (>> many 32) (= many 0) (room-behind layout)) (table-with-both REGION layout many) (table-and-list REGION layout many)))
+    (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
+(ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
-  (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (+ 16 (<< ups 3))
+  (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
         c (allocate-as kind (header kind 2 bytes) bytes bytes))
-    (do (store8 c 8 f) c)))
+    (do (store8 c 8 f) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word

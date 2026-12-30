@@ -68,8 +68,10 @@
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
-(def (give-list-of at (t val) room) (do (list-set t (object-in K-ARRAY at 2 (+ 8 (<< room 3)))) 0))
-(rare (give-list (t val)) (if (of-round? t) (give-list-of REGION t 1) (give-list-of HEAP t 1)))
+(def (new-list-at at n) val
+  (let (bytes (+ 16 (<< n 3)))
+    (if (> n 64) (allocate-wide K-ARRAY at 2 bytes 8) (object-in K-ARRAY at 2 bytes))))
+(rare (give-list (t val)) (do (list-set t (new-list-at (grows-in t) 0)) 0))
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
     (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS)) 0))
@@ -247,7 +249,9 @@
     (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
-(def (list-index (k val)) (if (int? k) (- (int-of k) 1) -1))
+(def LIST-BASE (- 1 JS))
+(def (list-index (k val)) (if (int? k) (- (int-of k) LIST-BASE) -1))
+(def (list-key i) val (int-word (+ i LIST-BASE)))
 (def (integer-get (t val) (k val)) val
   (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
@@ -335,7 +339,7 @@
     (do
       (store4 list 8 n)
       (if (own? (layout-of t))
-        (let (l (layout-of t) old (place-of l (int-word n)) p (place-of l (int-word (+ n 1))))
+        (let (l (layout-of t) old (place-of l (list-key (- n 1))) p (place-of l (list-key n)))
           (do
             (if (>= old 0) (do (nth-slot-set t old (val 0)) 0) 0)
             (if (< p 0) 0
@@ -351,7 +355,7 @@
         (note-in-list m HARMLESS))))
 ;; # of a table with a metatable: one that is watched looks where its list ends.
 (closed (border-of (t val))
-  (if (list-says? t WATCHED) (rec go (n 0) (if (integer-get t (int-word (+ n 1))) (go (+ n 1)) n)) (count-of t)))
+  (if (list-says? t WATCHED) (rec go (n 0) (if (integer-get t (list-key n)) (go (+ n 1)) n)) (count-of t)))
 (def (note-in-list (t val) bits) (do (list-made t) (let (l (list-of t)) (store4 l 12 (| (load4 l 12) bits))) 0))
 (closed (watched (t val)) (do (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
 ;; A metatable in use gets __newindex.
@@ -452,7 +456,7 @@
             (if (>= k cnt) -1
               (!= (loadv (+ slots (<< k 3)) 0) 0) (+ n k)
               (go (+ k 1)))))))))
-(closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (int-word (+ i 1)) (at (keys-of (layout-of t)) (- i n)))))
+(closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (list-key i) (at (keys-of (layout-of t)) (- i n)))))
 (closed (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
 ;; the place behind key k; -1 for a key that isn't there
 (closed (place-after (t val) (k val))
