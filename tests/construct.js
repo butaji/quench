@@ -106,3 +106,5 @@ for (let i=0;i<2000;i++) {
 console.log(plain.x, Holder.x, Holder["bump"]());
 Holder[1] = 7;
 console.log(Holder[1], Holder.prototype === Holder["prototype"]);
+const a1=Array(2,3), a2=Array(4,5);
+console.log(a1===a2,a1[0],a2[0]);
