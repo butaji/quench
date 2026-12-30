@@ -390,6 +390,9 @@ do
       {"9007199254740993.0", "9007199254740992"}, {"0x20000000000001000000000000001.0", "1.0384593717069658e+34"}} do
     assert(string.format("%.17g", tonumber(t[1])) == t[2], t[1])
   end
+  assert(tonumber("-92233720368547758080") == -0x1.4p66)
+  local half = "1.00000000000000011102230246251565404236316680908203125" .. string.rep("0", 800)
+  assert(tonumber(half) == 1 and tonumber(half .. "1") == 1 + 0x1p-52)
   assert(tonumber("0xffffffffffffffffff") == -1 and tonumber("-9223372036854775808") == 0x8000000000000000 and string.format("%.0f %.0f %.3f", 0.5, 1.5, 2.0005) == "0 2 2.001")
 end
 -- lists that lose elements, never had some, or are only as long as they were made; loops and calls that count to an end
