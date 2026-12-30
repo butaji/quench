@@ -228,11 +228,9 @@ program() {
     ../jones "$f"
     rm -f "../aot/$1"
     ../quench aot "$f" "../aot/$1"
-    # One NBody step misses rounding errors from contracting floating-point operations.
-    aot_size=$size
-    if [ "$1" = nbody ]; then aot_size=$count; fi
-    check_output "$1 (aot)" "$expected" "../aot/$1" 2 $aot_size
-    check_output "$1 (default)" "$expected" ../quench "$f" 2 $size
+    # Machine code runs the full size: small ones compile too little while running, and one NBody step hides the rounding of contracted operations.
+    check_output "$1 (aot)" "$expected" "../aot/$1" 2 $count
+    check_output "$1 (default)" "$expected" ../quench "$f" 2 $count
     check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 2 $size
 }
 # The programs run side by side: two small rounds each, so that one that misses its arguments, and runs one, fails.
