@@ -3,6 +3,7 @@
 ;; A word: 0 is nil. The upper 16 bits are the tag: 0 an address, 1..0xfff9 a float (its bits + 2^48), and the ones below.
 ;; An object: header, then words. Header = kind (odd) + first * 2^8 + bytes * 2^16 + class * 2^48; from word `first` on all words are values, those before are
 ;; plain; first = PLAIN: all are plain; first = NUMBERS + n: values from word 1 on, and the last n words are plain. So the collector needs no kinds. A header of a moved object is its new address, which is even.
+(use "qx/blocks.qc")
 (def TAG 48)
 (def T-BOOL 0xfffe)
 (def T-INT 0xffff)
@@ -93,10 +94,9 @@
 ;; the middle space, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
 (room REGION 48)
-(def (region?) (load8 REGION 40))   ; only a finished program has one
+(def (region?) (block-on B-REGION))   ; only a finished program has one
 (def REGIONAL (<< 1 20))     ; in the number of a round that has some,
 (def IN-REGION (<< 1 40))    ; and in what a constructor knows of its table (lua-table)
-(def INITIAL (<< 1 14))
 ;; Each half can hold the live set and new objects, and behind them what a copy writes too much.
 (def HALF-SPACE (>> INITIAL 1))
 (def FIRST-BUDGET (- HALF-SPACE 64))
@@ -116,7 +116,6 @@
 (room CELL-INDEX CELL-INDEX-BYTES)
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
-(def SPACE-SIZE (<< 1 26))
 ;; What is copied from: an outer space, the middle one, and the region.
 (def (space-size) (if (region?) (/ (load8 HEAP 24) 3) (>> (load8 HEAP 24) 1)))
 (def (all-spaces size) (* (if (region?) 4 3) size))
@@ -140,7 +139,7 @@
   (let (n (min (max (load8 REGION 40) (+ (round-size) (- (load8 REGION 32) before))) (space-size)))
     (store8 REGION 40 n) (store8 REGION 8 (+ (load8 REGION 24) n))))
 ;; What a table grows into lies where it does, if that is of the open round: what is older outlives it.
-(def (of-round? (t val)) (and (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
+(def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
 (def (grows-in (t val)) (if (of-round? t) REGION HEAP))
 ;; The constructor writes the prefix before publishing. Only the remaining words need zeroing.
 (born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix))
@@ -181,7 +180,7 @@
     (updated-range stack (vals))
     (updated-range CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)))
     (let (p (load8 HEAP 72)) (updated p (+ HEAP 80)))
-    (let (end (updated to (+ HEAP 48))) (if (load8 THREADS 0) (threads-moved end) end))))
+    (let (end (updated to (+ HEAP 48))) (if (and (block-on B-THREADS) (load8 THREADS 0)) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
 ;; Lists carry T-MANY on roots/stacks; inside the heap only a table's layout word (offset 8) carries OUT = T-MANY, and the main function
 ;; of a finished program may keep a list that was made ahead.
@@ -212,7 +211,7 @@
           (if (< q (load8 end 0))
             (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
               (if (= (& h 255) K-TABLE)
-                  (if (& first COMPACT) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
+                  (if (and (chosen-forms) (& first COMPACT)) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
                     (do (update-word (+ q 8) from from-many size)
                         (go (+ q 16) (if (< first NUMBERS) next (- next (* 8 (- first NUMBERS)))) next)))
                 (< first NUMBERS)
@@ -250,10 +249,9 @@
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
 ;; Allow twice the live set, and up to HEADROOM beyond it: a small live set gets three times its size and so half the collections, a large one costs no
 ;; third copy of memory (aot Havlak 44 to 35 MB at the same time). It always covers the pending request. The stack is read each time, so it counts as live.
-(def HEADROOM (<< 1 18))
 ;; Only next to nothing alive gets along with the small halves: with a quarter of one, each collection would come after too little work.
 (def (budget-after live want)
-  (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
+  (let (all (+ live (if (block-on B-THREADS) (* THREAD-WORTH (load8 THREAD-COUNT 0)) 0))
         need (max (+ live want) (+ (<< all 1) (min all HEADROOM))))
     (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)

@@ -4,6 +4,7 @@
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/write.qc")
+(use "qx/blocks.qc")
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
 (def (trail) (load8 TRAIL-AT 0))
@@ -1812,23 +1813,13 @@
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
-;; What is left of a call may have MOST-OPEN rows; MOST-ASKING if it stays a question to the language otherwise, or stands outside of loops; MOST-ENTERED if
-;; it is bound to what is known: a function or a step.
-(def MOST-OPEN 28)
-(def MOST-ASKING 80)
-(def MOST-ENTERED 400)
-(def MOST-LOOP-ROWS 500)    ; how many rows a loop that is known may walk before its rounds stay
-(def MOST-ROUND 64)         ; and one whose rounds aren't. With 80 the largest compile of Queens takes 170 KB more
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
-;; One that calls itself is opened only where the number that it was made for leaves next to nothing of it.
-(def MOST-FOR-NUMBER 20)
 ;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 16384)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (load8 LOOPS 0) 25 18))
-(def MOST-ROWS 300)      ; no further one is opened where the first has as many rows already that do something
 ;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
 (def (room-to-open? from)
   (rec go (i (rows) n MOST-ROWS)
@@ -1876,10 +1867,13 @@
 ;; nothing, so that the others get the same code as without it.
 (room ASKED-FORM 8)       ; the last answer that is still open, + 1
 (def ASKED-LATER -3)
-(def (form-answer) (if (load8 HEARD 0) (call (load8 HEARD 0) CHOSEN 0 0) (or (load8 BOUND 0) (load8 OPENING 0)) (const 0 INT) ASKED-LATER))
+(def (form-answer what)
+  (if (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
+    (or (load8 BOUND 0) (load8 OPENING 0)) (const (default-blocks what) INT)
+    ASKED-LATER))
 (def (called t i r g to end)
   (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (note! NEEDED (call (load8 WITNESS 0) t i r g)))
-  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
