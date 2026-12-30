@@ -107,7 +107,8 @@
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; What a table has room for: its size says it where nothing else lies behind its slots.
-(def (room-inside (t val)) (let (l (layout-of t)) (if (load4 l 20) (keys-count l) (- (>> (size-of t) 3) (/ FIRST-SLOT 8)))))
+(def (room-in-layout (t val) (l val)) (if (load4 l 20) (keys-count l) (- (>> (size-of t) 3) (/ FIRST-SLOT 8))))
+(def (room-inside (t val)) (room-in-layout t (layout-of t)))
 ;; Behind the slots stand so many plain numbers, or a list with room for ROOM elements, if the facts say that none ever gets another place. If it is FULL
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
@@ -160,15 +161,15 @@
     0))
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val))
-  (let (kind (raw-kind k)) (place-for l k (hash-key k kind) (or (= kind K-STR) (= kind K-INT)))))
-(closed (place-for (l val) (k val) h dup)
+  (let (kind (raw-kind k)) (place-for l k (hash-key k kind) kind)))
+(closed (place-for (l val) (k val) h kind)
   (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
     (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8))
       (rec go (h h)
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
             (let (key (loadv (+ keys (<< i 3)) 0))
-              (or (= key k) (and dup (same-contents key k)))) i
+              (or (= key k) (and (or (= kind K-STR) (= kind K-INT)) (same-contents key k)))) i
             (go (+ h 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
@@ -363,9 +364,10 @@
           (if (= r 0) (do (own-layout t) (map-add t k v))
             (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0))))))))
 (closed (slots-for (t val) n)
-  (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
+  (let (word (layout-word t) out (out-in word)
+        room (if out (block-room (loadv t FIRST-SLOT)) (room-in-layout t (known-as K-LAYOUT (val (& word LOW-48))))))
     (if (<= n room) 0
-      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
+      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
       (let (to (allocate-wide K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 (closed (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))
