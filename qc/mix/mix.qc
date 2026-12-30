@@ -482,7 +482,8 @@
         (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
       (let (wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))
         (if (and (!= wb NONE) (!= wbase NONE) (= (kind wb) VAL) (= (kind wbase) VAL) (apart-objects wb wbase)) 0
-          (and (!= b NONE) (!= base NONE) (= (made-op b) 13) (= (made-op base) 13)) 0
+          (and (!= wb NONE) (= (made-op wb) 13) (or (= wbase NONE) (= (kind wbase) VAL) (and (!= wb wbase) (= (made-op wbase) 13)))) 0
+          (and (!= wbase NONE) (= (made-op wbase) 13) (or (= wb NONE) (= (kind wb) VAL))) 0
           (apart-from base off b o) 0
           (or (behind-it base off b (+ o m)) (behind-it b o base (+ off n))) 0
           (apart-kinds base off b o) 0
