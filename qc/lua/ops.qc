@@ -157,7 +157,7 @@
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
 ;; Open at each reader: a call here would end what compiled code knows, for each nil that ends a list.
 (def (empty-behind? (t val) site)
-  (let (c (class-in t)) (if c (and (= c (load2 site 46)) (stands?)) (bare-table? t))))
+  (let (c (load2 site 46)) (or (and c (= c (class-in t)) (stands?)) (bare-table? t))))
 (rare (nameless (t val) site) val
   (let (k (loadv site 0) v (do (nil-met! site) (index-missed t k)))
     (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0)) v)))
