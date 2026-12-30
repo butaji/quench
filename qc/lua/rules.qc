@@ -111,15 +111,16 @@
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& pc 4088) 2)))
-    (if (= (+ (load8 p 0) 1) (int f))
-      (let (body (load8 p 8) to (load8 p 16) v (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (do (seldom to) (val (call to f a b c d e (val 0))))))
-        (if (& (- op lua-one-0) 1) v (lua-first v)))
-      (called-first p op f a b c d e))))
-(rare (called-first p op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (and (= (kind-of f) K-FN) (<= (fn-registers (fn (number-of f))) MOST-LEFT) (!= (fn-code (fn (number-of f))) (code-of lua-enter)))   ; else it is on its first way in
-    (let (n (number-of f) body (fn n) walked (walks? body))
-      (do (store8 p 0 (- (int f) 1)) (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) n)) (store8 SOON-NOTED 0 16384))))
-  (val (call op f a b c d e)))
+    (do
+      (if (!= (load8 p 0) (int f)) (called-first p f))
+      (let (body (load8 p 8) to (load8 p 16))
+        (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (do (seldom to) (val (call (if to to op) f a b c d e (val 0)))))))))
+(def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
+;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out.
+(rare (called-first p (f val))
+  (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g) known (and g (<= (fn-registers body) MOST-LEFT)) walked (and known (walks? body)))
+    (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) 0 (int f)))   ; on its first way in it is not noted yet
+        (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) known g 0)) (store8 SOON-NOTED 0 16384))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))

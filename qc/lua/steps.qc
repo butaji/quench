@@ -96,7 +96,7 @@
     146 (two-rows (just lua-truth) (two-rows (as-a O-IF) (two-rows (just lua-not) (as-a O-IF))))
     147 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (just O-AGAIN)))))
     148 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CALL) (two-rows (just lua-one-2) 3))))
-    149 (two-rows (just O-CALL) (two-rows (just lua-one-2) (two-rows 3 (two-rows (just O-CONST) (as-b lua-index)))))
+    149 (six-rows (just O-CALL) (just lua-one-2) 3 DROP (just O-CONST) (as-b lua-index))
     150 (two-rows (just lua-truth) (two-rows (as-a O-IF) (two-rows (just O-CONST) (as-b lua-index))))
     151 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a lua-set-index) (two-rows (just lua-nothing) (as-a O-RET)))))
     152 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a lua-index) (just lua-set-index))))
@@ -106,7 +106,7 @@
     156 (two-rows (just lua-bool) (just O-IF))
     157 (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (two-rows (just lua-nothing) (as-a O-RET))))
     158 (two-rows (just O-CONST) (two-rows (as-d lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND))))))
-    159 (two-rows (just O-CALL) (two-rows (just lua-one-2) (two-rows 3 (two-rows (just O-CONST) (two-rows (as-b lua-index) (as-a lua-index))))))
+    159 (six-rows (just O-CONST) (as-b lua-index) (just O-CALL) (just lua-one-2) 3 DROP)
     160 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (as-b lua-set-index))))))
     161 (two-rows (just lua-mul) (two-rows (as-b lua-sub) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (two-rows (just O-CONST) (as-b lua-index))))))
     162 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-b lua-mul) (two-rows (just lua-mul) (as-b lua-add)))))
@@ -123,7 +123,7 @@
     173 (two-rows (just O-LOADV) (two-rows (just lua-eq) (as-a O-IF)))
     174 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-eq) (as-a O-IF)))))
     175 (two-rows (just lua-eq) (just lua-bool))
-    176 (two-rows (just lua-band) (just O-RET))
+    176 (six-rows (just O-CONST) (as-b lua-index) (just O-CALL) (just lua-one-3) 4 DROP)
     177 (two-rows (just O-CONST) (just lua-add-if))
     178 (two-rows (just lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (as-a lua-one-1))))
     179 (two-rows (just O-CONST) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (just O-RET))))
@@ -181,6 +181,7 @@
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
+      (dropped? ops) (if (and (spent sets (row-number f r) d) (!= (row-op r) O-CALL) (not (reads-it? r d))) (goes-with (more-items ops) r f sets d 1) 0)
       (= ops TAIL) (if (gives-back d r f) r 0)
       (keeps-last? ops) (if (and (= (row-op r) O-CONST) (!= (row-d r) d)
                                    (or (!= (fed ops) FED-D)
@@ -218,7 +219,7 @@
   (let (score (+ (saving rest) more))
     (if (or (>= STEP-COUNT 256) (>> score 6) (>> rest 50)) (wrong-row))
     (| (<< score 58) (<< rest 8) next)))
-(closed (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 1))) n)))
+(closed (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 (dropped? rest) 3 1))) n)))
 ;; Which step begins at each row, so that all of them together save the most: the high half of each word holds the step, and from bit 40 on how many rows it takes.
 ;; The low half holds the saving from there on, then the target once the choices are made.
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))

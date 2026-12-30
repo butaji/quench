@@ -74,6 +74,9 @@
 (def (operand ops pc at which (last val)) val
   (if (= (fed ops) which) last (reg-of at (source-of pc which))))
 (def KEEP 64)
+(def DROP FED-B)          ; no operation bits either: nobody reads the result of the call in front, so it is neither looked at nor stored
+(def (dropped? ops) (= (item ops) DROP))
+(def (skips? ops) (or (= (item ops) KEEP) (dropped? ops)))
 ;; A constant marked D keeps the last value through it: the constant itself goes to its register, what came before stays last for the next row.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 (def (handed ops) (and (!= (fed ops) 0) (!= (& ops 1023) (+ 1 FED-D))))
@@ -85,8 +88,9 @@
 (def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
 (def (go-on-with pc ops at f live (last val))
   (if (not live) (run-part pc at f)
-    ops (run-step (if (= (item ops) KEEP) (more-items ops) ops) pc at f last)
+    ops (go-on-behind (if (skips? ops) (more-items ops) ops) pc at f last)
     (int (call (row-op pc) pc at f))))
+(def (go-on-behind ops pc at f (last val)) (if ops (run-step ops pc at f last) (go-on-with pc 0 at f 1 last)))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
 (def (behind-call pc n) (+ pc ROW (* ROW (arg-rows n))))
@@ -99,7 +103,7 @@
           (if live
               (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
-                (let (v (if (remembers? op) (called-at pc op x y z (val 0) (val 0) (val 0)) (val (call op x y z))))
+                (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (val (call op x y z))))
                   (if (or (handed then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
                     (go-on-with (+ pc ROW) then at f live v)
                     (step-on pc then (+ pc ROW) at f live v))))
@@ -127,7 +131,7 @@
                          (taken-over at f (nth-arg at (row-a p) 1 n) (nth-arg at (row-b p) 2 n) (nth-arg at (row-d q) 3 n) (nth-arg at (row-a q) 4 n) (nth-arg at (row-b q) 5 n)
                            (nth-arg at (row-d (+ q ROW)) 6 n))
                          (do (store8 LATER 0 (rarely g)) (copy-args p at n (+ LATER 8) 0) GONE-ON)))
-                   (step-on pc then (behind-call pc n) at f live (if live (invoke pc at g n 1) (told pc (invoke pc at g n 0) (val 0))))))
+                   (step-on pc then (behind-call pc n) at f live (if live (let (v (invoke pc at g n 1)) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
         (if (and (= op 6) (let (n (load8 FUEL 0))
