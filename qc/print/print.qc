@@ -368,7 +368,7 @@
           p (free-in (& allowed (^ (| SPARE-WORDS (load8 ELSEWHERE 0)) -1))))
       (if (and v (>= p 0)
                (if (load8 GLOBAL-FIX 0)
-                   (and (in-image-value v) (>= (load2 (its-fact r) 4) 16))
+                   (and (in-image-value v) (not (and (= k INT) (cheap-image v))) (>= (load2 (its-fact r) 4) 16))
                  (if (load8 FIXED-SAFE 0)
                    (and (= k INT) (not (cheap-constant v)))
                    (or (= k NUM) (= k VAL) (and (= k INT) (not (cheap-constant v))))))
