@@ -638,7 +638,11 @@
 (def (loaded-for a i)
   (let (at (made-row a) r (its-row at))
     (if (and (>= at 0) (loads (row-op r)) (not (alive a)) (made-once a) (same-since (row-a r) at i)
-          (rec go (k (+ at 1)) (or (= k i) (let (op (its-op k)) (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1)))))))
+          (rec go (k (+ at 1))
+            (or (>= k i)
+              (let (op (its-op k))
+                (if (and (= op 2) (< (row-place (its-row k)) i) (< i (closed-by k))) (go (+ (row-place (its-row k)) 1))
+                  (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1))))))))
         at -1)))
 (def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
 ;; A sum of two that is read more than twice stands in a register: its parts needn't.
