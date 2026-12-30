@@ -21,7 +21,8 @@
 (def (its-op i) (row-op (its-row i)))
 (def (its-fact r) (+ (fn-facts (load8 PRINTED 0)) (* r FACT)))
 (def (its-kind r) (fact-kind (its-fact r)))
-(def (constant-at i) (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place (its-row i)))))
+;; The running program's table has a fixed address, just like a literal.
+(def (literal-at i) (let (r (its-row i)) (if (= (row-op r) 53) (table) (load8 (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place r))) 0))))
 ;; Registers that can only hold Lua's true or false: one bit tells them apart.
 (def BOOL-FALSE 0xfffeffffffffffff)
 (def BOOL-TRUE 0xfffefffffffffffe)
@@ -54,7 +55,7 @@
                        (let (row (its-row i) op (row-op row) d (row-d row))
                          (if (writes op)
                            (let (at (reg-at d) old (load1 at 26)
-                                 is-b (and (= op 0) (boolean-value (load8 (constant-at i) 0))))
+                                 is-b (and (= op 0) (boolean-value (literal-at i))))
                              (store1 at 26 (if is-b (| old 1) (or (= op 1) (= op 54)) (| old 2) (| old 4)))
                              (first (+ i 1) (| b is-b)))
                            (first (+ i 1) b))))))
@@ -180,7 +181,7 @@
     (if (< i n)
       (let (r (its-row i) op (row-op r))
         (if (and source (= op 0))
-          (let (v (load8 (constant-at i) 0))
+          (let (v (literal-at i))
             (if (or (u< (- v source) FN) (u< (- v (fn-rows source)) (* ROW (fn-count source))))
               (wrong "source address escaped specialization\n"))))
         (if (and (writes op) (>= (row-d r) (fn-params (load8 PRINTED 0))))
@@ -245,8 +246,8 @@
     (if (and (>= a 0) (or (>> seen 30) (= (its-kind a) (its-kind d)) (same-since a (made-row d) i))) (store2 p 0 a))))
 
 ;; A register that is a constant needs no place.
-(def (fixed r) (and (made-once r) (>= (made-row r) 0) (= (its-op (made-row r)) 0)))
-(def (constant-of r) (load8 (constant-at (made-row r)) 0))
+(def (fixed r) (and (made-once r) (>= (made-row r) 0) (let (op (its-op (made-row r))) (or (= op 0) (= op 53)))))
+(def (constant-of r) (literal-at (made-row r)))
 (def (fixed-zero r) (and (fixed r) (= (constant-of r) 0)))
 
 ;; STATE: the values that are alive, each with a register, a word in memory, or both. Numbers are kept + 1, so that 0 is none.
@@ -787,11 +788,10 @@
             (= op 56) (let (p (find-place a RAX -1 0 0)) (do (copy-place R15 p) (ready a p RAX)))
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
-            (= op 0) (print-constant d i)
+            (or (= op 0) (= op 53)) (print-constant d i)
             (or (= op 1) (= op 54)) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind d) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
             (= op 13) (print-fresh d i)
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED (load8 VALUES-TOP 0))) (lea to R15 (* 8 top)) (holes top))
-            (= op 53) (let (to (goal d RAX)) (lea-far to TO-ADDRESS (table)))
             (loads op) (print-load op d a (row-b r) i)
             (two op) (print-two op d a (row-b r) i)
             (print-one op d a))
@@ -801,7 +801,7 @@
   (let (m (memory-of d))
     (and (< (register-of d) 0) (not (alive a)) (= (its-kind d) (its-kind a)) (do (dies d) (give-memory a m) 1))))
 (def (print-constant d i)
-  (let (v (load8 (constant-at i) 0) float (and (= (its-kind d) NUM) (>= (register-of d) 0)) to (goal d (if float FLOATS RAX)) fr (if float -1 (fixed-reg v)))
+  (let (v (literal-at i) float (and (= (its-kind d) NUM) (>= (register-of d) 0)) to (goal d (if float FLOATS RAX)) fr (if float -1 (fixed-reg v)))
     (if (>= fr 0) (copy-place to fr)
       (if (= v 0) (zero-place to) float (vload-far to v) (load-word to v)))))
 (def (print-fresh d i)
@@ -972,7 +972,7 @@
 (closed (work-out i deep)
   (let (r (its-row i) op (row-op r) d (row-d r) a (if (or (= op 1) (u< (- op 24) 15)) (known-of (row-a r) deep) 0) b (if (u< (- op 24) 15) (known-of (row-b r) deep) 0)
         al (if a (load8 a 16) 0) ah (if a (load8 a 24) 0) v (if b (load8 b 16) 0) bh (if b (load8 b 24) 0) one (and b (= v bh)))
-    (if (= op 0) (let (c (load8 (constant-at i) 0)) (know d d c c))
+    (if (= op 0) (let (c (literal-at i)) (know d d c c))
       (= op 1) (know d (load8 a 8) al ah)
       (and (= op 31) one) (if (= al ah) (let (t (| al v)) (know d d t t)) (< v 0) (know d d v -1) (know d d LOWEST HIGHEST))
       (and (= op 30) one) (if (= al ah) (let (t (& al v)) (know d d t t)) (>= v 0) (know d d 0 (if (>= al 0) (min ah v) v)) (know d d LOWEST HIGHEST))

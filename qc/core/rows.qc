@@ -136,7 +136,6 @@
 (def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
-(def (rare f) (& (fn-notes (fn f)) RARE))
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def VISITED 4)    ; mixing has begun, including when it has finished
 (def STILL 8)
@@ -155,34 +154,7 @@
 (def MAKES 8192)    ; `born`: a new object of the kind that its first argument says
 ;; Bits 8 and 9 are the result kind. The upper 16 bits of QC notes hold the signed result fact.
 
-;; THE PROGRAM that is being made: PROGRAM holds the address of its function table. Record 0 is no function: it holds how many there are 8,
-;; and where the program's free memory goes on 8.
-(room PROGRAM 8)
 (def TABLE (* 65536 FN))
-(def (table) (load8 PROGRAM 0))
-(def (fn n) (+ (table) (* n FN)))
-(def (kept-constant) (load8 (fn 0) 24))
-(def (made) (load8 (fn 0) 0))
-(def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
-(def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
-;; Not at 2^40 itself: the same code of Towers ran 13 % slower there than at four other places (measured, Xeon 2.3 GHz; the cause isn't known).
-(def PROGRAM-AT (<< 5 38))
-;; A program is made at the addresses it will have when it runs, so nothing is ever moved; its table comes first. Where the program that makes it
-;; lies itself, it can't: the places are 8 GB apart, and the first free one is taken.
-(def (program at)
-  ;; mmap: read and write, private, nothing behind it, exactly there or not at all, no memory until it is touched
-  ;; Darwin and older Linux kernels may treat the address as a hint.
-  (let (size (<< 1 32) p (sys 9 at size 3 0x104022 -1 0))
-    (if (= p at) (program-at at)
-      (do (if (>= p 0) (sys 11 p size)) (program (+ at (<< 1 33)))))))
 ;; Its rooms, close enough for its code to name them in 4 bytes, and the stack of values.
 (def ROOMS-AT (<< 1 30))
 (def VALUES-AT (<< 3 30))
-(def (program-at at)
-  (store8 PROGRAM 0 at)
-  (store8 (fn 0) 0 FIRST-OWN)
-  (store8 (fn 0) 8 (+ at TABLE)))
-
-;; Which definition of a form g is: 0, 1 or 2; 3: none.
-(def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) (| TOLD-OF LATE)) 0)))
-(def (form-part g) (rec go (i 0) (if (or (= i 3) (& (fn-notes (fn (- g i))) FORM)) i (go (+ i 1)))))

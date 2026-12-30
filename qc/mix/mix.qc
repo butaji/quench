@@ -587,7 +587,7 @@
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
 (room MAPPED-ROWS 16)  ; immutable rows, constants and facts outside the arena
 (def (frozen p)
-  (let (at (- p (load8 PROGRAM 0)))
+  (let (at (- p (table)))
     (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
       (not (u< at ROOMS-AT)) (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))
       (and (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44)))))))))

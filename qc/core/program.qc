@@ -1,0 +1,11 @@
+(use "core/rows.qc")
+;; Record 0 holds the function count and the next free address.
+(def (fn n) (+ (table) (* n FN)))
+(def (kept-constant) (load8 (fn 0) 24))
+(def (made) (load8 (fn 0) 0))
+(def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
+(def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
+(def (rare f) (& (fn-notes (fn f)) RARE))
+;; Which definition of a form g is: 0, 1 or 2; 3: none.
+(def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) (| TOLD-OF LATE)) 0)))
+(def (form-part g) (rec go (i 0) (if (or (= i 3) (& (fn-notes (fn (- g i))) FORM)) i (go (+ i 1)))))
