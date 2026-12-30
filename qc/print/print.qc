@@ -316,13 +316,7 @@
 (room ELSEWHERE 8)
 (def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (| old (load8 s 8))) old)))
 (def (elsewhere-in room at) (rec go (s room) (if (< s (+ room (load8 at 0))) (do (elsewhere s) (go (+ s 16 (* 8 (load8 s 0))))))))
-(def (ctz x)
-  (let (s (if (& x 0xffffffff) 0 32) x (>> x s) n s
-        s (if (& x 0xffff) 0 16) x (>> x s) n (+ n s)
-        s (if (& x 0xff) 0 8) x (>> x s) n (+ n s)
-        s (if (& x 0xf) 0 4) x (>> x s) n (+ n s)
-        s (if (& x 0x3) 0 2) x (>> x s) n (+ n s))
-    (+ n (= (& x 1) 0))))
+(def (ctz x) (- (& (>> (int (float (& x (- 0 x)))) 52) 2047) 1023))
 (def (free-in bits)
   (let (m (& bits (load8 FREE-MASK 0)))
     (if (= m 0) -1 (ctz m))))
@@ -388,7 +382,7 @@
       (and (!= op 12) (!= op 14) (!= op 15) (!= op 52) (!= op 56) (safe-global (+ i 1) end)))))
 ;; A whole function may keep the addresses of often used image constants in registers.
 (def (scan-fixed-all i end)
-  (if (< i end)
+  (if (and (< i end) (< (load8 FIXED-COUNT 0) FIXED-LIMIT))
     (do (if (!= (its-op i) 1) (reads (its-row i) hold-fixed 0))
         (scan-fixed-all (+ i 1) end))))
 (def (scan-fixed-deep i end deep)
