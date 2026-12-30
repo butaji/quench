@@ -131,7 +131,7 @@
 ;; into
 ;;   add idx, 1; cmp idx, limit; b.le loop; nop
 ;; A numeric for variable is dead after its loop, and one branch per round remains.
-(def (fold-loops at size)
+(closed (fold-loops at size)
   (rec go (p at end (+ at size))
     (if (> (+ p 16) end)
       0
@@ -191,7 +191,7 @@
       (let (w (load4 q 0))
         (if (mov-to w d 28) (go (+ q 4) 1)
           (if (and (writes-d w d) (not (is-test w))) (go (+ q 4) 0) (go (+ q 4) seen)))))))
-(def (fold-true-loops at size)
+(closed (fold-true-loops at size)
   (rec go (p at end (+ at size))
     (if (> (+ p 28) end)
       0
@@ -219,7 +219,7 @@
 
 ;; A back edge that continues only within a limit has just checked the same
 ;; bound that the loop starts by checking. Go straight to the body on that edge.
-(def (fold-loop-bounds at size)
+(closed (fold-loop-bounds at size)
   (let (end (+ at size))
     (rec go (p (+ at 8))
       (if (> (+ p 4) end)
@@ -263,7 +263,7 @@
     -1))
 (def (rwbits w r)
   (| (if (= (& w 31) r) 2 0) (if (= (>> (& w 0x3e0) 5) r) 1 0)))
-(def (eff w r)
+(closed (eff w r)
   (if (or (= w 0xd503201f) (= w 0xd65f03c0)
           (= (& w 0x7c000000) 0x14000000)
           (= (& w 0xff000010) 0x54000000)) 0
@@ -301,7 +301,7 @@
 (room SEEN-PATH (* 8 PATH-LIMIT))
 (def (seen-path p depth)
   (rec go (i 0) (if (= i depth) 0 (or (= (load8 (+ SEEN-PATH (* 8 i)) 0) p) (go (+ i 1))))))
-(def (safe-reg p at end r fuel depth)
+(closed (safe-reg p at end r fuel depth)
   (if (or (= fuel 0) (< p at) (>= p end)) 0
     (if (seen-path p depth) 1
       (do (store8 (+ SEEN-PATH (* 8 depth)) 0 p)
@@ -318,7 +318,7 @@
               (and (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))
                    (safe-reg (branch-target p w) at end r (- fuel 1) (+ depth 1)))
             0))))))
-(def (clean-loop p at end r stop H T fuel)
+(closed (clean-loop p at end r stop H T fuel)
   (if (= p stop) 1
     (if (or (= fuel 0) (< p at) (>= p end)) 0
       (let (w (load4 p 0))
@@ -335,7 +335,7 @@
                        (if (or (= to H) (= to T)) 0
                          (clean-loop to at end r stop H T (- fuel 1)))))
               (clean-loop (+ p 4) at end r stop H T (- fuel 1)))))))))
-(def (safe-loop p at end r stop H T fuel)
+(closed (safe-loop p at end r stop H T fuel)
   (if (= p stop) 1
     (if (or (= fuel 0) (< p at) (>= p end)) 0
       (do
@@ -356,27 +356,12 @@
                     (and (safe-loop (+ p 4) at end r stop H T (- fuel 1))
                          (safe-loop to at end r stop H T (- fuel 1)))))
               (safe-loop (+ p 4) at end r stop H T (- fuel 1))))))))
-(def (other-to p at end H T)
+(closed (other-to p at end H T)
   (if (>= p end) 1
     (let (w (load4 p 0) to (branch-target p w))
       (if (and (>= to 0) (= to H) (!= p T)) 0
-        (other-to (+ p 4) at end H T)))))(def (fold-branch-to q w)
-  (if (and (= (& w 0xff00001f) 0x5400000a) (> (branch-target q w) q))
-    (branch-target q w) -1))
-(def (skip-to q end t)
-  (if (>= q end) 0
-    (let (w (load4 q 0) to (branch-target q w))
-      (if (and (= (& w 0x7c000000) 0x14000000) (= (& w 0xfc000000) 0x14000000) (> to t))
-        1 (skip-to (+ q 4) end t)))))
-(def (guard-ok p at lim tail)
-  (rec go (q (max at (- p 80)))
-    (if (>= q (- p 4)) 0
-      (if (= (load4 q 0) (| 0xf100041f (<< lim 5)))
-          (let (g (fold-branch-to (+ q 4) (load4 (+ q 4) 0)))
-            (if (and (> g (+ q 8)) (<= g (- p 4)) (skip-to (+ q 8) g tail))
-              1 (go (+ q 4))))
-        (go (+ q 4))))))
-(def (fold-step-loops at size)
+        (other-to (+ p 4) at end H T)))))
+(closed (fold-step-loops at size)
   (let (end (+ at size))
     (rec go (p (+ at 4))
       (if (> (+ p 12) end)
@@ -435,7 +420,7 @@
       (if (and (>= to 0) (or (and (>= to dead) (< to (+ dead 12))) (= to ret)))
         0
         (tail-targets-ok (+ p 4) end at dead ret)))))
-(def (fold-self-tail-calls at size)
+(closed (fold-self-tail-calls at size)
   (let (end (+ at size) rets (count-rets at end 0))
     (rec go (p (+ at 4))
       (if (> (+ p 20) end) 0
