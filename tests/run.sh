@@ -120,7 +120,7 @@ echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
 build "js/$host.qc" target/quench-js
-for name in basic construct; do
+for name in basic construct try; do
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench-js --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench-js "tests/$name.js"

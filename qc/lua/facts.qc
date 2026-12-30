@@ -798,6 +798,7 @@
             (and slot (some? slot) (not (some-nil? slot))) (join-fact! p slot)
             (do (join-any! (fact-of-both UNSEEN (int (named (js-prototype))))) (join-any! p))))
       (and JS (= g js-instance)) (do (got-away x) (join-any! p))
+      (and JS (= g js-raise)) (do (got-away x) (join-any! p))
       (and JS (= g js-result)) (do (join-value! p x) (join-value! p (argument t i 1)))
     (case g
       lua-index (let (k (key-in (argument t i 1))) (do (told-apart (seen-what (argument t i 1))) (row-asks pc (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
@@ -927,7 +928,7 @@
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
     (lib-select lib-error lib-traceback) KEEPS
-    (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
+    (js-protect lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
     (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)

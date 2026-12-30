@@ -31,8 +31,7 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def COMMON-STEPS 186)
-(def PRODUCTS (+ COMMON-STEPS (* JS 3)))            ; the first of them
+(def PRODUCTS 186)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
@@ -44,15 +43,14 @@
   (if (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))
-    (and JS (>= k COMMON-STEPS) (< k PRODUCTS)) (just (case (- k COMMON-STEPS) 0 js-home 1 js-instance js-result))
   (case k 0 (just O-CONST) 1 (just O-MOVE) 2 (just O-IF) 3 (just O-ELSE) 4 (just O-AGAIN) 5 (just O-LEAVE) 6 (just O-RET) 7 (just O-LOADV) 8 (just O-STORE8)
     9 (just lua-add) 10 (just lua-sub) 11 (just lua-mul) 12 (just lua-div) 13 (just lua-mod) 14 (just lua-pow) 15 (just (if JS js-ushr lua-idiv)) 16 (just lua-band)
     17 (just lua-bor) 18 (just lua-bxor) 19 (just lua-shl) 20 (just lua-shr) 21 (just lua-unm) 22 (just lua-bnot) 23 (just lua-concat) 24 (just (if JS js-typeof lua-len))
     25 (just lua-truth) 26 (just lua-flip) 27 (just lua-not) 28 (just lua-bool) 29 (just lua-some) 30 (just lua-eq) 31 (just lua-ne) 32 (just lua-lt)
     33 (just lua-le) 34 (just lua-index) 35 (just lua-table) 36 (just lua-cell) 37 (just lua-closure) 38 (just lua-nothing) 39 (just lua-first)
-    40 (just lua-pick) 41 (just lua-rest) 42 (just lua-list) 43 (just lua-list-put) 44 (just lua-list-join) 45 (just lua-open-var) 46 (just lua-close-vars)
+    40 (just lua-pick) 41 (just lua-rest) 42 (just lua-list) 43 (just lua-list-put) 44 (just lua-list-join) 45 (just lua-open-var) 46 (just (if JS js-raise lua-close-vars))
     47 (just lua-one-0) 48 (just lua-call-0) 49 (just lua-one-1) 50 (just lua-call-1) 51 (just lua-set-index) 52 (just lua-field) 53 (just lua-append)
-    54 (just lua-for-first) 55 (just lua-for-last) 56 (just lua-for-next) 57 (just lua-each) 58 (just one?)
+    54 (just (if JS js-home lua-for-first)) 55 (just (if JS js-instance lua-for-last)) 56 (just (if JS js-result lua-for-next)) 57 (just lua-each) 58 (just one?)
     87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-ROUND))
     94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-MOVE) (just O-MOVE))
     97 (two-rows (just lua-field) (just O-CONST))
