@@ -17,9 +17,11 @@
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
 (closed (left-before? f r g)
   (let (site (site-before f r) b (left-bit r g))
-    (if (and site (= g nameless)) (& (load1 site 20) NIL-BEHIND)
-      (and site (not (usual? site))) 1
+    (if (and site (!= g nameless) (not (usual? site))) 1
       (& (>> (load8 (left-word b) 0) (& b 63)) 1))))
+;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
+(def FIRST-NIL 1)
+(def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-BEHIND))) FIRST-NIL (max g 0))))
 (def (leaves? g) (case g (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further len-other index-other beside list-grows grows-or-asks list-ends index-missed no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
@@ -49,7 +51,7 @@
   (let (u (row-act t))
     (if (or (not (or (< g 0) (leaves? g))) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)) (max g 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
-        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (max g 0) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
+        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (left-for (bound-to u) (lo (value-of u 0)) g) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
@@ -59,7 +61,7 @@
 (closed (left-counted f r n g counts)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
-  (if (and (= g nameless) (= (row-op r) O-SITE)) (nil-met! (row-at (fn-constants f) (pool-place r)))
+  (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
     (left-marked (if (= (row-op r) O-SITE) (+ r ROW) r) g))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
