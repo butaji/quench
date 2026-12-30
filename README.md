@@ -65,7 +65,9 @@ for loops with an increment or decrement. It includes `console.log`, selected `M
 
 This is experimental. Finally blocks, jumps across protected scopes and regular expressions are unsupported. Constructors currently require
 a simple or dotted name and parentheses.
-Array length is set at construction and updated by `push`. Function declarations are not hoisted. Scoping, coercion, missing values, numeric precision and
+Array length is set at construction and updated by `push`. Top-level functions that capture only globals are available before their declarations.
+Nested declarations and functions that capture local bindings still depend on declaration order.
+Scoping, coercion, missing values, numeric precision and
 method calls can differ from ECMAScript. Some unsupported programs can produce incorrect results.
 
 ### Per-workload performance goals on Apple Silicon

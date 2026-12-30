@@ -48,3 +48,13 @@ console.log(c.x);
 function factory(n) { return function(k) { this.value = k + n; }; }
 const F = factory(2), t = new F(8);
 console.log(t.value);
+let early = later;
+var delta = 7;
+console.log(early(4));
+function later(n) { return delta + n; }
+let sparse = new Array(5);
+sparse[2] = 42;
+console.log(sparse.length, sparse[2], sparse.push(3));
+let dense = Array(5,6);
+console.log(dense.length,dense[0],dense[1],String(6));
+try { new Array(-1); } catch { console.log("bad length"); }

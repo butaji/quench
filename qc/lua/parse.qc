@@ -418,7 +418,8 @@
     (emit-op O-LOADV 0 (up-word (up-of i)) -1)))
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
-(closed (function-body method self)
+(def (function-body method self) (function-for method self (val 0)))
+(closed (function-for method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
     (function-start self mine)
@@ -430,10 +431,13 @@
       (rec go (k (g F-UPS))
         (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
-        (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-body method self))
+        (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-for method self global))
         (let (f (function-end n) ups (g F-UPS))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
-          (closure f ups mine))))))
+          ;; Script functions that capture only globals already have all their inputs.
+          (if (and JS global (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
+            (do (if (not (g LEARNED)) (raw-set (loadv ROOTS R-GLOBALS) global (main-closure f))) 0)
+            (closure f ups mine)))))))
 (def (function-start self mine)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-HAS-LOOP 0)
   (s F-SELF self) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
