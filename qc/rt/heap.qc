@@ -216,10 +216,10 @@
 (def (threads-swept)
   (rec go (c (load8 THREADS 0))
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c)) (go (load8 c T-NEXT))))))
-;; Allow twice the live set, or enough for the pending allocation.
+;; Allow four times the live set, or enough for the pending allocation.
 (def (budget-after live want)
   (let (all (+ live (* THREAD-WORTH (load8 THREAD-COUNT 0)))
-        need (max (+ live want) (<< all 1)))
+        need (max (+ live want) (<< all 2)))
     (if (< need HALF-SPACE) FIRST-BUDGET (pages (max need INITIAL)))))
 (closed (collect want)
   (only-at-run)
