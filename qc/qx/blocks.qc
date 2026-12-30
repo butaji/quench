@@ -17,10 +17,13 @@
 (def MOST-WAYS 6)  ; rounds of propagation
 (def MOST-NUMBERED 32)  ; versions bound to a number
 (def WORTH 500)  ; entries plus loop rounds
+(def SMALL-BLOCK 40)  ; rows covered by WORTH
+(def COST-PER-ROW 30) ; minimum score per row for larger blocks
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
 (def HEADROOM (<< 1 16))   ; extra allocation above the live set
+(def THREAD-WORTH 8192)   ; charge per live thread
 (def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space
 
 ;; Runtime blocks selected by qx (defaults) or aot (from program facts).

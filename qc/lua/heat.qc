@@ -188,6 +188,6 @@
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2) score (scored! n (+ 1 (max 0 (- now last)))))
     (store2 p 2 now)
-    (if (and (> score WORTH) (> score (let (rows (fn-count (fn n))) (if (> rows 40) (* 30 rows) WORTH))))
+    (if (and (> score WORTH) (> score (let (rows (fn-count (fn n))) (if (> rows SMALL-BLOCK) (* COST-PER-ROW rows) WORTH))))
       (hot-hit n f a b c d e g))
     0))

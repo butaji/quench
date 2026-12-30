@@ -229,7 +229,6 @@
 (def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72)
 (def THREAD-VALUES 96)
 (def SUSPENDED 1) (def RUNNING 2) (def NORMAL 3)
-(def THREAD-WORTH 8192)   ; bytes that a small one takes
 (def (block-free b)
   (do (store8 b T-STATE 0) (store8 THREAD-COUNT 0 (- (load8 THREAD-COUNT 0) 1)) (store8 b T-RESUMER (load8 FREE-THREADS 0)) (store8 FREE-THREADS 0 b)))
 ;; One that waits is needed as long as somebody has its object: what lies on its stack may lead to the next. Objects are scanned up to END.
