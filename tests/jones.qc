@@ -197,7 +197,7 @@
 (ahead (plus-one x) (+ x 1))
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
-  (resumed 1) (open-rows)
+  (resumed 1) (open-rows 0)
   (let (p (fn plus-offset) a (mix p 7))
     (store8 OUTPUT 0 1)
     (check (same-body a (mix p 7)) "output changed specialization\n")
