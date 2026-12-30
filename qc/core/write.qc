@@ -505,7 +505,7 @@
 (def (fc-args k end)
   (if (< k end)
     (do (reads (row k) fc-use-hook 0) (fc-args (+ k 1) end))))
-(def (fc-row-use i)
+(closed (fc-row-use i)
   (let (r (row i) op (row-op r) b (row-b r))
     (do
       (store8 FC-USE 0 0)
@@ -525,7 +525,7 @@
       (= op 7) (let (t (row p)) (fc-in-at (+ (if (= (row-op t) 5) (row-place t) p) 1)))
       (or (= op 9) (= op 10) (= op 12)) (fc-in-at (+ i 1 (arg-rows b)))
       (fc-in-at (+ i 1)))))
-(def (fc-live-round i changed)
+(closed (fc-live-round i changed)
   (if (< i 0) changed
     (let (r (row i) op (row-op r) out (fc-row-out i) use (fc-row-use i)
           def (if (writes op) (fc-bit (row-d r)) 0)
@@ -534,7 +534,7 @@
       (if (or (!= (load1 (+ inp i) 0) inn) (!= (load1 (+ outp i) 0) out))
         (do (store1 (+ inp i) 0 inn) (store1 (+ outp i) 0 out) (fc-live-round (- i 1) 1))
         (fc-live-round (- i 1) changed)))))
-(def (fc-fix) (if (fc-live-round (- (load8 FC-N 0) 1) 0) (fc-fix)))
+(closed (fc-fix) (if (fc-live-round (- (load8 FC-N 0) 1) 0) (fc-fix)))
 (def (fc-clash i)
   (if (>= i (load8 FC-N 0)) 0
     (let (in (load1 (+ (load8 FC-IN 0) i) 0) out (load1 (+ (load8 FC-OUT 0) i) 0))
@@ -545,26 +545,27 @@
       (if (or (and (writes op) (= d (load8 FC-A 0)) (& out 2))
               (and (writes op) (= d (load8 FC-B 0)) (& out 1))) 1 (fc-defined-live (+ i 1))))))
 (def (fc-writes i t n)
-  (if (>= i (load8 FC-N 0)) n
+  (if (or (>= i (load8 FC-N 0)) (> n 1)) n
     (let (r (row i) op (row-op r))
       (fc-writes (+ i 1) t (if (and (!= op GONE) (writes op) (= (row-d r) t)) (+ n 1) n)))))
-(def (fc-accept t d)
-  (let (n (load8 FC-N 0) inp (load8 FC-IN 0) outp (load8 FC-OUT 0) ws (fc-writes 0 t 0))
-    (do
-      (store8 FC-A 0 t) (store8 FC-B 0 d)
-      (clear-bytes inp n) (clear-bytes outp n)
-      (fc-fix)
-      (and (> ws 1) (= (& (load1 inp 0) 1) 0) (= (fc-clash 0) 0) (= (fc-defined-live 0) 0)))))
+(closed (fc-accept t d)
+  (if (<= (fc-writes 0 t 0) 1) 0
+    (let (n (load8 FC-N 0) inp (load8 FC-IN 0) outp (load8 FC-OUT 0))
+      (do
+        (store8 FC-A 0 t) (store8 FC-B 0 d)
+        (clear-bytes inp n) (clear-bytes outp n)
+        (fc-fix)
+        (and (= (& (load1 inp 0) 1) 0) (= (fc-clash 0) 0) (= (fc-defined-live 0) 0))))))
 (def (fc-rename-read p x)
   (if (= (load2 p 0) (load8 FC-A 0)) (store2 p 0 (load8 FC-B 0))))
-(def (fc-rename i)
+(closed (fc-rename i)
   (if (< i (load8 FC-N 0))
     (let (r (row i) op (row-op r))
       (do
         (if (and (writes op) (= (row-d r) (load8 FC-A 0))) (store2 r 2 (load8 FC-B 0)))
         (operands r fc-rename-read 0 1)
         (fc-rename (+ i 1))))))
-(def (fc-scan i)
+(closed (fc-scan i)
   (if (< i (load8 FC-N 0))
     (let (r (row i))
       (do
@@ -578,7 +579,7 @@
   (store8 FC-CHANGED 0 0)
   (fc-scan 0)
   (if (load8 FC-CHANGED 0) (fc-loop)))
-(def (fold-copies)
+(closed (fold-copies)
   (let (n (rows) mark (load8 OWN-AT 0))
     (do
       (store8 FC-N 0 n)
