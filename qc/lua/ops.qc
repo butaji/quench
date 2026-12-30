@@ -122,7 +122,7 @@
 ;; address at 8, but the tagged address of outside slots can also be a boxed integer.
 (def (matched-base (t val) word)
   (if (and (object-word? t) (= (load8 t 8) word))
-    (if (>= word 0) (+ (int t) INSIDE)
+    (if (>= word 0) (+ (int (known-as K-TABLE t)) INSIDE)
       (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
 (def (lua-index-at (t val) site) val

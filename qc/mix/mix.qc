@@ -1470,10 +1470,10 @@
         (if (callee r) (called t i r (callee r) to end) (do (step t r op a b) (walk t (+ i 1) to end)))))))
 ;; It is there, so its first two words can be loaded.
 (def (there? x) (and (object? x) (> (lo x) 0)))
-;; Register x holds object s, if s says one. Rows that will be mixed again say so: it moves to itself, with s behind it.
+;; Register x holds object s, if s says one. Rows that will be mixed again say so, once where a program is bound: it moves to itself, with s behind it.
 (def IS-THERE 256)      ; said with the kind: it isn't nil
 (def (holding x s there)
-  (if (or (not s) (formed x) (known x)) x (let (new (and (>= (being x) 0) (= (& (being x) 255) 0))) (do (if there (narrow x 1 BELOW-TAG)) (if new (being! x s)) (if (or (load8 FORMS 0) (and new (not (load8 OPENING 0)))) (said x)) x))))
+  (if (or (not s) (formed x) (known x)) x (let (new (and (>= (being x) 0) (= (& (being x) 255) 0))) (do (if there (narrow x 1 BELOW-TAG)) (if new (being! x s)) (if (if new (or (load8 FORMS 0) (not (load8 OPENING 0))) (and (load8 FORMS 0) (not (load8 BOUND 0)))) (said x)) x))))
 (def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0))) 0))
 (closed (step t r op a b)
   (let (d (row-d r))
