@@ -434,7 +434,19 @@
     (let (step- (int48 c))
       (if (= step- 0) (fails "'for' step is zero")
         (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
+    (table? c) (first-filling b c a)
     (for-first-other b c a)))
+;; Table t instead of a step of 1: this loop puts something under each number from 1 on, and nobody sees t before it ends (`filling-loop`). So its list has
+;; all its elements from the start.
+(def MOST-FILLED (<< 1 20))
+(def (first-filling (b val) (t val) (a val)) val
+  (if (not (int? b)) (for-first-other b (int-word 1) a)
+    (let (n (int-of b))
+      (if (< n 1) (val 0)
+        (> n MOST-FILLED) (fills-far a)
+        (let (l (empty-list n)) (do (list-set t l) (store4 l 8 n) a))))))
+(rare (fills-far (a val)) val a)
+(closed (empty-list n) val (if (> n 64) (allocate-wide K-ARRAY HEAP 2 (+ 16 (<< n 3)) 8) (object-in K-ARRAY HEAP 2 (+ 16 (<< n 3)))))
 ;; Open, not rare: a finished program learns here what its loop counters are (Havlak would execute 65 % more instructions).
 (def (for-first-other (b val) (c val) (a val)) val
   (if (loop-ints? a c)

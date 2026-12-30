@@ -1,6 +1,6 @@
 ;; LEAVING. What an operation does when its values aren't the usual ones isn't in the code made while the program runs: there the interpreter goes on, in the
 ;; innermost function from the row of that operation, then in each one around it from behind its call. So ways never meet again and no fact is lost.
-;; A row where that has happened once keeps this one rare call when it is compiled again. In all other rare cases it is still left.
+;; A row where one of them has happened once keeps this one when it is compiled again. In all other rare cases it is still left.
 ;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
 ;; interpreter goes on 8 and its registers. A whole number that no register holds as a value yet is left as it is: the last word has a bit for each of them.
 (def MOST-LEFT-AT-ONCE 8)
@@ -10,16 +10,17 @@
 (def LEFT-BITS 4096)
 (room LEFT-ROWS (>> LEFT-BITS 3))
 (def (left-word b) (+ LEFT-ROWS (<< (& (>> b 6) (- (>> LEFT-BITS 6) 1)) 3)))
-(def (left-marked r) (let (b (>> r 3) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
+(def (left-bit r g) (+ (>> r 3) (* g 577)))
+(def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (< (& (load1 site 20) (- NIL-MET 1)) 4))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
 (closed (left-before? f r g)
-  (let (site (site-before f r) b (>> r 3))
+  (let (site (site-before f r) b (left-bit r g))
     (if (and site (= g nameless)) (& (load1 site 20) NIL-BEHIND)
       (and site (not (usual? site))) 1
       (& (>> (load8 (left-word b) 0) (& b 63)) 1))))
-(def (leaves? g) (case g (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further len-other index-other beside list-grows grows-or-asks list-ends index-missed no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int) 1 0))
+(def (leaves? g) (case g (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further len-other index-other beside list-grows grows-or-asks list-ends index-missed no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
@@ -56,10 +57,10 @@
 (def (left-note f r by)
   (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (= (& (>> by 16) 0xffffff) (newest n))))))
 (closed (left-counted f r n g counts)
-  (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW)))
+  (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
   (if (and (= g nameless) (= (row-op r) O-SITE)) (nil-met! (row-at (fn-constants f) (pool-place r)))
-    (left-marked (if (= (row-op r) O-SITE) (+ r ROW) r)))
+    (left-marked (if (= (row-op r) O-SITE) (+ r ROW) r) g))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that

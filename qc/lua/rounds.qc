@@ -74,8 +74,7 @@
           (or (if (not (held-object? m)) (!= m K-STR) (old? m) (or (= k ANY-KEY) (some-new? (fact-place m k))) 0) (go (+ i 1))))))))
 ;; Does variable R get something new in row PC of the round that is read behind it, or in the next one?
 (closed (stays-in pc n)
-  (let (f (fn n)) (and (writes (row-op pc)) (read-later? f (row-d pc) (row-within f (load8 THIS-ROUND 16)) (row-within f (load8 THIS-ROUND 24))) (new-in? f pc 0))))
-(def (row-within f pc) (/ (- pc (fn-rows f)) ROW))
+  (let (f (fn n)) (and (writes (row-op pc)) (read-later? f (row-d pc) (row-number f (load8 THIS-ROUND 16)) (row-number f (load8 THIS-ROUND 24))) (new-in? f pc 0))))
 ;; Behind the round, or in the next one of this loop or of one around it.
 (closed (read-later? f r from to)
   (or (>= (first-use f r to (fn-count f)) 0)
@@ -125,7 +124,7 @@
       (store8 ALL-DEAD 0 1)
       (rec go (at pc)
         (if (< at end)
-          (do (if (and (writes (row-op at)) (read-later? f (row-d at) (row-within f pc) (row-within f end))) (keeps f at 0))
+          (do (if (and (writes (row-op at)) (read-later? f (row-d at) (row-number f pc) (row-number f end))) (keeps f at 0))
               (if (= (row-op at) O-RET) (let (p (gives n)) (if (some? p) (reaches (being-in p)))))
               (if (and (closes? f at r) (!= (load8 (number-of-round f at) 0) id)) (store8 ALL-DEAD 0 0))
               (go (+ at (* ROW (row-width at)))))))
