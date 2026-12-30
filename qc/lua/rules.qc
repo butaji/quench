@@ -412,7 +412,9 @@
     (let (step- (int48 c))
       (if (= step- 0) (fails "'for' step is zero")
         (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
-    (loop-ints? a c)
+    (for-first-other b c a)))
+(rare (for-first-other (b val) (c val) (a val)) val
+  (if (loop-ints? a c)
     (let (step- (int-of c))
       (if (= step- 0) (fails "'for' step is zero")
         (let (b (loop-number b "bad 'for' limit (number expected, got ") i (int-of a) up (> step- 0))
