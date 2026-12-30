@@ -61,7 +61,6 @@
           (if (= i end) (int-val (if neg (- 0 x) x))
             (let (d (sign-value (str-byte v i))) (if (u< d base) (go (+ i 1) (+ (* x base) d)) (val 0)))))))))
 (def (sign-value c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 26) (- (| c 32) 87) -1))
-(closed (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
 (def (lib-rawequal (f val) (a val) (b val)) val (lua-bool (raw-equal a b)))
 (def (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (wrong-argument 1 "rawlen" (str-text "table or string expected"))))
 (def (need-table i name (v val)) val (if (table? v) v (bad-argument i name v "table")))
@@ -69,6 +68,26 @@
 (def (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
 (closed (lib-rawset (f val) (t val) (k val) (w val)) val
   (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) t)))
+(closed (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
+;; Open: which metatable an object gets is what the facts of a finished program begin with.
+(def (lib-setmetatable (f val) (t val) (m val)) val
+  (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
+    (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
+    (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
+    (do (meta-set t m) t)))
+
+;; ERRORS. What is thrown is what pcall gives: false and the error.
+(closed (lib-error (f val) (v val)) val (fail v))
+(def (lib-assert (f val) (l val)) val
+  (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
+(closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
+(closed (lib-pcall (f val) (l val)) val
+  (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
+(closed (lib-xpcall (f val) (l val)) val
+  (let (depth (open-depth) r (catch tried (list-with (list-1 (lua-pick l 0)) (lua-rest l 2))))
+    (if (= (lua-pick r 0) FALSE) (list-with (list-1 (val FALSE)) (lua-call-1 (lua-pick l 1) (unwound depth (lua-pick r 1)))) r)))
+(def (as-list (x val)) val (part-to (list-room (count-in x)) x 0))
+
 (closed (lib-select (f val) (l val)) val
   (let (n (- (list-count l) 1) a (lua-pick l 0))
     (if (and (str? a) (= (str-len a) 1) (= (str-byte a 0) '#')) (int-word n)
@@ -95,24 +114,6 @@
       (or (says? what "stop") (says? what "restart") (says? what "setpause") (says? what "setstepmul")) (int-word 0)
       (wrong-argument 1 "collectgarbage" (str-join (str-text "invalid option '") (str-join what (str-text "'")))))))
 (closed (lib-next (f val) (t val) (k val)) val (if (table? t) (next-pair t k) (bad-argument 1 "next" t "table")))
-;; Open: which metatable an object gets is what the facts of a finished program begin with.
-(def (lib-setmetatable (f val) (t val) (m val)) val
-  (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
-    (not (or (= m 0) (table? m))) (bad-argument 2 "setmetatable" m "nil or table")
-    (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
-    (do (meta-set t m) t)))
-
-;; ERRORS. What is thrown is what pcall gives: false and the error.
-(closed (lib-error (f val) (v val)) val (fail v))
-(def (lib-assert (f val) (l val)) val
-  (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
-(closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
-(closed (lib-pcall (f val) (l val)) val
-  (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
-(closed (lib-xpcall (f val) (l val)) val
-  (let (depth (open-depth) r (catch tried (list-with (list-1 (lua-pick l 0)) (lua-rest l 2))))
-    (if (= (lua-pick r 0) FALSE) (list-with (list-1 (val FALSE)) (lua-call-1 (lua-pick l 1) (unwound depth (lua-pick r 1)))) r)))
-(def (as-list (x val)) val (part-to (list-room (count-in x)) x 0))
 
 ;; TEXTS
 (closed (padded (s val) width left zero) val
