@@ -1,0 +1,52 @@
+-- Objects of known classes: what stands in front of their fields, who they are, and where their methods are. All printed as by Lua 5.4.
+local function class(base) local c = {} c.__index = c return setmetatable(c, base) end
+local A, B = class(), class()
+local C = class(B)
+function A.new(x) return setmetatable({a = x}, A) end
+function B.new(x) return setmetatable({b = x, a = nil}, B) end
+function C.new(x) return setmetatable({c = x, b = x < 3, d = 0.5}, C) end
+function A:go(n) return self.a + n end
+function B:go(n) return n end
+function C:go(n) self.d = self.d + n return self.d end
+A.kind, B.kind = "one", "two"
+function A:later() return "a" end
+function B:later() return "b" end
+local new = {A.new, B.new, C.new}
+local size = #arg + 2999
+
+-- three classes at one call, one of them with what it inherits
+local sum, kinds = 0, {one = 0, two = 0}
+for i = 1, size do
+  local o = new[i % 3 + 1](i)
+  sum = sum + o:go(1)
+  kinds[o.kind] = kinds[o.kind] + 1
+end
+print(sum, kinds.one, kinds.two)
+
+-- a method that changes, and one that some lack
+local said = ""
+for i = 1, 6 do
+  if i == 4 then function A:later() return "A" end end
+  local o = new[i % 3 + 1](i)
+  said = said .. o:later() .. (o.none and "?" or "-")
+end
+print(said)
+
+-- their length, as keys, by whole numbers, by all their names
+local keep, seen = {}, {}
+for i = 1, size do
+  local o = A.new(i)
+  if i % 100 == 0 then keep[#keep + 1] = o seen[o] = i end
+end
+local n, m = 0, 0
+for i, o in ipairs(keep) do n = n + #o + seen[o] - o.a if o[1] == nil then m = m + 1 end end
+print(n, m, #keep)
+for k, v in pairs(B.new(7)) do print(k, v) end
+
+-- alive over many collections, and changed meanwhile
+local first
+for i = 1, 40 * size do local o = C.new(i) o.b = first if i % 1000 == 1 then first = o end end
+n = 0
+while first do n = n + first.c first = first.b end
+print(n)
+print(rawequal(keep[1], keep[1]), keep[1] == keep[2], getmetatable(keep[3]) == A, rawlen(keep[1]), rawget(keep[1], "go"))

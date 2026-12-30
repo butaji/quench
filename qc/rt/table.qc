@@ -34,6 +34,7 @@
 (room COMPACT-COUNT 8)
 (room OTHER-FORMS 8)   ; does any table have another form than the usual one?
 (def R-COMPACTS (+ R-LUA 160))
+(def R-METHODS (+ R-LUA 168))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (chosen-forms) (& (load1 t 1) COMPACT) 0)))
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (chosen-forms) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))

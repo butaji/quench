@@ -428,9 +428,36 @@
 (def (compacts-kept)
   (let (n (load8 COMPACT-COUNT 0) b (word-block K-VALS (* 2 (+ n 1))))
     (do (rec go (i 1) (if (<= i n) (let (l (load8 (nth COMPACT-LAYOUTS i) 0) to (+ (int b) (<< i 4))) (do (store8 to 0 l) (store8 to 8 (load8 l 80)) (go (+ i 1))))))
-        (store8 ROOTS R-COMPACTS b) 0)))
+        (store8 ROOTS R-COMPACTS b) (store8 ROOTS R-METHODS (word-block K-VALS (* (load8 METHOD-NAMES 0) (+ n 1)))) 0)))
+;; METHODS. Tables of several kinds are asked for a name that none of them has itself, and behind each stands something that is there from the start:
+;; then the number of the layout leads to it with one look. First the names that this is asked for, how many and which.
+(def MOST-METHODS 64)
+(room METHOD-NAMES (* 8 (+ MOST-METHODS 1)))
+(def (method-row k) (rec go (i (load8 METHOD-NAMES 0)) (if (or (= i 0) (= (load8 (nth METHOD-NAMES i) 0) k)) (- i 1) (go (- i 1)))))
+(def (method-asked k)
+  (let (n (load8 METHOD-NAMES 0)) (if (and (= (method-row k) -1) (< n MOST-METHODS)) (do (store8 (nth METHOD-NAMES (+ n 1)) 0 k) (store8 METHOD-NAMES 0 (+ n 1))))))
+(def (method-at row n) (+ (int (loadv ROOTS R-METHODS)) 8 (* 8 (+ n (* row (+ (load8 COMPACT-COUNT 0) 1))))))
+(def (methods-now m l)
+  (if (load8 l 104)
+    (rec go (row 0)
+      (if (< row (load8 METHOD-NAMES 0))
+        (let (to (where-now (stands-behind (being-in (fact-of-both m META)) (load8 (nth METHOD-NAMES (+ row 1)) 0) 0)))
+          (do (if (> to 0) (store8 (method-at row (load8 l 104)) 0 to)) (go (+ row 1))))))))
+(room BEHELD 8)
+(closed (methods-behind s k)
+  (if (or (<= k ANY-KEY) (< (many-in s) 2)) -1 (load8 PROVING 0) (do (method-asked k) -1)
+    (let (row (method-row k))
+      (if (or (= row -1) (not (never-moves? s))) -1
+        (rec go (i 0)
+          (if (= i (many-in s)) (do (store8 BEHELD 0 k) (method-at row 0))
+            (let (m (being-at s i) n (if (from-before? m) 0 (load8 (layout-in m) 104)))
+              (if (and n (load8 (method-at row n) 0)) (go (+ i 1)) -1))))))))
+(def (beheld s v)
+  (let (x (own-fact))
+    (do (each-of s behind-joined x) (as-known x v))))
+(def (behind-joined m x) (let (s (stands-behind (being-in (fact-of-both m META)) (load8 BEHELD 0) 0)) (join! x (where-now s) (where-now s) s)))
 ;; The objects have moved to their last places.
-(def (metatables-now) (each-site metatable-now))
+(def (metatables-now) (do (each-site metatable-now) (each-site methods-now)))
 (def (metatable-now m l) (if (load8 l 80) (store8 l 80 (to-now (load8 l 80)))))
 (def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (> (checked-place l k) 0)))))
 ;; A table that is there already, not one that the program will make. Once it has moved, its header says only where to.
@@ -732,7 +759,7 @@
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
 (closed (facts-forgotten)
   (clear-wide BY-READER (<< 4 READER-BITS)) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
-  (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
+  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
 ;; A writer contributes a fact. Only its readers subscribe to changes.
@@ -935,6 +962,8 @@
     (= pc F-CALLEE) (const (if (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
     (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
+    (= pc F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
+    (= pc F-BEHELD) (beheld (seen-what base) v)
     (or (= pc F-USUAL) (= pc F-TURN)) (const 0 INT)
     (= pc F-ALIAS) (const (if (load8 NEAR-HERE 0) (lo v) 0) INT)
     (= pc F-FITS) (const 1 INT)

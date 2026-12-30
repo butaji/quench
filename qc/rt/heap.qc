@@ -57,6 +57,7 @@
 (def F-INSIDE 22)
 (def F-ROUND 36) (def F-STANDS 38)
 (def F-CALLEE 24)
+(def F-BEHIND 30) (def F-BEHELD 32)
 (def F-USUAL 28)
 (def F-ALIAS 42)
 (def F-FITS 44)
