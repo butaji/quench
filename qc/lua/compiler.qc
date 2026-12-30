@@ -427,7 +427,13 @@
     (take (- end (take 0)))
     (store8 (fn 0) 56 state) (store8 (fn 0) 48 end) state))
 ;; Here a question for the form of an object is one that has an answer.
-(def (forms-open) (rec go (n FIRST-OWN) (if (< n (load8 FIRST-LUA 0)) (do (if (asks-form? (fn n)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) ASKS)) (gives-between (fn n) LOWEST HIGHEST))) (go (+ n 1))))))
+(def (forms-open)
+  (rec go (p (load8 (fn 1) 8))
+    (let (n (load2 p 0))
+      (if n
+        (let (f (fn n))
+          (store4 f 32 (| (load4 f 32) ASKS)) (gives-between f LOWEST HIGHEST)
+          (go (+ p 2)))))))
 (apart (build-app entry)
   (store8 UNHURRIED 0 1)
   (store8 ROOTS R-MAIN (run-ahead entry))
