@@ -289,8 +289,9 @@
 ;; first collection can grow from the beginning of the page.
 (closed (resumed open)
   (store8 PROGRAM 0 (functions))
+  (store8 REGION 40 INITIAL)
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
-        objects (+ state size) end (load8 (fn 0) 48) at (map-room (* 3 SPACE-SIZE)) start (+ at HALF-SPACE))
+        objects (+ state size) end (load8 (fn 0) 48) at (map-room (all-spaces SPACE-SIZE)) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (let (free (if open
             (do (store8 FIRST-LUA 0 (made))
@@ -342,7 +343,7 @@
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
-      (give-list-of t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
+      (give-list-of HEAP t (+ n 1)) (count-set t n) (raw-set t (int-word 0) name)
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1) a) (go (+ i 1)))))
       (let (r (catch run (list-2 name (val (address l)))))
         (if (= r TRUE) 0

@@ -9,7 +9,7 @@
 (room CALLED-IN (* 8 65536))
 (room CALLED-ROUND (* 4 65536)) ; for each function the last round that calls it, and the last one that makes it
 (room MADE-ROUND (* 4 65536))
-(def OLD -10)              ; fact of an object: the last round that may find an older one like it
+(def OLD -14)              ; fact of an object: the last round that may find an older one like it
 (def (stamp) (load8 THIS-ROUND 0))
 (def (calls-in n) (if (!= (load4 (+ CALLED-ROUND (* 4 n)) 0) (stamp)) (do (store4 (+ CALLED-ROUND (* 4 n)) 0 (stamp)) (store8 (nth CALLED-IN (load8 THIS-ROUND 32)) 0 n) (store8 THIS-ROUND 32 (+ (load8 THIS-ROUND 32) 1)))))
 (def (row-in-round? pc)
@@ -78,7 +78,7 @@
 (def (row-within f pc) (/ (- pc (fn-rows f)) ROW))
 ;; Behind the round, or in the next one of this loop or of one around it.
 (closed (read-later? f r from to)
-  (or (>= (first-use f r (+ to 1) (fn-count f)) 0)
+  (or (>= (first-use f r to (fn-count f)) 0)
     (rec go (i 0 inner 0)
       (if (= i from) (>= (first-use f r inner to) 0)
         (and (= (row-op (row-at (fn-rows f) i)) O-LOOP) (> (branch-end (fn-rows f) i) to))
@@ -92,7 +92,59 @@
       (and (is-call op) (not (runs pc))) 0
       (let (p (fact-place pc ROW-GIVES)) (or (not (some? p)) (some-new? p))))))
 (def (makes-new pc n) (case (runs pc) (lua-table lua-closure lua-cell lua-list lua-rest lua-concat) 1 0))
-(closed (round-proved? n pc end)
+;; SOME OF THEM. Where a round can't give back all, those of its tables that nobody older gets lie in the region, which ends with it. What may be there longer
+;; are what variables keep, what is returned, and what an older table has as a key. A table made where several rounds are open has to be dead in each.
+(def DIES 1) (def OUTLASTS 2)        ; of the row that makes it
+(room ALL-DEAD 8)                ; 0 if what a variable keeps isn't known
+(def (fate pc) (+ (call-at pc) 8))
+(closed (keeps f pc depth)
+  (let (op (row-op pc))
+    (if (or (= op O-CONST) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op)) 0
+      (= op O-MOVE)
+      (if (> depth 3) (store8 ALL-DEAD 0 0)
+        (rec go (i 0)
+          (if (< i (fn-count f))
+            (let (at (row-at (fn-rows f) i))
+              (do (if (and (writes (row-op at)) (= (row-d at) (row-a pc))) (keeps f at (+ depth 1))) (go (+ i 1)))))))
+      (and (is-call op) (not (runs pc))) 0
+      (let (p (fact-place pc ROW-GIVES)) (if (some? p) (if (or (<= (load8 p 16) BELOW-TAG) (> (being-in p) 0)) (reaches (being-in p))) (store8 ALL-DEAD 0 0))))))
+(closed (keys-of-older pc n)
+  (let (g (runs pc) at (call-at pc))
+    (if (and (or (= g lua-set-index) (= g lua-field)) (or (<= (load8 at 24) 0) (some-of (load8 at 24) old?))) (if (> (load8 at 8) 0) (reaches (load8 at 8))))
+    0))
+(def (makes-dead pc n) (and (= (runs pc) lua-table) (not (old? (| K-TABLE (<< pc 8))))))
+(closed (told-fate pc n)
+  (if (= (runs pc) lua-table) (let (at (fate pc)) (store8 at 0 (| (load8 at 0) (if (old? (| K-TABLE (<< pc 8))) OUTLASTS DIES)))))
+  0)
+;; Each way out of the round names it, but for a `goto`.
+(def (number-of-round f pc) (+ (fn-constants f) (* 8 (pool-place (last-put f (if (= (row-op pc) lua-floor) (row-a pc) (row-b pc)) pc)))))
+(def (closes? f pc r) (and (= (row-op pc) lua-floor-back) (= (row-a pc) r)))
+(closed (some-dead? n pc end id)
+  (let (f (fn n) r (+ (row-d pc) 1))
+    (do
+      (store8 ALL-DEAD 0 1)
+      (rec go (at pc)
+        (if (< at end)
+          (do (if (and (writes (row-op at)) (read-later? f (row-d at) (row-within f pc) (row-within f end))) (keeps f at 0))
+              (if (= (row-op at) O-RET) (let (p (gives n)) (if (some? p) (reaches (being-in p)))))
+              (if (and (closes? f at r) (!= (load8 (number-of-round f at) 0) id)) (store8 ALL-DEAD 0 0))
+              (go (+ at (* ROW (row-width at)))))))
+      (rec round (had -1)
+        (reached-all)
+        (row-of-round keys-of-older)
+        (if (load8 REACH-COUNT 0) (round 0)))
+      (and (load8 ALL-DEAD 0) (row-of-round makes-dead)))))
+(def (named-anew f pc) (let (at (number-of-round f pc)) (store8 at 0 (| (load8 at 0) REGIONAL))))
+(closed (in-region n pc end)
+  (let (f (fn n) r (+ (row-d pc) 1))
+    (rec go (at pc back 0)
+      (if (not back)
+        (let (last (and (closes? f at r) (> at end)))
+          (do (if (or (closes? f at r) (and (= (row-op at) lua-floor) (= (row-d at) r))) (named-anew f at))
+              (go (+ at (* ROW (row-width at))) last)))))))
+(def (makes-other pc n) (and (makes-new pc n) (!= (runs pc) lua-table)))
+(def (region-round n pc end id) (if (some-dead? n pc end id) (do (row-of-round told-fate) (in-region n pc end) 0) 0))
+(closed (round-proved? n pc end id)
   (let (f (fn n))
     (do
       (store8 THIS-ROUND 0 (+ (stamp) 1)) (store8 THIS-ROUND 8 n) (store8 THIS-ROUND 16 pc) (store8 THIS-ROUND 24 end) (store8 THIS-ROUND 32 0) (store8 REACH-COUNT 0 0)
@@ -103,16 +155,24 @@
           (rec go (k 0) (if (< k (fn-count f)) (let (at (row-at (fn-rows f) k) p (fact-place at ROW-GIVES)) (do (if (and (not (u< (- at pc) (- end pc))) (some? p)) (reaches (being-in p))) (go (+ k 1))))))
           (row-of-round reaches-from)
           (reached-all)
-          (not (or (row-of-round gives-away)
-                   (rec go (at pc) (and (< at end) (or (stays-in at n) (go (+ at (* ROW (row-width at))))))))))))))
+          (if (or (row-of-round gives-away)
+                  (rec go (at pc) (and (< at end) (or (stays-in at n) (go (+ at (* ROW (row-width at))))))))
+            (region-round n pc end id)
+            (row-of-round makes-other) 1
+            (region-round n pc end id)))))))
 ;; The number of a round is a constant right before its first row.
 (def (rounds-seen)
   (if (methods-known?)
-    (each-row round-here 0)))
+    (do (each-row round-here 0) (each-row table-fate 0))))
+;; Where nothing else holds, a table lies in the region.
+(def (table-fate pc x n)
+  (if (and (= (runs pc) lua-table) (= (load8 (fate pc) 0) DIES))
+    (let (f (fn n) at (+ (fn-constants f) (* 8 (pool-place (last-put f (row-b pc) pc))))) (do (store8 ANY-ROUND 0 (| (load8 ANY-ROUND 0) 2)) (store8 at 0 (| (load8 at 0) IN-REGION))))))
+;; It ends where its number is loaded again for the rows that close it.
 (closed (round-here pc x n)
   (if (= (row-op pc) lua-mark)
     (let (id (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0)
-          end (rec go (r pc) (if (and (= (row-op r) lua-free) (= (row-a r) (row-d pc))) r (go (+ r (* ROW (row-width r)))))))
-      (let (ok (round-proved? n pc end))
-        (if ok (store8 ANY-ROUND 0 1))
+          end (rec go (r pc) (if (and (= (row-op r) lua-free) (= (row-a r) (row-d pc))) (- r ROW) (go (+ r (* ROW (row-width r)))))))
+      (let (ok (round-proved? n pc end id))
+        (if ok (store8 ANY-ROUND 0 (| (load8 ANY-ROUND 0) 1)))
         (store1 (+ ROUNDS id) 0 (| (load1 (+ ROUNDS id) 0) (if ok PROVED UNPROVED)))))))

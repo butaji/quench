@@ -403,7 +403,7 @@
 (closed (lua-append (t val) (k val) (l val)) val
   (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
     (do
-      (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY (list-of t) (+ had n 1))))
+      (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY t (list-of t) (+ had n 1))))
       (let (list (if next (list-of t) (val 0)))
         (rec go (i 0 fast next)
           (if (< i n)

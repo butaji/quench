@@ -57,7 +57,7 @@
 (def (being-in p) (- (load8 p 32) 1))
 ;; second keys: what a function gets as argument i, what it gives, what a row gives, the metatable; and in place of a name: a place in the list, a
 ;; key that may be any
-(def GETS 16) (def GIVES 1) (def WHICH 6) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5) (def READ-AT-LARGE 7)
+(def GETS 16) (def GIVES 1) (def WHICH 6) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5) (def READ-AT-LARGE 7) (def ASKED-HERE 8)
 ;; first keys that are no object
 (def OPEN 1)              ; its fact: what isn't there yet counts as nil by now
 (def METHODS 3)           ;  and this: some table may have a method for an operator
@@ -772,6 +772,13 @@
 ;; A writer contributes a fact. Only its readers subscribe to changes.
 (def (gets n i) (fact-place (+ GETS n) (+ i 16)))
 (def (gives n) (fact-place (+ GETS n) GIVES))
+;; Rounds that were walked by themselves may stay in their loop later: so what a row of a loop asks in one activation is asked together too. LO: whose it is.
+(def (row-asks pc s k)
+  (let (l (load8 LOOPS 0))
+    (do (if (and l (one-of s))
+          (let (p (fact-place pc ASKED-HERE) before (if (= (load8 p 16) (load8 l 8)) (load8 p 32) 0) all (if (and before (<= (+ (many-in before) (many-in s)) MOST-IN-SET)) (either before s) s))
+            (do (store8 p 16 (load8 l 8)) (store8 p 32 all) (if (!= all s) (lookup-seen all k)))))
+        (lookup-seen s k))))
 (def (lookup-seen s k) (case k ELEMENT 0 ANY-KEY (at-large s) (join! (fact-place (seen-with k) s) 0 0 NIL)))
 ;; Only the facts know which version a call goes to, and where a plain number stands (NEEDED).
 (def (cover-to m n) (if (table-being m) (join-exact! (fact-place m COVER) n n PLAIN-VALUE)))
@@ -782,12 +789,12 @@
 (closed (witnessed t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
-    (store8 at 24 (seen-what x)) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
+    (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field)) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (case g
-      lua-index (let (k (key-in (argument t i 1))) (do (told-apart (seen-what (argument t i 1))) (lookup-seen (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
+      lua-index (let (k (key-in (argument t i 1))) (do (told-apart (seen-what (argument t i 1))) (row-asks pc (seen-what x) k) (join-under! p (seen-what x) k) (if (and (not (never-nil? (seen-what x) k)) (not (and (= k ELEMENT) (in-list? (seen-what x) (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (k (key-in (argument t i 1)) v (argument t i 2))
         (told-apart (seen-what (argument t i 1)))
-        (lookup-seen (seen-what x) k)
+        (row-asks pc (seen-what x) k)
         (join-value! p v)
         (if (= g lua-field) (join! (fact-place (seen-what x) (made-with k)) 0 0 NIL))
         (if (= (many-in (seen-what x)) 1) (join! (fact-place (seen-what x) (given-alone k)) 0 0 NIL))
@@ -967,7 +974,7 @@
     (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= pc F-CALLEE) (const (if (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
-    (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (= (lo v) -1)) (load8 ANY-ROUND 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
+    (= pc F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (!= (& (load8 ANY-ROUND 0) (- 0 (lo v))) 0) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= pc F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (= pc F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
     (= pc F-BEHELD) (beheld (seen-what base) v)

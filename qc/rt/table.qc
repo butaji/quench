@@ -65,8 +65,8 @@
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
-(def (give-list-of (t val) room) (do (list-set t (object K-ARRAY 2 (+ 8 (<< room 3)))) 0))
-(rare (give-list (t val)) (give-list-of t 1))
+(def (give-list-of at (t val) room) (do (list-set t (object-in K-ARRAY at 2 (+ 8 (<< room 3)))) 0))
+(rare (give-list (t val)) (if (of-round? t) (give-list-of REGION t 1) (give-list-of HEAP t 1)))
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
     (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS)) 0))
@@ -98,11 +98,11 @@
   (let (size (capacity (+ room (>> room 2)) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
-(def (plain-table bytes numbers (l val)) val
+(def (plain-table at bytes numbers (l val)) val
   (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
-    (if (= inside 0) (allocate-as K-TABLE (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8)
+    (if (= inside 0) (allocate-in K-TABLE at (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8)
       (let (slim (!= inside INSIDE) first (if numbers (+ NUMBERS numbers) slim (= (load8 l 80) 0) 1)
-            t (if (> bytes 512) (allocate-wide K-TABLE first size 24) (allocate K-TABLE first size 24)))
+            t (if (> bytes 512) (allocate-wide K-TABLE at first size 24) (allocate-in K-TABLE at (header K-TABLE first size) size 24)))
         (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
@@ -116,16 +116,17 @@
 (def (more-behind (l val)) (& (load4 l 20) (- LISTED-TOO 1)))
 (def (room-behind (l val)) (>> (more-behind l) 8))
 (def (list-from (l val)) (+ (inside-of l) 8 (* 8 (keys-count l))))
-(def (table-more (l val) more) val
-  (if (< more FULL) (plain-table (<< more 3) more l)
-    (let (room (>> more 8) at (list-from l) t (plain-table (+ 16 (<< room 3)) 0 l) list (val (+ (int t) at)))
+(def (table-more spot (l val) more) val
+  (if (< more FULL) (plain-table spot (<< more 3) more l)
+    (let (room (>> more 8) at (list-from l) t (plain-table spot (+ 16 (<< room 3)) 0 l) list (val (+ (int t) at)))
       (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store4 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
-(def (table-with (l val)) val
-  (if (load4 l 20) (table-more l (more-behind l)) (plain-table 0 0 l)))
+(def (table-with (l val)) val (laid-table HEAP l))
+(def (laid-table at (l val)) val
+  (if (load4 l 20) (table-more at l (more-behind l)) (plain-table at 0 0 l)))
 ;; A table that is expected to get so many names in all.
-(def (table-expecting (l val) names) val
-  (if (load4 l 20) (table-with l) (plain-table (<< (max 0 (- names (slots-room l))) 3) 0 l)))
+(def (table-expecting at (l val) names) val
+  (if (load4 l 20) (laid-table at l) (plain-table at (<< (max 0 (- names (slots-room l))) 3) 0 l)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) (store8 ROOTS R-HARMLESS-ARRAY (room-for K-ARRAY 2 16 0)) (store4 (loadv ROOTS R-HARMLESS-ARRAY) 12 HARMLESS) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
@@ -289,7 +290,7 @@
     (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (if (u< i room) (do (list-end-in list n v) (if (keys-ahead? list) (list-takes t (+ n 1)) 0)) (list-push t v))
       (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
-        (let (list (if (>= i room) (let (l (block-grown K-ARRAY list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
+        (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
           (if (not (keys-ahead? list)) (goes-beyond t 1)) (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
@@ -297,14 +298,16 @@
 (ahead (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; The newest object only gets longer: nothing lies behind it yet.
-(closed (block-grown kind (b val) room) val
-  (let (had (if (= (kind-of b) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
-    (if (grow-object b had more) b
-      (let (n (block-room b) r (allocate-wide kind (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8-wide (+ (int r) 8) (+ (int b) 8) n) r))))
+;; A list that lies in its table isn't an object of its own, and what is known of a list doesn't tell (`list-of`): the header does.
+(closed (block-grown kind (t val) (b val) room) val   ; for table t
+  (let (had (if (= (& (load8 b 0) 255) kind) (size-of b) 0) more (- (* 8 (+ room 1)) had))
+    (if (grow-object b had more) b (of-round? t) (block-moved REGION kind b room) (block-moved HEAP kind b room))))
+(def (block-moved at kind (b val) room) val
+  (let (n (block-room b) r (allocate-wide kind at (if (= kind K-ARRAY) 2 1) (+ 8 (* 8 room)) (+ 8 (* 8 n)))) (copy8-wide (+ (int r) 8) (+ (int b) 8) n) r))
 (def FIRST-ROOM 4)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
-    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
+    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY t list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (keys-ahead? list) (list-takes t (+ n 1)) 0))))
@@ -360,8 +363,8 @@
 (closed (slots-for (t val) n)
   (let (out (out-in (layout-word t)) cur (if out (loadv t FIRST-SLOT) (val 0)) room (if out (block-room cur) (room-inside t)))
     (if (<= n room) 0
-      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS cur (max n (* 2 room)))) 0)
-      (let (to (allocate-wide K-SLOTS 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
+      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS t cur (max n (* 2 room)))) 0)
+      (let (to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 (max n (* 2 room)))) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 (closed (slots-out (t val) (to val))
   (do (if (not (out-in (layout-word t))) (do (clear-bytes (+ (int t) FIRST-SLOT) (* 8 (room-inside t))) (store8 t 8 (+ (layout-word t) OUT))))
       (kept-from t) (store8 t FIRST-SLOT to) 0))
@@ -382,7 +385,7 @@
                    (if (> b 40) best
                      (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* 6 have) far)) far best))))))
         (if room
-          (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
+          (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY t (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
               (goes-beyond t 1)
               (let (list (list-of t))
                 (rec go (i 0)
@@ -396,7 +399,7 @@
   (let (l (layout-of t) n (keys-count l) keys (keys-of l)
         kept (rec go (i n) (if (and (> i 0) (not (key-home? (at keys (- i 1)) i))) (go (- i 1)) i))
         live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (!= (nth-slot t i) 0)))) c))
-        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS 1 (+ 8 (* 8 room)) (+ 8 (* 8 live))))
+        room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 room)) (+ 8 (* 8 live))))
     (do
       (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) 0)

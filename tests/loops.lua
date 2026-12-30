@@ -54,3 +54,31 @@ local function kept(n)
   return s
 end
 print(kept(2000 + #arg))
+
+-- Tables that end with the round that makes them beside one that stays, and lists that outgrow the table they were made in.
+local function rounds(n)
+  local all, s = {}, 0
+  for i = 1, n do
+    local q, seen = {i}, {}
+    for k = 1, i % 40 * 8 do q[#q + 1] = k; seen[k] = {v = k} end
+    for k = 1, #seen do s = s + seen[k].v + q[k + 1] end
+    if i % 9 == 0 then all[#all + 1] = {v = i, q = q} end
+  end
+  for i = 1, #all do s = s + all[i].v + #all[i].q + all[i].q[1] end
+  return s
+end
+print(rounds(400 + #arg))
+local function filled(n)
+  local dist, q, h = {}, {1}, 1
+  for i = 1, n do dist[i] = -1 end
+  dist[1] = 0
+  while h <= #q do
+    local u = q[h]; h = h + 1
+    for i = 1, 2 do
+      local v = (u * 7 + i) % n + 1
+      if dist[v] < 0 then dist[v] = dist[u] + 1; q[#q + 1] = v end
+    end
+  end
+  return #q
+end
+print(filled(20000 + #arg))

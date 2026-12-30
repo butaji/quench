@@ -242,12 +242,18 @@
 (def (under-key k) (+ (<< k 1) 1))
 ;; A table for as many elements as the low half of `many` says, and as many names as the high half does. A list that doesn't lie in it is made before it.
 (def (lua-table (layout val) (many val)) val
-  (if (>> (int many) 32) (table-expected layout many)
-    (or (= many 0) (room-behind layout)) (table-with layout)
-    (let (list (object K-ARRAY 2 (+ 16 (<< (int many) 3))) t (table-with layout)) (do (store8 t 16 list) t))))
-(closed (table-expected (layout val) (many val)) val
-  (let (n (& (int many) 0xffffffff) t (table-expecting layout (>> (int many) 32)))
-    (if (and n (not (room-behind layout))) (do (give-list-of t (+ n 1)) t) t)))
+  (if (and (= (facts-say F-ROUND (val -2) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
+    (>> (int many) 32) (table-expected layout (int many))
+    (or (= (int many) 0) (room-behind layout)) (table-with layout)
+    (table-and-list HEAP layout (int many))))
+(def (table-and-list at (layout val) many) val
+  (let (list (object-in K-ARRAY at 2 (+ 16 (<< many 3))) t (laid-table at layout)) (do (store8 t 16 list) t)))
+(closed (table-expected (layout val) many) val (table-with-both HEAP layout many))
+(def (table-with-both at (layout val) many) val
+  (let (n (& many 0xffffffff) t (table-expecting at layout (>> many 32)))
+    (if (and n (not (room-behind layout))) (do (give-list-of at t (+ n 1)) t) t)))
+(ahead (table-in-region (layout val) many) val
+  (if (or (>> many 32) (= many 0) (room-behind layout)) (table-with-both REGION layout many) (table-and-list REGION layout many)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (+ 16 (<< ups 3))
@@ -278,9 +284,13 @@
 (use "lua/rules.qc")
 
 ;; ROUNDS (lua/rounds.qc). Round n begins: where its objects will lie, nil if nothing is known of it.
-(def (round-free? (n val)) (= (facts-say F-ROUND n (load8 HELD-FROM 0)) 1))   ; both answers are possible until all is proven
-(def (lua-mark (n val)) val (if (round-free? n) (int-val (load8 HEAP 0)) (val 0)))
+(def (round-free? (n val)) (and (not (& (int n) REGIONAL)) (= (facts-say F-ROUND n (load8 HELD-FROM 0)) 1)))   ; both answers are possible until all is proven
+(def (lua-mark (n val)) val (if (& (int n) REGIONAL) (int-val (load8 REGION 32)) (round-free? n) (int-val (load8 HEAP 0)) (val 0)))
 ;; The floor for the rounds around it. Nobody has got hold of anything new yet.
-(def (lua-floor (n val)) val (if (round-free? n) (let (w (load8 HELD-FROM 0)) (do (store8 HELD-FROM 0 NOTHING-HELD) (int-val w))) (val 0)))
-(def (lua-floor-back (w val)) val (do (if (= w (val 0)) 0 (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (int-of w)))) w))
-(def (lua-free (m val) (w val)) val (do (if (= m (val 0)) 0 (if (<= (int-of m) (load8 HELD-FROM 0)) (store8 HEAP 0 (int-of m)))) (lua-floor-back w)))
+(def (lua-floor (n val)) val
+  (if (& (int n) REGIONAL) (let (w (load8 REGION 16)) (do (store8 REGION 16 (- (load8 REGION 0) (load8 REGION 24))) (int-val w)))
+    (round-free? n) (let (w (load8 HELD-FROM 0)) (do (store8 HELD-FROM 0 NOTHING-HELD) (int-val w))) (val 0)))
+(def (lua-floor-back (w val) (n val)) val
+  (do (if (& (int n) REGIONAL) (do (store8 REGION 0 (min (load8 REGION 0) (+ (load8 REGION 24) (load8 REGION 16)))) (store8 REGION 16 (int-of w)))
+        (= w (val 0)) 0 (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (int-of w)))) w))
+(def (lua-free (m val) (n val)) val (do (if (& (int n) REGIONAL) (if (!= (int-of m) (load8 REGION 32)) (region-grows (int-of m))) (= m (val 0)) 0 (if (<= (int-of m) (load8 HELD-FROM 0)) (store8 HEAP 0 (int-of m)))) m))
