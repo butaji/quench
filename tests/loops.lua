@@ -123,3 +123,34 @@ local function grid(n, stop)
   return s
 end
 for i = 1, 2 do print(grid(#arg + i, 9), grid(#arg + i * 2, 4 * i)) end
+
+-- Rounds that don't need each other: worked out ahead for several counters at once. Loops inside that end early, late or on an answer from outside,
+-- counters that begin below 0, jump, or leave early; ends that are no numbers.
+local function rounds(a, n, flag)
+  local s, t, e = 0, 0.0, 0
+  for y = 0, 2 do
+    local c = a * y - 1.5
+    local x = -3
+    while x < n do
+      local d = x / 5.0 - 1.0
+      local p, q, u, g = c, 0.0, x, 0
+      for i = 1, 40 do
+        local w = p * p - q * q + d
+        q = 2.0 * p * q + c
+        p = w
+        u = (u * 1 + (i ~ x)) & 1023
+        if p * p + q * q > 4.0 then g = i break end
+      end
+      if p ~= p then p = 9.0 end
+      s = (s * 7 + u + g) % 1000003
+      t = t * 0.5 + p + flag
+      if g > 30 then e = e + 1 if e > 40 then break end end
+      x = x + 1
+    end
+  end
+  return s, string.format("%.14g", t), e
+end
+for k = 1, 30 do
+  local s, t, e = rounds(k * 0.09, k, k % 3)
+  print(k, s, t, e)
+end

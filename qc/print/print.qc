@@ -1336,15 +1336,16 @@
       (rec go (k 0) (if (< k 4) (do (if (> (start-costs (+ at (<< k 4))) least) (store8 BAD-STARTS 0 (| (load8 BAD-STARTS 0) (<< 1 k)))) (go (+ k 1))))))))
 (def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
-;; WHAT A BLOCK NEEDS is written down once, while it is placed: where its code begins 8 and will lie in the file 8, bytes 3, its bad starts 1, how many
-;; needs 4; then
+;; Two addresses followed by instruction bytes (24 bits), bad starts (4), literal words (17)
+;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
 (def BLOCKS (- (+ TEXTS (* 3 TEXT-SIZE)) 8192))
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
-(def (block-bytes b) (& (load4 b 16) 0xffffff))
+(def (instruction-bytes b) (& (load4 b 16) 0xffffff))
+(def (block-bytes b) (+ (align8 (instruction-bytes b)) (<< (& (>> (load8 b 16) 28) 0x1ffff) 3)))
 (def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
 (def (need-kind p) (& (load4 p 0) 7))
 (def (need-behind p) (& (>> (load4 p 0) 3) 31))
@@ -1444,6 +1445,7 @@
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
     (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
+    (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (label) (go (+ k 1)))))
     (shape rows source)
     (read-at-source rows)
     (scan-returns rows)
@@ -1466,6 +1468,9 @@
     (if (load8 FRAMED 0) (save-values))
     (if (rec go (l 0) (and (< l (load8 LABEL-COUNT 0)) (or (u< (- (label-at l) (here-at)) REPLACED-BYTES) (go (+ l 1))))) (rest-here))
     (choose-start (load8 NOTED 0))
+    (store8 SIDE 0 RAREST)
+    (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (print-lanes (fn (+ (load8 LANED 0) k)) k) (go (+ k 1)))))
+    (store8 SIDE 0 0)
     (all-die)
     (store8 OWN-AT 0 mark)))
 (closed (placed f source)
@@ -1488,7 +1493,9 @@
             (needs b (- from at) TO-FUNCTION to))
           (go (+ i 1)))))
     (need-constants b f source)
-    (store4 b 16 (+ (- (code-space 0) at) (<< bad 24)))
+    (let (words (>> (- (code-space 0) at (align8 size)) 3) n (load4 b 20))
+      (if (or (>> size 24) (>> words 17) (>> n 19)) (wrong "block too large\n"))
+      (store8 b 16 (| size (<< bad 24) (<< words 28) (<< n 45))))
     b))
 ;; ADD-WAIT clears the upper half of each kind. Use it as a bucket head while placing.
 ;; A placed word's address and link replace the source and displacement we just consumed.

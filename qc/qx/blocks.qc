@@ -34,22 +34,31 @@
 (def LEFT-BEFORE 8)
 (def (miss-limit work looping) (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255)))
 
+;; Strided batches of 2, 4 or 8 stores. Contiguous fills use vector pairs.
+(def STRIDE-SHIFT 2)
+
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
 (def HEADROOM (<< 1 16))   ; extra allocation above the live set
 (def THREAD-WORTH 8192)   ; charge per live thread
+(def SPARE (<< 1 20))      ; reserved at the end of a space
 (def SPACE-SIZE (<< 1 26)) ; initial virtual reservation per space
 
 ;; Leave space for the tail of a copy in either half of the first block.
 (def HALF-SPACE (>> INITIAL 1))
 (def FIRST-BUDGET (- HALF-SPACE 64))
-(def (heap-target live threads)
-  (let (all (+ live (* THREAD-WORTH threads))) (+ all (min (<< all 1) HEADROOM))))
+(def (heap-budget live threads want more made)
+  (let (all (+ live (* THREAD-WORTH threads))
+        need (max (+ live want) (+ all (min (<< all 1) HEADROOM))))
+    (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
+         (if more 0 (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
+(def SPACE-UNIT (<< 1 20))
 
-;; A negative question names one bit. QX assumes an open program can start threads.
+;; A negative question names one bit. QX assumes an open program can start threads and register closers.
 (def B-ROUND -1)    ; reclaim a whole round
 (def CHOSEN -2)     ; specialized object layouts
 (def B-THREADS -4)  ; scan coroutine roots
 (def B-REGION -8)   ; reclaim part of a round
+(def B-CLOSE -16)  ; unwind open resources
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
-(def (default-blocks key) (= key B-THREADS))
+(def (default-blocks key) (or (= key B-THREADS) (= key B-CLOSE)))
