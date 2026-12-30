@@ -226,7 +226,8 @@
           (and (= op 35) deep (= inner 30) (>= (lo ib) 0) (= (>> (lo ib) k) 0)) (no)
           (and (= op 33) deep (or (= inner 34) (= inner 35)) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (<< -1 k))) 1)
           0))
-      36 (if (and (range a 0 1) (= v 1)) (+ a 1)
+      36 (if (or (< (hi a) v) (> (lo a) v)) (no)
+           (and (range a 0 1) (= v 1)) (+ a 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 1) (range ia 0 1)) (+ (make 36 ia (int-const 0)) 1)
            ;; An equality cannot put bits back that a mask removed.
