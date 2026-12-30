@@ -167,6 +167,33 @@
                 (store4 (+ ORIGIN (* 4 m)) 0 n) (store8 (nth KEYS m) 0 key) (store2 p 0 m) m)))))))
 ;; The function whose closure x is known to be, or 0.
 (def (own-closure x) (let (s (being x)) (if (is-function s) (max 0 (>> s 8)) 0)))
+;; WHAT A FUNCTION GIVES, as its own rows say it, whatever they are called with: always one value, or always true or false. Then no caller tests that.
+(def ONE-VALUE 1) (def BOOLS 2)
+(room GIVES-ALWAYS 65536)     ; 1 + that
+(def (gives-always n)
+  (let (p (+ GIVES-ALWAYS n))
+    (if (< n (load8 FIRST-LUA 0)) 0
+      (do (if (not (load1 p 0)) (store1 p 0 (+ 1 (rows-give (fn n) 0 BOOLS)))) (- (load1 p 0) 1)))))
+(def (rows-give f i least)
+  (if (or (= least 0) (>= i (fn-count f))) least
+    (let (r (row-at (fn-rows f) i)) (rows-give f (+ i (row-width r)) (if (= (row-op r) O-RET) (min least (returned f (row-a r) (- i 1))) least)))))
+;; What stands in x behind row i: what the last row before it wrote there, if no ways meet in between, else any that writes it.
+(def (returned f x i)
+  (let (r (row-at (fn-rows f) i) op (row-op r))
+    (if (or (< i 0) (and (> op 2) (< op 7))) (register-holds f x 0 BOOLS 4) (and (writes op) (= (row-d r) x)) (row-holds f i BOOLS 4) (returned f x (- i 1)))))
+;; Whoever calls writes the first registers: one value each.
+(closed (register-holds f x i least moves-left)
+  (if (< x (fn-params f)) (min least ONE-VALUE)
+    (or (= least 0) (>= i (fn-count f))) least
+    (let (r (row-at (fn-rows f) i))
+      (register-holds f x (+ i (row-width r)) (if (and (writes (row-op r)) (= (row-d r) x)) (row-holds f i least moves-left) least) moves-left))))
+(def (row-holds f i least moves-left)
+  (let (r (row-at (fn-rows f) i) op (row-op r))
+    (min least
+      (if (= op O-CONST) (if (range-of-truth? (row-constant f i)) BOOLS ONE-VALUE) (= op lua-bool) BOOLS
+        (= op O-MOVE) (if moves-left (register-holds f (row-a r) 0 BOOLS (- moves-left 1)) 0)
+        (or (= op O-LOADV) (= op O-SITE) (= op lua-index) (= op lua-index-inherited) (= op lua-table) (gives-first? op) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE 0))))
+(def (range-of-truth? w) (or (= w TRUE) (= w FALSE)))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (< what -1) (const (default-blocks what) INT)
@@ -203,6 +230,8 @@
     (= what F-CALLEE)
       (let (at (load8 (equal-place CALLEE-OF v 0) 0)) (if (and at (= (lo base) 0)) (const (lo (- at 1)) INT) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
+    (= what F-GIVES) (case (gives-always (lo base)) BOOLS (do (narrow v TRUE FALSE) v) ONE-VALUE (do (note! (equal-place F-ONE v 0) 1) v) v)
+    (= what F-ONE) (const (load8 (equal-place F-ONE v 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (lo v)) (= (& (load1 (lo v) 20) (| NIL-BEHIND NIL-MET)) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-SLOT-TYPE)

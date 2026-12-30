@@ -52,7 +52,7 @@
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
 (def K-LIST 17)
-(def (list? (v val)) (if (number-or-plain? v) 0 (= (tag-of v) T-MANY)))
+(def (list? (v val)) (if (or (number-or-plain? v) (= (facts-say F-ONE v v) 1)) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
 ;; Its kind is said, so that a function that gives a list or something else is known to.
 (def (list-sized n count fill) val
@@ -123,10 +123,10 @@
 (def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))
 (def (direct-call target (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (id (facts-say F-ALIAS (val target) a))
-    (if (and (> id 0) (fits-param? target 0 f) (fits-param? target 1 a) (fits-param? target 2 b) (fits-param? target 3 c) (fits-param? target 4 d) (fits-param? target 5 e) (fits-param? target 6 g))
+    (told F-GIVES (if (and (> id 0) (fits-param? target 0 f) (fits-param? target 1 a) (fits-param? target 2 b) (fits-param? target 3 c) (fits-param? target 4 d) (fits-param? target 5 e) (fits-param? target 6 g))
       (let (k (facts-say F-ENDS-WITH (val target) (val 0)))
         (if (= k 0) (val (call id f a b c d e g)) (toward-end (| id (<< target 16) (<< k 32)) f a b c d e g)))
-      (val (call target f a b c d e g)))))
+      (val (call target f a b c d e g))) (val target))))
 ;; ID: its code for all numbers, the function << 16, the argument << 32.
 (room CAME-NEAR 8)          ; counts that (lua/compiler.qc)
 (def (toward-end id (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
