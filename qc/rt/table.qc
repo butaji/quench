@@ -67,7 +67,7 @@
 ;; Smallest power of two covering n slots, with a power-of-two minimum.
 (def (capacity n least) (<< 1 (bits-of (- (max n least) 1))))
 (closed (new-layout count room own) val
-  (let (size (capacity (* 2 room) (if own 8 16))
+  (let (size (capacity (+ room (>> room 2)) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table bytes first inside (l val)) val
