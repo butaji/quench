@@ -154,3 +154,18 @@ for k = 1, 30 do
   local s, t, e = rounds(k * 0.09, k, k % 3)
   print(k, s, t, e)
 end
+
+-- Grow a list with one named field into a sparse map, keeping both parts live.
+local function check(n)
+  local t = {n=n}
+  t[1], t[2] = 11, 22
+  for i=1,n do t[i*101] = {i} end
+  for i=2,n,2 do t[i*101] = nil end
+  for i=1,n do t[-i] = i end
+  for i=1,n do
+    local v = t[i*101]
+    assert((i%2 == 0 and v == nil or i%2 == 1 and v[1] == i) and t[-i] == i)
+  end
+  assert(t.n == n and t[1] == 11 and t[2] == 22)
+end
+check(1000)

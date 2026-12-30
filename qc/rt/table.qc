@@ -25,7 +25,8 @@
 (def INSIDE 24)            ; a slot counts from 1, so the first is at INSIDE + 8
 (def FIRST-SLOT (+ INSIDE 8))
 ;; A finished program that knows a table's metatable and all of its names makes it without a word for the metatable: the layout holds it (word 80). Such a
-;; table never gets another layout or more slots. COMPACT: if nobody asks for its elements or who it is, then it has one word in front of its slots, a header
+;; table can still acquire sparse integer keys. A private map then replaces its one slot with a pointer to the slots.
+;; COMPACT: if nobody asks for its elements or who it is, then it has one word in front of its slots, a header
 ;; that holds the number of the layout (word 104). LISTED-TOO: else layout and list stand where every table has them, and the layout is tagged.
 (def SLIM (<< 1 30))
 (def LISTED-TOO (<< 1 29))
@@ -38,8 +39,11 @@
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (chosen-forms) (& (load1 t 1) COMPACT) 0)))
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (chosen-forms) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
+(def (listed-too? (l val)) (and (chosen-forms) (& (load4 l 20) LISTED-TOO)))
 (def (slots-place (t val))
-  (if (compact? t) (int t) (>= (load8 t 8) 0) (+ (int t) INSIDE) (if (chosen-forms) (!= (inside-of (val (& (load8 t 8) LOW-48))) INSIDE) 0) (+ (int t) (- INSIDE 8)) (load8 t FIRST-SLOT)))
+  (if (compact? t) (int t) (>= (load8 t 8) 0) (+ (int t) INSIDE)
+    (let (l (layout-of t))
+      (if (not (listed-too? l)) (load8 t FIRST-SLOT) (own? l) (load8 t INSIDE) (+ (int t) (- INSIDE 8))))))
 (def (list-of (t val)) val
   (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
@@ -370,6 +374,7 @@
           (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t p v)) 0))
       (= v 0) 0
       (if (own? l) (map-add t k v)
+        (listed-too? l) (do (map-again t) (map-add t k v))
         (let (r (if (str? k) (layout-with l k) (val 0)))
           (if (= r 0) (do (own-layout t) (map-add t k v))
             (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0))))))))
@@ -394,7 +399,7 @@
 (closed (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
-      (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (slots-for t (+ n 1)) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
+      (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (if (not (listed-too? l)) (slots-for t (+ n 1))) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Whole numbers that stand close enough move into the list first: as far as every sixth place of it is used.
@@ -428,7 +433,10 @@
           (let (v (loadv (nth slots (+ i 1)) 0))
             (if (and (>= i kept) (= v 0)) (go (+ i 1) c slots)
               (do (if (at keys i) (key-put r c (at keys i))) (at-set to c v) (go (+ i 1) (+ c 1) slots))))))
-      (slots-out t to) (layout-set t r) 0)))
+      (if (listed-too? l)
+        (do (store4 r 20 (| SLIM LISTED-TOO)) (kept-from t) (store8 t INSIDE to))
+        (slots-out t to))
+      (layout-set t r) 0)))
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (closed (next-place (t val) i)
