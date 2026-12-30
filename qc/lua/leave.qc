@@ -16,7 +16,7 @@
 (def (usual? site) (< (& (load1 site 20) (- NIL-MET 1)) 4))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
 ;; Who adds a whole number to a float once does so in other rows too: that is kept for all rows of the function at once.
-(def (left-row f r g) (if (= g arith) (fn-rows f) r))
+(def (left-row f r g) (if (or (= g arith) (= g less)) (fn-rows f) r))
 (closed (left-before? f r g)
   (let (site (site-before f r) b (left-bit (left-row f r g) g))
     (if (and site (!= g nameless) (not (usual? site))) 1
@@ -25,7 +25,7 @@
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-BEHIND))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g (arith arith-meta index-missed) 2 (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further len-other index-other beside list-grows grows-or-asks list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond) 1 0))
+(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further len-other index-other beside list-grows grows-or-asks list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
@@ -51,10 +51,10 @@
       (make-store 23 (int-const out) 0 (int-const (| (<< (origin (/ (- f (functions)) FN)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
-(def (mixed-here? t u) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) arith)) 1))))
+(def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
 (closed (leave-way t g asked)
   (let (u (row-act t))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (= g arith) (mixed-here? t u)) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)) (max g 0))) 0
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)) (max g 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (left-for (bound-to u) (lo (value-of u 0)) g) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
         (put 9 d leave-code 2) (put-args args 2)
