@@ -117,7 +117,7 @@
       (= r 3) (small? x)
       (= r 4) (float? x)
       (> r 4) (or (and (= (& r 1) 1) (= x 0))
-                  (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (= (load1 x 0) K-TABLE)) (= (load8 x 8) (& r -4))))
+                  (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (< (& r -4) 0) (= (load1 x 0) K-TABLE) 1) (= (load8 x 8) (& r -4))))
       0)))
 ;; One that calls itself has versions for the numbers near its end (lua/compiler.qc).
 (def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))
