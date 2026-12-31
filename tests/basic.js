@@ -157,3 +157,7 @@ r.push(x-(i?x=3:4)*x);x=1;r.push(x*(i&&(x=7))+x);r.push(x<(x=2));r.push(x>(x=1))
 var q=o;r.push(q.m(q=null,1));q=o;r.push(q.v+(q={v:3}).v);r.push(q[q.v>2?"v":"w"]);x=2;x=x*x+x;r.push(x);r.push([x,x++,x].join());r.push((x,x)+x);r.push(-x+x);r.push(x+(function(){return x})());
 for(x=0;x<3;x++)r.push(x-x+x);var c=r;(c=c.concat(1)).push(2);r.push(c.length-r.length);r.push(x||(x=1)+x);r.push((x&&x)+(x=1));return r}
 for(var k=0;k<300;k++)var z=g(1,[10,20,30],{m:function(a,b){return this.v+b},v:6}).join("|");console.log(z);console.log(g(0,[1,2],{m:function(){return 1},v:0}).join("|"));
+
+// A whole number and the same fraction are one value: sums that meet both, texts between them, and what is no number.
+function sums(a,b){ return [a+b,a-b,a*b,b-a,(a+b)*a,1/(a*b)].join() }
+var mixed=[1,0.5,0,-0,2,1.5,"7",4,true,-3,1e15,0.1], mixedOut=""; for(var mi=0;mi<4000;mi++){ var ml=sums(mixed[mi%12],mixed[(mi*7+(mi>>5))%12]); if(mi>3980)mixedOut+=ml+"|" } console.log(mixedOut);

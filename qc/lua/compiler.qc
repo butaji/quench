@@ -260,6 +260,7 @@
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-SHARED) (const 1 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
+    (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-SETTLED)
       (do (if (and (known v) (= (lo v) 0)) 0 (known v) (do (remember NONE (+ (lo v) 8) 18 (const (load4 (pointer (lo v)) 8) INT)) (remember NONE (+ (lo v) 20) 18 (const (load4 (pointer (lo v)) 20) INT)))) v)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)

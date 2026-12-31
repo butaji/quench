@@ -35,6 +35,8 @@
 ;; An indexed store can extend the list, changing later bounds checks in the same loop.
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (def (list-once-ended? x) (let (e (example x)) (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)) (list-says? (val e) EMPTIED))))
+(def (fraction-now? x)
+  (if (formed x) (= (made-b x) num-val) (= (being x) (of-form num-val)) 1 (load8 EXAMPLES 0) (let (e (example x)) (and (!= e NO-EXAMPLE) (float? (val e)))) 0))
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
     (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load4 OSR-LEFT 4)) g)) 1
@@ -102,7 +104,7 @@
                        (and n (!= g index-missed) (>= (newest n) 2))))
             (left-marked (fn-rows f) g)))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
-    (and counts (or (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT) (and (affords? n) (or (< (newest n) 2) (<= (load8 (prof n) COST-SO-FAR) (* 2 SETTLE-AT))))) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
+    (and counts (or (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT) (affords? n)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
 (def (each-number from at what)
