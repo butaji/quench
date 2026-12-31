@@ -114,3 +114,8 @@ var growing = [3, 4, 5];
 console.log(growing.length);
 growing[8] = 1;
 console.log(growing.length);
+var depth = function() {
+  var recur;
+  return (recur = function(n) {return n ? 1 + recur(n-1) : 0;}, recur(5));
+}();
+console.log(depth);

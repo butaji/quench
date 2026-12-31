@@ -36,3 +36,26 @@ let readError;
 try { throw "inner"; } catch (e) { readError = function(){ return e; }; }
 console.log(readError(), e);
 try {throw false;} catch {console.log("caught");}
+function cleanup(n) {
+  try {
+    if (n === 1) return 10;
+    if (n > 1) throw n;
+  } catch (e) {
+    if (e === 2) return e + 20;
+    throw e + 30;
+  } finally {
+    let x = n + 1;
+    console.log("cleanup", x);
+    if (n === 4) return 44;
+  }
+  return 0;
+}
+for (let j=0;j<5;j++) {
+  try {console.log(cleanup(j));} catch (e) {console.log("caught", e);}
+}
+function wind(n) {
+  try { if (n) throw false; return; }
+  finally { console.log("after", n); }
+  return 7;
+}
+try { console.log(wind(0)); wind(1); } catch (e) {console.log(e);}

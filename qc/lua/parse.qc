@@ -212,7 +212,7 @@
     DOTS (do (if (not (g F-MANY)) (syntax "cannot use '...' outside a vararg function")) (seen X-MANY (g F-MANY) 0) (next))
     '[' (if JS (do (js-array) (suffixes)) (syntax "unexpected symbol"))
     '{' (do (constructor) (if JS (suffixes)))
-    FUNCTION (do (next) (seen X-VALUE (if (and JS (= (g TOK) NAME)) (js-named-function) (function-body 0 -1)) 0))
+    FUNCTION (do (next) (seen X-VALUE (if (and JS (= (g TOK) NAME)) (js-named-function) (function-body 0 -1)) 0) (if JS (suffixes)))
     (if JS (let (x (token)) (suffixed)
       (if (js-step? (g TOK)) (do (js-step x (g TOK) 1) (next)))) (suffixed))))
 
