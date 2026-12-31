@@ -1,0 +1,115 @@
+namespace suite
+
+const JS_MEMORY_LIMIT: f64 = 0.25
+const STARTUP_JS: str = "if (typeof console !== \"undefined\") { console.log(\"ready\"); } else { print(\"ready\"); }\n"
+
+// Each pinned file registers one suite. Its result and final score must agree.
+fn js_score(name: str, output: str) -> Option<f64> {
+    let lines = output.split("\n")
+    if lines.len() != 4 || lines[3] != "" || lines[1] != "----" { return .None }
+    let parts = lines[2].split("Score: ")
+    if parts.len() != 2 || parts[0] != "" { return .None }
+    let raw = parts[1]
+    if lines[0] != "__quenchBenchResult: $name: $raw" { return .None }
+    let .Ok(score) = try std.num.parse_f64(raw) else { return .None }
+    if score <= 0.0 || !std.f64.is_finite(score) { return .None }
+    .Some(score)
+}
+
+@derive(Copy)
+struct JsSample { costs: Costs, score: f64 }
+
+fn js_sample(job: Work, engine: str, startup: str, timer: str) -> JsSample
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let label = "${job.suite_name}/$engine"
+    let probe = std.sys.command(engine)
+    probe.args.push(startup.clone())
+    let ready = timed(probe, "$label/startup")?
+    if ready.result.stdout != "ready\n" || ready.result.stderr != "" {
+        fail Invalid { reason: "$label failed startup probe: ${ready.result.stdout}${ready.result.stderr}" }
+    }
+    let cmd = std.sys.command(engine)
+    cmd.args.push(job.path.clone())
+    let run = timed(rss_command(cmd, timer), label)?
+    let rss = parse_rss(run.result.stderr, label)?
+    let .Some(score) = js_score(job.suite_name, run.result.stdout) else {
+        fail Invalid { reason: "$label invalid V8 result: ${run.result.stdout}" }
+    }
+    JsSample { costs: Costs { rss_kib: rss, startup_ns: ready.elapsed }, score }
+}
+
+fn js_medians(samples: Vec<JsSample>) -> JsSample {
+    let rss = Vec.new<u64>()
+    let startup = Vec.new<u64>()
+    let scores = Vec.new<f64>()
+    for sample in samples {
+        rss.push(sample.costs.rss_kib)
+        startup.push(sample.costs.startup_ns)
+        scores.push(sample.score)
+    }
+    scores.sort_by(|a,b| if a < b { .Less } else if a > b { .Greater } else { .Equal })
+    let mid = scores.len() / 2
+    let score = if scores.len() % 2 == 1 { scores[mid] } else { (scores[mid-1] + scores[mid]) / 2.0 }
+    JsSample { costs: Costs { rss_kib: median(mut rss), startup_ns: median(mut startup) }, score }
+}
+
+fn measure_js_case(job: Work, args: Vec<str>, reps: u64, startup: str) -> bool
+    needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let samples = [Vec.new<JsSample>(), Vec.new<JsSample>()]
+    for round in 0..reps {
+        for offset in 0..2 {
+            let i = (round + offset) % 2
+            let sample = js_sample(job, args[i+2], startup, args[4]) catch {
+                Invalid { reason } => { std.sys.Stdio.eprintln(reason); return false },
+                _ => ?
+            }
+            samples[i].push(move sample)
+        }
+    }
+    let pair = [js_medians(samples[0]), js_medians(samples[1])]
+    for i in 0..2 {
+        let m = pair[i]
+        std.sys.Stdio.write_out("sample\t${job.suite_name}\t${args[i+2]}\t${m.costs.rss_kib}\t${m.costs.startup_ns}\t${m.score}\n")?
+    }
+    // base.js adapts iteration counts to elapsed time. Score is proportional to throughput.
+    report_ratios(pair[0].costs, pair[1].costs,
+                  "${job.suite_name}\t${args[3]}", pair[0].score / pair[1].score, JS_MEMORY_LIMIT)?
+    true
+}
+
+fn measure_js(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 6 {
+        fail Invalid { reason: "usage: suite --measure-js NEW_DIR QUENCH BASELINE GNU_TIME SAMPLES [FILE.js ...]" }
+    }
+    let reps = positive(args[5])?
+    let dir = args[1]
+    let queue = Vec.new<Work>()
+    prepare_js(dir, mut queue)?
+    let startup = "$dir/startup.js"
+    std.sys.write_text(startup, STARTUP_JS)?
+    let cases = Vec.new<Work>()
+    for i in 6..args.len() {
+        let path = "$dir/${args[i]}"
+        for job in queue {
+            if job.path == path { cases.push(job.clone()); break }
+        } else { fail Invalid { reason: "unknown V8-v7 fixture ${args[i]}" } }
+    }
+    if args.len() == 6 { cases = move queue }
+    std.sys.Stdio.write_out("config\tsamples=$reps\tstartup_proxy=print_ready\n")?
+    std.sys.Stdio.write_out("sample\tcase\tengine\tmedian_peak_rss_kib\tmedian_startup_proxy_ns\tmedian_v8_score\n")?
+    std.sys.Stdio.write_out("ratio\tcase\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tquench_score_over_baseline\trss<=$JS_MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
+    let ok = !cases.is_empty()
+    for job in cases {
+        if !measure_js_case(job, args, reps, startup)? { ok = false }
+    }
+    if !ok { fail Invalid { reason: "V8-v7 measurement had invalid runs" } }
+}
+
+test "V8-v7 requires one positive matching score for the named suite" {
+    assert js_score("Case","__quenchBenchResult: Case: 0.5\n----\nScore: 0.5\n") is .Some(_)
+    assert js_score("Case","__quenchBenchResult: Case: 0\n----\nScore: 0\n") is .None
+    assert js_score("Case","__quenchBenchResult: Other: 2\n----\nScore: 2\n") is .None
+    assert js_score("Case","__quenchBenchResult: Case: 2\n----\nScore: 3\n") is .None
+    assert js_score("Case","__quenchBenchResult: Case: NaN\n----\nScore: NaN\n") is .None
+    assert js_score("Case","__quenchBenchResult: Case: 2\n----\nScore: 2\nScore: 2\n") is .None
+}

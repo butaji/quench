@@ -4,7 +4,7 @@ const LUA: str = "../lua/awfy"
 const JS: str = "../js-engine-benchmark/v8-v7"
 
 struct Invalid { reason: str }
-struct Work { path: str, expected: Option<str> = .None }
+struct Work { path: str, expected: Option<str> = .None, suite_name: str = "" }
 
 // Use the same runner as quench-bench. Fail closed if the host changes its format.
 fn runner(host: str) -> str fails { Invalid } {
@@ -16,7 +16,6 @@ fn runner(host: str) -> str fails { Invalid } {
 }
 
 fn prepare(dir: str) -> Vec<Work> needs { std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
-    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for generated JS" } }
     let queue = Vec.new<Work>()
     for file in std.sys.Fs.list(LUA)? {
         if !file.name.ends_with(".lua") { continue }
@@ -24,39 +23,40 @@ fn prepare(dir: str) -> Vec<Work> needs { std.sys.Fs } fails { Invalid, std.sys.
         let expected = std.sys.Fs.read_text("$LUA/${name.replace(".lua",".expected")}")?
         queue.push(Work { path: "$LUA/$name", expected: .Some(move expected) })
     }
+    prepare_js(dir, mut queue)?
+    queue
+}
+
+fn prepare_js(dir: str, mut queue: Vec<Work>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for generated JS" } }
+    std.sys.Fs.make_dir_all(dir)?
     let base = std.sys.Fs.read_text("$JS/base.js")?
     let tail = runner(std.sys.Fs.read_text("../src/main.rs")?)?
-    std.sys.Fs.make_dir_all(dir)?
     for file in std.sys.Fs.list(JS)? {
         let name = file.name
         if !name.ends_with(".js") || name == "base.js" || name == "run.js" { continue }
         let source = std.sys.Fs.read_text("$JS/$name")?
         let path = "$dir/$name"
         std.sys.write_text(path,"$base\n$source\n$tail")?
-        queue.push(Work { path: move path })
+        let suite = source.split("new BenchmarkSuite('")
+        if suite.len() != 2 { fail Invalid { reason: "expected one V8 suite in $name" } }
+        queue.push(Work { path: move path, suite_name: suite[1].split("'")[0].clone() })
     }
-    queue
 }
 
 fn valid(job: Work, output: str) -> bool {
     if job.expected is .Some(text) { return text == output }
-    if output.contains("__quenchBenchError:") || !output.contains("__quenchBenchResult:") { return false }
-    let parts = output.split("\nScore: ")
-    if parts.len() != 2 { return false }
-    let .Ok(score) = try std.num.parse_f64(parts[1].trim()) else { return false }
-    score > 0.0 && std.f64.is_finite(score)
+    js_score(job.suite_name, output) is .Some(_)
 }
 
 fn run(job: Work, engine: str, plain: bool) -> bool needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let cmd = std.sys.command(engine)
     if plain { cmd.args.push("--no-jit") }
     cmd.args.push(job.path.clone())
-    let start = std.perf.now_ns()
-    let result = std.sys.Process.run(cmd) catch { std.sys.Nonzero { .. } => {
-        std.sys.Stdio.eprintln("failed: ${job.path}")
+    let Timed { result, elapsed } = timed(cmd,job.path) catch { Invalid { reason } => {
+        std.sys.Stdio.eprintln(reason)
         return false
     }, _ => ? }
-    let elapsed = std.perf.now_ns()-start
     let ok = valid(job,result.stdout)
     std.sys.Stdio.write_out("${job.path}\t$elapsed\t$ok\n${result.stdout}")?
     ok
@@ -66,6 +66,7 @@ pub fn main() fails { Invalid, std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.len() > 0 && args[0] == "--measure-awfy" { measure_awfy(args)?; return }
+        if args.len() > 0 && args[0] == "--measure-js" { measure_js(args)?; return }
         if args.is_empty() || args.len() > 3 || (args.len() == 3 && args[2] != "--no-jit") {
             fail Invalid { reason: "usage: suite NEW_DIR [ENGINE [--no-jit]]" }
         }
@@ -81,7 +82,7 @@ pub fn main() fails { Invalid, std.sys.IoError, std.Malformed } {
 }
 
 test "a process exit alone is insufficient" {
-    let job = Work { path: "case.js" }
+    let job = Work { path: "case.js", suite_name: "Case" }
     assert !valid(job,"Score: 1\n")
     assert !valid(job,"__quenchBenchError: Exception\nScore: 1\n")
     assert valid(job,"__quenchBenchResult: Case: 5\n----\nScore: 5\n")

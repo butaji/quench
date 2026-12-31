@@ -11,7 +11,10 @@ const AWFY_SCALE: str = "1"
 struct AwfyCase { name: str, source: str, inner: str, startup_inner: str }
 struct Engine { name: str, program: str, kind: Kind }
 enum Kind { Lua, Cpp, Aot }
-struct Measurement { rss_kib: u64, startup_ns: u64, workload_ns: u64 }
+@derive(Copy)
+struct Costs { rss_kib: u64, startup_ns: u64 }
+@derive(Copy)
+struct Measurement { costs: Costs, workload_ns: u64 }
 
 fn positive(raw: str) -> u64 fails { Invalid } {
     let n = std.num.parse_u64(raw) ?? 0
@@ -76,14 +79,7 @@ struct Timed { result: std.sys.Output, elapsed: u64 }
 fn checked(cmd: std.sys.Command, engine: Engine, case: AwfyCase, outer: str, inner: str, phase: str)
     -> Timed needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
     let label = "${case.name}/${engine.name}/$phase outer=$outer inner=$inner"
-    let start = std.perf.now_ns()
-    let result = std.sys.Process.run(cmd) catch {
-        std.sys.Nonzero { output } => {
-            fail Invalid { reason: "$label failed: ${output.stdout}${output.stderr}" }
-        },
-        _ => ?
-    }
-    let elapsed = std.perf.now_ns() - start
+    let Timed { result, elapsed } = timed(cmd, label)?
     let ok = match engine.kind {
         .Cpp => valid_cpp(result.stdout, case.name, outer),
         _ => result.stdout == "${case.name} ok $outer\n",
@@ -92,29 +88,51 @@ fn checked(cmd: std.sys.Command, engine: Engine, case: AwfyCase, outer: str, inn
     Timed { result: move result, elapsed }
 }
 
-fn peak_rss(engine: Engine, case: AwfyCase, outer: str, timer: str) -> u64
-    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
-    let workload = invocation(engine, case, outer, case.inner)
+fn timed(cmd: std.sys.Command, label: str) -> Timed needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let start = std.perf.now_ns()
+    let result = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => {
+            fail Invalid { reason: "$label failed: ${output.stdout}${output.stderr}" }
+        },
+        _ => ?
+    }
+    let elapsed = std.perf.now_ns() - start
+    if elapsed == 0 { fail Invalid { reason: "$label invalid timing sample" } }
+    Timed { result: move result, elapsed }
+}
+
+fn rss_command(workload: std.sys.Command, timer: str) -> std.sys.Command {
     let time = std.sys.command(timer)
     time.args.push("-f")
     time.args.push("${RSS_TAG}%M")
     time.args.push("--")
     time.args.push(workload.program.clone())
     for arg in workload.args { time.args.push(arg.clone()) }
-    let result = checked(time, engine, case, outer, case.inner, "rss")?
-    let parts = result.result.stderr.split(RSS_TAG)
+    time
+}
+
+fn parse_rss(stderr: str, label: str) -> u64 fails { Invalid } {
+    let parts = stderr.split(RSS_TAG)
     if parts.len() == 2 && parts[0] == "" {
         let rss = std.num.parse_u64(parts[1].trim()) ?? 0
         if rss > 0 { return rss }
     }
-    fail Invalid { reason: "${case.name}/${engine.name} missing positive peak RSS: ${result.result.stderr}" }
+    fail Invalid { reason: "$label missing positive peak RSS: ${stderr}" }
+}
+
+fn peak_rss(engine: Engine, case: AwfyCase, outer: str, timer: str) -> u64
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let workload = invocation(engine, case, outer, case.inner)
+    let time = rss_command(workload, timer)
+    let result = checked(time, engine, case, outer, case.inner, "rss")?
+    parse_rss(result.result.stderr, "${case.name}/${engine.name}")?
 }
 
 fn wall_ns(engine: Engine, case: AwfyCase, outer: str, inner: str, phase: str) -> u64
     needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
     let cmd = invocation(engine, case, outer, inner)
     let Timed { result, elapsed } = checked(cmd, engine, case, outer, inner, phase)?
-    if result.stderr != "" || elapsed == 0 {
+    if result.stderr != "" {
         fail Invalid { reason: "${case.name}/${engine.name}/$phase invalid timing sample: ${result.stderr}" }
     }
     elapsed
@@ -137,14 +155,19 @@ fn measure_engine(engine: Engine, case: AwfyCase, outer: str, reps: u64, timer: 
         workload.push(wall_ns(engine, case, outer, case.inner, "workload")?)
         rss.push(peak_rss(engine, case, outer, timer)?)
     }
-    Measurement { rss_kib: median(mut rss), startup_ns: median(mut startup), workload_ns: median(mut workload) }
+    Measurement { costs: Costs { rss_kib: median(mut rss), startup_ns: median(mut startup) }, workload_ns: median(mut workload) }
 }
 
 fn report_awfy(got: Measurement, baseline: Measurement, label: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let speedup = baseline.workload_ns.to_f64() / got.workload_ns.to_f64()
+    report_ratios(got.costs, baseline.costs, label, speedup, MEMORY_LIMIT)?
+}
+
+fn report_ratios(got: Costs, baseline: Costs, label: str, speedup: f64, memory_limit: f64)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
     let rss = got.rss_kib.to_f64() / baseline.rss_kib.to_f64()
     let startup = got.startup_ns.to_f64() / baseline.startup_ns.to_f64()
-    let speedup = baseline.workload_ns.to_f64() / got.workload_ns.to_f64()
-    std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss <= MEMORY_LIMIT}\t${startup <= STARTUP_LIMIT}\t${speedup >= SPEEDUP_TARGET}\n")?
+    std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss <= memory_limit}\t${startup <= STARTUP_LIMIT}\t${speedup >= SPEEDUP_TARGET}\n")?
 }
 
 fn measure_case(case: AwfyCase, engines: [Engine; 4], outer: str, reps: u64, timer: str) -> bool
@@ -161,7 +184,7 @@ fn measure_case(case: AwfyCase, engines: [Engine; 4], outer: str, reps: u64, tim
             },
             _ => ?
         }
-        std.sys.Stdio.write_out("sample\t${case.name}\t${engine.name}\t${result.rss_kib}\t${result.startup_ns}\t${result.workload_ns}\n")?
+        std.sys.Stdio.write_out("sample\t${case.name}\t${engine.name}\t${result.costs.rss_kib}\t${result.costs.startup_ns}\t${result.workload_ns}\n")?
         results.push(.Some(move result))
     }
     if results[0] is .Some(quench) {
