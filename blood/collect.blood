@@ -83,7 +83,7 @@ fn VM.collect_if_needed(mut m: VM) {
 struct Footprint { cells: u64 = 0, expanded: u64 = 0 }
 
 fn Footprint.bytes(f: Footprint) -> u64 {
-    f.cells*std.mem.size_of<Cell>() + f.expanded*std.mem.size_of<Table>()
+    f.cells*std.mem.size_of<Packed>() + f.expanded*std.mem.size_of<Table>()
 }
 
 fn Footprint.observe(mut f: Footprint,cells: u64,expanded: u64) {

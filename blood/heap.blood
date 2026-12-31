@@ -4,40 +4,70 @@ const TABLE_PAGE: u64 = 1024
 
 // References are stable heap or pool indices. A value that cannot be
 // represented exactly widens its containing object before the store.
-const SHORT_LIMIT: u64 = 1 << 30
+const FIELD_BITS: u64 = 23
+const FIELD_MASK: u64 = (1 << FIELD_BITS)-1
+const SHORT_LIMIT: u64 = 1 << (FIELD_BITS-2)
 
-fn narrow(v: V) -> Option<u32> {
+fn narrow(v: V) -> Option<u64> {
+    let limit = SHORT_LIMIT.to_i64()
     match v {
         .Nil => .Some(0), .Null => .Some(1), .Bool(false) => .Some(2), .Bool(true) => .Some(3),
-        .Obj(id) if id < SHORT_LIMIT => .Some((SHORT_LIMIT+id).to_u32()),
-        .Text(id) if id < SHORT_LIMIT => .Some((2*SHORT_LIMIT+id).to_u32()),
-        .Num(n) if n >= 0 && n < (1 << 30) => .Some((3*SHORT_LIMIT+n.to_u64()).to_u32()),
+        .Obj(id) if id < SHORT_LIMIT => .Some(SHORT_LIMIT+id),
+        .Text(id) if id < SHORT_LIMIT => .Some(2*SHORT_LIMIT+id),
+        .Num(n) if n >= 0 && n < limit => .Some(3*SHORT_LIMIT+n.to_u64()),
         _ => .None
     }
 }
 
 @inline(always)
-fn widen(x: u32) -> V {
-    let id = x.to_u64() & (SHORT_LIMIT-1)
-    match x >> 30 {
+fn widen(x: u64) -> V {
+    let id = x & (SHORT_LIMIT-1)
+    match x >> (FIELD_BITS-2) {
         1 => .Obj(id), 2 => .Text(id), 3 => .Num(id.to_i64()),
         _ => match x { 0 => .Nil, 1 => .Null, _ => .Bool(x == 3) }
     }
 }
 
 @derive(Copy)
-enum Cell { Record(u32,u32,u32), Array(u32), Full(u64), Free(u64) }
+enum Cell { Record(u64,u64,u64), Array(u32), Full(u64), Free(u64) }
+
+// A record spends two tag bits, a 16-bit layout and two 23-bit fields.
+// Other variants use the whole payload. An arena of eight-byte slots
+// cannot address enough entries to exhaust a 62-bit link.
+struct Packed { word: u64 }
+
+const TAG_SHIFT: u64 = 62
+
+@inline(always)
+fn Cell.pack(c: Cell) -> Packed {
+    let word = match c {
+        .Record(shape,a,b) => (shape << (FIELD_BITS*2)) | (a << FIELD_BITS) | b,
+        .Array(id) => (1u64 << TAG_SHIFT) | id.to_u64(),
+        .Full(i) => (2u64 << TAG_SHIFT) | i,
+        .Free(i) => (3u64 << TAG_SHIFT) | i
+    }
+    Packed { word }
+}
+
+@inline(always)
+fn Packed.decode(p: Packed) -> Cell {
+    let payload = p.word & ((1u64 << TAG_SHIFT)-1)
+    match p.word >> TAG_SHIFT {
+        0 => .Record(payload >> (FIELD_BITS*2),(payload >> FIELD_BITS) & FIELD_MASK,payload & FIELD_MASK),
+        1 => .Array(payload.to_u32()), 2 => .Full(payload), _ => .Free(payload)
+    }
+}
 
 struct Heap {
-    pages: Vec<Vec<Cell>> = [], size: u64 = 0, used: u64 = 0, first_free: u64 = 0,
+    pages: Vec<Vec<Packed>> = [], size: u64 = 0, used: u64 = 0, first_free: u64 = 0,
     expanded: Vec<Table> = [], spare: u64 = 0
 }
 
 @inline(always)
-fn Heap.cell(h: Heap,i: u64) -> Cell { h.pages[i/TABLE_PAGE][i%TABLE_PAGE] }
+fn Heap.cell(h: Heap,i: u64) -> Cell { h.pages[i/TABLE_PAGE][i%TABLE_PAGE].decode() }
 
 @inline(always)
-fn Heap.replace(mut h: Heap,i: u64,c: Cell) { h.pages[i/TABLE_PAGE][i%TABLE_PAGE] = c }
+fn Heap.replace(mut h: Heap,i: u64,c: Cell) { h.pages[i/TABLE_PAGE][i%TABLE_PAGE] = c.pack() }
 
 fn Heap.allocate(mut h: Heap,c: Cell = .Record(0,0,0)) -> u64 {
     h.used += 1
@@ -49,8 +79,8 @@ fn Heap.allocate(mut h: Heap,c: Cell = .Record(0,0,0)) -> u64 {
         return id
     }
     let id = h.size
-    if id%TABLE_PAGE == 0 { h.pages.push(Vec.with_capacity<Cell>(TABLE_PAGE)) }
-    h.pages[id/TABLE_PAGE].push(c)
+    if id%TABLE_PAGE == 0 { h.pages.push(Vec.with_capacity<Packed>(TABLE_PAGE)) }
+    h.pages[id/TABLE_PAGE].push(c.pack())
     h.size += 1
     id
 }
@@ -67,7 +97,7 @@ fn Heap.kind(h: Heap,i: u64) -> Behavior {
 @inline(always)
 fn Heap.layout(h: Heap,i: u64) -> u64 {
     match h.cell(i) {
-        .Record(id,_,_) => id.to_u64(), .Full(p) => h.expanded[p].header.layout(),
+        .Record(id,_,_) => id, .Full(p) => h.expanded[p].header.layout(),
         _ => 0
     }
 }
@@ -97,7 +127,7 @@ fn Heap.expand(mut h: Heap,i: u64,move t: Table) -> u64 {
 fn Heap.slot(mut h: Heap,i: u64) -> [Table] from { h } {
     let j = match h.cell(i) {
         .Full(p) => p,
-        .Record(layout,a,b) => h.expand(i,Table { header: .Record(layout.to_u64()), values: .Inline(widen(a),widen(b)) }),
+        .Record(layout,a,b) => h.expand(i,Table { header: .Record(layout), values: .Inline(widen(a),widen(b)) }),
         .Array(id) => h.expand(i,Table { header: .Array(id.to_u64()) }),
         .Free(_) => { assert false; 0u64 }
     }
@@ -105,9 +135,8 @@ fn Heap.slot(mut h: Heap,i: u64) -> [Table] from { h } {
 }
 
 fn Heap.store(mut h: Heap,i: u64,layout: u64,slot: u64,v: V) {
-    if slot < 2 && layout <= std.u32.MAX.to_u64() && h.cell(i) is .Record(_,a,b) && narrow(v) is .Some(x) {
-        let id = layout.to_u32()
-        h.replace(i,if slot == 0 { .Record(id,x,b) } else { .Record(id,a,x) })
+    if slot < 2 && layout <= std.u16.MAX.to_u64() && h.cell(i) is .Record(_,a,b) && narrow(v) is .Some(x) {
+        h.replace(i,if slot == 0 { .Record(layout,x,b) } else { .Record(layout,a,x) })
         return
     }
     let row = h.slot(i)
