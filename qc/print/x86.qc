@@ -1,4 +1,5 @@
 (use "print/places.qc")
+(def (mark-compare-chains rows) 0)
 (def (fold-block at size) 0)
 (def (flush-exec from size) 0)
 ;; Whether one instruction reaches place P of the runtime: any does, 4 bytes hold how far it is.
