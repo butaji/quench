@@ -1,0 +1,142 @@
+namespace suite
+
+// These V8-v7 fixtures have no setup/teardown hooks. Their own result checks
+// run on every call. Batch widths follow the loops in c-analogues/*.c.
+struct Analogue { file: str, row: str, width: u64, tasks: u64 = 1, checks: str = "" }
+const PAIRS: [Analogue; 4] = [
+    Analogue { file: "richards", row: "richards", width: 50 },
+    Analogue { file: "deltablue", row: "delta-blue", width: 20 },
+    Analogue { file: "raytrace", row: "raytrace", width: 15 },
+    Analogue { file: "earley-boyer", row: "earley-boyer", width: 1, tasks: 2,
+               checks: "validated: earley 132 trees, nboyer 95024 rewrites per iteration\n" }
+]
+
+fn fixed_path(pair: Analogue, batches: u64, dir: str) -> str {
+    "$dir/${pair.file}-$batches.js"
+}
+
+fn fixed_js(pair: Analogue, batches: u64, dir: str, input: str)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let count = batches * pair.width
+    let path = fixed_path(pair, batches, dir)
+    let driver = "function alert(message) { throw new Error(message); }\n"
+    driver.push("var tasks = BenchmarkSuite.suites[0].benchmarks;\n")
+    driver.push("for (var pass = 0; pass < $count; ++pass) {\n")
+    driver.push("  for (var task = 0; task < tasks.length; ++task) tasks[task].run();\n")
+    driver.push("}\nvar emit = typeof console === 'undefined' ? print : console.log;\nemit('${pair.file} ' + pass + ' x ' + tasks.length);\n")
+    std.sys.write_text(path, "$input\n$driver")?
+}
+
+fn native_output(pair: Analogue, batches: u64, output: str) -> bool {
+    let prefix = "${pair.row} $batches iterations "
+    let suffix = " ms\n${pair.checks}"
+    let parts = output.split(prefix)
+    if parts.len() != 2 || parts[0] != "" { return false }
+    let tail = parts[1].split(suffix)
+    if tail.len() != 2 || tail[1] != "" { return false }
+    let .Ok(ms) = try std.num.parse_f64(tail[0]) else { return false }
+    ms > 0.0 && std.f64.is_finite(ms)
+}
+
+priv fn fixed_run(pair: Analogue, batches: u64, args: Vec<str>, native: bool, rss: bool)
+    -> u64 needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let path = fixed_path(pair, batches, args[1])
+    let cmd = if native { std.sys.command("${args[2]}/${pair.file}") } else { std.sys.command(path) }
+    if native { cmd.args.push("$batches") }
+    let label = "${pair.file} $batches batches ${cmd.program}"
+    let Timed { result, elapsed } = timed(if rss { rss_command(cmd, args[3]) } else { move cmd }, label)?
+    let ok = if native { native_output(pair, batches, result.stdout) }
+             else { result.stdout == "${pair.file} ${batches * pair.width} x ${pair.tasks}\n" }
+    if !ok { fail Invalid { reason: "$label unexpected result: ${result.stdout}${result.stderr}" } }
+    if rss { return parse_rss(result.stderr, label)? }
+    if result.stderr != "" { fail Invalid { reason: "$label: ${result.stderr}" } }
+    elapsed
+}
+
+fn fixed_pair(pair: Analogue, args: Vec<str>, samples: u64, batches: u64)
+    needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let startup = [Vec.new<u64>(), Vec.new<u64>()]
+    let wall = [Vec.new<u64>(), Vec.new<u64>()]
+    let rss = [Vec.new<u64>(), Vec.new<u64>()]
+    for round in 0..samples {
+        for offset in 0..2 {
+            let i = (round + offset) % 2
+            startup[i].push(fixed_run(pair, 1, args, i == 1, false)?)
+            wall[i].push(fixed_run(pair, batches, args, i == 1, false)?)
+            rss[i].push(fixed_run(pair, batches, args, i == 1, true)?)
+        }
+    }
+    let results = Vec.new<Measurement>()
+    let names = [fixed_path(pair, batches, args[1]), "${args[2]}/${pair.file}"]
+    for i in 0..2 {
+        let engine = names[i]
+        let costs = Costs { rss_kib: median(mut rss[i]), startup_ns: median(mut startup[i]) }
+        let workload_ns = median(mut wall[i])
+        std.sys.Stdio.write_out("sample\t${pair.file}\t$engine\t${costs.rss_kib}\t${costs.startup_ns}\t$workload_ns\n")?
+        results.push(Measurement { costs, workload_ns })
+    }
+    let speedup = results[1].workload_ns.to_f64() / results[0].workload_ns.to_f64()
+    report_ratios(results[0].costs, results[1].costs, "${pair.file}\tc", speedup, JS_MEMORY_LIMIT)?
+}
+
+fn selected_pairs(args: Vec<str>, start: u64) -> Vec<Analogue> fails { Invalid } {
+    let cases = Vec.new<Analogue>()
+    for i in start..args.len() {
+        for pair in PAIRS {
+            if pair.file == args[i] { cases.push(pair.clone()); break }
+        } else { fail Invalid { reason: "unknown analogue ${args[i]}" } }
+    }
+    if args.len() == start { for pair in PAIRS { cases.push(pair.clone()) } }
+    cases
+}
+
+fn prepare_analogues(args: Vec<str>) needs { std.sys.Fs }
+    fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 3 {
+        fail Invalid { reason: "usage: suite --prepare-analogues NEW_DIR BATCHES [NAME ...]" }
+    }
+    let dir = args[1]
+    let batches = positive(args[2])?
+    let cases = selected_pairs(args, 3)?
+    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for generated JS" } }
+    std.sys.Fs.make_dir_all(dir)?
+    let base = std.sys.Fs.read_text("$JS/base.js")?
+    for pair in cases {
+        let source = std.sys.Fs.read_text("$JS/${pair.file}.js")?
+        let input = "$base\n$source"
+        fixed_js(pair, 1, dir, input)?
+        if batches != 1 { fixed_js(pair, batches, dir, input)? }
+    }
+}
+
+fn measure_analogues(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio }
+    fails { Invalid, std.sys.IoError } {
+    if args.len() < 6 {
+        fail Invalid { reason: "usage: suite --measure-analogues AOT_DIR C_BIN_DIR GNU_TIME SAMPLES BATCHES [NAME ...]" }
+    }
+    let samples = positive(args[4])?
+    let batches = positive(args[5])?
+    let cases = selected_pairs(args, 6)?
+    std.sys.Stdio.write_out("config\tfixed_work_aot\tsamples=$samples\tbatches=$batches\tstartup_proxy=one_batch\n")?
+    std.sys.Stdio.write_out("sample\tcase\tengine\tmedian_peak_rss_kib\tmedian_startup_proxy_ns\tmedian_workload_wall_ns\n")?
+    std.sys.Stdio.write_out("ratio\tcase\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tbaseline_wall_over_quench\trss<=$JS_MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
+    let ok = true
+    for pair in cases {
+        std.sys.Stdio.write_out("case\t${pair.file}\tcalls_per_task_per_batch=${pair.width}\n")?
+        fixed_pair(pair, args, samples, batches) catch {
+            Invalid { reason } => { std.sys.Stdio.eprintln(reason); ok = false },
+            _ => ?
+        }
+    }
+    if !ok { fail Invalid { reason: "fixed-work measurement had invalid runs" } }
+}
+
+test "native analogue reports the selected row, count, duration and validation" {
+    let pair = PAIRS[3]
+    let line = "earley-boyer 3 iterations 0.100 ms\n"
+    assert native_output(pair, 3, "$line${pair.checks}")
+    assert !native_output(pair, 1, "$line${pair.checks}")
+    assert !native_output(pair, 3, line)
+    assert !native_output(PAIRS[0], 3, line)
+    assert !native_output(PAIRS[0], 1, "richards 1 iterations NaN ms\n")
+}

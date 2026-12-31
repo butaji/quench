@@ -1,0 +1,108 @@
+namespace suite
+
+struct JsEngine { name: str, command: std.sys.Command }
+const NODE_JITLESS_WARNING: str = "Warning: disabling flag --expose_wasm due to conflicting flags\n"
+
+fn js_engine(name: str, program: str, plain: bool, env: Vec<str>) -> JsEngine fails { Invalid } {
+    let command = std.sys.command(program)
+    let vars = env.clone()
+    match name {
+        "quench" => if plain { command.args.push("--no-jit") },
+        "node" => if plain { command.args.push("--jitless") },
+        "bun" => if plain { vars.push("BUN_JSC_useJIT=0") },
+        "quickjs" => if !plain { fail Invalid { reason: "QuickJS requires no-jit mode" } },
+        _ => fail Invalid { reason: "unknown JS engine $name" }
+    }
+    command.env = .Some(move vars)
+    JsEngine { name: name.clone(), command: move command }
+}
+
+fn js_stderr(engine: JsEngine, stderr: str) -> str {
+    if engine.name == "node" && !engine.command.args.is_empty() && stderr.starts_with(NODE_JITLESS_WARNING) {
+        return stderr[NODE_JITLESS_WARNING.len()..stderr.len()].clone()
+    }
+    stderr.clone()
+}
+
+fn bun_15(version: str) -> bool {
+    let parts = version.split(".")
+    if parts.len() != 3 || parts[0] != "1" || parts[1] != "5" { return false }
+    let patch: Option<u64> = try std.num.parse_u64(parts[2])
+    patch is .Some(_)
+}
+
+fn verify_js_engine(engine: JsEngine, plain: bool)
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let cmd = engine.command.clone()
+    if engine.name == "quickjs" {
+        cmd.args.push("--help")
+        let help = std.sys.Process.run(cmd) catch { std.sys.Nonzero { output } => output, _ => ? }
+        if !help.stdout.contains("QuickJS") && !help.stderr.contains("QuickJS") {
+            fail Invalid { reason: "expected QuickJS help from ${cmd.program}" }
+        }
+        return
+    }
+    cmd.args.push("-e")
+    if engine.name == "node" {
+        cmd.args.push("console.log(!process.versions.bun && !!process.versions.node && process.execArgv.includes('--jitless') === $plain)")
+        let proof = timed(cmd,"Node JIT probe")?.result
+        if proof.stdout != "true\n" || js_stderr(engine,proof.stderr) != "" {
+            fail Invalid { reason: "Node JIT probe failed: ${proof.stdout}${proof.stderr}" }
+        }
+        return
+    }
+    let vars = cmd.env ?? Vec.new<str>()
+    vars.push("BUN_JSC_dumpOptions=2")
+    cmd.env = .Some(move vars)
+    cmd.args.push("console.log(Bun.version)")
+    let proof = timed(cmd,"Bun JIT probe")?.result
+    if plain && !bun_15(proof.stdout.trim()) {
+        fail Invalid { reason: "no-jit requires Bun 1.5.x, got ${proof.stdout.trim()}" }
+    }
+    if !proof.stderr.contains("useJIT=${!plain}") {
+        fail Invalid { reason: "Bun JSC option dump did not confirm useJIT=${!plain}" }
+    }
+}
+
+fn js_pair(args: Vec<str>) -> [JsEngine; 2]
+    needs { std.sys.Process, std.sys.Env } fails { Invalid, std.sys.IoError } {
+    let plain = match args[2] {
+        "no-jit" => true,
+        "default" => false,
+        _ => fail Invalid { reason: "expected no-jit or default" }
+    }
+    if args[3] == "quench" { fail Invalid { reason: "expected quickjs, node or bun" } }
+    // Exclude ambient runtime options (e.g. NODE_OPTIONS) from both launches.
+    let env = Vec.new<str>()
+    for key in ["PATH","HOME","LD_LIBRARY_PATH","TMPDIR"] {
+        if std.sys.Env.var(key) is .Some(value) { env.push("$key=$value") }
+    }
+    let other = js_engine(args[3],args[5],plain,env)?
+    verify_js_engine(other,plain)?
+    [js_engine("quench",args[4],plain,env)?, move other]
+}
+
+test "no-jit configures each JS engine and permits only the Node conflict warning" {
+    let env = Vec.new<str>()
+    let node = js_engine("node","node",true,env)?
+    assert node.command.args[0] == "--jitless"
+    assert js_stderr(node,"${NODE_JITLESS_WARNING}extra") == "extra"
+    let quench = js_engine("quench","q",true,env)?
+    assert quench.command.args[0] == "--no-jit"
+    assert js_stderr(quench,NODE_JITLESS_WARNING) != ""
+    let bun = js_engine("bun","bun",true,env)?
+    assert (bun.command.env ?? Vec.new<str>())[0] == "BUN_JSC_useJIT=0"
+    assert js_engine("quickjs","qjs",true,env)?.command.args.is_empty()
+    assert (try js_engine("quickjs","qjs",false,env)) is .Err(_)
+}
+
+test "default leaves runtime flags unset and Bun 1.5 requires a patch version" {
+    let env = Vec.new<str>()
+    for name in ["quench","node","bun"] {
+        let engine = js_engine(name,name,false,env)?
+        assert engine.command.args.is_empty()
+        assert (engine.command.env ?? Vec.new<str>()).is_empty()
+    }
+    assert bun_15("1.5.0") && bun_15("1.5.12")
+    assert !bun_15("1.50.0") && !bun_15("1.5.") && !bun_15("1.4.9")
+}

@@ -19,19 +19,21 @@ fn js_score(name: str, output: str) -> Option<f64> {
 @derive(Copy)
 struct JsSample { costs: Costs, score: f64 }
 
-fn js_sample(job: Work, engine: str, startup: str, timer: str) -> JsSample
+fn js_sample(job: Work, engine: JsEngine, startup: str, timer: str) -> JsSample
     needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
-    let label = "${job.suite_name}/$engine"
-    let probe = std.sys.command(engine)
+    let label = "${job.suite_name}/${engine.name}"
+    let probe = engine.command.clone()
     probe.args.push(startup.clone())
     let ready = timed(probe, "$label/startup")?
-    if ready.result.stdout != "ready\n" || ready.result.stderr != "" {
+    if ready.result.stdout != "ready\n" || js_stderr(engine,ready.result.stderr) != "" {
         fail Invalid { reason: "$label failed startup probe: ${ready.result.stdout}${ready.result.stderr}" }
     }
-    let cmd = std.sys.command(engine)
+    let cmd = engine.command.clone()
     cmd.args.push(job.path.clone())
-    let run = timed(rss_command(cmd, timer), label)?
-    let rss = parse_rss(run.result.stderr, label)?
+    let measured = rss_command(cmd,timer)
+    measured.env = cmd.env.clone()
+    let run = timed(measured,label)?
+    let rss = parse_rss(js_stderr(engine,run.result.stderr), label)?
     let .Some(score) = js_score(job.suite_name, run.result.stdout) else {
         fail Invalid { reason: "$label invalid V8 result: ${run.result.stdout}" }
     }
@@ -53,13 +55,13 @@ fn js_medians(samples: Vec<JsSample>) -> JsSample {
     JsSample { costs: Costs { rss_kib: median(mut rss), startup_ns: median(mut startup) }, score }
 }
 
-fn measure_js_case(job: Work, args: Vec<str>, reps: u64, startup: str) -> bool
+fn measure_js_case(job: Work, engines: [JsEngine; 2], timer: str, reps: u64, startup: str) -> bool
     needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let samples = [Vec.new<JsSample>(), Vec.new<JsSample>()]
     for round in 0..reps {
         for offset in 0..2 {
             let i = (round + offset) % 2
-            let sample = js_sample(job, args[i+2], startup, args[4]) catch {
+            let sample = js_sample(job, engines[i], startup, timer) catch {
                 Invalid { reason } => { std.sys.Stdio.eprintln(reason); return false },
                 _ => ?
             }
@@ -69,38 +71,42 @@ fn measure_js_case(job: Work, args: Vec<str>, reps: u64, startup: str) -> bool
     let pair = [js_medians(samples[0]), js_medians(samples[1])]
     for i in 0..2 {
         let m = pair[i]
-        std.sys.Stdio.write_out("sample\t${job.suite_name}\t${args[i+2]}\t${m.costs.rss_kib}\t${m.costs.startup_ns}\t${m.score}\n")?
+        std.sys.Stdio.write_out("sample\t${job.suite_name}\t${engines[i].name}\t${m.costs.rss_kib}\t${m.costs.startup_ns}\t${m.score}\n")?
     }
     // base.js adapts iteration counts to elapsed time. Score is proportional to throughput.
     report_ratios(pair[0].costs, pair[1].costs,
-                  "${job.suite_name}\t${args[3]}", pair[0].score / pair[1].score, JS_MEMORY_LIMIT)?
+                  "${job.suite_name}\t${engines[1].name}", pair[0].score / pair[1].score, JS_MEMORY_LIMIT)?
     true
 }
 
-fn measure_js(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
-    if args.len() < 6 {
-        fail Invalid { reason: "usage: suite --measure-js NEW_DIR QUENCH BASELINE GNU_TIME SAMPLES [FILE.js ...]" }
+fn measure_js(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 8 {
+        fail Invalid { reason: "usage: suite --measure-js NEW_DIR (default|no-jit) (node|bun|quickjs) QUENCH ENGINE GNU_TIME SAMPLES [FILE.js ...]" }
     }
-    let reps = positive(args[5])?
+    let reps = positive(args[7])?
+    let engines = js_pair(args) catch {
+        Invalid { reason } => { std.sys.Stdio.eprintln(reason); fail Invalid { reason: move reason } },
+        _ => ?
+    }
     let dir = args[1]
     let queue = Vec.new<Work>()
     prepare_js(dir, mut queue)?
     let startup = "$dir/startup.js"
     std.sys.write_text(startup, STARTUP_JS)?
     let cases = Vec.new<Work>()
-    for i in 6..args.len() {
+    for i in 8..args.len() {
         let path = "$dir/${args[i]}"
         for job in queue {
             if job.path == path { cases.push(job.clone()); break }
         } else { fail Invalid { reason: "unknown V8-v7 fixture ${args[i]}" } }
     }
-    if args.len() == 6 { cases = move queue }
-    std.sys.Stdio.write_out("config\tsamples=$reps\tstartup_proxy=print_ready\n")?
+    if args.len() == 8 { cases = move queue }
+    std.sys.Stdio.write_out("config\tmode=${args[2]}\tbaseline=${args[3]}\tquench=${args[4]}\tengine=${args[5]}\tsamples=$reps\tstartup_proxy=print_ready\n")?
     std.sys.Stdio.write_out("sample\tcase\tengine\tmedian_peak_rss_kib\tmedian_startup_proxy_ns\tmedian_v8_score\n")?
     std.sys.Stdio.write_out("ratio\tcase\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tquench_score_over_baseline\trss<=$JS_MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
     let ok = !cases.is_empty()
     for job in cases {
-        if !measure_js_case(job, args, reps, startup)? { ok = false }
+        if !measure_js_case(job, engines, args[6], reps, startup)? { ok = false }
     }
     if !ok { fail Invalid { reason: "V8-v7 measurement had invalid runs" } }
 }
