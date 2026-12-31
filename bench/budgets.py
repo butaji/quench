@@ -213,6 +213,10 @@ def costs(path, missing):
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
             metrics.append(("peak-" + name, peak[i], peak[3]))
+        if phase in ("print", "reach"):
+            # The largest block and the longest instruction stream can differ.
+            data, n = max((b - a, n) for a, b, _, n in rows)
+            metrics.append(("peak-data-bytes", data, n))
         if phase == "facts":
             # Many short walks of one function can hide under both visit limits.
             frequent = max(work, key=lambda n: work[n][1])
@@ -276,7 +280,7 @@ def check_costs(path, report=False, definitions=None, observed=None):
             where = "" if n is None else f" at #{n}"
             scope, _, metric = key.partition("-")
             parts = ()
-            if metric == "data-bytes":
+            if key == "total-data-bytes":
                 parts = ((r[1] - r[0], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
             elif scope == "total":
                 field = names.index(metric)
@@ -287,8 +291,12 @@ def check_costs(path, report=False, definitions=None, observed=None):
                 # Facts and readers are cumulative gauges, not individual bodies.
                 if (definitions is not None and scope == "peak"
                         and key not in ("peak-facts", "peak-readers")):
-                    field = names.index(metric)
-                    peak_events(definitions, prefix, key, old, (r[field] for r in rows))
+                    if metric == "data-bytes":
+                        values = (b - a for a, b, _, _ in rows)
+                    else:
+                        field = names.index(metric)
+                        values = (r[field] for r in rows)
+                    peak_events(definitions, prefix, key, old, values)
     if not report and "print" in measured and "reach" in measured:
         prefix = f"{path.stem}-reach"
         for i, metric in enumerate(("text-bytes", "block-bytes", "relocations")):
