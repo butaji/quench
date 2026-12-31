@@ -926,3 +926,45 @@ The Earley-Boyer Jones projection still reaches the register limit on
 function 440. The source has 31,452 rows and 391 registers. Of the first
 60,000 intermediate registers, 31,405 held constants. Investigate delaying
 register assignment until the first residual use.
+
+### 82. Charge a compilation for every projection before publishing it
+
+A Navier-Stokes loop took 290,275 visits to bind and 4,857 more to
+open. Reading ROWS-DONE after printing charged only the latter. Take
+the difference of the visit counter at the boundaries of a compilation,
+including guards and numbered versions. Reject a request that exceeds
+the single-projection hard limit in aggregate. Verify the exact boundary
+with two synthetic projections and reject one extra visit.
+
+The soft lookup policy used to count mostly the last opening. Applying
+its old threshold to all visits raised CD's peak to 78,205 against a
+38,980 budget and broke DeltaBlue and Havlak. With full accounting
+the lookup heuristic uses 128,000 visits instead of 16,000. Bodies
+cheaper than WORTH can still widen after the minimum miss count.
+No hard ceiling increased.
+
+### 83. Release an empty copying destination before the peak
+
+If filling the next allocation window would already require another
+arena, release the empty outer space. Keep the copy boundary page.
+A collection requested early can relocate at the current size. A failed
+release leaves the old arena intact. Five isolated Splay runs on Apple
+arm64 gave median peak RSS 75,251,712 → 64,946,176 bytes. Instructions
+rose 0.05% and median cycles differed by less than 1%. A manual
+collection with 550,000 live records preserved every checked field.
+
+### 84. Ask one tag question about two loop operands
+
+A small integer has all sixteen high bits set. Their intersection can
+have this tag only when both inputs do. On the Linux x86-64 no-JIT
+primitive the loop went from 39 to 38 instructions per iteration.
+Integer addition still cost 16.8 after loop subtraction. Trying the
+integer path first in JS addition made Navier-Stokes worse.
+
+### 85. Verify a measured result and protect a met target
+
+Every selected primitive now checks its result outside the loop.
+The historical tolerance on an operation that met its goal can no
+longer allow a regression beyond that goal. The length test checks
+the exact ceiling and one instruction over it. All 35 operations passed
+at 1, 18, 4,000 and 200,000 rounds in Lua 5.4.8 and both Quench modes.
