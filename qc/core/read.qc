@@ -483,28 +483,30 @@
     (forget mark)
     (finish f 1)))
 
-;; Keep low numbers for packed operations. Move the partial page of likely
-;; entries to the end so new functions share it. Never split a family or form.
-;; A constant that already used a function number pins the original order.
+;; A row or a step has few bits for the function it names. So those that are named without a call come first, and behind them the families and
+;; forms that neither take nor give a value of the language, as no step names those. The partial page of likely entries goes to the end so new
+;; functions share it. Never split a family or form. A constant that already used a function number pins the original order.
+(def (rank-of n)
+  (let (f (fn n))
+    (if (not (or (load4 (fn-code f) 28) (part? n) (& (fn-notes f) FAMILY))) 3
+      (and (or (& (fn-notes f) FAMILY) (< (form-part n) 3))
+           (not (and (fn-facts f) (or (= (fn-result f) VAL) (rec go (i 0) (and (< i (fn-params f)) (or (= (fact-kind (+ (fn-facts f) (* i FACT))) VAL) (go (+ i 1))))))))) 2
+      1)))
+;; From NEXT on stand those of rank WANT, in the order of OLD.
+(def (ranked want old next)
+  (rec go (f old next next)
+    (if (>= f (+ old (* FN (- (made) FIRST-OWN)))) next
+      (= (load4 (fn-code f) 28) want) (do (copy8 (fn next) f (/ FN 8)) (go (+ f FN) (+ next 1)))
+      (go (+ f FN) next))))
 (closed (number-functions)
-  (let (mark (load8 OWN-AT 0) rest (own 0)
-        pinned (rec go (n FIRST-OWN used 0)
-          (if (= n (made)) used
-            (let (f (fn n))
-              (if (or (part? n) (& (fn-notes f) FAMILY)) (store4 (fn-code f) 28 1))
-              (go (+ n 1) (| used (& (fn-notes f) VALUE)))))))
-    (if (not pinned)
-      (rec go (n FIRST-OWN next FIRST-OWN)
-        (if (= n (made))
-          (let (cut (& next (- 0 (/ SMALL-END FN)))
-                split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
-                tail (* FN (- next split)))
-            (copy (own tail) (fn split) tail)
-            (copy (fn split) rest (* FN (- n split))))
-          (let (f (fn n))
-            (if (load4 (fn-code f) 28)
-              (do (copy8 (fn next) f (/ FN 8)) (go (+ n 1) (+ next 1)))
-              (do (copy8 (own FN) f (/ FN 8)) (go (+ n 1) next)))))))
+  (let (mark (load8 OWN-AT 0) all (* FN (- (made) FIRST-OWN)) old (own all))
+    (if (not (rec go (n FIRST-OWN used 0) (if (= n (made)) used (let (f (fn n)) (do (store4 (fn-code f) 28 (rank-of n)) (go (+ n 1) (| used (& (fn-notes f) VALUE))))))))
+      (let (next (do (copy old (fn FIRST-OWN) all) (ranked 2 old (ranked 1 old FIRST-OWN)))
+            cut (& next (- 0 (/ SMALL-END FN)))
+            split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
+            tail (* FN (- next split)) kept (own tail))
+        (copy kept (fn split) tail)
+        (copy (fn (ranked 3 old split)) kept tail)))
     (store8 OWN-AT 0 mark))
   ;; Append the form numbers as one literal while assigning final numbers.
   (let (t (take 8))
