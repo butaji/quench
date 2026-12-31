@@ -390,7 +390,10 @@
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
+  (if (= t 0) (no-index t)
+    (and JS (str? t) (= k (name-of "length"))) (int-word (str-len t))
+    (and JS (str? t) (int? k)) (let (i (int-of k)) (if (u< i (str-len t)) (letter (str-byte t i)) (val 0)))
+    (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
@@ -438,6 +441,11 @@
               (if (and fast (!= v 0)) (do (list-end-in list (+ had i) v) (go (+ i 1) 1))
                 (do (raw-set t (int-word (+ from i)) v) (go (+ i 1) 0))))
             l))))))
+(rare (js-grow-length (t val) (k val))
+  (if (and JS (table? t) (int? k) (>= (int-of k) 0))
+    (let (lk (name-of "length") cur (field-get t lk) next (+ (int-of k) 1))
+      (if (and (int? cur) (< (int-of cur) next))
+        (raw-set t lk (int-word next))))))
 
 ;; TEXT
 (closed (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))

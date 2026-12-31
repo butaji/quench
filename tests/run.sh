@@ -136,7 +136,7 @@ target/spill
 ) & jobs="$jobs $!"
 printf '(def JS 0) (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
-printf '(def JS 1) (use "js/syntax.qc") (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones-js.qc
+printf '(def JS 1) (use "js/syntax.qc") (use "print/%s-live.qc") (use "../tests/jones.qc") (use "js/helpers.qc")\n' "$host" >target/jones-js.qc
 build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs

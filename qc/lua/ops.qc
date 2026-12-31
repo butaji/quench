@@ -28,10 +28,11 @@
 (def (lua-bnot (a val)) val (bitwise A-BNOT a a))
 ;; text and size
 (def (lua-concat (a val) (b val)) val
-  (let (x (text-of a) y (text-of b))
-    (if (and (!= x 0) (!= y 0)) (str-join x y)
-      (let (m (either-method a b "__concat"))
-        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
+  (if (and JS 1) (js-instanceof a b)
+    (let (x (text-of a) y (text-of b))
+      (if (and (!= x 0) (!= y 0)) (str-join x y)
+        (let (m (either-method a b "__concat"))
+          (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value")))))))
 (rare (len-other (v val)) val
   (let (m (method-named v (loadv ROOTS R-LEN)))
     (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value"))))
@@ -279,6 +280,7 @@
           (and (= known -1) (int? k))
             (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
           (set-index-named t k w known))
+        (if (and JS (= known -1) (int? k)) (js-grow-length t k))
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
