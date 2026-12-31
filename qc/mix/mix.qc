@@ -1835,7 +1835,7 @@
             (place! (row else) (put 4 0 0 0)))
           (undo mark) (learn c no) (one-way-on was)
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if yes (walk t other stop behind) (walk t (+ i 1) e behind))))
-      (let (by-rule (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0))
+      (let (turned (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0))
             c (if turned (tested (made-a c)) c)
             behind (after t i stop to end)
             from (parting c) mark (trail) room (load8 SPACE-AT 0) work (load8 WORK 0))
