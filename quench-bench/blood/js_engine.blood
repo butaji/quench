@@ -64,22 +64,44 @@ fn verify_js_engine(engine: JsEngine, plain: bool)
     }
 }
 
-fn js_pair(args: Vec<str>) -> [JsEngine; 2]
-    needs { std.sys.Process, std.sys.Env } fails { Invalid, std.sys.IoError } {
-    let plain = match args[2] {
-        "no-jit" => true,
-        "default" => false,
-        _ => fail Invalid { reason: "expected no-jit or default" }
+fn js_names(baseline: str, plain: bool) -> Vec<str> fails { Invalid } {
+    let names = Vec.new<str>()
+    names.push("quench")
+    if baseline == "all" {
+        names.push("node")
+        names.push("bun")
+        if plain { names.push("quickjs") }
+    } else {
+        if baseline == "quench" { fail Invalid { reason: "expected quickjs, node, bun or all" } }
+        names.push(baseline.clone())
     }
-    if args[3] == "quench" { fail Invalid { reason: "expected quickjs, node or bun" } }
-    // Exclude ambient runtime options (e.g. NODE_OPTIONS) from both launches.
+    names
+}
+
+fn js_engines(args: Vec<str>, names: Vec<str>, plain: bool) -> Vec<JsEngine>
+    needs { std.sys.Process, std.sys.Env } fails { Invalid, std.sys.IoError } {
+    // Exclude ambient runtime options (e.g. NODE_OPTIONS) from all launches.
     let env = Vec.new<str>()
     for key in ["PATH","HOME","LD_LIBRARY_PATH","TMPDIR"] {
         if std.sys.Env.var(key) is .Some(value) { env.push("$key=$value") }
     }
-    let other = js_engine(args[3],args[5],plain,env)?
-    verify_js_engine(other,plain)?
-    [js_engine("quench",args[4],plain,env)?, move other]
+    let engines = Vec.new<JsEngine>()
+    for i in 0..names.len() {
+        let engine = js_engine(names[i],args[4+i],plain,env)?
+        if i != 0 { verify_js_engine(engine,plain)? }
+        engines.push(move engine)
+    }
+    engines
+}
+
+test "all shares Quench across the applicable baselines in CLI order" {
+    let jit = js_names("all",false)?
+    assert jit.len() == 3 && jit[0] == "quench" && jit[1] == "node" && jit[2] == "bun"
+    let plain = js_names("all",true)?
+    assert plain.len() == 4 && plain[3] == "quickjs"
+    let pair = js_names("bun",false)?
+    assert pair.len() == 2 && pair[0] == "quench" && pair[1] == "bun"
+    assert (try js_names("quench",true)) is .Err(_)
 }
 
 test "no-jit configures each JS engine and permits only the Node conflict warning" {
