@@ -153,10 +153,14 @@ fn bound_source(e: Evidence) -> str {
     }
 }
 
+fn access_source(access: Access) -> str {
+    match access { .Fill(b) => "Access.Fill($b)", .Seek(hit) => "Access.Seek($hit)" }
+}
+
 fn Residual.sweep_guard(mut r: Residual,s: Sweep) {
     let limit = bound_source(s.limit)
     let stride = bound_source(s.stride)
-    let access = match s.access { .Fill(b) => "Access.Fill($b)", .Seek(hit) => "Access.Seek($hit)" }
+    let access = access_source(s.access)
     let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, table: ${s.table}, subtract: ${s.subtract}, access: $access, exit: ${s.exit} }"
     r.source.push("if m.sweep(frame,$spec) is .Some(next) { ip = next; continue }\n")
 }

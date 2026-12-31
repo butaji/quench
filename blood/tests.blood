@@ -430,3 +430,13 @@ test "typed stores reuse the interpreter's guarded induction and preserve the ex
         assert evaluate(src,false,false)? == "7\n"
     }
 }
+
+test "typed search resumes at hits and rereads changes to future elements" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(a,n) local s=0 for i=1,n do if a[i] then s=s+i a[i+1]=false end end return s end local a={} for i=1,130 do a[i]=true end print(f(a,130))"
+        let p = compile(src.clone(),false)?
+        assert print_run(p).contains(".advance(") && print_run(p).contains("Access.Seek(")
+        assert evaluate(src,false,false)? == "4225\n"
+        assert evaluate(src,false,true)? == evaluate(src,false,false,false)?
+    }
+}

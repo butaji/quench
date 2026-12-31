@@ -62,6 +62,7 @@ fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Opt
 
 // Stop at the first true entry. The selected arm can mutate the table or
 // loop bounds, so the next visit always reads the current representation.
+@inline(always)
 fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
     let i = start
     if end <= t.flags.count {
@@ -132,6 +133,7 @@ fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
 
 // A successful search returns a live induction value. Exhaustion returns
 // the first value beyond the limit, including the original empty domain.
+@inline(always)
 fn Table.advance(mut t: Table,first: i64,last: i64,step: i64,subtract: i64,access: Access,js: bool) -> Option<i64> {
     if step <= 0 { return .None }
     if first > last { return .Some(first) }
