@@ -12,13 +12,13 @@ Three linked lists are made, and `tail` calls itself to compare their lengths.
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 273.8 / 541.8 | 1.98 - | 0.34 + | 1248 / 2356 | 0.53 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 273.8 / 541.8 | 1.98 - | 0.34 + | 1240 / 2356 | 0.53 + |
 | default | LuaJIT | 51.4 / 364.5 | 7.09 + | 0.25 + | 1720 / 2752 | 0.62 + |
-| aot | C++ -O3 | 13.6 / 34.4 | 2.53 + | 0.21 + | 1248 / 3944 | 0.32 + |
+| aot | C++ -O3 | 13.6 / 34.4 | 2.53 + | 0.21 + | 1240 / 3852 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

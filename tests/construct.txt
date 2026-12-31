@@ -102,3 +102,49 @@ true:3:0- false:3:undefined- false:3:21 true:3:undefined- false:3:109 false:3:un
 3599890000.5
 5310000
 92999 undefined
+0 false 1
+2 3 undefined
+1 1
+undefined undefined
+true undefined 1
+0 2
+1 7 undefined
+undefined undefined undefined undefined
+1 false 2
+1 undefined undefined
+2 1
+0 0
+false 1 1
+1 undefined
+1 7 undefined
+1 2 undefined undefined
+2 false 3
+2 3 undefined
+3 1
+1 0
+false 2 1
+2 undefined
+2 undefined 3
+undefined undefined 1 0
+3 true undefined
+t 3
+1 undefined undefined
+undefined 1
+1 0
+false 3 1
+3 undefined
+3 undefined undefined
+3 undefined undefined undefined
+4 true undefined
+2 3 undefined
+undefined 1
+1 0
+false 4 1
+4 undefined
+4 undefined undefined
+undefined undefined 1 0
+0 5 1
+1 5 1
+2 5 1
+3 5 undefined
+4 5 1

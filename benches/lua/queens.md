@@ -12,13 +12,13 @@ Places eight queens, ten times.
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 217.6 / 406.4 | 1.87 - | 0.41 + | 1248 / 2368 | 0.53 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 217.6 / 406.4 | 1.87 - | 0.41 + | 1176 / 2336 | 0.50 + |
 | default | LuaJIT | 42.2 / 90.9 | 2.15 + | 0.33 + | 1928 / 2748 | 0.70 + |
-| aot | C++ -O3 | 10.5 / 14.1 | 1.34 - | 0.18 + | 1248 / 3872 | 0.32 + |
+| aot | C++ -O3 | 10.5 / 14.1 | 1.34 - | 0.18 + | 1240 / 3856 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

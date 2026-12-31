@@ -1092,7 +1092,7 @@
   (let (m (| K-TABLE (<< (int pc) 8)) from (load8 SET-COUNT 0))
     (if (= (runs-now pc) lua-table)
       (do (store8 x 0 -1) (store8 x 8 from) (store8 x 16 m)
-          (store8 x 0 (& (load8 x 0) (born-through n (row-d pc) (+ 1 (/ (- (int pc) (int (fn-rows (fn n)))) ROW)) 0 x 0)))
+          (let (left (born-through n (row-d pc) (+ 1 (/ (- (int pc) (int (fn-rows (fn n)))) ROW)) 0 x 0)) (store8 x 0 (& (load8 x 0) left)))
           (let (end (load8 SET-COUNT 0))
             (store8 SET-COUNT 0 from)
             (rec go (i from)

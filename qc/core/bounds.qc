@@ -25,6 +25,7 @@
                    (both 0 1))
       (u< (- op 45) 3) (both 0 1)
       (case op
+        54 (both al ah)
         24 (if (sum-range-fits al ah bl bh) (both (+ al bl) (+ ah bh)) (all))
         25 (if (and (!= bl LOWEST) (sum-fits al (- 0 bh)) (sum-fits ah (- 0 bl))) (both (- al bh) (- ah bl)) (all))
         26 (if (muls-fit al ah bl bh)
