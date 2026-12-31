@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 59 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 62 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -312,3 +312,48 @@ An unchanged constant payload could be shared until a write. A test
 must mutate one of two equal arrays through an alias and verify that
 only that array changes. The same proof could tell the collector which
 payloads contain no references. These are proposed experiments.
+
+## Evaluate a candidate against a program
+
+The same [definition](bench/goals.py) prices a saved nanosecond, byte,
+row, instruction or fact visit. The command fixes the workload, mode,
+metric and reference. QX can fold the remaining function when the
+saving is known. A result of zero means that particular inequality
+holds. Keep different units separate. A faster implementation still
+needs the same verified outputs.
+
+After building with `sh tests/run.sh`, run individual probes.
+
+```sh
+python3 bench/awfy/board.py --gaps target/lua-goals.qc --strict bounce
+python3 bench/v8v7.py --gaps target/js-goals.qc --reference default node --reference default bun target/v8 richards
+python3 bench/budgets.py --gaps target/build-goals.qc --costs target/qx.trace target/bounce-aot.trace
+python3 bench/budgets.py --gaps target/body-goals.qc bounce <target/bounce.bodies
+```
+
+For example, include the generated Lua definitions alongside
+`core/write.qc`. A proposal saving 4,096 bytes of peak memory at
+the cost of 300 ns of startup has two independent obligations.
+
+```lisp
+(def (fits-bounce)
+  (and (= (bounce-default-rss-bytes 4096) 0)
+       (= (bounce-default-start-ns -300) 0)))
+```
+
+A name with `ref1`, `ref2` and so on uses the corresponding reference
+in command order. The shorter name uses the tightest measured limit
+for that metric. Time uses medians and RSS uses the maximum across
+fresh processes. JS startup runs the definitions without the benchmark
+driver. A native JS reference supplied with `--reference aot` accepts
+0 or 1 as the invocation count and must print the verified output
+for 1. Use `{name}` in its path to select the program. AOT builds
+are outside the timed interval.
+
+JS measures only the requested references. With no references it
+runs the usual three-mode compatibility check. Add `--budgets` to
+include reviewed projection and phase limits. A miss returns a
+nonzero status and still writes the measured definitions. A failed
+verification, a timeout or an absent baseline supplies no numerical
+proof of success. Re-run after implementing a candidate to replace
+the assumed saving with a measurement.
