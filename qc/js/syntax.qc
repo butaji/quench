@@ -58,6 +58,16 @@
   (let (c (bind-lib t name f listed 1)) (store8 c 16 0) c))
 (closed (js-object (f val) (self val) (x val)) val
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
+;; f.call(this, ..) calls f itself, with what stands behind f as it is: the arguments lie one further.
+(def (js-calls (m val) (f val)) (and (= (kind-of m) K-LISTED) (= (number-of m) js-call) (= (kind-of f) K-FN)))
+(closed (js-call-through mark m f)
+  (let (from (g ARG-TOP) open (do (arg! m) (arg! f) (arguments)) n (- (g ARG-TOP) from 1)
+        i (if (<= n MOST-ARGS) (emit O-IF 0 (emit-op js-calls m f -1) 0) 0)
+        e (if i (do (js-one-call (+ from 1) (- n 1) mark) (emit O-ELSE 0 0 0)) 0)
+        d (do (if e (aim! i e)) (js-one-call from n mark)))
+    (if e (aim! e (emit O-END 0 0 0)))
+    (s ARG-TOP from) (seen X-VALUE d 0)))
+(def (js-one-call from n mark) (let (at (call-of from n 0 mark) d (row-d (row-of at))) (do (one-result (row-of at)) d)))
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
@@ -66,7 +76,7 @@
     (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (lua-index args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
 (closed (js-arguments (l val)) val
-  (let (n (- (list-count l) 1) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
+  (let (n (max 0 (- (list-count l) 1)) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
     (raw-set t (name-of "length") (int-word n)) t))
 (closed (js-split (f val) (l val)) val

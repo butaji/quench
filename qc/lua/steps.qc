@@ -31,7 +31,7 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def PRODUCTS (- 186 (* JS 4)))            ; the first of them
+(def PRODUCTS (- 186 (* JS 2)))            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
@@ -131,8 +131,8 @@
     180 (four-rows (just lua-mul) (as-b lua-add) (just lua-mul) (as-b lua-add))
     ;; Only Lua emits numeric for rows.
     181 (if JS (two-rows (just O-CONST) (as-b js-settled)) (two-rows (just O-CONST) (two-rows (as-d lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))))
-    182 (two-rows (just O-CONST) (just lua-for-first))
-    183 (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first))
+    182 (if JS (with-if js-calls) (two-rows (just O-CONST) (just lua-for-first)))
+    183 (if JS (just js-calls) (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first)))
     184 (two-rows (just O-IF) (just lua-for-last))
     185 (two-rows (just lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))
     (wrong-row))))
@@ -177,7 +177,9 @@
                                         2
                                         (/ (max 0 (- k PRODUCTS)) TAKERS))) ops) p))
         (if (not (more-items ops)) (store1 (+ ONE-STEP (- ops 1)) 0 (+ k 1)))
-        (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops) (at-hand-step? k))) (store2 p 0 (+ k 1)) (go (+ k 1))))))
+        (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops) (at-hand-step? k))) (store2 p 0 (+ k 1)) (go (+ k 1)))
+      ;; A function that runs for the first time takes one row at a time.
+      (rec go (k 0) (if (< k PRODUCTS) (if (load1 (+ ONE-STEP (- (just (row-meant (item-op (items-of k)))) 1)) 0) (go (+ k 1)) (wrong-row)))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))

@@ -160,3 +160,21 @@ console.log(queue.take(), queue.take().n, queue.take(), queue.items.length);
 console.log(1e20,1e21,1.5e300,123456789012345680000,1/3,1e-6,1.5e-7,0.000123,9007199254740993,-1e20,4.35,1e100,123e-20);
 console.log(5e-324,1.7976931348623157e308,0.1+0.2,-0.5,100,1e15,123456789*1000,0.1,2/3*100,-1/3,"" + (0*-1),1e-7*10,1.005,5e-10,4.9e-320,140737488355327+1, 9007199254740991+2, 4611686018427387904*2);
 var x=1; for (var i=0;i<60;i++) x=x*2; console.log(x,x+1,-x-1,x-x, 140737488355327*2);
+// f.call(this, ..) with a function, with something else under that name, with no arguments and with many.
+function called() {
+function A(x,y){this.x=x;this.y=y;}
+A.prototype.sum=function(a,b,c,d,e){return this.x+this.y+a+(b||0)+(c||0)+(d||0)+(e||0);};
+function B(x,y,z){A.call(this,x,y);this.z=z;}
+B.prototype=new A(0,0);
+B.prototype.sum=function(a){return A.prototype.sum.call(this,a)+this.z;};
+var b=new B(1,2,3);
+console.log(b.sum(10), A.prototype.sum.call(b,1,2,3,4,5), b.sum.call(b,5));
+var o={call:function(a){return "own "+a;}};
+console.log(o.call(7));
+console.log((function(a,b,c,d,e,g,h){return a+b+c+d+e+g+h;}).call(null,1,2,3,4,5,6,7));
+console.log(Array.prototype.push.call([1,2],3));
+function g(){return arguments.length;}
+console.log(g.call(null,1,2,3), g.call());
+try { var q={}; q.call(1);} catch(e){console.log("caught");}
+}
+called();
