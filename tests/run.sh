@@ -418,6 +418,11 @@ for p in cd richards; do
     build_timed "$p" &
     jobs="$jobs $!"
 done
+# What single operations cost, against what they need. The counts are those of x86-64.
+if [ "$host" = linux ]; then
+    (cd ../.. && python3 bench/operations.py target/quench >target/operations.cost) &
+    jobs="$jobs $!"
+fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
@@ -434,4 +439,5 @@ knows() {
 knows cd 100
 knows richards 12
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
+[ ! -f ../operations.cost ] || cat ../operations.cost
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"

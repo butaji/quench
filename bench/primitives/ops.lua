@@ -47,6 +47,9 @@ test("list of 3", 1, function(n) local t for i = 1, n do t = {i, i, i} end retur
 test("text ..", 1, function(n) local s, a = "", "ab" for i = 1, n do s = a .. "cd" end return s end)
 test("text ==", 4, function(n) local x, a, b = 0, "ab", "cd" for i = 1, n do if a == b then x = 1 end if a == b then x = 1 end if a == b then x = 1 end if a == b then x = 1 end end return x end)
 
+-- ops.lua N NAME does N rounds of one of them, for who counts instructions
+if arg[2] then for i = 1, #tests do if tests[i].name == arg[2] then sink = tests[i].run(N) end end return end
+
 local function best(t) local m = 1e9 for i = 1, 5 do local s = clock() sink = t.run(N) local e = clock() - s if e < m then m = e end end return m * 1e9 / N end
 local loop = 0
 for i = 1, #tests do
