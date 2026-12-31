@@ -117,7 +117,7 @@
     166 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (as-a lua-one-1)))))
     167 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-LOADV) (two-rows (as-b lua-ne) (as-a O-IF)))))
     168 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just lua-not) (two-rows (just lua-bool) (just O-IF)))))
-    169 (five-rows (just O-NUMBER) (as-b lua-sub) (as-b lua-index) (just lua-truth) (as-a O-IF))
+    169 (five-rows (just O-NUMBER) (as-b lua-sub) (as-b lua-index) (as-a lua-truth) (as-a O-IF))
     170 (five-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-a lua-mul))
     171 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (as-b lua-sub)))))
     172 (two-rows (just O-CONST) (two-rows (just O-CALL) (two-rows (just lua-one-2) 3)))
