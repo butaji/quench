@@ -391,7 +391,7 @@
     (js-integer-other x)))
 (def (js-bits k (a val) (b val)) val
   (let (x (js-integer a) y (js-integer b) count (& y 31))
-    (int-word (js-i32 (case k A-SHR (>> (js-i32 x) count) A-SHL (<< x count) (bits-op k x y))))))
+    (int-word (case k A-SHR (>>> (<< x 32) (+ 32 count)) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
 (def (js-ushr (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.

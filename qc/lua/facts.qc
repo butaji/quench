@@ -696,7 +696,7 @@
             (go (+ i 1))))))))
 ;; Name k is in no object that a table of s asks for what it lacks itself.
 (closed (nowhere-behind? s k)
-  (and (> k ANY-KEY) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (go (+ i 1)))))
+  (and (or (> k ANY-KEY) (and JS (= k ELEMENT))) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (go (+ i 1)))))
     (let (x (own-fact))
       (do (next-question) (rec go (i 0) (if (< i (many-in s)) (do (join-lacking x (being-at s i) k 0) (go (+ i 1)))))
           (not (some? x))))))
@@ -978,7 +978,7 @@
 ;; so repeated reads CSE and no-op writebacks t[k] = t[k] elide cleanly.
 (room LAST-IDX 32)
 (def (plain-index? x k)
-  (and (not JS) (range k AT-HAND -1) (let (s (seen-what x)) (and (own-tables? s) (lacks? s META) (< (same-in-all s full-count) 0)))))
+  (and (range k AT-HAND -1) (let (s (seen-what x)) (and (own-tables? s) (or (lacks? s META) (and JS (nowhere-behind? s ELEMENT))) (< (same-in-all s full-count) 0)))))
 (def (same-index-op t i g x)
   (if (or (load8 PROVING 0) (not (or (= g lua-index) (= g lua-set-index)))) -1
     (let (k (argument t i 1))
