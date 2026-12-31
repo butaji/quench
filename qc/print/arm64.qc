@@ -367,6 +367,7 @@
       (store4 p 0 0x58000050) (store4 p 4 0xd61f0200) (store8 p 8 to)  ; ldr x16, .+8 and br x16
       (reach from p)
       (if (< (publish p 16) 0) (wrong "cannot publish machine code")))))
+(def LOOP-COPIES 1)       ; how often a tiny loop is laid out (print/laid.qc)
 (def REST-BYTES 4)
 (def (rest-here) (arm 0xd503201f))
 (def (jump cc l) (flush-stack) (note-jump cc l (here-at) 4) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
