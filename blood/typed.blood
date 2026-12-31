@@ -109,10 +109,10 @@ fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
     let offset = "key$i.to_u64()-1"
     if write {
         if !r.stack.is_empty() { fail Unsupported {} }
-        r.source.push("if $bound { $flags.write($offset,$v) } else { m.set(V.Obj($id),V.Num(key$i),V.Bool($v))? }\n")
+        r.source.push("if $bound { $flags.overwrite($offset,$v) } else { m.set(V.Obj($id),V.Num(key$i),V.Bool($v))? }\n")
     } else {
-        r.source.push("let test$i = if $bound { $flags.read($offset) } else { m.get(V.Obj($id),V.Num(key$i))? }\n")
-        r.stack.push(Expr { kind: .Boolean, text: "truth(test$i,m.js,m.pool)" })
+        r.source.push("let test$i = if $bound { $flags.test($offset) } else { truth(m.get(V.Obj($id),V.Num(key$i))?,m.js,m.pool) }\n")
+        r.stack.push(Expr { kind: .Boolean, text: "test$i" })
     }
 }
 

@@ -4,17 +4,27 @@ const WORD_BITS: u64 = 64
 
 struct Flags { words: Vec<u64> = [], count: u64 = 0 }
 
-fn Flags.read(f: Flags, i: u64) -> V {
-    .Bool((f.words[i/WORD_BITS] & (1u64 << (i%WORD_BITS))) != 0)
+@inline(always)
+fn Flags.test(f: Flags,i: u64) -> bool {
+    (f.words[i/WORD_BITS] & (1u64 << (i%WORD_BITS))) != 0
 }
-fn Flags.write(mut f: Flags, i: u64, value: bool) {
+
+fn Flags.read(f: Flags,i: u64) -> V { .Bool(f.test(i)) }
+
+@inline(always)
+fn Flags.overwrite(mut f: Flags,i: u64,value: bool) {
     let word = i/WORD_BITS
     let mask = 1u64 << (i%WORD_BITS)
+    if value { f.words[word] |= mask } else { f.words[word] &= ~mask }
+}
+
+fn Flags.write(mut f: Flags, i: u64, value: bool) {
+    let word = i/WORD_BITS
     if i == f.count {
         if word == f.words.len() { f.words.push(0) }
         f.count += 1
     }
-    if value { f.words[word] |= mask } else { f.words[word] &= ~mask }
+    f.overwrite(i,value)
 }
 
 // A nonzero backing selects immutable primitives in the constant pool.
