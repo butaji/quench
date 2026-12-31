@@ -166,9 +166,9 @@
       (do (seldom t) (or (= (facts-say F-META (val 0) t) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)))) (val 0)
       (nameless t site))))
 ;; Nil, a new field, or something that is no table was met at this name.
-(def NIL-BEHIND 128) (def NIL-MET 64) (def UNUSUAL 32)
+(def NIL-MET 64) (def UNUSUAL 32)
 ;; Live code asks no more for nil than that it is met there once; after that it knows nil where nothing stands behind the object.
-(def (nil-met! site) (store1 site 20 (| (load1 site 20) (if (& (load1 site 20) NIL-MET) NIL-BEHIND NIL-MET))))
+(def (nil-met! site) (store1 site 20 (| (load1 site 20) NIL-MET)))
 (def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
 (def (index-of-meta (m val)) val
   (if (or JS (= m 0)) m (= (meta-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))

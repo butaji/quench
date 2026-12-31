@@ -264,7 +264,7 @@
         ONE-VALUE (do (note! (equal-place F-ONE v 0) (+ 1 (made! (register INT) F-ONE v 0))) v)
         v)
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
-    (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) (| NIL-BEHIND NIL-MET)) 0)) INT)
+    (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
