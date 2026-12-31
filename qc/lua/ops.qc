@@ -91,9 +91,10 @@
 ;; Where texts were met, 24 holds MET-TEXTS instead: the class is that of their metatable.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 6)
+(def SITE-WORDS 7)
 (def LEARNS 16)
 (def MET-TEXTS 1)
+(def MET-FUNCTIONS 5)       ; in JavaScript, functions that keep nothing of their own
 (def (name-place (t val) (k val)) (if (not (table? t)) 0 (let (l (layout-of t)) (if (own? l) 0 (let (p (home-place t k)) (if p p (+ 1 (place-of l k))))))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 ;; Before that both words hold what no value has at 8: nought is the length of the empty text.
@@ -168,7 +169,7 @@
     (from-class t site)))
 (def (from-class (t val) site) val
   (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
-      (and JS (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
+      (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
     (index-learnt t site)))
 (def (behind-function? (t val) site) (let (o (owner-of t)) (and (matched-base o (met-word (load8 site 24))) (= (class-in o) (load2 site 18)))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -192,23 +193,54 @@
             (if (or (= own NO-CLASS) (not (relied own))) 0
               (let (p (name-place h k) v (if p (loadv (slot-at h p) 0) (val 0)))
                 (if (= v 0) (go h (class-wanted h) (+ i 1))
-                  (and absent (= (raw-kind v) K-FN))
+                  (and absent (function-object? v))
                     (cell-learnt t site first (cell-for first k v) as))))))))))
-(closed (text-method-learnt site (k val) (v val))
-  (let (h (index-of-meta (loadv ROOTS R-STRINGS)) own (if (and (load8 CLASSED 0) (table? h)) (class-made h 80) NO-CLASS))
-    (if (or (= own NO-CLASS) (!= (raw-kind v) K-FN) (not (relied own)) (not (more-learnt? site))) 0
-      (let (cell (cell-for own k v)) (if cell (do (store8 site 24 MET-TEXTS) (store8 site 32 cell) (counted! site) 1) 0)))))
+;; What texts have in common, or functions.
+(def (met-kind (t val)) (if (str? t) MET-TEXTS (and JS (function-object? t)) MET-FUNCTIONS 0))
+(closed (common-learnt met site (k val) (v val))
+  (let (h (index-of-meta (loadv ROOTS (if (= met MET-TEXTS) R-STRINGS R-FUNCTION-PROTO))) own (if (and (load8 CLASSED 0) (table? h)) (class-made h 80) NO-CLASS))
+    (if (or (= own NO-CLASS) (not (function-object? v)) (not (relied own)) (not (more-learnt? site))) 0
+      (let (cell (cell-for own k v)) (if cell (do (store8 site 24 met) (store8 site 32 cell) (counted! site) 1) 0)))))
 (closed (cell-learnt (t val) site c cell as) (if cell (do (store8 site 24 (| (layout-word t) as)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))
+;; ONE SITE, SEVERAL KINDS. A site that has learnt as often as it may hands on to another one for the same name, in word 48, which learns what this one doesn't
+;; know. So each kind of table is looked up once, up to KINDS of them, however they take turns.
+(def KINDS 4)
+(def (learns? site) (< (& (load1 site 20) (- UNUSUAL 1)) LEARNS))
+(def (next-site site)
+  (let (more (load8 site 48))
+    (if more more (let (s (pointer (+ (int (room-for K-BYTES PLAIN (* 8 (+ SITE-WORDS 1)) 0)) 8))) (do (clear-bytes s (* 8 SITE-WORDS)) (store8 s 0 (load8 site 0)) (store8 s 8 NOTHING-MET) (store8 s 24 NOTHING-MET) (store8 site 48 s) s)))))
+;; Seldom the first of them knows it, as that was asked before. One look at each: the layout's word says all that is needed.
 (rare (index-learnt (t val) site) val
-  (if (meets-text? t site) (loadv (load8 site 32) 0) (index-learnt-anew t site)))
-(closed (index-learnt-anew (t val) site) val
+  (if (meets-text? t site) (loadv (load8 site 32) 0)
+    (let (w (if (object-word? t) (load8 t 8) 0))
+      (rec go (s site)
+        (let (v (if (= (load8 s 8) w) (loadv (site-slot (if (>= w 0) (+ (int t) INSIDE) (int (loadv t FIRST-SLOT))) s) 0) (val 0)))
+          (if (!= v 0) v
+            (and (= (load8 s 24) w) (= (load2 s 18) (class-in t))) (loadv (load8 s 32) 0)
+            (load8 s 48) (go (load8 s 48))
+            (index-learnt-anew t site)))))))
+;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
+(def (site-for w c site)
+  (rec go (s site n KINDS)
+    (if (or (= (load8 s 8) w) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
+      (load8 s 48) (go (load8 s 48) (- n 1))
+      (or (= n 1) (learns? s)) s
+      (go (next-site s) (- n 1)))))
+(rare (index-learnt-anew (t val) site) val
+  (let (o (owner-of t))
+    (if (not (table? o)) (let (s (site-for (met-kind t) 0 site)) (if (and (load8 s 32) (= (load8 s 24) (met-kind t))) (loadv (load8 s 32) 0) (index-looked-up t s)))
+      (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) w) (loadv (site-slot (slots-place o) s) 0) (val 0)))
+        (if (!= v 0) v
+          (and (= (load8 s 24) w) (= (load2 s 18) (class-in o)) (load8 s 32)) (loadv (load8 s 32) 0)
+          (index-learnt-here t s))))))
+(closed (index-learnt-here (t val) site) val
   (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24)))))) (loadv cell 0) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k) o (owner-of t))
     (do
-      (if (not (table? o)) (if (not (and (str? t) (str? k) (text-method-learnt site k v))) (unusual! site))
+      (if (not (table? o)) (let (met (met-kind t)) (if (not (and met (str? k) (common-learnt met site k v))) (unusual! site)))
         (and (function-object? v) (str? k) (let (p (name-place o k)) (and p (alike-so-far? site o p)))) 0
         (and (str? k) (more-learnt? site))
           (let (p (name-place o k)) (if p (remember-name site o p (met-as t o)) (and (not (own? (layout-of o))) (= (inside o) INSIDE)) (behind-learnt o site k 1 (met-as t o)))))

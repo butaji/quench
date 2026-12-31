@@ -105,7 +105,7 @@
 (def ROOT-SIZE (+ HEAP 88))   ; only the fixed roots and those made by specialization
 (def (root-bytes) (load8 ROOT-SIZE 0))
 ;; What methods of classes are (rt/class.qc).
-(def MOST-CELLS 128)
+(def MOST-CELLS 512)
 (room CELL-COUNT 8)
 ;; Cell numbers start at one. Separate arrays let QX pack them with small globals.
 (def CELL-INDEX-BYTES (* 4 MOST-CELLS))

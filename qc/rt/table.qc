@@ -94,7 +94,8 @@
 (def (own? (l val)) (load8 l 24))
 (def (keys-of (l val)) val (loadv l 32))
 (def (index-of (l val)) val (loadv l 40))
-(def MOST-SHARED 128)
+(def MOST-SHARED 128)     ; that go on from one layout
+(def MOST-NAMES 1024)     ; in a layout; more than that only a table with all names of a program has
 (def (at (b val) i) val (loadv (+ (int b) (<< i 3)) 8))
 (def (at-set (b val) i (v val)) (store8 (+ (int b) (<< i 3)) 8 v))
 (def R-EMPTY 0)
@@ -244,7 +245,7 @@
 (closed (layout-with (l val) (k val)) val
   (let (n (keys-count l) name (lasts? k))
     (rec go (x (loadv l 48) many 0)
-      (if (= x 0) (if (and name (< n MOST-SHARED) (< many MOST-SHARED)) (layout-new l k) x)
+      (if (= x 0) (if (and name (< n MOST-NAMES) (< many MOST-SHARED)) (layout-new l k) x)
         (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
         (go (loadv x 56) (+ many 1))))))
 ;; The first shared layout gives a name its preferred slot. Later layouts use it if free and nearby.
