@@ -2218,6 +2218,7 @@
 (def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
+;; A small function that neither loops nor calls is less work opened than called: with time enough it needs no room.
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Even a discounted call needs 16-bit register names.
@@ -2247,7 +2248,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (and unhurried (<= cnt (leaf-rows 0)) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts
@@ -2271,6 +2272,7 @@
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (room NEEDED 8)
+;; Beside that it gives twice the register with the result, + 2, where all that the operation does is to give one object: then nothing is left to open.
 ;; Which form does an object have (core/run.qc)? Only a finished program can tell; for all others there is one. What stands behind that question costs
 ;; nothing, so that the others get the same code as without it.
 (room ASKED-FORM 8)       ; the last answer that is still open, + 1
@@ -2280,8 +2282,9 @@
     (or (load8 BOUND 0) (load8 OPENING 0)) (const (default-blocks what) INT)
     ASKED-LATER))
 (def (called t i r g to end)
-  (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (note! NEEDED (call (load8 WITNESS 0) t i r g)))
-  (let (v (if (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+  (let (said (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g) -1)
+        v (if (< said 0) -1 (do (note! NEEDED (& said 1)) (- (>> said 1) 1)))
+        v (if (>= v 0) v (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))

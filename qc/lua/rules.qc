@@ -1,20 +1,20 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f)) (if (= k K-FN) (lua-first (enters f a b 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b)) (one-other-2 f a b))))
-(kin (lua-call-2 (f val) (a val) (b val)) val (if (= (kind-of f) K-FN) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c 0 0 0)) (one-other-3 f a b c)))
+  (let (k (kind-of f)) (if (takes-words? f) (lua-first (enters f a b 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b)) (one-other-2 f a b))))
+(kin (lua-call-2 (f val) (a val) (b val)) val (if (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (lua-first (enters f a b c 0 0 0)) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d 0 0)) (one-other-4 f a b c d)))
+  (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (lua-first (enters f a b c d 0 0)) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d)))
-(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d e 0)) (one-other-5 f a b c d e)))
+  (if (takes-words? f) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d)))
+(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (lua-first (enters f a b c d e 0)) (one-other-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e 0) (= f 0) (no-function f) (listed-5 f a b c d e)))
-(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (= (kind-of f) K-FN) (lua-first (enters f a b c d e g)) (one-other-6 f a b c d e g)))
+  (if (takes-words? f) (enters f a b c d e 0) (= f 0) (no-function f) (listed-5 f a b c d e)))
+(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (lua-first (enters f a b c d e g)) (one-other-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (if (= (kind-of f) K-FN) (enters f a b c d e g) (= f 0) (no-function f) (listed-6 f a b c d e g)))
+  (if (takes-words? f) (enters f a b c d e g) (= f 0) (no-function f) (listed-6 f a b c d e g)))
 (kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)

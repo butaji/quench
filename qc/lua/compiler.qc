@@ -480,10 +480,20 @@
         (let (f (fn n))
           (store4 f 32 (| (load4 f 32) ASKS)) (gives-between f LOWEST HIGHEST)
           (go (+ p 2)))))))
+;; A function that is there from the start several times is a function of its own each time: else what is known of one gets mixed with what is known of the
+;; others, as with constructors that all come from one place. The program gets at most as many rows again as it has.
+(room TWICE-THE-ROWS 8)
+(def (own-function p)
+  (let (n (if (is-function (kind-of (val p))) (number-of (val p)) 0) key (+ (version-info n) VERSION-KEY))
+    (if (>= n (load8 FIRST-LUA 0))
+      (if (not (load8 key 0)) (store8 key 0 p)
+        (< (load8 ROWS-AT 0) (load8 TWICE-THE-ROWS 0)) (store8 p 8 (new-version n))))))
 (apart (build-app entry)
   (store8 UNHURRIED 0 1)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
+  (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
+  (each-object own-function)
   (let (gap (load8 USER 0)
         start (do (open-rows) (forms-open) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.

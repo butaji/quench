@@ -380,12 +380,14 @@
     (let (o (allocate K-VALS 2 32 32))
       (do (store8 o 8 (+ (open-depth) 1)) (store8 o 16 v) (store8 o 24 (loadv ROOTS R-OPEN)) (store8 ROOTS R-OPEN o) (val 0)))))
 (closed (lua-close-vars (n val)) val (rec go (n (int n)) (if (= n 0) (val 0) (do (closed-one (val 0)) (go (- n 1))))))
+;; Each argument by itself: so does a function that takes a list where the facts know the version of it for this many. This only asks: the call is still to come.
+(def (takes-words? (f val)) (or (= (kind-of f) K-FN) (!= (facts-say F-VERSION (val 1) (val 0)) -1)))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.
-(kin (lua-one-0 (f val)) val (if (= (kind-of f) K-FN) (lua-first (enters f 0 0 0 0 0 0)) (one-other-0 f)))
-(kin (lua-call-0 (f val)) val (if (= (kind-of f) K-FN) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
+(kin (lua-one-0 (f val)) val (if (takes-words? f) (lua-first (enters f 0 0 0 0 0 0)) (one-other-0 f)))
+(kin (lua-call-0 (f val)) val (if (takes-words? f) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
 (kin (lua-one-1 (f val) (a val)) val
-  (let (k (kind-of f)) (if (= k K-FN) (lua-first (enters f a 0 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
-(kin (lua-call-1 (f val) (a val)) val (if (= (kind-of f) K-FN) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
+  (let (k (kind-of f)) (if (takes-words? f) (lua-first (enters f a 0 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
+(kin (lua-call-1 (f val) (a val)) val (if (takes-words? f) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
 
 ;; ROUNDS (lua/rounds.qc). Round n begins: where its objects will lie, nil if nothing is known of it.
