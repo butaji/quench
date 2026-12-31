@@ -326,12 +326,11 @@
 (late (list-grows (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))   ; where both are the same i goes on: it need not wait for what was written there last
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
+;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
 (late (grows-or-asks (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))
     (do (if (at-end? i list n v) (at-end t list i v) JS (list-beyond t i k v) (set-beyond t i k v))
-        (if (and JS (not (within-length? t i))) (js-longer t i) 0))))
-;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
-(def (within-length? (t val) i) (let (p (home-place t (js-length)) n (if p (loadv (slot-at t p) 0) (val 0))) (and (small? n) (u< i (int48 n)))))
+        (if JS (let (p (home-place t (js-length)) n (if p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
 (def (at-end (t val) (list val) n (v val)) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v)))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))

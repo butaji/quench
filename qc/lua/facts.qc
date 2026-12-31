@@ -115,7 +115,7 @@
 (def (one-of s) (> s (+ ANYTHING 255)))
 (def (many-in s) (if (is-set s) (load8 (pointer (>> s 8)) 0) 1))
 (def (being-at s i) (if (is-set s) (load8 (+ (pointer (>> s 8)) (* 8 i)) 8) s))
-(def (each-of s f x) (rec go (i 0) (if (< i (many-in s)) (do (call f (being-at s i) x) (go (+ i 1))))))
+(rare (each-of s f x) (rec go (i 0) (if (< i (many-in s)) (do (call f (being-at s i) x) (go (+ i 1))))))
 (def (among m s) (rec go (i 0) (and (< i (many-in s)) (or (= (being-at s i) m) (go (+ i 1))))))
 (closed (all-among a b)
   (rec go (i 0 j 0)
@@ -499,7 +499,6 @@
 ;; A fully written list of immediate values needs neither a clear nor a scan of its elements.
 (def (immediate-list? m l)
   (and (= (keys-count (val l)) 0) (> (full-count m) 0) (all-filled? m) (immediate? (known-fact m ELEMENT))))
-(def (bool-fact? p) (and p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
 (def (bool-list-in m) (let (w (list-within m)) (if (and (& w FULL) (& w BOOL-LIST)) 1 0)))
 ;; Price the final header, including a table made once at build time.
 ;; Numeric slots can be behind either kind of header, never both.
@@ -520,7 +519,7 @@
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
         (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
           (let (plain (and listed (immediate-list? m l))
-                bools (and plain (bool-fact? (known-fact m ELEMENT))))
+                p (known-fact m ELEMENT) bools (and plain p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
             (need-block (if listed B-LISTED B-COMPACT))
             (if plain (need-block B-PLAIN-LIST))
             (if bools (need-block B-BOOL-LIST))
@@ -1005,18 +1004,18 @@
 (def (js-home-slot m) (asked (word-in m 16)))
 ;; Does an object that isn't known never get anything under k?
 (def (never-given? k) (not (or (some? (asked (fact-of-both UNSEEN k))) (some? (asked (fact-of-both UNSEEN ANY-KEY))))))
-;; A function that is there from the start gets its first properties now if the program asks for its prototype, as `new` does.
-(def (home-now m)
-  (let (q (asked (fact-place (+ GETS (>> m 8)) WHICH)) v (val (load8 q 16)))
-    (and (some? q) (= (load8 q 16) (load8 q 24)) (> (load8 q 16) 0) (empty-home? v) (do (stands-at (word-in m 16) (js-home v)) 1))))
 (def (js-property-owner m k)
   (if (not (or (= m 0) (= m ANYTHING) (is-function m))) m   ; what is no function owns itself
     (let (known (and (one-of m) (is-function m)) slot (if known (js-home-slot m) 0) prototype (int (named (js-prototype))))
-      (do (if (and slot (= k prototype) (not (some? slot))) (home-now m))
-      (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
-        ;; without fields of its own it has what all functions have
-        (and known (> k ANY-KEY) (!= k prototype) (never-given? k)) (table-id (loadv ROOTS R-FUNCTION-PROTO))
-        (do (asks-behind R-FUNCTION-PROTO) (join-any! (fact-place UNSEEN prototype)) 0))))))
+      (do
+        ;; A function that is there from the start gets its first properties now if the program asks for its prototype, as `new` does.
+        (if (and slot (= k prototype) (not (some? slot)))
+          (let (q (asked (fact-place (+ GETS (>> m 8)) WHICH)) v (val (load8 q 16)))
+            (if (and (some? q) (= (load8 q 16) (load8 q 24)) (> (load8 q 16) 0) (empty-home? v)) (stands-at (word-in m 16) (js-home v)))))
+        (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
+          ;; without fields of its own it has what all functions have
+          (and known (> k ANY-KEY) (!= k prototype) (never-given? k)) (table-id (loadv ROOTS R-FUNCTION-PROTO))
+          (do (asks-behind R-FUNCTION-PROTO) (join-any! (fact-place UNSEEN prototype)) 0))))))
 (closed (witnessed t i r g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
