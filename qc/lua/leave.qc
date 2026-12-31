@@ -80,7 +80,9 @@
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
     (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
-        (if (and n counts (not (case g (index-missed index-behind) 1 0)) (> (load8 (prof n) COST-SO-FAR) (>> MOST-GUESSED 3)))
+        (if (and n counts (not (= g index-behind))
+                 (or (> (load8 (prof n) COST-SO-FAR) (>> MOST-GUESSED 3))
+                     (and (!= g index-missed) (>= (newest n) 2))))
           (left-marked (fn-rows f) g))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))

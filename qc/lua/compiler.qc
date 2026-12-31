@@ -134,7 +134,7 @@
 (def NEAR-HITS 272)
 (def (ripe-at n) (numbered-score (fn-count (fn n))))
 (def (most-walked n) (numbered-work (fn-count (fn n))))
-(def (ripe? n) (>= (load8 (prof n) NEAR-HITS) (ripe-at n)))
+(def (ripe? n) (>= (load4 (prof n) NEAR-HITS) (ripe-at n)))
 (def (calls-itself? n) (do (if (= n (load8 LIVE-FN 0)) (store1 (version-info n) CALLS-ITSELF 1)) (load1 (version-info n) CALLS-ITSELF)))
 ;; The row that compares parameter k with a constant first; the constant stands in front.
 (def (decided-at n k)
@@ -362,7 +362,7 @@
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
     ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
     (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
-(def (came-near n) (let (p (prof n) hits (+ (load8 p NEAR-HITS) 1)) (do (store8 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n)))))
+(def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n)))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
   (let (n (fn-registers f) spec OSR-NOW)
@@ -438,12 +438,12 @@
   (let (n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n))
     (do (scored! n LOOP-FUEL)
         ;; Until it has code, the word for its misses counts the looks.
-        (if (if comp
-              (>= (unspent p) 0)
-              (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (* WALKED-PER-ROW (fn-count f)))))
+        (if (and (>= (unspent p) 0)
+                 (if comp 1
+                   (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (* WALKED-PER-ROW (fn-count f))))))
           (do (if (not comp) (store1 p 1 0)) (osr-now f loop-row at))
           (let (step (step-of f loop-row))
-            (do (if (not comp) (store1 p 1 (+ looks 1))) (int (call (row-op step) step at f))))))))
+            (do (if (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1))) (int (call (row-op step) step at f))))))))
 (def (osr-now f loop-row at)
   (let (id (let (old (load8 OSR-FN 0)) (if old old (let (n (function)) (store2 (fn n) FN-ARITY 1) (store8 OSR-FN 0 n) n)))
         code (compile-osr f loop-row at))
