@@ -139,7 +139,10 @@
 ;; What is known of each register, a byte: it is read there, written there, written in the loop around but not there, and in front of there.
 (def READ-THERE 1) (def FOUND 2) (def LOOPED 4) (def IN-FRONT 8)
 (room LANE-USES 8)
-(def (use-of r) (load1 (+ (load8 LANE-USES 0) r) 0))
+;; The high bits record every use that could expose a mask as an ordinary word.
+(def LANE-MASKED 16) (def LANE-WRITTEN 32) (def LANE-CONFLICT 64)
+(def (lane-uses r) (load1 (+ (load8 LANE-USES 0) r) 0))
+(def (use-of r) (& (lane-uses r) 15))
 (def (used-there r how) (let (p (+ (load8 LANE-USES 0) r)) (store1 p 0 (| (load1 p 0) how))))
 (def (uses-told f open from to end)
   (store8 LANE-USES 0 (own (fn-registers f)))
@@ -152,7 +155,6 @@
         (go (+ i 1))))))
 (def (alive-at-open? r open) (in-set (load8 (nth (load8 LANE-SETS 0) open) 0) r))
 (def (kind-there f r) (fact-kind (+ (fn-facts f) (* r FACT))))
-(def (only-asked? f r) (let (i (written-by r 0 (fn-count f))) (and (>= i 0) (rec go (k 0) (or (= k (fn-count f)) (and (or (= (lane-op k) 2) (not (reads-reg? (at-lane k) r))) (go (+ k 1))))))))
 (def (result? r to) (and (& (use-of r) FOUND) (in-set (load8 (nth (load8 LANE-SETS 0) to) 0) r)))
 ;; Each register has one of these parts: LANE-COUNTER 0 the counter; a constant; the same number in all lanes; made there. Gives how many results there are.
 (room LANE-COUNTER 8)
@@ -173,12 +175,21 @@
           (constant-lane? f r) (go (+ r 1) same found)
           (= k VAL) 0
           (go (+ r 1) (+ same 1) found))))))
-;; An answer is only asked by `if`, and there: lanes hold it as a mask.
+;; Only a comparison can supply a full lane mask. Its sole writer and all its uses
+;; are checked together, once per function instead of once per comparison.
 (def (answers-there? f from to)
+  (rec go (i 0)
+    (if (< i (fn-count f))
+      (let (r (at-lane i) op (row-op r) d (row-d r))
+        (if (!= op 2) (reads r used-there LANE-CONFLICT))
+        (if (writes op) (used-there d (if (& (lane-uses d) LANE-WRITTEN) LANE-CONFLICT LANE-WRITTEN)))
+        (go (+ i 1)))))
   (rec go (i from)
     (or (> i to)
-      (let (r (at-lane i) op (row-op r))
-        (and (if (compares op) (and (only-asked? f (row-d r)) (not (result? (row-d r) to))) (= op 2) (>= (written-by (row-a r) 0 (fn-count f)) from) 1) (go (+ i 1)))))))
+      (let (r (at-lane i) op (row-op r) d (row-d r))
+        (and (if (compares op) (and (not (& (lane-uses d) LANE-CONFLICT)) (not (result? d to)) (do (used-there d LANE-MASKED) 1))
+               (= op 2) (& (lane-uses (row-a r)) LANE-MASKED) 1)
+             (go (+ i 1)))))))
 (def (each-same f g x) (rec go (r 0 n 8) (if (< r (fn-registers f)) (if (same-there? f r) (do (call g r n x) (go (+ r 1) (+ n 8))) (go (+ r 1) n)))))
 (def (each-result f to g x) (rec go (r 0 n LANE-RESULTS) (if (< r (fn-registers f)) (if (result? r to) (do (call g r n x) (go (+ r 1) (+ n (* 8 LANES)))) (go (+ r 1) n)))))
 (def (store-there r at table) (put 23 r table at))

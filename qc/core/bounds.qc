@@ -3,7 +3,7 @@
 (use "core/write.qc")
 
 (def (in-bits l h n) (and (> l (- 0 (<< 1 n))) (< h (<< 1 n))))
-(def (muls-fit al ah bl bh)
+(closed (muls-fit al ah bl bh)
   (or (and (in-bits al ah 31) (in-bits bl bh 31))
       (and (in-bits al ah 47) (in-bits bl bh 15))
       (and (in-bits al ah 15) (in-bits bl bh 47))))
