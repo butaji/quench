@@ -1,4 +1,4 @@
-"""Compare independent Quench, Lua 5.4/5.5, LuaJIT and C++ processes on the AWFY programs. For C++, build the harness first:
+"""Compare independent Quench, Lua 5.5, optional Lua 5.4, LuaJIT and C++ processes on the AWFY programs. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
 import csv
@@ -13,8 +13,8 @@ import time
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--lua", default="lua5.4")
-parser.add_argument("--lua55", default="lua5.5")
+parser.add_argument("--lua", default="lua5.4", help="legacy Lua 5.4 reference, selected with mode lua")
+parser.add_argument("--lua55", default="lua5.5", help="Lua 5.5 reference")
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
 parser.add_argument("--cpp", default="target/harness")
@@ -22,7 +22,7 @@ parser.add_argument("--cpp-dir", type=Path, help="per-program C++ executables wi
 parser.add_argument("--aot-dir", type=Path, default=Path("target/aot"))
 parser.add_argument("--source-dir", type=Path, default=Path("target/awfy"))
 available = "lua,lua55,luajit,luajit-on,no-jit,default,aot,cpp"
-parser.add_argument("--modes", default="lua,no-jit,default,aot", help=f"comma-separated {available} (lua is 5.4, luajit runs with -joff)")
+parser.add_argument("--modes", default="lua55,no-jit,default,aot", help=f"comma-separated {available} (lua is optional legacy 5.4, luajit runs with -joff)")
 parser.add_argument("--launches", type=int, default=10)
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("programs", nargs="*")

@@ -80,6 +80,14 @@ end
 assert(not load("local \001a=1") and not load("local a\140z=2"))
 assert(load("return '\001\140'")() == "\001\140")
 assert(2^3^2 == 512 and -2^2 == -4 and 2^-2 == 0.25)
+local function by3(x) return x * 3 end
+local function by127(x) return x * 127 end
+local function byneg128(x) return x * -128 end
+local function by129(x) return x * 129 end
+assert(by3(3) == 9 and by127(-7) == -889 and byneg128(11) == -1408 and by129(11) == 1419)
+local function shifted(x) return x << 1 end
+local function shifted2(x) return x << 2 end
+assert(shifted(-73) == -146 and shifted2(-73) == -292)
 local x, y, z = load("return ~0, ~5, ~2.0")()
 assert(x == -1 and y == -6 and z == -3 and ~setmetatable({}, {__bnot = function() return "bn" end}) == "bn")
 assert(fails("return ~3.5", "number has no integer representation") and fails("return ~{}", "bitwise operation on a table value"))

@@ -14,19 +14,19 @@ Finds the loops of a control flow graph.
 ## Numbers
 
 <!-- numbers -->
-System: linux-x86_64. A goal that is met has a +.
+Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.4, LuaJIT without JIT | 761.6 / 4390.0 | 5.76 + | 0.37 + | 44988 / 64256 | 0.70 + |
-| default | LuaJIT | 437.5 / 4878.5 | 11.15 + | 0.39 + | 47132 / 102132 | 0.46 + |
-| aot | C++ -O3 | 73.8 / 85.4 | 1.16 - | 0.17 + | 19976 / 8804 | 2.27 - |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1302.7 / 5878.9 | 4.51 + | 0.45 + | 44980 / 74368 | 0.60 + |
+| default | LuaJIT | 610.5 / 4659.3 | 7.63 + | 0.43 + | 47408 / 101952 | 0.47 + |
+| aot | C++ -O3 | 106.2 / 119.6 | 1.13 - | 0.20 + | 19968 / 8776 | 2.28 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `union-find` | 2.14 | 7.40 | 20.61 | 85.65 | 10.21 | 3.5 |
-| `hash-buckets` | 1.46 | 4.47 | 29.56 | 92.30 | 52.79 | 3.1 |
-| `vector-append` | 0.38 | 1.53 | 2.68 | 8.08 | 3.21 | 4.0 |
+| `union-find` | 3.38 | 10.44 | 25.17 | 131.28 | 14.53 | 3.1 |
+| `hash-buckets` | 3.26 | 6.89 | 44.90 | 132.64 | 71.56 | 2.1 |
+| `vector-append` | 0.56 | 2.16 | 4.25 | 11.79 | 4.90 | 3.9 |
 <!-- end -->
 
 ## Differences to the best version
@@ -36,3 +36,14 @@ System: linux-x86_64. A goal that is met has a +.
 | aot | The hash map takes 3x of C | open, cause to be worked out |
 | aot | Sets joined and found take 3.5x of C, a growing list 4x | open, cause to be worked out |
 | aot | Memory is about three times what is alive, since the collector copies | open |
+
+
+## Source and QC evidence
+
+The source is [`havlak.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/havlak.lua), AWFY revision `715573ac44d5`.
+
+At `845d5c54cb` on Linux x86-64, `target/aot/havlak` was **309,264 bytes**. The AOT trace recorded 5,089 fact walks and 158 open events, with 182,693 bytes of emitted AOT text. This is compiler accounting and does not show which blocks dominate runtime.
+
+Relevant QC paths include table/list access in [`qc/lua/lists.qc`](../../qc/lua/lists.qc), comparisons in [`qc/lua/ops.qc`](../../qc/lua/ops.qc), and function specialization in [`qc/mix/mix.qc`](../../qc/mix/mix.qc). Check whether node/edge layouts and helper targets are stable, and whether adjacency traversal retains useful bounds. Graph reachability and union-find parents vary at runtime. The existing tree probe explicitly omits rotations and graph joins in [`bench/primitives/README.md`](../../bench/primitives/README.md).
+
+The verified short run `target/aot/havlak 1 1` printed `Havlak ok 1`. The image-wide stripped binary is call-heavy, but does not identify the loop finder. Per-kernel code inspection, timing, RSS and C++ comparison are pending.

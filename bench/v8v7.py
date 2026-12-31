@@ -113,6 +113,7 @@ comparison = parser.add_mutually_exclusive_group()
 comparison.add_argument("--measure-aot", action="store_true", help="measure one AOT image per workload without a C reference")
 comparison.add_argument("--reference", nargs=2, action="append", metavar=("MODE", "COMMAND"),
                     help="measure gaps for this mode against COMMAND, repeat for more rivals")
+parser.add_argument("--bun-aot", type=Path, help="build one Bun standalone machine-code AOT reference per workload")
 parser.add_argument("--runs", type=int, default=3, help="fresh processes per measurement")
 parser.add_argument("--gaps", type=Path, help="write QC definitions for measured goals")
 parser.add_argument("--candidate", action="append", default=[], help="additional Quench JS build for --gaps")
@@ -121,10 +122,14 @@ builds = ["target/quench-js", *args.candidate]
 search = []
 if args.runs < 1:
     parser.error("--runs must be positive")
-if args.candidate and (not args.reference or not args.gaps or args.budgets):
-    parser.error("candidate comparisons require --reference and --gaps without --budgets")
+if args.bun_aot and args.measure_aot:
+    parser.error("--bun-aot and --measure-aot both select the AOT reference mode")
+if args.bun_aot and args.budgets:
+    parser.error("--bun-aot cannot be combined with --budgets")
+if args.candidate and (not (args.reference or args.bun_aot) or not args.gaps or args.budgets):
+    parser.error("candidate comparisons require a reference, --gaps, and no --budgets")
 gaps = []
-if args.gaps and not (args.reference or args.budgets):
+if args.gaps and not (args.reference or args.bun_aot or args.budgets):
     parser.error("--gaps needs --reference or --budgets")
 modes = ("no-jit", "default", "aot")
 references = {"aot": []} if args.measure_aot else {}
@@ -135,6 +140,9 @@ for mode, command in args.reference or []:
 if set(args.programs) - set(programs):
     parser.error("choose from " + ", ".join(programs))
 base = (args.directory / "base.js").read_text()
+configured_aot = references.get("aot", []).copy()
+if args.bun_aot:
+    references.setdefault("aot", [])
 failed = False
 with tempfile.TemporaryDirectory(dir="target") as tmp:
     if references:
@@ -149,6 +157,13 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         expected = run(["node", source])
         if not expected.strip() or (name == "navier-stokes" and len(expected.splitlines()) != 2):
             raise RuntimeError(f"{name} produced no reference output")
+        if args.bun_aot:
+            bun_source = source.with_suffix(".bun-aot.js")
+            bun_app = Path(tmp) / (name + ".bun-aot")
+            bun_source.write_text(definitions + 'if (process.argv.at(-1) === "1") {' + driver + '}\n')
+            subprocess.run([str(args.bun_aot), "build", "--compile", "--aot", "--outfile", str(bun_app), str(bun_source)],
+                           check=True, timeout=50)
+            references["aot"] = [*configured_aot, shlex.quote(str(bun_app))]
         if args.budgets and name + "-js" not in BASE:
             print(name, "no reviewed projection budget, checking phase costs", flush=True)
             failed = True
