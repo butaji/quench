@@ -1,8 +1,9 @@
 namespace quench
 
-struct Table { extent: u64 = 0, pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
+struct Table { extent: u64 = 0, pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Fields = Fields {}, parent: V = .Nil }
 struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),
     patterns: Map<u64,Pattern> = Map.new<u64,Pattern>(),
     prototype: V = .Nil,
@@ -32,7 +33,7 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if key is .Float(_) && (try number(key)) is .Ok(index) { return m.get(obj,.Num(index))? }
     if obj is .Text(s) && key is .Text(k) {
         if m.js && m.pool.values[k] == "length" { return .Num(utf16_length(m.pool.values[s])) }
-        if m.js && m.string_proto is .Obj(p) && m.heap[p].fields.lookup(key) is .Some(method) { return method }
+        if m.js && m.string_proto is .Obj(p) && m.field(p,key) is .Some(method) { return method }
         return .Host(k)
     }
     if m.js && numeric(obj) && key is .Text(k) {
@@ -51,7 +52,7 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
             let value = m.heap[i].item(n.to_u64()-1)
             if value != .Nil { return value }
         }
-        if m.heap[i].fields.lookup(key) is .Some(v) { return v }
+        if m.field(i,key) is .Some(v) { return v }
         let .Obj(next) = m.heap[i].parent else { return .Nil }
         i = next
     }
@@ -65,7 +66,7 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     if key is .Num(n) && n >= first && (n-first).to_u64() <= m.heap[i].length() {
         let index = (n-first).to_u64()
         if index == m.heap[i].length() {
-            if m.heap[i].fields.len() > 0 { let _ = m.heap[i].fields.remove(key) }
+            m.heap[i].fields.remove_index(key)
         }
         m.heap[i].put(index,v)
         return
@@ -74,7 +75,7 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
         let high = std.num.max(m.heap[i].extent,n.to_u64()+1)
         m.heap[i].extent = high
     }
-    m.heap[i].fields.insert(key,v)
+    m.write_field(i,key,v)
 }
 fn VM.scope(m: VM, current: u64, slot: Slot) -> u64 {
     let i = current
@@ -211,7 +212,7 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
         .Delete => {
             let k = m.pop()
             let i = object(m.pop())?
-            let _ = m.heap[i].fields.remove(k)
+            m.remove_field(i,k)
             m.stack.push(.Bool(true))
         },
         .Positive => { let v = m.pop(); let x = js_float(m.pool,v)?; m.stack.push(real(x)) },

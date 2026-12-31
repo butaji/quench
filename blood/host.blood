@@ -56,6 +56,8 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
 
 fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
     let m = VM { pool: p.strings.clone(), js: p.js }
+    m.layouts.push(Layout {})
+    m.static_names = m.pool.values.len()
     let argv = m.table()
     for i in offset..args.len() {
         let v = intern(mut m.pool,args[i])

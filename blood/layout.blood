@@ -1,0 +1,65 @@
+namespace quench
+
+// Static property names share a layout. Dynamic keys never enter the shape graph.
+struct Layout {
+    slots: Map<u64,u64> = Map.new<u64,u64>(),
+    extensions: Map<u64,u64> = Map.new<u64,u64>()
+}
+
+struct Fields {
+    layout: u64 = 0, values: Vec<V> = [],
+    sparse: Vec<Map<V,V>> = []
+}
+
+fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
+    if key is .Text(id) && id < m.static_names {
+        let layout = m.heap[i].fields.layout
+        let .Some(slot) = m.layouts[layout].slots.lookup(id) else { return .None }
+        let v = m.heap[i].fields.values[slot]
+        if v == .Nil && !m.js { return .None }
+        return .Some(v)
+    }
+    if m.heap[i].fields.sparse.is_empty() { return .None }
+    m.heap[i].fields.sparse[0].lookup(key)
+}
+
+fn VM.extend(mut m: VM,layout: u64,id: u64) -> u64 {
+    if m.layouts[layout].extensions.lookup(id) is .Some(next) { return next }
+    let next = m.layouts.len()
+    let slots = m.layouts[layout].slots.clone()
+    let slot = slots.len()
+    slots.insert(id,slot)
+    m.layouts.push(Layout { slots: move slots })
+    m.layouts[layout].extensions.insert(id,next)
+    next
+}
+fn VM.write_field(mut m: VM,i: u64,key: V,v: V) {
+    if key is .Text(id) && id < m.static_names {
+        let layout = m.heap[i].fields.layout
+        if m.layouts[layout].slots.lookup(id) is .Some(slot) {
+            m.heap[i].fields.values[slot] = v
+        } else {
+            let next = m.extend(layout,id)
+            m.heap[i].fields.layout = next
+            m.heap[i].fields.values.push(v)
+        }
+        return
+    }
+    if m.heap[i].fields.sparse.is_empty() { m.heap[i].fields.sparse.push(Map.new<V,V>()) }
+    m.heap[i].fields.sparse[0].insert(key,v)
+}
+fn Fields.remove_index(mut f: Fields,key: V) {
+    if !f.sparse.is_empty() { let _ = f.sparse[0].remove(key) }
+}
+fn VM.remove_field(mut m: VM,i: u64,key: V) {
+    if key is .Text(id) && id < m.static_names {
+        let old = m.heap[i].fields.layout
+        let slots = m.layouts[old].slots.clone()
+        let old_values = m.heap[i].fields.values.clone()
+        m.heap[i].fields.values.clear()
+        m.heap[i].fields.layout = 0
+        slots.for_each { name,slot =>
+            if name != id { m.write_field(i,.Text(name),old_values[slot]) }
+        }
+    } else { m.heap[i].fields.remove_index(key) }
+}

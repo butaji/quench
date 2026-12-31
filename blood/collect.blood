@@ -25,7 +25,10 @@ fn Live.trace(mut live: Live, m: VM) {
             live.mark(m.heap[i].callable)
             live.mark(m.heap[i].parent)
             for item in m.heap[i].items { live.mark(item) }
-            m.heap[i].fields.for_each { k, item => live.mark(k); live.mark(item) }
+            for item in m.heap[i].fields.values { live.mark(item) }
+            for dict in m.heap[i].fields.sparse {
+                dict.for_each { k, item => live.mark(k); live.mark(item) }
+            }
         } else if v is .Closure(_,i) {
             live.mark(.Closure(0,m.frames[i].parent))
             for item in m.frames[i].locals { live.mark(item) }

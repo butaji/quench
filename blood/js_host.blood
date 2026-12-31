@@ -89,12 +89,15 @@ fn coerce_arg(mut m: VM,p: Program,index: u64) needs { Native, std.Unsafe } fail
 
 fn VM.keys(mut m: VM) fails { Fault } {
     let items = Vec.new<V>()
-    let mut_obj = m.pop()
-    let obj = mut_obj
+    let obj = m.pop()
     for _ in 0..m.heap.len() {
         let .Obj(i) = obj else { break }
-        for key in m.heap[i].fields.keys_view() {
-            if !items.contains(key) { items.push(key) }
+        let layout = m.heap[i].fields.layout
+        for key in m.layouts[layout].slots.keys_view() {
+            if !items.contains(.Text(key)) { items.push(.Text(key)) }
+        }
+        for dict in m.heap[i].fields.sparse {
+            for key in dict.keys_view() { if !items.contains(key) { items.push(key) } }
         }
         obj = m.heap[i].parent
     }
