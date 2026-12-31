@@ -373,6 +373,8 @@
     (case op
       36 (if (or (< (hi a) v) (> (lo a) v)) (no)
            (and (range a 0 1) (= v 1)) (+ a 1)
+           (and (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (or (< v 0) (> v 4095)))
+             (let (bit (make 30 a (int-const 1))) (+ (if (& v 1) bit (make 36 bit (int-const 0))) 1))
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 1) (range ia 0 1)) (+ (make 36 ia (int-const 0)) 1)
            ;; An equality cannot put bits back that a mask removed.
@@ -496,7 +498,9 @@
         (let (k (if (= (kind r) VAL) INT (= (kind r) INT) VAL 0) m (if k (recall r 0 k) 0) c (if m m (if k (load8 (equal-place 1 r k) 0) 0))) (if c (narrow (- c 1) nl nh)))
         (if (and (= nl nh) (two op) (known b))
           (let (v (lo b))
-            (if (= op 30) (bits-note! a (& v (^ nl -1)) (& v nl))
+            (if (= op 30) (do (bits-note! a (& v (^ nl -1)) (& v nl))
+                              (if (and (= v 1) (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)))
+                                (let (w (if (= (& (lo a) 1) nl) (lo a) (hi a))) (narrow a w w))))
                 (= op 31) (bits-note! a (^ nl -1) (& (^ v -1) nl))
                 (and (= op 33) (> v 0) (< v 64)) (let (m (>> -1 v) val (>> nl v)) (bits-note! a (& m (^ val -1)) (& m val)))
                 (and (or (= op 34) (= op 35)) (> v 0) (< v 64)) (let (m (<< -1 v) val (<< nl v)) (bits-note! a (& m (^ val -1)) (& m val))))))
