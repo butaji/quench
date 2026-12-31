@@ -46,9 +46,8 @@
 (room MAKE 8)
 (def (relocating) (load8 MAKE 0))
 ;; Apart functions and what no others before them need go last, into a segment of their own: a run that never compiles loads nothing of it.
-;; The first of them, the address of that segment, the first behind them; where the code of the runtime begins, and how long it is.
-(room FAR-CODE 40)
-(def PIECE 8192)
+;; The first of them, the address of that segment, the first behind them; the last address before those that work on programs.
+(room FAR-CODE 32)
 (def (visit n)
   (if (or (load8 RULES 0) (not (rare n))) (visit-now n)
     (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
@@ -99,9 +98,7 @@
 ;; group, the order of its roots tells more.
 (def (place-code)
   (let (far (load8 FAR-CODE 0) near (load8 FAR-CODE 16) seldom (load8 SELDOM-COUNT 8) end (load8 SEEN-COUNT 0))
-    (do (store8 FAR-CODE 24 (& (int (load8 FREE-FROM 0)) (- 0 PAGE)))
-        (place-range 0 seldom 0 2) (place-range seldom far 0 2) (place-range near end 0 2)
-        (store8 FAR-CODE 32 (- (& (+ (int (load8 FREE-FROM 0)) (- PIECE 1)) (- 0 PIECE)) (load8 FAR-CODE 24)))
+    (do (place-range 0 seldom 0 2) (place-range seldom far 0 2) (place-range near end 0 2)
         (place-range 0 seldom 2 3) (place-range seldom far 2 3) (place-range near end 2 3)
         (if (< far near) (do (store8 FAR-CODE 8 (other-segment)) (place-range far near 3 4))))))
 (closed (place-range from end group behind)
@@ -109,7 +106,8 @@
     (if (= group behind) 0 (= i end) (go from (+ group 1))
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
         (do (if (or (= group 3) (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES)))))
-              (store8 b 8 (room-in-file size (& (load1 b 19) 15))))
+              (let (at (room-in-file size (& (load1 b 19) 15)))
+                (do (store8 b 8 at) (if (< group 2) (store8 FAR-CODE 24 (max (load8 FAR-CODE 24) (int at)))))))
             (go (+ i 1) group))))))
 (def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
 (def (each-need b f)

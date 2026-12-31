@@ -15,7 +15,9 @@
 ;; ONLY WHAT IS TOUCHED. Linux brings in the 64 KB around a page that is touched, but nothing from beyond the edge of a mapping. So the parts of an open
 ;; program are mapped in pieces, and lie in the file from the last piece to the first: two that follow each other in both would become one mapping.
 ;; A program asks for a few functions of the runtime here and there, and for what works on programs in one go.
-(def (piece at) (if (u< (- (int at) (load8 FAR-CODE 24)) (load8 FAR-CODE 32)) PAGE PIECE))
+(def PIECE 8192)
+(room CODE-FROM 8)
+(def (piece at) (if (and (>= (int at) (load8 CODE-FROM 0)) (< (int at) (& (load8 FAR-CODE 24) (- 0 PIECE)))) PAGE PIECE))
 (def (piece-of at) (& (int at) (- 0 (piece at))))
 (def (piece-behind at) (+ (piece-of at) (piece at)))
 (def (in-pieces lies bytes to rights)
@@ -80,7 +82,7 @@
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (store8 FREE-START 0 (free-line code)) (room-in-file 48 0)))
-      (place-code)
+      (store8 CODE-FROM 0 (int code)) (place-code)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (entry-needed n)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
       (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
         (put-code to-code)
