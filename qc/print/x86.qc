@@ -361,6 +361,19 @@
     (if (>= to FLOATS) (vmem 0x10 to)
       (do (case op 16 (mem 1 0x1b6 to 0) 17 (mem 1 0x1b7 to 0) 18 (mem 0 0x8b to 0) (mem 1 0x8b to 0)) (put-text)))
     (address-ready)))
+;; A CHOICE (see choice? in print.qc): both words are loaded, and cmov keeps the one the compare picks. The loads need not wait for the
+;; flags. Written from the last instruction to the first: the calls below come in reverse order of the text.
+(def (choice-target?) 1)
+(closed (arm-word open base k reg)
+  (do (choose-address base k open (bit RDX)) (mem 1 0x8b reg 0) (put-text) (address-ready)))
+(closed (print-choice open end)
+  (let (r1 (its-row (+ open 1)) cr (its-row (made-row (row-a (its-row open))))
+        to (goal (row-d (its-row (- end 1))) RAX))
+    (rr (+ 0x140 (& (condition-of (row-op cr) (row-a cr) (row-b cr) open) 15)) to RDX)   ; cmovcc to, rdx: the then word if the compare holds
+    (arm-word open (row-a r1) (row-b (its-row (+ (row-place (its-row open)) 1))) to)     ; mov to, [base + else]
+    (arm-word open (row-a r1) (row-b r1) RDX)                                          ; mov rdx, [base + then]
+    (compare (row-op cr) (row-a cr) (row-b cr) open)                                   ; flags
+    open))
 (def (print-store op d a n i)
   (let (at (if (= op 23) (stepped-from d i) -1) x (if (= op 23) (come-from (if (>= at 0) (row-a (its-row at)) d) i) d))
     (if (and (= (its-kind x) NUM) (not (fixed x)))
