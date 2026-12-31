@@ -4,7 +4,7 @@
 (use "qx/blocks.qc")
 (room PLACES (* 8 65536))  ; where the code of each function that is reached will lie
 (def (reached-block n) (load8 (+ PLACES (* 8 n)) 0))
-(def (lies-at n) (let (b (reached-block n)) (if b (load8 b 8) 0)))
+(def (lies-at n) (let (b (reached-block n)) (if (and b (load8 b 8)) (+ (load8 b 8) (code-entry b)) 0)))
 (def (block-behind b) (+ b BLOCK (* 8 (>> (load8 b 16) 45))))
 ;; Texts and objects. For each word of the memory behind the table 4 bytes: where the one that it lies in begins, + 1; and for the first word of each
 ;; where that will lie, 1 as long as it is only known to be reached. RULES: what the language says of its objects.
@@ -67,11 +67,11 @@
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
 (def (saved-block f)
   (let (src (+ (load8 (fn 1) 8) (- (load4 f 44) 1)) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
-    (store8 b 0 (fn-code f)) (store8 b 8 0) (copy8 (+ b 16) src (>> bytes 3)) b))
+    (copy8 (+ b 16) src (>> bytes 3)) (store8 b 0 (- (fn-code f) (code-entry b))) (store8 b 8 0) b))
 (closed (visit-code n fresh)
     (let (f (fn n)
           b (if (load4 f 44) (saved-block f)
-                (and (< fresh (block-end)) (= (load8 fresh 0) (fn-code f))) fresh (wrong "code without a block\n"))
+                (and (< fresh (block-end)) (= (+ (load8 fresh 0) (code-entry fresh)) (fn-code f))) fresh (wrong "code without a block\n"))
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
       (store8 (+ PLACES (* 8 n)) 0 b)

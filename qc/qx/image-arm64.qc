@@ -42,7 +42,7 @@
                 (if (fn-rows f)
                   (do (store8 f 24 loc) (copy8 dest f 8) (go (+ n 1) p (+ dest FN)))
                   (let (wide (and (= (fn-lo f) LOWEST) (= (fn-hi f) HIGHEST)))
-                    (store4 dest 0 (| 1 (<< loc 1) (if wide UNBOUNDED 0)))
+                    (store4 dest 0 (| 1 (<< loc 1) (if wide UNBOUNDED 0) (if (& (load4 f 32) KEEPS-LAYOUTS) LAYOUTS-KEPT 0)))
                     (store4 dest 4 (load4 f 36))
                     (copy8 (+ dest 8) (+ f 40) (if wide 1 3))
                     (go (+ n 1) p (+ dest (if wide 16 32)))))))))))))

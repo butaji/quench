@@ -17,7 +17,7 @@
       (and (< i (fn-params f))
         (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
           (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1))))))))
-(def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 0)))
+(def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 (& (load4 f 32) KEEPS-LAYOUTS))))
 ;; finish packs rows, constants and facts together. Move the whole span once.
 (def (ship f)
   (let (rows (fn-rows f) end (+ (fn-facts f) (fact-bytes f)) delta (- (moved-in rows (- end rows)) rows))
@@ -65,8 +65,9 @@
           (go (+ i 1)))))))
 ;; Even headers are aligned row pointers or negative twice the number skipped.
 ;; Closed records reuse the zero row count for an odd tag, a 28-bit code offset
-;; plus one and a flag omitting the default result bounds.
+;; plus one, a flag omitting the default result bounds and one for a function that keeps layouts.
 (def UNBOUNDED (<< 1 30))
+(def LAYOUTS-KEPT (<< 1 31))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
 (rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
@@ -78,7 +79,7 @@
               (if (& w 1)
                 (let (wide (& w UNBOUNDED) at (>> (& w (- UNBOUNDED 1)) 1))
                   (if at (store8 f 24 (+ code at)))
-                  (store8 f 32 (& w 0xffffffff00000000))
+                  (store8 f 32 (| (& w 0xffffffff00000000) (if (& w LAYOUTS-KEPT) KEEPS-LAYOUTS 0)))
                   (copy8 (+ f 40) (+ src 8) (if wide 1 3))
                   (if wide (gives-between f LOWEST HIGHEST))
                   (go (+ src (if wide 16 32)) (+ f FN)))

@@ -132,6 +132,8 @@
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
+;; Of functions in QC, also of those that are shipped without rows: whatever it changes, no object that was there gets another layout.
+(def KEEPS-LAYOUTS CATCHES)
 (def (user-note f n) (store4 f 32 (| (load4 f 32) n)))
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)

@@ -766,9 +766,10 @@
 ;; The word that says how an object is laid out, if that is known: neither the collector nor what makes room changes it.
 (def (non-address? v)
   (or (known v) (= (kind v) NUM) (< (hi v) 4096) (>= (lo v) (<< 1 48))))
+(def SAME-LAYOUTS (<< 1 32))   ; beside a function's notes
 (def (stands-still? e notes what)
   (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
-    (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
+    (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (& notes SAME-LAYOUTS) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
         (and (= (leaves-less notes) 1) (= op 19) (!= b NONE) (= (kind b) VAL) v (non-address? (- v 1)))
         (and (= (leaves-less notes) 1) (or (u< (- op 16) 3) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
 (def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (u< (- op 16) 3) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
@@ -2275,7 +2276,7 @@
                 (not rest) (changed-by g))
               (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
                 (if cse (do (made! d g a0 a1) (note! cp (+ d 1))))
-                (if (and rest (not (& (fn-notes f) STILL))) (restored (fn-notes f) (if (arity r) (being (argument t i 0)) 0)))
+                (if (and rest (not (& (fn-notes f) STILL))) (restored (| (fn-notes f) (if (& (load4 f 32) KEEPS-LAYOUTS) SAME-LAYOUTS 0)) (if (arity r) (being (argument t i 0)) 0)))
                 (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
                 (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end))))))))))
 (room RESULT-LO 8)
@@ -2401,6 +2402,7 @@
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
+        (if (and (not (load8 BOUND 0)) (keeps-layouts? out)) (user-note out KEEPS-LAYOUTS))
         (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
@@ -2539,6 +2541,15 @@
         (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56)) (not (= op 59))
              (or (not (stores op)) (and (& notes MAKES) (or (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))))
              (or (not (callee r)) (and (& (fn-notes (fn (callee r))) notes) (not (enlarges? (fn-notes (fn (callee r)))))))
+             (go (+ i 1)))))))
+;; Only the word that `layout-set` writes says how an object is laid out: a whole word, and a plain one.
+(def (keeps-layouts? f)
+  (rec go (i 0)
+    (or (= i (fn-count f))
+      (let (r (row-at (fn-rows f) i) op (row-op r))
+        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12))
+             (or (!= op O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) VAL) (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))
+             (or (not (callee r)) (let (g (fn (callee r))) (or (& (fn-notes g) (| STILL GROWS MAKES)) (& (load4 g 32) KEEPS-LAYOUTS))))
              (go (+ i 1)))))))
 (def (number-in-room? f i r)
   (and (= (row-op r) O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) INT)

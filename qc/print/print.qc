@@ -431,6 +431,13 @@
                    (= (constant-of r) 0) (zero-place scratch)
                    (vload-far scratch (constant-of r)))
     (copy-place scratch (register-of r))))
+;; What only row I reads and the row right in front makes (a test in between belongs to I) stands in RAX: so it takes no register from another value.
+(def (right-before r i)
+  (let (at (made-row r) test (its-row (- i 1)))
+    (and (>= at 0) (not (alive r)) (made-once r) (!= (its-kind r) NUM)
+      (or (= at (- i 1)) (and (= at (- i 2)) (tests-again (row-op test)) (not (alive (row-d test)))))
+      (or (loads (its-op at)) (u< (- (its-op at) 24) 12)))))
+(def (place-once r i) (if (right-before r i) (do (give-register r RAX) RAX) (find-place r RAX -1 0 0)))
 (def (bit p) (<< 1 p))
 (def (bit-of r) (if (or (fixed r) (< (register-of r) 0)) 0 (bit (register-of r))))
 
@@ -1337,7 +1344,7 @@
 (def MOST-NOTES (<< 1 12))
 (def STRAIGHTS ROWS)              ; from 4, to 4, weight 8
 (room STRAIGHT-COUNT 8)
-(room BAD-STARTS 8)
+(room BAD-STARTS 8) (room RESTS 8)
 (def (note-end i) (load8 (+ JUMP-NOTES (* 16 i)) 0))
 (def (note-to i) (let (at (label-at (>> (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
 ;; The first jump that ends behind AT: they are noted from the last to the first.
@@ -1369,14 +1376,15 @@
 (def (least-from at) (min (min (start-costs at) (start-costs (+ at 16))) (min (start-costs (+ at 32)) (start-costs (+ at 48)))))
 (closed (choose-start n)
   (if (and (> n 0) (<= n MOST-NOTES)) (find-runs n) (store8 STRAIGHT-COUNT 0 0))
-  (store8 BAD-STARTS 0 0)
+  (store8 BAD-STARTS 0 0) (store8 RESTS 0 0)
   (if (load8 STRAIGHT-COUNT 0)
     (let (rests (rec go (k 1 best 0 least (least-from 0)) (if (= k 4) best (let (now (+ (least-from (* k REST-BYTES)) k)) (if (< now least) (go (+ k 1) k now) (go (+ k 1) best least))))) at (* rests REST-BYTES) least (least-from at))
+      (store8 RESTS 0 rests)
       (rec go (k 0) (if (< k rests) (do (rest-here) (go (+ k 1)))))
       (rec go (k 0) (if (< k 4) (do (if (> (start-costs (+ at (<< k 4))) least) (store8 BAD-STARTS 0 (| (load8 BAD-STARTS 0) (<< 1 k)))) (go (+ k 1))))))))
 (def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
-;; Two addresses followed by instruction bytes (24 bits), bad starts (4), literal words (17)
+;; Two addresses followed by instruction bytes (22 bits), rests in front of the entry (2), bad starts (4), literal words (17)
 ;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
@@ -1384,7 +1392,8 @@
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
-(def (instruction-bytes b) (& (load4 b 16) 0xffffff))
+(def (instruction-bytes b) (& (load4 b 16) 0x3fffff))
+(def (code-entry b) (* (& (>> (load4 b 16) 22) 3) REST-BYTES))   ; behind what only moves the loops to better places
 (def (block-bytes b) (+ (align8 (instruction-bytes b)) (<< (& (>> (load8 b 16) 28) 0x1ffff) 3)))
 (def (block-end) (+ BLOCKS (load8 BLOCKS-SIZE 0)))
 (def (need-kind p) (& (load4 p 0) 7))
@@ -1521,7 +1530,7 @@
         at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
-    (store8 f 24 at)
+    (store8 f 24 (+ at (* (load8 RESTS 0) REST-BYTES)))
     (rec go (i 0)
       (if (< i (load8 WAITING-COUNT 0))
         (let (w (wait-at i) from (placed-at (load8 w 0) at) to (load8 w 16) behind (load8 w 24))
@@ -1537,8 +1546,8 @@
           (go (+ i 1)))))
     (need-constants b f source)
     (let (words (>> (- (code-space 0) at (align8 size)) 3) n (load4 b 20))
-      (if (or (>> size 24) (>> words 17) (>> n 19)) (wrong "block too large\n"))
-      (store8 b 16 (| size (<< bad 24) (<< words 28) (<< n 45))))
+      (if (or (>> size 22) (>> words 17) (>> n 19)) (wrong "block too large\n"))
+      (store8 b 16 (| size (<< (load8 RESTS 0) 22) (<< bad 24) (<< words 28) (<< n 45))))
     b))
 ;; ADD-WAIT clears the upper half of each kind. Use it as a bucket head while placing.
 ;; A placed word's address and link replace the source and displacement we just consumed.
