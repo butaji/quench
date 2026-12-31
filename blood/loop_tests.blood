@@ -1,0 +1,22 @@
+namespace quench
+
+test "numeric and repeat loops resolve break" {
+    provide { std.Unsafe, Native } {
+        assert evaluate("local total=0 for i=1,8 do if i==4 then break end total=total+i end print(total)",false,true)? == "6\n"
+        assert evaluate("local i=0 repeat i=i+1 if i==3 then break end until i>8 print(i)",false,true)? == "3\n"
+        assert evaluate("while true do for i=1,3 do print(i) break end print(9) break end",false,true)? == "1\n9\n"
+    }
+}
+
+test "JavaScript do while resolves break and continue" {
+    provide { std.Unsafe, Native } {
+        assert evaluate("var i=0; do { i++; if(i<3) continue; } while(i<5); print(i);",true,true)? == "5\n"
+        assert evaluate("var i=0; do { i++; if(i==3) break; } while(i<5); print(i);",true,true)? == "3\n"
+    }
+}
+
+test "break and continue cannot cross a function boundary" {
+    assert (try compile("while true do local function f() break end break end",false)).is_err()
+    assert (try compile("while(true){function f(){break;} break;}",true)).is_err()
+    assert (try compile("while(true){function f(){continue;} break;}",true)).is_err()
+}

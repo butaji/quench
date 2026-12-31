@@ -2,6 +2,7 @@ namespace quench
 
 fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     let saved = r.names.len()
+    let loops = r.loop_state()
     let outer = r.body
     r.p.bodies[outer].captures = true
     let skip = r.p.code.len()
@@ -24,6 +25,9 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     if r.p.js { r.need("{")?; r.hoist()? }
     r.block()?
     r.need(if r.p.js { "}" } else { "end" })?
+    if r.breaks.len() != loops.0 || r.continues.len() != loops.1 {
+        fail Fault { message: "break or continue outside loop" }
+    }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
     r.patch(skip)
@@ -88,6 +92,7 @@ fn Parser.loop_for(mut r: Parser) fails { Fault } {
     r.emit(.Store(step))
     r.emit(.Store(limit))
     r.emit(.Store(index))
+    let prior = r.loop_state()
     let start = r.p.code.len()
     r.emit(.Range(index))
     let branch = r.branch("do")?
@@ -98,6 +103,7 @@ fn Parser.loop_for(mut r: Parser) fails { Fault } {
     r.emit(.Store(index))
     r.emit(.Jump(start))
     r.patch(branch)
+    r.complete_loop(prior,start)
     r.leave(saved)
 }
 fn Parser.branch(mut r: Parser, keyword: str) -> u64 fails { Fault } {
@@ -161,19 +167,25 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
     else if r.eat("if") { r.condition()? }
     else if r.eat("for") { if r.p.js { r.js_for()? } else { r.loop_for()? } }
     else if r.p.js && r.eat("do") {
+        let prior = r.loop_state()
         let head = r.p.code.len()
         r.js_body()?
+        let condition = r.p.code.len()
         r.need("while")?
         r.expr(1)?
         r.emit(.Not)
         r.emit(.Unless(head))
+        r.complete_loop(prior,condition)
     }
     else if r.eat("repeat") {
+        let prior = r.loop_state()
         let begin = r.p.code.len()
         r.block()?
+        let condition = r.p.code.len()
         r.need("until")?
         r.expr(1)?
         r.emit(.Unless(begin))
+        r.complete_loop(prior,condition)
     }
     else if r.eat("while") {
         let start = r.p.code.len()
