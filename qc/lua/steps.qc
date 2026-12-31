@@ -192,10 +192,10 @@
                                         2
                                         (/ (max 0 (- k PRODUCTS)) TAKERS))) ops) p))
         (if (not (>> ops (if (= (item-op ops) O-CALL) (* 3 ITEM-BITS) ITEM-BITS)))
-          (store1 (one-place firstop) 0 (+ i 1)))
-        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1)))
-      ;; A function that runs for the first time takes one row at a time.
-      (rec go (k 0) (if (< (step-source k) PRODUCTS) (if (load1 (one-place (step-head (items-of (step-source k)))) 0) (go (+ k 1)) (wrong-row)))))))
+          (store1 (one-place firstop) 0 (+ i 1))
+          ;; A first walk may take a single row. Its step precedes every composition using it.
+          (if (not (load1 (one-place firstop) 0)) (wrong-row)))
+        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))

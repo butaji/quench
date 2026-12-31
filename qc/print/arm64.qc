@@ -25,8 +25,9 @@
 (def (ins op d a b) (arm (| op (& d 31) (<< (& a 31) 5) (<< (& b 31) 16))))
 (closed (load-word r v)
   ;; MOVZ and MOVN leave the other halfwords all zero or all one.
-  (let (p (address-of-word v))
+  (let (p (address-of-word v) op (if p (add-immediate (- v (+ (table) ROOMS-AT)))))
     (if (in-items p) (arm-target (| 0x58000000 r) TO-WORD v)
+      op (do (ins op r 22 0) (arm-note TO-FIXED (int p)))
       (rec go (i 0 ones 0 zeros 0)
         (if (< i 4)
           (let (w (& (>> v (* i 16)) 65535)) (go (+ i 1) (+ ones (= w 65535)) (+ zeros (= w 0))))
