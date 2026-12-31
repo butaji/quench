@@ -1,5 +1,7 @@
 (use "on/x86-64.qc")
 (use "on/linux.qc")
 (use "print/x86.qc")
+(use "print/linux-x86.qc")
 (use "qx/image.qc")
+(def TARGET-NAME "linux-x86-64")
 (use "qx/build.qc")

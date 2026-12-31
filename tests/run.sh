@@ -4,13 +4,15 @@ set -eu
 case $0 in */*) cd "${0%/*}/.." ;; *) cd .. ;; esac
 case "$(uname -sm)" in
     'Darwin arm64') driver=qx/mac.qc; host=mac ;;
+    'Darwin x86_64') driver=qx/mac-x86.qc; host=mac-x86 ;;
     'Linux x86_64') driver=qx/main.qc; host=linux ;;
-    *) echo "Supported hosts are macOS arm64 and Linux x86-64" >&2; exit 1 ;;
+    'Linux aarch64') driver=qx/linux-arm64.qc; host=linux-arm64 ;;
+    *) echo "Supported hosts are macOS arm64/x86-64 and Linux x86-64/aarch64" >&2; exit 1 ;;
 esac
 # macOS requires a signature for each new arm64 executable. Give each
 # generation the same identifier so the signatures also compare byte for byte.
 finish() {
-    if [ "$host" = mac ]; then codesign -fs - -i "$2" "$1"; fi
+    case $host in mac*) codesign -fs - -i "$2" "$1" ;; esac
 }
 build() {
     target/qx "$1" "$2"
@@ -44,6 +46,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     target/qx.0 "$driver" target/qx.new
     finish target/qx.new qx
     mv target/qx.new target/qx
+    rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
     build "lua/$host.qc" target/quench.new quench
@@ -74,7 +77,7 @@ for pair in 'x86-64 arm64' 'linux mac'; do
     [ "$(grep -o '^(def [^ ]*' "qc/on/$1.qc")" = "$(grep -o '^(def [^ ]*' "qc/on/$2.qc")" ] || { echo "qc/on: $1 and $2 differ in names" >&2; exit 1; }
 done
 (
-for pair in 'main x86-64 linux' 'mac arm64 mac'; do
+for pair in 'main x86-64 linux' 'mac arm64 mac' 'linux-arm64 arm64 linux' 'mac-x86 x86-64 mac'; do
     set -- $pair
     rm -rf "target/on-$1" && mkdir "target/on-$1" && cp -R qc "target/on-$1/qc" && rm "target/on-$1"/qc/on/*
     cp "qc/on/$2.qc" "qc/on/$3.qc" "target/on-$1/qc/on/"
@@ -82,6 +85,31 @@ for pair in 'main x86-64 linux' 'mac arm64 mac'; do
     rm -rf "target/on-$1"
 done
 ) & jobs=$!
+(
+# Cross-platform Quench generation and executable header checks.
+for p in mac-arm64 linux-x86-64 linux-arm64 mac-x86-64; do
+    target/qx --target "$p" quench "target/xplat-quench-$p"
+done
+python3 -c '
+import struct
+checks = [
+    ("mac-arm64", "macho", 0x0100000c),
+    ("mac-x86-64", "macho", 0x01000007),
+    ("linux-x86-64", "elf", 62),
+    ("linux-arm64", "elf", 183),
+]
+for name, fmt, arch in checks:
+    d = open(f"target/xplat-quench-{name}", "rb").read(64)
+    if fmt == "macho":
+        magic, cpu = struct.unpack_from("<II", d, 0)
+        assert magic == 0xfeedfacf and cpu == arch, f"{name}: bad Mach-O {magic:#x} {cpu:#x}"
+    else:
+        assert d[:4] == b"\x7fELF", f"{name}: bad ELF magic"
+        mach, = struct.unpack_from("<H", d, 18)
+        assert mach == arch, f"{name}: bad ELF e_machine {mach}"
+'
+rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xplat-quench-linux-arm64 target/xplat-quench-mac-x86-64
+) & jobs="$jobs $!"
 (
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between

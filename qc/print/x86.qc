@@ -371,7 +371,7 @@
 (def REST-BYTES 5)
 (def (rest-here) (do (b 15) (b 31) (b 0x44) (b 0) (b 0) (put-text)))
 
-(def (system-instruction i) (do (b 15) (b 5) (put-text)))
+;; OS-specific system-instruction is supplied by print/linux-x86.qc or print/darwin-x86.qc.
 
 (def (return-instruction) (do (b 0xc3) (put-text)))
 

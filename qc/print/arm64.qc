@@ -13,7 +13,6 @@
 (def KEEPS-FLOAT 63)       ; d31 holds AT-HAND: what a float and its word differ by
 (def FREE-FLOATS (<< 0x7ffffffc FLOATS))
 (def RAX 13)  ; scratch, leaving x0 free for the result
-(use "print/darwin.qc")
 (room CODE-SIZE 8)
 (def (code-base) (+ (table) 0x30000000))
 (def (code-space n)
@@ -984,4 +983,11 @@
       (neon-3 0x6ea0a400 14 14 14)
       (neon-3 0x4ea01c00 14 mask (+ mask 16))))
 (def (wide-back) (do (arm 0xd65f03c0) (arm 0x9e67027f)))
+;; Clean the data cache and invalidate instructions for the newly written pages.
+(closed (flush-code)
+  (do (load-word 0 0) (arm 0xd5033fdf) (arm 0xd5033b9f)
+    (arm 0x54ffffa3) (arm 0xeb0900ff) (arm 0x910100e7) (arm 0xd50b7527)
+    (arm 0xd5033b9f)
+    (arm 0x54ffffa3) (arm 0xeb09015f) (arm 0x9101014a) (arm 0xd50b7b2a)
+    (copy-place 10 7) (ins 0x8b000000 9 7 6)))
 (use "print/lanes.qc")
