@@ -13,9 +13,9 @@ Each workload used three fresh process samples in no-JIT, default and AOT.
 Richards was also measured with 15 paired samples in all three modes. The
 normalized rows are in [linux-gates.tsv](../numbers/linux-gates.tsv). JS rows
 use baseline `f5d4fdc2d0`. Lua rows retain their separate `845d5c54cb`
-baseline. Richards and Navier-Stokes have native references for AOT. Richards uses
-dynamic and static C; Navier-Stokes uses dynamic and static C++ plus Bun AOT.
-The other six workloads have no native C/C++ reference. Their AOT rows are
+baseline. Richards, RayTrace and Navier-Stokes have native references for AOT.
+Richards uses dynamic and static C; RayTrace and Navier-Stokes use dynamic and
+static C++ plus Bun AOT. The other five workloads have no native C/C++ reference. Their AOT rows are
 marked with that missing reference in the TSV.
 
 Run one workload per bounded invocation from the built candidate snapshot:
@@ -53,7 +53,7 @@ uses Node. These failed Bun references are recorded as missing in the TSV.
 | Richards | RSS | — | Passes startup, runtime and RSS against both C references and Bun AOT |
 | DeltaBlue | RSS | Runtime | Bun AOT reference failed output verification; native reference missing |
 | Crypto | RSS | Runtime | Bun AOT reference failed output verification; native reference missing |
-| RayTrace | RSS | Runtime | Runtime miss against Bun AOT; native reference missing |
+| RayTrace | RSS | Runtime | Startup passes; runtime misses native C++ and Bun AOT; RSS misses static C++ |
 | Earley-Boyer | Runtime, RSS | Runtime, RSS | Runtime miss against Bun AOT; native reference missing |
 | RegExp | Runtime, RSS | Runtime | Runtime miss against Bun AOT; native reference missing |
 | Splay | Runtime, RSS | Runtime, RSS | Runtime and RSS miss against Bun AOT; native reference missing |
@@ -66,6 +66,14 @@ and static C++, and Bun AOT. It passed startup, missed runtime against C++ and
 Bun, and missed RSS against C++ while passing the Bun RSS limit. The exact
 board output is saved in
 [`navier-stokes-0e36d6ec6e.log`](../numbers/diagnostics/navier-stokes-0e36d6ec6e.log).
+
+The 15-sample RayTrace rerun on `f5d4fdc2d0` measured QX AOT at 0.144 ms
+startup, 1.768 ms runtime and 572 KiB peak RSS. Its image was 515,200 bytes.
+It passed startup against dynamic and static C++ and Bun AOT, missed runtime
+against all three, and missed the static C++ RSS limit while passing dynamic C++
+and Bun RSS. The tightest-reference normalized rows are in the gate TSV. The
+raw run is saved at
+[`board-raytrace.log`](../numbers/aot-overrides/board-raytrace.log).
 
 The 15-sample Richards result measured QX AOT at 0.124 ms startup, 0.168 ms
 runtime and 384 KiB peak RSS. Its image was 112,896 bytes. It stayed below both
