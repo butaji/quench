@@ -6,12 +6,28 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from budgets import BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
+from budgets import BUILD, check_build, native_cost, BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
 from goals import Gap, choices, compare, performance, shared_reach
 from operations import limits, mac_check, mac_costs
 
 
 class Goals(unittest.TestCase):
+    @patch("budgets.subprocess.run")
+    def test_build_counters(self, run):
+        run.return_value.returncode = 0
+        command = ["qx", "--costs", "target/lua.trace", "lua/mac.qc", "quench"]
+        with patch.dict(BUILD, lua=(80, 40)), patch("builtins.print"):
+            run.return_value.stderr = "100  instructions retired\n50  maximum resident set size\n"
+            self.assertEqual(check_build(command, []), [])
+            run.return_value.stderr = "51  maximum resident set size\n101  instructions retired\n"
+            definitions = []
+            self.assertEqual(len(check_build(command, definitions)), 2)
+            for metric in ("instructions", "peak-rss-bytes"):
+                self.assertIn(f"(def (build-lua-{metric} saved) (max 0 (- 1 saved)))", definitions)
+            run.return_value.stderr = "100  instructions retired\n50  instructions retired\n"
+            with self.assertRaises(ValueError):
+                native_cost(command, 1)
+
     def test_native_operations(self):
         # 7 setup instructions plus 3 per batch, peak RSS in either launch.
         self.assertEqual(mac_costs((10, 80), (37, 64)), (27, 7, 80))

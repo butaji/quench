@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 
+from budgets import ceiling, native_cost
 from goals import Gap
 
 OPS = Path(__file__).parent / "primitives/ops.lua"
@@ -138,17 +139,12 @@ def mac_costs(first, second):
 def mac_spent(job):
     binary, mode, name = job
     flags = ["--no-jit"] if mode == "no-jit" else []
-    samples = []
-    for n in (100_000, 1_000_000):
-        result = subprocess.run(["/usr/bin/time", "-l", binary, *flags, OPS, str(n), name],
-                                capture_output=True, text=True, check=True, timeout=10)
-        samples.append(tuple(int(re.search(r"(\d+)\s+" + field, result.stderr)[1])
-                             for field in ("instructions retired", "maximum resident set size")))
+    samples = [native_cost([binary, *flags, OPS, str(n), name], 10)
+               for n in (100_000, 1_000_000)]
     return mac_costs(*samples)
 
 
 def mac_check(output, jobs):
-    from budgets import ceiling
     rows = {}
     for line in Path(__file__).with_name("operations-mac.txt").read_text().splitlines():
         *values, name = line.split(maxsplit=6)
