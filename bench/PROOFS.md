@@ -749,3 +749,29 @@ blocks are aligned to eight bytes, so a one-byte excess costs eight.
 The corresponding exact-boundary probes succeed. Each failure prints
 the local row or function number, observed count and bound, followed
 by the component and units.
+
+### 72. Bound expansion of each input and cumulative component work
+
+The Apple M4 samples at `828b6abe64` add limits without changing
+older limits. In `bench/budgets.py` each projection triple records
+peak, total and maximum ratio to source rows rounded up. Bound each
+body independently at 125% of the sampled rate times its own input
+rows, rounded down. Apply this to row visits, residual rows and
+ARM64 instructions. Check that both projections report the same
+positive source length. A one-row Bounce input may leave at most
+96 rows, even though the largest observed body had 6,223.
+
+In `bench/costs.txt`, the three totals after the event count for
+initial, open and bind are visits, rows and register slots. For
+print and reach they are instruction bytes, block bytes and
+relocations. For facts these three columns are total visits,
+maximum visits to one source function and total visits after the
+first walk of each function. The last three columns are still the
+individual peaks. A register slot count measures compiler demand,
+not physical registers or resident bytes.
+
+The same native 25% allowance applies. The extra checks run on
+existing records with no new runtime counters. The 20 paired projection
+files and 43 phase traces used for calibration included
+26 existing JS phase overruns. Rechecking the same inputs preserved
+every failure. Use `--gaps` to inspect the required reductions.
