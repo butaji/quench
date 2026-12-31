@@ -154,8 +154,9 @@
   (let (src "return function(x,y) if x then return 42 else return 123 end end"
         n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
     (rec warm (i 0)
-      (if (< i 8)
+      (if (< i (+ WORTH 5))
         (do (check (= (lua-one-2 c (int-word i) (int-word i)) (int-word 42)) "guard warmup failed\n")
+            (if (= i 7) (check (not (alias-of n)) "loopless function compiled prematurely\n"))
             (warm (+ i 1)))))
     (check (alias-of n) "missing guarded body\n")
     (let (left (load1 (prof n) 1))
@@ -166,7 +167,7 @@
   (let (src "return function(x) if x then return x else return 123 end end"
         n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
     (rec warm (i 0)
-      (if (< i 8)
+      (if (< i (+ WORTH 5))
         (do (check (= (lua-one-1 c (int-word i)) (int-word i)) "warmup failed\n")
             (warm (+ i 1)))))
     (check (alias-of n) "missing native entry\n")

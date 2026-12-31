@@ -545,7 +545,7 @@
         (store8 (- to 8) 0 (g F-HAS-LOOP))
         (copy to (row-of 0) rows)
         (copy c (g F-POOL) pool)
-        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (row-count)) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
+        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if (g F-HAS-LOOP) HAS-LOOP 0))) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store8 f 24 (code-of lua-enter))
         ;; Only mix reads the register lifetime lists.

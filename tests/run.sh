@@ -427,7 +427,7 @@ status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
 (cd ../.. && python3 bench/budgets.py --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
-(cd ../.. && python3 bench/budgets.py --binary target/qx target/quench target/aot/*)
+(cd ../.. && python3 bench/budgets.py --binary target/qx target/quench target/quench-js target/aot/*)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
