@@ -1,5 +1,12 @@
 -- Reduced from the SOM/AWFY Lua JSON JsonObject, HashIndexTable and Vector.
 -- Source versions and attribution are recorded on benches/lua/json.md.
+local band
+if _VERSION < 'Lua 5.3' then
+  local bit = bit32 or require'bit'
+  band = bit.band
+else
+  band = assert(load('--[[band]] return function (a, b) return a & b end'))()
+end
 local Vector = {_CLASS='Vector'}
 Vector.__index = Vector
 function Vector.new()
@@ -19,13 +26,6 @@ function Vector:append(elem)
 end
 function Vector:size() return self.last_idx-self.first_idx end
 function Vector:at(index) return self.storage[index] end
-local band
-if _VERSION < 'Lua 5.3' then
-  local bit = bit32 or require'bit'
-  band = bit.band
-else
-  band = assert(load'--[[band]] return function (a, b) return a & b end')()
-end
 local HashIndexTable = {_CLASS='HashIndexTable'}
 HashIndexTable.__index = HashIndexTable
 function HashIndexTable.new()

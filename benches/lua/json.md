@@ -23,7 +23,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
 | `text-scan` | 0.87 | 2.75 | 2.97 | 36.37 | 14.58 | 3.2 |
-| `json-object-append` | 2.03 | 301.80 | 20.54 | 123.72 | 64.66 | 148.4 |
+| `json-object-append` | 1.97 | 15.73 | 19.01 | 124.69 |  | 8.0 |
 <!-- end -->
 
 ## Differences to the best version
@@ -53,28 +53,30 @@ hash slots. This probes container construction and does not include JSON text
 parsing. The C reference mirrors those operations and uses the same key lengths
 and values.
 
-At source revision `8a32358807` on Linux x86-64, 15 interleaved process samples
-of 100 object builds produced matching output `2080100` in every implementation.
-The no-JIT Quench process measured 0.429 ms startup, 2.707 ms run and 608 KiB
-peak RSS. Lua 5.5 measured 0.784 ms, 8.105 ms and 1,124 KiB. C measured 0.471
-ms, 0.521 ms and 512 KiB. The QX AOT image measured 0.200 ms startup, 6.427 ms
-run and 632 KiB. The AOT image was 616,624 bytes. C measured 0.451 ms startup,
-0.528 ms run and 512 KiB in the separate AOT comparison. These are focused
-probe results, not the JSON suite gate.
+The initial run.py setup put its deep-recursion prelude before the bit
+compatibility `load` call. That ordering selected a much larger AOT fallback
+and produced the invalid 301.80 ns/add result and 616,624-byte image. The
+probe now puts the explicit `load(...)` call before the first function end, so
+run.py inserts its prelude after the bit helper. On Linux x86-64, the corrected
+runner generated a 101,568-byte AOT image.
+The runner checks matching outputs before timing. Its current per-step results
+are 1.97 ns in C, 15.73 ns in QX AOT, 19.01 ns in default Quench and 124.69 ns
+in no-JIT Quench. LuaJIT was unavailable for this run. These are focused probe
+results, not the JSON suite gate.
 
-The per-step numbers use `benches/run.py` with 200 `JsonObject:add` operations
-per outer round. That runner subtracts startup with short and long launches.
-It measured 2.03 ns per add in C, 301.80 ns in QX AOT, 20.54 ns in default
-Quench, 123.72 ns in no-JIT Quench and 64.66 ns in LuaJIT. The output was
-checked before timing in each mode.
+As a slope cross-check, five-process medians for the generated AOT image were
+0.782 ms at 100 outer rounds, 3.604 ms at 1,000 and 9.963 ms at 3,000. Each
+round performs 200 adds, so the 1,000-to-3,000 slope is 15.90 ns per add.
+The C reference medians were 0.548, 0.903 and 1.916 ms at those lengths.
+Their 1,000-to-3,000 slope is 2.53 ns per add. The slope check confirms the
+runner result and explains the earlier discrepancy.
 
 Reproduce the AOT comparison with these commands.
 
 ```sh
-cc -O3 -Wall -Wextra benches/primitives/json-object-append.c -o /tmp/json-object-append-c
-target/quench aot benches/primitives/json-object-append.lua /tmp/json-object-append-qx
-/tmp/json-object-append-qx 100
-/tmp/json-object-append-c 100
+python3 benches/run.py --quench target --language lua json-object-append
+target/benches/lua/json-object-append 100
+target/benches/lua/json-object-append.gcc 100
 ```
 
 A private QC trial inlined `list-end-in` inside `at-end` for this probe. The
@@ -83,5 +85,5 @@ baseline and trial AOT files were byte-identical with SHA-256
 checksum matched. That trial was rejected because it generated no code change.
 
 A separate range-fact trial for integer bit masks passed the no-JIT check but
-made the AOT program print `lua: nil` before the expected checksum. That fact
-was rejected and is not included in the checked-in sources.
+made the AOT program emit an unexpected `lua: nil` diagnostic before the
+checksum. That fact was rejected and is not included in the checked-in sources.
