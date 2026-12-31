@@ -224,6 +224,8 @@
            (+ (make 24 (make 25 (made-a a) (made-a b)) (int-const (- (lo (made-b a)) (lo (made-b b))))) 1)
          (and (= (made-op a) 24) (= (made-a a) b)) (+ (made-b a) 1)
          (and (= (made-op a) 24) (= (made-b a) b)) (+ (made-a a) 1)
+         (and (= (made-op b) 24) (= (made-a b) a)) (+ (make 25 (int-const 0) (made-b b)) 1)
+         (and (= (made-op b) 24) (= (made-b b) a)) (+ (make 25 (int-const 0) (made-a b)) 1)
          (and (= (made-op a) 25) (= (made-a a) b)) (+ (make 25 (int-const 0) (made-b a)) 1)
          (and (= (made-op b) 25) (= (made-a b) a)) (+ (made-b b) 1)
          (and (= (made-op b) 25) (is (made-a b) 0)) (+ (make 24 a (made-b b)) 1) 0)
