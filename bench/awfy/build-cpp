@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -eu
+
+checkout=${QUENCH_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}
+source_root=${AWFY_CPP_SOURCE:-$checkout/bench/are-we-fast-yet/benchmarks/C++/src}
+out=${1:-"$checkout/target/awfy-cpp"}
+if [ "$#" -gt 0 ]; then shift; fi
+cxx=${CXX:-c++}
+mkdir -p "$out"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/quench-awfy-cpp.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+while read -r name title inner rest; do
+    [ -n "$name" ] || continue
+    if [ "$#" -gt 0 ]; then
+        selected=false
+        for wanted in "$@"; do
+            if [ "$wanted" = "$name" ]; then selected=true; break; fi
+        done
+        [ "$selected" = true ] || continue
+    fi
+    extra=()
+    case "$name" in
+        deltablue)
+            extra+=("$source_root/deltablue.cpp" "$source_root/memory/object_tracker.cpp") ;;
+        richards)
+            extra+=("$source_root/richards.cpp" "$source_root/memory/object_tracker.cpp") ;;
+    esac
+    cat > "$tmp/driver.cpp" <<EOF
+#include <cstdlib>
+#include <iostream>
+#include "benchmark.h"
+$(if [ "$name" = havlak ]; then printf '#include "som/identity_dictionary.h"\n'; fi)
+#include "$name.h"
+
+int main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    const int outer = std::atoi(argv[1]);
+    const int inner = std::atoi(argv[2]);
+    if (outer < 0 || inner < 0) return 2;
+    $title benchmark;
+    for (int i = 0; i < outer; ++i) {
+        if (!benchmark.inner_benchmark_loop(inner)) return 1;
+    }
+    std::cout << "$title ok " << outer << '\\n';
+    return 0;
+}
+EOF
+    timeout 55s "$cxx" -O3 -ffp-contract=off -std=c++17 \
+        -I "$source_root" "$tmp/driver.cpp" "${extra[@]}" \
+        -o "$out/$name"
+    printf 'built %s\n' "$name"
+done < "$checkout/bench/awfy/programs.txt"
