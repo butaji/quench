@@ -432,7 +432,7 @@
                 (= (heap-budget INITIAL 0 8 INITIAL 0) (* 2 INITIAL))) "wrong full-survival budget\n"))
   ;; Grow only on a measured majority surviving a full window.
   (let (made (* 2 HEADROOM) live (* 3 HEADROOM))
-    (check (and (= (heap-budget live 0 8 made (- HEADROOM 8)) (* 2 live))
+    (check (and (= (heap-budget live 0 8 made (- HEADROOM 8)) (if GROWTH-DISCOUNT (+ live (>> live 1)) (* 2 live)))
                 (= (heap-budget live 0 8 made HEADROOM) (+ live HEADROOM))
                 (= (heap-budget live 0 8 made -1) (+ live HEADROOM))
                 (= (heap-budget live 0 0 made 8) (+ live HEADROOM))
@@ -440,6 +440,8 @@
                 (= (heap-budget made 0 8 made 8) (+ made HEADROOM))
                 (= (heap-budget live 0 (+ live PAGE) made 8) (+ (* 2 live) PAGE)))
            "wrong growth window\n"))
+  (let (live (+ (* 2 GROWTH-DISCOUNT) (* 4 HEADROOM)))
+    (check (= (heap-budget live 0 8 (>> live 1) 8) (- (* 2 live) GROWTH-DISCOUNT)) "large growth window\n"))
   ;; An exact batch ends off-page. An explicit collection, extra survivors or a large request must not select it.
   (let (made (* 2 HEADROOM) batch (+ made 32) edge (- (>> batch 2) 8))
     (check (and (= (heap-budget edge 0 8 made batch) batch)

@@ -86,9 +86,11 @@
   (let (all (+ live (* THREAD-WORTH threads))
         ;; If everything survived, allow another live set, capped at twice the usual headroom.
         extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all 1) HEADROOM))
-        ;; More than half the window survived and the live set exceeds it. Allow that set to double.
+        ;; A majority survived and the live set exceeds the window. Discount at most
+        ;; half the extra live set so a short burst buys less than sustained growth.
         growing (and want (> made HEADROOM) (> live made) (>= freed 0) (< (<< freed 1) made))
-        need (max (+ live (if growing (max live want) want)) (+ all extra)))
+        growth (if growing (- live (min (>> live 1) GROWTH-DISCOUNT)) 0)
+        need (max (+ live (max growth want)) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
