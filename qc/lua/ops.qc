@@ -7,8 +7,8 @@
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
-(ahead (js-mixed k (a val) (b val)) val (in-fractions k a b))
-(ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed A-ADD a b)))
+(ahead (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
@@ -20,12 +20,16 @@
     (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (js-add-other a b)))
-(def (lua-sub (a val) (b val)) val (if (fraction? a b) (in-fractions A-SUB a b) (arithmetic A-SUB a b)))
+(def (lua-sub (a val) (b val)) val
+  (if (fraction? a b) (in-fractions A-SUB a b)
+    (and JS (not (ints? a b)))
+      (if (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
+    (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
     (and JS (ints? a b)) (js-times (int-of a) (int-of b))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
-    JS (js-mixed A-MUL a b)
+    JS (js-mixed 1 a b)
     (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
