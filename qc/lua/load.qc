@@ -42,7 +42,7 @@
 (closed (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
 (closed (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
 (closed (run-file (l val)) val
-  (let (name (list-at l 0) entry (file-parsed name))
+  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app entry) (val TRUE))
-      (do (lua-call-list (main-closure entry) (val (| (int (list-at l 1)) (<< T-MANY TAG)))) (val TRUE)))))
+      (do (lua-call-list (main-closure entry) l) (val TRUE)))))

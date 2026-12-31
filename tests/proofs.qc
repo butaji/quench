@@ -137,6 +137,8 @@
   (& (if x (<< y 3) (<< z 3)) 7))
 (def (sub-mul-align x y z)
   (& (- (* (<< x 2) (<< y 1)) 16) 7))
+(def (bits-branch-nonneg x y z)
+  (if (= (& x 0x8000000000000000) 0) (< x 0) 0))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -162,7 +164,7 @@
     (mask-join) 1
     (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg) 2
     (branch-single-bit) 7
-    (branch-mask-align) 8
+    (branch-mask-align bits-branch-nonneg) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
     (floor-idempotent) 4
     (write-low float-eq float-exact-order) 5

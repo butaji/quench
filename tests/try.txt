@@ -6,3 +6,17 @@ undefined
 ok
 inner outer
 caught
+cleanup 1
+0
+cleanup 2
+10
+cleanup 3
+22
+cleanup 4
+caught 33
+cleanup 5
+44
+after 0
+undefined
+after 1
+false

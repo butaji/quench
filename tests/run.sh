@@ -286,6 +286,14 @@ arg.extra = 42
 collectgarbage()
 assert(type(path) == "string" and path == arg[0] and #arg == 0)
 print(arg.extra)' 42
+echo 'local function pass(...) return ... end
+arg[1] = "changed"
+collectgarbage()
+print(select("#", ...), pass(...))' >target/dots.lua
+target/quench aot target/dots.lua target/dots
+check_output "chunk args (aot)" "2	one	two" target/dots one two
+check_output "chunk args (default)" "2	one	two" target/quench target/dots.lua one two
+check_output "chunk args (no JIT)" "2	one	two" target/quench --no-jit target/dots.lua one two
 finds unwind 'local t = setmetatable({}, {__close=function(_, e) print(e) end})
 pcall(function() for i in function() return 1 end, nil, nil, t do error("closed", 0) end end)' closed
 finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
