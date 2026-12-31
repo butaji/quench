@@ -283,8 +283,9 @@
     (do
       (if (not (table? o)) (let (met (met-kind t)) (if (not (and met (str? k) (common-learnt met site k v))) (unusual! site)))
         (and (function-object? v) (str? k) (let (p (name-place o k)) (and p (alike-so-far? site o p)))) 0
-        (and (str? k) (more-learnt? site))
-          (let (p (name-place o k)) (if p (remember-name site o p (met-as t o)) (and (not (own? (layout-of o))) (= (inside o) INSIDE)) (behind-learnt o site k 1 (met-as t o)))))
+        ;; A site that has learnt enough still gives each further class its cell: the next object of that class is answered by it (`cell-known`).
+        (str? k)
+          (let (more (more-learnt? site) p (name-place o k)) (if p (if more (remember-name site o p (met-as t o))) (and (not (own? (layout-of o))) (= (inside o) INSIDE)) (behind-learnt o site k 1 (met-as t o)))))
       (if (function-object? v)
         (let (old (load2 site 22) fn-id (number-of v))
           (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
