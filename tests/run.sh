@@ -161,6 +161,8 @@ reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
 }
+reject jumps 'function, branch retries, limit'
+reject xlarge 'function, branch retries, limit'
 reject visits 'mix row, visits, limit'
 reject operation 'printer row, bytes, limit'
 reject propagation 'fact function, visits, limit'

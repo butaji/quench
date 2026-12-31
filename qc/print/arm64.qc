@@ -801,8 +801,8 @@
         0))
     0))
 
-(def (stride-pair st valp p)
-  (ins (| st 0x206800) valp p 2)
+(def (stride-pair st stride valp p)
+  (ins (| st 0x207800) valp p stride)
   (ins st valp p 0))
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx)
@@ -817,6 +817,7 @@
   (let (done (label) tail (label) tl (label) loopu (label)
         contig (= step -1)
         st (access-code 1 3 valp)
+        stride (if (>= step 0) step 2) ; in words, scaled by each address
         last-pair (if contig 16 13))
     (label-here done)
     ;; At most three strided stores remain. Try a pair, then a single.
@@ -827,10 +828,10 @@
     (jump 11 done)
     (ins 0xeb000000 31 17 16)
     (if contig (arm 0x9100e231)
-      (do (ins 0x8b000000 17 17 2)
+      (do (ins 0x8b000c00 17 17 stride)
           (label-here tl)
-          (ins 0x8b000400 16 16 2)
-          (stride-pair st valp 16)
+          (ins 0x8b001000 16 16 stride)
+          (stride-pair st stride valp 16)
           (jump 11 tl)
           (ins 0xeb000000 31 17 16)))
     (label-here tail)
@@ -841,9 +842,9 @@
       (do
         (arm 0xac820200)                ; stp q0, q0, [x16], #64
         (arm 0xad010200))               ; stp q0, q0, [x16, #32]
-      (do (ins 0x8b000800 16 16 2) (ins 0x8b000800 13 13 2)
-          (stride-pair st valp 13)
-          (stride-pair st valp 16)))
+      (do (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
+          (stride-pair st stride valp 13)
+          (stride-pair st stride valp 16)))
     (label-here loopu)
     ;; guard before loopu: skip straight to tail for a partial batch
     (jump 11 tail)                       ; b.lt tail
@@ -854,9 +855,9 @@
         (arm 0xd100e231)                ; sub x17, x17, #56
         (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
       (do
-        (ins 0x8b000400 13 16 2)
-        (ins 0xcb000000 17 17 2)
-        (if (>= step 0) (ins 0xd37df000 2 step 0) (load-word 2 (<< (- 0 step) 3))))) ; x2 = stride bytes
+        (ins 0x8b001000 13 16 stride)
+        (ins 0xcb000c00 17 17 stride)
+        (if (< step 0) (load-word 2 (- 0 step))))) ; only a constant needs a register
     (let (b (if (= disp 0) basep 16))
       (ins (| 0x8b000000 (<< 3 10)) 16 b idxp) ; add x16, b, idx, lsl #3
       (ins (| 0x8b000000 (<< 3 10)) 17 b (if once 17 limitp)) ; add x17, b, limit, lsl #3

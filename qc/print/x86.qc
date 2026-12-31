@@ -94,6 +94,7 @@
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
   (let (n (load8 JUMPS 0))
+    (if (>= n JUMP-LIMIT) (over-budget "function, jumps, limit\n" (load8 PRINTED-ID 0) (+ n 1) JUMP-LIMIT))
     (store8 JUMPS 0 (+ n 1))
     (if (and (= cc ALWAYS) (same-text l) (= (load1 (label-at l) 0) 0xc3))
       (do (b 0xc3) (put-text))
@@ -108,13 +109,14 @@
           (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
         (put-text)))))
 ;; A jump back is printed before the place that it goes to. So the first print of a function tells which of them are SHORT, by their number, and the
-;; second one prints those in 2 bytes. Gives 1 if there are any.
-(room SHORT 65536)
+;; second one prints those in 2 bytes. Returns the number of choices.
+(def JUMP-LIMIT 65536)
+(room SHORT JUMP-LIMIT)
 (def (short-jumps)
   (rec go (i 0 some 0)
     (if (= i (load8 WAITING-COUNT 0)) some
       (let (w (wait-at i) short (and (= (load4 w 8) TO-LABEL) (comes-short (load8 w 0) (label-at (load8 w 16)))))
-        (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (| some short)))))))
+        (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (+ some short)))))))
 ;; The second print may join fewer ways than the first, so that one comes out too far: that one is printed long then.
 (def (too-far)
   (rec go (i 0 some 0)

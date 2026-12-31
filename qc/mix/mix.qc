@@ -689,7 +689,7 @@
 (def (enlarges? notes) (and (& notes MAKES) (= (& (>> notes 8) 3) INT)))
 (def (changed notes) (case (leaves-less notes) 0 0 1 (moves) (forget-all)))
 ;; Single-slot write effect summary: bit 0 valid, bit 1 moved, bit 2 room, bits 3..5 param, bits 6..7 log2(size), bits 16..63 offset/addr.
-(def (unique-writer f r)
+(rare (unique-writer f r)
   (rec go (i 0 found -1)
     (if (= i (fn-count f)) found
       (let (w (row-at (fn-rows f) i) op (row-op w))
@@ -699,7 +699,7 @@
 (def (row-arg r n)
   (if (>= (row-op r) FIRST-OWN) (case n 0 (row-a r) 1 (row-b r) (row-d r))
     (let (p (+ r ROW (* ROW (/ n 3)))) (case (% n 3) 0 (row-d p) 1 (row-a p) (row-b p)))))
-(def (trace-target f reg off sh)
+(rare (trace-target f reg off sh)
   (rec trace (reg reg off off depth 0)
     (if (>= depth 4) 0
       (let (j (unique-writer f reg))
@@ -750,7 +750,10 @@
                       (= (& acc -3) (& s -3)) (go (+ i 1) acc moved)
                       0)))
               (go (+ i 1) acc moved))))))))
-(def (call-write-summary f) (call-write-summary-at f 0))
+(rare (write-summary-of f)
+  (if (!= (leaves-less (fn-notes f)) 2) 0
+    (fn-rows f) (call-write-summary-at f 0)
+    (let (w (fn-constants f)) (if (< w 0) (& w (^ (<< 1 63) -1)) 0))))
 (def (pure-no-loads-at? f depth)
   (let (n (fn-count f))
     (and (fn-rows f) n (<= n 32)
@@ -1923,6 +1926,7 @@
   (let (r (source t i) op (row-op r)) (if (< op 2) (counts-known? t (+ i 1)) (and (= op 37) (or (known (value-of t (row-a r))) (known (value-of t (row-b r))))))))
 (def UNROLLED-ROUNDS 10)
 (def ALL-ROUNDS -2)
+(def BEFORE-VISITS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
 (def (all-rounds t place from to until end)
   (let (key (call-key t (+ place 1) 0) known (closed-at key))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 known 0) key) (rounds-from t place from to until end known key))))
@@ -1931,6 +1935,7 @@
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
+    (store8 l BEFORE-VISITS (load8 ROWS-DONE 0))
     (written t from to to k)
     (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND))))
     (store8 LOOPS 0 l)
@@ -1946,7 +1951,10 @@
     (written t from to (load8 l 0) k)   ; the next round reads it
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
-      (and (load8 k 16) (= n UNROLLED-ROUNDS)) (do (store8 TOO-MANY 0 1) 0)
+      ;; Allow one full call per loop row. Discarded work still counts against another round.
+      (and (load8 k 16) (or (= n UNROLLED-ROUNDS)
+                           (> (- (load8 ROWS-DONE 0) (load8 l BEFORE-VISITS)) (* MOST-LOOP-ROWS MOST-ENTERED))))
+        (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
 ;; THE FIRST ROUND BY ITSELF. What it finds out and no round changes is known when the loop begins: what a value is, where its words lie, how many there are.
 ;; That goes for loops that hold no other one, and not again within such a round. BEGUN: the row of the one that begins now, + 1.
@@ -2311,7 +2319,7 @@
         (if (and cse (load8 cp 0))
           (do (set-value t (row-d r) (- (load8 cp 0) 1)) (walk t (behind i r) to end))
           (do
-            (let (cw (if (and (fn-rows f) (= (leaves-less (fn-notes f)) 2)) (call-write-summary f) 0)
+            (let (cw (write-summary-of f)
                   rest (and (restores? g) (not cw)))
               (if cw (apply-write-summary cw t i)
                 (not rest) (changed-by g))

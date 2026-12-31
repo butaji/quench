@@ -134,7 +134,7 @@
 ;; Code is replaced once it was left so often that making it again, which takes as long as it took last time, is worth that.
 ;; A leave from a loop costs all its rounds in the interpreter, so there far fewer are waited for.
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
-(def (wears-out p looping) (store1 p 0 (miss-limit (load8 ROWS-DONE 0) looping)))
+(def (wears-out p work looping) (store1 p 0 (miss-limit work looping)))
 (def (widen-argument pp) (do (store8 pp 0 LOWEST) (store8 pp 8 HIGHEST) (store8 pp 16 0) (store8 pp 24 0)))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.

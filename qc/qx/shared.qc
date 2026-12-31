@@ -1,6 +1,7 @@
 (use "core/write.qc")
 (room FD 8)
 (room OPEN-ROWS-FN 8)
+(room WRITE-SUMMARY-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 (room IMAGE-FLOOR 8)
 ;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both.
@@ -68,6 +69,7 @@
 ;; Even headers are aligned row pointers or negative twice the number skipped.
 ;; Closed records reuse the zero row count for an odd tag, a 28-bit code offset
 ;; plus one, a flag omitting the default result bounds and one for a function that keeps layouts.
+(def HAS-WRITE (<< 1 29))
 (def UNBOUNDED (<< 1 30))
 (def LAYOUTS-KEPT (<< 1 31))
 ;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
@@ -79,12 +81,13 @@
           (if (< src from)
             (let (w (load8 src 0))
               (if (& w 1)
-                (let (wide (& w UNBOUNDED) at (>> (& w (- UNBOUNDED 1)) 1))
+                (let (wide (& w UNBOUNDED) has-w (& w HAS-WRITE) at (>> (& w (- HAS-WRITE 1)) 1) base-sz (if wide 16 32))
                   (if at (store8 f 24 (+ code at)))
                   (store8 f 32 (| (& w 0xffffffff00000000) (if (& w LAYOUTS-KEPT) KEEPS-LAYOUTS 0)))
                   (copy8 (+ f 40) (+ src 8) (if wide 1 3))
+                  (if has-w (store8 f 8 (load8 (+ src base-sz) 0)))
                   (if wide (gives-between f LOWEST HIGHEST))
-                  (go (+ src (if wide 16 32)) (+ f FN)))
+                  (go (+ src (+ base-sz (if has-w 8 0))) (+ f FN)))
                 (< w 0) (go (+ src 8) (+ f (* (- 0 w) (/ FN 2))))
                 (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))
                     (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
@@ -112,9 +115,9 @@
     (if rules (image name rooms main gap after start end)
       (let (after (pages (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
-        (let (from (take 0))
+        (let (from (take 0) wf (if opens (load8 WRITE-SUMMARY-FN 0) 0))
           (if opens (do (ship-those ASKS from) (ship-those INWARD from)))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (ship-with n from) (and opens (reached-block n) (asks-form? f)) (ship f) (gone-rows f)) (go (+ n 1)))))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) (ship-with n from) (and r (asks-form? f)) (ship f) (let (cw (if (and wf r) (call wf f) 0)) (do (gone-rows f) (if (= (& cw 5) 1) (store8 f 8 (| cw (<< 1 63))))))) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
               (let (off (load8 (fn 0) 32))
