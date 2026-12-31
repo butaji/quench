@@ -340,17 +340,26 @@
 
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
-  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4) jumps (- (+ head (str-len prog)) 256))
-    (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
-    (rec go (sp from)
-      (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
-                 places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
-                 sp))
-        (if (or (> sp sl) (and places (= sp sl))) -1
-          (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (re-m code sp 0)))
-            (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
-              (= (load1 code 0) R-BEGIN) -1
-              (go (+ sp 1)))))))))
+  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4))
+    (if (and (= places 1) (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE))
+      (let (c (re-number code))
+        (store8 RE-NG 0 0)
+        (rec skip (p from)
+          (if (>= p sl) -1
+            (= (load1 s p) c) (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))
+            (skip (+ p 1)))))
+      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= places 1) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
+        (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
+        (rec go (sp from)
+          (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
+                     first-char (rec skip (p sp) (if (and (< p sl) (!= (load1 s p) fc)) (skip (+ p 1)) p))
+                     places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
+                     sp))
+            (if (or (> sp sl) (and places (= sp sl))) -1
+              (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (if first-char (re-m (+ code RE-NODE) (+ sp 1) 0) (re-m code sp 0))))
+                (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
+                  (= (load1 code 0) R-BEGIN) -1
+                  (go (+ sp 1)))))))))))
 
 (def (re-flags-of (fs val))
   (let (n (if (str? fs) (str-len fs) 0))
