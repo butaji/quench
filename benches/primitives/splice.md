@@ -1,0 +1,64 @@
+# Splice and bounded string facts
+
+The splice probe slices a varying range and prefixes it with `item:`. Its
+source slice starts at offsets 0 through 3 and has lengths around 8-byte
+boundaries. The current implementation allocates a fresh result and keeps
+its last word within the allocated string. JavaScript does not expose that
+allocation identity, so a source view can be equivalent.
+
+## Modulo bound rule
+
+I tried the QC rule `(x%y)<u y => 1 : -1<x, 0<y`, then the signed QC rule
+`(x%y)<y => 1 : -1<x, 0<y`. JavaScript has no unsigned comparison operator;
+the added JS condition used its exact signed `<`. For both QC rules, the
+rule-on and rule-off counts were identical on Linux x86-64, revision
+`1063d7c59e`:
+
+| Mode | C | AOT | Default | No-JIT |
+| --- | ---: | ---: | ---: | ---: |
+| Instructions per step | 35.38 | 225.58 | 469.67 | 1,976.83 |
+
+These counts include the explicit always-true JS condition added for the
+probe, not the canonical source. The generated hot body still contains the
+comparison and branch. Neither relation produced a useful fact in this
+consumer, so both rule attempts were rejected. The canonical probe remains
+unchanged.
+
+I also tested a source-view implementation privately. It reads a fixed prefix
+or the source at a shifted offset and allocates no slice or concatenated
+string. At 100,000 steps, its checksum matched C, AOT, Quench default and
+no-JIT, and Node. The observed instructions per step fell from
+200.58/387.66/1294.83 to 71.12/141.00/369.65 in AOT/default/no-JIT. Timings
+fell from 8.10/14.14/56.06 ns to 5.23/6.88/16.37 ns. This remains a private
+diagnostic; the canonical JS and Lua probes keep their slice and concat.
+
+## String copy paths
+
+`str-part` already returns the cached empty string when its requested length
+is zero. `str-join` already returns the other operand when either operand is
+empty. Those paths do not copy bytes, so there is no zero-length copy to
+remove. Nonempty `str-part` copies the requested bytes into fresh storage;
+`str-join` copies the first part and appends the second, with a short-tail
+path for fewer than eight bytes. These helpers are closed, so caller-specific
+length facts do not reach their bodies. I found no additional general fact
+that removes their length checks while preserving the boundary cases.
+
+I changed `str-join` to use one load and one store when its left string has
+between one and eight bytes. Those bytes are already padded to a full word.
+The splice workload uses this path for its five-byte prefix. On Linux x86-64,
+the code counts fell from 200.58 to 193.58 instructions per step in AOT,
+387.66 to 380.66 in default, and 1,294.83 to 1,287.83 in no-JIT. C stayed at
+35.38. Its checksum matched in all modes, the full test suite passed, and the
+system images stayed at 585,728 / 2,027,520 / 2,068,480 bytes for qx, quench,
+and quench-js. The same one-word copy preserves padding for left strings of
+length one through eight.
+
+Paired `benches/run.py --language js splice` diagnostics measured C/AOT/default/
+no-JIT at 1.77/7.98/17.07/84.90 ns per step before and
+1.58/7.77/14.77/54.77 after. These wall-clock numbers are noisy; the
+instruction counts above are the more stable result. On the full JS V8 v7
+RegExp workload, two one-run diagnostics had median no-JIT/default times of
+40.00/42.40 ms before and 39.40/40.28 ms after. AOT full-run diagnostics were
+51.27 and 61.83 ms before, and 53.93 and 63.17 ms after, with enough spread
+that they do not show a whole-workload AOT gain. The generated RegExp image
+was 1,047,584 bytes before and after.

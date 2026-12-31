@@ -366,3 +366,24 @@ for(var i=0;i<5;i++){
 }
 for(var j=0;j<seen.length;j++) console.log(seen[j].a,seen[j].b,seen[j].c);
 })();
+(function () {
+// Lists of fractions into which items that are not there are copied.
+function edge(x, n, w) { for (var i = 0; i < n; i++) { x[i] = x[i + w]; x[i + n] = -x[i + 1]; } x[0] = 0.5 * (x[1] + x[w]); }
+function Field(n) {
+  var a = [], b = new Array(n), i;
+  this.reset = function () { for (i = 0; i < n; i++) { a[i] = 0; b[i] = 0; } };
+  this.step = function (k) { for (i = 1; i < n - 1; i++) b[i] = (a[i - 1] + a[i + 1] + k) * 0.25; var t = a; a = b; b = t; };
+  this.copy = function (from, to) { b[to] = a[from]; return b[to]; };
+  this.at = function (i) { return a[i]; };
+  this.sum = function () { var s = 0; for (i = 0; i < n; i++) s += a[i]; return s; };
+  this.show = function () { return a.join(" ") + " | " + b.join(" "); };
+}
+var f = new Field(6); f.reset(); f.step(1); f.step(3);
+console.log(f.show(), f.sum());
+console.log(f.copy(2, 1), f.copy(99, 3), f.copy(99, 3) === undefined, typeof f.copy(77, 2), f.show());
+f.step(1); console.log(f.show(), f.sum(), f.at(1) + 1, f.at(50) + 1, f.at(50) == null);
+var x = []; for (var i = 0; i < 8; i++) x[i] = i; edge(x, 4, 6); console.log(x.join(","), x.length);
+edge(x, 5, 9); console.log(x.join(","), x.length, x[2] ? "yes" : "no", x[3] ? "yes" : "no");
+var p = { x: 0, y: 1.5 }, q = { x: 2.5, y: 0 }; function take(o, l, i) { o.x = l[i]; o.y = o.x; return o.y; }
+console.log(take(p, [1.5, 2], 0), take(q, [1.5, 2], 5), q.x === undefined, take(p, [1.5, 2], 1) === 2, p.x + 1, q.x + 1);
+})();
