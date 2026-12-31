@@ -39,6 +39,7 @@
 (def R-ARG (+ R-LUA 112))
 (def R-NAMES (+ R-LUA 120))
 (def R-FILES (+ R-LUA 128))        ; the metatable of files, and the two that io.read and io.write use
+(def R-REGEXP-PROTO R-FILES)        ; JavaScript has patterns
 (def R-OBJECT-PROTO (+ R-LUA 136)) (def R-FUNCTION-PROTO (+ R-LUA 144))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))

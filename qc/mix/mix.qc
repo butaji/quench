@@ -1597,7 +1597,7 @@
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
   (if (formed x) (of-form (made-b x))
-    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x))) (load1 (pointer (lo x)) 0) (what-of x)) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
+    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x))) (if (load8 WHOSE-NAME 0) (call (load8 WHOSE-NAME 0) (val (lo x))) (load1 (pointer (lo x)) 0)) (what-of x)) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
@@ -2161,6 +2161,7 @@
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
 (room WITNESS 8)
 (room HEARD 8)
+(room WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
 (room EITHER 8)            ; what object it is if it is one of two
 (room OF-KIND 8)           ; and if it is of this kind
 (def NEVER -2)             ; no way leads behind that row

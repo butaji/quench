@@ -1027,7 +1027,7 @@
         ;; field records its own value without widening another field.
         (if (and JS (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (length-may-change owner))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
-      (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (called-what x))
+      (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
       lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
         (do (join-any! p)
             (if (many? s (if (formed l) LOWEST (lo l)) (if (formed l) HIGHEST (hi l)))
@@ -1050,7 +1050,7 @@
                                    (rec go (k 0) (if (< k n) (do (stands-at ep (at arr (+ k 1))) (go (+ k 1)))))))
                       (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8))) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x))
-      (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (called-what x))
+      (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
         (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
@@ -1084,7 +1084,6 @@
       (not one) 0 (takes-list? f) (store8 at 16 (for-so-many f n)) (> n 0) (by-number pc t i n f))
     (if one (version-at pc f) f)))
 ;; A function that stands in the rows is known by its number.
-(def (called-what x) (if (and (known x) (> (lo x) 0) (<= (lo x) BELOW-TAG)) (being-of (val (lo x))) (seen-what x)))
 (closed (call-seen p t i n all s)
   (rec go (k 0)
     (if (< k (many-in s))
@@ -1173,8 +1172,8 @@
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (seen-what (argument t i k))) (go (+ k 1)))))
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1)))))))
-    ;; the arrays that these give are none of the program's tables, and find their methods like all
-    (if (and JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) 1 0)) (asks-behind R-ARRAY-PROTO))
+    ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
+    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO js-new-regexp R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
@@ -1202,6 +1201,7 @@
   (put-under s (int (js-length)) joins-length 0))
 (closed (js-list-used p t i n f)
   (let (s (seen-what (argument t i 1)))
+    (told-apart s)   ; the library asks for its list
     (length-may-change s)
     (each-of s not-distinct 0)
     (each-of s any-key-of 0)
@@ -1616,7 +1616,7 @@
   (clear-givens)
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 WHOSE-NAME 0 being-of) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
     (store8 SEARCH-WORK 0 0)
     ;; Finish every proof. Price a restart before changing any call target.
@@ -1631,4 +1631,4 @@
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
           (each-row needed-here 0) (places) (rounds-seen) (plain-selves) (distinct-lists) (array-only-calls) (store8 CALL-KIND 0 writes-only-kind))
-      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 CALL-KIND 0 0) (store8 ARR-ONLY-ON 0 0) (clear-givens)))))
+      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 WHOSE-NAME 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 CALL-KIND 0 0) (store8 ARR-ONLY-ON 0 0) (clear-givens)))))

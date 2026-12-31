@@ -211,6 +211,7 @@
       (js-bind t "slice" js-slice-text 1) (js-bind t "concat" js-concat-text 1) (js-bind t "indexOf" js-find-text 1) (js-bind t "lastIndexOf" js-find-last 1)
       (js-bind t "toUpperCase" js-upper 1) (js-bind t "toLowerCase" js-lower 1) (js-bind t "toString" js-show-plain 0) (js-bind t "valueOf" js-itself 0)
       (let (re-proto (new-table))
+        (store8 ROOTS R-REGEXP-PROTO re-proto)
         (meta-set re-proto (loadv ROOTS R-OBJECT-PROTO))
         (js-bind re-proto "exec" js-re-exec 0)
         (js-bind re-proto "test" js-re-test 0)
