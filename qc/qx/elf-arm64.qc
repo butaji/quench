@@ -1,29 +1,10 @@
 ;; ELF64 executable for AArch64 Linux with a fixed QC arena.
 ;; Shares arm64.qc's code-space layout and deferred open-row format with macho.qc.
 (use "qx/shared.qc")
-(use "qx/reach.qc")
-(def (room-in-file bytes bad) (code-space bytes))
-(def (other-segment) 0)
-;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
-(def (copy-loop p)
-  (store4 p 0 0xa8c10560)    ; ldp x0, x1, [x11], #16
-  (store4 p 4 0xa8810580)    ; stp x0, x1, [x12], #16
-  (store4 p 8 0xf10041ad)    ; subs x13, x13, #16
-  (store4 p 12 0x54ffffa1))  ; b.ne -12
-;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
-(def (packed gap after state end)
-  (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
-        live (items-placed after state object-bytes texts) limit (items-placed state end object-bytes live)
-        bytes (- limit at) data (own (& (+ bytes 15) -16)))
-    (store8 data 0 0)
-    (if (& bytes 8) (store8 (+ data bytes) 0 0))
-    (put-items gap after end (- data at))
-    (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 limit)
-    data))
+(use "qx/image-arm64.qc")
 ;; AArch64 PC-relative address helpers.
 (def (enc-adr r off) (| 0x10000000 r (<< (& off 3) 29) (<< (& (>> off 2) 0x7ffff) 5)))
 (def (enc-adrp r pages-off) (| 0x90000000 r (<< (& pages-off 3) 29) (<< (& (>> pages-off 2) 0x7ffff) 5)))
-(def ENTRY-BYTES 12)
 (def (elf-phdr p type flags off vaddr filesz memsz align)
   (store4 p 0 type) (store4 p 4 flags) (store8 p 8 off)
   (store8 p 16 vaddr) (store8 p 24 vaddr) (store8 p 32 filesz) (store8 p 40 memsz) (store8 p 48 align))
@@ -132,23 +113,3 @@
     (store4 start 488 0x17ffffaf) ; b 164
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h from) (+ (- pad skip) 16))))
-
-(closed (image-table entries open)
-  (rec go (n FIRST-OWN p entries dest (fn FIRST-OWN) skipped 0)
-    (if (= n (made))
-      (do (if open (store4 (fn 1) 16 (- dest (fn FIRST-OWN))))
-          (store8 p 0 0) (store4 p 8 0) (let (bytes (+ (- p entries) ENTRY-BYTES)) (own bytes) bytes))
-      (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (entry-needed n)))
-        (if early (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset)))
-        (let (p (if early (+ p ENTRY-BYTES) p))
-          (if (not open) (go (+ n 1) p dest 0)
-              (not (record-needed n)) (go (+ n 1) p dest (+ skipped 1))
-            (let (dest (if skipped (do (store8 dest 0 (- 0 (* skipped 2))) (+ dest 8)) dest)
-                  loc (if (and at (not early)) (+ offset 1) 0))
-              (if (fn-rows f)
-                (do (store8 f 24 loc) (copy8 dest f 8) (go (+ n 1) p (+ dest FN) 0))
-                (let (wide (and (= (fn-lo f) LOWEST) (= (fn-hi f) HIGHEST)))
-                  (store4 dest 0 (| 1 (<< loc 1) (if wide UNBOUNDED 0)))
-                  (store4 dest 4 (load4 f 36))
-                  (copy8 (+ dest 8) (+ f 40) (if wide 1 3))
-                  (go (+ n 1) p (+ dest (if wide 16 32)) 0))))))))))

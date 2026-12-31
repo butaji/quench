@@ -1,0 +1,48 @@
+(use "qx/reach.qc")
+(def (room-in-file bytes bad) (code-space bytes))
+(def (other-segment) 0)
+;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
+(def (copy-loop p)
+  (store4 p 0 0xa8c10560)    ; ldp x0, x1, [x11], #16
+  (store4 p 4 0xa8810580)    ; stp x0, x1, [x12], #16
+  (store4 p 8 0xf10041ad)    ; subs x13, x13, #16
+  (store4 p 12 0x54ffffa1))  ; b.ne -12
+;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
+(def (packed gap after state end)
+  (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
+        live (items-placed after state object-bytes texts) limit (items-placed state end object-bytes live)
+        bytes (- limit at) data (own (& (+ bytes 15) -16)))
+    (store8 data 0 0)
+    (if (& bytes 8) (store8 (+ data bytes) 0 0))
+    (put-items gap after end (- data at))
+    (store8 (fn 0) 48 limit) (store8 (fn 0) 56 live) (store8 (fn 0) 8 limit)
+    data))
+;; Two halfwords for number and arity, one word for notes and one for the offset. Code space is bounded at 2^28 bytes.
+(def ENTRY-BYTES 12)
+;; Only visit marked functions. In an open image blocks-kept retains every entry as a record.
+(def (next-record n end)
+  (rec go (i n)
+    (if (or (= i end) (load1 (+ RECORD-USE i) 0)) i
+      (go (+ i (if (and (<= (+ i 8) end) (= (load8 (+ RECORD-USE i) 0) 0)) 8 1))))))
+;; Only a function used as a value needs its entry at startup. Direct calls are linked.
+;; Open records keep the other code offsets plus one until mix asks for the rows.
+(closed (image-table entries open)
+  (rec go (from FIRST-OWN p entries dest (fn FIRST-OWN))
+    (let (n (next-record from (made)))
+      (if (= n (made))
+        (do (if open (store4 (fn 1) 16 (- dest (fn FIRST-OWN))))
+            (store8 p 0 0) (store4 p 8 0) (let (bytes (+ (- p entries) ENTRY-BYTES)) (own bytes) bytes))
+        (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (entry-needed n)))
+          (if early (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset)))
+          (let (p (if early (+ p ENTRY-BYTES) p))
+            (if (not open) (go (+ n 1) p dest)
+              ;; Slide records down in place. Closed functions have no rows or row count.
+              (let (dest (if (!= from n) (do (store8 dest 0 (* (- from n) 2)) (+ dest 8)) dest)
+                    loc (if (and at (not early)) (+ offset 1) 0))
+                (if (fn-rows f)
+                  (do (store8 f 24 loc) (copy8 dest f 8) (go (+ n 1) p (+ dest FN)))
+                  (let (wide (and (= (fn-lo f) LOWEST) (= (fn-hi f) HIGHEST)))
+                    (store4 dest 0 (| 1 (<< loc 1) (if wide UNBOUNDED 0)))
+                    (store4 dest 4 (load4 f 36))
+                    (copy8 (+ dest 8) (+ f 40) (if wide 1 3))
+                    (go (+ n 1) p (+ dest (if wide 16 32)))))))))))))
