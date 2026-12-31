@@ -280,14 +280,14 @@
 (def CALL-SITES 512)
 (def CALL-BYTES (* CALL-SITES 32))
 (room SOON (* 2 CALL-BYTES))
-(room SOON-NOTED 8)   ; head of the sites touched since collection
+(room SOON-NOTED 8)   ; byte offset plus one of the last site touched since collection
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
 (def (release-destination at size source)
   (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (closed (collect want)
   (only-at-run)
-  (rec go (p (load8 SOON-NOTED 0))
-    (if p (let (next (- (load8 p 24) 1)) (clear-bytes p 32) (go next))))
+  (rec go (i (load8 SOON-NOTED 0))
+    (if i (let (p (+ SOON (- i 1)) next (- (load4 p 24) 1)) (clear-bytes p 32) (go next))))
   (store8 SOON-NOTED 0 0)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         ;; A region leaves only half of the middle space for the pending allocation.
