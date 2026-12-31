@@ -30,16 +30,20 @@
 ;; QX fills three byte tables once. The right side binds one step less for right-associative operators.
 (def (precedence k)
   (case k OR 1 AND 2 ('<' '>' LE GE NE EQ) 3 '|' 4 '~' 5 '&' 6 (SHL SHR) 7 CONCAT 9 ('+' '-') 10 ('*' '/' IDIV '%') 11 '^' 14 0))
+(def PUNCT 4) (def JS-OP 8)
 (room TOKEN-INFO 768 token-info)
 (closed (token-info p)
   (rec go (c 0)
     (if (< c 256)
-      (do (store1 (+ p c) 0 (if (or (u< (- (| c 32) 'a') 26) (= c '_') (and JS (= c '$'))) NAME (digit? c) NUMBER 0))
+      (do (store1 (+ p c) 0 (if (or (u< (- (| c 32) 'a') 26) (= c '_') (and JS (= c '$'))) NAME (digit? c) NUMBER
+            (case c ('"' 39 '<' '>' ':' '.') 0 ('[' '~') (if JS PUNCT 0) ('=' '/') (if JS JS-OP 0)
+              ('+' '-' '*' '!' '&' '|') (if JS JS-OP PUNCT) (if (u< (- c 32) 95) PUNCT 0))))
           (let (power (if JS (js-power c) (precedence c)))
             (store1 (+ p c) 256 power)
             (store1 (+ p c) 512 (- power (and (not JS) (or (= c CONCAT) (= c '^'))))))
           (go (+ c 1))))))
-(def (word-kind c) (load1 (+ TOKEN-INFO c) 0))
+(def (token-kind c) (load1 (+ TOKEN-INFO c) 0))
+(def (word-kind c) (& (token-kind c) (| NAME NUMBER)))
 
 (closed (at-line line (what val)) val
   (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
@@ -123,7 +127,7 @@
               (store8 s 16 h0) (add-name s))))))
     (intern-name (str-of p n) literal)))
 (closed (next)
-  (let (c (blank) start (g POS) kind (word-kind c))
+  (let (c (blank) start (g POS) kind (token-kind c))
     (s START start)
     (if (= kind NAME)
         (let (end (g END)
@@ -131,8 +135,8 @@
               x (do (s POS p) (identifier start (- p start) 0 end)))
           (if (small? x) (s TOK (int48 x)) (is-token NAME x)))
       (= kind NUMBER) (read-number)
-      (and JS (case c ('+' '-' '*' '/' '=' '!' '&' '|' '[' '~') 1 0)) (js-sign c (peek 1))
-      (u< (- c '(') 6) (sign 1 c)   ; ( ) * + , - need no lookahead after blank
+      (= kind PUNCT) (sign 1 c)
+      (and JS (= kind JS-OP)) (js-sign c (peek 1))
       (let (d (peek 1))
         (case c
           ('"' 39) (quoted c)
@@ -144,8 +148,7 @@
           '/' (if (= d '/') (sign 2 IDIV) (sign 1 c))
           ':' (if (= d ':') (sign 2 LABEL) (sign 1 c))
           '.' (if (digit? d) (read-number) (!= d '.') (sign 1 c) (= (peek 2) '.') (sign 3 DOTS) (sign 2 CONCAT))
-          (if (u< (- c 32) 95) (sign 1 c)
-            (= start (g END)) (s TOK EOF)
+          (if (= start (g END)) (s TOK EOF)
             (do (skip 1) (syntax "unexpected symbol"))))))))
 (room DECODED 16)
 (def (decode-room)
