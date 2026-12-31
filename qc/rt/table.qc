@@ -327,7 +327,7 @@
 (def FIRST-ROOM 2)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
-    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY t list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
+    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY t list (+ 1 n (max FIRST-ROOM (>> n 1))))) (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (keys-ahead? list) (list-takes t (+ n 1)) 0))))
