@@ -71,3 +71,25 @@ fn Residual.boundary(mut r: Residual,op: Op,i: u64) {
         r.source.push(residual(op,i+1))
     }
 }
+
+// The same gap the JIT discharges from a live frame becomes ordinary Blood
+// expressions in AOT. An alias consumes its producer's value a second time.
+fn evidence_source(e: Evidence,first: str) -> str {
+    match e {
+        .Known(n) => "V.Num($n)", .Read(i) => "m.frames[frame].locals[$i]",
+        .SameAsLeft => first.clone(), .Blocked => { assert false; "" }
+    }
+}
+fn Residual.assignment(mut r: Residual,d: Definition,i: u64) {
+    let a = "a$i"
+    let left = evidence_source(d.gap.left,a)
+    r.source.push("let $a = $left\n")
+    let b = evidence_source(d.gap.right,a)
+    r.source.push("let v$i = calculate(mut m.pool,m.js,${d.operation},$a,$b)?\n")
+    r.source.push("m.frames[frame].locals[${d.destination}] = v$i\n")
+}
+
+fn straight(starts: Vec<bool>,i: u64) -> bool {
+    for j in 1..WINDOW { if starts[i+j] { return false } }
+    true
+}

@@ -1,0 +1,63 @@
+namespace quench
+
+// A goal defines the representation a residual operation needs. Its gap is
+// the evidence still owed after binding the static program. Only Read facts
+// may be discharged at execution. Blocked leaves the original program intact.
+@derive(Copy, Eq, Show)
+enum Evidence { Known(i64), Read(u64), SameAsLeft, Blocked }
+
+@derive(Copy, Eq, Show)
+struct Gap { left: Evidence, right: Evidence }
+
+@derive(Copy, Eq, Show)
+struct Definition { operation: Binary, destination: u64, gap: Gap }
+
+const WINDOW: u64 = 4
+
+fn integer_requirement(producer: Op) -> Evidence {
+    match producer {
+        .Push(.Num(n)) => .Known(n),
+        .Load(s) if s.depth == 0 => .Read(s.index),
+        _ => .Blocked
+    }
+}
+
+fn goal_gap(left: Op,right: Op) -> Gap {
+    let a = integer_requirement(left)
+    let b = integer_requirement(right)
+    Gap { left: a, right: if a is .Read(_) && a == b { .SameAsLeft } else { b } }
+}
+
+fn mix(code: Vec<Op>,i: u64) -> Option<Definition> {
+    if i+WINDOW > code.len() { return .None }
+    let .Store(target) = code[i+3] else { return .None }
+    if target.depth != 0 { return .None }
+    let .Calc(operation) = code[i+2] else { return .None }
+    if !(operation is .Add | .Sub | .Mul) { return .None }
+    let gap = goal_gap(code[i],code[i+1])
+    if gap.left == .Blocked || gap.right == .Blocked { return .None }
+    .Some(Definition { operation, destination: target.index, gap })
+}
+
+fn evidence_value(e: Evidence,locals: Vec<V>,left: V) -> V {
+    match e {
+        .Known(n) => .Num(n), .Read(i) => locals[i], .SameAsLeft => left,
+        .Blocked => { assert false; .Nil }
+    }
+}
+
+// This sufficient bound keeps the entire integer product exactly representable
+// in a JS double. Outside the proof domain JS uses its floating semantics.
+const FACTOR_BOUND: i64 = 1 << 26
+fn exact_js(op: Binary,x: i64,y: i64) -> bool {
+    if op == .Mul && ((x < 0 && y == 0) || (x == 0 && y < 0)) { return false }
+    x >= -FACTOR_BOUND && x <= FACTOR_BOUND && y >= -FACTOR_BOUND && y <= FACTOR_BOUND
+}
+
+fn explain(p: Program) -> str {
+    let output = ""
+    for i in 0..p.code.len() {
+        if mix(p.code,i) is .Some(definition) { output.push("$i $definition\n") }
+    }
+    output
+}

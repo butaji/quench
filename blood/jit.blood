@@ -11,21 +11,15 @@ fn arithmetic(kind: Binary) -> Vec<u8> {
     }
 }
 
-const WINDOW: u64 = 4
 const READ: i32 = 1
 const WRITE: i32 = 2
 const PRIVATE_ANONYMOUS: i32 = 0x22
 const EXECUTE: i32 = 4
 
 fn Tier.select(mut t: Tier, code: Vec<Op>, mut bytes: Vec<u8>, i: u64) {
-    let .Load(left) = code[i] else { return }
-    let .Load(right) = code[i+1] else { return }
-    let .Calc(kind) = code[i+2] else { return }
-    let .Store(target) = code[i+3] else { return }
-    if left.depth != 0 || right.depth != 0 || target.depth != 0 { return }
-    let body = arithmetic(kind)
-    if body.is_empty() { return }
-    t.traces.push(Trace { offset: bytes.len(), left, right, target })
+    let .Some(definition) = mix(code,i) else { return }
+    let body = arithmetic(definition.operation)
+    t.traces.push(Trace { offset: bytes.len(), definition })
     t.entries[i] = t.traces.len()
     // endbr64; mov rax,rdi
     let prefix: Vec<u8> = [0xf3,0x0f,0x1e,0xfa,0x48,0x89,0xf8]
@@ -40,7 +34,7 @@ fn Tier.publish(mut t: Tier, code: Vec<Op>) needs { Native, std.Unsafe } {
     let bytes = Vec.new<u8>()
     t.entries = Vec.filled<u64>(code.len(),0)
     for i in 0..code.len() {
-        if i+WINDOW <= code.len() { t.select(code,mut bytes,i) }
+        t.select(code,mut bytes,i)
     }
     if bytes.is_empty() { return }
     let size = bytes.len()
@@ -68,9 +62,11 @@ fn VM.trace(mut m: VM, frame: u64, ip: u64) -> bool needs { Native, std.Unsafe }
     let id = m.tier.entries[ip]
     if id == 0 { return false }
     let t = m.tier.traces[id-1]
-    let .Num(a) = m.frames[frame].locals[t.left.index] else { return false }
-    let .Num(b) = m.frames[frame].locals[t.right.index] else { return false }
+    let d = t.definition
+    let .Num(a) = evidence_value(d.gap.left,m.frames[frame].locals,.Nil) else { return false }
+    let .Num(b) = evidence_value(d.gap.right,m.frames[frame].locals,.Num(a)) else { return false }
+    if m.js && !exact_js(d.operation,a,b) { return false }
     let n = Native.evaluate(m.tier.address+t.offset,a,b)
-    m.frames[frame].locals[t.target.index] = .Num(n)
+    m.frames[frame].locals[d.destination] = .Num(n)
     true
 }

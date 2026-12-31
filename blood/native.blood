@@ -8,7 +8,7 @@ extern service Native {
 }
 
 @derive(Copy)
-struct Trace { offset: u64, left: Slot, right: Slot, target: Slot }
+struct Trace { offset: u64, definition: Definition }
 
 struct Tier {
     enabled: bool = false, address: u64 = 0, size: u64 = 0,

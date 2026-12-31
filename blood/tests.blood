@@ -129,3 +129,26 @@ test "AOT emits separate functions and keeps local arithmetic off the operand st
     assert !source.contains("m.step(Op.Calc")
     assert !source.contains("p.code[")
 }
+
+test "the integer goal leaves only distinct dynamic operands in the gap" {
+    let slot = Slot { depth: 0, index: 2 }
+    let local = Op.Load(slot)
+    let alias = goal_gap(local,local)
+    assert alias.left == .Read(2)
+    assert alias.right == .SameAsLeft
+    assert goal_gap(.Push(.Num(3)),local).left == .Known(3)
+    assert goal_gap(.Get,local).left == .Blocked
+    let code: Vec<Op> = [local,.Push(.Num(2)),.Calc(.Mul),.Store(slot)]
+    assert mix(code,0).is_some()
+    assert mix(code,1).is_none()
+}
+
+test "JIT scalar assignment guards and aliases" {
+    provide { std.Unsafe, Native } {
+        let src = "local x=1 for i=1,4 do x=x+x x=2*x x=x-1 end print(x)"
+        let p = compile(src,false)?
+        assert explain(p).contains("SameAsLeft")
+        assert print_run(p).contains("Binary.Add,a")
+        assert evaluate(src,false,true)? == "171\n"
+    }
+}

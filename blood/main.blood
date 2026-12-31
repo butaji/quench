@@ -4,12 +4,14 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
     provide { std.sys.Host, std.Unsafe, Native } {
         let args = std.os.args()
         let aot = args.len() > 0 && args[0] == "--aot"
-        let i: u64 = if aot { 2 } else if args.len() > 0 && args[0] == "--no-jit" { 1 } else { 0 }
+        let gaps = args.len() > 0 && args[0] == "--explain"
+        let i: u64 = if aot { 2 } else if gaps || (args.len() > 0 && args[0] == "--no-jit") { 1 } else { 0 }
         if i >= args.len() { fail Fault { message: "expected script.lua or script.js" } }
         let source = std.sys.Fs.read_text(args[i])?
         let parsed = try compile(source,args[i].ends_with(".js"))
         if parsed is .Err(e) { std.sys.Stdio.eprintln(e.message); fail e.clone() }
         let .Ok(p) = parsed else { return }
+        if gaps { std.sys.Stdio.write_out(explain(p))?; return }
         if aot { emit_package(p,args[1])?; return }
         let m = init(p,args,i+1)?
         m.tier.enabled = i == 0
