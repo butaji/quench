@@ -161,3 +161,16 @@ test "captured slots and named reads bind locations and leave values dynamic" {
         }
     }
 }
+
+test "binding a suffix consumes a live left operand exactly once" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var n=0; function f(){n++;return n;} print(f()+3);if(f()<5){print(n);}print((n*2)+n);" }
+                      else { "local n=0 local function f() n=n+1 return n end print(f()+3) if f()<5 then print(n) end print((n*2)+n)" }
+            let p = compile(src.clone(),js)?
+            assert explain(p).contains("Evidence.Top")
+            assert evaluate(src,js,false)? == "4\n2\n6\n"
+            assert evaluate(src,js,true)? == evaluate(src,js,false,false)?
+        }
+    }
+}

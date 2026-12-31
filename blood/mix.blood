@@ -4,7 +4,7 @@ namespace quench
 // the evidence still owed after binding the static program. Reads are discharged
 // against the current frame. Blocked leaves the original program intact.
 @derive(Copy, Eq, Show)
-enum Evidence { Known(V), Read(u64), Capture(Slot), Member(Slot,u64), SameAsLeft, Blocked }
+enum Evidence { Top, Known(V), Read(u64), Capture(Slot), Member(Slot,u64), SameAsLeft, Blocked }
 
 @derive(Copy, Eq, Show)
 struct Gap { left: Evidence, right: Evidence }
@@ -20,8 +20,8 @@ const WINDOW: u64 = EXPRESSION+1
 @derive(Copy, Eq, Show)
 enum Sink { Stack, Local(u64), Branch(u64) }
 
-fn Sink.width(s: Sink) -> u64 {
-    if s == .Stack { EXPRESSION } else { WINDOW }
+fn Sink.width(s: Sink,expr: Expression) -> u64 {
+    expr.inputs() + if s == .Stack { 1 } else { 2 }
 }
 
 fn sink(op: Op) -> Sink {
@@ -46,6 +46,7 @@ fn goal_gap(a: Evidence,b: Evidence) -> Gap {
 
 fn VM.operand(m: VM,frame: u64,e: Evidence,left: V) -> V fails { Fault } {
     match e {
+        .Top => m.stack[m.stack.len()-1],
         .Known(v) => v, .Read(i) => m.frames[frame].locals[i], .SameAsLeft => left,
         .Capture(s) => m.frames[m.scope(frame,s)].locals[s.index],
         .Member(s,k) => m.get(m.frames[m.scope(frame,s)].locals[s.index],.Text(k))?,
@@ -69,6 +70,11 @@ fn Expression.definition(expr: Expression) -> Definition {
 
 @derive(Copy,Show)
 enum Plan { Value(Expression,Sink), Indexed(Sweep) }
+
+// The static suffix starts after any producer whose result is already live.
+fn Expression.inputs(expr: Expression) -> u64 {
+    if expr.definition().gap.left == .Top { 1 } else { 2 }
+}
 
 fn non_integer_literal(e: Evidence) -> bool {
     e is .Known(_) && !(e is .Known(.Num(_)))
@@ -94,9 +100,11 @@ fn Decision.row(d: Decision,mut rows: str) {
 // A failed proof leaves the normalized operation in place.
 fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
     if c.sweep_goal(p.code,i) is .Some(s) { return .Ready(.Indexed(s)) }
-    let .Some(d) = c.definition(p.code,i) else { return .Residual }
+    if i < 2 || !(p.code[i] is .Calc(_)) { return .Residual }
+    if p.code[i-2] is .Planned(id) && p.traces[id].plan is .Indexed(_) { return .Residual }
+    let .Some(d) = c.definition(p.code,i-2) else { return .Residual }
     if d.gap.blocked() { return .Missing(.Operands,d) }
-    let target = sink(p.code[i+EXPRESSION])
+    let target = sink(p.code[i+1])
     if !(d.operation is .Add | .Sub | .Mul) || non_integer_literal(d.gap.left) || non_integer_literal(d.gap.right) {
         return .Ready(.Value(.Primitive(d),target))
     }
@@ -120,8 +128,9 @@ fn Program.mix(mut p: Program,audit: bool = false) -> str {
         let original = p.code[i]
         if audit { rows.push("$i\t$original\t"); decision.row(mut rows) }
         let .Ready(plan) = decision else { continue }
-        p.code[i] = .Planned(p.traces.len())
-        p.traces.push(Trace { original,plan })
+        let entry = if plan is .Value(expr,_) { i-expr.inputs() } else { i }
+        p.traces.push(Trace { original: p.code[entry],plan })
+        p.code[entry] = .Planned(p.traces.len()-1)
     }
     rows
 }

@@ -81,7 +81,7 @@ fn Residual.boundary(mut r: Residual,op: Op,i: u64) {
 // expressions in AOT. An alias consumes its producer's value a second time.
 fn evidence_source(e: Evidence,first: str) -> str {
     match e {
-        .Known(v) => literal(v), .Read(i) => "m.frames[frame].locals[$i]",
+        .Top => "m.pop()", .Known(v) => literal(v), .Read(i) => "m.frames[frame].locals[$i]",
         .Capture(s) => location(s),
         .Member(s,k) => "m.get(${location(s)},V.Text($k))?",
         .SameAsLeft => first.clone(), .Blocked => { assert false; "" }
@@ -94,7 +94,7 @@ fn reduction_source(reduction: Reduction) -> str {
 
 fn Residual.operands(mut r: Residual,d: Definition,i: u64) {
     let a = "a$i"
-    let left = evidence_source(d.gap.left,a)
+    let left = if d.gap.left == .Top && !r.pending.is_empty() { r.take() } else { evidence_source(d.gap.left,a) }
     let right = evidence_source(d.gap.right,a)
     r.source.push("let $a = $left\nlet b$i = $right\n")
 }
@@ -110,7 +110,7 @@ fn Residual.expression(mut r: Residual,expr: Expression,i: u64,target: Sink) {
         .Stack => r.pending.push("v$i"),
         .Branch(to) => {
             r.flush()
-            r.source.push("ip = if truth(v$i,m.js,m.pool) { ${i+WINDOW} } else { $to }\n")
+            r.source.push("ip = if truth(v$i,m.js,m.pool) { ${i+target.width(expr)} } else { $to }\n")
         }
     }
 }

@@ -4,8 +4,7 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
     while true {
         let op = p.code[ip]
         if op is .Planned(id) {
-            let next = m.trace(frame,ip,p.traces[id])?
-            if next != ip { ip = next; continue }
+            if m.trace(frame,ip,p.traces[id])? is .Some(next) { ip = next; continue }
             op = p.traces[id].original
         }
         ip += 1
