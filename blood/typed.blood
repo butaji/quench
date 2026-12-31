@@ -7,7 +7,7 @@ enum Kind { Unknown, Integer, Boolean, Object, Parameter(u64) }
 struct Expr { kind: Kind, text: str }
 struct Unsupported {}
 struct Region {
-    params: u64, scope: Vec<u64>, inputs: Vec<Kind>,
+    checked: bool, params: u64, scope: Vec<u64>, inputs: Vec<Kind>,
     ends: Vec<u64>, stack: Vec<Expr> = [], source: str = ""
 }
 
@@ -39,7 +39,7 @@ fn Region.assign(mut r: Region,s: Slot,i: u64) fails { Unsupported } {
     } else { r.source.push("n$n = $value\n") }
 }
 
-fn Region.arithmetic(mut r: Region,op: Binary) fails { Unsupported } {
+fn Region.arithmetic(mut r: Region,op: Binary,i: u64) fails { Unsupported } {
     let b = r.take(.Integer)?
     let a = r.take(.Integer)?
     let symbol = match op {
@@ -48,7 +48,13 @@ fn Region.arithmetic(mut r: Region,op: Binary) fails { Unsupported } {
         _ => fail Unsupported {}
     }
     let kind = if op is .Add | .Sub | .Mul { Kind.Integer } else { Kind.Boolean }
-    r.stack.push(Expr { kind, text: "($a $symbol $b)" })
+    if kind == .Integer && r.checked {
+        // Checked regions have no observable stores. A failed proof can
+        // restart the generic body with the untouched argument frame.
+        r.source.push("let a$i: i64 = $a\nlet b$i: i64 = $b\n")
+        r.source.push("if !exact_js($op,a$i,b$i) { return .None }\n")
+        r.stack.push(Expr { kind, text: "(a$i $symbol b$i)" })
+    } else { r.stack.push(Expr { kind, text: "($a $symbol $b)" }) }
 }
 
 fn Region.range(mut r: Region,s: Slot,i: u64) fails { Unsupported } {
@@ -61,6 +67,7 @@ fn Region.range(mut r: Region,s: Slot,i: u64) fails { Unsupported } {
 }
 
 fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
+    if write && r.checked { fail Unsupported {} }
     let v = if write { r.take(.Boolean)? } else { "" }
     let k = r.take(.Integer)?
     let id = r.take(.Object)?
@@ -73,7 +80,7 @@ fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
         r.source.push("if $bound { $flags.write($offset,$v) } else { m.set(V.Obj($id),V.Num(key$i),V.Bool($v))? }\n")
     } else {
         r.source.push("let test$i = if $bound { $flags.read($offset) } else { m.get(V.Obj($id),V.Num(key$i))? }\n")
-        r.stack.push(Expr { kind: .Boolean, text: "truth(test$i,false,m.pool)" })
+        r.stack.push(Expr { kind: .Boolean, text: "truth(test$i,m.js,m.pool)" })
     }
 }
 
@@ -84,7 +91,7 @@ fn Region.value(mut r: Region,op: Op,i: u64) fails { Unsupported } {
         .Load(s) => { let x = r.slot(s,i)?; r.stack.push(move x) },
         .Store(s) => r.assign(s,i)?,
         .Range(s) => r.range(s,i)?,
-        .Calc(k) => r.arithmetic(k)?,
+        .Calc(k) => r.arithmetic(k,i)?,
         .Get => r.index(false,i)?,
         .Set => r.index(true,i)?,
         _ => fail Unsupported {}
@@ -148,9 +155,9 @@ fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails 
 }
 
 fn typed_body(p: Program,b: Body) -> str {
-    if p.js || b.captures || b.start == 0 { return "" }
+    if b.captures || b.start == 0 { return "" }
     let .Jump(end) = p.code[b.start-1] else { return "" }
-    let r = Region { params: b.params, inputs: Vec.filled<Kind>(b.params,.Unknown), scope: Vec.filled<u64>(b.size,0), ends: [end] }
+    let r = Region { checked: p.js, params: b.params, inputs: Vec.filled<Kind>(b.params,.Unknown), scope: Vec.filled<u64>(b.size,0), ends: [end] }
     let .Ok(src) = try r.compile(p.code,b.start,end) else { return "" }
     "@overflow(wrap)\nfn typed${b.start}(mut m: VM,frame: u64) -> Option<V> fails { Fault } {\n$src}\n"
 }

@@ -246,3 +246,15 @@ test "specialized string addition falls back in JS" {
         assert evaluate(src,true,true)? == "a000\n"
     }
 }
+
+test "typed arithmetic regions apply to both source languages" {
+    for js in [false,true] {
+        let src = if js { "function square(x){return x*x;}" } else { "local function square(x) return x*x end" }
+        let p = compile(src,js)?
+        let source = print_run(p)
+        assert source.contains("fn typed")
+        assert source.contains("if !exact_js(") == js
+    }
+    let p = compile("function change(a,x){a[1]=true;return x*x;}",true)?
+    assert !print_run(p).contains("fn typed")
+}
