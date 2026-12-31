@@ -209,12 +209,21 @@
 
 ;; An operation of register r and the word v, which lies behind the code.
 (def (with-word op r v) (do (rex 1 r 0) (code op) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
+;; Is a the word before another, made only for row i?
+(def (one-less? a i) (let (at (sum-of a i) r (its-row at)) (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (= (constant-of (row-b r)) -1))))
+;; Was a read a moment ago? No loop that repeats stands in between.
+(def (just-read? a i) (let (at (made-row a) op (if (>= at 0) (its-op at) 0)) (and (or (= op O-LOADV) (= op 19)) (same-since a at i 0))))
 ;; Compares a and b for test op; flags are set.
 (def (compare op a b i)
   (if (whole-test op)
       (if (other-first a b i) (compare op b a i)
         (and (fixed b) (word-4 (constant-of b)))
           (let (p (place-once a i)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
+        ;; A constant near the kept one: x + (kept - v) is asked for that. Where x comes from memory itself, a second read would wait behind it.
+        (and (= op 36) (fixed b) (just-read? a i) (word-4 (- (kept-constant) (constant-of b)))) (let (p (place-once a i)) (rr 0x3b RAX KEEPS-CONSTANT) (lea RAX p (- (kept-constant) (constant-of b))) (ready a p RAX))
+        ;; x - 1 u< -1 - kept is kept u< x + kept.
+        (and (= op 38) (fixed b) (= (constant-of b) (- -1 (kept-constant))) (one-less? a i))
+          (let (x (row-a (its-row (sum-of a i))) p (place-once x i)) (rr 0x3b KEEPS-CONSTANT RAX) (lea-sum RAX p KEEPS-CONSTANT 0) (ready x p RAX))
         (and (fixed b) (not (is-kept (constant-of b)))) (let (p (place-once a i)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (>= (read-here b i) 0) (let (p (find-place a RDX -1 0 0)) (address-of (read-here b i) i (bit-of a)) (mem 1 0x3b p 0) (put-text) (address-ready) (ready a p RDX))
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
