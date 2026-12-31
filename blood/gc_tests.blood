@@ -6,3 +6,10 @@ test "property slots survive widening deletion and collection" {
         assert evaluate(src,true,false)? == "12\n"
     }
 }
+
+test "array extent, regexp position and closure environment survive collection" {
+    provide { Native, std.Unsafe } {
+        let src = "function close(x){return function(){return x.v;};} var f=close({v:7}),a=[1,2,3],r=/a./g; a[9]=4; print(r.exec('a1a2')[0]); for(var i=0;i<500;i++){var o={z:i};} a[0]=8; print(f());print(a.length);print(a[9]);print(a[0]);print(r.exec('a1a2')[0]);"
+        assert evaluate(src,true,true)? == "a1\n7\n10\n4\n8\na2\n"
+    }
+}

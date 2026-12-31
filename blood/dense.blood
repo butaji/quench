@@ -30,26 +30,26 @@ fn Flags.write(mut f: Flags, i: u64, value: bool) {
 // A nonzero backing selects immutable primitives in the constant pool.
 // Only owned elements can contain heap references and need tracing.
 fn VM.length(m: VM, i: u64) -> u64 {
-    let id = m.heap[i].backing.to_u64()
+    let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1].len() }
     m.heap[i].items.len()+m.heap[i].flags.count
 }
 fn VM.element(m: VM, i: u64, index: u64) -> V {
-    let id = m.heap[i].backing.to_u64()
+    let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1][index] }
     if m.heap[i].flags.count > 0 { return m.heap[i].flags.read(index) }
     m.heap[i].items[index]
 }
 fn VM.detach(mut m: VM, i: u64) {
-    let id = m.heap[i].backing.to_u64()
+    let .Array(extent,id) = m.heap[i].behavior else { return }
     if id == 0 { return }
     m.heap[i].items = m.pool.arrays[id-1].clone()
-    m.heap[i].backing = 0
+    m.heap[i].behavior = .Array(extent,0)
 }
 
 // Packed arrays widen once on the first non-boolean write.
 fn Table.put(mut t: Table, i: u64, v: V) {
-    if t.items.is_empty() && !t.array && v is .Bool(b) {
+    if t.items.is_empty() && !(t.behavior is .Array(_,_)) && v is .Bool(b) {
         t.flags.write(i,b)
         return
     }

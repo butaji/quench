@@ -22,7 +22,7 @@ fn Live.trace(mut live: Live, m: VM) {
     }
     while (try live.pending.pop()) is .Ok(v) {
         if v is .Obj(i) {
-            live.mark(m.heap[i].callable)
+            if m.heap[i].behavior is .Callable(f) { live.mark(f) }
             live.mark(m.heap[i].parent)
             for item in m.heap[i].items { live.mark(item) }
             match m.heap[i].fields.values {

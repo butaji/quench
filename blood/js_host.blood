@@ -5,7 +5,7 @@ fn VM.typeof(mut m: VM) {
     let name = match v {
         .Nil => "undefined", .Num(_) | .Float(_) => "number", .Bool(_) => "boolean",
         .Text(_) => "string", .Host(_) | .Closure(_,_) => "function",
-        .Obj(i) if m.heap[i].callable != .Nil => "function", _ => "object"
+        .Obj(i) if m.heap[i].behavior is .Callable(_) => "function", _ => "object"
     }
     let tag = intern(mut m.pool,name)
     m.stack.push(tag)
@@ -59,7 +59,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
 fn VM.array(mut m: VM) {
     m.collect_if_needed()
     let v = m.table()
-    if v is .Obj(i) { m.heap[i].array = true; m.heap[i].parent = m.array_proto }
+    if v is .Obj(i) { m.heap[i].behavior = .Array(0,0); m.heap[i].parent = m.array_proto }
     m.stack.push(v)
 }
 
@@ -245,7 +245,7 @@ fn VM.new_array(mut m: VM,base: u64,count: u64,first: V) -> V fails { Fault } {
     if count == 2 && numeric(first) {
         let size = number(first)?
         if size < 0 || size > 0xffffffff { fail Fault { message: "invalid array length" } }
-        m.heap[i].extent = size.to_u64()
+        m.heap[i].behavior = .Array(size.to_u64(),0)
     } else {
         m.heap[i].items = m.stack.slice(base+1,base+count)
     }

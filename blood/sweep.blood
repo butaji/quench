@@ -98,8 +98,8 @@ fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
 }
 
 fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
-    if t.backing != 0 { return false }
-    if t.array || !t.items.is_empty() {
+    if t.backing() != 0 { return false }
+    if t.behavior is .Array(_,_) || !t.items.is_empty() {
         if end > t.items.len() { return false }
         let i = start
         while i < end { t.items[i] = .Bool(value); i += stride }
@@ -120,7 +120,7 @@ fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
     if last > std.i64.MAX-step { return .None }
     let .Obj(id) = m.frames[frame].locals[s.table] else { return .None }
     if m.js && last+step > FACTOR_BOUND { return .None }
-    let base: i64 = if m.heap[id].array { 0 } else { 1 }
+    let base: i64 = if m.heap[id].behavior is .Array(_,_) { 0 } else { 1 }
     if first-s.subtract < base { return .None }
     let start = (first-s.subtract-base).to_u64()
     let end = (last-s.subtract-base).to_u64()+1
