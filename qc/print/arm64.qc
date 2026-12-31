@@ -1103,8 +1103,8 @@
 (def (wide-any mask on l)
   (do (arm-target (| (if on 0xb5000000 0xb4000000) 16) TO-LABEL l)
       (arm 0x9e6601d0)
-      (ins 0x6ea0a400 14 14 14)
-      (ins 0x4ea01c00 14 mask (+ mask 16))))
+      ;; ADDHN packs two pair sums. For masks 0 or -1, only 0 + 0 has a zero high half.
+      (ins 0x0ea04000 14 mask (+ mask 16))))
 (def (wide-back) (do (arm 0xd65f03c0) (arm 0x9e67027f)))
 ;; Clean the data cache and invalidate instructions for the newly written pages.
 (closed (flush-code)
