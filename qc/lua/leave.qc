@@ -115,7 +115,7 @@
     (top-at (+ at size))
     (if k (let (v (left-on (- k 1) (+ at size) n)) (store8 (+ at (<< (& info 63) 3)) 0 (if (& info 64) (lua-first v) v))))
     (if (not k) (do (numbers-left 0 at) (left-note body r n)))
-    (let (step (step-of body (/ (- r (fn-rows body)) ROW)) v (call (row-op step) step at body))
+    (let (step (step-of body (/ (- r (fn-rows body)) ROW)) v (first-step step at body))
       (if (!= v GONE-ON) (val v) (walk-later)))))
 (room LEFT-AT 8)           ; where the registers of the outmost begin
 (closed (left-walk many from) val (do (store8 OUTMOST-LEFT 0 many) (store8 LEFT-AT 0 (int (vals))) (left-on many (vals) from)))

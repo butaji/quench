@@ -103,13 +103,20 @@
 (def PREFIX-WORDS 4)
 (def (frame-prefix at (f val) (a val) (b val) (c val))
   (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) at))
+;; A row holds an eighth of how far behind the code of the first step, in the program's table, that of its own is noted: an address takes that times eight for nothing.
+(def (step-mark k) (<< k 3))
+(room STEPS-AT 8)          ; written where rows get their steps: a program without them needs none
+(def (steps-at) (load8 STEPS-AT 0))
+(def (step-behind to mark) (>> (- (+ to (<< mark 3)) CODE-WORD (table)) 6))
+(def (step-to pc to) (step-behind to (row-op pc)))
+(def (first-step pc at f) (call (step-to pc (steps-at)) pc at f (steps-at)))
 (closed (walk-frame steps at body) val
   (do (top-at (frame-end at body))
-    (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
+    (let (v (first-step steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
 ;; The same in the step that calls, which can't own the stack: it puts the top back itself.
 (late (walked-here steps at body p) val
   (do (top-moves (nth at (fn-registers body)))   ; not many: that was asked when it was noted
-    (let (v (call (load2 p 30) steps at body)) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
+    (let (v (call (step-behind (steps-at) (load2 p 30)) steps at body (steps-at))) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
 (def (frame-end at body)
   (let (n (fn-registers body)) (do (if (> n MOST-LEFT) (do (seldom n) (clear-bytes (+ at 56) (- (<< n 3) 56)))) (nth at n))))
 ;; A last call (core/run.qc) of what is walked takes over the frame AT, unless only the first result counts.
@@ -137,7 +144,7 @@
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
-    (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (call (row-op (fn-rows body)) (fn-rows body) at body))))
+    (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (first-step (fn-rows body) at body))))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always

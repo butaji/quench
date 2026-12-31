@@ -83,19 +83,22 @@
 (def TAIL FED-A)          ; no operation bits: a last call, distinct from feeding a return. The language may let it take over the frame of its caller
 ;; (`takes-over?`, `taken-over`), else it is deferred.
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
-(def (run-step ops pc at f (last val)) (run-row pc ops (item-op ops) at f 1 last))
+;; TO: the address of the first step, in a register from step to step. A row says how far behind it its own step stands (`step-to`).
+(def (run-step ops pc at f to (last val)) (run-row pc ops (item-op ops) at f 1 to last))
 ;; Keep the row cursor first through continuations so mix can prove progress even when a helper stays out of line.
-(def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 (val 0)))
-(def (go-on-with pc ops at f live (last val))
+(def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 0 (val 0)))
+(def (go-on-with pc ops at f live to (last val))
   (if (not live) (run-part pc at f)
     (let (ops (if (skips? ops) (more-items ops) ops))
-      (if ops (run-step ops pc at f last) (int (call (row-op pc) pc at f))))))
+      (if ops (run-step ops pc at f to last) (int (call (step-to pc to) pc at f to))))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
 (def (behind-call pc n) (+ pc ROW (* ROW (arg-rows n))))
-(def (step-on pc then next at f live (v val))
-  (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live v)))
-(def (run-row pc ops op at f live (last val))
+;; Behind a call a constant costs less than a word kept in memory over it.
+(def (to-behind g to) (if (remembers? g) (steps-at) to))
+(def (step-on pc then next at f live to (v val))
+  (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v)))
+(def (run-row pc ops op at f live to (last val))
   (let (then (more-items ops))
     (if (>= op FIRST-OWN)
         (let (y (operand ops pc at FED-B last) x (operand ops pc at FED-A last) z (operand ops pc at FED-D last))
@@ -104,8 +107,8 @@
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (val (call op x y z))))
                   (if (or (handed then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
-                    (go-on-with (+ pc ROW) then at f live v)
-                    (step-on pc then (+ pc ROW) at f live v))))
+                    (go-on-with (+ pc ROW) then at f live to v)
+                    (step-on pc then (+ pc ROW) at f live (to-behind op to) v))))
             ;; Only rows from if through return can take the result as a test or end the call.
             (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
                 (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))
@@ -116,13 +119,13 @@
               (let (nop (item-op then) np (+ pc ROW) nthen (more-items then)
                     ny (operand then np at FED-B last)
                     v (val (call nop x ny (val 0))))
-                (if (handed nthen) (go-on-with (+ np ROW) nthen at f live v)
-                  (step-on np nthen (+ np ROW) at f live v)))
+                (if (handed nthen) (go-on-with (+ np ROW) nthen at f live to v)
+                  (step-on np nthen (+ np ROW) at f live to v)))
               (do (store8 (reg-slot at (row-d pc)) 0 x)
-                  (go-on-with (+ pc ROW) then at f live last)))
-            (step-on pc then (+ pc ROW) at f live x)))
-      (= op O-NUMBER) (step-on pc then (+ pc ROW) at f live (val (- (pool-place pc) HALF)))
-      (= op 1) (step-on pc then (+ pc ROW) at f live (reg-of at (row-a pc)))
+                  (go-on-with (+ pc ROW) then at f live to last)))
+            (step-on pc then (+ pc ROW) at f live to x)))
+      (= op O-NUMBER) (step-on pc then (+ pc ROW) at f live to (val (- (pool-place pc) HALF)))
+      (= op 1) (step-on pc then (+ pc ROW) at f live to (reg-of at (row-a pc)))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
                  (if (and live (= then TAIL))
                      (let (p (+ pc ROW) q (+ p ROW) f (reg-of at (row-d p)))
@@ -130,17 +133,13 @@
                          (taken-over at f (nth-arg at (row-a p) 1 n) (nth-arg at (row-b p) 2 n) (nth-arg at (row-d q) 3 n) (nth-arg at (row-a q) 4 n) (nth-arg at (row-b q) 5 n)
                            (nth-arg at (row-d (+ q ROW)) 6 n))
                          (do (store8 LATER 0 (rarely g)) (copy-args p at n (+ LATER 8) 0) GONE-ON)))
-                   (step-on pc then (behind-call pc n) at f live (if live (let (v (invoke pc at g n 1)) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0) (val 0))))))
+                   (step-on pc then (behind-call pc n) at f live (if live (to-behind g to) to) (if live (let (v (invoke pc at g n 1)) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
-        (if (and (= op 6) (let (n (load8 FUEL 0))
-                            (if (= n 0) 0
-                              (> n 0) (do (counted-down n) 0)
-                              (= n -1) (row-d pc)
-                              (do (store8 FUEL 0 (+ n 1)) 0))))
+        (if (and (= op 6) (load8 FUEL 0) (round-counted (row-d pc)))
           (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
-          (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live (val 0))
-            (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live (if (= op O-ROUND) last (val 0)))))
+          (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live to (val 0))
+            (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live to (if (= op O-ROUND) last (val 0)))))
       (case op
         2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc) 0) (val 0)))
@@ -153,7 +152,7 @@
                        (let (x (run-part (+ pc ROW) at f)) (if (= x again) (repeat-block) (= x leave) 0 x))))
             (if exit exit (do (ended-from end at 0 (row-a end)) (run-part (+ end ROW) at f))))
         (let (v (perform op pc at ops last))
-          (go-on-with (+ pc ROW) then at f live v))))))
+          (go-on-with (+ pc ROW) then at f live to v))))))
 ;; Where the loop at hand begins, if a step ends with its round: the next step goes on from here at once and doesn't wait until the place in the row
 ;; is loaded. Only another loop than the last one waits.
 (room LOOP-TOP 8)
@@ -194,6 +193,10 @@
 (room OSR-HOOK 8)
 (room LEFT-HOOK 8)
 (rare (leave-code many from) val (val (call (load8 LEFT-HOOK 0) many from)))
+;; Are there no rounds left before the running loop, if it has a LOOK, is looked at? Whoever counts none pays one test.
+(rare (round-counted look)
+  (let (n (load8 FUEL 0))
+    (if (> n 0) (do (counted-down n) 0) (= n -1) look (do (store8 FUEL 0 (+ n 1)) 0))))
 (rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
 (def (counted) (let (n (load8 FUEL 0)) (if (> n 0) (counted-down n))))
 (def (only-at-run) (if (> (load8 FUEL 0) 0) (do (store8 FUEL 0 1) (throw 0))))

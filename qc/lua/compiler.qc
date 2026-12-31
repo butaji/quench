@@ -458,7 +458,7 @@
                    (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
           (do (if (not comp) (store1 p 1 0)) (osr-now f loop-row at))
           (let (step (step-of f loop-row))
-            (do (if (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1))) (int (call (row-op step) step at f))))))))
+            (do (if (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1))) (int (first-step step at f))))))))
 (def (osr-now f loop-row at)
   (let (id (let (old (load8 OSR-FN 0)) (if old old (let (n (function)) (store2 (fn n) FN-ARITY 1) (store8 OSR-FN 0 n) n)))
         code (compile-osr f loop-row at))

@@ -124,7 +124,8 @@
 (def (fn-rows f) (load8 f 0))
 (def (fn-constants f) (load8 f 8))
 (def (fn-facts f) (load8 f 16))
-(def (fn-code f) (load8 f 24))
+(def CODE-WORD 24)
+(def (fn-code f) (load8 f CODE-WORD))
 ;; INWARD: it comes from an `own` file, one that works on programs. A function that only such ones name as a value, as what is done with each row, never
 ;; gets into a program: only the others are GIVEN-AWAY.
 ;; CLOSED, INWARD and GIVEN-AWAY belong to the definition. The call and frame flags are recomputed when finish replaces the rows.
