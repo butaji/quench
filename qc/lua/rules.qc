@@ -406,7 +406,7 @@
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val)) val (blames "attempt to index a " t " value"))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
-;; Facts may know that it is a text, and which method it has under k.
+;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
   (if (= t 0) (no-index t)
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))

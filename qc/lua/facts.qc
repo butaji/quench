@@ -273,7 +273,7 @@
   (let (p (fact-of-both m INDEXED))
     (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF)))))
 ;; A reserved element can still be absent when __newindex receives the write.
-(def (redirected? m) (and (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
+(def (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF JS))
     (if (indexed-within? m)
@@ -318,7 +318,9 @@
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store2 (pointer k) 6 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
 (def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
-(def (last-place k to) (if (or (load8 to 16) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
+;; A name that is always nil in M was asked of it along with objects that have it: one look serves them all if its place is there too.
+(def (asked-along? m k) (and (not (holds? m k)) (<= (home-of (val k)) ONE-LINE)))
+(def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 (def (stands k l) (if (and (<= (home-of (val k)) (keys-count (val l))) (= (at (keys-of (val l)) (- (home-of (val k)) 1)) 0)) (key-put (val l) (- (home-of (val k)) 1) (val k))))
 ;; What it holds goes first: a name that is always nil there may have the same home as one of them.
 (def (stands-held k x) (if (holds? (load8 x 0) k) (stands k (load8 x 8))))
@@ -632,7 +634,7 @@
               (if lost (join-asked p UNSEEN k)))
             (= m UNSEEN) (do (one-under p m k 0) (join-lacking p m k 0))
             (may-be-table m) (do (join-every p k) (join-strings p k))
-            (if JS (!= (& m 255) K-FN) (= m K-STR)) (join-strings p k)))
+            (if JS (and (!= m NIL) (!= (& m 255) K-FN)) (= m K-STR)) (join-strings p k)))
         (go (+ i 1))))))
 ;; Table m was made with something under k, and nil never comes there.
 (def (made-with k) (- 0 k))
@@ -891,6 +893,8 @@
   (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i r g)
       (or (!= (load8 TO-VERSION 0) 0)
         (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))
+;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
+(def (asks-behind root) (let (m (loadv ROOTS root)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell.
 (def (property-owner m)
   (if (and JS (not (table-being m)))
@@ -902,7 +906,7 @@
   (if (not (or (= m 0) (= m ANYTHING) (is-function m))) m   ; what is no function owns itself
     (let (slot (if (and (one-of m) (is-function m)) (js-home-slot m) 0))
       (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
-        (do (away (table-id (loadv ROOTS R-FUNCTION-PROTO))) (join-any! (fact-place UNSEEN (int (named (js-prototype))))) 0)))))
+        (do (asks-behind R-FUNCTION-PROTO) (join-any! (fact-place UNSEEN (int (named (js-prototype))))) 0)))))
 (closed (witnessed t i r g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
@@ -1075,7 +1079,7 @@
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1)))))))
     ;; the arrays that these give are none of the program's tables, and find their methods like all
-    (if (and JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) 1 0)) (do (away (table-id (loadv ROOTS R-ARRAY-PROTO))) (let (m (loadv ROOTS R-ARRAY-PROTO)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m)))))
+    (if (and JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) 1 0)) (asks-behind R-ARRAY-PROTO))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
@@ -1158,7 +1162,7 @@
     (or (= what F-GIVES) (= what F-SETTLED)) v
     (= what F-ONE) (const (not (many? (seen-what v) (lo v) (hi v))) INT)
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
-    (if (= what 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)
+    (if (= what 5) (object-behind (if (not (object? base)) 0 (= (& s 255) K-STR) (load8 OF-TEXTS 0) (and JS (one-of s) (is-function s)) (property-owner s) 0) v)
       (and (> what 3) (& what 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> what 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1)))))) (never-nil? s (>> what 1)))) (join! x 0 0 NIL)) (each-under x s (>> what 1)) (if (!= (>> what 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= what 0) (do (note! NEEDED 0) (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
       (= what 14) (let (v (load8 TO-VERSION 0)) (do (note! NEEDED 0) (const (if v v -1) INT)))
