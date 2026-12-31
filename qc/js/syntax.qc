@@ -402,18 +402,23 @@
 (def (on-bits? op) (case op (lua-band lua-bor lua-bxor lua-shl lua-shr lua-bnot js-ushr) 1 0))
 (def (parts-ways? op) (and (u< (- op O-IF) 7) (!= op O-END)))
 ;; Is register X at row K never -0? Asks the row in front that made it.
-(def (never-below? rows k x most)
-  (rec go (i (- k 1))
-    (if (< i 0) 0
-      (let (r (row-at rows i) op (row-op r))
-        (if (and (writes op) (= (row-d r) x)) (or (on-bits? op) (and (= op lua-add) (> most 0) (or (never-below? rows i (row-a r) (- most 1)) (never-below? rows i (row-b r) (- most 1)))))
-          (and (not (parts-ways? op)) (!= op O-END) (go (- i 1))))))))
+(def (never-below? f k x most)
+  (let (rows (fn-rows f))
+    (rec go (i (- k 1))
+      (if (< i 0) 0
+        (let (r (row-at rows i) op (row-op r))
+          (if (and (writes op) (= (row-d r) x))
+              (or (on-bits? op)
+                  (and (= op O-CONST) (let (c (val (row-constant f i))) (and (int? c) (!= (int-of c) 0))))
+                  (and (= op lua-add) (> most 0) (or (never-below? f i (row-a r) (- most 1)) (never-below? f i (row-b r) (- most 1)))))
+            (and (not (parts-ways? op)) (!= op O-END) (go (- i 1)))))))))
 ;; Row R reads X: does it take -0 for 0?
 (def (deaf? f sets k x most)
   (let (r (row-at (fn-rows f) k) op (row-op r))
     (or (on-bits? op)
+      (case op (lua-eq lua-ne lua-lt lua-le lua-truth lua-not) 1 0)
       (and (> most 0)
-        (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? (fn-rows f) k (if (= (row-a r) x) (row-b r) (row-a r)) most))
+        (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? f k (if (= (row-a r) x) (row-b r) (row-a r)) most))
             (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))
 ;; A call reads its arguments in the rows behind it.
 (def (takes-in? rows k d) (rec go (n (row-width (row-at rows k))) (and n (or (reads-reg? (row-at rows (+ k (- n 1))) d) (go (- n 1))))))
