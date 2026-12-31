@@ -182,3 +182,5 @@ function codes(text, n) {
   return letters * 100 + missing;
 }
 console.log(codes('ab1c', 7), codes('', 2));
+console.log("a1b2".replace(/(?<=(?<d>\d)\w)/g, "|"), /(?<=\$)\d+/.exec("$42")[0], /x.y/s.test("x\ny"), /(?<n>b)\k<n>/.exec("abb").groups.n);
+console.log(/(?<=(\d))x/d.exec("1x").indices[1][0], "aaa".replace(/(?<n>a)/y, function (m, n, o, s, g) { return g.n + o; }), /a.b/s.flags);
