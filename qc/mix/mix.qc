@@ -1875,7 +1875,14 @@
       (let (at (do (rec go (i (first-entry)) (if (< i (+ (load8 ENTRY-COUNT 0) MOST-READS)) (do (space ROUND-ITEM) (go (+ i 1))))) (space (* 8 128))))
         (store8 l 240 at) (store8 l WERE-THERE (load8 ENTRY-COUNT 0))
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (store8 (+ at (* 8 (& i 127))) 0 (load8 (entry i) 32)) (go (+ i 1))))))
-      (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (not (load8 (entry i) 0)) (store1 (+ l 72 (& i 127)) 0 1)) (go (+ i 1)))))   ; what is gone before can't be lost by its rounds
+      ;; A movable value can survive a round at a different address.
+      ;; Recreate its plain address on demand instead of retrying the
+      ;; entire loop when a call invalidates that conversion.
+      (rec go (i (first-entry))
+        (if (< i (load8 ENTRY-COUNT 0))
+          (let (e (entry i))
+            (if (or (not (load8 e 0)) (= (load8 e 24) INT)) (store1 (+ l 72 (& i 127)) 0 1))
+            (go (+ i 1)))))
       (let (round-space (load8 SPACE-AT 0))
       ;; The first general round prices a guarded copy. Once it is too
       ;; large, widening the same loop cannot buy another attempt.
