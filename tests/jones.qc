@@ -417,6 +417,12 @@
     (let (size (space-size))
       (collect 0)
       (check (and (= (size-of block) bytes) (= (space-size) size)) "early collection lost survivors or grew the arena\n")))
+  ;; Empty group, mixed group, a short tail and a word just outside the stack.
+  (let (p (fresh 160) end (+ p 152))
+    (clear-bytes p 160)
+    (store8 p 120 1) (store8 p 144 2) (store8 end 0 3)
+    (left-over (- (+ end 2048) THREAD-BYTES) p)
+    (check (and (= (load8 p 120) 0) (= (load8 p 144) 0) (= (load8 end 0) 3)) "stack cleanup crossed its bound or missed a value\n"))
   (let (m (<< 1 20) edge (>> HEADROOM 1))
     (check (and (= (heap-budget 0 0 0 (- (>> PAGE 1) 1) 0) FIRST-BUDGET)
                 (= (heap-budget 0 0 0 (>> PAGE 1) 0) (max FIRST-BUDGET PAGE))
