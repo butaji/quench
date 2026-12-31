@@ -81,7 +81,7 @@
 
 ;; Collection copies survivors between the two outer spaces. Allocate behind them when
 ;; everything fits in INITIAL. Larger rounds reuse the middle space for new objects.
-;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces,
+;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces (0 once the empty one is released),
 ;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with, start of new objects, how many collections there have been.
 (room HEAP 112)
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
@@ -144,18 +144,19 @@
 ;; What a table grows into lies where it does, if that is of the open round: what is older outlives it.
 (def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
 (def (grows-in (t val)) (if (of-round? t) REGION HEAP))
-;; The constructor writes the prefix before publishing. Only the remaining words need zeroing.
+;; Room becomes the object at once, and all is written through it: so all that is written is known of it from the start.
+;; The constructor writes the prefix. Only the remaining words need zeroing.
 (born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix bytes))
 ;; Unboxed fields written at birth can follow the cleared interval.
 (born (allocate-in kind at h bytes prefix end) val
-  (let (p (reserve-in at bytes))
-    (store8 p 0 h)
-    (if (> end prefix) (clear-bytes (+ p prefix) (- end prefix))) (val p)))
+  (let (o (val (reserve-in at bytes)))
+    (store8 o 0 h)
+    (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val
-  (let (p (reserve-in at bytes))
-    (store8 p 0 (header kind first bytes))
-    (if (> bytes prefix) (clear-wide (+ p prefix) (- bytes prefix))) (val p)))
+  (let (o (val (reserve-in at bytes)))
+    (store8 o 0 (header kind first bytes))
+    (if (> bytes prefix) (clear-wide (+ (int o) prefix) (- bytes prefix))) o))
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (born (object-in kind at first bytes) val (allocate-in kind at (header kind first bytes) bytes 8 bytes))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
@@ -269,29 +270,35 @@
 ;; What the places of calls went to last (lua/rules.qc), by address: 512 of 32 bytes.
 (room SOON 16384)
 (room SOON-NOTED 8)   ; so many bytes of it are to be cleared
+;; Only the two source spaces and a page for the last four-word copy must stay mapped.
+(def (release-destination at size source)
+  (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (closed (collect want)
   (only-at-run)
   (clear-bytes SOON (load8 SOON-NOTED 0)) (store8 SOON-NOTED 0 0)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         ;; A region leaves only half of the middle space for the pending allocation.
-        needs (<< (+ used want SPARE) (region?)) more (> needs size)
+        needs (<< (+ used want SPARE) (region?)) grow (> needs size) more (or grow (not at))
         source (load8 HEAP 16) span (load8 HEAP 24)
-        size-then (if more (& (+ needs (>> needs 1) (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (* SPACES size-then)) at)
-        paired (and (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
+        size-then (if grow (& (+ needs (>> needs 1) (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (* SPACES size-then)) at)
+        paired (and (not more) (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
-      ;; Keep a page for the final four-word copy from a full region.
-      (if more (do (seldom more) (sys 11 (if (= source at) (+ at span PAGE) at) (- size PAGE))))
+      (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; Only a full allocation window measures reclamation. An unknown count differs from zero.
             freed (if (block-on (+ B-ROUND B-REGION)) -1 (- used live))
-            budget (window-of (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if more 0 made) freed) (load8 HEAP 104)))
+            budget (window-of (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if grow 0 made) freed) (load8 HEAP 104)))
         (do
-          (if more (do (seldom more) (sys 11 (if (= source at) source (- source PAGE)) (+ span PAGE))))
+          (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0) (store8 HEAP 104 (+ (load8 HEAP 104) 1))
-          (spaces! at-then size-then to end budget))))))
+          (spaces! at-then size-then to end budget)
+          ;; A full next window will force a new arena. Drop the empty destination now.
+          (if (and (not more) (> (+ live budget SPARE) (new-room size))
+                   (= (release-destination at size (load8 HEAP 16)) 0))
+            (store8 HEAP 40 0)))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
   (let (h (load8 p 0)) (if (& h 1) (carried-off p h) (pointer h))))
