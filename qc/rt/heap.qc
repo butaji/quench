@@ -71,7 +71,8 @@
 (def F-FRACTION 66)    ; is one of the two a fraction, as far as anybody can see?
 (def F-ONE-FORM 70)    ; are all numbers under key v of base kept as fractions?
 (def F-CLASSED 72)     ; 0 when nobody asks for classes, as in a finished program
-(def F-ALL-KINDS 74)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
+(def F-ALL-KINDS 76)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
+(def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 ;; A number cannot be a string or list, but it can be a boxed integer.
@@ -110,7 +111,7 @@
 (def MOST-JOINS 8)
 (room TEXTS-JOINED (* 24 MOST-JOINS))
 (def (joins-forgotten) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))
-(def (joins-kept?) (!= (facts-say F-ROUND (val B-ROUND) (val 0)) 1))
+(def (joins-kept?) (not (block-on B-ROUND)))
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
