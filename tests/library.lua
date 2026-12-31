@@ -105,6 +105,6 @@ do
   check("abc", ",", "abc", 0)
   check(",abcdefg,h,,,,", ",", "abcdefgh", 6)
   check("a\0b\0c", "\0", "abc", 2)
-  check("a,,b", ",", "a,b", 1)
+  check("a,,b", ",", "a,b", 1, 1)
   check("a.b", ".", "", 3)
 end
