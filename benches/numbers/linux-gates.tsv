@@ -167,9 +167,9 @@ js	raytrace	no-jit	rss	0.373046875	1	0.25	ratio	f5d4fdc2d0	measured	board-raytra
 js	raytrace	default	startup	0.0932126972088	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=7.72626e+06
 js	raytrace	default	runtime	1.46819274453	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=8.58392e+06
 js	raytrace	default	rss	0.0674454178835	1	0.25	ratio	f5d4fdc2d0	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=2.94543e+07
-js	raytrace	aot	startup	0.0880022644985	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=1.82645e+06;missing_ref=native C/C++
-js	raytrace	aot	runtime	0.702169293075	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.4939e+06;missing_ref=native C/C++
-js	raytrace	aot	rss	0.0297420965058	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=1.96936e+07;missing_ref=native C/C++
+js	raytrace	aot	startup	0.394356430216	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=364840
+js	raytrace	aot	runtime	3.44346845267	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=513324
+js	raytrace	aot	rss	0.790055248619	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=741376
 js	regexp	no-jit	startup	0.700840061348	1	0.75	ratio	f5d4fdc2d0	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=3.32726e+06
 js	regexp	no-jit	runtime	0.878990754555	1	0.5	ratio	f5d4fdc2d0	measured	board-regexp.log:8;ref-lines=6,7,8;limiter=bun;reference=4.12822e+07
 js	regexp	no-jit	rss	1.57498171178	1	0.25	ratio	f5d4fdc2d0	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=5.59923e+06

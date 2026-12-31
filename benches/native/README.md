@@ -88,3 +88,42 @@ passes; runtime and RSS still miss against native C++, while RSS passes against
 Bun AOT. The exact 15-sample output is preserved in
 [`numbers/aot-overrides/board-navier-stokes.log`](../numbers/aot-overrides/board-navier-stokes.log).
 AOT compilation is offline and is not included in the startup or update time.
+
+## RayTrace reference
+
+`raytrace.cpp` is a C++17 adaptation of the V8 7.0.276.38 RayTrace algorithm
+by Adam Burmister. It renders the original 20 x 20 pixel scene with its plane,
+two spheres, two lights, shadows, reflections, diffuse lighting, and highlights.
+Every pixel is computed. The native compiler barrier keeps off-diagonal color
+results live even though the V8 workload only adds brightness on the diagonal.
+The driver checks the original `checkNumber` value of 2,321 before printing
+`RayTrace 1`; argument `0` prints nothing.
+
+Build dynamic and static references, check both paths, and run the V8 v7
+workload against Node, QX AOT, both native references, and Bun AOT:
+
+```sh
+benches/native/build-raytrace /tmp/raytrace-dynamic
+STATIC=1 benches/native/build-raytrace /tmp/raytrace-static
+/tmp/raytrace-dynamic 0
+/tmp/raytrace-dynamic 1
+/tmp/raytrace-static 0
+/tmp/raytrace-static 1
+PATH=/tmp/js-runtimes/node/bin:$PATH python3 bench/v8v7.py \
+  --reference aot /tmp/raytrace-dynamic \
+  --reference aot /tmp/raytrace-static \
+  --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 15 /tmp/v8v7 raytrace
+```
+
+On Linux x86-64, Node v26.15.1 verified the startup and full render outputs.
+The 15-run board measured QX AOT at 0.096 ms startup, 1.602 ms run, and
+532 KiB peak RSS, with a 469,904-byte image. The dynamic C++ reference measured
+1.154 ms startup, 1.339 ms run, and 1,536 KiB RSS. Static C++ measured
+0.346 ms, 0.497 ms, and 724 KiB. Bun AOT measured 2.358 ms, 3.052 ms, and
+18,088 KiB. QX AOT passed startup and RSS against both native references and
+Bun, while its run time missed the half-reference target for both native
+builds and Bun. The exact board output for Quench `b499530514` is in
+[`numbers/diagnostics/raytrace-b499530514.log`](../numbers/diagnostics/raytrace-b499530514.log).
+Callgrind recorded 3,147,641 instructions with the per-pixel barrier and
+3,144,176 in a temporary build without it. The barrier keeps each pixel color
+observable; it added about 0.1% to this measured total.
