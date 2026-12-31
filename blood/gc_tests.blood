@@ -55,7 +55,7 @@ test "heap budget distinguishes live representation from retained capacity" {
     assert m.census(0.25).ends_with("shrink_live_representation")
     m.stack.clear()
     assert m.census(0.25).ends_with("reduce_slots_or_width")
-    m.most_survivors = 32
+    m.peak.observe(32,0)
     assert m.census(0.25).ends_with("shrink_live_representation")
     assert m.census(32.0).ends_with("measure_other_costs")
     assert heap_limit("13833.25")? == 13833.25
@@ -171,4 +171,14 @@ test "independent reuse of record and expanded payload preserves surviving alias
     h.store(c,1,0,.Num(-3))
     assert h.expanded.len() == 2 && h.at(c)[0].values.read(0) == .Num(-3)
     assert h.at(a)[0].values.read(1) == .Num(-1)
+}
+
+test "live budget pairs payloads with cells from the same collection" {
+    let peak = Footprint {}
+    peak.observe(9,0)
+    peak.observe(4,4)
+    peak.observe(10,0)
+    assert peak.cells == 4 && peak.expanded == 4
+    assert peak.remaining(peak.bytes()) == 4*std.mem.size_of<Cell>()
+    assert peak.remaining(1) == 0
 }

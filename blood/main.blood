@@ -66,13 +66,21 @@ fn VM.census(m: VM,kib: f64) -> str {
             _ => {}
         }
     }
-    let marked_max = std.num.max(live,m.most_survivors)
-    let action = if marked_max*width > bound { "shrink_live_representation" }
-                 else if slots*width > bound { "reduce_slots_or_width" }
+    let peak = m.peak
+    peak.observe(live,marked.expanded)
+    let retained = Footprint { cells: slots, expanded: m.heap.expanded.len() }
+    let action = if peak.bytes() > bound { "shrink_live_representation" }
+                 else if retained.bytes() > bound { "reduce_slots_or_width" }
                  else { "measure_other_costs" }
-    let limit = bound/std.num.max(1,slots)
-    let live_limit = bound/std.num.max(1,marked_max)
-    let capacity = bound/width
+    let room = retained.remaining(bound)
+    let limit = room/std.num.max(1,slots)
+    let live_limit = peak.remaining(bound)/std.num.max(1,peak.cells)
+    let capacity = room/width
     let reduce = slots-std.num.min(capacity,slots)
-    "snapshot\tslots\tlive\tmax_marked\twide\tindexed\tmixed\tbytes_per_slot\tbudget_kib\tmax_bytes_per_slot\tmax_live_bytes_per_slot\tmax_slots\tmin_slots_to_release\taction\nexit\t$slots\t$live\t$marked_max\t$wide\t$indexed\t$mixed\t$width\t$kib\t$limit\t$live_limit\t$capacity\t$reduce\t$action"
+    "snapshot\tslots\tlive\tpeak_live_cells\tpeak_live_expanded\texpanded_slots\twide\tindexed\tmixed\tbytes_per_slot\tbudget_kib\tmax_bytes_per_slot\tmax_live_bytes_per_slot\tmax_slots\tmin_slots_to_release\taction\nexit\t$slots\t$live\t${peak.cells}\t${peak.expanded}\t${retained.expanded}\t$wide\t$indexed\t$mixed\t$width\t$kib\t$limit\t$live_limit\t$capacity\t$reduce\t$action"
+}
+
+fn Footprint.remaining(f: Footprint,bound: u64) -> u64 {
+    let payload = f.expanded*std.mem.size_of<Table>()
+    bound-std.num.min(payload,bound)
 }

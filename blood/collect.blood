@@ -1,7 +1,7 @@
 namespace quench
 
 struct Live {
-    tables: Vec<bool>, frames: Vec<bool>, pending: Vec<V> = []
+    tables: Vec<bool>, frames: Vec<bool>, pending: Vec<V> = [], expanded: u64 = 0
 }
 
 fn Live.mark(mut live: Live, v: V) {
@@ -30,6 +30,7 @@ fn Live.trace(mut live: Live, m: VM) {
                 .Array(_) => continue,
                 _ => {}
             }
+            live.expanded += 1
             let row = m.heap.at(i)
             if row[0].header.kind() is .Callable(f) { live.mark(f) }
             if row[0].header.kind() is .Plain(parent) { live.mark(parent) }
@@ -72,6 +73,20 @@ fn VM.collect_if_needed(mut m: VM) {
     for i in 0..m.frames.len() {
         if !live.frames[i] { m.frames[i].locals.clear(); m.vacant.push(i) }
     }
-    m.most_survivors = std.num.max(m.most_survivors,m.heap.used)
+    m.peak.observe(m.heap.used,live.expanded)
     m.threshold = std.num.max(64,2*(m.heap.used+m.frames.len()-m.vacant.len()))
+}
+
+// Keep simultaneous counts. Independently maximizing the number of cells
+// and expanded payloads could invent a live set that never existed.
+@derive(Copy)
+struct Footprint { cells: u64 = 0, expanded: u64 = 0 }
+
+fn Footprint.bytes(f: Footprint) -> u64 {
+    f.cells*std.mem.size_of<Cell>() + f.expanded*std.mem.size_of<Table>()
+}
+
+fn Footprint.observe(mut f: Footprint,cells: u64,expanded: u64) {
+    let sample = Footprint { cells,expanded }
+    if sample.bytes() > f.bytes() { f = sample }
 }

@@ -85,7 +85,7 @@ struct VM {
     array_proto: V = .Nil,
     tier: Tier = Tier {},
     vacant: Vec<u64> = [], threshold: u64 = 64,
-    most_survivors: u64 = 0,
+    peak: Footprint = Footprint {},
     pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
     heap: Heap = Heap {}, output: str = ""
 }
