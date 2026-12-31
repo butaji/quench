@@ -199,7 +199,9 @@ fn Parser.block(mut r: Parser) fails { Fault } {
     r.leave(saved)
 }
 fn compile(source: str, js: bool) -> Program fails { Fault } {
-    let r = Parser { words: lex(source,js)?, p: Program { js } }
+    let words = lex(source,js)?
+    let code = Vec.with_capacity<Op>(words.len())
+    let r = Parser { words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
     for name in builtins() { let _ = r.bind(name) }
     if js { r.skip = Vec.filled<u64>(r.words.len(),0); r.hoist()? }

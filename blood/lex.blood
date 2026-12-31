@@ -46,8 +46,11 @@ fn scan(s: str, mut i: u64, js: bool) -> str fails { Fault } {
     s[start..i]
 }
 
+// Bound speculative reservation for comment-heavy and literal-heavy input.
+const BYTES_PER_TOKEN: u64 = 4
+const INITIAL_TOKEN_LIMIT: u64 = 4096
 fn lex(s: str, js: bool) -> Vec<str> fails { Fault } {
-    let words = Vec.new<str>()
+    let words = Vec.with_capacity<str>(std.num.min(s.len()/BYTES_PER_TOKEN,INITIAL_TOKEN_LIMIT))
     let i: u64 = 0
     while i < s.len() {
         if s.byte(i) <= 32 { i += 1; continue }
