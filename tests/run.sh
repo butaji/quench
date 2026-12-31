@@ -116,6 +116,8 @@ for name, fmt, arch in checks:
         assert d[:4] == b"\x7fELF", f"{name}: bad ELF magic"
         mach, = struct.unpack_from("<H", d, 18)
         assert mach == arch, f"{name}: bad ELF e_machine {mach}"
+        entry, count = struct.unpack_from("<HH", d, 54)
+        assert entry == 56 and 0 < entry * count <= 4096, f"{name}: ELF program headers exceed one page"
 '
 rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xplat-quench-linux-arm64 target/xplat-quench-mac-x86-64
 ) & jobs="$jobs $!"

@@ -58,7 +58,6 @@
 (def SMALL-BLOCK 40)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
-(def WALKED-PER-ROUND 4)  ; rows that mix may walk for each round that a loop has done, to open what it calls: that is done once and gains in all to come
 
 (def (entry-cost rows) (if (> rows SMALL-BLOCK) (* WALKED-PER-ROW rows) WORTH))
 (def (numbered-score rows) (* 200 rows))

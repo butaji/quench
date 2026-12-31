@@ -440,7 +440,7 @@
         ;; Until it has code, the word for its misses counts the looks.
         (if (if comp
               (<= (load8 p COST-SO-FAR) (* WALKED-PER-ROUND (load4 p 4)))
-              (or (not (steps-of f)) (>= looks (min 255 (+ 1 (/ (entry-cost (fn-count f)) LOOP-FUEL))))))
+              (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (* WALKED-PER-ROW (fn-count f)))))
           (do (if (not comp) (store1 p 1 0)) (osr-now f loop-row at))
           (let (step (step-of f loop-row))
             (do (if (not comp) (store1 p 1 (+ looks 1))) (int (call (row-op step) step at f))))))))
