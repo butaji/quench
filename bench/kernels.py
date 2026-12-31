@@ -13,8 +13,8 @@ from operations import mac_costs
 
 SOURCE = Path(__file__).resolve().parent / "primitives"
 # Number of rounds in the shorter run. The longer one does ten times as much.
-ROUNDS = dict(affine=2000, carry=2000, chain=50000, grid=100, orbit=10000,
-              pairs=1000, scan=50000, search=100, sieve=16, tree=400)
+ROUNDS = dict(affine=2000, carry=2000, chain=50000, erase=10000, grid=100, orbit=10000,
+              pairs=1000, prefix=5000, scan=50000, search=100, sieve=16, tree=400)
 
 
 def run(*args, **kwargs):
@@ -22,25 +22,36 @@ def run(*args, **kwargs):
                           text=True, **kwargs).stdout
 
 
-def blocks(data):
+def blocks(data, names=None):
     offset = 0
     while offset < len(data):
         if len(data) - offset < EVENT.size:
             raise ValueError("truncated event")
         event, number, text, size, refs = EVENT.unpack_from(data, offset)
         offset += EVENT.size
-        if event == 5:
+        if event == 10:
+            if not text or offset + text > len(data):
+                raise ValueError("invalid QC name")
+            if names is not None:
+                names[number] = data[offset:offset + text].decode()
+            offset += text
+        elif event == 5:
             if text > size or text % 4 or offset + text > len(data):
                 raise ValueError("invalid ARM64 block")
             yield number, data[offset:offset + text]
             offset += text
 
 
-def assembly(path, mc):
+def assembly(path, mc, wanted=()):
+    names, missing = {}, set(wanted)
     counts = Counter()
     with path.with_suffix(".s").open("w") as output:
-        for number, code in blocks(path.read_bytes()):
-            print(f"// function {number}, {len(code)} bytes", file=output)
+        for number, code in blocks(path.read_bytes(), names):
+            name = names.get(number, "")
+            if wanted and name not in wanted:
+                continue
+            missing.discard(name)
+            print(f"// function {number} {name}, {len(code)} bytes", file=output)
             source = " ".join(f"0x{b:02x}" for b in code)
             lines = run(mc, "--disassemble", "--triple=arm64-apple-darwin",
                         input=source).splitlines()
@@ -49,6 +60,8 @@ def assembly(path, mc):
             for line in lines:
                 counts[line.split()[0]] += 1
                 print(line, file=output)
+    if missing:
+        raise ValueError(f"no independently emitted body for {sorted(missing)}")
     if not counts:
         raise ValueError(f"{path}: no emitted code")
     return counts
@@ -178,10 +191,18 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("target/kernels"))
     parser.add_argument("--bin", type=Path, default=Path("target"))
     parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--blocks", type=Path,
+                        help="disassemble named QC functions in a QX .blocks trace instead of benchmarking")
     parser.add_argument("--mc", help="path to llvm-mc to disassemble new blocks")
     parser.add_argument("--max-multiple", type=int,
                         help="fail if any repeat instruction count exceeds this multiple of C")
     args = parser.parse_args()
+    if args.blocks:
+        if not args.mc or not args.names or args.blocks.suffix != ".blocks":
+            parser.error("--blocks needs a .blocks trace, --mc and function names")
+        counts = assembly(args.blocks, args.mc, args.names)
+        print(args.blocks.with_suffix(".s"), sum(counts.values()), "instructions")
+        return
     if args.max_multiple is not None and not 1 <= args.max_multiple <= 1_000_000:
         parser.error("choose a positive multiplier up to 1000000")
     if set(args.names) - ROUNDS.keys() or len(set(args.names)) != len(args.names):

@@ -31,6 +31,8 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
+(def MUL-STEP 11)
+(def SQUARE-TEST 116)
 (def PRODUCTS 186)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
@@ -45,7 +47,7 @@
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))
   (case k 0 (just O-CONST) 1 (just O-MOVE) 2 (just O-IF) 3 (just O-ELSE) 4 (just O-AGAIN) 5 (just O-LEAVE) 6 (just O-RET) 7 (just O-LOADV) 8 (just O-STORE8)
-    9 (just lua-add) 10 (just lua-sub) 11 (just lua-mul) 12 (just lua-div) 13 (just lua-mod) 14 (just (if JS js-next-key lua-pow)) 15 (just (if JS js-ushr lua-idiv)) 16 (just lua-band)
+    9 (just lua-add) 10 (just lua-sub) MUL-STEP (just lua-mul) 12 (just lua-div) 13 (just lua-mod) 14 (just (if JS js-next-key lua-pow)) 15 (just (if JS js-ushr lua-idiv)) 16 (just lua-band)
     17 (just lua-bor) 18 (just lua-bxor) 19 (just lua-shl) 20 (just lua-shr) 21 (just lua-unm) 22 (just lua-bnot) 23 (just (if JS js-is lua-concat)) 24 (just (if JS js-typeof lua-len))
     25 (just lua-truth) 26 (just lua-flip) 27 (just lua-not) 28 (just lua-bool) 29 (just lua-some) 30 (just lua-eq) 31 (just lua-ne) 32 (just lua-lt)
     33 (just lua-le) 34 (just lua-index) 35 (just lua-table) 36 (just lua-cell) 37 (just lua-closure) 38 (just lua-nothing) 39 (just lua-first)
@@ -74,7 +76,7 @@
     113 (if JS (three-rows (just js-next-key) (as-a lua-some) (as-a O-IF)) (four-rows (just lua-each) (as-a lua-first) (as-a lua-some) (as-a O-IF)))
     114 (two-rows (just O-CONST) (as-b lua-pick))
     115 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
-    116 (six-rows (just lua-mul) KEEP (as-b lua-add) (as-a O-CONST) (as-b lua-lt) (as-a O-IF))
+    SQUARE-TEST (six-rows (as-a lua-mul) KEEP (as-b lua-add) (as-a O-CONST) (as-b lua-lt) (as-a O-IF))
     117 (two-rows (just lua-mul) (as-b lua-sub))
     118 (two-rows (just one?) (as-a O-IF))
     119 (three-rows (just lua-truth) (as-a O-IF) (two-rows (just O-CONST) (less-if)))
@@ -145,8 +147,11 @@
         (three-rows (just O-SITE) (as-b to) (with-sites (more-items rest)))
         (two-rows (item ops) (with-sites rest))))))
 (def (items-of k) (if (< k NAMELESS) (ops-of k) (with-sites (ops-of k))))
-(def (lua-step k pc at f) (run-step (items-of k) pc at f (val 0)))
-(family STEPS lua-step STEP-COUNT)
+;; A step beginning with A reads B for both operands. The binder proves the registers coincide.
+(def (lua-step k pc at f)
+  (let (ops (if (= k STEP-COUNT) (as-a lua-mul) (items-of k)))
+    (run-step ops pc at f (if (= (fed ops) FED-A) (reg-of at (row-b pc)) (val 0)))))
+(family STEPS lua-step (+ STEP-COUNT 1))
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
 (room FIRST-STEP (+ (* 3 FED-D) (* STEP-COUNT 8) (* 2 MAKERS BUCKETS)) steps-start)
@@ -235,7 +240,8 @@
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
         (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> (<< link 6) 14)
-              end (if (and (at-hand-step? (- k 1)) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
+              end (if (and (= (- k 1) SQUARE-TEST) (!= (row-a r) (row-b r))) 0
+                      (and (at-hand-step? (- k 1)) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 255)
               (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 37) (<< (- k 1) 32) all) best)))))))))
 (def (next-rows r next) (if (nothing-row r) next (two-rows (just (if (= (row-op r) O-ELSE) O-RET (row-op r))) next)))
@@ -350,7 +356,8 @@
       (if (< i n)
         (let (r (row-at source i) op (row-op r) w (row-width r))
           (if (nothing-row r) (go (+ i 1) to plan)
-            (let (step (+ (entry-of STEPS) (if fast (fast-step r) (load1 (nth plan i) 4))))
+            (let (k (if fast (fast-step r) (load1 (nth plan i) 4))
+                  step (+ (entry-of STEPS) (if (and (= k MUL-STEP) (= (row-a r) (row-b r))) STEP-COUNT k)))
               (store8 to 0 (load8 r 0)) (store2 to 0 step)
               (if (> w 1) (copy8 (+ to ROW) (+ r ROW) (- w 1)))
               (if (= op O-CONST) (store4 to 4 (if (at-hand-step? (- step (entry-of STEPS))) (at-hand-number r f) (+ pool (pool-place r)))))

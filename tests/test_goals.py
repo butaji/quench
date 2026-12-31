@@ -13,6 +13,17 @@ from operations import limits, mac_check, mac_costs
 
 
 class Goals(unittest.TestCase):
+    def test_named_blocks(self):
+        names = {}
+        label = EVENT.pack(10, 42, 7, 0, 0) + b"text-in"
+        body = EVENT.pack(5, 42, 4, 4, 0) + b"code"
+        self.assertEqual(list(blocks(label + body, names)), [(42, b"code")])
+        self.assertEqual(names, {42: "text-in"})
+        self.assertEqual(list(blocks(label + body)), [(42, b"code")])
+        for bad in (label[:-1], EVENT.pack(10, 42, 0, 0, 0)):
+            with self.assertRaisesRegex(ValueError, "QC name"):
+                list(blocks(bad))
+
     def test_printed_instructions(self):
         header = EVENT.pack(5, 3, 4, 12, 1)
         record = header + b"code"

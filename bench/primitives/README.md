@@ -20,7 +20,9 @@ Use a separate `--out` per experiment to retain results.
 | orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
 | pairs, 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
+| erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
+| prefix, repeated start and shifting search offset | Json, RegExp | each disagreement gives a new necessary byte, word reads must fit the candidate |
 | scan, one delimiter search | Json, RegExp | one literal byte, known length, no substring allocation |
 | sieve, fill and mark a varying interval | Sieve | growing list, then fixed bounds and boolean stores |
 | tree, 31 inserts and 64 searches | Splay, CD, Havlak, Storage, Earley-Boyer | common node layout, nullable children, common lifetime if no node escapes |
@@ -56,3 +58,35 @@ printed bodies, including cold paths and repeated versions. The trace is
 before relocation. It excludes literal data and already closed runtime
 bodies. Clang's listing excludes library bodies. Use the .s files to inspect
 loops. Static differences cannot attribute dynamically retired instructions.
+
+## Inspecting shared code
+
+A guest trace omits functions that QX has already compiled. Get their
+bodies from the build trace, using the same source revision and target.
+
+```sh
+target/qx --blocks target/lua.blocks lua/mac.qc target/lua-probe
+python3 bench/kernels.py --blocks target/lua.blocks --mc /opt/homebrew/opt/llvm/bin/llvm-mc text-in byte-at-or-end
+```
+
+Event 10 records a final function number and the byte count of the QC
+name immediately following it. The command writes the selected bodies
+to target/lua.s and fails if any name has no independently printed body.
+These shared bodies are counted separately from guest code.
+
+## Search and allocation experiments
+
+The prefix kernel rotates 96 starting positions. Clang searches for the
+last literal byte with memchr and compares two overlapping words. QC
+tries the last byte when the first repeats. Each failed comparison then
+selects its first mismatching offset for the next search. The offset is
+only a necessary condition. The complete candidate must still match.
+
+The erase kernel varies the number of hits, including zero. C writes into
+a bounded stack array. Lua and JS share a deletion rule when all matches
+are single literal bytes and the replacement is empty. The result fits
+exactly after counting survivors. Each output slot can be overwritten
+until its byte is kept. Stopping on the output count protects the padding
+when the input ends with deleted bytes. A comparison consumed only by
+addition can become an ARM64 conditional increment when its operands
+are still valid.

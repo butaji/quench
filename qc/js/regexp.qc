@@ -338,10 +338,12 @@
 (def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (lua-index re (name-of "lastIndex"))))
 (def (js-re-last-set (re val) v) (if (re-fast? re) (put-slot re 7 (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
 
+(def (re-one-byte? code)
+  (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
   (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4))
-    (if (and (= places 1) (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE))
+    (if (and (= places 1) (re-one-byte? code))
       (let (p (byte-at-or-end s from sl (re-number code)))
         (store8 RE-NG 0 0)
         (if (= p sl) -1 (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))))
@@ -498,10 +500,12 @@
 (apart (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
   (let (str (js-text self 0) sl (str-len str) is-fn (function-object? repl)
         rstr (if is-fn (val 0) (js-text repl 0))
-        has-dollar (if is-fn 0 (>= (text-in rstr (letter '$') 0) 0)))
+        empty (and (not is-fn) (= (str-len rstr) 0))
+        has-dollar (and (not is-fn) (not empty) (>= (text-in rstr (letter '$') 0) 0)))
     (if (js-is-re pat-arg)
-      (let (glob (& (js-re-flags pat-arg) RE-G))
-        (if (and (not glob) (not is-fn) (not has-dollar))
+      (let (prog (js-re-prog pat-arg) glob (& (load8 (+ (int prog) BYTES) 8) RE-G) code (+ (int prog) BYTES RE-SET-NODE))
+        (if (and glob empty (re-one-byte? code)) (without-byte str (re-number code))
+          (and (not glob) (not is-fn) (not has-dollar))
           (let (end (re-search pat-arg str 0))
             (if (< end 0) str (str-splice str (re-cs 0) (re-ce 0) rstr)))
           (rec go (pos 0 b (val 0))
@@ -513,7 +517,7 @@
                         b (if (> cs pos) (append-text b str pos (- cs pos)) b)
                         b (if is-fn (append-all b (js-re-answer repl str ng))
                             has-dollar (js-re-expand b str rstr cs ce ng)
-                            (= (str-len rstr) 0) b
+                            empty b
                             (append-all b rstr)))
                     (if (not glob) (text-done (if (< ce sl) (append-text b str ce (- sl ce)) b))
                       (if (= ce cs)

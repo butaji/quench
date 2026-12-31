@@ -521,6 +521,8 @@
   (let (t (take 8))
     (rec go (n FIRST-OWN)
       (if (< n (made)) (let (f (fn n) w (fn-code f))
+        (if (load8 WITH-BLOCKS 0)
+          (do (record-cost 10 n (load8 w 16) 0 0) (trace-bytes (load8 w 8) (load8 w 16))))
         (if (& (fn-notes f) FORM) (store8 (take 8) 0 n))
         (if (or (= (what w) 1) (= (fn-constants f) 0)) (store8 w 32 n))
         (store8 f 24 0)

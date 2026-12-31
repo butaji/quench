@@ -87,3 +87,24 @@ do
   assert((nil or a) == b and b ~= a and "x" ~= a and nil ~= b)
   assert(string.sub("abc", "-2", "-2") == "b" and string.sub("abc", 0, 0) == "")
 end
+-- A mismatch at the last byte can select a candidate whose first byte is wrong.
+do
+  local p = "aaaaaaab"
+  local s = "aaaaaaax" .. "zaaaaaab" .. "a" .. p
+  assert(string.find(s, p, 1, true) == 18)
+  assert(string.find(s, p, 19, true) == nil)
+  assert(string.find("aaa\0aaa\0b", "aaa\0b", 1, true) == 5)
+end
+do
+  local function check(s, p, expected, count, limit)
+    local out, n = string.gsub(s, p, "", limit)
+    assert(out == expected and n == count)
+  end
+  check(",,,,", ",", "", 4)
+  check("", ",", "", 0)
+  check("abc", ",", "abc", 0)
+  check(",abcdefg,h,,,,", ",", "abcdefgh", 6)
+  check("a\0b\0c", "\0", "abc", 2)
+  check("a,,b", ",", "a,b", 1, 1)
+  check("a.b", ".", "", 3)
+end
