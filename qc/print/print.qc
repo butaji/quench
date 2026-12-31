@@ -668,9 +668,11 @@
     (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (word-4 (+ n (constant-of (row-b r))))) (choose-address (row-a r) (+ n (constant-of (row-b r))) i locked)
       (and (>= at 0) (= (row-op r) 24) (fixed (row-a r)) (not (fixed (row-b r))) (word-4 (+ n (constant-of (row-a r))))) (choose-address (row-b r) (+ n (constant-of (row-a r))) i locked)
       (and (>= at 0) (= (row-op r) 25) (fixed (row-b r)) (word-4 (- n (constant-of (row-b r))))) (choose-address (row-a r) (- n (constant-of (row-b r))) i locked)
-      (fixed a) (let (p (fixed-place (constant-of a) 0))
+      (fixed a) (let (p (fixed-place (constant-of a) 0) at (+ (constant-of a) n))
                   (if (>= p 0) (addressed a NONE 0 n locked)
-                    (if (near (+ (constant-of a) n)) (addressed NONE NONE 0 (+ (constant-of a) n) locked) (addressed a NONE 0 n locked))))
+                    (if (and (near at) (or (u< (- at (table)) (+ ROOMS-AT 32768)) (<= (fact-uses (its-fact a)) 1)))
+                      (addressed NONE NONE 0 at locked)
+                      (addressed a NONE 0 n locked))))
       (and (>= at 0) (= (row-op r) 24) (<= (fact-uses (its-fact a)) 2))
         (if (or (fixed (row-b r)) (and (not (shifted-at (row-b r) i)) (shifted-at (row-a r) i)))
           (indexed-by a (row-b r) (row-a r) n i locked)
@@ -1434,8 +1436,11 @@
 ;; Calls stay with their block until its final placement.
 (def (print n) (print-code n 0))
 (def (block-cost event n b)
-  (let (bytes (block-bytes b) refs (>> (load8 b 16) 45))
-    (if (load8 COST-FD 0) (record-cost event n (instruction-bytes b) bytes refs))
+  ;; Allow a word per four instruction bytes, with one operation of slack for short blocks.
+  (let (bytes (block-bytes b) text (instruction-bytes b) refs (>> (load8 b 16) 45)
+        data (- bytes text) limit (max OP-BYTES (* 2 text)))
+    (if (load8 COST-FD 0) (record-cost event n text bytes refs))
+    (if (> data limit) (over-budget "function, data bytes, limit\n" n data limit))
     (if (> bytes BLOCK-BUDGET) (over-budget "function, block bytes, limit\n" n bytes BLOCK-BUDGET))
     (if (> refs RELOCATION-BUDGET) (over-budget "function, relocations, limit\n" n refs RELOCATION-BUDGET))))
 ;; Each repair must give up a short branch. Four full repairs already cost

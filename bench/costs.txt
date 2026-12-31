@@ -102,7 +102,7 @@ mandelbrot-aot reach 136 56396 57968 797 6392 6432 48
 mandelbrot-aot scan 1300
 mandelbrot-default bind 1 44646 324 123 44646 324 123
 mandelbrot-default open 1 597 256 123 597 256 134
-mandelbrot-default print 1 1688 1696 33 1688 1696 33
+mandelbrot-default print 1 1408 1424 1 1408 1424 1
 navier-stokes-js-aot bind 59 5780539 133232 53991 2291242 21785 7757
 navier-stokes-js-aot facts 1026 56080807 7714802 30637081 600613 6758 41037
 navier-stokes-js-aot open 95 408930 178731 90417 88336 28865 13197

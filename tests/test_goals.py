@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from budgets import BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
-from goals import Gap, choices, compare, performance
+from goals import Gap, choices, compare, performance, shared_reach
 from operations import limits
 
 
@@ -16,7 +16,7 @@ class Goals(unittest.TestCase):
         counts = (1902896, 2058896)
         value, gaps = limits("no-jit", "loop", 1, counts, counts)
         self.assertEqual(value, 39)
-        self.assertEqual([g.excess for g in gaps], [104800, 0, 0, 0])
+        self.assertEqual([g.excess for g in gaps], [104800, 0, 0, 0, 0])
         # Common work cancels from the slope. The raw launch must still fail.
         at = gaps[2].limit
         for extra in (0, 1):
@@ -26,6 +26,13 @@ class Goals(unittest.TestCase):
             self.assertEqual(checked[2].excess, extra)
         with self.assertRaises(ValueError):
             limits("no-jit", "loop", 1, counts[::-1], counts)
+
+    def test_cheap_iterations_cannot_hide_setup(self):
+        for extra in (0, 1):
+            fixed = (1 << 22) + extra
+            counts = (fixed + 1, fixed + 2)
+            _, gaps = limits("no-jit", "loop", 1, counts, counts)
+            self.assertEqual([g.excess for g in gaps], [0, 0, 0, 0, extra])
 
     def test_met_operation_stays_met(self):
         # The historic 0.8 cost of length would allow 1.3 after tolerance.
@@ -99,9 +106,13 @@ class Goals(unittest.TestCase):
             trials.append(("p", bounds))
         with self.assertRaises(ValueError):
             choices([], "q", ["only"], trials)
+        shared_reach(definitions, "p", [bounds[0] for _, bounds in trials])
         choices(definitions, "q", ["base", "fast", "balanced"], trials)
         definitions.append("""(def (main sp)
           (if (and (= (q-solution) -1) (= (q-progress) 2)
+                   (= (p-reach 3 2 0) 3) (= (p-reach 2 2 0) -1)
+                   (= (p-reach 3 2 -1) -1) (= (p-reach 3 3 -1) 2)
+                   (= (p-reach 3 2 3) -1) (= (p-reach 3 0 0) -1)
                    (= (p-run-ns-minimum 2 0 3) 3) (= (p-run-ns-minimum 2 0 2) -1)
                    (= (p-run-ns-minimum 2 1 3) 3) (= (p-run-ns-minimum 2 2 3) -1)
                    (= (p-run-ns-minimum 16 0 1) -1) (= (p-run-ns-minimum 0 0 4) -1)
