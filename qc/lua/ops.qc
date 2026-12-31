@@ -51,7 +51,7 @@
     (len-other v)))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 JS (js-truth v) 1))
-(rare (plain-add-if (c val) (k val) (x val)) val (if (lua-truth c) (lua-add x k) x))
+(closed (plain-add-if (c val) (k val) (x val)) val (if (lua-truth c) (lua-add x k) x))
 (def (lua-add-if (c val) (k val) (x val)) val
   (if (int? x)
       (if (int? k)
