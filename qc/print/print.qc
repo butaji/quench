@@ -162,7 +162,7 @@
           (= op 52) (do (if source (wrong "frame escaped specialization\n")) (store8 FRAMED 0 1) (go (+ i 1) open))
           (go (+ i 1) open))))))
 (def (noted open bits) (let (o (row-info open)) (store4 o 0 (| (load4 o 0) bits))))
-(def SHAPES ROWS)
+(def SHAPES (+ ROWS 4096))
 (room SHAPE-COUNT 8)
 (def (push-shape open) (do (store8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0 open) (store8 SHAPE-COUNT 0 (+ (load8 SHAPE-COUNT 0) 1))))
 (def (pop-shape) (do (store8 SHAPE-COUNT 0 (- (load8 SHAPE-COUNT 0) 1)) (load8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0)))
@@ -475,7 +475,7 @@
             (go (+ i 1)))))))
 
 ;; MOVES that happen all at once; printed so that none loses what another still needs.
-(def MOVES ROWS)
+(def MOVES (+ ROWS 4096))
 (room MOVE-COUNT 8)
 (def ORDER POOL)
 (def (move-later to from)
@@ -1175,7 +1175,7 @@
         x (& (+ x (>> x 4)) 0x0f0f0f0f0f0f0f0f))
     (>> (* x 0x0101010101010101) 56)))
 ;; How many values of this kind rows OPEN to END make and still need at one time, 3 to 8. ENDING: how many end at a row 4.
-(def ENDING TURNS-7)
+(def ENDING (+ ROWS 8192))
 (def (ending i) (+ ENDING (* 4 (& i 0x3ffff))))
 (def (needed-in kind open end)
   (rec go (k open) (if (<= k end) (do (store4 (ending k) 0 0) (go (+ k 1)))))
@@ -1305,7 +1305,7 @@
 ;; back. So what stands from the loop's start H up to behind that test, C bytes, is written again in front of the jump back at E, which leads behind the test now.
 ;; All before E moves by as much, so that jump is as long as it was.
 (def AGAIN-LIMIT 32768)
-(room AGAIN-AT AGAIN-LIMIT)   ; for each loop of the function, in the order of printing: is it so? The second print does the same
+(def AGAIN-AT ROWS)           ; bitset in ROWS: for each loop of the function, in the order of printing
 (room AGAIN-COUNT 8)
 (room PRINTED-ONCE 8)
 (def MOST-AGAIN 40)       ; bytes
@@ -1319,8 +1319,9 @@
     (if (and (= (load8 SIDE 0) 0) (< k AGAIN-LIMIT) (> n first) (< n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
       (let (test (- n 1) c (- (note-end test) h) j (note-to test) e (- last (note-size notes)))
         (if (not (load8 PRINTED-ONCE 0))
-          (store1 (+ AGAIN-AT k) 0 (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))))
-        (if (load1 (+ AGAIN-AT k) 0) (tests-again-at h e c first waits top))))))
+          (if (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))
+            (put-into k AGAIN-AT) (take-out k AGAIN-AT)))
+        (if (in-set AGAIN-AT k) (tests-again-at h e c first waits top))))))
 (closed (tests-again-at h e c first waits top)
   (let (from (- h c) n (load8 NOTED 0) many (load8 WAITING-COUNT 0) test (label))
     (copy from h (- e h)) (copy (- e c) from c)
@@ -1347,7 +1348,7 @@
 ;; by lines crossed (weight 4) and fetch boundaries crossed (weight 1).
 (def JUMP-NOTES TURNS-9)  ; each jump: its end 8, its label * 2 + whether it is always taken 4, its bytes 4
 (def MOST-NOTES (<< 1 12))
-(def CHANGES ROWS)   ; one difference per candidate in increasing address order
+(def CHANGES (+ ROWS 4096))   ; one difference per candidate in increasing address order
 (room BAD-STARTS 8) (room RESTS 8)
 (def (note-end i) (load8 (+ JUMP-NOTES (* 16 i)) 0))
 (def (note-to i) (let (at (label-at (>> (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
@@ -1473,7 +1474,7 @@
             (do (print-text f rows params source)
               (if (too-far)
                 (do (retry-cost n choices (+ retries 1))
-                    (if (= retries 0) (clear-bytes AGAIN-AT (min AGAIN-LIMIT (load8 AGAIN-COUNT 0))))
+                    (if (= retries 0) (clear-bytes AGAIN-AT (min 4096 (>> (+ (load8 AGAIN-COUNT 0) 7) 3))))
                     (go (+ retries 1)))))))))
     (let (b (placed (fn n) source)) (block-cost 5 n b) b)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
