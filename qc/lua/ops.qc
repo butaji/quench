@@ -57,7 +57,7 @@
       (if (int? k)
           (if (= (facts-say F-BOOL c c) 1)
               (int-val (+ (int-of x) (* (- FALSE c) (int-of k))))
-              (int-val (- (- (+ (int-of x) (int-of k)) (* (= c 0) (int-of k))) (* (= c FALSE) (int-of k)))))
+              (int-val (+ (int-of x) (& (- (| (= c 0) (= c FALSE)) 1) (int-of k)))))
           (plain-add-if c k x))
       (plain-add-if c k x)))
 (def (lua-flip t) (= t 0))
