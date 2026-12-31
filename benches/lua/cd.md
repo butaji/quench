@@ -35,7 +35,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| aot | A sum and a product of vectors: 95 instructions against 5 in C, which needs no objects for them. The header of a new object was written through its bare address, so its flags were asked for again: 85 now | open: an object that nobody keeps, the table of the class behind each method |
+| aot | A sum and a product of vectors: 95 instructions against 5 in C, which needs no objects for them. The header of a new object was written through its bare address, so its flags are asked for again (10 instructions). Written as the object: 95 to 83, Storage aot -3.8 % instructions, but CD +3.4 % and DeltaBlue +4 %, since more objects live through each collection (cause open). Known under both names in mix: wrong results with coroutines. Both dropped | open: an object that nobody keeps, the table of the class behind each method |
 | aot, default | A growing list: 34 instructions an element against 10 in C. Growing is written as a seldom way, and it stayed one where the place was known to be the end, so the loop kept its count in memory. Mix now makes it a usual way there: 30 in aot, 42 instead of 65 in default | open: is the list watched, has it room, the count cut to 32 bits, two jumps a round |
 | aot | Insert and remove take 1.7x of C (183 against 111 instructions a step). The largest groups are the nil tests on every node reference, and the colour kept as a pointer to a string that is stored on each change, where C stores one bit | open, read off `round.py --code` |
 

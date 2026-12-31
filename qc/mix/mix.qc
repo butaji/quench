@@ -1003,9 +1003,7 @@
           (overwritten base at (size op))
           (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
-          (remember (as-object base) at as stored))))))
-;; An address that is already known as an object, too: what stands there is asked for through that.
-(def (as-object base) (let (o (if (or (= base NONE) (= (kind base) VAL)) 0 (load8 (equal-place 1 base VAL) 0))) (if o (- o 1) base)))
+          (remember base at as stored))))))
 
 ;; JOINS. A place that several ways reach: mark 8 (of the trail), row 8 (where it was opened), its landings 8, bound 8, how many values 8, the row
 ;; that every way comes by 8; then for each value where mix keeps it 8 and its kind 8. All ways land at one place. In bound code a known number is a
