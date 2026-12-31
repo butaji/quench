@@ -268,7 +268,7 @@
     (if (= k least) best
       (let (far (>> (* (+ far 256) (- 256 (re-width (re-place k)))) 8) k (+ k 1)) (if (> far most) (go k far k far) (go k far best most))))))
 ;; The program: a node with the number of groups and how many places say where a match can begin (1: the set behind it, more: the table at the end); then the nodes.
-(closed (re-program (pat val) flags) val
+(apart (re-program (pat val) flags) val
   (store8 RE-P 0 (+ (int pat) BYTES)) (store8 RE-PL 0 (str-len pat)) (store8 RE-FLAGS 0 flags) (store8 RE-MADE-AT 0 0) (store8 RE-LOOPS 0 0)
   (store8 RE-NG 0 (- (re-group-num (str-len pat)) 1))
   (let (head (re-set) code (re-here) pl (str-len pat))

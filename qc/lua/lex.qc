@@ -144,7 +144,7 @@
       (let (d (peek 1))
         (case c
           ('"' 39) (quoted c)
-          '[' (let (n (long-level '[')) (if (< n 0) (sign 1 c) (long-text n)))
+          '[' (let (n (if JS -1 (long-level '['))) (if (< n 0) (sign 1 c) (long-text n)))
           '=' (if (= d '=') (sign 2 EQ) (sign 1 c))
           '~' (if (= d '=') (sign 2 NE) (sign 1 c))
           '<' (case d '=' (sign 2 LE) '<' (sign 2 SHL) (sign 1 c))
