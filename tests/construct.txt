@@ -22,3 +22,9 @@ bad length
 2010 2004 2005
 7 true
 false 2 4
+12 true true false
+11 32 1
+3 a b true 13
+2 1 13
+0 3
+17
