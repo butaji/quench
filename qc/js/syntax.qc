@@ -96,7 +96,7 @@
     (seen X-VALUE l 0)
     (case (g TOK)
       '.' (let (k (do (next) (take-name)))
-            (if (and (= k (name-of "length")) (not (js-writes? (g TOK)))) (seen X-VALUE (emit-op js-given l (name-reg l k) -1) 0)
+            (if (and (= k (js-length)) (not (js-writes? (g TOK)))) (seen X-VALUE (emit-op js-given l (name-reg l k) -1) 0)
               (do (js-wholly name) (named-index l k))))
       '[' (let (k (do (next) (expression 0) (before-next)))
             (need ']' "']' expected")
@@ -106,21 +106,21 @@
 (closed (js-given (l val) (k val)) val
   (let (n (- (list-count l) 1))
     (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
-      (= k (name-of "length")) (int-word (max n 0))
+      (= k (js-length)) (int-word (max n 0))
       (let (w (key-of k)) (if (int? w) (js-given l w) (field-get (js-arguments l) w))))))
 ;; The same values for another `this`.
 (closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
-  (let (args (lua-pick l 2) n (if args (max 0 (js-integer (lua-index args (name-of "length")))) 0)
+  (let (args (lua-pick l 2) n (if args (max 0 (js-integer (lua-index args (js-length)))) 0)
         a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fresh-list (+ n 1))) 0 (lua-pick l 1)))
     (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (lua-index args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
 (closed (js-arguments (l val)) val
   (let (n (max 0 (- (list-count l) 1)) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
-    (raw-set t (name-of "length") (int-word n)) t))
+    (raw-set t (js-length) (int-word n)) t))
 (def (js-end) (if (= (g TOK) ';') (next)))
 ;; What stands in the script's own block is global, so functions above it see it. `js-names` gave a name to all that a function's own block declares too late for them.
 (def (js-declare) (if (or (= (g TOK) JS-VAR) (js-top) (and (js-own-block) (js-named?))) (js-var-statement) (js-lexical)))
@@ -137,7 +137,7 @@
         (s F-FREE (+ r 1)) (s F-FRESH (+ r 1))
         (if (= (g TOK) ',') (do (next) (go)))))))
 (def (js-step? k) (or (= k JS-INC) (= k JS-DEC)))
-(def (js-cuts kind a b r) (if (and (= kind X-INDEX) (= b (- 0 (int (name-of "length"))))) (js-asks js-cut a r (g F-FREE))))
+(def (js-cuts kind a b r) (if (and (= kind X-INDEX) (= b (- 0 (int (js-length))))) (js-asks js-cut a r (g F-FREE))))
 ;; Preserve the old value before assigning. A local can be both the source
 ;; and the destination. The object and key have already been evaluated.
 (closed (js-step (name val) op post)
@@ -342,7 +342,7 @@
         many-at (g POOL-TOP) t (js-made from p) mark (g F-FREE)
         r0 (g ROW-TOP) p0 (g POOL-TOP))
     (next)
-    (store8 many-at 8 (layout-with (loadv many-at 8) (name-of "length")))
+    (store8 many-at 8 (layout-with (loadv many-at 8) (js-length)))
     (rec go (n 0 all-const 1)
       (s F-FREE mark)
       (if (= (g TOK) ']')
@@ -350,7 +350,7 @@
               (do (store8 many-at 0 (js-share-array p0 n))
                   (s ROW-TOP r0) (s POOL-TOP p0))
               (store4 many-at 0 n))
-            (next) (emit lua-field (constant (reg) (int-word n)) t (plain-constant (int (name-of "length")))))
+            (next) (emit lua-field (constant (reg) (int-word n)) t (plain-constant (int (js-length)))))
         (let (er (g ROW-TOP) ep (g POOL-TOP))
           (emit lua-field (value) t (constant (reg) (int-word n)))
           (let (ok (and all-const (= (- (g ROW-TOP) er) 3) (= (- (g POOL-TOP) ep) 16)

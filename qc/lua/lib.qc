@@ -320,7 +320,7 @@
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable")
+    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))
@@ -349,7 +349,7 @@
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS))
-      (if JS (do (at-set (list-of t) 1 name) (raw-set t (name-of "length") (int-word (+ n 1))))
+      (if JS (do (at-set (list-of t) 1 name) (raw-set t (js-length) (int-word (+ n 1))))
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (let (r (catch run l))

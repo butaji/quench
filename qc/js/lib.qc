@@ -13,7 +13,7 @@
 ;; `makes`: it gives arrays, whose methods stand in its cell.
 (def (js-maker (t val) name f (methods val)) val (let (c (bind-lib t name f 1 2)) (do (store8 c 16 0) (store8 c 24 methods) c)))
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
-(def (js-length) val (name-of "length"))
+(def (js-length) val (loadv ROOTS R-LEN))
 (def (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
 (def (js-at (a val) i) val (lua-index a (int-word i)))
 (def (js-put (a val) i (v val)) (raw-set a (int-word i) v))
@@ -63,7 +63,7 @@
                   (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
                     (raw-set a (int-word i) (str-part s start (- (if (< end 0) n end) start)))
                     (if (< end 0) (+ i 1) (go (+ end m) (+ i 1)))))))
-          (raw-set a (name-of "length") (int-word count)) a)))))
+          (raw-set a (js-length) (int-word count)) a)))))
 
 ;; NUMBERS
 (def (js-digit c) (if (u< (- c '0') 10) (- c '0') (u< (- (| c 32) 'a') 26) (+ (- (| c 32) 'a') 10) 99))
@@ -119,15 +119,18 @@
     (if (not size) (rec go (i 0) (if (< i n) (do (raw-set a (int-word i) (list-at l (+ i 1))) (go (+ i 1))))))
     (let (len (if size (whole-of x) (int-word n)))
       (if (or (not len) (not (u< (int-of len) 4294967296))) (fails "invalid array length"))
-      (raw-set a (name-of "length") len) a)))
+      ;; room for all at once: who names a size fills it
+      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED)) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
+      (raw-set a (js-length) len) a)))
+(def MOST-SIZED (<< 1 20))
 (closed (js-push (f val) (l val)) val
-  (let (a (need-table 1 "push" (lua-first l)) k (name-of "length") n (max 0 (js-integer (field-get a k))))
+  (let (a (need-table 1 "push" (lua-first l)) k (js-length) n (max 0 (js-integer (field-get a k))))
     (rec go (i 1)
       (if (< i (list-count l))
         (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
         (let (v (int-word (+ n (- i 1)))) (raw-set a k v) v)))))
 (closed (js-pop (f val) (self val)) val
-  (let (a (need-table 1 "pop" self) k (name-of "length") n (max 0 (js-integer (field-get a k))))
+  (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
     (if (= n 0) (val 0)
       (let (last (int-word (- n 1)) v (lua-index a last))
         (raw-set a last (val 0)) (raw-set a k last) v))))

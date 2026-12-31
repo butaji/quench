@@ -34,7 +34,7 @@
 (def R-OPEN (+ R-LUA 72))
 (def R-OVERFLOW (+ R-LUA 80))       ; what is thrown where the stack ends
 (def R-EQ (+ R-LUA 88))
-(def R-LEN (+ R-LUA 96))
+(def R-LEN (+ R-LUA 96))     ; `__len`, in JavaScript `length`
 (def R-MAIN (+ R-LUA 104))
 (def R-ARG (+ R-LUA 112))
 (def R-NAMES (+ R-LUA 120))
@@ -247,8 +247,8 @@
   (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)
         l (if (= n (block-room (keys-of l))) (layout-copy l n (* 2 n) 1) l))
     (store8 ROOTS R-NAMES l) (key-put l n x) (store4 l 8 (+ n 1)) x))
-(def (meta-method (v val) t) val (let (m (meta v)) (if (= m 0) m (under m (name-like t)))))
-(def (method-named (v val) (k val)) val (let (m (meta v)) (if (= m 0) m (under m k))))
+(def (meta-method (v val) t) val (let (m (if JS (val 0) (meta v))) (if (= m 0) m (under m (name-like t)))))   ; JavaScript has no such methods
+(def (method-named (v val) (k val)) val (let (m (if JS (val 0) (meta v))) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.
@@ -413,7 +413,7 @@
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
-    (and JS (str? t) (or (int? k) (= k (name-of "length")))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
+    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (< known -1) (do (number-put t known w) w)

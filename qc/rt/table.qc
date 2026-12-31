@@ -325,8 +325,10 @@
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 (late (grows-or-asks (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))
-    (if JS (do (list-grows t i k v list n) (js-longer t i))
-      (at-end? i list n v) (at-end t list i v) (set-beyond t i k v))))
+    (do (if (at-end? i list n v) (at-end t list i v) JS (list-beyond t i k v) (set-beyond t i k v))
+        (if (and JS (not (within-length? t i))) (js-longer t i) 0))))
+;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
+(def (within-length? (t val) i) (let (p (home-place t (js-length)) n (if p (loadv (slot-at t p) 0) (val 0))) (and (small? n) (u< i (int48 n)))))
 (def (at-end (t val) (list val) n (v val)) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v)))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))
