@@ -508,7 +508,8 @@
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
   ;; Only two small integers keep all sixteen tag bits set under AND.
   (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (!= i last) (if (small? (val (& (int last) (int c)))) (val (+ (int i) (int48 c))) (for-next-big c i)) (do (seldom i) (val 0)))
-    (do (seldom i)
+    ;; cold only where the test above is asked: compiled code knows its answer, and there this is the way of all rounds
+    (do (if (= (facts-say F-PLAIN i i) -1) (seldom i) 0)
       ;; whole first: the first question is what a loop's rounds will wish of the counter
       (if (if (int? i) 0 (float? i))
         (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
