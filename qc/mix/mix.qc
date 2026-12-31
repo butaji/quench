@@ -584,6 +584,54 @@
 ;; `grows`: makes room for what its first argument holds, and nothing of that one's kind gets another layout.
 (def (enlarges? notes) (and (& notes MAKES) (= (& (>> notes 8) 3) INT)))
 (def (changed notes) (case (leaves-less notes) 0 0 1 (moves) (forget-all)))
+;; Single-slot write effect summary: bit 0 valid, bit 1 moved, bit 2 room, bits 3..5 param, bits 6..7 log2(size), bits 16..63 offset/addr.
+(def (unique-writer f r)
+  (rec go (i 0 found -1)
+    (if (= i (fn-count f)) found
+      (let (w (row-at (fn-rows f) i) op (row-op w))
+        (if (and (writes op) (= (row-d w) r))
+          (if (>= found 0) -2 (go (+ i 1) i))
+          (go (+ i 1) found))))))
+(def (store-target f r)
+  (let (off (row-b r) sh (- (row-op r) 20))
+    (rec trace (reg (row-a r) depth 0)
+      (if (>= depth 4) 0
+        (let (j (unique-writer f reg))
+          (if (= j -1)
+            (if (< reg (min (fn-params f) 8))
+              (| 1 (<< reg 3) (<< sh 6) (<< off 16)) 0)
+            (< j 0) 0
+            (let (w (row-at (fn-rows f) j) op (row-op w))
+              (if (= op O-CONST)
+                (let (addr (+ (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0) off))
+                  (if (a-room addr) (| 1 4 (<< sh 6) (<< addr 16)) 0))
+                (or (= op 1) (= op 54)) (trace (row-a w) (+ depth 1))
+                0))))))))
+(def (call-write-summary f)
+  (let (n (fn-count f))
+    (if (or (= n 0) (> n 32)) 0
+      (rec go (i 0 acc 0 moved 0)
+        (if (= i n) (if acc (| acc moved) 0)
+          (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
+            (if (or (u< (- op 14) 2) (= op 10) (= op 12) (= op 52) (= op 56) (= op 59)) 0
+              g (let (gn (fn-notes (fn g)))
+                  (if (& gn STILL) (go (+ i 1) acc moved)
+                    (and (& gn (| GROWS MAKES)) (not (enlarges? gn))) (go (+ i 1) acc 2)
+                    0))
+              (stores op)
+                (if (just-made f (- i 1) (row-a r)) (go (+ i 1) acc 2)
+                  (let (s (store-target f r))
+                    (if (= s 0) 0
+                      (= acc 0) (go (+ i 1) s moved)
+                      (= (& acc -3) (& s -3)) (go (+ i 1) acc moved)
+                      0)))
+              (go (+ i 1) acc moved))))))))
+(def (apply-write-summary w t i)
+  (do (if (& w 2) (moves))
+      (let (size (<< 1 (& (>> w 6) 3)) off (>>> w 16))
+        (if (& w 4) (overwritten NONE off size)
+          (let (arg (simple (argument t i (& (>> w 3) 7))))
+            (overwritten (base-of arg) (+ (added-of arg) off) size))))))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
 (def (restored notes what)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
@@ -2090,11 +2138,14 @@
     (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (not (part? g))))
       (do (set-value t (row-d r) (const (fn-lo f) (fn-result f))) (walk t (behind i r) to end))
       (do
-        (if (not (restores? g)) (changed-by g))
-        (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
-          (if (and (restores? g) (not (& (fn-notes f) STILL))) (restored (fn-notes f) (if (arity r) (being (argument t i 0)) 0)))
-          (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
-          (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end)))))))
+        (let (cw (if (and (fn-rows f) (= (leaves-less (fn-notes f)) 2)) (call-write-summary f) 0)
+              rest (and (restores? g) (not cw)))
+          (if cw (apply-write-summary cw t i)
+            (not rest) (changed-by g))
+          (let (what (if (arity r) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t i r 10 (const g INT)) (put-call t i r 9 g)))
+            (if (and rest (not (& (fn-notes f) STILL))) (restored (fn-notes f) (if (arity r) (being (argument t i 0)) 0)))
+            (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
+            (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (behind i r) to end))))))))
 (room RESULT-LO 8)
 (room RESULT-HI 8)
 ;; A function that calls itself last is a loop whose values are the parameters that change.

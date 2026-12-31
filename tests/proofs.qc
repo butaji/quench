@@ -39,7 +39,7 @@
 (def (same-origin x y z) (- (- z x) (- z y)))
 ;; A wide read observes the first write. Only an unchanged byte can
 ;; preserve the wide value across the second write.
-(room scratch 8)
+(room scratch 16)
 (def (repeat-byte x y z)
   (store8 scratch 0 y)
   (store1 scratch 0 x)
@@ -71,8 +71,24 @@
   (store2 scratch 0 (+ 512 (& x 255))) (store1 scratch 1 2) (load2 scratch 0))
 (def (change-high x y z)
   (store2 scratch 0 (+ 512 (& x 255))) (store1 scratch 1 3) (load2 scratch 0))
+;; Single-slot call write effect summaries: disjoint writes keep remembered loads, overlapping writes end them.
+(rare (put-hi v) (store8 scratch 8 v) 0)
+(rare (put-lo v) (store8 scratch 0 v) 0)
+(rare (set-second p v) (store8 p 8 v) 0)
+(rare (set-first p v) (store8 p 0 v) 0)
+(def (call-room-disjoint x y z)
+  (store8 scratch 0 x) (put-hi y) (- (load8 scratch 0) x))
+(def (call-room-same x y z)
+  (store8 scratch 0 x) (put-lo y) (- (load8 scratch 0) x))
+(def (call-arg-disjoint x y z)
+  (store8 scratch 0 x) (set-second scratch y) (- (load8 scratch 0) x))
+(def (call-arg-same x y z)
+  (store8 scratch 0 x) (set-first scratch y) (- (load8 scratch 0) x))
 (def (main n)
   (case n
+    (put-hi put-lo set-second set-first) -2
+    (call-room-disjoint call-arg-disjoint) 6
+    (call-room-same call-arg-same) 0
     (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
