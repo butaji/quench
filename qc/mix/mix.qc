@@ -156,9 +156,7 @@
          (and (= (made-op a) 24) (= (made-b a) b)) (+ (made-a a) 1)
          (and (= (made-op a) 25) (= (made-a a) b)) (+ (make 25 (int-const 0) (made-b a)) 1)
          (and (= (made-op b) 25) (= (made-a b) a)) (+ (made-b b) 1)
-         (and (= (made-op b) 25) (is (made-a b) 0)) (+ (make 24 a (made-b b)) 1)
-         (and (= (made-op a) 24) (known (made-b a))) (+ (make 24 (make 25 (made-a a) b) (made-b a)) 1)     ; what is known goes outside, where it meets the next
-         (and (= (made-op b) 24) (known (made-b b))) (+ (make 25 (make 25 a (made-a b)) (made-b b)) 1) 0)
+         (and (= (made-op b) 25) (is (made-a b) 0)) (+ (make 24 a (made-b b)) 1) 0)
     26 (if (and (= (made-op a) 25) (is (made-a a) 0) (= (made-op b) 25) (is (made-a b) 0)) (+ (make 26 (made-b a) (made-b b)) 1) 0)
     28 (if (and (> (lo b) 0) (> (lo a) (- 0 (lo b))) (< (hi a) (lo b))) (+ a 1) 0)
     32 (if (= a b) (no)
