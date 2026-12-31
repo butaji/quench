@@ -210,13 +210,14 @@
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (def (joined! p l h s) (join-bounds! p l h s 1))
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
+;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
 (closed (join-bounds! p l h s widen)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
     (not (some? p))
       (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
-      (if (< l l0) (learn! (+ p 16) (if (not widen) l (>= l (tag l0)) (next-bound l (tag l0)) LOWEST)))
-      (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound h (| h0 BELOW-TAG)) HIGHEST)))
+      (if (< l l0) (learn! (+ p 16) (if (not widen) l (>= l (tag l0)) (next-bound l (tag l0)) (= h0 0) (tag l) LOWEST)))
+      (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound h (| h0 BELOW-TAG)) (= h 0) h HIGHEST)))
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
