@@ -48,9 +48,17 @@ class Goals(unittest.TestCase):
             passed = compare("lua", "p", "aot", ["ref"], (3, 8, 8), [(4, 4, 8)],
                              definitions, startup_bytes=7000)
         self.assertEqual(passed, [True, False, False])
+        self.assertIn("(def (p-aot-body-run-ns saved) (max 0 (- 3000000 saved)))", definitions)
         self.assertIn("(def (p-aot-init-run-ns saved) (max 0 (- 1000000 saved)))", definitions)
         self.assertIn("(def (p-aot-init-rss-bytes saved) (max 0 (- 856 saved)))", definitions)
         self.assertIn("(def (p-aot-rss-bytes saved) (max 0 (- 2048 saved)))", definitions)
+
+    def test_inverted_medians(self):
+        definitions = []
+        with patch("builtins.print"):
+            passed = compare("js", "p", "default", ["ref"], (4, 3, 1), [(4, 4, 4)], definitions)
+        self.assertEqual(passed, [False, False, True])
+        self.assertIn("(def (p-default-body-run-ns saved) (max 0 (- -2000000 saved)))", definitions)
 
     def test_signed_saving(self):
         definitions = []

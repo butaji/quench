@@ -94,6 +94,12 @@ def compare(suite, program, mode, rivals, measured, references, definitions, can
             gap.define(definitions, f"{prefix}-ref{i}")
     best = [min(column) for column in zip(*references)]
     bounds = performance(suite, mode, measured, best)
+    # Optimistic model for launch-only changes. Independent medians can invert.
+    start, run, _ = bounds
+    body = Gap("body-run-ns", max(0, run.actual - start.actual), run.limit)
+    body.define(definitions, prefix)
+    if run.excess:
+        print(prefix, body.describe(), flush=True)
     # A zero-invocation launch is a control, not a deduction from the score.
     # What if all additional work and memory after startup disappeared?
     if startup_bytes is not None:
