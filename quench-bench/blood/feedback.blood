@@ -1,0 +1,112 @@
+namespace suite
+
+struct Feedback { rows: str = "", improved: bool = false, regressed: bool = false }
+
+fn reading(raw: str) -> f64 fails { Invalid } {
+    let value = std.num.parse_f64(raw) ?? 0.0
+    if value <= 0.0 || !std.f64.is_finite(value) { fail Invalid { reason: "invalid measurement $raw" } }
+    value
+}
+
+fn compare_ratio(mut result: Feedback, before: Vec<str>, after: Vec<str>, awfy: bool) fails { Invalid } {
+    let first: u64 = if awfy { 4 } else { 3 }
+    if before.len() != first + 9 { fail Invalid { reason: "incomplete ratio" } }
+    for i in 1..first {
+        if before[i] != after[i] || before[i] == "" { fail Invalid { reason: "unmatched ratio" } }
+    }
+    let mode = if awfy { before[2].clone() } else { "" }
+    let limits = [if awfy { MEMORY_LIMIT } else { JS_MEMORY_LIMIT }, STARTUP_LIMIT, SPEEDUP_TARGET]
+    let metrics = ["rss","startup","speedup"]
+    for i in 0..metrics.len() {
+        let lower = i != 2
+        let a = reading(before[first+i])?
+        let b = reading(after[first+i])?
+        let old = required_factor(a,limits[i],lower)
+        let gap = required_factor(b,limits[i],lower)
+        let worse = if lower { b > a } else { b < a }
+        if worse { result.regressed = true }
+        if gap < old { result.improved = true }
+        let change = if worse { "regressed" } else if gap < old { "improved" } else if gap == 1.0 { "met" } else { "open" }
+        result.rows.push("${before[1]}\t$mode\t${before[first-1]}\t${metrics[i]}\t$a\t$b\t${limits[i]}\t$old\t$gap\t$change\n")
+    }
+}
+
+fn matching_config(a: str,b: str) -> bool {
+    let x = a.split("\t")
+    let y = b.split("\t")
+    if x.len() != y.len() || !a.starts_with("config\t") { return false }
+    for i in 0..x.len() {
+        if x[i] != y[i] && !(x[i].starts_with("quench=") && y[i].starts_with("quench=")) { return false }
+    }
+    true
+}
+
+fn match_sample(a: Vec<str>, b: Vec<str>, named: bool) fails { Invalid } {
+    if a.len() != 6 || a[1] != b[1] || (named && a[2] != b[2]) { fail Invalid { reason: "unmatched sample" } }
+    for i in 3..6 {
+        let _ = reading(a[i])?
+        let _ = reading(b[i])?
+    }
+}
+
+fn compare_reports(before: str, after: str) -> Feedback fails { Invalid } {
+    let x = before.trim().split("\n")
+    let y = after.trim().split("\n")
+    if x.len() != y.len() || x.len() < 4 || !matching_config(x[0],y[0]) {
+        fail Invalid { reason: "unmatched reports or configuration" }
+    }
+    let awfy = x[2] == ratio_header(true,false)
+    let score = x[2] == ratio_header(false,true)
+    if !awfy && !score && x[2] != ratio_header(false,false) { fail Invalid { reason: "unknown goals" } }
+    if x[1] != y[1] || x[2] != y[2] { fail Invalid { reason: "unmatched measurement headers" } }
+    let result = Feedback {}
+    for i in 3..x.len() {
+        let a = x[i].split("\t")
+        let b = y[i].split("\t")
+        if a.len() != b.len() || a[0] != b[0] { fail Invalid { reason: "unmatched row ${i+1}" } }
+        match a[0] {
+            "ratio" => compare_ratio(mut result,a,b,awfy)?,
+            "sample" => match_sample(a,b,awfy || score)?,
+            "approximate_ratio" => {
+                if a.len() != 12 || a[1] != b[1] || a[2] != b[2] { fail Invalid { reason: "unmatched sample" } }
+            },
+            "approximate" | "case" => if x[i] != y[i] { fail Invalid { reason: "unmatched workload" } },
+            _ => fail Invalid { reason: "unexpected row ${i+1}" }
+        }
+    }
+    if result.rows == "" { fail Invalid { reason: "no comparable ratios" } }
+    result
+}
+
+fn feedback(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() != 3 { fail Invalid { reason: "usage: suite --feedback BEFORE.tsv TRIAL.tsv" } }
+    let report = compare_reports(std.sys.Fs.read_text(args[1])?,std.sys.Fs.read_text(args[2])?)?
+    std.sys.Stdio.write_out("case\tmode\tbaseline\tmetric\tbefore\ttrial\tgoal\tbefore_factor\ttrial_factor\tchange\n${report.rows}")?
+    if report.regressed { fail Invalid { reason: "reject: measured regression" } }
+    if !report.improved { fail Invalid { reason: "redesign: no measured gap narrowed" } }
+}
+
+test "a narrowed gap cannot offset a regression even within goal" {
+    let head = "config\tsamples=3\nsample\tcase\tengine\n${ratio_header(true,false)}\ncase\tX\tinner=2\nratio\tX\tdefault\tlua\t"
+    let before = "${head}1.5\t0.4\t1\tfalse\ttrue\tfalse\t2\t1\t2"
+    let trial = "${head}0.75\t0.4\t2\ttrue\ttrue\ttrue\t1\t1\t1"
+    let report = compare_reports(before,trial)?
+    assert report.improved && !report.regressed
+    assert report.rows.contains("speedup")
+    assert compare_reports(before,trial.replace("0.4","0.5"))?.regressed
+    assert !compare_reports(before,before)?.improved
+    let mismatch: Option<Feedback> = try compare_reports(before,trial.replace("inner=2","inner=3"))
+    assert mismatch is .None
+}
+
+test "approximate data cannot establish progress" {
+    let row = "config\tsamples=1\nsample\tcase\tengine\n${ratio_header(false,false)}\napproximate_ratio\tX\tc\t1\t1\t1\tn/a\tn/a\tn/a\tn/a\tn/a\tn/a"
+    let report: Option<Feedback> = try compare_reports(row,row)
+    assert report is .None
+}
+
+test "JS compares revisions against the same engine and mode" {
+    let row = "config\tmode=default\tquench=old\tengine=ref\nsample\tcase\tengine\n${ratio_header(false,true)}\nsample\tX\tquench\t1\t1\t2\nsample\tX\tnode\t4\t2\t1\nratio\tX\tnode\t0.25\t0.5\t2\ttrue\ttrue\ttrue\t1\t1\t1"
+    assert !compare_reports(row,row.replace("old","new"))?.regressed
+    assert !matching_config(row,row.replace("default","no-jit"))
+}
