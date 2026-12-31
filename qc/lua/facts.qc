@@ -341,9 +341,7 @@
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store2 (pointer k) 6 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
 (def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
-;; A name that is always nil in M was asked of it along with objects that have it: one look serves them all if its place is there too.
-(def (asked-along? m k) (and (not (holds? m k)) (<= (home-of (val k)) ONE-LINE)))
-(def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
+(def (last-place k to) (if (or (load8 to 16) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 ;; In a layout of its own a name whose home is taken gets a place behind all homes.
 (def (stands k l)
   (let (l (val l) k (val k) h (if (str? k) (- (home-of k) 1) -1) c (keys-count l))
@@ -354,7 +352,7 @@
 (def (all-stand m (l val)) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 l) (each-name m stands-held x) (each-name m stands (int l))))
 (def (places) (places-with (own-fact) 1))
 ;; Table t gets each name's home as its place, and behind them what else it has.
-;; What it only might get has a place too if all of that lies within a line.
+;; For data fields, absent names may fill gaps without extending the last home.
 (def (last-home m x) (let (n (last-with 1 m x)) (if (> n ONE-LINE) (last-with 0 m x) n)))
 ;; So many slots it is made with: one at least if it may get more, as their address will stand there.
 (def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
