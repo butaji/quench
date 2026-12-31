@@ -550,7 +550,7 @@
             (late-rows (+ i 1) stop to (row-late r to m))))))))
 
 ;; COPIES. Two registers of which one is copied to the other, and which never hold different values at a time, are one: the copy goes. What lives where is found out
-;; for all of them at once, a bit for each. Behind the bits' own words (what clashes with it 8, all that are one with it 8, register 8, which bit took
+;; for all of them at once, a bit for each. Behind the bits' own words (what clashes with it 8, all that are one with it 8, register 4, the operation that wrote it last 4, which bit took
 ;; it over + 1, 4, how often it is written 4)
 ;; stands what lives in front of each row 8, and then the bit of each register + 1.
 (def MOST-COPIED 64)
@@ -585,22 +585,24 @@
     (if (and (!= a b) (= (& (load8 x 0) (load8 y 8)) 0) (= (& (load8 y 0) (load8 x 8)) 0) (= (& (load8 (lives-at 0) 0) (load8 x 8)) 0))
       (do (store4 x 24 (+ b 1)) (store8 y 0 (| (load8 x 0) (load8 y 0))) (store8 y 8 (| (load8 x 8) (load8 y 8))) (store8 COPIED 24 1)))))
 (def (each-copy n f) (rec go (i 0) (if (< i n) (let (r (row i)) (do (if (and (= (row-op r) 1) (= (kind (row-d r)) (kind (row-a r)))) (call f (row-d r) (row-a r))) (go (+ i 1)))))))
-(def (copy-seen d a) (do (copy-noted d) (copy-noted a)))
-;; What is written once stays apart: its reader may take it in as it is, a comparison into its jump for one.
-(def (copy-tried d a) (let (x (copy-bit d) y (copy-bit a)) (if (and (>= x 0) (>= y 0) (> (load4 (copy-word y) 28) 1)) (made-one (as-one y) (as-one x)))))
+(def (times-written r) (+ (load8 COPIED 8) (load8 REGISTERS 0) r))   ; 0, 1, or more than 1
+(def (copy-seen d a) (if (> (load1 (times-written d) 0) 1) (do (copy-noted d) (copy-noted a))))
+;; What is written once stays apart, but for a sum: its reader may take it in as it is, a comparison into its jump for one.
+(def (copy-tried d a) (let (x (copy-bit d) y (copy-bit a)) (if (and (>= x 0) (>= y 0) (or (> (load4 (copy-word y) 28) 1) (= (load4 (copy-word y) 20) 24))) (made-one (as-one y) (as-one x)))))
 (closed (copies-joined)
   (let (n (rows))
     (if (rec has-copy (i 0) (and (< i n) (let (r (row i)) (or (and (= (row-op r) 1) (= (kind (row-d r)) (kind (row-a r)))) (has-copy (+ i 1))))))
       (let (mark (load8 OWN-AT 0) registers (load8 REGISTERS 0) size (+ (<< MOST-COPIED 5) (* 8 (+ n 1))))
-        (store8 COPIED 0 (own (+ size registers))) (store8 COPIED 8 (+ (load8 COPIED 0) size)) (store8 COPIED 16 0)
-        (clear-bytes (load8 COPIED 8) registers)
+        (store8 COPIED 0 (own (+ size (* 2 registers)))) (store8 COPIED 8 (+ (load8 COPIED 0) size)) (store8 COPIED 16 0)
+        (clear-bytes (load8 COPIED 8) (* 2 registers))
+        (rec go (i 0) (if (< i n) (let (r (row i)) (do (if (writes (row-op r)) (let (p (times-written (row-d r))) (store1 p 0 (| (<< (load1 p 0) 1) 1)))) (go (+ i 1))))))
         (each-copy n copy-seen)
         (let (multi (rec go (i 0 m 0)
                       (if (= i n) m
                         (let (r (row i) b (if (writes (row-op r)) (copy-bit (row-d r)) -1))
                           (if (>= b 0)
                             (let (w (+ (copy-word b) 28) c (+ (load4 w 0) 1))
-                              (store4 w 0 c) (go (+ i 1) (| m (> c 1))))
+                              (store4 w 0 c) (store4 (- w 8) 0 (row-op r)) (go (+ i 1) (| m (> c 1))))
                             (go (+ i 1) m))))))
           (if multi
             (do (clear-bytes (lives-at 0) (* 8 (+ n 1)))
