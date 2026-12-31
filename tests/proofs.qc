@@ -90,6 +90,12 @@
   (store8 scratch 0 x) (set-off scratch y) (- (load8 scratch 0) x))
 (def (call-arg-offset-same x y z)
   (store8 scratch 0 x) (set-off0 scratch y) (- (load8 scratch 0) x))
+(rare (wrap-hi v) (put-hi v))
+(rare (wrap-lo v) (put-lo v))
+(def (call-wrap-disjoint x y z)
+  (store8 scratch 0 x) (wrap-hi y) (- (load8 scratch 0) x))
+(def (call-wrap-same x y z)
+  (store8 scratch 0 x) (wrap-lo y) (- (load8 scratch 0) x))
 ;; Total-pure calls can be CSE'd and do not block dead-store elimination; memory-reading STILL calls cannot.
 (rare (pure-mix x y) (^ (* x 3) (+ y 7)))
 (rare (reads-scratch x) (+ x (load8 scratch 0)))
@@ -101,11 +107,11 @@
   (store8 scratch 0 x) (let (a (reads-scratch y)) (store8 scratch 0 z) (- a (reads-scratch y))))
 (def (main n)
   (case n
-    (put-hi put-lo set-second set-first set-off set-off0 pure-mix reads-scratch) -2
-    (call-room-disjoint call-arg-disjoint call-arg-offset-disjoint) 6
+    (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix reads-scratch) -2
+    (call-room-disjoint call-arg-disjoint call-arg-offset-disjoint call-wrap-disjoint) 6
     (pure-call-cse) 5
     (dead-store-across-pure) 6
-    (call-room-same call-arg-same call-arg-offset-same impure-read-no-cse) 0
+    (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
     (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
