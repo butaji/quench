@@ -129,7 +129,7 @@
 (def (near-end n k x)
   (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit)))) VAL)))
 (def (abs-of n) (max n (- 0 n)))
-(def (ends-with? n k) (and (< k (fn-params (fn n))) (& (>> (decided-by n) k) 1) (calls-itself? n) (short-end? (fn n) (decided-at n k))))
+(def (ends-with? n k) (and (< k (fn-params (fn n))) (& (>> (decided-by n) k) 1) (calls-itself? n) (let (at (decided-at n k)) (and at (short-end? (fn n) at)))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
 (def NEAR-HITS 272)
 (def (ripe-at n) (numbered-score (fn-count (fn n))))
@@ -139,8 +139,9 @@
 ;; The row that compares parameter k with a constant first; the constant stands in front.
 (def (decided-at n k)
   (rec go (i 1)
-    (let (r (row-at (fn-rows (fn n)) i) c (- r ROW) op (row-op r))
-      (if (and (= (row-op c) O-CONST) (>= op lua-eq) (<= op lua-le) (or (and (= (row-a r) (row-d c)) (= (row-b r) k)) (and (= (row-b r) (row-d c)) (= (row-a r) k)))) i (go (+ i 1))))))
+    (if (>= i (fn-count (fn n))) 0
+      (let (r (row-at (fn-rows (fn n)) i) c (- r ROW) op (row-op r))
+        (if (and (= (row-op c) O-CONST) (>= op lua-eq) (<= op lua-le) (or (and (= (row-a r) (row-d c)) (= (row-b r) k)) (and (= (row-b r) (row-d c)) (= (row-a r) k)))) i (go (+ i 1)))))))
 (def (decided-constant n k) val (val (row-constant (fn n) (- (decided-at n k) 1))))
 ;; The first number at which that comparison turns, for one that goes on by STEP.
 (def (end-of-steps n k step)

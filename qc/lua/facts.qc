@@ -825,13 +825,14 @@
 (closed (decided-by f)
   (let (p (+ (version-info f) DECIDED-BY))
     (if (load1 p 0) (load1 p 0)
-      (let (m (rec go (i 1 m 128)
-                (if (>= i (fn-count (fn f))) m
+      (let (m (rec go (i 1 m 128 s 128)
+                (if (>= i (fn-count (fn f))) (if (!= s 128) s m)
                   (let (r (row-at (fn-rows (fn f)) i) k (- r ROW) op (row-op r))
                     (go (+ i 1)
                         (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le))
                               (let (x (if (= (row-a r) (row-d k)) (row-b r) (= (row-b r) (row-d k)) (row-a r) 0)) (if (parameter-only? f x) (| m (<< 1 x)) m))
-                            m))))))
+                            m)
+                        (if (and (= op lua-sub) (parameter-only? f (row-b r))) (| s (<< 1 (row-b r))) s))))))
         (do (store1 p 0 m) m)))))
 ;; Bit k of what decides f, and this number as its argument k.
 (def (number-decides? m k x) (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))))
