@@ -64,3 +64,10 @@ test "catch restores the operand stack" {
         assert evaluate(src,true,false)? == "oops\n1\n"
     }
 }
+
+test "packed arrays widen across a word boundary without losing bits" {
+    provide { std.Unsafe, Native } {
+        let source = "local t={} for i=1,130 do t[i]=i%2==0 end t[64]=false t[65]=42 print(t[63], t[64], t[65], t[66], #t)"
+        assert evaluate(source,false,false)? == "false\tfalse\t42\ttrue\t130\n"
+    }
+}

@@ -25,7 +25,8 @@ fn Tier.select(mut t: Tier, code: Vec<Op>, mut bytes: Vec<u8>, i: u64) {
     if left.depth != 0 || right.depth != 0 || target.depth != 0 { return }
     let body = arithmetic(kind)
     if body.is_empty() { return }
-    t.entries[i] = .Some(Trace { offset: bytes.len(), left, right, target })
+    t.traces.push(Trace { offset: bytes.len(), left, right, target })
+    t.entries[i] = t.traces.len()
     // endbr64; mov rax,rdi
     let prefix: Vec<u8> = [0xf3,0x0f,0x1e,0xfa,0x48,0x89,0xf8]
     for b in prefix { bytes.push(b) }
@@ -37,7 +38,7 @@ fn Tier.publish(mut t: Tier, code: Vec<Op>) needs { Native, std.Unsafe } {
     t.enabled = false
     if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
     let bytes = Vec.new<u8>()
-    t.entries = Vec.filled<Option<Trace>>(code.len(),.None)
+    t.entries = Vec.filled<u64>(code.len(),0)
     for i in 0..code.len() {
         if i+WINDOW <= code.len() { t.select(code,mut bytes,i) }
     }
@@ -64,7 +65,9 @@ fn Tier.close(mut t: Tier) needs { Native } {
 }
 
 fn VM.trace(mut m: VM, frame: u64, ip: u64) -> bool needs { Native, std.Unsafe } {
-    let .Some(t) = m.tier.entries[ip] else { return false }
+    let id = m.tier.entries[ip]
+    if id == 0 { return false }
+    let t = m.tier.traces[id-1]
     let .Num(a) = m.frames[frame].locals[t.left.index] else { return false }
     let .Num(b) = m.frames[frame].locals[t.right.index] else { return false }
     let n = Native.evaluate(m.tier.address+t.offset,a,b)

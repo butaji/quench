@@ -1,6 +1,6 @@
 namespace quench
 
-struct Table { array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
+struct Table { flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
 struct Frame { active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     tier: Tier = Tier {},
@@ -28,13 +28,13 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if m.js && numeric(obj) && key is .Text(k) { return .Host(k) }
     let i = object(obj)?
     if m.heap[i].array {
-        if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].items.len() { return m.heap[i].items[n.to_u64()] }
-        if key is .Text(k) && m.pool[k] == "length" { return .Num(m.heap[i].items.len().to_i64()) }
+        if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].length() { return m.heap[i].items[n.to_u64()] }
+        if key is .Text(k) && m.pool[k] == "length" { return .Num(m.heap[i].length().to_i64()) }
         if key is .Text(k) && m.pool[k] == "push" { return .Host(k) }
     }
     for _ in 0..m.heap.len() {
-        if !m.heap[i].array && key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].items.len() {
-            let value = m.heap[i].items[n.to_u64()-1]
+        if !m.heap[i].array && key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].length() {
+            let value = m.heap[i].item(n.to_u64()-1)
             if value != .Nil { return value }
         }
         if m.heap[i].fields.lookup(key) is .Some(v) { return v }
@@ -47,12 +47,12 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
     let first: i64 = if m.heap[i].array { 0 } else { 1 }
-    if key is .Num(n) && n >= first && (n-first).to_u64() <= m.heap[i].items.len() {
+    if key is .Num(n) && n >= first && (n-first).to_u64() <= m.heap[i].length() {
         let index = (n-first).to_u64()
-        if index == m.heap[i].items.len() {
-            let _ = m.heap[i].fields.remove(key)
-            m.heap[i].items.push(v)
-        } else { m.heap[i].items[index] = v }
+        if index == m.heap[i].length() {
+            if m.heap[i].fields.len() > 0 { let _ = m.heap[i].fields.remove(key) }
+        }
+        m.heap[i].put(index,v)
         return
     }
     m.heap[i].fields.insert(key,v)
@@ -99,7 +99,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
         .Len => {
             let v = m.pop()
-            let n = if v is .Text(i) { m.pool[i].len() } else { m.heap[object(v)?].items.len() }
+            let n = if v is .Text(i) { m.pool[i].len() } else { m.heap[object(v)?].length() }
             m.stack.push(.Num(n.to_i64()))
         },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
