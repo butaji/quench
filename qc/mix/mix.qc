@@ -295,6 +295,7 @@
           (and (= op 32) (= nl 0) (= nh 0)) (learned 36 a b 1)
           (and (= op 24) (known b)) (let (x (- nl (lo b)) y (- nh (lo b))) (if (<= x y) (narrow a x y)))   ; also where the sum may wrap: the range moves as a whole
           (and (= op 24) (sums-fit a b)) (do (summand a b nl nh) (summand b a nl nh))
+          (and (= op 25) (known b)) (if (and (sum-fits nl (lo b)) (sum-fits nh (lo b))) (narrow a (+ nl (lo b)) (+ nh (lo b))))
           (and (= op 25) (known a)) (let (x (- (lo a) nh) y (- (lo a) nl)) (if (<= x y) (narrow b x y)))
           (and (= op 25) (subs-fit a b))
             (do (narrow a (if (sum-fits nl (lo b)) (+ nl (lo b)) LOWEST) (if (sum-fits nh (hi b)) (+ nh (hi b)) HIGHEST))

@@ -8,7 +8,7 @@
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (ahead (js-mixed k (a val) (b val)) val (in-fractions k a b))
-(ahead (js-add-other (a val) (b val)) val (if (or (str? a) (str? b)) (js-add-str a b) (js-mixed A-ADD a b)))
+(ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed A-ADD a b)))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
