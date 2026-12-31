@@ -32,7 +32,7 @@ fn Specializer.induction(mut compiler: Specializer,code: Vec<Op>,i: u64,d: Domai
     let .Jump(head) = code[d.exit-1] else { return .None }
     if head != i { return .None }
     let .Some(step) = compiler.definition(code,d.exit-1-WINDOW) else { return .None }
-    if step.operation != .Add || step.destination != d.counter { return .None }
+    if step.operation != .Add || sink(code[d.exit-2]) != .Local(d.counter) { return .None }
     if step.gap.left != .Read(d.counter) || step.gap.right == .SameAsLeft { return .None }
     if code[i] is .Range(_) && step.gap.right != .Read(d.counter+2) { return .None }
     .Some(step.gap.right)

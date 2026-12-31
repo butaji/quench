@@ -20,7 +20,7 @@ test "staging generates the assignment compiler by self-application" {
     let generated = a.bind(generator,interpreter)
     let three = a.bind(generated,p)
     assert a.same_code(two,three)
-    let .Some(definition) = a.lower(three,0) else { assert false; return }
+    let .Some(definition) = a.lower(three) else { assert false; return }
     assert definition.operation == .Mul
     assert definition.gap == Gap { left: .Read(0), right: .Known(7) }
     a.locals[0] = .Num(-2)
@@ -126,6 +126,22 @@ test "planned programs preserve every raw entry and share native operations" {
             }
             m.tier.close()
             assert m.output == "8\n"
+        }
+    }
+}
+
+test "arithmetic can feed a return, argument, or another operator" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){return x*x;}var x=3;print(f(x+2));print(x*2+x);x=0.75;print(x+x);" }
+                      else { "local function f(x) return x*x end local x=3 print(f(x+2)) print(x*2+x) x=0.75 print(x+x)" }
+            let p = compile(src,js)?
+            assert explain(p).contains("Sink.Stack")
+            assert print_run(p).contains("arithmetic_path(")
+            let plain = evaluate(src,js,false,false)?
+            assert plain == "25\n9\n1.5\n"
+            assert evaluate(src,js,false)? == plain
+            assert evaluate(src,js,true)? == plain
         }
     }
 }

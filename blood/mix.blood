@@ -10,9 +10,22 @@ enum Evidence { Known(i64), Read(u64), SameAsLeft, Blocked }
 struct Gap { left: Evidence, right: Evidence }
 
 @derive(Copy, Eq, Show)
-struct Definition { operation: Binary, destination: u64, gap: Gap }
+struct Definition { operation: Binary, gap: Gap }
 
-const WINDOW: u64 = 4
+const EXPRESSION: u64 = 3
+const WINDOW: u64 = EXPRESSION+1
+
+@derive(Copy, Eq, Show)
+enum Sink { Stack, Local(u64) }
+
+fn Sink.width(s: Sink) -> u64 {
+    if s == .Stack { EXPRESSION } else { WINDOW }
+}
+
+fn sink(op: Op) -> Sink {
+    if op is .Store(s) && s.depth == 0 { return .Local(s.index) }
+    .Stack
+}
 
 fn integer_requirement(producer: Op) -> Evidence {
     match producer {
@@ -41,17 +54,25 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 }
 
 @derive(Copy,Show)
-enum Plan { Scalar(ArithmeticPlan), Predicate(Definition), Indexed(Sweep) }
+enum Plan { Scalar(ArithmeticPlan,Sink), Predicate(Definition,u64), Indexed(Sweep) }
 
 // The entire decision is made before selecting the execution mechanism.
 // A failed proof leaves the normalized operation in place.
 fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Option<Plan> {
     if c.sweep_goal(p.code,i) is .Some(s) { return .Some(.Indexed(s)) }
     let .Some(d) = c.definition(p.code,i) else { return .None }
-    if p.code[i+3] is .Unless(_) { return .Some(.Predicate(d)) }
+    let next = p.code[i+EXPRESSION]
+    match d.operation {
+        .Add | .Sub | .Mul => {},
+        .Eq | .Ne | .Lt | .Le | .Gt | .Ge => {
+            let .Unless(to) = next else { return .None }
+            return .Some(.Predicate(d,to))
+        },
+        _ => return .None
+    }
     let arithmetic = d.specialize(p.js)
     if arithmetic.result == .Fallback { return .None }
-    .Some(.Scalar(arithmetic))
+    .Some(.Scalar(arithmetic,sink(next)))
 }
 
 // Replace only the first producer. All interior entries and every failed

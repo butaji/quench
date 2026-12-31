@@ -168,22 +168,17 @@ fn Staging.operand(a: Staging,i: u64) -> Evidence {
     v
 }
 
-fn Staging.lower(a: Staging,i: u64,destination: u64) -> Option<Definition> {
+fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
     let body = a.terms[i]
     let .Operator(operation) = a.terms[a.terms[body.left].left].form else { return .None }
     let args = a.terms[body.right]
     let gap = goal_gap(a.operand(args.left),a.operand(args.right))
-    .Some(Definition { operation,destination,gap })
+    .Some(Definition { operation,gap })
 }
 
 fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Definition> {
     if i+WINDOW > code.len() { return .None }
     let .Calc(op) = code[i+2] else { return .None }
-    let destination = match code[i+3] {
-        .Store(s) if s.depth == 0 && op is .Add | .Sub | .Mul => s.index,
-        .Unless(to) if op is .Eq | .Ne | .Lt | .Le | .Gt | .Ge => to,
-        _ => return .None
-    }
     let x = integer_requirement(code[i])
     let y = integer_requirement(code[i+1])
     if x == .Blocked || y == .Blocked { return .None }
@@ -192,7 +187,7 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
     let r = t.arena.add(.Operand(y))
     let source = t.arena.add(.Operator(op),l,r)
     let residual = t.arena.bind(t.compiler,source)
-    let d = t.arena.lower(residual,destination)
+    let d = t.arena.lower(residual)
     t.arena.terms.truncate(mark)
     d
 }

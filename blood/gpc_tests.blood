@@ -21,7 +21,7 @@ test "GPC staged zero product keeps the signed zero path" {
 
 test "GPC joins both nonzero intervals and preserves an interior hole" {
     let gap = goal_gap(.Known(-2),.Read(0))
-    let p = Definition { operation: .Mul, destination: 0, gap }.specialize(true)
+    let p = Definition { operation: .Mul, gap }.specialize(true)
     assert p.guard.right == (NEGATIVE | POSITIVE)
     assert p.enter([.Num(-3)]) == .Apply(-2,-3)
     assert p.enter([.Num(0)]) == .Fallback
@@ -30,7 +30,7 @@ test "GPC joins both nonzero intervals and preserves an interior hole" {
 
 test "GPC discharges aliases but retains the dynamic type proof" {
     let gap = goal_gap(.Read(0),.Read(0))
-    let p = Definition { operation: .Sub, destination: 0, gap }.specialize(true)
+    let p = Definition { operation: .Sub, gap }.specialize(true)
     assert p.result == .Constant(0)
     assert p.guard == ArithmeticGuard { left: FACTORS }
     assert p.enter([.Num(7)]) == .Return(0)
@@ -40,7 +40,7 @@ test "GPC discharges aliases but retains the dynamic type proof" {
 }
 
 fn check_path(operation: Binary,gap: Gap,x: i64,y: i64,expected: V) {
-    let d = Definition { operation, destination: 0, gap }
+    let d = Definition { operation, gap }
     let path = d.specialize(true).enter([.Num(x),.Num(y)])
     match path {
         .Return(n) => assert expected == .Num(n),
@@ -72,7 +72,7 @@ test "GPC specialization agrees with calculate across binding times and endpoint
 
 test "GPC constant folding inherits Lua wrapping arithmetic" {
     let gap = goal_gap(.Known(std.i64.MAX),.Known(1))
-    let d = Definition { operation: .Add, destination: 0, gap }
+    let d = Definition { operation: .Add, gap }
     assert d.specialize(false).result == .Constant(std.i64.MIN)
     assert d.specialize(true).result == .Fallback
 }

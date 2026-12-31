@@ -34,7 +34,7 @@ fn Tier.publish(mut t: Tier,p: Program) needs { Native, std.Unsafe } {
     if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
     let bytes = Vec.new<u8>()
     for trace in p.traces {
-        let .Scalar(a) = trace.plan else { continue }
+        let .Scalar(a,_) = trace.plan else { continue }
         if a.result != .Apply { continue }
         let op = a.definition.operation
         let k = kernel(op)
@@ -67,12 +67,12 @@ fn Tier.close(mut t: Tier) needs { Native } {
 fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> u64 needs { Native, std.Unsafe } fails { Fault } {
     match trace.plan {
         .Indexed(s) => m.sweep(frame,s) ?? ip,
-        .Predicate(d) => {
+        .Predicate(d,to) => {
             let left = evidence_value(d.gap.left,m.frames[frame].locals,.Nil)
             let right = evidence_value(d.gap.right,m.frames[frame].locals,left)
-            if relation(mut m.pool,m.js,d.operation,left,right)? { ip+WINDOW } else { d.destination }
+            if relation(mut m.pool,m.js,d.operation,left,right)? { ip+WINDOW } else { to }
         },
-        .Scalar(p) => {
+        .Scalar(p,target) => {
             let n = match p.enter(m.frames[frame].locals) {
                 .Fallback => return ip,
                 .Return(value) => value,
@@ -82,8 +82,11 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> u64 needs { Native, st
                                    Native.evaluate(m.tier.address+offset,a,b)
                                }
             }
-            m.frames[frame].locals[p.definition.destination] = .Num(n)
-            ip+WINDOW
+            match target {
+                .Local(slot) => m.frames[frame].locals[slot] = .Num(n),
+                .Stack => m.stack.push(.Num(n))
+            }
+            ip+target.width()
         }
     }
 }
