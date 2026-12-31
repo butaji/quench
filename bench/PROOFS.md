@@ -574,3 +574,33 @@ entry frame sizes, with identical source row counts.
 [construct.js](../tests/construct.js) nests arrays inside constructor
 arguments and constructors inside arrays. These are register counts.
 The payloads themselves still consume heap space.
+
+### 60. Specialize the layout budget to the allocation
+
+For a budget of N equal layouts, a violation needs at least N + 1
+table headers. Each occupies at least one word. A smaller allocation
+proves the check without examining a single layout. Fuel and heap
+limits still apply. For larger batches, clear only the 4,096 two-byte
+counters. The old clear covered twice that storage.
+
+A diagnostic build counted nonempty allocation probes during AOT.
+The byte bound settled 8 of 9 for Bounce, 6 of 7 for List, 168 of
+169 for Richards and 90 of 90 for Splay. These are avoided histogram
+checks. They do not establish a runtime speedup.
+
+### 61. Bind the price of a change to the program
+
+[goals.py](goals.py) writes QC functions of a signed saving. Once the
+measurement and target are known, only subtraction and a lower bound
+remain. A negative saving consumes slack. Keep each reference separate
+and use the tightest bound for the combined goal. Startup and elapsed
+time use integer nanoseconds, RSS and file sizes use bytes.
+
+### 62. Bound how many events must change
+
+For an additive budget, even deleting the largest event saves at
+most its own contribution. Sum the largest contributions until the
+excess is covered. This yields a lower bound on the number of events
+that must change if all others stay fixed. One optimization can change
+several events. Reused function numbers are distinguished by event
+position. The calculation runs only for missed totals.

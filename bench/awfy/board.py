@@ -2,7 +2,6 @@
 no-jit against the better of Lua 5.4 and LuaJIT without its JIT, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
-from goals import goal
 import math
 import os
 from pathlib import Path
@@ -12,6 +11,8 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
+sys.path.insert(0, str(root / "bench"))
+from goals import Gap, compare, launcher, measure
 MODES = "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--lua", default="lua5.4,luajit -joff", help="the rivals of no-jit, with commas")
@@ -22,42 +23,27 @@ parser.add_argument("--cpp-dir", type=Path, help="per-program C++ executables wi
 parser.add_argument("--static-cpp-dir", type=Path, help="also require each AOT file to be smaller than its static C++ executable")
 parser.add_argument("--modes", default=MODES)
 parser.add_argument("--gaps", type=Path, help="write QC definitions of remaining ns or bytes given a signed saving")
+parser.add_argument("--strict", action="store_true", help="exit nonzero on any missed goal")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--starts", type=int, default=15)
 parser.add_argument("programs", nargs="*")
 options = parser.parse_args()
 out = root / "target/board"
 out.mkdir(parents=True, exist_ok=True)
-subprocess.run(["cc", "-O2", "bench/awfy/launch.c", "-o", out / "launch"], check=True)
+launch = launcher(out)
 programs = [line.split()[:3] for line in Path("bench/awfy/programs.txt").read_text().splitlines()]
+if set(options.programs) - {row[0] for row in programs}:
+    parser.error("unknown AWFY program")
 programs = [row for row in programs if not options.programs or row[0] in options.programs]
 
 
 gaps = []
 
 
-def launched(command, expected):
-    """Milliseconds and KiB. The right answer is part of it; the C++ harness checks its own and says so in its status."""
-    with open(out / "output", "wb+") as output:
-        os.dup2(output.fileno(), 3)
-        status, ns, kb = map(int, subprocess.run([out / "launch", *command], capture_output=True, pass_fds=(3,), timeout=60).stdout.split())
-        output.seek(0)
-        actual = output.read().decode()
-    if expected is not None and (status or (expected and actual != expected)):
-        sys.exit(f"{command}: status {status}, {actual!r}")
-    return ns / 1e6, kb / (1024 if sys.platform == "darwin" else 1)
-
-
-def measured(name, title, inner, commands):
-    """For each command the median start, median run and maximum peak; all commands take turns."""
-    starts, runs = [[] for _ in commands], [[] for _ in commands]
-    for i in range(options.starts):
-        for (command, cpp), times in zip(commands, starts):
-            times.append(launched(command + (["Bounce", "1", "0"] if cpp else ["0", inner]), "" if cpp else f"{title} ok 0\n")[0])
-    for i in range(options.runs):
-        for (command, cpp), results in zip(commands, runs):
-            results.append(launched(command + ([title] if cpp else []) + ["1", inner], "" if cpp else f"{title} ok 1\n"))
-    return [(statistics.median(s), statistics.median(t for t, _ in r), max(m for _, m in r)) for s, r in zip(starts, runs)]
+def trials(command, cpp, title, inner):
+    if cpp:
+        return [(command + ["Bounce", "1", "0"], None), (command + [title, "1", inner], None)]
+    return [(command + [str(n), inner], f"{title} ok {n}\n".encode()) for n in (0, 1)]
 
 
 if "aot" in options.modes and not options.cpp_dir:
@@ -77,16 +63,16 @@ for name, title, inner in programs:
     }
     for mode in options.modes.split(","):
         ours, rivals = modes[mode]
-        mine, *theirs = measured(name, title, inner, [(ours, False), *rivals])
+        commands = [trials(cmd, cpp, title, inner) for cmd, cpp in [(ours, False), *rivals]]
+        mine, *theirs = measure(launch, commands, options.starts, options.runs)
         best = [min(column) for column in zip(*theirs)]
         ratios = [mine[0] / best[0], best[1] / mine[1], mine[2] / best[2]]
-        met = [goal(gaps, name, mode, metric, a, b)
-               for metric, a, b in zip(("start-ns", "run-ns", "rss-bytes"), mine, best)]
+        met = compare("lua", name, mode, [" ".join(cmd) for cmd, _ in rivals], mine, theirs, gaps)
         table[mode, name] = ratios, met
         cells = [f"{a:8.{d}f} /{b:8.{d}f} {x:5.2f}{' +' if ok else ' -'}" for a, b, x, ok, d in zip(mine, best, ratios, met, (2, 1, 0))]
         if mode == "aot" and sizes:
             a, b = (out / name).stat().st_size, (options.static_cpp_dir / name).stat().st_size
-            met.append(goal(gaps, name, mode, "file-bytes", a, b))
+            met.append(Gap("file-bytes", a, b - 1).define(gaps, f"{name}-{mode}"))
             cells.append(f"{a} / {b} {'+' if met[-1] else '-'}")
         print(f"{mode:8} {name:11}", "   ".join(cells), flush=True)
 for mode in options.modes.split(","):
@@ -101,3 +87,5 @@ for mode in options.modes.split(","):
 print(sum(sum(met) for _, met in table.values()), "of", sum(len(met) for _, met in table.values()), "met")
 if options.gaps:
     options.gaps.write_text("\n".join(gaps) + "\n")
+if options.strict and any(not all(met) for _, met in table.values()):
+    raise SystemExit(1)

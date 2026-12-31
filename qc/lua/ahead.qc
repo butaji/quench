@@ -108,14 +108,24 @@
 ;; Is there still work and room left? The newest object may have grown over the end. And a row that made many tables of one layout since FROM stays: they
 ;; are data, of which the facts know more by the row that makes them all than by each of them.
 (def MOST-ALIKE 4)          ; in a loop; from MOST-IN-SET on the facts would be lost
-(room LAYOUTS-MADE (<< 2 12))
+;; Even a header-only object needs one word. If the entire allocation
+;; cannot hold one table too many, its layouts cannot affect the answer.
+(def (fits-count? bytes most) (< bytes (<< (+ most 1) 3)))
+(def LAYOUT-BUCKETS (<< 1 12))
+(room LAYOUTS-MADE (* 2 LAYOUT-BUCKETS))
 (def (few-alike? at most) (do (store2 at 0 (+ (load2 at 0) 1)) (<= (load2 at 0) most)))
 (closed (within? from most)
-  (and (> (load8 FUEL 0) 1) (<= (load8 HEAP 0) (load8 HEAP 8))
-    (or (= from (load8 HEAP 0)) (do (clear-wide LAYOUTS-MADE (<< 2 12))
-        (rec go (p (first-made from))
-          (or (>= p (load8 HEAP 0))
-            (and (do (store8 NEWEST 0 p) (or (!= (kind-of (val p)) K-TABLE) (few-alike? (+ LAYOUTS-MADE (<< (& (>> (int (layout-of (val p))) 3) 4095) 1)) most))) (go (+ p (size-of (val p)))))))))))
+  (let (end (load8 HEAP 0))
+    (and (> (load8 FUEL 0) 1) (<= end (load8 HEAP 8))
+      (or (fits-count? (- end from) most)
+        (do (clear-wide LAYOUTS-MADE (* 2 LAYOUT-BUCKETS))
+            (rec go (p (first-made from))
+              (or (>= p end)
+                (and (do (store8 NEWEST 0 p)
+                         (or (!= (kind-of (val p)) K-TABLE)
+                             (let (bucket (& (>> (int (layout-of (val p))) 3) (- LAYOUT-BUCKETS 1)))
+                               (few-alike? (+ LAYOUTS-MADE (* 2 bucket)) most))))
+                     (go (+ p (size-of (val p))))))))))))
 (def (names-arg? i)
   (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (load8 (reg-slot (load8 MAIN 8) (row-b r)) 0) (load8 MAIN 24)))))
 (closed (do-row (pc val)) val

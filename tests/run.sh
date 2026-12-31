@@ -151,6 +151,7 @@ build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
+python3 tests/test_goals.py
 (
 target/jones
 reject() {
@@ -180,6 +181,8 @@ check_output "JS arguments (default)" "3 two" target/quench-js tests/args.js two
 check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 echo "Basic JavaScript passed in all 3 modes"
+) & jobs="$jobs $!"
+(
 without=$([ "$host" = mac ] && echo no-overflow) || true
 target/quench tests/guards.lua $without
 target/quench --no-jit tests/guards.lua $without
@@ -400,6 +403,16 @@ while read -r p title count modules; do
     program "$p" &
     jobs="$jobs $!"
 done < ../../bench/awfy/programs.txt
+# Prepare the timed images with the other builds. Measure only after
+# all jobs finish, keeping compiler traffic out of the speed checks.
+build_timed() {
+    (echo 'for i = 1, 3 do local x = i end print(1) local t0 = os.clock() local function main(...)'; cat "$1.lua"; echo 'end main(...) print(os.clock())') > "$1-timed.lua"
+    ../quench aot "$1-timed.lua" "../aot/$1-timed"
+}
+for p in cd richards; do
+    build_timed "$p" &
+    jobs="$jobs $!"
+done
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
@@ -409,8 +422,6 @@ for job in $jobs; do wait "$job" || status=1; done
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
 # Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
 knows() {
-    (echo 'for i = 1, 3 do local x = i end print(1) local t0 = os.clock() local function main(...)'; cat "$1.lua"; echo 'end main(...) print(os.clock())') > "$1-timed.lua"
-    ../quench aot "$1-timed.lua" "../aot/$1-timed"
     (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
         awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
 }
