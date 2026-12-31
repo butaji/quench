@@ -1151,3 +1151,70 @@ With this restriction against ac60cfb327, the median paired cycle
 reductions were 12.54% for Crypto and 4.69% for Earley-Boyer. All
 twelve pairs improved in each case. Lua DeltaBlue was 0.41% higher
 and JSON 0.22% higher. The full suite passed without changing limits.
+
+### 95. A mismatch supplies a necessary test for the next candidate
+
+A 16-byte pattern with a repeated first byte exposed literal search in
+both languages. C used memchr and two overlapping word comparisons.
+Start at the far end when the first byte repeats. After a failed match,
+the first different byte gives the next offset to search. Full words
+must fit the candidate. A single byte needs no verification loop.
+
+Lua default retired 7,901 instructions per search in the initial probe,
+1,058 after reusing the mismatch, 665 after checking whole words and 503
+after choosing the initial offset. JS default went from 6,797 to 592.
+Clang used 58. The results use the prefix kernel, with 5,000 and 50,000
+rounds, three samples each. The first build used b41a69d2be and the last
+5245846871. See bench/primitives for the isolated programs.
+
+### 96. Count the output before allocating it
+
+If a global substitution deletes one literal byte, the survivor count
+defines both the allocation and the last possible write. A rejected
+byte can occupy the next unfilled slot because some subsequent survivor
+must overwrite it. Return the input unchanged on a miss. A limited
+substitution, character set or callback still uses its full definition.
+
+The erase kernel includes misses, consecutive matches and trailing
+deletions. Across 8cfa6d7d4e to 5245846871 Lua AOT went from 4,332 to
+673 instructions per round and JS AOT from 1,625 to 1,041. C used 129.
+The scalar C loop writes to a bounded stack buffer. QC also counts,
+allocates the result and implements the language call.
+
+### 97. Share the branch proof with arithmetic
+
+The C loop advanced the cursor with CINC. The printed QC loop compared
+twice, materialized two booleans and added. If a comparison has no
+remaining user and its inputs have stayed the same, its flags can
+increment the accumulator directly. Testing against zero reverses the
+condition. Both the count and the fill use the rule. QX printed 91
+instructions for without-byte, down from 97 before relocation. Lua
+AOT went from 759 to 672 in the isolated probe. QX now records function
+names in --blocks traces so closed code can be inspected separately.
+
+### 98. A widening budget belongs to the growing range
+
+Reversing the order of the fact walks and visiting small bodies first
+both left the RegExp peak at 70 walks. The high bound of one integer
+range changed 67 times. A unit increment after the range has opened
+now asks for at least double the previous positive high bound before
+rounding to a program threshold, capped at the largest immediate integer.
+The isolated probe took 17 walks at peak and 7,664,990 visits in total,
+down from 8,835,495. Crypto peaked at 48 instead of 66, still above its
+limit. The RayTrace visit count was unchanged. All three image sizes
+were unchanged. More aggressive widening after a cache line reached
+14 walks on RegExp but discarded more range information.
+
+### 99. Check why execution left a site before widening it
+
+At 49bb9ca504 DeltaBlue's two-invocation check peaked at 23,704 bind
+visits and 1,928 open visits. Removing the interval experiment gave the
+same miss. A larger exit bitset reduced the open peak to 1,318. Testing
+a second bit from the exit reason in the original word gave the same
+open peak and 15,449 bind visits without expanding the table. The limits
+remain 16,951 and 1,563. This is still approximate. A collision can keep
+an unnecessary path compiled, so it must never prove a value or type.
+
+Upstream 3b16c5e48a independently expanded the bitset to 16,384 bits.
+The final build keeps that change. The two-bit experiment remains a
+measured alternative if table space becomes a constraint.
