@@ -299,7 +299,6 @@
 (room ELSEWHERE 8)
 (def (elsewhere s) (let (old (load8 ELSEWHERE 0)) (do (store8 ELSEWHERE 0 (| old (load8 s 8))) old)))
 (def (elsewhere-in room at) (rec go (s room) (if (< s (+ room (load8 at 0))) (do (elsewhere s) (go (+ s 16 (* 8 (load8 s 0))))))))
-(def (ctz x) (- (& (>> (int (float (& x (- 0 x)))) 52) 2047) 1023))
 (def (free-in bits)
   (let (m (& bits (load8 FREE-MASK 0)))
     (if (= m 0) -1 (ctz m))))

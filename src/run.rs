@@ -109,6 +109,7 @@ impl<'p> Run<'p> {
     fn one(&self, op: Op, a: u64) -> u64 {
         let f = f64::from_bits(a);
         match op {
+            Op::Ctz => a.trailing_zeros() as u64,
             Op::Fsqrt => f.sqrt().to_bits(),
             Op::Float => (a as i64 as f64).to_bits(),
             Op::Trunc => if f >= -9223372036854775808.0 && f < 9223372036854775808.0 { f as i64 as u64 } else { 1 << 63 },

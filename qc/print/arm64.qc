@@ -621,10 +621,11 @@
 ;; x24, x25 and x29 hold the table behind the table, and 32 and 64 KiB behind it.
 (def FREE-WORDS 0x04005feb)
 (def SPARE-WORDS 0x400a)
-;; The Mach-O entry also keeps the two words below AT-HAND.
-(def (cheap-constant v) (add-immediate v))
+;; Reserve no loop register for an addend encoded as an immediate or a shifted fixed register.
+(def (cheap-constant v) (or (add-immediate v) (half-word v)))
 ;; Whether one instruction reaches place P of the runtime: from the two bases that stand in registers. Else a page of 4 KB is held for all in it.
 (def (at-once? p) (u< (- p (table)) (+ ROOMS-AT 32768)))
+;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
 (closed (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
@@ -831,9 +832,12 @@
             (ins code to p q))))
       (ready b q t) (ready a p s)))))
 (def (print-one op d a)
-  (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
-    (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
-    (ready a p s)))
+  (if (= op 61)
+    (let (to (goal d RAX) p (find-place a RAX to 0 0))
+      (ins 0xdac01000 to to 0) (ins 0xdac00000 to p 0) (ready a p RAX))  ; CLZ after RBIT
+    (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
+      (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
+      (ready a p s))))
 ;; A signed 14-bit displacement reaches 8191 instructions forward. Reprint larger functions with long tests.
 (room LONG-BRANCHES 8)
 (def (short-jumps) (if (>= (texts-below (+ RAREST 8)) 32768) (do (store8 LONG-BRANCHES 0 1) 1) 0))

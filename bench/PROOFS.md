@@ -1228,3 +1228,45 @@ one plus one. This reaches an all-ones mask exactly from the previous
 mask. The probe met the limit at 18 walks. Rounding to another whole
 bit reached 16 but widened more ranges. The inclusive rule retains
 the smaller interval and needs no bit scan.
+
+### 101. Price a loop constant by its use
+
+In the orbit primitive the AOT inner loop reloaded 4.0 every round.
+An integer addend already available as a shifted fixed register was
+occupying a loop register. Asking the printer's existing half-word
+question before reserving a register shortens the ARM64 back edge
+from 52 to 48 bytes. Five-trial repeat costs were 365.79 then 341.77
+instructions, against Clang's 369.36. The full AWFY Mandelbrot test
+changed by less than 0.1 percent. Sieve AOT also led the scalar C probe
+at 69,162 versus 77,329. Relinking nodes still took 135.54 against 27.53.
+
+### 102. Spend a store on each possible byte
+
+The RegExp skip table has four words of membership per position.
+Visit their set bits from the bottom and clear each bit once. Process
+positions in order so the last matching position still wins. Four
+stores per fill step and a separate loop over words put both fixed
+trips within the existing unfolding allowance. Three million tables
+of eight singleton sets took 16.79 billion retired instructions before
+and 777 million after. Clang -O3 used 648 million. The full RegExp AOT
+run moved only from 549 to 547 million before the next change.
+
+### 103. Carry the bit position as one operation
+
+Clang used RBIT and CLZ. QX isolated the bit, converted it to a double
+and extracted its exponent. Giving ctz one row also gives mix a bound
+of 0 through 64, or 63 at most when the input interval excludes zero.
+Zero has 64 trailing zeros. The same sparse probe now takes about 705
+million instructions. ARM64 still uses an extra address addition for
+the second to fourth words and sixteen register-pair stores to fill
+the table. The operation also serves register selection, string
+comparison, parsing and loop exits. Test zero and all 64 positions.
+
+### 104. Keep precision where it prevents a larger search
+
+On 14032a0657, removing first-iteration separation during fact walks
+raised RayTrace visits from 23,608,120 to 23,620,893. Skipping the
+attempt to narrow a stable loop guess saved 222k visits on RegExp
+but increased RayTrace to 29,164,697 and grew its image from 642,080
+to 806,240 bytes. Neither change survived. Count the visits and
+versions enabled by a weaker answer before dropping a proof.

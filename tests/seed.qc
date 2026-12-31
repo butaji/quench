@@ -56,6 +56,8 @@
          (and (= (load8 p 232) 9) (= (| (load8 p 240) (load8 p 248)) 0) (= (load8 p 256) 1)))
     ;; A local and a loop can have the same names as binding forms.
     22 (= (let (let 3) (rec let (rec let) (if rec (let (- rec 1)) 7))) 7)
+    23 (and (= (ctz 0) 64) (= (ctz -1) 0)
+         (rec bit (i 0 x 1) (and (= (ctz x) i) (or (= i 64) (bit (+ i 1) (<< x 1))))))
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)

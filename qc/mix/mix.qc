@@ -256,7 +256,7 @@
 (def (between op a b)
   (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0)))
 
-(def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
+(def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
 (closed (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
