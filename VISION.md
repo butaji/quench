@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 67 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 68 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -392,3 +392,21 @@ how much remains with e.g. `(storage-aot-rss-bytes-left 1)`. The
 runners' exit status still checks the original build. These choices
 describe measured samples. Repeat the comparison before adopting
 a change, especially when timings are close.
+
+### Choose among compiler policies
+
+Verify program outputs first. Keep the original traces in one
+directory and use the same filenames for each candidate. For example,
+
+```sh
+python3 bench/budgets.py --gaps target/choice.qc --candidate target \
+  --costs target/control/{splay,deltablue}-js-aot.trace
+```
+
+The original budget gate still fails on a miss. Include the generated
+file alongside `core/write.qc` and ask QX for `(compiler-progress)`
+or `(compiler-solution)`. Compare reviewed phase metrics across builds.
+Event numbers identify work within a trace and can move when an
+optimization removes a call. An unreadable trace or a missing phase
+invalidates the selection. Use separate runtime measurements to check
+the price paid by the resulting programs.

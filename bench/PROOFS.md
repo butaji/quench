@@ -685,3 +685,18 @@ of open rows and printed text bytes.
 
 These are compiler work counts. Runtime, startup and RSS need separate
 measurements.
+
+### 68. Compare alternative proofs at their common boundary
+
+A loop trial can disappear, changing every following event number.
+Compare all the reviewed phase bounds for each candidate, including
+the ones that were already met. Retain the original trace's local
+event goals to explain what motivated the change. Reject an incomplete
+comparison. The choice is made by the same QC definitions as for
+runtime alternatives.
+
+For six JS AOT programs with reviewed limits, QX evaluated 210
+bounds from the control at 49e2c20897 and the new search policy.
+It selected build 1 for progress and returned -1 for a solution.
+The two peak visit misses closed without worsening another measured
+shortfall. Treat that as evidence about these compiler costs only.

@@ -2,9 +2,11 @@
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from budgets import overrun, peak_events
+from budgets import EVENT, compare_costs, overrun, peak_events
 from goals import Gap, choices, performance
 
 
@@ -54,6 +56,28 @@ class Goals(unittest.TestCase):
                    (= (p-run-ns-unit 8 0 0) -1) (= (p-rss-bytes-unit 0 0 1) 2)) 0 1))""")
         Path("target").mkdir(exist_ok=True)
         Path("target/goals.qc").write_text("\n".join(definitions))
+
+    @patch("budgets.platform.system", return_value="Darwin")
+    @patch("budgets.platform.machine", return_value="arm64")
+    def test_compiler_choices(self, machine, system):
+        with TemporaryDirectory() as root, patch("builtins.print"):
+            original = Path(root) / "bounce-default.trace"
+            other = Path(root) / "candidate"
+            other.mkdir()
+            opened = EVENT.pack(2, 1, 10, 5, 3)
+            printed = EVENT.pack(5, 1, 20, 24, 0)
+            original.write_bytes(EVENT.pack(3, 1, 100000, 1, 1) + opened + printed)
+            # Event order and count may change. A missing phase is invalid.
+            alternative = other / original.name
+            alternative.write_bytes(opened + EVENT.pack(3, 4, 1, 1, 1))
+            with self.assertRaisesRegex(ValueError, "missing phases"):
+                compare_costs([original], [other], [])
+            alternative.write_bytes(alternative.read_bytes() + printed)
+            definitions = []
+            self.assertTrue(compare_costs([original], [other], definitions))
+            self.assertTrue(any("bind-total-visits-left pick" in line and "1 99999" in line
+                                for line in definitions))
+            self.assertIn("compiler-progress", definitions[-1])
 
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))

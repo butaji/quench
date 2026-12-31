@@ -4,7 +4,7 @@ import platform
 import struct
 import sys
 
-from goals import Gap
+from goals import Gap, choices
 
 # Apple M4 observations before headroom. Keep raw measurements reviewable.
 # name -> peak row visits, total visits, peak ARM64 instructions, total instructions
@@ -185,7 +185,11 @@ def costs(path):
         yield phase, (metrics, rows, names)
 
 
-def check_costs(path, report=False, definitions=None):
+class BudgetMiss(ValueError):
+    """A complete measurement can miss a budget and still guide a choice."""
+
+
+def check_costs(path, report=False, definitions=None, observed=None):
     measured = dict(costs(path))
     expected = {}
     if not report:
@@ -204,24 +208,49 @@ def check_costs(path, report=False, definitions=None):
         baseline = expected[phase]
         if len(baseline) != len(metrics):
             raise ValueError(f"{path} incomplete {phase} budget")
+        prefix = f"{path.stem}-{phase}"
         for (key, value, n), old in zip(metrics, baseline):
+            if observed is not None:
+                observed[prefix, key] = Gap(key, value, ceiling(old))
             where = "" if n is None else f" at #{n}"
             scope, _, metric = key.partition("-")
             parts = ()
             if scope == "total":
                 field = names.index(metric)
                 parts = ((r[field], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
-            error = overrun(key, value, old, parts,
-                            definitions, f"{path.stem}-{phase}")
+            error = overrun(key, value, old, parts, definitions, prefix)
             if error:
                 errors.append(f"{path} {phase} {error}{where}")
                 # Facts and readers are cumulative gauges, not individual bodies.
                 if (definitions is not None and scope == "peak"
                         and key not in ("peak-facts", "peak-readers")):
                     field = names.index(metric)
-                    peak_events(definitions, f"{path.stem}-{phase}", key, old, (r[field] for r in rows))
+                    peak_events(definitions, prefix, key, old, (r[field] for r in rows))
     if errors:
-        raise ValueError("\n".join(errors))
+        raise BudgetMiss("\n".join(errors))
+
+
+def compare_costs(paths, candidates, definitions):
+    # Event positions are local to a build. Compare the complete phase metrics.
+    if not paths or len({p.stem for p in paths}) != len(paths):
+        raise ValueError("expected distinct trace names")
+    samples = []
+    misses = []
+    for directory in [None, *candidates]:
+        measured = {}
+        for path in paths:
+            try:
+                check_costs(directory / path.name if directory else path,
+                            definitions=None if directory else definitions, observed=measured)
+            except BudgetMiss as error:
+                if not directory:
+                    misses.append(str(error))
+        if not measured or (samples and measured.keys() != samples[0].keys()):
+            raise ValueError("missing or incomparable phase measurements")
+        samples.append(measured)
+    choices(definitions, "compiler", ["original", *candidates],
+            [(prefix, [s[prefix, key] for s in samples]) for prefix, key in samples[0]])
+    return misses
 
 
 if __name__ == "__main__":
@@ -232,7 +261,19 @@ if __name__ == "__main__":
         args = args[2:]
     definitions = [] if output else None
     errors = []
-    if args[0] in ("--costs", "--report"):
+    candidates = []
+    while args[:1] == ["--candidate"] and len(args) >= 2:
+        candidates.append(Path(args[1]))
+        args = args[2:]
+    if candidates:
+        if not output or args[:1] != ["--costs"]:
+            sys.exit("use --gaps FILE --candidate DIR --costs TRACE ...")
+        try:
+            errors = compare_costs([Path(p) for p in args[1:]], candidates, definitions)
+        except (OSError, ValueError) as error:
+            definitions.clear()
+            errors.append(str(error))
+    elif args[0] in ("--costs", "--report"):
         for path in args[1:]:
             try:
                 check_costs(Path(path), args[0] == "--report", definitions)
