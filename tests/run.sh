@@ -420,6 +420,10 @@ while read -r p title count modules; do
     program "$p" &
     jobs="$jobs $!"
 done < ../../bench/awfy/programs.txt
+# A strided fill can have seven stores left after the last group of eight.
+sed 's/5000/4097/g;s/== 669/== 564/' sieve.lua > ../remainder.lua
+../quench aot ../remainder.lua ../remainder
+check_output 'strided fill remainder' 'Sieve ok 1' ../remainder 1 1
 # Prepare the timed images with the other builds. Measure only after
 # all jobs finish, keeping compiler traffic out of the speed checks.
 build_timed() {
