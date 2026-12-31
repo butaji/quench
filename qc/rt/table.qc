@@ -417,15 +417,20 @@
       (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (if (not (listed-too? l)) (slots-for t (+ n 1))) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
-;; Whole numbers that stand close enough move into the list first: as far as every sixth place of it is used.
+;; Count past holes without scanning more list cells than the map could justify on its own.
+(def PLACES-PER-KEY 6)
+(def (list-occupancy (t val) keys)
+  (let (list (list-of t) n (count-of t) stop (min (room-in-list list) (+ n (* PLACES-PER-KEY keys))))
+    (rec go (i n have n) (if (< i stop) (go (+ i 1) (+ have (!= (at list (+ i 1)) 0))) have))))
+;; Whole numbers that stand close enough move into the list first.
 (closed (numbers-move (t val))
   (let (l (layout-of t) keys (keys-of l) many (fresh 1024) end (keys-count l) slots (slots-place t))
     (do
       (clear-wide many 1024)
       (rec go (i 0) (if (< i end) (let (k (list-index (at keys i))) (do (if (and (>= k 0) (load8 (nth slots (+ i 1)) 0)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
-      (let (room (rec go (b 0 have (count-of t) best 0)
+      (let (room (rec go (b 0 have (list-occupancy t end) best 0)
                    (if (> b 40) best
-                     (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* 6 have) far)) far best))))))
+                     (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* PLACES-PER-KEY have) far)) far best))))))
         (if room
           (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY t (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
               (goes-beyond t 1)
@@ -435,7 +440,7 @@
                     (let (k (list-index (at keys i)) from (nth slots (+ i 1)) v (loadv from 0))
                       (do (if (and (u< k room) v) (do (at-set list (+ k 1) v) (store8 from 0 0)))
                           (go (+ i 1))))))
-                (if (and (at list (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t))))) 0)))))
+                (if (and (< (count-of t) (room-in-list list)) (at list (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t))))) 0)))))
 (closed (map-again (t val))
   (if (beyond? (list-of t)) (numbers-move t))
   (let (l (layout-of t) n (keys-count l) keys (keys-of l)

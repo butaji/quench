@@ -202,3 +202,14 @@ do
   end
   for _ = 1, 6 do assert(run(3000) == 3) end
 end
+
+-- Grow across a leading hole, then join the list and the integer keys in the map.
+local sparse = {}
+for i = 2, 1025 do sparse[i] = i end
+sparse[1000000] = false
+collectgarbage()
+assert(sparse[1] == nil and sparse[1000000] == false)
+sparse[1] = 1
+sparse[1000000] = nil
+assert(#sparse == 1025)
+for i = 1, 1025 do assert(sparse[i] == i) end
