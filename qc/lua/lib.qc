@@ -305,7 +305,7 @@
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET) (store8 HEAP 0 free) 0)))
-(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) (val (| (int (list-at l 1)) (<< T-MANY TAG)))) (val TRUE)))
+(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store4 k 12 home) (store8 ROOTS root k))))
@@ -343,7 +343,7 @@
     (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
             (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
       (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
-;; Runs RUN with a list: the text argv[at], and the list of the arguments behind it. Gives the exit status.
+;; The name is argument zero. Only the remaining arguments go to the chunk.
 (closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
@@ -352,6 +352,6 @@
       (if JS (do (at-set (list-of t) 1 name) (raw-set t (name-of "length") (int-word (+ n 1))))
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
-      (let (r (catch run (list-2 name (val (address l)))))
+      (let (r (catch run l))
         (if (= r TRUE) 0
           (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
