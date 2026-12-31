@@ -158,9 +158,9 @@ js	navier-stokes	no-jit	rss	0.751945525292	1	0.25	ratio	f5d4fdc2d0	measured	boar
 js	navier-stokes	default	startup	0.187229663536	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=3.21844e+06
 js	navier-stokes	default	runtime	1.94414990667	1	0.5	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=1.25977e+07
 js	navier-stokes	default	rss	0.178429817605	1	0.25	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=2.58253e+07
-js	navier-stokes	aot	startup	0.103314877068	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.55846e+06;missing_ref=native C/C++
-js	navier-stokes	aot	runtime	4.78744735958	1	0.5	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=3.14825e+06;missing_ref=native C/C++
-js	navier-stokes	aot	rss	0.170922939068	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.82845e+07;missing_ref=native C/C++
+js	navier-stokes	aot	startup	0.425795016408	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=337949
+js	navier-stokes	aot	runtime	5.23328652086	1	0.5	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=2.94224e+06
+js	navier-stokes	aot	rss	2.19252873563	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=1.42541e+06
 js	raytrace	no-jit	startup	0.381761033466	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.87455e+06
 js	raytrace	no-jit	runtime	0.436300715984	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:8;ref-lines=6,7,8;limiter=bun;reference=2.18108e+07
 js	raytrace	no-jit	rss	0.373046875	1	0.25	ratio	f5d4fdc2d0	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.09715e+06

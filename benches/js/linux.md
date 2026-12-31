@@ -13,9 +13,10 @@ Each workload used three fresh process samples in no-JIT, default and AOT.
 Richards was also measured with 15 paired samples in all three modes. The
 normalized rows are in [linux-gates.tsv](../numbers/linux-gates.tsv). JS rows
 use baseline `f5d4fdc2d0`. Lua rows retain their separate `845d5c54cb`
-baseline. Only Richards has native references for AOT, one dynamic C and one
-static C executable. The other seven workloads have no native C/C++ reference.
-Their AOT rows are marked with that missing reference in the TSV.
+baseline. Richards and Navier-Stokes have native references for AOT. Richards uses
+dynamic and static C; Navier-Stokes uses dynamic and static C++ plus Bun AOT.
+The other six workloads have no native C/C++ reference. Their AOT rows are
+marked with that missing reference in the TSV.
 
 Run one workload per bounded invocation from the built candidate snapshot:
 
@@ -56,7 +57,14 @@ uses Node. These failed Bun references are recorded as missing in the TSV.
 | Earley-Boyer | Runtime, RSS | Runtime, RSS | Runtime miss against Bun AOT; native reference missing |
 | RegExp | Runtime, RSS | Runtime | Runtime miss against Bun AOT; native reference missing |
 | Splay | Runtime, RSS | Runtime, RSS | Runtime and RSS miss against Bun AOT; native reference missing |
-| Navier-Stokes | Runtime, RSS | Runtime | Runtime miss against Bun AOT; native reference missing |
+| Navier-Stokes | Runtime, RSS | Runtime | Startup passes; runtime misses C++ and Bun AOT, RSS misses C++ |
+
+The 15-sample Navier-Stokes result measured QX AOT at 0.144 ms startup,
+15.398 ms runtime and 3,052 KiB peak RSS. Its image was 620,576 bytes. Every
+run verified the full 128 x 128 density checksum against Node, dynamic and
+static C++, and Bun AOT. It passed startup but missed runtime and RSS against
+the native reference. The exact board output is saved in
+[`board-navier-stokes.log`](../numbers/aot-overrides/board-navier-stokes.log).
 
 The 15-sample Richards result measured QX AOT at 0.124 ms startup, 0.168 ms
 runtime and 384 KiB peak RSS. Its image was 112,896 bytes. It stayed below both

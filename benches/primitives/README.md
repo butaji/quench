@@ -18,10 +18,12 @@ Use a separate `--out` per experiment to retain results.
 | chain, one linked stack transfer | Towers, List and both Richards | node identity survives relinking, bounded stack index, no new node |
 | carry, 64 multiply and carry steps | Crypto | unsigned 16-bit limbs, bounded carry and product |
 | orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
-| pairs, 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
+| [pairs](pairs.md), 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
 | erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
+| advect, 16,384 backtraces and bilinear samples | Navier-Stokes | clamped coordinates, four fixed-stride corners, typed numeric values |
+| project, 16,384 cells over 20 pressure sweeps | Navier-Stokes | bounded grid indices, numeric fields, nonaliasing buffers |
 | prefix, repeated start and shifting search offset | Json, RegExp | each disagreement gives a new necessary byte, word reads must fit the candidate |
 | [scan](scan.md), one delimiter search | Json, RegExp | one literal byte, known length, no substring allocation |
 | [first-character](first-character.md), scan for a pattern's first byte | RegExp | fixed character, absent from 300-byte texts |
