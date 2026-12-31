@@ -165,25 +165,27 @@
     K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
     K-INT (if (boxed? b) (= (load8 a 8) (load8 b 8)) 0)
     0))
+;; Increasing the stride by one visits every bucket of a power-of-two index once before repeating.
+;; Insertion, lookup and the short name probe all follow this order.
 ;; A bucket filled by a later layout was empty when this layout was made.
 (closed (place-of (l val) (k val))
   (let (kind (raw-kind k)) (place-for l k (hash-key k kind) kind)))
 (closed (place-for (l val) (k val) h kind)
   (if (= (& (>> (load8 l 64) (& h 63)) 1) 0) -1
     (let (idx (+ (int (index-of l)) 8) mask (load4 l 16) cnt (keys-count l) keys (+ (int (keys-of l)) 8))
-      (rec go (h h)
+      (rec go (h h stride 1)
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
             (let (key (loadv (+ keys (<< i 3)) 0))
               (or (= key k) (and (or (= kind K-STR) (= kind K-INT)) (same-contents key k)))) i
-            (go (+ h 1))))))))
+            (go (+ h stride) (+ stride 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
   (let (h (hash-of k) idx (+ (int (index-of l)) 8) mask (load4 l 16))
     (store8 l 64 (| (load8 l 64) (<< 1 (& h 63))))
-    (rec go (h h)
+    (rec go (h h stride 1)
       (let (b (+ idx (<< (& h mask) 2)))
-        (if (load4 b 0) (go (+ h 1)) (store4 b 0 (+ p 1)))))))
+        (if (load4 b 0) (go (+ h stride) (+ stride 1)) (store4 b 0 (+ p 1)))))))
 (rare (no-longer-fixed (t val) p (v val))
   (if (!= (loadv (slot-at t p) 0) v)
     (let (l (layout-of t) r (layout-twin l))
