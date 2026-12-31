@@ -522,6 +522,7 @@
 (def (wide-pick d new mask) (wide-byte 3 0x4b d d new (<< mask 4)))
 ;; To label L if some lane of MASK is on (ON 1) or none is.
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
+(def (wide-count n l) (if l (do (jump 12 l) (b 0x48) (b 0x83) (b 0xe9) (b 0x01) (put-text)) (load-word 1 n)))
 (def (wide-back) (do (b 0xc3) (put-text)))
 (def (wide-not d a) (do (wide-without d d a) (wide-ones d)))
 ;; Two floats at once (print/print.qc finds them): the owner's register holds both, the owner itself below, its mate above.

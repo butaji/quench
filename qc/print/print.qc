@@ -1597,8 +1597,9 @@
         (if (not (& (cold-from i) 2)) (reads r often w))
         (go (if (= op 12) (behind i r) (+ i 1)) (if (= op 5) (min 32 (* w 4)) (and (= op 4) (= (its-op (opener i)) 5)) (max 2 (/ w 4)) w))))))
 (def (often r w) (store1 (reg-at r) 23 (min 255 (+ (load1 (reg-at r) 23) w))))
+;; A constant can only name a function visible when its definition was made.
 ;; In what mix made of an interpreter and a program, SOURCE, any number may be the program's own: there only the functions of programs are looked for.
-(closed (need-constants b f source)
+(closed (need-constants b f source limit)
   (passed-on f 0 (fn-count f) 15)
   (rec go (i 0)
     (if (< i (fn-count f))
@@ -1606,7 +1607,7 @@
             v (if (= op 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
             k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
-          (and (u< (- v FIRST-OWN) (- (made) FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
+          (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Calls stay with their block until its final placement.
@@ -1626,8 +1627,8 @@
 (def (retry-cost n choices retries)
   (let (limit (min choices 4))
     (if (> retries limit) (over-budget "function, branch retries, limit\n" n retries limit))))
-(def (print-code n source) (print-from n (fn n) source))
-(def (print-from n f source)
+(def (print-code n source) (print-from n (fn n) source (made)))
+(def (print-from n f source limit)
   (let (mark (load8 OWN-AT 0) f (laid-out f) rows (fn-count f) params (fn-params f))
     (if (> params 8) (wrong "more than eight parameters\n"))
     (first-print) (store8 PRINTED-ONCE 0 0)
@@ -1642,7 +1643,7 @@
                 (do (retry-cost n choices (+ retries 1))
                     (if (= retries 0) (clear-bytes AGAIN-AT (min 4096 (>> (+ (load8 AGAIN-COUNT 0) 7) 3))))
                     (go (+ retries 1)))))))))
-    (let (b (placed (fn n) source)) (store8 OWN-AT 0 mark) (block-cost 5 n b) b)))
+    (let (b (placed (fn n) source limit)) (store8 OWN-AT 0 mark) (block-cost 5 n b) b)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
 (def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2)))
@@ -1991,7 +1992,7 @@
         (let (l (its-row (slp-load i))) (if (alive (row-d r)) (slp-emit-twice (row-d r) (row-a l) (row-b l) (load8 SLP-BY 0) i)))
       (= vk 5)
         (if (alive (row-d r)) (slp-emit-faddp (row-d r) (slp-aux i) i)))))
-(closed (placed f source)
+(closed (placed f source limit)
   (at-code)
   (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad end) end))) (code-space size)) b (block-end))
@@ -2011,7 +2012,7 @@
             TO-WORD (let (end (code-space 0) word (word-behind to i w)) (do (if (= word end) (needs-whole b (- word at) to)) (reach from word)))
             (needs b (- from at) TO-FUNCTION to))
           (go (+ i 1)))))
-    (need-constants b f source)
+    (need-constants b f source limit)
     (let (words (>> (- (code-space 0) at (align8 size)) 3) n (load4 b 20))
       (if (or (>> size 22) (>> words 17) (>> n 19)) (wrong "block too large\n"))
       (store8 b 16 (| size (<< (load8 RESTS 0) 22) (<< bad 24) (<< words 28) (<< n 45))))

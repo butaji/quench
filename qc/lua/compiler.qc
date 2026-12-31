@@ -30,7 +30,7 @@
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
 (def (made-anew n)
   (let (f (fn n) mark (load8 OWN-AT 0) end (made) hears (load8 HEARD 0) x (fn (function)))
-    (store8 HEARD 0 form-heard) (forms-opened n x) (print-code (- (made) 1) 0) (store8 HEARD 0 hears)
+    (store8 HEARD 0 form-heard) (forms-opened n x) (print-from end x 0 (load8 FIRST-LUA 0)) (store8 HEARD 0 hears)
     (let (code (fn-code x)) (forgotten end) (store4 f 44 0) (store8 f 24 code) (store8 OWN-AT 0 mark))))
 (closed (compile-asked n)
   (if (and (< n (load8 FIRST-LUA 0)) (asks-form? (fn n))) (made-anew n) (compile-own n)))
