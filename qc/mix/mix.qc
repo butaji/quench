@@ -399,6 +399,8 @@
              (by-rule 36 ia (>>> v (& (lo ib) 63)))
            (and deep (= inner 33) (let (k (& (lo ib) 63)) (and (>= (lo ia) 0) (= (>> (<< (hi ia) k) k) (hi ia)))))
              (by-rule 36 ia (>> v (& (lo ib) 63)))
+           (let (u (if (= inner 1) ia a)) (and (= (made-op u) 25) (known (made-a u)) (= (lo (made-a u)) v)))
+             (by-rule 36 (made-b (if (= inner 1) ia a)) 0)
            (and (= v 0) (or (= inner 25) (= inner 32))) (+ (make 36 ia ib) 1)
            (and deep (= inner 24)) (by-rule 36 ia (- v (lo ib)))
            (and deep (= inner 26) (= v 0) (& (lo ib) 1)) (+ (make 36 ia b) 1)

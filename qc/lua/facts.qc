@@ -499,6 +499,8 @@
 ;; A fully written list of immediate values needs neither a clear nor a scan of its elements.
 (def (immediate-list? m l)
   (and (= (keys-count (val l)) 0) (> (full-count m) 0) (all-filled? m) (immediate? (known-fact m ELEMENT))))
+(def (bool-fact? p) (and p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
+(def (bool-list-in m) (let (w (list-within m)) (if (and (& w FULL) (& w BOOL-LIST)) 1 0)))
 ;; Price the final header, including a table made once at build time.
 ;; Numeric slots can be behind either kind of header, never both.
 (def (scan-for (l val))
@@ -516,10 +518,12 @@
       (let (n (+ (load8 COMPACT-COUNT 0) 1) listed (or grows (>= n MOST-COMPACT) (some? (fact-of-both m IDENTITY))))
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
         (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
-          (let (plain (and listed (immediate-list? m l)))
+          (let (plain (and listed (immediate-list? m l))
+                bools (and plain (bool-fact? (known-fact m ELEMENT))))
             (need-block (if listed B-LISTED B-COMPACT))
             (if plain (need-block B-PLAIN-LIST))
-            (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0) (if plain PLAIN-LIST 0)))
+            (if bools (need-block B-BOOL-LIST))
+            (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0) (if plain PLAIN-LIST 0) (if bools BOOL-LIST 0)))
             (store8 l 80 to)
             (if (not listed)
               (let (more (more-behind (val l)) numbers (if (< more FULL) more 0) tail (+ (plain-tail m l) numbers)
@@ -1252,7 +1256,11 @@
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
     (if (= what 5) (object-behind (if (not (object? base)) 0 (= (& s 255) K-STR) (load8 OF-TEXTS 0) (and JS (one-of s) (is-function s)) (property-owner s (key-in v)) 0) v)
       (and (> what 3) (& what 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> what 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1)))))) (never-nil? s (>> what 1)))) (join! x 0 0 NIL)) (each-under x s (>> what 1)) (if (!= (>> what 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
-      (= what 0) (do (note! NEEDED 0) (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
+      (= what 0) (do (note! NEEDED 0) (asked-in s (key-in v))
+                     (let (p (place-of-all s (key-in v)))
+                       (const (if (and (= p -1) (not (load8 PROVING 0)) (aot-blocks B-BOOL-LIST))
+                                (let (b (same-in-all s bool-list-in)) (if (> b 0) -2 (< b 0) -3 -1))
+                                p) INT)))
       (= what 14) (let (to (load8 TO-VERSION 0)) (do (if (= (lo v) 0) (note! NEEDED 0)) (const (if to to -1) INT)))
       (= what F-WALKS) (const 0 INT)
       (= what 1) (const (- (!= (lacks? s META) 0) 1) INT)

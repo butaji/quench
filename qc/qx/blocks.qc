@@ -111,6 +111,7 @@
 (def B-NUMBERS -256) ; table with unboxed numeric slots
 (def B-CLEAR-COMPACT -512) ; some compact slot needs an initial zero
 (def B-SCAN-COMPACT -1024) ; some compact slot can hold a pointer
+(def B-BOOL-LIST -2048) ; byte-packed boolean list
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
 (def (default-blocks key) (or (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE)))

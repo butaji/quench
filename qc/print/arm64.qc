@@ -844,44 +844,50 @@
         0))
     0))
 
-(def (stride-pair st stride valp p)
-  (ins (| st 0x207800) valp p stride)
+(def (stride-pair st scale stride valp p)
+  (ins (| st (if (= scale 3) 0x207800 0x206800)) valp p stride)
   (ins st valp p 0))
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx)
         ps (if (fixed step) -1 (register-of step)) psv (if (fixed step) (constant-of step) 0)
-        pl (if (fixed limit) (fixed-place (constant-of limit) 0) (register-of limit)) pv (fixed-place (constant-of value) 0))
-    (if (and (plain-register pb) (plain-register pi) (if (= ps -1) (> psv 0) (plain-register ps)) (plain-register pl) (plain-register pv)
+        pl (if (fixed limit) (fixed-place (constant-of limit) 0) (register-of limit))
+        vc (constant-of value)
+        pv (if (= vc 0) 31 (let (p (fixed-place vc 0)) (if (>= p 0) p (and (= ps -1) (= psv 1) (u< vc 65536)) (+ vc 32) -1))))
+    (if (and (plain-register pb) (plain-register pi) (if (= ps -1) (> psv 0) (plain-register ps)) (plain-register pl)
+             (or (>= pv 32) (plain-register pv))
              (!= pb pi) (!= pb ps) (!= pb pl) (!= pb pv) (!= pi ps) (!= pi pl) (!= pi pv) (!= ps pl) (!= ps pv) (!= pl pv))
       (print-arm-loop pb pi (if (= ps -1) (- 0 psv) ps) pl pv disp once old) 0)))
 (def (plain-register p) (and (u< p 32) (!= p 16) (!= p 17)))
-;; STEP: the register of the step, or - the step.
+;; STEP: the register of the step, or - the step. ONCE packs scale in bits above bit 0.
 (closed (print-arm-loop basep idxp step limitp valp disp once old)
-  (let (done (label) tail (label) tl (label) loopu (label)
+  (let (scale (>> once 1) once (& once 1)
+        val (if (>= valp 32) (- valp 32) -1) valp (if (>= valp 32) 13 valp)
+        done (label) tail (label) tl (label) loopu (label)
         contig (= step -1)
-        st (access-code 1 3 valp)
+        st (access-code 1 scale valp)
+        s1 (<< scale 10) s2 (<< (+ scale 1) 10) s4 (<< (+ scale 2) 10)
         stride (if (>= step 0) step 2) ; in words, scaled by each address
         last-pair (if contig 16 13))
     (label-here done)
     ;; At most seven strided stores remain. Finish pairs before the last single.
     (if contig
       (do (jump 10 tl) (ins 0xeb000000 31 17 16)
-          (arm (| 0xf8008600 (& valp 31))) (label-here tl))
+          (arm (| (if (= scale 3) 0xf8008600 0x38001600) (& valp 31))) (label-here tl))
       (ins st valp 16 0))
     (jump 11 done)
     (ins 0xeb000000 31 17 16)
-    (if contig (arm 0x9100e231)
+    (if contig (arm (if (= scale 3) 0x9100e231 0x9100fe31))
       (let (pair (label))
-          (ins 0x8b000c00 17 17 stride)
+          (ins (| 0x8b000000 s1) 17 17 stride)
           (label-here tl)
           (jump 10 pair)
           (ins 0xeb000000 31 17 16)
-          (ins 0x8b001000 16 16 stride)
-          (stride-pair st stride valp 16)
+          (ins (| 0x8b000000 s2) 16 16 stride)
+          (stride-pair st scale stride valp 16)
           (label-here pair)
           (jump 11 tl)
           (ins 0xeb000000 31 17 16)
-          (ins 0x8b001400 17 17 stride)))
+          (ins (| 0x8b000000 s4) 17 17 stride)))
     (label-here tail)
     ;; x16 and x13 start two pairs, two strides apart. Advance both by four twice.
     (jump 10 loopu)                      ; b.ge loopu
@@ -890,12 +896,12 @@
       (do
         (arm 0xac820200)                ; stp q0, q0, [x16], #64
         (arm 0xad010200))               ; stp q0, q0, [x16, #32]
-      (do (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
-          (stride-pair st stride valp 13)
-          (stride-pair st stride valp 16)
-          (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
-          (stride-pair st stride valp 13)
-          (stride-pair st stride valp 16)))
+      (do (ins (| 0x8b000000 s4) 16 16 stride) (ins (| 0x8b000000 s4) 13 13 stride)
+          (stride-pair st scale stride valp 13)
+          (stride-pair st scale stride valp 16)
+          (ins (| 0x8b000000 s4) 16 16 stride) (ins (| 0x8b000000 s4) 13 13 stride)
+          (stride-pair st scale stride valp 13)
+          (stride-pair st scale stride valp 16)))
     (label-here loopu)
     ;; guard before loopu: skip straight to tail for a partial batch
     (jump 11 tail)                       ; b.lt tail
@@ -903,16 +909,17 @@
     ;; x17 bounds x16 for a vector batch or x13 for the second of four pairs.
     (if contig
       (do
-        (arm 0xd100e231)                ; sub x17, x17, #56
-        (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
+        (arm (if (= scale 3) 0xd100e231 0xd100fe31)) ; sub x17, x17, #56 / #63
+        (arm (| (if (= scale 3) 0x4e080c00 0x4e010c00) (<< valp 5))) ; dup.2d / dup.16b v0, valp
+        (if (>= val 0) (load-word 13 val)))
       (do
-        (ins 0x8b001000 13 16 stride)
-        (ins 0xcb001400 17 17 stride)
-        (ins 0xcb000c00 17 17 stride)
+        (ins (| 0x8b000000 s2) 13 16 stride)
+        (ins (| 0xcb000000 s4) 17 17 stride)
+        (ins (| 0xcb000000 s1) 17 17 stride)
         (if (< step 0) (load-word 2 (- 0 step))))) ; only a constant needs a register
     (let (b (if (= disp 0) basep 16))
-      (ins (| 0x8b000000 (<< 3 10)) 16 b idxp) ; add x16, b, idx, lsl #3
-      (ins (| 0x8b000000 (<< 3 10)) 17 b (if once 17 limitp)) ; add x17, b, limit, lsl #3
+      (ins (| 0x8b000000 s1) 16 b idxp) ; add x16, b, idx, lsl #scale
+      (ins (| 0x8b000000 s1) 17 b (if once 17 limitp)) ; add x17, b, limit, lsl #scale
       (if once (do (ins 0x9a80a000 17 limitp idxp) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; csel x17, limit, idx, ge
       (if (!= disp 0) (lea 16 basep disp)))
     ;; initial test
