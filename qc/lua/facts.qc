@@ -73,7 +73,7 @@
                 (if (and (table-being m) (known-fact m GOT-AWAY))
                   (let (head (find-fact (seen-with k) EVERY 0)) (if head (news! head))))))))
         (store8 SAID-AT 0 n) (spread)))))
-(def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
+(rare (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
 ;; A subscriber needs a place even before the first answer. A consumer
 ;; that only checks the current answer can leave a miss empty.
 (def (fact-place a b) (find-fact a b 1))
@@ -1153,7 +1153,7 @@
         (if (and v (!= (lo near) 0))
           (do (join-exact! q (lo near) (lo near) NIL) (join-exact! to v v NIL) (one-called p t i n all v k near)))))
     (if (and (some? q) (= (load8 q 16) (load8 q 24)) (= (load8 to 16) (load8 to 24))) (note! NEAR-HERE (int q)))))
-(def (methods-known?) (or JS (not (some? (fact-of-both OPEN METHODS)))))
+(rare (methods-known?) (or JS (not (some? (fact-of-both OPEN METHODS)))))
 ;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
 (closed (at-birth? m pc)
   (let (f (fn (load8 WALKED 0)) i (/ (- (pointer (>> m 8)) (fn-rows f)) ROW) end (/ (- pc (fn-rows f)) ROW))

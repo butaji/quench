@@ -145,15 +145,19 @@
 ;; A layout match gives the base of the slots. Only a table can hold a layout
 ;; address at 8, but the tagged address of outside slots can also be a boxed integer.
 (def (matched-base (t val) word)
-  (if (not (object-word? t)) 0 (!= (load8 t 8) word) 0
+  (if (and (object-word? t) (= (load8 t 8) word))
     (if (>= word 0) (+ (int (known-as K-TABLE t)) INSIDE)
-      (do (seldom word) (= (load1 t 0) K-TABLE)) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0)))
+      (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
+;; Written out: where both ways to the slots meet, x86-64 needs an instruction more in the usual one to say where they are.
 (def (lua-index-at (t val) site) val
-  (let (word (load8 site 8) base (matched-base t word))
-    (if base (slot-met t base site)
-      (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
-      (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site)) (index-behind t site))))
+  (let (word (load8 site 8))
+    (if (not (and (object-word? t) (= (load8 t 8) word)))
+        (if (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
+          (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site)) (index-behind t site))
+      (>= word 0) (slot-met t (+ (int (known-as K-TABLE t)) INSIDE) site)
+      (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
+      (index-behind t site))))
 (late (index-on-function (t val) site word) val
   (let (o (owner-of t) base (matched-base o word)) (if base (slot-met o base site) (index-behind t site))))
 (late (slot-met (t val) base site) val
