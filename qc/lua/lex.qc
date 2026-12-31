@@ -121,7 +121,7 @@
         (let (slot (load4 (+ idx (<< (& h lmask) 2)) 0))
           (if slot
             (let (i (- slot 1) key (loadv (+ keys (<< slot 3)) 0))
-              (if (and (= (str-len key) n) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
+              (if (and (= (stored-hash key) h0) (= (str-len key) n) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
                 (name-at key i literal) (go (+ h 1))))
             (let (s (if (= n 1) (letter a) (let (s (string-room n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
               (store8 s 16 h0) (add-name s))))))
