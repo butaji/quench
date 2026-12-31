@@ -5,19 +5,14 @@
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
 
-;; The pad below the constants holds rows, arguments, name buckets, locals,
-;; field links and capture flags, in that order downwards. Overflow uses
-;; TURNS-2 for rows, locals and arguments. Field links skip the capture flags.
-(def NEAR-ROWS 384)
-(def NEAR-LOCALS 32)
-(def NEAR-ARGS 64)
+;; Rows grow up and locals down in TURNS-2. Arguments and name buckets
+;; start below the constants. Field links skip the capture flags.
 (def CAPTURE-COUNT SIDE-SPACE)
 (def CAUGHT (+ (- OWN WORK-PAD) 512))
-(def FIRST-ROW (- OWN (* ROW NEAR-ROWS)))
-(def FAR-ROWS (+ TURNS-2 ARG-BYTES))
+(def PARSE-ROWS (+ TURNS-2 ARG-BYTES))
 (def NAME-BUCKETS 128)
-(def HEADS (- FIRST-ROW (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
-(room OPEN-ROWS 8)
+(def NEAR-ARGS 64)
+(def HEADS (- OWN (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
 (room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
@@ -30,14 +25,11 @@
 (def F-CONT 240)
 (def F-END 248)
 
-;; Row indices survive a single move of the active prefix, even during a nested parse.
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
   (let (n (g ROW-TOP))
-    (if (and (= n NEAR-ROWS) (= (load8 OPEN-ROWS 0) FIRST-ROW))
-      (do (copy8 FAR-ROWS FIRST-ROW NEAR-ROWS) (store8 OPEN-ROWS 0 FAR-ROWS)))
-    (row! (row-at (load8 OPEN-ROWS 0) n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
-(def (row-of n) (row-at (load8 OPEN-ROWS 0) (+ n (g F-ROWS))))
+    (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
+(def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
 (def (aim! n to) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
 (def (emit-to op l)
@@ -259,7 +251,7 @@
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
 (def MOST-ARGS 6)
-(def (arg-at i) (- (if (< i NEAR-ARGS) FIRST-ROW (- FAR-ROWS SIDE-SPACE)) (* (+ i 1) 2)))
+(def (arg-at i) (- (if (< i NEAR-ARGS) OWN (- PARSE-ROWS SIDE-SPACE)) (* (+ i 1) 2)))
 (def ARG-TOP 104)
 (def (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
 (def (arg i) (load2 (arg-at i) 0))
@@ -330,7 +322,7 @@
 ;; A local holds the table that its first value makes, and self of `function x:f` stands for those that x makes. The names that the text gives them are
 ;; counted in front, so a table gets room for them where it is made. That is only an expectation: any table can get more.
 ;; Each pair holds a constructor or name and a link.
-(def NAMED (- HEADS (* NEAR-LOCALS 32) 16))
+(def NAMED (- HEADS 16))
 (def (named-entry (what val) before)
   (let (p (load8 NAMED 8) at (- (if (= p CAUGHT) (- p SIDE-SPACE) p) 16))
     (if (< at TURNS-1) (syntax "too many table fields"))
@@ -363,7 +355,7 @@
 ;; Each bucket holds a binding index plus one and a candidate field row, four bytes each.
 (def (name-bucket hash) (nth HEADS (& hash (- NAME-BUCKETS 1))))
 (def (head-of (name val)) (name-bucket (stored-hash name)))
-(def (local i) (- (if (< i NEAR-LOCALS) HEADS FAR-ROWS) (* (+ i 1) 32)))
+(def (local i) (- PARSE-ROWS (* (+ i 1) 32)))
 (def (pop-locals to)
   (rec go (i (g LOCAL-TOP))
     (if (> i to) (let (l (local (- i 1))) (store4 (head-of (loadv l 0)) 0 (load4 l 16)) (go (- i 1))) (s LOCAL-TOP to))))
@@ -964,10 +956,9 @@
     (pop-locals state) (s F-FREE free) (s F-FRESH kept)
     (close-of END- line)))
 
-(def MOST-KEPT 8192)
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
-  (store8 OPEN-ROWS 0 FIRST-ROW) (store8 KNOWN-LOCALS 0 0)
+  (store8 KNOWN-LOCALS 0 0)
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
@@ -976,9 +967,11 @@
         (if bytes (do (store8 LABEL-HEADS 0 (map-room bytes)) (link-labels)))
         (let (f (parse-once p n))
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
-          ;; The program that was read runs without what a long text took for this.
-          (if (> n MOST-KEPT) (do (sys 28 (pages (own 0)) (- SIDE-SPACE PAGE) 4) (sys 28 FAR-ROWS SIDE-SPACE 4)))
-          (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f))))))
+          (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again))
+            ;; Final rows and constants bound each scratch prefix. Keep the shared first page.
+            (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
+              (if (> used PAGE) (do (sys 28 (pages (own 0)) used 4) (sys 28 (pages PARSE-ROWS) used 4)))
+              f)))))))
 (closed (parse-once p n)
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
