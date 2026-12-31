@@ -1,27 +1,68 @@
 # What the benchmarks consist of
 
-The inventory behind the goals: each benchmark is taken apart into its algorithms, each algorithm is written by hand in C, and what separates our
-machine code from it is noted with its state. A round of work starts from a line here and ends with a fact or rule in [qc](../qc) and new numbers.
+The inventory behind the goals: each benchmark is taken apart into algorithms, each algorithm is compared with a hand-written C kernel, and the gap from generated machine code is recorded with its state. A round of work starts from a line here and ends with a fact or rule in [qc](../qc) and refreshed numbers.
 
 - [lua](lua): one page for each of the 14 programs of AWFY. [js](js): one for each of the eight programs of V8 v7.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
+- [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
 - [primitives](primitives): their hand-written C beside the same in Lua or JavaScript. Those with the folder `bench` are in
-  [bench/primitives](../bench/primitives), where [kernels.py](../bench/kernels.py) counts their instructions on a Mac.
+  [bench/primitives](../bench/primitives), where [kernels.py](../bench/kernels.py) counts their instructions.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
 ```sh
-benches/run.py pile-move ball-step      # some, or all without a name
-benches/run.py --language lua --write   # into benches/numbers, about a minute
-python3 bench/awfy/board.py >target/board.txt; benches/fill.py linux-x86_64 target/board.txt   # into the pages
+benches/run.py pile-move ball-step
+benches/run.py --language lua --write
+benches/round.py --code chain              # one algorithm, exact instruction counts and hot code
+python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
+benches/fill.py linux-x86_64 target/board.txt
 ```
 
-`fill.py` writes only between the two marks of a page, the rest is by hand. The binaries are `target/quench` and `target/quench-js`, or those in
-`--quench DIR`. The number of a primitive is what a step costs once the program is warm: start and compiling don't count.
+The current Linux Lua 5.5.1 and LuaJIT comparison is in [lua/linux.md](lua/linux.md). Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
+
+`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The Linux number tables are the current Lua 5.5.1 snapshot. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
+
+## Current JavaScript references
+
+Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
+
+The current Linux output and gate results are recorded in [the JavaScript reference board](js/linux.md). The V8 runner checks output against Node and reports startup, run time, and peak RSS against the selected references.
 
 ## Rules
 
 - C is the best we know how to write, not a translation: if a better method is found, it goes in, even if it moves the goal away.
 - No primitive is ever named in `qc`, and nothing is tuned to one. They only show where to look; the programs decide.
-- An algorithm of a program that has no primitive yet says so in the page.
+- An algorithm of a program with no direct primitive says so in the page. Partial primitives do not stand in for the full benchmark.
 - A difference stays in its page when it is closed or when a try was dropped, so that nobody tries it twice.
+
+## Lua / AWFY workloads
+
+| Workload note | Algorithm |
+| --- | --- |
+| [bounce](lua/bounce.md) | Move particles in a bounded rectangle and resolve wall collisions. |
+| [cd](lua/cd.md) | Simulate aircraft and detect collisions through a red-black tree. |
+| [deltablue](lua/deltablue.md) | Build and update a graph of equality and scale constraints. |
+| [havlak](lua/havlak.md) | Construct a control-flow graph and discover nested loops. |
+| [json](lua/json.md) | Parse JSON values and exercise object hash indexing. |
+| [list](lua/list.md) | Apply Tak's recursive tail-selection algorithm with length comparisons. |
+| [mandelbrot](lua/mandelbrot.md) | Evaluate a complex recurrence over an image grid. |
+| [nbody](lua/nbody.md) | Advance pairwise gravity interactions among five bodies. |
+| [permute](lua/permute.md) | Recursively enumerate permutations by swapping a six-element array. |
+| [queens](lua/queens.md) | Backtrack through row and diagonal occupancy on an 8×8 board. |
+| [richards](lua/richards.md) | Schedule six tasks while routing packets through linked queues. |
+| [sieve](lua/sieve.md) | Mark composite values in a 5,000-entry sieve array. |
+| [storage](lua/storage.md) | Recursively allocate a random-valued 4-ary tree. |
+| [towers](lua/towers.md) | Solve a 13-disk Hanoi move sequence with linked pile stacks. |
+
+## JavaScript / V8 v7 workloads
+
+| Workload note | Algorithm |
+| --- | --- |
+| [richards](js/richards.md) | Simulate packet queues and task scheduling. |
+| [deltablue](js/deltablue.md) | Propagate values through a constraint graph. |
+| [crypto](js/crypto.md) | Exercise BigInteger limbs, RSA exponentiation and modular reduction. |
+| [raytrace](js/raytrace.md) | Trace rays through geometric primitives and shade pixels. |
+| [earley-boyer](js/earley-boyer.md) | Run symbolic theorem-prover workloads with recursive list processing. |
+| [regexp](js/regexp.md) | Search text with regular expressions and validate matches. |
+| [splay](js/splay.md) | Mutate and traverse a self-adjusting binary search tree. |
+| [navier-stokes](js/navier-stokes.md) | Update a two-dimensional fluid grid over repeated solver steps. |

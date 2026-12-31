@@ -12,7 +12,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 system, board, language = [*sys.argv[1:], "lua"][:3]
 RIVALS, JIT, MEMORY = {
-    "lua": ({"no-jit": "Lua 5.4, LuaJIT without JIT", "default": "LuaJIT", "aot": "C++ -O3"}, "LuaJIT", "0.75x"),
+    "lua": ({"no-jit": "Lua 5.5.1, LuaJIT without JIT", "default": "LuaJIT", "aot": "C++ -O3"}, "LuaJIT", "0.75x"),
     "js": ({"no-jit": "QuickJS, Node and Bun without JIT", "default": "Node, Bun", "aot": "C++ -O3, Bun compiled ahead"}, "Bun", "0.25x, aot 0.75x"),
 }[language]
 ROW = re.compile(r"(no-jit|default|aot) +(\S+) +(\S+) / +(\S+) +(\S+) ([+-]) +(\S+) / +(\S+) +(\S+) ([+-]) +(\S+) / +(\S+) +(\S+) ([+-])$")
