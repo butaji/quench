@@ -245,6 +245,7 @@
       'x' (retry-cost 7 100 5)
       'o' (operation-cost 7 (+ OP-BYTES 1))
       'p' (do (store8 SEARCH-WORK 0 SEARCH-BUDGET) (charge-search 7 1))
+      'd' (let (b (frame 3)) (store8 b 16 (<< (+ 1 (/ OP-BYTES 8)) 28)) (block-cost 5 7 b))
       'w' (let (b (frame 3)) (store8 b 16 (+ BLOCK-BUDGET 1)) (block-cost 5 7 b))
       'l' (let (b (frame 3)) (store8 b 16 (<< (+ RELOCATION-BUDGET 1) 45)) (block-cost 5 7 b))
       't' (do (store8 KNOWN-COUNT 0 (- FACT-COUNT 1)) (fact-place 87654 GIVES))
@@ -264,6 +265,8 @@
   (operation-cost 7 OP-BYTES)
   (charge-search 7 SEARCH-BUDGET) (store8 SEARCH-WORK 0 0)
   (let (b (frame 3))
+    (store8 b 16 (<< (/ OP-BYTES 8) 28)) (block-cost 5 7 b)
+    (store8 b 16 (| OP-BYTES (<< (/ OP-BYTES 4) 28))) (block-cost 5 7 b)
     (store8 b 16 (| BLOCK-BUDGET (<< RELOCATION-BUDGET 45)))
     (block-cost 5 7 b))
   ;; A wide back edge must leave the memory facts of its loop intact.

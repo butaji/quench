@@ -84,6 +84,28 @@ def choices(definitions, suite, builds, trials):
         definitions.append(f"(def ({suite}-{name}) (if {cases} -1))")
 
 
+def shared_reach(definitions, prefix, bounds):
+    """Least common application count for signed net savings per application."""
+    # A deficit requires positive savings. Costs on other axes must fit their
+    # slack at that same count. Divide first so a large proposal cannot wrap.
+    args = " ".join(g.metric for g in bounds)
+    needs, checks, count = [], [], "0"
+    for g in bounds:
+        unit = g.metric
+        if g.need > 0:
+            n = "n-" + unit
+            needs.append(f"{n} ({prefix}-{unit}-minimum {unit} 0 available)")
+            checks.append(f"(< {n} 0)")
+            count = f"(max {count} {n})"
+        else:
+            checks.append(f"(< {unit} (- 0 (/ {-g.need} divisor)))")
+        checks.append(f"(> {unit} (/ {int(g.actual)} divisor))")
+    definitions.append(f"(def ({prefix}-reach available {args}) "
+                       f"(let ({' '.join(needs)} n {count} divisor (max 1 n)) "
+                       f"(if (< available 0) -1 (= n 0) {-1 if needs else 0} "
+                       f"(or {' '.join(checks)}) -1 n)))")
+
+
 def compare(suite, program, mode, rivals, measured, references, definitions, candidates=(), trials=None,
             *, startup_bytes=None):
     prefix = f"{program}-{mode}"
@@ -111,7 +133,9 @@ def compare(suite, program, mode, rivals, measured, references, definitions, can
     if candidates:
         other = [performance(suite, mode, sample, best) for sample in candidates]
         trials.extend((prefix, column) for column in zip(bounds, *other))
-    return [g.define(definitions, prefix) for g in bounds]
+    passed = [g.define(definitions, prefix) for g in bounds]
+    shared_reach(definitions, prefix, bounds)
+    return passed
 
 
 def launcher(directory):

@@ -1436,8 +1436,11 @@
 ;; Calls stay with their block until its final placement.
 (def (print n) (print-code n 0))
 (def (block-cost event n b)
-  (let (bytes (block-bytes b) refs (>> (load8 b 16) 45))
-    (if (load8 COST-FD 0) (record-cost event n (instruction-bytes b) bytes refs))
+  ;; Allow a word per four instruction bytes, with one operation of slack for short blocks.
+  (let (bytes (block-bytes b) text (instruction-bytes b) refs (>> (load8 b 16) 45)
+        data (- bytes text) limit (max OP-BYTES (* 2 text)))
+    (if (load8 COST-FD 0) (record-cost event n text bytes refs))
+    (if (> data limit) (over-budget "function, data bytes, limit\n" n data limit))
     (if (> bytes BLOCK-BUDGET) (over-budget "function, block bytes, limit\n" n bytes BLOCK-BUDGET))
     (if (> refs RELOCATION-BUDGET) (over-budget "function, relocations, limit\n" n refs RELOCATION-BUDGET))))
 ;; Each repair must give up a short branch. Four full repairs already cost

@@ -113,6 +113,8 @@ def limits(mode, name, times, counts, loop, report=False):
         Gap("regression-instructions", second - first, overhead + work),
         Gap("short-instructions", first, SETUP[mode] + gross),
         Gap("long-instructions", second, SETUP[mode] + 2 * gross),
+        # The intercept of setup + n * work. Cheap iterations cannot pay for setup.
+        Gap("setup-instructions", max(0, first - (second - first)), SETUP[mode]),
     ]
 
 
