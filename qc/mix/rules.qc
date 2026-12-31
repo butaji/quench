@@ -9,6 +9,7 @@ x+(y-x) => y                      x+(0-y) => x-y                    (x^-1)+1 => 
 x-x => 0                          x-c => x+(0-c)                    (x+c)-(y+d) => (x-y)+(c-d)
 (x+y)-(x+z) => y-z                (x+y)-x => y                      x-(x+y) => 0-y
 x-(x-y) => y                      x-(0-y) => x+y                    0-(x^-1) => x+1
+x-(x&c) => x&(c^-1)
 x*1 => x                          x*0 => 0                          x*-1 => 0-x
 (x*c)*d => x*(c*d)                x*p => x<<n                       x/1 => x
 (x*c)/d => x*(c/d) : !, (c%d)==0  x/p => x>>n : -1<x                x%p => x&(p-1) : -1<x

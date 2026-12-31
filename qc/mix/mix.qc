@@ -246,8 +246,12 @@
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
       38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1) 0)
       41 (if (is b 0) (+ a 1) 0)
-      42 (if (is b 0x3ff0000000000000) (+ a 1) (is b 0x4000000000000000) (+ (make 40 a a) 1) 0)  ; twice as much is a sum, which is ready sooner
+      42 (if (is b 0x3ff0000000000000) (+ a 1)
+           (is b 0x4000000000000000) (+ (make 40 a a) 1)
+           (and (is b 0x3fe0000000000000) (= (made-op a) 48) (exact-float a) (& (known-zeros (made-a a)) 1))
+             (+ (make 48 (make 34 (made-a a) (int-const 1)) 0) 1) 0)  ; twice as much is a sum, which is ready sooner
       43 (let (e (& (>> v 52) 2047)) (if (and (known b) (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
+      49 (if (and (= (made-op a) 48) (exact-float a)) (+ (made-a a) 1) 0)
       50 (if (or (= (made-op a) 48) (= (made-op a) 50)) (+ a 1) 0)
       29 (if (and (>= (lo a) 0) (>= (lo b) 0) (muls-fit (lo a) (hi a) (lo b) (hi b))) (no) 0)
       (45 46) (if (and (= a b) (= (made-op a) 48)) (if (= op 45) (yes) (no)) (and whole (!= other NONE)) (+ (make (- op 9) (made-a a) other) 1) 0)
@@ -1761,7 +1765,7 @@
       (do (store8 (round-read l n) 0 c) (store8 l 264 (+ n 1))))))
 (def (read-round x off op)
   (let (l (real-loop))
-    (if (and l (not (load8 l HOLDS-LOOPS)) (u< off 96) (>= op 18) (= (kind x) VAL) (there? x) (< (load8 l 264) MOST-READS))
+    (if (and l (not (load8 l HOLDS-LOOPS)) (u< off 96) (>= op 16) (= (kind x) VAL) (there? x) (< (load8 l 264) MOST-READS))
       (rec go (i 0)
         (if (< i (load8 l 32))
           (if (and (= (load8 (loop-item l i) 8) x) (not (& (load8 (loop-item l i) 0) 1)))
@@ -1784,7 +1788,7 @@
                  (let (y (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)) (and y (not (read-as-float? l (- y 1)))))
                  (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
-            (do (store8 p 48 0) (store8 p 0 c) (store8 p 16 (if (= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
+            (do (store8 p 48 0) (store8 p 0 c) (store8 p 16 (if (<= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
                 (store8 l 32 (+ n 1)) (store8 l 48 (| (load8 l 48) OPEN-HERE)))))
         (go (+ i 1))))))
 ;; STEADY 8, behind these: no round has changed it yet, so it is the one from before the loop.
