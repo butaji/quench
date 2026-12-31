@@ -190,11 +190,21 @@ class Goals(unittest.TestCase):
                 check_costs(path)
 
             # Moving work from the initial visit to a revisit changes no total.
-            with patch.object(Path, "read_text", return_value="bounce-default facts 2 100 100 40 70 5 5"):
+            with patch.object(Path, "read_text", return_value="bounce-default facts 2 100 100 40 70 5 5 2"):
                 path.write_bytes(EVENT.pack(4, 1, 50, 4, 4) * 2)
                 check_costs(path)
                 path.write_bytes(EVENT.pack(4, 1, 49, 4, 4) + EVENT.pack(4, 1, 51, 4, 4))
                 with self.assertRaisesRegex(ValueError, "repeat-visits 51 exceeds 50"):
+                    check_costs(path)
+
+            # Same totals, repeat visits and heaviest function. Only walk count differs.
+            with patch.object(Path, "read_text", return_value="bounce-default facts 4 100 60 40 40 5 5 2"):
+                def trace(events):
+                    return b"".join(EVENT.pack(4, n, visits, 4, 4) for n, visits in events)
+                path.write_bytes(trace([(1, 40), (2, 20), (1, 20), (2, 20)]))
+                check_costs(path)
+                path.write_bytes(trace([(1, 20), (2, 40), (1, 20), (1, 20)]))
+                with self.assertRaisesRegex(BudgetMiss, "per-function-walks 3 exceeds 2 .* at #1"):
                     check_costs(path)
 
     @patch("budgets.platform.system", return_value="Darwin")
