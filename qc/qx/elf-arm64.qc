@@ -2,6 +2,8 @@
 ;; Shares arm64.qc's code-space layout and deferred open-row format with macho.qc.
 (use "qx/shared.qc")
 (use "qx/image-arm64.qc")
+;; The file lies outside of the arena, which is mapped over what was there. Its code finds everything else by distance.
+(def FILE-AT 0x10000000)
 ;; AArch64 PC-relative address helpers.
 (def (enc-adr r off) (| 0x10000000 r (<< (& off 3) 29) (<< (& (>> off 2) 0x7ffff) 5)))
 (def (enc-adrp r pages-off) (| 0x90000000 r (<< (& pages-off 3) 29) (<< (& (>> pages-off 2) 0x7ffff) 5)))
@@ -16,7 +18,7 @@
         source (if rules (packed gap after state end) memory)
         entries (own 0) used (image-table entries open) table-size (if open (load4 (fn 1) 16))
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
-        bytes (+ used first rest) code (code-base) vbase (- code header)
+        bytes (+ used first rest) code (code-base) vbase FILE-AT
         from (if table-size data last)
         end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
@@ -68,7 +70,7 @@
     (store4 start 160 (if table-size 0x1400004e release 0x1400001b 0x1400001f))
     (store4 start 164 0x92fffffb) ; mov x27, #0xffffffffffff
     (store4 start 168 0xd2a80000) ; mov x0, #0x40000000
-    (store4 start 172 0x8b000116) ; add x22, x8, x0
+    (store4 start 172 0x8b0002b6) ; add x22, x21, x0
     (store4 start 176 0xd2ffff34) ; mov x20, #0xfff9000000000000
     (store4 start 180 0x580001a4) ; ldr x4, stack base
     (store4 start 184 0xaa0403ef) ; mov x15, x4
@@ -88,14 +90,14 @@
     (store4 start 276 0xd2801ae8) ; mov x8, #215 (SYS_munmap)
     (store4 start 280 0xd4000001) ; svc #0
     (store4 start 284 0x100001ab) ; adr x11, records
-    (store4 start 288 0xaa0803ec) ; mov x12, x8
+    (store4 start 288 0xaa1503ec) ; mov x12, x21: x8 held a system call
     (store4 start 292 0xd2800b0d) ; mov x13, #88
     (store4 start 296 0xf8408560) ; ldr x0, [x11], #8
     (store4 start 300 0xf8008580) ; str x0, [x12], #8
     (store4 start 304 0xf10021ad) ; subs x13, x13, #8
     (store4 start 308 0x54ffffa1) ; b.ne 296
-    (store4 start 312 0x91500118) ; add x24, x8, #0x400000
-    (store4 start 316 0xf9400d13) ; ldr x19, [x8, #24]
+    (store4 start 312 0x915002b8) ; add x24, x21, #0x400000
+    (store4 start 316 0xf9400eb3) ; ldr x19, [x21, #24]
     (store4 start 320 0xd1000677) ; sub x23, x19, #1
     (store4 start 324 0xd1000a7c) ; sub x28, x19, #2
     (store4 start 328 0x9140431d) ; add x29, x24, #0x10000
@@ -106,7 +108,7 @@
     (store4 start 420 (+ entries-at used first))
     (store8 start 432 (+ (<< 5 30) PAGE))
     (store8 start 456 after)
-    (store4 start 472 0xa905b10b) ; stp x11, x12, [x8, #88]
+    (store4 start 472 0xa905b2ab) ; stp x11, x12, [x21, #88]
     (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))
     (store4 start 480 0x9e67027f) ; fmov d31, x19
     (store4 start 484 0x91402319) ; add x25, x24, #0x8000

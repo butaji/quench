@@ -19,5 +19,14 @@
         (do (copy-place 4 14) (linux-svc 260)
             (copy-place 3 10) (copy-place 1 6) (copy-place 0 7) (copy-place 14 4))
       (do
-        (linux-svc (case n 0 63 1 64 3 57 8 62 10 226 11 215 13 134 57 220 59 221 96 169 131 132 160 164 228 113 231 94 (wrong "unknown system call")))
-        (copy-place 5 9) (copy-place 4 8) (copy-place 3 10) (copy-place 1 6) (copy-place 0 7)))))
+        (copy-place 4 14) (linux-svc (case n 0 63 1 64 3 57 8 62 10 226 11 215 13 134 57 220 59 221 96 169 131 132 160 164 228 113 231 94 (wrong "unknown system call")))
+        (copy-place 5 9) (copy-place 4 8) (copy-place 3 10) (copy-place 1 6) (copy-place 0 7) (copy-place 14 4)
+        (if (= n 13) (signal-entry))))))
+;; sigaction gives the kernel the entry beside the call, which finds the handler in x30: the kernel puts the word for the way back there. Signal, siginfo
+;; and ucontext come in x0..x2, x29 is lost. The stacks are those of the active catch, as on Darwin.
+(closed (signal-entry)
+  (arm 0xd4000001) (load-word 8 94) (load-word 0 139) ; exit 139 without a catch
+  (arm 0xd61f03c0) (arm 0xf940008f) (arm 0xb4000064) (arm 0xf9400aa4)
+  (arm 0x9140431d) (arm 0x9100023f) (arm 0xf940d851) ; uc_mcontext.sp
+  (arm 0xaa0103e6) (arm 0xaa0003e7)
+  (arm 0x1400000d) (arm 0xf90000d0) (arm 0x10000070))
