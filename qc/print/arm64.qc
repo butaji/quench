@@ -920,8 +920,8 @@
           (label-here pair)
           (jump 11 tl)
           (ins 0xeb000000 31 17 16)
-          (ins (| 0x8b000000 s4) 17 17 stride)
-          (if (>= step 0) (ins (| 0x8b000000 s2) 17 17 stride))))
+          ;; Restore six strides with twice x13, or four for a constant step.
+          (ins (| 0x8b000000 (if (>= step 0) s2 s4)) 17 17 (if (>= step 0) 13 stride))))
     (label-here tail)
     ;; x16 and x13 start two pairs, two strides apart. Advance both by four twice.
     (jump 10 loopu)                      ; b.ge loopu

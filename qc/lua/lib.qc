@@ -298,8 +298,7 @@
         objects (+ state size) end (load8 (fn 0) 48) at (pages FIRST-HEAP) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (let (free (if open
-            (do (store8 FIRST-LUA 0 (made))
-                ;; The spent snapshot and any space before new objects are one opaque block.
+            (do ;; The spent snapshot and any space before new objects are one opaque block.
                 (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
                 (moving-objects objects end)
                 (survivors start (vals)))

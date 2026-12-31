@@ -528,8 +528,8 @@
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
 (closed (quench args)
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (command? cmd "aot"))
-    (resumed aot)
     (store8 FIRST-LUA 0 (made))
+    (resumed aot)
     (if (command? cmd "--no-jit") (do (classes-on) (lua-file sp 2))
       aot
         (if (= (load8 sp 0) 4)
