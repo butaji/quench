@@ -253,6 +253,7 @@
         (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
     (= what F-HAS-INDEX) (const 2 INT)
+    (= what F-SHARED) (const 1 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
     (= what F-SETTLED)
       (do (if (and (known v) (= (lo v) 0)) 0 (known v) (do (remember NONE (+ (lo v) 8) 18 (const (load4 (pointer (lo v)) 8) INT)) (remember NONE (+ (lo v) 20) 18 (const (load4 (pointer (lo v)) 20) INT)))) v)
