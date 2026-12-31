@@ -358,9 +358,9 @@
   (next)
   (variable (take-name))
   (rec go () (if (= (g TOK) '.') (do (next) (named-index (single -1) (take-name)) (go))))
-  (let (f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) at (>> (- (g POOL-TOP) (g F-POOL)) 3) t (js-made p))
+  (let (mark (g F-FREE) f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) at (>> (- (g POOL-TOP) (g F-POOL)) 3) t (js-made p))
     (call-with (g F-FREE) f t)
-    (let (r (single -1) site (reg)) (do (emit O-CONST site (+ at 1) (>> (+ at 1) 16)) (emit js-settled t t site) (seen X-VALUE (emit-op js-result r t -1) 0)))
+    (let (r (single -1) site (reg)) (do (emit O-CONST site (+ at 1) (>> (+ at 1) 16)) (emit js-settled t t site) (s F-FREE mark) (seen X-VALUE (emit-op js-result r t -1) 0)))
     (suffixes)))
 ;; A protected block captures its enclosing bindings, including this.
 ;; Falling through gives no results. Even a bare return gives one.

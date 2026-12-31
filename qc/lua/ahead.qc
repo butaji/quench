@@ -9,9 +9,11 @@
 (room ROW-VALUE 8)        ; the new pool, indexed by row
 ;; What is known of a register: 0 not its value, but that it is no object of the program; 1 its value; and of those that rows leave which stay:
 ;; 2 nothing, 3 the globals, 4 its value on this way through an `if`. In the end 1: a row behind reads it.
+;; Opening calls can grow a small frame. A larger entry already owns
+;; its registers and needs no extra space for callees.
 (def MOST-OPENED-REGISTERS 250)
-(def STATE-BYTES (& (+ MOST-OPENED-REGISTERS 7) -8))
-(room REG-KNOWN STATE-BYTES)
+(room REG-KNOWN 65536)
+(def (state-bytes) (align8 (fn-registers (load8 MAIN 0))))
 (def NO-THING 0) (def KNOWN-NOW 1) (def SOME-THING 2) (def GLOBALS-NOW 3) (def HERE 4)
 ;; The names are asked for before anything is done ahead: to make one later could need the room that has just run out.
 (room MAIN 40)                ; the main function 8, its frame 8, the row that may not be done 8, the names arg 8 and _G 8
@@ -110,10 +112,10 @@
 (def (few-alike? at most) (do (store2 at 0 (+ (load2 at 0) 1)) (<= (load2 at 0) most)))
 (closed (within? from most)
   (and (> (load8 FUEL 0) 1) (<= (load8 HEAP 0) (load8 HEAP 8))
-    (do (clear-wide LAYOUTS-MADE (<< 2 12))
+    (or (= from (load8 HEAP 0)) (do (clear-wide LAYOUTS-MADE (<< 2 12))
         (rec go (p (first-made from))
           (or (>= p (load8 HEAP 0))
-            (and (do (store8 NEWEST 0 p) (or (!= (kind-of (val p)) K-TABLE) (few-alike? (+ LAYOUTS-MADE (<< (& (>> (int (layout-of (val p))) 3) 4095) 1)) most))) (go (+ p (size-of (val p))))))))))
+            (and (do (store8 NEWEST 0 p) (or (!= (kind-of (val p)) K-TABLE) (few-alike? (+ LAYOUTS-MADE (<< (& (>> (int (layout-of (val p))) 3) 4095) 1)) most))) (go (+ p (size-of (val p)))))))))))
 (def (names-arg? i)
   (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (load8 (reg-slot (load8 MAIN 8) (row-b r)) 0) (load8 MAIN 24)))))
 (closed (do-row (pc val)) val
@@ -136,7 +138,7 @@
       (if (= i (load8 MAIN 16)) i
         (= op O-IF)
           (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (branch-end (fn-rows (load8 MAIN 0)) i))
-            (if (not known) (if (do (store8 AT-IF 0 i) (computes-all? i stop)) (done-ahead (+ stop 1) end) i)
+            (if (not known) (if (and (<= (fn-registers (load8 MAIN 0)) MOST-OPENED-REGISTERS) (do (store8 AT-IF 0 i) (computes-all? i stop))) (done-ahead (+ stop 1) end) i)
               (let (yes (int (now-in-reg (row-a r))) from (if yes (+ i 1) else (+ e 1) stop) to (if yes e stop))
                 (do (left-out i from) (left-out to (+ stop 1))
                     (let (at (done-ahead from to)) (if (>= at 0) at (done-ahead (+ stop 1) end)))))))
@@ -158,19 +160,19 @@
         (if (< k end)
           (let (r (main-row k) d (row-d r)) (do (if (writes (row-op r)) (knows! d (if (thing? d) SOME-THING NO-THING))) (go (+ k 1))))))
       (way-stays? i (+ end 1))))
-(def (states-to p) (copy p REG-KNOWN STATE-BYTES))
+(def (states-to p) (copy p REG-KNOWN (state-bytes)))
 (def (states-joined p)
   (rec go (r 0)
-    (if (< r MOST-OPENED-REGISTERS)
+    (if (< r (fn-registers (load8 MAIN 0)))
       (let (a (state-of r) b (load1 (+ p r) 0)) (do (if (!= a b) (knows! r (if (or (not a) (not b)) (if (= (max a b) KNOWN-NOW) NO-THING SOME-THING) SOME-THING))) (go (+ r 1)))))))
 (def (way-stays? k end)
   (if (>= k end) 1
     (let (r (main-row k))
       (if (= (row-op r) O-IF)
-        (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (branch-end (fn-rows (load8 MAIN 0)) k) before (frame (>> STATE-BYTES 3)) one (frame (>> STATE-BYTES 3)))
+        (let (e (row-place r) else (= (row-op (main-row e)) O-ELSE) stop (branch-end (fn-rows (load8 MAIN 0)) k) before (frame (>> (state-bytes) 3)) one (frame (>> (state-bytes) 3)))
           (do (states-to before)
               (and (way-stays? (+ k 1) e)
-                (do (states-to one) (copy REG-KNOWN before STATE-BYTES)
+                (do (states-to one) (copy REG-KNOWN before (state-bytes))
                     (and (or (not else) (way-stays? (+ e 1) stop))
                       (do (states-joined one) (way-stays? (+ stop 1) end)))))))
         (and (only-computes? k) (do (gives! k) (way-stays? (row-behind k) end)))))))
@@ -195,12 +197,23 @@
 (closed (main-with n) val
   (let (f (load8 MAIN 0) c (lua-closure (/ (- f (functions)) FN) (+ n 1)))
     (store8 f 8 (load8 ROW-VALUE 0)) (store8 c (up-word 0) (loadv ROOTS R-GLOBALS))
-    (rec go (i 0 k 1)
-      (if (< i (fn-count f))
+    ;; Only the rows still needed get a place. A branch target needs no
+    ;; pool value, so its old slot can tell branches its new position.
+    (let (end (rec go (i 0 k 1 to 0)
+      (if (= i (fn-count f)) to
         (let (r (main-row i) how (load1 (+ ROW-DONE i) 0) keep (= how 2))
-          (do (if keep (do (store8 (+ (int c) (up-word k)) 0 (load8 (saved-row i) 0)) (row! r O-LOADV (row-d r) 0 (up-word k)))
-                how (row! r O-MOVE 0 0 0))
-              (go (+ i 1) (+ k keep))))))
+          (if keep (do (store8 (+ (int c) (up-word k)) 0 (load8 (saved-row i) 0)) (row! r O-LOADV (row-d r) 0 (up-word k))))
+          (if (or keep (not how))
+            (do (if (u< (- (row-op r) O-ELSE) 3) (store8 (saved-row i) 0 to))
+                (store8 (main-row to) 0 (load8 r 0))
+                (go (+ i 1) (+ k keep) (+ to 1)))
+            (go (+ i 1) k to))))))
+      (rec go (i 0)
+        (if (< i end)
+          (let (r (main-row i) op (row-op r))
+            (if (and (u< (- op O-IF) 6) (!= op O-END)) (place! r (load8 (saved-row (row-place r)) 0)))
+            (go (+ i 1)))))
+      (store4 f 32 (+ (- (load4 f 32) (fn-count f)) end)))
     c))
 (def (row-constant f i) (let (r (row-at (fn-rows f) i)) (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0)))
 ;; A CALL OF A FUNCTION THAT MAKES FUNCTIONS and turns out to need the outside is opened: its rows take the place of the call, in registers of their own,
@@ -266,15 +279,15 @@
 (def (seen-through? n from) (or (names? n (load8 MAIN 32)) (rec go (m from) (and (< m (made)) (or (peeks? m) (go (+ m 1)))))))
 ;; Gives the main function N of a program, with all done that can be.
 (closed (run-ahead n) val
-  (let (f (fn n) at (frame MOST-OPENED-REGISTERS) limit (do (arg-made) (collect 0) (store8 MAIN 24 (argument-name)) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) roots (root-bytes) kept (map-room (+ size roots)) first-new (made))
+  (let (f (fn n) at (frame (max (fn-registers f) MOST-OPENED-REGISTERS)) limit (do (arg-made) (collect 0) (store8 MAIN 24 (argument-name)) (store8 MAIN 32 (name-of "_G")) (load8 HEAP 8)) base (load8 HEAP 56) free (load8 HEAP 0) size (- (load8 HEAP 64) base) roots (root-bytes) kept (map-room (+ size roots)) first-new (made))
     (store8 MAIN 0 f) (store8 MAIN 8 at) (store8 MAIN 16 -1)
     (copy8 kept ROOTS (>> roots 3)) (copy8 (+ kept roots) base (>> size 3))
     (store8 HEAP 8 (+ free MOST-AHEAD))
     (peekers-get (code-of waits-for-run) n)
-    (if (and (< (fn-count f) 65536) (<= (fn-registers f) MOST-OPENED-REGISTERS))
+    (if (< (fn-count f) 65536)
           (rec go (opened 0)
             (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
-            (clear-wide ROW-DONE (fn-count f)) (clear-bytes REG-KNOWN STATE-BYTES) (clear-bytes at (* 8 MOST-OPENED-REGISTERS))
+            (clear-wide ROW-DONE (fn-count f)) (clear-bytes REG-KNOWN (state-bytes)) (clear-bytes at (* 8 (fn-registers f)))
             (store8 FUEL 0 MOST-ROUNDS) (store8 NEWEST 0 (load8 HEAP 0)) (store8 at 0 (main-closure n)) (knows! 0 1)
             (let (row (do (store8 FIELDS-COUNT 0 0) (done-ahead 0 (fn-count f))) open (if (and (>= row 0) (< opened MOST-OPENED)) (can-open? row) 0) changed (field-changed) stop (if (>= changed 0) changed (if (seen-through? n first-new) 0 (>= row 0) (if (all-known? row) row -1) -1)))
               (store8 FUEL 0 0)
@@ -283,7 +296,7 @@
     (peekers-get (code-of lua-enter) n)
     (store8 (- (fn-rows f) 8) 0 0)
     (sys 11 kept (+ size roots))
-    (clear-bytes REG-KNOWN STATE-BYTES)
+    (clear-bytes REG-KNOWN (state-bytes))
     (store8 HEAP 8 (+ (load8 HEAP 0) MOST-AHEAD))
     (let (c (if (load8 ROW-VALUE 0) (main-with (marked-values (- (fn-count f) 1) 0 0)) (main-closure n)))
       (store8 HEAP 8 limit) c)))
