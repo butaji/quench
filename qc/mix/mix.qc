@@ -298,6 +298,7 @@
           (and (= op 32) (= nl 0) (= nh 0)) (learned 36 a b 1)
           (and (= op 24) (known b)) (let (x (- nl (lo b)) y (- nh (lo b))) (if (<= x y) (narrow a x y)))   ; also where the sum may wrap: the range moves as a whole
           (and (= op 24) (sums-fit a b)) (do (summand a b nl nh) (summand b a nl nh))
+          (and (= op 25) (known b)) (if (and (sum-fits nl (lo b)) (sum-fits nh (lo b))) (narrow a (+ nl (lo b)) (+ nh (lo b))))
           (and (= op 25) (known a)) (let (x (- (lo a) nh) y (- (lo a) nl)) (if (<= x y) (narrow b x y)))
           (and (= op 25) (subs-fit a b))
             (do (narrow a (if (sum-fits nl (lo b)) (+ nl (lo b)) LOWEST) (if (sum-fits nh (hi b)) (+ nh (hi b)) HIGHEST))
@@ -389,7 +390,7 @@
 ;; An object is known by its value: its plain address is good only until the collector moves it.
 (def (base-of r) (if (known r) NONE (and (= (made-op r) 24) (known (made-b r))) (holder (made-a r)) (holder r)))
 (def (holder r) (if (and (= (made-op r) 1) (or (= (kind (made-a r)) (kind r)) (= (kind (made-a r)) VAL))) (holder (made-a r)) r))
-(def (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
+(rare (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
 ;; An object that a word in memory holds is asked for there again once another may stand there. HELD-IN: of a register: the last entry that says that
 ;; an object stood there, + 1. Word 48 of an entry: that of its base, or 0. So one entry leads to the next, from a table to its list and to how long that is.
 (def (holds! i v) (let (p (fact (holder v))) (note! p (| (& (load8 p 0) (<< -1 32)) (+ i 1)))))

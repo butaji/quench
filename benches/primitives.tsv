@@ -32,3 +32,4 @@ depth-walk	here	1000	one node numbered	Havlak
 random-balls	here	100	one ball, four numbers	Bounce
 body-move	here	5	one body moved	NBody
 bits-to-bytes	here	3600	one bit	Mandelbrot
+rule-rewrite	here	458	one rewrite call, 100 rules on 7 symbols	EarleyBoyer
