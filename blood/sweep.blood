@@ -65,11 +65,15 @@ fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Opt
 fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
     let i = start
     if end <= t.flags.count {
-        while i < end {
-            if t.flags.test(i) { break }
-            if stride == 1 && i%WORD_BITS == 0 && t.flags.words[i/WORD_BITS] == 0 {
-                i += WORD_BITS
-            } else { i += stride }
+        if stride == 1 {
+            while i < end {
+                let index = i/WORD_BITS
+                let hits = t.flags.words[index] & (std.u64.MAX << (i%WORD_BITS))
+                if hits != 0 { return .Some(std.num.min(end,index*WORD_BITS+hits.trailing_zeros())) }
+                i = (index+1)*WORD_BITS
+            }
+        } else {
+            while i < end && !t.flags.test(i) { i += stride }
         }
     } else {
         if end > t.items.len() { return .None }
@@ -84,16 +88,19 @@ fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
 
 fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
     let i = start
-    if stride == 1 {
-        let bits = if value { std.u64.MAX } else { 0u64 }
-        while i < end && i%WORD_BITS != 0 { flags.write(i,value); i += 1 }
-        while i+WORD_BITS <= end {
-            let j = i/WORD_BITS
-            if j == flags.words.len() { flags.words.push(bits) } else { flags.words[j] = bits }
-            i += WORD_BITS
-        }
-        if flags.count < i { flags.count = i }
+    // The caller proves that noncontiguous writes stay inside the prefix.
+    if stride != 1 {
+        while i < end { flags.overwrite(i,value); i += stride }
+        return
     }
+    let bits = if value { std.u64.MAX } else { 0u64 }
+    while i < end && i%WORD_BITS != 0 { flags.write(i,value); i += 1 }
+    while i+WORD_BITS <= end {
+        let j = i/WORD_BITS
+        if j == flags.words.len() { flags.words.push(bits) } else { flags.words[j] = bits }
+        i += WORD_BITS
+    }
+    if flags.count < i { flags.count = i }
     while i < end { flags.write(i,value); i += stride }
 }
 
@@ -116,7 +123,9 @@ fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
     let .Num(first) = m.frames[frame].locals[s.counter] else { return .None }
     let .Ok(.Num(last)) = try m.operand(frame,s.limit,.Nil) else { return .None }
     let .Ok(.Num(step)) = try m.operand(frame,s.stride,.Nil) else { return .None }
-    if step <= 0 || first < s.subtract || first > last { return .None }
+    if step <= 0 { return .None }
+    if first > last { return .Some(s.exit) }
+    if first < s.subtract { return .None }
     if last > std.i64.MAX-step { return .None }
     let .Obj(id) = m.frames[frame].locals[s.table] else { return .None }
     if m.js && last+step > FACTOR_BOUND { return .None }
