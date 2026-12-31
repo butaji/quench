@@ -7,23 +7,24 @@
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Move and turn | `Ball:bounce` | `ball-step` |
-| Random numbers | `Random:next` | none yet |
-| Objects in a list | start of `bounce:benchmark` | none yet |
+| Random numbers | `Random:next` | `random-balls` |
+| Objects in a list | start of `bounce:benchmark` | `random-balls` |
 
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 354.4 / 732.5 | 2.07 + | 0.38 + | 1248 / 2568 | 0.49 + |
 | default | LuaJIT | 48.2 / 111.6 | 2.32 + | 0.38 + | 2152 / 2908 | 0.74 + |
-| aot | C++ -O3 | 13.2 / 18.3 | 1.39 - | 0.20 + | 1248 / 3936 | 0.32 + |
+| aot | C++ -O3 | 13.2 / 18.3 | 1.39 - | 0.20 + | 1176 / 3856 | 0.30 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ball-step` | 4.89 | 4.91 | 11.17 | 48.34 | 17.02 | 1.0 |
+| `random-balls` | 6.44 | 9.26 | 29.94 | 155.89 | 101.35 | 1.4 |
 <!-- end -->
 
 ## Differences to the best version
@@ -31,6 +32,7 @@ Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met 
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | A step is as fast as the C version, so 2x of C++ needs a better method than C's: two balls at once, or the coordinates apart from the objects | open |
+| aot | Filling the list takes 1.7x of C (75 against 43 instructions a ball). The largest group is building each ball as a heap object: a header word, the allocation check, four field stores and the pointer into the list, about 14 instructions; the collector's zero-scan adds about 1.5 | open, read off `round.py --code` |
 | no-jit | A conditional add multiplied; it masks now. What an operation gives is known from the operation, not compared at run time | closed, 262 to 254 ms |
 | default | Memory: 112 KB of compiler code too many. An order of its functions by calls gives at most 64 KB | open, one way tried and dropped |
 | default | About 10 ms of each run are compiling | open |

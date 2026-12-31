@@ -9,24 +9,25 @@ Finds the loops of a control flow graph.
 | Sets joined and found | `UnionFindNode:find_set` | `union-find` |
 | A hash map written in Lua, keys are objects | `Dictionary:at`, `at_put` | `hash-buckets` |
 | Growing lists | `Vector:append` | `vector-append` |
-| Walk in depth first | `HavlakLoopFinder:do_dfs` | none yet |
+| Walk in depth first | `HavlakLoopFinder:do_dfs` | `depth-walk` |
 
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 1302.7 / 5878.9 | 4.51 + | 0.45 + | 44980 / 74368 | 0.60 + |
 | default | LuaJIT | 610.5 / 4659.3 | 7.63 + | 0.43 + | 47408 / 101952 | 0.47 + |
-| aot | C++ -O3 | 106.2 / 119.6 | 1.13 - | 0.20 + | 19968 / 8776 | 2.28 - |
+| aot | C++ -O3 | 106.2 / 119.6 | 1.13 - | 0.21 + | 19968 / 8656 | 2.31 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
 | `union-find` | 3.38 | 10.44 | 25.17 | 131.28 | 14.53 | 3.1 |
 | `hash-buckets` | 3.26 | 6.89 | 44.90 | 132.64 | 71.56 | 2.1 |
-| `vector-append` | 0.56 | 2.16 | 4.25 | 11.79 | 4.90 | 3.9 |
+| `vector-append` | 0.53 | 1.95 | 1.63 | 11.54 | 3.45 | 3.7 |
+| `depth-walk` | 7.10 | 36.48 | 32.37 | 118.53 | 47.61 | 5.1 |
 <!-- end -->
 
 ## Differences to the best version
@@ -36,6 +37,7 @@ Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met 
 | aot | The hash map takes 3x of C | open, cause to be worked out |
 | aot | Sets joined and found take 3.5x of C, a growing list 4x | open, cause to be worked out |
 | aot | Memory is about three times what is alive, since the collector copies | open |
+| aot | The walk takes 1.7x of C (83 against 48 instructions a node). The largest groups are the frames of the recursive calls, which are saved and reloaded around each call (about 20 instructions a node), and the nil and length checks on each table read of the edge lists | open, read off `round.py --code` |
 
 
 ## Source and QC evidence

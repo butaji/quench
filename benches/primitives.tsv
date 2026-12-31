@@ -27,3 +27,8 @@ pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	bench	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
+tree-update	here	400	one put or one remove	CD
+depth-walk	here	1000	one node numbered	Havlak
+random-balls	here	100	one ball, four numbers	Bounce
+body-move	here	5	one body moved	NBody
+bits-to-bytes	here	3600	one bit	Mandelbrot
