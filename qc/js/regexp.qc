@@ -418,10 +418,10 @@
     (put-slot re 7 (int-word 0))
     re))
 
-(closed (js-new-regexp (f val) (l val)) val
+(apart (js-new-regexp (f val) (l val)) val
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
-(closed (js-re-exec (f val) (re val) (s val)) val
+(apart (js-re-exec (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)
         li (if (& fl RE-G) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
@@ -430,14 +430,14 @@
       (do (if (& fl RE-G) (js-re-last-set re end))
           (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))))
 
-(closed (js-re-test (f val) (re val) (s val)) val
+(apart (js-re-test (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)
         li (if (& fl RE-G) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
     (if (& fl RE-G) (js-re-last-set re (if (< end 0) 0 end)))
     (lua-bool (>= end 0))))
 
-(closed (js-str-match (f val) (l val)) val
+(apart (js-str-match (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         fl (js-re-flags re))
@@ -454,7 +454,7 @@
                             (go (if (= ce cs) (+ ce 1) ce) (+ n 1))))))))
           (if (= cnt 0) (val 0) (do (raw-set a (js-length) (int-word cnt)) a)))))))
 
-(closed (js-str-search (f val) (l val)) val
+(apart (js-str-search (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         end (re-search re str 0))
@@ -489,7 +489,7 @@
     (copy (+ (int r) BYTES cs) (+ (int rstr) BYTES) rn)
     (copy (+ (int r) BYTES cs rn) (+ (int str) BYTES ce) tail)
     r))
-(closed (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
+(apart (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
   (let (str (js-text self 0) sl (str-len str) is-fn (function-object? repl)
         rstr (if is-fn (val 0) (js-text repl 0))
         has-dollar (if is-fn 0 (>= (text-in rstr (letter '$') 0) 0)))
@@ -521,7 +521,7 @@
             (text-done (if (< (+ at nl) sl) (append-text b str (+ at nl) (- sl (+ at nl))) b))))))))
 
 ;; A match that is empty where the last part ended says nothing. What the groups hold stands between the parts.
-(closed (js-split-re (a val) (s val) (re val) limit) val
+(apart (js-split-re (a val) (s val) (re val) limit) val
   (let (sl (str-len s)
         put (rec go (from 0 at 0 n 0)
               (if (>= n limit) n

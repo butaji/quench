@@ -61,14 +61,14 @@
           (if (= i end) (int-val (if neg (- 0 x) x))
             (let (d (sign-value (str-byte v i))) (if (u< d base) (go (+ i 1) (+ (* x base) d)) (val 0)))))))))
 (def (sign-value c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 26) (- (| c 32) 87) -1))
-(closed (lib-rawequal (f val) (a val) (b val)) val (lua-bool (raw-equal a b)))
-(closed (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (wrong-argument 1 "rawlen" (str-text "table or string expected"))))
+(apart (lib-rawequal (f val) (a val) (b val)) val (lua-bool (raw-equal a b)))
+(apart (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (wrong-argument 1 "rawlen" (str-text "table or string expected"))))
 (def (need-table i name (v val)) val (if (table? v) v (bad-argument i name v "table")))
 (closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
-(closed (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
-(closed (lib-rawset (f val) (t val) (k val) (w val)) val
+(apart (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
+(apart (lib-rawset (f val) (t val) (k val) (w val)) val
   (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) t)))
-(closed (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
+(apart (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
 ;; Open: which metatable an object gets is what the facts of a finished program begin with.
 (def (lib-setmetatable (f val) (t val) (m val)) val
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
@@ -76,7 +76,7 @@
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
     (do (meta-set t m) t)))
 
-(closed (lib-error (f val) (v val)) val (fail v))
+(apart (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
   (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
 (use "lua/math.qc")
@@ -91,7 +91,7 @@
 (def (as-list (x val)) val (part-to (list-room (count-in x)) x 0))
 
 ;; f has the table `package` behind its number.
-(closed (lib-require (f val) (a val)) val
+(apart (lib-require (f val) (a val)) val
   (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
     (if (!= known 0) known
       (let (package (loadv f 16) before (field-get package (str-text "preload")) ready (if (table? before) (field-get before name) (val 0)) path (field-get package (str-text "path")))
@@ -110,7 +110,7 @@
         (!= (str-byte path i) '?') (go (+ i 1) (append-text out path i 1))
         (go (+ i 1) (rec put (k 0 out out) (if (= k (str-len name)) out (put (+ k 1) (if (= (str-byte name k) '.') (append-all out (letter '/')) (append-text out name k 1))))))))))
 
-(closed (lib-select (f val) (l val)) val
+(apart (lib-select (f val) (l val)) val
   (let (n (- (list-count l) 1) a (lua-pick l 0))
     (if (and (str? a) (= (str-len a) 1) (= (str-byte a 0) '#')) (int-word n)
       (let (i (need-int 1 "select" a) i (if (< i 0) (+ n i 1) i))
@@ -212,7 +212,7 @@
               (or (< c 32) (= c 127)) (append-all (append-all out (letter 92)) (padded (int-text c) (if (digit? (byte-or-0 v (+ i 1))) 3 1) 0 1))
               (append-text out v i 1))))))))
 
-(closed (lib-clock (f val)) val
+(apart (lib-clock (f val)) val
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
 (apart (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
