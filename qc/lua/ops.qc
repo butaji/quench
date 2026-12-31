@@ -110,7 +110,7 @@
 (def (site-layout site) (met-word (& (met-there site 8) LOW-48)))
 (closed (remember-name site (t val) p as) (if (= (inside t) INSIDE) (do (store8 site 8 (| (layout-word t) as)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
 ;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
-;; of its own. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
+;; of its own. The table of globals is one of its kind from the start. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
 (def ALIKE 7)
 (closed (alike-so-far? site (t val) p)
   (let (l (layout-of t) w (load8 site 32))
@@ -118,7 +118,7 @@
       (load8 l 80) (do (store8 l 88 (| (load8 l 88) (<< 1 p))) 0)
       (or (met-there site 8) (met-there site 24) (= w 1)) 0
       (and w (!= (& w -8) (int t))) (do (store8 site 32 1) 0)
-      (< (& w 7) ALIKE) (do (store8 site 32 (+ (| w (int t)) 1)) 1)
+      (and (< (& w 7) ALIKE) (or (load8 l 88) (!= t (loadv ROOTS R-GLOBALS)))) (do (store8 site 32 (+ (| w (int t)) 1)) 1)
       (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
 (closed (fixes (t val) (l val))
   (rec go (p (min (keys-count l) 63))
