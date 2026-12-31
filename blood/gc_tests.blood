@@ -105,3 +105,24 @@ test "packed search borrows its words on every stride" {
     }
     assert std.perf.heap_allocs() == before
 }
+
+test "page growth and collection preserve table ids and borrow dense values" {
+    let m = VM { pool: Pool {}, js: false }
+    for i in 0..TABLE_PAGE+1 {
+        let t = m.table()
+        if i%TABLE_PAGE == 0 {
+            m.stack.push(t)
+            m.set(t,.Num(1),.Bool(true))?
+        }
+    }
+    m.collect_if_needed()
+    assert m.free.len() == TABLE_PAGE-1
+    let recycled = m.table()
+    assert recycled == .Obj(TABLE_PAGE-1)
+    let before = std.perf.heap_allocs()
+    for i in [0u64,TABLE_PAGE] {
+        assert m.length(i) == 1
+        assert m.element(i,0) == .Bool(true)
+    }
+    assert std.perf.heap_allocs() == before
+}

@@ -174,7 +174,8 @@ fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
         },
         .Table(subtract,access) => {
             let .Obj(id) = value else { return .None }
-            let .Some(next) = m.heap[id].advance(first,last,step,subtract,access,m.js) else { return .None }
+            let row = m.heap.slot(id)
+            let .Some(next) = row[0].advance(first,last,step,subtract,access,m.js) else { return .None }
             m.frames[frame].locals[s.counter] = .Num(next)
             if next <= last && access is .Seek(hit) { return .Some(hit) }
         }

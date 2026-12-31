@@ -50,7 +50,7 @@ test "an empty sparse dictionary releases its handle and can be repopulated" {
     m.remove_field(i,.Num(5))
     assert m.field(i,.Num(7)) == .Some(.Obj(4))
     m.remove_field(i,.Num(7))
-    assert !m.heap[i].header.has_sparse()
+    assert !m.heap.at(i)[0].header.has_sparse()
     m.write_field(i,.Num(7),.Obj(6))
     assert m.field(i,.Num(7)) == .Some(.Obj(6))
 }

@@ -9,7 +9,7 @@ enum Behavior { Default, Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), 
 // A constructor installed before Object.prototype retains its nil parent.
 @inline(always)
 fn VM.parent(m: VM,i: u64) -> V {
-    match m.heap[i].header.kind() {
+    match m.heap.at(i)[0].header.kind() {
         .Plain(parent) => parent,
         .Array(_,_) => m.array_proto,
         .RootCallable(_) => .Nil,
@@ -86,7 +86,7 @@ struct VM {
     free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
     most_survivors: u64 = 0,
     pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
-    heap: Vec<Table> = [], output: str = ""
+    heap: Heap = Heap {}, output: str = ""
 }
 
 fn VM.pop(mut m: VM) -> V {
@@ -99,9 +99,7 @@ fn object(v: V) -> u64 fails { Fault } {
 }
 fn VM.table(mut m: VM) -> V {
     if (try m.free.pop()) is .Ok(slot) { return .Obj(slot) }
-    let id = m.heap.len()
-    m.heap.push(Table {})
-    .Obj(id)
+    .Obj(m.heap.allocate())
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if key is .Float(_) && (try number(key)) is .Ok(index) { return m.get(obj,.Num(index))? }
@@ -114,13 +112,13 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
         return match m.pool.values[k] { "toString" | "toPrecision" | "toFixed" => .Host(k), _ => .Nil }
     }
     let i = object(obj)?
-    if m.heap[i].header.kind() is .Regex(_,_) && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
-    if m.heap[i].header.kind() is .Array(extent,_) {
+    if m.heap.at(i)[0].header.kind() is .Regex(_,_) && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
+    if m.heap.at(i)[0].header.kind() is .Array(extent,_) {
         if key is .Num(n) && n >= 0 && n.to_u64() < m.length(i) { return m.element(i,n.to_u64()) }
         if key is .Text(k) && m.pool.values[k] == "length" { return .Num(std.num.max(extent,m.length(i)).to_i64()) }
         if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
-    if m.js && m.heap[i].header.kind().callable().is_some() && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
+    if m.js && m.heap.at(i)[0].header.kind().callable().is_some() && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
     m.inherited(i,key,false)?
 }
 
@@ -129,8 +127,8 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
 @inline(always)
 fn VM.inherited(m: VM,start: u64,key: V,known: bool) -> V fails { Fault } {
     let i = start
-    for _ in 0..m.heap.len() {
-        if !(m.heap[i].header.kind() is .Array(_,_)) && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
+    for _ in 0..m.heap.size {
+        if !(m.heap.at(i)[0].header.kind() is .Array(_,_)) && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
             let value = m.element(i,n.to_u64()-1)
             if value != .Nil { return value }
         }
@@ -145,19 +143,21 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     if key is .Float(_) && (try number(key)) is .Ok(index) { m.set(obj,.Num(index),v)?; return }
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
-    let first: i64 = if m.heap[i].header.kind() is .Array(_,_) { 0 } else { 1 }
+    let first: i64 = if m.heap.at(i)[0].header.kind() is .Array(_,_) { 0 } else { 1 }
     if key is .Num(n) && n >= first {
         let index = (n-first).to_u64()
         let size = m.length(i)
         if index <= size {
             m.detach(i)
-            if index == size { m.heap[i].header.remove_index(key) }
-            m.heap[i].put(index,v)
+            let row = m.heap.slot(i)
+            if index == size { row[0].header.remove_index(key) }
+            row[0].put(index,v)
             return
         }
     }
-    if m.heap[i].header.kind() is .Array(extent,backing) && key is .Num(n) && n >= 0 && n < 0xffffffff {
-        m.heap[i].header.change(.Array(std.num.max(extent,n.to_u64()+1),backing))
+    if m.heap.at(i)[0].header.kind() is .Array(extent,backing) && key is .Num(n) && n >= 0 && n < 0xffffffff {
+        let row = m.heap.slot(i)
+        row[0].header.change(.Array(std.num.max(extent,n.to_u64()+1),backing))
     }
     m.write_field(i,key,v)
 }
@@ -194,7 +194,8 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
             let args = m.stack.slice(base+2,base+1+count)
             m.array()
             let index = object(m.stack[m.stack.len()-1])?
-            m.heap[index].install(move args)
+            let row = m.heap.slot(index)
+            row[0].install(move args)
         },
         .Keys => m.keys()?,
         .Push(v) => m.stack.push(v),
@@ -276,7 +277,7 @@ fn invoke(mut m: VM,p: Program,count: u64) needs { Native, std.Unsafe } fails { 
 fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
-    if callee is .Obj(i) && m.heap[i].header.kind().callable() is .Some(f) { callee = f }
+    if callee is .Obj(i) && m.heap.at(i)[0].header.kind().callable() is .Some(f) { callee = f }
     let value = V.Nil
     if callee is .Closure(body,parent) {
         let id = body.to_u64()
@@ -312,7 +313,8 @@ fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
     let key = intern(mut m.pool,"prototype")
     m.set(obj,key,proto)?
     let i = object(obj)?
-    m.heap[i].header.change(.Callable(f))
+    let row = m.heap.slot(i)
+    row[0].header.change(.Callable(f))
     m.stack.push(obj)
 }
 fn VM.construct(mut m: VM) fails { Fault } {
@@ -322,7 +324,8 @@ fn VM.construct(mut m: VM) fails { Fault } {
     let parent = m.get(f,key)?
     let instance = m.table()
     let i = object(instance)?
-    m.heap[i].header.change(.Plain(parent))
+    let row = m.heap.slot(i)
+    row[0].header.change(.Plain(parent))
     m.stack.push(instance)
     m.stack.push(f)
     m.stack.push(instance)
@@ -349,7 +352,8 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
         .Literal(id) => {
             m.array()
             let i = object(m.stack[m.stack.len()-1])?
-            m.heap[i].header.change(.Array(0,id+1))
+            let row = m.heap.slot(i)
+            row[0].header.change(.Array(0,id+1))
         },
         .TypeOf => m.typeof(),
         .Date => m.stack.push(.Num((std.perf.now_ns()/1000000).to_i64())),

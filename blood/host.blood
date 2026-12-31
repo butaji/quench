@@ -62,7 +62,8 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             let key = intern(mut m.pool,"__index")
             let parent = m.get(m.stack[base+1],key)?
             let index = object(a)?
-            m.heap[index].header.change(.Plain(parent))
+            let row = m.heap.slot(index)
+            row[0].header.change(.Plain(parent))
             a
         },
         "assert" if truth(a,m.js,m.pool) => a,
@@ -95,7 +96,9 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 m.set(obj,key,proto)?
                 m.array_proto = proto
                 let i = object(obj)?
-                m.heap[i].header.change(.Callable(m.builtin("Array")))
+                let f = m.builtin("Array")
+                let row = m.heap.slot(i)
+                row[0].header.change(.Callable(f))
                 obj
             },
             "String" if p.js => {
@@ -105,7 +108,9 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 m.set(obj,key,proto)?
                 m.string_proto = proto
                 let i = object(obj)?
-                m.heap[i].header.change(.RootCallable(m.builtin("String")))
+                let f = m.builtin("String")
+                let row = m.heap.slot(i)
+                row[0].header.change(.RootCallable(f))
                 obj
             },
             "Object" if p.js => {
@@ -114,12 +119,14 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 let key = intern(mut m.pool,"prototype")
                 m.set(obj,key,proto)?
                 // Existing objects predate the shared default prototype.
-                for j in 0..m.heap.len() {
-                    if m.heap[j].header.kind() is .Default { m.heap[j].header.change(.Plain(.Nil)) }
+                for j in 0..m.heap.size {
+                    if m.heap.at(j)[0].header.kind() is .Default { let row = m.heap.slot(j); row[0].header.change(.Plain(.Nil)) }
                 }
                 m.prototype = proto
                 let i = object(obj)?
-                m.heap[i].header.change(.RootCallable(m.builtin("Object")))
+                let f = m.builtin("Object")
+                let row = m.heap.slot(i)
+                row[0].header.change(.RootCallable(f))
                 obj
             },
             "_VERSION" => intern(mut m.pool,"Lua 5.2"),

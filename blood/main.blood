@@ -46,7 +46,7 @@ fn heap_limit(text: str) -> u64 fails { Fault } {
 // Snapshot only. Do not include the diagnostic traversal in RSS trials.
 // The table arena alone must fit the budget even if all other costs vanish.
 fn VM.census(m: VM,kib: u64) -> str {
-    let slots = m.heap.len()
+    let slots = m.heap.size
     let width = std.mem.size_of<Table>()
     let bound = kib*1024
     let marked = m.reachable()
@@ -56,7 +56,7 @@ fn VM.census(m: VM,kib: u64) -> str {
     let wide: u64 = 0
     for i in 0..slots {
         if marked.tables[i] { live += 1 }
-        match m.heap[i].values {
+        match m.heap.at(i)[0].values {
             .Wide(_) => wide += 1,
             .Indexed(_,names) => { indexed += 1; if names.is_some() { mixed += 1 } },
             _ => {}

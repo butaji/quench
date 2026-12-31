@@ -5,7 +5,7 @@ fn VM.typeof(mut m: VM) {
     let name = match v {
         .Nil => "undefined", .Num(_) | .Float(_) => "number", .Bool(_) => "boolean",
         .Text(_) => "string", .Host(_) | .Closure(_,_) => "function",
-        .Obj(i) if m.heap[i].header.kind().callable().is_some() => "function", _ => "object"
+        .Obj(i) if m.heap.at(i)[0].header.kind().callable().is_some() => "function", _ => "object"
     }
     let tag = intern(mut m.pool,name)
     m.stack.push(tag)
@@ -22,13 +22,14 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "pop" => {
             let i = object(receiver)?
             m.detach(i)
-            m.heap[i].pop_item()
+            let row = m.heap.slot(i)
+            row[0].pop_item()
         },
         "push" => {
             let i = object(receiver)?
             m.detach(i)
-            for j in 1..count { m.heap[i].append(m.stack[base+j]) }
-            .Num(m.heap[i].count().to_i64())
+            for j in 1..count { let row = m.heap.slot(i); row[0].append(m.stack[base+j]) }
+            .Num(m.heap.at(i)[0].count().to_i64())
         },
         "String" | "Error" => { let s = render(m.pool,a,m.js); intern(mut m.pool,s) },
         "exec" => m.exec_regex(receiver,a)?,
@@ -59,7 +60,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
 fn VM.array(mut m: VM) {
     m.collect_if_needed()
     let v = m.table()
-    if v is .Obj(i) { m.heap[i].header.change(.Array(0,0)) }
+    if v is .Obj(i) { let row = m.heap.slot(i); row[0].header.change(.Array(0,0)) }
     m.stack.push(v)
 }
 
@@ -105,13 +106,13 @@ fn coerce_arg(mut m: VM,p: Program,index: u64) needs { Native, std.Unsafe } fail
 fn VM.keys(mut m: VM) fails { Fault } {
     let items = Vec.new<V>()
     let obj = m.pop()
-    for _ in 0..m.heap.len() {
+    for _ in 0..m.heap.size {
         let .Obj(i) = obj else { break }
-        let layout = m.heap[i].header.layout()
+        let layout = m.heap.at(i)[0].header.layout()
         for key in m.layouts[layout].names {
             if !items.contains(.Text(key)) { items.push(.Text(key)) }
         }
-        if m.heap[i].header is .Rich(meta) {
+        if m.heap.at(i)[0].header is .Rich(meta) {
             let data = meta.view()
             if data.sparse is .Some(dict) {
                 for key in dict.view().keys_view() { if !items.contains(key) { items.push(key) } }
@@ -121,7 +122,8 @@ fn VM.keys(mut m: VM) fails { Fault } {
     }
     m.array()
     let id = object(m.stack[m.stack.len()-1])?
-    m.heap[id].install(move items)
+    let row = m.heap.slot(id)
+    row[0].install(move items)
 }
 
 fn js_float(pool: Pool,v: V) -> f64 fails { Fault } {
@@ -137,7 +139,8 @@ fn VM.split(mut m: VM, text: V, delimiter: V) -> V fails { Fault } {
     let i = object(array)?
     for piece in pieces {
         let v = intern(mut m.pool,piece)
-        m.heap[i].append(v)
+        let row = m.heap.slot(i)
+        row[0].append(v)
     }
     array
 }
@@ -204,7 +207,7 @@ fn VM.membership(mut m: VM,op: Op) fails { Fault } {
     let key = intern(mut m.pool,"prototype")
     let proto = m.get(b,key)?
     let obj = a
-    for _ in 0..m.heap.len() {
+    for _ in 0..m.heap.size {
         let .Obj(i) = obj else { break }
         obj = m.parent(i)
         if obj == proto { m.stack.push(.Bool(true)); return }
@@ -247,9 +250,11 @@ fn VM.new_array(mut m: VM,base: u64,count: u64,first: V) -> V fails { Fault } {
     if count == 2 && numeric(first) {
         let size = number(first)?
         if size < 0 || size > 0xffffffff { fail Fault { message: "invalid array length" } }
-        m.heap[i].header.change(.Array(size.to_u64(),0))
+        let row = m.heap.slot(i)
+        row[0].header.change(.Array(size.to_u64(),0))
     } else {
-        m.heap[i].install(m.stack.slice(base+1,base+count))
+        let row = m.heap.slot(i)
+        row[0].install(m.stack.slice(base+1,base+count))
     }
     obj
 }

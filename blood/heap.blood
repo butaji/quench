@@ -1,0 +1,26 @@
+namespace quench
+
+// Bound unused tail space to one page. Only the directory grows by
+// relocation, so existing tables never move during allocation.
+const TABLE_PAGE: u64 = 1024
+struct Heap { pages: Vec<Vec<Table>> = [], size: u64 = 0 }
+
+fn Heap.allocate(mut h: Heap) -> u64 {
+    let id = h.size
+    if id%TABLE_PAGE == 0 { h.pages.push(Vec.with_capacity<Table>(TABLE_PAGE)) }
+    h.pages[id/TABLE_PAGE].push(Table {})
+    h.size += 1
+    id
+}
+
+@inline(always)
+fn Heap.at(h: Heap,i: u64) -> [Table] from { h } {
+    let offset = i%TABLE_PAGE
+    h.pages[i/TABLE_PAGE][offset..offset+1]
+}
+
+@inline(always)
+fn Heap.slot(mut h: Heap,i: u64) -> [Table] from { h } {
+    let offset = i%TABLE_PAGE
+    h.pages[i/TABLE_PAGE].slice_mut(offset,offset+1)
+}

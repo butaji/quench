@@ -30,22 +30,23 @@ fn Flags.write(mut f: Flags, i: u64, value: bool) {
 // A nonzero backing selects immutable primitives in the constant pool.
 // Only owned elements can contain heap references and need tracing.
 fn VM.length(m: VM, i: u64) -> u64 {
-    let id = m.heap[i].backing()
+    let id = m.heap.at(i)[0].backing()
     if id != 0 { return m.pool.arrays[id-1].len() }
-    if m.heap[i].header is .Rich(cell) && cell.view().flags.count > 0 { return cell.view().flags.count }
-    m.heap[i].count()
+    if m.heap.at(i)[0].header is .Rich(cell) && cell.view().flags.count > 0 { return cell.view().flags.count }
+    m.heap.at(i)[0].count()
 }
 fn VM.element(m: VM, i: u64, index: u64) -> V {
-    let id = m.heap[i].backing()
+    let id = m.heap.at(i)[0].backing()
     if id != 0 { return m.pool.arrays[id-1][index] }
-    if m.heap[i].header is .Rich(cell) && cell.view().flags.count > 0 { return cell.view().flags.read(index) }
-    m.heap[i].at(index)
+    if m.heap.at(i)[0].header is .Rich(cell) && cell.view().flags.count > 0 { return cell.view().flags.read(index) }
+    m.heap.at(i)[0].at(index)
 }
 fn VM.detach(mut m: VM, i: u64) {
-    let .Array(extent,id) = m.heap[i].header.kind() else { return }
+    let .Array(extent,id) = m.heap.at(i)[0].header.kind() else { return }
     if id == 0 { return }
-    m.heap[i].install(m.pool.arrays[id-1].clone())
-    m.heap[i].header.change(.Array(extent,0))
+    let row = m.heap.slot(i)
+    row[0].install(m.pool.arrays[id-1].clone())
+    row[0].header.change(.Array(extent,0))
 }
 
 @inline(always)

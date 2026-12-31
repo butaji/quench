@@ -108,9 +108,9 @@ fn Slots.take_names(mut s: Slots) -> Slots {
 }
 
 fn VM.name_at(m: VM,i: u64,id: u64) -> Option<V> {
-    let layout = m.heap[i].header.layout()
+    let layout = m.heap.at(i)[0].header.layout()
     let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
-    let v = m.heap[i].values.read(slot)
+    let v = m.heap.at(i)[0].values.read(slot)
     if v == .Nil && !m.js { return .None }
     return .Some(v)
 }
@@ -119,7 +119,7 @@ fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
     if key is .Text(id) && id < m.static_names {
         return m.name_at(i,id)
     }
-    let .Rich(cell) = m.heap[i].header else { return .None }
+    let .Rich(cell) = m.heap.at(i)[0].header else { return .None }
     let data = cell.view()
     let .Some(dict) = data.sparse else { return .None }
     dict.view().lookup(key)
@@ -141,13 +141,15 @@ fn VM.extend(mut m: VM,layout: u64,id: u64) -> u64 {
     next
 }
 fn VM.store_name(mut m: VM,i: u64,id: u64,v: V) {
-    let layout = m.heap[i].header.layout()
+    let layout = m.heap.at(i)[0].header.layout()
     if m.layouts[layout].lookup(id) is .Some(slot) {
-        m.heap[i].values.store(slot,v)
+        let row = m.heap.slot(i)
+        row[0].values.store(slot,v)
     } else {
         let next = m.extend(layout,id)
-        m.heap[i].header.reshape(next)
-        m.heap[i].values.store(m.layouts[layout].names.len(),v)
+        let row = m.heap.slot(i)
+        row[0].header.reshape(next)
+        row[0].values.store(m.layouts[layout].names.len(),v)
     }
 }
 
@@ -155,11 +157,12 @@ fn VM.write_field(mut m: VM,i: u64,key: V,v: V) {
     if key is .Text(id) && id < m.static_names {
         m.store_name(i,id,v); return
     }
-    let cell = m.heap[i].header.acquire()
+    let row = m.heap.slot(i)
+    let cell = row[0].header.acquire()
     let data = cell.take()
     insert_entry(mut data.sparse,key,v)
     cell.set(move data)
-    m.heap[i].header = .Rich(move cell)
+    row[0].header = .Rich(move cell)
 }
 fn Header.remove_index(mut h: Header,key: V) {
     if !h.has_sparse() { return }
@@ -179,15 +182,16 @@ fn Header.has_sparse(h: Header) -> bool {
 }
 fn VM.remove_field(mut m: VM,i: u64,key: V) {
     if key is .Text(id) && id < m.static_names {
-        let old = m.heap[i].header.layout()
+        let old = m.heap.at(i)[0].header.layout()
         let names = m.layouts[old].names.clone()
-        let old_values = m.heap[i].values.take_names()
-        m.heap[i].header.reshape(0)
+        let row = m.heap.slot(i)
+        let old_values = row[0].values.take_names()
+        row[0].header.reshape(0)
         for slot in 0..names.len() {
             let name = names[slot]
             if name != id { m.write_field(i,.Text(name),old_values.read(slot)) }
         }
-    } else { m.heap[i].header.remove_index(key) }
+    } else { let row = m.heap.slot(i); row[0].header.remove_index(key) }
 }
 
 // Normalization proves that id belongs to the static pool. Ordinary
@@ -195,6 +199,6 @@ fn VM.remove_field(mut m: VM,i: u64,key: V) {
 // lookup as an own field, even across a change in prototype behavior.
 fn VM.named(m: VM,obj: V,id: u64) -> V fails { Fault } {
     let .Obj(i) = obj else { return m.get(obj,.Text(id))? }
-    if !(m.heap[i].header.kind() is .Default | .Plain(_)) { return m.get(obj,.Text(id))? }
+    if !(m.heap.at(i)[0].header.kind() is .Default | .Plain(_)) { return m.get(obj,.Text(id))? }
     m.inherited(i,.Text(id),true)?
 }

@@ -412,7 +412,7 @@ test "root requirements survive capture, shadowing and Blood emission" {
     let bare = compile("local math=3 local function f() return math end",false)?
     assert bare.required == 0
     let empty = init(mut bare,[],0)?
-    assert empty.heap.is_empty()
+    assert empty.heap.size == 0
     let p = compile("local function f() print(math.sqrt(9)) end f()",false)?
     assert p.required != 0
     assert print_main(p).contains("required: ${p.required}")
