@@ -40,7 +40,8 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
             let value = r.take()
             let obj = r.take()
             r.source.push("m.store_name(object($obj)?,$k,$value)\n")
-            if keep { r.pending.push(move value) }
+            if keep is .Value { r.pending.push(move value) }
+            if keep is .Receiver { r.pending.push(move obj) }
         },
         .Call(n,target) => {
             r.flush()

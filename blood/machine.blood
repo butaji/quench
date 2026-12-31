@@ -211,9 +211,9 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Field(k,method) => { let obj = m.pop(); let v = m.named(obj,k)?; m.push_property(obj,v,method) },
         .Put(k,keep) => {
             let value = m.pop()
-            let obj = m.pop()
+            let obj = if keep is .Receiver { m.stack[m.stack.len()-1] } else { m.pop() }
             m.store_name(object(obj)?,k,value)
-            if keep { m.stack.push(value) }
+            if keep is .Value { m.stack.push(value) }
         },
         .Get => m.property(false)?,
         .Method => m.property(true)?,

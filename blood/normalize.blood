@@ -1,9 +1,19 @@
 namespace quench
 
-// Discarding an assignment result has the same stack effect as a plain
-// store. Never remove a producer when an edge can bypass its consumer.
+// A single consumer binds the destination of a call or assignment.
+// Branch edges stay explicit for relocation and typed regions.
+fn destination(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
+    if i+1 >= code.len() || joins[i+1] { return .None }
+    let target = sink(code[i+1])
+    match code[i] {
+        .Call(n,.Stack) if target is .Ignore | .Local(_) => .Some(.Call(n,target)),
+        .SetKeep if target is .Ignore => .Some(.Set),
+        .Put(k,.Value) if target is .Ignore => .Some(.Put(k,.Neither)),
+        _ => .None
+    }
+}
+
 fn rewrite(code: Vec<Op>,i: u64,joins: Vec<bool>) -> u64 {
-    if i+2 <= code.len() && code[i] is .SetKeep && code[i+1] is .Drop && !joins[i+1] { return 2 }
     if i+3 > code.len() || !(code[i] is .Dup) { return 0 }
     if code[i+1] is .Store(_) | .Publish(_) && code[i+2] is .Drop {
         if !joins[i+1] && !joins[i+2] { return 3 }
@@ -26,9 +36,29 @@ fn named_read(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
     }
 }
 
-// A receiver can already be live after a call or a nested lookup. Sink
-// the known key through a single value producer with no incoming edges.
-fn Program.property_key(mut p: Program,read: u64,write: u64,joins: Vec<bool>) -> u64 {
+// Walk back from the store through exactly one value expression. A join
+// or unknown stack effect ends the proof. Scans stop at other stores,
+// so even long argument lists with many literal strings cost linear work.
+fn store_key(code: Vec<Op>,site: u64,joins: Vec<bool>) -> Option<u64> {
+    let need: u64 = 1
+    let i = site
+    while i > 0 && !joins[i] {
+        i -= 1
+        if need == 0 {
+            if code[i] is .Push(.Text(_)) { return .Some(i) }
+            return .None
+        }
+        match code[i] {
+            .Push(_) | .Load(_) | .Literal(_) | .Table | .Array => need -= 1,
+            .Get | .Calc(_) => need += 1,
+            .Call(n,.Stack) => need += n,
+            _ => return .None
+        }
+    }
+    .None
+}
+
+fn Program.property_key(mut p: Program,read: u64,mut write: u64,joins: Vec<bool>,site: u64) -> u64 {
     let .Push(.Text(key)) = p.code[read] else { return 0 }
     if read+1 >= p.code.len() || joins[read+1] { return 0 }
     let next = p.code[read+1]
@@ -36,13 +66,14 @@ fn Program.property_key(mut p: Program,read: u64,write: u64,joins: Vec<bool>) ->
         p.code[write] = .Field(key,next is .Method)
         return 2
     }
-    if !(next is .Push(_) | .Load(_)) || read+2 >= p.code.len() || joins[read+2] { return 0 }
-    let store = p.code[read+2]
-    if !(store is .Set | .SetKeep) { return 0 }
-    let discard = store is .SetKeep && read+3 < p.code.len() && !joins[read+3] && p.code[read+3] is .Drop
-    p.code[write] = next
-    p.code[write+1] = .Put(key,store is .SetKeep && !discard)
-    if discard { 4 } else { 3 }
+    if site == 0 { return 0 }
+    let keep = if p.code[site] is .SetKeep { Keep.Value }
+               else if write > 0 && !joins[read] && p.code[write-1] is .Dup {
+                   write -= 1
+                   Keep.Receiver
+               } else { Keep.Neither }
+    p.code[site] = .Put(key,keep)
+    1
 }
 
 fn relocate(op: Op,at: Vec<u64>) -> Op {
@@ -55,20 +86,30 @@ fn relocate(op: Op,at: Vec<u64>) -> Op {
 fn Program.normalize(mut p: Program) {
     let joins = boundaries(p)
     let at = Vec.filled<u64>(p.code.len()+1,0)
+    // Reuse the relocation buffer until the forward pass consumes each key.
+    for i in 0..p.code.len() {
+        if p.code[i] is .Set | .SetKeep && store_key(p.code,i,joins) is .Some(key) { at[key] = i }
+    }
+    let read = p.code.len()
+    let write = p.compact(joins,mut at)
+    if read == write { return }
+    at[read] = write
+    p.code.truncate(write)
+    for i in 0..write { p.code[i] = relocate(p.code[i],at) }
+    for i in 0..p.bodies.len() { p.bodies[i].start = at[p.bodies[i].start] }
+}
+
+fn Program.compact(mut p: Program,joins: Vec<bool>,mut at: Vec<u64>) -> u64 {
     let read: u64 = 0
     let write: u64 = 0
     while read < p.code.len() {
+        let site = at[read]
         at[read] = write
-        // A unique consumer gives us the destination before the call.
-        // Keep branch edges explicit for relocation and typed regions.
-        if p.code[read] is .Call(n,.Stack) && read+1 < p.code.len() && !joins[read+1] {
-            let target = sink(p.code[read+1])
-            if target is .Ignore | .Local(_) {
-                p.code[write] = .Call(n,target)
-                read += 2
-                write += 1
-                continue
-            }
+        if destination(p.code,read,joins) is .Some(op) {
+            p.code[write] = op
+            read += 2
+            write += 1
+            continue
         }
         if named_read(p.code,read,joins) is .Some(op) {
             p.code[write] = op
@@ -76,10 +117,10 @@ fn Program.normalize(mut p: Program) {
             write += 1
             continue
         }
-        let keyed = p.property_key(read,write,joins)
+        let keyed = p.property_key(read,mut write,joins,site)
         if keyed != 0 {
             read += keyed
-            write += if keyed == 2 { 1 } else { 2 }
+            write += keyed-1
             continue
         }
         let width = rewrite(p.code,read,joins)
@@ -87,20 +128,12 @@ fn Program.normalize(mut p: Program) {
             p.code[write] = p.code[read]
             read += 1
             write += 1
-        } else if width == 2 {
-            p.code[write] = .Set
-            write += 1
-            read += width
         } else {
             for j in 1..width-1 { p.code[write] = p.code[read+j]; write += 1 }
             read += width
         }
     }
-    if read == write { return }
-    at[read] = write
-    p.code.truncate(write)
-    for i in 0..write { p.code[i] = relocate(p.code[i],at) }
-    for i in 0..p.bodies.len() { p.bodies[i].start = at[p.bodies[i].start] }
+    write
 }
 
 fn boundaries(p: Program) -> Vec<bool> {

@@ -85,3 +85,39 @@ test "interned text stays addressable by ordinal through map growth" {
     }
     assert pool.ids.len() == 4096
 }
+
+test "static stores preserve calls, arithmetic and assignment results in both frontends" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var n=0;function f(x){n=n+1;return x+n;}var o={a:f(2)+1};print(o.a);print(o.b=f(3)*2);print(o.b);print(n);" }
+                      else { "local n=0 local function f(x) n=n+1 return x+n end local o={a=f(2)+1} print(o.a) o.b=f(3)*2 print(o.b) print(o.b) print(n)" }
+            let p = compile(src.clone(),js)?
+            let stores: u64 = 0
+            for op in p.code { if op is .Put(_,_) { stores += 1 } }
+            assert stores == 2
+            assert evaluate(src,js,true)? == "4\n10\n10\n2\n"
+        }
+    }
+}
+
+test "a consumed text value or an alternate entry cannot prove a store key" {
+    let ops: Vec<Op> = [Op.Push(.Text(1)),Op.Push(.Num(2)),Op.Calc(.Add),Op.Set]
+    let joins = Vec.filled<bool>(ops.len(),false)
+    assert store_key(ops,3,joins) is .None
+    ops[1] = .Push(.Text(1))
+    ops[2] = .Load(Slot { depth: 0,index: 0 })
+    assert store_key(ops,3,joins) == .Some(1)
+    joins[3] = true
+    assert store_key(ops,3,joins) is .None
+}
+
+test "a constructor keeps its receiver rooted while the value producer allocates" {
+    provide { Native, std.Unsafe } {
+        let src = "function f(){var n=0;while(n<500){var tmp={a:n};n++;}return 6;}var t={first:4,second:f(),third:[1,2]};print(t.first+t.second+t.third[1]);"
+        let p = compile(src.clone(),true)?
+        let retained: u64 = 0
+        for op in p.code { if op is .Put(_,.Receiver) { retained += 1 } }
+        assert retained >= 3
+        assert evaluate(src,true,false)? == "12\n"
+    }
+}
