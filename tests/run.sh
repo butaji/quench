@@ -303,6 +303,19 @@ finds() {
     check_output "$1 (aot)" "$3" "target/$1"
     check_output "$1 (default)" "$3" target/quench "target/$1.lua"
 }
+# A list captured by the entry closure must survive repeated collections.
+finds saved-list 'local function f(...)
+  collectgarbage()
+  collectgarbage()
+  print(...)
+end
+f(1,2,3,4,5,6,7,8)' "$(printf '1\t2\t3\t4\t5\t6\t7\t8')"
+# A two-element list stays in its owner. The third element forces a split.
+system_build target/quench --costs target/embedded-aot.trace aot tests/embedded.lua target/embedded
+python3 bench/budgets.py --gaps target/embedded.qc --costs target/embedded-aot.trace >target/embedded.cost
+check_output "embedded (aot)" 10 target/embedded
+check_output "embedded (default)" 10 target/quench tests/embedded.lua
+check_output "embedded (no-jit)" 10 target/quench --no-jit tests/embedded.lua
 finds argv 'local path = arg[0]
 arg.extra = 42
 collectgarbage()

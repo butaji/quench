@@ -207,6 +207,11 @@
   (let (from (load8 HEAP 16) from-many (+ from (<< T-MANY TAG)) size (load8 HEAP 24))
     (rec go (at at)
       (if (< at q) (do (update-word at from from-many size) (go (+ at 8)))))))
+;; A list at FIRST-SLOT leaves just one value before its header and count.
+;; Only the old owner's forwarding address proves the list belongs to this copy.
+(def (within-here q from size)
+  (let (p (load8 q 16))
+    (and (u< (- p from) size) (= (load2 p 0) (header K-WITHIN (/ FIRST-SLOT 8) 0)) (= (load8 (- p FIRST-SLOT) 0) q))))
 ;; One loop for objects and words: so an object's kind is asked once for both ends of its values. A loop within a loop was 3 % slower on x86-64 (aot CD, Havlak).
 (closed (updated q end)
   (let (from (load8 HEAP 16) from-many (+ from (<< T-MANY TAG)) size (load8 HEAP 24))
@@ -227,10 +232,12 @@
                       (go (+ q 8) (if (block-on B-SUFFIX) (- next (* 8 (- first COMPACT))) next) next)
                       (go next next next))
                     (do (let (w (load8 q 8) p (pointer (& w LOW-48))) (if (u< (- p from) size) (store8 q 8 (| (& w (^ LOW-48 -1)) (int (carried p))))))
-                        (go (+ q 16) (if (and (block-on B-PLAIN-LIST) (= first NUMBERS)) (+ q 24)
-                                        (and (block-on B-NUMBERS) (> first NUMBERS)) (- next (* 8 (- first NUMBERS))) next) next)))
+                        (if (and (block-on B-WITHIN) (within-here q from size))
+                          (do (store8 q 16 (+ q FIRST-SLOT)) (update-plain (+ q 24) from size) (go (+ q FIRST-SLOT 16) next next))
+                          (go (+ q 16) (if (and (block-on B-PLAIN-LIST) (= first NUMBERS)) (+ q 24)
+                                          (and (block-on B-NUMBERS) (> first NUMBERS)) (- next (* 8 (- first NUMBERS))) next) next))))
                 (< first NUMBERS)
-                  (if (= (& h 255) K-LISTED)
+                  (if (and (block-on B-SAVED-LIST) (= (& h 255) K-LISTED))
                       (do (rec each (at (+ q 16)) (if (< at next) (do (update-word at from from-many size) (each (+ at 8)))))
                           (go next next next))
                       (go (+ q (* 8 first)) next next))

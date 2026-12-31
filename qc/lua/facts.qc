@@ -499,10 +499,13 @@
 ;; A fully written list of immediate values needs neither a clear nor a scan of its elements.
 (def (immediate-list? m l)
   (and (= (keys-count (val l)) 0) (> (full-count m) 0) (all-filled? m) (immediate? (known-fact m ELEMENT))))
+(def (bool-fact? p) (and p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
+(def (bool-list-in m) (let (w (list-within m)) (if (and (& w FULL) (& w BOOL-LIST)) 1 0)))
 ;; Price the final header, including a table made once at build time.
 ;; Numeric slots can be behind either kind of header, never both.
 (def (scan-for (l val))
   (let (more (more-behind l) numbers (and more (< more FULL)))
+    (if (and (>= more FULL) (= (list-from l) FIRST-SLOT)) (need-block B-WITHIN))
     (if (load2 l 110)
       (if (!= (load1 l 105) COMPACT) (need-block B-SUFFIX))
       numbers (need-block B-NUMBERS))))
@@ -516,10 +519,12 @@
       (let (n (+ (load8 COMPACT-COUNT 0) 1) listed (or grows (>= n MOST-COMPACT) (some? (fact-of-both m IDENTITY))))
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
         (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
-          (let (plain (and listed (immediate-list? m l)))
+          (let (plain (and listed (immediate-list? m l))
+                bools (and plain (bool-fact? (known-fact m ELEMENT))))
             (need-block (if listed B-LISTED B-COMPACT))
             (if plain (need-block B-PLAIN-LIST))
-            (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0) (if plain PLAIN-LIST 0)))
+            (if bools (need-block B-BOOL-LIST))
+            (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0) (if plain PLAIN-LIST 0) (if bools BOOL-LIST 0)))
             (store8 l 80 to)
             (if (not listed)
               (let (more (more-behind (val l)) numbers (if (< more FULL) more 0) tail (+ (plain-tail m l) numbers)
@@ -963,15 +968,32 @@
 ;; In JavaScript + also joins texts.
 (def (sums-numbers? at) (and (< (load8 at 24) PLAIN-VALUE) (< (load8 at 8) PLAIN-VALUE)))
 ;; The one object that this row reads each time, or -1.
+;; Remember plain-table integer-key reads in mix's trailed ENTRIES (op 3 = const key, 4 = register key)
+;; so repeated reads CSE and no-op writebacks t[k] = t[k] elide cleanly.
+(room LAST-IDX 32)
+(def (plain-index? x k)
+  (and (not JS) (range k AT-HAND -1) (let (s (seen-what x)) (and (own-tables? s) (lacks? s META) (< (same-in-all s full-count) 0)))))
+(def (same-index-op t i g x)
+  (if (or (load8 PROVING 0) (not (or (= g lua-index) (= g lua-set-index)))) -1
+    (let (k (argument t i 1))
+      (if (not (plain-index? x k)) -1
+        (let (off (if (known k) (lo k) (holder k)) op (if (known k) 3 4) e (recall (holder x) off op))
+          (if (not e)
+            (do (if (= g lua-index) (do (store8 LAST-IDX 0 (lo (value-of t 0))) (store8 LAST-IDX 8 (holder x)) (store8 LAST-IDX 16 off) (store8 LAST-IDX 24 op))) -1)
+            (= g lua-index) (- e 1)
+            (and (= g lua-set-index) (same-bits? e (argument t i 2))) (argument t i 2)
+            -1))))))
 (def (object-read t g x)
   (if (or (load8 PROVING 0) (!= g lua-index) (<= (lo x) 0)) -1
     (let (pc (lo (value-of t 0)) at (call-at (pointer pc)) p (known-fact pc ROW-GIVES))
       (if (and p (some? p) (> (load8 p 16) 0) (> (load8 at 32) 65536) (or JS (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))) (!= (where-now (being-in p)) -1)) (settled (being-in p) VAL) -1))))
 (closed (witness t i r g)
   (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i r g)
-      (+ (* 2 (+ (object-read t g (argument t i 0)) 1))
-        (or (!= (load8 TO-VERSION 0) 0)
-          (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0))))))))
+      (let (got (object-read t g (argument t i 0))
+            got (if (>= got 0) got (same-index-op t i g (argument t i 0))))
+        (+ (* 2 (+ got 1))
+          (or (!= (load8 TO-VERSION 0) 0)
+            (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))))
 ;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
 (def (asks-behind root) (let (m (loadv ROOTS root)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell. K: the name that is read, 0 for a write.
@@ -1258,7 +1280,11 @@
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
     (if (= what 5) (object-behind (if (not (object? base)) 0 (= (& s 255) K-STR) (load8 OF-TEXTS 0) (and JS (one-of s) (is-function s)) (property-owner s (key-in v)) 0) v)
       (and (> what 3) (& what 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> what 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1)))))) (never-nil? s (>> what 1)))) (join! x 0 0 NIL)) (each-under x s (>> what 1)) (if (!= (>> what 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
-      (= what 0) (do (note! NEEDED 0) (asked-in s (key-in v)) (const (place-of-all s (key-in v)) INT))
+      (= what 0) (do (note! NEEDED 0) (asked-in s (key-in v))
+                     (let (p (place-of-all s (key-in v)))
+                       (const (if (and (= p -1) (not (load8 PROVING 0)) (aot-blocks B-BOOL-LIST))
+                                (let (b (same-in-all s bool-list-in)) (if (> b 0) -2 (< b 0) -3 -1))
+                                p) INT)))
       (= what 14) (let (to (load8 TO-VERSION 0)) (do (if (= (lo v) 0) (note! NEEDED 0)) (const (if to to -1) INT)))
       (= what F-WALKS) (const 0 INT)
       (= what 1) (const (- (!= (lacks? s META) 0) 1) INT)
@@ -1275,7 +1301,13 @@
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (let (p (known-fact what ROW-GIVES)) (if p (read-result p v) v)))
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (and JS (= (row-b pc) 16) (is-function s)) 0   ; a home that the run makes is one of the objects that aren't known
           (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op lua-add) (<= op lua-bnot) (or (not JS) (> op lua-add) (sums-numbers? (call-at pc)))) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v)) (read-result p v)))
+      (or (>= op FIRST-OWN) (= op 9))
+        (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op lua-add) (<= op lua-bnot) (or (not JS) (> op lua-add) (sums-numbers? (call-at pc)))) SOME-FORM 0)) v))
+          (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
+              (let (res (read-result p v))
+                (do (if (and (= op lua-index) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))
+                      (do (store8 LAST-IDX 0 0) (remember (load8 LAST-IDX 8) (load8 LAST-IDX 16) (load8 LAST-IDX 24) res)))
+                    res))))
       v)))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
@@ -1430,7 +1462,8 @@
 (closed (object-seen (v val))
   (let (k (kind-of v) s (being-of v) p (if k (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN) 0))
     (if (and (is-function k) (not (some? p))) (joined! (fact-place (+ GETS (>> s 8)) WHICH) (int v) (int v) NIL))
-    (if (list? v) (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1)))))
+    (if (list? v) (do (need-block B-SAVED-LIST)
+                     (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1))))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)
             (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))

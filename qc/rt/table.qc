@@ -139,16 +139,19 @@
 ;; nobody asks how many there are, so it has them all from the start.
 (def FULL 128)
 (def PLAIN-LIST 32)
+(def BOOL-LIST 16)
 (def MAY-MOVE 64)   ; it is only where the list begins: a longer one gets another place
+(rare (bool-list-slow? (t val)) (let (w (load4 (layout-of t) 20)) (and (& w FULL) (& w BOOL-LIST))))
+(def (list-bytes more) (+ 16 (if (& more BOOL-LIST) (& (+ (>> more 8) 7) -8) (<< (>> more 8) 3))))
 (def (with-room room full) (+ (<< room 8) (if full FULL 0)))
 (def (more-behind (l val)) (& (load4 l 20) (- LISTED-TOO 1)))
 (def (room-behind (l val)) (>> (more-behind l) 8))
 (def (list-from (l val)) (+ (inside-of l) 8 (* 8 (keys-count l))))
-(def (extra-bytes more) (if (< more FULL) (<< more 3) (+ 16 (<< (>> more 8) 3))))
+(def (extra-bytes more) (if (< more FULL) (<< more 3) (list-bytes more)))
 (def (table-more spot (l val) more) val
   (if (< more FULL) (plain-table spot (extra-bytes more) more l 0)
     (let (room (>> more 8) at (list-from l) t (plain-table spot (extra-bytes more) 0 l at) list (val (+ (int t) at)))
-      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (& more FULL) (store8 list 8 room)) t))))
+      (do (store8 list 0 (header K-WITHIN (/ at 8) (list-bytes more))) (if (& more FULL) (store8 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (late (table-with (l val)) val (if (load4 l 20) (table-more HEAP l (more-behind l)) (plain-table HEAP 0 0 l 0)))
 ;; A table that is expected to get so many names in all.

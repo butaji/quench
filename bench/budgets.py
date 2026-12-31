@@ -86,6 +86,7 @@ def native_cost(command, timeout):
 
 # Apple M4, maxima of three builds. Include work outside recorded phases.
 BUILD = {
+    "embedded-aot": (187_568_843, 6_717_440),
     "ops": (4_570_745_372, 6_635_520),
     "qx": (4_023_824_651, 15_974_400),
     "lua": (6_944_033_954, 27_607_040),

@@ -81,10 +81,22 @@
   (let (p (home-place t k))
     (if p (or-missed t k (field-at t k p))
       (index-away t k))))
+(def (bool-list-get (t val) (k val) known) val
+  (if (int? k)
+    (let (i (list-index k) list (list-of t))
+      (or-missed t k
+        (if (u< i (list-count-known t list))
+          (told (under-key ELEMENT)
+            (if (or (= known -2) (bool-list-slow? t))
+              (val (- FALSE (load1 (+ (int list) i) 16)))
+              (at list (+ i 1))) t)
+          (beside t i))))
+    (index-non-int t k)))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
       (if (as-number? known) (number-at t known)
+        (< known -1) (bool-list-get t k known)
         (> known 0) (or-missed t k (field-at t k known))
         (= known 0) (or-missed t k (val 0))
         (int? k) (let (i (list-index k) list (list-of t)) (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
@@ -318,7 +330,7 @@
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
 (def (number-place (t val) known) (if (> known 0) (pointer (& known -8)) (- (+ (int t) (inside t)) (& known -8))))
-(def (as-number? known) (or (< known -1) (> known 0xffffffff)))
+(def (as-number? known) (or (< known -3) (> known 0xffffffff)))
 (def (is-float known) (& known 1))
 (def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
 (def (number-put (t val) known (v val)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v))))
@@ -353,8 +365,11 @@
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
     (do (if (not (table? t)) (set-other t k w)
-          (and (= known -1) (int? k))
-            (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
+          (and (or (= known -1) (= known -2) (= known -3)) (int? k))
+            (let (list (list-of t) n (list-count-known t list))
+              (if (and (or (= known -2) (and (= known -3) (bool-list-slow? t))) (u< (list-index k) n))
+                (store1 (+ (int list) (list-index k)) 16 (= (at-hand w) TRUE))
+                (set-in t k (at-hand w) list n (= (facts-say F-META (val -1) t) 0))))
           (set-index-named t k w known))
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.

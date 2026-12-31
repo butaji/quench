@@ -409,8 +409,8 @@
     (memory! RDX NOWHERE 0 0) (vmem-as how op FLOATS) (label-here l)))
 ;; A loop that only fills words side by side: four at a time, then one by one. RAX: how many come behind the next one, RDX: where that lies.
 (def (print-filled base idx step limit value disp once old)
-  (let (pb (register-of base) pi (register-of idx))
-    (if (and (fixed step) (= (constant-of step) 1) (u< pb FLOATS) (u< pi FLOATS) (word-4 disp) (or (fixed limit) (>= (register-of limit) 0)))
+  (let (pb (register-of base) pi (register-of idx) scale (>> once 1) once (& once 1))
+    (if (and (= scale 3) (fixed step) (= (constant-of step) 1) (u< pb FLOATS) (u< pi FLOATS) (word-4 disp) (or (fixed limit) (>= (register-of limit) 0)))
       (let (l (label-new))
         (fill-round 0x7b 0x11 1 0) (jump 12 l) (rr 0x85 RAX RAX)
         (let (rest (label-new))
