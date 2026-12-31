@@ -74,9 +74,12 @@
       (and (< i (many-in s))
         (let (m (being-at s i))
           (or (if (not (held-object? m)) (!= m K-STR) (old? m) (or (= k ANY-KEY) (let (p (known-fact m k)) (and p (some-new? p)))) 0) (go (+ i 1))))))))
-;; Does variable R get something new in row PC of the round that is read behind it, or in the next one?
-(closed (stays-in pc n)
-  (let (f (fn n)) (and (writes (row-op pc)) (read-later? f (row-d pc) (row-number f (load8 THIS-ROUND 16)) (row-number f (load8 THIS-ROUND 24))) (new-in? f pc 0))))
+;; Rule out scalar results before looking for later reads. Follow moves only after the destination passes that test.
+(closed (can-stay? f pc depth)
+  (let (op (row-op pc))
+    (and (writes op) (!= op O-CONST) (not (scalar-op? op))
+         (or (not (is-call op)) (runs pc))
+         (or depth (read-later? f (row-d pc) (row-number f (load8 THIS-ROUND 16)) (row-number f (load8 THIS-ROUND 24)))))))
 ;; Behind the round, or in the next one of this loop or of one around it.
 (closed (read-later? f r from to)
   (or (>= (first-use f r to (fn-count f)) 0)
@@ -85,12 +88,13 @@
         (and (= (row-op (row-at (fn-rows f) i)) O-LOOP) (> (branch-end (fn-rows f) i) to))
           (or (>= (first-use f r (+ i 1) from) 0) (go (+ i 1) (+ i 1)))
         (go (+ i 1) inner)))))
-(def (among-ops op) (case op (lua-len lua-eq lua-ne lua-lt lua-le lua-not lua-bool lua-truth lua-flip lua-some lua-for-first lua-for-last lua-for-next lua-mark lua-floor lua-floor-back lua-free) 1 0))   ; what they give is no object
+(def (scalar-op? op)
+  (or (and (>= op lua-add) (<= op lua-bnot))
+      (case op (lua-len lua-eq lua-ne lua-lt lua-le lua-not lua-bool lua-truth lua-flip lua-some lua-for-first lua-for-last lua-for-next lua-mark lua-floor lua-floor-back lua-free) 1 0)))
 (closed (new-in? f pc depth)
   (let (op (row-op pc))
-    (if (or (= op O-CONST) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op)) 0
+    (if (not (can-stay? f pc depth)) 0
       (= op O-MOVE) (let (at (last-put f (row-a pc) pc)) (or (not at) (> depth 8) (new-in? f at (+ depth 1))))
-      (and (is-call op) (not (runs pc))) 0
       (let (p (known-fact (int pc) ROW-GIVES)) (or (not p) (some-new? p))))))
 (def (makes-new pc n) (case (runs pc) (lua-table lua-closure lua-cell lua-list lua-rest lua-concat) 1 0))
 ;; SOME OF THEM. Where a round can't give back all, those of its tables that nobody older gets lie in the region, which ends with it. What may be there longer
@@ -100,14 +104,13 @@
 (def (fate pc) (+ (call-at pc) 8))
 (closed (keeps f pc depth)
   (let (op (row-op pc))
-    (if (or (= op O-CONST) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op)) 0
+    (if (not (can-stay? f pc depth)) 0
       (= op O-MOVE)
       (if (> depth 3) (store8 ALL-DEAD 0 0)
         (rec go (i 0)
           (if (< i (fn-count f))
             (let (at (row-at (fn-rows f) i))
-              (do (if (and (writes (row-op at)) (= (row-d at) (row-a pc))) (keeps f at (+ depth 1))) (go (+ i 1)))))))
-      (and (is-call op) (not (runs pc))) 0
+              (do (if (= (row-d at) (row-a pc)) (keeps f at (+ depth 1))) (go (+ i 1)))))))
       (let (p (known-fact (int pc) ROW-GIVES)) (if p (if (or (<= (load8 p 16) BELOW-TAG) (> (being-in p) 0)) (reaches (being-in p))) (store8 ALL-DEAD 0 0))))))
 (closed (keys-of-older pc n)
   (let (g (runs pc) at (call-at pc))
@@ -126,7 +129,7 @@
       (store8 ALL-DEAD 0 1)
       (rec go (at pc)
         (if (< at end)
-          (do (if (and (writes (row-op at)) (read-later? f (row-d at) (row-number f pc) (row-number f end))) (keeps f at 0))
+          (do (keeps f at 0)
               (if (= (row-op at) O-RET) (let (p (gives n)) (if (some? p) (reaches (being-in p)))))
               (if (and (closes? f at r) (!= (load8 (number-of-round f at) 0) id)) (store8 ALL-DEAD 0 0))
               (go (+ at (* ROW (row-width at)))))))
@@ -160,7 +163,7 @@
           (row-of-round reaches-from)
           (reached-all)
           (if (or (row-of-round gives-away)
-                  (rec go (at pc) (and (< at end) (or (stays-in at n) (go (+ at (* ROW (row-width at))))))))
+                  (rec go (at pc) (and (< at end) (or (new-in? f at 0) (go (+ at (* ROW (row-width at))))))))
             (region-round n pc end id)
             (row-of-round makes-other) 1
             (region-round n pc end id)))))))

@@ -132,3 +132,6 @@ ca[20] = 7;
 ca[1] = undefined;
 var mx = [1, ca[0], 3];
 console.log(ca !== cb, ca[0], cb[0], ca.length, cb.length, ca[10], cb[10], ca[1], cb[1], mx[1]);
+var reOpt = /(a)?(b)/.exec("zb");
+console.log(reOpt[0], reOpt[1] === undefined, reOpt[2], reOpt.length, reOpt.index, reOpt.input);
+console.log("abc".replace(/z/, "x"), "abc".replace(/z/g, "x"), "a1b2".replace(/\d/, "X"), "a1b2".replace(/\d/g, ""), "a1b2".replace(/(\d)/g, "$$$1&"), "a1b2".replace(/\d/g, function(m){ return m + "!"; }));
