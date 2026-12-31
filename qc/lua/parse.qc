@@ -233,7 +233,7 @@
     (syntax "unexpected symbol")))
 
 (def (need kind what) (if (= (g TOK) kind) (next) (syntax what)))
-(def (not-target? k) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN)))
+(def (not-target? k) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN) (= k X-TRUTH)))
 (def (take-name) val (if (= (g TOK) NAME) (let (x (token)) (next) x) (do (syntax "<name> expected") (val 0))))
 ;; take-name returns a permanent key. Emit it with its access, even when the right side comes first.
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int name))))
@@ -253,7 +253,7 @@
     NAME (let (x (take-name)) (if (and JS (g F-MANY) (= x (name-of "arguments"))) (js-given-part x) (variable x)))
     '(' (let (line (g LINE))
           (next) (rec go () (do (expression 0) (if (and JS (= (g TOK) ',')) (do (single -1) (next) (go))))) (close-of ')' line)
-          (seen X-PAREN (single -1) 0))
+          (if (!= (e-kind) X-TRUTH) (seen X-PAREN (single -1) 0)))
     (syntax "unexpected symbol"))
   (suffixes))
 (closed (suffixes)
