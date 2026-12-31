@@ -159,13 +159,15 @@
   (let (r (row-at rows (- i 1)) op (row-op r))
     (if (or (= op O-ARGS) (= op O-END)) (made-before rows (- i 1)) (writes op) (row-d r) 0)))
 (def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set set d) set))))
+;; The working set after the last row slot holds live inputs when the walk reaches the front.
+(def (entry-set f sets) (nth sets (fn-count f)))
 ;; The backward walk fills each entry before any earlier branch can use it.
 (def (reads-later f) (read-later f 0 -1))
 ;; START skips the straight prefix for scope ends. NEED is negative for spent results, zero for scopes alone,
 ;; or the destination for the live register mask of each row, including reads on the next round.
 (closed (read-later f start need)
   (let (n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6)
-        sets (- (own (* 8 (- n start))) (* 8 start)) now (own (* 8 words)))
+        sets (- (own (* 8 (+ (- n start) words))) (* 8 start)) now (entry-set f sets))
     (both-sets now 0 0 words)
     (rec go (i (- n 1) first n)
       (if (>= i start)
