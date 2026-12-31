@@ -84,7 +84,7 @@
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
-(def LAYOUT-ROOM 112)    ; word 80 is the metatable of compact tables, word 104 their constant header bits, word 96 the layout that takes over what this one is too narrow for
+(def LAYOUT-ROOM 112)    ; word 80 is the metatable of compact tables, word 104 their complete header, word 96 the layout that takes over what this one is too narrow for
 ;; FIXED, word 88: a layout that only one table has may say of its slots 1 to 63 that one keeps the function that it holds. So whoever finds this layout
 ;; knows the function, and a write of anything else gives the table another layout.
 (def (fixed? (l val) p) (and (< p 64) (& (>> (load8 l 88) p) 1)))
@@ -106,14 +106,18 @@
   (let (size (capacity (+ room (>> room 2)) (if own 8 16))
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
+(def (table-bytes (l val) inside bytes) (+ inside 8 (* 8 (slots-room l)) bytes))
 (def (plain-table at bytes numbers (l val)) val
-  (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
-    (if (and (block-on B-COMPACT) (= inside 0)) (let (size (+ size (if (= (load8 l 80) OWN-META) 8 0))) (allocate-in K-TABLE at (+ (header K-TABLE (+ COMPACT numbers) size) (load8 l 104)) size 8))
-      (let (slim (!= inside INSIDE)
-            first (if numbers (+ NUMBERS numbers) (and (block-on B-PLAIN-LIST) slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
-            prefix (if (= first NUMBERS) size 24)
-            t (if (> bytes 512) (allocate-wide K-TABLE at first size prefix) (allocate-in K-TABLE at (header K-TABLE first size) size prefix)))
-        (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))))
+  (let (h (if (block-on B-COMPACT) (load8 l 104) 0))
+    (if h
+      (let (size (header-size h))
+        (allocate-in K-TABLE at h size 8 (if (not (block-on B-CLEAR-COMPACT)) 8 (block-on B-SUFFIX) (- size (<< numbers 3)) size)))
+      (let (inside (if (block-on B-LISTED) (inside-of l) INSIDE) size (table-bytes l inside bytes))
+        (let (slim (!= inside INSIDE)
+              first (if numbers (+ NUMBERS numbers) (and (block-on B-PLAIN-LIST) slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
+              prefix (if (= first NUMBERS) size 24)
+              t (if (> bytes 512) (allocate-wide K-TABLE at first size prefix) (allocate-in K-TABLE at (header K-TABLE first size) size prefix size)))
+          (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t))))))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; What a table has room for: its size says it where nothing else lies behind its slots.
@@ -127,9 +131,10 @@
 (def (more-behind (l val)) (& (load4 l 20) (- LISTED-TOO 1)))
 (def (room-behind (l val)) (>> (more-behind l) 8))
 (def (list-from (l val)) (+ (inside-of l) 8 (* 8 (keys-count l))))
+(def (extra-bytes more) (if (< more FULL) (<< more 3) (+ 16 (<< (>> more 8) 3))))
 (def (table-more spot (l val) more) val
-  (if (< more FULL) (plain-table spot (<< more 3) more l)
-    (let (room (>> more 8) at (list-from l) t (plain-table spot (+ 16 (<< room 3)) 0 l) list (val (+ (int t) at)))
+  (if (< more FULL) (plain-table spot (extra-bytes more) more l)
+    (let (room (>> more 8) at (list-from l) t (plain-table spot (extra-bytes more) 0 l) list (val (+ (int t) at)))
       (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store8 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
 (late (table-with (l val)) val (laid-table HEAP l))

@@ -170,7 +170,11 @@ The AOT layout record identifies the scanner and the selected blocks
 from [blocks.qc](qc/qx/blocks.qc). It includes the number of compact
 layouts and candidate method names. The scan line budgets just the
 scanner's text bytes from reach. These bytes are already in the reach
-total. The convergence line counts visits after the first walk of each
+total. For programs with compact layouts, the compact line budgets the
+layout count, then totals and peaks for bytes reserved, cleared and
+scanned. Each layout contributes once. The peak IDs name layouts.
+Only reserved bytes include the header. These static costs exclude
+execution frequencies and copying. The convergence line counts visits after the first walk of each
 source function, including restarts.
 IDs identify compiler slots within a run. Temporary slots can be reused.
 

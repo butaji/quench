@@ -71,6 +71,7 @@
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
+(def (header-size h) (& (>> h 16) 0xffffffff))
 (def (size-of (v val)) (load4 v 2))
 (def PLAIN 255)
 (def NUMBERS 128)   ; + 0 on a table: only layout and list pointers precede its plain elements
@@ -140,18 +141,19 @@
 (def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
 (def (grows-in (t val)) (if (of-round? t) REGION HEAP))
 ;; The constructor writes the prefix before publishing. Only the remaining words need zeroing.
-(born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix))
-(born (allocate-in kind at h bytes prefix) val
+(born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix bytes))
+;; Unboxed fields written at birth can follow the cleared interval.
+(born (allocate-in kind at h bytes prefix end) val
   (let (p (reserve-in at bytes))
     (store8 p 0 h)
-    (if (> bytes prefix) (clear-bytes (+ p prefix) (- bytes prefix))) (val p)))
+    (if (> end prefix) (clear-bytes (+ p prefix) (- end prefix))) (val p)))
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val
   (let (p (reserve-in at bytes))
     (store8 p 0 (header kind first bytes))
     (if (> bytes prefix) (clear-wide (+ p prefix) (- bytes prefix))) (val p)))
 (born (object kind first bytes) val (allocate kind first bytes 8))
-(born (object-in kind at first bytes) val (allocate-in kind at (header kind first bytes) bytes 8))
+(born (object-in kind at first bytes) val (allocate-in kind at (header kind first bytes) bytes 8 bytes))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 (def (allocation-end) (+ (load8 HEAP 96) (- (new-room (space-size)) INITIAL)))
 ;; Keep small rounds inside the shared page. In the middle space the next allocation checks the budget.
@@ -206,9 +208,12 @@
             (< at end-of)
             (update-plain at from size))
           (if (< q (load8 end 0))
-            (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
+            (let (h (load8 q 0) next (+ q (header-size h)) first (& (>> h 8) 255))
               (if (= (& h 255) K-TABLE)
-                  (if (and (block-on B-COMPACT) (& first COMPACT)) (go (+ q 8) (if (block-on B-SUFFIX) (- next (* 8 (- first COMPACT))) next) next)
+                  (if (and (block-on B-COMPACT) (& first COMPACT))
+                    (if (block-on B-SCAN-COMPACT)
+                      (go (+ q 8) (if (block-on B-SUFFIX) (- next (* 8 (- first COMPACT))) next) next)
+                      (go next next next))
                     (do (let (w (load8 q 8) p (& w LOW-48)) (if (u< (- p from) size) (store8 q 8 (| (& w (^ LOW-48 -1)) (carried p)))))
                         (go (+ q 16) (if (and (block-on B-PLAIN-LIST) (= first NUMBERS)) (+ q 24)
                                         (and (block-on B-NUMBERS) (> first NUMBERS)) (- next (* 8 (- first NUMBERS))) next) next)))
@@ -291,7 +296,7 @@
     (copy-object p h)))
 ;; Whole groups of four words are copied without a look at the size: what is too much lies where the next object comes, or in the room behind the last one.
 (closed (copy-object p h)
-  (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))
+  (let (to (load8 HEAP 48) n (header-size h))
     (store8 HEAP 48 (+ to n))
     (rec go (q to r p)
       (copy-four q r)

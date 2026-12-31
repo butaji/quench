@@ -4,6 +4,7 @@ bounce-aot open 36 12980 5870 1624 454 264
 bounce-aot print 36 19968 20352 1804 1808 44
 bounce-aot reach 121 39964 40920 1804 1808 44
 bounce-aot scan 1312
+bounce-aot compact 2 56 0 0 40 0 0
 bounce-default bind 15 39104 2703 11785 1004 408
 bounce-default open 8 3145 1993 979 832 395
 bounce-default print 15 11192 11744 3592 3776 82
@@ -13,6 +14,7 @@ cd-aot open 96 60537 25690 4726 1453 631
 cd-aot print 96 90724 93328 5932 6136 184
 cd-aot reach 210 122432 126320 5932 6136 184
 cd-aot scan 1312
+cd-aot compact 34 968 592 504 56 48 48
 cd-default bind 160 545723 40551 40140 2254 797
 cd-default open 80 42629 29231 2573 1765 777
 cd-default print 160 177992 187144 10408 10744 292
@@ -31,6 +33,7 @@ deltablue-aot open 127 70537 35554 5872 2681 1223
 deltablue-aot print 127 144728 148192 10432 10720 254
 deltablue-aot reach 243 172868 177416 10432 10720 254
 deltablue-aot scan 1332
+deltablue-aot compact 24 928 536 424 56 48 48
 deltablue-default bind 293 593992 50995 29051 1451 531
 deltablue-default open 154 45490 37516 1879 1129 497
 deltablue-default print 293 227632 243296 7388 7648 279
@@ -40,6 +43,7 @@ deltablue-js-aot open 101 85746 35994 16162 6946 2674
 deltablue-js-aot print 101 130132 133264 25284 25432 346
 deltablue-js-aot reach 217 159388 163368 25284 25432 346
 deltablue-js-aot scan 1316
+deltablue-js-aot compact 25 768 568 568 64 56 56
 deltablue-js-default bind 172 246307 29182 15994 1860 557
 deltablue-js-default open 86 24308 20450 1618 1525 482
 deltablue-js-default print 172 139228 148672 12288 12624 457
@@ -49,6 +53,7 @@ havlak-aot open 173 95234 51429 7545 3584 1750
 havlak-aot print 173 192908 199208 15512 15872 338
 havlak-aot reach 294 228196 235824 15512 15872 338
 havlak-aot scan 1332
+havlak-aot compact 78 2920 1896 1552 88 80 80
 havlak-default bind 227 464636 42033 50328 2675 853
 havlak-default open 114 35725 30403 2256 2097 782
 havlak-default print 227 196728 209472 16128 16736 590
@@ -62,6 +67,7 @@ json-aot open 89 43999 28752 5475 3541 1510
 json-aot print 89 100712 104568 12796 13272 272
 json-aot reach 209 134680 139864 12796 13272 272
 json-aot scan 1312
+json-aot compact 9 256 136 112 64 32 32
 json-default bind 110 186504 16383 18331 1858 735
 json-default open 56 12681 11905 1651 1743 713
 json-default print 110 68804 73928 8912 9184 145
@@ -71,6 +77,7 @@ list-aot open 44 15316 7181 1263 656 339
 list-aot print 44 25120 25640 2332 2400 91
 list-aot reach 130 45156 46264 2332 2400 91
 list-aot scan 1312
+list-aot compact 1 24 8 8 24 8 8
 list-default bind 12 18018 2206 6104 722 222
 list-default open 6 2020 1528 770 536 213
 list-default print 12 8676 9136 3156 3264 99
@@ -102,6 +109,7 @@ nbody-aot open 44 13432 7261 1136 584 515
 nbody-aot print 44 25120 26192 2136 2408 44
 nbody-aot reach 152 55288 57264 2668 2720 48
 nbody-aot scan 1312
+nbody-aot compact 2 80 8 8 64 8 8
 nbody-default bind 3 27387 904 23915 621 273
 nbody-default open 2 1455 663 1133 466 265
 nbody-default print 3 4472 4624 2948 3048 103
@@ -142,6 +150,7 @@ richards-aot open 84 23934 12078 2361 1501 778
 richards-aot print 84 43156 44624 6408 6624 202
 richards-aot reach 189 66856 69224 6408 6624 202
 richards-aot scan 1312
+richards-aot compact 8 472 360 360 80 56 56
 richards-default bind 83 135760 14353 11370 799 306
 richards-default open 42 12341 10302 762 675 293
 richards-default print 83 59976 63824 3484 3728 131
@@ -151,6 +160,7 @@ richards-js-aot open 75 42166 15552 12206 2920 1254
 richards-js-aot print 75 57288 59768 11324 11648 273
 richards-js-aot reach 180 82756 85928 11324 11648 273
 richards-js-aot scan 1312
+richards-js-aot compact 14 616 504 496 56 48 48
 richards-js-default bind 51 157615 17858 19076 2530 742
 richards-js-default open 26 15390 12822 2091 1985 723
 richards-js-default print 51 69672 73448 10172 10552 185
@@ -169,6 +179,7 @@ splay-js-aot open 56 52651 26070 17487 9041 3584
 splay-js-aot print 56 86628 88680 26756 26880 339
 splay-js-aot reach 165 114068 116960 26756 26880 339
 splay-js-aot scan 1316
+splay-js-aot compact 17 440 304 304 40 32 32
 splay-js-default bind 56 223086 21107 34968 2904 878
 splay-js-default open 29 21489 15712 4124 2317 842
 splay-js-default print 56 84744 88424 13748 14216 254
@@ -178,6 +189,7 @@ storage-aot open 40 11869 5982 1136 454 217
 storage-aot print 40 20704 21192 1804 1808 56
 storage-aot reach 125 40700 41760 1804 1808 56
 storage-aot scan 1312
+storage-aot compact 2 32 0 0 16 0 0
 storage-default bind 14 14675 1281 6627 564 224
 storage-default open 7 1064 849 670 455 215
 storage-default print 14 5676 6168 2264 2416 63
@@ -187,6 +199,7 @@ towers-aot open 51 19549 14773 1136 853 389
 towers-aot print 51 67896 68936 4580 4632 106
 towers-aot reach 138 87944 89560 4580 4632 106
 towers-aot scan 1312
+towers-aot compact 1 24 8 8 24 8 8
 towers-default bind 24 40940 3914 12097 1118 360
 towers-default open 12 3057 3007 991 991 333
 towers-default print 24 24140 25496 9080 9320 364

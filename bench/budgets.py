@@ -80,6 +80,12 @@ def costs(path):
     groups = {}
     layout = None
     for kind, n, a, b, c in EVENT.iter_unpack(data):
+        if kind == 8:
+            sites = groups.setdefault("compact", [])
+            if n != len(sites) + 1 or not c <= b <= a - 8 or (a | b | c) % 8:
+                raise ValueError(f"{path} invalid compact layout #{n}")
+            sites.append((a, b, c, n))
+            continue
         if kind == 7:
             if layout is not None:
                 raise ValueError(f"{path} duplicate layout record")
@@ -88,6 +94,8 @@ def costs(path):
         if not 0 < kind < len(PHASE) or (kind >= 5 and a > b):
             raise ValueError(f"{path} invalid event {kind} at #{n}")
         groups.setdefault(PHASE[kind], []).append((a, b, c, n))
+    if len(groups.get("compact", ())) != (layout[2] if layout else 0):
+        raise ValueError(f"{path} incomplete compact layouts")
     if layout is not None:
         scanner, blocks, compact, methods = layout
         if "reach" not in groups:
@@ -100,6 +108,8 @@ def costs(path):
         names = ("visits", "rows", "registers")
         if phase in ("print", "reach"):
             names = ("text-bytes", "block-bytes", "relocations")
+        elif phase == "compact":
+            names = ("reserved-bytes", "cleared-bytes", "scanned-bytes")
         elif phase == "facts":
             names = ("visits", "facts", "readers")
         metrics = [("count", len(rows), None),
@@ -118,7 +128,8 @@ def costs(path):
             heavy = max(work, key=work.get)
             metrics.append(("per-function-visits", work[heavy], heavy))
         else:
-            metrics.append(("total-" + names[1], sum(r[1] for r in rows), None))
+            for i in range(1, 3 if phase == "compact" else 2):
+                metrics.append(("total-" + names[i], sum(r[i] for r in rows), None))
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
             metrics.append(("peak-" + name, peak[i], peak[3]))

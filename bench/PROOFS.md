@@ -366,3 +366,53 @@ scanner growth visible even in a large image. The scan-tail, late-meta
 and changing-meta cases force collections across different layouts.
 Inspect the program's allocation sites before removing another path.
 A missing observation alone cannot prove a reference is absent.
+
+### 44. Finish the allocation header at layout selection
+
+The layout already determines the size of the object, the extent of
+the numeric tail, the optional metatable word and the layout number.
+Form one header there. Allocation, scanning and copying read the size
+with the same definition. On M4 a single header load reduced reachable
+text by 16 bytes on both JS Richards and Splay compared with separately
+loading its ID and size in the first version.
+
+### 45. Separate the end of clearing from the end of scanning
+
+Unboxed numeric fields have a constructor write and cannot be scanned.
+Omit zeroing them. Named immediate slots can still need initial nil,
+so their scan exemption alone cannot remove a clear. In a temporary
+instrumented build we filled the omitted interval with 0x45 bytes and
+counted it on each allocation. Two runs with argument 1 gave the
+following totals while preserving benchmark output.
+
+| AWFY | Compact allocations with omitted clears | Bytes of clearing avoided |
+| --- | ---: | ---: |
+| Bounce | 202 | 6,416 |
+| JSON | 1,736 | 13,920 |
+| NBody | 10 | 560 |
+| Richards | 30 | 368 |
+| List | 62 | 496 |
+| Havlak short | 274,962 | 2,950,896 |
+
+JS Richards and Splay both gave zero. The first wrapper version missed
+the Richards speed gate at 14.82x. The direct allocator passed. This
+does not isolate the timing effect of the wrapper.
+
+### 46. Let a zero cost remove a whole path
+
+At each compact layout, report object bytes and the two payload lengths
+to the budget checker. Require consecutive layout IDs and word-aligned
+lengths with scan ≤ clear ≤ payload. Zero stays zero under headroom.
+Bounce and Storage each have two compact layouts with no payload to
+clear or scan. Their compiler can discard the clear and advance past
+each compact object without decoding its suffix. The latter choice
+cost four extra scanner text bytes on M4. Switching both loop arguments
+to the start of the payload gave the same size. Keep the direct skip.
+
+The mixed case matters. Across 78 short Havlak layouts, one instance
+of each would reserve 2,920 bytes, clear 1,896 and scan 1,552. For
+14 JS Richards layouts these totals are 616, 504 and 496. These figures
+price the definitions. Use allocation counts before projecting a runtime
+saving. With the changes together against 43d563e200, short Havlak
+reached 208 fewer text bytes, while JSON reached 48 more. No existing
+budget was raised.

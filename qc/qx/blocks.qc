@@ -70,6 +70,8 @@
 (def B-SUFFIX -64)   ; compact table with plain trailing words
 (def B-PLAIN-LIST -128) ; only the layout and list pointers need scanning
 (def B-NUMBERS -256) ; table with unboxed numeric slots
+(def B-CLEAR-COMPACT -512) ; some compact slot needs an initial zero
+(def B-SCAN-COMPACT -1024) ; some compact slot can hold a pointer
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
 (def (default-blocks key) (or (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE)))
