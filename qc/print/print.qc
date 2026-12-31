@@ -1481,7 +1481,6 @@
 (def (retry-cost n choices retries)
   (let (limit (min choices 4))
     (if (> retries limit) (over-budget "function, branch retries, limit\n" n retries limit))))
-(use "print/laid.qc")
 (def (print-code n source) (print-from n (fn n) source))
 (def (print-from n f source)
   (let (mark (load8 OWN-AT 0) f (laid-out f) rows (fn-count f) params (fn-params f))

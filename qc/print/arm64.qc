@@ -367,7 +367,7 @@
       (store4 p 0 0x58000050) (store4 p 4 0xd61f0200) (store8 p 8 to)  ; ldr x16, .+8 and br x16
       (reach from p)
       (if (< (publish p 16) 0) (wrong "cannot publish machine code")))))
-(def LOOP-COPIES 1)       ; how often a tiny loop is laid out (print/laid.qc)
+(def (laid-out f) f)
 (def REST-BYTES 4)
 (def (rest-here) (arm 0xd503201f))
 (def (jump cc l) (flush-stack) (note-jump cc l (here-at) 4) (arm-target (if (= cc ALWAYS) 0x14000000 (| 0x54000000 cc)) TO-LABEL l))
@@ -821,7 +821,7 @@
           ;; b's own place may be the result's: keep a from taking it.
           keep-b (and (not (fixed b)) (< (register-of b) 0) (= (liked b) to))
           p (if (and (not fp) (fixed-zero a)) 31 (find-place a s (if keep-b -1 to) (if keep-b (bit to) 0) 0))
-          q (if (= a b) p (right-place b t (if keep-b 0 (bit to)) (bit-of a))))
+          q (right-place b (if (= a b) p t) (if keep-b 0 (bit to)) (bit-of a)))
       (if (= op 28) (do (ins (| 0x9b008000 (<< p 10)) to 16 q) (ins 0x9ac00c00 16 p q))
         (let (code (| (binary-code op) (if inv 0x200000 shifted (shift-bits r) 0)))
           (if (and (= op 30) (fuse-cmp0? to 0))
@@ -829,7 +829,7 @@
             (and (u< (- op 24) 2) (fuse-cmp0? to 1))
               (store4 (here-at) 0 (| code 0x20000000 (& to 31) (<< (& p 31) 5) (<< (& q 31) 16)))
             (ins code to p q))))
-      (if (!= a b) (ready b q t)) (ready a p s)))))
+      (ready b q t) (ready a p s)))))
 (def (print-one op d a)
   (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
     (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
