@@ -106,6 +106,9 @@ target/spill
 ) & jobs="$jobs $!"
 printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
+printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
+build ../target/check-proofs.qc target/check-proofs
+target/check-proofs ../tests/proofs.qc
 (
 target/jones
 reject() {
