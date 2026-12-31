@@ -19,15 +19,15 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 216.3 / 620.1 | 2.87 + | 0.48 + | 28116 / 39352 | 0.71 + |
-| default | LuaJIT | 228.6 / 398.6 | 1.74 - | 0.52 + | 29812 / 53836 | 0.55 + |
-| aot | C++ -O3 | 19.8 / 26.2 | 1.32 - | 0.20 + | 11232 / 9528 | 1.18 - |
+| default | LuaJIT | 195.9 / 416.5 | 2.13 + | 0.52 + | 29936 / 57180 | 0.52 + |
+| aot | C++ -O3 | 18.1 / 23.5 | 1.30 - | 0.24 + | 11256 / 9432 | 1.19 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `virtual-calls` | 1.93 | 3.17 | 15.57 | 38.19 | 8.48 | 1.6 |
-| `affine` | 1.21 | 1.34 | 2.11 | 13.88 | 7.94 | 1.1 |
-| `hash-buckets` | 3.26 | 6.89 | 44.90 | 132.64 | 71.56 | 2.1 |
-| `vector-append` | 0.53 | 1.95 | 1.63 | 11.54 | 3.45 | 3.7 |
+| `virtual-calls` | 1.89 | 2.93 | 14.66 | 34.42 | 8.99 | 1.6 |
+| `affine` | 1.05 | 1.54 | 2.16 | 13.33 | 7.89 | 1.5 |
+| `hash-buckets` | 3.18 | 7.17 | 44.66 | 138.20 | 74.44 | 2.3 |
+| `vector-append` | 0.55 | 2.05 | 2.78 | 11.46 | 4.89 | 3.7 |
 <!-- end -->
 
 ## Differences to the best version

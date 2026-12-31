@@ -22,7 +22,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `tree-arrays` | 1.42 | 5.14 | 11.78 | 36.99 | 124.01 | 3.6 |
+| `tree-arrays` | 1.44 | 5.07 | 12.38 | 37.14 | 65.89 | 3.5 |
 <!-- end -->
 
 ## Differences to the best version

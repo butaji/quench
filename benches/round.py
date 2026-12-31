@@ -38,11 +38,8 @@ def build(language):
 def counted(command, rounds, file):
     call = ["valgrind", "--tool=callgrind", "--smc-check=all", "--main-stacksize=200000000", "--dump-instr=yes", "--compress-pos=no",
             f"--callgrind-out-file={file}", *command, str(rounds)]
-    for room in range(16, 4096, 272):     # where valgrind puts the stack depends on the environment, and in some places the program finds none left
-        done = subprocess.run(call, capture_output=True, text=True, timeout=55, env={**os.environ, "START": "x" * room})
-        if not done.returncode:
-            break
-    else:
+    done = subprocess.run(call, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=55)
+    if done.returncode:
         sys.exit(f"{command[0]}: {done.stderr[-300:]}")
     at, called = collections.Counter(), False
     for line in open(file):
