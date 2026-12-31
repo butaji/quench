@@ -33,6 +33,10 @@ fn residual(op: Op, next: u64) -> str {
         _ => "m.step(${instruction(op)},frame)?\n"
     }
 }
+// Blood resolves local bindings recursively. Bound the number of producers
+// in an arm and materialize the pending stack at each synthetic join.
+const BLOCK_LIMIT: u64 = 128
+
 fn blocks(p: Program) -> Vec<bool> {
     let starts = Vec.filled<bool>(p.code.len()+1,false)
     for b in p.bodies { starts[b.start] = true }
@@ -44,6 +48,10 @@ fn blocks(p: Program) -> Vec<bool> {
             .Ret | .EndTry => { starts[i+1] = true },
             _ => {}
         }
+    }
+    let head: u64 = 0
+    for i in 0..p.code.len() {
+        if starts[i] || i-head == BLOCK_LIMIT { starts[i] = true; head = i }
     }
     starts
 }
