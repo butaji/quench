@@ -46,6 +46,20 @@ class Goals(unittest.TestCase):
                 self.assertIn(metric, str(failure.exception))
                 self.assertIn(f"(def (op-default-loop-{metric} saved)", output.read_text())
 
+    @patch("operations.mac_spent")
+    def test_aot_operation_limit(self, spent):
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            output = Path(tmp) / "limits.qc"
+            job = [("image", "aot", "loop")]
+            table = Path(__file__).resolve().parents[1] / "bench/operations-mac.txt"
+            limit = next(int(row.split()[6]) * 5 // 4 for row in table.read_text().splitlines()
+                         if row.endswith(" loop"))
+            spent.return_value = (limit, 1, 1)
+            mac_check(output, job)
+            spent.return_value = (limit + 1, 1, 1)
+            with self.assertRaisesRegex(SystemExit, "repeat-instructions"):
+                mac_check(output, job)
+
     def test_operation_costs(self):
         counts = (1902896, 2058896)
         value, gaps = limits("no-jit", "loop", 1, counts, counts)

@@ -12,6 +12,7 @@
 (def (left-word b) (+ LEFT-ROWS (<< (& (>> b 6) (- (>> LEFT-BITS 6) 1)) 3)))
 (def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
+(def (left-marked? r g) (let (b (left-bit r g)) (& (>> (load8 (left-word b) 0) (& b 63)) 1)))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (and (not (site-turns site)) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
@@ -21,9 +22,9 @@
 (def (settled-down? n g)
   (and n (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED) (case g (index-behind index-learnt nameless set-learnt index-missed tables-equal) 1 0)))
 (closed (left-before? n f r g)
-  (let (site (site-before f r) b (left-bit (left-row f r g) g))
+  (let (site (site-before f r))
     (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
-      (& (>> (load8 (left-word b) 0) (& b 63)) 1))))
+      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g)))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-BEHIND))) FIRST-NIL (max g 0))))
@@ -78,7 +79,9 @@
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
-    (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g))
+    (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
+        (if (and n counts (not (case g (index-missed index-behind) 1 0)) (> (load8 (prof n) COST-SO-FAR) (>> MOST-GUESSED 3)))
+          (left-marked (fn-rows f) g))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n)))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that

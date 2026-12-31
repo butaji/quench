@@ -438,7 +438,10 @@ done
 if [ "$host" = linux ] || [ "$host" = mac ]; then
     (cd ../..
      set --
-     if [ "$host" = mac ]; then set -- --mac; fi
+     if [ "$host" = mac ]; then
+         python3 bench/budgets.py --gaps target/ops-build.qc --build target/quench aot bench/primitives/ops.lua target/ops
+         set -- --mac --aot target/ops
+     fi
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
