@@ -16,14 +16,14 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 288.4 / 382.9 | 1.33 - | 0.43 + | 1248 / 2432 | 0.51 + |
-| default | LuaJIT | 27.1 / 51.7 | 1.91 - | 0.38 + | 1864 / 2756 | 0.68 + |
-| aot | C++ -O3 | 14.1 / 16.7 | 1.18 - | 0.19 + | 1240 / 3808 | 0.33 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 293.1 / 377.9 | 1.29 - | 0.37 + | 1176 / 2368 | 0.50 + |
+| default | LuaJIT | 27.4 / 48.2 | 1.76 - | 0.39 + | 1940 / 2756 | 0.70 + |
+| aot | C++ -O3 | 15.7 / 16.9 | 1.08 - | 0.19 + | 1176 / 3852 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `pair-forces` | 3.93 | 4.76 | 9.12 | 94.09 | 16.40 | 1.2 |
-| `body-move` | 0.29 | 4.89 | 2.94 | 30.46 | 8.69 | 16.9 |
+| `pair-forces` | 4.00 | 4.09 | 9.16 | 99.34 | 16.98 | 1.0 |
+| `body-move` | 0.28 | 1.82 | 2.75 | 33.87 | 9.46 | 6.5 |
 <!-- end -->
 
 ## Differences to the best version

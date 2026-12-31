@@ -8,7 +8,7 @@ Runs the patterns of 50 popular web pages, 2,000 lines of them.
 | --- | --- | --- |
 | Character asked against a class | inside the matcher | `text-codes` |
 | Pattern replaced in a short text | all `runBlock` | `erase` |
-| A text searched for a first character | `exec` | partial `scan` probe |
+| A text searched for a first character | `exec` | [`first-character`](../../benches/primitives/first-character.md), with partial [`scan`](../../benches/primitives/scan.md) mapping |
 | The program itself read | start | no primitive yet |
 
 ## Numbers
@@ -52,7 +52,7 @@ Compile each regex once to a reusable program. Use indexed byte or word scans fo
 - Candidate read bounds
 - Whether a regex program is reused
 
-The [prefix probe](../../benches/primitives/prefix.js), [scan probe](../../benches/primitives/scan.js), and [erase probe](../../benches/primitives/erase.js) cover limited string operations. The [scan mapping](../../benches/primitives/scan.md) records the RegExp first-character prefilter. These probes have known lengths and literal bytes, or no captures and callbacks. They do not establish semantics for this mixed regex suite.
+The [first-character probe](../../benches/primitives/first-character.js) measures the absent-byte prefilter. The [scan probe](../../benches/primitives/scan.js) measures one-byte delimiter search, and the [prefix](../../benches/primitives/prefix.js) and [erase](../../benches/primitives/erase.js) probes cover limited operations. They do not establish semantics for this mixed regex suite.
 
 ## Linux baseline
 

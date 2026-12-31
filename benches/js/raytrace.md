@@ -7,8 +7,8 @@ Draws a scene of two balls and a plane, one ray for each pixel.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Vector made for one expression | `Vector.add`, `subtract`, `multiplyScalar` | `vector-class` |
-| Ray against ball: products and a root | `Sphere.intersect`, `Plane.intersect` | no primitive yet |
-| Constructor that calls `initialize` with its arguments | `Class.create` | no primitive yet |
+| Ray against ball: products and a root | `Sphere.intersect`, `Plane.intersect` | `ray-ball` |
+| Constructor that calls `initialize` with its arguments | `Class.create` | `class-initialize` |
 
 ## Numbers
 
@@ -33,6 +33,9 @@ System: linux-x86_64. A goal that is met has a +.
 | aot | Fields hold whole numbers and fractions, so each read is tested for its form and each result is a value again | open, next: one form for each place |
 | default | A vector is made in memory although it dies in the same expression | open |
 | default | Compiled too early: 20 to 14.5 ms | closed with Richards |
+| aot | Each object made by `Class.create` is allocated, though it dies in the expression; its fields start as a sentinel and are stored again by `initialize` | open |
+| aot | Arguments passed by `apply` through `arguments` carry no kind, so the sum of integer fields is checked for overflow to a double on each add | open |
+| aot | Each ray field is a number or a fraction, so every product is tested for its form before it is used | open |
 
 ## Source and hot path
 

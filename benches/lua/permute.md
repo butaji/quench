@@ -21,7 +21,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `swap-recursion` | 2.23 | 1.10 | 2.16 | 38.26 | 3.79 | 0.5 |
+| `swap-recursion` | 2.22 | 1.12 | 2.34 | 37.99 | 2.52 | 0.5 |
 <!-- end -->
 
 ## Differences to the best version

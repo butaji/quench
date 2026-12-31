@@ -22,7 +22,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `text-scan` | 0.78 | 2.93 | 6.47 | 42.31 | 14.00 | 3.8 |
+| `text-scan` | 0.87 | 2.75 | 2.97 | 36.37 | 14.58 | 3.2 |
 <!-- end -->
 
 ## Differences to the best version

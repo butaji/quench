@@ -1,7 +1,7 @@
 # Single-byte scan in RegExp
 
-The `scan` kernel maps to Json delimiter scanning and to the RegExp engine's
-first-character search. In `re-search`, the first-character path calls
+The `scan` kernel measures Json delimiter scanning and serves as a partial
+RegExp first-character mapping. In `re-search`, the first-character path calls
 `byte-at-or-end` to find a literal byte before trying the rest of the pattern.
 `byte-at-or-end` calls `scan-text` with both line and escape handling disabled.
 `scan-text` checks complete 8-byte words and then scans the tail byte by byte.
@@ -16,8 +16,8 @@ the word load in `scan-text` must remain guarded by `p + 8 <= end`.
 
 The benchmark's `scan` source measures repeated delimiter searches with
 `indexOf`. It is a cost probe for the same word scan, not a direct
-measurement of the JS V8 v7 RegExp engine. The RegExp mapping is therefore
-structural; full-engine performance remains in the AWFY RegExp workload.
+measurement of the JS V8 v7 RegExp engine. The dedicated `first-character`
+probe measures that RegExp prefilter on texts without its literal byte.
 
 On Linux x86-64, `python3 benches/round.py --code --language js scan` measured
 49.95 instructions per step in C, 171.11 in AOT, 247.63 in default, and

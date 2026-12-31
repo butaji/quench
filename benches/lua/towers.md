@@ -17,13 +17,13 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 301.4 / 620.6 | 2.06 + | 0.36 + | 1248 / 2252 | 0.55 + |
-| default | LuaJIT | 57.7 / 109.4 | 1.90 - | 0.35 + | 1652 / 2724 | 0.61 + |
-| aot | C++ -O3 | 10.7 / 18.4 | 1.72 - | 0.18 + | 1176 / 3844 | 0.31 + |
+| default | LuaJIT | 48.3 / 98.2 | 2.03 + | 0.32 + | 1784 / 2828 | 0.63 + |
+| aot | C++ -O3 | 11.2 / 17.1 | 1.53 - | 0.22 + | 1176 / 3844 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `pile-move` | 3.43 | 4.16 | 19.02 | 89.85 | 20.62 | 1.2 |
-| `chain` | 11.66 | 13.36 | 24.73 | 67.95 | 73.86 | 1.1 |
+| `pile-move` | 3.58 | 3.35 | 18.63 | 59.73 | 10.88 | 0.9 |
+| `chain` | 12.20 | 13.39 | 24.30 | 69.00 | 64.01 | 1.1 |
 <!-- end -->
 
 ## Differences to the best version
