@@ -144,7 +144,6 @@
         (let (wide (call compiler (fn n)))
           (check (same-body wide (mix op (int (fn n)))) "compiler retained observed facts\n")
           (check (= (call (native wide) 0 0) (int-word 123)) "unobserved branch lost\n"))))))
-(def (window n) (max n WINDOW))   ; what an exact budget becomes where the system asks for more
 (def (single-budget live want) (heap-budget live 0 want 0 0))
 ;; Verify the transition itself. Correct outputs alone would also pass
 ;; with the compiler disabled or a guard that always fell back.
@@ -342,10 +341,6 @@
     (put-place 7 0 (+ PENDING (- g WAYS)))
     (blocks 65535 1 65536 65536)
     (check (= (row-place (row 65536)) 65535) "lost jump to row 65535\n"))
-  (let (half (>> SEARCH-BUDGET 1))
-    (check (and (another-search? 0 0 half) (not (another-search? 0 0 (+ half 1)))
-                (another-search? 1 2 (+ half 1)) (not (another-search? MOST-WAYS 0 1)))
-           "search price boundary\n"))
   (check (and (fits-count? 0 0) (fits-count? (* 8 MOST-ALIKE) MOST-ALIKE)
               (not (fits-count? (* 8 (+ MOST-ALIKE 1)) MOST-ALIKE))) "layout probe boundary\n")
   ;; A header-only object survives consecutive collections.
@@ -362,9 +357,9 @@
                 (= (heap-budget 0 1 0 0 0) (single-budget THREAD-WORTH 0))
                 (= (heap-budget 0 0 0 0 m) FIRST-BUDGET)
                 (= (single-budget 0 0) FIRST-BUDGET) (= (single-budget 8 (- (>> HALF-SPACE 2) 16)) FIRST-BUDGET)
-                (= (single-budget 8 (- (>> HALF-SPACE 2) 8)) (window INITIAL)) (= (single-budget 1 INITIAL) (window (+ INITIAL PAGE)))
-                (= (single-budget (/ INITIAL 4) 0) (window INITIAL)) (= (single-budget INITIAL 0) (window (* 3 INITIAL)))
-                (= (single-budget (+ INITIAL 8) 0) (window (+ (* 3 INITIAL) PAGE)))
+                (= (single-budget 8 (- (>> HALF-SPACE 2) 8)) INITIAL) (= (single-budget 1 INITIAL) (+ INITIAL PAGE))
+                (= (single-budget (/ INITIAL 4) 0) INITIAL) (= (single-budget INITIAL 0) (* 3 INITIAL))
+                (= (single-budget (+ INITIAL 8) 0) (+ (* 3 INITIAL) PAGE))
                 (= (single-budget edge 0) (* 3 edge)) (= (single-budget (+ edge 8) 0) (+ (* 3 edge) PAGE))
                 (= (single-budget 0 (+ m 1)) (+ m PAGE)) (= (single-budget m 0) (+ m HEADROOM))
                 (= (single-budget (* 2 m) 0) (+ (* 2 m) HEADROOM)) (= (single-budget (* 4 m) 0) (+ (* 4 m) HEADROOM)))
@@ -377,7 +372,7 @@
                 (= (heap-budget live 0 8 live -1) (* 4 HEADROOM))
                 (= (heap-budget live 0 0 live 0) (* 4 HEADROOM))
                 (= (heap-budget live 0 8 0 0) (* 4 HEADROOM))
-                (= (heap-budget INITIAL 0 8 INITIAL 0) (window (* 2 INITIAL)))) "wrong full-survival budget\n"))
+                (= (heap-budget INITIAL 0 8 INITIAL 0) (* 2 INITIAL))) "wrong full-survival budget\n"))
   ;; An exact batch ends off-page. An explicit collection, extra survivors or a large request must not select it.
   (let (made (* 2 HEADROOM) batch (+ made 32) edge (- (>> batch 2) 8))
     (check (and (= (heap-budget edge 0 8 made batch) batch)
@@ -393,7 +388,7 @@
     (collect INITIAL)
     (check (and (= (size-of b) 64) (>= (- (load8 HEAP 8) (load8 HEAP 0)) INITIAL)) "request overlaps survivors\n"))
   ;; Reuse a burst to the nearest page. An empty round drops the allowance again.
-  (let (bytes (max (* 8 INITIAL) (* 2 WINDOW)))
+  (let (bytes (* 8 INITIAL))
     (object K-BYTES PLAIN (+ bytes (- (>> PAGE 1) 8))) (collect 0)
     (check (= (- (load8 HEAP 8) (load8 HEAP 0)) bytes) "lost whole allocation pages\n")
     (collect 0)

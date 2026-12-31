@@ -81,8 +81,8 @@
 ;; Collection copies survivors between the two outer spaces. Allocate behind them when
 ;; everything fits in INITIAL. Larger rounds reuse the middle space for new objects.
 ;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces,
-;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with, start of new objects.
-(room HEAP 104)
+;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with, start of new objects, how many collections there have been.
+(room HEAP 112)
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
@@ -283,10 +283,10 @@
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; Only a full allocation window measures reclamation. An unknown count differs from zero.
             freed (if (block-on (+ B-ROUND B-REGION)) -1 (- used live))
-            budget (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if more 0 made) freed))
+            budget (window-of (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if more 0 made) freed) (load8 HEAP 104)))
         (do
           (if more (do (seldom more) (sys 11 (if (= source at) source (- source PAGE)) (+ span PAGE))))
-          (store8 HELD-FROM 0 0)
+          (store8 HELD-FROM 0 0) (store8 HEAP 104 (+ (load8 HEAP 104) 1))
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)

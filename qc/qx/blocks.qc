@@ -61,8 +61,11 @@
         extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all 1) HEADROOM))
         need (max (+ live want) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
-      (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need WINDOW)))
+      (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
+;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to WINDOW.
+(def EARNED 512)
+(def (window-of budget collections) (if (<= budget FIRST-BUDGET) budget (max budget (pages (min WINDOW (* EARNED collections))))))
 (def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.
