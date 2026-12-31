@@ -332,11 +332,12 @@
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
     ;; Until the first walk the step word is one only for a body containing a loop.
     (if (and (= (step-word f) 1) (not (ahead?)))
-      (rec go (i 0)
-        (if (< i n)
-          (let (r (row-at kept i))
-            (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (store2 (pointer (& at (- (<< 1 48) 1))) 6 (>>> at 48)))))
-            (go (+ i (row-width r)))))))
+      (do (if (keeps-rows) (tell-ends f mark))
+        (rec go (i 0)
+          (if (< i n)
+            (let (r (row-at kept i))
+              (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (store2 (pointer (& at (- (<< 1 48) 1))) 6 (>>> at 48)))))
+              (go (+ i (row-width r))))))))
     (if (not fast) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n fast)
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room

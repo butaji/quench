@@ -481,7 +481,7 @@
 (def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 29) at))))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
-(closed (tell-ends f)
+(closed (tell-ends f scratch)
   (let (rows (fn-rows f) n (fn-count f)
         first (rec scan (i 0)
                 (if (>= i n) n
@@ -490,8 +490,7 @@
                       (scan (+ i (row-width r))))))))
     (if (< first n)
       (let (mark (load8 OWN-AT 0))
-        ;; The pool is copied. Only the enclosing functions still need their constants.
-        (store8 OWN-AT 0 (- (g F-POOL) OWN))
+        (store8 OWN-AT 0 scratch)
         (scope-ends f (read-later f first 0) first n 0 -1 -1)
         (store8 OWN-AT 0 mark)))))
 ;; Merge each child's writes once. Only a top-level loop or one ending an outer then-arm can resume here.
@@ -548,8 +547,8 @@
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))
-        ;; Only mix reads the register lifetime lists.
-        (if (keeps-rows) (tell-ends f))))
+        ;; A straight callee can be opened before its first call. Prepare loops with their first steps.
+        (if (and (keeps-rows) (or (ahead?) (not (g F-HAS-LOOP)))) (tell-ends f (- (g F-POOL) OWN)))))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (pop-locals (g F-LOCALS))
     number))
 
