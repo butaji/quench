@@ -198,7 +198,7 @@
   (let (word (load8 site 8))
     (if (not (and (object-word? t) (= (load8 t 8) word)))
         (if (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
-          (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site)) (index-behind t site))
+          (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site 0)) (index-behind t site))
       (>= word 0) (slot-met t (int (known-as K-TABLE t)) site)
       (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
       (index-behind t site))))
@@ -226,20 +226,21 @@
 (def (meets-text? (t val) site) (and (= (load8 site 24) MET-TEXTS) (str? t) (stands?)))
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
-    (if (meets-text? t site) (told (+ site 4) (loadv (load8 site 32) 0) t) (index-learnt t site))
-    (told (+ site 2) (from-class t site) t)))
-(closed (from-more (t val) s2 site) val
-  (let (w (if (and (object-word? t) (= (load1 t 0) K-TABLE)) (load8 t 8) 0) c (if w (class-in t) 0))
-    (if (and w (= w (load8 s2 24)) (= c (load2 s2 18))) (loadv (load8 s2 32) 0)
-      (let (s3 (following-site s2))
-        (if (and s3 w (= w (load8 s3 24)) (= c (load2 s3 18))) (loadv (load8 s3 32) 0)
-          (let (s4 (if s3 (following-site s3) 0))
-            (if (and s4 w (= w (load8 s4 24)) (= c (load2 s4 18))) (loadv (load8 s4 32) 0)
-              (index-learnt t site))))))))
-(def (from-class (t val) site) val
-  (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
-      (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
-      (and (!= (facts-say F-TURN t t) -1) (following-site site) (stands?)) (from-more t (following-site site) site)
+    (if (meets-text? t site) (class-slot t site) (index-learnt t site))
+    (told (+ site 2) (from-class t site (!= (facts-say F-TURN t t) -1)) t)))
+;; What the sites behind the first say of T: one call, so that a place where a method is read grows by nothing.
+(closed (from-more (t val) site) val
+  (let (o (if (object-word? t) (owner-of t) (val 0)) w (if (table? o) (layout-word o) 0))
+    (rec go (s (following-site site))
+      (if (or (not s) (not w)) (index-learnt t site)
+        (and (= w (load8 s 24)) (= (class-in o) (load2 s 18))) (loadv (load8 s 32) 0)
+        (go (following-site s))))))
+(def (class-slot (t val) site) val (told (+ site 4) (loadv (load8 site 32) 0) t))
+;; MORE: whether the sites behind are asked before what learns.
+(def (from-class (t val) site more) val
+  (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (class-slot t site)
+      (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
+      more (from-more t site)
     (index-learnt t site)))
 (def (behind-function? (t val) site) (let (o (owner-of t)) (and (matched-base o (met-word (load8 site 24))) (= (class-in o) (load2 site 18)))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
