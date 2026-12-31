@@ -1824,7 +1824,7 @@
 (def (skipped t g) (store8 SKIPPED 0 1))
 (def (settled-around) (let (l (load8 LOOPS 0)) (if l (load8 l SETTLED) 1)))
 (def HOLDS-LOOPS 304)     ; then none go round: a loop within is walked once more for each of its own rounds, and that would add up
-(def MOST-READS 4)
+(def MOST-READS 8)
 ;; WHAT GOES ROUND IN MEMORY. A round begins with an object that is a value of the loop and loads a word of it, though the round before knew that word.
 ;; Then the word is a value of the loop too, whose cell says which one instead: a round that doesn't know it loads it at its end.
 (def (item-now l p)
