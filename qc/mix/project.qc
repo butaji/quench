@@ -10,7 +10,7 @@
 (room UNREAD-ARGS 65536)
 (def (unread-unpassed f n)
   (let (own-mask (rec m (k 0 acc 0) (if (= k (min (fn-params f) 8)) acc (m (+ k 1) (| acc (if (= (fact-uses (+ (fn-facts f) (* k FACT))) 0) (<< 1 k) 0))))))
-    (store1 UNREAD-ARGS n own-mask)
+    (if (!= (load1 UNREAD-ARGS n) own-mask) (store1 UNREAD-ARGS n own-mask))
     (rec go (i 0)
       (if (< i (fn-count f))
         (let (r (row-at (fn-rows f) i))
