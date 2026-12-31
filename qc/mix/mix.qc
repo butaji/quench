@@ -2180,7 +2180,7 @@
 (def (closed-call t i r g to end static)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
-    (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (not (part? g))))
+    (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (load8 (root t) 48) (not (part? g))))
       (do (set-value t (row-d r) (const (fn-lo f) (fn-result f))) (walk t (behind i r) to end))
       (let (cse (and (pure-no-loads? f) (<= (arity r) 2) (= (fn-params f) (arity r)) (not (& (fn-notes f) TOLD-OF)))
             a0 (if (and cse (>= (arity r) 1)) (argument t i 0) 0)
