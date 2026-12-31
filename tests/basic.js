@@ -135,3 +135,6 @@ console.log(ca !== cb, ca[0], cb[0], ca.length, cb.length, ca[10], cb[10], ca[1]
 var reOpt = /(a)?(b)/.exec("zb");
 console.log(reOpt[0], reOpt[1] === undefined, reOpt[2], reOpt.length, reOpt.index, reOpt.input);
 console.log("abc".replace(/z/, "x"), "abc".replace(/z/g, "x"), "a1b2".replace(/\d/, "X"), "a1b2".replace(/\d/g, ""), "a1b2".replace(/(\d)/g, "$$$1&"), "a1b2".replace(/\d/g, function(m){ return m + "!"; }));
+function sumPair(a, b) { return a + b; }
+for (var pairIndex = 0; pairIndex < 10000; ++pairIndex) sumPair(1, 2);
+console.log(sumPair(0.5, 1.25), sumPair(1, 1.25), sumPair(1.5, 3), sumPair(1, "1"), sumPair("1", 1), sumPair(true, 2), sumPair("a", "b"));

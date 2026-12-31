@@ -1306,3 +1306,24 @@ Check the new interval on entry and on every edge as before. The chain
 probe fell from 135.5 to 42.46 AOT instructions per transfer versus
 27.63 for C. Default still spends 645.26. The two-edge test requires
 a value outside the initial interval on alternate trips.
+
+### 108. Settle addition before probing strings
+
+For two matching numeric tags the JS plus operation can dispatch
+without asking whether either operand is a string. Grid default fell
+from 78,736 to 66,300 instructions per stencil round. Interpreter
+work fell 11 percent. The AOT probe grew 1.9 percent to 48,985 against
+13,774 for Clang. The full Navier-Stokes density checksum remained
+320561467 while retired instructions fell 6.5, 5.2 and 4.4 percent in
+interpreter, default and AOT respectively. DeltaBlue and RayTrace
+AOT runs grew about 1.3 percent in the isolated comparison.
+
+### 109. Separate payload storage from tree manipulation
+
+Eight thousand depth-five Splay payloads imply 504,000 object literals,
+256,000 arrays and 512,000 string concatenations. These are source
+operations. The runtime may share backing storage. A retained graph
+traversal produced checksum 11220480 in JS and C. Peak RSS was 54.9 MB
+for JS AOT, 50.3 MB with individual C allocations and 44.1 MB with
+an arena. C used snprintf for construction, so the counts cannot isolate
+allocation speed. No evidence justified merging mutable array identities.
