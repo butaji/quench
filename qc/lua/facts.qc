@@ -927,9 +927,12 @@
   ;; supplies an argument index. Slot zero holds the callee itself.
   (let (g (load8 (call-at pc) 32) k (>> g 56))
     (and k (let (p (gets v k)) (and (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))))
-(closed (key-for pc f v)
+;; Split at the producer or where one distinction can settle a forwarded
+;; result. Larger sets need evidence about the inputs to justify a copy.
+(closed (key-for pc v)
   (let (self (load8 (call-at pc) 8) all (gets v 1))
-    (if (or (makes-mixed? v) (and (some? (gives v)) (mixed-in? (being-in (gives v)) 0))) (int pc)
+    (if (or (makes-mixed? v)
+            (and (some? (gives v)) (let (s (being-in (gives v))) (and (= (many-in s) 2) (some-of s table-being))))) (int pc)
       (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
@@ -941,7 +944,7 @@
       (if (= n end) other
         (past-body? n i) (go (+ n 1) 0 other)
         (let (pc (row-at (fn-rows (fn n)) i) at (call-at pc) of (load8 at 0) f (if (and of (takes-list? of)) 0 of)
-              v (if f (let (key (key-for pc f (if (load8 at 16) (load8 at 16) f))) (if key (version f key) 0)) 0)
+              v (if f (let (key (key-for pc (if (load8 at 16) (load8 at 16) f))) (if key (version f key) 0)) 0)
               moves (and v (!= v (load8 at 16))))
           (do (if moves (store8 at 16 v) (and f (= (load8 at 16) f)) (store8 at 16 0))
               (go n (+ i 1) (| other moves))))))))
