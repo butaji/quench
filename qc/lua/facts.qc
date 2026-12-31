@@ -1487,7 +1487,7 @@
         (do (join! p 0 0 NIL)
             (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
               (let (l (layout-of v))
-                (stands-at (fact-of-both s META) (meta-of v))
+                (if (meta-of v) (stands-at (fact-of-both s META) (meta-of v)))
                 (rec go (i 0) (if (< i (listed v)) (do (stands-at (fact-of-both s ELEMENT) (at (list-of v) (+ i 1))) (go (+ i 1)))))
                 (rec go (i 0)
                   (if (< i (keys-count l))
