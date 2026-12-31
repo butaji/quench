@@ -220,6 +220,23 @@ class Goals(unittest.TestCase):
 
     @patch("budgets.platform.machine", return_value="arm64")
     @patch("builtins.print")
+    def test_projection_split(self, output, machine):
+        # Same total, same peak, one visit transferred between projections.
+        def pair(delta):
+            return b"".join(BODY.pack(i, mode, 10, visits, 1, 4)
+                            for mode in (1, 0)
+                            for i, visits in enumerate((60, 40 + delta * (2 * mode - 1))))
+
+        with patch.dict("budgets.BASE", sample=(60, 160, 6, 1, 4, 1, 1, 4, 1)):
+            check("sample", pair(0))
+            for mode in (0, 1):
+                definitions = []
+                with self.assertRaisesRegex(ValueError, f"unhurried-{mode} 101 exceeds 100"):
+                    check("sample", pair(2 * mode - 1), definitions)
+                self.assertTrue(any(f"unhurried-{mode}-replacement" in d for d in definitions))
+
+    @patch("budgets.platform.machine", return_value="arm64")
+    @patch("builtins.print")
     def test_body_expansion(self, output, machine):
         def pair(source=1, visits=1630, rows=96, instructions=77):
             return b"".join(BODY.pack(0, mode, source, visits, rows, 4 * instructions)
