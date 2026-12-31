@@ -2187,7 +2187,7 @@
     (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
          (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0)))
          (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
-           (and (or unhurried (and (not for-num) (<= cnt MOST-STRAIGHT)))
+           (and (or unhurried (not for-num))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))

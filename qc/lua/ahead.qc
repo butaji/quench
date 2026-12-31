@@ -205,7 +205,7 @@
             (marked-values (- i 1) (if (= op O-END) (+ depth 1) (or (= op O-IF) (= op O-LOOP)) (- depth 1) depth) n))))))
 ;; Plain words, including untagged truth values, stay in the pool. Only moving values need closure slots.
 (closed (main-with n) val
-  (let (f (load8 MAIN 0) c (lua-closure (/ (- f (functions)) FN) (+ n 1)))
+  (let (f (load8 MAIN 0) c (lua-closure (number-of-fn f) (+ n 1)))
     (store8 f 8 (load8 ROW-VALUE 0)) (store8 c (up-word 0) (loadv ROOTS R-GLOBALS))
     ;; Only the rows still needed get a place. A branch target needs no
     ;; pool value, so its old slot can tell branches its new position.

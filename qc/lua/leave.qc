@@ -59,7 +59,7 @@
             (make-store 23 (int-const (+ (int out) 8 (<< r 3))) 0 (if number (made-a v) v))
             (go (& bits (- bits 1)) (| numbers (<< number r))))
           (if numbers (make-store 23 (int-const (+ (int out) AS-NUMBERS)) 0 (int-const numbers)))))
-      (make-store 23 (int-const (int out)) 0 (int-const (| (<< (origin (/ (- f (functions)) FN)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+      (make-store 23 (int-const (int out)) 0 (int-const (| (<< (origin (number-of-fn f)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))

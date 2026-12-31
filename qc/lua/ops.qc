@@ -291,8 +291,13 @@
                   (set-learnt t site v)))
               (set-learnt t site v)))
           (and JS (& (load8 site 8) OF-FUNCTION)) (set-on-function t site v)
+          (and (!= (facts-say F-TURN t t) -1) (following-site site)) (set-second t (following-site site) site v)
           (set-learnt t site v))
         v)))
+;; Where two kinds take turns, code made while the program runs knows both. S is the next site.
+(def (set-second (t val) s site (v val)) val
+  (let (base (matched-base t (load8 s 8)))
+    (if (and base (fits? (load1 s 21) v) (or (loadv (site-slot base s) 0) (no-newindex? (loadv t 24)))) (do (store8 (site-slot base s) 0 v) v) (set-learnt t site v))))
 (late (set-on-function (t val) site (v val)) val
   (let (base (matched-base (owner-of t) (met-word (load8 site 8))) ty (facts-say F-SLOT-TYPE (val site) v))
     (if (and base (fits? (if (= ty -1) (load1 site 21) ty) v)) (do (store8 (site-slot base site) 0 v) v) (set-learnt t site v))))

@@ -202,9 +202,17 @@
         (= op O-MOVE) (if moves-left (register-holds f (row-a r) 0 BOOLS (- moves-left 1)) 0)
         (or (= op O-LOADV) (= op O-SITE) (= op O-NUMBER) (= op lua-index) (= op lua-index-at) (= op lua-index-inherited) (= op lua-table) (= op lua-len) (= op lua-concat) (= op lua-closure) (gives-first? (called-by r)) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE 0))))
 (def (range-of-truth? w) (or (= w TRUE) (= w FALSE)))
-;; Use the same leaf budget as mix when choosing between opening a call and calling its compiled body.
+;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
+;; One that has code, called in a loop of the caller itself, may have as many rows as the rounds of that loop so far pay for.
+(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f))) (/ (load8 OFTEN 8) ROUNDS-PER-ROW) 0))
+(closed (as-often f)
+  (let (n (number-of-fn f))
+    (if (< n (load8 FIRST-LUA 0)) (most-bound)
+      (<= (fn-count f) (round-rows f)) HIGHEST
+      (frequent-rows (load4 (prof n) 4) (max 1 (load8 OFTEN 8))))))
+;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (some-row f 0 calls-lua?) 0 (leaf-rows (some-row f 0 loop-row?))))
+(def (opened-to f) (if (some-row f 0 calls-lua?) (round-rows f) (leaf-rows (some-row f 0 loop-row?))))
 ;; v is the function that stands in CELL.
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
@@ -322,12 +330,6 @@
     (let (body (mix entry (int f)) code (if (> (load8 ROWS-DONE 0) most) (do (store1 (+ DECIDED-BY n) 0 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
       (store8 UNHURRIED 0 0) (store8 MOST-WALKED 0 0)
       code)))
-;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
-(closed (as-often f)
-  (let (n (/ (- f (fn 0)) FN))
-    (if (< n (load8 FIRST-LUA 0)) (most-bound)
-      (let (own (load4 (prof n) 4) around (max 1 (load8 OFTEN 8)))
-        (frequent-rows own around)))))
 (apart (compile-live n)
   (numbered-room) (store2 (first-numbered n) 0 0)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
@@ -408,7 +410,7 @@
   (open-rows)
   (clear-bytes OSR-NOW OSR-SIZE)
   (sited-rows f loop-row ext)
-  (let (n (/ (- f (functions)) FN) w (loadv ext 0))
+  (let (n (number-of-fn f) w (loadv ext 0))
     (observe-caught n w (or (load1 (prof n) 0) (!= (last-kept) 0)))
     (caught-now n w 0))
   (held-now ext (+ OSR-NOW 8))
@@ -432,7 +434,7 @@
       code)))
 (closed (osr-try f loop-row at)
   (store8 FUEL 0 (- 0 LOOP-FUEL))
-  (let (n (/ (- f (functions)) FN) p (prof n) looks (load1 p 1))
+  (let (n (number-of-fn f) p (prof n) looks (load1 p 1))
     (do (scored! n LOOP-FUEL)
         ;; Until it has code, the word for its misses counts the looks.
         (if (or (compiled? n) (not (steps-of f)) (>= (* looks LOOP-FUEL) (min MOST-ROUNDS-WALKED (* (fn-count f) ROUNDS-PER-ROW)))) (osr-now f loop-row at)
