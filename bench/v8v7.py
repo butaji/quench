@@ -67,9 +67,9 @@ def compare_runs(source, app, expected, mode, commands):
         # A native reference accepts the number of invocations.
         start, full = ("0", "1") if mode == "aot" else (init, source)
         rivals.append([([*argv, start], b""), ([*argv, full], expected)])
-    results = measure(launch, versions + rivals, args.runs, args.runs)
+    results, startup_bytes = measure(launch, versions + rivals, args.runs, args.runs)
     return all(compare("js", app.name + "-js", mode, commands, results[0], results[len(builds):],
-                       gaps, results[1:len(builds)], search))
+                       gaps, results[1:len(builds)], search, startup_bytes=startup_bytes))
 
 
 def check(source, app, expected, mode):

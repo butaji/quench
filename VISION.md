@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 68 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 69 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -410,3 +410,14 @@ Event numbers identify work within a trace and can move when an
 optimization removes a call. An unreadable trace or a missing phase
 invalidates the selection. Use separate runtime measurements to check
 the price paid by the resulting programs.
+
+### What fits if the benchmark body disappears?
+
+The runtime runners retain the original build's zero-invocation peak
+RSS and median startup time. The generated `-init-rss-bytes` and
+`-init-run-ns` definitions apply the full workload limits to that
+control. For example, `(splay-js-default-init-rss-bytes-unit 0 0 2560000)`
+asks how many additional bytes each element can occupy if startup
+stays unchanged and no other work needs memory. A negative result
+means the control alone exceeds the target. Scores and build choices
+still use the full workloads.

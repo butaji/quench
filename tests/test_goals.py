@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from budgets import EVENT, compare_costs, overrun, peak_events
-from goals import Gap, choices, performance
+from goals import Gap, choices, compare, performance
 
 
 class Goals(unittest.TestCase):
@@ -16,6 +16,16 @@ class Goals(unittest.TestCase):
                                  ("js", "aot", 6), ("lua", "default", 6)]:
             gaps = performance(suite, mode, (3, 5, rss + 1), (4, 10, 8))
             self.assertEqual([g.excess for g in gaps], [0, 0, 1024])
+
+    def test_startup_control(self):
+        definitions = []
+        with patch("builtins.print"):
+            passed = compare("lua", "p", "aot", ["ref"], (3, 8, 8), [(4, 4, 8)],
+                             definitions, startup_bytes=7000)
+        self.assertEqual(passed, [True, False, False])
+        self.assertIn("(def (p-aot-init-run-ns saved) (max 0 (- 1000000 saved)))", definitions)
+        self.assertIn("(def (p-aot-init-rss-bytes saved) (max 0 (- 856 saved)))", definitions)
+        self.assertIn("(def (p-aot-rss-bytes saved) (max 0 (- 2048 saved)))", definitions)
 
     def test_signed_saving(self):
         definitions = []

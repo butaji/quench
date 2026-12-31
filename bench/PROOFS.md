@@ -700,3 +700,26 @@ bounds from the control at 49e2c20897 and the new search policy.
 It selected build 1 for progress and returned -1 for a solution.
 The two peak visit misses closed without worsening another measured
 shortfall. Treat that as evidence about these compiler costs only.
+
+### 69. Run the same goal with the work removed
+
+Reuse zero-invocation launches. Keep the maximum RSS the launcher
+already reports, and compare that and median startup time with the
+full workload's memory and time limits. These are conditional estimates.
+Startup runs separately and can have a higher peak than a full run.
+Never subtract this control from the scored measurements.
+
+On macOS arm64, the peak before invoking Bounce, List, Mandelbrot,
+Permute, Queens, Sieve and Towers already exceeded their AOT RSS
+targets against the shared C++ harness. A QC image with just
+`(def (main sp) 0)` also exceeded those seven limits at 1,441,792
+bytes across five launches. Investigate image and launch costs first.
+Storage left 24,576 bytes at startup but exceeded its full target by
+155,648 bytes. This points to a different experiment with allocations.
+
+For JS Splay default, startup used 1,949,696 bytes against a full
+limit of 17,170,432 bytes (Node and Bun 1.4.4). Under that estimate,
+even giving all remaining room to 2,560,000 payload elements allows
+five whole bytes each. The full peak was 149,422,080 bytes. This
+motivates testing sharing or elision with explicit observability
+proofs. It does not establish that all elements must be stored.
