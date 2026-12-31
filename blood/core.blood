@@ -27,7 +27,11 @@ struct Program {
     code: Vec<Op> = [], bodies: Vec<Body> = [], strings: Pool = Pool {}, js: bool
 }
 
+@derive(Copy)
+struct Join { left: u64, right: u64, result: V }
+
 struct Pool {
+    recent: [Option<Join>; 2] = [.None,.None],
     arrays: Vec<Vec<V>> = [],
     values: Vec<str> = [], ids: Map<str,u64> = Map.new<str,u64>()
 }
@@ -38,6 +42,20 @@ fn intern(mut strings: Pool, s: str) -> V {
     strings.values.push(s.clone())
     strings.ids.insert(s.clone(),id)
     .Text(id)
+}
+
+// Interned operands never change within a pool. Remember the two
+// most recent misses so a repeated prefix and its extension can both hit.
+fn Pool.join(mut pool: Pool,left: u64,right: u64) -> V {
+    for item in pool.recent {
+        if item is .Some(j) && j.left == left && j.right == right { return j.result }
+    }
+    let text = pool.values[left].clone()
+    text.push(pool.values[right])
+    let result = intern(mut pool,text)
+    pool.recent[1] = pool.recent[0]
+    pool.recent[0] = .Some(Join { left,right,result })
+    result
 }
 
 fn render(strings: Pool, v: V,js: bool = false) -> str {
@@ -85,6 +103,7 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     if op is .Eq | .StrictEq { return .Bool(a == b) }
     if op is .Ne | .StrictNe { return .Bool(a != b) }
     if op == .Cat || (js && op == .Add && (a is .Text(_) || b is .Text(_))) {
+        if a is .Text(x) && b is .Text(y) { return pool.join(x,y) }
         let s = render(pool,a,js)
         s.push(render(pool,b,js))
         return intern(mut pool,s)

@@ -46,3 +46,20 @@ test "null literals stay distinct from missing values through equality and foldi
         assert print_main(compile(src.clone(),true)?).contains("V.Null")
     }
 }
+
+test "interned concatenation reuses ordered pairs without allocating" {
+    let pool = Pool {}
+    let a = intern(mut pool,"a")
+    let b = intern(mut pool,"b")
+    let ab = calculate(mut pool,true,.Add,a,b)?
+    let aba = calculate(mut pool,false,.Cat,ab,a)?
+    let before = std.perf.heap_allocs()
+    for i in 0..128 {
+        assert calculate(mut pool,false,.Cat,a,b)? == ab
+        assert calculate(mut pool,true,.Add,ab,a)? == aba
+    }
+    assert std.perf.heap_allocs() == before
+    assert render(pool,calculate(mut pool,true,.Add,b,a)?) == "ba"
+    assert calculate(mut pool,true,.Add,a,b)? == ab
+    assert render(pool,aba) == "aba"
+}
