@@ -19,9 +19,9 @@
         entries (own 0) used (image-table entries open) table-size (if open (load4 (fn 1) 16))
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
-        ;; Copy-only bytes can start immediately after code. Deferred tables need a writable mapping.
-        from (if table-size data last)
-        end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
+        ;; Keep the launch copy off the last code page unless sharing saves a file page.
+        end (pages (+ (if table-size data last) table-size bytes))
+        from (if (<= (+ data bytes) end) data last) pad (- end from table-size bytes)
         ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
         entries-at (+ (- from header) skip)
