@@ -26,7 +26,7 @@ fn Live.trace(mut live: Live, m: VM) {
     while (try live.pending.pop()) is .Ok(v) {
         if v is .Obj(i) {
             if m.heap[i].behavior is .Callable(f) { live.mark(f) }
-            live.mark(m.heap[i].parent)
+            if m.heap[i].behavior is .Plain(parent) { live.mark(parent) }
             match m.heap[i].fields.values {
                 .Inline(a,b) => { live.mark(a); live.mark(b) },
                 .Wide(values) => { for item in values { live.mark(item) } },

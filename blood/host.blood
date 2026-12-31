@@ -62,7 +62,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             let key = intern(mut m.pool,"__index")
             let parent = m.get(m.stack[base+1],key)?
             let index = object(a)?
-            m.heap[index].parent = parent
+            m.heap[index].behavior = .Plain(parent)
             a
         },
         "assert" if truth(a,m.js,m.pool) => a,
@@ -105,7 +105,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 m.set(obj,key,proto)?
                 m.string_proto = proto
                 let i = object(obj)?
-                m.heap[i].behavior = .Callable(m.builtin("String"))
+                m.heap[i].behavior = .RootCallable(m.builtin("String"))
                 obj
             },
             "Object" if p.js => {
@@ -115,7 +115,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 m.set(obj,key,proto)?
                 m.prototype = proto
                 let i = object(obj)?
-                m.heap[i].behavior = .Callable(m.builtin("Object"))
+                m.heap[i].behavior = .RootCallable(m.builtin("Object"))
                 obj
             },
             "_VERSION" => intern(mut m.pool,"Lua 5.2"),

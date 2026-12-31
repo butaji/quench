@@ -5,7 +5,7 @@ fn VM.typeof(mut m: VM) {
     let name = match v {
         .Nil => "undefined", .Num(_) | .Float(_) => "number", .Bool(_) => "boolean",
         .Text(_) => "string", .Host(_) | .Closure(_,_) => "function",
-        .Obj(i) if m.heap[i].behavior is .Callable(_) => "function", _ => "object"
+        .Obj(i) if m.heap[i].behavior.callable().is_some() => "function", _ => "object"
     }
     let tag = intern(mut m.pool,name)
     m.stack.push(tag)
@@ -59,7 +59,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
 fn VM.array(mut m: VM) {
     m.collect_if_needed()
     let v = m.table()
-    if v is .Obj(i) { m.heap[i].behavior = .Array(0,0); m.heap[i].parent = m.array_proto }
+    if v is .Obj(i) { m.heap[i].behavior = .Array(0,0) }
     m.stack.push(v)
 }
 
@@ -114,7 +114,7 @@ fn VM.keys(mut m: VM) fails { Fault } {
         if m.heap[i].fields.sparse is .Some(dict) {
             for key in dict.view().keys_view() { if !items.contains(key) { items.push(key) } }
         }
-        obj = m.heap[i].parent
+        obj = m.parent(i)
     }
     m.array()
     let id = object(m.stack[m.stack.len()-1])?
@@ -203,7 +203,7 @@ fn VM.membership(mut m: VM,op: Op) fails { Fault } {
     let obj = a
     for _ in 0..m.heap.len() {
         let .Obj(i) = obj else { break }
-        obj = m.heap[i].parent
+        obj = m.parent(i)
         if obj == proto { m.stack.push(.Bool(true)); return }
     }
     m.stack.push(.Bool(false))

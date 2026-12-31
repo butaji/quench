@@ -39,3 +39,12 @@ test "packed widening preserves a wide record and later field writes" {
         assert evaluate(src,false,false)? == "23\n"
     }
 }
+
+test "shared prototypes and individual parents survive collection" {
+    provide { Native, std.Unsafe } {
+        let js = "Object.prototype.k=1; Array.prototype.x=2; function C(){} C.prototype.y=3; var a=[0], c=new C(); for(var i=0;i<500;i++){var t={n:i};} print(a.x+c.y+C.k); print(c instanceof C);"
+        assert evaluate(js,true,true)? == "6\ntrue\n"
+        let lua = "local t=setmetatable({},{__index={x=42}}) for i=1,500 do local tmp={i} end print(t.x)"
+        assert evaluate(lua,false,false)? == "42\n"
+    }
+}

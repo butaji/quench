@@ -3,11 +3,28 @@ namespace quench
 // A table has one behavior. Only arrays need extent and literal backing,
 // only regular expressions own a cursor, and only functions capture frames.
 @derive(Copy)
-enum Behavior { Plain, Array(u64,u64), Regex(u64,u64), Callable(V) }
+enum Behavior { Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), RootCallable(V) }
+
+// Arrays, functions and regexps share prototypes fixed at initialization.
+// A constructor installed before Object.prototype retains its nil parent.
+@inline(always)
+fn VM.parent(m: VM,i: u64) -> V {
+    match m.heap[i].behavior {
+        .Plain(parent) => parent,
+        .Array(_,_) => m.array_proto,
+        .RootCallable(_) => .Nil,
+        _ => m.prototype
+    }
+}
+
+@inline(always)
+fn Behavior.callable(b: Behavior) -> Option<V> {
+    match b { .Callable(f) => .Some(f), .RootCallable(f) => .Some(f), _ => .None }
+}
 
 struct Table {
-    behavior: Behavior = .Plain, flags: Option<Box<Flags>> = .None,
-    fields: Fields = Fields {}, parent: V = .Nil
+    behavior: Behavior = .Plain(.Nil), flags: Option<Box<Flags>> = .None,
+    fields: Fields = Fields {}
 }
 
 fn Table.backing(t: Table) -> u64 {
@@ -37,9 +54,9 @@ fn object(v: V) -> u64 fails { Fault } {
     i
 }
 fn VM.table(mut m: VM) -> V {
-    if (try m.free.pop()) is .Ok(slot) { m.heap[slot].parent = m.prototype; return .Obj(slot) }
+    if (try m.free.pop()) is .Ok(slot) { m.heap[slot].behavior = .Plain(m.prototype); return .Obj(slot) }
     let id = m.heap.len()
-    m.heap.push(Table { parent: m.prototype })
+    m.heap.push(Table { behavior: .Plain(m.prototype) })
     .Obj(id)
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
@@ -59,14 +76,14 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
         if key is .Text(k) && m.pool.values[k] == "length" { return .Num(std.num.max(extent,m.length(i)).to_i64()) }
         if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
-    if m.js && m.heap[i].behavior is .Callable(_) && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
+    if m.js && m.heap[i].behavior.callable().is_some() && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
     for _ in 0..m.heap.len() {
         if !(m.heap[i].behavior is .Array(_,_)) && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
             let value = m.element(i,n.to_u64()-1)
             if value != .Nil { return value }
         }
         if m.field(i,key) is .Some(v) { return v }
-        let .Obj(next) = m.heap[i].parent else { return .Nil }
+        let .Obj(next) = m.parent(i) else { return .Nil }
         i = next
     }
     fail Fault { message: "cyclic table lookup" }
@@ -205,7 +222,7 @@ fn invoke(mut m: VM,p: Program,count: u64) needs { Native, std.Unsafe } fails { 
 fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
-    if callee is .Obj(i) && m.heap[i].behavior is .Callable(f) { callee = f }
+    if callee is .Obj(i) && m.heap[i].behavior.callable() is .Some(f) { callee = f }
     let value = V.Nil
     if callee is .Closure(body,parent) {
         let id = body.to_u64()
@@ -251,7 +268,7 @@ fn VM.construct(mut m: VM) fails { Fault } {
     let parent = m.get(f,key)?
     let instance = m.table()
     let i = object(instance)?
-    m.heap[i].parent = parent
+    m.heap[i].behavior = .Plain(parent)
     m.stack.push(instance)
     m.stack.push(f)
     m.stack.push(instance)
