@@ -682,7 +682,7 @@
           (and f (or (and (!= x y) (call f x y)) (apart-loads? (holder a) (holder b))))))))
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
-    (if (u< (load8 e 24) 3) 1
+    (if (or (= (load8 e 24) 3) (= (load8 e 24) 4)) 1
       (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
         (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
@@ -728,7 +728,7 @@
   (rec go (i (load8 FLOOR 0))
     (if (< i (load8 ENTRY-COUNT 0))
       (let (e (entry i))
-        (if (and (load8 e 0) (or (u< (load8 e 24) 3) (let (ek (kind-at (load8 e 8) (load8 e 16))) (or (= ek 0) (= ek k))))) (note! e 0))
+        (if (and (load8 e 0) (or (= (load8 e 24) 3) (= (load8 e 24) 4) (let (ek (kind-at (load8 e 8) (load8 e 16))) (or (= ek 0) (= ek k))))) (note! e 0))
         (go (+ i 1))))))
 ;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
 (def (changed-by g)

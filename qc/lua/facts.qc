@@ -968,7 +968,7 @@
 ;; In JavaScript + also joins texts.
 (def (sums-numbers? at) (and (< (load8 at 24) PLAIN-VALUE) (< (load8 at 8) PLAIN-VALUE)))
 ;; The one object that this row reads each time, or -1.
-;; Remember plain-table integer-key reads in mix's trailed ENTRIES (op 1 = const key, 2 = register key)
+;; Remember plain-table integer-key reads in mix's trailed ENTRIES (op 3 = const key, 4 = register key)
 ;; so repeated reads CSE and no-op writebacks t[k] = t[k] elide cleanly.
 (room LAST-IDX 32)
 (def (plain-index? x k)
@@ -977,7 +977,7 @@
   (if (or (load8 PROVING 0) (not (or (= g lua-index) (= g lua-set-index)))) -1
     (let (k (argument t i 1))
       (if (not (plain-index? x k)) -1
-        (let (off (if (known k) (lo k) (holder k)) op (if (known k) 1 2) e (recall (holder x) off op))
+        (let (off (if (known k) (lo k) (holder k)) op (if (known k) 3 4) e (recall (holder x) off op))
           (if (not e)
             (do (if (= g lua-index) (do (store8 LAST-IDX 0 (lo (value-of t 0))) (store8 LAST-IDX 8 (holder x)) (store8 LAST-IDX 16 off) (store8 LAST-IDX 24 op))) -1)
             (= g lua-index) (- e 1)
