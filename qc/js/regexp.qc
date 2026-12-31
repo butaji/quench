@@ -407,18 +407,19 @@
             l (layout-with l (js-length)))
         (store8 ROOTS R-RE-ARR-LAYOUT l) l))))
 
+(def (re-sub (s val) from n sl) val (if (and (= from 0) (= n sl)) s (str-part s from n)))
 (closed (js-re-make-array (arr-proto val) (str val) ng) val
-  (let (a (lua-table (js-re-arr-layout) (val (+ ng 1))))
+  (let (a (lua-table (js-re-arr-layout) (val (+ ng 1))) list (list-of a) sl (str-len str))
     (if (table? arr-proto) (meta-set a arr-proto))
     (put-slot a 1 (int-word (re-cs 0)))
     (put-slot a 2 str)
     (put-slot a 3 (int-word (+ ng 1)))
     (rec go (g 0 len 0 beyond 0)
       (if (<= g ng)
-        (let (cs (re-cs g) ce (re-ce g) v (if (and (>= cs 0) (>= ce cs)) (str-part str cs (- ce cs)) (val 0)))
-          (at-set (list-of a) (+ g 1) v)
+        (let (cs (re-cs g) ce (re-ce g) v (if (and (>= cs 0) (>= ce cs)) (re-sub str cs (- ce cs) sl) (val 0)))
+          (at-set list (+ g 1) v)
           (go (+ g 1) (if (and (= g len) (!= v 0)) (+ len 1) len) (or beyond (and (!= g len) (!= v 0)))))
-        (do (store4 (list-of a) 8 len) (if beyond (goes-beyond a 1)))))
+        (do (store4 list 8 len) (if beyond (store4 list 12 (| (load4 list 12) (| BEYOND KEYS-AHEAD)))))))
     a))
 
 (closed (js-make-re (re-proto val) (pat val) (flags val) (prog val)) val
