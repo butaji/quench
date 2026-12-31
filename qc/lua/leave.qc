@@ -61,14 +61,15 @@
 (closed (left-at t k)
   (if (not t) k
     (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 3) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
+          base (int-const (int out))
           live (& (load8 (nth (live-masks f) i) 0) (^ (<< 1 d) -1)))
       (rec go (bits live numbers 0)
         (if bits
           (let (r (ctz bits) v (make-load 39 at (<< r 3)) number (unwritten? v))
-            (make-store 23 (int-const (+ (int out) 8 (<< r 3))) 0 (if number (made-a v) v))
+            (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v))
             (go (& bits (- bits 1)) (| numbers (<< number r))))
-          (if numbers (make-store 23 (int-const (+ (int out) AS-NUMBERS)) 0 (int-const numbers)))))
-      (make-store 23 (int-const (int out)) 0 (int-const (| (<< (origin (number-of-fn f)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+          (if numbers (make-store 23 base AS-NUMBERS (int-const numbers)))))
+      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))

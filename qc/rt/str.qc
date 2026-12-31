@@ -31,7 +31,7 @@
   (let (p (+ p (& at -8)) by (& at 7))
     (store8 p 0 (| (load8 p 0) (<< word (<< by 3))))
     (if (> (+ by n) 8) (store8 p 8 (>> word (<< (- 8 by) 3))) 0)))
-(closed (str-part (s val) from n) val (if (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
+(closed (str-part (s val) from n) val (if (= n 0) (str-text "") (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
 (closed (str-join (a val) (b val)) val
   (let (n (str-len a) m (str-len b))
     (if (= n 0) (known-as K-STR b) (= m 0) (known-as K-STR a)
