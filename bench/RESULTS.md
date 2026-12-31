@@ -27,6 +27,12 @@ images. Both passed after propagating the property table of an escaped
 function. See [the reduced cases](../tests/owners.js). The initial probe
 only checked completion for NavierStokes. The current driver observes its
 first displayed field and sums the densities rounded to millionths.
+A repeat at `ea0528c7a3` after changes to object and array facts gave the
+same coverage. NavierStokes AOT compilation exceeded 25 seconds twice.
+The standalone check completed in 44 seconds with a 50-second process
+limit. The checker prints build and execution times separately so slower
+specialization stays visible. Run large cases individually.
+
 Keep unsupported workloads visible. A parser fix may reveal another
 missing operation before a program can run.
 

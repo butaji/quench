@@ -87,8 +87,8 @@ Measure peak RSS in a fresh process for each run. Exclude AOT compilation from r
 | JS/V8 v7 | AOT | C | 0.75 |
 
 For a compatibility check, run `python3 bench/v8v7.py DIR` with Node on
-PATH and the original V8 v7 files in DIR. Append a workload name to run
-just one. Each workload runs setup, one iteration and teardown per case.
+PATH and the original V8 v7 files in DIR. Run one workload per job, for example
+`python3 bench/v8v7.py DIR navier-stokes`. Each workload runs setup, one iteration and teardown per case.
 The command compares output with Node and exits nonzero on any failure.
 See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 

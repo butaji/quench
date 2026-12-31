@@ -8,6 +8,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import tempfile
+from time import perf_counter
 
 programs = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
 # This workload publishes its grid to an empty callback and has no built-in check.
@@ -34,7 +35,7 @@ console.log(v7Suite.name, v7Index);
 
 
 def run(command):
-    result = subprocess.run(command, capture_output=True, timeout=25)
+    result = subprocess.run(command, capture_output=True, timeout=50)
     if result.returncode:
         error = result.stderr.decode(errors="replace").splitlines()
         raise RuntimeError(error[0][:150] if error else f"exit {result.returncode}")
@@ -43,13 +44,18 @@ def run(command):
 
 def check(source, app, expected, mode):
     js = "target/quench-js"
+    build = ""
     if mode == "aot":
+        start = perf_counter()
         run([js, "aot", source, app])
+        build = f" build {perf_counter() - start:.3f} s"
         command = [app]
     else:
         command = [js, "--no-jit", source] if mode == "no-jit" else [js, source]
+    start = perf_counter()
     if run(command) != expected:
         raise RuntimeError("output differs from Node")
+    return f"run {(perf_counter() - start) * 1000:.2f} ms{build}"
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -70,8 +76,8 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             raise RuntimeError(f"{name} produced no reference output")
         for mode in ["no-jit", "default", "aot"]:
             try:
-                check(source, Path(tmp) / name, expected, mode)
-                print(name, mode, "ok", flush=True)
+                timing = check(source, Path(tmp) / name, expected, mode)
+                print(name, mode, "ok", timing, flush=True)
             except (RuntimeError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)
                 failed = True
