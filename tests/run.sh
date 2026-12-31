@@ -284,6 +284,19 @@ for i = 1, 32 do
 end
 collectgarbage()
 print(collectgarbage("count") < 128 and #rows == 32 and #rows[1] == n)' true
+finds changing-meta 'local A,B={v=3},{v=7}
+local function wrap(x) local o={x={z=x}} return setmetatable(o,{__index=A}) end
+local function rewrap(x) local o=wrap(x) return setmetatable(o,{__index=B}) end
+local function run(n)
+  local s=0
+  for i=1,n do
+    local a,b=wrap(i),rewrap(i)
+    if i%20==0 then collectgarbage() end
+    s=s+a.x.z+a.v+b.v
+  end
+  return s
+end
+print(run(tonumber(arg[1]) or 300))' 48150
 finds redirected-list 'local t=setmetatable({}, {__newindex=function(a,k,v) rawset(a,k,{v}) end})
 for i=1,257 do t[i]=i end print(t[257][1],#t,rawlen(t))' "257	257	257"
 finds redirect 'local function put(t,v) t.x=v return t.x end local d = {} local p = setmetatable({}, {__newindex=d}) for i=1,3 do print(put({x=1},i),put(p,i),d.x) end' "$(printf '1\tnil\t1\n2\tnil\t2\n3\tnil\t3')"

@@ -456,11 +456,13 @@
     (and (= (keys-count l) 0) (> (full-count m) 0) (all-filled? m) (some? p) (>= (load8 p 16) TRUE) (< (load8 p 24) 0))))
 (def (cut m l)
   (let (to (ever-behind m) grows (& (load4 l 20) MAY-MOVE))
-    (if (and (>= to 0) (not (redirected? m))
+    (if (and (not (redirected? m))
              (if grows (and (= to 0) (= (keys-count (val l)) 1) (own-tables? m) (fixed-names? m)) (never-moves? m)))
       (let (n (+ (load8 COMPACT-COUNT 0) 1) listed (or grows (>= n MOST-COMPACT) (some? (fact-of-both m IDENTITY))))
-        (do (store8 OTHER-FORMS 0 1) (store4 l 20 (| (load4 l 20) SLIM (if listed (| LISTED-TOO (if (immediate-list? m l) PLAIN-LIST 0)) 0))) (store8 l 80 to)
-            (if listed 0 (do (store8 l 104 n) (store8 (nth COMPACT-LAYOUTS n) 0 l) (store8 COMPACT-COUNT 0 n))))))))
+        ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
+        (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0) (always-there? m META)))
+          (do (store8 OTHER-FORMS 0 1) (store4 l 20 (| (load4 l 20) SLIM (if listed (| LISTED-TOO (if (immediate-list? m l) PLAIN-LIST 0)) 0))) (store8 l 80 to)
+            (if listed 0 (do (store8 l 104 n) (store8 (nth COMPACT-LAYOUTS n) 0 l) (store8 COMPACT-COUNT 0 n)))))))))
 (def (compacts-kept)
   (let (n (load8 COMPACT-COUNT 0) b (word-block K-VALS (* 2 (+ n 1))))
     (do (rec go (i 1) (if (<= i n) (let (l (load8 (nth COMPACT-LAYOUTS i) 0) to (+ (int b) (<< i 4))) (do (store8 to 0 l) (store8 to 8 (load8 l 80)) (go (+ i 1))))))
@@ -494,7 +496,7 @@
 (def (behind-joined m x) (let (s (stands-behind (being-in (fact-of-both m META)) (load8 BEHELD 0) 0)) (join! x (where-now s) (where-now s) s)))
 ;; The objects have moved to their last places.
 (def (metatables-now) (do (each-site metatable-now) (each-site methods-now)))
-(def (metatable-now m l) (if (load8 l 80) (store8 l 80 (to-now (load8 l 80)))))
+(def (metatable-now m l) (if (> (load8 l 80) 0) (store8 l 80 (to-now (load8 l 80)))))
 (def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (> (checked-place l k) 0)))))
 ;; A table that is there already, not one that the program will make. Once it has moved, its header says only where to.
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
