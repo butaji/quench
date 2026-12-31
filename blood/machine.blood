@@ -35,7 +35,9 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
         if m.js && m.string_proto is .Obj(p) && m.heap[p].fields.lookup(key) is .Some(method) { return method }
         return .Host(k)
     }
-    if m.js && numeric(obj) && key is .Text(k) { return .Host(k) }
+    if m.js && numeric(obj) && key is .Text(k) {
+        return match m.pool.values[k] { "toString" | "toPrecision" | "toFixed" => .Host(k), _ => .Nil }
+    }
     let i = object(obj)?
     if m.heap[i].pattern.is_some() && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
     if m.heap[i].array {
@@ -198,13 +200,6 @@ fn VM.construct(mut m: VM) fails { Fault } {
 }
 fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     match op {
-        .Sized => {
-            let size = number(m.pop())?
-            if size < 0 { fail Fault { message: "negative array length" } }
-            m.array()
-            let i = object(m.stack[m.stack.len()-1])?
-            m.heap[i].items = Vec.filled<V>(size.to_u64(),.Nil)
-        },
         .SetKeep => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)?; m.stack.push(v) },
         .Global(id) => {
             let .Some(v) = m.globals.lookup(id) else { fail Fault { message: "unbound ${m.pool.values[id]}" } }
@@ -220,15 +215,6 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
             m.stack.push(.Bool(true))
         },
         .Positive => { let v = m.pop(); let x = js_float(m.pool,v)?; m.stack.push(real(x)) },
-        .Elements(n) => {
-            m.array()
-            let array = m.pop()
-            let i = object(array)?
-            let base = m.stack.len()-n
-            m.heap[i].items = m.stack.slice(base,base+n)
-            while m.stack.len() > base { let _ = m.pop() }
-            m.stack.push(array)
-        },
         .Regex(i) => m.pattern(i)?,
         .Array => m.array(),
         .TypeOf => m.typeof(),

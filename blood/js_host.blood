@@ -17,7 +17,8 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
     match m.pool.values[id] {
         "Object" => receiver,
-        "Array" => { m.array(); m.pop() },
+        "toString" => { let text = render(m.pool,receiver); intern(mut m.pool,text) },
+        "Array" => m.new_array(base,count,a)?,
         "pop" => {
             let i = object(receiver)?
             (try m.heap[i].items.pop()).ok() ?? .Nil
@@ -216,4 +217,18 @@ fn finally_run(mut m: VM,p: Program,frame: u64,start: u64,clean: u64) -> V needs
     if override != .Resume { return override }
     if result is .Err(err) { fail err.clone() }
     result.ok() ?? .Resume
+}
+
+fn VM.new_array(mut m: VM,base: u64,count: u64,first: V) -> V fails { Fault } {
+    m.array()
+    let obj = m.pop()
+    let i = object(obj)?
+    if count == 2 && numeric(first) {
+        let size = number(first)?
+        if size < 0 || size > 0xffffffff { fail Fault { message: "invalid array length" } }
+        m.heap[i].extent = size.to_u64()
+    } else {
+        m.heap[i].items = m.stack.slice(base+1,base+count)
+    }
+    obj
 }

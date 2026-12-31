@@ -15,12 +15,12 @@ fn Parser.hoist(mut r: Parser) fails { Fault } {
             if depth == 0 && r.peek() != "(" {
                 functions.push(r.at-1)
                 let name = r.take()?
-                let _ = r.bind(name)
+                r.declare_var(name)
             }
             r.skip_body()?
         } else if t == "var" {
             let name = r.take()?
-            let _ = r.bind(name)
+            r.declare_var(name)
             r.more_vars()?
         }
     }
@@ -102,17 +102,6 @@ fn Parser.construct(mut r: Parser) fails { Fault } {
     let name = r.take()?
     if name == "Error" { r.need("(")?; r.expr(1)?; r.need(")")?; return }
     if name == "Date" { r.need("(")?; r.need(")")?; r.emit(.Date); return }
-    if name == "Array" {
-        r.need("(")?
-        if r.eat(")") { r.emit(.Array); return }
-        r.expr(1)?
-        if r.eat(")") { r.emit(.Sized); return }
-        let n: u64 = 1
-        while r.eat(",") { r.expr(1)?; n += 1 }
-        r.need(")")?
-        r.emit(.Elements(n))
-        return
-    }
     let slot = r.resolve(name)?
     r.emit(.Load(slot))
     while r.eat(".") { let prop = r.take()?; r.key(prop); r.emit(.Get) }
@@ -219,7 +208,7 @@ fn Parser.more_vars(mut r: Parser) fails { Fault } {
         }
         if word == "," && depth == 0 && i+1 < r.words.len() {
             let name = r.words[i+1].clone()
-            let _ = r.bind(name)
+            r.declare_var(name)
         }
         i += 1
     }
@@ -302,4 +291,9 @@ fn Parser.complete_loop(mut r: Parser,saved: (u64,u64),next: u64) {
 fn Parser.delete_property(mut r: Parser) fails { Fault } {
     let .Ok(.Get) = try r.p.code.pop() else { fail Fault { message: "expected property" } }
     r.emit(.Delete)
+}
+
+fn Parser.declare_var(mut r: Parser,name: str) {
+    if (try r.resolve(name)) is .Ok(s) && s.depth == 0 { return }
+    let _ = r.bind(name)
 }

@@ -112,3 +112,10 @@ test "JS switch fallthrough, finally and loop control" {
         assert evaluate(src,true,false)? == "6\n9\n"
     }
 }
+
+test "redeclaring a parameter keeps the argument" {
+    provide { std.Unsafe, Native } {
+        let src = "function id(x){var x; return x;} var A=Array; var a=new A(3); print(id(a.length));"
+        assert evaluate(src,true,false)? == "3\n"
+    }
+}
