@@ -388,7 +388,7 @@
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
     (do (if (not (table? t)) (set-other t k w)
-          (and (< known 0) (not (as-number? known)) (int? k))
+          (and (u< (+ known 6) 6) (int? k))
             (let (list (list-of t))
               (if (< known -1) (special-list-set t k (at-hand w) list known)
                 (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
