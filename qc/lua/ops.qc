@@ -317,7 +317,7 @@
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
-(def (number-place (t val) known) (if (> known 0) (& known -8) (- (+ (int t) (inside t)) (& known -8))))
+(def (number-place (t val) known) (if (> known 0) (pointer (& known -8)) (- (+ (int t) (inside t)) (& known -8))))
 (def (as-number? known) (or (< known -1) (> known 0xffffffff)))
 (def (is-float known) (& known 1))
 (def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
