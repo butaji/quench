@@ -56,3 +56,13 @@ The [pairs probe](../../benches/primitives/pairs.js) maps to nested-distance ari
 ## Linux baseline
 
 At `845d5c54cb`, `python3 bench/v8v7.py /tmp/v8v7 raytrace` passed no-JIT, default, and AOT checks against Node. Single-run times were 43.96, 90.00, and 1.94 ms. AOT build time was 2.451 s. No separate projection budget was reviewed.
+
+## Current-source diagnostic
+
+The later candidate diagnostic at `b499530514` measured QX AOT at 0.096 ms
+startup, 1.602 ms runtime and 532 KiB peak RSS. Its image was 469,904 bytes.
+It verified output against dynamic and static native C++ and Bun AOT. It passed
+startup and RSS against the static C++ limits, but missed its runtime limit.
+The raw diagnostic is
+[`raytrace-b499530514.log`](../numbers/diagnostics/raytrace-b499530514.log).
+The 15-sample f5d4fdc2d0 board remains the normalized gate comparison.
