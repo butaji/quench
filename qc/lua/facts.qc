@@ -324,7 +324,7 @@
 (def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 ;; In a layout of its own a name whose home is taken gets a place behind all homes.
 (def (stands k l)
-  (let (l (val l) k (val k) h (- (home-of k) 1) c (keys-count l))
+  (let (l (val l) k (val k) h (if (str? k) (- (home-of k) 1) -1) c (keys-count l))
     (if (and (< h c) (= (at (keys-of l) h) 0)) (key-put l h k)
       (and (own? l) (< (place-of l k) 0)) (do (store4 l 8 (+ c 1)) (key-put l c k)))))
 ;; What it holds goes first: a name that is always nil there may have the same home as one of them.

@@ -488,7 +488,7 @@
       (let (i (do (assigned name 1) (find name)) r (function-body 0 (if (cell? i) -1 i)))
         (do (variable-at i) (assign-to (e-kind) (e-a) (e-b) r))))))
 ;; Is P, what the right side has under `prototype`, among those that x comes from?
-(def (js-is (x val) (p val))
+(closed (js-is (x val) (p val))
   (if (table? x) (let (m (meta-in x)) (or (and (= m p) (!= m 0)) (js-comes-from m p)))
     (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
     (js-comes-from (val 0) p)))
