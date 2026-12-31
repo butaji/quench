@@ -1295,3 +1295,14 @@ Richards at 116,768 bytes. Havlak visits fell from 46.71M to 40.36M,
 CD from 33.01M to 29.04M, RayTrace to 21.94M and Splay from 3.07M to
 2.72M. RegExp peaked at 14 walks. This is a compile cost policy. It
 only enlarges the bound and leaves exact joins unchanged.
+
+### 107. Keep the incoming range until the back edge is known
+
+A stack transfer advances a rotating index in 1 through 3. Clang kept
+the index in a register. The loop's last tightening attempt in mix
+joined the back edge with the already widened header, losing the bound.
+Keep the incoming register number in the other half of the same word.
+Check the new interval on entry and on every edge as before. The chain
+probe fell from 135.5 to 42.46 AOT instructions per transfer versus
+27.63 for C. Default still spends 645.26. The two-edge test requires
+a value outside the initial interval on alternate trips.

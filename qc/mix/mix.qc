@@ -765,7 +765,7 @@
 
 ;; A loop first believes that its rounds leave a slot alone; if not, that they keep its form and that a number stays above 0, or that they keep
 ;; its tag; else nothing. For each slot: does it change 8, its value at the loop's head 8, lo 8, hi 8, the form a test asked for 8, its form 8,
-;; the register that goes round 8, + 1 what object it is 8.
+;; the register that goes round 4, its initial source 4, + 1 what object it is 8.
 ;; What it learns that way is true of the loop at PC in the bound program, however often mix comes by. A record: the one before it 8, PC 8, bytes 8, then the slots.
 (room BELIEFS 8)
 (def MOST-BELIEVED (<< 1 27))
@@ -826,7 +826,7 @@
         (let (b (load8 l 256))
           (if (and (not (load8 l 248)) (>= b 0) (<= (hi y) (lo b)) (< (lo b) (load8 q 24)) (<= (load8 q 24) (hi b)))
             (store8 l 248 (+ j 1))))
-        (store8 q 48 j)
+        (store4 q 48 j) (store4 q 52 y)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
 (closed (slot-kept c q l)
@@ -846,18 +846,18 @@
             (if (= (+ (slot-what q x) 1) what) (if (within q y) (store8 l 48 broken)))
             (if (not (within q y)) (wider q g y))
             ;; j < b proves j + 1 fits and stays at most b. A failed edge restarts without the guess.
-            (let (j (load8 q 48) b (load8 l 256))
+            (let (j (load4 q 48) b (load8 l 256))
               (if (and (= (load8 l 248) (+ j 1)) (!= y j) (> (hi y) (lo b))
                        (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (holds 37 j b))))
                   (do (store8 l 248 -1) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
               (goes-round j y))))))))
 
-;; Once a guess holds, the ends that the rounds really reach may be nearer: that is tried once.
+;; Try tighter bounds once, joining the incoming source with the back edge. The head already includes the wider guess.
 (def (slot-nearer c q l)
   (if (= (load8 q 0) 1)
-    (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (if (> g 0) (plain (- (load8 q 8) 1) g) 0))
-      (if (and n m)
-        (let (low (min (lo (- n 1)) (lo (- m 1))) high (max (hi (- n 1)) (hi (- m 1))))
+    (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (load4 q 52))
+      (if n
+        (let (low (min (lo (- n 1)) (lo m)) high (max (hi (- n 1)) (hi m)))
           (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 OPEN-HERE))))))))
 
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose
