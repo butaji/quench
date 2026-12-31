@@ -214,7 +214,7 @@
       (= (row-op r) (row-meant (item-op ops)))
         (let (op (row-op r) rest (more-items ops))
           (if (and (= op O-CALL) rest)
-                (let (tail (more-items rest)) (if (= (item-op rest) (row-a r)) (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)) 0))
+                (let (tail (more-items (more-items rest))) (if (= (item-op rest) (row-a r)) (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)) 0))
               (and (or (= op (item-op ops)) (= op O-CONST) (if (= op O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= op js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d)))))
                 (if (and (= op O-AGAIN) rest) (if (goes-with rest (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
                   (goes-with rest (+ r ROW) f sets (row-d r) (if (or (handed rest) (forwards-last? rest)) 0 1)))
