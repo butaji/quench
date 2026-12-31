@@ -218,6 +218,21 @@
 (def (pays-now? n)
   (let (p (prof n))
     (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
+;; Between two looks at a function without loops nothing is decided: so many of its calls are scored at once and then only counted, down to 0 in the word
+;; that holds the fuel of one with loops.
+(def (uncounted-of p) (load2 p 2))
+(closed (uncounted? n)
+  (let (f (fn n) p (prof n) score (load4 p 4) steps (step-word f))
+    (if (or (& (load4 f 32) HAS-LOOP) (not steps) (& steps 1)) 0
+      (uncounted-of p) 1
+        (let (look (- (- (<< 1 WATCH-BITS) 2) (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1)))
+              pays (- (<< (price-of f) (min (load1 p CHANGED) 2)) score)
+              calls (if (<= (unspent p) 0) look (min look pays)))
+          (if (> calls 1) (do (scored! n calls) (store2 p 2 calls) 1) 0)))))
+(def (counting-ends n (f val)) (do (store2 (prof n) 2 0) (notes-of f)))
+(def (count-call! n (f val)) (let (p (prof n) left (- (uncounted-of p) 1)) (do (store2 p 2 left) (if (<= left 0) (counting-ends n f)))))
+(rare (only-counted? (f val))
+  (let (n (number-of f)) (and (load8 COUNTS 0) (= (fn-code (fn n)) (code-of lua-enter)) (uncounted? n) (do (count-call! n f) 1))))
 (rare (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) hits (load1 p 0) at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
@@ -227,7 +242,7 @@
       (if chg (store1 p CHANGED (min (+ (load1 p CHANGED) 1) 255)))
       (store1 p QUIET quiet)
       (store1 p 0 (min (+ hits 1) 255))
-      (if (and (>= hits 3) (>= quiet 2) (pays-now? n)) (compile-live n at)))))
+      (if (and (>= hits 3) (>= quiet 2) (pays-now? n)) (do (counting-ends n f) (compile-live n at))))))
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP)
         score (if loop
