@@ -152,7 +152,9 @@ fn Staging.bind(mut a: Staging,root: u64,early: u64,late: u64 = 0) -> u64 {
 struct Specializer { arena: Staging, compiler: u64 }
 
 fn specializer() -> Specializer {
-    let a = Staging {}
+    // The fixed generator and interpreter share one arena. Each bound
+    // expression reuses its tail after the residual has been lowered.
+    let a = Staging { terms: Vec.with_capacity<Term>(256) }
     let mix = a.specializer()
     let interpreter = a.interpreter()
     let generator = a.bind(mix,mix,mix)

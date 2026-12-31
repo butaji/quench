@@ -109,6 +109,11 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
 // proof keep their original instruction, including overlapping plans.
 fn Program.mix(mut p: Program,audit: bool = false) -> str {
     let rows = if audit { "ip\top\tdecision\tneed\tevidence\n" } else { "" }
+    // A value plan consumes a Calc. A sweep starts at Range or a comparison.
+    let slots: u64 = 0
+    for op in p.code { if op is .Calc(_) | .Range(_) { slots += 1 } }
+    if slots == 0 && !audit { return rows }
+    p.traces = Vec.with_capacity<Trace>(slots)
     let compiler = specializer()
     for i in 0..p.code.len() {
         let decision = compiler.plan(p,i)
