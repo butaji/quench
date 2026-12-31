@@ -92,6 +92,10 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Na
 fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {
     match target {
         .Ignore => {},
+        .Repeat(slot,to) => {
+            m.frames[frame].locals[slot.to_u64()] = value
+            return to.to_u64()
+        },
         .Local(slot) => m.frames[frame].locals[slot] = value,
         .Stack => m.stack.push(value),
         .Branch(to) => if !truth(value,m.js,m.pool) { return to }

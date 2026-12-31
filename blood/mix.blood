@@ -18,10 +18,10 @@ const EXPRESSION: u64 = 3
 const WINDOW: u64 = EXPRESSION+1
 
 @derive(Copy, Eq, Show)
-enum Sink { Stack, Ignore, Local(u64), Branch(u64) }
+enum Sink { Stack, Ignore, Local(u64), Repeat(u32,u32), Branch(u64) }
 
 fn Sink.width(s: Sink,expr: Expression) -> u64 {
-    expr.inputs() + if s == .Stack { 1 } else { 2 }
+    expr.inputs() + match s { .Stack => 1, .Repeat(_,_) => 3, _ => 2 }
 }
 
 fn sink(op: Op) -> Sink {
@@ -109,6 +109,9 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
     let .Some(d) = c.definition(p.code,i-2) else { return .Residual }
     if d.gap.blocked() { return .Missing(.Operands,d) }
     let target = sink(p.code[i+1])
+    if target is .Local(slot) && i+2 < p.code.len() && p.code[i+2] is .Jump(to) && to <= i-2 {
+        target = .Repeat(slot.to_u32(),to.to_u32())
+    }
     if !(d.operation is .Add | .Sub | .Mul) || non_integer_literal(d.gap.left) || non_integer_literal(d.gap.right) {
         return .Ready(.Value(.Primitive(d),target))
     }

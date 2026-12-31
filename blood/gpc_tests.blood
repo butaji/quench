@@ -148,3 +148,17 @@ test "removing an audited entry preserves other plans and guest effects" {
         }
     }
 }
+
+test "a local update can resume its loop directly in either frontend" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let source = if js { "var i=0;var s=0;while(i<12){s=s+i;i=i+1;}print(s);" }
+                         else { "local i=0 local s=0 while i<12 do s=s+i i=i+1 end print(s)" }
+            let p = compile(source.clone(),js)?
+            assert explain(p).contains("Sink.Repeat")
+            let plain = evaluate(source,js,false,false)?
+            assert plain == "66\n" && evaluate(source,js,false)? == plain
+            assert evaluate(source,js,true)? == plain
+        }
+    }
+}
