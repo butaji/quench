@@ -312,7 +312,7 @@
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
-(ahead (list-ends (t val) n)
+(rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; Split an embedded list from its table before growing it. The last object can grow in place,
 ;; and if it moves the collector no longer sees the old elements as part of the table.
