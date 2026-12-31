@@ -398,7 +398,14 @@
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t)) (if (as-number? known) (do (number-put t known w) w) (let (v (at-hand w) p (place-in t k known)) (do (if (and (int? k) (bool-list? t known)) (bool-list-set t k v) (and (int? k) (base-0-list? t known)) (at-set (list-of t) (+ (int-of k) 1) v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))))
+  (let (known (facts-say F-PLACE k t) packed (as-number? known)
+        v (if packed w (at-hand w)) p (place-in t k known))
+    (do (if packed (number-put t known v)
+          (and (int? k) (bool-list? t known)) (bool-list-set t k v)
+          (and (int? k) (base-0-list? t known)) (at-set (list-of t) (+ (int-of k) 1) v)
+          p (put-slot t p v)
+          (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v))
+      v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
