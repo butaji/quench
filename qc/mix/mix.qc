@@ -679,7 +679,11 @@
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
 ;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
-(def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))
+(room PLAINER 24)  ; entries, first function, count before adding plain entries
+(def (plain-entries first end)
+  (let (n (- end first)) (store8 PLAINER 0 (own (* 2 n))) (store8 PLAINER 8 first) (store8 PLAINER 16 n)))
+(def (plain-slot n) (+ (load8 PLAINER 0) (<< (- n (load8 PLAINER 8)) 1)))
+(def (plainer n) (if (u< (- n (load8 PLAINER 8)) (load8 PLAINER 16)) (load2 (plain-slot n) 0) 0))
 (def (form-for k) (rec go (p (form-table)) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
 (def (passed-as x k want)
   (if (or (= want k) (= want VAL)) (written-as x k)
@@ -2450,5 +2454,4 @@
       (if (u< (- op 3) 6) 0 (or (not (writes op)) (!= (row-d r) a)) (just-made f (- i 1) a) (= op 1) (just-made f (- i 1) (row-a r))
         (and (callee r) (& (fn-notes (fn (callee r))) MAKES) 1)))))
 (room IN-STONE (/ MOST-STONE 8))
-(room PLAINER (* 4 65536))
 (room BARE 8)
