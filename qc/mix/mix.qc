@@ -1765,7 +1765,13 @@
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-        (let (r (copied x k)) (do (note! p (+ r 1)) r))))))
+;; An address becomes an object once: what was written there is known of the object from then on, and no longer of the address.
+        (let (r (copied x k)) (do (note! p (+ r 1)) (if (= k VAL) (known-since-birth x r (load8 ENTRY-COUNT 0) (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)))) r))))))
+(def MOST-AT-BIRTH 16)
+(def (known-since-birth x r n from)
+  (if (> n from)
+    (let (e (entry (- n 1)))
+      (do (if (and (load8 e 0) (= (load8 e 8) x)) (do (note! e 0) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1)))) (known-since-birth x r (- n 1) from)))))
 
 ;; IF
 ;; Was v made by a form? Then it isn't nil.
@@ -2186,7 +2192,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (if unhurried (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (< (rows) MOST-ROWS)))))
+                (or lam (and (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts
