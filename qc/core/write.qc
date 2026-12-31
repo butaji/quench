@@ -383,7 +383,7 @@
       (let (m (late-rows 0 n to 0)) (do (copy8 (row 0) to m) (store8 ROW-COUNT 0 m))))
     (store8 OWN-AT 0 mark)))
 
-;; LATE: a sum or shift that costs one instruction is made where it is read first, and in each way of an `if` that reads it, not in front of the
+;; LATE: a sum or shift that costs one instruction, and what only names it anew, is made where it is read first, and in each way of an `if` that reads it, not in front of the
 ;; `if`. So who reads it alone works it out with the address, what it comes from needs no second register, and a way that doesn't need it doesn't pay.
 ;; What is known of register R: how often it is written 8, the row that makes it 8, the last that reads it 8, all that do, a list of (row 8, next 8), 8,
 ;; its name in the way at hand or 0 4, its last waiting slot plus one 4.
@@ -395,8 +395,8 @@
 (def (last-read r) (load8 (about r) 16))
 (def (cheap? r stop)
   (let (op (row-op r) d (row-d r) last (last-read d))
-    (and (or (= op 24) (= op 33)) (= (load8 (about d) 0) 1) (< last stop) (< (load8 WAITS 0) 60)
-      (or (constant? (row-b r)) (and (= op 24) (let (a (stays? (row-a r) last) b (stays? (row-b r) last)) (if (and a b) 1 (and (or a b) (address-only? d)) (stays-until (if a (row-b r) (row-a r)) last) 0)))))))
+    (and (or (= op 24) (= op 33) (and (= op 1) (waiting-slot (row-a r)))) (= (load8 (about d) 0) 1) (< last stop) (< (load8 WAITS 0) 60)
+      (or (= op 1) (constant? (row-b r)) (and (= op 24) (let (a (stays? (row-a r) last) b (stays? (row-b r) last)) (if (and a b) 1 (and (or a b) (address-only? d)) (stays-until (if a (row-b r) (row-a r)) last) 0)))))))
 ;; An address takes a register as long as it is read, so what it is made of may as well stay instead.
 (def (stays-until y last) (do (store8 (about y) 16 last) 1))
 ;; Is y there until row LAST anyway, or can be made again?
@@ -451,7 +451,7 @@
 ;; Who reads or writes memory works out such an address for nothing: it is made again wherever it is asked, and no way waits for it.
 (def (address-only? x)
   (let (y (late-made-by x) shift (= (row-op y) 33))
-    (and (or (not shift) (u< (constant-in (row-b y)) 4))
+    (and (!= (row-op y) 1) (or (not shift) (u< (constant-in (row-b y)) 4))
          (rec go (n (load8 (about x) 24))
            (or (= n 0)
              (let (r (row (load8 n 0)) op (row-op r))
