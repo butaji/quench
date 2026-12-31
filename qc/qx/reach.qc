@@ -67,7 +67,7 @@
 ;; for (making a finished program), so the pages of the first aren't mixed with those of the second.
 (def (visit-apart)
   (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (visit-now (load2 (+ SELDOM (* 2 k)) 0)) (go))))))
-(def (visit-now n)
+(rare (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
 (def (saved-block f)
@@ -123,10 +123,10 @@
 (def (visit-kin n given)
   (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY))
     (let (was (load4 (fn n) 32)) (do (if (!= (| was given) was) (do (store4 (fn n) 32 (| was given)) (store1 (+ RECORD-USE n) 0 0))) (visit-value n)))))
-(def (each-need b f)
+(rare (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
-(def (visit-value n)
+(rare (visit-value n)
   (if (not (entry-needed n))
     (do (store1 (+ RECORD-USE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED) (not (& (load4 (fn n) 32) GIVEN-AWAY))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (let (given (& (load4 (fn n) 32) GIVEN-AWAY)) (visit-kin (+ n 1) given) (visit-kin (- n 1) given))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
