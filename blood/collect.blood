@@ -25,7 +25,10 @@ fn Live.trace(mut live: Live, m: VM) {
             live.mark(m.heap[i].callable)
             live.mark(m.heap[i].parent)
             for item in m.heap[i].items { live.mark(item) }
-            for item in m.heap[i].fields.values { live.mark(item) }
+            match m.heap[i].fields.values {
+                .Inline(a,b) => { live.mark(a); live.mark(b) },
+                .Wide(values) => { for item in values { live.mark(item) } }
+            }
             for dict in m.heap[i].fields.sparse {
                 dict.for_each { k, item => live.mark(k); live.mark(item) }
             }

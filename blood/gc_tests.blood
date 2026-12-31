@@ -1,0 +1,8 @@
+namespace quench
+
+test "property slots survive widening deletion and collection" {
+    provide { Native, std.Unsafe } {
+        let src = "var o={a:{v:1},b:{v:2}}; var small={a:o.a,b:o.b}; o.c={v:3}; o.d={v:4}; delete o.a; for(var i=0;i<500;i++){var t={x:i};} print(small.a.v+small.b.v+o.b.v+o.c.v+o.d.v);"
+        assert evaluate(src,true,false)? == "12\n"
+    }
+}
