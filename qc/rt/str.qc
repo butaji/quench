@@ -43,7 +43,8 @@
 (def (few-bytes (s val) from n)
   (let (at (min from (- (align8 (str-len s)) 8))) (& (>> (load8 (+ (int s) at) BYTES) (<< (- from at) 3)) (- (<< 1 (<< n 3)) 1))))
 (closed (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
-(closed (str-join-raw (a val) (b val)) val
+;; Which of the two it is, the program decides, so its rows stay; but nothing is won by opening them.
+(rare (str-join-raw (a val) (b val)) val
   (let (n (str-len a) m (str-len b) p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))))
     (if (= n 0) (known-as K-STR b) (= m 0) (known-as K-STR a)
       (and (joins-kept?) (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (known-as K-STR (loadv p 16))
