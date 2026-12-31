@@ -13,7 +13,7 @@
 (closed (print-opened n)
   (let (f (fn n) mark (load8 OWN-AT 0) x (own FN) asks (asks-form? f))
     (forms-opened n x)
-    (print-from n x 0)
+    (print-from n x 0 (made))
     ;; What it gives with one answer isn't all that it gives with another. So it counts only once all is printed, for a program that has no other.
     (if asks (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))
       (gives-between f (fn-lo x) (fn-hi x)))
