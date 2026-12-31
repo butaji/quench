@@ -158,10 +158,24 @@
 ;; with the compiler disabled or a guard that always fell back.
 (def (check-guards)
   (store8 JIT 0 hot)
+  ;; Each phase must be sampled twice in a full cycle, even for periodic callers.
+  (rec phase (i 0)
+    (if (< i 64)
+      (let (samples (rec count (j i k 0)
+                       (if (< j 8192) (count (+ j 64) (+ k (watch? j 0))) k)))
+        (check (= samples 2) "biased entry samples\n")
+        (phase (+ i 1)))))
   ;; A value read only to decide a branch still needs its guard, even when
   ;; the branch folds away. An unread parameter needs none.
   (let (src "return function(x,y) if x then return 42 else return 123 end end"
         n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
+    (let (p (prof n) paid (+ WORTH 1))
+      (store4 p 4 paid)
+      (store8 p COST-SO-FAR (* WALKED-PER-ROUND paid))
+      (check (not (pays-now? n)) "spent loop work counted twice\n")
+      (scored! n 1)
+      (check (pays-now? n) "entry still delayed after repayment\n")
+      (store4 p 4 0) (store8 p COST-SO-FAR 0))
     (rec warm (i 0)
       (if (< i (+ WORTH 5))
         (do (check (= (lua-one-2 c (int-word i) (int-word i)) (int-word 42)) "guard warmup failed\n")
