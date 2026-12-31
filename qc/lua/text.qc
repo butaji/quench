@@ -163,9 +163,10 @@
   (let (n (str-len p) end (+ (- (str-len s) n) 1) at (+ (int s) BYTES) by (+ (int p) BYTES))
     (if (= n 0) (if (>= i end) -1 i)
       (= n 1) (let (hit (byte-at-or-end at i end (load1 by 0))) (if (= hit end) -1 hit))
+      ;; Try the other end first when the initial byte repeats.
       ;; Every match must agree at every offset. A failed comparison gives
       ;; the next byte to search for, without building a skip table.
-      (rec go (i i probe 0)
+      (rec go (i i probe (if (and (> n 2) (= (load1 by 0) (load1 by 1))) (- n 1) 0))
         (let (i (byte-at-or-end (+ at probe) i end (load1 by probe)))
           (if (= i end) -1
             (let (k (rec same (k 0)

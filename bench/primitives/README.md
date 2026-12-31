@@ -21,6 +21,7 @@ Use a separate `--out` per experiment to retain results.
 | pairs, 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
+| prefix, repeated start and shifting search offset | Json, RegExp | each disagreement gives a new necessary byte, word reads must fit the candidate |
 | scan, one delimiter search | Json, RegExp | one literal byte, known length, no substring allocation |
 | sieve, fill and mark a varying interval | Sieve | growing list, then fixed bounds and boolean stores |
 | tree, 31 inserts and 64 searches | Splay, CD, Havlak, Storage, Earley-Boyer | common node layout, nullable children, common lifetime if no node escapes |
@@ -56,3 +57,18 @@ printed bodies, including cold paths and repeated versions. The trace is
 before relocation. It excludes literal data and already closed runtime
 bodies. Clang's listing excludes library bodies. Use the .s files to inspect
 loops. Static differences cannot attribute dynamically retired instructions.
+
+## Inspecting shared code
+
+A guest trace omits functions that QX has already compiled. Get their
+bodies from the build trace, using the same source revision and target.
+
+```sh
+target/qx --blocks target/lua.blocks lua/mac.qc target/lua-probe
+python3 bench/kernels.py --blocks target/lua.blocks --mc /opt/homebrew/opt/llvm/bin/llvm-mc text-in byte-at-or-end
+```
+
+Event 10 records a final function number and the byte count of the QC
+name immediately following it. The command writes the selected bodies
+to target/lua.s and fails if any name has no independently printed body.
+These shared bodies are counted separately from guest code.

@@ -911,7 +911,7 @@
 ;; Optional measurements belong to the compiler process. Nothing is added
 ;; to a program's rows or image. Each event contains five unsigned words.
 (room COST-FD 8)
-(room WITH-BLOCKS 8)   ; --blocks follows each print record (5) with its instruction bytes
+(room WITH-BLOCKS 8)   ; --blocks appends instruction bytes (5) and QC names (10)
 (def (command? p s)
   (rec go (i 0)
     (let (c (load1 (+ p i) 0))
@@ -925,7 +925,9 @@
         (store8 sp 16 (- argc 2)) (store8 sp 24 (load8 sp 8))
         (+ sp 16))
       sp)))
+(def (trace-bytes p bytes)
+  (if (!= (sys 1 (- (load8 COST-FD 0) 1) p bytes) bytes) (wrong "cannot write costs file\n")))
 (closed (record-cost event n a b c)
   (let (r (frame 5))
     (store8 r 0 event) (store8 r 8 n) (store8 r 16 a) (store8 r 24 b) (store8 r 32 c)
-    (if (!= (sys 1 (- (load8 COST-FD 0) 1) r 40) 40) (wrong "cannot write costs file\n"))))
+    (trace-bytes r 40)))
