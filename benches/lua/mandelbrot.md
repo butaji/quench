@@ -30,6 +30,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
+| no-jit | Two floats were asked for by two comparisons with a constant in memory. Now the float unit answers for both: what is no float gives no number, and so does the result. The copies of the rest that fused steps held for seldom ways are gone (quench 36 KB smaller), which made the room | done: 3 to 4 % fewer instructions, 3 to 5 % faster |
 | aot, default | Four points are worked out at once in wide registers | closed, 3.2x of C++ |
 | no-jit | The interpreter goes round once per operation, and each float is taken out of its tag and put back | open |
 | aot | Putting the bits into bytes takes 1.5x of C (20 against 13 instructions a bit). The largest group is the read of each escape from its table, with a nil test and a bounds test (about 4 instructions a bit), then the tagged-integer adjustments of the shift and add (2 to 3) | open, read off `round.py --code` |

@@ -16,6 +16,9 @@
 ;; 1 in a finished program. Only that has objects whose form was chosen for them, so nothing else asks which one an object has: a finished program makes
 ;; the functions that do ask anew.
 (told (form-asked what (v val)) 0)
+;; Did it come by a way that says nothing of its form, while others do? Where an operation has one or two usual forms (`has-forms?`), that way is seldom taken.
+;; A step ends there and the next row goes on by its own, so no step holds once more for such ways what follows.
+(told (astray? (v val)) 0)
 (def (block-on key) (form-asked key (val 0)))
 (told (deopt-info what pc f) 0)
 (def (interpret f at) val
@@ -110,7 +113,8 @@
               (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (op-at pc op x y z)))
-                  (if (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (gives-last? op)))
+                  (if (and then (has-forms? op) (astray? v)) (do (store8 (reg-slot at (row-d pc)) 0 v) (go-on-with (+ pc ROW) 0 at f live to v))
+                    (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (gives-last? op)))
                     (go-on-with (+ pc ROW) then at f live to v)
                     (step-on pc then (+ pc ROW) at f live (to-behind op to) v))))
             ;; Only rows from if through return can take the result as a test or end the call.

@@ -9,6 +9,9 @@
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (ahead (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
+;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
+(def (unseen? (a val) (b val)) (= (facts-say F-FRACTION a b) -1))
+(def (number-at-once? (x num)) (f<= x x))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
@@ -18,21 +21,27 @@
 (def (lua-add (a val) (b val)) val
   (if (fraction? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
     (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
+    (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
     (and JS (not (ints? a b)))
-      (if (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
+      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-mixed 2 a b)))
+        (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
     (and JS (ints? a b)) (js-times (int-of a) (int-of b))
+    (and JS (unseen? a b)) (let (x (f* (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-mixed 1 a b)))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
     JS (js-mixed 1 a b)
     (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
-  (if (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
+  (if (and (not JS) (unseen? a b))
+      (let (x (f/ (num-of a) (num-of b)))
+        (if (number-at-once? x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith A-DIV a b)))
+    (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
