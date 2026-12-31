@@ -80,3 +80,14 @@ iterations, one V8 update, and full 16,384-cell density checksum `320561467`.
 ## Linux baseline
 
 The earlier `845d5c54cb` Node-only check measured no-JIT, default, and AOT at 36.62, 96.83, and 35.81 ms. The current 15-sample native comparison at `0e36d6ec6e`, including the checksum and references, is documented in [the native reference notes](../native/README.md).
+
+## Rejected array-bounds fact
+
+A private trial at `3b78bb6005` recorded exact length and capacity for known
+small `new Array(size)` calls, kept `at-large` and hole loads, and skipped
+length widening only for proven in-range writes. The quick suite and a focused
+hole, shrink, reextend, and delete check matched Node. `round.py --code`
+showed no generated-code change: Advect and Project AOT stayed at 218.79 and
+1,850.45 instructions per step, and the hot reads retained their length and
+physical-list checks. The fact did not fire on these kernels, so the change is
+rejected.
