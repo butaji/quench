@@ -43,10 +43,7 @@
   (rec go (p p n n)
     (if (>= n 512)
       (do
-        (clear-bytes p 128)
-        (clear-bytes (+ p 128) 128)
-        (clear-bytes (+ p 256) 128)
-        (clear-bytes (+ p 384) 128)
+        (rec each (k 0) (if (< k 512) (do (clear-bytes (+ p k) 128) (each (+ k 128)))))
         (go (+ p 512) (- n 512)))
       (clear-bytes p n))))
 (def (copy8 to from n)
