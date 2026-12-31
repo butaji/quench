@@ -1,6 +1,6 @@
 ;; Image policy, the same for every machine and system: what was measured on one of them stands in on/. QX binds these constants when it builds the tools and the runtime.
-;; First pack blocks with all these notes. Defer blocks with any of these flags.
-(def FIRST-NOTES MEMBER)
+;; Pack short members first so large specializations do not spread them over more pages. Defer blocks with any of these flags.
+(def FIRST-NOTES MEMBER) (def FIRST-LINES 6)
 (def DEFER-FLAGS INWARD)
 
 ;; Maximum work left by opening a block, in rows.

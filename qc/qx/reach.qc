@@ -99,7 +99,7 @@
   (rec go (i from group 0)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES)))
+        (if (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))
           (store8 b 8 (room-in-file size (& (load1 b 19) 15))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))
