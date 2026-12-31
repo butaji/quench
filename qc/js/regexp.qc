@@ -340,17 +340,26 @@
 
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
-  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4) jumps (- (+ head (str-len prog)) 256))
-    (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
-    (rec go (sp from)
-      (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
-                 places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
-                 sp))
-        (if (or (> sp sl) (and places (= sp sl))) -1
-          (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (re-m code sp 0)))
-            (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
-              (= (load1 code 0) R-BEGIN) -1
-              (go (+ sp 1)))))))))
+  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4))
+    (if (and (= places 1) (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE))
+      (let (c (re-number code))
+        (store8 RE-NG 0 0)
+        (rec skip (p from)
+          (if (>= p sl) -1
+            (= (load1 s p) c) (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))
+            (skip (+ p 1)))))
+      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= places 1) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
+        (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
+        (rec go (sp from)
+          (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
+                     first-char (rec skip (p sp) (if (and (< p sl) (!= (load1 s p) fc)) (skip (+ p 1)) p))
+                     places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
+                     sp))
+            (if (or (> sp sl) (and places (= sp sl))) -1
+              (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (if first-char (re-m (+ code RE-NODE) (+ sp 1) 0) (re-m code sp 0))))
+                (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
+                  (= (load1 code 0) R-BEGIN) -1
+                  (go (+ sp 1)))))))))))
 
 (def (re-flags-of (fs val))
   (let (n (if (str? fs) (str-len fs) 0))
@@ -418,10 +427,10 @@
     (put-slot re 7 (int-word 0))
     re))
 
-(closed (js-new-regexp (f val) (l val)) val
+(apart (js-new-regexp (f val) (l val)) val
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
-(closed (js-re-exec (f val) (re val) (s val)) val
+(apart (js-re-exec (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)
         li (if (& fl RE-G) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
@@ -430,14 +439,14 @@
       (do (if (& fl RE-G) (js-re-last-set re end))
           (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))))
 
-(closed (js-re-test (f val) (re val) (s val)) val
+(apart (js-re-test (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)
         li (if (& fl RE-G) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
     (if (& fl RE-G) (js-re-last-set re (if (< end 0) 0 end)))
     (lua-bool (>= end 0))))
 
-(closed (js-str-match (f val) (l val)) val
+(apart (js-str-match (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         fl (js-re-flags re))
@@ -454,7 +463,7 @@
                             (go (if (= ce cs) (+ ce 1) ce) (+ n 1))))))))
           (if (= cnt 0) (val 0) (do (raw-set a (js-length) (int-word cnt)) a)))))))
 
-(closed (js-str-search (f val) (l val)) val
+(apart (js-str-search (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         end (re-search re str 0))
@@ -489,7 +498,7 @@
     (copy (+ (int r) BYTES cs) (+ (int rstr) BYTES) rn)
     (copy (+ (int r) BYTES cs rn) (+ (int str) BYTES ce) tail)
     r))
-(closed (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
+(apart (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
   (let (str (js-text self 0) sl (str-len str) is-fn (function-object? repl)
         rstr (if is-fn (val 0) (js-text repl 0))
         has-dollar (if is-fn 0 (>= (text-in rstr (letter '$') 0) 0)))
@@ -521,7 +530,7 @@
             (text-done (if (< (+ at nl) sl) (append-text b str (+ at nl) (- sl (+ at nl))) b))))))))
 
 ;; A match that is empty where the last part ended says nothing. What the groups hold stands between the parts.
-(closed (js-split-re (a val) (s val) (re val) limit) val
+(apart (js-split-re (a val) (s val) (re val) limit) val
   (let (sl (str-len s)
         put (rec go (from 0 at 0 n 0)
               (if (>= n limit) n

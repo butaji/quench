@@ -10,10 +10,10 @@
     (if (= n 1) (letter (other-case (str-byte s 0) from))
       (let (r (str-part s 0 n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (other-case (str-byte r i) from)) (go (+ i 1))) r))))))
 (def (other-case c from) (if (u< (- c from) 26) (^ c 32) c))
-(closed (lib-lower (f val) (a val)) val (cased (need-text 1 "lower" a) 'A'))
-(closed (lib-upper (f val) (a val)) val (cased (need-text 1 "upper" a) 'a'))
+(apart (lib-lower (f val) (a val)) val (cased (need-text 1 "lower" a) 'A'))
+(apart (lib-upper (f val) (a val)) val (cased (need-text 1 "upper" a) 'a'))
 (def (lib-len (f val) (a val)) val (int-word (str-len (need-text 1 "len" a))))
-(closed (lib-reverse (f val) (a val)) val
+(apart (lib-reverse (f val) (a val)) val
   (let (s (need-text 1 "reverse" a) n (str-len s))
     (if (<= n 1) s
       (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (str-byte s (- n 1 i))) (go (+ i 1))) r))))))
@@ -31,14 +31,14 @@
 (closed (bytes-of (s val) i j) val
   (if (> i j) (lua-nothing)
     (let (n (+ (- j i) 1) l (fresh-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (byte-val (str-byte s (+ i k -1)))) (go (+ k 1))) l)))))
-(closed (lib-char (f val) (l val)) val
+(apart (lib-char (f val) (l val)) val
   (let (n (list-count l))
     (do
       (rec go (i 0) (if (< i n) (do (if (u< (need-int (+ i 1) "char" (list-at l i)) 256) 0 (wrong-argument (+ i 1) "char" (str-text "value out of range"))) (go (+ i 1)))))
       (if (= n 1) (letter (as-int (list-at l 0)))
         (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (as-int (list-at l i))) (go (+ i 1))) r)))))))
 (def MOST-BYTES (<< 1 31))
-(closed (lib-rep (f val) (a val) (b val) (c val)) val
+(apart (lib-rep (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "rep" a) times (need-int 2 "rep" b) between (if (= c 0) (str-text "") (need-text 3 "rep" c)) n (str-len s) m (str-len between) one (+ n m))
     (if (or (<= times 0) (and (= one 0))) (str-text "")
       (= times 1) s
@@ -176,13 +176,13 @@
             (if (>= e 0) (if find (if (captures m) (captured m s i e (list-2 (int-word (+ i 1)) (int-word e))) (list-2 (int-word (+ i 1)) (int-word e))) (captured m s i e (lua-nothing)))
               (or fixed (>= i n)) (val 0)
               (go (+ i 1)))))))))
-(closed (lib-find (f val) (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1))
-(closed (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0))
+(apart (lib-find (f val) (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1))
+(apart (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0))
 ;; The function that `gmatch` gives has text, pattern, where to go on and where the last match ended behind its number.
-(closed (lib-gmatch (f val) (a val) (b val) (c val)) val
+(apart (lib-gmatch (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "gmatch" a) p (need-text 2 "gmatch" b) i (- (text-from (int-or 3 "gmatch" c 1) (str-len s)) 1) g (make-closure (number-of (loadv f 16)) 0 4))
     (do (store8 g 16 s) (store8 g 24 p) (store8 g 32 (int-word i)) (store8 g 40 (int-word -1)) g)))
-(closed (lib-next-match (f val)) val
+(apart (lib-next-match (f val)) val
   (let (s (loadv f 16) m (match-on (fresh MATCH-SIZE) s (loadv f 24) 0) last (int48 (loadv f 40)))
     (rec go (i (int48 (loadv f 32)))
       (if (> i (str-len s)) (val 0)
@@ -206,7 +206,7 @@
       (if (not (lua-truth v)) (append-text out s from (- to from))
         (or (str? v) (number? v)) (append-all out (text-of v))
         (says "invalid replacement value (a " (type-name v) ")")))))
-(closed (lib-gsub (f val) (a val) (b val) (r val) (d val)) val
+(apart (lib-gsub (f val) (a val) (b val) (r val) (d val)) val
   (let (s (need-text 1 "gsub" a) p (need-text 2 "gsub" b) most (int-or 4 "gsub" d HIGHEST) r (if (number? r) (text-of r) r) n (str-len s)
         fixed (and (> (str-len p) 0) (= (str-byte p 0) '^')) m (fresh MATCH-SIZE))
     (if (not (or (str? r) (table? r) (lua-function? r))) (bad-argument 3 "gsub" r "string/function/table")
@@ -253,7 +253,7 @@
           n (+ r up (if (< e -126) 0 (<< (+ e 127) 23)))) (| sign (min n 0x7f800000))))))
 (def (wide-float w) num
   (let (e (& (>> w 23) 255) m (& w 0x7fffff) x (if (= e 255) (num (| (<< 2047 52) (<< m 29))) (= e 0) (f* (float m) (two-to -149)) (num (| (<< (+ e 896) 52) (<< m 29))))) (if (& (>> w 31) 1) (fneg x) x)))
-(closed (lib-string-pack (f val) (l val)) val
+(apart (lib-string-pack (f val) (l val)) val
   (let (s (need-text 1 "pack" (lua-pick l 0)) o (options (fresh 48)))
     (rec go (arg 1 out (text-buffer))
       (if (not (next-option o s (str-len out))) (text-done out)
@@ -269,13 +269,13 @@
             'z' (let (t (need-text i "pack" v)) (if (rec has (k 0) (and (< k (str-len t)) (or (= (str-byte t k) 0) (has (+ k 1))))) (wrong-argument i "pack" (str-text "string contains zeros")) (go i (append-all (append-all out t) (letter 0)))))
             'x' (go arg (append-all out (letter 0)))
             (go arg out)))))))
-(closed (lib-packsize (f val) (a val)) val
+(apart (lib-packsize (f val) (a val)) val
   (let (s (need-text 1 "packsize" a) o (options (fresh 48)))
     (rec go (at 0) (if (not (next-option o s at)) (int-word at) (case (option o 3) ('s' 'z') (wrong-argument 1 "packsize" (str-text "variable-length format")) (go (+ at (option o 5) (option o 4))))))))
 (def (number-packed (s val) at size little signed-)
   (let (n (rec go (i (- size 1) n 0) (if (< i 0) n (let (c (str-byte s (+ at (if little i (- size 1 i))))) (go (- i 1) (if (< i 8) (| (<< n 8) c) n))))) out (- 64 (* 8 size)))
     (if (and signed- (> out 0)) (>>> (<< n out) out) n)))
-(closed (lib-string-unpack (f val) (a val) (b val) (c val)) val
+(apart (lib-string-unpack (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "unpack" a) t (need-text 2 "unpack" b) n (str-len t) from (- (text-from (int-or 3 "unpack" c 1) n) 1) o (options (fresh 48)))
     (if (> from n) (wrong-argument 3 "unpack" (str-text "initial position out of string"))
       (rec go (at from out (as-list (lua-nothing)))
@@ -289,4 +289,4 @@
                 's' (let (m (number-packed t at size little 0) at (+ at size)) (if (u< (- n at) m) (wrong-argument 2 "unpack" (str-text "data string too short")) (go (+ at m) (list-with out (str-part t at m)))))
                 'z' (let (end (rec far (i at) (if (>= i n) -1 (str-byte t i) (far (+ i 1)) i))) (if (< end 0) (wrong-argument 2 "unpack" (str-text "unfinished string for format 'z'")) (go (+ end 1) (list-with out (str-part t at (- end at))))))
                 (go (+ at size) out)))))))))
-(closed (lib-dump (f val)) val (fails "unable to dump given function"))
+(apart (lib-dump (f val)) val (fails "unable to dump given function"))

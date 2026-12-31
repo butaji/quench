@@ -31,7 +31,7 @@
                 (f* z (f+ (num 0x3ec71de357b1fe7d) (f* z (f+ (num 0xbe5ae5e68a2b9ceb) (f* z (num 0x3de5d93a5acfd57c))))))))))))))))
       (if (& q 2) (f- 0.0 y) y))))
 
-(closed (lib-tan (f val) (x val)) val (let (x (need-number 1 "tan" x)) (num-val (f/ (turned x 0) (turned x 1)))))
+(apart (lib-tan (f val) (x val)) val (let (x (need-number 1 "tan" x)) (num-val (f/ (turned x 0) (turned x 1)))))
 ;; |x| is brought near 0 by the difference to an angle whose tangent is known: 1/2, 1, 3/2 or infinity; behind it stands what that angle lacks.
 (closed (arc-tangent (x num)) num
   (let (a (magnitude x))
@@ -51,12 +51,12 @@
   (if (or (not (f= x x)) (not (f= y y))) (num F-NAN)
     (let (a (magnitude y) b (magnitude x) t (if (and (f= a b) (or (f= a 0.0) (odd-num a))) (if (f= a 0.0) 0.0 (arc-tangent 1.0)) (arc-tangent (f/ a b))))
       (fneg-if (< (int y) 0) (if (< (int x) 0) (f- (num 0x400921fb54442d18) (f- t (num 0x3ca1a62633145c07))) t)))))
-(closed (lib-atan (f val) (y val) (x val)) val (num-val (let (y (need-number 1 "atan" y)) (if (= x 0) (arc-tangent y) (angle-of y (need-number 2 "atan" x))))))
+(apart (lib-atan (f val) (y val) (x val)) val (num-val (let (y (need-number 1 "atan" y)) (if (= x 0) (arc-tangent y) (angle-of y (need-number 2 "atan" x))))))
 (def (other-leg (x num)) num (fsqrt (f* (f- 1.0 x) (f+ 1.0 x))))
-(closed (lib-asin (f val) (x val)) val (let (x (need-number 1 "asin" x)) (num-val (angle-of x (other-leg x)))))
-(closed (lib-acos (f val) (x val)) val (let (x (need-number 1 "acos" x)) (num-val (angle-of (other-leg x) x))))
-(closed (lib-exp (f val) (x val)) val (num-val (exp-of (need-number 1 "exp" x))))
-(closed (lib-log (f val) (x val) (base val)) val
+(apart (lib-asin (f val) (x val)) val (let (x (need-number 1 "asin" x)) (num-val (angle-of x (other-leg x)))))
+(apart (lib-acos (f val) (x val)) val (let (x (need-number 1 "acos" x)) (num-val (angle-of (other-leg x) x))))
+(apart (lib-exp (f val) (x val)) val (num-val (exp-of (need-number 1 "exp" x))))
+(apart (lib-log (f val) (x val) (base val)) val
   (let (x (need-number 1 "log" x))
     (num-val
       (if (f< x 0.0) (num F-NAN) (f= x 0.0) (if (= base 0) (num 0xfff0000000000000) (f/ (num 0xfff0000000000000) (log-of (need-number 2 "log" base))))
@@ -65,17 +65,17 @@
           (if (and (f< (magnitude (f- r n)) 0.000000001) (f= (power-of b n) x)) n r))))))
 (def (lib-deg (f val) (x val)) val (num-val (f* (if (float? x) (num-of x) (need-number 1 "deg" x)) (num 0x404ca5dc1a63c1f8))))
 (def (lib-rad (f val) (x val)) val (num-val (f* (if (float? x) (num-of x) (need-number 1 "rad" x)) (num 0x3f91df46a2529d39))))
-(closed (lib-fmod (f val) (a val) (b val)) val
+(apart (lib-fmod (f val) (a val) (b val)) val
   (let (a (number-needed 1 "fmod" a) b (number-needed 2 "fmod" b))
     (if (and (whole? a) (whole? b)) (let (n (int-of a) by (int-of b)) (if (= by 0) (wrong-argument 2 "fmod" (str-text "zero")) (int-val (if (= by -1) 0 (% n by)))))
       (num-val (rest-of (to-num a) (to-num b))))))
-(closed (lib-modf (f val) (x val)) val
+(apart (lib-modf (f val) (x val)) val
   (let (v (number-needed 1 "modf" x))
     (if (whole? v) (list-2 v (num-val 0.0))
       (let (x (num-of v) n (if (f< x 0.0) (upwards x) (floor x))) (list-2 (let (w (whole-of (num-val n))) (if (= w 0) (num-val n) w)) (num-val (if (f= x n) 0.0 (f- x n))))))))
-(closed (lib-tointeger (f val) (x val)) val (whole-of (as-number x)))
-(closed (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (= x 0) (wrong-argument 1 "type" (str-text "value expected")) (val 0)))
-(closed (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))
+(apart (lib-tointeger (f val) (x val)) val (whole-of (as-number x)))
+(apart (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (= x 0) (wrong-argument 1 "type" (str-text "value expected")) (val 0)))
+(apart (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))
 
 ;; RANDOM NUMBERS as Lua 5.4 makes them (xoshiro256**), so the same seed gives the same ones. All zero: nobody has asked yet.
 (room CHANCE 32)
@@ -86,7 +86,7 @@
     (do (store8 CHANCE 8 (^ s1 s2)) (store8 CHANCE 0 (^ s0 s3)) (store8 CHANCE 16 (^ s2 (<< s1 17))) (store8 CHANCE 24 (turned-left s3 45))
         (* (turned-left (* s1 5) 7) 9))))
 (def (seeded-now) (let (t (fresh 16)) (do (sys 228 1 t) (seeded (^ (load8 t 8) (<< (load8 t 0) 30)) (int t)))))
-(closed (lib-random (f val) (a val) (b val)) val
+(apart (lib-random (f val) (a val) (b val)) val
   (do
     (only-at-run)
     (if (= (load8 CHANCE 8) 0) (if (= (| (load8 CHANCE 0) (load8 CHANCE 16) (load8 CHANCE 24)) 0) (seeded-now)))
@@ -97,7 +97,7 @@
             (< up low) (wrong-argument 1 "random" (str-text "interval is empty"))
             (let (n (- up low) mask (rec go (m n k 1) (if (> k 32) m (go (| m (>> m k)) (* 2 k)))))
               (int-val (+ low (rec go (x x) (let (x (& x mask)) (if (u< n x) (go (chance)) x))))))))))))
-(closed (lib-randomseed (f val) (a val) (b val)) val
+(apart (lib-randomseed (f val) (a val) (b val)) val
   (do
     (only-at-run)
     (if (= a 0) (seeded-now)

@@ -2191,9 +2191,9 @@
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
-                       (or lam for-num (not (and loops fams)))))))
-         (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
-         (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
+                       (or lam for-num (not (and loops fams)))))
+                (or lam (if unhurried (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (< (rows) MOST-ROWS)))))
+         (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts
 ;; A family member binds one number. Word 48 starts at 1. After an unknown result without a form it becomes 2 on that path.
@@ -2351,7 +2351,10 @@
       (if (< k n) (do (store8 MIXED-TO 0 (+ k 1)) (if (fn-count (fn k)) (mixed k)) (go))))))
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
 (def (mix-cost event n f)
-  (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) (fn-count f) (fn-registers f))))
+  (let (rows (fn-count f) regs (fn-registers f))
+    (if (> rows ROW-BUDGET) (over-budget "mix function, rows, limit\n" n rows ROW-BUDGET))
+    (if (> regs REGISTER-BUDGET) (over-budget "mix function, registers, limit\n" n regs REGISTER-BUDGET))
+    (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) rows regs))))
 (room MIX-CYCLE 65536)
 (def (mixed n)
   (let (f (fn n))

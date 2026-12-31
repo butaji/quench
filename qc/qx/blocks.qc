@@ -5,6 +5,8 @@
 
 ;; Hard ceilings count discarded work too. No trial may recover from these.
 (def VISIT-BUDGET (<< 1 23))
+(def ROW-BUDGET (<< 1 16))
+(def REGISTER-BUDGET (<< 1 15))
 (def OP-BYTES 1024)
 (def BLOCK-BUDGET (<< 1 19))
 (def RELOCATION-BUDGET (<< 1 13))

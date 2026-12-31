@@ -35,23 +35,23 @@
 
 ;; TEXTS
 (def (js-some (s val) from n) val (if (<= n 0) (str-text "") (str-part s from n)))
-(closed (js-char-at (f val) (l val)) val (let (s (js-this l) i (js-integer (lua-pick l 1))) (js-some s i (u< i (str-len s)))))
-(closed (js-code-at (f val) (l val)) val (let (s (js-this l) i (js-integer (lua-pick l 1))) (if (u< i (str-len s)) (int-word (str-byte s i)) (num-val (num F-NAN)))))
-(closed (js-from-codes (f val) (l val)) val
+(apart (js-char-at (f val) (l val)) val (let (s (js-this l) i (js-integer (lua-pick l 1))) (js-some s i (u< i (str-len s)))))
+(apart (js-code-at (f val) (l val)) val (let (s (js-this l) i (js-integer (lua-pick l 1))) (if (u< i (str-len s)) (int-word (str-byte s i)) (num-val (num F-NAN)))))
+(apart (js-from-codes (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
-(closed (js-substring (f val) (l val)) val
+(apart (js-substring (f val) (l val)) val
   (let (s (js-this l) n (str-len s) a (max 0 (min n (js-integer (lua-pick l 1)))) b (if (lua-pick l 2) (max 0 (min n (js-integer (lua-pick l 2)))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))
-(closed (js-substr (f val) (l val)) val
+(apart (js-substr (f val) (l val)) val
   (let (s (js-this l) n (str-len s) a (js-place-in l 1 n 0) k (if (lua-pick l 2) (js-integer (lua-pick l 2)) n)) (js-some s a (min k (- n a)))))
-(closed (js-slice-text (f val) (l val)) val (let (s (js-this l) n (str-len s) a (js-place-in l 1 n 0)) (js-some s a (- (js-place-in l 2 n n) a))))
-(closed (js-concat-text (f val) (l val)) val
+(apart (js-slice-text (f val) (l val)) val (let (s (js-this l) n (str-len s) a (js-place-in l 1 n 0)) (js-some s a (- (js-place-in l 2 n n) a))))
+(apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
-(closed (js-find-text (f val) (l val)) val (let (s (js-this l)) (int-word (text-in s (js-text (lua-pick l 1) 0) (js-place-in l 2 (str-len s) 0)))))
-(closed (js-find-last (f val) (l val)) val
+(apart (js-find-text (f val) (l val)) val (let (s (js-this l)) (int-word (text-in s (js-text (lua-pick l 1) 0) (js-place-in l 2 (str-len s) 0)))))
+(apart (js-find-last (f val) (l val)) val
   (let (s (js-this l) p (js-text (lua-pick l 1) 0)) (int-word (rec go (at -1) (let (i (text-in s p (+ at 1))) (if (< i 0) at (go i)))))))
-(closed (js-upper (f val) (l val)) val (cased (js-this l) 'a'))
-(closed (js-lower (f val) (l val)) val (cased (js-this l) 'A'))
+(apart (js-upper (f val) (l val)) val (cased (js-this l) 'a'))
+(apart (js-lower (f val) (l val)) val (cased (js-this l) 'A'))
 (closed (js-split (f val) (l val)) val
   (let (s (need-text 1 "split" (lua-first l)) n (str-len s) x (lua-pick l 1)
         limit (if (< (list-count l) 3) 0xffffffff (& (js-integer (lua-pick l 2)) 0xffffffff))
@@ -67,7 +67,7 @@
 
 ;; NUMBERS
 (def (js-digit c) (if (u< (- c '0') 10) (- c '0') (u< (- (| c 32) 'a') 26) (+ (- (| c 32) 'a') 10) 99))
-(closed (js-parse-int (f val) (x val) (by val)) val
+(apart (js-parse-int (f val) (x val) (by val)) val
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
         c (if (< from n) (str-byte s from) 0) from (+ from (or (= c '-') (= c '+'))) base (js-integer by)
         hex (and (or (= base 0) (= base 16)) (< (+ from 1) n) (= (str-byte s from) '0') (= (| (str-byte s (+ from 1)) 32) 'x'))
@@ -77,14 +77,14 @@
       (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (js-least (if (= c '-') (fneg v) v))))))
 ;; a number that is whole and short as one word
 (def (js-least (x num)) val (let (n (trunc x)) (if (and (same-integer x n) (int? (int-val n)) (not (= (int x) LOWEST))) (int-val n) (num-val x))))
-(closed (js-parse-float (f val) (x val)) val
+(apart (js-parse-float (f val) (x val)) val
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i)))
     (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (str-byte s i) 32)) (or (u< (- (str-byte s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))
       (if (<= to from) (num-val (num F-NAN)) (let (v (as-number (str-part s from (- to from)))) (if v v (go (- to 1))))))))
-(closed (js-is-nan (f val) (x val)) val (let (n (js-float x)) (lua-bool (not (f= n n)))))
-(closed (js-is-finite (f val) (x val)) val (lua-bool (not (odd-num (js-float x)))))
-(closed (js-number-of (f val) (self val) (x val)) val (js-number x))
-(closed (js-in-base (self val) (by val)) val
+(apart (js-is-nan (f val) (x val)) val (let (n (js-float x)) (lua-bool (not (f= n n)))))
+(apart (js-is-finite (f val) (x val)) val (lua-bool (not (odd-num (js-float x)))))
+(apart (js-number-of (f val) (self val) (x val)) val (js-number x))
+(apart (js-in-base (self val) (by val)) val
   (let (base (js-integer by) x (js-float self) neg (f< x 0.0) end (+ (fresh 1200) 1200))
     (if (or (str? self) (= by 0) (= base 10) (odd-num x)) (js-text self 0)
       (let (whole (if neg (fneg x) x)
@@ -93,13 +93,13 @@
         (rec go (rest (f- whole (float (trunc whole))) s s k 0)
           (if (or (= k 52) (f= rest 0.0)) s
             (let (x (f* rest (float base)) d (trunc x)) (go (f- x (float d)) (str-join (if (= k 0) (str-join s (letter '.')) s) (letter (if (< d 10) (+ '0' d) (+ 'a' (- d 10))))) (+ k 1)))))))))
-(closed (js-show-plain (f val) (self val) (by val)) val (js-in-base self by))
-(closed (js-itself (f val) (self val)) val self)
+(apart (js-show-plain (f val) (self val) (by val)) val (js-in-base self by))
+(apart (js-itself (f val) (self val)) val self)
 
 ;; OBJECTS
-(closed (js-has-own (f val) (self val) (k val)) val
+(apart (js-has-own (f val) (self val) (k val)) val
   (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (!= (raw-get o (if (number? k) k (named (js-text k 0)))) 0)))))
-(closed (js-show-object (f val) (self val)) val (if (function-object? self) (str-text "function () { [native code] }") (str-text "[object Object]")))
+(apart (js-show-object (f val) (self val)) val (if (function-object? self) (str-text "function () { [native code] }") (str-text "[object Object]")))
 (closed (js-delete (f val) (t val) (k val)) val
   (do (raw-set (if (function-object? t) (js-home t) (need-table 1 "delete" t)) (key-of (if (number? k) k (named (js-text k 0)))) (val 0)) (val TRUE)))
 
@@ -131,49 +131,49 @@
     (if (= n 0) (val 0)
       (let (last (int-word (- n 1)) v (lua-index a last))
         (raw-set a last (val 0)) (raw-set a k last) v))))
-(closed (js-shift (f val) (self val)) val
+(apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)
       (do (rec go (i 1) (if (< i n) (do (js-put a (- i 1) (js-at a i)) (go (+ i 1))))) (js-put a (- n 1) (val 0)) (js-sized a (- n 1)) first))))
-(closed (js-unshift (f val) (l val)) val
+(apart (js-unshift (f val) (l val)) val
   (let (a (need-table 1 "unshift" (lua-first l)) n (js-size a) k (- (list-count l) 1))
     (rec go (i (- n 1)) (if (>= i 0) (do (js-put a (+ i k) (js-at a i)) (go (- i 1)))))
     (rec go (i 0) (if (< i k) (do (js-put a i (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized a (+ n k)) (int-word (+ n k))))
-(closed (js-copied (to val) at (a val) from n) val
+(apart (js-copied (to val) at (a val) from n) val
   (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (js-sized to (+ at (max n 0))))))
-(closed (js-slice (f val) (l val)) val (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from))))
-(closed (js-concat (f val) (l val)) val
+(apart (js-slice (f val) (l val)) val (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from))))
+(apart (js-concat (f val) (l val)) val
   (let (to (js-new f))
     (rec go (i 0 n 0)
       (if (= i (list-count l)) to
         (let (x (list-at l i))
           (if (and (table? x) (= (meta-of x) (loadv f 24))) (do (js-copied to n x 0 (js-size x)) (go (+ i 1) (+ n (js-size x))))
             (do (js-put to n x) (js-sized to (+ n 1)) (go (+ i 1) (+ n 1)))))))))
-(closed (js-splice (f val) (l val)) val
+(apart (js-splice (f val) (l val)) val
   (let (a (need-table 1 "splice" (lua-first l)) n (js-size a) from (js-place-in l 1 n 0) k (if (< (list-count l) 3) (- n from) (max 0 (min (js-integer (lua-pick l 2)) (- n from))))
         out (js-copied (js-new f) 0 a from k) new (max 0 (- (list-count l) 3)) rest (js-copied (js-new f) 0 a (+ from k) (- n from k)))
     (rec go (i 0) (if (< i new) (do (js-put a (+ from i) (list-at l (+ i 3))) (go (+ i 1)))))
     (js-copied a (+ from new) rest 0 (- n from k))
     (rec go (i (- (+ n new) k)) (if (< i n) (do (js-put a i (val 0)) (go (+ i 1)))))
     out))
-(closed (js-reverse (f val) (self val)) val
+(apart (js-reverse (f val) (self val)) val
   (let (a (need-table 1 "reverse" self) n (js-size a))
     (rec go (i 0) (if (< i (- n i 1)) (let (x (js-at a i)) (do (js-put a i (js-at a (- n i 1))) (js-put a (- n i 1) x) (go (+ i 1)))))) a))
-(closed (js-joined (a val) (by val)) val
+(apart (js-joined (a val) (by val)) val
   (let (n (js-size a))
     (rec go (i 0 s (text-buffer))
       (if (= i n) (text-done s)
         (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (= x 0) s (append-all s (js-element-text x)))))))))
-(closed (js-element-text (x val)) val (if (and (table? x) (lua-index x (js-length))) (js-joined x (letter ',')) (js-text x 0)))
-(closed (js-join (f val) (self val) (by val)) val (js-joined self (if (= by 0) (letter ',') (js-text by 0))))
-(closed (js-show-array (f val) (self val)) val (js-joined self (letter ',')))
+(apart (js-element-text (x val)) val (if (and (table? x) (lua-index x (js-length))) (js-joined x (letter ',')) (js-text x 0)))
+(apart (js-join (f val) (self val) (by val)) val (js-joined self (if (= by 0) (letter ',') (js-text by 0))))
+(apart (js-show-array (f val) (self val)) val (js-joined self (letter ',')))
 (closed (js-find (f val) (l val)) val
   (let (a (lua-first l) n (js-size a) x (lua-pick l 1)) (int-word (rec go (i (js-place-in l 2 n 0)) (if (>= i n) -1 (lua-eq (js-at a i) x) i (go (+ i 1)))))))
 ;; Two sorted halves become one, and what is equal keeps its order.
 (def (js-behind? (a val) (b val) (by val))
   (if (= a 0) (!= b 0) (= b 0) 0 (= by 0) (str-less (js-text b 0) (js-text a 0)) (f< 0.0 (js-float (lua-first (lua-call-3 by (val 0) a b))))))
-(closed (js-sort-part (a val) (b val) (by val) from n)
+(apart (js-sort-part (a val) (b val) (by val) from n)
   (if (> n 1)
     (let (k (/ n 2) end (+ from n) half (+ from k))
       (js-sort-part a b by from k) (js-sort-part a b by half (- n k))
@@ -182,7 +182,7 @@
         (if (= i half) 0
           (and (< j end) (js-behind? (list-at b i) (list-at a j) by)) (do (list-put a to (list-at a j)) (go i (+ j 1) (+ to 1)))
           (do (list-put a to (list-at b i)) (go (+ i 1) j (+ to 1))))))))
-(closed (js-sort (f val) (self val) (by val)) val
+(apart (js-sort (f val) (self val) (by val)) val
   (let (a (need-table 1 "sort" self) n (js-size a) l (fresh-list n) spare (fresh-list n))
     (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1)))))
     (js-sort-part l spare by 0 n)

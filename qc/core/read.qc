@@ -444,11 +444,13 @@
     (finish f 1)))
 ;; Small globals share the table header page when it has room after the core operations.
 ;; Large rooms start at 512 MiB so code can name the others in four bytes.
+(def LARGE-ROOMS (<< 1 29))
 (room ROOMS 32)
 (def (roomed n)
   (let (gap (load8 ROOMS 24) size (if (<= n 1024) (& (+ n 7) -8) (& (+ n 15) -16))
         cursor (if (and (<= size 1024) (<= (+ gap (load8 ROOMS 8) size) SMALL-END)) 8 (< size (<< 1 24)) 16 0)
         at (load8 ROOMS cursor))
+    (if (or (u< size n) (u< (- (if cursor LARGE-ROOMS (- VALUES-AT ROOMS-AT)) at) size)) (wrong "rooms exceed their arena"))
     (store8 ROOMS cursor (+ at size))
     (+ (table) (if (and gap (= cursor 8)) gap ROOMS-AT) at)))
 
@@ -524,7 +526,7 @@
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)
   (program (pointer PROGRAM-AT))
-  (store8 ROOMS 0 (<< 1 29)) (store8 ROOMS 16 SMALL-END)
+  (store8 ROOMS 0 LARGE-ROOMS) (store8 ROOMS 16 SMALL-END)
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))
   (load name)

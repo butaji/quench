@@ -166,3 +166,12 @@ do
     assert(step(1073741822, 1, 2) == 1073741824)
     assert(step(-1073741823, -1, 2) == -1073741825)
 end
+-- A fused comparison passes x across a constant. Both arms still read x.
+do
+    local function field(t)
+        local x = t.a
+        if x < 10 then return x + 100 end
+        return x
+    end
+    for i = 1, 200 do assert(field({a=i}) == (i < 10 and i+100 or i)) end
+end

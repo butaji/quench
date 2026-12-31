@@ -127,8 +127,9 @@
 ;; gets into a program: only the others are GIVEN-AWAY.
 ;; CLOSED, INWARD and GIVEN-AWAY belong to the definition. The call and frame flags are recomputed when finish replaces the rows.
 (def GIVEN-AWAY 0x08000000) (def INWARD 0x10000000) (def CLOSED 0x20000000) (def FRAMES 0x40000000) (def ASKS 0x80000000)
+(def HAS-LOOP 0x00400000) ; user function contains a loop
 (def ASKS-FORM 0x00800000) ; two-argument told call. ROWS holds at most 2^21 rows.
-(def (fn-count f) (& (load4 f 32) (- ASKS-FORM 1)))
+(def (fn-count f) (& (load4 f 32) (- HAS-LOOP 1)))
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
