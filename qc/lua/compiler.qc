@@ -137,10 +137,11 @@
 (def (ripe? n) (>= (load4 (prof n) NEAR-HITS) (ripe-at n)))
 (def (goes-live? n) (= n (load8 LIVE-FN 0)))
 (def (calls-itself? n) (do (if (goes-live? n) (store1 (version-info n) CALLS-ITSELF 1)) (load1 (version-info n) CALLS-ITSELF)))
-;; The row that compares parameter k with a constant first; the constant stands in front.
+;; The row that compares parameter k with a constant first; the constant stands in front. In front of any loop: behind the head of one a version for the
+;; number would still go through all its rounds, and 19,000 rows were walked for `place_queen` without gain.
 (def (decided-at n k)
   (rec go (i 1)
-    (if (>= i (fn-count (fn n))) 0
+    (if (or (>= i (fn-count (fn n))) (loop-row? (fn n) i)) 0
       (let (r (row-at (fn-rows (fn n)) i) c (- r ROW) op (row-op r))
         (if (and (= (row-op c) O-CONST) (>= op lua-eq) (<= op lua-le) (or (and (= (row-a r) (row-d c)) (= (row-b r) k)) (and (= (row-b r) (row-d c)) (= (row-a r) k)))) i (go (+ i 1)))))))
 (def (decided-constant n k) val (val (row-constant (fn n) (- (decided-at n k) 1))))
