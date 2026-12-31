@@ -58,7 +58,9 @@
   (if (and (!= (kind r) NUM) (or z o))
     (let (p (bits-at r))
       (if z (note! p (| (load8 p 0) z)))
-      (if o (note! (+ p 8) (| (load8 p 8) o))))))
+      (if o (note! (+ p 8) (| (load8 p 8) o)))
+      (let (nz (load8 p 0) no (load8 p 8))
+        (if (& (| nz no) LOWEST) (narrow r no (^ nz -1)))))))
 (def (known-zeros r)
   (if (= (kind r) NUM) 0
     (known r) (^ (lo r) -1)
@@ -169,7 +171,11 @@
                   (note! p (+ r 1))
                   (put op r a b)
                   (if (not (one op)) (bits-for op r a b))
-                  (ranged! r (load8 LOW 0) (load8 HIGH 0))))))))))
+                  (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
+                        ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
+                        l (if ok (max (load8 LOW 0) o) (load8 LOW 0))
+                        h (if ok (min (load8 HIGH 0) (^ z -1)) (load8 HIGH 0)))
+                    (if (<= l h) (ranged! r l h) (ranged! r (load8 LOW 0) (load8 HIGH 0))))))))))))
 ;; Translation preserves word differences and equality. Signed order needs
 ;; both sums to fit. XOR and multiplication by an odd word are injective.
 (def (cancel-common op a b)
