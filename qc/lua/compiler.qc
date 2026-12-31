@@ -21,7 +21,7 @@
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
 (closed (aot-blocks pc)
-  (if (= pc CHOSEN) (if (or (load8 PROVING 0) (load8 OTHER-FORMS 0)) 1 0)
+  (if (and (load8 PROVING 0) (selected? (- 0 CHOSEN) pc)) 1
     (and (load8 GIVEN-UP 0) (default-blocks pc)) 1
     (selected? (load8 NEEDED-BLOCKS 0) pc)))
 (def (form-heard pc v base) (if (< pc -1) (const (aot-blocks pc) INT) -1))
@@ -445,6 +445,8 @@
   (at-rest)
   (let (gap (load8 USER 0)
         start (do (open-rows) (forms-open) (program-seen) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
+    ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
+    (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))

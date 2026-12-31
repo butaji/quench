@@ -110,6 +110,19 @@
   (store8 scratch 0 x) (let (r (pure-wrap y z)) (store8 scratch 0 y) r))
 (def (impure-read-no-cse x y z)
   (store8 scratch 0 x) (let (a (reads-scratch y)) (store8 scratch 0 z) (- a (reads-scratch y))))
+(def (sext-chain x y z)
+  (- (<< (>>> (<< x 32) 32) 32) (<< x 32)))
+(def (sext-idempotent x y z)
+  (let (a (>>> (<< x 32) 32)) (- (>>> (<< a 32) 32) a)))
+;; KnownBits (zeros/ones) abstract domain: multi-step proofs across add, shift, or, and eq.
+(def (align-add-mask x y z)
+  (& (+ (<< x 3) 16) 7))
+(def (tag-disjoint-eq x y z)
+  (= (| (& x 0xffffffffffff) (<< 0xfffd 48)) (| (& y 0xffffffffffff) (<< 0xfffe 48))))
+(def (known-zero-and x y z)
+  (let (a (+ (<< x 3) (<< y 4))) (- (& a -8) a)))
+(def (known-bits-carry-safe x y z)
+  (& (+ (& x 1) 1) 1))
 (def (main n)
   (case n
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
@@ -117,11 +130,11 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin) 2
+    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and) 2
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
     (floor-idempotent) 4
     (write-low float-eq float-exact-order) 5

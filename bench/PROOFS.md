@@ -319,3 +319,140 @@ the first for each function ID across the trace, including restarts.
 On JS DeltaBlue, 7,504 of 7,704 walks account for 262,046,428 of
 263,329,190 visits. Inspect the changes waking the busiest function
 before increasing any limit. Some revisits propagate genuinely new facts.
+
+### 41. Select collector code from the program's layouts
+
+Use the same block selection as regions and coroutine roots. A compact
+header, a slim table with a separate list pointer, a compact suffix,
+a fully immediate list and an ordinary numeric tail answer different
+questions. The allocator, accessors and copying scan consume just the
+answers they need. While discovering layouts both table forms remain
+possible. An open compiler can itself construct numeric tables.
+
+A paired Apple M4 experiment at ad4cf498ed added the same layout trace
+record to the control. The first selection reduced scanner text on all
+14 AWFY and six runnable V8 v7 cases. Permute went from 1,356 to 1,300
+bytes. Sieve and Queens went from 1,356 to 1,304. Their reachable text
+fell by 1,108 bytes each as compact accessors disappeared too. JS Splay
+went from 1,356 to 1,316 scanner bytes. JS Richards went to 1,312. These
+are static code measurements. The scanner still handles common objects,
+forwarding and any shapes the program can produce.
+
+### 42. Charge numeric tails to their final header
+
+The first experiment enabled the ordinary numeric path whenever the
+compiler placed a numeric field. The layout reports showed that List,
+Bounce and Richards also selected compact suffix handling. Asking only
+after the header is chosen saved another 20 scanner bytes in each.
+Lua DeltaBlue and Havlak still require both paths. A table built once
+as a shared metatable bypasses normal site selection and answers the
+same question at its own construction.
+
+### 43. Allocate metadata only for layouts that use it
+
+A method lookup during discovery can leave candidate names even when
+the program ends with zero compact layouts. JS RayTrace had 37 such
+names. Skip both rooted blocks when the layout count is zero. This
+avoids the three-word layout block and 38-word method block in that
+case. When there are compact layouts but no names, omit the empty
+method block. The two fixed root positions remain available.
+
+### Recheck the decision
+
+Run the full suite and the V8 v7 compatibility runner with budgets.
+Compare layout and scan in each AOT report. The scan budget uses the
+same 25% headroom as the other native phases. A separate limit keeps
+scanner growth visible even in a large image. The scan-tail, late-meta
+and changing-meta cases force collections across different layouts.
+Inspect the program's allocation sites before removing another path.
+A missing observation alone cannot prove a reference is absent.
+
+### 44. Finish the allocation header at layout selection
+
+The layout already determines the size of the object, the extent of
+the numeric tail, the optional metatable word and the layout number.
+Form one header there. Allocation, scanning and copying read the size
+with the same definition. On M4 a single header load reduced reachable
+text by 16 bytes on both JS Richards and Splay compared with separately
+loading its ID and size in the first version.
+
+### 45. Separate the end of clearing from the end of scanning
+
+Unboxed numeric fields have a constructor write and cannot be scanned.
+Omit zeroing them. Named immediate slots can still need initial nil,
+so their scan exemption alone cannot remove a clear. In a temporary
+instrumented build we filled the omitted interval with 0x45 bytes and
+counted it on each allocation. Two runs with argument 1 gave the
+following totals while preserving benchmark output.
+
+| AWFY | Compact allocations with omitted clears | Bytes of clearing avoided |
+| --- | ---: | ---: |
+| Bounce | 202 | 6,416 |
+| JSON | 1,736 | 13,920 |
+| NBody | 10 | 560 |
+| Richards | 30 | 368 |
+| List | 62 | 496 |
+| Havlak short | 274,962 | 2,950,896 |
+
+JS Richards and Splay both gave zero. The first wrapper version missed
+the Richards speed gate at 14.82x. The direct allocator passed. This
+does not isolate the timing effect of the wrapper.
+
+### 46. Let a zero cost remove a whole path
+
+At each compact layout, report object bytes and the two payload lengths
+to the budget checker. Require consecutive layout IDs and word-aligned
+lengths with scan ≤ clear ≤ payload. Zero stays zero under headroom.
+Bounce and Storage each have two compact layouts with no payload to
+clear or scan. Their compiler can discard the clear and advance past
+each compact object without decoding its suffix. The latter choice
+cost four extra scanner text bytes on M4. Switching both loop arguments
+to the start of the payload gave the same size. Keep the direct skip.
+
+The mixed case matters. Across 78 short Havlak layouts, one instance
+of each would reserve 2,920 bytes, clear 1,896 and scan 1,552. For
+14 JS Richards layouts these totals are 616, 504 and 496. These figures
+price the definitions. Use allocation counts before projecting a runtime
+saving. With the changes together against 43d563e200, short Havlak
+reached 208 fewer text bytes, while JSON reached 48 more. No existing
+budget was raised.
+
+### 47. Subscribe to the first value separately from later changes
+
+When a reader traverses an object's fields, EVERY already reports the
+first value of a new member. Subscribe individually only to members
+that have values. The same traversal now serves unknown keys, objects
+passed into the library and lists whose contents become distinguishable.
+A temporary dump of the fact and reader arrays at 5404958987 found
+247,690 subscriptions to empty named fields in JS Crypto. Skipping empty
+members alone brought total reader records from 354,532 to 142,678.
+
+### 48. Share a miss by the name being sought
+
+An unknown receiver can search every escaped table for a name. Reuse
+the existing name record for negative lookups on these tables. On the
+first write to that name on an escaped table, spread wakes the readers.
+The next lookup subscribes directly to the field. The normal escape
+notification still covers a table that already has the field when it
+escapes. Unknown writes and metatable fallbacks still contribute.
+The late-field regression goes from a fallback to an integer to a
+moving reference written through a callback.
+
+**Experiments on M4** with the same workload inputs as 5404958987
+
+| AOT workload | Peak facts before → after | Peak readers before → after |
+| --- | ---: | ---: |
+| JS RayTrace | 36,946 → 6,791 | 190,778 → 39,044 |
+| JS Crypto | 31,133 → 11,247 | 354,532 → 70,874 |
+| JS NavierStokes | 7,126 → 4,132 | 29,766 → 10,080 |
+| Lua JSON | 4,879 → 4,842 | 3,785 → 3,721 |
+| Lua Richards | 3,319 → 3,259 | 2,634 → 2,541 |
+
+Watching whole tables for all misses took JSON from 1,573 to 1,760
+walks. Restricting that approach to escaped tables restored JSON but
+took NavierStokes from 945 to 997. Sharing by name restores both walk
+counts. A shared name can still wake a reader on a different receiver.
+Splay took 528 walks instead of 524. Monitor visits alongside reader
+counts. Each reader occupies 16 bytes of reserved compiler space.
+These counts measure capacity used. They do not measure peak RSS.
+RayTrace's fact and reader budgets now use the lower observations.

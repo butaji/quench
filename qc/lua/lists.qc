@@ -31,7 +31,7 @@
         (if (= n 0) (val 0)
           (let (v (at list n))
             (do (at-set list n (val 0))
-                (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends t (- n 1)) (store4 list 8 (- n 1)))
+                (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (store4 list 8 (- n 1)))
                 v))))
       (let (n (length-of t) i (int-or 2 "remove" at n))
         (do

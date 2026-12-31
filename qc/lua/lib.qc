@@ -280,7 +280,11 @@
         (arg-made)
         (lib g "load" lib-load 0) (lib g "loadfile" lib-loadfile 0) (lib g "dofile" lib-dofile 0) (lib-with g "require" lib-require 0 p) 0))))
 (def (argument-name) val (name-of (if JS "scriptArgs" "arg")))
-(def (arg-made) (let (t (new-table)) (do (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t))))
+;; Lua keeps argv[0] outside its list. Reserve it with a string so layout selection retains the key.
+(def (arg-made)
+  (let (t (new-table))
+    (if (not JS) (raw-set t (int-word 0) (argument-name)))
+    (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t)))
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
@@ -344,9 +348,10 @@
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
-      (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS)) (raw-set t (int-word 0) name)
+      (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS))
+      (if JS (do (at-set (list-of t) 1 name) (raw-set t (name-of "length") (int-word (+ n 1))))
+        (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
-      (if JS (raw-set t (name-of "length") (int-word (+ n 1))))
       (let (r (catch run (list-2 name (val (address l)))))
         (if (= r TRUE) 0
           (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))

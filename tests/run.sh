@@ -281,11 +281,29 @@ finds() {
     check_output "$1 (aot)" "$3" "target/$1"
     check_output "$1 (default)" "$3" target/quench "target/$1.lua"
 }
+finds argv 'local path = arg[0]
+arg.extra = 42
+collectgarbage()
+assert(type(path) == "string" and path == arg[0] and #arg == 0)
+print(arg.extra)' 42
 finds unwind 'local t = setmetatable({}, {__close=function(_, e) print(e) end})
 pcall(function() for i in function() return 1 end, nil, nil, t do error("closed", 0) end end)' closed
 finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
+# A function passed to the runtime can add a name after its reader
+# has already seen the metatable fallback. Later writes widen the value.
+finds late-field 'local t = setmetatable({}, {__index={item=3}})
+local function read(o) return o.item end
+local function put(o,v) o.item=v end
+print(read(t))
+assert(pcall(put,t,9))
+print(read(t))
+assert(pcall(put,t,{n=17}))
+collectgarbage()
+print(read(t).n)' '3
+9
+17'
 finds detached 'local rows, n = {}, tonumber(arg[1]) or 5
 for i = 1, 32 do
   local t = {}

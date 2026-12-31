@@ -51,9 +51,34 @@
 (def (made-op r) (load4 (made-entry r) 0))
 (def (made-a r) (load8 (made-entry r) 8))
 (def (made-b r) (load8 (made-entry r) 16))
-(def (made! r op a b) (let (m (made-entry r)) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 m 24 0) r))
+(room KNOWN-BITS (* 65536 16))
+(def (bits-at r) (+ KNOWN-BITS (<< r 4)))
+(def (bits! r z o) (let (p (bits-at r)) (store8 p 0 z) (store8 p 8 o) r))
+(def (known-zeros r)
+  (if (= (kind r) NUM) 0
+    (known r) (^ (lo r) -1)
+    (| (load8 (bits-at r) 0)
+       (if (>= (lo r) 0) (if (= (hi r) 0) -1 (^ (- (<< 2 (top-bit (hi r))) 1) -1)) 0))))
+(def (known-ones r)
+  (if (= (kind r) NUM) 0
+    (known r) (lo r)
+    (| (load8 (bits-at r) 8) (if (< (hi r) 0) LOWEST 0))))
+(def (made! r op a b) (let (m (made-entry r)) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 m 24 0) (bits! r 0 0)))
 (def (fresh-register k) (made! (register k) NONE 0 0))
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
+(def (low-zeros m) (if (= m 0) -1 (- (& m (- 0 m)) 1)))
+(def (bits-for op r a b)
+  (let (za (known-zeros a) oa (known-ones a) zb (known-zeros b) ob (known-ones b))
+    (case op
+      24 (let (m (| (^ za -1) (^ zb -1)) unk (| (^ (| za oa) -1) (^ (| zb ob) -1)) ak (low-zeros unk) s (+ oa ob))
+           (bits! r (| (low-zeros m) (& ak (^ s -1))) (& ak s)))
+      30 (bits! r (| za zb) (& oa ob))
+      31 (bits! r (& za zb) (| oa ob))
+      32 (bits! r (| (& za zb) (& oa ob)) (| (& za ob) (& oa zb)))
+      33 (if (known b) (let (k (& (lo b) 63)) (bits! r (| (<< za k) (if (= k 0) 0 (- (<< 1 k) 1))) (<< oa k))) r)
+      34 (if (known b) (let (k (& (lo b) 63)) (bits! r (| (>> za k) (if (= k 0) 0 (^ (>> -1 k) -1))) (>> oa k))) r)
+      35 (if (known b) (let (k (& (lo b) 63)) (bits! r (>>> za k) (>>> oa k))) r)
+      r)))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
 ;; Pack two register numbers and the operation. Fold in the high bits too: constants can differ only there.
@@ -114,7 +139,15 @@
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
 (closed (made-new op a b)
   (let (v (if (one op) (rule-one op a) (known b) (or-else (rule-known op a b (lo b)) op a b) (rule op a b))
-        r (if (or v (not (case op (25 36 37) 1 0)) (!= (made-op a) (made-op b))) v (cancel-common op a b)))
+        r (if v v
+            (and (not (one op))
+                 (case op
+                   36 (if (!= (| (& (known-ones a) (known-zeros b)) (& (known-zeros a) (known-ones b))) 0) (no) 0)
+                   30 (if (= (| (known-zeros a) (known-zeros b)) -1) (no)
+                        (and (known b) (= (& (known-zeros a) (^ (lo b) -1)) (^ (lo b) -1))) (+ a 1) 0)
+                   31 (if (= (& (known-ones a) (^ (known-zeros b) -1)) (^ (known-zeros b) -1)) (+ a 1) 0)
+                   0)))
+        r (if (or r (not (case op (25 36 37) 1 0)) (!= (made-op a) (made-op b))) r (cancel-common op a b)))
     (if r (- r 1)
       (do (between op a b)
           (if (= (load8 LOW 0) (load8 HIGH 0)) (const (load8 LOW 0) (result op))
@@ -123,6 +156,7 @@
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
                   (put op r a b)
+                  (if (not (one op)) (bits-for op r a b))
                   (ranged! r (load8 LOW 0) (load8 HIGH 0))))))))))
 ;; Translation preserves word differences and equality. Signed order needs
 ;; both sums to fit. XOR and multiplication by an odd word are injective.
@@ -311,6 +345,7 @@
               (if (< s 64) (+ (make op ia (int-const s)) 1) (= op 35) (+ (make 35 ia (int-const 63)) 1) (no)))
           (and (= op 34) deep (= inner 33) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (>> -1 k))) 1)
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
+          (and (= op 33) deep (= inner 35) (= (& (lo ib) 63) k) (= (made-op ia) 33) (known (made-b ia)) (= (& (lo (made-b ia)) 63) k)) (+ ia 1)
           ;; All bits cleared by the mask fall off the end of the shift.
           (and deep (= inner 30) (= (calc op (lo ib) k) (calc op -1 k))) (+ (make op ia b) 1)
           (and (= op 34) deep (= inner 30) (= (& (lo ib) (<< -1 k)) 0)) (no)
@@ -673,7 +708,7 @@
         (let (e (entry i))
           (do (if (not (load8 e 0)) 0
                   (stands-still? e notes what) 0
-                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
+                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (u< (- op 16) 3) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
                   (note! e 0))
               (go (+ i 1))))))
     (store8 WORK 0 work)))
@@ -690,8 +725,8 @@
   (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
     (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
         (and (= (leaves-less notes) 1) (= op 19) (!= b NONE) (= (kind b) VAL) v (non-address? (- v 1)))
-        (and (= (leaves-less notes) 1) (or (= op 18) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
-(def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (= op 18) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
+        (and (= (leaves-less notes) 1) (or (u< (- op 16) 3) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
+(def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (u< (- op 16) 3) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
 ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
 (def (moves)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0))
@@ -2219,14 +2254,25 @@
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
 (def (mix-cost event n f)
   (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) (fn-count f) (fn-registers f))))
+(room MIX-CYCLE 65536)
 (def (mixed n)
   (let (f (fn n))
-    (if (not (& (fn-notes f) VISITED))
+    (if (and (not (& (fn-notes f) VISITED)) (= (load1 (+ MIX-CYCLE n) 0) 0))
       (do
+        (store1 (+ MIX-CYCLE n) 0 1)
         (note f VISITED)
         (if (= (& (fn-notes f) MEMBER) MEMBER) (mix-before n))
-        (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
-        (residual f f 0 0) (mix-cost 1 n f)))))
+        (let (cyc (rec go (i 0 cyc 0)
+                    (if (>= i (fn-count f)) cyc
+                      (let (r (row-at (fn-rows f) i) g (callee r))
+                        (if g
+                          (do (if (& (fn-notes f) MAKES) (note (fn g) GROWS))
+                              (if (= (load1 (+ MIX-CYCLE g) 0) 1) (go (+ i 1) 1)
+                                (do (mixed g) (go (+ i 1) cyc))))
+                          (go (+ i 1) cyc))))))
+          (residual f f 0 0)
+          (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
+          (mix-cost 1 n f))))))
 
 (def (clear-givens)
   (store8 BARE 0 0)
