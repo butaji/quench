@@ -245,3 +245,34 @@ uses the larger observation for each metric from these two earlier builds.
 The newer 26,644-byte peak still deserves investigation. The reason that
 earlier builds produced different versions remains open. Keep the raw
 traces when investigating changes to the version set.
+
+### 36. Widen toward program comparisons (#42 in the proposal)
+
+A number used as data can sit between two successive bounds and force
+another walk. Collect thresholds only from constants directly feeding
+comparisons. Other bounds still widen conservatively. This can lose
+precision for a loop whose limit is only implicit in the comparison rows.
+
+| Paired fact search around 2e81efa02b | Visits before | Visits after | Reader peak, unchanged |
+| --- | ---: | ---: | ---: |
+| Lua JSON | 30,675,877 | 11,536,087 | 3,786 |
+| Lua Havlak, short | 202,248,335 | 153,437,334 | 18,915 |
+| Lua Richards | 3,934,162 | 2,843,076 | 2,653 |
+| JS Splay | 22,577,107 | 10,433,057 | 2,043 |
+
+### 37. Generate the scan boundary from writes (#56 in the proposal)
+
+A compact layout already encodes a count of trailing unboxed words.
+Continue backward over named slots proven to hold only booleans or
+immediate integers. Stop at a missing proof, the six-bit count limit, an
+inline list or a metatable in the final word. The layout carries the
+constant header bits. Allocation combines them with size and numeric
+tail length. The collector uses its existing loop without a new test.
+Ordinary slots still get cleared before publication.
+
+In a temporary instrumented collector, summing the extra skipped words
+as compact objects passed through the copying scan gave 108,994 in short
+Havlak and 1,376 in JSON (two runs with argument 1). These count word
+checks avoided, not bytes saved or elapsed time. The scan-tail case in
+tests/run.sh collects twice with the same field name at two different
+sites. One site can hold a moving reference.

@@ -286,6 +286,23 @@ for i = 1, 32 do
 end
 collectgarbage()
 print(collectgarbage("count") < 128 and #rows == 32 and #rows[1] == n)' true
+# One site ends in immediates. The same key at another can hold a moving object.
+finds scan-tail 'local n = tonumber(arg[1]) or 500
+local rows = {}
+for i=1,n do
+  local a = {flag=true, rank=17}
+  local b = {flag=true, rank=17}
+  if i % 2 == 0 then b.rank = {v=i} end
+  rows[i] = {a=a,b=b}
+end
+collectgarbage()
+collectgarbage()
+for i=1,n do
+  local a,b = rows[i].a,rows[i].b
+  assert(a.flag and a.rank == 17)
+  if i % 2 == 0 then assert(b.rank.v == i) else assert(b.rank == 17) end
+end
+print(n)' 500
 finds late-meta 'local proto={v=4}
 local function make(i)
   local t={n=i}

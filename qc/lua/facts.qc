@@ -191,7 +191,7 @@
       (if (> h h0) (learn! (+ p 24) h))
       (learn! (+ p 32) (+ both 1)))))
 ;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
-;; Small whole numbers in the program, such as loop bounds, are thresholds too.
+;; A literal used only as data must not slow convergence of unrelated ranges.
 (room THRESHOLDS 16)
 (closed (thresholds)
   (store8 THRESHOLDS 0 (own 0))
@@ -201,7 +201,6 @@
         (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r))
           (if (and (= (row-op k) O-CONST) (>= op lua-eq) (<= op lua-le) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k))))
             (store8 (own 8) 0 (row-constant (fn n) (- i 1))))
-          (if (= op O-CONST) (let (c (row-constant (fn n) i)) (if (small? c) (store8 (own 8) 0 c))))
           (go n (+ i 1))))))
   (store8 THRESHOLDS 8 (own 0))
   (order-bounds (load8 THRESHOLDS 0) (own 0) LOWEST))
@@ -452,10 +451,20 @@
       (let (q (fact-at i) m (load8 q 0))
         (do (if (and (= (load8 q 8) BIRTH) (table-being m) (not (from-before? m)) (load8 q 16) (not (load8 q 24))) (call g m (load8 q 16)))
             (go (+ i 1)))))))
+;; The collector already skips a compact table's unboxed tail. Extend
+;; that suffix over fixed slots whose values are always immediate. A
+;; changing metatable occupies the last word and must be traced.
+(def (immediate? p) (and p (>= (load8 p 16) TRUE) (< (load8 p 24) 0)))
+(closed (plain-tail m l)
+  (let (numbers (more-behind (val l)) count (keys-count (val l)))
+    (if (or (>= numbers FULL) (= (load8 l 80) OWN-META)) 0
+      (rec go (i count)
+        (if (or (= i 0) (>= (+ numbers (- count i)) (- COMPACT 1))) (- count i)
+          (let (k (at (keys-of (val l)) (- i 1)))
+            (if (and k (immediate? (known-fact m (int k)))) (go (- i 1)) (- count i))))))))
 ;; A fully written list of immediate values needs neither a clear nor a scan of its elements.
 (def (immediate-list? m l)
-  (let (p (fact-of-both m ELEMENT))
-    (and (= (keys-count l) 0) (> (full-count m) 0) (all-filled? m) (some? p) (>= (load8 p 16) TRUE) (< (load8 p 24) 0))))
+  (and (= (keys-count l) 0) (> (full-count m) 0) (all-filled? m) (immediate? (known-fact m ELEMENT))))
 (def (cut m l)
   (let (to (ever-behind m) grows (& (load4 l 20) MAY-MOVE))
     (if (and (not (redirected? m))
@@ -464,7 +473,7 @@
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
         (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
           (do (store8 OTHER-FORMS 0 1) (store4 l 20 (| (load4 l 20) SLIM (if listed (| LISTED-TOO (if (immediate-list? m l) PLAIN-LIST 0)) 0))) (store8 l 80 to)
-            (if listed 0 (do (store8 l 104 n) (store8 (nth COMPACT-LAYOUTS n) 0 l) (store8 COMPACT-COUNT 0 n)))))))))
+            (if listed 0 (do (store8 l 104 (| (<< n 48) (<< (plain-tail m l) 8))) (store8 (nth COMPACT-LAYOUTS n) 0 l) (store8 COMPACT-COUNT 0 n)))))))))
 (def (compacts-kept)
   (let (n (load8 COMPACT-COUNT 0) b (word-block K-VALS (* 2 (+ n 1))))
     (do (rec go (i 1) (if (<= i n) (let (l (load8 (nth COMPACT-LAYOUTS i) 0) to (+ (int b) (<< i 4))) (do (store8 to 0 l) (store8 to 8 (load8 l 80)) (go (+ i 1))))))
@@ -478,11 +487,11 @@
   (let (n (load8 METHOD-NAMES 0)) (if (and (= (method-row k) -1) (< n MOST-METHODS)) (do (store8 (nth METHOD-NAMES (+ n 1)) 0 k) (store8 METHOD-NAMES 0 (+ n 1))))))
 (def (method-at row n) (+ (int (loadv ROOTS R-METHODS)) 8 (* 8 (+ n (* row (+ (load8 COMPACT-COUNT 0) 1))))))
 (def (methods-now m l)
-  (if (load8 l 104)
+  (if (load2 l 110)
     (rec go (row 0)
       (if (< row (load8 METHOD-NAMES 0))
         (let (to (where-now (stands-behind (being-in (fact-of-both m META)) (load8 (nth METHOD-NAMES (+ row 1)) 0) 0)))
-          (do (if (> to 0) (store8 (method-at row (load8 l 104)) 0 to)) (go (+ row 1))))))))
+          (do (if (> to 0) (store8 (method-at row (load2 l 110)) 0 to)) (go (+ row 1))))))))
 (room BEHELD 8)
 (closed (methods-behind s k)
   (if (or (<= k ANY-KEY) (< (many-in s) 2)) -1 (load8 PROVING 0) (do (method-asked k) -1)
@@ -490,7 +499,7 @@
       (if (or (= row -1) (not (never-moves? s))) -1
         (rec go (i 0)
           (if (= i (many-in s)) (do (store8 BEHELD 0 k) (method-at row 0))
-            (let (m (being-at s i) n (if (from-before? m) 0 (load8 (layout-in m) 104)))
+            (let (m (being-at s i) n (if (from-before? m) 0 (load2 (layout-in m) 110)))
               (if (and n (load8 (method-at row n) 0)) (go (+ i 1)) -1))))))))
 (def (beheld s v)
   (let (x (own-fact))

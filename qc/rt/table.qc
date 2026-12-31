@@ -85,7 +85,7 @@
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
-(def LAYOUT-ROOM 112)    ; word 80 is the metatable of compact tables, word 104 their number, word 96 the layout that takes over what this one is too narrow for
+(def LAYOUT-ROOM 112)    ; word 80 is the metatable of compact tables, word 104 their constant header bits, word 96 the layout that takes over what this one is too narrow for
 ;; FIXED, word 88: a layout that only one table has may say of its slots 1 to 63 that one keeps the function that it holds. So whoever finds this layout
 ;; knows the function, and a write of anything else gives the table another layout.
 (def (fixed? (l val) p) (and (< p 64) (& (>> (load8 l 88) p) 1)))
@@ -109,7 +109,7 @@
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table at bytes numbers (l val)) val
   (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
-    (if (= inside 0) (let (size (+ size (if (= (load8 l 80) OWN-META) 8 0))) (allocate-in K-TABLE at (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8))
+    (if (= inside 0) (let (size (+ size (if (= (load8 l 80) OWN-META) 8 0))) (allocate-in K-TABLE at (+ (header K-TABLE (+ COMPACT numbers) size) (load8 l 104)) size 8))
       (let (slim (!= inside INSIDE)
             first (if numbers (+ NUMBERS numbers) (and slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
             prefix (if (= first NUMBERS) size 24)
