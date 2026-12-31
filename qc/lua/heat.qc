@@ -145,11 +145,13 @@
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
 (def (wears-out p work looping) (store1 p 0 (miss-limit work looping)))
 (def (widen-argument pp) (do (store8 pp 0 LOWEST) (store8 pp 8 HIGHEST) (store8 pp 16 0) (store8 pp 24 0)))
+;; May N be compiled once more? Until its work has paid for what it cost, each time that its code didn't serve counts as work: so none is left forever.
+(def (affords? n) (or (>= (unspent (prof n)) 0) (do (scored! n 1) 0)))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (closed (guard-miss n at)
   (let (p (prof n))
-    (if (and (if (>= (unspent p) 0) 1 (do (scored! n 1) 0)) (worn-out? (+ p 1)))
+    (if (and (affords? n) (worn-out? (+ p 1)))
       (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
