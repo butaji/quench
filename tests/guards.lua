@@ -49,6 +49,9 @@ do -- a running loop is compiled for what its closure has caught: another closur
     assert(a(60000) == 60000) assert(b(60000) == 60000 * 60001) assert(c(60000) == 30000 * 60001) assert(loops(two, one)(50000) == 50000 * 50001)
   end
   assert(seen == 9)
+  local function map(f, n) local s = 0 for i = 1, n do s = s + f(i) end return s end
+  local abs, sign = math.abs, function(x) return -x end
+  for i = 1, 3 do assert(map(abs, 60000) == 30000 * 60001) assert(map(sign, 60000) == -30000 * 60001) assert(map(math.floor, 60000) == 30000 * 60001) end
 end
 print("guards ok")
 

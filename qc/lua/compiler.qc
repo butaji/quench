@@ -57,18 +57,21 @@
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (let (live (load8 (entry-set f sets) 0)) (store8 OWN-AT 0 mark) live)))
 (def F-OSR 40)
-(def F-RUNS 41)            ; v is the closure that runs this loop
-;; What a running loop is compiled for: its row, for each live register its number and form, and the functions that its closure has caught.
+(def F-HOLDS 41)           ; v is what register BASE holds where a running loop is entered
+;; What a running loop is compiled for: its row, for each live register its number and form, the functions that its closure
+;; has caught 8 each, and those that its registers hold 2 each.
 ;; Each one stays, with its code: the next call that runs into
 ;; this loop with the same finds it. The one before it 8, code 8, then that.
 (room OSR-SPEC 8)
-(def OSR-SIZE 112)
+(def OSR-HELD 112)
+(def OSR-SIZE (+ OSR-HELD 128))
 (room OSR-NOW OSR-SIZE)
 (room OSR-FRAME 8)          ; where the closure stands whose loop is compiled now
 (room OSR-KEPT 8)
 (room OSR-LEFT 8)           ; how often that code may still be left before all of it is thrown away
 (def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i (- OSR-SIZE 8)) (go (+ i 8))))))
 (def (osr-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (osr-same? (+ k 16) OSR-NOW)) k (go (load8 k 0)))))
+(def (last-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (= (load8 k 16) (load8 OSR-NOW 0))) k (go (load8 k 0)))))   ; what was made last for this loop
 (def CLOSURE-OF 11)     ; the cell with the only function that it can be: what that has caught is known too
 (def CALLEE-OF 12)      ; what function register A was at its site: one note more of the register, gone where ways meet
 (def (known-num? r) (or (formed r) (range r AT-HAND -1) (= (being r) (of-form num-val)) (= (being r) (of-form int-val)) (and (known r) (float? (val (lo r))))))
@@ -237,7 +240,9 @@
             m (if m m (recall (base-of base) (+ (added-of base) 24) 19)))
         (if (and m (known (- m 1)) (= (lo (- m 1)) 0)) (const 0 INT) -1))
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
-    (= what F-RUNS) (runs-one v (pointer (load8 OSR-FRAME 0)))
+    (= what F-HOLDS)
+      (if (= (lo base) 0) (runs-one v (pointer (load8 OSR-FRAME 0)))
+        (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
@@ -373,7 +378,7 @@
                 (resume-slots (+ p 1) dst src)
                 (store8 (reg-slot dst i) 0 t) 0))
           (do (resume-slots (+ p 1) dst src)
-              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (if i v (told F-RUNS v (val 0))))) 0))))))
+              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) 0))))))
 (def (osr-entry f ext) val
   (let (spec (facts-say F-OSR (val 0) (val 0)) pc (load8 spec 0) at (frame (frame-size f)))
     (resume-slots (+ spec 8) at ext)
@@ -387,15 +392,25 @@
     (let (v (load8 (upvals n k) 8))
       (if (and (= (load8 (upvals n k) 0) K-FN) (in-upvalue w (+ 16 (<< k 3)) K-FN v)) (store8 (+ OSR-NOW 80 (<< k 3)) 0 v))
       (caught-now n w (+ k 1)))))
+;; The functions of the library in live registers; opening those of Lua here cost more than it gave. One that the last code for this loop wasn't made for
+;; counts as unknown, so that no loop is compiled for each function that is handed to it.
+(def (held-now ext p)
+  (let (slot (load1 p 0) i (>> slot 2))
+    (if (!= slot 255)
+      (let (v (if (and i (= (& slot 3) 0)) (reg-of ext i) (val 0)) n (if (and (object-word? v) (= (load1 v 0) K-FN)) (number-of v) 0)
+            last (last-kept) at (+ OSR-HELD (* 2 i)))
+        (if (and n (< n (load8 FIRST-LUA 0)) (or (not last) (= (load2 (+ last 16 at) 0) n))) (store2 (+ OSR-NOW at) 0 n))
+        (held-now ext (+ p 1))))))
 (room OSR-FN 8)
 (apart (compile-osr f loop-row ext)
   (open-rows)
   (clear-bytes OSR-NOW OSR-SIZE)
-  (let (n (/ (- f (functions)) FN) w (loadv ext 0))
-    (observe-caught n w (or (load1 (prof n) 0) (rec go (k (load8 OSR-KEPT 0)) (and k (or (= (load8 k 16) (load8 OSR-NOW 0)) (go (load8 k 0)))))))
-    (caught-now n w 0))
-  (store8 OSR-FRAME 0 (int ext))
   (sited-rows f loop-row ext)
+  (let (n (/ (- f (functions)) FN) w (loadv ext 0))
+    (observe-caught n w (or (load1 (prof n) 0) (!= (last-kept) 0)))
+    (caught-now n w 0))
+  (held-now ext (+ OSR-NOW 8))
+  (store8 OSR-FRAME 0 (int ext))
   (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 16 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
 (closed (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
   (let (from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW (/ OSR-SIZE 8)) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
