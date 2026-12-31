@@ -217,7 +217,7 @@
       (if (= m 0) (no-function f)
         (list-args m (list-with (list-1 f) l))))))
 
-(def (meta (v val)) val (if (or JS (number? v)) (val 0) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
+(def (meta (v val)) val (if (number? v) (val 0) JS (if (str? v) (loadv ROOTS R-STRINGS) (val 0)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.

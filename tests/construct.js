@@ -108,3 +108,29 @@ Holder[1] = 7;
 console.log(Holder[1], Holder.prototype === Holder["prototype"]);
 const a1=Array(2,3), a2=Array(4,5);
 console.log(a1===a2,a1[0],a2[0]);
+function ParentKeys() {}
+ParentKeys.prototype.shared=20;
+ParentKeys.prototype.base=7;
+const obj = new ParentKeys();
+obj.shared = 3;
+obj.extra = 2;
+function totalKeys(src) {
+  let n=0;
+  for (var k in src) { if(typeof src[k]==="number") n+=src[k]; k="other"; }
+  return n;
+}
+console.log(totalKeys(obj), "shared" in obj, "base" in obj, "missing" in obj);
+let keyed={"x":10,"y":2};
+keyed.x /= keyed.y;
+keyed.y *= 3;
+console.log(totalKeys(keyed), Math.pow(2,5), new Derived(1,2).get());
+function sumArgs(a,b){return this.start+a+b;}
+function pass(first){return sumArgs.apply({start:first},arguments);}
+const segs="a::b::".split("::");
+console.log(segs.length,segs[0],segs[1],segs[2]==="",pass(3,7));
+console.log("ab".split("").length, "xx".split("x",1).length, sumArgs.apply({start:10},[1,2]));
+function count(a) {return arguments.length;}
+console.log(count(),count(1,2,3));
+function configure(options) { this.options = options; return this; }
+function forward() { return configure.apply(this, arguments); }
+console.log(new forward({width:17}).options.width);

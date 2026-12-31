@@ -131,7 +131,7 @@
               x (do (s POS p) (identifier start (- p start) 0 end)))
           (if (small? x) (s TOK (int48 x)) (is-token NAME x)))
       (= kind NUMBER) (read-number)
-      (and JS (case c ('+' '-' '=' '!' '&' '|' '[' '~') 1 0)) (js-sign c (peek 1))
+      (and JS (case c ('+' '-' '*' '/' '=' '!' '&' '|' '[' '~') 1 0)) (js-sign c (peek 1))
       (u< (- c '(') 6) (sign 1 c)   ; ( ) * + , - need no lookahead after blank
       (let (d (peek 1))
         (case c
