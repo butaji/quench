@@ -1352,3 +1352,48 @@ at the original conversion removed those calls. Splay on 7022096ab6
 took 567M then 537M instructions in default and 265M then 239M in AOT,
 with peak RSS within one page. Moving the check after float conversion
 took about 541M and 242M. No new parser or collection rule was needed.
+
+### 112. Price the order of pending proofs
+
+On 9838b93de5, repeatedly choosing the smallest pending function by
+source row count raised RayTrace visits from 22.69M to 23.29M. Grouping
+lengths by 64 reached 23.37M and always choosing the first pending bit
+reached 28.21M. All three raised Splay visits. Retain the forward sweep
+so a waiting function can receive several updates before it runs.
+
+### 113. Clearing a subset cannot make a nonnegative integer negative
+
+Search subtracts the least set bit from a free mask. For nonnegative
+x, the subtraction x - (x & y) only clears bits. Keeping zero as a
+lower bound cut default instructions per search from 20,726 to 17,950.
+The proof checks either operand order and requires no sign fact on y.
+
+### 114. Observe the sign of a small argument
+
+A small argument seen only at nonnegative values can enter with a
+narrower range. The entry and recursive guards must both check the
+lower end. On a negative small argument, widen to the signed interval.
+Search reached 16,220 instructions per round and its recursive body
+fell from 920 to 440 bytes. Clang used about 8,762. The bit-mask probe
+and AWFY Queens have different representations of the board.
+
+### 115. Carry a unit-step proof across the linked back edge
+
+The bottom test i < k implies i + 1 < k + 1. Only a back edge with
+that exact immediate comparison on the same register skips the header
+test. Keep the initial entry and tighter comparisons. The descending
+case reverses both inequalities. On ARM64 the Lua AOT pairs probe
+removed two instructions on each of 91 trips. Measured cost fell
+from 4,077 to 3,899 against 1,666 for C. NBody already unrolled its
+small inner loop and showed no material change.
+
+### 116. Charge the final word to the copy only once on long slices
+
+An unaligned slice of 8 to 16 bytes fits between two end loads. At
+eight they coincide. Beyond 16, copy the whole words preceding the
+last byte and cover the end with one overlapping word. The new splice
+probe exercises 7, 8, 9, 15, 16, 17, 31 and 32 bytes at varying offsets.
+All six guest modes saved about five instructions each. Lua AOT fell
+from 226.9 to 221.5 and JS AOT from 512.4 to 507.1 against C at 60.6.
+Changing only the word count lost ground. Specializing the first
+operand of a join as well barely helped Splay and was dropped.

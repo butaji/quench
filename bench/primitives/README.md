@@ -24,6 +24,7 @@ Use a separate `--out` per experiment to retain results.
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
 | prefix, repeated start and shifting search offset | Json, RegExp | each disagreement gives a new necessary byte, word reads must fit the candidate |
 | scan, one delimiter search | Json, RegExp | one literal byte, known length, no substring allocation |
+| splice, slice and prefix at word boundaries | Splay, Json, RegExp | unaligned source, final word within bounds, fresh result |
 | sieve, fill and mark a varying interval | Sieve | growing list, then fixed bounds and boolean stores |
 | tree, 31 inserts and 64 searches | Splay, CD, Havlak, Storage, Earley-Boyer | common node layout, nullable children, common lifetime if no node escapes |
 
