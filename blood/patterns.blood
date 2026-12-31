@@ -1,0 +1,88 @@
+namespace quench
+
+struct Pattern { compiled: regex.PcreMatcher, global: bool }
+
+fn parse_pattern(source: str) -> Pattern fails { Fault } {
+    let i = source.len()-1
+    while i > 0 && source.byte(i) != 47 { i -= 1 }
+    if i == 0 { fail Fault { message: "invalid pattern" } }
+    let flags = source[i+1..source.len()]
+    let opts = regex.PcreOptions { case_insensitive: flags.contains("i"), multi_line: flags.contains("m") }
+    let body = source[1..i]
+    let .Ok(compiled) = try regex.compile_pcre_with(body.clone(),opts) else {
+        fail Fault { message: "unsupported pattern $source" }
+    }
+    Pattern { compiled: move compiled, global: flags.contains("g") }
+}
+
+fn VM.pattern(mut m: VM, key: u64) fails { Fault } {
+    if !m.patterns.contains(key) {
+        let pat = parse_pattern(m.pool.values[key])?
+        m.patterns.insert(key,move pat)
+    }
+    m.collect_if_needed()
+    let value = m.table()
+    let i = object(value)?
+    m.heap[i].pattern = .Some(key)
+    m.stack.push(value)
+}
+
+fn VM.exec_regex(mut m: VM, receiver: V, arg: V) -> V fails { Fault } {
+    let i = object(receiver)?
+    let .Some(id) = m.heap[i].pattern else { fail Fault { message: "expected regexp" } }
+    let text = render(m.pool,arg)
+    let .Some(re) = m.patterns.get_view(id) else { fail Fault { message: "unknown regexp" } }
+    let cursor = if re.global { m.heap[i].cursor } else { 0 }
+    let result = re.compiled.captures_at(text,cursor)
+    let .Some(groups) = result else { m.heap[i].cursor = 0; return .Nil }
+    if re.global && groups[0] is .Some(span) { m.heap[i].cursor = span.hi }
+    m.array()
+    let out = m.pop()
+    let j = object(out)?
+    for group in groups {
+        if group is .Some(span) {
+            let v = intern(mut m.pool,text[span.lo..span.hi].clone())
+            m.heap[j].items.push(v)
+        } else { m.heap[j].items.push(.Nil) }
+    }
+    out
+}
+
+fn string_matches(re: Pattern,text: str,method: str,replacement: str) -> Vec<str> {
+    let parts = Vec.new<str>()
+    let next: u64 = 0
+    let copied: u64 = 0
+    let out = ""
+    while next <= text.len() {
+        let .Some(span) = re.compiled.find_at(text,next) else { break }
+        next = if span.lo == span.hi { span.hi+1 } else { span.hi }
+        if method == "replace" {
+            out.push(text[copied..span.lo])
+            out.push(replacement)
+        } else if method == "match" { parts.push(text[span.lo..span.hi].clone()) }
+        else { parts.push(text[copied..span.lo].clone()) }
+        copied = span.hi
+        if method != "split" && !re.global { break }
+    }
+    if method == "replace" { out.push(text[copied..text.len()]); parts.push(move out) }
+    if method == "split" { parts.push(text[copied..text.len()].clone()) }
+    parts
+}
+fn VM.regex_method(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault } {
+    let i = object(a)?
+    let .Some(key) = m.heap[i].pattern else { fail Fault { message: "expected regexp" } }
+    let .Some(re) = m.patterns.get_view(key) else { fail Fault { message: "missing regexp" } }
+    let method = m.pool.values[id].clone()
+    let text = render(m.pool,receiver)
+    let parts = string_matches(re,text,method,render(m.pool,b))
+    if method == "replace" { return intern(mut m.pool,parts[0]) }
+    if method == "match" && parts.is_empty() { return .Nil }
+    m.array()
+    let out = m.pop()
+    let j = object(out)?
+    for part in parts {
+        let item = intern(mut m.pool,part)
+        m.heap[j].items.push(item)
+    }
+    out
+}

@@ -48,6 +48,10 @@ fn lex(s: str, js: bool) -> Vec<str> fails { Fault } {
     while i < s.len() {
         if s.byte(i) <= 32 { i += 1; continue }
         let token = scan(s, mut i, js)?
+        if js && (token == "/" || token == "/=") && regex_start(words) {
+            if token == "/=" { i -= 1 }
+            token = scan_regex(s,mut i)?
+        }
         if (js && token == "//") || (!js && token == "-" && i < s.len() && s.byte(i) == 45) {
             if !js && i+2 < s.len() && s.byte(i+1) == 91 && s.byte(i+2) == 91 {
                 let .Ok(close) = try s.find_from("]]",i+3) else { fail Fault { message: "open comment" } }
@@ -90,7 +94,15 @@ fn unquote(token: str) -> str fails { Fault } {
                 98 => out.push("\x08"), 102 => out.push("\x0c"),
                 110 => out.push("\n"), 114 => out.push("\r"), 116 => out.push("\t"),
                 34 | 39 | 92 | 47 => out.push(token[i..i+1]),
-                _ => fail Fault { message: "unsupported string escape" }
+                117 | 120 => {
+                    let width: u64 = if ch == 117 { 4 } else { 2 }
+                    if i+width+1 >= token.len() { fail Fault { message: "bad escape" } }
+                    let code = hex(token[i-1..i+1+width])?
+                    let .Some(c) = std.text.Char.check(code.to_u32()) else { fail Fault { message: "invalid scalar" } }
+                    std.text.push_char(mut out,c)
+                    i += width
+                },
+                _ => out.push(token[i..i+1])
             }
             start = i+1
         }
@@ -106,4 +118,28 @@ fn paired(pair: str) -> bool {
         "//" | "/*" | ">>" | "<<" | "+=" | "-=" | "/=" | "*=" => true,
         _ => false
     }
+}
+
+fn regex_start(words: Vec<str>) -> bool {
+    if words.is_empty() { return true }
+    match words[words.len()-1] {
+        "=" | "(" | "," | ";" | "{" | "}" | "return" | "!" | "[" | ":" => true,
+        _ => false
+    }
+}
+fn scan_regex(s: str, mut i: u64) -> str fails { Fault } {
+    let start = i-1
+    let bracket = false
+    while i < s.len() {
+        let b = s.byte(i)
+        i += 1
+        if b == 92 { i += 1; continue }
+        if b == 91 { bracket = true }
+        if b == 93 { bracket = false }
+        if b == 47 && !bracket {
+            while i < s.len() && letter(s.byte(i)) { i += 1 }
+            return s[start..i]
+        }
+    }
+    fail Fault { message: "unterminated pattern" }
 }

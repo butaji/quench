@@ -66,6 +66,12 @@ fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
     let names = builtins()
     for i in 1..names.len() {
         locals[i] = match names[i] {
+            "String" if p.js => {
+                let obj = m.library(["fromCharCode"])?
+                let i = object(obj)?
+                m.heap[i].callable = m.builtin("String")
+                obj
+            },
             "Object" if p.js => {
                 let obj = m.table()
                 let proto = m.table()

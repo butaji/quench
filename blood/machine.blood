@@ -1,8 +1,9 @@
 namespace quench
 
-struct Table { flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
+struct Table { pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
 struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    patterns: Map<u64,Pattern> = Map.new<u64,Pattern>(),
     prototype: V = .Nil,
     tier: Tier = Tier {},
     free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
@@ -25,9 +26,13 @@ fn VM.table(mut m: VM) -> V {
     .Obj(id)
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
-    if obj is .Text(_) && key is .Text(k) && (m.pool.values[k] == "split" || m.pool.values[k] == "sub" || m.pool.values[k] == "format") { return .Host(k) }
+    if obj is .Text(s) && key is .Text(k) {
+        if m.js && m.pool.values[k] == "length" { return .Num(utf16_length(m.pool.values[s])) }
+        return .Host(k)
+    }
     if m.js && numeric(obj) && key is .Text(k) { return .Host(k) }
     let i = object(obj)?
+    if m.heap[i].pattern.is_some() && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
     if m.heap[i].array {
         if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].length() { return m.heap[i].items[n.to_u64()] }
         if key is .Text(k) && m.pool.values[k] == "length" { return .Num(m.heap[i].length().to_i64()) }
@@ -189,6 +194,7 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
             m.heap[i].items = Vec.filled<V>(size.to_u64(),.Nil)
         },
         .SetKeep => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)?; m.stack.push(v) },
+        .Regex(i) => m.pattern(i)?,
         .Array => m.array(),
         .TypeOf => m.typeof(),
         .Date => m.stack.push(.Num((std.perf.now_ns()/1000000).to_i64())),

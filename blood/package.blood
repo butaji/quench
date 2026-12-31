@@ -3,4 +3,5 @@ Package {
     version: "0.1.0"
     entry: "quench.main"
     ffi: Ffi { symbols: ["mmap","mprotect","munmap","@indirect"] }
+    deps: [Dep { name: "regex", source: .Blood }]
 }

@@ -27,6 +27,9 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             .Num(m.heap[i].items.len().to_i64())
         },
         "String" | "Error" => { let s = render(m.pool,a); intern(mut m.pool,s) },
+        "exec" => m.exec_regex(receiver,a)?,
+        "replace" | "match" | "split" if a is .Obj(_) => m.regex_method(id,receiver,a,b)?,
+        "charAt" | "charCodeAt" | "fromCharCode" | "substring" => m.characters(id,receiver,a,b)?,
         "split" => m.split(receiver,a)?,
         "abs" => real(std.f64.abs(as_float(a)?)),
         "max" => real(std.f64.max(as_float(a)?,as_float(b)?)),
@@ -112,4 +115,47 @@ fn VM.split(mut m: VM, text: V, delimiter: V) -> V fails { Fault } {
         m.heap[i].items.push(v)
     }
     array
+}
+
+fn VM.characters(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault } {
+    let method = m.pool.values[id].clone()
+    let n = number(a)?
+    if method == "fromCharCode" {
+        let .Some(c) = std.text.Char.check((n & 65535).to_u32()) else { fail Fault { message: "invalid character" } }
+        let s = ""
+        std.text.push_char(mut s,c)
+        return intern(mut m.pool,s)
+    }
+    let s = render(m.pool,receiver)
+    let size = utf16_length(s)
+    if method == "substring" {
+        let start = std.num.clamp(n,0,size)
+        let stop = if b == .Nil { size } else { std.num.clamp(number(b)?,0,size) }
+        let left = byte_offset(s,std.num.min(start,stop))?
+        let right = byte_offset(s,std.num.max(start,stop))?
+        return intern(mut m.pool,s[left..right].clone())
+    }
+    if n < 0 || n >= size { return intern(mut m.pool,"") }
+    let lo = byte_offset(s,n)?
+    let hi = byte_offset(s,n+1)?
+    if method == "charCodeAt" {
+        for c in s[lo..hi].chars() { return .Num(c.to_i64()) }
+    }
+    intern(mut m.pool,s[lo..hi].clone())
+}
+fn utf16_length(s: str) -> i64 {
+    let n: i64 = 0
+    for c in s.chars() { n += if c.to_i64() > 65535 { 2 } else { 1 } }
+    n
+}
+fn byte_offset(s: str, n: i64) -> u64 fails { Fault } {
+    let count: i64 = 0
+    for i in 0..s.len() {
+        if count == n && s.is_char_boundary(i) { return i }
+        let b = s.byte(i)
+        if b < 128 || b >= 192 { count += if b >= 240 { 2 } else { 1 } }
+        if count > n { fail Fault { message: "unpaired surrogate" } }
+        if count == n && s.is_char_boundary(i+1) { return i+1 }
+    }
+    s.len()
 }

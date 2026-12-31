@@ -108,6 +108,11 @@ fn Parser.key(mut r: Parser, name: str) {
 }
 fn Parser.atom(mut r: Parser) fails { Fault } {
     let t = r.take()?
+    if r.p.js && t.starts_with("/") {
+        let .Text(id) = intern(mut r.p.strings,t) else { fail Fault { message: "invalid regexp" } }
+        r.emit(.Regex(id))
+        return
+    }
     if quoted(t) { let value = unquote(t)?; r.key(value.clone()); return }
     if t.starts_with("0x") { let n = hex(t)?; r.emit(.Push(.Num(n))); return }
     if digit(t.byte(0)) {
