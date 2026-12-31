@@ -39,6 +39,11 @@
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (block-on B-LISTED) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
 (def (listed-too? (l val)) (and (block-on B-LISTED) (& (load4 l 20) LISTED-TOO)))
+;; Only a program has tables that begin otherwise, and only it knows more of one: then the way to the values is worked out from that.
+(def (slots-here (t val))
+  (if (or (>= (facts-say F-INSIDE (val 0) t) 0) (block-on B-COMPACT) (block-on B-LISTED)) (slots-place t)
+    (>= (load8 t 8) 0) (+ (int t) INSIDE)
+    (load8 t (+ INSIDE 8))))
 (def (slots-place (t val))
   (let (at (inside t) slots (+ (int t) at))
     (if (or (= at 0) (>= (load8 t 8) 0) (and (!= at INSIDE) (not (own? (layout-of t))))) slots (load8 slots 8))))
@@ -254,9 +259,11 @@
 ;; The one that a table of layout l gets where r goes on from l.
 (def (layout-behind (l val) (r val)) val
   (if (= (load8 r 72) -1) r (wide-enough r (& (load8 l 72) (- (<< 1 (shape-at (+ (min (keys-count l) SHAPED) 1))) 1)))))
+;; Where nobody asks for shapes, a value goes to its place at once.
 (def (put-slot (t val) p (v val)) val
-  (if (not (or (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE) (fits? (slot-type (layout-of t) p) v))) (record-shape t p v))
-  (store8 (slot-at t p) 0 v) v)
+  (if (or (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE) (= (load8 (layout-of t) 72) -1)) 0 (put-shaped t p v))
+  (store8 (slot-here t p) 0 v) v)
+(def (put-shaped (t val) p (v val)) (if (not (fits? (slot-type (layout-of t) p) v)) (record-shape t p v)))
 ;; a layout with the first n keys of l and room for more
 ;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.
 (def (shapes-on) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES))
@@ -302,6 +309,7 @@
 (def (home-place (t val) (k val))
   (if (or (number-or-plain? k) (not (object-word? k))) 0 (compact? t) (home-in-compact t k) (checked-place (layout-of t) k)))
 (rare (home-in-compact (t val) (k val)) (checked-place (known-as K-LAYOUT (of-number t 0)) k))
+(def (slot-here (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (load8 t FIRST-SLOT) (slots-here t)) (<< p 3))))
 (def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (load8 t FIRST-SLOT) (slots-place t)) (<< p 3))))
 (def (nth-slot (t val) i) val (loadv (slot-at t (+ i 1)) 0))
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))

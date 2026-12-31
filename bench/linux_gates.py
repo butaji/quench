@@ -121,6 +121,8 @@ def main():
     parser.add_argument("lua_aot_logs", type=Path)
     parser.add_argument("js_logs", type=Path)
     parser.add_argument("--baseline", required=True)
+    parser.add_argument("--js-baseline",
+                        help="source commit for JavaScript suite rows (defaults to --baseline)")
     parser.add_argument("--js-aot-logs", type=Path,
                         help="optional newer board-*.log inputs that replace JS AOT rows")
     parser.add_argument("--js-aot-baseline",
@@ -146,6 +148,7 @@ def main():
         rows.extend(rows_from_log(path, "lua", path.stem, "aot", args.baseline))
 
     seen_js_workloads = set()
+    js_baseline = args.js_baseline or args.baseline
     for source_path in sorted(args.js_logs.glob("board-*.log")):
         if source_path.stem.endswith("-valid-refs"):
             continue
@@ -157,7 +160,7 @@ def main():
         no_jit_default = valid if valid.exists() else path
         for mode in ("no-jit", "default"):
             rows.extend(rows_from_log(no_jit_default, "js", workload, mode,
-                                      args.baseline, js=True, missing_refs=failures[mode]))
+                                      js_baseline, js=True, missing_refs=failures[mode]))
         if workload in aot_overrides:
             override = aot_overrides[workload]
             override_refs = []
@@ -167,9 +170,9 @@ def main():
                     override_refs.append((number, line, match))
             validate_js_aot_override(override, workload, override_refs)
             rows.extend(rows_from_log(override, "js", workload, "aot",
-                                      args.js_aot_baseline or args.baseline, js=True))
+                                      args.js_aot_baseline or js_baseline, js=True))
         else:
-            rows.extend(rows_from_log(path, "js", workload, "aot", args.baseline,
+            rows.extend(rows_from_log(path, "js", workload, "aot", js_baseline,
                                       js=True, missing_refs=failures["aot"], native_missing=True))
 
     missing_overrides = set(aot_overrides) - seen_js_workloads

@@ -8,7 +8,7 @@ A tree of 8,000 nodes whose last asked node comes to the root; each node carries
 | --- | --- | --- |
 | Way down with turns | `splay_` | `tree-splay` |
 | Small trees made and dropped | `GeneratePayloadTree` | `tree-arrays` |
-| Number turned into a text | `String(key)` | no primitive yet |
+| Number turned into a text | `String(key)` | [number-text](../primitives/number-text.md) |
 
 ## Numbers
 

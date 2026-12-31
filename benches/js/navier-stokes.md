@@ -7,8 +7,8 @@ Moves a fluid on a grid of 128 x 128 cells.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Cell from its four neighbours | `lin_solve`, `lin_solve2`, most of the time | `grid-sweep`, `grid` |
-| Values carried along by the flow | `advect` | no primitive yet |
-| Differences of neighbours | `project` | no primitive yet |
+| Values carried along by the flow | `advect` | [`advect`](../primitives/advect.js) |
+| Differences of neighbours and pressure correction | `project` | [`project`](../primitives/project.js) |
 
 ## Numbers
 
@@ -25,6 +25,8 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- | --- | --- | --- | --- |
 | `grid-sweep` | 2.70 | 11.99 | 17.78 | 25.30 | 3.94 | 4.4 |
 | `grid` | 1.80 | 2.60 | 3.11 | 19.81 | 2.03 | 1.4 |
+| `advect` | 2.69 | 9.05 | 24.97 | 46.52 | — | 3.4 |
+| `project` | 50.28 | 403.16 | 660.90 | 473.58 | — | 8.0 |
 <!-- end -->
 
 ## Differences to the best version
@@ -54,6 +56,21 @@ Use flat numeric buffers with fixed stride, in-place stencil loops, and scalar l
 - Iteration count and boundary values
 
 The [grid probe](../../benches/primitives/grid.js) models 1,024 in-place stencil updates. Its needed facts are disjoint buffers, fixed stride, numeric cells, and a loop-carried left value. It does not prove fluid boundary conditions or the full solver.
+
+The [advect probe](../../benches/primitives/advect.js) preserves the 128 x
+128 backtrace, clamping, and four-corner bilinear interpolation. The
+[project probe](../../benches/primitives/project.js) preserves the 20
+Gauss-Seidel pressure sweeps, divergence, gradient subtraction, and boundary
+updates. Both C and JS variants matched in AOT, default, and no-JIT at zero,
+one, and measured counts. Linux x86-64 Callgrind instructions per cell were
+45.16/218.80/217.71/1,131.02 for advect and
+321.16/5,028.83/2,334.67/8,831.20 for project in C/AOT/default/no-JIT.
+The generated hot code keeps indexed JS array reads and bounds checks around
+each neighbor, while the native loops use direct fixed-stride loads.
+
+For a whole-workload reference, [benches/native/README.md](../native/README.md)
+records a C++ adaptation with the exact 128 x 128 configuration, 20 pressure
+iterations, one V8 update, and full 16,384-cell density checksum `320561467`.
 
 ## Linux baseline
 
