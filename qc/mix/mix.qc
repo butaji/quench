@@ -3,7 +3,7 @@
 ;; Each value is made once, in its final form, from the facts of its inputs: known at once (calc), equal to one that is there, decided by ranges,
 ;; or a new row. A call is opened if that pays. A way whose test is known is the only one that is walked.
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
-(use "core/write.qc")
+(use "core/bounds.qc")
 (use "qx/blocks.qc")
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
@@ -196,7 +196,7 @@
 (def (rule-one op a)
   (if (and (= op 49) (= (made-op a) 48) (exact-float a)) (+ (made-a a) 1)
       (and (= op 50) (or (= (made-op a) 48) (= (made-op a) 50))) (+ a 1) 0))
-(def (sums-fit a b) (and (sum-fits (lo a) (lo b)) (sum-fits (hi a) (hi b))))
+(def (sums-fit a b) (sum-range-fits (lo a) (hi a) (lo b) (hi b)))
 (def (bounded-by j b) (let (l (load8 LOOPS 0)) (and l (= (load8 l 248) (+ j 1)) (= (load8 l 256) b))))
 (def (nonzero r) (or (> (lo r) 0) (< (hi r) 0) (!= (known-ones r) 0)))
 (def (fneg? r) (and (= (made-op r) 42) (known (made-b r)) (= (lo (made-b r)) 0xbff0000000000000)))
@@ -307,11 +307,6 @@
         q (make 35 (make 29 a (int-const by)) (int-const (- n 2))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
 (def (low-mask v) (and (>= v 0) (= (& v (+ v 1)) 0)))
-(def (in-bits l h n) (and (> l (- 0 (<< 1 n))) (< h (<< 1 n))))
-(def (muls-fit al ah bl bh)
-  (or (and (in-bits al ah 31) (in-bits bl bh 31))
-      (and (in-bits al ah 47) (in-bits bl bh 15))
-      (and (in-bits al ah 15) (in-bits bl bh 47))))
 (closed (rule-known op a b v)
   (let (inner (made-op a) ia (made-a a) ib (made-b a) deep (and (two inner) (known ib)))
     (if (and (!= v 0) deep (= inner op) (or (= op 24) (= op 26) (u< (- op 30) 3))) (+ (make op ia (int-const (calc op (lo ib) v))) 1)
@@ -399,46 +394,8 @@
            (and (> v 0) (= (lo a) -1) (range a -1 (- v 1))) (+ (make 36 (make 36 a (int-const -1)) (int-const 0)) 1) 0)
       0))))
 
-;; BETWEEN: what the result of an operation lies in, into LOW and HIGH.
-(room LOW 8)
-(room HIGH 8)
-(def (both l h) (do (store8 LOW 0 l) (store8 HIGH 0 h)))
-(def (all) (both LOWEST HIGHEST))
-(def (sum-fits a b) (let (s (+ a b)) (>= (& (^ a s) (^ b s)) 0)))
-(closed (between op a b)
-  (let (al (lo a) ah (hi a) bl (if (two op) (lo b) 0) bh (if (two op) (hi b) 0) k (= bl bh))
-    (if (or (u< (- op 36) 3) (u< (- op 45) 3)) (both 0 1)
-      (case op
-        24 (if (sums-fit a b) (both (+ al bl) (+ ah bh)) (all))
-        25 (if (and (!= bl LOWEST) (sum-fits al (- 0 bh)) (sum-fits ah (- 0 bl))) (both (- al bh) (- ah bl)) (all))
-        26 (if (muls-fit al ah bl bh)
-             (let (p1 (* al bl) p2 (* al bh) p3 (* ah bl) p4 (* ah bh))
-               (both (min (min p1 p2) (min p3 p4)) (max (max p1 p2) (max p3 p4)))) (all))
-        27 (if (> bl 0) (both (/ al (if (>= al 0) bh bl)) (/ ah (if (>= ah 0) bl bh))) (all))
-        28 (if (> bl 0) (both (if (>= al 0) 0 (max al (- 1 bh))) (if (<= ah 0) 0 (min ah (- bh 1)))) (all))
-        30 (if (>= bl 0) (both 0 (if (>= al 0) (min ah bh) bh)) (>= al 0) (both 0 ah)
-             (and (< ah 0) (< bh 0)) (both (- 0 (<< 2 (top-bit (- -1 (min al bl))))) (min ah bh)) (wide al ah bl bh))
-        31 (if (and k (>= al 0) (= (& bl (- (<< 2 (top-bit ah)) 1)) 0)) (both (+ al bl) (+ ah bl))
-             (and (>= al 0) (>= bl 0)) (both (max al bl) (- (<< 2 (top-bit (| ah bh))) 1))
-             (or (< ah 0) (< bh 0)) (both (if (and (< ah 0) (< bh 0)) (max al bl) LOWEST) -1)
-             (wide al ah bl bh))
-        32 (if (and (>= al 0) (>= bl 0)) (both 0 (- (<< 2 (top-bit (| ah bh))) 1))
-             (and (< ah 0) (< bh 0)) (both 0 (- (<< 2 (top-bit (| (^ al -1) (^ bl -1)))) 1))
-             (or (and (>= al 0) (< bh 0)) (and (< ah 0) (>= bl 0))) (both LOWEST -1)
-             (wide al ah bl bh))
-        33 (if (and k (u< bl 64) (= (>>> (<< al bl) bl) al) (= (>>> (<< ah bl) bl) ah)) (both (<< al bl) (<< ah bl))
-             (and k (>= al 0) (< ah (<< 1 (- 64 (& bl 63)))) (= (< (<< al bl) 0) (< (<< ah bl) 0))) (both (<< al bl) (<< ah bl))
-             (all))
-        34 (if k (if (= (< al 0) (< ah 0)) (both (>> al bl) (>> ah bl)) (= (& bl 63) 0) (all) (both 0 (>> -1 bl)))
-             (and (> bl 0) (< bh 64)) (if (>= al 0) (both (>> al bh) (>> ah bl)) (both 0 (>> -1 bl))) (all))
-        35 (if k (both (>>> al bl) (>>> ah bl))
-             (and (>= bl 0) (< bh 64)) (both (>>> al (if (>= al 0) bh bl)) (>>> ah (if (>= ah 0) bl bh))) (all))
-        (all)))))
-;; Bits of signed numbers: the result needs no more of them than the wider one.
-(def (wide al ah bl bh)
-  (let (n (top-bit (| (^ al (>>> al 63)) (^ ah (>>> ah 63)) (^ bl (>>> bl 63)) (^ bh (>>> bh 63))))) (if (< n 62) (both (- 0 (<< 2 n)) (- (<< 2 n) 1)) (all))))
-;; The number of the highest bit of v that is set; 0 for 0. At 62 the mask 2 << 62 - 1 is still the highest number.
-(def (top-bit v) (let (x (& v HIGHEST) k (if (>> x 53) 10 0)) (- (+ k (bits-of (| (>> x k) 1))) 1)))
+(def (between op a b)
+  (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0)))
 
 (def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.

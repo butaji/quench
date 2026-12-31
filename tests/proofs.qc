@@ -137,6 +137,9 @@
   (& (if x (<< y 3) (<< z 3)) 7))
 (def (sub-mul-align x y z)
   (& (- (* (<< x 2) (<< y 1)) 16) 7))
+;; Setting all high bits leaves the low nibble free.
+(def (negative-mask x y z) (< (| x -16) -16))
+(def (negative-boundary x y z) (< (| x -16) -15))
 (def (main n)
   (case n
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
@@ -147,6 +150,8 @@
     (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
+    negative-mask 2
+    negative-boundary 0
     (mask-join) 1
     (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align) 2
     (branch-single-bit) 7

@@ -118,3 +118,13 @@ do
     local function sixth(a, b, c, d, e, f) return f end
     for i = 1, 8000 do assert(sixth(i, 2, 3, 4) == nil) end
 end
+-- Change a recursive argument across both ends of the observed integer range.
+do
+    local function step(x, d, n)
+        if n == 0 then return x end
+        return step(x + d, d, n - 1)
+    end
+    for i = 1, 3000 do assert(step(i, 1, 4) == i + 4) end
+    assert(step(1073741822, 1, 2) == 1073741824)
+    assert(step(-1073741823, -1, 2) == -1073741825)
+end

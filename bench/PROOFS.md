@@ -456,3 +456,44 @@ Splay took 528 walks instead of 524. Monitor visits alongside reader
 counts. Each reader occupies 16 bytes of reserved compiler space.
 These counts measure capacity used. They do not measure peak RSS.
 RayTrace's fact and reader budgets now use the lower observations.
+
+### 49. Distinguish already consumed results from new information
+
+The first read of a row result marks its unused link word on the same
+undo trail as the fact. Spread walks backward. Changes after that read
+wake the current function, including a later iteration widening the
+result. Earlier changes already reached this walk. Other readers still
+receive all changes. Discarding a loop trial rolls back its marker.
+After convergence the word is free for table-use analysis.
+
+Paired AOT runs with the sources at 7b9085ebd9 and the three changes
+below used the same inputs. On these cases printed text and reachable
+text were unchanged. Visits measure compiler work.
+
+| Program | Fact row visits before → after |
+| --- | ---: |
+| Lua JSON | 11,463,549 → 9,323,703 |
+| Lua Richards | 2,845,015 → 2,315,817 |
+| JS Richards | 12,713,115 → 10,307,865 |
+| JS DeltaBlue | 262,613,052 → 213,776,221 |
+| JS Splay | 11,656,838 → 10,545,658 |
+| JS RayTrace | 8,105,509 → 7,170,895 |
+| JS NavierStokes | 60,967,539 → 58,753,765 |
+
+### 50. Give the printer the same integer bounds as mix
+
+The printer had a separate subset of arithmetic proofs. It now supplies
+its own path intervals to core/bounds.qc. Exact words use calc when
+safe. Speculation must not execute a potentially trapping divide.
+A negative operand of OR supplies a lower bound even if the other
+operand crosses zero. The negative-mask case folds to a constant and
+return. The adjacent threshold in negative-boundary still depends on
+the input. The proof harness checks sampled concrete results against
+four interval shapes for all fifteen integer operations.
+
+### 51. Check one observed property in one place
+
+Decode entry, captured and direct-call assumptions at their sites.
+Share the actual table, function and small integer tests. The endpoints
+of the observed small integer range determine its unsigned membership
+test. The recursive guards.lua case leaves the interval at each end.

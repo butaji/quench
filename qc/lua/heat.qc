@@ -16,7 +16,7 @@
         (let (v (loadv (+ at (* 8 i)) 0)
               obj (object-word? v)
               flt (if obj 0 (float? v))
-              s30 (if (or obj flt) 0 (= (>>> (- (int v) LO-30) 31) 0))
+              s30 (if (or obj flt) 0 (small-30? v))
               k (if (= v 0) 0 obj (load1 v 0) flt (of-form num-val) 0)
               lay (if (= k K-TABLE) (| (if (own? (layout-of v)) 0 (layout-word v)) (= (meta-of v) 0))
                     (= k K-FN) (let (id (load4 v 8)) (if (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))) id 0)) 0)
@@ -68,9 +68,9 @@
     (and (= v 0) (= lo 0) (> k 0) (!= k (of-form num-val))) 1
     (= k (of-form num-val)) (float? v)
     (and (= lo AT-HAND) (= hi -1)) (small? v)
-    (and (= lo LO-30) (= hi HI-30)) (= (>>> (- (int v) LO-30) 31) 0)
-    (and (= k K-TABLE) (!= lay 0)) (and (object-word? v) (if (& lay 1) (= (load2 v 0) (header K-TABLE 1 0)) (> (& lay -2) 0) 1 (= (load1 v 0) K-TABLE)) (or (= (& lay -2) 0) (= (load8 v 8) (& lay -2))))
-    (and (= k K-FN) (!= lay 0)) (and (object-word? v) (= (load1 v 0) K-FN) (= (load4 v 8) lay))
+    (and (= lo LO-30) (= hi HI-30)) (small-30? v)
+    (and (= k K-TABLE) (!= lay 0)) (matches-table? v (& lay 1) (& lay -2))
+    (and (= k K-FN) (!= lay 0)) (matches-function? v lay)
     (> k 0) (and (object-word? v) (= (load1 v 0) k))
     (and (= lo 1) (= hi BELOW-TAG)) (object-word? v)
     (= lo hi) (= (int v) lo)
@@ -79,8 +79,8 @@
 (def (in-upvalue (w val) off kind v)
   (if (= kind 0) 1
     (= kind 1) (= (load8 w off) v)
-    (= kind K-TABLE) (let (u (loadv w off)) (and (object-word? u) (if (& v 1) (= (load2 u 0) (header K-TABLE 1 0)) (> (& v -2) 0) 1 (= (load1 u 0) K-TABLE)) (or (= (& v -2) 0) (= (load8 u 8) (& v -2)))))
-    (let (u (loadv w off)) (and (object-word? u) (= (load1 u 0) K-FN) (= (load4 u 8) v)))))
+    (= kind K-TABLE) (matches-table? (loadv w off) (& v 1) (& v -2))
+    (matches-function? (loadv w off) v)))
 (closed (all-wide? n)
   (and
     (rec go (i 1)
