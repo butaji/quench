@@ -627,3 +627,22 @@ moved the largest bind to 232,716 visits with the same 2,462 residual
 rows. Clearing the restart flag together with the facts eliminated a
 helper and kept the peak below 185,356. Neither changing the read count
 nor restricting slot narrowing alone fixed that peak.
+
+### 64. Specialize a peak to every offending event
+
+A peak can move when the largest block shrinks. Emit one obligation
+per event above the same limit, in trace order starting at one.
+DeltaBlue default binding has two offending walks, requiring 4,941
+and 3,854 fewer visits. Fixing only the first leaves the second.
+Reader and fact counts are cumulative gauges and keep one peak goal.
+
+### 65. Derive the replacement size from untouched work
+
+For a missed total, subtract the work outside the smallest set of
+largest contributors from the limit. Emit a QC definition taking the
+combined size of the proposed replacements. The comment above it
+identifies exactly which events would be replaced. If those six
+largest Richards JS reach events alone change, their replacements
+can occupy just 385 text bytes combined. That suggests looking for
+a shared source of excess work across more blocks. A change that
+also affects other blocks needs a fresh trace.

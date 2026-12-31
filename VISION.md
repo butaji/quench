@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 62 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 65 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -357,3 +357,12 @@ nonzero status and still writes the measured definitions. A failed
 verification, a timeout or an absent baseline supplies no numerical
 proof of success. Re-run after implementing a candidate to replace
 the assumed saving with a measurement.
+
+For missed peaks, `--gaps` also emits a definition for each oversized
+event. Its number starts at one within that phase and trace. For
+missed totals, the comment preceding a `-replacement` definition
+names the largest contributors that together can cover the excess.
+Pass their proposed combined size in the metric's units. For example,
+`(richards-js-aot-open-total-rows-replacement 2680)` returned 1 when
+the largest body's allowance was 2,679 rows. All other bodies are held
+fixed. Regenerate after a change to include effects on other bodies.

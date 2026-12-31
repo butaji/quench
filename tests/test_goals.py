@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from budgets import overrun
+from budgets import overrun, peak_events
 from goals import performance
 
 
@@ -22,6 +22,18 @@ class Goals(unittest.TestCase):
         self.assertFalse(gaps[1].define(definitions, "p"))
         self.assertIn("(- -2000000 saved)", definitions[0])
         self.assertIn("(- 1 saved)", definitions[1])
+
+    def test_replacement(self):
+        definitions = []
+        overrun("rows", 15, 4, [(5, "a"), (2, "b"), (8, "c")], definitions, "p")
+        self.assertTrue(definitions[-2].endswith("c a"))
+        self.assertEqual(definitions[-1], "(def (p-rows-replacement size) (max 0 (- size 3)))")
+
+    def test_all_oversized_events(self):
+        definitions = []
+        peak_events(definitions, "p", "peak-rows", 4, [6, 5, 9])
+        self.assertEqual(definitions, ["(def (p-event-1-peak-rows saved) (max 0 (- 1 saved)))",
+                                       "(def (p-event-3-peak-rows saved) (max 0 (- 4 saved)))"])
 
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))
