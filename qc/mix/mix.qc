@@ -1139,7 +1139,11 @@
 ;; The register that holds the address now.
 (def (place-of-base a base) (if (= base NONE) NONE (and (= (made-op a) 24) (known (made-b a))) (made-a a) a))
 (def (put-memory op d base at)
-  (if (= base NONE) (put op d (int-const at) 0)
+  (if (= base NONE)
+    (let (off (- at (int (table))))
+      (if (and (>= off (+ ROOMS-AT 32768)) (u< off 0x78000000))
+        (put op d (int-const (& at -4096)) (& at 4095))
+        (put op d (int-const at) 0)))
     (u< at 65536) (put op d (holder base) at)
     (put op d (make 24 base (int-const at)) 0)))
 (def (same-bits? v stored)
