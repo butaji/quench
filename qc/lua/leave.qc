@@ -13,8 +13,7 @@
 (def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
-(def FEW-TURNS 0)
-(def (usual? site) (and (<= (load8 site 56) FEW-TURNS) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
+(def (usual? site) (and (not (site-turns site)) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
 ;; Who adds a whole number to a float once does so in other rows too: that is kept for all rows of the function at once.
 (def (left-row f r g) (if (or (= g arith) (= g less)) (fn-rows f) r))

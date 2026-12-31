@@ -91,7 +91,7 @@
 ;; Where texts were met, 24 holds MET-TEXTS instead: the class is that of their metatable.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 8)
+(def SITE-WORDS 7)
 (def LEARNS 16)
 (def MET-TEXTS 1)
 (def MET-FUNCTIONS 5)       ; in JavaScript, functions that keep nothing of their own
@@ -209,15 +209,21 @@
 ;; know. So each kind of table is looked up once, up to KINDS of them, however they take turns.
 (def KINDS 4)
 (def (learns? site) (< (& (load1 site 20) (- UNUSUAL 1)) LEARNS))
+;; The low 48 bits link the next site. The upper bits count turns at the head and mark prior promotion elsewhere.
+(def (following-site site) (pointer (& (load8 site 48) LOW-48)))
+(def (site-turns site) (load2 site 54))
+(closed (site! at (v val))
+  (store8 at 0 v) (store8 at 8 NOTHING-MET) (store8 at 16 0) (store8 at 24 NOTHING-MET)
+  (store8 at 32 0) (store8 at 40 0) (store8 at 48 0))
 (def (next-site site)
-  (let (more (load8 site 48))
-    (if more more (let (s (pointer (+ (int (room-for K-BYTES PLAIN (* 8 (+ SITE-WORDS 1)) 0)) 8))) (do (clear-bytes s (* 8 SITE-WORDS)) (store8 s 0 (load8 site 0)) (store8 s 8 NOTHING-MET) (store8 s 24 NOTHING-MET) (store8 site 48 s) s)))))
-;; The first site is the one that compiled code and every step ask. So a kind found behind it takes its place. Word 56 of those behind says that their kind stood
-;; in front before: if one of them is met again, kinds take turns here. The first site counts that, and from then on only every 16th comes to the front.
-(def (to-front site s)
+  (let (more (following-site site))
+    (if more more (let (s (pointer (+ (int (room-for K-BYTES PLAIN (* 8 (+ SITE-WORDS 1)) 0)) 8))) (do (site! s (loadv site 0)) (store8 site 48 (| (load8 site 48) (int s))) s)))))
+;; Promote a new kind immediately. For returning kinds cycle through 1..16,
+;; keeping zero distinct even after arbitrarily many turns.
+(rare (to-front site s)
   (if (!= s site)
-    (let (n (if (load8 s 56) (+ (load8 site 56) 1) 0))
-      (do (if n (store8 site 56 n)) (if (not (& n 15)) (do (seldom n) (store8 s 56 1) (sites-change site s)))))))
+    (let (n (if (site-turns s) (+ (& (site-turns site) 15) 1) 0))
+      (do (if n (store2 site 54 n)) (if (not (& n 15)) (do (seldom n) (store2 s 54 1) (sites-change site s)))))))
 (closed (sites-change a b)
   (counted! a) (counted! b)
   (words-change a b 8) (words-change a b 24) (words-change a b 32)
@@ -235,7 +241,7 @@
           (if (!= v 0) (do (to-front site s) v)
             (= (load8 s 8) w) (do (to-front site s) (nil-in-slot t site))
             (and (= (load8 s 24) w) (= (load2 s 18) (class-in t))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
-            (load8 s 48) (go (load8 s 48))
+            (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
 (def (site-for w c site)
