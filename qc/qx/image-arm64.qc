@@ -74,7 +74,7 @@
   (store4 start 332 0x14000025) ; b 480
   (store4 start 472 0xa905b2ab) ; stp x11, x12, [x21, #88]
   (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))
-  (store4 start 480 0x9e67027f) ; fmov d31, x19
+  (store4 start 480 0x4e080e7f) ; dup v31.2d, x19
   (store4 start 484 0x91402319) ; add x25, x24, #0x8000
   (store4 start 488 0x17ffffaf)) ; b 164
 ;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.

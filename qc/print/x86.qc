@@ -177,6 +177,7 @@
   (do
     (bytes3 0x10428f)                                       ; pop [rdx+16]
     (lea-far RDX TO-ADDRESS (table))
+    (vrr 1 3 0 0x12 KEEPS-FLOAT 0 KEEPS-FLOAT)              ; for two floats at once
     (vrr 1 1 1 0x6e KEEPS-FLOAT 0 KEEPS-CONSTANT)           ; Linux clears it before it calls a handler
     (b 0x41) (b 0x5f) (put-text)                            ; pop r15          <- a throw comes here
     (ri 0 RSP 8)                                            ; add rsp, 8
@@ -518,11 +519,29 @@
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
 (def (wide-back) (do (b 0xc3) (put-text)))
 (def (wide-not d a) (do (wide-without d d a) (wide-ones d)))
-(def (has-slp) 0)
-(def (copy-wide-place to from) (copy-place to from))
-(def (slp-extract scratch owner) 0)
-(def (slp-emit-load owner base off i) 0)
-(def (slp-emit-store owner base off i) 0)
-(def (slp-emit-faddp d owner i) 0)
-(def (slp-emit-two op owner a b b-mode b-lane i) 0)
+;; Two floats at once (print/print.qc finds them): the owner's register holds both, the owner itself below, its mate above.
+(def (has-slp) 1)
+(def (slp-price) 1)
+(def (copy-wide-place to from)
+  (if (= to from) 0
+    (>= to NATIVE) (vrm 1 0x11 from (place-base to) (min (disp-of to) (disp-of (+ to 1))))
+    (>= from NATIVE) (vrm 1 0x10 to (place-base from) (min (disp-of from) (disp-of (+ from 1))))
+    (vrr 1 1 0 0x28 to 0 from)))
+(def (float-pair op to v m) (vrr 1 1 0 op to v m))
+(def (slp-extract scratch owner) (float-pair 0x15 scratch owner owner))
+(def (slp-emit-load owner base off by i)
+  (let (to (goal owner FLOATS)) (if by (add-far to to by)) (choose-address base off i 0) (vmem-as 0x79 0x10 to) (address-ready)))
+(def (slp-emit-store owner base off by i)
+  (let (p (find-place owner FLOATS -1 0 0)) (choose-address base off i 0) (vmem-as 0x79 0x11 (if by FLOATS p)) (address-ready) (if by (add-far FLOATS p by)) (ready owner p FLOATS)))
+(def (slp-emit-faddp d owner i)
+  (let (to (goal d FLOATS) p (find-place owner FLOATS to 0 0))
+    (vrr 1 3 0 0x58 to p (+ FLOATS 1)) (slp-extract (+ FLOATS 1) p) (ready owner p FLOATS)))
+;; B-MODE: b is one float for both, B-LANE says which half of its register it stands in.
+(closed (slp-emit-two op owner a b b-mode b-lane i)
+  (let (to (goal owner FLOATS) p (find-place a FLOATS to 0 0)
+        q (if (= b a) p (find-place b FLOATS (+ FLOATS 1) 0 (bit p))))
+    (float-pair (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p (if b-mode (+ FLOATS 1) q))
+    (if b-mode (float-pair (if b-lane 0x15 0x14) (+ FLOATS 1) q q))
+    (if (!= b a) (ready b q (+ FLOATS 1)))
+    (ready a p FLOATS)))
 (use "print/lanes.qc")

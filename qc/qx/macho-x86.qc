@@ -125,6 +125,7 @@
               (sb 0x49) (sb 0xbf) (sb8 (+ at VALUES-AT))       ; mov r15, values stack
               (sb 0x49) (sb 0xbe) (sb8 (kept-constant))        ; mov r14, kept constant
               (sb 0xc4) (sb 0x41) (sb 0xf9) (sb 0x6e) (sb 0xfe) ; vmovq xmm15, r14
+              (sb 0xc4) (sb 0x41) (sb 0x7b) (sb 0x12) (sb 0xff) ; vmovddup xmm15, xmm15
               (sb 0x4c) (sb 0x89) (sb 0xe7)                    ; mov rdi, r12
               (sb 0x48) (sb 0xb8) (sb8 (lies-at main))         ; mov rax, main
               (sb 0xff) (sb 0xd0)                              ; call rax

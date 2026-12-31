@@ -2331,7 +2331,9 @@
     (if (= i (load8 WRITES 0)) (store8 WRITES 0 n)
       (go (+ i 1) (if (call is (wrote-at WRITES i) x) (do (if (!= i n) (copy (wrote-at WRITES n) (wrote-at WRITES i) 40)) (+ n 1)) n)))))
 (def (written-in? e s) (rec go (i 0) (and (< i (load8 s 0)) (let (o (wrote-at s i)) (or (and (= (load8 o 8) (load8 e 8)) (= (load8 o 16) (load8 e 16)) (>= (load8 o 24) (load8 e 24))) (go (+ i 1)))))))
-(def (not-read? e r) (not (meets (base-of (row-a r)) (+ (added-of (row-a r)) (row-b r)) (size (row-op r)) e)))
+;; The rows are final here, so an address may be followed through a copy into the sum it was made by.
+(def (sum-behind r) (if (and (= (made-op r) 1) (= (made-op (made-a r)) 24)) (made-a r) r))
+(def (not-read? e r) (let (x (sum-behind (row-a r))) (not (meets (base-of x) (+ (added-of x) (row-b r)) (size (row-op r)) e))))
 (def (not-on? e d) (!= (load8 e 8) d))
 (closed (overwritten-first)
   (let (n (rows) mark (load8 SPACE-AT 0) behind (space (* 8 (+ n 1))))

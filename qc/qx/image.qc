@@ -77,10 +77,11 @@
         (store2 HEAD 52 64) (store2 HEAD 54 56)
         (store2 stub 0 0xbf49) (store8 stub 2 (+ at VALUES-AT))                  ; mov r15, stack of values
         (store2 stub 10 0xbe49) (store8 stub 12 (kept-constant))                ; mov r14, the constant that is kept
-        (store4 stub 20 0x6ef941c4) (store1 stub 24 0xfe)                          ; vmovq xmm15, r14: it is kept there too
-        (store4 stub 25 0xe8e78948)                                                ; mov rdi, rsp; call main
-        (store4 stub 29 (- (lies-at main) (+ entry 33)))
-        (store8 stub 33 0x0f000000e7b8c789) (store1 stub 41 5)                     ; mov edi, eax; mov eax, 231; syscall
+        (store4 stub 20 0x6ef941c4) (store1 stub 24 0xfe)                          ; vmovq xmm15, r14: it is kept there too,
+        (store4 stub 25 0x127b41c4) (store1 stub 29 0xff)                          ; vmovddup xmm15, xmm15: for two floats at once
+        (store4 stub 30 0xe8e78948)                                                ; mov rdi, rsp; call main
+        (store4 stub 34 (- (lies-at main) (+ entry 38)))
+        (store8 stub 38 0x0f000000e7b8c789) (store1 stub 46 5)                     ; mov edi, eax; mov eax, 231; syscall
         (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
         (if data (lies-in-file lies data from data 6))
         ;; Only an open program has apart code, a page behind the rest.
