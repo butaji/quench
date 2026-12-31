@@ -46,7 +46,7 @@
 (room MAKE 8)
 (def (relocating) (load8 MAKE 0))
 ;; Apart functions and what no others before them need go last, into a segment of their own: a run that never compiles loads nothing of it.
-;; The first of them, the address of that segment, the first behind them; the last address before those that work on programs.
+;; The first of them, the address of that segment, the first behind them; the first of those that the library's values lead to.
 (room FAR-CODE 32)
 (def (visit n)
   (if (or (load8 RULES 0) (not (rare n))) (visit-now n)
@@ -67,7 +67,7 @@
 ;; for (making a finished program), so the pages of the first aren't mixed with those of the second.
 (def (visit-apart)
   (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (visit-now (load2 (+ SELDOM (* 2 k)) 0)) (go))))))
-(def (visit-now n)
+(rare (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
 (def (saved-block f)
@@ -94,29 +94,39 @@
       (visit-rows f (+ i 1)))))
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))
+;; What the library calls was found with the apart ones if they were first to need it. It lies near. Gives where the apart ones end then.
+(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (= (load1 (+ SELDOM-SEEN to) 0) 2)) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
+(def (still-apart far near end)
+  (rec mark (i far) (if (< i near) (let (p (+ SELDOM-SEEN (seen-number i))) (do (if (not (load1 p 0)) (store1 p 0 2)) (mark (+ i 1))))))
+  (rec go (i near) (if (< i end) (do (each-need (seen-block i) near-need) (go (+ i 1)))))
+  (rec go (i far to far)
+    (if (= i near) to
+      (let (n (seen-number i))
+        (if (= (load1 (+ SELDOM-SEEN n) 0) 3) (go (+ i 1) to)
+          (do (store2 (+ SEEN-BLOCKS (* 2 i)) 0 (seen-number to)) (store2 (+ SEEN-BLOCKS (* 2 to)) 0 n) (go (+ i 1) (+ to 1))))))))
 ;; Each group in the order of first use: small ones, larger ones, then those that work on programs. The segment of the apart ones needs no such
 ;; group, the order of its roots tells more.
 (def (place-code)
-  (let (far (load8 FAR-CODE 0) near (load8 FAR-CODE 16) seldom (load8 SELDOM-COUNT 8) end (load8 SEEN-COUNT 0))
-    (do (place-range 0 seldom 0 2) (place-range seldom far 0 2) (place-range near end 0 2)
-        (place-range 0 seldom 2 3) (place-range seldom far 2 3) (place-range near end 2 3)
-        (if (< far near) (do (store8 FAR-CODE 8 (other-segment)) (place-range far near 3 4))))))
+  (let (far (load8 FAR-CODE 0) seldom (load8 SELDOM-COUNT 8) end (load8 SEEN-COUNT 0) last (load8 FAR-CODE 24) near (still-apart far (load8 FAR-CODE 16) last))
+    (do (place-range 0 seldom 0 2) (place-range seldom far 0 2) (place-range near last 0 2)
+        (place-range 0 seldom 2 3) (place-range seldom far 2 3) (place-range near last 2 3)
+        (if (or (< far near) (< last end)) (do (store8 FAR-CODE 8 (other-segment)) (place-range far near 3 4) (place-range last end 3 4))))))
 (closed (place-range from end group behind)
   (rec go (i from group group)
     (if (= group behind) 0 (= i end) (go from (+ group 1))
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
         (do (if (or (= group 3) (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES)))))
               (let (at (room-in-file size (& (load1 b 19) 15)))
-                (do (store8 b 8 at) (if (< group 2) (store8 FAR-CODE 24 (max (load8 FAR-CODE 24) (int at)))))))
+                (do (store8 b 8 at))))
             (go (+ i 1) group))))))
 ;; What one of a family is given away for, all are: one that was visited before that came is visited again.
 (def (visit-kin n given)
   (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY))
     (let (was (load4 (fn n) 32)) (do (if (!= (| was given) was) (do (store4 (fn n) 32 (| was given)) (store1 (+ RECORD-USE n) 0 0))) (visit-value n)))))
-(def (each-need b f)
+(rare (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
-(def (visit-value n)
+(rare (visit-value n)
   (if (not (entry-needed n))
     (do (store1 (+ RECORD-USE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED) (not (& (load4 (fn n) 32) GIVEN-AWAY))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (let (given (& (load4 (fn n) 32) GIVEN-AWAY)) (visit-kin (+ n 1) given) (visit-kin (- n 1) given))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
@@ -214,6 +224,7 @@
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
+  (store8 FAR-CODE 24 (load8 SEEN-COUNT 0))
   (visit-apart))
 
 

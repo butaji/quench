@@ -17,8 +17,8 @@
       (let (n (load8 at 0) t (+ trail (* 16 n)))
         (store8 t 0 p) (store8 t 8 old) (store8 at 0 (+ n 1))
         (store8 p 0 v)))))
-(def (undo mark) (undo-in TRAIL TRAIL-AT mark))
-(def (undo-in trail at mark)
+(rare (undo mark) (undo-in TRAIL TRAIL-AT mark))
+(rare (undo-in trail at mark)
   (let (end (load8 at 0))
     (if (> end mark)
       (let (stop (+ trail (<< mark 4)))
@@ -40,7 +40,7 @@
 (def (range r l h) (and (<= l (lo r)) (<= (hi r) h)))
 (def (known r) (= (lo r) (hi r)))
 (def (being r) (load8 (made-entry r) 24))
-(def (being! r s) (do (note! (+ (made-entry r) 24) s) r))
+(rare (being! r s) (do (note! (+ (made-entry r) 24) s) r))
 ;; What object a register holds, if it holds an address: the object's first byte, + 256 * who it is; 0 = not known. An identity below 65536 is what
 ;; stands in the 4 bytes behind the object's first word. GIVEN: the same for the parameters of the function that mix gets.
 (def (given-range f i) (if (and (= (load8 GIVEN-RANGES 0) f) (< i 8)) (+ GIVEN-RANGE (<< i 4)) (param-range f i)))

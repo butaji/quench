@@ -1113,6 +1113,7 @@
       (arm 0x9e6601d0)
       ;; ADDHN packs two pair sums. For masks 0 or -1, only 0 + 0 has a zero high half.
       (ins 0x0ea04000 14 mask (+ mask 16))))
+(def (wide-count n l) (if l (do (arm-target 0x5400000b TO-LABEL l) (arm 0xf1000631)) (load-word 17 n)))
 (def (wide-back) (do (arm 0xd65f03c0) (arm 0x4e080e7f)))
 ;; Clean the data cache and invalidate instructions for the newly written pages.
 (closed (flush-code)

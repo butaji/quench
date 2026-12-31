@@ -12,7 +12,7 @@
 (def (alias-of n) (load4 (prof n) 8))
 (def (newest n) (load4 (prof n) 12))
 ;; What closure w has caught, of what is worth knowing ahead.
-(def (observe-caught n (w val) hits)
+(apart (observe-caught n (w val) hits)
   (let (sz (if (object-word? w) (size-of w) 0))
     (rec ugo (k 0 off 16 up (upvals n 0) chg 0)
       (if (= k 4) chg
@@ -32,7 +32,7 @@
                       (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (do (store8 up 0 0) 1)
                       0)))))
           (ugo (+ k 1) (+ off 8) (+ up 16) (| chg hit-chg)))))))
-(closed (observe-entry n at hits)
+(apart (observe-entry n at hits)
   (let (pn (prof n) params (fn-params (fn n)))
     (if (not hits) (do (store1 pn CHANGED 0) (store1 pn QUIET 0) (store1 pn POLY-ARGS 0)))
     (rec go (i 1 p (+ pn 16) chg 0)
@@ -198,7 +198,7 @@
   (store4 (version-info m) 0 n) (store8 (version-info m) VERSION-KEY key) (store2 p 0 m) m)
 (def (origin n) (let (o (load2 (version-info n) 0)) (if o o n)))
 ;; Those that this program has got while it runs aren't entered any more.
-(def (versions-left n)
+(apart (versions-left n)
   (let (o (load2 (version-info n) 0) code (fn-code (fn n)))
     (if (and o code) (do (sent-on code (few-entry o)) (store8 (fn n) 24 0)))
     (store4 (version-info n) 0 0)))
@@ -236,7 +236,7 @@
   (let (n (number-of f)) (and (load8 COUNTS 0) (= (fn-code (fn n)) (code-of lua-enter)) (uncounted? n) (do (count-call! n f) 1))))
 ;; Code that is made before that of a function which it calls goes there by the door, for good. So it waits for one that is at least half as far, though
 ;; no longer than its own work doubles: the interpreter's notes say whom its calls lead to.
-(closed (waits-for-callee? n)
+(apart (waits-for-callee? n)
   (let (f (fn n) score (load4 (prof n) 4))
     (and (< score (* 2 (price-of f)))
       (rec go (i 0)
@@ -245,7 +245,7 @@
             (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i) (<= (fn-params (fn op)) PREFIX-WORDS)) n)) (go (+ i (row-width r))))))))))
 (def (soon-made? p n)
   (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and m (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
-(rare (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+(apart (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) hits (load1 p 0) at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
     (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
@@ -255,7 +255,7 @@
       (store1 p QUIET quiet)
       (store1 p 0 (min (+ hits 1) 255))
       (if (and (>= hits 3) (>= quiet 2) (pays-now? n) (not (waits-for-callee? n))) (do (counting-ends n f) (compile-live n at))))))
-(closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+(apart (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP)
         score (if loop
                 (let (now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2))
