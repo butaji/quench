@@ -4,3 +4,4 @@
 (def MOST-STANDING 1500)   ; rows that code made while its program waits may have before calls in it are left closed. Without an end RayTrace in JavaScript gets one function of 147 KB
 (def LONG-BITS 45)         ; a constant beyond 1 << this is added once per value; 31 makes the binary 45 KB smaller and runs without machine code 3 % longer
 (def FETCH-SHIFT 5)        ; and read in pieces of 1 << this many
+(def WALKED-PER-ROUND 4)  ; mix visits paid for by each observed loop round
