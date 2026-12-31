@@ -358,29 +358,56 @@
 (def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
 (def (js-is-re (x val)) (and (table? x) (str? (raw-get x (name-of "__prog")))))
 
+(def R-RE-LAYOUT (+ R-LUA 176))
+(def R-RE-ARR-LAYOUT (+ R-LUA 184))
+(closed (js-re-layout) val
+  (let (old (loadv ROOTS R-RE-LAYOUT))
+    (if (!= old 0) old
+      (let (l (loadv ROOTS R-EMPTY)
+            l (layout-with l (name-of "source"))
+            l (layout-with l (name-of "flags"))
+            l (layout-with l (name-of "__prog"))
+            l (layout-with l (name-of "global"))
+            l (layout-with l (name-of "ignoreCase"))
+            l (layout-with l (name-of "multiline"))
+            l (layout-with l (name-of "lastIndex")))
+        (store8 ROOTS R-RE-LAYOUT l) l))))
+(closed (js-re-arr-layout) val
+  (let (old (loadv ROOTS R-RE-ARR-LAYOUT))
+    (if (!= old 0) old
+      (let (l (loadv ROOTS R-EMPTY)
+            l (layout-with l (name-of "index"))
+            l (layout-with l (name-of "input"))
+            l (layout-with l (js-length)))
+        (store8 ROOTS R-RE-ARR-LAYOUT l) l))))
+
 (closed (js-re-make-array (arr-proto val) (str val) ng) val
-  (let (a (js-instance arr-proto (val (| (+ ng 1) (<< 3 32)))))
-    (raw-set a (name-of "index") (int-word (re-cs 0)))
-    (raw-set a (name-of "input") str)
+  (let (a (lua-table (js-re-arr-layout) (val (+ ng 1))))
+    (if (table? arr-proto) (meta-set a arr-proto))
+    (put-slot a 1 (int-word (re-cs 0)))
+    (put-slot a 2 str)
+    (put-slot a 3 (int-word (+ ng 1)))
     (rec go (g 0)
       (if (<= g ng)
         (let (cs (re-cs g) ce (re-ce g))
           (raw-set a (int-word g) (if (and (>= cs 0) (>= ce cs)) (str-part str cs (- ce cs)) (val 0)))
           (go (+ g 1)))))
-    (raw-set a (js-length) (int-word (+ ng 1))) a))
+    a))
 
 (closed (js-make-re (re-proto val) (pat val) (flags val)) val
-  (let (p (if (js-is-re pat) (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
-        fls (if (= flags 0) (if (js-is-re pat) (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
+  (let (is-re (js-is-re pat)
+        p (if is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
+        fls (if (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
         fl (re-flags-of fls)
-        re (js-instance re-proto (val (<< 7 32))))
-    (raw-set re (name-of "source") p)
-    (raw-set re (name-of "flags") fls)
-    (raw-set re (name-of "__prog") (re-program-of p fl))
-    (raw-set re (name-of "global") (lua-bool (& fl RE-G)))
-    (raw-set re (name-of "ignoreCase") (lua-bool (& fl RE-I)))
-    (raw-set re (name-of "multiline") (lua-bool (& fl RE-M)))
-    (raw-set re (name-of "lastIndex") (int-word 0))
+        re (lua-table (js-re-layout) (val 0)))
+    (if (table? re-proto) (meta-set re re-proto))
+    (put-slot re 1 p)
+    (put-slot re 2 fls)
+    (put-slot re 3 (re-program-of p fl))
+    (put-slot re 4 (lua-bool (& fl RE-G)))
+    (put-slot re 5 (lua-bool (& fl RE-I)))
+    (put-slot re 6 (lua-bool (& fl RE-M)))
+    (put-slot re 7 (int-word 0))
     re))
 
 (closed (js-new-regexp (f val) (l val)) val
@@ -396,7 +423,11 @@
           (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))))
 
 (closed (js-re-test (f val) (re val) (s val)) val
-  (lua-bool (!= (js-re-exec f re s) 0)))
+  (let (str (js-text s 0) fl (js-re-flags re)
+        li (if (& fl RE-G) (max 0 (js-integer (lua-index re (name-of "lastIndex")))) 0)
+        end (if (> li (str-len str)) -1 (re-search re str li)))
+    (if (& fl RE-G) (raw-set re (name-of "lastIndex") (int-word (if (< end 0) 0 end))))
+    (lua-bool (>= end 0))))
 
 (closed (js-str-match (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
