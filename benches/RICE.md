@@ -23,10 +23,10 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 4 | `vector-append` | 5 | JS:deltablue, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards | 45.7% / 5/5 | 0.45 | 0.50 | 3 | 0.17 | LUA 3.73x (265f72b83e) | lua:havlak aot/rss |
 | 5 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.5% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
 | 6 | `heap retention and collection` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 33.8% / 22/22 | 0.25 | 0.30 | 4 | 0.14 | — | js:regexp no-jit/rss |
-| 7 | `advect` | 1 | JS:navier-stokes | 90.4% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | — | js:navier-stokes aot/runtime |
+| 7 | `advect` | 1 | JS:navier-stokes | 90.4% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | JS 3.49x (0e36d6ec6e) | js:navier-stokes aot/runtime |
 | 8 | `grid` | 1 | JS:navier-stokes | 90.4% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | JS 1.44x (a2d61ae798) | js:navier-stokes aot/runtime |
 | 9 | `grid-sweep` | 1 | JS:navier-stokes | 90.4% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | JS 4.44x (a2d61ae798) | js:navier-stokes aot/runtime |
-| 10 | `project` | 1 | JS:navier-stokes | 90.4% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | — | js:navier-stokes aot/runtime |
+| 10 | `project` | 1 | JS:navier-stokes | 90.4% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | JS 1.82x (0e36d6ec6e) | js:navier-stokes aot/runtime |
 | 11 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 43.8% / 2/2 | 0.50 | 0.55 | 2 | 0.12 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
 | 12 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 21.8% / 4/4 | 0.50 | 0.55 | 2 | 0.12 | LUA 1.55x (265f72b83e) | lua:deltablue aot/runtime |
 | 13 | `list-search` | 1 | JS:earley-boyer | 85.7% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | — | js:earley-boyer aot/runtime |

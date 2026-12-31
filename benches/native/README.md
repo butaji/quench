@@ -78,12 +78,13 @@ python3 bench/v8v7.py \
   --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 15 /tmp/v8v7 navier-stokes
 ```
 
-On Linux x86-64 at `f5d4fdc2d0`, the QX AOT image was 620,576 bytes and the
-15-sample result was 0.144 ms startup, 15.398 ms per full update, and 3,052
-KiB peak RSS. Every QX run matched the Node checksum, both native C++ outputs,
-and Bun AOT. The normalized AOT rows in `numbers/linux-gates.tsv` are 0.426
-startup, 5.233 runtime, and 2.193 RSS relative to the selected native C++
-reference; the work remains over the current runtime and RSS gates. The exact
-15-sample output is preserved in
+On Linux x86-64 at `0e36d6ec6e`, after the JS fraction-or-nil and related
+compiler updates, the QX AOT image was 606,944 bytes. Fifteen fresh processes
+measured 0.128 ms startup, 4.887 ms per full update, and 3,016 KiB peak RSS.
+Every QX run matched the Node checksum, both native C++ outputs, and Bun AOT.
+The normalized rows in `numbers/linux-gates.tsv` are 0.383 startup, 1.695
+runtime, and 2.167 RSS relative to the selected static C++ reference. Startup
+passes; runtime and RSS still miss against native C++, while RSS passes against
+Bun AOT. The exact 15-sample output is preserved in
 [`numbers/aot-overrides/board-navier-stokes.log`](../numbers/aot-overrides/board-navier-stokes.log).
 AOT compilation is offline and is not included in the startup or update time.
