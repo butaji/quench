@@ -443,12 +443,15 @@
       (put 8 0 d 0))
     (finish f 1)))
 ;; Small globals share the table header page when it has room after the core operations.
+;; In that page, limit compiler scratch to one function record per room.
+;; Leave half the remaining space for later globals when placing runtime rooms.
 ;; Large rooms start at 512 MiB so code can name the others in four bytes.
 (def LARGE-ROOMS (<< 1 29))
 (room ROOMS 32)
 (def (roomed n)
   (let (gap (load8 ROOMS 24) size (if (<= n 1024) (& (+ n 7) -8) (& (+ n 15) -16))
-        cursor (if (and (<= size 1024) (<= (+ gap (load8 ROOMS 8) size) SMALL-END)) 8 (< size (<< 1 24)) 16 0)
+        left (- SMALL-END gap (load8 ROOMS 8))
+        cursor (if (and (<= size left) (<= size (if (not gap) 1024 (load8 OWN-FILE 0) FN (>> left 1)))) 8 (< size (<< 1 24)) 16 0)
         at (load8 ROOMS cursor))
     (if (or (u< size n) (u< (- (if cursor LARGE-ROOMS (- VALUES-AT ROOMS-AT)) at) size)) (wrong "rooms exceed their arena"))
     (store8 ROOMS cursor (+ at size))
