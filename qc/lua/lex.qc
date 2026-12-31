@@ -68,7 +68,7 @@
   (let (end (g END))
     (rec go (p (g POS))
       (let (c (if (< p end) (load1 p 0) 0))
-        (if (= c 32) (go (+ p (if (<= (+ p 8) end) (let (m (^ (load8 p 0) 0x2020202020202020)) (if m (>> (ctz m) 3) 8)) 1)))
+        (if (= c 32) (go (+ p (if (<= (+ p 8) end) (>> (ctz (^ (load8 p 0) 0x2020202020202020)) 3) 1)))
           (eol? c) (do (s LINE (+ (g LINE) 1)) (go (+ p (eol-step c (if (< (+ p 1) end) (load1 p 1) 0)))))
           (u< (- c 9) 5) (go (+ p 1))
           (do (s POS p)
