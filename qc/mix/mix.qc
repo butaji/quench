@@ -293,6 +293,7 @@
             (do (narrow a (if (sum-fits nl (lo b)) (+ nl (lo b)) LOWEST) (if (sum-fits nh (hi b)) (+ nh (hi b)) HIGHEST))
                 (narrow b (if (and (!= nh LOWEST) (sum-fits (lo a) (- 0 nh))) (- (lo a) nh) LOWEST)
                           (if (and (!= nl LOWEST) (sum-fits (hi a) (- 0 nl))) (- (hi a) nl) HIGHEST)))
+          (and (= op 26) (= a b) (= nl 0) (= nh 0) (mul-fits a b)) (narrow a 0 0)
           (and (= op 26) (known b) (!= (lo b) 0) (mul-fits a b))
             (let (v (lo b))
               (if (> v 0) (narrow a (+ (/ nl v) (> (% nl v) 0)) (- (/ nh v) (< (% nh v) 0)))

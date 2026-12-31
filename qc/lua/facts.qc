@@ -283,7 +283,7 @@
   (let (p (fact-of-both m INDEXED))
     (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF)))))
 ;; A reserved element can still be absent when __newindex receives the write.
-(def (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
+(def (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF JS))
     (if (indexed-within? m)
