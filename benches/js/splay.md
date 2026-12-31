@@ -31,6 +31,8 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | all | An object of two fields takes 48 bytes, 24 in C++ | open |
+| all | Each leaf joined its text again from the same parts: 42 % of what was alive. The last eight joins are kept until the next collection (`str-join`) | closed: finished 35 to 22.5 ms, 46.9 to 27.5 MB; no-jit 12 % faster |
+| no-jit, default | Lists of constants are copied for each leaf only when written, but each object still carries its list and metatable word: 68 % of what is alive are objects of two fields | open |
 
 ## Source and hot path
 
