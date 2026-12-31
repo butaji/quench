@@ -618,11 +618,15 @@
 (def (float-test op) (u< (- op 45) 3))
 (def (tests-again op) (or (whole-test op) (float-test op)))
 
+;; A comparison may be tested again where its inputs are unchanged.
+(def (testable? c at r i)
+  (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i 0)
+       (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))))
+
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (do (store8 ROW-AT-HAND 0 i)
-    (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-          op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i 0) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))) (row-op r) 0))
+    (let (at (made-row c) r (if (>= at 0) (its-row at) 0) op (if (testable? c at r i) (row-op r) 0))
       (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
         (branch-on c when l r op i)))))
 
