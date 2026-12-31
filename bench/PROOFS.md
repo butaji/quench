@@ -1001,3 +1001,18 @@ instruction bytes. The single-image executable fell from 231,680 to
 182,432 bytes. Four reach bounds now pass. Three open and print bounds
 still fail. All 24 JS compatibility checks passed, with 17 AOT and two
 default budget violations remaining. No threshold changed.
+
+### 88. Count reclaimed bytes when only the region rewinds
+
+The collector adds occupied region bytes to heap usage before copying.
+A separate region cursor leaves the heap allocation window intact.
+Only programs that rewind the heap itself need the unknown reclamation
+case. Give that question its own bit because the form reader reserves −1.
+
+On macOS arm64 against `022d36d47e`, three fresh Splay AOT runs with
+the same verified driver gave median retired instructions of 302,874,120
+before and 268,768,368 after. Peak footprint went from 52,314,640 to
+48,775,672 bytes. Both images were 116,768 bytes. Richards kept its
+1,196,440-byte peak. A separate attempt to charge discounted expansions
+by residual row count broke AOT compilation of the JS exception test
+and a Lua test. That change was discarded.

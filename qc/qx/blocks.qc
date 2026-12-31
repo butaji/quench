@@ -100,7 +100,7 @@
 (def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.
-(def B-ROUND -1)    ; reclaim a whole round
+(def B-ROUND -16384) ; reclaim a whole round. Form questions reserve -1 for unknown.
 (def B-COMPACT -2)  ; layout number in the header
 (def B-THREADS -4)  ; scan coroutine roots
 (def B-REGION -8)   ; reclaim part of a round
