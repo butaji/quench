@@ -2,7 +2,7 @@
 ;; the start: a page comes from the file when it is first used.
 (use "qx/shared.qc")
 
-(room HEAD (* 4 PAGE))
+(room HEAD (<< 1 15))
 ;; `bytes` of the file from place `lies` on will be seen at address `to`, and zeros behind them up to `size`. What goes on where the segment
 ;; before ends belongs to it.
 (def (lies-in-file lies bytes to size rights)
@@ -14,7 +14,7 @@
         (store4 p 0 1) (store4 p 4 rights) (store8 p 8 lies) (store8 p 16 to) (store8 p 24 to) (store8 p 32 bytes) (store8 p 40 size) (store8 p 48 PAGE)))))
 ;; ONLY WHAT IS TOUCHED. Linux brings in the 64 KB around a page that is touched, but nothing from beyond the edge of a mapping. So the parts of an open
 ;; program are mapped in pieces, and lie in the file from the last piece to the first: two that follow each other in both would become one mapping.
-(def PIECE 16384)
+(def PIECE 8192)
 (def (piece-end at) (+ (| (int at) (- PIECE 1)) 1))
 (def (in-pieces lies bytes to rights)
   (rec go (done 0)
