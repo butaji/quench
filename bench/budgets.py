@@ -200,7 +200,9 @@ def costs(path):
         yield phase, (metrics, rows, names)
 
 
-BINARY_LIMITS = {"qx": 524_288, "quench": 1_769_472}
+# Each machine has its own ceilings: the same rows take more bytes on x86-64.
+BINARY_LIMITS = ({"qx": 589_824, "quench": 2_031_616} if platform.machine() in ("x86_64", "AMD64") else
+                 {"qx": 524_288, "quench": 1_769_472})
 AOT_BINARY_LIMIT = 409_600
 
 
