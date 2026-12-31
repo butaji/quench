@@ -711,7 +711,9 @@
   (let (at (made-row a))
     (if (and (>= at 0) (= (its-op at) 1) (not (alive a)) (made-once a) (not (slp-paired? a)))
       (let (from (row-a (its-row at)))
-        (if (and (not (fixed from)) (same-since from at i 0) (or (!= (its-kind a) VAL) (= (its-kind from) VAL) (same-since a at i 0))) (come-from from i) a))
+        (if (and (not (fixed from)) (same-since from at i 0)
+                 (or (!= (its-kind a) VAL) (= (its-kind from) VAL) (same-since a at i 0))
+                 (or (!= (its-kind a) NUM) (= (its-kind from) NUM))) (come-from from i) a))
       a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
 (def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (u< (- (row-op r) 24) 2) (fixed (row-b r))) at -1)))
