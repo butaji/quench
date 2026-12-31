@@ -9,7 +9,7 @@
 (room RE-HAS-NAMES 8) (room RE-NAME-COUNT 8) (room RE-NAME-LIST (* 24 RE-GROUPS))   ; per named group: number, where its name begins, its length
 (room RE-P 8) (room RE-PL 8)
 (room RE-S 8) (room RE-SL 8)
-(def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-STICKY 16)
+(def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-STICKY 16) (def RE-INDICES 32)
 (def R-DONE 0) (def R-CHAR 1) (def R-SET 2) (def R-REP 3) (def R-TRY 4) (def R-LAZY 5) (def R-JUMP 6) (def R-SAVE 7) (def R-MARK 8) (def R-MOVED 9)
 (def R-LOOK 10) (def R-BACK 11) (def R-BEGIN 12) (def R-LINE 13) (def R-END 14) (def R-LINE-END 15) (def R-EDGE 16) (def R-NO-EDGE 17)
 (def R-CHAR-BACK 18) (def R-SET-BACK 19) (def R-REP-BACK 20) (def R-BACK-BACK 21)   ; the reading kinds of a lookbehind, read from right to left
@@ -463,12 +463,12 @@
   (let (n (if (str? fs) (str-len fs) 0))
     (rec go (i 0 fl 0)
       (if (>= i n) fl
-        (let (c (str-byte fs i) bit (case c 'g' RE-G 'i' RE-I 'm' RE-M 's' RE-DOTALL 'y' RE-STICKY 0))
+        (let (c (str-byte fs i) bit (case c 'd' RE-INDICES 'g' RE-G 'i' RE-I 'm' RE-M 's' RE-DOTALL 'y' RE-STICKY 0))
           (if (or (= bit 0) (& fl bit)) (int (fail (str-text "Invalid flags supplied to RegExp constructor")))
             (go (+ i 1) (| fl bit))))))))
 ;; The flags in the order of Node's `flags`: g i m s y.
 (def (re-flags-text fl) val
-  (rec go (k 0 b (text-buffer))
+  (rec go (k 0 b (if (& fl RE-INDICES) (append-text (text-buffer) (str-text "d") 0 1) (text-buffer)))
     (if (< k 5) (go (+ k 1) (if (& fl (<< 1 k)) (append-text b (str-text "gimsy") k 1) b)) (text-done b))))
 
 (def (js-re-flags (re val)) (let (p (js-re-prog re)) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
@@ -489,7 +489,8 @@
             l (layout-with l (name-of "multiline"))
             l (layout-with l (name-of "lastIndex"))
             l (layout-with l (name-of "dotAll"))
-            l (layout-with l (name-of "sticky")))
+            l (layout-with l (name-of "sticky"))
+            l (layout-with l (name-of "hasIndices")))
         (store8 ROOTS R-RE-LAYOUT l) l))))
 (closed (js-re-arr-layout) val
   (let (old (loadv ROOTS R-RE-ARR-LAYOUT))
@@ -533,6 +534,7 @@
     (put-slot re 7 (int-word 0))
     (put-slot re 8 (lua-bool (& fl RE-DOTALL)))
     (put-slot re 9 (lua-bool (& fl RE-STICKY)))
+    (put-slot re 10 (lua-bool (& fl RE-INDICES)))
     re))
 
 (apart (js-new-regexp (f val) (l val)) val
@@ -590,19 +592,33 @@
         (let (g (re-name-group (+ (int repl) BYTES) a n)) (if (< g 0) 0 g)))))
 ;; match.groups: an object from each name of the pattern to what its group holds. Only a pattern with names has one.
 (def (js-re-has-names (re val)) (!= 0 (& (load4 (+ (int (js-re-prog re)) BYTES) 4) RE-NAMES-BIT)))
-;; The groups of the last match, by name; the pattern has names.
-(closed (js-re-groups-of (re val) (str val)) val
+;; [start, end] of a group, as an array.
+(def (js-re-pair cs ce) val
+  (let (p (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)))
+    (raw-set p (int-word 0) (int-word cs)) (raw-set p (int-word 1) (int-word ce)) (raw-set p (js-length) (int-word 2)) p))
+;; The groups of the last match, by name: what each group holds, or its [start, end] when pairs.
+(closed (js-re-groups-of (re val) (str val) pairs) val
   (let (src (js-re-source re) obj (new-table))
     (do (store8 RE-P 0 (+ (int src) BYTES)) (store8 RE-PL 0 (str-len src)) (re-scan-names))
     (rec go (k 0)
       (if (< k (load8 RE-NAME-COUNT 0))
         (let (at (+ RE-NAME-LIST (* 24 k)) g (load8 at 0) cs (re-cs g) ce (re-ce g))
           (do (raw-set obj (named (str-part src (load8 at 8) (load8 at 16)))
-                       (if (and (>= cs 0) (>= ce cs)) (str-part str cs (- ce cs)) (val 0)))
+                       (if (and (>= cs 0) (>= ce cs)) (if pairs (js-re-pair cs ce) (str-part str cs (- ce cs))) (val 0)))
               (go (+ k 1))))))
     obj))
+;; The indices of the last match with flag d: [start, end] for each group, and groups by name.
+(closed (js-re-indices (re val) (str val)) val
+  (let (ng (load8 RE-NG 0) ix (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)))
+    (rec go (g 0) (if (<= g ng) (do (raw-set ix (int-word g) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (js-re-pair (re-cs g) (re-ce g)) (val 0))) (go (+ g 1)))))
+    (raw-set ix (js-length) (int-word (+ ng 1)))
+    (if (js-re-has-names re) (raw-set ix (name-of "groups") (js-re-groups-of re str 1)))
+    ix))
+;; What a match array has beyond its entries: groups with names, indices with flag d.
 (closed (js-re-named (re val) (str val) (a val)) val
-  (if (js-re-has-names re) (do (raw-set a (name-of "groups") (js-re-groups-of re str)) a) a))
+  (do (if (js-re-has-names re) (raw-set a (name-of "groups") (js-re-groups-of re str 0)))
+      (if (& (js-re-flags re) RE-INDICES) (raw-set a (name-of "indices") (js-re-indices re str)))
+      a))
 
 (closed (js-re-expand (buf val) (str val) (repl val) cs ce ng (re val)) val
   (let (rn (str-len repl) sl (str-len str))
@@ -632,7 +648,7 @@
   (let (named (and (table? re) (js-re-has-names re)) a (fresh-list (+ ng (if named 5 4))))
     (rec go (g 0) (if (<= g ng) (do (list-put a (+ g 1) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (str-part str (re-cs g) (- (re-ce g) (re-cs g))) (val 0))) (go (+ g 1)))))
     (list-put a (+ ng 2) (int-word (re-cs 0))) (list-put a (+ ng 3) str)
-    (if named (list-put a (+ ng 4) (js-re-groups-of re str)))
+    (if named (list-put a (+ ng 4) (js-re-groups-of re str 0)))
     (js-text (lua-first (lua-call-list f a)) 0)))
 (def (str-splice (str val) cs ce (rstr val)) val
   (let (sl (str-len str) rn (str-len rstr) tail (- sl ce) r (str-room (+ cs rn tail)))
