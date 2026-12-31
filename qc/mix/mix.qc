@@ -113,15 +113,15 @@
 ;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
 ;; Not in a function of the system: mix reads that again, and what follows a call there tells it how the answer is used.
 ;; CONSTANTS says where one was made last: it is that one still if the register is there and was made so.
-(room CONSTANTS 8192)
+(room CONSTANTS (* 1024 2))
 (def (constant-is? r v k) (let (m (made-entry r)) (and (>= r 0) (< r (load8 REGISTERS 0)) (= (load4 m 0) 0) (= (load8 m 8) v) (= (load8 m 16) k))))
 (def (new-const v k) (let (r (register k)) (do (if (not (load8 BOUND 0)) (put-const r v)) (made! r 0 v k) (ranged! r v v))))
 (def (const v k)
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
-      (let (at (+ CONSTANTS (& (>> (* (+ v k) 0x9e3779b1) 20) 8184)) had (- (load8 at 0) 1)
+      (let (at (+ CONSTANTS (& (>> (* (+ v k) 0x9e3779b1) 22) (* 1023 2))) had (- (load2 at 0) 1)
             r (if (and (load8 BOUND 0) (constant-is? had v k)) had (new-const v k)))
-        (do (store8 at 0 (+ r 1)) (note! p (+ r 1)) r)))))
+        (do (store2 at 0 (+ r 1)) (note! p (+ r 1)) r)))))
 (closed (constants-first)
   (let (all (load8 REGISTERS 0) old (rows)
         n (rec go (r 0 n 0) (if (= r all) n (go (+ r 1) (+ n (= (made-op r) 0))))))

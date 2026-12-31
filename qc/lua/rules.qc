@@ -503,7 +503,6 @@
       (if (< n 1) (val 0)
         (> n MOST-FILLED) (fills-far a)
         (let (l (new-list-at HEAP n)) (do (list-set t l) (store4 l 8 n) a))))))
-(rare (fills-far (a val)) val a)
 ;; Open, not rare: a finished program learns here what its loop counters are (Havlak would execute 65 % more instructions).
 (def (for-first-other (b val) (c val) (a val)) val
   (if (loop-ints? a c)
@@ -517,22 +516,11 @@
       (let (x (to-num a) z (to-num c) y (to-num b))
         (if (f= z 0.0) (fails "'for' step is zero")
           (if (f< 0.0 z) (f< y x) (f< x y)) (val 0) (num-val x))))))
-(def (limit-of (b val) up)
-  (if (whole? b) (int-of b)
-    (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) HIGHEST (not (f< (num 0xc3e0000000000000) x)) LOWEST up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
 ;; The first counter already has the loop type. With unit stride an integer limit is the last counter.
 (def (lua-for-last (a val) (c val) (raw val)) val
   (if (and (int? a) (int? raw) (or (= c (int-word 1)) (= c (int-word -1)))) raw
     (float? a) (num-val (to-num (as-number raw)))
     (last-whole a c (as-number raw))))
-(rare (last-whole (a val) (c val) (b val)) val
-  (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
-    (int-val
-      (if (or (= step- 1) (= step- -1)) end
-        (> step- 0) (+ i (* step- (unsigned-over (- end i) step-)))
-        (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
-(closed (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
-(rare (for-next-big (c val) (i val)) val (int-val (+ (int-of i) (int-of c))))
 (def (lua-for-next (last val) (c val) (i val)) val
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
   ;; Only two small integers keep all sixteen tag bits set under AND.
@@ -553,6 +541,19 @@
   (let (i (place-after t (key-of k)))
     (if (< i 0) (fails "invalid key to 'next'")
       (let (p (next-place t i)) (if (< p 0) (val 0) (list-2 (place-key t p) (place-value t p)))))))
+;; What the loops above use only now and then stands behind them: a step names one of the first operations.
+(rare (fills-far (a val)) val a)
+(def (limit-of (b val) up)
+  (if (whole? b) (int-of b)
+    (let (x (num-of b)) (if (f<= (num 0x43e0000000000000) x) HIGHEST (not (f< (num 0xc3e0000000000000) x)) LOWEST up (trunc (floor x)) (- 0 (trunc (floor (f- 0.0 x))))))))
+(rare (last-whole (a val) (c val) (b val)) val
+  (let (i (int-of a) step- (int-of c) end (limit-of b (> step- 0)))
+    (int-val
+      (if (or (= step- 1) (= step- -1)) end
+        (> step- 0) (+ i (* step- (unsigned-over (- end i) step-)))
+        (- i (* (- 0 step-) (unsigned-over (- i end) (- 0 step-))))))))
+(closed (unsigned-over n d) (if (>= n 0) (if (< d 0) 0 (/ n d)) (< d 0) (= (u< n d) 0) (let (q (<< (/ (>> n 1) d) 1)) (+ q (= (u< (- n (* q d)) d) 0)))))
+(rare (for-next-big (c val) (i val)) val (int-val (+ (int-of i) (int-of c))))
 
 ;; TO BE CLOSED. Each variable <close> is on the list R-OPEN from its declaration on, the last one first: header, its depth, its value, the one
 ;; below. A block closes as many as it opened; pcall and the main program close down to the depth they started with, and pass the error.
