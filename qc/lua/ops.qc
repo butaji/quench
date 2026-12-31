@@ -104,12 +104,13 @@
               (at list (+ i 1))) t)
           (beside t i))))
     (index-non-int t k)))
+;; What only a program known as a whole says of a place stands apart: the general way stays small enough to be opened where it is used.
+(def (index-placed (t val) (k val) known) val
+  (if (as-number? known) (number-at t known) (< known 0) (bool-list-get t k known) (or-missed t k (field-at t k known))))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
-      (if (as-number? known) (number-at t known)
-        (< known -1) (bool-list-get t k known)
-        (> known 0) (or-missed t k (field-at t k known))
+      (if (u< 1 (+ known 1)) (index-placed t k known)
         (= known 0) (or-missed t k (val 0))
         (int? k) (let (i (list-index k) list (list-of t)) (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
         (index-non-int t k)))))
@@ -389,10 +390,9 @@
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
     (do (if (not (table? t)) (set-other t k w)
-          (and (< known 0) (not (as-number? known)) (int? k))
-            (let (list (list-of t))
-              (if (< known -1) (special-list-set t k (at-hand w) list known)
-                (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
+          (and (= known -1) (int? k))
+            (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
+          (and (< known -1) (not (as-number? known)) (int? k)) (special-list-set t k (at-hand w) (list-of t) known)
           (set-index-named t k w known))
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
