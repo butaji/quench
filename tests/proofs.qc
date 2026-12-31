@@ -181,6 +181,12 @@
   (= (< (^ x -1) 0) (not (< x 0))))
 (def (mul-neg-sign x y z)
   (if (and (>= x -100) (<= x 100)) (= (< (* x -3) 0) (> x 0)) 1))
+(def (not-bounds x y z)
+  (if (and (>= x 10) (<= x 20)) (and (>= (^ x -1) -21) (<= (^ x -1) -11)) 1))
+(def (div-neg-bounds x y z)
+  (if (and (>= x 10) (<= x 20)) (and (>= (/ x -2) -10) (<= (/ x -2) -5)) 1))
+(def (mod-neg-bounds x y z)
+  (if (and (>= x 0) (<= x 100)) (and (>= (% x -8) 0) (<= (% x -8) 7)) 1))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -198,7 +204,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits shl-eq-unsigned xor-neg-sign mul-neg-sign) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits shl-eq-unsigned xor-neg-sign mul-neg-sign not-bounds div-neg-bounds mod-neg-bounds) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
