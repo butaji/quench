@@ -30,6 +30,8 @@ out = root / "target/board"
 out.mkdir(parents=True, exist_ok=True)
 subprocess.run(["cc", "-O2", "bench/awfy/launch.c", "-o", out / "launch"], check=True)
 programs = [line.split()[:3] for line in Path("bench/awfy/programs.txt").read_text().splitlines()]
+if set(options.programs) - {row[0] for row in programs}:
+    parser.error("unknown AWFY program")
 programs = [row for row in programs if not options.programs or row[0] in options.programs]
 
 

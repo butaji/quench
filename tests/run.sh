@@ -151,6 +151,7 @@ build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
+python3 tests/test_goals.py
 (
 target/jones
 reject() {

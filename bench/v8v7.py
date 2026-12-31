@@ -6,10 +6,12 @@ This is a compatibility check. It does not compute the V8 suite score.
 """
 import argparse
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 from time import perf_counter
 
+from goals import compare, launcher, measure
 from budgets import BASE, check_costs, check as check_budget
 
 programs = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
@@ -44,11 +46,34 @@ def run(command):
     return result.stdout
 
 
+def compare_runs(source, app, expected, mode, commands):
+    """Startup loads the same definitions, without invoking the cases."""
+    init = source.with_suffix(".start.js")
+    if mode == "aot":
+        image = app.with_suffix(".start")
+        run(["target/quench-js", "aot", init, image])
+        ours = [([image], b""), ([app], expected)]
+    else:
+        js = ["target/quench-js"] + (["--no-jit"] if mode == "no-jit" else [])
+        ours = [([*js, init], b""), ([*js, source], expected)]
+    rivals = []
+    for command in commands:
+        argv = shlex.split(command.replace("{name}", app.name))
+        # A native reference accepts the number of invocations.
+        start, full = ("0", "1") if mode == "aot" else (init, source)
+        rivals.append([([*argv, start], b""), ([*argv, full], expected)])
+    mine, *refs = measure(launch, [ours, *rivals], args.runs, args.runs)
+    passed = True
+    for command, ref in zip(commands, refs):
+        passed &= compare("js", app.name, mode, command, mine, ref)
+    return passed
+
+
 def check(source, app, expected, mode):
     js = ["target/quench-js"]
     label = app.name + "-js"
-    measure = args.budgets and label in BASE and mode != "no-jit"
-    if measure:
+    traced = args.budgets and mode != "no-jit"
+    if traced:
         trace = Path("target") / f"{label}-{mode}.trace"
         js.extend(["--costs", trace])
     build = ""
@@ -64,36 +89,56 @@ def check(source, app, expected, mode):
         raise RuntimeError("output differs from Node")
     elapsed = perf_counter() - start
     print(app.name, mode, "ok", f"run {elapsed * 1000:.2f} ms{build}", flush=True)
-    if measure:
-        check_costs(trace)
+    passed = not references or compare_runs(source, app, expected, mode, references[mode])
+    if traced:
+        check_costs(trace, report=label not in BASE)
+    return passed
 
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
 parser.add_argument("--budgets", action="store_true", help="check generated bodies with target/jones-js from tests/run.sh")
 parser.add_argument("programs", nargs="*")
+parser.add_argument("--reference", nargs=2, action="append", metavar=("MODE", "COMMAND"),
+                    help="measure gaps for this mode against COMMAND, repeat for more rivals")
+parser.add_argument("--runs", type=int, default=3, help="fresh processes per measurement")
 args = parser.parse_args()
+modes = ("no-jit", "default", "aot")
+references = {}
+for mode, command in args.reference or []:
+    if mode not in modes or not command.strip():
+        parser.error("expected no-jit, default or aot followed by a reference command")
+    references.setdefault(mode, []).append(command)
 if set(args.programs) - set(programs):
     parser.error("choose from " + ", ".join(programs))
 base = (args.directory / "base.js").read_text()
 failed = False
 with tempfile.TemporaryDirectory(dir="target") as tmp:
+    if references:
+        launch = launcher(Path(tmp))
     for name in args.programs or programs:
         source = Path(tmp) / (name + ".js")
         driver = runner % (density if name == "navier-stokes" else "")
-        source.write_text(base + "\n" + (args.directory / source.name).read_text() + "\n" + driver)
+        definitions = base + "\n" + (args.directory / source.name).read_text() + "\n"
+        source.write_text(definitions + driver)
+        if references:
+            source.with_suffix(".start.js").write_text(definitions)
         expected = run(["node", source])
         if not expected.strip() or (name == "navier-stokes" and len(expected.splitlines()) != 2):
             raise RuntimeError(f"{name} produced no reference output")
-        if args.budgets and name + "-js" in BASE:
+        if args.budgets and name + "-js" not in BASE:
+            print(name, "no reviewed budget, reporting costs only", flush=True)
+            failed = True
+        elif args.budgets:
             try:
                 check_budget(name + "-js", run(["target/jones-js", source, "budget"]))
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, "budget", error, flush=True)
                 failed = True
-        for mode in ["no-jit", "default", "aot"]:
+        for mode in references or modes:
             try:
-                check(source, Path(tmp) / name, expected, mode)
+                if not check(source, Path(tmp) / name, expected, mode):
+                    failed = True
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)
                 failed = True
