@@ -65,16 +65,17 @@ fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Opt
 @inline(always)
 fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
     let i = start
-    if end <= t.flags.count {
+    if t.flags is .Some(cell) && end <= cell.view().count {
+        let flags = cell.view()
         if stride == 1 {
             while i < end {
                 let index = i/WORD_BITS
-                let hits = t.flags.words[index] & (std.u64.MAX << (i%WORD_BITS))
+                let hits = flags.words[index] & (std.u64.MAX << (i%WORD_BITS))
                 if hits != 0 { return .Some(std.num.min(end,index*WORD_BITS+hits.trailing_zeros())) }
                 i = (index+1)*WORD_BITS
             }
         } else {
-            while i < end && !t.flags.test(i) { i += stride }
+            while i < end && !flags.test(i) { i += stride }
         }
     } else {
         if end > t.items.len() { return .None }
@@ -105,6 +106,7 @@ fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
     while i < end { flags.write(i,value); i += stride }
 }
 
+@inline(always)
 fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
     if t.backing() != 0 { return false }
     if t.behavior is .Array(_,_) || !t.items.is_empty() {
@@ -113,10 +115,9 @@ fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool 
         while i < end { t.items[i] = .Bool(value); i += stride }
         return true
     }
-    if end > t.flags.count {
-        if stride != 1 || start > t.flags.count || t.fields.sparse.is_some() { return false }
-    }
-    t.flags.fill(start,end,stride,value)
+    let count = if t.flags is .Some(cell) { cell.view().count } else { 0u64 }
+    if end > count && (stride != 1 || start > count || t.fields.sparse.is_some()) { return false }
+    t.write_flags(start,end,stride,value)
     true
 }
 

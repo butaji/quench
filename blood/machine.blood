@@ -6,7 +6,7 @@ namespace quench
 enum Behavior { Plain, Array(u64,u64), Regex(u64,u64), Callable(V) }
 
 struct Table {
-    behavior: Behavior = .Plain, flags: Flags = Flags {}, items: Vec<V> = [],
+    behavior: Behavior = .Plain, flags: Option<Box<Flags>> = .None, items: Vec<V> = [],
     fields: Fields = Fields {}, parent: V = .Nil
 }
 

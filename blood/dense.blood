@@ -32,12 +32,13 @@ fn Flags.write(mut f: Flags, i: u64, value: bool) {
 fn VM.length(m: VM, i: u64) -> u64 {
     let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1].len() }
-    m.heap[i].items.len()+m.heap[i].flags.count
+    if m.heap[i].flags is .Some(bits) { return bits.view().count }
+    m.heap[i].items.len()
 }
 fn VM.element(m: VM, i: u64, index: u64) -> V {
     let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1][index] }
-    if m.heap[i].flags.count > 0 { return m.heap[i].flags.read(index) }
+    if m.heap[i].flags is .Some(bits) { return bits.view().read(index) }
     m.heap[i].items[index]
 }
 fn VM.detach(mut m: VM, i: u64) {
@@ -47,16 +48,32 @@ fn VM.detach(mut m: VM, i: u64) {
     m.heap[i].behavior = .Array(extent,0)
 }
 
+@inline(always)
+fn fill_box(mut cells: [Flags],start: u64,end: u64,step: u64,value: bool) {
+    cells[0].fill(start,end,step,value)
+}
+
+// One owner per packed allocation. A write reuses the existing cell.
+@inline(always)
+fn Table.write_flags(mut t: Table,start: u64,end: u64,step: u64,value: bool) {
+    let cell = match t.flags.take() {
+        .Some(existing) => move existing,
+        .None => Box.new(Flags {})
+    }
+    fill_box(mut cell.view_of_mut(),start,end,step,value)
+    t.flags = .Some(move cell)
+}
+
 // Packed arrays widen once on the first non-boolean write.
 fn Table.put(mut t: Table, i: u64, v: V) {
     if t.items.is_empty() && !(t.behavior is .Array(_,_)) && v is .Bool(b) {
-        t.flags.write(i,b)
+        t.write_flags(i,i+1,1,b)
         return
     }
-    if t.flags.count > 0 {
-        t.items = Vec.with_capacity<V>(t.flags.count+1)
-        for j in 0..t.flags.count { t.items.push(t.flags.read(j)) }
-        t.flags = Flags {}
+    if t.flags.take() is .Some(cell) {
+        let bits = cell.view()
+        t.items = Vec.with_capacity<V>(bits.count+1)
+        for j in 0..bits.count { t.items.push(bits.read(j)) }
     }
     if i == t.items.len() { t.items.push(v) } else { t.items[i] = v }
 }

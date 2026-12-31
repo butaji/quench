@@ -13,3 +13,15 @@ test "array extent, regexp position and closure environment survive collection" 
         assert evaluate(src,true,true)? == "a1\n7\n10\n4\n8\na2\n"
     }
 }
+
+test "packed storage is lazy, reused and released when a slot widens" {
+    let table = Table {}
+    assert table.flags is .None
+    table.put(0,.Bool(false))
+    let before = std.perf.heap_allocs()
+    for i in 0..256 { table.put(0,.Bool(i%2 == 0)) }
+    assert std.perf.heap_allocs() == before
+    table.put(1,.Num(5))
+    assert table.flags is .None
+    assert table.items[0] == .Bool(false) && table.items[1] == .Num(5)
+}

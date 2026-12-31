@@ -105,13 +105,13 @@ fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
     let id = r.take(.Object)?
     let flags = "m.heap[$id].flags"
     r.source.push("let key$i: i64 = $k\n")
-    let bound = "key$i > 0 && key$i.to_u64() <= $flags.count"
+    let bound = "key$i > 0 && $flags is .Some(bits$i) && key$i.to_u64() <= bits$i.view().count"
     let offset = "key$i.to_u64()-1"
     if write {
         if !r.stack.is_empty() { fail Unsupported {} }
-        r.source.push("if $bound { $flags.overwrite($offset,$v) } else { m.set(V.Obj($id),V.Num(key$i),V.Bool($v))? }\n")
+        r.source.push("if $bound { m.heap[$id].put($offset,V.Bool($v)) } else { m.set(V.Obj($id),V.Num(key$i),V.Bool($v))? }\n")
     } else {
-        r.source.push("let test$i = if $bound { $flags.test($offset) } else { truth(m.get(V.Obj($id),V.Num(key$i))?,m.js,m.pool) }\n")
+        r.source.push("let test$i = if $bound { bits$i.view().test($offset) } else { truth(m.get(V.Obj($id),V.Num(key$i))?,m.js,m.pool) }\n")
         r.stack.push(Expr { kind: .Boolean, text: "test$i" })
     }
 }

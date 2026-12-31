@@ -394,13 +394,14 @@ test "reused activations erase omitted arguments and shrink dead roots" {
 
 test "packed search respects both endpoints and strides across word boundaries" {
     let t = Table {}
-    t.flags.fill(0,196,1,false)
-    for i in [0u64,1u64,63u64,64u64,130u64,195u64] { t.flags.overwrite(i,true) }
+    t.write_flags(0,196,1,false)
+    for i in [0u64,1u64,63u64,64u64,130u64,195u64] { t.put(i,.Bool(true)) }
+    let .Some(cell) = t.flags else { assert false; return }
     for start in 0..197 {
         for end in start..197 {
             for step in [1u64,2u64,7u64] {
                 let i = start
-                while i < end && !t.flags.test(i) { i += step }
+                while i < end && !cell.view().test(i) { i += step }
                 assert t.seek(start,end,step) == .Some(std.num.min(i,end))
             }
         }
