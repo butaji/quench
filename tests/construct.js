@@ -306,3 +306,11 @@ function sizes(list) { var s = 0; for (var i = 0; i < list.length; i++) { list[i
 var many = [new Hit(1), new Other(7), {size: 2}, {a: 1, size: 5}, {b: 1, c: 2, size: 9}, new Hit(2)];
 for (var i = 0; i < 300; i++) sizes(many);
 console.log(sizes(many), many[0].size, many[1].size, Hit.prototype.size);
+// A running loop leaves its code after the heap has moved away from its first room.
+var grown = [], numbers = [], total = 0;
+for (var i = 0; i < 900000; i++) grown.push([i, i]);
+for (var i = 0; i < 60000; i++) numbers.push(i);
+numbers[50000] = 0.5;
+for (var i = 0; i < 60000; i++) total = total + numbers[i];
+for (var i = 0; i < 60000; i++) { var o = {a: i}; if (i > 50000) o = {b: 1, a: i}; total = total + o.a; }
+console.log(total);

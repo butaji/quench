@@ -73,7 +73,7 @@
         d)))))
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
-  (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (= (& (>> by 16) 0xffffff) (newest n))))))
+  (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
 (closed (left-counted f r n g counts)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.

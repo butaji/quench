@@ -76,6 +76,15 @@ do -- what a constructor writes is known behind it, whatever kinds the values ar
     assert(n == 5 or n == 4) assert(z == v and a == v and b == i and c == i and y == i and last == i + 1)
   end end end
 end
+do -- texts joined and cut at every place within their words
+  local whole = "abcdefghijklmnopqrstuvwxyz\0\255\128ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  for round = 1, 2 do for n = 0, 40 do for m = 0, 25 do
+    local a, b = whole:sub(1, n), whole:sub(n + 1, n + m)
+    local both = a .. b
+    assert(#both == n + m and both == whole:sub(1, n + m) and ("<" .. both .. ">"):sub(2, -2) == both)
+    assert(both:byte(-1) == (n + m > 0 and whole:byte(n + m) or nil) and ({[both] = 1})[whole:sub(1, n + m)] == 1)
+  end end end
+end
 print("guards ok")
 
 -- What a class holds may change while others count on it.

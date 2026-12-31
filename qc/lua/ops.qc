@@ -27,7 +27,8 @@
 (def (lua-unm (a val)) val (arithmetic A-UNM a a))
 (def (lua-bnot (a val)) val (bitwise A-BNOT a a))
 ;; text and size
-(def (lua-concat (a val) (b val)) val
+(def (lua-concat (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (concat-other a b)))
+(closed (concat-other (a val) (b val)) val
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
