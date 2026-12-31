@@ -437,10 +437,11 @@
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
     (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
-        (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0))
+        (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0) rel (if (and f kbase) (call f (being b) (- -3 kbase)) 0))
           (if (and (= base NONE) (a-room off)) 0
             (and kb (= kb kbase) (!= base NONE) (!= b base) (apart-objects b base)) 0
-            (and f kbase (call f (being b) (- -3 kbase))) 0
+            (= rel 1) 0
+            (and (= rel 2) (= (load8 e 24) 3) (!= base NONE) (= (kind base) VAL) (>= off 16)) (and (< off (+ o 8)) (< o (+ off n)))
             1))
       (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
@@ -679,7 +680,11 @@
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
 ;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
-(def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))
+(room PLAINER 24)  ; entries, first function, count before adding plain entries
+(def (plain-entries first end)
+  (let (n (- end first)) (store8 PLAINER 0 (own (* 2 n))) (store8 PLAINER 8 first) (store8 PLAINER 16 n)))
+(def (plain-slot n) (+ (load8 PLAINER 0) (<< (- n (load8 PLAINER 8)) 1)))
+(def (plainer n) (if (u< (- n (load8 PLAINER 8)) (load8 PLAINER 16)) (load2 (plain-slot n) 0) 0))
 (def (form-for k) (rec go (p (form-table)) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
 (def (passed-as x k want)
   (if (or (= want k) (= want VAL)) (written-as x k)
@@ -2009,12 +2014,7 @@
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
-;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
-(def (room-to-open? from)
-  (rec go (i (rows) n MOST-ROWS)
-    (if (not n) 0 (< (- i from) n) 1
-      (go (- i 1) (- n (does (row-op (row (- i 1)))))))))
-(room ENTERED 8)         ; + 1 the row where the outermost of them began
+(room ENTERED 8)         ; exclusive row limit for nested calls, zero outside a bound call
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
@@ -2031,7 +2031,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts
@@ -2102,7 +2102,7 @@
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
           (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (if (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)) (load8 t 24) t)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
-          (if (and entered (not outer)) (store8 ENTERED 0 (+ before 1)))
+          (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
@@ -2450,5 +2450,4 @@
       (if (u< (- op 3) 6) 0 (or (not (writes op)) (!= (row-d r) a)) (just-made f (- i 1) a) (= op 1) (just-made f (- i 1) (row-a r))
         (and (callee r) (& (fn-notes (fn (callee r))) MAKES) 1)))))
 (room IN-STONE (/ MOST-STONE 8))
-(room PLAINER (* 4 65536))
 (room BARE 8)
