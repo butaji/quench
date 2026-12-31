@@ -1387,7 +1387,7 @@
     (or (= what F-GIVES) (= what F-SETTLED)) v
     (= what F-ONE) (const (not (many? (seen-what v) (lo v) (hi v))) INT)
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
-    (if (= what 5) (object-behind (if (not (object? base)) 0 (= (& s 255) K-STR) (load8 OF-TEXTS 0) (and JS (one-of s) (is-function s)) (property-owner s (key-in v)) 0) v)
+    (if (= what 5) (object-behind (if (and (> s 0) (= (& s 255) K-STR)) (load8 OF-TEXTS 0) (not (object? base)) 0 (and JS (one-of s) (is-function s)) (property-owner s (key-in v)) 0) v)
       (and (> what 3) (& what 1)) (if (own-tables? s) (let (x (own-fact)) (if (not (if (= (>> what 1) ELEMENT) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1)))))) (never-nil? s (>> what 1)))) (join! x 0 0 NIL)) (each-under x s (>> what 1)) (if (!= (>> what 1) META) (each-under x s ANY-KEY)) (as-known x v)) v)
       (= what 0) (do (note! NEEDED 0) (asked-in s (key-in v))
                      (let (p (place-of-all s (key-in v)))
