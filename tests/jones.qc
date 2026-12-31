@@ -483,7 +483,7 @@
   ;; Reuse a burst to the nearest page. An empty round drops the allowance again.
   (let (bytes (* 8 INITIAL))
     (object K-BYTES PLAIN (+ bytes (- (>> PAGE 1) 8))) (collect 0)
-    (check (= (- (load8 HEAP 8) (load8 HEAP 0)) bytes) "lost whole allocation pages\n")
+    (check (= (- (load8 HEAP 8) (load8 HEAP 0)) (kept-window bytes)) "lost whole allocation pages\n")
     (collect 0)
     (check (< (- (load8 HEAP 8) (load8 HEAP 0)) bytes) "idle heap kept burst allowance\n")
     (object K-BYTES PLAIN (+ bytes (>> PAGE 1))) (collect 0)
