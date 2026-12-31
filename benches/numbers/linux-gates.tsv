@@ -125,75 +125,75 @@ lua	storage	aot	rss	0.2	1	0.75	ratio	845d5c54cb	measured	storage.log:2;ref-lines
 lua	towers	aot	startup	0.139407699574	1	0.75	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2;limiter=c++;reference=905115
 lua	towers	aot	runtime	0.939596291654	1	0.5	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2;limiter=c++;reference=8.4566e+06
 lua	towers	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
-js	crypto	no-jit	startup	0.424365308978	1	0.75	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:3;ref-lines=2,3;limiter=quickjs;reference=2.85954e+06;missing_ref=bun@board-crypto.log:6
-js	crypto	no-jit	runtime	0.496550636618	1	0.5	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:3;ref-lines=2,3;limiter=quickjs;reference=6.65545e+07;missing_ref=bun@board-crypto.log:6
-js	crypto	no-jit	rss	0.434325744308	1	0.25	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:3;ref-lines=2,3;limiter=quickjs;reference=2.33882e+06;missing_ref=bun@board-crypto.log:6
-js	crypto	default	startup	0.0725317770791	1	0.75	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:6;ref-lines=6;limiter=node;reference=1.81592e+07;missing_ref=bun@board-crypto.log:8
-js	crypto	default	runtime	1.16329435205	1	0.5	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:6;ref-lines=6;limiter=node;reference=2.56694e+07;missing_ref=bun@board-crypto.log:8
-js	crypto	default	rss	0.0527025109945	1	0.25	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:6;ref-lines=6;limiter=node;reference=5.77454e+07;missing_ref=bun@board-crypto.log:8
-js	crypto	aot	startup				ratio	845d5c54cb	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
-js	crypto	aot	runtime				ratio	845d5c54cb	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
-js	crypto	aot	rss				ratio	845d5c54cb	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
-js	deltablue	no-jit	startup	0.373635545314	1	0.75	ratio	845d5c54cb	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=1.6786e+06
-js	deltablue	no-jit	runtime	0.364730625327	1	0.5	ratio	845d5c54cb	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=6.55112e+06
-js	deltablue	no-jit	rss	0.325925925926	1	0.25	ratio	845d5c54cb	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=2.21184e+06
-js	deltablue	default	startup	0.214742776378	1	0.75	ratio	845d5c54cb	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=3.00272e+06
-js	deltablue	default	runtime	0.919352275538	1	0.5	ratio	845d5c54cb	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=6.71421e+06
-js	deltablue	default	rss	0.0899036746343	1	0.25	ratio	845d5c54cb	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=2.29622e+07
-js	deltablue	aot	startup				ratio	845d5c54cb	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
-js	deltablue	aot	runtime				ratio	845d5c54cb	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
-js	deltablue	aot	rss				ratio	845d5c54cb	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
-js	earley-boyer	no-jit	startup	0.593491767111	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun;reference=6.56009e+06
-js	earley-boyer	no-jit	runtime	0.737554564587	1	0.5	ratio	845d5c54cb	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun;reference=4.21484e+07
-js	earley-boyer	no-jit	rss	0.92257832193	1	0.25	ratio	845d5c54cb	measured	board-earley-boyer.log:41;ref-lines=40,41,42;limiter=quickjs;reference=1.13746e+07
-js	earley-boyer	default	startup	0.673440945096	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=5.69424e+06
-js	earley-boyer	default	runtime	3.08072184719	1	0.5	ratio	845d5c54cb	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=1.74036e+07
-js	earley-boyer	default	rss	0.281384836655	1	0.25	ratio	845d5c54cb	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=3.98705e+07
-js	earley-boyer	aot	startup	0.142387432973	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=2.21048e+06;missing_ref=native C/C++
-js	earley-boyer	aot	runtime	4.03962249301	1	0.5	ratio	845d5c54cb	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=6.61985e+06;missing_ref=native C/C++
-js	earley-boyer	aot	rss	0.383702531646	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=3.10641e+07;missing_ref=native C/C++
-js	navier-stokes	no-jit	startup	0.412315796083	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.54496e+06
-js	navier-stokes	no-jit	runtime	0.55707094135	1	0.5	ratio	845d5c54cb	measured	board-navier-stokes.log:8;ref-lines=6,7,8;limiter=bun;reference=3.95022e+07
-js	navier-stokes	no-jit	rss	0.756782945736	1	0.25	ratio	845d5c54cb	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=4.22707e+06
-js	navier-stokes	default	startup	0.211691171671	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=3.32442e+06
-js	navier-stokes	default	runtime	3.59329660611	1	0.5	ratio	845d5c54cb	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=1.28334e+07
-js	navier-stokes	default	rss	0.215195847098	1	0.25	ratio	845d5c54cb	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=2.60383e+07
-js	navier-stokes	aot	startup	0.0801506979974	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.65337e+06;missing_ref=native C/C++
-js	navier-stokes	aot	runtime	5.27173149152	1	0.5	ratio	845d5c54cb	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=3.61991e+06;missing_ref=native C/C++
-js	navier-stokes	aot	rss	0.165917266187	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.8219e+07;missing_ref=native C/C++
-js	raytrace	no-jit	startup	0.405671256021	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.86795e+06
-js	raytrace	no-jit	runtime	0.479059964606	1	0.5	ratio	845d5c54cb	measured	board-raytrace.log:8;ref-lines=6,7,8;limiter=bun;reference=2.09977e+07
-js	raytrace	no-jit	rss	0.35119047619	1	0.25	ratio	845d5c54cb	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.06438e+06
-js	raytrace	default	startup	0.304643255387	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=4.00508e+06
-js	raytrace	default	runtime	2.04705227183	1	0.5	ratio	845d5c54cb	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=7.69625e+06
-js	raytrace	default	rss	0.0749965020288	1	0.25	ratio	845d5c54cb	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=2.92741e+07
-js	raytrace	aot	startup	0.0770799587979	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.03485e+06;missing_ref=native C/C++
-js	raytrace	aot	runtime	0.69271860601	1	0.5	ratio	845d5c54cb	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.41488e+06;missing_ref=native C/C++
-js	raytrace	aot	rss	0.026941362916	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.06766e+07;missing_ref=native C/C++
-js	regexp	no-jit	startup	0.810520117627	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.8956e+06
-js	regexp	no-jit	runtime	1.06332858106	1	0.5	ratio	845d5c54cb	measured	board-regexp.log:8;ref-lines=6,7,8;limiter=bun;reference=3.84539e+07
-js	regexp	no-jit	rss	1.55194805195	1	0.25	ratio	845d5c54cb	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=5.67706e+06
-js	regexp	default	startup	0.679563219435	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=3.34777e+06
-js	regexp	default	runtime	1.58700939361	1	0.5	ratio	845d5c54cb	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=2.36219e+07
-js	regexp	default	rss	0.255232314776	1	0.25	ratio	845d5c54cb	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=3.91414e+07
-js	regexp	aot	startup	0.0727770582942	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:20;ref-lines=20;limiter=bun-aot;reference=1.99912e+06;missing_ref=native C/C++
-js	regexp	aot	runtime	4.0111393251	1	0.5	ratio	845d5c54cb	measured	board-regexp.log:20;ref-lines=20;limiter=bun-aot;reference=1.37363e+07;missing_ref=native C/C++
-js	regexp	aot	rss	0.984748882461	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:20;ref-lines=20;limiter=bun-aot;reference=3.11542e+07;missing_ref=native C/C++
-js	richards	no-jit	startup	0.4914233317	1	0.75	ratio	845d5c54cb	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.32831e+06
-js	richards	no-jit	runtime	0.454666927858	1	0.5	ratio	845d5c54cb	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=3.68057e+06
-js	richards	no-jit	rss	0.216962524655	1	0.25	ratio	845d5c54cb	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.07667e+06
-js	richards	default	startup	0.135616336837	1	0.75	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=3.71076e+06
-js	richards	default	runtime	0.986639541388	1	0.5	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=5.08456e+06
-js	richards	default	rss	0.104340389138	1	0.25	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=1.9157e+07
-js	richards	aot	startup	0.357585897556	1	0.75	ratio	dcafb077bd	measured	board-richards.log:10;ref-lines=9,10,11;limiter=native-c-static;reference=363398
-js	richards	aot	runtime	0.449662346135	1	0.5	ratio	dcafb077bd	measured	board-richards.log:10;ref-lines=9,10,11;limiter=native-c-static;reference=380123
-js	richards	aot	rss	0.75	1	0.75	ratio	dcafb077bd	measured	board-richards.log:9;ref-lines=9,10,11;limiter=native-c-dynamic;reference=524288
-js	splay	no-jit	startup	0.436117862739	1	0.75	ratio	845d5c54cb	measured	board-splay.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.30586e+06
-js	splay	no-jit	runtime	0.536692381454	1	0.5	ratio	845d5c54cb	measured	board-splay.log:6;ref-lines=6,7,8;limiter=node;reference=8.96042e+07
-js	splay	no-jit	rss	1.33936732682	1	0.25	ratio	845d5c54cb	measured	board-splay.log:8;ref-lines=6,7,8;limiter=bun;reference=4.57073e+07
-js	splay	default	startup	0.157283802537	1	0.75	ratio	845d5c54cb	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=2.91633e+06
-js	splay	default	runtime	2.29798343307	1	0.5	ratio	845d5c54cb	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=2.20452e+07
-js	splay	default	rss	1.10459201949	1	0.25	ratio	845d5c54cb	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=5.71761e+07
-js	splay	aot	startup	0.0569434339777	1	0.75	ratio	845d5c54cb	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=2.60193e+06;missing_ref=native C/C++
-js	splay	aot	runtime	1.52456271059	1	0.5	ratio	845d5c54cb	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=1.8826e+07;missing_ref=native C/C++
-js	splay	aot	rss	0.998636557307	1	0.75	ratio	845d5c54cb	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=4.80666e+07;missing_ref=native C/C++
+js	crypto	no-jit	startup	0.418509323061	1	0.75	ratio	f5d4fdc2d0	measured	board-crypto-valid-refs.log:7;ref-lines=6,7;limiter=quickjs;reference=2.88307e+06;missing_ref=bun@board-crypto.log:6
+js	crypto	no-jit	runtime	0.472727621479	1	0.5	ratio	f5d4fdc2d0	measured	board-crypto-valid-refs.log:7;ref-lines=6,7;limiter=quickjs;reference=6.70442e+07;missing_ref=bun@board-crypto.log:6
+js	crypto	no-jit	rss	0.464912280702	1	0.25	ratio	f5d4fdc2d0	measured	board-crypto-valid-refs.log:7;ref-lines=6,7;limiter=quickjs;reference=2.33472e+06;missing_ref=bun@board-crypto.log:6
+js	crypto	default	startup	0.0697040345	1	0.75	ratio	f5d4fdc2d0	measured	board-crypto-valid-refs.log:10;ref-lines=10;limiter=node;reference=1.92366e+07;missing_ref=bun@board-crypto.log:8
+js	crypto	default	runtime	0.765257866687	1	0.5	ratio	f5d4fdc2d0	measured	board-crypto-valid-refs.log:10;ref-lines=10;limiter=node;reference=2.32541e+07;missing_ref=bun@board-crypto.log:8
+js	crypto	default	rss	0.0456217286745	1	0.25	ratio	f5d4fdc2d0	measured	board-crypto-valid-refs.log:10;ref-lines=10;limiter=node;reference=5.79092e+07;missing_ref=bun@board-crypto.log:8
+js	crypto	aot	startup				ratio	f5d4fdc2d0	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
+js	crypto	aot	runtime				ratio	f5d4fdc2d0	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
+js	crypto	aot	rss				ratio	f5d4fdc2d0	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
+js	deltablue	no-jit	startup	0.391152752119	1	0.75	ratio	f5d4fdc2d0	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=1.70505e+06
+js	deltablue	no-jit	runtime	0.358000735911	1	0.5	ratio	f5d4fdc2d0	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=6.5796e+06
+js	deltablue	no-jit	rss	0.308411214953	1	0.25	ratio	f5d4fdc2d0	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=2.19136e+06
+js	deltablue	default	startup	0.221044016805	1	0.75	ratio	f5d4fdc2d0	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=3.75732e+06
+js	deltablue	default	runtime	0.554258045415	1	0.5	ratio	f5d4fdc2d0	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=7.4613e+06
+js	deltablue	default	rss	0.0868242033656	1	0.25	ratio	f5d4fdc2d0	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=2.28803e+07
+js	deltablue	aot	startup				ratio	f5d4fdc2d0	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
+js	deltablue	aot	runtime				ratio	f5d4fdc2d0	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
+js	deltablue	aot	rss				ratio	f5d4fdc2d0	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
+js	earley-boyer	no-jit	startup	0.613719943649	1	0.75	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun;reference=6.26781e+06
+js	earley-boyer	no-jit	runtime	0.641133009839	1	0.5	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun;reference=4.34147e+07
+js	earley-boyer	no-jit	rss	0.929989173584	1	0.25	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:41;ref-lines=40,41,42;limiter=quickjs;reference=1.135e+07
+js	earley-boyer	default	startup	0.606249754127	1	0.75	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=6.63453e+06
+js	earley-boyer	default	runtime	2.33918461591	1	0.5	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=1.75753e+07
+js	earley-boyer	default	rss	0.306668064584	1	0.25	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=3.90676e+07
+js	earley-boyer	aot	startup	0.0631684933112	1	0.75	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=3.24274e+06;missing_ref=native C/C++
+js	earley-boyer	aot	runtime	3.48738972496	1	0.5	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=6.53253e+06;missing_ref=native C/C++
+js	earley-boyer	aot	rss	0.394382022472	1	0.75	ratio	f5d4fdc2d0	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=2.91635e+07;missing_ref=native C/C++
+js	navier-stokes	no-jit	startup	0.44266295936	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.44723e+06
+js	navier-stokes	no-jit	runtime	0.600784672397	1	0.5	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:8;ref-lines=6,7,8;limiter=bun;reference=3.97677e+07
+js	navier-stokes	no-jit	rss	0.751945525292	1	0.25	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=4.21069e+06
+js	navier-stokes	default	startup	0.187229663536	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=3.21844e+06
+js	navier-stokes	default	runtime	1.94414990667	1	0.5	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=1.25977e+07
+js	navier-stokes	default	rss	0.178429817605	1	0.25	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=2.58253e+07
+js	navier-stokes	aot	startup	0.103314877068	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.55846e+06;missing_ref=native C/C++
+js	navier-stokes	aot	runtime	4.78744735958	1	0.5	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=3.14825e+06;missing_ref=native C/C++
+js	navier-stokes	aot	rss	0.170922939068	1	0.75	ratio	f5d4fdc2d0	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.82845e+07;missing_ref=native C/C++
+js	raytrace	no-jit	startup	0.381761033466	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.87455e+06
+js	raytrace	no-jit	runtime	0.436300715984	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:8;ref-lines=6,7,8;limiter=bun;reference=2.18108e+07
+js	raytrace	no-jit	rss	0.373046875	1	0.25	ratio	f5d4fdc2d0	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.09715e+06
+js	raytrace	default	startup	0.0932126972088	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=7.72626e+06
+js	raytrace	default	runtime	1.46819274453	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=8.58392e+06
+js	raytrace	default	rss	0.0674454178835	1	0.25	ratio	f5d4fdc2d0	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=2.94543e+07
+js	raytrace	aot	startup	0.0880022644985	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=1.82645e+06;missing_ref=native C/C++
+js	raytrace	aot	runtime	0.702169293075	1	0.5	ratio	f5d4fdc2d0	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.4939e+06;missing_ref=native C/C++
+js	raytrace	aot	rss	0.0297420965058	1	0.75	ratio	f5d4fdc2d0	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=1.96936e+07;missing_ref=native C/C++
+js	regexp	no-jit	startup	0.700840061348	1	0.75	ratio	f5d4fdc2d0	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=3.32726e+06
+js	regexp	no-jit	runtime	0.878990754555	1	0.5	ratio	f5d4fdc2d0	measured	board-regexp.log:8;ref-lines=6,7,8;limiter=bun;reference=4.12822e+07
+js	regexp	no-jit	rss	1.57498171178	1	0.25	ratio	f5d4fdc2d0	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=5.59923e+06
+js	regexp	default	startup	0.633279960857	1	0.75	ratio	f5d4fdc2d0	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=3.63796e+06
+js	regexp	default	runtime	1.65283317737	1	0.5	ratio	f5d4fdc2d0	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=2.2813e+07
+js	regexp	default	rss	0.228723961059	1	0.25	ratio	f5d4fdc2d0	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=3.91291e+07
+js	regexp	aot	startup	0.0651701804961	1	0.75	ratio	f5d4fdc2d0	measured	board-regexp.log:19;ref-lines=19;limiter=bun-aot;reference=2.28393e+06;missing_ref=native C/C++
+js	regexp	aot	runtime	2.0583946829	1	0.5	ratio	f5d4fdc2d0	measured	board-regexp.log:19;ref-lines=19;limiter=bun-aot;reference=1.37792e+07;missing_ref=native C/C++
+js	regexp	aot	rss	0.238153695065	1	0.75	ratio	f5d4fdc2d0	measured	board-regexp.log:19;ref-lines=19;limiter=bun-aot;reference=3.3366e+07;missing_ref=native C/C++
+js	richards	no-jit	startup	0.328637848706	1	0.75	ratio	f5d4fdc2d0	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.35286e+06
+js	richards	no-jit	runtime	0.433787213443	1	0.5	ratio	f5d4fdc2d0	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=3.71008e+06
+js	richards	no-jit	rss	0.312	1	0.25	ratio	f5d4fdc2d0	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.048e+06
+js	richards	default	startup	0.151077565178	1	0.75	ratio	f5d4fdc2d0	measured	board-richards.log:12;ref-lines=11,12;limiter=bun;reference=3.17707e+06
+js	richards	default	runtime	0.4827409616	1	0.5	ratio	f5d4fdc2d0	measured	board-richards.log:12;ref-lines=11,12;limiter=bun;reference=4.56735e+06
+js	richards	default	rss	0.0417272161096	1	0.25	ratio	f5d4fdc2d0	measured	board-richards.log:12;ref-lines=11,12;limiter=bun;reference=1.97304e+07
+js	richards	aot	startup	0.350805139077	1	0.75	ratio	f5d4fdc2d0	measured	board-richards.log:18;ref-lines=17,18,19;limiter=native-c-static;reference=353293
+js	richards	aot	runtime	0.467275414041	1	0.5	ratio	f5d4fdc2d0	measured	board-richards.log:18;ref-lines=17,18,19;limiter=native-c-static;reference=358660
+js	richards	aot	rss	0.75	1	0.75	ratio	f5d4fdc2d0	measured	board-richards.log:17;ref-lines=17,18,19;limiter=native-c-dynamic;reference=524288
+js	splay	no-jit	startup	0.354467933427	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.27648e+06
+js	splay	no-jit	runtime	1.28525919064	1	0.5	ratio	f5d4fdc2d0	measured	board-splay.log:8;ref-lines=6,7,8;limiter=bun;reference=9.29658e+07
+js	splay	no-jit	rss	1.37411461687	1	0.25	ratio	f5d4fdc2d0	measured	board-splay.log:8;ref-lines=6,7,8;limiter=bun;reference=4.45276e+07
+js	splay	default	startup	0.145318039515	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=3.03896e+06
+js	splay	default	runtime	1.82420904805	1	0.5	ratio	f5d4fdc2d0	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=2.66643e+07
+js	splay	default	rss	1.09754185964	1	0.25	ratio	f5d4fdc2d0	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=5.74874e+07
+js	splay	aot	startup	0.07889726166	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=1.90751e+06;missing_ref=native C/C++
+js	splay	aot	runtime	0.990050150525	1	0.5	ratio	f5d4fdc2d0	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=2.55808e+07;missing_ref=native C/C++
+js	splay	aot	rss	0.980587398544	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=4.89513e+07;missing_ref=native C/C++

@@ -1,11 +1,19 @@
-# Linux x86-64, Quench source dcafb077bd, V8 7.0.276.38 COUNT=1000, 15 paired processes
-# Replay: python3 bench/v8v7.py --runs 15 --reference aot /tmp/richards-dynamic --reference aot /tmp/richards-static --bun-aot /tmp/js-runtimes/bun/package/bin/bun /tmp/v8v7 richards
-   [57ms]  bundle  1 module
-   [50ms]   check  836 lines
-  [113ms] compile  /workspace/quench/target/tmpdhvom38t/richards.bun-aot  70.9 MB
-         build id  f9625798d2969d97a25e70a4122aec02
-richards aot ok first 0.70 ms build 0.153 s
-richards aot start 0.130 ms run 0.171 ms peak 384 KiB image 128816 bytes
-richards-js-aot ref1 /tmp/richards-dynamic start-ns=129946 limit=347511.75 remove=0 run-ns=170927 limit=255810.5 remove=0 rss-bytes=393216 limit=393216 remove=0
-richards-js-aot ref2 /tmp/richards-static start-ns=129946 limit=272548.5 remove=0 run-ns=170927 limit=190061.5 remove=0 rss-bytes=393216 limit=476160 remove=0
-richards-js-aot ref3 /workspace/quench/target/tmpdhvom38t/richards.bun-aot start-ns=129946 limit=1374550.5 remove=0 run-ns=170927 limit=825650 remove=0 rss-bytes=393216 limit=11910144 remove=0
+# Linux x86-64, Quench source f5d4fdc2d0, V8 7.0.276.38 COUNT=1000, 15 paired processes
+# Replay: (cd /tmp/quench-board-f5d4fdc2d0 && timeout 58 env PATH=/tmp/js-runtimes/node/bin:$PATH python3 bench/v8v7.py --reference no-jit '/tmp/js-runtimes/node/bin/node --jitless' --reference no-jit /tmp/js-runtimes/quickjs/qjs --reference no-jit 'env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun' --reference default /tmp/js-runtimes/node/bin/node --reference default /tmp/js-runtimes/bun/package/bin/bun --reference aot /tmp/richards-dynamic --reference aot /tmp/richards-static --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 15 /tmp/v8v7 richards)
+   [40ms]  bundle  1 module
+   [44ms]   check  836 lines
+   [87ms] compile  /tmp/quench-board-f5d4fdc2d0/target/tmp7cgp6ged/richards.bun-aot  70.9 MB
+         build id  2908ea31ebacb268a85a21f237a51de7
+richards no-jit ok run 1.78 ms
+richards-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=444601 limit=10923900 remove=0 run-ns=1609387 limit=9746880.5 remove=0 rss-bytes=638976 limit=11621376 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=444601 limit=1014645 remove=0 run-ns=1609387 limit=1855042 remove=0 rss-bytes=638976 limit=512000 remove=126976
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=444601 limit=2715066 remove=0 run-ns=1609387 limit=2595143 remove=0 rss-bytes=638976 limit=3031040 remove=0
+richards-js-no-jit init-rss-bytes=638976 limit=512000 remove=126976
+richards default ok run 3.00 ms
+richards-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=479984 limit=11736918 remove=0 run-ns=2204845 limit=10606807.5 remove=0 rss-bytes=823296 limit=14295040 remove=0
+richards-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=479984 limit=2382802.5 remove=0 run-ns=2204845 limit=2283673 remove=0 rss-bytes=823296 limit=4932608 remove=0
+richards aot ok first 0.39 ms build 0.191 s
+richards aot start 0.124 ms run 0.168 ms peak 384 KiB image 112896 bytes
+richards-js-aot ref1 /tmp/richards-dynamic start-ns=123937 limit=331542 remove=0 run-ns=167593 limit=240192 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/richards-static start-ns=123937 limit=264969.75 remove=0 run-ns=167593 limit=179330 remove=0 rss-bytes=393216 limit=476160 remove=0
+richards-js-aot ref3 /tmp/quench-board-f5d4fdc2d0/target/tmp7cgp6ged/richards.bun-aot start-ns=123937 limit=1224766.5 remove=0 run-ns=167593 limit=794558.5 remove=0 rss-bytes=393216 limit=12598272 remove=0
