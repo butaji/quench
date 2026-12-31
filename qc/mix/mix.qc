@@ -1075,7 +1075,7 @@
   (let (l (real-loop) n (if (and l (not (load8 l HOLDS-LOOPS)) (> (load8 k 8) (load8 l 16))) (load8 l 264) 0))   ; none for a way that leaves the loop
     (rec go (d 0 i 0 a start)
       (if (= d n) a
-        (let (c (load8 (+ l 272 (* 8 d)) 0))
+        (let (c (load8 (round-read l d) 0))
           (if (>= (>> c 32) 0x10000)
             (let (bx (- (>> c 32) 0x10000))
               (go (+ d 1) 0 (if (and (= (kind bx) VAL) (not (formed bx)) (recall (base-of bx) (+ (added-of bx) (& (>> c 8) 0xffffff)) (& (>> c 1) 127)))
@@ -1097,7 +1097,7 @@
 (def (round-word x c) (word-of x c (memory-cell c)))
 (def (round-loaded a x c) (do (round-word x c) a))
 (def (round-noted a x c) (do (store8 (on-ways VALUE-OF) 0 c) (+ a 1)))
-(def (memory-cell c) (let (l (real-loop) idx (>> (load8 (+ l 272 (* 8 (>> c 48))) 0) 32)) (if (>= idx 0x10000) 0 (load8 (loop-item l idx) 0))))
+(def (memory-cell c) (let (l (real-loop) idx (>> (load8 (round-read l (>> c 48)) 0) 32)) (if (>= idx 0x10000) 0 (load8 (loop-item l idx) 0))))
 (def (value! v cell) (value-is! v (load8 cell 0)))
 (def (value-is! v w)
   (let (x (if w (simple (- w 1)) 0))
@@ -1141,7 +1141,7 @@
               (and (>= i items) (& c 1))
                 (let (tag (& (>> c 32) 0xffff) inside (= tag IN-MEMORY) inv (= tag INV-BASE)
                       o (if (or inside inv) 0 (+ values (* VALUE-OF tag)))
-                      bx (if inv (- (>> (load8 (+ (real-loop) 272 (* 8 (>> c 48))) 0) 32) 0x10000) 0)
+                      bx (if inv (- (>> (load8 (round-read (real-loop) (>> c 48)) 0) 32) 0x10000) 0)
                       e (if inside (item-of g (int (memory-cell c)) VAL) inv 0 (load8 o 0)))
                   (value-is! v (+ 1 (round-word (if inside (now-in (memory-cell c)) inv (simple bx) (- (load8 o 8) 1)) c)))
                   (brought v (item-of g (if inv (| INV-WORD (<< bx 32) (& c 0xffffffff)) (| (<< (- e WAYS) 32) (& c 0xffffffff))) (result (& (>> c 1) 127)))))
@@ -1701,22 +1701,24 @@
 ;; LOOPS: a function calls itself last, or a `loop` row, which is the same in place. Its values start with what they are outside and a guess: they
 ;; stay in the range that the guess says. If a round breaks it, the walk starts again with a wider one.
 ;; Place 8, act 8, new row 8, join of those who leave 8, values 8, outer loop 8, broken 8, entries 8, floor 8, dead entries 128, frames 8, what it believes of their slots 8,
-;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, then for each value:
-;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8.
-;; Behind the head: how many words of objects that go round were loaded and how: the object's value << 32, place << 8 and operation.
+;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, read count 8, four control words and MOST-READS words. Then for each value:
+;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8, steady 8.
+;; Each read records the object index << 32, place << 8 and operation.
 ;; Why a round has to be walked again (at 48): 1 a slot changes, which its record keeps, and what only this visit knows.
 (def OPEN-HERE 2)
-(def LOOP-HEAD 336)
-(def BEFORE-REGS 328)
-(def WERE-THERE 320)     ; how many entries there were in front of it: only what one of these holds may go round, the others are made anew in each round
+(def MOST-READS 8)
+(def READS-AT 304)
+(def LOOP-HEAD (+ READS-AT (* 8 MOST-READS)))
+(def (round-read l i) (+ l READS-AT (* 8 i)))
+(def BEFORE-REGS 296)
+(def WERE-THERE 288)     ; how many entries there were in front of it: only what one of these holds may go round, the others are made anew in each round
 ;; ONE THAT KNOWS MORE isn't walked in rounds that will be walked again: what it does is part of what the general one may do. Once the guesses of a
 ;; loop and of all around it have held without it, its word SETTLED says so, and those that were SKIPPED in it are walked too.
-(def SETTLED 312)
+(def SETTLED 280)
 (room SKIPPED 8)
 (def (skipped t g) (store8 SKIPPED 0 1))
 (def (settled-around) (let (l (load8 LOOPS 0)) (if l (load8 l SETTLED) 1)))
-(def HOLDS-LOOPS 304)     ; then none go round: a loop within is walked once more for each of its own rounds, and that would add up
-(def MOST-READS 8)
+(def HOLDS-LOOPS 272)     ; then none go round: a loop within is walked once more for each of its own rounds, and that would add up
 ;; WHAT GOES ROUND IN MEMORY. A round begins with an object that is a value of the loop and loads a word of it, though the round before knew that word.
 ;; Then the word is a value of the loop too, whose cell says which one instead: a round that doesn't know it loads it at its end.
 (def (item-now l p)
@@ -1736,8 +1738,8 @@
                  (and (!= op 2) (!= op 5) (!= op 9) (!= op 10) (!= op 12) (!= op 14) (!= op 15) (not (callee r)) (go (+ k 1)))))))))
 (def (record-round l c)
   (let (n (load8 l 264))
-    (if (not (rec has (k 0) (and (< k n) (or (= (load8 (+ l 272 (* 8 k)) 0) c) (has (+ k 1))))))
-      (do (store8 (+ l 272 (* 8 n)) 0 c) (store8 l 264 (+ n 1))))))
+    (if (not (rec has (k 0) (and (< k n) (or (= (load8 (round-read l k) 0) c) (has (+ k 1))))))
+      (do (store8 (round-read l n) 0 c) (store8 l 264 (+ n 1))))))
 (def (read-round x off op)
   (let (l (real-loop))
     (if (and l (not (load8 l HOLDS-LOOPS)) (u< off 96) (>= op 18) (= (kind x) VAL) (there? x) (< (load8 l 264) MOST-READS))
@@ -1752,7 +1754,7 @@
 (def (reads-carried l)
   (rec go (i 0)
     (if (and (< i (load8 l 264)) (not (load8 l HOLDS-LOOPS)))
-      (let (c (load8 (+ l 272 (* 8 i)) 0) op (& (>> c 1) 127) idx (>> c 32)
+      (let (c (load8 (round-read l i) 0) op (& (>> c 1) 127) idx (>> c 32)
             x (if (>= idx 0x10000) (- idx 0x10000) (written-as (now-in (load8 (loop-item l idx) 0)) VAL)))
         (if (and (or (not (load8 OPENING 0)) (< idx 0x10000) (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))
                  (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)

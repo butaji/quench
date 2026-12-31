@@ -80,6 +80,10 @@
 ;; liveness bit describes the constant, so keep the earlier result in its register.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 (def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
+(def (forwards-last? ops)
+  (and (keeps-last? ops)
+       (let (nx (more-items ops) nop (item-op nx) arity (fn-params (+ (functions) (* nop FN))))
+         (and (= (fed nx) FED-B) (or (and (= (fed ops) FED-A) (= arity 2)) (and (= (fed ops) FED-D) (= arity 3)))))))
 (def TAIL FED-A)          ; no operation bits: a last call, distinct from feeding a return. The language may let it take over the frame of its caller
 ;; (`takes-over?`, `taken-over`), else it is deferred.
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
@@ -106,7 +110,7 @@
               (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
                 (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (val (call op x y z))))
-                  (if (or (handed then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
+                  (if (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
                     (go-on-with (+ pc ROW) then at f live to v)
                     (step-on pc then (+ pc ROW) at f live (to-behind op to) v))))
             ;; Only rows from if through return can take the result as a test or end the call.

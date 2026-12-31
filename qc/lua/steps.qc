@@ -212,7 +212,7 @@
               0))
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= (row-op r) js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
             (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
-            (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1)))
+            (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (or (handed (more-items ops)) (forwards-last? (more-items ops))) 0 1)))
       0)))
 ;; Is the constant in front of row r a name?
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
