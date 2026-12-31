@@ -889,3 +889,40 @@ Only 27,113 tables in that collection held an inline two-slot list.
 Saving one word in each could recover at most 216,904 bytes.
 A smaller graph still needs
 a separate peak RSS measurement including code and copying space.
+
+### 80. Let measured survival buy the next allocation window
+
+On Splay a growing live set was being copied once per short allocation
+window. When a full window exceeds HEADROOM, the live set exceeds that
+window, and reclaimed bytes are less than half of new allocation, allow
+twice the live set. Keep the pending request, thread charge and hard
+space boundary. Explicit collections and unknown reclamation cannot
+trigger this rule. The measurement includes dead objects from earlier
+windows, so it gives a lower bound on how much new allocation survived.
+
+In isolated Apple arm64 default builds from a76f859dc2, Splay went from
+13 to 9 collections and from 109,136,328 to 43,206,216 bytes copied.
+Five rotated runs gave median retired instructions 691,835,167 →
+566,822,045 and RSS 105,365,504 → 78,741,504 bytes. The other seven JS
+cases had flat RSS. Single-run Lua checks showed the tradeoff when growth
+ends early. RSS rose by 800 KiB on DeltaBlue, 336 KiB on JSON and 16 KiB
+on Havlak. The remaining Lua cases were flat.
+
+### 81. Share an existing subscription across escaped metatables
+
+A question that already follows all escaped tables needs one notification
+when any of their metatables changes. A direct lookup still follows the
+individual slot. Check both initial publication and later widening.
+Earley-Boyer went from 1,515,747 readers to 928,460 with identical image
+bytes and unchanged visits. Tighten the reader budget to the new count.
+Five attempts to reorder walks increased visits to 56–93 million.
+
+Pricing every entry like a loop round reduced some short JS runs but
+pushed Lua DeltaBlue to 612 peak registers against 583 allowed and NBody
+to four binds against three allowed. Restricting that price to straight
+functions still broke DeltaBlue. Keep existing entry prices.
+
+The Earley-Boyer Jones projection still reaches the register limit on
+function 440. The source has 31,452 rows and 391 registers. Of the first
+60,000 intermediate registers, 31,405 held constants. Investigate delaying
+register assignment until the first residual use.
