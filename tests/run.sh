@@ -391,8 +391,6 @@ cd target/awfy
 mkdir -p ../aot
 program() {
     f=$1.lua expected=$(cat "$1.expected")
-    # one search for loops in place of 50
-    if [ "$1" = havlak ]; then f=havlak-short.lua; sed 's/inner_iterations, 50,/inner_iterations, 1,/' havlak.lua > "$f"; fi
     ../jones "$f" budget >"../$1.bodies"
     python3 ../../bench/budgets.py "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
