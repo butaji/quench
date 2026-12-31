@@ -68,9 +68,7 @@
   (if (u< (- (int v) 1) LOW-48)
       (and (= (load1 v 0) K-STR) (= (load4 v 8) 1))
     (or (= v 0) (= (tag-of v) T-BOOL))))
-;; Whether something is there is asked most, and costs no call.
-(def (lua-eq (a val) (b val)) (if (= b 0) (= a 0) (same-value? a b)))
-(def (same-value? (a val) (b val))
+(def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))

@@ -146,3 +146,5 @@ function namesF(a){ var t=typeof g; if(a){ var x=1; function h(){return 5} } for
 function namesK(){ return z; var z=3, y=function(){var q=1, r=2; return q+r}, w=4; } console.log(namesK());
 function namesM(){ function a(){return b()+c} const c=7; let b=function(){return c*2}, e=9; return a()+e } console.log(namesM());
 function namesN(){ var a=[1,2,{b:3,c:4}], b=a[2], c={x:function(){var u=1,v=2;return u+v},y:6}, d=c.x(); return a.length+b.b+d+c.y } console.log(namesN());
+// What is compared with null.
+var nullA = null, nullB = {}, nullU; console.log(nullA==null,nullB==null,nullA!=null,nullB!==null,nullU==null,(nullB.x==null)); if(nullA===null)console.log("q"); if(nullB!=null)console.log("w"); var nullC; console.log(nullB==(nullC=null),nullC==null); function nullF(l,r){return l===null?1:2} console.log(nullF(null),nullF(nullB)); 
