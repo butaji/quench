@@ -307,6 +307,8 @@
 ;; Seldom the first of them knows it, as that was asked before. One look at each: the layout's word says all that is needed.
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0)
+    ;; Nothing to learn: the length of a text lies in it.
+    (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
     (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
         (let (v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
