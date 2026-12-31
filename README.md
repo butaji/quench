@@ -82,7 +82,7 @@ Measure peak RSS in a fresh process for each run. Exclude AOT compilation from r
 
 | Suite | Mode | References | Maximum peak RSS ratio |
 |---|---|---|---:|
-| Lua/AWFY | No JIT | Lua 5.4 and LuaJIT with JIT off | 0.75 |
+| Lua/AWFY | No JIT | Lua 5.5 and LuaJIT with JIT off | 0.75 |
 | Lua/AWFY | Default | LuaJIT | 0.75 |
 | Lua/AWFY | AOT | C++ | 0.75 |
 | JS/V8 v7 | No JIT | QuickJS, Node with JIT off and Bun with JIT off | 0.25 |
@@ -202,14 +202,14 @@ function or its rows. These checks do not prove optimality for every program.
 
 ## Benchmark
 
-Lua 5.4 and LuaJIT are independent reference executables. The optional `luajit` mode runs with `-joff` and checks that JIT is disabled.
+Lua 5.5 and LuaJIT are independent reference executables. The optional `luajit` mode runs with `-joff` and checks that JIT is disabled.
 
 ```sh
-python3 bench/awfy/compare.py --lua /path/to/lua5.4 --runs 1 sieve
-python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit --modes lua,luajit,no-jit bounce
+python3 bench/awfy/compare.py --lua /path/to/lua5.5 --runs 1 sieve
+python3 bench/awfy/compare.py --lua /path/to/lua5.5 --luajit /path/to/luajit --modes lua,luajit,no-jit bounce
 ```
 
-`python3 bench/awfy/board.py --cpp-dir DIR` measures all 126 targets. Each program competes against the better of Lua 5.4 and LuaJIT
+`python3 bench/awfy/board.py --cpp-dir DIR` measures all 126 targets. Each program competes against the better of Lua 5.5 and LuaJIT
 without its JIT per metric in no-JIT mode, LuaJIT with JIT enabled in default mode, and C++ in AOT mode.
 Startup and peak RSS must each be at most 75% of the reference. Full workloads must run at
 least twice as fast in every mode.
@@ -218,8 +218,8 @@ in bytes than its corresponding static C++ executable.
 Use one C++ executable per program in DIR, named by the first column of `bench/awfy/programs.txt`, with the same arguments and output
 as the Lua script. Without `--cpp-dir` the shared C++ harness uses Bounce as a startup proxy for every program.
 
-The default `compare.py` comparison includes Lua 5.4 and all three Quench modes. Run one job per
-program to keep individual runs short. Use `--modes no-jit,default,aot` to skip Lua 5.4.
+The default `compare.py` comparison includes Lua 5.5 and all three Quench modes. Run one job per
+program to keep individual runs short. Use `--modes no-jit,default,aot` to skip Lua 5.5.
 The script checks each result and emits CSV.
 Each program gets ten fresh zero-iteration startup runs and one outer iteration per
 workload trial (three trials by default). Both use the

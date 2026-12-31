@@ -10,11 +10,13 @@ machine code from it is noted with its state. A round of work starts from a line
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
 ```sh
+benches/round.py --code board-search    # after an edit in qc: builds what it touched, instructions per step of C and all modes, their hot machine code
 benches/run.py pile-move ball-step      # some, or all without a name
 benches/run.py --language lua --write   # into benches/numbers, about a minute
 python3 bench/awfy/board.py >target/board.txt; benches/fill.py linux-x86_64 target/board.txt   # into the pages
 ```
 
+`round.py` answers in seconds and counts exactly, so several trees can do it at once; `--keep` notes the counts as `before`. Times need the machine alone.
 `fill.py` writes only between the two marks of a page, the rest is by hand. The binaries are `target/quench` and `target/quench-js`, or those in
 `--quench DIR`. The number of a primitive is what a step costs once the program is warm: start and compiling don't count.
 

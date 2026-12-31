@@ -1,5 +1,5 @@
 """Each program: at least 2x the speed of the reference, startup and peak RSS at most 0.75x of it.
-no-jit against the better of Lua 5.4 and LuaJIT without its JIT, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
+no-jit against the better of Lua 5.5 and LuaJIT without its JIT, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
 import math
@@ -15,7 +15,7 @@ sys.path.insert(0, str(root / "bench"))
 from goals import Gap, choices, compare, launcher, measure
 MODES = "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--lua", default="lua5.4,luajit -joff", help="the rivals of no-jit, with commas")
+parser.add_argument("--lua", default="lua5.5,luajit -joff", help="the rivals of no-jit, with commas")
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
 parser.add_argument("--candidate", action="append", default=[], help="additional Quench build for --gaps, in preference order")

@@ -16,14 +16,14 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.4, LuaJIT without JIT | 208.7 / 426.9 | 2.05 + | 0.27 + | 1248 / 2724 | 0.46 + |
-| default | LuaJIT | 34.4 / 72.4 | 2.10 + | 0.28 + | 1736 / 2808 | 0.62 + |
-| aot | C++ -O3 | 8.1 / 14.3 | 1.78 - | 0.16 + | 1312 / 3980 | 0.33 + |
+| no-jit | Lua 5.5, LuaJIT without JIT | 301.4 / 620.6 | 2.06 + | 0.36 + | 1248 / 2252 | 0.55 + |
+| default | LuaJIT | 83.3 / 111.7 | 1.34 - | 0.35 + | 1652 / 2724 | 0.61 + |
+| aot | C++ -O3 | 10.7 / 18.4 | 1.72 - | 0.18 + | 1248 / 3936 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `pile-move` | 2.51 | 2.08 | 12.87 | 38.23 | 9.74 | 0.8 |
-| `chain` | 8.16 | 9.50 | 17.57 | 48.28 | 44.03 | 1.2 |
+| `pile-move` | 3.43 | 4.16 | 19.02 | 89.85 | 20.62 | 1.2 |
+| `chain` | 11.66 | 13.36 | 24.73 | 67.95 | 73.86 | 1.1 |
 <!-- end -->
 
 ## Differences to the best version

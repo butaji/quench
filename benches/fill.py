@@ -11,7 +11,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 system, board = sys.argv[1:]
-RIVALS = {"no-jit": "Lua 5.4, LuaJIT without JIT", "default": "LuaJIT", "aot": "C++ -O3"}
+RIVALS = {"no-jit": "Lua 5.5, LuaJIT without JIT", "default": "LuaJIT", "aot": "C++ -O3"}
 ROW = re.compile(r"(no-jit|default|aot) +(\S+) +(\S+) / +(\S+) +(\S+) ([+-]) +(\S+) / +(\S+) +(\S+) ([+-]) +(\S+) / +(\S+) +(\S+) ([+-])$")
 programs = {}
 for line in Path(board).read_text().splitlines():
