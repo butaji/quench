@@ -213,7 +213,7 @@ fn Region.emit(mut r: Region,p: Program,i: u64) fails { Unsupported } {
 
 fn Region.induction_source(r: Region,e: Evidence,i: u64) -> str fails { Unsupported } {
     match e {
-        .Read(slot) if slot < r.params || r.scope[slot] > i => "n$slot",
+        .Read(slot) if slot < r.params || (r.scope[slot] > i && r.kinds[slot] == .Integer) => "n$slot",
         .Known(.Num(n)) => "$n",
         _ => fail Unsupported {}
     }
@@ -222,13 +222,21 @@ fn Region.induction_source(r: Region,e: Evidence,i: u64) -> str fails { Unsuppor
 // Preserve the scalar body for failed proofs. A search resumes at the
 // first matching induction value, so the guest may still mutate the table.
 fn Region.bulk(mut r: Region,s: Sweep,i: u64) fails { Unsupported } {
-    if s.table >= r.params || s.counter < r.params || r.scope[s.counter] <= i { return }
+    if s.counter < r.params || r.scope[s.counter] <= i { return }
     let last = r.induction_source(s.limit,i)?
     let step = r.induction_source(s.stride,i)?
     let n = "n${s.counter}"
-    let access = access_source(s.access)
-    let stop = if s.access is .Fill(_) { "break" } else { "if done > $last { break }" }
-    r.source.push("if m.heap[n${s.table}].advance($n,$last,$step,${s.subtract},$access,${r.checked}) is .Some(done) { $n = done; $stop }\n")
+    if s.action is .Sum(strict) {
+        if r.scope[s.target] <= i || r.kinds[s.target] != .Integer || r.kinds[s.counter] != .Integer { return }
+        let sum = "n${s.target}"
+        r.source.push("if progression($n,$last,$step,$sum,$strict,${r.checked}) is .Some(done) { $sum = done.0; $n = done.1; break }\n")
+        return
+    }
+    let .Table(subtract,mode) = s.action else { return }
+    if s.target >= r.params { return }
+    let access = access_source(mode)
+    let stop = if mode is .Fill(_) { "break" } else { "if done > $last { break }" }
+    r.source.push("if m.heap[n${s.target}].advance($n,$last,$step,$subtract,$access,${r.checked}) is .Some(done) { $n = done; $stop }\n")
 }
 
 fn Region.compile(mut r: Region,p: Program,start: u64,end: u64) -> str fails { Unsupported } {

@@ -172,7 +172,10 @@ fn access_source(access: Access) -> str {
 fn Residual.sweep_guard(mut r: Residual,s: Sweep) {
     let limit = bound_source(s.limit)
     let stride = bound_source(s.stride)
-    let access = access_source(s.access)
-    let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, table: ${s.table}, subtract: ${s.subtract}, access: $access, exit: ${s.exit} }"
+    let action = match s.action {
+        .Table(subtract,access) => "Action.Table($subtract,${access_source(access)})",
+        .Sum(strict) => "Action.Sum($strict)"
+    }
+    let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, target: ${s.target}, action: $action, exit: ${s.exit} }"
     r.source.push("if m.sweep(frame,$spec) is .Some(next) { ip = next; continue }\n")
 }

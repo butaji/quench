@@ -1,18 +1,20 @@
 namespace quench
 
-// A counted store is a recurrence with an invariant table and value. All
-// effects are deferred until the bounds proof covers the entire write set.
+// A sweep commits its effects only after proving the entire domain.
 @derive(Copy, Show)
 enum Access { Fill(bool), Seek(u64) }
 
 @derive(Copy, Show)
+enum Action { Table(i64,Access), Sum(bool) }
+
+@derive(Copy, Show)
 struct Sweep {
-    counter: u64, limit: Evidence, stride: Evidence, table: u64,
-    subtract: i64, access: Access, exit: u64
+    counter: u64, limit: Evidence, stride: Evidence, target: u64,
+    action: Action, exit: u64
 }
 
 @derive(Copy)
-struct Domain { counter: u64, limit: Evidence, body: u64, exit: u64 }
+struct Domain { counter: u64, limit: Evidence, body: u64, exit: u64, strict: bool = false }
 
 fn domain(code: Vec<Op>,i: u64) -> Option<Domain> {
     if i+4 > code.len() { return .None }
@@ -22,27 +24,58 @@ fn domain(code: Vec<Op>,i: u64) -> Option<Domain> {
     let .Read(counter) = requirement(code[i]) else { return .None }
     let limit = requirement(code[i+1])
     if limit == .Blocked || limit == .Read(counter) { return .None }
-    let .Calc(.Le) = code[i+2] else { return .None }
+    let .Calc(comparison) = code[i+2] else { return .None }
+    if !(comparison is .Le | .Lt) { return .None }
     let .Unless(exit) = code[i+3] else { return .None }
-    .Some(Domain { counter, limit, body: i+4, exit })
+    .Some(Domain { counter, limit, body: i+4, exit, strict: comparison == .Lt })
 }
 
-fn Specializer.induction(mut compiler: Specializer,code: Vec<Op>,i: u64,d: Domain) -> Option<Evidence> {
-    if d.exit < d.body+4+WINDOW+1 || d.exit > code.len() { return .None }
-    let .Jump(head) = code[d.exit-1] else { return .None }
+fn Specializer.induction(mut compiler: Specializer,code: Vec<Op>,i: u64,d: Domain,update: u64) -> Option<Evidence> {
+    let .Jump(head) = code[update+WINDOW] else { return .None }
     if head != i { return .None }
-    let .Some(step) = compiler.definition(code,d.exit-1-WINDOW) else { return .None }
-    if step.gap.blocked() || step.operation != .Add || sink(code[d.exit-2]) != .Local(d.counter) { return .None }
+    let .Some(step) = compiler.definition(code,update) else { return .None }
+    if step.operation != .Add || sink(code[update+EXPRESSION]) != .Local(d.counter) { return .None }
     if step.gap.left != .Read(d.counter) || !(step.gap.right is .Read(_) | .Known(.Num(_))) { return .None }
     if code[i] is .Range(_) && step.gap.right != .Read(d.counter+2) { return .None }
     .Some(step.gap.right)
 }
 
+fn Domain.schedule(mut d: Domain,code: Vec<Op>) -> Option<(u64,u64)> {
+    if d.exit < d.body+2*WINDOW+1 || d.exit > code.len() { return .None }
+    let update = d.exit-1-WINDOW
+    let end = update
+    // A for-loop can place its update before the body, jumping over
+    // the update on entry and returning to it on the back edge.
+    if code[d.body] is .Jump(body) {
+        update = d.body+1
+        end = d.exit-1
+        if body != update+WINDOW+1 || body+WINDOW != end { return .None }
+        let .Jump(back) = code[end] else { return .None }
+        if back != update { return .None }
+        d.body = body
+    }
+    .Some((update,end))
+}
+
 fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Option<Sweep> {
     let .Some(d) = domain(code,i) else { return .None }
-    let .Some(stride) = compiler.induction(code,i,d) else { return .None }
-    let .Read(table) = requirement(code[d.body]) else { return .None }
+    let .Some((update,end)) = d.schedule(code) else { return .None }
+    let .Some(stride) = compiler.induction(code,i,d,update) else { return .None }
+    let .Read(target) = requirement(code[d.body]) else { return .None }
     if requirement(code[d.body+1]) != .Read(d.counter) { return .None }
+    let action = if end == d.body+WINDOW && code[d.body+2] is .Calc(.Add) {
+        if sink(code[end-1]) != .Local(target) || target == d.counter { return .None }
+        if d.limit == .Read(target) || stride == .Read(target) { return .None }
+        Action.Sum(d.strict)
+    } else {
+        if d.strict || end != update { return .None }
+        let .Some(table) = table_action(code,d,update) else { return .None }
+        table
+    }
+    .Some(Sweep { counter: d.counter, limit: d.limit, stride, target, action, exit: d.exit })
+}
+
+fn table_action(code: Vec<Op>,d: Domain,update: u64) -> Option<Action> {
     let next = d.body+2
     let subtract: i64 = 0
     if code[next] is .Push(.Num(n)) && code[next+1] is .Calc(.Sub) {
@@ -50,14 +83,13 @@ fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Opt
         subtract = n
         next += 2
     }
-    let update = d.exit-1-WINDOW
     if next+2 > update { return .None }
     let access = match code[next] {
         .Push(.Bool(b)) if next+2 == update && code[next+1] is .Set => Access.Fill(b),
         .Get if code[next+1] is .Unless(to) && to == update => Access.Seek(next+2),
         _ => return .None
     }
-    .Some(Sweep { counter: d.counter, limit: d.limit, stride, table, subtract, access, exit: d.exit })
+    .Some(.Table(subtract,access))
 }
 
 // Stop at the first true entry. The selected arm can mutate the table or
@@ -131,11 +163,39 @@ fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
     let .Num(first) = m.frames[frame].locals[s.counter] else { return .None }
     let .Ok(.Num(last)) = try m.operand(frame,s.limit,.Nil) else { return .None }
     let .Ok(.Num(step)) = try m.operand(frame,s.stride,.Nil) else { return .None }
-    let .Obj(id) = m.frames[frame].locals[s.table] else { return .None }
-    let .Some(next) = m.heap[id].advance(first,last,step,s.subtract,s.access,m.js) else { return .None }
-    m.frames[frame].locals[s.counter] = .Num(next)
-    if next <= last && s.access is .Seek(hit) { return .Some(hit) }
+    let value = m.frames[frame].locals[s.target]
+    match s.action {
+        .Sum(strict) => {
+            let .Num(seed) = value else { return .None }
+            let .Some(result) = progression(first,last,step,seed,strict,m.js) else { return .None }
+            m.frames[frame].locals[s.target] = .Num(result.0)
+            m.frames[frame].locals[s.counter] = .Num(result.1)
+        },
+        .Table(subtract,access) => {
+            let .Obj(id) = value else { return .None }
+            let .Some(next) = m.heap[id].advance(first,last,step,subtract,access,m.js) else { return .None }
+            m.frames[frame].locals[s.counter] = .Num(next)
+            if next <= last && access is .Seek(hit) { return .Some(hit) }
+        }
+    }
     .Some(s.exit)
+}
+
+// Divide the even factor before multiplying so Lua wraps only after
+// division. Nonnegative terms make the JS prefix sums monotone.
+@overflow(wrap)
+fn progression(first: i64,last: i64,step: i64,seed: i64,strict: bool,js: bool) -> Option<(i64,i64)> {
+    if step <= 0 || first < 0 || last < first || (strict && first == last) { return .None }
+    if last > ADDEND_BOUND || step > ADDEND_BOUND { return .None }
+    let distance = last-first-(if strict { 1 } else { 0 })
+    let count = distance/step+1
+    let final = first+distance-distance%step
+    let pair = first+final
+    if count%2 == 0 { count /= 2 } else { pair /= 2 }
+    if js {
+        if !admits(ADDENDS,seed) || pair > (ADDEND_BOUND-seed)/count { return .None }
+    }
+    .Some((seed+count*pair,final+step))
 }
 
 // A successful search returns a live induction value. Exhaustion returns
