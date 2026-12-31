@@ -7,7 +7,7 @@
 (def LEFT-ROOM (* 65 8))
 (def AS-NUMBERS (* 64 8))
 (room LEFT-FRAMES (* MOST-LEFT-AT-ONCE LEFT-ROOM))
-(def LEFT-BITS 4096)
+(def LEFT-BITS 16384)
 (room LEFT-ROWS (>> LEFT-BITS 3))
 (def (left-word b) (+ LEFT-ROWS (<< (& (>> b 6) (- (>> LEFT-BITS 6) 1)) 3)))
 (def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
