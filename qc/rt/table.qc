@@ -420,7 +420,7 @@
         (let (p (slot-place t slot))
           (if (and (load8 l 88) (fixed? l p)) (no-longer-fixed t p v))
           (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t p v)) 0))
-      (= v 0) 0
+      (and (= v 0) (not JS)) 0
       (if (own? l) (map-add t k v)
         (listed-too? l) (do (map-again t) (map-add t k v))
         (let (r (if (str? k) (layout-with l k) (val 0)))

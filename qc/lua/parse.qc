@@ -972,6 +972,7 @@
 (closed (parse-once p n)
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
+  (if JS (do (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
   (new-local (name-of "_ENV") 0)

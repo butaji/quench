@@ -149,7 +149,15 @@
 (def (re-letter? c) (u< (- (| c 32) 'a') 26))
 (def (re-char c)
   (if (and (& (load8 RE-FLAGS 0) RE-I) (re-letter? c)) (let (n (re-set)) (do (re-add! n (| c 32)) (re-add! n (& c 223)) 0)) (do (re-put R-CHAR c 0) 0)))
-(closed (re-class-in n e) (rec go (c 0) (if (< c 256) (do (if (> (re-esc-class e c) 0) (re-add! n c)) (go (+ c 1))))))
+;; What \d \D \w \W \s \S stand for: qx fills these sets.
+(def (re-class-kind e) (case e 'd' 0 'D' 1 'w' 2 'W' 3 's' 4 5))
+(room RE-CLASS-SETS (* 6 RE-SET-NODE) re-classes-start)
+(closed (re-classes-start at)
+  (rec each (k 0)
+    (if (< k 6)
+      (do (rec go (c 0) (if (< c 256) (do (if (> (re-esc-class (load1 (+ "dDwWsS" 8) k) c) 0) (re-add! (+ at (* k RE-SET-NODE)) c)) (go (+ c 1)))))
+          (each (+ k 1))))))
+(def (re-class-in n e) (re-join! n (+ RE-CLASS-SETS (* (re-class-kind e) RE-SET-NODE))))
 ;; one character of a class at I, and in RE-ESC-NEXT where it ends
 (def (re-one-in i ce) (if (and (= (re-pb i) 92) (< (+ i 1) ce)) (re-esc-char (+ i 1) ce) (do (store8 RE-ESC-NEXT 0 (+ i 1)) (re-pb i))))
 (closed (re-class i ce)

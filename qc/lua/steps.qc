@@ -212,7 +212,7 @@
               0))
       (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= (row-op r) js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
             (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
-            (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1)))
+            (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (or (handed (more-items ops)) (forwards-last? (more-items ops))) 0 1)))
       0)))
 ;; Is the constant in front of row r a name?
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
@@ -379,11 +379,12 @@
                     plan (if (and jump (not plan)) (step-plan f base 1) plan))
                 (if jump (let (target (load4 (nth plan (+ (row-place r) 1)) 0)) (store2 to 2 (row-a r)) (store4 to 4 target)))
                 (go (+ i w) (+ to (* w ROW)) plan)))))))))
+(def (first-loop f) (rec go (i 0) (if (or (= i (fn-count f)) (= (row-op (row-at (fn-rows f) i)) O-LOOP)) (max 0 (- i 1)) (go (+ i 1)))))
 (def (single-step r) (load1 (one-place (called-by r)) 0))
 ;; Fusion needs a plan before it can write over the source. A single-step walk
 ;; keeps the source intact and only needs offsets if it encounters a jump.
 (closed (step-plan f base fast)
-  (let (all (not fast) fast (= fast 1) source (fn-rows f) n (fn-count f) plan (own (* 8 (+ n (not fast)))) sets (if (not fast) (reads-later f)))
+  (let (all (not fast) fast (= fast 1) source (fn-rows f) n (fn-count f) plan (own (* 8 (+ n (not fast)))) sets (if (not fast) (read-later f (if all 0 (first-loop f)) -1)))
     (if (not fast) (do
       (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
       ;; FROM: where the outermost loop around row i begins.
