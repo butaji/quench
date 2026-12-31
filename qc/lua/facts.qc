@@ -505,6 +505,7 @@
 ;; Numeric slots can be behind either kind of header, never both.
 (def (scan-for (l val))
   (let (more (more-behind l) numbers (and more (< more FULL)))
+    (if (and (>= more FULL) (= (list-from l) FIRST-SLOT)) (need-block B-WITHIN))
     (if (load2 l 110)
       (if (!= (load1 l 105) COMPACT) (need-block B-SUFFIX))
       numbers (need-block B-NUMBERS))))
