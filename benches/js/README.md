@@ -1,4 +1,6 @@
-# JavaScript / V8 v7
+# JavaScript, V8 v7
+
+One page for each program, in the form of [the Lua pages](../lua).
 
 Use the [benchmark index](../README.md#javascript--v8-v7) for the eight V8 v7 workloads, their algorithm primitives and open differences.
 

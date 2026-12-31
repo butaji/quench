@@ -1,5 +1,42 @@
 # RegExp
 
+Runs the patterns of 50 popular web pages, 2,000 lines of them.
+
+## Algorithms
+
+| Algorithm | Where in the program | Primitive |
+| --- | --- | --- |
+| Character asked against a class | inside the matcher | `text-codes` |
+| Pattern replaced in a short text | all `runBlock` | `erase` |
+| A text searched for a first character | `exec` | no primitive yet |
+| The program itself read | start | no primitive yet |
+
+## Numbers
+
+<!-- numbers -->
+System: linux-x86_64. A goal that is met has a +.
+
+| Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.25x, aot 0.75x |
+| --- | --- | --- | --- | --- | --- | --- |
+| no-jit | QuickJS, Node and Bun without JIT | 52.3 / 93.0 | 1.78 - | 0.80 - | 8916 / 6716 | 1.33 - |
+| default | Node, Bun | 53.8 / 40.6 | 0.75 - | 0.70 + | 9024 / 34564 | 0.26 - |
+| aot | C++ -O3, Bun compiled ahead | 53.8 / 32.3 | 0.60 - | 0.13 + | 30028 / 8372 | 3.59 - |
+
+| Primitive, ns per step | C | aot | default | no-jit | Bun | aot / C |
+| --- | --- | --- | --- | --- | --- | --- |
+| `text-codes` | 0.42 | 2.33 | 2.16 | 13.82 | 1.62 | 5.5 |
+| `erase` | 13.79 | 48.28 | 43.50 | 102.06 | 35.24 | 3.5 |
+<!-- end -->
+
+## Differences to the best version
+
+| Mode | Difference | State |
+| --- | --- | --- |
+| no-jit | A pattern is a program read by an interpreter that is itself read by one | open |
+| all | Start: a body was read twice, 65 to 23 M instructions | closed: notes of the first look |
+| aot | 30 MB are taken, 8 in C++ | open |
+| aot | Two compares for a range where C takes one: `c - 48 <= 9` without sign | open |
+
 ## Source and hot path
 
 V8 7.0.276.38 `benchmarks/regexp.js` uses `RegExpSetup`, `RegExpRun`, and `RegExpTearDown`. Setup builds inputs and warms the system. The run executes twelve `runBlock` groups that stress pattern matching, captures, and string processing.
