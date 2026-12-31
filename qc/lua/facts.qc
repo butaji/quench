@@ -767,6 +767,9 @@
 
 ;; WITNESS: the program is about to do row PC, which calls g.
 ;; A writer contributes a fact. Only its readers subscribe to changes.
+;; The interpreter has seven slots. Only the declared prefix belongs to
+;; the callee. A listed function takes its whole argument list in slot one.
+(def (inputs n) (min 7 (fn-params (fn n))))
 (def (gets n i) (fact-place (+ GETS n) (+ i 16)))
 (def (gives n) (fact-place (+ GETS n) GIVES))
 ;; Rounds that were walked by themselves may stay in their loop later: so what a row of a loop asks in one activation is asked together too. LO: whose it is.
@@ -889,7 +892,7 @@
       (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
 (closed (one-called p t i n all f at near)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
-    (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
+    (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i (min n (- (inputs f) 1)))))
     (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0))
     (if (not lua) (library-called p t i n all f)
       (!= self -1)
@@ -897,7 +900,7 @@
         (if (away? f) (args-away t i n)
          ;; it wants all in one list
          (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
-         (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
+         (rec go (k 1) (if (< k (inputs f)) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
         (join-value! (gets f 0) (argument t i 0))
         ;; only the first of several
         (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
@@ -1004,7 +1007,9 @@
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard pc v base)
-  (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
+  (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) i (>> (& pc (- FN 1)) 3))
+    (if (or (load8 PROVING 0) (>= i (inputs n)) (away? n)) v
+      (let (p (gets n i)) (if (some? p) (as-known p v) v))))
   (if (< pc -1) (const (aot-blocks pc) INT)
     (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
@@ -1127,10 +1132,10 @@
   (find-forms)
   (rec go (n (load8 FIRST-LUA 0) end (made))
     (if (< n end)
-      (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i 7) (or (certain (being-in (gets n i))) (any (+ i 1))))))
+      (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i (inputs n)) (or (certain (being-in (gets n i))) (any (+ i 1))))))
             (let (m (function) facts (own (facts-size 7 7)))
               (store2 (fn m) FN-ARITY 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
-              (rec each (i 0) (if (< i 7) (let (g (if i (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
+              (rec each (i 0) (if (< i 7) (let (g (if (and i (< i (inputs n))) (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store4 (+ PLAINER (<< n 2)) 0 m)))
           (go (+ n 1) end)))))
 (closed (whole-facts n)
@@ -1140,7 +1145,7 @@
       (if (< i 7)
         (let (p (+ GIVEN-RANGE (<< (+ i 1) 4)))
           (store8 x 32 0)
-          (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (asked (gets n i))))
+          (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) (or all (>= i (inputs n))) 0 (join-fact! x (asked (gets n i))))
           (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24)))
               (let (g (if (load8 BARE 0) (certain (being-in x)) 0)) (if g (let (small (and (= (plain-kind g) INT) (>= (load8 x 24) (load8 x 16)) (>= (load8 x 16) AT-HAND) (< (load8 x 24) 0))) (do (store8 p 0 (if small (int48 (loadv x 16)) LOWEST)) (store8 p 8 (if small (int48 (loadv x 24)) HIGHEST)))))))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))

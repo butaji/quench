@@ -149,7 +149,7 @@
       (store8 THIS-ROUND 0 (+ (stamp) 1)) (store8 THIS-ROUND 8 n) (store8 THIS-ROUND 16 pc) (store8 THIS-ROUND 24 end) (store8 THIS-ROUND 32 0) (store8 REACH-COUNT 0 0)
       (if (or (row-of-round follows) (not (row-of-round makes-new))) 0
         (do
-          (rec go (i 0) (if (< i 7) (do (if (some? (gets n i)) (reaches (being-in (gets n i)))) (go (+ i 1)))))
+          (rec go (i 0) (if (< i (inputs n)) (do (if (some? (gets n i)) (reaches (being-in (gets n i)))) (go (+ i 1)))))
           (reaches-one (closure-of n) 0)
           (rec go (k 0) (if (< k (fn-count f)) (let (at (row-at (fn-rows f) k) p (fact-place at ROW-GIVES)) (do (if (and (not (u< (- at pc) (- end pc))) (some? p)) (reaches (being-in p))) (go (+ k 1))))))
           (row-of-round reaches-from)
