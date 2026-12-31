@@ -1266,7 +1266,7 @@
       (let (op (its-op k))
         (if (or (= op O-STORE8) (= op 20)) (if (not store) (go (+ k 1) k test))
             (= op O-IF) (if (not test) (go (+ k 1) store k))
-            (or (u< op 5) (= op 6) (u< (- op 24) 15)) (go (+ k 1) store test))))))
+            (or (= op GONE) (u< op 5) (= op 6) (u< (- op 24) 15)) (go (+ k 1) store test))))))
 (def (fill-address open end store test)
   (let (s (its-row store) a (row-a s) at (made-row a) value (row-d s) disp (row-b s) byte (= (row-op s) 20))
     (if (and (>= at 0) (= (its-op at) 24) (made-once a) (= (fact-uses (its-fact a)) 1)
