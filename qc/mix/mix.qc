@@ -711,8 +711,20 @@
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
+(room CALL-KIND 8)  ; optional hook: returns the single object kind (> 0) that function g may mutate, or 0
+(closed (forget-kind k)
+  (rec go (i (load8 FLOOR 0))
+    (if (< i (load8 ENTRY-COUNT 0))
+      (let (e (entry i))
+        (if (and (load8 e 0) (let (ek (kind-at (load8 e 8) (load8 e 16))) (or (= ek 0) (= ek k)))) (note! e 0))
+        (go (+ i 1))))))
 ;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
-(def (changed-by g) (changed (fn-notes (fn g))))
+(def (changed-by g)
+  (let (n (leaves-less (fn-notes (fn g))))
+    (if (= n 0) 0
+      (= n 1) (moves)
+      (let (h (load8 CALL-KIND 0) k (if h (call h g) 0))
+        (if k (do (moves) (forget-kind k)) (forget-all))))))
 (def (leaves-less notes) (if (& notes STILL) 0 (and (& notes (| GROWS MAKES)) (not (enlarges? notes))) 1 2))
 ;; `grows`: makes room for what its first argument holds, and nothing of that one's kind gets another layout.
 (def (enlarges? notes) (and (& notes MAKES) (= (& (>> notes 8) 3) INT)))
