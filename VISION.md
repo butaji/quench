@@ -101,6 +101,10 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
+The [proof inventory](bench/PROOFS.md) tracks 24 applied ideas with executable
+examples, row counts and counterexamples. Use it to distinguish a missing
+local rule from a fact lost between the caller and the operation.
+
 Start with a missing proof that affects a measured workload. Check correctness
 before pricing the saving. The [benchmark snapshot](bench/RESULTS.md) gives the
 current coverage and the cases where the cost targets still fail.
@@ -131,6 +135,35 @@ receiver. Indexed reads of `arguments` also see the values put in it.
 passed to push, a mixed array and an argument list. The same repair kept
 the necessary methods in Richards and RayTrace without retaining every
 function in either image.
+
+## What earns an instruction?
+
+Start with the exact observation the program can make. A byte store
+observes eight bits of its input. If those bits match the previous byte,
+the wider word containing it is still known. In
+[repeat-byte](tests/proofs.qc) that single fact removes both the second
+store and a later wide load. Change the byte and both operations matter.
+The rule lives where mix already decides what a load would return.
+
+Use that example as a review procedure for the next hot function.
+
+1. Pick a surviving load, branch, conversion or call in its printed code.
+   Name the result, side effect or recovery step that requires it.
+2. Find the row that produced it. Ask for the weakest condition that would
+   allow the operation to disappear. Check the facts at that exact point,
+   including the path, the last overlapping write and the caller.
+3. If the condition follows, consume it there. If only the run observed it,
+   compare the avoided work with the guard and the cost of a miss. When
+   two observations yield identical code and result facts, share the body.
+4. If the operation must remain, give the printer its proven width, range
+   and uses. Check the actual instructions and spills. A saved row can still
+   cost a register or an extra move.
+
+For JSON, first separate time spent specializing from time in the generated
+parser and table accesses. For NavierStokes, count distinct residual bodies
+and the time to produce them before increasing any opening budget. In both
+cases use temporary measurements from the existing walk. The program in
+the image needs only the surviving code and facts.
 
 ## Experiments in order
 
