@@ -57,7 +57,7 @@ fn Parser.js_body(mut r: Parser) fails { Fault } {
 }
 fn Parser.js_for(mut r: Parser) fails { Fault } {
     r.need("(")?
-    if r.at+2 < r.words.len() && r.words[r.at+2] == "in" { r.enumerate()?; return }
+    if r.at+2 < r.words.len() && r.word(r.at+2) == "in" { r.enumerate()?; return }
     if !r.eat(";") { r.statement()?; r.need(";")? }
     let head = r.p.code.len()
     if r.eat(";") { r.emit(.Push(.Bool(true))) } else { r.expr(1)?; r.need(";")? }
@@ -214,7 +214,7 @@ fn Parser.more_vars(mut r: Parser) fails { Fault } {
     let i = r.at
     let depth: u64 = 0
     while i < r.words.len() {
-        let word = r.words[i].clone()
+        let word = r.word(i)
         if depth == 0 && (word == ";" || word == "}" || word == ")") { break }
         if word == "(" || word == "[" || word == "{" { depth += 1 }
         if word == ")" || word == "]" || word == "}" {
@@ -222,7 +222,7 @@ fn Parser.more_vars(mut r: Parser) fails { Fault } {
             depth -= 1
         }
         if word == "," && depth == 0 && i+1 < r.words.len() {
-            let name = r.words[i+1].clone()
+            let name = r.word(i+1).to_owned()
             r.declare_var(name)
         }
         i += 1

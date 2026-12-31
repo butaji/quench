@@ -3,11 +3,21 @@ namespace quench
 struct Binding { name: str, level: u64, index: u64 }
 struct Parser {
     skip: Vec<u64> = [], breaks: Vec<u64> = [], continues: Vec<u64> = [],
-    words: Vec<str>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
+    source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
     handlers: u64 = 0, level: u64 = 0, body: u64 = 0
 }
 
-fn Parser.peek(r: Parser) -> str { r.words[r.at].clone() }
+fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }
+fn Parser.peek(r: Parser) -> str { r.word(r.at).to_owned() }
+
+fn Parser.context(r: Parser,start: u64) -> str {
+    let text = ""
+    for i in start..r.at {
+        if i > start { text.push(" ") }
+        text.push(r.word(i))
+    }
+    text
+}
 fn Parser.take(mut r: Parser) -> str fails { Fault } {
     let word = r.peek()
     if word == "" { fail Fault { message: "unexpected end of file" } }
@@ -15,14 +25,14 @@ fn Parser.take(mut r: Parser) -> str fails { Fault } {
     word
 }
 fn Parser.eat(mut r: Parser, word: str) -> bool {
-    if r.words[r.at] != word { return false }
+    if r.word(r.at) != word { return false }
     r.at += 1
     true
 }
 fn Parser.need(mut r: Parser, word: str) fails { Fault } {
     if !r.eat(word) {
         let start = if r.at > 7 { r.at-7 } else { 0 }
-        let context = std.text.join(r.words.slice(start,r.at)," ")
+        let context = r.context(start)
         fail Fault { message: "expected $word near token ${r.at} (${r.peek()}) after $context" }
     }
 }
@@ -49,7 +59,7 @@ fn Parser.resolve(r: Parser, name: str) -> Slot fails { Fault } {
         }
     }
     let start = if r.at > 5 { r.at-5 } else { 0 }
-    let context = std.text.join(r.words.slice(start,r.at)," ")
+    let context = r.context(start)
     fail Fault { message: "unbound $name after $context near token ${r.at}" }
 }
 fn Parser.leave(mut r: Parser, n: u64) {
@@ -116,7 +126,7 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
     }
 }
 
-fn quoted(t: str) -> bool { t.starts_with("'") || t.starts_with("\"") }
+fn quoted(t: str) -> bool { t.starts_with("[==[") || t.starts_with("'") || t.starts_with("\"") }
 fn Parser.key(mut r: Parser, name: str) {
     let v = intern(mut r.p.strings,name)
     r.emit(.Push(v))
@@ -182,7 +192,7 @@ fn Parser.table(mut r: Parser) fails { Fault } {
     let i: i64 = 1
     while !r.eat("}") {
         r.emit(.Dup)
-        if r.at+1 < r.words.len() && r.words[r.at+1] == "=" {
+        if r.at+1 < r.words.len() && r.word(r.at+1) == "=" {
             let name = r.take()?
             r.key(name)
             r.need("=")?

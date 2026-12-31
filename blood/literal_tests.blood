@@ -27,3 +27,12 @@ test "detached arrays trace new references while untouched literals survive coll
         assert evaluate(src,true,false)? == "7\n2\n1\n"
     }
 }
+
+test "source spans preserve long strings, patterns and skipped comments" {
+    provide { Native, std.Unsafe } {
+        let lua = "-- comment\nlocal x=[==[\nraw\\n'line]==] --[[ignored]] print(x)"
+        assert evaluate(lua,false,false)? == "raw\\n'line\n"
+        let js = "var x=12 /* comment */, y=4; print(x/y); print(/=ab/.exec('=abc')[0]);"
+        assert evaluate(js,true,false)? == "3.0\n=ab\n"
+    }
+}

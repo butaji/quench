@@ -1,13 +1,18 @@
 namespace quench
 
+@derive(Copy)
+struct Token { begin: u32, end: u32 }
 
+fn Token.text(t: Token,source: str) -> view str from { source } {
+    source[t.begin.to_u64()..t.end.to_u64()]
+}
 
 fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
 fn letter(b: u8) -> bool {
     (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 36
 }
 
-fn scan(s: str, mut i: u64, js: bool) -> str fails { Fault } {
+fn scan(s: str, mut i: u64, js: bool) -> view str from { s } fails { Fault } {
     let start = i
     let b = s.byte(i)
     i += 1
@@ -49,32 +54,34 @@ fn scan(s: str, mut i: u64, js: bool) -> str fails { Fault } {
 // Bound speculative reservation for comment-heavy and literal-heavy input.
 const BYTES_PER_TOKEN: u64 = 4
 const INITIAL_TOKEN_LIMIT: u64 = 4096
-fn lex(s: str, js: bool) -> Vec<str> fails { Fault } {
-    let words = Vec.with_capacity<str>(std.num.min(s.len()/BYTES_PER_TOKEN,INITIAL_TOKEN_LIMIT))
+fn lex(s: str, js: bool) -> Vec<Token> fails { Fault } {
+    if s.len() > std.u32.MAX.to_u64() { fail Fault { message: "source too large" } }
+    let words = Vec.with_capacity<Token>(std.num.min(s.len()/BYTES_PER_TOKEN,INITIAL_TOKEN_LIMIT))
     let i: u64 = 0
     while i < s.len() {
         if s.byte(i) <= 32 { i += 1; continue }
+        let begin = i.to_u32()
         let token = scan(s, mut i, js)?
-        if js && (token == "/" || token == "/=") && regex_start(words) {
+        if js && (token == "/" || token == "/=") && regex_start(words,s) {
             if token == "/=" { i -= 1 }
-            token = scan_regex(s,mut i)?
-        }
-        if (js && token == "//") || (!js && token == "-" && i < s.len() && s.byte(i) == 45) {
+            scan_regex(s,mut i)?
+        } else if (js && token == "//") || (!js && token == "-" && i < s.len() && s.byte(i) == 45) {
             if !js && i+2 < s.len() && s.byte(i+1) == 91 && s.byte(i+2) == 91 {
                 let .Ok(close) = try s.find_from("]]",i+3) else { fail Fault { message: "open comment" } }
                 i = close+2
             } else { while i < s.len() && s.byte(i) != 10 { i += 1 } }
+            continue
         } else if !js && token == "[" && i+2 < s.len() && s.byte(i) == 61 && s.byte(i+1) == 61 && s.byte(i+2) == 91 {
             let .Ok(close) = try s.find_from("]==]",i+3) else { fail Fault { message: "open string" } }
-            let value: str = s[i+3..close]
-            words.push("'$value'")
             i = close+4
         } else if js && token == "/*" {
             let .Ok(end) = try s.find_from("*/", i) else { fail Fault { message: "open comment" } }
             i = end + 2
-        } else { words.push(token.clone()) }
+            continue
+        }
+        words.push(Token { begin, end: i.to_u32() })
     }
-    words.push("")
+    words.push(Token { begin: i.to_u32(), end: i.to_u32() })
     words
 }
 fn hex(t: str) -> i64 fails { Fault } {
@@ -89,6 +96,10 @@ fn hex(t: str) -> i64 fails { Fault } {
 }
 
 fn unquote(token: str) -> str fails { Fault } {
+    if token.starts_with("[==[") {
+        let start: u64 = if token.byte(4) == 10 { 5 } else { 4 }
+        return token[start..token.len()-4].clone()
+    }
     let out = ""
     let i: u64 = 1
     let start = i
@@ -127,15 +138,14 @@ fn paired(pair: str) -> bool {
     }
 }
 
-fn regex_start(words: Vec<str>) -> bool {
+fn regex_start(words: Vec<Token>,s: str) -> bool {
     if words.is_empty() { return true }
-    match words[words.len()-1] {
+    match words[words.len()-1].text(s) {
         "=" | "(" | "," | ";" | "{" | "}" | "return" | "!" | "[" | ":" => true,
         _ => false
     }
 }
-fn scan_regex(s: str, mut i: u64) -> str fails { Fault } {
-    let start = i-1
+fn scan_regex(s: str, mut i: u64) fails { Fault } {
     let bracket = false
     while i < s.len() {
         let b = s.byte(i)
@@ -145,7 +155,7 @@ fn scan_regex(s: str, mut i: u64) -> str fails { Fault } {
         if b == 93 { bracket = false }
         if b == 47 && !bracket {
             while i < s.len() && letter(s.byte(i)) { i += 1 }
-            return s[start..i]
+            return
         }
     }
     fail Fault { message: "unterminated pattern" }

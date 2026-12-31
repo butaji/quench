@@ -92,7 +92,7 @@ test "one staged predicate handles both frontends and late representation change
             } else {
                 "local x=0 local n=3 while x<n do x=x+1 end if x==x then print(x) end x='a' n='b' if x<n then print(7) end"
             }
-            let p = compile(src,js)?
+            let p = compile(src.clone(),js)?
             assert explain(p).contains("Predicate")
             assert explain(p).contains("SameAsLeft")
             assert print_run(p).contains("if relation(")
@@ -109,8 +109,8 @@ test "planned programs preserve every raw entry and share native operations" {
         for js in [false,true] {
             let src = if js { "var x=0;while(x<8){x=x+1;x=x+3;}print(x);" }
                       else { "local x=0 while x<8 do x=x+1 x=x+3 end print(x)" }
-            let p = compile(src,js)?
-            let raw = compile(src,js,false)?
+            let p = compile(src.clone(),js)?
+            let raw = compile(src.clone(),js,false)?
             assert p.traces.len() == 3 && raw.traces.is_empty()
             assert p.code.len() == raw.code.len()
             for i in 0..p.code.len() {
@@ -135,7 +135,7 @@ test "arithmetic can feed a return, argument, or another operator" {
         for js in [false,true] {
             let src = if js { "function f(x){return x*x;}var x=3;print(f(x+2));print(x*2+x);x=0.75;print(x+x);" }
                       else { "local function f(x) return x*x end local x=3 print(f(x+2)) print(x*2+x) x=0.75 print(x+x)" }
-            let p = compile(src,js)?
+            let p = compile(src.clone(),js)?
             assert explain(p).contains("Sink.Stack")
             assert print_run(p).contains("arithmetic_path(")
             let plain = evaluate(src,js,false,false)?

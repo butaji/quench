@@ -1,7 +1,7 @@
 namespace quench
 
 fn evaluate(source: str, js: bool, jit: bool, planned: bool = true) -> str needs { Native, std.Unsafe } fails { Fault } {
-    let p = compile(source,js,planned)?
+    let p = compile(source.clone(),js,planned)?
     let m = init(mut p,[],0,jit)?
     let result = try run(mut m,p,0,0)
     m.tier.close()
@@ -146,7 +146,7 @@ test "the integer goal leaves only distinct dynamic operands in the gap" {
 test "JIT scalar assignment guards and aliases" {
     provide { std.Unsafe, Native } {
         let src = "local x=1 for i=1,4 do x=x+x x=2*x x=x-1 end print(x)"
-        let p = compile(src,false)?
+        let p = compile(src.clone(),false)?
         assert explain(p).contains("SameAsLeft")
         assert print_run(p).contains("Binary.Add,a")
         assert evaluate(src,false,true)? == "171\n"
@@ -156,7 +156,7 @@ test "JIT scalar assignment guards and aliases" {
 test "packed sweeps preserve neighboring bits and final induction value" {
     provide { std.Unsafe, Native } {
         let src = "local a={} for i=1,194 do a[i]=true end local k=3 while k<=194 do a[k-1]=false k=k+3 end print(k) print(#a) print(a[1]) print(a[65]) print(a[66]) print(a[194])"
-        let p = compile(src,false)?
+        let p = compile(src.clone(),false)?
         assert explain(p).contains("Sweep")
         assert print_run(p).contains("m.sweep(")
         let plain = evaluate(src,false,false)?
@@ -188,7 +188,7 @@ test "typed regions reject a value used outside its proven scope or type" {
         "local function f(x) if x[1] then return x+1 end return 0 end",
         "local function f(x) local y=x+1 return function() return y end end"
     ] {
-        let p = compile(src,false)?
+        let p = compile(src.clone(),false)?
         assert !print_run(p).contains("fn typed")
     }
 }
@@ -226,7 +226,7 @@ test "frontends share induction, reduction and fallback" {
             } else {
                 "local x=1 local a={true,true,true} local i=1 while i<=3 do a[i]=false i=i+1 end x=x-x print(x) print(a[2])"
             }
-            let p = compile(src,js)?
+            let p = compile(src.clone(),js)?
             let report = explain(p)
             assert report.contains("Reduction.Constant")
             assert report.contains("Sweep")
@@ -249,7 +249,7 @@ test "specialized string addition falls back in JS" {
 test "typed arithmetic regions apply to both source languages" {
     for js in [false,true] {
         let src = if js { "function square(x){return x*x;}" } else { "local function square(x) return x*x end" }
-        let p = compile(src,js)?
+        let p = compile(src.clone(),js)?
         let source = print_run(p)
         assert source.contains("fn typed")
         assert source.contains("if !exact_js(") == js
@@ -261,7 +261,7 @@ test "typed arithmetic regions apply to both source languages" {
 test "static plan execution needs no executable allocation" {
     provide { Native, std.Unsafe } {
         let src = "local x=1 for i=1,50 do x=x+1 end print(x)"
-        let p = compile(src,false)?
+        let p = compile(src.clone(),false)?
         let m = init(mut p,[],0)?
         assert p.traces.len() > 0
         let _ = run(mut m,p,0,0)?
@@ -281,7 +281,7 @@ test "failed numeric proofs resume the original producer" {
 
 test "typed closed loops retain real and boolean locals and conditional branches" {
     let src = "local function solve(n) local k=0 local x=0.0 local go=true while go and k<n do x=x+1.5 if x>6.0 then go=false else k=k+1 end end return k end"
-    let p = compile(src,false)?
+    let p = compile(src.clone(),false)?
     let source = typed_body(p,p.bodies[1])
     assert source.contains(": f64")
     assert source.contains(": bool")
@@ -298,7 +298,7 @@ test "exiting a loop does not become the start of an else branch" {
     for js in [false,true] {
         let src = if js { "function f(n){let i=0;while(i<n){if(i===1)break;i++;}return i;}" }
                   else { "local function f(n) local i=0 while i<n do if i==1 then break end i=i+1 end return i end" }
-        let p = compile(src,js)?
+        let p = compile(src.clone(),js)?
         assert typed_body(p,p.bodies[1]).is_empty()
     }
 }
@@ -330,7 +330,7 @@ test "static method names preserve the dynamic receiver for both frontends" {
         for js in [false,true] {
             let src = if js { "var a={x:5,read:function(){return this.x;}};print(a.read());a.x=7;print(a.read());" }
                       else { "local a={x=5} function a:read() return self.x end print(a:read()) a.x=7 print(a:read())" }
-            let p = compile(src,js)?
+            let p = compile(src.clone(),js)?
             assert print_run(p).contains("let receiver")
             assert evaluate(src,js,false)? == "5\n7\n"
         }
@@ -345,7 +345,7 @@ test "indexed search rebinds the table after every selected arm" {
             } else {
                 "local a={false,true,true} local i=1 while i<=3 do if a[i] then print(i) a[3]=false end i=i+1 end print(i)"
             }
-            let p = compile(src,js)?
+            let p = compile(src.clone(),js)?
             assert explain(p).contains("Access.Seek")
             let raw = evaluate(src,js,false,false)?
             assert evaluate(src,js,false)? == raw
