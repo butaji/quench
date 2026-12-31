@@ -1,6 +1,7 @@
 ;; JS uses the same expression stack, scopes, calls, closures and rows. QX
 ;; selects the token rules and the operations where the languages differ.
 (def JS-WORDS "break else false for function if let const var null return true while typeof new try catch throw do switch case default in ")
+(def HALF-WORD (<< 1 31))
 (def JS-CONST 160)
 (def JS-INC 161)
 (def JS-DEC 162)
@@ -39,7 +40,20 @@
     (float? x) (let (n (num-of x))
       (if (and display (= (int n) LOWEST)) (str-text "-0")
         (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
-        (let (i (whole-of x)) (shown (if i i x))))) (shown x)))
+        (js-num-text n))) (shown x)))
+;; The fewest digits that read back as x: 15 are enough or 16 or 17, but a number too small for all of its bits can do with less.
+(closed (js-num-text (x num)) val
+  (let (out (fresh 400) end (+ (fresh 2000) 2000) size (num (& (int x) HIGHEST)))
+    (rec go (p (if (f< size (num (<< 1 52))) 1 15))
+      (let (g (digits-of x p end) d (- end p)
+            whole (rec all (i 0 n 0) (if (= i p) n (all (+ i 1) (+ (* n 10) (- (load1 (+ d i) 0) '0'))))))
+        (if (and (< p 17) (not (f= (num-of (decimal-float whole (- (+ g 1) p) 0)) size))) (go (+ p 1))
+          (let (n (rec cut (n p) (if (and (> n 1) (= (load1 (+ d n) -1) '0')) (cut (- n 1)) n)) o (if (f< x 0.0) (sign-text x out) out))
+            (str-of out (- (if (u< (+ g 6) 27) (digits-text d n g (min 0 (- (+ g 1) n)) o)
+                             (js-power-end g (digits-text d n 0 (- 1 n) o))) out))))))))
+(def (js-power-end g o)
+  (let (t (int-text (if (< g 0) (- 0 g) g)) n (str-len t))
+    (do (store1 o 0 'e') (store1 o 1 (if (< g 0) '-' '+')) (copy (+ o 2) (+ (int t) BYTES) n) (+ o 2 n))))
 (def (js-bind (t val) name f listed) val
   (let (c (bind-lib t name f listed 1)) (store8 c 16 0) c))
 (closed (js-object (f val) (self val) (x val)) val
@@ -242,13 +256,14 @@
   (named-index (single -1) (name-of "Array"))
   (let (a (single -1)
         p (emit-op lua-index a (name-reg a (js-prototype)) -1)
-        many-at (g POOL-TOP) t (emit-op js-instance p (plain-constant 0) -1) mark (g F-FREE))
+        many-at (g POOL-TOP) t (js-made p) mark (g F-FREE))
     (next)
+    (store8 many-at 8 (layout-with (loadv many-at 8) (name-of "length")))
     (rec go (n 0)
       (s F-FREE mark)
       (if (= (g TOK) ']')
         (do (store4 many-at 0 n) (next) (emit lua-field (constant (reg) (int-word n)) t (plain-constant (int (name-of "length")))))
-        (do (set t (constant (reg) (int-word n)) (value))
+        (do (emit lua-field (value) t (constant (reg) (int-word n)))
             (if (= (g TOK) ',') (next) (!= (g TOK) ']') (syntax "']' expected"))
             (go (+ n 1)))))
     (s F-FREE mark)
@@ -264,10 +279,17 @@
       (aim! e (emit O-END 0 0 0))
       (s F-FREE (+ d 1))
       (seen X-VALUE d 0))))
+;; There is one kind of number. The sum of two short whole ones is exact, also where it gets a box; whoever counts on with a boxed one takes it as a float.
+;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be.
+(def (js-times a b) val
+  (let (r (* a b))
+    (if (and (u< (+ a HALF-WORD) (* 2 HALF-WORD)) (u< (+ b HALF-WORD) (* 2 HALF-WORD)) (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
+      (num-val (f* (float a) (float b))))))
 (def (js-i32 x) (- (^ (& x 0xffffffff) 0x80000000) 0x80000000))
 (def (js-number (x val)) val
   (let (n (as-number x))
     (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (= (str-len x) 0))) (int-word 0) (num-val (num F-NAN)))))
+(rare (js-float (x val)) num (to-num (js-number x)))
 (def (js-integer (x val))
   (if (int? x) (int-of x)
       (let (n (js-number x)) (if (int? n) (int-of n)
@@ -287,12 +309,15 @@
 (def (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
     (if (table? p) (meta-set t p)) t))
+;; A new object is made like every table and then gets its prototype.
+(def (js-linked (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
+(def (js-made p) (emit-op js-linked (table-row) p -1))
 (def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
 (closed (js-construct)
   (next)
   (variable (take-name))
   (rec go () (if (= (g TOK) '.') (do (next) (named-index (single -1) (take-name)) (go))))
-  (let (f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) t (emit-op js-instance p (plain-constant 0) -1))
+  (let (f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) t (js-made p))
     (if (!= (g TOK) '(') (syntax "'(' expected"))
     (call-with (g F-FREE) f t)
     (seen X-VALUE (emit-op js-result (single -1) t -1) 0)

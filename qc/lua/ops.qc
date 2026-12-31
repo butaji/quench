@@ -10,11 +10,11 @@
 (def (lua-sub (a val) (b val)) val (arithmetic A-SUB a b))
 (def (lua-mul (a val) (b val)) val (arithmetic A-MUL a b))
 (def (lua-div (a val) (b val)) val
-  (if (and (float? a) (float? b)) (num-val (f/ (num-of a) (num-of b)))
+  (if (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
-  (if JS (num-val (rest-of (to-num a) (to-num b)))
+  (if (and JS (not (and (ints? a b) (>= (int-of a) 0) (> (int-of b) 0)))) (num-val (rest-of (as-float a) (as-float b)))
     (and (ints? a b) (> (int-of b) 0)) (int-val (mod-of (int-of a) (int-of b))) (arith A-MOD a b)))
 (def (lua-pow (a val) (b val)) val (arith A-POW a b))
 (def (lua-idiv (a val) (b val)) val

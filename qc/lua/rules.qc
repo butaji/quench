@@ -42,6 +42,7 @@
 (def R-OBJECT-PROTO (+ R-LUA 136)) (def R-FUNCTION-PROTO (+ R-LUA 144))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
+(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
@@ -242,9 +243,9 @@
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arithmetic k (a val) (b val)) val
-  (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (num-val (num-op k (to-num a) (to-num b)))
+  (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
-    (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
+    (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))

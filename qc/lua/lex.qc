@@ -175,7 +175,7 @@
                   (or (word-kind c) (= c '.')) (go (+ p 1))
                   p)))))
     (s POS p)
-    (let (v (number-in start p)) (if (= v 0) (syntax "malformed number") (is-token NUMBER v)))))
+    (let (v (number-in start p)) (if (= v 0) (syntax "malformed number") (is-token NUMBER (if (and JS (boxed? v)) (num-val (float (int-of v))) v))))))
 
 (closed (quoted end)
   (let (from (+ (g POS) 1) limit (g END) p (scan-text from limit end 1))

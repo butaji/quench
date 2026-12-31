@@ -302,9 +302,11 @@
         open (emit lua-list-join l l (arg (+ from i)))))
     l))
 
+;; The row of a new table. Its count stands at the top of the pool and its layout behind that, right before the row: facts.qc puts a wider one there.
+(def (table-row) (let (many (plain-constant 0)) (emit-op lua-table (pool-put (reg) (loadv ROOTS R-EMPTY) 1) many -1)))
 ;; A constructor owns its list count and layout. Its interned keys feed lua-field, which never uses a lookup site.
 (closed (constructor)
-  (let (line (g LINE) empty (loadv ROOTS R-EMPTY) many-at (g POOL-TOP) many (plain-constant 0) at (g POOL-TOP) t (emit-op lua-table (pool-put (reg) empty 1) many -1) mark (g F-FREE))
+  (let (line (g LINE) many-at (g POOL-TOP) at (+ many-at 8) t (table-row) mark (g F-FREE))
     (next)
     (if (= (load8 NAMED 0) 0) (store8 NAMED 0 many-at))
     (rec go (n 1)

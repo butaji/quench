@@ -134,3 +134,29 @@ console.log(count(),count(1,2,3));
 function configure(options) { this.options = options; return this; }
 function forward() { return configure.apply(this, arguments); }
 console.log(new forward({width:17}).options.width);
+// Facts of objects made while the program runs: elements read before the array grows, a prototype behind a new object, methods kept on functions.
+function Shape(n) { this.n = n; }
+Shape.prototype.sides = 7;
+function sides() { const s = new Shape(1); return s.sides; }
+const row = [3, 4, 10];
+let all = "";
+for (let i = 0; i < row.length; i++) all += row[i] + " ";
+row.push(12);
+console.log(all, row.length, sides(), 123456789 * 987654321, -3 * 0, 5 * 7);
+function Told(v) { console.log("told", v); }
+function Teller() {}
+Teller.told = Told;
+Teller.told(4);
+Teller.made = 2;
+console.log(Teller.made);
+function Queue() { this.items = new Array(); }
+Queue.prototype.add = function(x) { this.items.push(x); };
+Queue.prototype.take = function() { return this.items.pop(); };
+const queue = new Queue();
+queue.add(new Shape(6));
+queue.add(8);
+console.log(queue.take(), queue.take().n, queue.take(), queue.items.length);
+// Numbers as text: the fewest digits that read back as the same number.
+console.log(1e20,1e21,1.5e300,123456789012345680000,1/3,1e-6,1.5e-7,0.000123,9007199254740993,-1e20,4.35,1e100,123e-20);
+console.log(5e-324,1.7976931348623157e308,0.1+0.2,-0.5,100,1e15,123456789*1000,0.1,2/3*100,-1/3,"" + (0*-1),1e-7*10,1.005,5e-10,4.9e-320,140737488355327+1, 9007199254740991+2, 4611686018427387904*2);
+var x=1; for (var i=0;i<60;i++) x=x*2; console.log(x,x+1,-x-1,x-x, 140737488355327*2);
