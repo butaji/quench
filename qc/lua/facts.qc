@@ -218,12 +218,13 @@
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
     (if (>= old INDEX-LINE) -1 (+ old old HALF 1)) high))
 ;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
+;; Its neighbour joins a single one as it is: `true` stands next to `false`, whichever came first.
 (closed (join-bounds! p l h s widen)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
     (not (some? p))
       (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
-      (if (< l l0) (learn! (+ p 16) (if (not widen) l (>= l (tag l0)) (next-bound l (tag l0)) (= h0 0) (if (= l0 0) l (next-bound l (tag l))) LOWEST)))
+      (if (< l l0) (learn! (+ p 16) (if (or (not widen) (and (= l0 h0) (= (+ l 1) l0))) l (>= l (tag l0)) (next-bound l (tag l0)) (= h0 0) (if (= l0 0) l (next-bound l (tag l))) LOWEST)))
       (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound (upper-step l0 h0 h) (| h0 BELOW-TAG)) (= h 0) h HIGHEST)))
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))

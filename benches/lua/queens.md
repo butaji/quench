@@ -29,7 +29,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| aot | Three questions one after the other are three branches, each guessed wrong half of the time. One branch for all three makes C 24 % faster (gcc 46.3 to 38.3 ms, clang 36.8 to 29.8) | open, next |
+| aot | Three questions one after the other are three branches, each guessed wrong half of the time. One branch for all three makes C 24 % faster (gcc 46.3 to 38.3 ms, clang 36.8 to 29.8) | done: a list of truth values is read as a word of 0 or 1, and mix asks for all three words at once where reading ahead can't fail. Queens 12 % faster in time (25 pairs), with 11 % more instructions |
 | aot | nil and false are two comparisons where the list isn't proven to hold only truth values | open; closed in Queens itself |
 | no-jit | A call takes about 110 instructions, and branches are guessed wrong | open |
 

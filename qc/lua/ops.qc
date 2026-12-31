@@ -128,7 +128,7 @@
         (if (u< i (list-count-known t list))
           (told (under-key ELEMENT)
             (if (bool-list? t known)
-              (val (- FALSE (load1 (+ (int list) i) 16)))
+              (val (- FALSE (& (load1 (+ (int list) i) 16) 1)))
               (at list (+ i 1))) t)
           (beside t i))))
     (index-non-int t k)))
