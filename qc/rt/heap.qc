@@ -144,13 +144,12 @@
 ;; What a table grows into lies where it does, if that is of the open round: what is older outlives it.
 (def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
 (def (grows-in (t val)) (if (of-round? t) REGION HEAP))
-;; Room becomes the object at once, and all is written through it: so all that is written is known of it from the start.
+;; Initialize the mutable header before publishing the value. Only the cleared payload starts known.
 ;; The constructor writes the prefix. Only the remaining words need zeroing.
 (born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix bytes))
 ;; Unboxed fields written at birth can follow the cleared interval.
 (born (allocate-in kind at h bytes prefix end) val
-  (let (o (val (reserve-in at bytes)))
-    (store8 o 0 h)
+  (let (p (reserve-in at bytes) o (do (store8 p 0 h) (val p)))
     (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val
