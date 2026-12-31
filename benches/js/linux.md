@@ -59,11 +59,12 @@ uses Node. These failed Bun references are recorded as missing in the TSV.
 | Splay | Runtime, RSS | Runtime, RSS | Runtime and RSS miss against Bun AOT; native reference missing |
 | Navier-Stokes | Runtime, RSS | Runtime | Startup passes; runtime misses C++ and Bun AOT, RSS misses C++ |
 
-The 15-sample Navier-Stokes result measured QX AOT at 0.144 ms startup,
-15.398 ms runtime and 3,052 KiB peak RSS. Its image was 620,576 bytes. Every
-run verified the full 128 x 128 density checksum against Node, dynamic and
-static C++, and Bun AOT. It passed startup but missed runtime and RSS against
-the native reference. The exact board output is saved in
+The 15-sample Navier-Stokes rerun on `0e36d6ec6e` measured QX AOT at 0.128 ms
+startup, 4.887 ms runtime and 3,016 KiB peak RSS. Its image was 606,944 bytes.
+Every run verified the full 128 x 128 density checksum against Node, dynamic
+and static C++, and Bun AOT. It passed startup, missed runtime against C++ and
+Bun, and missed RSS against C++ while passing the Bun RSS limit. The exact
+board output is saved in
 [`board-navier-stokes.log`](../numbers/aot-overrides/board-navier-stokes.log).
 
 The 15-sample Richards result measured QX AOT at 0.124 ms startup, 0.168 ms
