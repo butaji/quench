@@ -39,7 +39,7 @@
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
         (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
-    (do (write-text 1 line) (lua-nothing))))
+    (do (write-text 1 line) (if JS (val 0) (lua-nothing)))))
 (apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
     (do

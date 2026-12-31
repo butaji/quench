@@ -462,10 +462,12 @@
 ;; Each argument by itself: so does a function that takes a list where the facts know the version of it for this many. This only asks: the call is still to come.
 (def (takes-words? (f val)) (or (= (kind-of f) K-FN) (!= (facts-say F-VERSION (val 1) (val 0)) -1)))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.
-(kin (lua-one-0 (f val)) val (if (takes-words? f) (lua-first (enters f 0 0 0 0 0 0)) (one-other-0 f)))
+;; What a function gives where one value is asked for. In JavaScript it never gives more or less.
+(def (one-given (x val)) val (if JS x (lua-first x)))
+(kin (lua-one-0 (f val)) val (if (takes-words? f) (one-given (enters f 0 0 0 0 0 0)) (one-other-0 f)))
 (kin (lua-call-0 (f val)) val (if (takes-words? f) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
 (kin (lua-one-1 (f val) (a val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (lua-first (enters f a 0 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
+  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
 (kin (lua-call-1 (f val) (a val)) val (if (takes-words? f) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
 

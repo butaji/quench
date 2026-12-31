@@ -462,7 +462,7 @@
         (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-for method self global))
-        (let (f (function-end n) ups (g F-UPS))
+        (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end n)) ups (g F-UPS))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
@@ -561,8 +561,10 @@
 (def (globals-in ups)
   (rec go (k (if (cell? 0) 0 ups))
     (if (= k 0) 0 (= (load4 (capture-at (g F-UPVALUES) (- k 1)) 0) 0) (up-word (- k 1)) (go (- k 1)))))
+;; A function of JavaScript always gives one value (function-for); only the body of a `try` gives none where it falls through.
+(def (returned?) (and (row-count) (= (row-op (row-of (- (row-count) 1))) O-RET)))
 (closed (function-end n)
-  (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
+  (if (not (returned?))
     (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
   (let (number (function))
     (if (not (g LEARNED))

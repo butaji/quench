@@ -447,9 +447,9 @@
 (closed (re-read (pat val) flags)
   (store8 RE-P 0 (+ (int pat) BYTES)) (store8 RE-PL 0 (str-len pat)) (store8 RE-FLAGS 0 flags) (store8 RE-MADE-AT 0 0) (store8 RE-LOOPS 0 0) (store8 RE-BACK 0 0)
   (store8 RE-NG 0 (re-scan-names)) (re-check))
-;; A pattern written in the program is checked where it is read. Its program is made there only if machine code may come from it, for that its nodes have
-;; to lie still; else when it is first asked for, and what stands there are its flags.
-(apart (re-literal-program (pat val) flags) val (if (keeps-rows) (re-program pat flags 0) (do (re-read pat flags) (int-word flags))))
+;; A pattern written in the program is checked where it is read. Its program is made when it is first asked for, and what stands there till then are its flags;
+;; a finished program begins with it.
+(apart (re-literal-program (pat val) flags) val (if (ahead?) (re-program pat flags 0) (do (re-read pat flags) (int-word flags))))
 (apart (re-program (pat val) flags own) val
   (re-read pat flags)
   (let (head (re-set) code (re-here) pl (str-len pat))
