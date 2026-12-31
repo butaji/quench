@@ -712,7 +712,7 @@
     (if (and w (known (- w 1))) (- w 1)
       (load8 p 0) (- (load8 p 0) 1)
       (let (x (made! (register VAL) FORMED n g)) (note! p (+ x 1)) x))))
-;; True if x is a non-constant VAL proven to have form g by its range/facts.
+;; True if x is a non-constant VAL proven to have form g by its range/facts. Who learns it also wishes it (`wish`): the loop then keeps the bare number.
 (def (proven-form? x g)
   (and (= (kind x) VAL)
     (let (arrived (load8 ARRIVED-AT 0) mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0)
@@ -721,14 +721,16 @@
       (rewind arrived mark before work registers pool)
       (store8 SPACE-AT 0 at)
       ok)))
+;; The same, worked out. Who puts it into form g again gets x.
+(def (worked-number x g)
+  (let (n (applied (+ g 2) x))
+    (do (if n (let (v (as-form g (- n 1))) (if (and (formed v) (not (written-reg v))) (written-reg! v (+ x 1))))) n)))
 ;; The number in x, + 1, if x has form g for certain.
 (def (plain x g)
   (if (formed x) (if (= (made-b x) g) (+ (made-a x) 1) 0)
     (= (being x) (of-form g))
-      (let (n (applied (+ g 2) x))
-        (if n (let (v (as-form g (- n 1))) (if (and (formed v) (not (written-reg v))) (written-reg! v (+ x 1))) n)
-          (+ (taken-apart x (+ g 2)) 1)))
-    (not (known x)) (if (proven-form? x g) (applied (+ g 2) x) 0)
+      (let (n (worked-number x g)) (if n n (+ (taken-apart x (+ g 2)) 1)))
+    (not (known x)) (if (proven-form? x g) (worked-number x g) 0)
     (let (is (applied (+ g 1) x)) (if (and is (known (- is 1)) (lo (- is 1))) (applied (+ g 2) x) 0))))
 ;; What it was made of, by the third function G of its form.
 (def (taken-apart x g)
@@ -767,7 +769,7 @@
     1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1)
         (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
         (or (known x) (object? x)) 0
-        (proven-form? x (- g 1)) (+ (int-const 1) 1)
+        (proven-form? x (- g 1)) (do (wish x (- g 1)) (+ (int-const 1) 1))
         (form-taken t x (- g 1)) (+ (int-const (= (being x) (of-form (- g 1)))) 1)
         0)
     2 (if (or (formed x) (= (being x) (of-form (- g 2)))) (plain x (- g 2)) 0)
