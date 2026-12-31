@@ -46,23 +46,58 @@ fn blocks(p: Program) -> Vec<bool> {
     }
     starts
 }
-fn print_run(p: Program) -> str {
-    let s = "namespace quench\nfn run(mut m: VM,p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\nlet ip = start\nwhile true {\nmatch ip {\n"
-    let starts = blocks(p)
-    for i in 0..p.code.len() {
-        if starts[i] { s.push("$i => {\n") }
+fn signature(name: str) -> str {
+    "fn $name(mut m: VM,p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\n"
+}
+
+fn dispatcher_entry(mut source: str,entry: u64,body: u64) {
+    source.push("$entry => body$body(mut m,p,frame,start)?,\n")
+}
+
+// Function literals are inline regions skipped by their enclosing body.
+// Give Blood one function per guest body so unrelated branches never meet.
+fn print_body(p: Program,start: u64,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str) -> str {
+    let end = p.code.len()
+    if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
+    let name = "body$start"
+    let r = Residual { source: signature(name) }
+    r.source.push("let ip = start\nwhile true {\nmatch ip {\n")
+    dispatcher_entry(mut dispatch,start,start)
+    let i = start
+    while i < end {
+        if starts[i] { r.source.push("$i => {\n") }
         let op = p.code[i]
-        s.push(residual(op,i+1))
+        if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
+        if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
+        r.lower(op,i)
         if starts[i+1] {
+            r.flush()
             match op {
                 .Ret | .EndTry | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
-                _ => s.push("ip = ${i+1}\n")
+                _ => r.source.push("ip = ${i+1}\n")
             }
-            s.push("},\n")
+            r.source.push("},\n")
         }
+        if functions[i+1] && op is .Jump(to) { i = to } else { i += 1 }
     }
-    s.push("_ => { assert false }\n}\n}\n.Nil\n}\n")
-    s
+    r.source.push("_ => { assert false }\n}\n}\n.Nil\n}\n")
+    r.source
+}
+
+fn print_run(p: Program) -> str {
+    let starts = blocks(p)
+    let functions = Vec.filled<bool>(p.code.len()+1,false)
+    for b in p.bodies { functions[b.start] = true }
+    let source = "namespace quench\n"
+    let dispatch = signature("run")
+    dispatch.push("match start {\n")
+    for b in p.bodies {
+        let body = print_body(p,b.start,starts,functions,mut dispatch)
+        source.push(body)
+    }
+    dispatch.push("_ => { assert false; .Nil }\n}\n}\n")
+    source.push(dispatch)
+    source
 }
 fn escape(t: str) -> str {
     t.replace("\\","\\\\").replace("\"","\\\"").replace("$$","$$$$").replace("\n","\\n").replace("\r","\\r")
@@ -79,12 +114,13 @@ fn print_main(p: Program) -> str {
 
 fn emit_package(p: Program, dir: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Fault } {
     if std.sys.Fs.exists(dir)? { fail Fault { message: "output directory already exists" } }
+    let root = if std.sys.Fs.exists("blood/package.blood")? { "blood" } else { "." }
     std.sys.Fs.make_dir_all(dir)?
     for file in ["core","layout","patterns","dense","js_host","collect","machine","host","package","native"] {
-        let t = std.sys.Fs.read_text("$file.blood")?
+        let t = std.sys.Fs.read_text("$root/$file.blood")?
         std.sys.write_text("$dir/$file.blood",t)?
     }
-    let lock = std.sys.Fs.read_text("package.lock")?
+    let lock = std.sys.Fs.read_text("$root/package.lock")?
     std.sys.write_text("$dir/package.lock",lock)?
     let s = print_run(p)
     s.push(print_main(p))

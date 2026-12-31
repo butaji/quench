@@ -1,0 +1,73 @@
+namespace quench
+
+// Within a basic block the producer of each pending operand is static.
+// At a join, guest call or allocation the VM stack owns all live roots.
+struct Residual { source: str = "", pending: Vec<str> = [] }
+
+fn Residual.flush(mut r: Residual) {
+    for v in r.pending { r.source.push("m.stack.push($v)\n") }
+    r.pending.clear()
+}
+
+fn Residual.bind(mut r: Residual,i: u64,expression: str) {
+    let name = "v$i"
+    r.source.push("let $name = $expression\n")
+    r.pending.push(name)
+}
+
+fn location(s: Slot) -> str {
+    if s.depth == 0 { return "m.frames[frame].locals[${s.index}]" }
+    "m.frames[m.scope(frame,$s)].locals[${s.index}]"
+}
+
+fn Residual.lower(mut r: Residual,op: Op,i: u64) {
+    let depth = r.pending.len()
+    match op {
+        .Push(v) => r.pending.push(literal(v)),
+        .Load(s) => r.bind(i,location(s)),
+        .Range(s) => r.bind(i,"V.Bool(m.range(frame,$s)?)"),
+        .Dup if depth > 0 => {
+            let copy = r.pending[depth-1].clone()
+            r.pending.push(move copy)
+        },
+        .Store(slot) if depth > 0 && slot.depth == 0 => {
+            let value = r.take()
+            r.source.push("${location(slot)} = $value\n")
+        },
+        .Calc(kind) if depth >= 2 => {
+            let b = r.take()
+            let a = r.take()
+            r.bind(i,"calculate(mut m.pool,m.js,$kind,$a,$b)?")
+        },
+        .Get if depth >= 2 => {
+            let key = r.take()
+            let obj = r.take()
+            r.bind(i,"m.get($obj,$key)?")
+        },
+        .Set if depth >= 3 => {
+            let v = r.take()
+            let key = r.take()
+            let obj = r.take()
+            r.source.push("m.set($obj,$key,$v)?\n")
+        },
+        _ => r.boundary(op,i)
+    }
+}
+fn Residual.take(mut r: Residual) -> str {
+    let .Ok(value) = try r.pending.pop() else { assert false; return "" }
+    value
+}
+fn Residual.boundary(mut r: Residual,op: Op,i: u64) {
+    if r.pending.len() > 0 && op is .Unless(to) {
+        let value = r.take()
+        r.flush()
+        r.source.push("ip = if truth($value,m.js,m.pool) { ${i+1} } else { $to }\n")
+    } else if r.pending.len() > 0 && op is .Ret {
+        let value = r.take()
+        r.flush()
+        r.source.push("return $value\n")
+    } else {
+        r.flush()
+        r.source.push(residual(op,i+1))
+    }
+}
