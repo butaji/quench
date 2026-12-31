@@ -1118,6 +1118,9 @@
 ;; Row-level 2x64-bit IEEE-exact NEON .2d SLP hooks (used by print/print.qc).
 (def (has-slp) 1)
 (def (slp-price) 0)
+(def (has-double) 0)         ; its instructions take one half of a register for both
+(def (slp-emit-twice d base off by i) 0)
+(def (slp-laid-twice d) 0)
 (def (vec-access write r base disp)
   (let (rt (& r 31) rn (& base 31))
     (if (and (>= disp -256) (<= disp 255))
