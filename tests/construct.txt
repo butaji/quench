@@ -68,3 +68,30 @@ b1 0
 7
 4 9
 6
+3 b c 98 NaN el llo llo ell ell
+a+b+c 2 5 4 -1 ABC abc xy1
+Hi 42 255 255 -12 NaN 3.25 1000 true false false
+ff -11111111 0.1 10 s
+1,2,3,4,5 5,4,3,2,1 4,3 5,4,3,2,1,9,8,7 5 6 7 8 4 3 2 1
+8,4 7,x,y,z,3,2,1 7 2
+1,10,9 1,9,10 3,,1
+true true false true false
+false true true undefined undefined false
+70 5 5
+6
+243
+5 15 -6 -2147483648 9 -1 1.5
+6 6 true false
+string number object function undefined boolean true
+2 -2 3.141592653589793 2 3 0.7853981633974483
+4
+5 2 undefined
+2 undefined ,
+3 ,,9
+3
+0
+0 undefined
+100 99
+2 2
+99 undefined 98
+AéqB

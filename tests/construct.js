@@ -247,3 +247,35 @@ const LATE=3; let M1=4, N1=5;
 console.log(above(1), M1+N1);
 try { var tried=6; } catch(e) {}
 console.log(tried);
+// The library, operators and lengths of arrays.
+function library(){
+console.log("abc".length, "abc"[1], "abc".charAt(2), "abc".charCodeAt(1), "abc".charCodeAt(9), "hello".substring(3,1), "hello".substring(2), "hello".slice(-3), "hello".slice(1,-1), "hello".substr(1,3));
+console.log("a-b-c".split("-").join("+"), "abcabc".indexOf("c"), "abcabc".indexOf("c",3), "abcabc".lastIndexOf("b"), "abc".indexOf("z"), "aBc".toUpperCase(), "aBc".toLowerCase(), "x".concat("y",1));
+console.log(String.fromCharCode(72,105), parseInt("42px"), parseInt("0xff"), parseInt("ff",16), parseInt("-12"), parseInt("z"), parseFloat("3.25abc"), parseFloat("1e3"), isNaN("x"), isNaN(1), isFinite(1/0));
+console.log((255).toString(16), (-255).toString(2), (0.5).toString(2), (10).toString(), "s".toString());
+var a=[5,1,4,2,3];
+console.log(a.sort().join(), a.reverse().join(), a.slice(1,3).join(), a.concat([9,8],7).join(), a.shift(), a.unshift(7,8), a.join(" "));
+console.log(a.splice(1,2,"x","y","z").join(), a.join(), a.length, a.indexOf("y"));
+console.log([10,9,1].sort().join(), [10,9,1].sort(function(x,y){return x-y;}).join(), [3,undefined,1].join());
+function A(){this.p=1;} function B(){} B.prototype=new A(); 
+var b=new B, c=new A();
+console.log(b instanceof A, b instanceof B, c instanceof B, a instanceof Array, 5 instanceof A);
+console.log(b.hasOwnProperty("p"), c.hasOwnProperty("p"), delete c.p, c.p, void 0, c.hasOwnProperty("p"));
+var s=0; for(var i=0,j=10;i<j;i++,j--) s+=i*j; console.log(s,i,j);
+for(var i=0;;){ if(i>5) break; i+=2; } console.log(i);
+for(var x=1;x<100;x*=3); console.log(x);
+var m=7; m|=8; m&=14; m^=1; m<<=2; m>>=1; m>>>=1; m%=10; console.log(m, -1>>>28, ~5, 1<<31, 5&3|8, -7%3, 5.5%2);
+var o={a:1,b:2}; o.a+=5; o["b"]*=3; console.log(o.a,o.b, "a" in o, "z" in o);
+console.log(typeof "a", typeof 1, typeof o, typeof library, typeof undefined, typeof true, true.toString());
+console.log(Math.max(1,2), Math.floor(-1.5), Math.PI, Math.abs(-2), (1,2,3), Math.atan2(1,1));
+}
+library();
+function lengths(){
+var a=[]; a[3]=1; console.log(a.length); a[a.length]=2; console.log(a.length, a[4], a[2]);
+a.length=2; console.log(a.length, a[3], a.join()); a.push(9); console.log(a.length,a.join()); a[1]=5; console.log(a.length);
+var o={length:0}; o[5]=1; console.log(o.length); a.length=0; console.log(a.length,a[0]); for(var i=0;i<100;i++) a[i]=i; console.log(a.length,a[99]);
+function L(){this.length=0;this.x=[];} L.prototype.add=function(v){this.x[this.length]=v;this.length++;return this.x.length;}; var l=new L(); l.add(1); console.log(l.add(2), l.length);
+delete a.zz; !0; typeof a; a.length--; console.log(a.length,a[99],a[98]);
+}
+lengths();
+console.log("\u0041\u00e9\q\x42");

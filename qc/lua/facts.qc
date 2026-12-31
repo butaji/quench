@@ -548,7 +548,7 @@
           (if (table-being m) (do (one-under p m k) (if (not (always-there? m k)) (join-lacking p m k)) (if (lost? m) (join-asked p UNSEEN k)))
             (= m UNSEEN) (do (one-under p m k) (join-lacking p m k))
             (may-be-table m) (do (join-every p k) (join-strings p k))
-            (= m K-STR) (join-strings p k)))
+            (if JS (!= (& m 255) K-FN) (= m K-STR)) (join-strings p k)))
         (go (+ i 1))))))
 ;; Table m was made with something under k, and nil never comes there.
 (def (made-with k) (- 0 k))
@@ -569,7 +569,10 @@
   (let (n (if (formed x) (made-a x) x) one (if (= n x) (- LIST-BASE HALF) LIST-BASE) least (least-count s))
     (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
-(def (join-strings p k) (let (m (table-id (loadv ROOTS R-STRINGS))) (if JS (join-asked p m k) (join-index p m k))))
+;; In JavaScript a text also has a length and letters.
+(def (join-strings p k)
+  (let (m (table-id (loadv ROOTS R-STRINGS)))
+    (if JS (do (if (js-length? k) (joins-length p 0) (<= k ANY-KEY) (do (join! p 1 BELOW-TAG K-STR) (joins-nil p 0))) (join-asked p m k)) (join-index p m k))))
 (def (table-id (t val)) (| K-TABLE (<< (int t) 8)))
 (closed (join-lacking p t k)
   (let (m (fact-of-both t META))
@@ -832,6 +835,7 @@
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
         (put-under owner k join-value! v)
+        (if (js-length? k) (put-under owner k joins-length 0))
         (if (= k ELEMENT) (each-of owner key-of-list (argument t i 1)))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
@@ -954,7 +958,7 @@
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
-    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-array js-push js-pop js-split) (+ HANDS 4 ACTS) LOOKS) LOOKS)))
+    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
 (def (only-looks? f) (and (methods-known?) (= (what-done f) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (def (handed-out s) (if (load8 PROVING 0) (do (store8 ASKED-COUNT 0 0) (handed-on s))))
@@ -968,7 +972,9 @@
 (closed (done-with f t i n)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (seen-what (argument t i k))) (go (+ k 1)))))
   (let (what (what-done f))
-    (if (and JS (case f (js-new-array js-push js-pop js-split) 1 0)) (do (array-length-written) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1)))))))
+    (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1)))))))
+    ;; the arrays that these give are none of the program's tables, and find their methods like all
+    (if (and JS (case f (js-split js-slice js-concat js-splice) 1 0)) (do (away (table-id (loadv ROOTS R-ARRAY-PROTO))) (let (m (loadv ROOTS R-ARRAY-PROTO)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m)))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
@@ -985,6 +991,8 @@
       (told-apart (seen-what m))
       (if (at-birth? (seen-what o) (load8 p 0)) (join! (fact-place (seen-what o) (made-with META)) 0 0 NIL))
       (join-value! p o)))
+;; Any write of an element may make an array longer, so its length is only known as a whole number.
+(def (js-length? k) (and JS (= k (int (named (name-of "length"))))))
 ;; Arrays: what they do to the elements and the length of the one that they get first.
 (def (joins-length p x) (join! p (int (int-word 0)) -1 (of-form int-val)))
 (def (joins-nil p x) (join! p 0 0 NIL))
@@ -993,7 +1001,7 @@
     (at-large s)
     (put-under s (int (named (name-of "length"))) joins-length 0)
     (each-of s any-key-of 0)
-    (if (= f js-pop) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (join-under! p s ELEMENT))
+    (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
           (if (= f js-push) (joins-length p 0) (join-value! p (argument t i 1)))))))
 (closed (library-called p t i n all f)
@@ -1001,7 +1009,7 @@
         (linked p (argument t i 1) (argument t i 2))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
-    (and JS (> n 0) (case f (js-push js-pop) 1 js-new-array (table-being (seen-what (argument t i 1))) 0)) (js-list-used p t i n f)
+    (and JS (> n 0) (case f (js-push js-pop js-cut) 1 js-new-array (table-being (seen-what (argument t i 1))) 0)) (js-list-used p t i n f)
     (do (if (or (= f lib-create) (= f lib-wrap)) (need-block B-THREADS))
         (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (let (s (what-given (fn f)) lo (fn-lo (fn f)) hi (fn-hi (fn f))) (if all (join! p lo hi s) (join-pick! p s lo hi 0))))
         (any-name? f)
@@ -1193,6 +1201,7 @@
                     (let (key (at (keys-of l) i) k (if (str? key) (int (named key)) ELEMENT) x (nth-slot v i))
                       (if (and key x)
                         (do (stands-at (fact-of-both s k) x)
+                            (if (js-length? k) (joins-length (fact-of-both s k) 0))
                             (if (method-name? k) (called-away (being-of x) k))
                             (if (!= k ELEMENT) (join! (fact-place s (made-with k)) 0 0 NIL))))
                       (go (+ i 1)))))))))))

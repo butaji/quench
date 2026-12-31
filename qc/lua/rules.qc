@@ -29,7 +29,7 @@
 (def R-GLOBALS (+ R-LUA 24))
 (def R-STRINGS (+ R-LUA 32))       ; the metatable of all-results strings
 (def R-INDEX (+ R-LUA 40)) (def INDEX-HOME 1)
-(def R-NEXT (+ R-LUA 56))
+(def R-NEXT (+ R-LUA 56)) (def R-ARRAY-PROTO R-NEXT)     ; Lua has `next`, JavaScript has arrays
 (def R-LOADED (+ R-LUA 64))
 (def R-OPEN (+ R-LUA 72))
 (def R-OVERFLOW (+ R-LUA 80))       ; what is thrown where the stack ends
@@ -218,7 +218,7 @@
       (if (= m 0) (no-function f)
         (list-args m (list-with (list-1 f) l))))))
 
-(def (meta (v val)) val (if (number? v) (val 0) JS (if (str? v) (loadv ROOTS R-STRINGS) (val 0)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
+(def (meta (v val)) val (if (and (not JS) (number? v)) (val 0) JS (if (or (= v 0) (table? v)) (val 0) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
@@ -393,6 +393,7 @@
   (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
+    (and JS (str? t) (or (int? k) (= k (name-of "length")))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (< known -1) (do (number-put t known w) w)
