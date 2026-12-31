@@ -1002,7 +1002,7 @@
 ;; What the way knows: a register 8, what it was copied from 8, lowest 8, highest 8.
 ;; Leave room for the entire depth-four proof of the next row. A known index plus one fits in one byte.
 (def PROOF-LIMIT 150)
-(def KNOWS (- (+ TEXTS (* 4 TEXT-SIZE)) 8192))
+(def KNOWS (+ LABELS (* 3 TEXT-SIZE)))
 (room KNOWS-COUNT 8)
 (def (knows r) (let (k (load1 (reg-at r) 25)) (if k (+ KNOWS (* 32 (- k 1))) 0)))
 (def (know r from l h)
@@ -1300,12 +1300,12 @@
 (def MOST-AGAIN 40)       ; bytes
 (def (always-taken? i) (& (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))
 (def (note-size i) (load4 (+ JUMP-NOTES (* 16 i)) 12))
-;; Short jumps have to stay short.
+;; Short jumps have to stay short. Duplicating the test needs one more jump note.
 (def (stay-short? e c first n) (rec go (i first) (or (= i n) (and (or (!= (note-size i) 2) (< (note-to i) e) (small (- (+ (note-to i) c) (note-end i)))) (go (+ i 1))))))
 (closed (tests-at-end last notes waits top)
   (let (h (here-at) n (load8 NOTED 0) k (load8 AGAIN-COUNT 0) first (+ notes 1))
     (store8 AGAIN-COUNT 0 (+ k 1))
-    (if (and (= (load8 SIDE 0) 0) (< k AGAIN-LIMIT) (> n first) (<= n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
+    (if (and (= (load8 SIDE 0) 0) (< k AGAIN-LIMIT) (> n first) (< n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
       (let (test (- n 1) c (- (note-end test) h) j (note-to test) e (- last (note-size notes)))
         (if (not (load8 PRINTED-ONCE 0))
           (store1 (+ AGAIN-AT k) 0 (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))))
@@ -1388,7 +1388,7 @@
 ;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
-(def BLOCKS (- (+ TEXTS (* 3 TEXT-SIZE)) 8192))
+(def BLOCKS (+ LABELS (* 2 TEXT-SIZE)))
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
