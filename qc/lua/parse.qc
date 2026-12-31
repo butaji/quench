@@ -103,6 +103,26 @@
 (def (before-next)
   (single (if (and JS (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (< (e-a) (g F-FRESH))) (reg) -1)))
 
+;; Such a copy was for nothing if no row behind it writes the variable. The one that takes it asks, when all that comes between is there: then the row goes, and
+;; what it takes is the variable. A copy that was read before stays.
+(def (uncopied t) (if (and JS (>= t (g F-FRESH))) (copy-undone t) t))
+(closed (copy-undone t)
+  (rec go (i (- (row-count) 1))
+    (let (r (row-of i))
+      (if (< i 0) t
+        (and (= (row-d r) t) (writes (row-op r)))
+          (let (l (row-a r))
+            (if (and (= (row-op r) O-MOVE) (< l (g F-FRESH)) (rec quiet (k (+ i 1)) (or (= k (row-count)) (let (q (row-of k)) (and (not (reads-reg? q t)) (not (and (= (row-d q) l) (writes (row-op q)))) (quiet (+ k (row-width q))))))))
+              (do (row-gone i) l) t))
+        (go (- i 1))))))
+(def (row-gone at)
+  (rec go (i (+ at 1))
+    (if (< i (row-count))
+      (let (r (row-of i))
+        (do (if (and (u< (- (row-op r) O-IF) 6) (> (row-place r) at)) (place! r (- (row-place r) 1)))
+            (copy8 (- r ROW) r 1) (go (+ i 1))))))
+  (if (and (> (g F-FIRST) at) (!= (g F-FIRST) HIGHEST)) (s F-FIRST (- (g F-FIRST) 1)))
+  (s ROW-TOP (- (g ROW-TOP) 1)))
 ;; operators: how strongly they hold their left and right side
 (def (left-power k) (load1 (+ TOKEN-INFO k) 256))
 (def (right-power k) (load1 (+ TOKEN-INFO k) 512))
@@ -135,7 +155,7 @@
         (expression (right-power k))
         (let (r (single -1) r (if (and JS (= k JS-IS)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
           (s F-FREE mark)
-          (case (if (and JS (= k JS-IS)) '<' k)
+          (let (l (uncopied l)) (case (if (and JS (= k JS-IS)) '<' k)
             IN (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
             ('>' GE) (seen X-TRUTH (emit-op (if (= k '>') lua-lt lua-le) r l -1) 0)
             ;; Put literals on the right. Two tables must keep their order for __eq.
@@ -148,7 +168,7 @@
                     (case left (NUMBER STRING NIL- TRUE- FALSE-) 1 0)
                       (emit-op (op-of k) r l -1) (emit-op (op-of k) l r -1)) 0))
             ('<' LE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
-            (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
+            (seen X-VALUE (emit-op (op-of k) l r -1) 0))))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 (closed (logic k test)
   (if (and (not JS) (= k OR) (not test) (= (e-kind) X-VALUE) (e-b)) (chosen (e-a) (- (e-b) 1))
@@ -241,13 +261,15 @@
   (rec go (owner -1)
     (case (g TOK)
       '.' (do (next) (let (t (single -1) name (take-name)) (do (named-index t name) (if (and JS (= (g TOK) '(') (or (= name (name-of "call")) (= name (name-of "apply")))) (do (js-call-through (g F-FREE) (before-next) t (= name (name-of "apply"))) (go -1)) (go t)))))
-      '[' (do (let (t (before-next)) (next) (let (k (if JS (do (expression 0) (before-next)) (value))) (seen X-INDEX t k)) (need ']' "']' expected") (go t)))
+      '[' (do (let (t (before-next)) (next) (let (k (if JS (do (expression 0) (before-next)) (value))) (need ']' "']' expected")
+              ;; what is written waits for the right side
+              (let (waits (if JS (js-writes? (g TOK)) 1) k (if waits k (uncopied k)) t (if waits t (uncopied t))) (do (seen X-INDEX t k) (go t))))))
       ':' (if JS 0 (do (next)
             (let (mark (g F-FREE) o (single -1) k (name-reg o (take-name)) f (emit-op lua-index o k k))
               (if (not (starts-args)) (syntax "function arguments expected"))
               (call-with mark f o))
             (go -1)))
-      ('(' '{' STRING) (do (let (mark (g F-FREE) receiver (if JS (if (>= owner 0) owner (plain-constant 0)) -1) f (before-next)) (call-with mark f receiver)) (go -1))
+      ('(' '{' STRING) (do (let (mark (g F-FREE) receiver (if (not JS) -1 (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (emit-op O-MOVE owner 0 -1) owner) f (before-next)) (call-with mark f receiver)) (go -1))
       0)))
 (def (starts-args) (case (g TOK) ('(' '{' STRING) 1 0))
 (closed (close-of end line)
@@ -279,6 +301,7 @@
     (if (>= first 0) (arg! first))
     (let (open (if (and JS (!= (g TOK) '(')) 0 (arguments))   ; `new F` has none
           n (- (g ARG-TOP) from 1))
+      (if JS (rec go (i from) (if (< i (+ from n)) (do (store2 (arg-at i) 0 (uncopied (arg i))) (go (+ i 1))))))
       (if (or (not open) (> n MOST-ARGS) (= (arg (+ from n)) (g F-MANY))) (let (at (call-of from n open mark)) (seen X-CALL at (row-d (row-of at))))
         ;; only the run can tell if the last one is one value, as it mostly is, or a list
         (let (i (emit O-IF 0 (emit-op one? (arg (+ from n)) 0 -1) 0) free (g F-FREE) d (row-d (row-of (call-of from n 0 mark))) e (emit O-ELSE 0 0 0))

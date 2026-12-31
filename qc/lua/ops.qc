@@ -7,16 +7,18 @@
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
+(closed (js-mixed k (a val) (b val)) val (num-val (num-op k (as-float a) (as-float b))))
+(closed (js-add-other (a val) (b val)) val (if (or (str? a) (str? b)) (js-add-str a b) (js-mixed A-ADD a b)))
 (def (lua-add (a val) (b val)) val
   ;; Matching numeric tags settle JS addition before either string lookup.
-  (if (and JS (ints? a b)) (arithmetic A-ADD a b)
-    (and JS (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
-    (and JS (or (str? a) (str? b))) (js-add-str a b)
-    (arithmetic A-ADD a b)))
+  (if (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
+    (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
+    (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val (arithmetic A-SUB a b))
 (def (lua-mul (a val) (b val)) val
   (if (and JS (ints? a b)) (js-times (int-of a) (int-of b))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
+    JS (js-mixed A-MUL a b)
     (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))

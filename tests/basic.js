@@ -148,3 +148,12 @@ function namesM(){ function a(){return b()+c} const c=7; let b=function(){return
 function namesN(){ var a=[1,2,{b:3,c:4}], b=a[2], c={x:function(){var u=1,v=2;return u+v},y:6}, d=c.x(); return a.length+b.b+d+c.y } console.log(namesN());
 // What is compared with null.
 var nullA = null, nullB = {}, nullU; console.log(nullA==null,nullB==null,nullA!=null,nullB!==null,nullU==null,(nullB.x==null)); if(nullA===null)console.log("q"); if(nullB!=null)console.log("w"); var nullC; console.log(nullB==(nullC=null),nullC==null); function nullF(l,r){return l===null?1:2} console.log(nullF(null),nullF(nullB)); 
+
+// An operand keeps the value it had, whatever the rest of the expression writes.
+function f(a,b){return a+","+b}
+function g(i,a,o){var x=i,r=[];r.push(x+(x=5));r.push(x+x++);r.push(x++ + x);r.push(f(x,x++));r.push(f(x,x=9));r.push(a[x-9]+a[x=1]);
+x=0;r.push(a[x]+a[++x]);r.push(a[x][x=0]);x=1;a[x]=x=2;r.push(a.join());x=0;a[x]=x+a[x+1];r.push(a.join());x=0;a[x++]=x;r.push(a.join());
+r.push(x-(i?x=3:4)*x);x=1;r.push(x*(i&&(x=7))+x);r.push(x<(x=2));r.push(x>(x=1));r.push(x in a);r.push(x==(x=4));r.push(x===x);
+var q=o;r.push(q.m(q=null,1));q=o;r.push(q.v+(q={v:3}).v);r.push(q[q.v>2?"v":"w"]);x=2;x=x*x+x;r.push(x);r.push([x,x++,x].join());r.push((x,x)+x);r.push(-x+x);r.push(x+(function(){return x})());
+for(x=0;x<3;x++)r.push(x-x+x);var c=r;(c=c.concat(1)).push(2);r.push(c.length-r.length);r.push(x||(x=1)+x);r.push((x&&x)+(x=1));return r}
+for(var k=0;k<300;k++)var z=g(1,[10,20,30],{m:function(a,b){return this.v+b},v:6}).join("|");console.log(z);console.log(g(0,[1,2],{m:function(){return 1},v:0}).join("|"));

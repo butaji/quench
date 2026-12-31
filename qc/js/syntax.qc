@@ -240,7 +240,7 @@
             ;; The value itself can capture the target before the write.
             (if (!= kind X-INDEX) (assigned name 1))
             (js-cuts kind a b r)
-            (assign-to kind a b r)
+            (if (and (= k '=') (= kind X-INDEX)) (let (b (if (< b 0) b (uncopied b))) (assign-to kind (uncopied a) b r)) (assign-to kind a b r))
             (seen X-VALUE (if (= kind X-VALUE) a r) 0))))))
 (def (js-typeof (x val)) val
   (if (= x 0) (str-text "undefined") (table? x) (str-text "object") (type-name x)))
@@ -392,7 +392,7 @@
 ;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be.
 (def (js-times a b) val
   (let (r (* a b))
-    (if (and (u< (+ a HALF-WORD) (* 2 HALF-WORD)) (u< (+ b HALF-WORD) (* 2 HALF-WORD)) (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
+    (if (and (u< (| (+ a HALF-WORD) (+ b HALF-WORD)) (* 2 HALF-WORD)) (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
       (js-times-float a b))))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (def (js-number (x val)) val
@@ -406,9 +406,10 @@
   (if (int? x) (int-of x)
     (float? x) (let (a (num-of x)) (if (f< (magnitude a) 4294967296.0) (trunc a) (js-integer-other x)))
     (js-integer-other x)))
-(def (js-bits k (a val) (b val)) val
-  (let (x (js-integer a) y (js-integer b) count (& y 31))
-    (int-word (case k A-SHR (>>> (<< x 32) (+ 32 count)) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
+(def (js-bits-of k x y) val
+  (let (count (& y 31)) (int-word (case k A-SHR (>>> (<< x 32) (+ 32 count)) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
+(closed (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))
+(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (js-bits-other k a b)))
 (def (js-ushr (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
