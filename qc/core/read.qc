@@ -63,7 +63,7 @@
   (tell why) (tell "\n")
   (sys 231 1))
 
-;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, possible value 4, value 8, local 8.
+;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, placement 4 (1 possible value, 2 in a fixed group), value 8, local 8.
 ;;   what: 0 nothing, 1 a function, 2 a constant, 3 an operation or a form (value: its number, and from bit 16 how many values it takes)
 ;;   local: 0, or 1 + the register of the variable, or LOOP + the place of the rec's record
 (def LOOP (<< 1 32))
@@ -478,28 +478,29 @@
     (forget mark)
     (finish f 1)))
 
-;; Keep low numbers for packed operations. Move the partial page of likely
-;; entries to the end so new functions share it. Never split a family or form.
+;; Keep packed operations, forms and families together. Share the last page with user
+;; functions by moving a partial page of callbacks from just after that prefix.
 ;; A constant that already used a function number pins the original order.
 (closed (number-functions)
   (let (mark (load8 OWN-AT 0) rest (own 0)
         pinned (rec go (n FIRST-OWN used 0)
           (if (= n (made)) used
             (let (f (fn n))
-              (if (or (part? n) (& (fn-notes f) FAMILY)) (store4 (fn-code f) 28 1))
+              (if (or (part? n) (& (fn-notes f) FAMILY)) (store4 (fn-code f) 28 2))
               (go (+ n 1) (| used (& (fn-notes f) VALUE)))))))
     (if (not pinned)
-      (rec go (n FIRST-OWN next FIRST-OWN)
+      (rec go (n FIRST-OWN next FIRST-OWN start (+ STEP-GAP FED-D -1))
         (if (= n (made))
-          (let (cut (& next (- 0 (/ SMALL-END FN)))
-                split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
-                tail (* FN (- next split)))
-            (copy (own tail) (fn split) tail)
-            (copy (fn split) rest (* FN (- n split))))
-          (let (f (fn n))
-            (if (load4 (fn-code f) 28)
-              (do (copy8 (fn next) f (/ FN 8)) (go (+ n 1) (+ next 1)))
-              (do (copy8 (own FN) f (/ FN 8)) (go (+ n 1) next)))))))
+          (let (page (& next (- 0 (/ SMALL-END FN))) cut (if (<= start page) page next))
+            (if (< cut next)
+              (let (tail (* FN (- next cut)) from (fn start))
+                (copy (own tail) from tail)
+                (copy from (+ from tail) (* FN (- cut start)))))
+            (copy (fn cut) rest (* FN (- n cut))))
+          (let (f (fn n) k (load4 (fn-code f) 28))
+            (if k
+              (do (copy8 (fn next) f (/ FN 8)) (go (+ n 1) (+ next 1) (if (= k 2) (max start (+ next 1)) start)))
+              (do (copy8 (own FN) f (/ FN 8)) (go (+ n 1) next start)))))))
     (store8 OWN-AT 0 mark))
   ;; Append the form numbers as one literal while assigning final numbers.
   (let (t (take 8))
