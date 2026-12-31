@@ -571,6 +571,8 @@
 (def SPARE-WORDS 0x400a)
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (cheap-constant v) (add-immediate v))
+;; Whether one instruction reaches place P of the runtime: from the two bases that stand in registers. Else a page of 4 KB is held for all in it.
+(def (at-once? p) (u< (- p (table)) (+ ROOMS-AT 32768)))
 (def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
 (closed (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.

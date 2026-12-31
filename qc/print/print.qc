@@ -670,7 +670,7 @@
       (and (>= at 0) (= (row-op r) 25) (fixed (row-b r)) (word-4 (- n (constant-of (row-b r))))) (choose-address (row-a r) (- n (constant-of (row-b r))) i locked)
       (fixed a) (let (p (fixed-place (constant-of a) 0) at (+ (constant-of a) n))
                   (if (>= p 0) (addressed a NONE 0 n locked)
-                    (if (and (near at) (or (u< (- at (table)) (+ ROOMS-AT 32768)) (<= (fact-uses (its-fact a)) 1)))
+                    (if (and (near at) (or (at-once? at) (<= (fact-uses (its-fact a)) 1)))
                       (addressed NONE NONE 0 at locked)
                       (addressed a NONE 0 n locked))))
       (and (>= at 0) (= (row-op r) 24) (<= (fact-uses (its-fact a)) 2))

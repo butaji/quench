@@ -1,6 +1,8 @@
 (use "print/places.qc")
 (def (fold-block at size) 0)
 (def (flush-exec from size) 0)
+;; Whether one instruction reaches place P of the runtime: any does, 4 bytes hold how far it is.
+(def (at-once? p) 1)
 (def FLOATS 16)
 (def KEEPS-FLOAT 31)       ; the constant that is kept, once more: it is what a float and its word differ by
 (def FREE-FLOATS (<< 0x7ffc FLOATS))
