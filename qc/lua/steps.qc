@@ -91,7 +91,7 @@
     131 (numbered (two-rows (as-b lua-eq) (as-a O-IF))) 132 (numbered (two-rows (as-b lua-ne) (as-a O-IF))) 133 (numbered (less-if))
     134 (numbered (two-rows (as-b lua-le) (as-a O-IF))) 135 (numbered (two-rows (as-a lua-lt) (as-a O-IF))) 136 (numbered (two-rows (as-a lua-le) (as-a O-IF)))
     137 (numbered (two-rows (as-b lua-add) (just O-ROUND))) 138 (numbered (two-rows (as-b lua-add) (as-b lua-set-index)))
-    139 (numbered (two-rows (as-b lua-sub) (as-b lua-index))) 140 (numbered (three-rows (as-b lua-sub) (as-d O-CONST) (as-b lua-set-index)))
+    139 (numbered (two-rows (as-b lua-sub) (as-b lua-index))) 140 (numbered (four-rows (as-b lua-sub) (as-d O-CONST) (as-b lua-set-index) DROP))
     141 (numbered (as-b lua-mod)) 142 (numbered (two-rows (as-b lua-add) (round-if lua-le))) 143 (numbered (two-rows (as-b lua-add) (round-if lua-lt)))
     ;; Longer compositions of adjacent steps, still within the six item codes of one step.
     144 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a lua-index) (two-rows (just O-CONST) (as-b lua-index)))))
