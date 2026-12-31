@@ -155,32 +155,37 @@
 ;; Turn the end of a counted for-loop from
 ;;   cmp idx, limit; b.ge done; add idx, 1; b loop
 ;; into
-;;   add idx, 1; cmp idx, limit; b.le loop; nop
-;; A numeric for variable is dead after its loop, and one branch per round remains.
+;;   cmp idx, limit; add idx, 1; b.lt loop; nop
+;; ADD preserves flags even if the last step wraps. The extra step must
+;; be invisible on every exit path, including copies sharing the index.
 (closed (fold-loops at size)
-  (rec go (p at end (+ at size))
-    (if (> (+ p 16) end)
-      0
-      (let (w3 (load4 p 12))
-        (if (= (& w3 0xfc000000) 0x14000000)
-          (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0)
-                idx (>> (& w0 0x3e0) 5) lim (>> (& w0 0x1f0000) 16)
-                add (| 0x91000400 (<< idx 5) idx)
-                sub (| 0xd1000400 (<< idx 5) idx)
-                back (sext26 w3) o1 (sext19 w1)
-                done (+ p 4 (* 4 o1))
-                cmp (and (< idx 31) (or (and (= (& w0 0xffe0001f) 0xeb00001f) (< lim 31))
-                                        (= (& w0 0xff80001f) 0xf100001f)))
-                common (and cmp (>= o1 3) (< done end) (< back -1) (>= (+ back 1) -262144))
-                inc (and common (= (& w1 0xff00001f) 0x5400000a) (= w2 add))
-                dec (and common (= (& w1 0xff00001f) 0x5400000d) (= w2 sub)))
-            (if (or inc dec)
-              (do (store4 p 0 w2)
-                  (store4 (+ p 4) 0 w0)
-                  (store4 (+ p 8) 0 (| 0x54000000 (if inc 13 10) (<< (& (+ back 1) 0x7ffff) 5)))
-                  (store4 (+ p 12) 0 (if (= done (+ p 16)) 0xd503201f
-                                       (| 0x14000000 (& (>> (- done (+ p 12)) 2) 0x3ffffff))))))))
-        (go (+ p 4) end)))))
+  (let (end (+ at size) mark (load8 OWN-AT 0))
+    (rec go (p at targets 0)
+      (if (> (+ p 16) end)
+        0
+        (let (w3 (load4 p 12))
+          (if (!= (& w3 0xfc000000) 0x14000000) (go (+ p 4) targets)
+            (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0)
+                  idx (>> (& w0 0x3e0) 5) lim (>> (& w0 0x1f0000) 16)
+                  add (| 0x91000400 (<< idx 5) idx)
+                  sub (| 0xd1000400 (<< idx 5) idx)
+                  back (sext26 w3) o1 (sext19 w1)
+                  done (+ p 4 (* 4 o1))
+                  cmp (and (< idx 31) (or (and (= (& w0 0xffe0001f) 0xeb00001f) (< lim 31))
+                                          (= (& w0 0xff80001f) 0xf100001f)))
+                  common (and cmp (>= o1 3) (< done end) (< back -1) (>= (+ back 1) -262144))
+                  inc (and common (= (& w1 0xff00001f) 0x5400000a) (= w2 add))
+                  dec (and common (= (& w1 0xff00001f) 0x5400000d) (= w2 sub)))
+              (if (and (or inc dec) (safe-reg done at end idx))
+                (let (marks (if targets targets (jump-marks at end)) entry (+ marks (>> (- p at) 2)))
+                  (if (not (| (load1 entry 1) (load1 entry 2) (load1 entry 3)))
+                    (do (store4 p 4 w2)
+                        (store4 p 8 (| 0x54000000 (if inc 11 12) (<< (& (+ back 1) 0x7ffff) 5)))
+                        (store4 p 12 (if (= done (+ p 16)) 0xd503201f
+                                       (| 0x14000000 (- o1 2))))))
+                  (go (+ p 4) marks))
+                (go (+ p 4) targets)))))))
+    (store8 OWN-AT 0 mark)))
 
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
@@ -417,12 +422,12 @@
                 (rec find (s (+ p 8))
                   (if (> (+ s 12) end)
                     0
-                    (let (wa (load4 s 0) wb (load4 (+ s 4) 0) wc (load4 (+ s 8) 0)
+                    (let (wb (load4 s 0) wa (load4 (+ s 4) 0) wc (load4 (+ s 8) 0)
                           lim (>> (& wb 0x1f0000) 16))
                       (if (and (= wa (| 0x91000400 (<< rm 5) rm))
                                (= (& wb 0xffe0fc1f) 0xeb00001f)
                                (= (>> (& wb 0x3e0) 5) rm) (< lim 31)
-                               (= (& wc 0xff00001f) 0x5400000d)
+                               (= (& wc 0xff00001f) 0x5400000b)
                                (= (+ s 8 (* 4 (sext19 wc))) p))
                           (if (and (> lim 0) (!= rn rm) (!= rn lim) (!= rm lim)
                                    (!= rd rm) (!= rd lim) (!= dst rm) (!= dst lim)

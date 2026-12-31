@@ -84,8 +84,9 @@ def native_cost(command, timeout):
     return counts
 
 
-# Apple M4, maxima of three traced builds. Include work outside recorded phases.
+# Apple M4, maxima of three builds. Include work outside recorded phases.
 BUILD = {
+    "ops": (4_570_745_372, 6_635_520),
     "qx": (4_023_824_651, 15_974_400),
     "lua": (6_944_033_954, 27_607_040),
     "js": (7_719_570_839, 28_704_768),

@@ -126,8 +126,11 @@ def limits(mode, name, times, counts, loop, report=False):
     ]
 
 
-# Apple M4, 5af87a329a. Each row holds maxima of three runs, no-jit then
-# default. Charge the whole loop. Subtracting another launch can hide waste.
+# Apple M4 maxima of three runs, no-jit and default from 5af87a329a,
+# AOT after preserving live ARM64 loop indices. Charge the whole loop.
+MAC_MODES = (*ROUNDS, "aot")
+
+
 def mac_costs(first, second):
     a, b = first[0], second[0]
     if min(*first, *second) <= 0 or b <= a:
@@ -138,8 +141,8 @@ def mac_costs(first, second):
 
 def mac_spent(job):
     binary, mode, name = job
-    flags = ["--no-jit"] if mode == "no-jit" else []
-    samples = [native_cost([binary, *flags, OPS, str(n), name], 10)
+    args = {"no-jit": ["--no-jit", OPS], "default": [OPS], "aot": []}[mode]
+    samples = [native_cost([binary, *args, str(n), name], 10)
                for n in (100_000, 1_000_000)]
     return mac_costs(*samples)
 
@@ -147,8 +150,8 @@ def mac_spent(job):
 def mac_check(output, jobs):
     rows = {}
     for line in Path(__file__).with_name("operations-mac.txt").read_text().splitlines():
-        *values, name = line.split(maxsplit=6)
-        if len(values) != 6 or name in rows:
+        *values, name = line.split(maxsplit=3 * len(MAC_MODES))
+        if len(values) != 3 * len(MAC_MODES) or name in rows:
             raise ValueError(f"invalid native budget {line}")
         rows[name] = tuple(map(int, values))
     if rows.keys() != BUDGET.keys():
@@ -157,7 +160,7 @@ def mac_check(output, jobs):
     errors, definitions = [], []
     with ThreadPoolExecutor(4) as pool:
         for (_, mode, name), costs in zip(jobs, pool.map(mac_spent, jobs)):
-            start = 3 * list(ROUNDS).index(mode)
+            start = 3 * MAC_MODES.index(mode)
             for metric, actual, old in zip(metrics, costs, rows[name][start:start + 3]):
                 gap = Gap(metric, actual, ceiling(old))
                 if output:
@@ -175,6 +178,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
     parser.add_argument("--mac", action="store_true", help="check Apple silicon instructions and RSS")
+    parser.add_argument("--aot", type=Path, help="also measure the compiled ops.lua image on Apple silicon")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--strict", action="store_true", help="fail every unmet instruction target")
     parser.add_argument("--gaps", type=Path)
@@ -190,6 +194,10 @@ def main():
         names = [(n, t) for n, t in names if n == "loop" or n in args.operation]
     modes = [args.mode] if args.mode else list(ROUNDS)
     jobs = [(args.binary, mode, name) for name, _ in names for mode in modes]
+    if args.aot:
+        if not args.mac or args.mode:
+            parser.error("--aot requires --mac without --mode")
+        jobs.extend((args.aot, "aot", name) for name, _ in names)
     if args.mac:
         if args.report or args.strict:
             parser.error("--mac uses hard native limits only")
