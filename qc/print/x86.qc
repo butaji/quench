@@ -69,12 +69,9 @@
 
 ;; What lies in place `from` goes to place `to`; from memory to memory over rdx.
 (def (pair-copy to1 from1 to2 from2) 0)
-(def (pair-zero p)
-  (if (and (>= p NATIVE) (= (place-base p) (place-base (+ p 1))) (= (disp-of (+ p 1)) (+ (disp-of p) 8)))
-    (do (vrm 2 0x7f FLOATS (place-base p) (disp-of p))
-        (vrr 1 1 0 0xef FLOATS FLOATS FLOATS)
-        1)
-    0))
+;; 0 into place p and those behind it, N of them at most: how many. It takes the zero that `zero-made` puts in front of all.
+(def (zeros-at p n) (let (words (if (>= n 4) 4 (>= n 2) 2 0)) (do (if words (vrm (if (= words 4) 6 2) 0x7f FLOATS (place-base p) (disp-of p))) words)))
+(def (zero-made) (vrr 1 1 0 0xef FLOATS FLOATS FLOATS))
 (def (copy-place to from)
   (if (= to from) 0
     (and (>= to NATIVE) (>= from NATIVE)) (do (copy-place to RDX) (copy-place RDX from))
@@ -148,7 +145,7 @@
   (let (words (if (>= count 4) 4 2))
     (choose-address a n i 0)
     (rec go (left count) (if (> left 0) (let (at (max 0 (- left words))) (do (at-once 0x7f words at) (go at)))))
-    (vrr 1 1 0 0xef FLOATS FLOATS FLOATS)
+    (zero-made)
     (address-ready)))
 (def (print-copy to m from n i)
   (do (choose-address to m i 0) (at-once 0x7f 4 0) (address-ready)
