@@ -1820,6 +1820,7 @@
                 (go (+ n 1) changed)))))))))
 (closed (program-seen)
   (clear-givens)
+  (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 WHOSE-NAME 0 whose-name) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)

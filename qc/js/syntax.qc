@@ -389,13 +389,48 @@
       (s F-FREE (+ d 1))
       (seen X-VALUE d 0))))
 ;; There is one kind of number. The sum of two short whole ones is exact, also where it gets a box; whoever counts on with a boxed one takes it as a float.
-;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be.
-(def (js-times a b) val
+;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be: SIGNED,
+;; if somebody asks for that.
+(def (js-times signed a b) val
   (if (u< (| (+ a HALF-WORD) (+ b HALF-WORD)) (* 2 HALF-WORD))
     (let (r (* a b))
-      (if (and (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
+      (if (and (small? (int-word r)) (or (not signed) (!= r 0) (>= (| a b) 0))) (int-word r)
         (js-times-float a b)))
     (js-times-float a b)))
+;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
+(def (js-product (a val) (b val)) val (times 0 a b))
+(def (on-bits? op) (case op (lua-band lua-bor lua-bxor lua-shl lua-shr lua-bnot js-ushr) 1 0))
+(def (parts-ways? op) (and (u< (- op O-IF) 7) (!= op O-END)))
+;; Is register X at row K never -0? Asks the row in front that made it.
+(def (never-below? rows k x most)
+  (rec go (i (- k 1))
+    (if (< i 0) 0
+      (let (r (row-at rows i) op (row-op r))
+        (if (and (writes op) (= (row-d r) x)) (or (on-bits? op) (and (= op lua-add) (> most 0) (or (never-below? rows i (row-a r) (- most 1)) (never-below? rows i (row-b r) (- most 1)))))
+          (and (not (parts-ways? op)) (!= op O-END) (go (- i 1))))))))
+;; Row R reads X: does it take -0 for 0?
+(def (deaf? f sets k x most)
+  (let (r (row-at (fn-rows f) k) op (row-op r))
+    (or (on-bits? op)
+      (and (> most 0)
+        (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? (fn-rows f) k (if (= (row-a r) x) (row-b r) (row-a r)) most))
+            (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))
+;; A call reads its arguments in the rows behind it.
+(def (takes-in? rows k d) (rec go (n (row-width (row-at rows k))) (and n (or (reads-reg? (row-at rows (+ k (- n 1))) d) (go (- n 1))))))
+(closed (unsigned-nought? f sets i most)
+  (let (rows (fn-rows f) n (fn-count f) d (row-d (row-at rows i)))
+    (rec go (k (+ i 1))
+      (let (r (row-at rows k) op (row-op r))
+        (if (or (>= k n) (parts-ways? op) (= op O-END)) (rec all (k 0) (or (>= k n) (and (or (not (takes-in? rows k d)) (deaf? f sets k d most)) (all (+ k (row-width (row-at rows k)))))))
+          (takes-in? rows k d) (and (deaf? f sets k d most) (or (and (= (made-before rows k) d) (spent sets k d)) (= (row-d r) d) (go (+ k (row-width r)))))
+          (or (and (writes op) (= (row-d r) d)) (go (+ k (row-width r)))))))))
+(def (products-told f sets)
+  (let (rows (fn-rows f))
+    (rec go (i 0)
+      (if (< i (fn-count f))
+        (let (r (row-at rows i))
+          (do (if (and (= (row-op r) lua-mul) (unsigned-nought? f sets i 3)) (do (store2 r 0 js-product) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
+              (go (+ i (row-width r)))))))))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (def (js-number (x val)) val
   (let (n (as-number x))
