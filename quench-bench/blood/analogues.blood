@@ -86,25 +86,19 @@ fn fixed_run(pair: Analogue, batches: u64, tools: FixedTools, native: bool, rss:
 
 fn fixed_pair(pair: Analogue, tools: FixedTools, samples: u64, batches: u64)
     needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
-    let startup = [Vec.new<u64>(), Vec.new<u64>()]
-    let wall = [Vec.new<u64>(), Vec.new<u64>()]
-    let rss = [Vec.new<u64>(), Vec.new<u64>()]
+    let runs = [Samples {},Samples {}]
     for round in 0..samples {
         for offset in 0..2 {
             let i = (round + offset) % 2
-            startup[i].push(fixed_run(pair, 1, tools, i == 1, false)?)
-            wall[i].push(fixed_run(pair, batches, tools, i == 1, false)?)
-            rss[i].push(fixed_run(pair, batches, tools, i == 1, true)?)
+            runs[i].startup.push(fixed_run(pair, 1, tools, i == 1, false)?)
+            runs[i].wall.push(fixed_run(pair, batches, tools, i == 1, false)?)
+            runs[i].rss.push(fixed_run(pair, batches, tools, i == 1, true)?)
         }
     }
     let results = Vec.new<Measurement>()
     let names = [fixed_path(pair, batches, tools.aot), native_path(pair, tools.c)]
     for i in 0..2 {
-        let engine = names[i]
-        let costs = Costs { rss_kib: median(mut rss[i]), startup_ns: median(mut startup[i]) }
-        let workload_ns = median(mut wall[i])
-        std.sys.Stdio.write_out("sample\t${pair.file}\t$engine\t${costs.rss_kib}\t${costs.startup_ns}\t$workload_ns\n")?
-        results.push(Measurement { costs, workload_ns })
+        results.push(runs[i].report(pair.file,names[i])?)
     }
     let speedup = results[1].workload_ns.to_f64() / results[0].workload_ns.to_f64()
     report_ratios(results[0].costs, results[1].costs, "${pair.file}\tc", speedup, JS_MEMORY_LIMIT, pair.caveat == "")?
