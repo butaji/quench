@@ -11,11 +11,13 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 ```sh
 benches/run.py pile-move ball-step
 benches/run.py --language lua --write
-python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit > target/board.txt
+python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
 ```
 
-`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Existing number tables are historical Linux measurements that used Lua 5.4 for no-JIT. Refresh them with Lua 5.5 before treating them as current. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
+The current Linux Lua 5.5 and LuaJIT comparison is in [lua/linux.md](lua/linux.md). Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
+
+`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. Existing number tables are historical Linux measurements that used Lua 5.4 for no-JIT. Refresh them with Lua 5.5 before treating them as current. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 
 ## Current JavaScript references
 
@@ -29,3 +31,35 @@ The Node 24 numbers in [Linux V8 diagnostics](js/linux.md) are historical compat
 - No primitive is ever named in `qc`, and nothing is tuned to one. They only show where to look; the programs decide.
 - An algorithm of a program with no direct primitive says so in the page. Partial primitives do not stand in for the full benchmark.
 - A difference stays in its page when it is closed or when a try was dropped, so that nobody tries it twice.
+
+## Lua / AWFY workloads
+
+| Workload note | Algorithm |
+| --- | --- |
+| [bounce](lua/bounce.md) | Move particles in a bounded rectangle and resolve wall collisions. |
+| [cd](lua/cd.md) | Simulate aircraft and detect collisions through a red-black tree. |
+| [deltablue](lua/deltablue.md) | Build and update a graph of equality and scale constraints. |
+| [havlak](lua/havlak.md) | Construct a control-flow graph and discover nested loops. |
+| [json](lua/json.md) | Parse JSON values and exercise object hash indexing. |
+| [list](lua/list.md) | Apply Tak's recursive tail-selection algorithm with length comparisons. |
+| [mandelbrot](lua/mandelbrot.md) | Evaluate a complex recurrence over an image grid. |
+| [nbody](lua/nbody.md) | Advance pairwise gravity interactions among five bodies. |
+| [permute](lua/permute.md) | Recursively enumerate permutations by swapping a six-element array. |
+| [queens](lua/queens.md) | Backtrack through row and diagonal occupancy on an 8×8 board. |
+| [richards](lua/richards.md) | Schedule six tasks while routing packets through linked queues. |
+| [sieve](lua/sieve.md) | Mark composite values in a 5,000-entry sieve array. |
+| [storage](lua/storage.md) | Recursively allocate a random-valued 4-ary tree. |
+| [towers](lua/towers.md) | Solve a 13-disk Hanoi move sequence with linked pile stacks. |
+
+## JavaScript / V8 v7 workloads
+
+| Workload note | Algorithm |
+| --- | --- |
+| [richards](js/richards.md) | Simulate packet queues and task scheduling. |
+| [deltablue](js/deltablue.md) | Propagate values through a constraint graph. |
+| [crypto](js/crypto.md) | Exercise BigInteger limbs, RSA exponentiation and modular reduction. |
+| [raytrace](js/raytrace.md) | Trace rays through geometric primitives and shade pixels. |
+| [earley-boyer](js/earley-boyer.md) | Run symbolic theorem-prover workloads with recursive list processing. |
+| [regexp](js/regexp.md) | Search text with regular expressions and validate matches. |
+| [splay](js/splay.md) | Mutate and traverse a self-adjusting binary search tree. |
+| [navier-stokes](js/navier-stokes.md) | Update a two-dimensional fluid grid over repeated solver steps. |
