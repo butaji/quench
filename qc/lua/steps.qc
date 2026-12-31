@@ -290,7 +290,7 @@
 (def (disturbs? at)
   (let (h (load8 HOME 0) op (row-op at))
     (and h (or (and (writes op) (!= op lua-set-index) (or (= (row-d at) (row-a h)) (= (row-d at) (row-b h))))
-               (not (or (<= op O-RET) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op) (= op lua-set-index) (at-home? at)))))))
+               (not (or (<= op O-RET) (scalar-op? op) (= op lua-set-index) (at-home? at)))))))
 ;; Has a row in front of AT, on each way there, taken the list from its home into the register that AT writes to?
 (def (from-home? f at)
   (rec go (q (- at ROW) closed 0)
