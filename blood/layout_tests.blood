@@ -2,7 +2,7 @@ namespace quench
 
 test "large property IDs and late slots use the same insertion order" {
     let layout = Layout {}
-    for i in 1..DIRECT_NAMES+2 {
+    for i in 1..BYTE_MAX+2 {
         let next = layout.child(i)
         layout = move next
     }
@@ -10,7 +10,7 @@ test "large property IDs and late slots use the same insertion order" {
     for i in 0..late.names.len() {
         assert late.lookup(late.names[i]) == .Some(i)
     }
-    assert late.lookup(DIRECT_NAMES+2) is .None
+    assert late.lookup(BYTE_MAX+2) is .None
     assert layout.lookup(0) is .None
 }
 
@@ -26,4 +26,18 @@ test "static names and sparse keys survive independent updates" {
         let src = "var t={a:1}; var k='fresh'+'Name'; t[k]=3; t.b=2; delete t.a; print(t.b,t[k]); delete t[k]; print(t.b,t[k]===undefined);"
         assert evaluate(src,true,false)? == "2\t3\n2\ttrue\n"
     }
+}
+
+test "high static IDs share a direct index without aliasing other pages" {
+    let base = 4*(BYTE_MAX+1)
+    let first = Layout {}.child(base+3)
+    let pair = first.child(base+1)
+    assert pair.overflow.is_empty()
+    assert pair.lookup(3) is .None
+    let lower = pair.child(3)
+    let both = lower.child(base+BYTE_MAX+2)
+    for i in 0..both.names.len() {
+        assert both.lookup(both.names[i]) == .Some(i)
+    }
+    assert first.lookup(base+1) is .None
 }

@@ -3,6 +3,7 @@ namespace quench
 // Static property names share a layout. Dynamic keys never enter the shape graph.
 struct Layout {
     names: Vec<u64> = [],
+    base: u64 = 0,
     direct: Vec<u8> = [],
     overflow: Vec<Map<u64,u64>> = [],
     first_child: u64 = 0,
@@ -11,12 +12,15 @@ struct Layout {
 
 // One-based byte offsets leave zero for absent keys. Bound per-layout
 // storage independently of the size of the program's string pool.
-const DIRECT_NAMES: u64 = 255
+const BYTE_MAX: u64 = 255
 
 @inline(always)
 fn Layout.lookup(l: Layout,id: u64) -> Option<u64> {
-    if id < l.direct.len() {
-        let slot = l.direct[id]
+    // XOR clears the page bits for keys in this page. Any differing
+    // page leaves an index outside the direct table.
+    let index = id ^ l.base
+    if index < l.direct.len() {
+        let slot = l.direct[index]
         if slot != 0 { return .Some(slot.to_u64()-1) }
     }
     if l.overflow.is_empty() { return .None }
@@ -24,12 +28,16 @@ fn Layout.lookup(l: Layout,id: u64) -> Option<u64> {
 }
 
 fn Layout.child(l: Layout,id: u64) -> Layout {
-    let next = Layout { names: l.names.clone(), direct: l.direct.clone(), overflow: l.overflow.clone() }
+    // Anchor the bounded index to the first property's page, even when
+    // earlier literals have consumed the low string IDs.
+    let base = if l.names.is_empty() { id-(id & BYTE_MAX) } else { l.base }
+    let next = Layout { base: base, names: l.names.clone(), direct: l.direct.clone(), overflow: l.overflow.clone() }
     let slot = next.names.len()
     next.names.push(id)
-    if id < DIRECT_NAMES && slot < DIRECT_NAMES {
-        while next.direct.len() <= id { next.direct.push(0) }
-        next.direct[id] = (slot+1).to_u8()
+    let index = id ^ base
+    if index <= BYTE_MAX && slot < BYTE_MAX {
+        while next.direct.len() <= index { next.direct.push(0) }
+        next.direct[index] = (slot+1).to_u8()
     } else {
         if next.overflow.is_empty() { next.overflow.push(Map.new<u64,u64>()) }
         next.overflow[0].insert(id,slot)
