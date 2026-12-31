@@ -295,7 +295,7 @@
 (closed (resumed open)
   (if (region?) (store8 REGION 40 INITIAL))
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
-        objects (+ state size) end (load8 (fn 0) 48) at (map-room (all-spaces SPACE-SIZE)) start (+ at HALF-SPACE))
+        objects (+ state size) end (load8 (fn 0) 48) at (pages FIRST-HEAP) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (let (free (if open
             (do (store8 FIRST-LUA 0 (made))

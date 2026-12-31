@@ -116,7 +116,9 @@
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
 ;; Copy from one outer space and the middle. Split the middle only for programs with a region.
 (def (space-size) (>> (load8 HEAP 24) 1))
-(def (all-spaces size) (* 3 size))
+(def SPACES 3)
+;; Use the existing arena until growth. Only whole pages of this room may be released.
+(room FIRST-HEAP (+ (* SPACES SPACE-SIZE) PAGE))
 (def (new-room size) (>> size (region?)))
 (def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
 (def (spaces! at size old end bytes)
@@ -270,9 +272,10 @@
   (only-at-run)
   (clear-bytes SOON (load8 SOON-NOTED 0)) (store8 SOON-NOTED 0 0)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
-        needs (+ used want SPARE) more (> needs (new-room size))
+        ;; A region leaves only half of the middle space for the pending allocation.
+        needs (<< (+ used want SPARE) (region?)) more (> needs size)
         source (load8 HEAP 16) span (load8 HEAP 24)
-        size-then (if more (& (+ needs (>> needs 1) (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (all-spaces size-then)) at)
+        size-then (if more (& (+ needs (>> needs 1) (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (* SPACES size-then)) at)
         paired (and (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do

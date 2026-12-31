@@ -213,3 +213,8 @@ sparse[1] = 1
 sparse[1000000] = nil
 assert(#sparse == 1025)
 for i = 1, 1025 do assert(sparse[i] == i) end
+-- This program uses a temporary region. A single request can exceed the other half.
+do
+  local n = 36000000 + #arg
+  assert(#string.rep("x", n) == n)
+end
