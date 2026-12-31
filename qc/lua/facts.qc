@@ -1358,6 +1358,7 @@
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
+    (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)

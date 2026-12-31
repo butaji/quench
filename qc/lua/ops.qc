@@ -99,9 +99,11 @@
 ;; tables, functions, cells
 (def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (and JS (= (facts-say F-HAS-INDEX k t) 0))) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val
-  (let (p (home-place t k))
-    (if p (or-missed t k (field-at t k p))
-      (index-away t k))))
+  (if (= (facts-say F-EXACT k k) 1)
+    (let (w (whole-of k)) (or-missed t w (integer-get t w)))
+    (let (p (home-place t k))
+      (if p (or-missed t k (field-at t k p))
+        (index-away t k)))))
 ;; Known only as one of several, the table is asked. Such a list has all its bytes from the start.
 (def (bool-list? (t val) known) (or (= known -2) (and (= known -3) (bool-list-slow? t))))
 (def (base-0-list? (t val) known) (or (= known -5) (and (= known -6) (base-0-slow? t))))
