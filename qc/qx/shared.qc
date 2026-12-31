@@ -22,13 +22,15 @@
 (def (ship f)
   (let (rows (fn-rows f) end (+ (fn-facts f) (fact-bytes f)) delta (- (moved-in rows (- end rows)) rows))
     (store8 f 0 (+ rows delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta))))
-;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls. What lies from FROM on has been moved.
+;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls, then what is ours alone. The rest is opened
+;; only for a finished program. What lies from FROM on has been moved.
 (def (shipped? f from) (u< (- (fn-rows f) from) (- (take 0) from)))
 (def (ship-with n from)
   (let (f (fn n))
     (if (and (= (load4 f 44) 2) (not (shipped? f from)))
       (do (ship f)
           (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (ship-with g from)) (go (+ i 1))))))))))
+(def (ship-those flag from) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) flag) (ship-with n from)) (go (+ n 1))))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
 (def (keep-need kind to)
@@ -111,8 +113,8 @@
       (let (after (pages (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0))
-          (if opens (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) ASKS) (ship-with n from)) (go (+ n 1))))))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (if (not (shipped? f from)) (ship f)) (and opens (reached-block n) (asks-form? f)) (ship f) (gone-rows f)) (go (+ n 1)))))))
+          (if opens (do (ship-those ASKS from) (ship-those INWARD from)))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n)) (do (if (and opens (= (load4 f 44) 2)) (ship-with n from) (and opens (reached-block n) (asks-form? f)) (ship f) (gone-rows f)) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
               (let (off (load8 (fn 0) 32))
