@@ -11,6 +11,32 @@ teardown, then compares output to Node 26.12.1. An AOT pass requires both
 compiling and running the image. The counts indicate completion with the
 workload's own checks. The timed scoring loop is outside this test.
 
+At `a13a4b7623`, all 24 mode and workload pairs matched Node. The
+compiler budget check still failed 21 AOT bounds and two default bounds.
+Earley-Boyer also lacks a reviewed projection budget.
+
+### AOT measurements
+
+`python3 bench/v8v7.py --measure-aot DIR NAME` builds one image and
+verifies its first full launch. It then checks three fresh processes
+per invocation count. Startup runs definitions with zero invocations.
+Full time includes startup. The table reports medians and maximum
+full-run RSS on Apple Silicon. The two groups ran concurrently, so use
+these as diagnostics. No C comparison was made.
+
+| Workload | Build s | First full ms | Startup ms | Full ms | Peak KiB | Image bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Richards | 0.323 | 214.04 | 1.482 | 1.493 | 1664 | 231680 |
+| DeltaBlue | 2.407 | 214.33 | 1.603 | 1.873 | 1936 | 330176 |
+| Crypto | 2.343 | 245.61 | 1.636 | 15.707 | 3024 | 2349344 |
+| RayTrace | 0.667 | 242.08 | 1.550 | 12.980 | 2400 | 904736 |
+| Earley-Boyer | 8.692 | 274.65 | 1.587 | 37.749 | 10656 | 2808992 |
+| RegExp | 2.116 | 263.67 | 1.538 | 38.965 | 9120 | 1544960 |
+| Splay | 0.425 | 252.58 | 2.421 | 38.904 | 51440 | 198848 |
+| Navier-Stokes | 3.229 | 251.24 | 1.558 | 28.422 | 4640 | 1085312 |
+
+### Earlier compatibility checks
+
 | Workload | No JIT | Default | AOT | Evidence or first blocker |
 | --- | --- | --- | --- | --- |
 | Richards | pass | pass | pass | Queue and hold counts |

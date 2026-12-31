@@ -968,3 +968,17 @@ The historical tolerance on an operation that met its goal can no
 longer allow a regression beyond that goal. The length test checks
 the exact ceiling and one instruction over it. All 35 operations passed
 at 1, 18, 4,000 and 200,000 rounds in Lua 5.4.8 and both Quench modes.
+
+### 86. Use the same object boundary for image traversal and collection
+
+Running startup and one invocation from a single JS image exposed a
+compiler stack overflow on Crypto. The last printed block was valid.
+The image walker included class bits in the byte count. A 40-byte table
+with class 1 appeared to occupy 4,294,967,336 bytes. The shared
+`header-size` definition bounds both discovery and relocation.
+The Jones test checks each offset and fails on the first excess word.
+
+The single-image driver also removes a second compilation from AOT
+comparisons. In the initial Earley-Boyer probe the separate startup
+image took 29 s to build and was larger than the workload image.
+See [the verified measurements](RESULTS.md#aot-measurements).
