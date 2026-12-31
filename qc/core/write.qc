@@ -494,7 +494,7 @@
 (def (made-again? x from to-)
   (let (p (about x) q (load8 p 8) r (row q) op (row-op r) a (row-a r))
     (and (= (load8 p 0) 1) (>= x (load8 PARAMS-NOW 0)) (< q (load8 SELDOM-AT 0)) (not (read-besides? x from to-))
-         (or (= op 1) (and (or (= op 24) (= op 25) (= op 33)) (constant? (row-b r))) (and (loads op) (undisturbed? (+ q 1) (load8 SELDOM-AT 0))))
+         (or (= op 1) (and (or (= op 24) (= op 25) (= op 33) (u< (- op 36) 3)) (constant? (row-b r))) (and (loads op) (undisturbed? (+ q 1) (load8 SELDOM-AT 0))))
          (as-it-was? a))))
 ;; What a late row comes from has to be as it was, too.
 (def (as-it-was? x) (or (= x NONE) (if (late? x) (let (r (late-made-by x)) (and (as-it-was? (row-a r)) (as-it-was? (row-b r)))) (written-once x))))
