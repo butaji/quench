@@ -32,4 +32,4 @@ pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
-tree	here	1	one 31-node tree build and 64 key lookups	Splay, CD, Havlak, Storage, EarleyBoyer
+tree	here	64	one key lookup, including 1/64 of a 31-node tree build	Splay, CD, Havlak, Storage, EarleyBoyer
