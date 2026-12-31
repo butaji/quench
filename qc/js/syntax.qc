@@ -312,15 +312,24 @@
 ;; A new object is made like every table and then gets its prototype.
 (def (js-linked (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
 (def (js-made p) (emit-op js-linked (table-row) p -1))
+;; Where `new` stands, objects begin with all the names that the one before them had when its constructor was over. Each name may still hold nothing then.
+;; Compiled code finds that layout in the row's constant and has nothing left to do here.
+(def MOST-SETTLED 32)
+(def (js-settled (t val) (l val)) val t)
+(def (js-settled-at (t val) site) val (do (if (!= (layout-of t) (loadv site 0)) (js-settle t site)) t))
+(rare (js-settle (t val) site)
+  (let (l (layout-of t) n (keys-count l))
+    (if (and (not (own? l)) (>= n (keys-count (loadv site 0))) (<= n MOST-SETTLED))
+      (store8 site 0 (wide-enough l (& 0x0888888888888888 (- (<< 1 (shape-at (+ (min n SHAPED) 1))) 1))))) 0))
 (def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
 (closed (js-construct)
   (next)
   (variable (take-name))
   (rec go () (if (= (g TOK) '.') (do (next) (named-index (single -1) (take-name)) (go))))
-  (let (f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) t (js-made p))
+  (let (f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) at (>> (- (g POOL-TOP) (g F-POOL)) 3) t (js-made p))
     (if (!= (g TOK) '(') (syntax "'(' expected"))
     (call-with (g F-FREE) f t)
-    (seen X-VALUE (emit-op js-result (single -1) t -1) 0)
+    (let (r (single -1) site (reg)) (do (emit O-CONST site (+ at 1) (>> (+ at 1) 16)) (emit js-settled t t site) (seen X-VALUE (emit-op js-result r t -1) 0)))
     (suffixes)))
 ;; Native library functions take only the explicit arguments.
 (closed (js-native (f val) (l val)) val

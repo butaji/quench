@@ -2,7 +2,7 @@
 ;; does is the interpreter's, bound to those rows by mix.
 (use "lua/parse.qc")
 (def (just op)
-  (let (n (+ 1 (if (< op 64) op (- op STEP-GAP)))) (if (u< n FED-D) n (wrong-row))))
+  (let (n (+ 1 (if (< op 64) op (- op STEP-GAP)))) (if (u< (- n 1) (- FED-D 1)) n (wrong-row))))
 (def (two-rows a b) (| a (<< b ITEM-BITS)))
 (def (three-rows a b c) (two-rows a (two-rows b c)))
 (def (four-rows a b c d) (two-rows a (three-rows b c d)))
@@ -18,7 +18,7 @@
 ;; Bind all takers to the three common loads. For other rows only bind the combinations below.
 ;; Feeding the next row directly avoids a register write and read.
 (def (named-get) (two-rows (just O-CONST) (as-b lua-index)))
-(def (row-meant op) (case op (O-SITE O-NUMBER) O-CONST O-ROUND O-AGAIN lua-index-at lua-index lua-set-at lua-set-index op))
+(def (row-meant op) (case op (O-SITE O-NUMBER) O-CONST O-ROUND O-AGAIN lua-index-at lua-index lua-set-at lua-set-index (if (and JS (= op js-settled-at)) js-settled op)))
 (def MAKERS 3)
 (def (maker i)
   (case i 0 (just O-CONST) 1 (named-get) (just O-LOADV)))
@@ -31,7 +31,7 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def PRODUCTS (- 186 (* JS 5)))            ; the first of them
+(def PRODUCTS (- 186 (* JS 4)))            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
@@ -50,7 +50,7 @@
     25 (just lua-truth) 26 (just lua-flip) 27 (just lua-not) 28 (just lua-bool) 29 (just lua-some) 30 (just lua-eq) 31 (just lua-ne) 32 (just lua-lt)
     33 (just lua-le) 34 (just lua-index) 35 (just lua-table) 36 (just lua-cell) 37 (just lua-closure) 38 (just lua-nothing) 39 (just lua-first)
     40 (just lua-pick) 41 (just lua-rest) 42 (just lua-list) 43 (just lua-list-put) 44 (just lua-list-join) 45 (just (if JS js-arguments lua-open-var)) 46 (just (if JS js-raise lua-close-vars))
-    47 (just lua-one-0) 48 (just lua-call-0) 49 (just lua-one-1) 50 (just lua-call-1) 51 (just lua-set-index) 52 (just lua-field) 53 (just lua-append)
+    47 (just lua-one-0) 48 (just lua-call-0) 49 (just lua-one-1) 50 (just lua-call-1) 51 (just lua-set-index) 52 (just lua-field) 53 (just (if JS js-settled lua-append))
     54 (if JS (two-rows (just lua-table) (as-a js-linked)) (just lua-for-first)) 55 (just (if JS js-linked lua-for-last)) 56 (just (if JS js-result lua-for-next)) 57 (just (if JS js-number lua-each)) 58 (just one?)
     87 (with-if lua-truth) 88 (with-if lua-eq) 89 (with-if lua-ne) 90 (with-if lua-lt) 91 (with-if lua-le) 92 (with-if lua-not) 93 (if JS (with-if lua-some) (four-rows (just lua-for-next) KEEP (as-a O-IF) (just O-ROUND)))
     94 (two-rows (just O-CONST) (as-b lua-field)) 95 (two-rows (just O-CONST) (as-d lua-field)) 96 (two-rows (just O-MOVE) (just O-MOVE))
@@ -130,14 +130,14 @@
     179 (two-rows (just O-CONST) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (just O-RET))))
     180 (four-rows (just lua-mul) (as-b lua-add) (just lua-mul) (as-b lua-add))
     ;; Only Lua emits numeric for rows.
-    181 (two-rows (just O-CONST) (two-rows (as-d lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND))))))
+    181 (if JS (two-rows (just O-CONST) (as-b js-settled)) (two-rows (just O-CONST) (two-rows (as-d lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))))
     182 (two-rows (just O-CONST) (just lua-for-first))
     183 (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first))
     184 (two-rows (just O-IF) (just lua-for-last))
     185 (two-rows (just lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))
     (wrong-row))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
-(def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at op))
+(def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at (if (and JS (= op js-settled)) js-settled-at op)))
 (def (with-sites ops)
   (if (= ops 0) 0
     (let (rest (more-items ops) to (sited (item-op rest)))
@@ -198,7 +198,7 @@
           (if (= (item-op rest) (row-a r))
               (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1))
               0))
-      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (by-name? r f))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
+      (and (= (row-op r) (row-meant (item-op ops))) (or (= (row-op r) (item-op ops)) (= (row-op r) O-CONST) (if (= (row-op r) O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= (row-op r) js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d))))) (if (and (= (row-op r) O-AGAIN) (more-items ops))
             (if (goes-with (more-items ops) (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
             (goes-with (more-items ops) (+ r ROW) f sets (row-d r) (if (handed (more-items ops)) 0 1)))
       0)))

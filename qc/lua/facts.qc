@@ -788,7 +788,7 @@
     m))
 (def (js-home-slot m) (word-in m 16))
 (def (js-property-owner m)
-  (if (table-being m) m
+  (if (not (or (= m 0) (= m ANYTHING) (is-function m))) m   ; what is no function owns itself
     (let (slot (if (and (one-of m) (is-function m)) (js-home-slot m) 0))
       (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
         (do (away (table-id (loadv ROOTS R-FUNCTION-PROTO))) (join-any! (fact-of-both UNSEEN (int (named (js-prototype))))) 0)))))
@@ -1093,7 +1093,7 @@
       (if (= i (many-in s)) all
         (let (x (stands-behind (being-at s i) k 0)) (if (or (= x -1) (and (!= all -1) (!= all x))) -1 (go (+ i 1) x)))))))
 (closed (stands-behind m k depth)
-  (let (index (int (loadv ROOTS R-INDEX)) o (if (settled-with? m index) (being-in (fact-of-both m index)) 0))
+  (let (index (int (loadv ROOTS R-INDEX)) o (if JS m (settled-with? m index) (being-in (fact-of-both m index)) 0))
     (if (or (> depth 8) (= (where-now o) -1) (not (table-being o))) -1
       (settled-with? o k) (let (s (being-in (fact-of-both o k))) (if (= (where-now s) -1) -1 s))
       (and (lacks? o k) (settled-with? o META)) (stands-behind (being-in (fact-of-both o META)) k (+ depth 1)) -1)))
@@ -1147,7 +1147,7 @@
   (let (kept (load8 OWN-AT 0))
     (residual (specialized-entry n) 0 1 (fn n))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
-      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)) (if (away? n) (away (load8 RESULT-WHAT 0)))))
+      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (store8 OWN-AT 0 kept)))
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
 (closed (being-of (v val))
