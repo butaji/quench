@@ -8,7 +8,7 @@ The scheduler of an operating system with six tasks that send each other packets
 | --- | --- | --- |
 | Method of an object chosen by its class | `TaskControlBlock.run`, the four `Task.run` | `virtual-calls` |
 | Linked list: put at the end, take off the front | `Packet.addTo`, `Scheduler.schedule` | `chain` |
-| State bits set, cleared and asked | `markAsHeld`, `isHeldOrSuspended` | no primitive yet |
+| State bits set, cleared and asked | `markAsHeld`, `isHeldOrSuspended` | [task-state](../primitives/task-state.md) |
 
 ## Numbers
 
