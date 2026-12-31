@@ -278,10 +278,10 @@
           (close)
           (case op 107 (put-not a want)
             ;; A number of an address and an address of a number: a word of its own (KINDS).
-            115 (put-turned a 2 want)
+            115 (put-turned a AS-ADDRESS want)
             (let (k (- op 108))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
-              (if (and (= k INT) (= (kind a) INT)) (put-turned a 1 want)
+              (if (and (= k INT) (= (kind a) INT)) (put-turned a AS-NUMBER want)
                 (and (= want NONE) (>= a before)) (kind! a k)
                 (let (d (made-in want k)) (put 1 d a 0) d)))))
       (let (b (used))

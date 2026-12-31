@@ -30,7 +30,9 @@
 
 ;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
 ;;  0 const d k      d = the function's constant k = a + 65536 * b
-;;  1 move  d a      b: 1 if an address becomes a plain number here, 2 if a number becomes an address
+;;  1 move  d a      b: bits 0..7 hold the kind, bit 8 says non-nil. Explicit conversions use separate bits.
+(def AS-NUMBER 512)
+(def AS-ADDRESS 1024)
 ;;  2 if    a place  a is 0: go on behind the `else` (or `end`) at place
 ;;  3 else    place  end of the first way: go on behind the `end` at place
 ;;  4 end            closes the `if` or `loop` that is open
