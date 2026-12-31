@@ -2395,7 +2395,10 @@
     (let (k (max FIRST-OWN (load8 MIXED-TO 0)))
       (if (< k n) (do (store8 MIXED-TO 0 (+ k 1)) (if (fn-count (fn k)) (mixed k)) (go))))))
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
+;; ROWS-DONE starts over on every projection. One request can bind and open several bodies.
+(room MIX-VISITS 8)
 (def (mix-cost event n f)
+  (store8 MIX-VISITS 0 (+ (load8 MIX-VISITS 0) (load8 ROWS-DONE 0)))
   (let (rows (fn-count f) regs (fn-registers f))
     (if (> rows ROW-BUDGET) (over-budget "mix function, rows, limit\n" n rows ROW-BUDGET))
     (if (> regs REGISTER-BUDGET) (over-budget "mix function, registers, limit\n" n regs REGISTER-BUDGET))

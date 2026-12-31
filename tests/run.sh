@@ -163,6 +163,7 @@ reject() {
 }
 reject jumps 'function, branch retries, limit'
 reject xlarge 'function, branch retries, limit'
+reject issuance 'compilation function, visits, limit'
 reject visits 'mix row, visits, limit'
 reject operation 'printer row, bytes, limit'
 reject propagation 'fact function, visits, limit'

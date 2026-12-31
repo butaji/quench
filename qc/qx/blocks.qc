@@ -65,8 +65,11 @@
 (def (numbered-score rows) (* 200 rows))
 (def (numbered-work rows) (* 1000 rows))
 (def LEFT-BEFORE 8)
-(def MOST-GUESSED 16000)   ; rows walked for one function until it only asks at lookups
-(def (miss-limit work looping) (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255)))
+;; Lookup speculation is priced in visits across all projections. A missed loop guard
+;; can lose many rounds. A body cheaper than its entry threshold can widen early.
+(def MOST-GUESSED 128000)
+(def (miss-limit work looping)
+  (if (<= work WORTH) LEFT-BEFORE (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255))))
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
