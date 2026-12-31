@@ -314,3 +314,31 @@ numbers[50000] = 0.5;
 for (var i = 0; i < 60000; i++) total = total + numbers[i];
 for (var i = 0; i < 60000; i++) { var o = {a: i}; if (i > 50000) o = {b: 1, a: i}; total = total + o.a; }
 console.log(total);
+
+// An array made with a size gets a list of its own, which grows with no key of its own to show for it.
+(function () {
+  function Slots(n) { this.at = new Array(n); }
+  Slots.prototype.put = function (i, v) { this.at[i] = v; };
+  Slots.prototype.get = function (i) { return this.at[i]; };
+  function Item(v, next) { this.v = v; this.next = next; }
+  for (var r = 0, t = 0; r < 3000; r++) {
+    var s = new Slots(6);
+    for (var i = 0; i < 6; i++) s.put(i, new Item(i, null));
+    for (var j = 0; j < 60; j++) { var g = s.get(j % 6); g.next = new Item(j, g.v); t += g.next.v; }
+  }
+  console.log(t);
+})();
+// Functions stored on a function are read by their place, also when that function gets more of them later.
+(function () {
+  function F() {}
+  F.one = function (x) { return x + 1; };
+  F.two = function (x) { return x * 2; };
+  function use(f, x) { return f.two(f.one(x)); }
+  for (var i = 0, t = 0; i < 400; i++) {
+    t += use(F, i);
+    if (i === 150) F.three = 3;
+    if (i === 200) F.one = function (x) { return x + 10; };
+    if (i === 300) F.two = function () { return F.three; };
+  }
+  console.log(t, F.four);
+})();
