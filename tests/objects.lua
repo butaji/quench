@@ -12,7 +12,7 @@ A.kind, B.kind = "one", "two"
 function A:later() return "a" end
 function B:later() return "b" end
 local new = {A.new, B.new, C.new}
-local size = #arg + 2999
+local size = #arg + 11999
 
 -- three classes at one call, one of them with what it inherits
 local sum, kinds = 0, {one = 0, two = 0}

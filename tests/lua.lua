@@ -841,10 +841,10 @@ end
 do
   local A, B, s = {f = function() return 1 end}, {f = function() return 2 end}, 0
   local M = {__index = A} local o = setmetatable({}, M)
-  for i = 1, 2000 do if i == 1000 then M.__index = B end if i == 1500 then M.__index = A end s = s + o:f() end
+  for i = 1, 8000 do if i == 4000 then M.__index = B end if i == 6000 then M.__index = A end s = s + o:f() end
   local p = setmetatable({}, {__index = B})
-  for i = 1, 500 do if i == 300 then B.f = A.f end s = s + p:f() end
-  assert(s == 3299)
+  for i = 1, 4000 do if i == 2400 then B.f = A.f end s = s + p:f() end
+  assert(s == 16399)
 end
 -- require keeps the original package table, including changes made after startup.
 do
