@@ -164,6 +164,14 @@ class Goals(unittest.TestCase):
             self.assertTrue(any("bind-total-visits-left pick" in line and "1 99999" in line
                                 for line in definitions))
             self.assertIn("compiler-progress", definitions[-1])
+            # A passing original must not hide a candidate overrun.
+            original.write_bytes(alternative.read_bytes())
+            alternative.write_bytes(EVENT.pack(3, 1, 100000, 1, 1) + opened + printed)
+            definitions = []
+            misses = compare_costs([original], [other], definitions)
+            self.assertEqual(len(misses), 1)
+            self.assertIn(f"{alternative} bind peak-visits", misses[0])
+            self.assertIn("compiler-progress", definitions[-1])
 
     @patch("budgets.platform.machine", return_value="arm64")
     @patch("builtins.print")
