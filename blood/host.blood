@@ -45,9 +45,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             let first: u64 = if m.js { 1 } else { 0 }
             for i in first..count {
                 if i > first { m.output.push("\t") }
-                let value = m.stack[base+i]
-                if m.js && value == .Nil { m.output.push("undefined") }
-                else { m.output.push(render(m.pool,value)) }
+                m.output.push(render(m.pool,m.stack[base+i],m.js))
             }
             m.output.push("\n")
             .Nil

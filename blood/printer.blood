@@ -4,7 +4,7 @@ fn literal(v: V) -> str {
     match v {
         .Float(bits) => "V.Float($bits)",
         .Bool(b) => "V.Bool($b)", .Text(i) => "V.Text($i)", .Num(n) => "V.Num($n)",
-        .Nil => "V.Nil", _ => { assert false; "" }
+        .Nil => "V.Nil", .Null => "V.Null", _ => { assert false; "" }
     }
 }
 

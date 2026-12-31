@@ -3,10 +3,10 @@ namespace quench
 // Each payload fits in one machine word. Body and handler indices are
 // bounded by program size, frame indices by activation.
 @derive(Copy, Eq, Show, Hash)
-enum V { Resume, Escape(u32,u32), Nil, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
+enum V { Resume, Escape(u32,u32), Nil, Null, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
 
 @derive(Copy, Eq, Show)
-enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
+enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, StrictEq, StrictNe, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
 
 @derive(Copy, Eq, Show)
 struct Slot { depth: u64, index: u64 }
@@ -40,18 +40,18 @@ fn intern(mut strings: Pool, s: str) -> V {
     .Text(id)
 }
 
-fn render(strings: Pool, v: V) -> str {
+fn render(strings: Pool, v: V,js: bool = false) -> str {
     match v {
         .Float(bits) => "${std.f64.from_bits(bits)}",
         .Text(i) => strings.values[i].clone(), .Num(n) => "$n", .Bool(b) => "$b",
-        .Nil => "nil", _ => "$v"
+        .Nil => if js { "undefined" } else { "nil" }, .Null => "null", _ => "$v"
     }
 }
 
 fn truth(v: V, js: bool, strings: Pool) -> bool {
     match v {
         .Float(bits) => !js || std.f64.from_bits(bits) != 0.0,
-        .Nil => false, .Bool(b) => b, .Num(n) => !js || n != 0,
+        .Nil | .Null => false, .Bool(b) => b, .Num(n) => !js || n != 0,
         .Text(i) => !js || !strings.values[i].is_empty(), _ => true
     }
 }
@@ -79,11 +79,14 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     if op == .Div || ((a is .Float(_) || b is .Float(_)) && numeric(a) && numeric(b)) {
         return floating(op,as_float(a)?,as_float(b)?)?
     }
-    if op == .Eq { return .Bool(a == b) }
-    if op == .Ne { return .Bool(a != b) }
+    if js && (op is .Eq | .Ne) && (a is .Nil | .Null) && (b is .Nil | .Null) {
+        return .Bool(op == .Eq)
+    }
+    if op is .Eq | .StrictEq { return .Bool(a == b) }
+    if op is .Ne | .StrictNe { return .Bool(a != b) }
     if op == .Cat || (js && op == .Add && (a is .Text(_) || b is .Text(_))) {
-        let s = render(pool,a)
-        s.push(render(pool,b))
+        let s = render(pool,a,js)
+        s.push(render(pool,b,js))
         return intern(mut pool,s)
     }
     if a is .Text(i) && b is .Text(j) {
@@ -121,7 +124,7 @@ fn floating(op: Binary, x: f64, y: f64) -> V fails { Fault } {
     match op {
         .Mod => real(x-std.f64.trunc(x/y)*y),
         .Add => real(x+y), .Sub => real(x-y), .Mul => real(x*y), .Div => real(x/y),
-        .Eq => .Bool(x == y), .Ne => .Bool(x != y),
+        .Eq | .StrictEq => .Bool(x == y), .Ne | .StrictNe => .Bool(x != y),
         .Lt => .Bool(x < y), .Le => .Bool(x <= y), .Gt => .Bool(x > y), .Ge => .Bool(x >= y),
         _ => fail Fault { message: "invalid floating-point operation" }
     }

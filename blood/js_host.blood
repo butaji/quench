@@ -17,7 +17,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
     match m.pool.values[id] {
         "Object" => receiver,
-        "toString" => { let text = render(m.pool,receiver); intern(mut m.pool,text) },
+        "toString" => { let text = render(m.pool,receiver,m.js); intern(mut m.pool,text) },
         "Array" => m.new_array(base,count,a)?,
         "pop" => {
             let i = object(receiver)?
@@ -30,14 +30,14 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             for j in 1..count { m.heap[i].append(m.stack[base+j]) }
             .Num(m.heap[i].count().to_i64())
         },
-        "String" | "Error" => { let s = render(m.pool,a); intern(mut m.pool,s) },
+        "String" | "Error" => { let s = render(m.pool,a,m.js); intern(mut m.pool,s) },
         "exec" => m.exec_regex(receiver,a)?,
         "replace" | "match" | "split" if a is .Obj(_) => m.regex_method(id,receiver,a,b)?,
         "charAt" | "charCodeAt" | "fromCharCode" | "substring" => m.characters(id,receiver,a,b)?,
         "split" => m.split(receiver,a)?,
         "abs" => real(std.f64.abs(as_float(a)?)),
         "min" => real(std.f64.min(as_float(a)?,as_float(b)?)),
-        "parseInt" => parse_integer(render(m.pool,a),b)?,
+        "parseInt" => parse_integer(render(m.pool,a,m.js),b)?,
         "max" => real(std.f64.max(as_float(a)?,as_float(b)?)),
         "floor" => real(std.f64.floor(as_float(a)?)),
         "sqrt" => real(std.f64.sqrt(as_float(a)?)),
@@ -128,7 +128,7 @@ fn js_float(pool: Pool,v: V) -> f64 fails { Fault } {
     as_float(v)?
 }
 fn VM.split(mut m: VM, text: V, delimiter: V) -> V fails { Fault } {
-    let pieces = render(m.pool,text).split(render(m.pool,delimiter))
+    let pieces = render(m.pool,text,m.js).split(render(m.pool,delimiter,m.js))
     m.array()
     let array = m.pop()
     let i = object(array)?
@@ -148,7 +148,7 @@ fn VM.characters(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault } {
         std.text.push_char(mut s,c)
         return intern(mut m.pool,s)
     }
-    let s = render(m.pool,receiver)
+    let s = render(m.pool,receiver,m.js)
     let size = utf16_length(s)
     if method == "substring" {
         let start = std.num.clamp(n,0,size)

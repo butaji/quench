@@ -84,7 +84,7 @@ fn binary(t: str) -> Binary {
     match t {
         "<<" => .Shl, ">>>" => .Unsigned, "|" => .Or, "^" => .Xor, "&" => .And, ">>" => .Shr,
         "+" => .Add, "-" => .Sub, "/" => .Div, "*" => .Mul, "%" => .Mod,
-        "===" | "==" => .Eq, "!==" | "~=" | "!=" => .Ne, "<" => .Lt, "<=" => .Le,
+        "===" => .StrictEq, "!==" => .StrictNe, "==" => .Eq, "~=" | "!=" => .Ne, "<" => .Lt, "<=" => .Le,
         ">" => .Gt, ">=" => .Ge, _ => .Cat
     }
 }
@@ -157,7 +157,7 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         return
     }
     match t {
-        "nil" | "null" => r.emit(.Push(.Nil)),
+        "nil" => r.emit(.Push(.Nil)), "null" => r.emit(.Push(.Null)),
         "true" | "false" => r.emit(.Push(.Bool(t == "true"))),
         "(" => { r.expr(1)?; if r.p.js { while r.eat(",") { r.emit(.Drop); r.expr(1)? } }; r.need(")")? },
         "++" | "--" => {

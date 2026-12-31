@@ -30,11 +30,11 @@ fn VM.pattern(mut m: VM, key: u64) fails { Fault } {
 fn VM.exec_regex(mut m: VM, receiver: V, arg: V) -> V fails { Fault } {
     let i = object(receiver)?
     let .Regex(id,last) = m.heap[i].behavior else { fail Fault { message: "expected regexp" } }
-    let text = render(m.pool,arg)
+    let text = render(m.pool,arg,m.js)
     let .Some(re) = m.patterns.get_view(id) else { fail Fault { message: "unknown regexp" } }
     let cursor = if re.global { last } else { 0 }
     let result = re.compiled.captures_at(text,cursor)
-    let .Some(groups) = result else { m.heap[i].behavior = .Regex(id,0); return .Nil }
+    let .Some(groups) = result else { m.heap[i].behavior = .Regex(id,0); return .Null }
     if re.global && groups[0] is .Some(span) { m.heap[i].behavior = .Regex(id,span.hi) }
     m.array()
     let out = m.pop()
@@ -73,10 +73,10 @@ fn VM.regex_method(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault }
     let .Regex(key,_) = m.heap[i].behavior else { fail Fault { message: "expected regexp" } }
     let .Some(re) = m.patterns.get_view(key) else { fail Fault { message: "missing regexp" } }
     let method = m.pool.values[id].clone()
-    let text = render(m.pool,receiver)
-    let parts = string_matches(re,text,method,render(m.pool,b))
+    let text = render(m.pool,receiver,m.js)
+    let parts = string_matches(re,text,method,render(m.pool,b,m.js))
     if method == "replace" { return intern(mut m.pool,parts[0]) }
-    if method == "match" && parts.is_empty() { return .Nil }
+    if method == "match" && parts.is_empty() { return .Null }
     m.array()
     let out = m.pop()
     let j = object(out)?

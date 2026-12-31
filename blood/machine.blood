@@ -323,7 +323,7 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
             let instance = m.pop()
             m.stack.push(if result is .Obj(_) { result } else { instance })
         },
-        .Throw => { let v = m.pop(); fail Fault { message: render(m.pool,v) } },
+        .Throw => { let v = m.pop(); fail Fault { message: render(m.pool,v,m.js) } },
         _ => { assert false }
     }
 }

@@ -36,3 +36,13 @@ test "source spans preserve long strings, patterns and skipped comments" {
         assert evaluate(js,true,false)? == "3.0\n=ab\n"
     }
 }
+
+test "null literals stay distinct from missing values through equality and folding" {
+    provide { Native, std.Unsafe } {
+        let src = "var a=[null]; print(a[0]); print(a[1]); print(a[0]==a[1]); print(a[0]===a[1]); print(null!==undefined); print(typeof a[0]); print(/abc/.exec('xyz')===null);"
+        for planned in [false,true] {
+            assert evaluate(src,true,false,planned)? == "null\nundefined\ntrue\nfalse\ntrue\nobject\ntrue\n"
+        }
+        assert print_main(compile(src.clone(),true)?).contains("V.Null")
+    }
+}

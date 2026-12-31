@@ -74,7 +74,7 @@ fn Region.arithmetic(mut r: Region,op: Binary,i: u64) fails { Unsupported } {
     let b = if real { y.real_source() } else { y.text.clone() }
     let symbol = match op {
         .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Le => "<=", .Lt => "<",
-        .Ge => ">=", .Gt => ">", .Eq => "==", .Ne => "!=",
+        .Ge => ">=", .Gt => ">", .Eq | .StrictEq => "==", .Ne | .StrictNe => "!=",
         _ => fail Unsupported {}
     }
     let kind = if !(op is .Add | .Sub | .Mul | .Div) { Kind.Boolean }

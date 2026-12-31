@@ -109,7 +109,7 @@ test "comparison and arithmetic results share destinations and guest truth" {
             let p = compile(src.clone(),js)?
             let plan = explain(p)
             assert plan.contains("Sink.Stack") && plan.contains("Sink.Local") && plan.contains("Sink.Branch")
-            assert plan.contains("V.Nil") && plan.contains("V.Text") && plan.contains("V.Float")
+            assert plan.contains(if js { "V.Null" } else { "V.Nil" }) && plan.contains("V.Text") && plan.contains("V.Float")
             let expected = if js { "true\nfalse\nfalse\n8\n" } else { "true\nfalse\nfalse\n7\n8\n" }
             assert evaluate(src,js,false)? == expected
             assert evaluate(src,js,true)? == expected

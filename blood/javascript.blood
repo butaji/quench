@@ -242,7 +242,7 @@ fn Parser.selection(mut r: Parser) fails { Fault } {
         r.emit(.Load(value))
         r.expr(1)?
         r.need(":")?
-        r.emit(.Calc(.Eq))
+        r.emit(.Calc(.StrictEq))
         let next = r.p.code.len()
         r.emit(.Unless(0))
         if fall is .Some(pos) { r.patch(pos) }
