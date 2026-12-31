@@ -231,6 +231,21 @@
   (= (| (+ (<< x 4) 3) 12) (| (<< x 4) 15)))
 (def (xor-disjoint-add x y z)
   (= (^ (+ (<< x 4) 3) 3) (<< x 4)))
+(def (and-align-pos-lb x y z)
+  (if (and (>= x 16) (<= x 100)) (< (& x -8) 16) 0))
+(def (and-align-neg-fold x y z)
+  (if (and (>= x -5) (<= x -1)) (= (& x -8) -8) 1))
+(def (or-low-ones-pos-lb x y z)
+  (if (and (>= x 16) (<= x 100)) (< (| x 7) 23) 0))
+(def (or-low-ones-neg-fold x y z)
+  (if (and (>= x -8) (<= x -1)) (= (| x 7) -1) 1))
+(def (shl-var-bounds x y z)
+  (if (and (>= x 1) (<= x 10) (>= y 1) (<= y 3))
+    (and (>= (<< x y) 2) (<= (<< x y) 80)) 1))
+(def (and-align-narrow x y z)
+  (if (= (& x -8) 16) (and (>= x 16) (<= x 23)) 1))
+(def (or-low-ones-narrow x y z)
+  (if (= (| x 7) 15) (and (>= x 8) (<= x 15)) 1))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -248,7 +263,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits shl-eq-unsigned xor-neg-sign mul-neg-sign not-bounds div-neg-bounds mod-neg-bounds not-narrow mul-pos-narrow mul-neg-narrow not-neg-id neg-not-id div-mul-cancel mod-mul-zero shr-shl-left shr-shl-right and-eq-self-align xor-distribute-mask add-not-self float-le-exact float-lt-const-int float-neg-lt fneg-mul-const fneg-div-const trunc-fneg-exact float-eq-const-prop float-eq-const-fold or-disjoint-add xor-disjoint-add) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits shl-eq-unsigned xor-neg-sign mul-neg-sign not-bounds div-neg-bounds mod-neg-bounds not-narrow mul-pos-narrow mul-neg-narrow not-neg-id neg-not-id div-mul-cancel mod-mul-zero shr-shl-left shr-shl-right and-eq-self-align xor-distribute-mask add-not-self float-le-exact float-lt-const-int float-neg-lt fneg-mul-const fneg-div-const trunc-fneg-exact float-eq-const-prop float-eq-const-fold or-disjoint-add xor-disjoint-add and-align-pos-lb and-align-neg-fold or-low-ones-pos-lb or-low-ones-neg-fold shl-var-bounds and-align-narrow or-low-ones-narrow) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
