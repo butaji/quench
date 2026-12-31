@@ -376,7 +376,7 @@
 (def (js-times a b) val
   (let (r (* a b))
     (if (and (u< (+ a HALF-WORD) (* 2 HALF-WORD)) (u< (+ b HALF-WORD) (* 2 HALF-WORD)) (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
-      (num-val (f* (float a) (float b))))))
+      (js-times-float a b))))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (def (js-number (x val)) val
   (let (n (as-number x))

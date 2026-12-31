@@ -34,13 +34,25 @@
   (if (> k 0) (do (big-times b m 0) (big-by b m (- k 1) some))
     (< k 0) (big-by b m (+ k 1) (| some (!= (big-over b m) 0)))
     some))
-(def (by-twos b k some) (big-by b 2 (% k 30) (big-by b (<< 1 30) (/ k 30) some)))
+;; b = b >> s, 1 <= s <= 31; gives 1 if any shifted-out bit was set, or some before
+(closed (big-shr b s some)
+  (let (n (load8 b 0) r (- 32 s) mask (- (<< 1 s) 1))
+    (if (= n 0) some
+      (let (some (| some (!= (& (big-word b 0) mask) 0)))
+        (rec go (i 0)
+          (if (< (+ i 1) n)
+            (do (big-set b i (| (>> (big-word b i) s) (& (<< (big-word b (+ i 1)) r) 0xffffffff))) (go (+ i 1)))
+            (do (big-set b i (>> (big-word b i) s)) (big-trim b) some)))))))
+(closed (by-twos b k some)
+  (if (> k 0) (let (s (min k 30)) (big-times b (<< 1 s) 0) (by-twos b (- k s) some))
+    (< k 0) (let (s (min (- 0 k) 30)) (by-twos b (+ k s) (big-shr b s some)))
+    some))
 (def (by-tens b k some) (big-by b 10 (% k 9) (big-by b 1000000000 (/ k 9) some)))
 ;; b * 2^two * 10^ten, rounded to a whole number, a tie to the even one. This is all that reading and writing a number needs. The products come before
 ;; the quotients, and one more bit says at the end which half the rest is in.
 (closed (big-scaled b two ten)
   (let (two (+ two 1) some (if (> two 0) (by-tens b ten (by-twos b two 0)) (by-twos b two (by-tens b ten 0))) low (& (big-word b 0) 3))
-    (do (big-times b 1 (or (= low 3) (and (= low 1) some))) (big-over b 2))))
+    (do (big-times b 1 (or (= low 3) (and (= low 1) some))) (big-shr b 1 0))))
 (def (big-bits b) (let (n (load8 b 0)) (if (= n 0) 0 (+ (* 32 (- n 1)) (bits-of (big-word b (- n 1)))))))
 
 ;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie

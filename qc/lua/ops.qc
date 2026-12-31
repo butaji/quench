@@ -6,6 +6,7 @@
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
+(rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (def (lua-add (a val) (b val)) val
   ;; Matching numeric tags settle JS addition before either string lookup.
   (if (and JS (ints? a b)) (arithmetic A-ADD a b)
