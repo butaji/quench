@@ -2,6 +2,7 @@
 ;; Neither consumer needs to know where the other learned its operands.
 (use "core/write.qc")
 
+(def (word-4 v) (= (>>> (<< v 32) 32) v))
 (def (in-bits l h n) (and (> l (- 0 (<< 1 n))) (< h (<< 1 n))))
 (closed (muls-fit al ah bl bh)
   (or (and (in-bits al ah 31) (in-bits bl bh 31))

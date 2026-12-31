@@ -77,7 +77,6 @@
       (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) (jump-size)))
       (if (= (load8 SIDE 0) 0) (store8 NOTED 0 (- (load8 NOTED 0) 1)))
       (load8 JUMP-TO 0)))
-(def (word-4 v) (= (>>> (<< v 32) 32) v))
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
 (def (code-align) (let (p (code-space 0)) (code-space (- (pages p) p)) (code-space 0)))
 (def (publish from size)

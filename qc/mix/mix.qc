@@ -138,7 +138,6 @@
 ;; A constant too long for an instruction costs a word in memory or a register. So the next sum of the same value with one near it is worked out from the
 ;; first: an address then adds the rest for nothing. What is known of the sum says how it came from the value; only its row is the shorter one.
 (room LONG-SUMS 2048)     ; the newest sum of a value, + 1
-(def (too-long? v) (not (u< (+ v (<< 1 45)) (<< 1 46))))
 (def (put-long-sum r a b)
   (let (p (+ LONG-SUMS (<< (& a 255) 3)) had (- (load8 p 0) 1) of-a (and (>= had 0) (= (made-op had) 24) (= (made-a had) a) (known (made-b had)))
         rest (if of-a (- (lo b) (lo (made-b had))) 0))
@@ -178,7 +177,7 @@
               (if (load8 p 0) (let (r (- (load8 p 0) 1)) (do (narrow r (load8 LOW 0) (load8 HIGH 0)) r))   ; a and b may be known better by now
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
-                  (if (and (= op 24) (known b) (too-long? (lo b))) (put-long-sum r a b) (put op r a b))
+                  (if (and (= op 24) (known b) (not (word-4 (lo b)))) (put-long-sum r a b) (put op r a b))
                   (if (not (one op)) (bits-for op r a b))
                   (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
                         ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
