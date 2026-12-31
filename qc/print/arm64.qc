@@ -879,7 +879,8 @@
           (ins 0x8b001000 16 16 stride)
           (stride-pair st stride valp 16)
           (jump 11 tl)
-          (ins 0xeb000000 31 17 16)))
+          (ins 0xeb000000 31 17 16)
+          (ins 0x8b001400 17 17 stride)))
     (label-here tail)
     ;; x16 and x13 start two pairs, two strides apart. Advance both by four.
     (jump 10 loopu)                      ; b.ge loopu
@@ -889,6 +890,9 @@
         (arm 0xac820200)                ; stp q0, q0, [x16], #64
         (arm 0xad010200))               ; stp q0, q0, [x16, #32]
       (do (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
+          (stride-pair st stride valp 13)
+          (stride-pair st stride valp 16)
+          (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
           (stride-pair st stride valp 13)
           (stride-pair st stride valp 16)))
     (label-here loopu)
@@ -902,6 +906,7 @@
         (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
       (do
         (ins 0x8b001000 13 16 stride)
+        (ins 0xcb001400 17 17 stride)
         (ins 0xcb000c00 17 17 stride)
         (if (< step 0) (load-word 2 (- 0 step))))) ; only a constant needs a register
     (let (b (if (= disp 0) basep 16))
