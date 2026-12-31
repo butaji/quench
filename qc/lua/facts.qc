@@ -329,12 +329,14 @@
 (def (one-at-large m x) (if (table-being m) (join! (fact-place m READ-AT-LARGE) 0 0 NIL)))
 (def (each-field f x)
   (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (table-being (load8 q 0)) (> (load8 q 8) 65535) (some? q)) (call f (load8 q 0) (load8 q 8) x)) (go (+ i 1)))))))
+;; Keep the scanned tail available for a metatable installed after construction.
 ;; Link fields by name once, even if slot assignment retries. Word 24 is unused in both records.
 (closed (number-first m k first)
   (let (q (fact-of-both m k) g (certain (being-in q)) p (number-fact m k))
     (if first (let (head (by-name k)) (do (store8 p 24 (load8 head 24)) (store8 head 24 p))))
     (store8 p 16
-      (if (and g (!= (load8 q 16) (load8 q 24)) (not (lost? m)) (always-there? m k) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
+      (if (and g (!= (load8 q 16) (load8 q 24)) (not (lost? m)) (always-there? m k)
+               (or (from-before? m) (lacks? m META) (always-there? m META)) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
         (if (= (plain-kind g) NUM) 1 2) 0))))
 ;; One among them that has no such number: then none of them has.
 (closed (all-or-none m k x)
@@ -460,7 +462,7 @@
              (if grows (and (= to 0) (= (keys-count (val l)) 1) (own-tables? m) (fixed-names? m)) (never-moves? m)))
       (let (n (+ (load8 COMPACT-COUNT 0) 1) listed (or grows (>= n MOST-COMPACT) (some? (fact-of-both m IDENTITY))))
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
-        (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0) (always-there? m META)))
+        (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
           (do (store8 OTHER-FORMS 0 1) (store4 l 20 (| (load4 l 20) SLIM (if listed (| LISTED-TOO (if (immediate-list? m l) PLAIN-LIST 0)) 0))) (store8 l 80 to)
             (if listed 0 (do (store8 l 104 n) (store8 (nth COMPACT-LAYOUTS n) 0 l) (store8 COMPACT-COUNT 0 n)))))))))
 (def (compacts-kept)
