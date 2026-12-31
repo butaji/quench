@@ -16,7 +16,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 275.6 / 540.4 | 1.96 - | 0.42 + | 1176 / 2352 | 0.50 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 237.3 / 528.8 | 2.23 + | 0.42 + | 1176 / 2352 | 0.50 + |
 | default | LuaJIT | 51.4 / 364.5 | 7.09 + | 0.25 + | 1720 / 2752 | 0.62 + |
 | aot | C++ -O3 | 13.6 / 34.4 | 2.53 + | 0.21 + | 1240 / 3852 | 0.32 + |
 
@@ -30,6 +30,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
+| no-jit | Each read of a field asks two things of the layout: is it the one met here, and do the fields lie outside the table. Tried: a table with outside fields remembered under another word, so that one compare answers both. List, Permute, NBody 4 to 5 % fewer instructions, but DeltaBlue 8 to 15 % more, as half of its reads go to module tables, whose fields lie outside | tried, dropped |
 | no-jit | Half of the interpreter's instructions read memory, and it waits for those reads, not for work. `is it false` and `is it an object` read their constant each time. On x86-64 both are now asked against the one constant that r14 always holds: as many instructions, one read less | closed, List and Sieve 9 to 12 % faster, Queens 4 to 8 %, the others 0 to 3 % |
 | aot | A node takes 3.2x of C, which never gives one back | open, all goals met |
 

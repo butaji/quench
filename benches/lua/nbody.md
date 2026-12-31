@@ -16,7 +16,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 293.1 / 377.9 | 1.29 - | 0.37 + | 1176 / 2368 | 0.50 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 273.5 / 388.1 | 1.42 - | 0.40 + | 1176 / 2448 | 0.48 + |
 | default | LuaJIT | 27.4 / 48.2 | 1.76 - | 0.39 + | 1940 / 2756 | 0.70 + |
 | aot | C++ -O3 | 15.7 / 16.9 | 1.08 - | 0.19 + | 1176 / 3852 | 0.31 + |
 
@@ -30,6 +30,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
+| no-jit | Two floats were asked for by two comparisons with a constant in memory. Now the float unit answers for both: what is no float gives no number, and so does the result. The copies of the rest that fused steps held for seldom ways are gone (quench 36 KB smaller), which made the room | done: 3 to 4 % fewer instructions, 3 to 5 % faster |
 | aot, default | Two floats are worked out at once | closed, default 23.8 to 19.5 ms |
 | default | Tags of floats in memory: a C loop over the same tagged floats takes 13.1 ms, over plain ones 10.0, ours 14.0 to 14.4 | at its bound, the start is what is left |
 | default | Loops are walked twice while they are compiled. Walked once, NBody gains 3 %, and three other programs lose 2 to 5 % | tried and dropped |

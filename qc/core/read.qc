@@ -25,6 +25,7 @@
 (def (step-to pc to) (row-op pc))
 (def (steps-at) 0)
 (def (gives-last? op) 0)
+(def (has-forms? op) 0)
 (def (remembers? op) 0)
 (def (result-for op (v val)) val v)
 (def (op-at pc op (x val) (y val) (z val)) val (val (call op x y z)))

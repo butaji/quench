@@ -128,6 +128,7 @@
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 ;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
+(def (has-forms? op) (u< (- op lua-add) (- (+ lua-bnot 1) lua-add)))
 (def (gives-last? op) (or (= op lua-set-index) (= op lua-field)))
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def (site-notes pc short) (+ (if short SOON (+ SOON CALL-BYTES)) (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
@@ -295,6 +296,7 @@
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
+    (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (arith k a b)))
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
