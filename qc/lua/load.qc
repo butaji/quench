@@ -23,7 +23,7 @@
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
 (def LOCAL-TEXT 256)
-(closed (lib-load (f val) (a val) (name val) (mode val) (env val)) val
+(apart (lib-load (f val) (a val) (name val) (mode val) (env val)) val
   ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
   ;; Release larger copies even when a syntax error unwinds the parser.
   (let (s (if (lua-function? a) (pieces a) (need-text 1 "load" a)) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
@@ -39,8 +39,8 @@
 (def (in-env (r val) (env val)) val
   (if (= (list-count r) 1) (do (if (!= env 0) (store8 (list-at r 0) 16 env)) r) (do (store8 (address r) 16 0) r)))
 (def (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
-(closed (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
-(closed (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
+(apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
+(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))

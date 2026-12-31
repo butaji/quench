@@ -61,24 +61,24 @@
 (closed (goes-on (t val) (l val)) val
   (let (b (block-of t) from (load8 THREAD 0))
     (do (store8 COMING 8 0) (store8 from T-STATE NORMAL) (store8 b T-RESUMER from) (passed-to b l))))
-(closed (lib-create (f val) (g val)) val (thread-made "create" g))
-(closed (lib-resume (f val) (l val)) val
+(apart (lib-create (f val) (g val)) val (thread-made "create" g))
+(apart (lib-resume (f val) (l val)) val
   (let (t (need-thread "resume" (lua-pick l 0)) why (thread-stopped t))
     (if why (list-2 (val FALSE) (str-text why))
       (let (r (goes-on t (lua-rest l 1))) (if (or (load8 COMING 8) (= (block-of t) 0)) r (list-with (list-1 (val TRUE)) r))))))
-(closed (lib-yield (f val) (l val)) val
+(apart (lib-yield (f val) (l val)) val
   (let (b (load8 THREAD 0))
     (if (or (= b 0) (= b MAIN-THREAD)) (fails "attempt to yield from outside a coroutine")
       (do (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) l)))))
-(closed (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (make-closure (number-of (loadv f 16)) 1 1)) (do (store8 w 16 t) w)))
-(closed (lib-wrapped (f val) (l val)) val
+(apart (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (make-closure (number-of (loadv f 16)) 1 1)) (do (store8 w 16 t) w)))
+(apart (lib-wrapped (f val) (l val)) val
   (let (t (loadv f 16) why (thread-stopped t))
     (if why (fails why)
       (let (r (goes-on t l)) (if (load8 COMING 8) (fail (closed-down t)) (= (block-of t) 0) (lua-rest r 1) r)))))
-(closed (lib-costatus (f val) (t val)) val
+(apart (lib-costatus (f val) (t val)) val
   (let (b (block-of (need-thread "status" t))) (str-text (if (= b 0) "dead" (case (load8 b T-STATE) SUSPENDED "suspended" RUNNING "running" "normal")))))
-(closed (lib-running (f val)) val (do (only-at-run) (threads-begin) (list-2 (loadv (load8 THREAD 0) T-OBJECT) (val (if (= (load8 THREAD 0) MAIN-THREAD) TRUE FALSE)))))
-(closed (lib-isyieldable (f val) (t val)) val
+(apart (lib-running (f val)) val (do (only-at-run) (threads-begin) (list-2 (loadv (load8 THREAD 0) T-OBJECT) (val (if (= (load8 THREAD 0) MAIN-THREAD) TRUE FALSE)))))
+(apart (lib-isyieldable (f val) (t val)) val
   (let (b (if (= t 0) (load8 THREAD 0) (block-of (need-thread "isyieldable" t)))) (val (if (or (= b 0) (= b MAIN-THREAD)) FALSE TRUE))))
 ;; Closes what is still open in one that has ended or never will. Gives the error, if there is one.
 (closed (closed-down (t val)) val
@@ -87,7 +87,7 @@
       (if b (do (store8 t 24 (loadv b T-OPEN)) (store8 t 16 0) (block-free b)))
       (store8 ROOTS R-OPEN (loadv t 24))
       (let (err (loadv t 32)) (do (store8 t 24 0) (store8 t 32 0) (let (e (unwound 0 err)) (do (store8 ROOTS R-OPEN (list-at o 0)) e)))))))
-(closed (lib-close (f val) (t val)) val
+(apart (lib-close (f val) (t val)) val
   (let (t (need-thread "close" t) b (block-of t) state (if b (load8 b T-STATE) SUSPENDED))
     (if (!= state SUSPENDED) (fails (if (= state RUNNING) "cannot close a running coroutine" "cannot close a normal coroutine"))
       (let (bad (loadv t 32) e (closed-down t)) (if (and (= e 0) (= bad 0)) (val TRUE) (list-2 (val FALSE) e))))))

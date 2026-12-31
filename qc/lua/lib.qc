@@ -40,7 +40,7 @@
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
         (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
     (do (write-text 1 line) (lua-nothing))))
-(closed (lib-warn (f val) (l val)) val
+(apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
     (do
       (only-at-run)
@@ -85,7 +85,7 @@
 (closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (closed (lib-pcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
-(closed (lib-xpcall (f val) (l val)) val
+(apart (lib-xpcall (f val) (l val)) val
   (let (depth (open-depth) r (catch tried (list-with (list-1 (lua-pick l 0)) (lua-rest l 2))))
     (if (= (lua-pick r 0) FALSE) (list-with (list-1 (val FALSE)) (lua-call-1 (lua-pick l 1) (unwound depth (lua-pick r 1)))) r)))
 (def (as-list (x val)) val (part-to (list-room (count-in x)) x 0))
@@ -125,7 +125,7 @@
       (let (r (lua-call-1 m v)) (list-3 (lua-pick r 0) (lua-pick r 1) (lua-pick r 2))))))
 (def (says? (s val) t) (str-same s (str-text t)))
 (def (heap-used) (+ (- (load8 HEAP 0) (load8 HEAP 96)) (- (load8 HEAP 64) (load8 HEAP 56))))
-(closed (lib-collectgarbage (f val) (a val)) val
+(apart (lib-collectgarbage (f val) (a val)) val
   (let (what (if (= a 0) (str-text "collect") (need-text 1 "collectgarbage" a)))
     (only-at-run)
     (if (says? what "collect") (do (collect 0) (int-word 0))
@@ -148,7 +148,7 @@
           (if left (copy at (+ (int s) BYTES) n)
             (do (if sign- (store1 at 0 (str-byte s 0))) (copy (+ at more sign-) (+ (int s) BYTES sign-) (- n sign-))))
           r)))))
-(closed (lib-format (f val) (l val)) val
+(apart (lib-format (f val) (l val)) val
   (let (s (need-text 1 "format" (lua-pick l 0)) n (str-len s))
     (rec go (i 0 from 0 arg 1 out (text-buffer))
       (if (>= i n) (text-done (append-text out s from (- n from)))
@@ -214,7 +214,7 @@
 
 (closed (lib-clock (f val)) val
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
-(closed (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
+(apart (lib-exit (f val) (c val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (sys 231 n) c)))
 
 (def (listing f) (do (note (fn f) LISTED) f))
 (def (bind-lib (t val) name f listed ups) val (let (c (make-closure (if listed (listing f) f) listed ups)) (do (raw-set t (name-of name) c) c)))
