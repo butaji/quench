@@ -395,7 +395,7 @@
   (let (word (layout-word t) out (out-in word)
         room (if out (block-room (loadv t FIRST-SLOT)) (room-in-layout t (known-as K-LAYOUT (val (& word LOW-48))))))
     (if (<= n room) 0
-      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS t (loadv t FIRST-SLOT) (max n (* 2 room)))) 0)
+      out (do (kept-from t) (store8 t FIRST-SLOT (block-grown K-SLOTS t (loadv t FIRST-SLOT) (max n (+ room (max FIRST-ROOM (>> room 1)))))) 0)
       (let (to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 n)) (+ 8 (* 8 room)))) (copy8-wide (+ (int to) 8) (+ (int t) FIRST-SLOT) room) (slots-out t to)))))
 ;; Once its first slot points outside, a table can shed the rest unless a list or numbers follow.
 ;; Leave a plain object so a walk before the next collection still lands on an object boundary.
