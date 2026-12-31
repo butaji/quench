@@ -57,13 +57,17 @@
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (let (live (load8 (entry-set f sets) 0)) (store8 OWN-AT 0 mark) live)))
 (def F-OSR 40)
-;; What a running loop is compiled for: its row, and for each live register its number and form. Each one stays, with its code: the next call that runs into
+(def F-RUNS 41)            ; v is the closure that runs this loop
+;; What a running loop is compiled for: its row, for each live register its number and form, and the functions that its closure has caught.
+;; Each one stays, with its code: the next call that runs into
 ;; this loop with the same finds it. The one before it 8, code 8, then that.
 (room OSR-SPEC 8)
-(room OSR-NOW 80)
+(def OSR-SIZE 112)
+(room OSR-NOW OSR-SIZE)
+(room OSR-FRAME 8)          ; where the closure stands whose loop is compiled now
 (room OSR-KEPT 8)
 (room OSR-LEFT 8)           ; how often that code may still be left before all of it is thrown away
-(def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i 72) (go (+ i 8))))))
+(def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i (- OSR-SIZE 8)) (go (+ i 8))))))
 (def (osr-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (osr-same? (+ k 16) OSR-NOW)) k (go (load8 k 0)))))
 (def CLOSURE-OF 11)     ; the cell with the only function that it can be: what that has caught is known too
 (def CALLEE-OF 12)      ; what function register A was at its site: one note more of the register, gone where ways meet
@@ -198,6 +202,12 @@
 ;; Use the same leaf budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
 (def (opened-to f) (if (some-row f 0 calls-lua?) 0 (leaf-rows (some-row f 0 loop-row?))))
+;; v is the function that stands in CELL.
+(def (runs-one v cell)
+  (let (n (number-of (loadv cell 0)))
+    (do (note! (equal-place CLOSURE-OF v 0) (+ 1 (ranged! (made! (register INT) CLOSURE-OF v 0) (int cell) (int cell))))
+        (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8))))))
+(def (runs-loop? (f val)) (and (load8 OSR-FRAME 0) (= f (loadv (pointer (load8 OSR-FRAME 0)) 0))))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (< what -1) (const (default-blocks what) INT)
@@ -227,6 +237,7 @@
             m (if m m (recall (base-of base) (+ (added-of base) 24) 19)))
         (if (and m (known (- m 1)) (= (lo (- m 1)) 0)) (const 0 INT) -1))
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
+    (= what F-RUNS) (runs-one v (pointer (load8 OSR-FRAME 0)))
     (= what F-ROUND) (const 0 INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-PLAIN) (const (known-num? v) INT)
@@ -251,9 +262,8 @@
     (and (> what 255) (= (& what 7) 4))
       (let (cell (load8 (pointer what) 28) f (if cell (loadv cell 0) (val 0)))
         (if (= (raw-kind f) K-FN)
-          (do (note! (equal-place CLOSURE-OF v 0) (+ 1 (ranged! (made! (register INT) CLOSURE-OF v 0) (int cell) (int cell))))
-              (if (>= (number-of f) (load8 FIRST-LUA 0)) (sited-rows (fn (number-of f)) 0 0))
-              (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< (number-of f) 8))))
+          (do (if (>= (number-of f) (load8 FIRST-LUA 0)) (sited-rows (fn (number-of f)) 0 0))
+              (runs-one v cell))
           -1))
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))
@@ -272,7 +282,7 @@
         (let (off (row-b pc) k (>> (- off 16) 3))
           (if (and (>= off 16) (= (& off 7) 0) (< k 4) (or own (and (!= (load8 (upvals n k) 0) K-TABLE) (in-upvalue only off (load8 (upvals n k) 0) (load8 (upvals n k) 8)))))
             (let (up (upvals n k) uk (load8 up 0) uv (load8 up 8))
-              (if (= uk 1) (const uv VAL)
+              (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
                 (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
                 (= uk K-TABLE) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE) (if (& uv -2) (remember v 8 19 (const (& uv -2) INT))) (if (& uv 1) (do (remember v 24 39 (const 0 VAL)) (remember v 6 17 (const 0 INT)))) v)
                 -1))
@@ -363,7 +373,7 @@
                 (resume-slots (+ p 1) dst src)
                 (store8 (reg-slot dst i) 0 t) 0))
           (do (resume-slots (+ p 1) dst src)
-              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) v)) 0))))))
+              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (if i v (told F-RUNS v (val 0))))) 0))))))
 (def (osr-entry f ext) val
   (let (spec (facts-say F-OSR (val 0) (val 0)) pc (load8 spec 0) at (frame (frame-size f)))
     (resume-slots (+ spec 8) at ext)
@@ -371,14 +381,24 @@
       (let (next (+ (row-at (fn-rows f) (row-place pc)) ROW))
         (if (= (row-op next) 4) (run-part (+ next ROW) at f))))
     (reg-of at 0)))
+;; The functions that were seen as caught and are for closure w too. A number that is known makes mix walk the loop longer and gives less than that takes.
+(def (caught-now n (w val) k)
+  (if (< k 4)
+    (let (v (load8 (upvals n k) 8))
+      (if (and (= (load8 (upvals n k) 0) K-FN) (in-upvalue w (+ 16 (<< k 3)) K-FN v)) (store8 (+ OSR-NOW 80 (<< k 3)) 0 v))
+      (caught-now n w (+ k 1)))))
 (room OSR-FN 8)
 (apart (compile-osr f loop-row ext)
   (open-rows)
-  (clear-bytes OSR-NOW 80)
+  (clear-bytes OSR-NOW OSR-SIZE)
+  (let (n (/ (- f (functions)) FN) w (loadv ext 0))
+    (observe-caught n w (or (load1 (prof n) 0) (rec go (k (load8 OSR-KEPT 0)) (and k (or (= (load8 k 16) (load8 OSR-NOW 0)) (go (load8 k 0)))))))
+    (caught-now n w 0))
+  (store8 OSR-FRAME 0 (int ext))
   (sited-rows f loop-row ext)
-  (let (kept (osr-kept)) (if kept (load8 kept 8) (compiled-osr f (take 96)))))
+  (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 16 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
 (closed (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
-  (let (from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW 10) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
+  (let (from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW (/ OSR-SIZE 8)) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
     (clear-givens)
     (store8 RUNS-BOUND 0 execute)

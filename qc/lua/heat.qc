@@ -10,6 +10,26 @@
 (def (upvals n k) (+ (prof n) 208 (<< k 4)))            ; uk 8, uv 8
 (def (alias-of n) (load4 (prof n) 8))
 (def (newest n) (load4 (prof n) 12))
+;; What closure w has caught, of what is worth knowing ahead.
+(def (observe-caught n (w val) hits)
+  (let (sz (if (object-word? w) (size-of w) 0))
+    (rec ugo (k 0 off 16 up (upvals n 0))
+      (if (< k 4)
+        (do
+          (if (>= off sz)
+            (if (not hits) (store8 up 0 0))
+            (if (and hits (= (load8 up 0) 0)) 0
+              (let (u (loadv w off)
+                    obj (object-word? u)
+                    uk (if obj
+                         (let (c (load1 u 0))
+                           (if (= c K-FN) (let (id (load4 u 8)) (if (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))) K-FN 0))
+                             (= c K-TABLE) K-TABLE 0))
+                         (or (= u 0) (float? u) (int? u) (= (tag-of u) T-BOOL)) 1 0)
+                    uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8) (= uk K-TABLE) (| (if (own? (layout-of u)) 0 (layout-word u)) (= (meta-of u) 0)) 0))
+                (if (not hits) (do (store8 up 0 uk) (store8 up 8 uv))
+                  (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (store8 up 0 0)))))
+          (ugo (+ k 1) (+ off 8) (+ up 16)))))))
 (closed (observe-entry n at hits)
   (let (pn (prof n) params (fn-params (fn n)))
     (rec go (i 1 p (+ pn 16))
@@ -31,24 +51,7 @@
           (store8 p 16 (if keep-nil ok (or (not hits) from-nil (= ok k)) k 0))
           (store8 p 24 (if keep-nil olay (or (not hits) from-nil) lay (= k K-TABLE) (| (if (= (& olay -2) (& lay -2)) (& olay -2) 0) (& olay lay 1)) (= olay lay) lay 0))
           (go (+ i 1) (+ p 32)))))
-    (let (w (loadv at 0) sz (if (object-word? w) (size-of w) 0))
-      (rec ugo (k 0 off 16 up (+ pn 208))
-        (if (< k 4)
-          (do
-            (if (>= off sz)
-              (if (not hits) (store8 up 0 0))
-              (if (and hits (= (load8 up 0) 0)) 0
-                (let (u (loadv w off)
-                      obj (object-word? u)
-                      uk (if obj
-                           (let (c (load1 u 0))
-                             (if (= c K-FN) (let (id (load4 u 8)) (if (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))) K-FN 0))
-                               (= c K-TABLE) K-TABLE 0))
-                           (or (= u 0) (float? u) (int? u) (= (tag-of u) T-BOOL)) 1 0)
-                      uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8) (= uk K-TABLE) (| (if (own? (layout-of u)) 0 (layout-word u)) (= (meta-of u) 0)) 0))
-                  (if (not hits) (do (store8 up 0 uk) (store8 up 8 uv))
-                    (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (store8 up 0 0)))))
-            (ugo (+ k 1) (+ off 8) (+ up 16))))))))
+    (observe-caught n (loadv at 0) hits)))
 ;; Only a guarded call can narrow the parameters after the static program.
 (closed (observed-facts n)
   (let (p (fn-params (fn n)))

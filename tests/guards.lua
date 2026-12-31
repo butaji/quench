@@ -38,6 +38,18 @@ local function round(a, b, c, d, e)
 end
 for i = 1, 12 do local a, b, c, d, e = round(1, -1, -1, 0.0, 1) assert(a == -1 and b == -1 and c == -1 and d == 0 and e == -1) end
 for i = 1, 12 do local a, b, c, d, e = round(7, 0, 2, 0.0, 0) assert(a == 0 and b == 0 and c == 2 and d == 0 and e == 0) end
+do -- a running loop is compiled for what its closure has caught: another closure of the same function has caught another
+  local function loops(f, g) return function(n) local s = 0 for i = 1, n do s = s + f(i) if i == n // 2 then g() end end return s end end
+  local seen = 0
+  local function one() return 1 end
+  local function two(x) return 2 * x end
+  local function note() seen = seen + 1 end
+  local a, b, c = loops(one, note), loops(two, note), loops(math.abs, note)
+  for i = 1, 3 do
+    assert(a(60000) == 60000) assert(b(60000) == 60000 * 60001) assert(c(60000) == 30000 * 60001) assert(loops(two, one)(50000) == 50000 * 50001)
+  end
+  assert(seen == 9)
+end
 print("guards ok")
 
 -- What a class holds may change while others count on it.
