@@ -339,6 +339,15 @@
                 (not (safe-reg p p end 0))) "register use lost after branches rejoin\n")
     (store4 p 4 0x14000000) ; a cycle on one path cannot hide a read on the other
     (check (not (safe-reg p p end 2)) "register read lost beside cycle\n"))
+  ;; i < 15 proves i+1 < 16 on the back edge only. A tighter guard must stay.
+  (let (p (fresh 32))
+    (rec bound (n 15)
+      (store4 p 0 (| 0xf100001f (<< n 10))) (store4 p 4 0x540000ca)
+      (store4 p 8 0xd503201f) (store4 p 12 0xf1003c1f) (store4 p 16 0x5400006a)
+      (store4 p 20 0x91000400) (store4 p 24 0x17fffffa) (store4 p 28 0xd2800000)
+      (fold-loops p 32)
+      (check (= (load4 p 20) (if (= n 15) 0x54ffff6b 0x54ffffab)) "wrong loop entry bound\n")
+      (if (= n 15) (bound 16))))
   ;; The final branch belongs to the next block until its four bytes are included.
   (let (p (fresh 24) mark (load8 OWN-AT 0))
     (store4 p 0 0xd2800002) (store4 p 4 0xd503201f) (store4 p 8 0x91000442)
@@ -508,6 +517,10 @@
            "wrong growth window\n"))
   (let (live (+ (* 2 GROWTH-DISCOUNT) (* 4 HEADROOM)))
     (check (= (heap-budget live 0 8 (>> live 1) 8) (- (* 2 live) GROWTH-DISCOUNT)) "large growth window\n"))
+  (let (made (* 2 HEADROOM) batch (+ made PAGE))
+    (check (and (= (heap-budget (+ PAGE 8) 0 8 made batch) made)
+                (= (heap-budget PAGE 0 8 made batch) batch)
+                (= (heap-budget (+ PAGE 8) 0 8 made (- batch 8)) (- batch 8))) "wrong shrinking window\n"))
   ;; An exact batch ends off-page. An explicit collection, extra survivors or a large request must not select it.
   (let (made (* 2 HEADROOM) batch (+ made 32) edge (- (>> batch 2) 8))
     (check (and (= (heap-budget edge 0 8 made batch) batch)

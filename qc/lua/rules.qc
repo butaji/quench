@@ -160,11 +160,12 @@
 ;; A finished program knows if it can only be one of two: one test tells them apart, and both are called as they are.
 ;; Facts may know a version of the function that is made for this call. One that the interpreter walks gets its values where it reads them.
 (def SMALL-30 (<< 1 30))
+(def LO-U30 (- 0 HALF))
 (def LO-30 (- (- 0 SMALL-30) HALF))
 (def HI-30 (- (- SMALL-30 1) HALF))
 ;; The entry profile, captured variables and a specialized direct call
 ;; have different encodings. They test the same concrete predicates.
-(def (small-30? (x val)) (u< (- (int x) LO-30) (+ 1 (- HI-30 LO-30))))
+(def (small-30? (x val) low) (u< (- (int x) low) (+ 1 (- HI-30 low))))
 (def (matches-table? (x val) bare layout)
   (and (object-word? x)
        (if bare (bare-table? x) (> layout 0) 1 (= (load1 x 0) K-TABLE))
@@ -174,7 +175,8 @@
 (def (fits-param? target i (x val))
   (let (r (facts-say F-FITS (val (+ (<< target 8) i)) x))
     (if (= r 1) 1
-      (= r 2) (small-30? x)
+      (= r -1) (small-30? x LO-U30)
+      (= r 2) (small-30? x LO-30)
       (= r 3) (small? x)
       (= r 4) (float? x)
       (> r 4) (or (and (= (& r 1) 1) (= x 0))

@@ -421,12 +421,14 @@
 (def (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
     (if (table? p) (meta-set t p)) t))
-;; A new object is made like every table and then gets its prototype.
+;; A new object is made like every table and then gets its prototype. If that is a class already, the two words of the object say so at once.
 (def (js-linked (t val) (p val)) val
-  (do (if (table? p) (meta-set t p)) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p) t)))
+  (let (c (if (and (= (facts-say F-TURN t p) -1) (table? p)) (load2 (layout-of p) 80) 0))
+    (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
+      (do (if (table? p) (meta-set t p)) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
 ;; All objects of one class begin alike, wherever they are made: a place takes the layout that the class has settled on (rt/class.qc).
-(def (js-like-others (t val) (p val)) val
-  (let (l (load8 (class-layout (class-in t)) 0))
+(def (js-like-others (t val) (p val) c) val
+  (let (l (load8 (class-layout c) 0))
     (if (or (not l) (= l (int (layout-of t)))) t (let (o (lua-table (val l) (val 0))) (do (seldom l) (store8 o 16 (list-of t)) (meta-set o p) o)))))
 ;; Only the linked object outlives the prototype lookup and allocation.
 (def (js-made from p)

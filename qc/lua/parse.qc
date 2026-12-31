@@ -139,8 +139,14 @@
             IN (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
             ('>' GE) (seen X-TRUTH (emit-op (if (= k '>') lua-lt lua-le) r l -1) 0)
             ;; Put literals on the right. Two tables must keep their order for __eq.
-            (EQ NE) (seen X-TRUTH (if (case left (NUMBER STRING NIL- TRUE- FALSE-) 1 0)
-                                       (emit-op (op-of k) r l -1) (emit-op (op-of k) l r -1)) 0)
+            ;; Lua already combines a comparison with its branch in one step.
+            (EQ NE)
+              (let (at (row-of (- (row-count) 1)))
+                (seen X-TRUTH
+                  (if (and (or JS (not test)) (made-for r) (= (row-op at) O-CONST) (= (loadv (pool-slot at) 0) (val 0)))
+                    (do (s ROW-TOP (- (g ROW-TOP) 1)) (emit-op (if (= k EQ) lua-flip lua-some) l 0 -1))
+                    (case left (NUMBER STRING NIL- TRUE- FALSE-) 1 0)
+                      (emit-op (op-of k) r l -1) (emit-op (op-of k) l r -1)) 0))
             ('<' LE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
             (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.

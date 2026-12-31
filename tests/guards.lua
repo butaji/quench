@@ -11,6 +11,13 @@ for i = 1, 20 do
     assert(f(true) == 1)
     assert(f(i) == i + 1)
 end
+-- A logical shift can lose its upper bound when the first negative argument arrives.
+do
+    local function half(x) return x >> 1 end
+    for i = 1, 3000 do assert(half(i) == i // 2) end
+    for i = 1, 3000 do assert(half(-i) == (-i >> 1)) end
+    assert(half(1 << 30) == 1 << 29)
+end
 -- A last call takes no room, also behind an `if` and in a loop.
 local even, odd
 function even(n) if n == 0 then return true end return odd(n - 1) end

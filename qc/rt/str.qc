@@ -26,7 +26,11 @@
 (def (string-from p n own) val (if (= n 1) (letter (load1 p 0)) (let (s (string-room n own)) (do (copy (+ (int s) BYTES) p n) s))))
 (rare (str-text t) val (str-of (+ t 8) (load8 t 0)))
 ;; Texts are copied by words. Of 8 bytes and more the last word overlaps the one before it; fewer are one word, with zeros behind them.
-(def (copy-over to from n) (copy8 to from (>> n 3)) (store8 (+ to n) -8 (load8 (+ from n) -8)))
+;; The two end words cover 8 through 16 bytes. For longer strings,
+;; the last word already covers the final aligned word when n is exact.
+(def (copy-over to from n)
+  (if (<= n 16) (store8 to 0 (load8 from 0)) (copy8 to from (>> (- n 1) 3)))
+  (store8 (+ to n) -8 (load8 (+ from n) -8)))
 (def (few-bytes (s val) from n)
   (let (at (min from (- (align8 (str-len s)) 8))) (& (>> (load8 (+ (int s) at) BYTES) (<< (- from at) 3)) (- (<< 1 (<< n 3)) 1))))
 (def (few-behind p at word n)

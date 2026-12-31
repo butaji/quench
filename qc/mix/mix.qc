@@ -254,7 +254,10 @@
       0)))
 
 (def (between op a b)
-  (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0)))
+  (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0))
+  ;; Subtracting a subset of the bits of a only clears those bits.
+  (if (and (= op 25) (>= (lo a) 0) (= (made-op b) 30) (or (= a (made-a b)) (= a (made-b b))))
+    (store8 LOW 0 (max 0 (load8 LOW 0)))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
@@ -1404,7 +1407,15 @@
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
   (if (formed x) (of-form (made-b x))
-    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x))) (if (load8 WHOSE-NAME 0) (call (load8 WHOSE-NAME 0) (val (lo x))) (load1 (pointer (lo x)) 0)) (what-of x)) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
+    (known x)
+      (if (= (lo x) 0) NIL
+        (and (> (lo x) 0) (<= (lo x) BELOW-TAG))
+          (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x)))
+            (if (load8 WHOSE-NAME 0) (call (load8 WHOSE-NAME 0) (val (lo x))) (load1 (pointer (lo x)) 0))
+            (what-of x))
+        ;; A tagged constant may name an object too. Keep it when return paths meet.
+        (and (= (kind x) VAL) (> (being x) 0)) (being x)
+        (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
@@ -2180,7 +2191,7 @@
 (def (closed-call t i r g to end static)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
-    (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (not (part? g))))
+    (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (load8 (root t) 48) (not (part? g))))
       (do (set-value t (row-d r) (const (fn-lo f) (fn-result f))) (walk t (behind i r) to end))
       (let (cse (and (pure-no-loads? f) (<= (arity r) 2) (= (fn-params f) (arity r)) (not (& (fn-notes f) TOLD-OF)))
             a0 (if (and cse (>= (arity r) 1)) (argument t i 0) 0)

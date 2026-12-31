@@ -90,7 +90,10 @@
         growing (and want (> made HEADROOM) (> live made) (>= freed 0) (< (<< freed 1) made))
         growth (if growing (- live (min (>> live 1) GROWTH-DISCOUNT)) 0)
         need (max (+ live (max growth want)) (+ all extra)))
-    (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
+    (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM)))
+      ;; freed - made is the fall in live bytes. Repeat the interval if another
+      ;; such fall would save a page without passing the end of the batch.
+      (let (fall (- freed made)) (if (and (>= fall PAGE) (< fall live)) made freed))
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (kept-window made)))))
 ;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to WINDOW.
