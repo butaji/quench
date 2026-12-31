@@ -478,7 +478,7 @@
             (if (and (>= i kept) (= v 0)) (go (+ i 1) c slots)
               (do (if (at keys i) (key-put r c (at keys i))) (at-set to c v) (go (+ i 1) (+ c 1) slots))))))
       (if (listed-too? l)
-        (do (store4 r 20 (| SLIM LISTED-TOO)) (kept-from t) (store8 t INSIDE to))
+        (do (store4 r 20 (| SLIM LISTED-TOO (more-behind l))) (kept-from t) (store8 t INSIDE to))
         (slots-out t to))
       (layout-set t r) 0)))
 

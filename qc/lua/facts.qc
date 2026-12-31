@@ -1068,7 +1068,7 @@
         (told-apart (seen-what (argument t i 1)))
         (row-asks (int pc) owner k)
         (join-value! p v)
-        (if (= g lua-field) (join! (fact-place owner (made-with k)) 0 0 NIL))
+        (if (or (= g lua-field) (and (= g lua-set-index) (at-birth? owner (int pc)) (not (redirected? owner)))) (join! (fact-place owner (made-with k)) 0 0 NIL))
         (if (= (many-in owner) 1) (join! (fact-place owner (given-alone k)) 0 0 NIL))
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
@@ -1189,7 +1189,7 @@
         (let (u (first-use f r i (+ end 3)) at (row-at (fn-rows f) u) op (row-op at))
           (if (or (= u end) (and (> u end) (= op O-ARGS))) 1
             (< u 0) 0
-            (and (= op lua-field) (= (row-a at) r) (!= (row-b at) r)) (go r (+ u 1))
+            (and (or (= op lua-field) (= op lua-set-index)) (= (row-a at) r) (!= (row-b at) r)) (go r (+ u 1))
             (and (= op O-MOVE) (< (first-use f r (+ u 1) (fn-count f)) 0) (go (row-d at) (+ u 1))))))
       (rec go (i (+ i 1) depth 0)
         (let (op (row-op (row-at (fn-rows f) i)))

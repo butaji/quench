@@ -967,7 +967,7 @@
           (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again))
             ;; Final rows and constants bound each scratch prefix. Keep the shared first page.
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
-              (if (> used PAGE) (do (sys 28 (pages (own 0)) used 4) (sys 28 (pages PARSE-ROWS) used 4)))
+              (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (pages PARSE-ROWS) n 3 MAP-FIXED-ANON -1 0))))
               f)))))))
 (closed (parse-once p n)
   (clear-wide HEADS (* 8 NAME-BUCKETS))

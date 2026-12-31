@@ -5,4 +5,5 @@
 (def HEADROOM (<< 1 16))
 (def GROWTH-DISCOUNT (<< 1 22))
 (def LIVE-AHEAD 1)
+(def MAP-FIXED-ANON 0x1012)   ; MAP_PRIVATE | MAP_FIXED | MAP_ANON
 (def (kept-window made) (& (+ made (>> PAGE 1)) (- 0 PAGE)))
