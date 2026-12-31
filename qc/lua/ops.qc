@@ -345,9 +345,11 @@
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (>> many 32)))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
+(rare (set-other (t val) (k val) (w val))
+  (if (= t 0) (no-index t) (set-further t k (at-hand w))))
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
-    (do (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
+    (do (if (not (table? t)) (set-other t k w)
           (and (= known -1) (int? k))
             (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
           (set-index-named t k w known))
