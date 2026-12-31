@@ -70,8 +70,10 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Na
         return m.sweep(frame,s)
     }
     let d = expr.definition()
-    let left = if d.gap.left == .Top { m.pop() } else { m.operand(frame,d.gap.left,.Nil)? }
+    let left = m.operand(frame,d.gap.left,.Nil)?
     let right = m.operand(frame,d.gap.right,left)?
+    let live = d.gap.live()
+    if live != 0 { m.stack.truncate(m.stack.len()-live) }
     let path = if expr is .Scalar(p) {
         arithmetic_path(left,right,d.gap.right == .SameAsLeft,p.guard,p.result)
     } else { ArithmeticPath.Fallback }

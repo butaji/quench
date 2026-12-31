@@ -4,7 +4,7 @@ namespace quench
 // the evidence still owed after binding the static program. Reads are discharged
 // against the current frame. Blocked leaves the original program intact.
 @derive(Copy, Eq, Show)
-enum Evidence { Top, Known(V), Read(u64), Capture(Slot), Member(Slot,u64), SameAsLeft, Blocked }
+enum Evidence { Stack(u64), Known(V), Read(u64), Capture(Slot), Member(Slot,u64), SameAsLeft, Blocked }
 
 @derive(Copy, Eq, Show)
 struct Gap { left: Evidence, right: Evidence }
@@ -46,7 +46,7 @@ fn goal_gap(a: Evidence,b: Evidence) -> Gap {
 
 fn VM.operand(m: VM,frame: u64,e: Evidence,left: V) -> V fails { Fault } {
     match e {
-        .Top => m.stack[m.stack.len()-1],
+        .Stack(depth) => m.stack[m.stack.len()-1-depth],
         .Known(v) => v, .Read(i) => m.frames[frame].locals[i], .SameAsLeft => left,
         .Capture(s) => m.frames[m.scope(frame,s)].locals[s.index],
         .Member(s,k) => m.get(m.frames[m.scope(frame,s)].locals[s.index],.Text(k))?,
@@ -72,9 +72,11 @@ fn Expression.definition(expr: Expression) -> Definition {
 enum Plan { Value(Expression,Sink), Indexed(Sweep) }
 
 // The static suffix starts after any producer whose result is already live.
-fn Expression.inputs(expr: Expression) -> u64 {
-    if expr.definition().gap.left == .Top { 1 } else { 2 }
+fn Gap.live(g: Gap) -> u64 {
+    if g.left is .Stack(depth) { depth+1 } else { 0 }
 }
+
+fn Expression.inputs(expr: Expression) -> u64 { 2-expr.definition().gap.live() }
 
 fn non_integer_literal(e: Evidence) -> bool {
     e is .Known(_) && !(e is .Known(.Num(_)))

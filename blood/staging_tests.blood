@@ -168,8 +168,21 @@ test "binding a suffix consumes a live left operand exactly once" {
             let src = if js { "var n=0; function f(){n++;return n;} print(f()+3);if(f()<5){print(n);}print((n*2)+n);" }
                       else { "local n=0 local function f() n=n+1 return n end print(f()+3) if f()<5 then print(n) end print((n*2)+n)" }
             let p = compile(src.clone(),js)?
-            assert explain(p).contains("Evidence.Top")
+            assert explain(p).contains("Evidence.Stack")
             assert evaluate(src,js,false)? == "4\n2\n6\n"
+            assert evaluate(src,js,true)? == evaluate(src,js,false,false)?
+        }
+    }
+}
+
+test "a dynamic pair preserves evaluation order and noncommutative operands" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var n=0;function f(){n++;return n;}var x=f()-f();if(f()<f()){print(x);}print(n);" }
+                      else { "local n=0 local function f() n=n+1 return n end local x=f()-f() if f()<f() then print(x) end print(n)" }
+            let p = compile(src.clone(),js)?
+            assert explain(p).contains("Evidence.Stack { 0: 1 }")
+            assert evaluate(src,js,false)? == "-1\n4\n"
             assert evaluate(src,js,true)? == evaluate(src,js,false,false)?
         }
     }

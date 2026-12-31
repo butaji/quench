@@ -183,9 +183,14 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
     let x = requirement(code[i],true)
     let y = requirement(code[i+1],true)
     if y == .Blocked {
-        return .Some(Definition { operation: op, gap: goal_gap(x,y) })
-    }
-    if x == .Blocked { x = .Top }
+        // With no static producer or consumer, the original Calc already
+        // implements the minimal stack-to-stack residual.
+        if sink(code[i+EXPRESSION]) == .Stack {
+            return .Some(Definition { operation: op, gap: goal_gap(.Blocked,.Blocked) })
+        }
+        x = .Stack(1)
+        y = .Stack(0)
+    } else if x == .Blocked { x = .Stack(0) }
     let mark = t.arena.terms.len()
     let l = t.arena.add(.Operand(x))
     let r = t.arena.add(.Operand(y))
