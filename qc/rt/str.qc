@@ -49,15 +49,9 @@
   (let (ha (stored-hash a) hb (stored-hash b))
     (if (and ha hb (!= ha hb)) 0
       (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0))))
-(def (str-same (a val) (b val))
-  (if (= a b) 1
-    (let (nb (str-len b))
-      (if (= nb 1) 0
-        (let (na (str-len a))
-          (if (!= na nb) 0
-            (<= nb 8) (= (load8 a BYTES) (load8 b BYTES))
-            (<= nb 16) (and (= (load8 a BYTES) (load8 b BYTES)) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8))))
-            (str-same-long a b)))))))
+;; Most texts that aren't the same part in their first word.
+(def (str-same (a val) (b val)) (if (= a b) 1 (!= (load8 a BYTES) (load8 b BYTES)) 0 (str-same-behind a b)))
+(closed (str-same-behind (a val) (b val)) (let (n (str-len b)) (and (= (str-len a) n) (or (<= n 8) (str-same-long a b)))))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (closed (parted p q bytes)
   (rec go (p p q q end (+ p bytes))

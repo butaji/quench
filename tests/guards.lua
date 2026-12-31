@@ -53,6 +53,11 @@ do -- a running loop is compiled for what its closure has caught: another closur
   local abs, sign = math.abs, function(x) return -x end
   for i = 1, 3 do assert(map(abs, 60000) == 30000 * 60001) assert(map(sign, 60000) == -30000 * 60001) assert(map(math.floor, 60000) == 30000 * 60001) end
 end
+do -- texts are the same if all their bytes are
+  local parts = {"", "a", "ab", "abcdefg", "abcdefgh", "abcdefghi", "abcdefgh\0", "ab\0", "abcdefghijklmnop", "abcdefghijklmnopq", ("x"):rep(40), ("x"):rep(39) .. "y"}
+  local function made(s) return s:sub(1, #s // 2) .. s:sub(#s // 2 + 1) end
+  for i = 1, #parts do for j = 1, #parts do assert((made(parts[i]) == made(parts[j])) == (i == j)) assert((parts[i] ~= made(parts[j])) == (i ~= j)) end end
+end
 print("guards ok")
 
 -- What a class holds may change while others count on it.
