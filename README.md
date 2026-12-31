@@ -231,5 +231,6 @@ The design is in [AGENTS.md](AGENTS.md), the one form of every program in [qc/co
 `bench/awfy/bundle` writes the AWFY programs to `target/awfy`. MIT, see [LICENSE-MIT](LICENSE-MIT).
 
 For a breakdown of Bounce, run `bench/awfy/bounce-primitives.lua` with each interpreter.
+[benches](benches/README.md) takes every benchmark apart into its algorithms, with the best C beside each, numbers and what is still open.
 It checks the result and reports process CPU milliseconds per million updates.
 These diagnostic loops are separate from the full AWFY comparison.

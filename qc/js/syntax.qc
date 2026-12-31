@@ -391,9 +391,11 @@
 ;; There is one kind of number. The sum of two short whole ones is exact, also where it gets a box; whoever counts on with a boxed one takes it as a float.
 ;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be.
 (def (js-times a b) val
-  (let (r (* a b))
-    (if (and (u< (| (+ a HALF-WORD) (+ b HALF-WORD)) (* 2 HALF-WORD)) (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
-      (js-times-float a b))))
+  (if (u< (| (+ a HALF-WORD) (+ b HALF-WORD)) (* 2 HALF-WORD))
+    (let (r (* a b))
+      (if (and (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
+        (js-times-float a b)))
+    (js-times-float a b)))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (def (js-number (x val)) val
   (let (n (as-number x))
