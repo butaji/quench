@@ -1,5 +1,35 @@
 # Workload inventory
 
+## Target inventory on macOS arm64
+
+Each count is the number of workloads meeting that metric. The measurements
+use three fresh full runs, five startup runs for Lua and three for JS.
+Times include process launch. These are individual thresholds. A workload
+must meet all three against every required reference to win.
+
+| Suite and revision | Reference | Startup | Twice as fast | Peak RSS |
+| --- | --- | ---: | ---: | ---: |
+| Lua no JIT, `b45f7027e1` | Lua 5.4.8 and LuaJIT off | 3/14 | 10/14 | 5/14 |
+| Lua default, same | LuaJIT | 5/14 | 9/14 | 4/14 |
+| Lua AOT, same | Individual C++ programs | 0/14 | 5/14 | 0/14 |
+| JS no JIT, `7cf71ac2dc` | QuickJS and Node 26.12.1 jitless | 7/8 | 2/8 | 0/8 |
+| JS default, same | Node 26.12.1 | 8/8 | 3/8 | 7/8 |
+
+The Lua no-JIT batch reached its time limit after Storage. The displayed
+rows include every completed workload and a separate Towers run. The JS
+rows exclude Bun. Installed Bun 1.4.4 failed the Crypto startup check and
+differs from the required version. No native C programs were available
+for the JS AOT comparison.
+
+Two empty controls, a QC executable and a C main returning zero, each
+reported 1,425,408 bytes in three launches through the same wait4
+launcher. Nine Lua AOT and five JS no-JIT RSS limits were below that
+observation. For example, JS Richards allowed 606,208 bytes against
+QuickJS. This identifies a process-level obstacle on this host. The
+controls do not establish a universal minimum or change the score.
+
+## Earlier measurements
+
 Measured at `c5b9cbc581` on Apple M4, macOS 26.5. These are workload
 comparisons. They do not isolate the cost of the property analysis change.
 
