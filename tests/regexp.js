@@ -25,3 +25,9 @@ console.log("a\x00b".replace(/\x00/g, ""), "xXx".replace(/x/g, ""), "aabb".repla
 console.log("a,b".replace(/,/g, "$&"), "a,b".replace(/,/g, function() { return "!"; }));
 var bytes = "?@\x7f\x80\xbf\xc0\xff";
 console.log(bytes.search(/[?]@\x7f/), bytes.search(/@\x7f\x80/), bytes.search(/\x80\xbf\xc0/), bytes.search(/\xbf\xc0\xff/));
+// what groups hold after rounds of a loop, and rounds that read nothing
+(function () {
+var L=[/(?:(a)|b){2}/,/(?:(a)|b){2,3}/,/(?:(a)|(b)|c)+/,/(a*)?b/,/(a*)*/,/(?:a*)*b/,/(?:(a)?b)+/,/(?:(?=(a))ab|a)/,/((a)|b)*?c/,/(?:(x)?(y)?)*z/,/(\1a)+/,/(?:(a)\1?)+b/,/(?<=(a)|(b))c/,/(?:(?:(a)|b)(?:(c)|d)){2}/,/(z)((a+)?(b+)?(c))*/,/(?:(?!(a)b)a|(b))+/,/(?:|a)+b/,/(?:a|b?)*c/,/(?:\b|a){3}b/];
+var T=["ab","ba","aab","bbac","abab","ac","bc","cacb","zaacbbbcac","xyz","xzyxz","adbc","bdac","aaab","","aabac"];
+for(var i=0;i<L.length;i++)for(var j=0;j<T.length;j++){var m=L[i].exec(T[j]);var o=i+","+j+" ";if(m){o+=m.index;for(var k=0;k<m.length;k++)o+="|"+(m[k]==null?"-":"<"+m[k]+">")}console.log(o)}
+})();
