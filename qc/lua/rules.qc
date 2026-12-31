@@ -29,18 +29,19 @@
 (def R-GLOBALS (+ R-LUA 24))
 (def R-STRINGS (+ R-LUA 32))       ; the metatable of all-results strings
 (def R-INDEX (+ R-LUA 40)) (def INDEX-HOME 1)
-(def R-NEXT (+ R-LUA 56)) (def R-ARRAY-PROTO R-NEXT)     ; Lua has `next`, JavaScript has arrays
-(def R-LOADED (+ R-LUA 64)) (def R-PATTERNS R-LOADED)     ; Lua has modules, JavaScript has patterns that were read
-(def R-OPEN (+ R-LUA 72))
+;; From R-INDEX on names stand that nobody writes once a program runs, so a finished program knows them.
+(def R-LEN (+ R-LUA 56))     ; `__len`, in JavaScript `length`
+(def R-EQ (+ R-LUA 64))
+(def R-NEXT (+ R-LUA 72)) (def R-ARRAY-PROTO R-NEXT)     ; Lua has `next`, JavaScript has arrays
 (def R-OVERFLOW (+ R-LUA 80))       ; what is thrown where the stack ends
-(def R-EQ (+ R-LUA 88))
-(def R-LEN (+ R-LUA 96))     ; `__len`, in JavaScript `length`
-(def R-MAIN (+ R-LUA 104))
-(def R-ARG (+ R-LUA 112))
-(def R-NAMES (+ R-LUA 120))
-(def R-FILES (+ R-LUA 128))        ; the metatable of files, and the two that io.read and io.write use
+(def R-MAIN (+ R-LUA 88))
+(def R-FILES (+ R-LUA 96))        ; the metatable of files, and the two that io.read and io.write use
 (def R-REGEXP-PROTO R-FILES)        ; JavaScript has patterns
-(def R-OBJECT-PROTO (+ R-LUA 136)) (def R-FUNCTION-PROTO (+ R-LUA 144))
+(def R-OBJECT-PROTO (+ R-LUA 104)) (def R-FUNCTION-PROTO (+ R-LUA 112))
+(def R-LOADED (+ R-LUA 120)) (def R-PATTERNS R-LOADED)     ; Lua has modules, JavaScript has patterns that were read
+(def R-OPEN (+ R-LUA 128))
+(def R-ARG (+ R-LUA 136))
+(def R-NAMES (+ R-LUA 144))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))

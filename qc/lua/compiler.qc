@@ -492,6 +492,7 @@
   (store8 UNHURRIED 0 1)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
+  (store8 FIXED-WORDS 0 (int (+ ROOTS R-INDEX))) (store8 FIXED-WORDS 8 (- R-NEXT R-INDEX))
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
   (let (gap (load8 USER 0)

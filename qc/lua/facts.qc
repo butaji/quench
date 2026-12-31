@@ -1293,7 +1293,7 @@
       (= what 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= what 2) (const (number-seen? v) INT)
       (= what 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
-      (= what 3) (let (k (if (known v) (int (name-with (pointer (lo v)))) (int (loadv ROOTS R-INDEX)))) (if k (const k VAL) (const -1 INT)))
+      (= what 3) (let (index (int (loadv ROOTS R-INDEX)) k (if (and (known v) (!= (lo v) index)) (int (name-with (pointer (lo v)))) index)) (if k (const k VAL) (const -1 INT)))
       (= what 8) (const (if (methods-known?) 0 -1) INT)
       (= what 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (pointer (>> s 8)) FIRST-SLOT)) (not (some-of s from-before?)) (same-in-all s inside-in) (rec go (i 0) (if (= i (many-in s)) -2 (from-before? (being-at s i)) (go (+ i 1)) -1))) INT)
       (= what 6) (object-behind s v)
@@ -1449,6 +1449,8 @@
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (store8 OWN-AT 0 kept)))
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
+;; Objects are known by where they lay when the facts were found. Later they lie elsewhere.
+(def (whose-name (v val)) (if (or (load8 PROVING 0) (is-function (kind-of v))) (being-of v) (kind-of v)))
 (closed (being-of (v val))
   (let (k (kind-of v))
     (if (= v 0) NIL (is-function k) (| k (<< (number-of v) 8)) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
@@ -1647,7 +1649,7 @@
   (clear-givens)
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 WHOSE-NAME 0 being-of) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 WHOSE-NAME 0 whose-name) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
     (store8 SEARCH-WORK 0 0)
     ;; Finish every proof. Price a restart before changing any call target.

@@ -876,6 +876,7 @@
 (def FOREVER 128)
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
 (room MAPPED-ROWS 16)  ; immutable rows, constants and facts outside the arena
+(room FIXED-WORDS 16)        ; where words begin that a language says stay as they are, and how many bytes
 (def (frozen p)
   (let (at (- p (table)))
     (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
@@ -1147,7 +1148,7 @@
       ;; A declared function keeps its arity when its code changes.
       (and (= op 17) (!= base NONE) (= (made-op base) 53) (= (& at (- FN 1)) FN-ARITY)
            (>= at (* FIRST-OWN FN)) (< at (* (made) FN)) (& (fn-notes (fn (/ at FN))) VALUE)) (int-const (fn-params (fn (/ at FN))))
-      (and (= base NONE) (frozen at)) (const (loaded at op) (result op))
+      (and (= base NONE) (or (frozen at) (u< (- at (load8 FIXED-WORDS 0)) (load8 FIXED-WORDS 8)))) (const (loaded at op) (result op))
       (let (x base first (and (= op 16) (= at 0) (!= x NONE) (= (kind x) VAL)) p (if first (equal-place 16 x 0) 0)
             v (if first (load8 p 0) (recall base at op))
             w (if v 0 (other-width base at op)))
