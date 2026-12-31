@@ -185,8 +185,9 @@
                         h (if ok (min (load8 HIGH 0) (^ z -1)) (load8 HIGH 0)))
                     (if (<= l h) (ranged! r l h) (ranged! r (load8 LOW 0) (load8 HIGH 0))))))))))))
 ;; A RULE gives 1 + the register, or 0: what is sure already, an identity (rules.qc), or what the machine does for less.
+(def (rule-word r) (if (stable-copy? r INT) (made-a r) r))
 (def (rule op a b)
-  (let (s (if (u< (- op 36) 3) (compared op a b) 0) r (if s s (u< (- op 24) 15) (ruled op a b) 0)) (if r r (dearer op a b))))
+  (let (s (if (u< (- op 36) 3) (compared op a b) 0) r (if s s (u< (- op 24) 15) (ruled op (rule-word a) (rule-word b)) 0)) (if r r (dearer op a b))))
 (def (yes) (+ (int-const 1) 1))
 (def (no) (+ (int-const 0) 1))
 ;; A comparison learned on this path can settle a different comparison
@@ -1602,11 +1603,13 @@
 ;; has nothing in its upper 16 bits.
 (def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
 (def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
+;; The copy and its source agree until a collection can move either one.
+(def (stable-copy? x k) (and (= (made-op x) 1) (= (kind (made-a x)) k) (not (movable x)) (not (movable (made-a x)))))
 (def (moved x k)
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)
     (known x) (const (lo x) k)
-    (and (= (made-op x) 1) (= (kind (made-a x)) k) (not (movable x)) (not (movable (made-a x)))) (made-a x)
+    (stable-copy? x k) (made-a x)
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
