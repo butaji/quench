@@ -4,7 +4,7 @@ namespace quench
 // the evidence still owed after binding the static program. Only Read facts
 // may be discharged at execution. Blocked leaves the original program intact.
 @derive(Copy, Eq, Show)
-enum Evidence { Known(i64), Read(u64), SameAsLeft, Blocked }
+enum Evidence { Known(V), Read(u64), SameAsLeft, Blocked }
 
 @derive(Copy, Eq, Show)
 struct Gap { left: Evidence, right: Evidence }
@@ -18,20 +18,21 @@ const EXPRESSION: u64 = 3
 const WINDOW: u64 = EXPRESSION+1
 
 @derive(Copy, Eq, Show)
-enum Sink { Stack, Local(u64) }
+enum Sink { Stack, Local(u64), Branch(u64) }
 
 fn Sink.width(s: Sink) -> u64 {
     if s == .Stack { EXPRESSION } else { WINDOW }
 }
 
 fn sink(op: Op) -> Sink {
+    if op is .Unless(to) { return .Branch(to) }
     if op is .Store(s) && s.depth == 0 { return .Local(s.index) }
     .Stack
 }
 
-fn integer_requirement(producer: Op) -> Evidence {
+fn requirement(producer: Op,any: bool = false) -> Evidence {
     match producer {
-        .Push(.Num(n)) => .Known(n),
+        .Push(v) if any || v is .Num(_) => .Known(v),
         .Load(s) if s.depth == 0 => .Read(s.index),
         _ => .Blocked
     }
@@ -43,7 +44,7 @@ fn goal_gap(a: Evidence,b: Evidence) -> Gap {
 
 fn evidence_value(e: Evidence,locals: Vec<V>,left: V) -> V {
     match e {
-        .Known(n) => .Num(n), .Read(i) => locals[i], .SameAsLeft => left,
+        .Known(v) => v, .Read(i) => locals[i], .SameAsLeft => left,
         .Blocked => { assert false; .Nil }
     }
 }
@@ -56,10 +57,15 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 }
 
 @derive(Copy,Show)
-enum Plan { Scalar(ArithmeticPlan,Sink), Predicate(Definition,u64), Indexed(Sweep) }
+enum Expression { Scalar(ArithmeticPlan), Predicate(Definition) }
+
+@derive(Copy,Show)
+enum Plan { Value(Expression,Sink), Indexed(Sweep) }
+
+fn comparison(op: Binary) -> bool { op is .Eq | .Ne | .Lt | .Le | .Gt | .Ge }
 
 @derive(Copy, Eq, Show)
-enum Need { Operands, Operator, Consumer, Domain }
+enum Need { Operands, Operator, Domain }
 
 @derive(Copy)
 enum Decision { Residual, Missing(Need,Definition), Ready(Plan) }
@@ -80,18 +86,12 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
     if c.sweep_goal(p.code,i) is .Some(s) { return .Ready(.Indexed(s)) }
     let .Some(d) = c.definition(p.code,i) else { return .Residual }
     if d.gap.blocked() { return .Missing(.Operands,d) }
-    let next = p.code[i+EXPRESSION]
-    match d.operation {
-        .Add | .Sub | .Mul => {},
-        .Eq | .Ne | .Lt | .Le | .Gt | .Ge => {
-            let .Unless(to) = next else { return .Missing(.Consumer,d) }
-            return .Ready(.Predicate(d,to))
-        },
-        _ => return .Missing(.Operator,d)
-    }
+    let target = sink(p.code[i+EXPRESSION])
+    if comparison(d.operation) { return .Ready(.Value(.Predicate(d),target)) }
+    if !(d.operation is .Add | .Sub | .Mul) { return .Missing(.Operator,d) }
     let arithmetic = d.specialize(p.js)
     if arithmetic.result == .Fallback { return .Missing(.Domain,d) }
-    .Ready(.Scalar(arithmetic,sink(next)))
+    .Ready(.Value(.Scalar(arithmetic),target))
 }
 
 // Replace only the first producer. All interior entries and every failed

@@ -81,7 +81,7 @@ fn Residual.boundary(mut r: Residual,op: Op,i: u64) {
 // expressions in AOT. An alias consumes its producer's value a second time.
 fn evidence_source(e: Evidence,first: str) -> str {
     match e {
-        .Known(n) => "V.Num($n)", .Read(i) => "m.frames[frame].locals[$i]",
+        .Known(v) => literal(v), .Read(i) => "m.frames[frame].locals[$i]",
         .SameAsLeft => first.clone(), .Blocked => { assert false; "" }
     }
 }
@@ -97,13 +97,25 @@ fn Residual.operands(mut r: Residual,d: Definition,i: u64) {
     r.source.push("let $a = $left\nlet b$i = $right\n")
 }
 
-fn Residual.condition(mut r: Residual,d: Definition,i: u64,to: u64) {
-    r.flush()
-    r.operands(d,i)
-    r.source.push("ip = if relation(mut m.pool,m.js,${d.operation},a$i,b$i)? { ${i+WINDOW} } else { $to }\n")
+fn Residual.expression(mut r: Residual,expr: Expression,i: u64,target: Sink) {
+    match expr {
+        .Predicate(d) => {
+            r.operands(d,i)
+            r.source.push("let v$i = V.Bool(relation(mut m.pool,m.js,${d.operation},a$i,b$i)?)\n")
+        },
+        .Scalar(p) => r.scalar(p,i)
+    }
+    match target {
+        .Local(slot) => r.source.push("m.frames[frame].locals[$slot] = v$i\n"),
+        .Stack => r.pending.push("v$i"),
+        .Branch(to) => {
+            r.flush()
+            r.source.push("ip = if truth(v$i,m.js,m.pool) { ${i+WINDOW} } else { $to }\n")
+        }
+    }
 }
 
-fn Residual.scalar(mut r: Residual,p: ArithmeticPlan,i: u64,target: Sink) {
+fn Residual.scalar(mut r: Residual,p: ArithmeticPlan,i: u64) {
     let d = p.definition
     r.operands(d,i)
     let a = "a$i"
@@ -112,10 +124,6 @@ fn Residual.scalar(mut r: Residual,p: ArithmeticPlan,i: u64,target: Sink) {
     r.source.push("let v$i = match arithmetic_path($a,b$i,$alias,${p.guard},$result) {\n")
     r.source.push(".Return(n) => V.Num(n), .Apply(x,y) => V.Num(integer_op(${d.operation},x,y)),\n")
     r.source.push(".Fallback => calculate(mut m.pool,m.js,${d.operation},$a,b$i)? }\n")
-    match target {
-        .Local(slot) => r.source.push("m.frames[frame].locals[$slot] = v$i\n"),
-        .Stack => r.pending.push("v$i")
-    }
 }
 
 fn straight(starts: Vec<bool>,i: u64,width: u64) -> bool {
@@ -125,7 +133,7 @@ fn straight(starts: Vec<bool>,i: u64,width: u64) -> bool {
 
 fn bound_source(e: Evidence) -> str {
     match e {
-        .Read(i) => "Evidence.Read($i)", .Known(x) => "Evidence.Known($x)",
+        .Read(i) => "Evidence.Read($i)", .Known(v) => "Evidence.Known(${literal(v)})",
         _ => { assert false; "" }
     }
 }

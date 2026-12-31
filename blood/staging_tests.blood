@@ -5,7 +5,7 @@ test "staging generates the assignment compiler by self-application" {
     let mix = a.specializer()
     let interpreter = a.interpreter()
     let l = a.add(.Operand(.Read(0)))
-    let r = a.add(.Operand(.Known(7)))
+    let r = a.add(.Operand(.Known(.Num(7))))
     let p = a.add(.Operator(.Mul),l,r)
     let frame = a.add(.Frame)
     let direct = a.bind(interpreter,p,frame)
@@ -22,7 +22,7 @@ test "staging generates the assignment compiler by self-application" {
     assert a.same_code(two,three)
     let .Some(definition) = a.lower(three) else { assert false; return }
     assert definition.operation == .Mul
-    assert definition.gap == Gap { left: .Read(0), right: .Known(7) }
+    assert definition.gap == Gap { left: .Read(0), right: .Known(.Num(7)) }
     a.locals[0] = .Num(-2)
     let next = a.bind(three,frame)
     assert a.terms[next].form == .Value(.Num(-14))
@@ -49,7 +49,7 @@ test "staging Jones identity on nested typed arithmetic residuals" {
     let frame = a.add(.Frame)
     let x = a.add(.Operand(.Read(0)))
     let y = a.add(.Operand(.Read(1)))
-    let z = a.add(.Operand(.Known(7)))
+    let z = a.add(.Operand(.Known(.Num(7))))
     let product = a.add(.Operator(.Mul),x,z)
     let expression = a.add(.Operator(.Sub),product,y)
     let original = a.bind(compiler,expression)
@@ -95,7 +95,7 @@ test "one staged predicate handles both frontends and late representation change
             let p = compile(src.clone(),js)?
             assert explain(p).contains("Predicate")
             assert explain(p).contains("SameAsLeft")
-            assert print_run(p).contains("if relation(")
+            assert print_run(p).contains("V.Bool(relation(")
             let plain = evaluate(src,js,false,false)?
             assert plain == "3\n7\n"
             assert evaluate(src,js,false)? == plain

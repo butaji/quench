@@ -19,8 +19,8 @@ fn domain(code: Vec<Op>,i: u64) -> Option<Domain> {
     if code[i] is .Range(s) && code[i+1] is .Unless(exit) {
         return .Some(Domain { counter: s.index, limit: .Read(s.index+1), body: i+2, exit })
     }
-    let .Read(counter) = integer_requirement(code[i]) else { return .None }
-    let limit = integer_requirement(code[i+1])
+    let .Read(counter) = requirement(code[i]) else { return .None }
+    let limit = requirement(code[i+1])
     if limit == .Blocked || limit == .Read(counter) { return .None }
     let .Calc(.Le) = code[i+2] else { return .None }
     let .Unless(exit) = code[i+3] else { return .None }
@@ -41,8 +41,8 @@ fn Specializer.induction(mut compiler: Specializer,code: Vec<Op>,i: u64,d: Domai
 fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Option<Sweep> {
     let .Some(d) = domain(code,i) else { return .None }
     let .Some(stride) = compiler.induction(code,i,d) else { return .None }
-    let .Read(table) = integer_requirement(code[d.body]) else { return .None }
-    if integer_requirement(code[d.body+1]) != .Read(d.counter) { return .None }
+    let .Read(table) = requirement(code[d.body]) else { return .None }
+    if requirement(code[d.body+1]) != .Read(d.counter) { return .None }
     let next = d.body+2
     let subtract: i64 = 0
     if code[next] is .Push(.Num(n)) && code[next+1] is .Calc(.Sub) {

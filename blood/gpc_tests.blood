@@ -20,7 +20,7 @@ test "GPC staged zero product keeps the signed zero path" {
 }
 
 test "GPC joins both nonzero intervals and preserves an interior hole" {
-    let gap = goal_gap(.Known(-2),.Read(0))
+    let gap = goal_gap(.Known(.Num(-2)),.Read(0))
     let p = Definition { operation: .Mul, gap }.specialize(true)
     assert p.guard.right == (NEGATIVE | POSITIVE)
     assert p.enter([.Num(-3)]) == .Apply(-2,-3)
@@ -60,9 +60,9 @@ test "GPC specialization agrees with calculate across binding times and endpoint
         for x in values {
             for y in values {
                 let .Ok(v) = try calculate(mut pool,true,op,.Num(x),.Num(y)) else { assert false; return }
-                check_path(op,goal_gap(.Known(x),.Known(y)),x,y,v)
-                check_path(op,goal_gap(.Known(x),.Read(1)),x,y,v)
-                check_path(op,goal_gap(.Read(0),.Known(y)),x,y,v)
+                check_path(op,goal_gap(.Known(.Num(x)),.Known(.Num(y))),x,y,v)
+                check_path(op,goal_gap(.Known(.Num(x)),.Read(1)),x,y,v)
+                check_path(op,goal_gap(.Read(0),.Known(.Num(y))),x,y,v)
                 check_path(op,goal_gap(.Read(0),.Read(1)),x,y,v)
                 if x == y { check_path(op,goal_gap(.Read(0),.Read(0)),x,y,v) }
             }
@@ -71,7 +71,7 @@ test "GPC specialization agrees with calculate across binding times and endpoint
 }
 
 test "GPC constant folding inherits Lua wrapping arithmetic" {
-    let gap = goal_gap(.Known(std.i64.MAX),.Known(1))
+    let gap = goal_gap(.Known(.Num(std.i64.MAX)),.Known(.Num(1)))
     let d = Definition { operation: .Add, gap }
     assert d.specialize(false).result == .Constant(std.i64.MIN)
     assert d.specialize(true).result == .Fallback
@@ -86,9 +86,25 @@ test "gap rows describe the actual specialization pass on either frontend" {
         assert rows.split("\n").len() == raw.code.len()+2
         for row in rows.split("\n") { if row != "" { assert row.split("\t").len() == 5 } }
         assert rows.contains("Need.Operator") && rows.contains("Need.Operands")
-        assert rows.contains("Need.Consumer") && rows.contains("\tready\t")
+        assert rows.contains("Expression.Predicate") && rows.contains("\tready\t")
         assert rows.contains("Need.Domain") == js
         let normal = compile(move src,js)?
         assert explain(raw) == explain(normal)
+    }
+}
+
+test "comparison and arithmetic results share destinations and guest truth" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var x='yes';var y=x==='yes';print(y);print(x===null);print(x!=='yes');var i=0;if(i+0){print(7);}if(i===0.0){print(8);}" }
+                      else { "local x='yes' local y=x=='yes' print(y) print(x==nil) print(x~='yes') local i=0 if i+0 then print(7) end if i==0.0 then print(8) end" }
+            let p = compile(src.clone(),js)?
+            let plan = explain(p)
+            assert plan.contains("Sink.Stack") && plan.contains("Sink.Local") && plan.contains("Sink.Branch")
+            assert plan.contains("V.Nil") && plan.contains("V.Text") && plan.contains("V.Float")
+            let expected = if js { "true\nfalse\nfalse\n8\n" } else { "true\nfalse\nfalse\n7\n8\n" }
+            assert evaluate(src,js,false)? == expected
+            assert evaluate(src,js,true)? == expected
+        }
     }
 }

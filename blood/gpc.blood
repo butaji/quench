@@ -57,13 +57,13 @@ fn Definition.requirements(d: Definition,js: bool) -> Option<ArithmeticGuard> {
     let g = js_guard(d.operation)
     let a = d.gap.left
     let b = d.gap.right
-    if a is .Known(x) && b is .Known(y) {
+    if a is .Known(.Num(x)) && b is .Known(.Num(y)) {
         if !accepts(g,x,y) { return .None }
         return .Some(ArithmeticGuard {})
     }
     if b == .SameAsLeft { return .Some(ArithmeticGuard { left: FACTORS }) }
     let known = if a is .Known(_) { a } else { b }
-    let .Known(n) = known else { return .Some(g) }
+    let .Known(.Num(n)) = known else { return .Some(g) }
     let mask = compatible_factors(g,n)
     if mask == 0 { return .None }
     if a == known { return .Some(ArithmeticGuard { right: mask }) }
@@ -73,18 +73,18 @@ fn Definition.requirements(d: Definition,js: bool) -> Option<ArithmeticGuard> {
 fn Definition.reduce(d: Definition) -> Reduction {
     let a = d.gap.left
     let b = d.gap.right
-    if a is .Known(x) && b is .Known(y) {
+    if a is .Known(.Num(x)) && b is .Known(.Num(y)) {
         let pool = Pool {}
         let .Ok(.Num(n)) = try calculate(mut pool,false,d.operation,.Num(x),.Num(y)) else { return .Fallback }
         return .Constant(n)
     }
     match d.operation {
         .Sub if b == .SameAsLeft => .Constant(0),
-        .Add | .Sub if b == .Known(0) => .Left,
-        .Add if a == .Known(0) => .Right,
-        .Mul if a == .Known(0) || b == .Known(0) => .Constant(0),
-        .Mul if a == .Known(1) => .Right,
-        .Mul if b == .Known(1) => .Left,
+        .Add | .Sub if b == .Known(.Num(0)) => .Left,
+        .Add if a == .Known(.Num(0)) => .Right,
+        .Mul if a == .Known(.Num(0)) || b == .Known(.Num(0)) => .Constant(0),
+        .Mul if a == .Known(.Num(1)) => .Right,
+        .Mul if b == .Known(.Num(1)) => .Left,
         _ => .Apply
     }
 }

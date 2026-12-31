@@ -179,8 +179,9 @@ fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
 fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Definition> {
     if i+WINDOW > code.len() { return .None }
     let .Calc(op) = code[i+2] else { return .None }
-    let x = integer_requirement(code[i])
-    let y = integer_requirement(code[i+1])
+    let any = comparison(op)
+    let x = requirement(code[i],any)
+    let y = requirement(code[i+1],any)
     if x == .Blocked || y == .Blocked {
         return .Some(Definition { operation: op, gap: goal_gap(x,y) })
     }

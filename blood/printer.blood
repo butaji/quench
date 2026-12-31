@@ -78,12 +78,9 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         let op = p.original(i)
         if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
-        if plan is .Some(.Scalar(d,target)) && straight(starts,i,target.width()) {
-            r.scalar(d,i,target)
+        if plan is .Some(.Value(expr,target)) && straight(starts,i,target.width()) {
+            r.expression(expr,i,target)
             i += target.width()-1
-        } else if plan is .Some(.Predicate(d,to)) && straight(starts,i,WINDOW) {
-            r.condition(d,i,to)
-            i += WINDOW-1
             op = p.code[i]
         } else { r.lower(op,i) }
         if starts[i+1] {

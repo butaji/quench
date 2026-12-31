@@ -34,7 +34,7 @@ fn Tier.publish(mut t: Tier,p: Program) needs { Native, std.Unsafe } {
     if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
     let bytes = Vec.new<u8>()
     for trace in p.traces {
-        let .Scalar(a,_) = trace.plan else { continue }
+        let .Value(.Scalar(a),_) = trace.plan else { continue }
         if a.result != .Apply { continue }
         let op = a.definition.operation
         let k = kernel(op)
@@ -65,28 +65,35 @@ fn Tier.close(mut t: Tier) needs { Native } {
 }
 
 fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> u64 needs { Native, std.Unsafe } fails { Fault } {
-    match trace.plan {
-        .Indexed(s) => m.sweep(frame,s) ?? ip,
-        .Predicate(d,to) => {
+    let .Value(expr,target) = trace.plan else {
+        let .Indexed(s) = trace.plan else { return ip }
+        return m.sweep(frame,s) ?? ip
+    }
+    let value = match expr {
+        .Predicate(d) => {
             let left = evidence_value(d.gap.left,m.frames[frame].locals,.Nil)
             let right = evidence_value(d.gap.right,m.frames[frame].locals,left)
-            if relation(mut m.pool,m.js,d.operation,left,right)? { ip+WINDOW } else { to }
+            V.Bool(relation(mut m.pool,m.js,d.operation,left,right)?)
         },
-        .Scalar(p,target) => {
+        .Scalar(p) => {
             let n = match p.enter(m.frames[frame].locals) {
                 .Fallback => return ip,
-                .Return(value) => value,
-                .Apply(a,b) => if m.tier.address == 0 { integer_op(p.definition.operation,a,b) }
-                               else {
-                                   let .Some(offset) = m.tier.offsets[kernel(p.definition.operation)] else { return ip }
-                                   Native.evaluate(m.tier.address+offset,a,b)
-                               }
+                .Return(result) => result,
+                .Apply(a,b) => {
+                    let op = p.definition.operation
+                    if m.tier.address == 0 { integer_op(op,a,b) } else {
+                        let .Some(offset) = m.tier.offsets[kernel(op)] else { return ip }
+                        Native.evaluate(m.tier.address+offset,a,b)
+                    }
+                }
             }
-            match target {
-                .Local(slot) => m.frames[frame].locals[slot] = .Num(n),
-                .Stack => m.stack.push(.Num(n))
-            }
-            ip+target.width()
+            V.Num(n)
         }
     }
+    match target {
+        .Local(slot) => m.frames[frame].locals[slot] = value,
+        .Stack => m.stack.push(value),
+        .Branch(to) => if !truth(value,m.js,m.pool) { return to }
+    }
+    ip+target.width()
 }
