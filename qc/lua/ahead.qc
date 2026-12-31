@@ -94,8 +94,8 @@
 (def (step-of f i) (+ (steps-of f) (* (- (step-at f i) 1) ROW)))
 (closed (do-loop (ends val)) val
   (let (f (load8 MAIN 0) at (load8 MAIN 8) i (& (int ends) 65535) behind (+ (>> (int ends) 16) 1) stop (step-of f behind) first (step-of f i))
-    (store8 stop 0 (+ (entry-of STEPS) (- (load1 (one-place O-RET) 0) 1)))
-    (if (= (int (val (call (row-op first) first at f))) (load8 at 0)) TRUE 0)))
+    (store8 stop 0 (step-mark (- (load1 (one-place O-RET) 0) 1)))
+    (if (= (int (val (first-step first at f))) (load8 at 0)) TRUE 0)))
 (closed (loop-done? i e)
   (let (f (load8 MAIN 0))
     (if (not (steps-of f)) (steps-made f 1 0))

@@ -79,7 +79,7 @@
           (do (ins 0x8b000000 r base 17) (load-word 17 n)))))))
 (def (lea-sum r base index scale) (ins (| 0x8b000000 (<< scale 10)) r base index))
 ;; A register offset replaces the displacement. Scale is zero or log2 of the access width.
-(def (access-size op) (& op 3))
+(def (access-size op) (if (= op 10) 3 (& op 3)))   ; a call reads the word that says where it goes
 (def (index-fits i n k) (and (= n 0) (or (= k 0) (= k (access-size (its-op i))))))
 
 ;; A negative source names the zero register, distinct from floating register 31.
@@ -404,6 +404,7 @@
 (def (indirect tail index)
   (do (arm (if tail 0xd61f0200 0xd63f0200)) (arm 0xf9400e10)
       (lea-sum 16 21 index 6)))
+(def (call-memory ext) (do (arm (if (= ext 4) 0xd61f0200 0xd63f0200)) (access-row 0 3 16)))
 (def (call-table ext index) (indirect (= ext 4) index))
 (def (call-place ext n)
   (let (at (+ (<< n 6) 24))
