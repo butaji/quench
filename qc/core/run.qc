@@ -16,9 +16,12 @@
 ;; 1 in a finished program. Only that has objects whose form was chosen for them, so nothing else asks which one an object has: a finished program makes
 ;; the functions that do ask anew.
 (told (form-asked what (v val)) 0)
+;; Two questions about the form of v itself, which mix answers. Is nothing known of it?
+(def OF-FORMLESS -3) (def OF-ASTRAY -5)   ; the questions of qx/blocks.qc are powers of two
+(def (formless? (v val)) (form-asked OF-FORMLESS v))
 ;; Did it come by a way that says nothing of its form, while others do? Where an operation has one or two usual forms (`has-forms?`), that way is seldom taken.
 ;; A step ends there and the next row goes on by its own, so no step holds once more for such ways what follows.
-(told (astray? (v val)) 0)
+(def (astray? (v val)) (form-asked OF-ASTRAY v))
 (def (block-on key) (form-asked key (val 0)))
 (told (deopt-info what pc f) 0)
 (def (interpret f at) val
