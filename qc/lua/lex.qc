@@ -195,7 +195,7 @@
         (let (c (load1 p 0))
           (if (= c end) (do (s POS (+ p 1)) (string-token room n))
               (eol? c) (do (s POS p) (syntax-near (str-text "unfinished string") (g START) p))
-              (!= c 92) (do (store1 (+ room n) 0 c) (go (+ p 1) (+ n 1)))
+              (!= c 92) (let (q (scan-text p limit end 1 1)) (do (copy (+ room n) p (- q p)) (go q (+ n (- q p)))))
               (= (+ p 1) limit) (go limit n)
               (let (code (load1 p 1) one (load1 (+ TOKEN-INFO code) 768))
                 (if one (do (store1 (+ room n) 0 one) (go (+ p 2) (+ n 1)))
