@@ -1327,3 +1327,28 @@ traversal produced checksum 11220480 in JS and C. Peak RSS was 54.9 MB
 for JS AOT, 50.3 MB with individual C allocations and 44.1 MB with
 an arena. C used snprintf for construction, so the counts cannot isolate
 allocation speed. No evidence justified merging mutable array identities.
+
+### 110. Measure the retained graph after saving an allocation
+
+Replacing the C probe's pair of formatted strings with one exact
+allocation and copies reduced AOT's reference to 95M instructions and
+37.95 MB peak. Constructing one immutable result per tree in C used
+68.8M and 28.23 MB. Moving that computation by hand in the JS probe
+brought AOT from 297M and 54.90 MB to 174M and 30.20 MB. A compiler
+would need to establish unchanged primitive conversion across calls.
+
+An experimental parser rule joined a literal prefix, value and literal
+suffix in one allocation. The payload alone improved from 298M to
+223M, but the complete Splay AOT run went from 268M and 49.12 MB to
+303M and 78.77 MB. Giving high survival more room still took 284M and
+72.79 MB. Rejected both changes. Fewer allocations do not by themselves
+bound the live bytes copied during collection.
+
+### 111. A string already has its text
+
+JS conversion delegated strings to shown, which checked for strings
+and delegated again to text-of, which returned the input. Returning it
+at the original conversion removed those calls. Splay on 7022096ab6
+took 567M then 537M instructions in default and 265M then 239M in AOT,
+with peak RSS within one page. Moving the check after float conversion
+took about 541M and 242M. No new parser or collection rule was needed.
