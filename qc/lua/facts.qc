@@ -1022,7 +1022,7 @@
         ;; field records its own value without widening another field.
         (if (and JS (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (length-may-change owner))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
-      (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
+      (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (called-what x))
       lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
         (do (join-any! p)
             (if (many? s (if (formed l) LOWEST (lo l)) (if (formed l) HIGHEST (hi l)))
@@ -1045,7 +1045,7 @@
                                    (rec go (k 0) (if (< k n) (do (stands-at ep (at arr (+ k 1))) (go (+ k 1)))))))
                       (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8))) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x))
-      (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
+      (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (called-what x))
         ;; Mix finds out itself what comes out of it.
         (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
@@ -1078,6 +1078,8 @@
     (if (not (load8 PROVING 0)) (if (and one (> n 0) (not (takes-list? f))) (by-number pc t i n f))
       (not one) 0 (takes-list? f) (store8 at 16 (for-so-many f n)) (> n 0) (by-number pc t i n f))
     (if one (version-at pc f) f)))
+;; A function that stands in the rows is known by its number.
+(def (called-what x) (if (and (known x) (> (lo x) 0) (<= (lo x) BELOW-TAG)) (being-of (val (lo x))) (seen-what x)))
 (closed (call-seen p t i n all s)
   (rec go (k 0)
     (if (< k (many-in s))
