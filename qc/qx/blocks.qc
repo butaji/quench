@@ -34,7 +34,7 @@
 
 ;; Row limits while the caller waits for code.
 (def MOST-STRAIGHT 36)
-(def MOST-FREQUENT 25)
+(def MOST-FREQUENT 36)
 (def (leaf-rows looping) (if looping MOST-FREQUENT MOST-STRAIGHT))
 (def (bound-rows looping) (if looping MOST-FREQUENT 18))
 (def (frequent-rows own around) (if (>= own around) MOST-FREQUENT (max 8 (/ (* 22 own) around))))
