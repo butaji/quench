@@ -184,6 +184,11 @@
   (let (src "return function(n) local x=0 while n>0 do n=n-1 if n==2 then break end x=x+1 end return x end"
         n (made) entry (parse (+ src 8) (load8 src 0)) p (fn n)
         compiler (native (call gen (fn execute))) a (mix (fn execute) p) b (call compiler p))
+    (check (load8 WISHES 0) "loop never requested a guarded copy\n")
+    (store8 PROVING 0 1)
+    (residual (fn execute) 0 1 p)
+    (store8 PROVING 0 0)
+    (check (not (load8 WISHES 0)) "guarded loop in a facts-only walk\n")
     (check (same-body a b) "loop projection failed\n")
     (native-code b p)
     (check (and (= (call b 0 (int-word 7)) (int-word 4))

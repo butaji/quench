@@ -845,8 +845,10 @@
 (room MOST-WALKED 8)        ; or 0: once a walk has had so many rows it opens no more functions
 (def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) (<< 1 23) (<< 1 18)))
 (room WISHES 8)
+;; A fact shared by every path must hold on the general path too.
+;; A guarded copy only pays when there is code to run.
 (def (wish r g)
-  (if (not (load8 GENERAL 0))
+  (if (not (or (load8 PROVING 0) (load8 GENERAL 0)))
     (let (q (rec go (l (load8 LOOPS 0) best 0) (if l (go (load8 l 40) (let (q (wishing l r)) (if q q best))) best)))
       (if (and q (not (load8 q 32))) (do (store8 q 32 g) (store8 WISHES 0 (+ (load8 WISHES 0) 1)))))))
 (def (wishing l r)
