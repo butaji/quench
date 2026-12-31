@@ -368,6 +368,7 @@
   (rec go (k 0)
     (if (< k STEP-COUNT)
       (let (n (+ STEPS k) f (fn n) empty (= (items-of k) (two-rows (just lua-nothing) (as-a O-RET))))
+        (check (= (< (load8 (+ NEXT-STEP (<< k 3)) 0) 0) (= (item-op (items-of k)) O-NUMBER)) "wrong constant source\n")
         ;; At most a plain call, a tail return and a fused continuation.
         (if (= (item-op (items-of k)) O-CALL)
           (let (op (step-head (items-of k)))
