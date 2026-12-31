@@ -319,7 +319,7 @@
 (def (memory-only r) (let (p (register-of r)) (if (>= p 0) (do (copy-place p (its-memory r)) (no-register r)))))
 
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
-;; was asked for longest ago, but none of LOCKED; that value is loaded again behind the row at hand.
+;; is needed again last, but none of LOCKED; that value is loaded again behind the row at hand.
 ;; Each register bank has FLOATS places. The first two float registers are scratch.
 (def (choices kind) (if (= kind NUM) FREE-FLOATS FREE-WORDS))
 ;; The registers that the other way of an `if`, printed already, or a loop has at its start: what only this way makes keeps clear of them, or it stands in the
@@ -331,18 +331,27 @@
 (def (free-in bits)
   (let (m (& bits (load8 FREE-MASK 0)))
     (if (= m 0) -1 (ctz m))))
+;; Of the registers in BITS those whose values are read or made furthest in front of row K, as far as the N usual rows there tell.
+(def LOOK-BACK 24)
+(room ROW-AT-HAND 8)    ; the row at hand
+(room MET-HERE 8)
+(def (may-spill bits those) (if (not bits) those (let (p (ctz bits)) (may-spill (& bits (- bits 1)) (if (>= (owner p) 0) (| those (<< 1 p)) those)))))
+(def (met-here x y) (store8 MET-HERE 0 (| (load8 MET-HERE 0) (bit-of x))))
+(closed (longest-spared bits k n)
+  (if (or (< k 0) (= n 0) (= (& bits (- bits 1)) 0)) bits
+    (& (cold-from k) 2) (longest-spared bits (- k 1) n)
+    (let (r (its-row k))
+      (store8 MET-HERE 0 0) (if (writes (row-op r)) (met-here (row-d r) 0)) (reads r met-here 0)
+      (let (left (& bits (^ (load8 MET-HERE 0) -1))) (if left (longest-spared left (- k 1) (- n 1)) bits)))))
 (closed (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
-          (let (p (rec go (bits (& all (^ locked -1)) best -1 bt HIGHEST)
+          (let (p (rec go (bits (longest-spared (may-spill (& all (^ locked -1)) 0) (- (load8 ROW-AT-HAND 0) 1) LOOK-BACK) best -1 bt HIGHEST)
                     (if (= bits 0) best
-                      (let (p (ctz bits) next (& bits (- bits 1)))
-                        (if (>= (owner p) 0)
-                          (let (t (load8 (+ TOUCHED (* 8 p)) 0))
-                            (if (or (= best -1) (< t bt)) (go next p t) (go next best bt)))
-                          (go next best bt))))))
+                      (let (p (ctz bits) next (& bits (- bits 1)) t (load8 (+ TOUCHED (* 8 p)) 0))
+                        (if (or (= best -1) (< t bt)) (go next p t) (go next best bt))))))
             (memory-only (owner p))
             p))))))
 ;; A call-free loop can hold constants in unused registers. Owner -2 is reserved, never a spill candidate.
@@ -795,7 +804,7 @@
         (= op 8) (do (never-behind) (return-from (- i 1) a stop))
         (= op 6) (let (l (loop-of (row-place r))) (again-from l) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
-        (let (before (text-cursors) together (if (= op 23) (print-together i stop)))
+        (let (before (do (store8 ROW-AT-HAND 0 i) (text-cursors)) together (if (= op 23) (print-together i stop)))
           (if together 0
             (is-call op) (print-call i 0)
             (= op 12) (print-system i)
