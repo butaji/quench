@@ -145,6 +145,8 @@
   (- (<< (- x (<< 1 48)) 16) (<< x 16)))
 (def (shr-disjoint-add x y z)
   (- (>> (+ (<< x 3) 5) 3) (& x (>> -1 3))))
+(def (xor-cancel-common x y z)
+  (^ (^ x y) (^ x z)))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -168,7 +170,7 @@
     negative-mask 2
     negative-boundary 0
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg) 2
+    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
     (branch-single-bit) 7
     (branch-mask-align bits-branch-nonneg) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
