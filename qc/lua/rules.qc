@@ -289,7 +289,7 @@
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arithmetic k (a val) (b val)) val
-  (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times (int-of a) (if (= k A-MUL) (int-of b) -1))
+  (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith k a b)))
