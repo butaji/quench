@@ -23,7 +23,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
 | `text-scan` | 0.87 | 2.75 | 2.97 | 36.37 | 14.58 | 3.2 |
-| `json-object-append` | 1.97 | 15.73 | 19.01 | 124.69 |  | 8.0 |
+| `json-object-append` | 1.97 | 16.06 | 18.83 | 122.14 | 67.97 | 8.2 |
 <!-- end -->
 
 ## Differences to the best version
@@ -57,12 +57,13 @@ The initial run.py setup put its deep-recursion prelude before the bit
 compatibility `load` call. That ordering selected a much larger AOT fallback
 and produced the invalid 301.80 ns/add result and 616,624-byte image. The
 probe now puts the explicit `load(...)` call before the first function end, so
-run.py inserts its prelude after the bit helper. On Linux x86-64, the corrected
-runner generated a 101,568-byte AOT image.
+run.py inserts its prelude after the bit helper. At source revision
+`aca9cd7850` on Linux x86-64, the corrected runner generated a 101,568-byte
+AOT image.
 The runner checks matching outputs before timing. Its current per-step results
-are 1.97 ns in C, 15.73 ns in QX AOT, 19.01 ns in default Quench and 124.69 ns
-in no-JIT Quench. LuaJIT was unavailable for this run. These are focused probe
-results, not the JSON suite gate.
+are 1.97 ns in C, 16.06 ns in QX AOT, 18.83 ns in default Quench, 122.14 ns
+in no-JIT Quench and 67.97 ns in LuaJIT. These are focused probe results, not
+the JSON suite gate.
 
 As a slope cross-check, five-process medians for the generated AOT image were
 0.782 ms at 100 outer rounds, 3.604 ms at 1,000 and 9.963 ms at 3,000. Each
