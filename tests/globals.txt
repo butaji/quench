@@ -1,0 +1,15 @@
+21000
+false
+15000
+true	false
+15000
+13503
+2	3
+9	5	4	true
+2004	9
+nil
+false
+5	6	nil
+2
+2
+8	nil

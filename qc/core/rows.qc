@@ -111,7 +111,7 @@
 (def (result op) (if (or (= op 39) (= op 14)) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
 
 ;; A FUNCTION is 64 bytes in the program's table; used as a value it is its number there.
-;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 2, what its result is below 0 (as in mix.qc) 2, open image block offset + 1 (4),
+;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 2, what its result is below 0 (as in mix.qc) 2, open image block offset + 1 (4); of a function of the user: where it keeps the globals,
 ;;   lo 8, hi 8: what its result lies in
 ;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
 ;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
@@ -137,6 +137,7 @@
 ;; Of functions in QC, also of those that are shipped without rows: whatever it changes, no object that was there gets another layout.
 (def KEEPS-LAYOUTS CATCHES)
 (def (user-note f n) (store4 f 32 (| (load4 f 32) n)))
+(def (user-globals f) (load4 f 44))   ; where in it the table of globals is, or 0
 (def (fn-registers f) (load2 f 36))
 (def FN-ARITY 38)
 (def (fn-params f) (load2 f FN-ARITY))

@@ -540,6 +540,10 @@
 
 (def (keeps-rows) (or (load8 JIT 0) (ahead?)))
 ;; Once a second walk is needed, only it should commit the remaining functions.
+;; Nobody writes the outer _ENV, unless it has a cell: then every closure of a function keeps the same table in the same place.
+(def (globals-in ups)
+  (rec go (k (if (cell? 0) 0 ups))
+    (if (= k 0) 0 (= (load4 (capture-at (g F-UPVALUES) (- k 1)) 0) 0) (up-word (- k 1)) (go (- k 1)))))
 (closed (function-end n)
   (if (or (= (row-count) 0) (!= (row-op (row-of (- (row-count) 1))) O-RET))
     (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
@@ -551,6 +555,7 @@
         (copy c (g F-POOL) pool)
         (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if (g F-HAS-LOOP) HAS-LOOP 0))) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
+        (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))
         ;; Only mix reads the register lifetime lists.
         (if (keeps-rows) (tell-ends f))))
@@ -983,6 +988,8 @@
   (next)
   (s F-MANY (reg)) (s F-FRESH (g F-FREE))
   (enter-block (fresh BLOCK-SIZE))
+  ;; A text that assigns _ENV begins with `local _ENV = _ENV`.
+  (if (cell? 0) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (s F-FRESH (g F-FREE)) (locals-born i r 1)))
   (statements)
   (if (!= (g TOK) EOF) (syntax "<eof> expected"))
   (leave-block)

@@ -35,9 +35,11 @@
 (def (chunk-name (s val)) val (case (byte-or-0 s 0) ('=' '@') (str-part s 1 (- (str-len s) 1)) (string-name s)))
 (def (pieces (f val)) val
   (rec go (out (text-buffer)) (let (s (lua-one-0 f)) (if (or (= s 0) (and (str? s) (= (str-len s) 0))) (text-done out) (str? s) (go (append-all out s)) (fails "reader function must return a string")))))
+;; Has a text been given something else than a table for its globals?
+(room ANY-GLOBALS 8)
 ;; the function in the list r, with other globals if env isn't nil; or the error in it
 (def (in-env (r val) (env val)) val
-  (if (= (list-count r) 1) (do (if (!= env 0) (store8 (list-at r 0) 16 env)) r) (do (store8 (address r) 16 0) r)))
+  (if (= (list-count r) 1) (do (if (!= env 0) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (store8 (list-at r 0) 16 env))) r) (do (store8 (address r) 16 0) r)))
 (def (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
 (apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))

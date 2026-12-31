@@ -287,18 +287,17 @@
         (if (and (> seen 0) (< seen 0xffff) (not (and l (fixed? (val l) p))) (<= (fn-count (fn seen)) 40))
           (do (sited-rows (fn seen) 0 0) (note! (equal-place CALLEE-OF v 0) (+ 1 (ranged! (made! (register INT) CALLEE-OF v 0) seen seen)))))
         (typed-slot v l p 8))
-    ;; What a function has caught: that of this code was asked at its door, that of a method stands in its cell.
+    ;; What a function has caught: that of this code was asked at its door, that of a method stands in its cell. Its globals are a table whichever closure runs.
     (let (pc (pointer what) n (own-closure base) f (fn n) own (= (holder base) 0) only (if own (val 0) (only-closure base)))
-      (if (and n (u< (- pc (fn-rows f)) (* ROW (fn-count f))) (= (row-op pc) 39) (= (row-a pc) 0) (or own (!= only 0)))
-        (let (off (row-b pc) k (>> (- off 16) 3))
-          (if (and (>= off 16) (= (& off 7) 0) (< k 4) (or own (and (!= (load8 (upvals n k) 0) K-TABLE) (in-upvalue only off (load8 (upvals n k) 0) (load8 (upvals n k) 8)))))
-            (let (up (upvals n k) uk (load8 up 0) uv (load8 up 8))
-              (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
-                (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
-                (= uk K-TABLE) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE) (if (& uv -2) (remember v 8 19 (const (& uv -2) INT))) (if (& uv 1) (do (remember v 24 39 (const 0 VAL)) (remember v 6 17 (const 0 INT)))) v)
-                -1))
-            -1))
-        -1))))
+      (if (not (and n (u< (- pc (fn-rows f)) (* ROW (fn-count f))) (= (row-op pc) 39) (= (row-a pc) 0) (>= (row-b pc) 16))) -1
+        (let (off (row-b pc) k (>> (- off 16) 3) uk (if (and (or own (!= only 0)) (< k 4)) (load8 (upvals n k) 0) 0) uv (load8 (upvals n (& k 3)) 8)
+              uk (if (or own (= uk 0) (and (!= uk K-TABLE) (in-upvalue only off uk uv))) uk 0))
+          (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
+            (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
+            (= uk K-TABLE) (do (table-caught v) (if (& uv -2) (remember v 8 19 (const (& uv -2) INT))) (if (& uv 1) (do (remember v 24 39 (const 0 VAL)) (remember v 6 17 (const 0 INT)))) v)
+            (and (= (user-globals f) off) (= (load8 ANY-GLOBALS 0) 0)) (do (table-caught v) v)
+            -1))))))
+(def (table-caught v) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE)))
 (closed (step-at f target)
   (let (rows (fn-rows f))
     (rec go (i 0 to 1)
@@ -488,6 +487,7 @@
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
+    (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store4 (fn n) 44 0) (go (+ n 1)))))   ; the image keeps its own word there
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
