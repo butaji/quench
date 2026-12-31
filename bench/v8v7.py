@@ -63,9 +63,9 @@ def check(source, app, expected, mode):
     if run(command) != expected:
         raise RuntimeError("output differs from Node")
     elapsed = perf_counter() - start
+    print(app.name, mode, "ok", f"run {elapsed * 1000:.2f} ms{build}", flush=True)
     if measure:
         check_costs(trace)
-    return f"run {elapsed * 1000:.2f} ms{build}"
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -93,8 +93,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
                 failed = True
         for mode in ["no-jit", "default", "aot"]:
             try:
-                timing = check(source, Path(tmp) / name, expected, mode)
-                print(name, mode, "ok", timing, flush=True)
+                check(source, Path(tmp) / name, expected, mode)
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)
                 failed = True

@@ -102,7 +102,8 @@
   (do (raw-set (if (function-object? t) (js-home t) (need-table 1 "delete" t)) (key-of (if (number? k) k (named (js-text k 0)))) (val 0)) (val TRUE)))
 
 ;; ARRAYS. Only a list that grows can make an array longer, so no other write asks for its length. Who sets `length` first takes away what lies behind it.
-(def (js-longer (t val) i)
+;; Keep the length lookup and conversion shared on the list growth path.
+(rare (js-longer (t val) i)
   (if (= (meta-of t) (loadv ROOTS R-ARRAY-PROTO))
     (let (slot (field-slot t (js-length)))
       (if (and slot (u< i 4294967295) (>= i (js-integer (loadv slot 0)))) (field-set t (js-length) (int-word (+ i 1)) slot) 0)) 0))

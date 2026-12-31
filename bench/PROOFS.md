@@ -276,3 +276,46 @@ Havlak and 1,376 in JSON (two runs with argument 1). These count word
 checks avoided, not bytes saved or elapsed time. The scan-tail case in
 tests/run.sh collects twice with the same field name at two different
 sites. One site can hold a moving reference.
+
+### 38. Subscribe readers at the point of use
+
+Writing a field or a closure word contributes a value to a join. Only
+a reader needs to see later changes. Preserve the existing subscription
+for tables present before execution because library pruning checks which
+names the program asked for. JS property owners read the home slot, so
+that lookup subscribes too.
+
+### 39. Share the array growth check
+
+A list growth can update a JS array length. Share the lookup and conversion
+in the existing helper by marking it rare. Here are the combined changes
+from 38 and 39 with the same V8 v7 inputs against the build at 34ca412ac0.
+The bytes cover printed AOT bodies. Reached system blocks have a separate
+budget. These figures measure compiler work and output size.
+
+| Workload | Peak readers | Printed text bytes |
+| --- | ---: | ---: |
+| Richards | 5,080 → 4,978 | 76,356 → 67,644 |
+| DeltaBlue | 13,568 → 13,448 | 221,172 → 201,740 |
+| Splay | 2,266 → 2,247 | 109,172 → 109,172 |
+| RayTrace | 190,937 → 190,780 | 702,464 → 694,648 |
+| NavierStokes | 33,764 → 29,766 | 1,054,112 → 894,252 |
+| Crypto | 354,764 → 354,532 | 2,288,344 → 2,132,684 |
+
+### 40. Look up lifetime evidence without allocating it
+
+After facts settle, a missing metatable or field contributes no edge to
+the loop's reachability search. Only marking an object as old needs to
+create its stamp. A temporary probe read KNOWN-COUNT around rounds-seen
+on the same inputs at 506f3f5f91 with 38 and 39 applied in both builds.
+The search added 651 → 257 records for JSON, 525 → 209 for Richards and
+917 → 500 for short Havlak. Each record occupies 56 bytes in an existing
+fixed allocation. This leaves room for more facts within the same limit.
+
+### Following a budget failure
+
+The convergence line in bench/budgets.py counts every fact walk after
+the first for each function ID across the trace, including restarts.
+On JS DeltaBlue, 7,504 of 7,704 walks account for 262,046,428 of
+263,329,190 visits. Inspect the changes waking the busiest function
+before increasing any limit. Some revisits propagate genuinely new facts.

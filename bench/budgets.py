@@ -94,8 +94,13 @@ def costs(path):
             # Only here are repeated IDs stable source functions. Other
             # phases reuse temporary slots. Facts and readers are gauges.
             work = {}
+            repeats = 0
             for visits, _, _, n in rows:
+                if n in work:
+                    repeats += visits
                 work[n] = work.get(n, 0) + visits
+            print(path.stem, "convergence", f"functions={len(work)}",
+                  f"repeat-walks={len(rows) - len(work)}", f"repeat-visits={repeats}")
             heavy = max(work, key=work.get)
             metrics.append(("per-function-visits", work[heavy], heavy))
         else:

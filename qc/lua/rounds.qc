@@ -19,9 +19,10 @@
 ;; May one of s have been made in this round? A boxed integer says so itself.
 (def (new-one? m) (if (< m 0) 0 (= m K-INT) 0 (not (held-object? m)) 1 (is-function m) (= (load4 (+ MADE-ROUND (* 4 (origin (>> m 8)))) 0) (stamp)) (row-in-round? (>> m 8))))
 (def (some-new? p)
-  (and (some? p) (<= (load8 p 16) BELOW-TAG) (or (> (load8 p 24) 0) (< (load8 p 16) (<< T-BOOL TAG)))
+  (and (<= (load8 p 16) BELOW-TAG) (or (> (load8 p 24) 0) (< (load8 p 16) (<< T-BOOL TAG)))
     (let (s (being-in p)) (if (< s 0) 0 (some-of s new-one?)))))
-(def (old? m) (= (load8 (fact-place m OLD) 16) (stamp)))
+;; Facts are settled. A missing edge cannot retain an object.
+(def (old? m) (let (p (find-fact m OLD 0)) (and p (= (load8 p 16) (stamp)))))
 ;; Calls g with each row of the round and function that it is in, until it gives 1.
 (closed (row-of-round g)
   (or (rec go (pc (load8 THIS-ROUND 16)) (and (< pc (load8 THIS-ROUND 24)) (or (call g pc (load8 THIS-ROUND 8)) (go (+ pc (* ROW (row-width pc)))))))
@@ -52,8 +53,9 @@
     (and (held-object? m) (not (old? m))) (do (store8 (fact-place m OLD) 16 (stamp)) (store8 (nth TO-REACH (load8 REACH-COUNT 0)) 0 m) (store8 REACH-COUNT 0 (+ (load8 REACH-COUNT 0) 1)))))
 (def (reach-lost) (if (not (old? UNSEEN)) (do (store8 (fact-place UNSEEN OLD) 16 (stamp)) (reaches-in UNSEEN) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (reaches-one (load8 (+ LOST (<< i 3)) 0) 0) (go (+ i 1))))))))
 (def (reaches-in m)
-  (let (p (fact-place m META)) (if (some? p) (reaches (being-in p))))
-  (rec go (q (load8 (fact-place m EVERY) 48)) (if q (do (if (some? q) (reaches (being-in q))) (go (load8 q 48))))))
+  (let (p (known-fact m META)) (if p (reaches (being-in p))))
+  (let (all (find-fact m EVERY 0))
+    (if all (rec go (q (load8 all 48)) (if q (do (if (some? q) (reaches (being-in q))) (go (load8 q 48))))))))
 (def (reached-all)
   (let (n (- (load8 REACH-COUNT 0) 1)) (if (>= n 0) (do (store8 REACH-COUNT 0 n) (reaches-in (load8 (nth TO-REACH n) 0)) (reached-all)))))
 (def (reaches-from pc n) (if (calls? (runs pc)) (rec go (i 0 s (load8 (call-at pc) 24)) (if (< i (many-in s)) (do (if (not (new-one? (being-at s i))) (reaches-one (being-at s i) 0)) (go (+ i 1) s)))) 0) 0)
@@ -71,7 +73,7 @@
     (rec go (i 0)
       (and (< i (many-in s))
         (let (m (being-at s i))
-          (or (if (not (held-object? m)) (!= m K-STR) (old? m) (or (= k ANY-KEY) (some-new? (fact-place m k))) 0) (go (+ i 1))))))))
+          (or (if (not (held-object? m)) (!= m K-STR) (old? m) (or (= k ANY-KEY) (let (p (known-fact m k)) (and p (some-new? p)))) 0) (go (+ i 1))))))))
 ;; Does variable R get something new in row PC of the round that is read behind it, or in the next one?
 (closed (stays-in pc n)
   (let (f (fn n)) (and (writes (row-op pc)) (read-later? f (row-d pc) (row-number f (load8 THIS-ROUND 16)) (row-number f (load8 THIS-ROUND 24))) (new-in? f pc 0))))

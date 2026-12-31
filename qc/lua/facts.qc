@@ -266,8 +266,10 @@
 
 ;; NAMES
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
+;; A write contributes to the join. It only needs the previous slot
+;; retained for tables that can already hold library functions.
 (def (put-under s k g x)
-  (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (fact-of-both m k) x)) (may-be-table m) (call g (fact-of-both UNSEEN k) x)) (go (+ i 1)))))))
+  (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (if (from-before? m) (fact-of-both m k) (fact-place m k)) x)) (may-be-table m) (call g (fact-place UNSEEN k) x)) (go (+ i 1)))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
 (room TAKEN 65536)        ; the name that a place was last refused to
 (def (each-name m f x) (each-that m 0 f x))
@@ -834,12 +836,12 @@
     (rec go (i 1 owner (js-property-owner (being-at m 0)))
       (if (< i (many-in m)) (go (+ i 1) (either owner (js-property-owner (being-at m i)))) owner))
     m))
-(def (js-home-slot m) (word-in m 16))
+(def (js-home-slot m) (asked (word-in m 16)))
 (def (js-property-owner m)
   (if (not (or (= m 0) (= m ANYTHING) (is-function m))) m   ; what is no function owns itself
     (let (slot (if (and (one-of m) (is-function m)) (js-home-slot m) 0))
       (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
-        (do (away (table-id (loadv ROOTS R-FUNCTION-PROTO))) (join-any! (fact-of-both UNSEEN (int (named (js-prototype))))) 0)))))
+        (do (away (table-id (loadv ROOTS R-FUNCTION-PROTO))) (join-any! (fact-place UNSEEN (int (named (js-prototype))))) 0)))))
 (closed (witnessed t i r g)
   (let (pc (lo (value-of t 0)) p (fact-of-both pc ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (= g lua-len) (each-of (seen-what x) length-asked 0))
@@ -998,7 +1000,7 @@
       (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
         (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
             (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (some? (asked q)) (handed-on (being-in q))) (go (load8 q 48)))))))))
-(def (array-length-written) (join-any! (fact-of-both UNSEEN (int (named (name-of "length"))))))
+(def (array-length-written) (join-any! (fact-place UNSEEN (int (named (name-of "length"))))))
 (closed (done-with f t i n)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (seen-what (argument t i k))) (go (+ k 1)))))
   (let (what (what-done f))
@@ -1132,8 +1134,8 @@
     (rec go (i 0) (or (= i (many-in s))
       (let (m (being-at s i))
         (and (table-being m) (not (lost? m)) (not (holds? m k)) (not (some? (fact-of-both m ANY-KEY))) (go (+ i 1))))))))
-(def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (word-in (being-at s i) at)) (go (+ i 1))))))
-(def (word-in s at) (fact-of-both s (+ at 0x100000000)))
+(def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (asked (word-in (being-at s i) at))) (go (+ i 1))))))
+(def (word-in s at) (fact-place s (+ at 0x100000000)))
 ;; THE OBJECTS that the finished program starts from have their last addresses when it is compiled, so one that the facts know is a constant.
 (def (some-nil? p) (let (s (being-in p)) (and (<= (load8 p 16) 0) (>= (load8 p 24) 0) (not (and (< s PLAIN-VALUE) (= (& s 1) 0))))))
 (closed (where-now s)
