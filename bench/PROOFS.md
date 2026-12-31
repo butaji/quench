@@ -1055,3 +1055,48 @@ Four compact layout phases lacked baselines, preventing checks of all
 their other costs. The two builds with and without the call-price probe
 agreed on every per-site reserve, clear and scan count for Crypto,
 Navier-Stokes, RayTrace and RegExp. Added only these four records.
+
+### 91. Spend the same samples on more phases
+
+A fixed stride of 64 can report a single argument kind forever on a
+periodic stream. For ordinary calls take one observation per block of 64
+and move its offset back one place every two blocks. Over 8,192 entries
+the 128 scheduled observations cover each phase twice. Shannon entropy
+of the sampled phase rises from zero to six bits. This is a property of
+the schedule. It says nothing certain about the values. Short warmups
+can stop before a full cycle and guards still check the actual arguments.
+
+Loop scores can skip blocks. Rotating them as well cost Crypto about
+10% more retired instructions on f489d49548. Sampling every crossed
+block cost JS DeltaBlue about 68% more. Keep those scores on their
+existing schedule. The Jones test enumerates a complete ordinary cycle.
+
+### 92. Charge the running loop before buying the entire function
+
+The entry estimate describes a cold function. Once a loop has compiled,
+its measured visits are stronger evidence about how much of the observed
+work remains. Use one balance for entry, loop and inlining decisions.
+An entry must pass its usual price and have positive credit. No extra
+profile storage. Charging the full entry estimate again on top of prior
+spending increased Havlak instructions by 1.6% in the first probe.
+
+In a RegExp trace the loop took 116,843 visits. A score of 107,851
+still triggered a further 114,705 visits for the enclosing function.
+Checking the balance removed that second bill even with phase rotation
+disabled.
+
+Mac arm64 against 9ec51f21c4, twelve paired fresh launches per program,
+six in each order shuffled together, equal output. Median percentage
+changes from time -l, with one suite run per launch.
+
+| Workload | Instructions | Cycles | Peak RSS | Pairs with fewer cycles |
+| --- | ---: | ---: | ---: | ---: |
+| JS RegExp | −14.32% | −12.41% | −5.95% | 12/12 |
+| Lua DeltaBlue | −1.31% | −2.28% | −0.12% | 11/12 |
+| JS Richards | +0.43% | +0.28% | unchanged | 5/12 |
+| JS Crypto | <0.01% | −0.06% | unchanged | 7/12 |
+
+Under independent equally likely signs, two-sided exact sign tests on
+the two cycle reductions give 0.00049 and 0.00635. These are exploratory
+comparisons on workloads used to develop the rule. They measure
+repeatability on this host, not performance on unseen programs.

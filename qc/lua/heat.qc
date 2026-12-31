@@ -194,9 +194,17 @@
   (store8 OSR-KEPT 0 0)
   (rec go (n (load8 FIRST-LUA 0))
     (if (< n (made)) (do (versions-left n) (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
-;; A function is watched at every WATCH-th entry until its code pays: neighbouring calls are too much alike to say what else comes.
-(def WATCH 64)
-(def (pays-now? n) (> (load4 (prof n) 4) (entry-cost (fn-count (fn n)))))
+;; One sample per 64 entries. Rotate the phase every two samples so a
+;; periodic caller presents all 64 phases equally. Loop scores already
+;; jump by the work done between calls, so they keep their own spacing.
+(def WATCH-BITS 6)
+(def (watch? score loop)
+  (= (& (+ score (if loop 0 (>> score (+ WATCH-BITS 1)))) (- (<< 1 WATCH-BITS) 1)) 0))
+;; Loop code and its enclosing function draw on the same observed work.
+(def (unspent p) (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR)))
+(def (pays-now? n)
+  (let (p (prof n))
+    (and (> (load4 p 4) (entry-cost (fn-count (fn n)))) (> (unspent p) 0))))
 (rare (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) hits (load1 p 0) at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
@@ -210,6 +218,6 @@
                 (let (now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2))
                   (do (store2 p 2 now) (scored! n (+ 1 (max 0 (- now last))))))
                 (scored! n 1)))
-    (if (or (= (& score (- WATCH 1)) 0) (pays-now? n))
+    (if (or (watch? score loop) (pays-now? n))
       (hot-hit n f a b c d e g))
     0))
