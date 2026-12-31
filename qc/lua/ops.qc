@@ -76,17 +76,18 @@
 (def (lua-lt (a val) (b val)) (if (ints? a b) (if (= (facts-say F-PLAIN a a) -1) (< (int a) (int b)) (< (int-of a) (int-of b))) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (if (= (facts-say F-PLAIN a a) -1) (<= (int a) (int b)) (<= (int-of a) (int-of b))) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
+(def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0)) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val
   (let (p (home-place t k))
-    (if p (let (v (field-at t k p)) (if v v (index-missed t k)))
+    (if p (or-missed t k (field-at t k p))
       (index-away t k))))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
       (if (< known -1) (number-at t known)
-        (> known 0) (let (v (field-at t k known)) (if v v (index-missed t k)))
-        (= known 0) (index-missed t k)
-        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))) (if v v (index-missed t k)))
+        (> known 0) (or-missed t k (field-at t k known))
+        (= known 0) (or-missed t k (val 0))
+        (int? k) (let (i (list-index k) list (list-of t)) (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.

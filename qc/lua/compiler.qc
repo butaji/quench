@@ -236,7 +236,7 @@
     (= what F-ENDS-WITH) (const (if (alias-of (lo v)) (ends-by (lo v)) 0) INT)
     ;; The number from which on a call of itself is as good as over, if this argument gets nearer to it from round to round.
     (= what F-NEAR-END)
-      (let (n (>> (lo v) 3) k (& (lo v) 7) near (near-end n k base) way (if (< (steps-by base) 0) -1 1))
+      (let (n (>> (lo v) 3) k (& (lo v) 7) near (if (= (decided-by n) 128) (const 0 VAL) (near-end n k base)) way (if (< (steps-by base) 0) -1 1))
         (do (if (!= (lo near) 0) (rec go (i (near-limit)) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
             near))
     (= what F-META)
