@@ -1291,7 +1291,7 @@
   (if (< what -1) (const (aot-blocks what) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
-    (= what F-CALLEE) (const (if (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
+    (= what F-CALLEE) (const (if (= (lo base) 3) (and (known v) (= (lo v) lib-find)) (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
     (= what F-BEHELD) (beheld (seen-what base) v)

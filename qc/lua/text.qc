@@ -200,13 +200,14 @@
         (if (>= e 0) (if find (if (captures m) (captured m s i e (list-2 (int-word (+ i 1)) (int-word e))) (list-2 (int-word (+ i 1)) (int-word e))) (captured m s i e (lua-nothing)))
           (or fixed (>= i n)) (val 0)
           (go (+ i 1)))))))
-(def (found-in (s val) (p val) from plain find) val
+(late (found-in (s val) (p val) from plain find first) val
   (let (n (str-len s) i (- (text-from from n) 1))
     (if (> i n) (val 0)
-      (and find (or plain (plain-text? p))) (let (at (text-in s p i)) (if (< at 0) (val 0) (list-2 (int-word (+ at 1)) (int-word (+ at (str-len p))))))
-      (found-pattern s p i find))))
-(def (lib-find (f val) (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1))
-(apart (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0))
+      (and find (or plain (plain-text? p))) (let (at (text-in s p i)) (if (< at 0) (val 0) first (int-word (+ at 1)) (list-2 (int-word (+ at 1)) (int-word (+ at (str-len p))))))
+      (if first (lua-first (found-pattern s p i find)) (found-pattern s p i find)))))
+(def (lib-find (f val) (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1 0))
+(late (lib-find-first (a val) (b val) (c val) (d val)) val (found-in (need-text 1 "find" a) (need-text 2 "find" b) (int-or 3 "find" c 1) (lua-truth d) 1 1))
+(apart (lib-match (f val) (a val) (b val) (c val)) val (found-in (need-text 1 "match" a) (need-text 2 "match" b) (int-or 3 "match" c 1) 0 0 0))
 ;; The function that `gmatch` gives has text, pattern, where to go on and where the last match ended behind its number.
 (apart (lib-gmatch (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "gmatch" a) p (need-text 2 "gmatch" b) i (- (text-from (int-or 3 "gmatch" c 1) (str-len s)) 1) g (make-closure (number-of (loadv f 16)) 0 4))
