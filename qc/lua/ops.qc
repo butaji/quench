@@ -13,13 +13,13 @@
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
 ;; `small?` is no question for a form: code made while the program runs keeps the way for whole numbers too, as both are the same value.
-(def (as-fraction (v val)) num (if (small? v) (float (int48 v)) (as-float v)))
-(def (text? (v val)) (if (small? v) 0 (float? v) 0 (str? v)))
+(def (as-fraction (v val)) num (if (float? v) (num-of v) (small? v) (float (int48 v)) (as-float v)))
+(def (text? (v val)) (if (float? v) 0 (small? v) 0 (str? v)))
 (def (lua-add (a val) (b val)) val
   ;; Matching numeric tags settle JS addition before either string lookup.
-  (if (fraction? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
-    (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
+  (if (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
+    (fraction? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
     (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val (if (fraction? a b) (in-fractions A-SUB a b) (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val
