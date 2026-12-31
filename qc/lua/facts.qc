@@ -278,9 +278,9 @@
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF JS))
     (if (indexed-within? m)
       (with-room (max most (made-count m))
-        (and (no-nil? m ELEMENT) (not (redirected? m))
+        (and (not (redirected? m))
              (or (not (some? (fact-of-both m COUNTED)))
-                 (= (load8 (fact-of-both m COVER) 24) most))))
+                 (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
 (def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
