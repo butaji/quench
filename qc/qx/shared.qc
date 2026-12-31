@@ -66,17 +66,18 @@
             (let (b (reached-block n) data (+ b 16) to (moved-in data (- (block-behind b) data)))
               (store4 (fn n) 44 (+ (- to start) 1))))
           (go (+ i 1)))))))
-;; Even headers are aligned row pointers or negative twice the number skipped.
+;; Even headers are negative twice the number skipped or two aligned offsets into
+;; the row area (below ROOMS-AT). Facts and code follow as two more 32-bit offsets.
 ;; Closed records reuse the zero row count for an odd tag, a 28-bit code offset
 ;; plus one, a flag omitting the default result bounds and one for a function that keeps layouts.
 (def HAS-WRITE (<< 1 29))
 (def UNBOUNDED (<< 1 30))
 (def LAYOUTS-KEPT (<< 1 31))
-;; ELF maps the rows in place. On Darwin point the records at the mapped rows on first use.
+;; On ARM64 bind the records to the mapped rows on first use.
 (rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
     (if records
-      (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) delta (- from base) bytes (- (load8 r 8) base))
+      (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) bytes (- (load8 r 8) base))
         (rec go (src records f (fn FIRST-OWN))
           (if (< src from)
             (let (w (load8 src 0))
@@ -89,10 +90,10 @@
                   (if wide (gives-between f LOWEST HIGHEST))
                   (go (+ src (+ base-sz (if has-w 8 0))) (+ f FN)))
                 (< w 0) (go (+ src 8) (+ f (* (- 0 w) (/ FN 2))))
-                (do (store8 f 0 (+ (fn-rows src) delta)) (store8 f 8 (+ (fn-constants src) delta)) (store8 f 16 (+ (fn-facts src) delta))
-                    (if (fn-code src) (store8 f 24 (+ code (fn-code src))))
-                    (copy8 (+ f 32) (+ src 32) 4)
-                    (go (+ src FN) (+ f FN)))))))
+                (do (store8 f 0 (+ from (load4 src 0))) (store8 f 8 (+ from (load4 src 4))) (store8 f 16 (+ from (load4 src 8)))
+                    (if (load4 src 12) (store8 f 24 (+ code (load4 src 12))))
+                    (copy8 (+ f 32) (+ src 16) 4)
+                    (go (+ src 48) (+ f FN)))))))
         (free-records records from)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
