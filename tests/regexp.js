@@ -12,3 +12,7 @@ console.log(bad, /A/i.test("a"), /A/.test("a"), /A/i.test("a"));
 // where a match can begin: ends inside the last places, sets, ways of other lengths
 var where=["bcd","xabcdef","abcabcd","abc","ab","ccccabcd","xxxxxxxxxabcd","zbcd"], P=[/abcd/,/a?bcd/,/[a-c]{3}d/,/(?:abc|bc|z)d?/,/(^|[^b])cd/,/abc(?=d)/,/abc(?!d)/,/b*cd|zz/];
 for (var i=0;i<P.length;i++) { var o=[]; for (var k=0;k<where.length;k++) { var m=P[i].exec(where[k]); o.push(m ? m.index+m[0] : "-"); } console.log(o.join(" ")); }
+// A literal scan may cross a line ending and match byte zero or the final byte.
+var bytes = "a\n\rbcdefg\x00hij";
+console.log(bytes.indexOf("\x00"), bytes.indexOf("ij"), bytes.indexOf("ijk"), bytes.indexOf("", bytes.length));
+console.log(/\x00/.exec(bytes).index, /g\x00/.exec(bytes).index, /j/.exec(bytes).index);

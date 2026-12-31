@@ -1016,3 +1016,16 @@ before and 268,768,368 after. Peak footprint went from 52,314,640 to
 1,196,440-byte peak. A separate attempt to charge discounted expansions
 by residual row count broke AOT compilation of the JS exception test
 and a Lua test. That change was discarded.
+
+### 89. Share the first matching byte
+
+The lexer already finds the first match in eight bytes, even when
+subtraction borrows into the next byte. Text search and JS literal
+regular expressions can use that position directly. Mix removes line
+and escape handling when neither matters. A negative delimiter leaves
+byte zero available to search. Verify embedded zero, CR, LF and a final
+partial word.
+
+An arm64 RegExp probe against `ec9a843d9a` reduced retired instructions
+from 708M to 678M without JIT, 1,135M to 1,104M by default and 581M to
+552M in AOT. Extra set and jump-table rewrites gave no further gain.

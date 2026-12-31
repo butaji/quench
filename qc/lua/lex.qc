@@ -81,23 +81,23 @@
                 (go (g POS))) c)))))))
 (def (match-byte x) (& (- x 0x0101010101010101) (^ x -1) 0x8080808080808080))
 ;; A borrow may mark bytes after a match. Only the first set bit counts.
-(def (scan-text p end delim escaped)
+(def (scan-text p end delim lines escaped)
   (let (d (* delim 0x0101010101010101))
     (rec go (p p)
       (if (<= (+ p 8) end)
-        (let (w (load8 p 0) hits (| (match-byte (^ w 0x0a0a0a0a0a0a0a0a)) (match-byte (^ w 0x0d0d0d0d0d0d0d0d))
-                                  (if delim (match-byte (^ w d)) 0) (if escaped (match-byte (^ w 0x5c5c5c5c5c5c5c5c)) 0)))
+        (let (w (load8 p 0) hits (| (if lines (| (match-byte (^ w 0x0a0a0a0a0a0a0a0a)) (match-byte (^ w 0x0d0d0d0d0d0d0d0d))) 0)
+                                  (if (>= delim 0) (match-byte (^ w d)) 0) (if escaped (match-byte (^ w 0x5c5c5c5c5c5c5c5c)) 0)))
           (if hits (+ p (>> (ctz hits) 3)) (go (+ p 8))))
         (= p end) end
-        (let (c (load1 p 0)) (if (or (eol? c) (and delim (= c delim)) (and escaped (= c 92))) p (go (+ p 1))))))))
-(closed (rest-of-line) (s POS (scan-text (g POS) (g END) 0 0)))
+        (let (c (load1 p 0)) (if (or (and lines (eol? c)) (= c delim) (and escaped (= c 92))) p (go (+ p 1))))))))
+(closed (rest-of-line) (s POS (scan-text (g POS) (g END) -1 1 0)))
 ;; at delim ('[' or ']'): how many = until the second delim, or -1
 (def (long-level delim) (rec go (n 0) (let (c (peek (+ n 1))) (if (= c '=') (go (+ n 1)) (= c delim) n -1))))
 ;; Scan to the closing bracket and report whether the text needs newline normalization.
 (closed (long-end level what line)
   (let (end (g END))
     (rec go (cr 0)
-      (let (p (scan-text (g POS) end ']' 0))
+      (let (p (scan-text (g POS) end ']' 1 0))
         (s POS p)
         (if (= p end) (syntax-near (str-join (str-text what) (str-join (int-text line) (str-text ")"))) end end)
           (= (load1 p 0) ']') (if (= (long-level ']') level) (do (skip (+ level 2)) cr) (do (skip 1) (go cr)))
@@ -182,7 +182,7 @@
     (let (v (number-in start p)) (if (= v 0) (syntax "malformed number") (is-token NUMBER (if (and JS (boxed? v)) (num-val (float (int-of v))) v))))))
 
 (closed (quoted end)
-  (let (from (+ (g POS) 1) limit (g END) p (scan-text from limit end 1))
+  (let (from (+ (g POS) 1) limit (g END) p (scan-text from limit end 1 1))
     (if (and (< p limit) (= (load1 p 0) end))
       (do (s POS (+ p 1)) (is-token STRING (identifier from (- p from) 1 limit)))
       (decode end))))

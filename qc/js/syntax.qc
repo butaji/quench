@@ -18,7 +18,7 @@
 (closed (js-comment)
   (skip 2)
   (rec go ()
-    (let (p (scan-text (g POS) (g END) '*' 0))
+    (let (p (scan-text (g POS) (g END) '*' 1 0))
       (s POS p)
       (if (= p (g END)) (syntax-near (str-text "unfinished comment") p p)
         (= (load1 p 0) '*') (if (= (peek 1) '/') (skip 2) (do (skip 1) (go)))
