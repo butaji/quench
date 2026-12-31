@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Normalize AWFY board logs into the Linux gates TSV used by RICE."""
+
+import argparse
+import csv
+import re
+from pathlib import Path
+import sys
+
+MODES = ("no-jit", "default", "aot")
+METRICS = ("startup", "runtime", "rss")
+FIELDS = {
+    "startup": ("start", 0.75),
+    "runtime": ("run", 0.5),
+    "rss": ("rss", None),
+}
+MEASURE = re.compile(
+    r"^(?P<label>\S+) ref(?P<index>\d+) (?P<command>.*?) "
+    r"start-ns=(?P<start>[\d.]+) limit=(?P<start_limit>[\d.]+)"
+    r".*?run-ns=(?P<run>[\d.]+) limit=(?P<run_limit>[\d.]+)"
+    r".*?rss-bytes=(?P<rss>[\d.]+) limit=(?P<rss_limit>[\d.]+)"
+)
+def engine(command):
+    command = command.lower()
+    for needle, name in (("quickjs", "quickjs"), ("/qjs", "quickjs"),
+                         ("luajit", "luajit"), ("lua-5.5", "lua-5.5"),
+                         ("/src/lua", "lua-5.5"), ("bun-aot", "bun-aot"),
+                         ("/bun", "bun"), ("node", "node"),
+                         ("awfy-cpp", "c++")):
+        if needle in command:
+            return name
+    return "unknown"
+
+
+def failed_engines(path, workload, mode):
+    found = []
+    for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        if (line.startswith(f"{workload} {mode} ")
+                and "status 256, verification failed" in line):
+            found.append((engine(line), number))
+    return found
+
+
+def rows_from_log(path, suite, workload, mode, baseline, js=False,
+                  missing_refs=(), native_missing=False):
+    lines = path.read_text(errors="replace").splitlines()
+    refs = []
+    for number, line in enumerate(lines, 1):
+        match = MEASURE.match(line)
+        if not match:
+            continue
+        suffix = "-js-" if js else "-"
+        expected = workload + suffix + mode
+        if match["label"] == expected:
+            refs.append((number, line, match))
+    if not refs:
+        if js and mode == "aot":
+            missing = "native C/C++"
+            if missing_refs:
+                missing += "," + ",".join(name for name, _ in missing_refs)
+            source = f"{path.name};missing_ref={missing};failure-lines=" + ",".join(
+                str(number) for _, number in missing_refs)
+            return [(suite, workload, mode, metric, "", "", "", "ratio",
+                     baseline, "missing", source) for metric in METRICS]
+        return []
+
+    rss_share = 0.25 if suite == "js" and mode != "aot" else 0.75
+    out = []
+    for metric in METRICS:
+        field, share = FIELDS[metric]
+        if metric == "rss":
+            share = rss_share
+        candidates = []
+        for number, line, match in refs:
+            actual = float(match[field])
+            limit = float(match[field + "_limit"])
+            candidates.append((actual * share / limit, limit, actual, number, line))
+        ratio, raw_limit, raw_actual, number, limiting_line = max(candidates)
+        limit_ratio = share
+        ref_actual = raw_limit / share
+        ref_numbers = ",".join(str(row[0]) for row in refs)
+        limiting_ref = next(row for row in refs if row[0] == number)
+        limiting_engine = engine(limiting_ref[2]["command"])
+        source = (f"{path.name}:{number};ref-lines={ref_numbers};"
+                  f"limiter={limiting_engine};reference={ref_actual:g}")
+        if missing_refs:
+            failure_file = path.name.replace("-valid-refs.log", ".log")
+            source += ";missing_ref=" + ",".join(
+                f"{name}@{failure_file}:{missing_line}" for name, missing_line in missing_refs)
+        if native_missing:
+            source += ";missing_ref=native C/C++"
+        out.append((suite, workload, mode, metric, ratio, 1, limit_ratio,
+                    "ratio", baseline, "measured", source))
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("lua_logs", type=Path)
+    parser.add_argument("lua_aot_logs", type=Path)
+    parser.add_argument("js_logs", type=Path)
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("-o", "--output", type=Path, default=Path("-"))
+    args = parser.parse_args()
+    rows = []
+
+    for path in sorted(args.lua_logs.glob("*.log")):
+        workload = path.stem
+        for mode in ("no-jit", "default"):
+            rows.extend(rows_from_log(path, "lua", workload, mode, args.baseline))
+    for path in sorted(args.lua_aot_logs.glob("*.log")):
+        rows.extend(rows_from_log(path, "lua", path.stem, "aot", args.baseline))
+
+    for source_path in sorted(args.js_logs.glob("board-*.log")):
+        if source_path.stem.endswith("-valid-refs"):
+            continue
+        path = source_path
+        workload = path.stem.removeprefix("board-").removesuffix("-valid-refs")
+        failures = {mode: failed_engines(source_path, workload, mode) for mode in MODES}
+        valid = path.with_name(path.stem + "-valid-refs.log")
+        no_jit_default = valid if valid.exists() else path
+        for mode in ("no-jit", "default"):
+            rows.extend(rows_from_log(no_jit_default, "js", workload, mode,
+                                      args.baseline, js=True, missing_refs=failures[mode]))
+        rows.extend(rows_from_log(path, "js", workload, "aot", args.baseline,
+                                  js=True, missing_refs=failures["aot"], native_missing=True))
+
+    header = ("suite", "workload", "mode", "metric", "actual", "reference",
+              "limit", "unit", "baseline", "status", "source")
+    dest = None if str(args.output) == "-" else args.output.open("w")
+    try:
+        writer = csv.writer(dest or sys.stdout, delimiter="\t", lineterminator="\n")
+        writer.writerow(header)
+        for row in rows:
+            writer.writerow([format(x, ".12g") if isinstance(x, float) else x for x in row])
+    finally:
+        if dest:
+            dest.close()
+
+
+if __name__ == "__main__":
+    main()

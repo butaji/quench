@@ -1,0 +1,199 @@
+suite	workload	mode	metric	actual	reference	limit	unit	baseline	status	source
+lua	bounce	no-jit	startup	0.454208953644	1	0.75	ratio	845d5c54cb	measured	bounce.log:2;ref-lines=2,3;limiter=lua-5.5;reference=982572
+lua	bounce	no-jit	runtime	0.46110145756	1	0.5	ratio	845d5c54cb	measured	bounce.log:3;ref-lines=2,3;limiter=luajit;reference=4.30176e+08
+lua	bounce	no-jit	rss	0.699680511182	1	0.75	ratio	845d5c54cb	measured	bounce.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.28205e+06
+lua	bounce	default	startup	0.35230017246	1	0.75	ratio	845d5c54cb	measured	bounce.log:5;ref-lines=5;limiter=luajit;reference=1.07735e+06
+lua	bounce	default	runtime	0.479070237667	1	0.5	ratio	845d5c54cb	measured	bounce.log:5;ref-lines=5;limiter=luajit;reference=5.44222e+07
+lua	bounce	default	rss	1.18697478992	1	0.75	ratio	845d5c54cb	measured	bounce.log:5;ref-lines=5;limiter=luajit;reference=1.9497e+06
+lua	cd	no-jit	startup	0.434034251401	1	0.75	ratio	845d5c54cb	measured	cd.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.28298e+06
+lua	cd	no-jit	runtime	0.467701584606	1	0.5	ratio	845d5c54cb	measured	cd.log:3;ref-lines=2,3;limiter=luajit;reference=1.00432e+09
+lua	cd	no-jit	rss	0.528344671202	1	0.75	ratio	845d5c54cb	measured	cd.log:2;ref-lines=2,3;limiter=lua-5.5;reference=5.41901e+06
+lua	cd	default	startup	0.438377262575	1	0.75	ratio	845d5c54cb	measured	cd.log:5;ref-lines=5;limiter=luajit;reference=1.3109e+06
+lua	cd	default	runtime	0.232940598011	1	0.5	ratio	845d5c54cb	measured	cd.log:5;ref-lines=5;limiter=luajit;reference=6.29335e+08
+lua	cd	default	rss	0.388709677419	1	0.75	ratio	845d5c54cb	measured	cd.log:5;ref-lines=5;limiter=luajit;reference=1.26976e+07
+lua	deltablue	no-jit	startup	0.543888308576	1	0.75	ratio	845d5c54cb	measured	deltablue.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.19859e+06
+lua	deltablue	no-jit	runtime	0.264354850907	1	0.5	ratio	845d5c54cb	measured	deltablue.log:3;ref-lines=2,3;limiter=luajit;reference=4.10353e+08
+lua	deltablue	no-jit	rss	0.736186688991	1	0.75	ratio	845d5c54cb	measured	deltablue.log:2;ref-lines=2,3;limiter=lua-5.5;reference=3.91414e+07
+lua	deltablue	default	startup	0.466294560187	1	0.75	ratio	845d5c54cb	measured	deltablue.log:5;ref-lines=5;limiter=luajit;reference=1.33654e+06
+lua	deltablue	default	runtime	0.383969385661	1	0.5	ratio	845d5c54cb	measured	deltablue.log:5;ref-lines=5;limiter=luajit;reference=2.66376e+08
+lua	deltablue	default	rss	0.643029884263	1	0.75	ratio	845d5c54cb	measured	deltablue.log:5;ref-lines=5;limiter=luajit;reference=4.74235e+07
+lua	havlak	no-jit	startup	0.398905547304	1	0.75	ratio	845d5c54cb	measured	havlak.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.16204e+06
+lua	havlak	no-jit	runtime	0.183626517656	1	0.5	ratio	845d5c54cb	measured	havlak.log:3;ref-lines=2,3;limiter=luajit;reference=3.66776e+09
+lua	havlak	no-jit	rss	0.611758936356	1	0.75	ratio	845d5c54cb	measured	havlak.log:2;ref-lines=2,3;limiter=lua-5.5;reference=7.51698e+07
+lua	havlak	default	startup	0.542217123497	1	0.75	ratio	845d5c54cb	measured	havlak.log:5;ref-lines=5;limiter=luajit;reference=1.24911e+06
+lua	havlak	default	runtime	0.0951620476811	1	0.5	ratio	845d5c54cb	measured	havlak.log:5;ref-lines=5;limiter=luajit;reference=3.46588e+09
+lua	havlak	default	rss	0.467365828467	1	0.75	ratio	845d5c54cb	measured	havlak.log:5;ref-lines=5;limiter=luajit;reference=1.03109e+08
+lua	json	no-jit	startup	0.437218034107	1	0.75	ratio	845d5c54cb	measured	json.log:3;ref-lines=2,3;limiter=luajit;reference=1.3663e+06
+lua	json	no-jit	runtime	0.476331608633	1	0.5	ratio	845d5c54cb	measured	json.log:3;ref-lines=2,3;limiter=luajit;reference=3.99711e+08
+lua	json	no-jit	rss	0.677243880326	1	0.75	ratio	845d5c54cb	measured	json.log:2;ref-lines=2,3;limiter=lua-5.5;reference=4.51789e+06
+lua	json	default	startup	0.499582966118	1	0.75	ratio	845d5c54cb	measured	json.log:5;ref-lines=5;limiter=luajit;reference=1.52386e+06
+lua	json	default	runtime	0.360323948753	1	0.5	ratio	845d5c54cb	measured	json.log:5;ref-lines=5;limiter=luajit;reference=1.67839e+08
+lua	json	default	rss	0.511042402827	1	0.75	ratio	845d5c54cb	measured	json.log:5;ref-lines=5;limiter=luajit;reference=9.27334e+06
+lua	list	no-jit	startup	0.438860323411	1	0.75	ratio	845d5c54cb	measured	list.log:2;ref-lines=2,3;limiter=lua-5.5;reference=697812
+lua	list	no-jit	runtime	0.363356625055	1	0.5	ratio	845d5c54cb	measured	list.log:3;ref-lines=2,3;limiter=luajit;reference=3.57758e+08
+lua	list	no-jit	rss	0.409252669039	1	0.75	ratio	845d5c54cb	measured	list.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.15098e+06
+lua	list	default	startup	0.290846059557	1	0.75	ratio	845d5c54cb	measured	list.log:5;ref-lines=5;limiter=luajit;reference=850082
+lua	list	default	runtime	0.189820366576	1	0.5	ratio	845d5c54cb	measured	list.log:5;ref-lines=5;limiter=luajit;reference=1.39474e+08
+lua	list	default	rss	1.12565445026	1	0.75	ratio	845d5c54cb	measured	list.log:5;ref-lines=5;limiter=luajit;reference=1.56467e+06
+lua	mandelbrot	no-jit	startup	0.341184975071	1	0.75	ratio	845d5c54cb	measured	mandelbrot.log:2;ref-lines=2,3;limiter=lua-5.5;reference=872896
+lua	mandelbrot	no-jit	runtime	0.590410723905	1	0.5	ratio	845d5c54cb	measured	mandelbrot.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.64623e+08
+lua	mandelbrot	no-jit	rss	0.432142857143	1	0.75	ratio	845d5c54cb	measured	mandelbrot.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.14688e+06
+lua	mandelbrot	default	startup	0.332059026076	1	0.75	ratio	845d5c54cb	measured	mandelbrot.log:7;ref-lines=7;limiter=luajit;reference=977263
+lua	mandelbrot	default	runtime	0.389797088849	1	0.5	ratio	845d5c54cb	measured	mandelbrot.log:7;ref-lines=7;limiter=luajit;reference=3.10094e+07
+lua	mandelbrot	default	rss	1.14363143631	1	0.75	ratio	845d5c54cb	measured	mandelbrot.log:7;ref-lines=7;limiter=luajit;reference=1.51142e+06
+lua	nbody	no-jit	startup	0.357390457498	1	0.75	ratio	845d5c54cb	measured	nbody.log:2;ref-lines=2,3;limiter=lua-5.5;reference=804003
+lua	nbody	no-jit	runtime	0.685514479771	1	0.5	ratio	845d5c54cb	measured	nbody.log:3;ref-lines=2,3;limiter=luajit;reference=2.64834e+08
+lua	nbody	no-jit	rss	0.409252669039	1	0.75	ratio	845d5c54cb	measured	nbody.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.15098e+06
+lua	nbody	default	startup	0.332006572985	1	0.75	ratio	845d5c54cb	measured	nbody.log:7;ref-lines=7;limiter=luajit;reference=833107
+lua	nbody	default	runtime	0.525492309295	1	0.5	ratio	845d5c54cb	measured	nbody.log:7;ref-lines=7;limiter=luajit;reference=3.19743e+07
+lua	nbody	default	rss	1.35087719298	1	0.75	ratio	845d5c54cb	measured	nbody.log:7;ref-lines=7;limiter=luajit;reference=1.40083e+06
+lua	permute	no-jit	startup	0.339670355023	1	0.75	ratio	845d5c54cb	measured	permute.log:2;ref-lines=2,3;limiter=lua-5.5;reference=667506
+lua	permute	no-jit	runtime	0.467040587983	1	0.5	ratio	845d5c54cb	measured	permute.log:3;ref-lines=2,3;limiter=luajit;reference=3.4681e+08
+lua	permute	no-jit	rss	0.409252669039	1	0.75	ratio	845d5c54cb	measured	permute.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.15098e+06
+lua	permute	default	startup	0.323168263026	1	0.75	ratio	845d5c54cb	measured	permute.log:5;ref-lines=5;limiter=luajit;reference=736050
+lua	permute	default	runtime	0.332978127544	1	0.5	ratio	845d5c54cb	measured	permute.log:5;ref-lines=5;limiter=luajit;reference=3.1044e+07
+lua	permute	default	rss	0.5559566787	1	0.75	ratio	845d5c54cb	measured	permute.log:5;ref-lines=5;limiter=luajit;reference=3.40378e+06
+lua	queens	no-jit	startup	0.350299896968	1	0.75	ratio	845d5c54cb	measured	queens.log:2;ref-lines=2,3;limiter=lua-5.5;reference=652224
+lua	queens	no-jit	runtime	0.559991884493	1	0.5	ratio	845d5c54cb	measured	queens.log:3;ref-lines=2,3;limiter=luajit;reference=2.58936e+08
+lua	queens	no-jit	rss	0.410714285714	1	0.75	ratio	845d5c54cb	measured	queens.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.14688e+06
+lua	queens	default	startup	0.379780069206	1	0.75	ratio	845d5c54cb	measured	queens.log:7;ref-lines=7;limiter=luajit;reference=834899
+lua	queens	default	runtime	0.379829397181	1	0.5	ratio	845d5c54cb	measured	queens.log:7;ref-lines=7;limiter=luajit;reference=4.86028e+07
+lua	queens	default	rss	1.1213592233	1	0.75	ratio	845d5c54cb	measured	queens.log:7;ref-lines=7;limiter=luajit;reference=1.68755e+06
+lua	richards	no-jit	startup	0.397240819025	1	0.75	ratio	845d5c54cb	measured	richards.log:3;ref-lines=2,3;limiter=luajit;reference=992106
+lua	richards	no-jit	runtime	0.463365432094	1	0.5	ratio	845d5c54cb	measured	richards.log:3;ref-lines=2,3;limiter=luajit;reference=1.5142e+09
+lua	richards	no-jit	rss	0.544483985765	1	0.75	ratio	845d5c54cb	measured	richards.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.15098e+06
+lua	richards	default	startup	0.503737398529	1	0.75	ratio	845d5c54cb	measured	richards.log:5;ref-lines=5;limiter=luajit;reference=1.09194e+06
+lua	richards	default	runtime	0.156726067183	1	0.5	ratio	845d5c54cb	measured	richards.log:5;ref-lines=5;limiter=luajit;reference=6.49965e+08
+lua	richards	default	rss	0.708454810496	1	0.75	ratio	845d5c54cb	measured	richards.log:5;ref-lines=5;limiter=luajit;reference=2.80986e+06
+lua	sieve	no-jit	startup	0.369632527559	1	0.75	ratio	845d5c54cb	measured	sieve.log:2;ref-lines=2,3;limiter=lua-5.5;reference=698583
+lua	sieve	no-jit	runtime	0.380304035798	1	0.5	ratio	845d5c54cb	measured	sieve.log:3;ref-lines=2,3;limiter=luajit;reference=3.43849e+08
+lua	sieve	no-jit	rss	0.36858974359	1	0.75	ratio	845d5c54cb	measured	sieve.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.27795e+06
+lua	sieve	default	startup	0.313620576575	1	0.75	ratio	845d5c54cb	measured	sieve.log:5;ref-lines=5;limiter=luajit;reference=887378
+lua	sieve	default	runtime	0.36999551869	1	0.5	ratio	845d5c54cb	measured	sieve.log:5;ref-lines=5;limiter=luajit;reference=6.72839e+07
+lua	sieve	default	rss	0.582597730139	1	0.75	ratio	845d5c54cb	measured	sieve.log:5;ref-lines=5;limiter=luajit;reference=3.24813e+06
+lua	storage	no-jit	startup	0.383958888752	1	0.75	ratio	845d5c54cb	measured	storage.log:2;ref-lines=2,3;limiter=lua-5.5;reference=932105
+lua	storage	no-jit	runtime	0.263234166913	1	0.5	ratio	845d5c54cb	measured	storage.log:3;ref-lines=2,3;limiter=luajit;reference=6.76044e+08
+lua	storage	no-jit	rss	0.609353507565	1	0.75	ratio	845d5c54cb	measured	storage.log:2;ref-lines=2,3;limiter=lua-5.5;reference=2.97779e+06
+lua	storage	default	startup	0.373486879064	1	0.75	ratio	845d5c54cb	measured	storage.log:5;ref-lines=5;limiter=luajit;reference=1.0271e+06
+lua	storage	default	runtime	0.080036423989	1	0.5	ratio	845d5c54cb	measured	storage.log:5;ref-lines=5;limiter=luajit;reference=3.86885e+08
+lua	storage	default	rss	0.723880597015	1	0.75	ratio	845d5c54cb	measured	storage.log:5;ref-lines=5;limiter=luajit;reference=4.39091e+06
+lua	towers	no-jit	startup	0.330797925599	1	0.75	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2,3;limiter=lua-5.5;reference=790011
+lua	towers	no-jit	runtime	0.544313488776	1	0.5	ratio	845d5c54cb	measured	towers.log:3;ref-lines=2,3;limiter=luajit;reference=3.7444e+08
+lua	towers	no-jit	rss	0.409252669039	1	0.75	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2,3;limiter=lua-5.5;reference=1.15098e+06
+lua	towers	default	startup	0.34228391671	1	0.75	ratio	845d5c54cb	measured	towers.log:7;ref-lines=7;limiter=luajit;reference=846537
+lua	towers	default	runtime	0.376326893749	1	0.5	ratio	845d5c54cb	measured	towers.log:7;ref-lines=7;limiter=luajit;reference=6.65628e+07
+lua	towers	default	rss	0.863340563991	1	0.75	ratio	845d5c54cb	measured	towers.log:7;ref-lines=7;limiter=luajit;reference=1.88826e+06
+lua	bounce	aot	startup	0.152078098847	1	0.75	ratio	845d5c54cb	measured	bounce.log:2;ref-lines=2;limiter=c++;reference=1.04913e+06
+lua	bounce	aot	runtime	0.658013957029	1	0.5	ratio	845d5c54cb	measured	bounce.log:2;ref-lines=2;limiter=c++;reference=1.10459e+07
+lua	bounce	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	bounce.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	cd	aot	startup	0.261952171836	1	0.75	ratio	845d5c54cb	measured	cd.log:2;ref-lines=2;limiter=c++;reference=1.07824e+06
+lua	cd	aot	runtime	0.964626157482	1	0.5	ratio	845d5c54cb	measured	cd.log:2;ref-lines=2;limiter=c++;reference=2.07664e+07
+lua	cd	aot	rss	0.345945945946	1	0.75	ratio	845d5c54cb	measured	cd.log:2;ref-lines=2;limiter=c++;reference=2.27328e+06
+lua	deltablue	aot	startup	0.150471984737	1	0.75	ratio	845d5c54cb	measured	deltablue.log:2;ref-lines=2;limiter=c++;reference=966027
+lua	deltablue	aot	runtime	0.840891545986	1	0.5	ratio	845d5c54cb	measured	deltablue.log:2;ref-lines=2;limiter=c++;reference=1.12089e+07
+lua	deltablue	aot	rss	1.49571734475	1	0.75	ratio	845d5c54cb	measured	deltablue.log:2;ref-lines=2;limiter=c++;reference=7.65133e+06
+lua	havlak	aot	startup	0.271428631525	1	0.75	ratio	845d5c54cb	measured	havlak.log:2;ref-lines=2;limiter=c++;reference=950854
+lua	havlak	aot	runtime	0.944389180812	1	0.5	ratio	845d5c54cb	measured	havlak.log:2;ref-lines=2;limiter=c++;reference=5.74891e+07
+lua	havlak	aot	rss	2.98978365385	1	0.75	ratio	845d5c54cb	measured	havlak.log:2;ref-lines=2;limiter=c++;reference=6.81574e+06
+lua	json	aot	startup	0.155853976615	1	0.75	ratio	845d5c54cb	measured	json.log:2;ref-lines=2;limiter=c++;reference=936261
+lua	json	aot	runtime	0.518722596951	1	0.5	ratio	845d5c54cb	measured	json.log:2;ref-lines=2;limiter=c++;reference=1.69701e+07
+lua	json	aot	rss	0.401941747573	1	0.75	ratio	845d5c54cb	measured	json.log:2;ref-lines=2;limiter=c++;reference=2.10944e+06
+lua	list	aot	startup	0.210920093467	1	0.75	ratio	845d5c54cb	measured	list.log:2;ref-lines=2;limiter=c++;reference=994149
+lua	list	aot	runtime	0.720156032456	1	0.5	ratio	845d5c54cb	measured	list.log:2;ref-lines=2;limiter=c++;reference=9.74515e+06
+lua	list	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	list.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	mandelbrot	aot	startup	0.185564961906	1	0.75	ratio	845d5c54cb	measured	mandelbrot.log:2;ref-lines=2;limiter=c++;reference=921009
+lua	mandelbrot	aot	runtime	0.282521480446	1	0.5	ratio	845d5c54cb	measured	mandelbrot.log:2;ref-lines=2;limiter=c++;reference=2.93607e+07
+lua	mandelbrot	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	mandelbrot.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	nbody	aot	startup	0.147909773643	1	0.75	ratio	845d5c54cb	measured	nbody.log:2;ref-lines=2;limiter=c++;reference=910643
+lua	nbody	aot	runtime	0.858560330476	1	0.5	ratio	845d5c54cb	measured	nbody.log:2;ref-lines=2;limiter=c++;reference=1.1546e+07
+lua	nbody	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	nbody.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	permute	aot	startup	0.141228918748	1	0.75	ratio	845d5c54cb	measured	permute.log:2;ref-lines=2;limiter=c++;reference=929321
+lua	permute	aot	runtime	0.335590107354	1	0.5	ratio	845d5c54cb	measured	permute.log:2;ref-lines=2;limiter=c++;reference=1.09939e+07
+lua	permute	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	permute.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	queens	aot	startup	0.135895219128	1	0.75	ratio	845d5c54cb	measured	queens.log:2;ref-lines=2;limiter=c++;reference=880237
+lua	queens	aot	runtime	0.738671495997	1	0.5	ratio	845d5c54cb	measured	queens.log:2;ref-lines=2;limiter=c++;reference=5.17394e+06
+lua	queens	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	queens.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	richards	aot	startup	0.142292747469	1	0.75	ratio	845d5c54cb	measured	richards.log:2;ref-lines=2;limiter=c++;reference=860086
+lua	richards	aot	runtime	0.789707745643	1	0.5	ratio	845d5c54cb	measured	richards.log:2;ref-lines=2;limiter=c++;reference=4.33152e+07
+lua	richards	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	richards.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	sieve	aot	startup	0.139243992718	1	0.75	ratio	845d5c54cb	measured	sieve.log:2;ref-lines=2;limiter=c++;reference=893166
+lua	sieve	aot	runtime	0.884422549497	1	0.5	ratio	845d5c54cb	measured	sieve.log:2;ref-lines=2;limiter=c++;reference=1.24556e+07
+lua	sieve	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	sieve.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+lua	storage	aot	startup	0.144098017642	1	0.75	ratio	845d5c54cb	measured	storage.log:2;ref-lines=2;limiter=c++;reference=897063
+lua	storage	aot	runtime	0.0476973921928	1	0.5	ratio	845d5c54cb	measured	storage.log:2;ref-lines=2;limiter=c++;reference=1.32566e+08
+lua	storage	aot	rss	0.2	1	0.75	ratio	845d5c54cb	measured	storage.log:2;ref-lines=2;limiter=c++;reference=1.96608e+06
+lua	towers	aot	startup	0.139407699574	1	0.75	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2;limiter=c++;reference=905115
+lua	towers	aot	runtime	0.939596291654	1	0.5	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2;limiter=c++;reference=8.4566e+06
+lua	towers	aot	rss	0.25	1	0.75	ratio	845d5c54cb	measured	towers.log:2;ref-lines=2;limiter=c++;reference=1.57286e+06
+js	crypto	no-jit	startup	0.424365308978	1	0.75	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:3;ref-lines=2,3;limiter=quickjs;reference=2.85954e+06;missing_ref=bun@board-crypto.log:6
+js	crypto	no-jit	runtime	0.496550636618	1	0.5	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:3;ref-lines=2,3;limiter=quickjs;reference=6.65545e+07;missing_ref=bun@board-crypto.log:6
+js	crypto	no-jit	rss	0.434325744308	1	0.25	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:3;ref-lines=2,3;limiter=quickjs;reference=2.33882e+06;missing_ref=bun@board-crypto.log:6
+js	crypto	default	startup	0.0725317770791	1	0.75	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:6;ref-lines=6;limiter=node;reference=1.81592e+07;missing_ref=bun@board-crypto.log:8
+js	crypto	default	runtime	1.16329435205	1	0.5	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:6;ref-lines=6;limiter=node;reference=2.56694e+07;missing_ref=bun@board-crypto.log:8
+js	crypto	default	rss	0.0527025109945	1	0.25	ratio	845d5c54cb	measured	board-crypto-valid-refs.log:6;ref-lines=6;limiter=node;reference=5.77454e+07;missing_ref=bun@board-crypto.log:8
+js	crypto	aot	startup				ratio	845d5c54cb	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
+js	crypto	aot	runtime				ratio	845d5c54cb	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
+js	crypto	aot	rss				ratio	845d5c54cb	missing	board-crypto.log;missing_ref=native C/C++,bun-aot;failure-lines=10
+js	deltablue	no-jit	startup	0.373635545314	1	0.75	ratio	845d5c54cb	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=1.6786e+06
+js	deltablue	no-jit	runtime	0.364730625327	1	0.5	ratio	845d5c54cb	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=6.55112e+06
+js	deltablue	no-jit	rss	0.325925925926	1	0.25	ratio	845d5c54cb	measured	board-deltablue.log:11;ref-lines=10,11,12;limiter=quickjs;reference=2.21184e+06
+js	deltablue	default	startup	0.214742776378	1	0.75	ratio	845d5c54cb	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=3.00272e+06
+js	deltablue	default	runtime	0.919352275538	1	0.5	ratio	845d5c54cb	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=6.71421e+06
+js	deltablue	default	rss	0.0899036746343	1	0.25	ratio	845d5c54cb	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=2.29622e+07
+js	deltablue	aot	startup				ratio	845d5c54cb	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
+js	deltablue	aot	runtime				ratio	845d5c54cb	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
+js	deltablue	aot	rss				ratio	845d5c54cb	missing	board-deltablue.log;missing_ref=native C/C++,bun-aot;failure-lines=20
+js	earley-boyer	no-jit	startup	0.593491767111	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun;reference=6.56009e+06
+js	earley-boyer	no-jit	runtime	0.737554564587	1	0.5	ratio	845d5c54cb	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun;reference=4.21484e+07
+js	earley-boyer	no-jit	rss	0.92257832193	1	0.25	ratio	845d5c54cb	measured	board-earley-boyer.log:41;ref-lines=40,41,42;limiter=quickjs;reference=1.13746e+07
+js	earley-boyer	default	startup	0.673440945096	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=5.69424e+06
+js	earley-boyer	default	runtime	3.08072184719	1	0.5	ratio	845d5c54cb	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=1.74036e+07
+js	earley-boyer	default	rss	0.281384836655	1	0.25	ratio	845d5c54cb	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=3.98705e+07
+js	earley-boyer	aot	startup	0.142387432973	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=2.21048e+06;missing_ref=native C/C++
+js	earley-boyer	aot	runtime	4.03962249301	1	0.5	ratio	845d5c54cb	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=6.61985e+06;missing_ref=native C/C++
+js	earley-boyer	aot	rss	0.383702531646	1	0.75	ratio	845d5c54cb	measured	board-earley-boyer.log:54;ref-lines=54;limiter=bun-aot;reference=3.10641e+07;missing_ref=native C/C++
+js	navier-stokes	no-jit	startup	0.412315796083	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.54496e+06
+js	navier-stokes	no-jit	runtime	0.55707094135	1	0.5	ratio	845d5c54cb	measured	board-navier-stokes.log:8;ref-lines=6,7,8;limiter=bun;reference=3.95022e+07
+js	navier-stokes	no-jit	rss	0.756782945736	1	0.25	ratio	845d5c54cb	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=4.22707e+06
+js	navier-stokes	default	startup	0.211691171671	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=3.32442e+06
+js	navier-stokes	default	runtime	3.59329660611	1	0.5	ratio	845d5c54cb	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=1.28334e+07
+js	navier-stokes	default	rss	0.215195847098	1	0.25	ratio	845d5c54cb	measured	board-navier-stokes.log:14;ref-lines=13,14;limiter=bun;reference=2.60383e+07
+js	navier-stokes	aot	startup	0.0801506979974	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.65337e+06;missing_ref=native C/C++
+js	navier-stokes	aot	runtime	5.27173149152	1	0.5	ratio	845d5c54cb	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=3.61991e+06;missing_ref=native C/C++
+js	navier-stokes	aot	rss	0.165917266187	1	0.75	ratio	845d5c54cb	measured	board-navier-stokes.log:19;ref-lines=19;limiter=bun-aot;reference=1.8219e+07;missing_ref=native C/C++
+js	raytrace	no-jit	startup	0.405671256021	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.86795e+06
+js	raytrace	no-jit	runtime	0.479059964606	1	0.5	ratio	845d5c54cb	measured	board-raytrace.log:8;ref-lines=6,7,8;limiter=bun;reference=2.09977e+07
+js	raytrace	no-jit	rss	0.35119047619	1	0.25	ratio	845d5c54cb	measured	board-raytrace.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.06438e+06
+js	raytrace	default	startup	0.304643255387	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=4.00508e+06
+js	raytrace	default	runtime	2.04705227183	1	0.5	ratio	845d5c54cb	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=7.69625e+06
+js	raytrace	default	rss	0.0749965020288	1	0.25	ratio	845d5c54cb	measured	board-raytrace.log:12;ref-lines=11,12;limiter=bun;reference=2.92741e+07
+js	raytrace	aot	startup	0.0770799587979	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.03485e+06;missing_ref=native C/C++
+js	raytrace	aot	runtime	0.69271860601	1	0.5	ratio	845d5c54cb	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.41488e+06;missing_ref=native C/C++
+js	raytrace	aot	rss	0.026941362916	1	0.75	ratio	845d5c54cb	measured	board-raytrace.log:17;ref-lines=17;limiter=bun-aot;reference=2.06766e+07;missing_ref=native C/C++
+js	regexp	no-jit	startup	0.810520117627	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.8956e+06
+js	regexp	no-jit	runtime	1.06332858106	1	0.5	ratio	845d5c54cb	measured	board-regexp.log:8;ref-lines=6,7,8;limiter=bun;reference=3.84539e+07
+js	regexp	no-jit	rss	1.55194805195	1	0.25	ratio	845d5c54cb	measured	board-regexp.log:7;ref-lines=6,7,8;limiter=quickjs;reference=5.67706e+06
+js	regexp	default	startup	0.679563219435	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=3.34777e+06
+js	regexp	default	runtime	1.58700939361	1	0.5	ratio	845d5c54cb	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=2.36219e+07
+js	regexp	default	rss	0.255232314776	1	0.25	ratio	845d5c54cb	measured	board-regexp.log:14;ref-lines=13,14;limiter=bun;reference=3.91414e+07
+js	regexp	aot	startup	0.0727770582942	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:20;ref-lines=20;limiter=bun-aot;reference=1.99912e+06;missing_ref=native C/C++
+js	regexp	aot	runtime	4.0111393251	1	0.5	ratio	845d5c54cb	measured	board-regexp.log:20;ref-lines=20;limiter=bun-aot;reference=1.37363e+07;missing_ref=native C/C++
+js	regexp	aot	rss	0.984748882461	1	0.75	ratio	845d5c54cb	measured	board-regexp.log:20;ref-lines=20;limiter=bun-aot;reference=3.11542e+07;missing_ref=native C/C++
+js	richards	no-jit	startup	0.4914233317	1	0.75	ratio	845d5c54cb	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.32831e+06
+js	richards	no-jit	runtime	0.454666927858	1	0.5	ratio	845d5c54cb	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=3.68057e+06
+js	richards	no-jit	rss	0.216962524655	1	0.25	ratio	845d5c54cb	measured	board-richards.log:7;ref-lines=6,7,8;limiter=quickjs;reference=2.07667e+06
+js	richards	default	startup	0.135616336837	1	0.75	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=3.71076e+06
+js	richards	default	runtime	0.986639541388	1	0.5	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=5.08456e+06
+js	richards	default	rss	0.104340389138	1	0.25	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=1.9157e+07
+js	richards	aot	startup	0.0760505407093	1	0.75	ratio	845d5c54cb	measured	board-richards.log:16;ref-lines=16;limiter=bun-aot;reference=2.06701e+06;missing_ref=native C/C++
+js	richards	aot	runtime	0.107319207958	1	0.5	ratio	845d5c54cb	measured	board-richards.log:16;ref-lines=16;limiter=bun-aot;reference=1.84859e+06;missing_ref=native C/C++
+js	richards	aot	rss	0.0230271048213	1	0.75	ratio	845d5c54cb	measured	board-richards.log:16;ref-lines=16;limiter=bun-aot;reference=1.70762e+07;missing_ref=native C/C++
+js	splay	no-jit	startup	0.436117862739	1	0.75	ratio	845d5c54cb	measured	board-splay.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.30586e+06
+js	splay	no-jit	runtime	0.536692381454	1	0.5	ratio	845d5c54cb	measured	board-splay.log:6;ref-lines=6,7,8;limiter=node;reference=8.96042e+07
+js	splay	no-jit	rss	1.33936732682	1	0.25	ratio	845d5c54cb	measured	board-splay.log:8;ref-lines=6,7,8;limiter=bun;reference=4.57073e+07
+js	splay	default	startup	0.157283802537	1	0.75	ratio	845d5c54cb	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=2.91633e+06
+js	splay	default	runtime	2.29798343307	1	0.5	ratio	845d5c54cb	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=2.20452e+07
+js	splay	default	rss	1.10459201949	1	0.25	ratio	845d5c54cb	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=5.71761e+07
+js	splay	aot	startup	0.0569434339777	1	0.75	ratio	845d5c54cb	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=2.60193e+06;missing_ref=native C/C++
+js	splay	aot	runtime	1.52456271059	1	0.5	ratio	845d5c54cb	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=1.8826e+07;missing_ref=native C/C++
+js	splay	aot	rss	0.998636557307	1	0.75	ratio	845d5c54cb	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=4.80666e+07;missing_ref=native C/C++
