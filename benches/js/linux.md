@@ -39,7 +39,8 @@ directory.
 
 ## Results
 
-All eight Quench modes passed output verification against Node. Bun's Crypto
+All eight workloads passed output verification against Node in each of the
+three Quench modes. Bun's Crypto
 reference output failed in no-JIT, default and AOT because the fixture assigns
 the undeclared global `setupEngine`. Bun's DeltaBlue AOT reference failed
 because its compiled executable makes `Object.prototype` read-only. The
@@ -60,10 +61,12 @@ uses Node. These failed Bun references are recorded as missing in the TSV.
 The 15-sample Richards result measured QX AOT at 0.124 ms startup, 0.168 ms
 runtime and 384 KiB peak RSS. Its image was 112,896 bytes. It stayed below both
 C startup and runtime limits and matched dynamic C RSS exactly. The separate
-three-sample run measured 0.163 ms startup and 0.199 ms runtime, and narrowly
-missed the default runtime gate. This spread is recorded as run variation.
+three-sample run measured 0.163 ms startup and 0.199 ms runtime. It narrowly
+missed both the default runtime gate against Bun and the AOT runtime gate
+against static C. This spread is recorded as run variation.
 
 The Bun AOT images include the Bun runtime, so their file sizes are packaged
 artifacts rather than raw native code sizes. The six workloads with successful
-Bun AOT reference checks all passed startup and RSS gates. Each missed the
-runtime gate, and Splay also missed RSS.
+Bun AOT reference checks all passed startup. Five passed RSS, with Splay
+missing it. Five missed the runtime gate, while Richards passed all three
+gates against the complete C and Bun reference set.
