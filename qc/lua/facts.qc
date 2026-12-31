@@ -813,7 +813,7 @@
           (copy8 to from (/ FN 8)) (copy8 out rows count) (copy8 kept constants pool)
           (store8 (- out 8) 0 0) (store8 to 0 out) (store8 to 8 kept)
           (store4 to 32 (| (& (load4 to 32) (- 0 HAS-LOOP)) (& (load4 to 32) HAS-LOOP) count)) (store2 to 36 (+ base n 1)) (store2 to FN-ARITY (+ n 1)) (store4 to 40 (& (fn-notes to) (^ LISTED -1)))
-          (scope-ends to (read-later to 0 0) 0 count 0 -1 -1)
+          (scope-ends to (read-later to 0 0) 0 count 0 -1)
           (store8 OWN-AT 0 mark) m)))))
 (closed (for-so-many f n)
   (let (p (if (and (>= n 0) (<= n 6)) (version-slot f (+ n 1) MOST-VERSIONS) 0))

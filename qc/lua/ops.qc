@@ -7,10 +7,11 @@
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (str-join (js-text a 0) (js-text b 0)))
 (def (lua-add (a val) (b val)) val
-  (if (and JS (or (str? a) (str? b))) (js-add-str a b) (arithmetic A-ADD a b)))
+  (let (a (taken-as a) b (taken-as b)) (if (and JS (or (str? a) (str? b))) (js-add-str a b) (numbers-in A-ADD a b))))
 (def (lua-sub (a val) (b val)) val (arithmetic A-SUB a b))
 (def (lua-mul (a val) (b val)) val (arithmetic A-MUL a b))
-(def (lua-div (a val) (b val)) val
+(def (lua-div (a val) (b val)) val (quotient (taken-as a) (taken-as b)))
+(def (quotient (a val) (b val)) val
   (if (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
@@ -73,8 +74,10 @@
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
   (let (k (loadv ROOTS R-EQ) x (method-named a k) m (if (= x 0) (method-named b k) x)) (if (= m 0) 0 (lua-truth (meta-call-2 m a b)))))
-(def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
-(def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
+(def (lua-lt (a val) (b val)) (below (taken-as a) (taken-as b)))
+(def (below (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
+(def (lua-le (a val) (b val)) (up-to (taken-as a) (taken-as b)))
+(def (up-to (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
 (def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0)) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val

@@ -67,6 +67,8 @@
 (def F-UNWRITTEN 48)
 (def F-BOOL 50)
 (def F-SETTLED 62)    ; v is the layout of a constructor: what tables share says the same from when it is made on
+;; what is v taken for here: 1 a small whole number, 2 a float, 3 either, but a float from here on
+(def F-FORM 26)
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))

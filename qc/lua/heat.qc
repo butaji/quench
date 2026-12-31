@@ -172,7 +172,7 @@
               (if (and uk (not (in-upvalue (loadv at 0) (+ 16 (<< k 3)) uk uv))) (store8 up 0 0))
               (ugo (+ k 1)))))
         ;; A guard that misses with all in range is older than what is known: compiling a running loop learns too. So the code is made again in any case.
-        (compile-live n)))))
+        (compile-live n at)))))
 
 ;; What classes hold has changed: code that counts on it isn't entered any more, and is made again soon. Where it still runs it leaves.
 (def (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
@@ -223,7 +223,7 @@
       (if chg (store1 p CHANGED (min (+ (load1 p CHANGED) 1) 255)))
       (store1 p QUIET quiet)
       (store1 p 0 (min (+ hits 1) 255))
-      (if (and (>= hits 3) (>= quiet 2) (pays-now? n)) (compile-live n)))))
+      (if (and (>= hits 3) (>= quiet 2) (pays-now? n)) (compile-live n at)))))
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP)
         score (if loop

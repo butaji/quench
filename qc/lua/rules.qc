@@ -263,7 +263,18 @@
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
-(def (arithmetic k (a val) (b val)) val
+;; Code made while the program runs takes a number for what the one there now is. Another leaves that code; made again, both kinds go on as floats in
+;; JavaScript, which has one kind of number.
+(rare (another-kind (v val)) val v)
+(rare (no-number (v val)) val v)
+(def (taken-as (v val)) val
+  (case (facts-say F-FORM v v)
+    1 (if (small? v) v (another-kind v))
+    2 (if (float? v) (num-val (num-of v)) (another-kind v))
+    3 (if (float? v) (num-val (num-of v)) (small? v) (num-val (float (int-of v))) (no-number v))
+    v))
+(def (arithmetic k (a val) (b val)) val (numbers-in k (taken-as a) (taken-as b)))
+(def (numbers-in k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))

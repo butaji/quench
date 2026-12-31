@@ -6,6 +6,7 @@
 (use "core/bounds.qc")
 (use "qx/blocks.qc")
 (use "mix/rules.qc")
+(use "mix/examples.qc")
 ;; TRAIL: address and old value of everything that was noted.
 (def TRAIL TURNS-1)
 (def (trail) (load8 TRAIL-AT 0))
@@ -69,7 +70,7 @@
 (def (known-ones r)
   (if (= (kind r) NUM) 0 (known r) (lo r)
     (| (load8 (bits-at r) 8) (& (same-prefix (lo r) (hi r)) (lo r)))))
-(def (made! r op a b) (let (m (made-entry r)) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 m 24 0) (bits! r 0 0)))
+(def (made! r op a b) (let (m (made-entry r)) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 m 24 0) (store8 (example-at r) 0 0) (bits! r 0 0)))
 (def (fresh-register k) (made! (register k) NONE 0 0))
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 (def (low-zeros m) (if (= m 0) -1 (- (& m (- 0 m)) 1)))
@@ -598,7 +599,7 @@
         (let (e (entry i))
           (do (if (not (load8 e 0)) 0
                   (stands-still? e notes what) 0
-                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (u< (- op 16) 3) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
+                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (u< (- op 16) 3) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (example-read r op (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
                   (note! e 0))
               (go (+ i 1))))))
     (store8 WORK 0 work)))
@@ -607,7 +608,7 @@
     (if x
       (let (base (base-of (- x 1)) at (+ (added-of (- x 1)) (load8 e 16)))
         (if (and (!= base NONE) (not (recall base at op)))
-          (let (r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r base at) (remember base at op r))))))))
+          (let (r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r base at) (example-read r op base at) (remember base at op r))))))))
 ;; The word that says how an object is laid out, if that is known: neither the collector nor what makes room changes it.
 (def (non-address? v)
   (or (known v) (= (kind v) NUM) (< (hi v) 4096) (>= (lo v) (<< 1 48))))
@@ -803,15 +804,21 @@
           (place! (row (row-place (row from))) (put 4 0 0 0))
           (being! x (of-form w)) (one-way-on was))))
     (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
+;; A row of the loop writes slot c of the bound function: no use to believe first that it stays alone.
+(def (rewritten? c l)
+  (let (t (load8 l 8) f (load8 l 200) k (if f (>> (- c (load8 f 0)) 3) -1))
+    (and f (load8 t 40) (>= (load8 l 0) 0) (u< k (load8 f 8)) (known (value-of t 0))
+      (let (r (pointer (lo (value-of t 0))) end (row-at (fn-rows (bound-to t)) (row-place r)))
+        (and (= (row-op r) 5) (rec go (r r) (and (< r end) (or (and (writes (row-op r)) (= (row-d r) k)) (go (+ r (* ROW (row-width r))))))))))))
 (closed (slot-guessed c q l)
-  (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
+  (if (or (= (load8 q 0) ASKED-AGAIN) (and (= (load8 q 0) 0) (> (form-of (now-in c)) 0) (rewritten? c l))) (believed-anew q (now-in c)))
   (granted-or-left c q l)
   (if (load8 q 0)
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
       (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST))
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL)))
         (if (not (within q y)) (believe q (load8 q 40) LOWEST HIGHEST))
-        (put 1 j y 0)
+        (put 1 j y 0) (example-from j y)
         (ranged! j (load8 q 16) (load8 q 24)) (let (s (slot-what q x)) (if (not n) (being! j s)))
         (let (b (load8 l 256))
           (if (and (not (load8 l 248)) (>= b 0) (<= (hi y) (lo b)) (< (lo b) (load8 q 24)) (<= (load8 q 24) (hi b)))
@@ -934,6 +941,7 @@
             (if (< op 19) (ranged! r 0 (narrower op)))
             (if (not first) (read-round x at op))
             (put-memory op r (place-of-base a base) at)
+            (example-read r op x at)
             (if (and (load8 WILL-OPEN 0) (= (made-op r) ELEMENT-LOAD)) (put 1 r r DISTINCT-ELEMENT))
             (if first (note! p (+ r 1)) (remember base at op r))
             r))))))
@@ -1085,11 +1093,12 @@
   (store8 v 0 e)
   (if (load8 v 8)
     (let (x (- (load8 v 8) 1) j (load8 e 16))
+      (example-from j x)   ; that of the way that comes first
       (if (and (= (load8 e 32) 0) (= (load4 e 8) VAL))
         (let (g (form-of x)) (store8 e 32 g) (if (> g 0) (store8 e 24 (fresh-register (plain-kind g))))))
       (if (> (load8 e 32) 0)
         (let (n (plain x (load8 e 32)))
-          (if n (do (put 1 (load8 e 24) (- n 1) 0) (store8 v 32 n) (store8 v 40 (lo (- n 1))) (store8 v 48 (hi (- n 1)))) (store8 e 32 -1))))
+          (if n (do (put 1 (load8 e 24) (- n 1) 0) (example-from (load8 e 24) (- n 1)) (store8 v 32 n) (store8 v 40 (lo (- n 1))) (store8 v 48 (hi (- n 1)))) (store8 e 32 -1))))
       (let (y (if (and (formed x) (written-reg x)) (- (written-reg x) 1) x))
         (if (formed y) (put (made-b y) j (made-a y) 0) (!= y j) (put 1 j y 0))))))
 ;; A jump to a landing names it by where mix keeps it, until the join is done and it has a row.
@@ -1849,7 +1858,7 @@
             (let (p (loop-item l i) steady (load8 p 48) j (if steady (now-in (load8 p 0)) (fresh-register (load8 p 32))))
               (if (not steady)
                 (let (x (written-as (item-now l p) (load8 p 32)))
-                  (goes-in p x (what-both (load8 p 40) (seen-what x))) (put 1 j x 0) (being! (ranged! j (load8 p 16) (load8 p 24)) (load8 p 40))))
+                  (goes-in p x (what-both (load8 p 40) (seen-what x))) (put 1 j x 0) (example-from j x) (being! (ranged! j (load8 p 16) (load8 p 24)) (load8 p 40))))
               (store8 p 8 j)
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (if (not (& (load8 p 0) 1)) (note! (load8 p 0) (+ (load8 p 8) 1))) (go (+ i 1)))))
@@ -1943,6 +1952,7 @@
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
 (room WITNESS 8)
 (room HEARD 8)
+(room ASKING 8)             ; the act whose question that hears
 (room WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
 (room EITHER 8)            ; what object it is if it is one of two
 (room OF-KIND 8)           ; and if it is of this kind
@@ -2071,7 +2081,7 @@
 (def (called t i r g to end)
   (let (said (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g) -1)
         v (if (< said 0) -1 (do (note! NEEDED (& said 1)) (- (>> said 1) 1)))
-        v (if (>= v 0) v (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+        v (if (>= v 0) v (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (do (store8 ASKING 0 t) (load8 HEARD 0)) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
@@ -2262,6 +2272,7 @@
                   (let (g (+ (fn-facts f) (* i FACT)) b (given-range f i) s (load8 (+ GIVEN (<< i 3)) 0))
                     (+ (if (and (load8 BARE 0) (certain s)) (let (r (fresh-register (plain-kind (certain s)))) (if (= (fact-lo b) (fact-hi b)) r (ranged! r (fact-lo b) (fact-hi b)))) (being! (ranged! (fresh-register (fact-kind g)) (fact-lo b) (fact-hi b)) s)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
+          (if (and x (< i 8) (load8 EXAMPLES 0)) (store8 (example-at (- x 1)) 0 (load8 (+ GIVEN-EXAMPLES (<< i 3)) 0)))
           (go (+ i 1)))))
     (rec go (i bound)
       (if (and (< i 8) (< i (fn-params f)))
