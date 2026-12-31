@@ -659,6 +659,8 @@
                   (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1))))))))
         at -1)))
 (def (near a) (u< (- a (table)) 0x78000000))   ; 2 GiB without 128 MiB
+;; What a register's address and a distance reach is a word of the runtime like one that is named whole: a file keeps only what the words that are used lead to.
+(def (word-used at) (if (and (relocating) (near at)) (add-wait (here-at) TO-FIXED at 0)))
 ;; A sum of two that is read more than twice stands in a register: its parts needn't.
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
@@ -669,10 +671,8 @@
       (and (>= at 0) (= (row-op r) 24) (fixed (row-a r)) (not (fixed (row-b r))) (word-4 (+ n (constant-of (row-a r))))) (choose-address (row-b r) (+ n (constant-of (row-a r))) i locked)
       (and (>= at 0) (= (row-op r) 25) (fixed (row-b r)) (word-4 (- n (constant-of (row-b r))))) (choose-address (row-a r) (- n (constant-of (row-b r))) i locked)
       (fixed a) (let (p (fixed-place (constant-of a) 0) at (+ (constant-of a) n))
-                  (if (>= p 0) (addressed a NONE 0 n locked)
-                    (if (and (near at) (or (at-once? at) (<= (fact-uses (its-fact a)) 1)))
-                      (addressed NONE NONE 0 at locked)
-                      (addressed a NONE 0 n locked))))
+                  (if (and (< p 0) (near at) (or (at-once? at) (<= (fact-uses (its-fact a)) 1))) (addressed NONE NONE 0 at locked)
+                    (do (word-used at) (addressed a NONE 0 n locked))))
       (and (>= at 0) (= (row-op r) 24) (<= (fact-uses (its-fact a)) 2))
         (if (or (fixed (row-b r)) (and (not (shifted-at (row-b r) i)) (shifted-at (row-a r) i)))
           (indexed-by a (row-b r) (row-a r) n i locked)
