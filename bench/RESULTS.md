@@ -18,7 +18,7 @@ workload's own checks. The timed scoring loop is outside this test.
 | RayTrace | pass | pass | pass | Image check |
 | Splay | pass | pass | pass | Size and sort order |
 | NavierStokes | pass | pass | pass | Density checksum 320561467 |
-| Crypto | pass | pass | timeout | RSA encrypt/decrypt verified in no-jit and default; AOT build exceeds 50s |
+| Crypto | pass | pass | pass | Follow-up after b723fafd04 with the array growth fix, 36.2 s traced build on M4. An earlier build exceeded 50 s. |
 | EarleyBoyer | parse error | parse error | parse error | finally clause |
 | RegExp | parse error | parse error | parse error | Regular expression literal |
 

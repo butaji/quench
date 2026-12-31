@@ -588,11 +588,10 @@
   (let (n (if (formed x) (made-a x) x) one (if (= n x) (- LIST-BASE HALF) LIST-BASE) least (least-count s))
     (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
-(def (join-length! p v) (join! p (int (int-word 0)) -1 (of-form int-val)))
 (def (join-strings p k)
   (let (m (table-id (loadv ROOTS R-STRINGS)))
     (if JS
-      (do (if (or (= k (int (named (name-of "length")))) (= k ANY-KEY)) (join! p (int (int-word 0)) -1 (of-form int-val)))
+      (do (if (or (= k (int (named (name-of "length")))) (= k ANY-KEY)) (joins-length p 0))
           (if (or (= k ELEMENT) (= k ANY-KEY)) (join! p 1 BELOW-TAG K-STR))
           (join-asked p m k))
       (join-index p m k))))
@@ -859,7 +858,9 @@
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
         (put-under owner k join-value! v)
         (if (= k ELEMENT) (each-of owner key-of-list (argument t i 1)))
-        (if (and JS (or (= k ELEMENT) (= k ANY-KEY))) (put-under owner (int (named (name-of "length"))) join-length! 0))
+        ;; Only indexed assignment calls js-grow-length. A constructor
+        ;; field records its own value without widening another field.
+        (if (and JS (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (length-may-change owner))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
       lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
@@ -1015,10 +1016,13 @@
 ;; Arrays: what they do to the elements and the length of the one that they get first.
 (def (joins-length p x) (join! p (int (int-word 0)) -1 (of-form int-val)))
 (def (joins-nil p x) (join! p 0 0 NIL))
+;; Growth, push and pop read length by name. Keep it visible to field-get.
+(def (length-may-change s)
+  (at-large s)
+  (put-under s (int (named (name-of "length"))) joins-length 0))
 (closed (js-list-used p t i n f)
   (let (s (seen-what (argument t i 1)))
-    (at-large s)
-    (put-under s (int (named (name-of "length"))) joins-length 0)
+    (length-may-change s)
     (each-of s any-key-of 0)
     (if (= f js-pop) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (join-under! p s ELEMENT))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
