@@ -393,12 +393,10 @@
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text, and which method it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (and JS (lua-function? t)) (lua-index (js-home t) k)
-    (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
+  (if (= t 0) (no-index t) (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
-  (let (h (index-of-meta (meta t)))
-    (if (!= h 0) (index-with t k h)
-      (no-index t))))
+  (if (and JS (lua-function? t)) (lua-index (js-home t) k)
+    (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
     (do (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
