@@ -22,7 +22,7 @@
 (apart (lib-setlocale (f val) (a val)) val (if (or (= a 0) (and (str? a) (or (says? a "") (says? a "C") (says? a "POSIX")))) (str-text "C") (val 0)))
 (def (no-shell name) val (fails name))
 (apart (lib-execute (f val) (a val)) val (if (= a 0) FALSE (no-shell "'execute' not supported")))
-(def (seconds-now) (let (t (fresh 16)) (do (only-at-run) (sys 96 t 0) (load8 t 0))))
+(def (seconds-now) (let (t (fresh 16)) (do (only-at-run) (sys 96 t 0 0) (load8 t 0))))
 
 ;; DAYS. A year begins in March here, so that the odd day is its last one.
 (def (floor-over a b) (/ (if (< a 0) (- a (- b 1)) a) b))
