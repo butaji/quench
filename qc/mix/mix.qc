@@ -1041,15 +1041,21 @@
           (let (g (on-ways 48))
             (store8 g 0 0) (store8 g 8 0) (store8 g 16 k) (store8 g 24 (load8 k 16)) (store8 g 32 -1) (store8 g 40 0) (store8 k 16 g)
             g)
-      (or (not (load8 k 24)) (same-step k values (load8 (load8 g 8) 16) 0 (and (real-loop) (not (load8 g 24)) (< (load8 REGISTERS 0) 1024)))) g
+      (same-step k values (load8 (load8 g 8) 16) 0 (load8 k 24) (and (real-loop) (not (load8 g 24)) (< (load8 REGISTERS 0) 1024))) g
       (go (load8 g 24)))))
-(def (same-step k a b i split-val)
+;; A constant of another form than what the other way brings, as undefined or NaN beside a number: together nobody would know either.
+(rare (forms-meet? a b)
+  (let (x (- (load8 a 8) 1) y (- (load8 b 8) 1) constant (same-always? a x))
+    (or (= constant (same-always? b y))
+        (let (f (form-of x) g (load8 (load8 b 0) 32)) (or (= f g) (and (< f 1) (< g 1)))))))
+(def (same-always? v x) (if (formed x) (known (made-a x)) (= (load8 v 16) (load8 v 24))))
+(rare (same-step k a b i bound split-val)
   (or (= i (load8 k 32))
     (let (at (* VALUE-OF i) x (load8 (+ a at) 16) y (load8 (+ b at) 16) known-x (= x (load8 (+ a at) 24)) known-y (= y (load8 (+ b at) 24)) of (load8 (join-item k i) 8))
-      (and (if (= of INT) (and (= known-x known-y) (or (not known-x) (= x y)))
-               (and split-val (= of VAL)) (or (not (and known-x known-y)) (= x y))
-               1)
-           (same-step k a b (+ i 1) split-val)))))
+      (and (if (= of INT) (or (not bound) (and (= known-x known-y) (or (not known-x) (= x y))))
+               (not (and split-val (= of VAL))) 1
+               (and (or (not bound) (not (and known-x known-y)) (= x y)) (forms-meet? (+ a at) (+ b at))))
+           (same-step k a b (+ i 1) bound split-val)))))
 ;; All arrivals in order: a walk that is taken back takes back its own.
 ;; WAYS: the landings, items, values and ways of all that arrived, one after the other, and with each arrival where its own end. So SPACE holds nothing
 ;; that outlives the way of a branch that made it. A join that is done has no landing any more that names it, and gives back what stands at the end.
@@ -2150,7 +2156,7 @@
                        parts parts
                        asks (question t i i d asks to end)
                        stop (apart (if truth APART CARRIED) t next d stop to end)
-                       (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (source-kind t d)) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
+                       (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (if (= (fn-result f) VAL) VAL (source-kind t d))) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
               inner (space 64) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
           (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (if (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)) (load8 t 24) t)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))

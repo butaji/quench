@@ -410,18 +410,19 @@
     (and (base-0-list? t known) (u< (int-of k) (list-count-known t list)))
     (at-set list (+ (int-of k) 1) w)
     (set-in t k w list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
-(def (lua-set-index (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t))
+(def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1)) (num-val (as-fraction w)) w))
+(def (lua-set-index (t val) (k val) (v val)) val
+  (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
     (do (if (not (table? t)) (set-other t k w)
           (and (u< (+ known 6) 6) (int? k))
             (let (list (list-of t))
               (if (< known -1) (special-list-set t k (at-hand w) list known)
                 (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
           (set-index-named t k w known))
-        w)))
+        v)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
-(def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) packed (as-number? known)
+(def (lua-field (t val) (k val) (u val)) val
+  (let (known (facts-say F-PLACE k t) packed (as-number? known) w (in-its-form t k u)
         v (if packed w (at-hand w)) p (place-in t k known))
     (do (if packed (number-put t known v)
           (and (int? k) (bool-list? t known)) (bool-list-set t k v)

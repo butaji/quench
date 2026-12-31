@@ -7,7 +7,7 @@ A **fact** goes into what mix knows of a value, a **way** gets a price beside th
 
 | Idea | File | Could help | For us | Result |
 | --- | --- | --- | --- | --- |
-| A value that is whole or a fraction where ways meet stays a fraction all along, if one of the ways computes it | ir/narrow.cpp 303 | `grid-sweep`, `vector-class` | fact: one form for each place | next |
+| A value that is whole or a fraction where ways meet stays a fraction all along, if one of the ways computes it | ir/narrow.cpp 303 | `grid-sweep`, `vector-class` | fact: one form for each place | in: `one-form?` in facts.qc. RayTrace aot 43 to 34 ms |
 | The range of a counter from the test at the loop's end, refused if a step could overflow | ir/ranges.cpp 26 | `big-multiply-add` | fact | partly there, `bounded-by` |
 | A test in front of a loop with the same bound holds inside, also for `i + 1` | ir/ranges.cpp 252 | `grid-sweep`, `big-multiply-add` | fact | not tried |
 | Overflow of a product decided from both ranges; else one compare of the upper half | ir/ranges.cpp 81, 359 | `big-multiply-add` | fact, way | first half there, `mul-fits` |
@@ -15,7 +15,7 @@ A **fact** goes into what mix knows of a value, a **way** gets a price beside th
 | An operand of `or` whose bits the mask behind it drops goes away | ir/simplify.cpp 984 | `big-multiply-add` | rule | not tried |
 | `lo <= x and x < hi` is one compare without sign | ir/simplify.cpp 762 | `text-codes` | rule | not tried |
 | Three or more equal tests of one number are one bit in a mask | ir/condchain.cpp 68 | `text-codes`, `virtual-calls` | way | not tried |
-| Where ways meet only to be told apart again, each goes on by itself; at most 8 steps are copied | ir/jumpthread.cpp 414 | `grid-sweep`, `tree-splay` | way | partly there: ways with other known values stay apart |
+| Where ways meet only to be told apart again, each goes on by itself; at most 8 steps are copied | ir/jumpthread.cpp 414 | `grid-sweep`, `tree-splay` | way | in for ways of other forms: `forms-meet?` in mix.qc. `text-codes` aot 30.4 to 14.1 instructions, C 12.8 |
 | A state known at the end of a round jumps straight to its code | ir/state_threads.cpp 60 | `text-codes` | way | there: a known number is a step |
 | A test that never changes in a loop stands in front of two loops, 100 steps at most | ir/unswitch.cpp 12 | `grid-sweep` | way | partly there: a loop that wishes a form becomes two |
 | What a round stored is what the next one loads from the neighbour place | ir/loadpromote.cpp 81 | `grid-sweep` | fact | partly there: the same place, not a neighbour |
