@@ -57,7 +57,7 @@
         extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all 1) HEADROOM))
         need (max (+ live want) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
-      (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
+      (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need WINDOW)))
            (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
 (def SPACE-UNIT (<< 1 20))
 
