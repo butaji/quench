@@ -206,6 +206,7 @@
 (closed (float-const-int r) (if (= (& (lo r) HIGHEST) 0) 0 (calc 49 (lo r) 0)))
 (def (rule-one op a)
   (if (and (= op 49) (= (made-op a) 48) (exact-float a)) (+ (made-a a) 1)
+      (and (= op 49) (fneg? a) (= (made-op (made-a a)) 48) (exact-float (made-a a))) (+ (make 25 (int-const 0) (made-a (made-a a))) 1)
       (and (= op 50) (or (= (made-op a) 48) (= (made-op a) 50))) (+ a 1) 0))
 (def (sums-fit a b) (sum-range-fits (lo a) (hi a) (lo b) (hi b)))
 (def (subs-fit a b) (and (!= (lo b) LOWEST) (sum-fits (lo a) (- 0 (hi b))) (sum-fits (hi a) (- 0 (lo b)))))
@@ -417,8 +418,9 @@
       26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
       40 (if (= v 0x8000000000000000) (+ a 1) 0)
       41 (if (= v 0) (+ a 1) 0)
-      42 (if (= v 0x3ff0000000000000) (+ a 1) (= v 0x4000000000000000) (+ (make 40 a a) 1) (= v 0xbff0000000000000) (if (fneg? a) (+ (made-a a) 1) 0) 0)  ; twice as much is a sum, which is ready sooner
-      43 (let (e (& (>> v 52) 2047)) (if (and (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
+      42 (if (= v 0x3ff0000000000000) (+ a 1) (= v 0x4000000000000000) (+ (make 40 a a) 1) (fneg? a) (+ (make 42 (made-a a) (const (^ v LOWEST) NUM)) 1) 0)  ; twice as much is a sum, which is ready sooner
+      43 (if (fneg? a) (+ (make 43 (made-a a) (const (^ v LOWEST) NUM)) 1)
+           (let (e (& (>> v 52) 2047)) (if (and (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0)))
       27 (if (= v 1) (+ a 1) (and (= v -1) (> (lo a) LOWEST)) (+ (make 25 (int-const 0) a) 1)
            (and deep (= inner 26) (!= v 0) (or (!= (lo ib) LOWEST) (!= v -1)) (= (% (lo ib) v) 0) (mul-fits ia ib))
              (+ (make 26 ia (int-const (/ (lo ib) v))) 1)
