@@ -66,6 +66,10 @@ fn Tier.close(mut t: Tier) needs { Native } {
 
 fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Native, std.Unsafe } fails { Fault } {
     let .Value(expr,target) = trace.plan else {
+        if trace.plan is .Initial(initial,sink) {
+            let first = m.operand(frame,initial,.Nil)?
+            return .Some(m.deliver(frame,sink,first,ip+2))
+        }
         let .Indexed(s) = trace.plan else { return .None }
         return m.sweep(frame,s)
     }
@@ -92,6 +96,10 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Na
 fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {
     match target {
         .Ignore => {},
+        .Enter(slot,limit,exit,strict) => {
+            m.frames[frame].locals[slot.to_u64()] = value
+            if m.empty_domain(frame,value,limit,strict) { return exit.to_u64() }
+        },
         .Repeat(slot,to) => {
             m.frames[frame].locals[slot.to_u64()] = value
             return to.to_u64()

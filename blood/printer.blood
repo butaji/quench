@@ -78,7 +78,13 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         let op = p.original(i)
         if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
-        if plan is .Some(.Value(expr,target)) && straight(starts,i,target.width(expr)) {
+        if plan is .Some(.Initial(initial,target)) && !starts[i+1] {
+            let first = evidence_source(initial,"")
+            r.source.push("let v$i = $first\n")
+            r.deliver(target,i,i+2)
+            i += 1
+            op = p.code[i]
+        } else if plan is .Some(.Value(expr,target)) && straight(starts,i,target.width(expr)) {
             r.expression(expr,i,target)
             i += target.width(expr)-1
             op = p.code[i]

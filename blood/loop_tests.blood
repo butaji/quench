@@ -54,3 +54,25 @@ test "progressions preserve wrapping and decline unsafe changes" {
         assert evaluate(src,false,true)? == evaluate(src,false,false,false)?
     }
 }
+
+test "entry proofs preserve the initializer, skip effects and retain fallback" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js {
+                "var n=4,a=2,c=0;for(var i=a+a;i<n;i++){c++;}print(i);var j=5;while(j<=n){c++;j++;}print(j);print(c);"
+            } else {
+                "local n=4 local a=2 local c=0 local i=a+a while i<n do c=c+1 i=i+1 end print(i) local j=5 while j<=n do c=c+1 j=j+1 end print(j) print(c)"
+            }
+            let p = compile(src.clone(),js)?
+            assert explain(p).contains("Sink.Enter") && explain(p).contains("Plan.Initial")
+            assert print_run(p).contains("m.empty_domain(")
+            assert evaluate(src,js,true)? == "4\n5\n0\n"
+            assert evaluate(src,js,false,false)? == "4\n5\n0\n"
+        }
+        for src in [
+            "var n=2; var i=2; while(i<=n){print(i); i++;} print(i);",
+            "var n=3.5; var i=2; while(i<n){print(i); i++;} print(i);",
+            "var n=3; var i=0; while(i<n){i++; n--;} print(i);"
+        ] { assert evaluate(src,true,true)? == evaluate(src,true,false,false)? }
+    }
+}

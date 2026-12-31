@@ -18,7 +18,7 @@ const EXPRESSION: u64 = 3
 const WINDOW: u64 = EXPRESSION+1
 
 @derive(Copy, Eq, Show)
-enum Sink { Stack, Ignore, Local(u64), Repeat(u32,u32), Branch(u64) }
+enum Sink { Stack, Ignore, Local(u64), Repeat(u32,u32), Enter(u32,u32,u32,bool), Branch(u64) }
 
 fn Sink.width(s: Sink,expr: Expression) -> u64 {
     expr.inputs() + match s { .Stack => 1, .Repeat(_,_) => 3, _ => 2 }
@@ -67,7 +67,7 @@ fn Expression.definition(expr: Expression) -> Definition {
 }
 
 @derive(Copy,Show)
-enum Plan { Value(Expression,Sink), Indexed(Sweep) }
+enum Plan { Value(Expression,Sink), Initial(Evidence,Sink), Indexed(Sweep) }
 
 // The static suffix starts after any producer whose result is already live.
 fn Gap.live(g: Gap) -> u64 {
@@ -100,17 +100,42 @@ fn Decision.row(d: Decision,ip: u64,mut rows: str) {
     }
 }
 
+// Fuse the first comparison only at the incoming assignment. Back edges
+// and entries into the original comparison keep their own plans.
+fn entry_sink(code: Vec<Op>,head: u64,slot: u64) -> Sink {
+    if head < code.len() && code[head] is .Load(_) && domain(code,head) is .Some(d) {
+        if d.counter == slot && d.limit is .Read(limit) {
+            return .Enter(slot.to_u32(),limit.to_u32(),d.exit.to_u32(),d.strict)
+        }
+    }
+    .Local(slot)
+}
+
+fn VM.empty_domain(m: VM,frame: u64,first: V,limit: u32,strict: bool) -> bool {
+    let .Num(start) = first else { return false }
+    let .Num(stop) = m.frames[frame].locals[limit.to_u64()] else { return false }
+    if strict { start >= stop } else { start > stop }
+}
+
 // The entire decision is made before selecting the execution mechanism.
 // A failed proof leaves the normalized operation in place.
 fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
     if c.sweep_goal(p.code,i) is .Some(s) { return .Ready(.Indexed(s)) }
+    if i+1 < p.code.len() && sink(p.code[i+1]) is .Local(slot) {
+        let initial = requirement(p.code[i])
+        if initial != .Blocked {
+            let target = entry_sink(p.code,i+2,slot)
+            if target is .Enter(_,_,_,_) { return .Ready(.Initial(initial,target)) }
+        }
+    }
     if i < 2 || !(p.code[i] is .Calc(_)) { return .Residual }
     if p.code[i-2] is .Planned(id) && p.traces[id].plan is .Indexed(_) { return .Residual }
     let .Some(d) = c.definition(p.code,i-2) else { return .Residual }
     if d.gap.blocked() { return .Missing(.Operands,d) }
     let target = sink(p.code[i+1])
-    if target is .Local(slot) && i+2 < p.code.len() && p.code[i+2] is .Jump(to) && to <= i-2 {
-        target = .Repeat(slot.to_u32(),to.to_u32())
+    if target is .Local(slot) && i+2 < p.code.len() {
+        target = if p.code[i+2] is .Jump(to) && to <= i-2 { Sink.Repeat(slot.to_u32(),to.to_u32()) }
+                 else { entry_sink(p.code,i+2,slot) }
     }
     if !(d.operation is .Add | .Sub | .Mul) || non_integer_literal(d.gap.left) || non_integer_literal(d.gap.right) {
         return .Ready(.Value(.Primitive(d),target))

@@ -130,6 +130,10 @@ fn Residual.expression(mut r: Residual,expr: Expression,i: u64,target: Sink) {
 fn Residual.deliver(mut r: Residual,target: Sink,i: u64,next: u64) {
     match target {
         .Ignore => {},
+        .Enter(slot,limit,exit,strict) => {
+            r.flush()
+            r.source.push("m.frames[frame].locals[$slot] = v$i\nif m.empty_domain(frame,v$i,$limit,$strict) { ip = $exit; continue }\n")
+        },
         .Repeat(slot,to) => {
             r.flush()
             r.source.push("m.frames[frame].locals[$slot] = v$i\nip = $to\n")
