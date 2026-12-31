@@ -27,7 +27,7 @@
     (and (> (way-if w) (load8 LANE-LOOP 0)) (if (second-way w) (and (< e g) (< g (row-place (lane-row e)))) (and (< (way-if w) g) (< g e))))))
 ;; Lanes that don't go a way that leads to `again` are out of the loop. So only the other ways part the lanes.
 (def (parting-way w) (if (and w (round? w)) (parting-way (way-at (way-if w))) w))
-(def (parting-at i) (let (w (parting-way (way-at i))) (if (and w (in-loop i) (< (way-if w) (load8 LANE-LOOP 0))) 0 w)))
+(rare (parting-at i) (let (w (parting-way (way-at i))) (if (and w (in-loop i) (< (way-if w) (load8 LANE-LOOP 0))) 0 w)))
 (def (lives-to r i) (if (< (load4 (life r) 4) i) (store4 (life r) 4 i)))
 ;; Row R asks if an answer is 0. Lanes that go by it go by the answer itself, the other way.
 (def (lane-constant? r v) (let (q (lane-row (load4 (life r) 0))) (and (= (row-op q) 0) (= (constant-lane r) v))))

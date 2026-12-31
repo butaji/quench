@@ -109,7 +109,7 @@
           (if live
               (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
                 ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
-                (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (val (call op x y z))))
+                (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (op-at pc op x y z)))
                   (if (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (= (fn-params (+ (functions) (* op FN))) 3) (= v z)))
                     (go-on-with (+ pc ROW) then at f live to v)
                     (step-on pc then (+ pc ROW) at f live (to-behind op to) v))))

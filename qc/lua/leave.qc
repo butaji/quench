@@ -14,6 +14,9 @@
 (def (left-word b) (+ LEFT-ROWS (<< (& (>> b 6) (- (>> LEFT-BITS 6) 1)) 3)))
 (def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
+;; The interpreter walks a copy of the rows.
+(def (row-walked f r) (+ (steps-of f) (- r (fn-rows f))))
+(rare (beside-in-row (t val) i pc) val (let (v (beside t i)) (do (if (not v) (left-marked pc beside)) v)))
 (def (left-marked? r g) (let (b (left-bit r g)) (& (>> (load8 (left-word b) 0) (& b 63)) 1)))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (and (not (site-turns site)) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
@@ -31,10 +34,11 @@
     0)))
 ;; An indexed store can extend the list, changing later bounds checks in the same loop.
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
-(closed (left-before? n f r g)
+(def (list-once-ended? x) (let (e (example x)) (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)) (list-says? (val e) EMPTIED))))
+(closed (left-before? n f r g x)
   (let (site (site-before f r))
     (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load4 OSR-LEFT 4)) g)) 1
-      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g)))))
+      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
@@ -78,7 +82,7 @@
 (def (str-here? t) (or (= (& (being (value-of t 0)) 255) K-STR) (= (& (being (value-of t 1)) 255) K-STR)))
 (closed (leave-way t g asked)
   (let (u (row-act t) n (load8 LIVE-FN 0))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0))) 0
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)

@@ -111,11 +111,14 @@
   (if (as-number? known) (number-at t known)
     (< known -1) (bool-list-get t k known)
     (or-missed t k (if known (field-at t k known) (val 0)))))
-(def (lua-index (t val) (k val)) val
+;; PC: the row that is walked, 0 in code. There a nil is noted, for code that is made of it later.
+(def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
+(def (index-from (t val) (k val) pc) val
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
-        (int? k) (let (i (list-index k) list (list-of t)) (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
+        (int? k) (let (i (list-index k) list (list-of t))
+                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) pc (beside-in-row t i pc) (beside t i))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.
@@ -179,7 +182,7 @@
 (late (slot-met (t val) base site) val
   (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
     (if v (told (+ site 2) v t)
-      (do (seldom t) (or (= (facts-say F-META (val 0) t) 0) (and (!= (facts-say F-USUAL (val site) v) 1) (empty-behind? t site)))) (val 0)
+      (do (seldom t) (or (= (facts-say F-META (val 0) t) 0) (let (usual (facts-say F-USUAL (val site) v)) (and (!= usual 1) (do (if (= usual -1) (nil-met! site)) (empty-behind? t site)))))) (val 0)
       (nameless t site))))
 ;; Nil, a new field, or something that is no table was met at this name.
 (def NIL-MET 64) (def UNUSUAL 32)

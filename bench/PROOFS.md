@@ -1415,3 +1415,25 @@ large gaps, especially JS pairs at 25,469 instructions per AOT round
 versus 1,665 in C. With five Lua starts and three runs, the default
 boards met 19/42 Lua and 19/24 JS targets. All 24 JS results matched
 but 13 cost limits failed across Crypto and RayTrace.
+
+### 118. Use the producer of a mixed object as the version boundary
+
+Measure the cost of each additional whole-program search before
+changing the limit. On a654b6c567, RayTrace went from 5.98B build
+instructions with no restart to 12.89B with one and 23.06B with two.
+Execution stayed near 33M. Splay gained from successive searches,
+falling from 214.85M to 205.52M. Keep the opportunity to specialize.
+
+For an object made here, a separate call site can distinguish its
+allocation. A function forwarding mixed results can instead use facts
+about its receiver and function arguments. Removing the unconditional
+split for mixed results reduced RayTrace build instructions to 14.30B,
+visits from 22.84M to 15.23M and image bytes from 806,240 to 527,168.
+Restricting receivers to single objects alone left 22.50M visits.
+
+That first cut broke CD's binding register budget (887 against 733).
+Retaining call-site splits for exactly two known alternatives recovered
+447 registers and kept RayTrace at 14.31B build instructions. Selecting
+by function size failed CD on both sides of the threshold. Keep splits
+for producers and binary alternatives. For wider sets ask which input
+differs before making another copy.

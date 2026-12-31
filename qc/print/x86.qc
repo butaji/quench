@@ -416,8 +416,12 @@
 (def (save-values) (rm 1 0x89 R15 RSP -8))
 
 (def (code-space n) (take n))
-(def (code-open) (code-align))
-(def (code-close) (code-align))
+;; A build takes the room for code from the table, as for all else. While a program runs, the end of that code stands here, and changes places with the
+;; end of the table while code is placed.
+(room CODE-END 8)
+(def (at-code) (let (end (load8 CODE-END 0)) (if end (do (store8 CODE-END 0 (take 0)) (store8 (fn 0) 8 end)))))
+(closed (code-open) (let (p (+ (code-base) (& (+ (load8 CODE-SIZE 0) 63) -64))) (do (store8 CODE-END 0 p) (page-opened p))))
+(closed (code-close) (let (end (load8 CODE-END 0)) (do (store8 CODE-END 0 0) (store8 CODE-SIZE 0 (- end (code-base))) end)))
 ;; Clears 32 bytes at a time, so up to 24 behind the new top too: nothing is there.
 (def (clear-frame)
   (do

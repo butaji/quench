@@ -26,6 +26,7 @@
 (def (steps-at) 0)
 (def (remembers? op) 0)
 (def (result-for op (v val)) val v)
+(def (op-at pc op (x val) (y val) (z val)) val (val (call op x y z)))
 (def (called-at pc op (x val) (y val) (z val) (u val) (v val) (w val)) val (val (call op x y z)))
 (def (invoke pc at g n live) val
   (let (f (fn g) args (frame (frame-size f)))

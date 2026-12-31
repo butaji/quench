@@ -1992,6 +1992,7 @@
       (= vk 5)
         (if (alive (row-d r)) (slp-emit-faddp (row-d r) (slp-aux i) i)))))
 (closed (placed f source)
+  (at-code)
   (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
         at (do (if bad (code-space (- (whole-loops bad end) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
@@ -2014,7 +2015,7 @@
     (let (words (>> (- (code-space 0) at (align8 size)) 3) n (load4 b 20))
       (if (or (>> size 22) (>> words 17) (>> n 19)) (wrong "block too large\n"))
       (store8 b 16 (| size (<< (load8 RESTS 0) 22) (<< bad 24) (<< words 28) (<< n 45))))
-    b))
+    (at-code) b))
 ;; ADD-WAIT clears the upper half of each kind. Use it as a bucket head while placing.
 ;; The consumed displacement links waits with the same hash. A literal and a fixed reference may have the same value.
 (closed (previous-wait v i w)

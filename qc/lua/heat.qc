@@ -178,7 +178,7 @@
         (compile-live n at)))))
 
 ;; What classes hold has changed: code that counts on it isn't entered any more, and is made again soon. Where it still runs it leaves.
-(def (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
+(rare (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
 (def (few-entry n) (code-of (+ FEW-GIVEN (fn-params (fn n)))))
 ;; Of versions (lua/facts.qc, lua/compiler.qc):
 ;; One version per function number. Original and next number (zero for self and none),
@@ -234,6 +234,17 @@
 (def (count-call! n (f val)) (let (p (prof n) left (- (uncounted-of p) 1)) (do (store2 p 2 left) (if (<= left 0) (counting-ends n f)))))
 (rare (only-counted? (f val))
   (let (n (number-of f)) (and (load8 COUNTS 0) (= (fn-code (fn n)) (code-of lua-enter)) (uncounted? n) (do (count-call! n f) 1))))
+;; Code that is made before that of a function which it calls goes there by the door, for good. So it waits for one that is at least half as far, though
+;; no longer than its own work doubles: the interpreter's notes say whom its calls lead to.
+(closed (waits-for-callee? n)
+  (let (f (fn n) score (load4 (prof n) 4))
+    (and (< score (* 2 (price-of f)))
+      (rec go (i 0)
+        (and (< i (fn-count f))
+          (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
+            (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i) (<= (fn-params (fn op)) PREFIX-WORDS)) n)) (go (+ i (row-width r))))))))))
+(def (soon-made? p n)
+  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and m (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
 (rare (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) hits (load1 p 0) at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
@@ -243,7 +254,7 @@
       (if chg (store1 p CHANGED (min (+ (load1 p CHANGED) 1) 255)))
       (store1 p QUIET quiet)
       (store1 p 0 (min (+ hits 1) 255))
-      (if (and (>= hits 3) (>= quiet 2) (pays-now? n)) (do (counting-ends n f) (compile-live n at))))))
+      (if (and (>= hits 3) (>= quiet 2) (pays-now? n) (not (waits-for-callee? n))) (do (counting-ends n f) (compile-live n at))))))
 (closed (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP)
         score (if loop
