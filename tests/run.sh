@@ -418,7 +418,7 @@ mkdir -p ../aot
 program() {
     f=$1.lua expected=$(cat "$1.expected")
     ../jones "$f" budget >"../$1.bodies"
-    python3 "$budgets" "$1" <"../$1.bodies" >"../$1.cost"
+    python3 "$budgets" --gaps "../$1-projection.qc" "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
     system_build ../quench --costs "../$1-aot.trace" aot "$f" "../aot/$1"
     # Machine code runs the full size: small ones compile too little while running, and one NBody step hides the rounding of contracted operations.
@@ -426,7 +426,7 @@ program() {
     check_output "$1 (default)" "$expected" ../quench --costs "../$1-default.trace" "$f" 2 $count
     check_output "$1 (--no-jit)" "$expected" ../quench --costs "../$1-cold.trace" --no-jit "$f" 2 $size
     test ! -s "../$1-cold.trace"
-    python3 "$budgets" --costs "../$1-aot.trace" "../$1-default.trace" >>"../$1.cost"
+    python3 "$budgets" --gaps "../$1-phases.qc" --costs "../$1-aot.trace" "../$1-default.trace" >>"../$1.cost"
 }
 # The programs run side by side: two small rounds each, so that one that misses its arguments, and runs one, fails.
 while read -r p title count modules; do
@@ -462,8 +462,8 @@ fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
-(cd ../.. && python3 "$budgets" --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
-(cd ../.. && python3 "$budgets" --binary target/qx target/quench target/quench-js target/aot/*)
+(cd ../.. && python3 "$budgets" --gaps target/system-phases.qc --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
+(cd ../.. && python3 "$budgets" --gaps target/images.qc --binary target/qx target/quench target/quench-js target/aot/*)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.

@@ -172,6 +172,15 @@ def check(name, data, definitions=None):
                                    prefix=f"{prefix}-event-{j}")
                     errors.append(f"{name} {label} #{index} UNHURRIED={mode} "
                                   f"{source} source rows, {miss}")
+            # Both projections consume the same source. Savings on one cannot
+            # buy expansion on the other. Split the reviewed total before headroom.
+            for side in (bodies[:count], bodies[count:]):
+                mode = side[0][1]
+                miss = overrun(f"unhurried-{mode}", sum(r[field] for r in side) // divisor,
+                               baseline[1] // 2,
+                               ((r[field] // divisor, f"#{r[0]}") for r in side), definitions, prefix)
+                if miss:
+                    errors.append(f"{name} {label} {miss}")
             for scope, actual, old in zip(("peak", "total"), (peak, total), baseline[:2]):
                 error = overrun(scope, actual, old,
                                 ((r[field] // divisor, f"#{r[0]}/UNHURRIED={r[1]}") for r in bodies)
