@@ -104,13 +104,14 @@
               (at list (+ i 1))) t)
           (beside t i))))
     (index-non-int t k)))
+(def (index-known (t val) (k val) known) val
+  (if (as-number? known) (number-at t known)
+    (< known -1) (bool-list-get t k known)
+    (or-missed t k (if known (field-at t k known) (val 0)))))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
-      (if (as-number? known) (number-at t known)
-        (< known -1) (bool-list-get t k known)
-        (> known 0) (or-missed t k (field-at t k known))
-        (= known 0) (or-missed t k (val 0))
+      (if (!= known -1) (index-known t k known)
         (int? k) (let (i (list-index k) list (list-of t)) (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
