@@ -90,7 +90,7 @@ fn Parser.increment(mut r: Parser, add: bool) fails { Fault } {
     }
 }
 fn Parser.array(mut r: Parser) fails { Fault } {
-    r.emit(.Table)
+    r.emit(.Array)
     let i: i64 = 0
     while !r.eat("]") {
         r.emit(.Dup)
@@ -103,6 +103,8 @@ fn Parser.array(mut r: Parser) fails { Fault } {
 }
 fn Parser.construct(mut r: Parser) fails { Fault } {
     let name = r.take()?
+    if name == "Error" { r.need("(")?; r.expr(1)?; r.need(")")?; return }
+    if name == "Date" { r.need("(")?; r.need(")")?; r.emit(.Date); return }
     if name == "Array" {
         r.need("(")?
         if !r.eat(")") { r.expr(1)?; r.emit(.Drop); r.need(")")? }
@@ -111,6 +113,7 @@ fn Parser.construct(mut r: Parser) fails { Fault } {
     }
     let slot = r.resolve(name)?
     r.emit(.Load(slot))
+    while r.eat(".") { let prop = r.take()?; r.key(prop); r.emit(.Get) }
     r.emit(.Construct)
     r.args(1)?
     r.emit(.Finish)
@@ -119,6 +122,69 @@ fn Parser.construct(mut r: Parser) fails { Fault } {
 fn Parser.embedded_store(mut r: Parser) fails { Fault } {
     let .Ok(.Load(slot)) = try r.p.code.pop() else { fail Fault { message: "expected variable" } }
     r.expr(1)?
+    if r.eat("=") { r.embedded_store()? }
     r.emit(.Dup)
     r.emit(.Store(slot))
+}
+
+fn Parser.attempt(mut r: Parser) fails { Fault } {
+    let pos = r.p.code.len()
+    r.emit(.Attempt(0))
+    r.js_body()?
+    r.emit(.EndTry)
+    let skip = r.p.code.len()
+    r.emit(.Jump(0))
+    r.p.code[pos] = .Attempt(skip)
+    r.need("catch")?
+    r.need("(")?
+    let name = r.take()?
+    r.need(")")?
+    let saved = r.names.len()
+    let slot = r.bind(name)
+    r.emit(.Store(slot))
+    r.js_body()?
+    r.leave(saved)
+    r.patch(skip)
+}
+
+fn Parser.js_object(mut r: Parser) fails { Fault } {
+    r.emit(.Table)
+    while !r.eat("}") {
+        let name = r.take()?
+        r.emit(.Dup)
+        if quoted(name) { let s = unquote(name)?; r.key(s.clone()) } else { r.key(name) }
+        if r.eat(":") { r.expr(1)? } else { r.function(false)? }
+        r.emit(.Set)
+        if !r.eat(",") { r.need("}")?; break }
+    }
+}
+fn Parser.ternary(mut r: Parser) fails { Fault } {
+    let pos = r.p.code.len()
+    r.emit(.Unless(0))
+    r.expr(1)?
+    r.need(":")?
+    let done = r.p.code.len()
+    r.emit(.Jump(0))
+    r.patch(pos)
+    r.expr(1)?
+    r.patch(done)
+}
+fn Parser.postfix(mut r: Parser) fails { Fault } {
+    let .Load(s) = r.p.code[r.p.code.len()-1] else { fail Fault { message: "expected variable" } }
+    r.emit(.Dup)
+    r.emit(.Push(.Num(1)))
+    r.emit(.Calc(.Add))
+    r.emit(.Store(s))
+}
+fn Parser.compound(mut r: Parser) fails { Fault } {
+    let op = r.take()?
+    let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "expected assignment" } }
+    if last is .Get { r.emit(.Pair) }
+    r.emit(last)
+    r.expr(1)?
+    r.emit(.Calc(if op == "+=" { .Add } else { .Sub }))
+    match last {
+        .Load(s) => r.emit(.Store(s)), .Get => r.emit(.Set),
+        _ => fail Fault { message: "invalid assignment" }
+    }
 }

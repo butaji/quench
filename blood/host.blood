@@ -1,8 +1,9 @@
 namespace quench
 
-fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring"] }
+fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String"] }
 
 fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
+    if m.js && m.pool[id] != "print" { return m.js_host(id,base,count)? }
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
     match m.pool[id] {
@@ -66,7 +67,13 @@ fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
     for i in 1..names.len() {
         locals[i] = match names[i] {
             "_VERSION" => intern(mut m.pool,"Lua 5.2"),
-            "bit" => .Nil,
+            "bit" | "console" | "window" | "undefined" => .Nil,
+            "Math" => {
+                let math = m.library(["log","pow","sqrt"])?
+                let e = intern(mut m.pool,"E")
+                m.set(math,e,real(std.f64.exp(1.0)))?
+                math
+            },
             "math" => m.library(["sqrt","abs","floor","max","cos","sin"])?,
             "bit32" => m.library(["band","bxor","rshift","lshift"])?,
             _ => m.builtin(names[i])

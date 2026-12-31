@@ -34,9 +34,10 @@ fn scan(s: str, mut i: u64, js: bool) -> str fails { Fault } {
         fail Fault { message: "unsupported token at $start" }
     } else if i < s.len() && s.byte(i) < 128 {
         let pair = s[start..i+1]
-        let pairs: Vec<str> = ["==","~=","!=","<=",">=","..","&&","||","++","--","//","/*",">>"]
+        let pairs: Vec<str> = ["==","~=","!=","<=",">=","..","&&","||","++","--","//","/*",">>","<<","+=","-="]
         if pairs.contains(pair) {
             if js || pair != "--" { i += 1 }
+            if js && i < s.len() && ((pair == ">>" && s.byte(i) == 62) || ((pair == "==" || pair == "!=") && s.byte(i) == 61)) { i += 1 }
         }
     }
     s[start..i]

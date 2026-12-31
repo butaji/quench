@@ -130,11 +130,13 @@ fn Parser.condition(mut r: Parser) fails { Fault } {
 }
 fn Parser.assign(mut r: Parser) fails { Fault } {
     r.expr(1)?
+    if r.peek() == "+=" || r.peek() == "-=" { r.compound()?; return }
     if r.eat("++") { r.increment(true)?; return }
     if r.eat("--") { r.increment(false)?; return }
     if !r.eat("=") { r.emit(.Drop); return }
     let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "missing lhs" } }
     r.expr(1)?
+    if r.p.js && r.eat("=") { r.embedded_store()? }
     match last {
         .Load(s) => r.emit(.Store(s)), .Get => r.emit(.Set),
         _ => fail Fault { message: "bad assignment" }
@@ -142,6 +144,7 @@ fn Parser.assign(mut r: Parser) fails { Fault } {
 }
 fn Parser.statement(mut r: Parser) fails { Fault } {
     if r.p.js && r.skip[r.at] != 0 { r.at = r.skip[r.at]; return }
+    if r.p.js && r.eat("try") { r.attempt()?; return }
     if r.p.js && r.eat("var") { r.variable()?; return }
     if r.p.js && r.eat("throw") { r.expr(1)?; r.emit(.Throw); return }
     if r.eat("local") || r.eat("let") || r.eat("const") {
@@ -156,6 +159,14 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
     }
     else if r.eat("if") { r.condition()? }
     else if r.eat("for") { if r.p.js { r.js_for()? } else { r.loop_for()? } }
+    else if r.p.js && r.eat("do") {
+        let head = r.p.code.len()
+        r.js_body()?
+        r.need("while")?
+        r.expr(1)?
+        r.emit(.Not)
+        r.emit(.Unless(head))
+    }
     else if r.eat("repeat") {
         let begin = r.p.code.len()
         r.block()?

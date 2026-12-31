@@ -1,17 +1,17 @@
 namespace quench
 
 @derive(Copy, Eq, Show, Hash)
-enum V { Nil, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u64,u64), Host(u64) }
+enum V { Resume, Nil, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u64,u64), Host(u64) }
 
 @derive(Copy, Eq, Show)
-enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr }
+enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
 
 @derive(Copy, Show)
 struct Slot { depth: u64, index: u64 }
 
 @derive(Copy, Show)
 enum Op {
-    Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
+    Attempt(u64), EndTry, TypeOf, Date, Array, Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
     Make(u64), Call(u64), PairCall(u64), Ret, Calc(Binary), Not, Len,
     Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
@@ -71,6 +71,9 @@ fn calculate(mut pool: Vec<str>, js: bool, op: Binary, a: V, b: V) -> V fails { 
             _ => {}
         }
     }
+    if js && (op == .And || op == .Or || op == .Xor || op == .Shr || op == .Shl || op == .Unsigned) {
+        return js_bits(op,as_float(a)?,as_float(b)?)
+    }
     let x = number(a)?
     let y = number(b)?
     match op {
@@ -98,5 +101,17 @@ fn floating(op: Binary, x: f64, y: f64) -> V fails { Fault } {
         .Eq => .Bool(x == y), .Ne => .Bool(x != y),
         .Lt => .Bool(x < y), .Le => .Bool(x <= y), .Gt => .Bool(x > y), .Ge => .Bool(x >= y),
         _ => fail Fault { message: "invalid floating-point operation" }
+    }
+}
+
+fn signed32(n: i64) -> i64 { ((n & 0xffffffff) ^ 0x80000000) - 0x80000000 }
+fn js_bits(op: Binary, a: f64, b: f64) -> V {
+    let x = signed32(std.f64.trunc(a).to_i64())
+    let y = signed32(std.f64.trunc(b).to_i64())
+    let shift = y & 31
+    match op {
+        .Shl => .Num(signed32(x << shift)), .Shr => .Num(x >> shift),
+        .Unsigned => .Num((x & 0xffffffff) >> shift),
+        .And => .Num(x & y), .Or => .Num(x | y), _ => .Num(x ^ y)
     }
 }

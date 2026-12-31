@@ -1,6 +1,6 @@
 namespace quench
 
-struct Table { items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
+struct Table { array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
 struct Frame { active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     tier: Tier = Tier {},
@@ -25,9 +25,15 @@ fn VM.table(mut m: VM) -> V {
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if obj is .Text(_) && key is .Text(k) && (m.pool[k] == "sub" || m.pool[k] == "format") { return .Host(k) }
+    if m.js && numeric(obj) && key is .Text(k) { return .Host(k) }
     let i = object(obj)?
+    if m.heap[i].array {
+        if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].items.len() { return m.heap[i].items[n.to_u64()] }
+        if key is .Text(k) && m.pool[k] == "length" { return .Num(m.heap[i].items.len().to_i64()) }
+        if key is .Text(k) && m.pool[k] == "push" { return .Host(k) }
+    }
     for _ in 0..m.heap.len() {
-        if key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].items.len() {
+        if !m.heap[i].array && key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].items.len() {
             let value = m.heap[i].items[n.to_u64()-1]
             if value != .Nil { return value }
         }
@@ -40,8 +46,9 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
 fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
-    if key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].items.len()+1 {
-        let index = n.to_u64()-1
+    let first: i64 = if m.heap[i].array { 0 } else { 1 }
+    if key is .Num(n) && n >= first && (n-first).to_u64() <= m.heap[i].items.len() {
+        let index = (n-first).to_u64()
         if index == m.heap[i].items.len() {
             let _ = m.heap[i].fields.remove(key)
             m.heap[i].items.push(v)
@@ -121,7 +128,10 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
         if result is .Err(e) { fail e.clone() }
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
-    } else if callee is .Host(id) { value = m.host(id,base+1,count)? }
+    } else if callee is .Host(id) {
+        if m.js && count > 1 && m.pool[id] == "log" { coerce_arg(mut m,p,base+2)? }
+        value = m.host(id,base+1,count)?
+    }
     else { fail Fault { message: "not callable $callee" } }
     while m.stack.len() > base { let _ = m.pop() }
     m.stack.push(value)
@@ -150,6 +160,9 @@ fn VM.construct(mut m: VM) fails { Fault } {
 }
 fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     match op {
+        .Array => m.array(),
+        .TypeOf => m.typeof(),
+        .Date => m.stack.push(.Num((std.perf.now_ns()/1000000).to_i64())),
         .Pair => {
             let i = m.stack.len()-2
             let a = m.stack[i]

@@ -1,0 +1,72 @@
+namespace quench
+
+fn VM.typeof(mut m: VM) {
+    let v = m.pop()
+    let name = match v {
+        .Nil => "undefined", .Num(_) | .Float(_) => "number", .Bool(_) => "boolean",
+        .Text(_) => "string", .Host(_) | .Closure(_,_) => "function",
+        .Obj(i) if m.heap[i].callable != .Nil => "function", _ => "object"
+    }
+    let tag = intern(mut m.pool,name)
+    m.stack.push(tag)
+}
+
+fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
+    let receiver = m.stack[base]
+    let a = if count > 1 { m.stack[base+1] } else { V.Nil }
+    let b = if count > 2 { m.stack[base+2] } else { V.Nil }
+    match m.pool[id] {
+        "push" => {
+            let i = object(receiver)?
+            for j in 1..count { m.heap[i].items.push(m.stack[base+j]) }
+            .Num(m.heap[i].items.len().to_i64())
+        },
+        "String" | "Error" => { let s = render(m.pool,a); intern(mut m.pool,s) },
+        "sqrt" => real(std.f64.sqrt(as_float(a)?)),
+        "log" => real(std.f64.ln(as_float(a)?)),
+        "pow" => real(std.f64.pow(as_float(a)?,as_float(b)?)),
+        "toFixed" | "toPrecision" => {
+            let x = as_float(receiver)?
+            let digits = number(a)?
+            let places = if m.pool[id] == "toFixed" || x == 0.0 { digits }
+                else { digits-1-std.f64.floor(std.f64.log10(x)).to_i64() }
+            let scale = std.f64.pow(10.0,places.to_f64())
+            let rounded = std.f64.round(x*scale)/scale
+            intern(mut m.pool,"$rounded")
+        },
+        _ => fail Fault { message: "unsupported host call ${m.pool[id]}" }
+    }
+}
+
+fn VM.array(mut m: VM) {
+    m.collect_if_needed()
+    let v = m.table()
+    if v is .Obj(i) { m.heap[i].array = true }
+    m.stack.push(v)
+}
+
+// A try body returns Resume on fallthrough. Explicit returns propagate outward.
+fn attempt(mut m: VM,p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let depth = m.stack.len()
+    let result = try run(mut m,p,frame,start)
+    if result is .Ok(v) { return v }
+    while m.stack.len() > depth { let _ = m.pop() }
+    if result is .Err(e) {
+        let msg = intern(mut m.pool,e.message)
+        m.stack.push(msg)
+    }
+    .Resume
+}
+
+fn coerce_arg(mut m: VM,p: Program,index: u64) needs { Native, std.Unsafe } fails { Fault } {
+    let obj = m.stack[index]
+    if obj is .Obj(_) {
+        let key = intern(mut m.pool,"valueOf")
+        let method = m.get(obj,key)?
+        m.stack.push(method)
+        m.stack.push(obj)
+        invoke(mut m,p,1)?
+        let v = m.pop()
+        m.stack[index] = v
+    }
+}

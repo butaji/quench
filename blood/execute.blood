@@ -6,6 +6,13 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
         let op = p.code[ip]
         ip += 1
         match op {
+            .EndTry => return .Resume,
+            .Attempt(skip) => {
+                let depth = m.stack.len()
+                let value = attempt(mut m,p,frame,ip)?
+                if value != .Resume { return value }
+                ip = if m.stack.len() == depth { skip } else { skip+1 }
+            },
             .Ret => return m.pop(),
             .Jump(to) => {
                 if to < ip && m.tier.enabled { m.tier.publish(p.code) }
