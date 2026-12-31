@@ -66,10 +66,30 @@ fn run(job: Work, engine: str, plain: bool) -> bool needs { std.sys.Process, std
     ok
 }
 
+fn gaps(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() != 3 { fail Invalid { reason: "usage: suite --gaps NEW_DIR ENGINE" } }
+    let queue = prepare(args[1])?
+    for job in queue {
+        let cmd = std.sys.command(args[2])
+        cmd.args.push("--gaps")
+        cmd.args.push(job.path.clone())
+        let run = timed(cmd,job.path)?
+        if !run.result.stdout.starts_with("ip\top\tdecision\tneed\tevidence\n") {
+            fail Invalid { reason: "missing specialization data for ${job.path}" }
+        }
+        let parts = job.path.split("/")
+        let path = "${args[1]}/${parts[parts.len()-1]}.gaps.tsv"
+        std.sys.write_text(path,run.result.stdout)?
+        std.sys.Stdio.write_out("${job.path}\t$path\n")?
+    }
+}
+
 fn dispatch(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { Invalid, std.sys.IoError, std.Malformed } {
     if !args.is_empty() {
         match args[0] {
+            "--gaps" => { gaps(args)?; return },
             "--build-awfy" => { build_awfy(args)?; return },
             "--build-analogues" => { build_analogues(args)?; return },
             "--measure-awfy" => { measure_awfy(args)?; return },
