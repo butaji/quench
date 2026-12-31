@@ -216,7 +216,7 @@
 (closed (name-reg t (v val))
   (let (d (reg))
     (if (>= t (g F-FRESH)) (pool-put d v SITE-WORDS)
-      (let (h (name-bucket (^ t (stored-hash v))) i (load4 h 4) r (row-of i) x (+ r ROW))
+      (let (h (name-bucket (<< (^ t (stored-hash v)) 3)) i (load4 h 4) r (row-of i) x (+ r ROW))
         (if (and (< (+ i 1) (row-count)) (= (row-op r) O-CONST) (= (row-a x) t) (= (row-d r) (row-b x))
                  (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (loadv (pool-slot r) 0) v))
           (do (emit O-CONST d (row-a r) (row-b r)) d)
@@ -352,9 +352,9 @@
 (def CONST 1) (def CLOSE 2)
 ;; A local holds name 8, capture id 3, upvalue slot 1, register 2, attribute 1, loop flag 1,
 ;; previous binding in the bucket 4, number of close variables before it 4 and what NAMED says of it 8.
-;; Each bucket holds a binding index plus one and a candidate field row, four bytes each.
-(def (name-bucket hash) (nth HEADS (& hash (- NAME-BUCKETS 1))))
-(def (head-of (name val)) (name-bucket (stored-hash name)))
+;; Each bucket holds a binding link and a candidate field row. Interned local names are already word aligned.
+(def (name-bucket word) (+ HEADS (& word (* 8 (- NAME-BUCKETS 1)))))
+(def (head-of (name val)) (name-bucket (int name)))
 (def (local i) (- PARSE-ROWS (* (+ i 1) 32)))
 (def (pop-locals to)
   (rec go (i (g LOCAL-TOP))

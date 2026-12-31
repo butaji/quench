@@ -27,7 +27,7 @@
       (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g)))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
-(def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-BEHIND))) FIRST-NIL (max g 0))))
+(def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
 (def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-grows grows-or-asks list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))

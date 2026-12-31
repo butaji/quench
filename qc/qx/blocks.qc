@@ -43,13 +43,13 @@
 (def MOST-VERSIONS 64)  ; versions per function
 (def MOST-WAYS 6)  ; rounds of propagation
 ;; Another search has to fit at the last price. For version growth,
-;; reserve one walk, then let the latest share buy room for growth.
+;; reserve one walk, then charge growth against all source and specialized bodies.
 ;; Before the first versions, reserve for a doubled walk and its follow-up.
 (def SEARCH-BUDGET (<< 1 27))
-(def (another-search? k before spent added versions)
+(def (another-search? k before spent added bodies)
   (let (price (- spent before) spare (- (- SEARCH-BUDGET spent) price))
     (and (< k MOST-WAYS) (>= spare 0)
-         (if versions (<= (* price versions) (* spare added)) (<= (<< price 1) spare)))))
+         (if bodies (<= (* price bodies) (* spare added)) (<= (<< price 1) spare)))))
 (def MOST-NUMBERED 32)  ; versions bound to a number
 (def WORTH 500)  ; entries plus loop rounds
 (def SMALL-BLOCK 40)  ; rows covered by WORTH
@@ -100,7 +100,7 @@
 (def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.
-(def B-ROUND -1)    ; reclaim a whole round
+(def B-ROUND -16384) ; reclaim a whole round. Form questions reserve -1 for unknown.
 (def B-COMPACT -2)  ; layout number in the header
 (def B-THREADS -4)  ; scan coroutine roots
 (def B-REGION -8)   ; reclaim part of a round

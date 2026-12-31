@@ -1001,3 +1001,57 @@ instruction bytes. The single-image executable fell from 231,680 to
 182,432 bytes. Four reach bounds now pass. Three open and print bounds
 still fail. All 24 JS compatibility checks passed, with 17 AOT and two
 default budget violations remaining. No threshold changed.
+
+### 88. Count reclaimed bytes when only the region rewinds
+
+The collector adds occupied region bytes to heap usage before copying.
+A separate region cursor leaves the heap allocation window intact.
+Only programs that rewind the heap itself need the unknown reclamation
+case. Give that question its own bit because the form reader reserves −1.
+
+On macOS arm64 against `022d36d47e`, three fresh Splay AOT runs with
+the same verified driver gave median retired instructions of 302,874,120
+before and 268,768,368 after. Peak footprint went from 52,314,640 to
+48,775,672 bytes. Both images were 116,768 bytes. Richards kept its
+1,196,440-byte peak. A separate attempt to charge discounted expansions
+by residual row count broke AOT compilation of the JS exception test
+and a Lua test. That change was discarded.
+
+### 89. Share the first matching byte
+
+The lexer already finds the first match in eight bytes, even when
+subtraction borrows into the next byte. Text search and JS literal
+regular expressions can use that position directly. Mix removes line
+and escape handling when neither matters. A negative delimiter leaves
+byte zero available to search. Verify embedded zero, CR, LF and a final
+partial word.
+
+An arm64 RegExp probe against `ec9a843d9a` reduced retired instructions
+from 708M to 678M without JIT, 1,135M to 1,104M by default and 581M to
+552M in AOT. Extra set and jump-table rewrites gave no further gain.
+
+### 90. Charge a restart for the original functions too
+
+Search restarts visit original bodies as well as versions. Account for
+both once versioning starts. A rule based only on visits per fact cut
+RayTrace's search further but broke Lua CD, DeltaBlue and Havlak budgets.
+Sharing a result across copies of a source call also broke those budgets.
+
+On arm64 against `af7782f00e`, the cost rule gave these results for the
+same single-invocation driver. Counts are visits during propagation.
+Instructions are medians of nine alternating verified executions.
+
+| JS AOT | Visits before | After | Image bytes before → after | Instructions before → after |
+| --- | ---: | ---: | ---: | ---: |
+| RayTrace | 40,462,448 | 27,333,432 | 986,816 → 822,656 | 37,325,056 → 37,160,264 |
+| Crypto | 51,506,972 | 37,113,606 | 1,134,560 → 1,085,312 | 136,013,650 → 137,762,590 |
+| DeltaBlue | 29,483,181 | 22,893,283 | 198,848 → 198,848 | 14,453,129 → 14,454,399 |
+
+Crypto spent 1.3% more instructions at runtime. The measured cycle
+median was within 0.1%. DeltaBlue's cycle median rose 5.2%. The
+compiler savings do not establish a runtime speedup.
+
+Four compact layout phases lacked baselines, preventing checks of all
+their other costs. The two builds with and without the call-price probe
+agreed on every per-site reserve, clear and scan count for Crypto,
+Navier-Stokes, RayTrace and RegExp. Added only these four records.
