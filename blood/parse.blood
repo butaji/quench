@@ -197,7 +197,11 @@ fn Parser.table(mut r: Parser) fails { Fault } {
     let i: i64 = 1
     while !r.eat("}") {
         r.emit(.Dup)
-        if r.at+1 < r.words.len() && r.word(r.at+1) == "=" {
+        if r.eat("[") {
+            r.expr(1)?
+            r.need("]")?
+            r.need("=")?
+        } else if r.at+1 < r.words.len() && r.word(r.at+1) == "=" {
             let name = r.take()?
             r.key(name)
             r.need("=")?

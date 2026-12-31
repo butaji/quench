@@ -63,3 +63,11 @@ test "interned concatenation reuses ordered pairs without allocating" {
     assert calculate(mut pool,true,.Add,a,b)? == ab
     assert render(pool,aba) == "aba"
 }
+
+test "Lua keyed fields preserve key evaluation order and implicit array positions" {
+    provide { Native, std.Unsafe } {
+        let src = "local n=0 local function f() n=n+1 return n end local t={10,[f()+3]=f(),20; ['key']=f(),} print(t[1]+t[2]+t[4]+t.key) print(n)"
+        assert evaluate(src,false,true)? == "35\n3\n"
+        assert evaluate(src,false,false,false)? == "35\n3\n"
+    }
+}
