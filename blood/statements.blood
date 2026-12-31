@@ -109,7 +109,7 @@ fn Parser.branch(mut r: Parser, keyword: str) -> u64 fails { Fault } {
     at
 }
 fn Parser.condition(mut r: Parser) fails { Fault } {
-    r.expr(1)?
+    r.predicate()?
     let branch = r.branch("then")?
     if r.eat("elseif") {
         let done = r.p.code.len()
@@ -130,21 +130,21 @@ fn Parser.condition(mut r: Parser) fails { Fault } {
 }
 fn Parser.assign(mut r: Parser) fails { Fault } {
     r.expr(1)?
-    if r.peek() == "+=" || r.peek() == "-=" || r.peek() == "/=" || r.peek() == "*=" { r.compound()?; return }
-    if r.eat("++") { r.increment(true)?; return }
-    if r.eat("--") { r.increment(false)?; return }
+    if r.p.js { r.emit(.Drop); return }
+
     if !r.eat("=") { r.emit(.Drop); return }
     let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "missing lhs" } }
     r.expr(1)?
-    if r.p.js && r.eat("=") { r.embedded_store()? }
     match last {
         .Load(s) => r.emit(.Store(s)), .Get => r.emit(.Set),
         _ => fail Fault { message: "bad assignment" }
     }
 }
 fn Parser.statement(mut r: Parser) fails { Fault } {
+    if r.p.js && r.peek() == "{" { r.js_body()?; return }
     if r.p.js && r.skip[r.at] != 0 { r.at = r.skip[r.at]; return }
-    if r.p.js && r.eat("switch") { r.return_switch()?; return }
+    if r.p.js && r.eat("continue") { r.continues.push(r.p.code.len()); r.emit(.Jump(0)); return }
+    if r.p.js && r.eat("switch") { r.selection()?; return }
     if r.p.js && r.eat("try") { r.attempt()?; return }
     if r.p.js && r.eat("var") { r.variable()?; return }
     if r.p.js && r.eat("throw") { r.expr(1)?; r.emit(.Throw); return }
@@ -177,15 +177,13 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
     }
     else if r.eat("while") {
         let start = r.p.code.len()
-        r.expr(1)?
-        let prior = r.breaks.len()
+        r.predicate()?
+        let prior = r.loop_state()
         let at = r.branch("do")?
         if !r.p.js { r.need("end")? }
         r.emit(.Jump(start))
         r.patch(at)
-        while r.breaks.len() > prior {
-            if (try r.breaks.pop()) is .Ok(pos) { r.patch(pos) }
-        }
+        r.complete_loop(prior,start)
     } else if r.eat("do") { r.block()?; r.need("end")? }
     else { r.assign()? }
 }
@@ -193,7 +191,7 @@ fn Parser.block(mut r: Parser) fails { Fault } {
     let saved = r.names.len()
     while true {
         match r.peek() {
-            "" | "end" | "elseif" | "until" | "else" | "}" => break,
+            "case" | "default" | "" | "end" | "elseif" | "until" | "else" | "}" => break,
             ";" => { r.at += 1 },
             _ => r.statement()?
         }
@@ -207,8 +205,14 @@ fn compile(source: str, js: bool) -> Program fails { Fault } {
     if js { r.skip = Vec.filled<u64>(r.words.len(),0); r.hoist()? }
     r.block()?
     r.need("")?
-    if r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
+    if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
     r.p
+}
+
+fn Parser.predicate(mut r: Parser) fails { Fault } {
+    if r.p.js { r.need("(")? }
+    r.expr(1)?
+    if r.p.js { r.need(")")? }
 }

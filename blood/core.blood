@@ -11,8 +11,8 @@ struct Slot { depth: u64, index: u64 }
 
 @derive(Copy, Show)
 enum Op {
-    Regex(u64), Keys, Args, SetKeep, Sized,
-    Attempt(u64), EndTry, TypeOf, Date, Array, Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
+    Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Elements(u64), Positive, Keys, Args, SetKeep, Sized,
+    Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
     Make(u64), Call(u64), PairCall(u64), Ret, Calc(Binary), Not, Len,
     Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }

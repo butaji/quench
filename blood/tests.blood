@@ -98,3 +98,17 @@ test "substring and charCodeAt count UTF-16 units" {
         assert evaluate(src,true,false)? == "bé\n233\n"
     }
 }
+
+test "JS sparse writes update length and preserve indexed values" {
+    provide { std.Unsafe, Native } {
+        let src = "var a=[]; a[7]=11; a[0]=3; print(a.length); print(a[7]+a[0]);"
+        assert evaluate(src,true,false)? == "8\n14\n"
+    }
+}
+
+test "JS switch fallthrough, finally and loop control" {
+    provide { std.Unsafe, Native } {
+        let src = "var x=0; for(var i=0;i<5;i++){if(i==2)continue; switch(i){case 0:case 1:x+=2;break;default:x++;}} try {print(x);}finally{print(9);}"
+        assert evaluate(src,true,false)? == "6\n9\n"
+    }
+}

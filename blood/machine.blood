@@ -1,10 +1,13 @@
 namespace quench
 
-struct Table { pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
+struct Table { extent: u64 = 0, pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
 struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    globals: Map<u64,V> = Map.new<u64,V>(),
     patterns: Map<u64,Pattern> = Map.new<u64,Pattern>(),
     prototype: V = .Nil,
+    string_proto: V = .Nil,
+    array_proto: V = .Nil,
     tier: Tier = Tier {},
     free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
     pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
@@ -26,8 +29,10 @@ fn VM.table(mut m: VM) -> V {
     .Obj(id)
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
+    if key is .Float(_) && (try number(key)) is .Ok(index) { return m.get(obj,.Num(index))? }
     if obj is .Text(s) && key is .Text(k) {
         if m.js && m.pool.values[k] == "length" { return .Num(utf16_length(m.pool.values[s])) }
+        if m.js && m.string_proto is .Obj(p) && m.heap[p].fields.lookup(key) is .Some(method) { return method }
         return .Host(k)
     }
     if m.js && numeric(obj) && key is .Text(k) { return .Host(k) }
@@ -35,7 +40,7 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if m.heap[i].pattern.is_some() && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
     if m.heap[i].array {
         if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].length() { return m.heap[i].items[n.to_u64()] }
-        if key is .Text(k) && m.pool.values[k] == "length" { return .Num(m.heap[i].length().to_i64()) }
+        if key is .Text(k) && m.pool.values[k] == "length" { return .Num(std.num.max(m.heap[i].extent,m.heap[i].length()).to_i64()) }
         if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
     if m.js && m.heap[i].callable != .Nil && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
@@ -51,6 +56,7 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     fail Fault { message: "cyclic table lookup" }
 }
 fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
+    if key is .Float(_) && (try number(key)) is .Ok(index) { m.set(obj,.Num(index),v)?; return }
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
     let first: i64 = if m.heap[i].array { 0 } else { 1 }
@@ -61,6 +67,10 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
         }
         m.heap[i].put(index,v)
         return
+    }
+    if m.heap[i].array && key is .Num(n) && n >= 0 && n < 0xffffffff {
+        let high = std.num.max(m.heap[i].extent,n.to_u64()+1)
+        m.heap[i].extent = high
     }
     m.heap[i].fields.insert(key,v)
 }
@@ -163,6 +173,7 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
     m.stack.push(value)
 }
 fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
+    if m.js { m.collect_if_needed() }
     let f = V.Closure(id,frame)
     if !m.js { m.stack.push(f); return }
     let obj = m.table()
@@ -174,6 +185,7 @@ fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
     m.stack.push(obj)
 }
 fn VM.construct(mut m: VM) fails { Fault } {
+    m.collect_if_needed()
     let f = m.pop()
     let key = intern(mut m.pool,"prototype")
     let parent = m.get(f,key)?
@@ -194,6 +206,29 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
             m.heap[i].items = Vec.filled<V>(size.to_u64(),.Nil)
         },
         .SetKeep => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)?; m.stack.push(v) },
+        .Global(id) => {
+            let .Some(v) = m.globals.lookup(id) else { fail Fault { message: "unbound ${m.pool.values[id]}" } }
+            m.stack.push(v)
+        },
+        .Publish(id) => { let v = m.pop(); m.globals.insert(id,v) },
+        .Post(add) => m.post_update(add)?,
+        .Has | .Instance => m.membership(op)?,
+        .Delete => {
+            let k = m.pop()
+            let i = object(m.pop())?
+            let _ = m.heap[i].fields.remove(k)
+            m.stack.push(.Bool(true))
+        },
+        .Positive => { let v = m.pop(); let x = js_float(m.pool,v)?; m.stack.push(real(x)) },
+        .Elements(n) => {
+            m.array()
+            let array = m.pop()
+            let i = object(array)?
+            let base = m.stack.len()-n
+            m.heap[i].items = m.stack.slice(base,base+n)
+            while m.stack.len() > base { let _ = m.pop() }
+            m.stack.push(array)
+        },
         .Regex(i) => m.pattern(i)?,
         .Array => m.array(),
         .TypeOf => m.typeof(),

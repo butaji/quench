@@ -17,6 +17,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
     match m.pool.values[id] {
         "Object" => receiver,
+        "Array" => { m.array(); m.pop() },
         "pop" => {
             let i = object(receiver)?
             (try m.heap[i].items.pop()).ok() ?? .Nil
@@ -32,6 +33,8 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "charAt" | "charCodeAt" | "fromCharCode" | "substring" => m.characters(id,receiver,a,b)?,
         "split" => m.split(receiver,a)?,
         "abs" => real(std.f64.abs(as_float(a)?)),
+        "min" => real(std.f64.min(as_float(a)?,as_float(b)?)),
+        "parseInt" => parse_integer(render(m.pool,a),b)?,
         "max" => real(std.f64.max(as_float(a)?,as_float(b)?)),
         "floor" => real(std.f64.floor(as_float(a)?)),
         "sqrt" => real(std.f64.sqrt(as_float(a)?)),
@@ -53,7 +56,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
 fn VM.array(mut m: VM) {
     m.collect_if_needed()
     let v = m.table()
-    if v is .Obj(i) { m.heap[i].array = true }
+    if v is .Obj(i) { m.heap[i].array = true; m.heap[i].parent = m.array_proto }
     m.stack.push(v)
 }
 
@@ -158,4 +161,59 @@ fn byte_offset(s: str, n: i64) -> u64 fails { Fault } {
         if count == n && s.is_char_boundary(i+1) { return i+1 }
     }
     s.len()
+}
+
+fn VM.post_update(mut m: VM,add: bool) fails { Fault } {
+    let key = m.pop()
+    let obj = m.pop()
+    let old = m.get(obj,key)?
+    let value = calculate(mut m.pool,true,if add { .Add } else { .Sub },old,.Num(1))?
+    m.set(obj,key,value)?
+    m.stack.push(old)
+}
+fn VM.membership(mut m: VM,op: Op) fails { Fault } {
+    let b = m.pop()
+    let a = m.pop()
+    if op is .Has {
+        let v = m.get(b,a)?
+        m.stack.push(.Bool(v != .Nil))
+        return
+    }
+    let key = intern(mut m.pool,"prototype")
+    let proto = m.get(b,key)?
+    let obj = a
+    for _ in 0..m.heap.len() {
+        let .Obj(i) = obj else { break }
+        obj = m.heap[i].parent
+        if obj == proto { m.stack.push(.Bool(true)); return }
+    }
+    m.stack.push(.Bool(false))
+}
+
+fn parse_integer(text: str,radix: V) -> V fails { Fault } {
+    let s = text.trim()
+    let base = if radix == .Nil { 10 } else { number(radix)? }
+    if base < 2 || base > 36 { fail Fault { message: "invalid radix" } }
+    let negative = s.starts_with("-")
+    let start: u64 = if negative || s.starts_with("+") { 1 } else { 0 }
+    let value: i64 = 0
+    for i in start..s.len() {
+        let ch = s.byte(i).to_i64()
+        let n = if ch >= 48 && ch <= 57 { ch-48 } else { (ch | 32)-87 }
+        if n < 0 || n >= base { break }
+        value = value*base+n
+    }
+    .Num(if negative { -value } else { value })
+}
+
+fn finally_run(mut m: VM,p: Program,frame: u64,start: u64,clean: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let depth = m.stack.len()
+    let result = try run(mut m,p,frame,start)
+    while m.stack.len() > depth { let _ = m.pop() }
+    if result is .Ok(v) { m.stack.push(v) }
+    let override = run(mut m,p,frame,clean)?
+    if result.is_ok() { let _ = m.pop() }
+    if override != .Resume { return override }
+    if result is .Err(err) { fail err.clone() }
+    result.ok() ?? .Resume
 }

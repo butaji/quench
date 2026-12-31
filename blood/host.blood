@@ -1,6 +1,6 @@
 namespace quench
 
-fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert"] }
+fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array"] }
 
 fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     if m.js && m.pool.values[id] != "print" { return m.js_host(id,base,count)? }
@@ -66,8 +66,23 @@ fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
     let names = builtins()
     for i in 1..names.len() {
         locals[i] = match names[i] {
+            "this" if p.js => m.table(),
+            "Array" if p.js => {
+                let obj = m.table()
+                let proto = m.table()
+                let key = intern(mut m.pool,"prototype")
+                m.set(obj,key,proto)?
+                m.array_proto = proto
+                let i = object(obj)?
+                m.heap[i].callable = m.builtin("Array")
+                obj
+            },
             "String" if p.js => {
                 let obj = m.library(["fromCharCode"])?
+                let proto = m.table()
+                let key = intern(mut m.pool,"prototype")
+                m.set(obj,key,proto)?
+                m.string_proto = proto
                 let i = object(obj)?
                 m.heap[i].callable = m.builtin("String")
                 obj
@@ -85,7 +100,7 @@ fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
             "_VERSION" => intern(mut m.pool,"Lua 5.2"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {
-                let math = m.library(["log","pow","sqrt","abs","max","floor"])?
+                let math = m.library(["log","pow","sqrt","abs","max","min","floor"])?
                 let e = intern(mut m.pool,"E")
                 m.set(math,e,real(std.f64.exp(1.0)))?
                 math

@@ -2,7 +2,7 @@ namespace quench
 
 struct Binding { name: str, level: u64, index: u64 }
 struct Parser {
-    skip: Vec<u64> = [], breaks: Vec<u64> = [],
+    skip: Vec<u64> = [], breaks: Vec<u64> = [], continues: Vec<u64> = [],
     words: Vec<str>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
     level: u64 = 0, body: u64 = 0
 }
@@ -20,7 +20,11 @@ fn Parser.eat(mut r: Parser, word: str) -> bool {
     true
 }
 fn Parser.need(mut r: Parser, word: str) fails { Fault } {
-    if !r.eat(word) { fail Fault { message: "expected $word near token ${r.at} (${r.peek()})" } }
+    if !r.eat(word) {
+        let start = if r.at > 7 { r.at-7 } else { 0 }
+        let context = std.text.join(r.words.slice(start,r.at)," ")
+        fail Fault { message: "expected $word near token ${r.at} (${r.peek()}) after $context" }
+    }
 }
 fn Parser.emit(mut r: Parser, op: Op) { r.p.code.push(op) }
 fn Parser.patch(mut r: Parser, at: u64) {
@@ -55,8 +59,10 @@ fn Parser.leave(mut r: Parser, n: u64) {
 fn precedence(t: str) -> u64 {
     match t {
         "or" | "||" => 1, "and" | "&&" => 2,
-        "===" | "!==" | "==" | "~=" | "!=" | "<" | ">" | "<=" | ">=" => 3,
-        "<<" | ">>>" | "|" | "^" | "&" | ">>" | ".." => 4, "+" | "-" => 5, "*" | "/" | "%" => 6, _ => 0
+        "|" => 3, "^" => 4, "&" => 5,
+        "===" | "!==" | "==" | "~=" | "!=" => 6,
+        "in" | "instanceof" | "<" | ">" | "<=" | ">=" => 7,
+        "<<" | ">>>" | ">>" | ".." => 8, "+" | "-" => 9, "*" | "/" | "%" => 10, _ => 0
     }
 }
 fn binary(t: str) -> Binary {
@@ -84,7 +90,10 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
     let start = r.p.code.len()
     r.atom()?
     r.suffix()?
-    if r.p.js && r.p.code[r.p.code.len()-1] is .Load(_) && r.eat("++") { r.postfix()? }
+    if r.p.js && (r.peek() == "++" || r.peek() == "--") {
+        let op = r.take()?
+        r.postfix(op == "++")?
+    }
     while precedence(r.peek()) >= floor {
         let t = r.take()?
         let prec = precedence(t)
@@ -95,10 +104,16 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
             r.patch(jump)
         } else {
             r.expr(if t == ".." { prec } else { prec+1 })?
-            r.combine(start,binary(t))
+            if t == "in" { r.emit(.Has) }
+            else if t == "instanceof" { r.emit(.Instance) }
+            else { r.combine(start,binary(t)) }
         }
     }
-    if floor == 1 && r.p.js && r.eat("?") { r.ternary()? }
+    if floor == 1 && r.p.js {
+        if r.eat("?") { r.ternary()? }
+        if compound_op(r.peek()) { r.compound()? }
+        if r.eat("=") { r.embedded_store()? }
+    }
 }
 
 fn quoted(t: str) -> bool { t.starts_with("'") || t.starts_with("\"") }
@@ -129,7 +144,7 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
     match t {
         "nil" | "null" => r.emit(.Push(.Nil)),
         "true" | "false" => r.emit(.Push(.Bool(t == "true"))),
-        "(" => { r.expr(1)?; if r.p.js && r.eat("=") { r.embedded_store()? }; r.need(")")? },
+        "(" => { r.expr(1)?; if r.p.js { while r.eat(",") { r.emit(.Drop); r.expr(1)? } }; r.need(")")? },
         "++" | "--" => {
             let name = r.take()?
             let slot = r.resolve(name)?
@@ -144,15 +159,22 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
             else { r.emit(.Dup); r.emit(.Store(slot)) }
         },
         "arguments" if r.p.js && r.level > 0 => r.emit(.Args),
-        "typeof" => { r.expr(7)?; r.emit(.TypeOf) },
+        "+" if r.p.js => { r.expr(11)?; r.emit(.Positive) },
+        "delete" if r.p.js => { r.expr(11)?; r.delete_property()? },
+        "typeof" => { r.expr(11)?; r.emit(.TypeOf) },
         "[" => r.array()?,
         "new" => r.construct()?,
-        "~" => { r.expr(7)?; r.emit(.Push(.Num(-1))); r.emit(.Calc(.Xor)) },
+        "~" => { r.expr(11)?; r.emit(.Push(.Num(-1))); r.emit(.Calc(.Xor)) },
         "{" => { if r.p.js { r.js_object()? } else { r.table()? } },
         "function" => r.function(false)?,
-        "-" => { r.emit(.Push(.Num(0))); r.expr(7)?; r.emit(.Calc(.Sub)) },
-        "not" | "!" | "#" => { r.expr(7)?; r.emit(if t == "#" { .Len } else { .Not }) },
-        _ => { let slot = r.resolve(t)?; r.emit(.Load(slot)) }
+        "-" => { r.emit(.Push(.Num(0))); r.expr(11)?; r.emit(.Calc(.Sub)) },
+        "not" | "!" | "#" => { r.expr(11)?; r.emit(if t == "#" { .Len } else { .Not }) },
+        _ => {
+            if r.p.js && letter(t.byte(0)) && (try r.resolve(t)).is_err() {
+                let .Text(id) = intern(mut r.p.strings,t) else { fail Fault { message: "bad identifier" } }
+                r.emit(.Global(id))
+            } else { let slot = r.resolve(t)?; r.emit(.Load(slot)) }
+        }
     }
 }
 fn Parser.table(mut r: Parser) fails { Fault } {

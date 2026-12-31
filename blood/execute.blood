@@ -7,6 +7,11 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
         ip += 1
         match op {
             .EndTry => return .Resume,
+            .Finally(clean,end) => {
+                let v = finally_run(mut m,p,frame,ip,clean)?
+                if v != .Resume { return v }
+                ip = end
+            },
             .Attempt(skip) => {
                 let depth = m.stack.len()
                 let value = attempt(mut m,p,frame,ip)?

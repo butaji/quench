@@ -12,6 +12,10 @@ fn Live.mark(mut live: Live, v: V) {
     }
 }
 fn Live.trace(mut live: Live, m: VM) {
+    m.globals.for_each { _, v => live.mark(v) }
+    live.mark(m.prototype)
+    live.mark(m.string_proto)
+    live.mark(m.array_proto)
     for v in m.stack { live.mark(v) }
     for i in 0..m.frames.len() {
         if m.frames[i].active { live.mark(.Closure(0,i)) }
