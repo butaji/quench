@@ -2,6 +2,7 @@
 no-jit against the better of Lua 5.4 and LuaJIT without its JIT, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
+from goals import goal
 import math
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
-SPEED, MODES = 2.0, "no-jit,default,aot"
+MODES = "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--lua", default="lua5.4,luajit -joff", help="the rivals of no-jit, with commas")
 parser.add_argument("--luajit", default="luajit")
@@ -20,6 +21,7 @@ parser.add_argument("--cpp", default="target/harness")
 parser.add_argument("--cpp-dir", type=Path, help="per-program C++ executables with the same arguments and output as the Lua scripts")
 parser.add_argument("--static-cpp-dir", type=Path, help="also require each AOT file to be smaller than its static C++ executable")
 parser.add_argument("--modes", default=MODES)
+parser.add_argument("--gaps", type=Path, help="write QC definitions of remaining ns or bytes given a signed saving")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--starts", type=int, default=15)
 parser.add_argument("programs", nargs="*")
@@ -29,6 +31,9 @@ out.mkdir(parents=True, exist_ok=True)
 subprocess.run(["cc", "-O2", "bench/awfy/launch.c", "-o", out / "launch"], check=True)
 programs = [line.split()[:3] for line in Path("bench/awfy/programs.txt").read_text().splitlines()]
 programs = [row for row in programs if not options.programs or row[0] in options.programs]
+
+
+gaps = []
 
 
 def launched(command, expected):
@@ -44,7 +49,7 @@ def launched(command, expected):
 
 
 def measured(name, title, inner, commands):
-    """For each command the median start, median run and median peak; all commands take turns."""
+    """For each command the median start, median run and maximum peak; all commands take turns."""
     starts, runs = [[] for _ in commands], [[] for _ in commands]
     for i in range(options.starts):
         for (command, cpp), times in zip(commands, starts):
@@ -52,7 +57,7 @@ def measured(name, title, inner, commands):
     for i in range(options.runs):
         for (command, cpp), results in zip(commands, runs):
             results.append(launched(command + ([title] if cpp else []) + ["1", inner], "" if cpp else f"{title} ok 1\n"))
-    return [(statistics.median(s), statistics.median(t for t, _ in r), statistics.median(m for _, m in r)) for s, r in zip(starts, runs)]
+    return [(statistics.median(s), statistics.median(t for t, _ in r), max(m for _, m in r)) for s, r in zip(starts, runs)]
 
 
 if "aot" in options.modes and not options.cpp_dir:
@@ -75,13 +80,14 @@ for name, title, inner in programs:
         mine, *theirs = measured(name, title, inner, [(ours, False), *rivals])
         best = [min(column) for column in zip(*theirs)]
         ratios = [mine[0] / best[0], best[1] / mine[1], mine[2] / best[2]]
-        met = [ratios[0] <= 0.75, ratios[1] >= SPEED, ratios[2] <= 0.75]
+        met = [goal(gaps, name, mode, metric, a, b)
+               for metric, a, b in zip(("start-ns", "run-ns", "rss-bytes"), mine, best)]
         table[mode, name] = ratios, met
         cells = [f"{a:8.{d}f} /{b:8.{d}f} {x:5.2f}{' +' if ok else ' -'}" for a, b, x, ok, d in zip(mine, best, ratios, met, (2, 1, 0))]
         if mode == "aot" and sizes:
             a, b = (out / name).stat().st_size, (options.static_cpp_dir / name).stat().st_size
-            met.append(a < b)
-            cells.append(f"{a} / {b} {'+' if a < b else '-'}")
+            met.append(goal(gaps, name, mode, "file-bytes", a, b))
+            cells.append(f"{a} / {b} {'+' if met[-1] else '-'}")
         print(f"{mode:8} {name:11}", "   ".join(cells), flush=True)
 for mode in options.modes.split(","):
     rows = [value for (m, _), value in table.items() if m == mode]
@@ -93,3 +99,5 @@ for mode in options.modes.split(","):
         line.append(f"smaller {sum(met[3] for _, met in rows)} of {len(rows)}")
     print(f"{mode:8} {'; '.join(line)}")
 print(sum(sum(met) for _, met in table.values()), "of", sum(len(met) for _, met in table.values()), "met")
+if options.gaps:
+    options.gaps.write_text("\n".join(gaps) + "\n")
