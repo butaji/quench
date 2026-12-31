@@ -355,30 +355,28 @@
 ;; MATCHING. Gives where a match of the program from node N on, that begins at SP, ends, or -1. Each choice that is still open is a call that waits;
 ;; OPEN: there is one, so what groups hold must be given back if this doesn't match. Without one the whole try has failed, and the next begins anew.
 (def (re-edge? s sp sl) (!= (and (> sp 0) (re-word (load1 s (- sp 1)))) (and (< sp sl) (re-word (load1 s sp)))))
-(def (re-run atom s sp end)   ; how far the atom goes on; backwards when the atom reads backwards
-  (if (load1 atom 1)
-    (rec go (p sp) (if (and (> p end) (if (= (load1 atom 0) R-CHAR) (= (load1 s (- p 1)) (re-number atom)) (re-in? atom (load1 s (- p 1))))) (go (- p 1)) p))
-    (if (= (load1 atom 0) R-CHAR) (let (c (re-number atom)) (rec go (p sp) (if (and (< p end) (= (load1 s p) c)) (go (+ p 1)) p)))
-      (rec go (p sp) (if (and (< p end) (re-in? atom (load1 s p))) (go (+ p 1)) p)))))
-(def (re-starts? n s sp sl) (if (= (load1 n 0) R-CHAR) (let (p (if (load1 n 1) (- sp 1) sp)) (and (u< p sl) (= (load1 s p) (re-number n)))) 1))
+(def (re-run-back atom s sp end)   ; how far a reading-backwards atom goes on, not past END
+  (rec go (p sp) (if (and (> p end) (if (= (load1 atom 0) R-CHAR) (= (load1 s (- p 1)) (re-number atom)) (re-in? atom (load1 s (- p 1))))) (go (- p 1)) p)))
+(def (re-run atom s sp end)   ; how far the atom goes on
+  (if (= (load1 atom 0) R-CHAR) (let (c (re-number atom)) (rec go (p sp) (if (and (< p end) (= (load1 s p) c)) (go (+ p 1)) p)))
+    (rec go (p sp) (if (and (< p end) (re-in? atom (load1 s p))) (go (+ p 1)) p))))
+(def (re-starts? n s sp sl) (if (= (load1 n 0) R-CHAR) (let (p (- sp (load1 n 1))) (and (u< p sl) (= (load1 s p) (re-number n)))) 1))
 (closed (re-m n sp open)
   (let (s (load8 RE-S 0) sl (load8 RE-SL 0))
     (rec go (n n sp sp)
       (case (load1 n 0)
-        R-CHAR (let (back (load1 n 1) p (if back (- sp 1) sp)) (if (and (u< p sl) (= (load1 s p) (re-number n))) (go (+ n RE-NODE) (if back p (+ sp 1))) -1))
-        R-SET (let (back (load1 n 1) p (if back (- sp 1) sp)) (if (and (u< p sl) (re-in? n (load1 s p))) (go (+ n RE-SET-NODE) (if back p (+ sp 1))) -1))
-        R-REP
-          (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) back (load1 n 1) d (if back -1 1)
-                least (+ sp (* d (re-number n))) most (& how RE-ANY)
-                end (if back (if (< most sp) (- sp most) 0) (if (< most (- sl sp)) (+ sp most) sl)))
-            (if (& how RE-FEW)
-              (if (!= (re-run atom s sp (if back (max end least) (min end least))) least) -1
-                (rec more (p least) (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (or (>= r 0) (= p end) (= (re-run atom s p (+ p d)) p)) r (more (+ p d))))))
-              (let (far (re-run atom s sp end))
-                (if (< (* d (- far least)) 0) -1
-                  (or (& how RE-KEEPS) (= far least)) (go after far)
-                  (let (r (rec walk (p far) (if (= p least) -2 (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (>= r 0) r (walk (- p d)))))))
-                    (if (= r -2) (go after least) r))))))
+        R-CHAR (let (back (load1 n 1) p (- sp back)) (if (and (u< p sl) (= (load1 s p) (re-number n))) (go (+ n RE-NODE) (- (+ sp 1) (<< back 1))) -1))
+        R-SET (let (back (load1 n 1) p (- sp back)) (if (and (u< p sl) (re-in? n (load1 s p))) (go (+ n RE-SET-NODE) (- (+ sp 1) (<< back 1))) -1))
+        R-REP (if (load1 n 1) (re-rep-back n s sp sl open)
+            (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) least (+ sp (re-number n)) most (& how RE-ANY) end (if (< most (- sl sp)) (+ sp most) sl))
+              (if (& how RE-FEW)
+                (if (< (re-run atom s sp (min end least)) least) -1
+                  (rec more (p least) (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (or (>= r 0) (>= p end) (= (re-run atom s p (+ p 1)) p)) r (more (+ p 1))))))
+                (let (far (re-run atom s sp end))
+                  (if (< far least) -1
+                    (or (& how RE-KEEPS) (= far least)) (go after far)
+                    (let (r (rec back (p far) (if (= p least) -2 (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (>= r 0) r (back (- p 1)))))))
+                      (if (= r -2) (go after least) r)))))))
         R-TRY (let (r (if (re-starts? (+ n RE-NODE) s sp sl) (re-m (+ n RE-NODE) sp 1) -1)) (if (>= r 0) r (go (re-to n) sp)))
         R-LAZY (let (r (re-m (re-to n) sp 1)) (if (>= r 0) r (go (+ n RE-NODE) sp)))
         R-JUMP (go (re-to n) sp)
@@ -396,6 +394,18 @@
         R-EDGE (if (re-edge? s sp sl) (go (+ n RE-NODE) sp) -1)
         R-NO-EDGE (if (re-edge? s sp sl) -1 (go (+ n RE-NODE) sp))
         sp))))
+;; A repetition that reads backwards, in a lookbehind: the same choices as the forward one, counted to the left.
+(closed (re-rep-back n s sp sl open)
+  (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) least (- sp (re-number n)) most (& how RE-ANY)
+        end (if (< most sp) (- sp most) 0))
+    (if (& how RE-FEW)
+      (if (!= (re-run-back atom s sp (max end least)) least) -1
+        (rec more (p least) (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (or (>= r 0) (= p end) (= (re-run-back atom s p (- p 1)) p)) r (more (- p 1))))))
+      (let (far (re-run-back atom s sp end))
+        (if (> far least) -1
+          (or (& how RE-KEEPS) (= far least)) (re-m after far open)
+          (let (r (rec walk (p far) (if (= p least) -2 (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (>= r 0) r (walk (+ p 1)))))))
+            (if (= r -2) (re-m after least open) r)))))))
 (def (re-no-groups from many) (rec go (k 0) (if (< k many) (do (store8 (nth RE-CAPS (+ from k)) 0 -1) (go (+ k 1))))))
 (def (re-groups-from n) (* 2 (& (load8 n 8) 65535)))
 (def (re-groups-many n) (- (* 2 (>> (load8 n 8) 16)) (re-groups-from n)))
@@ -416,14 +426,18 @@
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
   (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) raw (load4 head 4) places (& raw 255) at-begin (& raw 256) at-end (& raw 512) sticky (& (load8 head 8) RE-STICKY))
-    (if (and (= raw 1) (re-one-byte? code) (not sticky))
+    (if sticky
+      (if (> from sl) -1
+        (do (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8)) (if ng (re-no-groups 2 (* 2 ng)))
+          (let (end (re-m code from 0)) (if (>= end 0) (do (store8 RE-CAPS 0 from) (store8 RE-CAPS 8 end) end) -1))))
+    (if (and (= raw 1) (re-one-byte? code))
       (let (p (byte-at-or-end s from sl (re-number code)))
         (store8 RE-NG 0 0)
         (if (= p sl) -1 (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))))
-      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= raw 1) (= (load1 code 0) R-CHAR) (not sticky)) fc (if first-char (re-number code) 0))
+      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= raw 1) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
         (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
         (rec go (sp from)
-          (let (sp (if sticky sp (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
+          (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
                      first-char (byte-at-or-end s sp sl fc)
                      (and at-begin (= sp 0)) 0
                      places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
@@ -431,8 +445,8 @@
             (if (or (> sp sl) (and places (not at-end) (= sp sl))) -1
               (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (if first-char (re-m (+ code RE-NODE) (+ sp 1) 0) (re-m code sp 0))))
                 (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
-                  (or sticky (= (load1 code 0) R-BEGIN)) -1
-                  (go (+ sp 1)))))))))))
+                  (= (load1 code 0) R-BEGIN) -1
+                  (go (+ sp 1))))))))))))
 
 (def (re-flags-of (fs val))
   (let (n (if (str? fs) (str-len fs) 0))
