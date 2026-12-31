@@ -1,6 +1,6 @@
 ;; REGULAR EXPRESSIONS IN JAVASCRIPT. A pattern is read once, when its object is made, into a small program: nodes of 16 bytes with what they do, a number and
 ;; how far it is to another node. Matching walks that program and never looks at the pattern again. Nothing is allocated while it runs, so texts don't move.
-(def RE-GROUPS 64)
+(def RE-GROUPS 1024)
 (room RE-CAPS (* 16 RE-GROUPS))    ; where each group begins and ends, or -1
 (room RE-MARKS (* 8 RE-GROUPS))    ; where the round of each loop began
 (room RE-MADE (<< 1 18)) (room RE-MADE-AT 8) (room RE-LOOPS 8)
