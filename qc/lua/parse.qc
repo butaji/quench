@@ -320,7 +320,7 @@
                 (if (and (or (= (g TOK) NAME) (and JS (= (g TOK) STRING))) (assigns))
                   (let (name (token) k (plain-constant (int name)) l (loadv at 0))
                     (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
-                    (next) (next) (emit lua-field (value) t k) n)
+                    (next) (emit lua-field (value) t k) n)
                   (do (expression 0)
                     (if (and (several) (= (g TOK) '}')) (let (l (all-results) k (constant (reg) (int-word n))) (emit lua-append l t k) n)
                       (let (v (single -1) k (constant (reg) (int-word n))) (emit lua-field v t k) (+ n 1)))))))
@@ -349,8 +349,12 @@
 (def (named-local (name val) a) (let (i (find name)) (if (and (>= i (g F-LOCALS)) (= (load2 (local i) 12) a)) i -1)))
 ;; A name may stand up to GAP places further on, where other tables have it. A table with methods is made once, so it gets room for that.
 (def (named-by (name val) kind a b spare) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b)) spare) 0))
-;; behind a name: does a = come?
-(def (assigns) (let (p (g POS) line (g LINE) r (and (= (blank) (if JS ':' '=')) (!= (peek 1) '='))) (s POS p) (s LINE line) r))
+;; Consume the field separator once. A positional expression still starts at the name.
+(def (assigns)
+  (let (p (g POS) line (g LINE))
+    (if (and (= (blank) (if JS ':' '=')) (!= (peek 1) '='))
+      (do (skip 1) 1)
+      (do (s POS p) (s LINE line) 0))))
 (def (set t k v) (emit lua-set-index v t k))
 
 ;; NAMES
