@@ -217,7 +217,7 @@
 ;; WHAT CAN STAND WHERE. For each of the next places of a match, from node N on, the set of bytes that can stand there. RE-LEAST: so many places are known;
 ;; behind them a match can end, or it isn't known. Each node is asked once for each place.
 (def RE-PLACES 8)
-(room RE-AHEAD (* RE-PLACES RE-SET-NODE)) (room RE-LEAST 8) (room RE-ASKED (<< 1 14))
+(room RE-AHEAD (* RE-PLACES RE-SET-NODE)) (room RE-LEAST 8) (room RE-ANCHOR 8) (room RE-ASKED (<< 1 14))
 (def (re-place k) (+ RE-AHEAD (* k RE-SET-NODE)))
 (def (re-join! set n) (if (= (load1 n 0) R-CHAR) (re-add! set (re-number n)) (rec go (k 0) (if (< k 4) (let (w (+ set RE-NODE (<< k 3))) (do (store8 w 0 (| (load8 w 0) (load8 (+ n RE-NODE (<< k 3)) 0))) (go (+ k 1))))))))
 (closed (re-ways n k)
@@ -235,6 +235,9 @@
               (R-TRY R-LAZY) (do (re-ways (+ n RE-NODE) k) (go (re-to n) k))
               (R-JUMP R-LOOK) (go (re-to n) k)
               (R-DONE R-BACK) (do (store8 RE-LEAST 0 k) 0)
+              (R-BEGIN R-END) (if (and (load8 RE-ANCHOR 0) (= k 0))
+                                (do (store8 RE-ANCHOR 0 (| (load8 RE-ANCHOR 0) (if (= (load1 n 0) R-BEGIN) 2 4))) 0)
+                                (go (+ n RE-NODE) k))
               (go (+ n RE-NODE) k)))))))
 (closed (re-ahead n places end)
   (do (clear-bytes RE-AHEAD (* places RE-SET-NODE)) (clear-bytes RE-ASKED (>> (- end RE-MADE) 4)) (store8 RE-LEAST 0 places) (re-ways n 0) (load8 RE-LEAST 0)))
@@ -270,10 +273,14 @@
                 (do (clear-bytes (+ atom RE-NODE) 32) (re-join! atom (+ n RE-NODE))
                     (if (re-apart? RE-AHEAD atom) (store8 n 8 (| (load8 n 8) RE-KEEPS)))))
               (go (re-behind n)))))
-      (let (least (if (= (load1 code 0) R-BEGIN) 0 (re-ahead code RE-PLACES end)) table end
-            best (re-best-places least)
-            tail (if best 256 0) many (- end head))
-        (store8 head 0 (| (load8 RE-NG 0) (<< (if best best (> least 0)) 32))) (store8 head 8 flags)
+      (let (least (if (= (load1 code 0) R-BEGIN) 0 (re-ahead code RE-PLACES end))
+            least (if (or least (= (load1 code 0) R-BEGIN)) least
+                    (do (store8 RE-ANCHOR 0 1) (let (l (re-ahead code 1 end)) (if (not l) (store8 RE-ANCHOR 0 0)) l)))
+            anc (load8 RE-ANCHOR 0) _ (store8 RE-ANCHOR 0 0) table end
+            best (if (> anc 1) 0 (re-best-places least))
+            tail (if best 256 0) many (- end head)
+            places (if best best (> least 0)))
+        (store8 head 0 (| (load8 RE-NG 0) (<< (if places (| places (<< (>> anc 1) 8)) 0) 32))) (store8 head 8 flags)
         (copy (+ head RE-NODE) (+ RE-AHEAD RE-NODE) 32)
         (if best (re-jumps table best))
         (let (t (string-room (+ many tail) 1)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) table tail) t))))))
@@ -347,19 +354,20 @@
   (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
-  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4))
-    (if (and (= places 1) (re-one-byte? code))
+  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) raw (load4 head 4) places (& raw 255) at-begin (& raw 256) at-end (& raw 512))
+    (if (and (= raw 1) (re-one-byte? code))
       (let (p (byte-at-or-end s from sl (re-number code)))
         (store8 RE-NG 0 0)
         (if (= p sl) -1 (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))))
-      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= places 1) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
+      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= raw 1) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
         (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
         (rec go (sp from)
           (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
                      first-char (byte-at-or-end s sp sl fc)
+                     (and at-begin (= sp 0)) 0
                      places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
                      sp))
-            (if (or (> sp sl) (and places (= sp sl))) -1
+            (if (or (> sp sl) (and places (not at-end) (= sp sl))) -1
               (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (if first-char (re-m (+ code RE-NODE) (+ sp 1) 0) (re-m code sp 0))))
                 (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
                   (= (load1 code 0) R-BEGIN) -1
