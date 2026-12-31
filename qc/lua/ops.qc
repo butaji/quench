@@ -13,7 +13,10 @@
     (and JS (or (str? a) (str? b))) (js-add-str a b)
     (arithmetic A-ADD a b)))
 (def (lua-sub (a val) (b val)) val (arithmetic A-SUB a b))
-(def (lua-mul (a val) (b val)) val (arithmetic A-MUL a b))
+(def (lua-mul (a val) (b val)) val
+  (if (and JS (ints? a b)) (js-times (int-of a) (int-of b))
+    (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
+    (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
