@@ -148,7 +148,7 @@ fn Parser.assign(mut r: Parser) fails { Fault } {
 }
 fn Parser.statement(mut r: Parser) fails { Fault } {
     if r.p.js && r.peek() == "{" { r.js_body()?; return }
-    if r.p.js && r.skip[r.at] != 0 { r.at = r.skip[r.at]; return }
+    if r.p.js && r.peek() == "function" && r.skip.lookup(r.at) is .Some(next) { r.at = next; return }
     if r.p.js && r.eat("continue") { r.continues.push(r.p.code.len()); r.emit(.Escape(0,r.handlers)); return }
     if r.p.js && r.eat("switch") { r.selection()?; return }
     if r.p.js && r.eat("try") { r.attempt()?; return }
@@ -216,7 +216,7 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
     for name in builtins() { let _ = r.bind(name) }
-    if js { r.skip = Vec.filled<u64>(r.words.len(),0); r.hoist()? }
+    if js { r.hoist()? }
     r.block()?
     r.need("")?
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }

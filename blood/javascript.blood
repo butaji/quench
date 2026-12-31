@@ -6,7 +6,8 @@ fn Parser.hoist(mut r: Parser) fails { Fault } {
     let depth: u64 = 0
     let functions = Vec.new<u64>()
     while r.peek() != "" {
-        let t = r.take()?
+        let i = r.advance()?
+        let t = r.word(i)
         if t == "}" {
             if depth == 0 { break }
             depth -= 1
@@ -30,15 +31,16 @@ fn Parser.hoist(mut r: Parser) fails { Fault } {
         let slot = r.resolve(name)?
         r.function(false)?
         r.emit(.Store(slot))
-        r.skip[pos] = r.at
+        r.skip.insert(pos,r.at)
     }
     r.at = begin
 }
 fn Parser.skip_body(mut r: Parser) fails { Fault } {
-    while !r.eat("{") { let _ = r.take()? }
+    while !r.eat("{") { let _ = r.advance()? }
     let depth: u64 = 1
     while depth > 0 {
-        let t = r.take()?
+        let i = r.advance()?
+        let t = r.word(i)
         if t == "{" { depth += 1 }
         if t == "}" { depth -= 1 }
     }

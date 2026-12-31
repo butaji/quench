@@ -2,13 +2,13 @@ namespace quench
 
 struct Binding { name: str, level: u64, index: u64 }
 struct Parser {
-    skip: Vec<u64> = [], breaks: Vec<u64> = [], continues: Vec<u64> = [],
+    skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
     handlers: u64 = 0, level: u64 = 0, body: u64 = 0
 }
 
 fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }
-fn Parser.peek(r: Parser) -> str { r.word(r.at).to_owned() }
+fn Parser.peek(r: Parser) -> view str { r.word(r.at) }
 
 fn Parser.context(r: Parser,start: u64) -> str {
     let text = ""
@@ -18,11 +18,15 @@ fn Parser.context(r: Parser,start: u64) -> str {
     }
     text
 }
-fn Parser.take(mut r: Parser) -> str fails { Fault } {
-    let word = r.peek()
-    if word == "" { fail Fault { message: "unexpected end of file" } }
+fn Parser.advance(mut r: Parser) -> u64 fails { Fault } {
+    if r.at+1 >= r.words.len() { fail Fault { message: "unexpected end of file" } }
     r.at += 1
-    word
+    r.at-1
+}
+
+fn Parser.take(mut r: Parser) -> str fails { Fault } {
+    let i = r.advance()?
+    r.word(i).to_owned()
 }
 fn Parser.eat(mut r: Parser, word: str) -> bool {
     if r.word(r.at) != word { return false }
