@@ -254,9 +254,7 @@
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
-    (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
-    (and JS (= k A-ADD) (or (str? a) (str? b))) (str-join (js-text a 0) (js-text b 0))
-    JS (num-val (num-op k (as-float a) (as-float b)))
+    (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
