@@ -50,3 +50,19 @@ n = 0
 while first do n = n + first.c first = first.b end
 print(n)
 print(rawequal(keep[1], keep[1]), keep[1] == keep[2], getmetatable(keep[3]) == A, rawlen(keep[1]), rawget(keep[1], "go"))
+
+-- distinct constructor elements vs aliased elements (linear freshness)
+local function mk(x) return {v = x} end
+local t = {mk(1), mk(2)}
+t[1].v = t[1].v + 10
+t[2].v = t[2].v + 20
+local b = mk(1)
+local u = {b, b}
+u[1].v = 5
+u[2].v = 9
+local g = mk(1)
+local function same() return g end
+local w = {same(), same()}
+w[1].v = 3
+w[2].v = 7
+print(t[1].v, t[2].v, u[1].v, w[1].v)
