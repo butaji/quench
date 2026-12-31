@@ -4,8 +4,9 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
     provide { std.sys.Host, std.Unsafe, Native } {
         let args = std.os.args()
         let omit = args.len() > 0 && args[0] == "--omit"
-        let first: u64 = if omit { 2 } else { 0 }
-        if first >= args.len() { fail Fault { message: "expected [--omit ENTRY] [--no-jit | --aot DIR] SCRIPT" } }
+        let census = args.len() > 0 && args[0] == "--heap-budget"
+        let first: u64 = if omit || census { 2 } else { 0 }
+        if first >= args.len() { fail Fault { message: "expected [--heap-budget KIB | --omit ENTRY] [--no-jit | --aot DIR] SCRIPT" } }
         let mode = args[first]
         let aot = mode == "--aot"
         let gaps = mode == "--gaps"
@@ -13,6 +14,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let plain = mode == "--no-jit"
         let i = first + if aot { 2 } else if plans || gaps || plain { 1 } else { 0 }
         if i >= args.len() { fail Fault { message: "expected script.lua or script.js" } }
+        let budget = if census { heap_limit(args[1])? } else { 0u64 }
+        if census && (gaps || plans || aot) { fail Fault { message: "expected [--no-jit] SCRIPT" } }
         let source = std.sys.Fs.read_text(args[i])?
         let parsed = try compile(move source,args[i].ends_with(".js"),!gaps)
         if parsed is .Err(e) { std.sys.Stdio.eprintln(e.message); fail e.clone() }
@@ -29,6 +32,40 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let result = try run(mut m,p,0,0)
         m.tier.close()
         if result is .Err(err) { std.sys.Stdio.eprintln(err.message); fail err }
+        if census { std.sys.Stdio.eprintln(m.census(budget)) }
         std.sys.Stdio.write_out(m.output)?
     }
+}
+
+fn heap_limit(text: str) -> u64 fails { Fault } {
+    let parsed: Option<u64> = try std.num.parse_u64(text)
+    if parsed is .Some(n) && n > 0 && n <= std.u64.MAX/1024 { return n }
+    fail Fault { message: "expected a positive KiB budget" }
+}
+
+// Snapshot only. Do not include the diagnostic traversal in RSS trials.
+// The table arena alone must fit the budget even if all other costs vanish.
+fn VM.census(m: VM,kib: u64) -> str {
+    let slots = m.heap.len()
+    let width = std.mem.size_of<Table>()
+    let bound = kib*1024
+    let marked = m.reachable()
+    let live: u64 = 0
+    let mixed: u64 = 0
+    let indexed: u64 = 0
+    let wide: u64 = 0
+    for i in 0..slots {
+        if marked.tables[i] { live += 1 }
+        match m.heap[i].fields.values {
+            .Wide(_) => wide += 1,
+            .Indexed(_,names) => { indexed += 1; if names.is_some() { mixed += 1 } },
+            _ => {}
+        }
+    }
+    let marked_max = std.num.max(live,m.most_survivors)
+    let action = if marked_max*width > bound { "shrink_live_representation" }
+                 else if slots*width > bound { "reduce_slots_or_width" }
+                 else { "measure_other_costs" }
+    let limit = bound/std.num.max(1,slots)
+    "snapshot\tslots\tlive\tmax_marked\twide\tindexed\tmixed\tbytes_per_slot\tbudget_kib\tmax_bytes_per_slot\taction\nexit\t$slots\t$live\t$marked_max\t$wide\t$indexed\t$mixed\t$width\t$kib\t$limit\t$action"
 }

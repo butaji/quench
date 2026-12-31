@@ -41,6 +41,7 @@ struct VM {
     array_proto: V = .Nil,
     tier: Tier = Tier {},
     free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
+    most_survivors: u64 = 0,
     pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
     heap: Vec<Table> = [], output: str = ""
 }
