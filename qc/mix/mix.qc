@@ -242,7 +242,12 @@
   (let (inner (made-op a) ia (made-a a) ib (made-b a) deep (and (two inner) (known ib)))
     (if (and (!= v 0) deep (= inner op) (or (= op 24) (= op 26) (u< (- op 30) 3)) (not (and (= op 30) (low-mask v) (range a 0 v)))) (+ (make op ia (int-const (calc op (lo ib) v))) 1)
     (case op
-      24 (if (= v 0) (+ a 1) 0)
+      24 (if (= v 0) (+ a 1)
+           (and (= inner 24) (= (made-op ia) 24) (known (made-b ia)) (= (+ (lo (made-b ia)) v) 0)) (+ (make 24 (made-a ia) ib) 1)
+           (and (= inner 24) (= (made-op ib) 24) (known (made-b ib)) (= (+ (lo (made-b ib)) v) 0)) (+ (make 24 ia (made-a ib)) 1)
+           (and (= inner 25) (= (made-op ia) 24) (known (made-b ia)) (= (+ (lo (made-b ia)) v) 0)) (+ (make 25 (made-a ia) ib) 1)
+           (and (= inner 25) (= (made-op ib) 24) (known (made-b ib)) (= (lo (made-b ib)) v)) (+ (make 25 ia (made-a ib)) 1)
+           0)
       25 (+ (make 24 a (int-const (- 0 v))) 1)
       26 (if (= v 1) (+ a 1) (= v 0) (no) (= v -1) (+ (make 25 (int-const 0) a) 1) (let (n (power v)) (if n (+ (make 33 a (int-const n)) 1) 0)))
       40 (if (= v 0x8000000000000000) (+ a 1) 0)
