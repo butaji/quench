@@ -81,6 +81,10 @@
     f))
 (def (write-twice unused n p) (let (x (int-val n)) (store8 p 0 x) (store8 p 8 x)))
 (def (check-rows gen)
+  (let (saved (load8 FORMS 0))
+    (store8 FORMS 0 0)
+    (check (= (plain-kind (form-for INT)) INT) "lost argument form while opening a call\n")
+    (store8 FORMS 0 saved))
   ;; A form or nil can end in the same byte as a closure.
   (check (not (or (is-function (- K-FN 256)) (is-function (- K-LISTED 256)))) "form mistaken for a function\n")
   (let (f (fn (project-with gen (fn write-twice) 0))

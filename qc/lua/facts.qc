@@ -1393,7 +1393,6 @@
 (def (reached? n) (or (not (load8 WITNESS 0)) (known-fact (+ GETS n) GETS) (known-fact (+ GETS n) GOT-AWAY)))
 ;; Who only gets numbers in some place, and only from those who know it, gets them as they are.
 (closed (plain-selves)
-  (find-forms)
   (rec go (n (load8 FIRST-LUA 0) end (made))
     (if (< n end)
       (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i (inputs n)) (or (certain (being-in (gets n i))) (any (+ i 1))))))

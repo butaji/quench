@@ -914,7 +914,8 @@
 (def (written-reg x) (load4 (made-entry x) 4))
 (def (written-reg! x w) (note! (made-entry x) (| FORMED (<< w 32))))
 (def (formed x) (= (made-op x) FORMED))
-(def (find-forms) (let (offset (load8 (fn 0) 32)) (store8 FORMS 0 (if offset (+ (table) offset) 0))))
+;; Direct calls still need the program's argument forms when folding is off.
+(def (form-table) (let (offset (load8 (fn 0) 32)) (if offset (+ (table) offset) 0)))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
 ;; The form that s says for certain, or 0.
@@ -922,7 +923,7 @@
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
 ;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
 (def (plainer n) (load4 (+ PLAINER (<< n 2)) 0))
-(def (form-for k) (rec go (p (load8 FORMS 0)) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
+(def (form-for k) (rec go (p (form-table)) (if (= (plain-kind (load8 p 0)) k) (load8 p 0) (go (+ p 8)))))
 (def (passed-as x k want)
   (if (or (= want k) (= want VAL)) (written-as x k)
     (let (g (form-for want) n (plain x g)) (if n (- n 1) (let (x (written-as x VAL) y (fresh-register want)) (do (put (+ g 2) y x 0) y))))))
@@ -2490,7 +2491,7 @@
   (store8 LEAVER 8 0)
   (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
   (start)
-  (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 FORMS 0 0) (store8 BOUND 0 bound) (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (find-forms)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
+  (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-places f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.

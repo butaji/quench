@@ -37,7 +37,7 @@
 ;; The way into function m for those who don't know that it gets plain numbers.
 (def (door m)
   (let (mark (made) w (function) f (fn w) n (fn-params (fn m)) args (space (* 8 (+ n 3))))
-    (start) (find-forms) (store2 f FN-ARITY n)
+    (start) (store2 f FN-ARITY n)
     (rec go (i 0) (if (< i n) (do (register VAL) (go (+ i 1)))))
     (rec go (i 0) (if (< i n) (do (store8 (+ args (* 8 i)) 0 (let (k (fact-kind (+ (fn-facts (fn m)) (* i FACT)))) (if (= k VAL) i (let (d (register k)) (do (put (+ (form-for k) 2) d i 0) d))))) (go (+ i 1)))))
     (let (d (register VAL))
