@@ -51,16 +51,19 @@
     (and (< k MOST-WAYS) (>= spare 0)
          (if bodies (<= (* price bodies) (* spare added)) (<= (<< price 1) spare)))))
 (def MOST-NUMBERED 32)  ; versions bound to a number
-(def WORTH 2000)  ; entries plus loop rounds, whatever the size
-;; Mix walks about this many rows for each row of a function, in Lua and JavaScript alike (22 programs measured). Walking one costs as much as an entry
-;; or a round gains, so that at worst twice the time is spent that the better choice would have taken.
+;; A score is entries plus loop rounds. Mix walks about 120 rows for each row of a function, in Lua and JavaScript alike (22 programs measured), and walking
+;; one costs as much as an entry or a round of a larger function gains, which goes only one way through it. A small one is gone through as a whole: there
+;; price and gain grow together, and the score is the same for all sizes.
+(def WORTH 2000)
+(def SMALL-BLOCK 40)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
 ;; Compiling a loop where it runs costs about as much as walking so many rounds for each row of its function, and is lost if the function ends soon.
 (def ROUNDS-PER-ROW 125)
+(def WALKED-PER-ROUND 4)  ; rows that mix may walk for each round that a loop has done, to open what it calls: that is done once and gains in all to come
 (def MOST-ROUNDS-WALKED (* 2 LOOP-FUEL))
 
-(def (entry-cost rows) (max WORTH (* WALKED-PER-ROW rows)))
+(def (entry-cost rows) (if (> rows SMALL-BLOCK) (* WALKED-PER-ROW rows) WORTH))
 (def (numbered-score rows) (* 200 rows))
 (def (numbered-work rows) (* 1000 rows))
 (def LEFT-BEFORE 8)
