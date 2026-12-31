@@ -37,8 +37,12 @@
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
+;; Compositions that none of 509 JavaScript files of other programs comes to (383,000 rows): there they are one more step for a constant, and no code of their own.
+(def (without? k)
+  (case (if JS k -1) (72 74 76 78 80 82 84 86 119 123 124 125 126 140 142 143 144 147 151 152 161 162 163 167 170 173 177 185
+           189 193 200 203 206 214 217 226 231 235 249 250 254) 1 0))
 (def (ops-of k)
-  (if (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
+  (if (without? k) (just O-CONST) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
     (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))
@@ -171,7 +175,8 @@
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
 (closed (steps-start first)
   (rec go (k 0)
-    (if (< k STEP-COUNT)
+    (if (without? k) (go (+ k 1))
+      (< k STEP-COUNT)
       (let (ops (items-of k) firstop (step-head ops) p (first-place firstop)
             p (if (or (>= k PRODUCTS)
                       (and (= firstop O-CONST) (more-items ops))
@@ -350,12 +355,14 @@
         (rec go (i 0)
           (if (< i n)
             (let (r (row-at kept i))
-              (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
+              (if (and (not JS) (= (row-op r) lua-table)) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
     (if (or (not fast) loops) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n (if (and fast loops) LOOPS-ONLY fast))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
+    ;; A large plan was one of the main function's: the system gets all but its first page back.
+    (if (> (* 8 n) PAGE) (sys 28 (pages (own 0)) (pages (* 8 n)) 4))
     (store8 f 0 kept)
     (store8 (- kept 8) 0 (| (int rows) fast))))
 ;; A first walk takes one row at a time, FAST, but what stands in its loops comes round again and is planned: LOOPS-ONLY.
