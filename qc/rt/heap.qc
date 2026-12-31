@@ -108,7 +108,10 @@
 ;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none.
 (def MOST-JOINS 8)
 (room TEXTS-JOINED (* 24 MOST-JOINS))
-(def (joins-forgotten) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))
+;; Looking has to pay: so many joins in a row may be new ones, then nobody looks until the next collection.
+(def JOINS-TRIED 64)
+(room JOINS-LEFT 8)
+(def (joins-forgotten) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS))))
 (def (joins-kept?) (!= (facts-say F-ROUND (val B-ROUND) (val 0)) 1))
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
