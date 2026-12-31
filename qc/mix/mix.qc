@@ -909,22 +909,23 @@
   (if (= base NONE) (put op d (int-const at) 0)
     (u< at 65536) (put op d (holder base) at)
     (put op d (make 24 base (int-const at)) 0)))
-(def (same-word? base at op as is e)
-  (or (and e (known (- (load8 e 32) 1)) (known is) (= (lo (- (load8 e 32) 1)) (if (= op 23) (lo is) (& (lo is) (narrower as)))))
+(def (same-word? base at op as stored e)
+  (or (and e (or (= (load8 e 32) (+ stored 1)) (and (known stored) (is (- (load8 e 32) 1) (lo stored)))))
       (let (w (if (= op 23) (recall base at (if (= as 19) 39 19)) (if (<= (+ (& at 7) (size op)) 8) (recall base (& at -8) 19) 0)))
-        (and w (or (and (= op 23) (= (holder (- w 1)) (holder is)))
-                   (and (known is) (known (- w 1)) (= (if (= op 23) (lo (- w 1)) (& (>> (lo (- w 1)) (<< (& at 7) 3)) (narrower as))) (if (= op 23) (lo is) (& (lo is) (narrower as))))))))))
+        (and w (or (and (= op 23) (= (holder (- w 1)) (holder stored)))
+                   (and (known stored) (known (- w 1)) (= (if (= op 23) (lo (- w 1)) (& (>> (lo (- w 1)) (<< (& at 7) 3)) (narrower as))) (lo stored))))))))
 (closed (make-store op a0 off w)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
-        as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) is (if (formed w) w v) e (if private 0 (standing base at as)))
+        as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) raw (if (formed w) w v) e (if private 0 (standing base at as))
+        ;; Compare and remember exactly what a load would return.
+        stored (if (= op 23) raw (make 30 raw (int-const (narrower as)))))
     (if private (note! (slot base at) (+ (moved v VAL) 1))
-      (and (or (not e) (!= (load8 e 32) (+ is 1))) (not (same-word? base at op as is e)))
+      (not (same-word? base at op as stored e))
       (do
         (put-memory op v (place-of-base a base) at)
         (overwritten base at (size op))
-        (let (is (if (= op 23) is (make 30 is (int-const (narrower as)))))   ; what a load there gives
-          (if e (do (note! e 1) (note! (+ e 32) (+ is 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) is)))
-            (remember base at as is)))))))
+        (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
+          (remember base at as stored))))))
 
 ;; JOINS. A place that several ways reach: mark 8 (of the trail), row 8 (where it was opened), its landings 8, bound 8, how many values 8, the row
 ;; that every way comes by 8; then for each value where mix keeps it 8 and its kind 8. All ways land at one place. In bound code a known number is a

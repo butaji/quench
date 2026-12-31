@@ -8,7 +8,7 @@
 (def (factor x y z) (+ (* x 7) x))
 (def (self-divide x y z) (/ (| x 1) (| x 1)))
 (def (zero-dividend x y z) (/ 0 (| x 1)))
-(def (negative-mod x y z) (% x -1))
+(def (negative-mod x y z) (% (| x 1) -1))
 (def (unsigned-bias x y z) (u< (^ x -9223372036854775808) (^ y -9223372036854775808)))
 (def (mask-join x y z) (| (& x 255) (& x -256)))
 (def (bit-toggle x y z) (^ (| x 15) 15))
@@ -27,7 +27,7 @@
 (def (nonzero-mul x y z) (= (* x 3) 0))
 (def (upper-product x y z) (mulh (& x 65535) (& y 65535)))
 (def (float-exact-order x y z) (f< (float (& x 65535)) (float (& y 65535))))
-(def (even-scale x y z) (= (* x 2) (* y 2)))
+(def (even-scale x y z) (= (* x 6) (* y 6)))
 (def (rounded-equality x y z) (f= (float x) (float y)))
 (def (signed-wrap x y z) (< (+ x z) (+ y z)))
 (def (partial-mask x y z) (>> (& x -257) 8))
@@ -37,9 +37,25 @@
 (def (unsigned-dual x y z) (if (u< x y) 5 (if (u< y x) 7 (if (= x y) 11 13))))
 (def (self-remainder x y z) (% (| x 1) (| x 1)))
 (def (same-origin x y z) (- (- z x) (- z y)))
+;; A wide read observes the first write. Only an unchanged byte can
+;; preserve the wide value across the second write.
+(room scratch 8)
+(def (repeat-byte x y z)
+  (store8 scratch 0 y)
+  (store1 scratch 0 x)
+  (let (seen (load8 scratch 0))
+    (store1 scratch 0 x)
+    (+ seen (load8 scratch 0))))
+(def (change-byte x y z)
+  (store8 scratch 0 y)
+  (store1 scratch 0 x)
+  (let (seen (load8 scratch 0))
+    (store1 scratch 0 z)
+    (+ seen (load8 scratch 0))))
 (def (main n)
   (case n
-    (float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
+    (change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
+    (repeat-byte) 6
     (mask-join) 1
     (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin) 2
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
