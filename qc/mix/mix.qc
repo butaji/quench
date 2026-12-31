@@ -135,6 +135,15 @@
 (def (simple r) (if (and (known r) (!= (made-op r) 0)) (let (c (const (lo r) (kind r))) (if (and (being r) (not (being c))) (being! c (being r)) c)) r))
 (def (int-const v) (const v INT))
 
+;; A constant too long for an instruction costs a word in memory or a register. So the next sum of the same value with one near it is worked out from the
+;; first: an address then adds the rest for nothing. What is known of the sum says how it came from the value; only its row is the shorter one.
+(room LONG-SUMS 2048)     ; the newest sum of a value, + 1
+(def (too-long? v) (not (u< (+ v (<< 1 45)) (<< 1 46))))
+(def (put-long-sum r a b)
+  (let (p (+ LONG-SUMS (<< (& a 255) 3)) had (- (load8 p 0) 1) of-a (and (>= had 0) (= (made-op had) 24) (= (made-a had) a) (known (made-b had)))
+        rest (if of-a (- (lo b) (lo (made-b had))) 0))
+    (do (if (and of-a (u< (+ rest 4096) 8192)) (let (c (int-const rest)) (put 24 r had c)) (put 24 r a b))
+        (note! p (+ r 1)))))
 ;; MAKE: a value from an operation without memory.
 (def (make op a0 b0)
   (if (and (= op 36) (load8 FORMS 0)
@@ -169,7 +178,7 @@
               (if (load8 p 0) (let (r (- (load8 p 0) 1)) (do (narrow r (load8 LOW 0) (load8 HIGH 0)) r))   ; a and b may be known better by now
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
-                  (put op r a b)
+                  (if (and (= op 24) (known b) (too-long? (lo b))) (put-long-sum r a b) (put op r a b))
                   (if (not (one op)) (bits-for op r a b))
                   (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
                         ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
@@ -1758,7 +1767,7 @@
 (closed (step t r op a b)
   (let (d (row-d r))
     (if (= op 0) (set-value t d (const (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0) (source-kind t d)))
-      (= op 1) (set-value t d (holding (moved (value-of t a) (source-kind t d)) (& b 255) (& b IS-THERE)))
+      (= op 1) (set-value t d (holding (becomes (value-of t a) (source-kind t d) (| (& (fn-notes (act-fn t)) MAKES) (& b AT-BIRTH))) (& b 255) (& b IS-THERE)))
       (loads op)
         ;; The proof belongs only to this definition. A folded load leaves earlier values alone.
         (let (next (+ r ROW) distinct (and (= op O-LOADV) (load8 OPENING 0)
@@ -1784,8 +1793,10 @@
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
 ;; has nothing in its upper 16 bits.
 (def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
-(def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
-(def (moved x k)
+(def (copied x k) (copied-as x k 0))
+(def (copied-as x k says) (let (r (made! (register k) 1 x k)) (put 1 r x says) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
+(def (moved x k) (becomes x k 0))
+(def (becomes x k birth)
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)
     (known x) (const (lo x) k)
@@ -1793,8 +1804,8 @@
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-;; A join can return an existing alias. Transfer writes only with the original call's provenance.
-        (let (r (copied x k)) (do (note! p (+ r 1)) (if (and (= k VAL) (= (made-op x) 9)) (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
+;; Where an object is born nobody else has its address: what was written there is known of the object from then on, and no longer of the address.
+        (let (r (copied-as x k (if birth AT-BIRTH 0))) (do (note! p (+ r 1)) (if birth (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
 (def MOST-AT-BIRTH 16)
 (def (known-since-birth x r i n)
   (if (< i n)
