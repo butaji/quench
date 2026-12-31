@@ -388,9 +388,11 @@
   (let (q (fact-of-both m k) g (certain (being-in q)) p (number-fact m k))
     (if first (let (head (by-name k)) (do (store8 p 24 (load8 head 24)) (store8 head 24 p))))
     (store8 p 16
-      (if (and g (!= (load8 q 16) (load8 q 24)) (not (lost? m)) (always-there? m k)
+      (if (and (not (lost? m)) (always-there? m k)
                (or (from-before? m) (lacks? m META) (always-there? m META)) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
-        (if (= (plain-kind g) NUM) 1 2) 0))))
+        (if (= (load8 q 16) (load8 q 24))
+          (if (and (not (from-before? m)) (small? (val (load8 q 16)))) (fixed-field (load8 q 16)) 0)
+          g (if (= (plain-kind g) NUM) 1 2) 0) 0))))
 ;; One among them that has no such number: then none of them has.
 (closed (all-or-none m k x)
   (rec go (q (load8 (by-name k) 48))
@@ -398,7 +400,7 @@
       (let (s (load8 q 8) n (number-under m k))
         (do (if (and n (among m s) (rec any (i 0) (and (< i (many-in s)) (or (!= (number-under (being-at s i) k) n) (and i (from-before? m)) (any (+ i 1)))))) (do (store8 (number-fact m k) 16 0) (store8 x 0 1)))
             (go (load8 q 48)))))))
-(def (farther k x) (store8 x 8 (max (load8 x 8) (>> (- 0 (& (number-under (load8 x 0) k) -8)) 3))))
+(def (farther k x) (let (n (number-under (load8 x 0) k)) (if (not (fixed-field? n)) (store8 x 8 (max (load8 x 8) (>> (- 0 (& n -8)) 3))))))
 (def (farthest m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-that m 1 farther x) (load8 x 8)))
 ;; First find the last occupied slot across the tables sharing k, then write the same offset to each.
 (closed (place-behind k x)
@@ -406,7 +408,7 @@
     (rec go (q head far 0 put 0)
       (if q
         (let (m (load8 q 0) n (load8 q 16) next (load8 q 24))
-          (if (or (= n 0) (from-before? m)) (go next far put)
+          (if (or (<= n 0) (from-before? m)) (go next far put)
             put (do (store8 q 16 (+ far (= n 1))) (go next far put))
             (go next (max far (max (farthest m) (places-for m x))) put)))
         (not put) (go head (* -8 (+ far 1)) 1)))))

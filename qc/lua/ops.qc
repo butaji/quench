@@ -343,9 +343,13 @@
 ;; since only addresses move on when the finished program is laid out, no distances.
 (def (number-place (t val) known) (if (> known 0) (pointer (& known -8)) (- (+ (int t) (inside t)) (& known -8))))
 (def (as-number? known) (or (< known -3) (> known 0xffffffff)))
+;; A fixed small integer needs no slot. Its tagged word fits above three bits, so the
+;; result is still negative and below -3. Bit 2 is free in offsets and aligned addresses.
+(def (fixed-field v) (| (<< v 3) 4))
+(def (fixed-field? known) (& known 4))
 (def (is-float known) (& known 1))
-(def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
-(def (number-put (t val) known (v val)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v))))
+(def (number-at (t val) known) val (if (fixed-field? known) (val (>>> known 3)) (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
+(def (number-put (t val) known (v val)) (if (not (fixed-field? known)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v)))))
 ;; What stands at place p of t, which is that of name k, with what the facts say of it.
 (def (field-at (t val) (k val) p) val (told (under-key (int k)) (loadv (slot-at t p) 0) t))
 (def (place-in (t val) (k val) known)
