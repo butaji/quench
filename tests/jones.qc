@@ -399,6 +399,9 @@
   (store8 PROVING 0 1) (store8 SAID-AT 0 0)
   (let (before (load8 KNOWN-COUNT 0))
     (check (not (or (known-fact 87654 ROW-GIVES) (asked-for? 87654 ELEMENT))) "phantom fact\n")
+    (store8 WITNESS 0 witness)
+    (check (not (reached? 65535)) "unused function reached\n")
+    (store8 WITNESS 0 0)
     (check (= before (load8 KNOWN-COUNT 0)) "read-only probe allocated a fact\n"))
   ;; The same call row records either an operation or a callback argument.
   (let (pc (functions) site (call-at pc) callback (| K-FN (<< lua-add 8)))
