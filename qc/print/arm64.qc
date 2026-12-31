@@ -520,6 +520,45 @@
          (or (u< (- op 16) 3)
              (and (= op 34) (fixed (row-b row)) (!= (& (constant-of (row-b row)) 63) 0))
              (and (= op 30) (fixed (row-b row)) (>= (constant-of (row-b row)) 0))))))
+;; A comparison whose result a branch tests can leave flags that a following branch on the same operands reuses.
+;; The low five bits describe cold paths. Shape writes them before this walk.
+(def (row-note i) (>> (cold-from i) 6))
+(def (set-row-note i v) (store1 (row-info i) 4 (| (& (cold-from i) 31) (<< v 6))))
+(def (no-shift-reg r) (let (m (made-row r)) (or (< m 0) (not (u< (- (its-op m) 33) 3)))))
+(closed (same-flag-compare j a b fp from rows)
+  (and (< (+ j 1) rows)
+       (if fp (float-test (its-op j)) (whole-test (its-op j)))
+       (= (its-op (+ j 1)) 2)
+       (= (row-a (its-row (+ j 1))) (row-d (its-row j)))
+       (let (r (its-row j) x (row-a r) y (row-b r)
+             note (if (and (= x a) (= y b)) 1 (and (= x b) (= y a)) 2 0))
+         (and note
+              (rec clear (i from)
+                (or (>= i j)
+                    (let (r (its-row i))
+                      (and (not (and (writes (row-op r)) (or (= (row-d r) a) (= (row-d r) b))))
+                           (clear (+ i 1))))))
+              (do (set-row-note (+ j 1) note) 1)))))
+(def (mark-chain j a b fp from rows)
+  (if (same-flag-compare j a b fp from rows)
+    (let (p (row-place (its-row (+ j 1))))
+      (if (and (< p rows) (= (its-op p) 3)) (mark-chain (+ p 1) a b fp j rows) 0))
+    0))
+(closed (mark-compare-chains rows)
+  (rec scan (i 0)
+    (if (< i rows)
+      (let (row (its-row i) op (row-op row) cond (row-a row))
+        (if (and (= op 2) (= (row-note i) 0) (> i 0)
+                 (let (c (made-row cond))
+                   (and (= c (- i 1))
+                        (let (cop (its-op c) fp (float-test cop) a (row-a (its-row c)) b (row-b (its-row c)))
+                          (and (or fp (and (whole-test cop) (no-shift-reg a) (no-shift-reg b)))
+                               (not (fixed a)) (not (fixed b)) (!= a b)))
+                        (let (p (row-place row))
+                          (and (< p rows) (= (its-op p) 3) (< (+ p 1) rows))))))
+          (let (c (made-row cond) a (row-a (its-row c)) b (row-b (its-row c)) p (row-place row))
+            (mark-chain (+ p 1) a b (float-test (its-op c)) (+ c 1) rows)))
+        (scan (+ i 1))))))
 (closed (compare op x0 y0 to when l i)
   (let (x (come-from x0 i) y (come-from y0 i) fp (float-test op) note (row-note i)
         sx (or (small-test op x) (and fp (= note 0) (fixed-zero x) (not (fixed-zero y)))) sy (small-test op y)
@@ -824,7 +863,7 @@
         stride (if (>= step 0) step 2) ; in words, scaled by each address
         last-pair (if contig 16 13))
     (label-here done)
-    ;; At most three strided stores remain. Try a pair, then a single.
+    ;; At most seven strided stores remain. Finish pairs before the last single.
     (if contig
       (do (jump 10 tl) (ins 0xeb000000 31 17 16)
           (arm (| 0xf8008600 (& valp 31))) (label-here tl))
@@ -832,14 +871,19 @@
     (jump 11 done)
     (ins 0xeb000000 31 17 16)
     (if contig (arm 0x9100e231)
-      (do (ins 0x8b000c00 17 17 stride)
+      (let (pair (label))
+          (ins 0x8b000c00 17 17 stride)
           (label-here tl)
+          (jump 10 pair)
+          (ins 0xeb000000 31 17 16)
           (ins 0x8b001000 16 16 stride)
           (stride-pair st stride valp 16)
+          (label-here pair)
           (jump 11 tl)
-          (ins 0xeb000000 31 17 16)))
+          (ins 0xeb000000 31 17 16)
+          (ins 0x8b001400 17 17 stride)))
     (label-here tail)
-    ;; x16 and x13 start two pairs, two strides apart. Advance both by four.
+    ;; x16 and x13 start two pairs, two strides apart. Advance both by four twice.
     (jump 10 loopu)                      ; b.ge loopu
     (ins 0xeb000000 31 17 last-pair)
     (if contig
@@ -848,18 +892,22 @@
         (arm 0xad010200))               ; stp q0, q0, [x16, #32]
       (do (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
           (stride-pair st stride valp 13)
+          (stride-pair st stride valp 16)
+          (ins 0x8b001400 16 16 stride) (ins 0x8b001400 13 13 stride)
+          (stride-pair st stride valp 13)
           (stride-pair st stride valp 16)))
     (label-here loopu)
     ;; guard before loopu: skip straight to tail for a partial batch
     (jump 11 tail)                       ; b.lt tail
     (ins 0xeb000000 31 17 last-pair)
-    ;; x17 is the last legal start of a vector batch or a strided pair.
+    ;; x17 bounds x16 for a vector batch or x13 for the second of four pairs.
     (if contig
       (do
         (arm 0xd100e231)                ; sub x17, x17, #56
         (arm (| 0x4e080c00 (<< valp 5)))) ; dup.2d v0, valp
       (do
         (ins 0x8b001000 13 16 stride)
+        (ins 0xcb001400 17 17 stride)
         (ins 0xcb000c00 17 17 stride)
         (if (< step 0) (load-word 2 (- 0 step))))) ; only a constant needs a register
     (let (b (if (= disp 0) basep 16))

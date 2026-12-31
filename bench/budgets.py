@@ -1,7 +1,9 @@
 """Check the two Jones projections. Each record describes one printed body."""
 from pathlib import Path
 import platform
+import re
 import struct
+import subprocess
 import sys
 
 from goals import Gap, choices
@@ -66,6 +68,40 @@ def overrun(metric, actual, old, contributions=(), definitions=None, prefix=""):
         if count == 1:
             detail += f" largest-limit={largest - gap.excess}"
     return detail
+
+
+def native_cost(command, timeout):
+    result = subprocess.run(["/usr/bin/time", "-l", *command], capture_output=True,
+                            text=True, timeout=timeout)
+    if result.returncode:
+        raise ValueError(f"{command}: {result.stderr}")
+    counts = []
+    for field in ("instructions retired", "maximum resident set size"):
+        values = re.findall(r"^ *([0-9]+) +" + field + "$", result.stderr, re.M)
+        if len(values) != 1 or int(values[0]) <= 0:
+            raise ValueError(f"{command}: invalid {field} {values}")
+        counts.append(int(values[0]))
+    return counts
+
+
+# Apple M4, maxima of three traced builds. Include work outside recorded phases.
+BUILD = {
+    "qx": (4_023_824_651, 15_974_400),
+    "lua": (6_944_033_954, 27_607_040),
+    "js": (7_719_570_839, 28_704_768),
+}
+
+
+def check_build(command, definitions):
+    name = Path(command[2]).stem
+    baseline = BUILD[name]
+    errors = []
+    for metric, actual, old in zip(("instructions", "peak-rss-bytes"), native_cost(command, 50), baseline):
+        print(name, f"{metric}={actual} limit={ceiling(old)}")
+        error = overrun(metric, actual, old, definitions=definitions, prefix="build-" + name)
+        if error:
+            errors.append(name + " " + error)
+    return errors
 
 
 def peak_events(definitions, prefix, metric, old, values):
@@ -356,6 +392,8 @@ if __name__ == "__main__":
         except (OSError, ValueError) as error:
             definitions.clear()
             errors.append(str(error))
+    elif args[0] == "--build":
+        errors = check_build(args[1:], definitions)
     elif args[0] == "--binary":
         for path in args[1:]:
             try:

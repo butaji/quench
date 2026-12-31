@@ -18,6 +18,13 @@ build() {
     target/qx "$1" "$2"
     finish "$2" "${3:-${2##*/}}"
 }
+system_build() {
+    if [ "$host" = mac ]; then
+        python3 bench/budgets.py --gaps "${3%.trace}-build.qc" --build "$@"
+    else
+        "$@"
+    fi
+}
 check_output() {
     label=$1 expected=$2
     shift 2
@@ -49,7 +56,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
-    target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
+    system_build target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
@@ -116,7 +123,7 @@ target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
 build "$driver" target/qx.2 qx
-target/qx.2 --costs target/qx.trace "$driver" target/qx.3
+system_build target/qx.2 --costs target/qx.trace "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
 # What the forms of QC mean is the same in machine code.
@@ -178,7 +185,7 @@ reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
-target/qx --costs target/js.trace "js/$host.qc" target/quench-js
+system_build target/qx --costs target/js.trace "js/$host.qc" target/quench-js
 finish target/quench-js quench-js
 for name in basic construct owners try regexp; do
     expected=$(cat "tests/$name.txt")
