@@ -28,8 +28,7 @@
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
         size (+ from pad 16) h (own size) start (+ h entry) base (<< 1 32) dyld (+ h 320)
         d (- (+ h header) code))
-    ;; place-code packs whole words. Only the header and padding need zeros.
-    (clear-bytes h header) (clear-bytes (+ h last) (- size last))
+    (clear-bytes h size)
     (put-code d)
     (store4 h 0 0xfeedfacf) (store4 h 4 0x0100000c) (store4 h 12 2)
     (store4 h 16 7) (store4 h 20 368) (store4 h 24 0x200085)

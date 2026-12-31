@@ -1394,7 +1394,7 @@
       (rec go (k 0) (if (< k rests) (do (rest-here) (go (+ k 1)))))
       (rec go (k 0) (if (< k 4) (do (if (> (start-costs (+ at (<< k 4))) least) (store8 BAD-STARTS 0 (| (load8 BAD-STARTS 0) (<< 1 k)))) (go (+ k 1))))))))
 (def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
-(def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
+(def (whole-loops bad end) (rec go (at (& (+ end 15) -16)) (if (splits? bad at) (go (+ at 16)) at)))
 ;; Two addresses followed by instruction bytes (22 bits), rests in front of the entry (2), bad starts (4), literal words (17)
 ;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
@@ -1541,7 +1541,7 @@
     (store8 OWN-AT 0 mark)))
 (closed (placed f source)
   (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
-        at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
+        at (do (if bad (code-space (- (whole-loops bad end) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
     (store8 f 24 (+ at (* (load8 RESTS 0) REST-BYTES)))
