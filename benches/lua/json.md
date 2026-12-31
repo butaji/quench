@@ -58,7 +58,7 @@ compatibility `load` call. That ordering selected a much larger AOT fallback
 and produced the invalid 301.80 ns/add result and 616,624-byte image. The
 probe now puts the explicit `load(...)` call before the first function end, so
 run.py inserts its prelude after the bit helper. At source revision
-`aca9cd7850` on Linux x86-64, the corrected runner generated a 101,568-byte
+`f1fce2d923` on Linux x86-64, the corrected runner generated a 101,568-byte
 AOT image.
 The runner checks matching outputs before timing. Its current per-step results
 are 1.97 ns in C, 16.06 ns in QX AOT, 18.83 ns in default Quench, 122.14 ns
