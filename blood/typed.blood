@@ -211,10 +211,31 @@ fn Region.emit(mut r: Region,p: Program,i: u64) fails { Unsupported } {
     }
 }
 
+fn induction_source(e: Evidence) -> str fails { Unsupported } {
+    match e {
+        .Read(slot) => "n$slot", .Known(.Num(n)) => "$n",
+        _ => fail Unsupported {}
+    }
+}
+
+// Typed code proves the original loop as before. A successful bulk store
+// updates the same unboxed counter and exits. Failure runs the scalar loop.
+fn Region.bulk(mut r: Region,s: Sweep) fails { Unsupported } {
+    let .Fill(value) = s.access else { return }
+    if r.checked || s.table >= r.params || s.counter < r.params { return }
+    let last = induction_source(s.limit)?
+    let step = induction_source(s.stride)?
+    let n = "n${s.counter}"
+    r.source.push("if m.heap[n${s.table}].advance($n,$last,$step,${s.subtract},Access.Fill($value),false) is .Some(done) { $n = done; break }\n")
+}
+
 fn Region.compile(mut r: Region,p: Program,start: u64,end: u64) -> str fails { Unsupported } {
     let loops = loop_ends(p.code,start,end)?
     for i in start..end {
         r.enter_block(i,loops[i-start])?
+        if loops[i-start] != 0 && p.code[i] is .Planned(id) && p.traces[id].plan is .Indexed(s) {
+            r.bulk(s)?
+        }
         if p.code[i] is .Ret {
             if r.ends.len() != 1 || r.stack.len() != 1 { fail Unsupported {} }
             if r.source.is_empty() && r.stack[0].kind is .Parameter(_) { fail Unsupported {} }

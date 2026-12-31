@@ -123,26 +123,30 @@ fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
     let .Num(first) = m.frames[frame].locals[s.counter] else { return .None }
     let .Ok(.Num(last)) = try m.operand(frame,s.limit,.Nil) else { return .None }
     let .Ok(.Num(step)) = try m.operand(frame,s.stride,.Nil) else { return .None }
-    if step <= 0 { return .None }
-    if first > last { return .Some(s.exit) }
-    if first < s.subtract { return .None }
-    if last > std.i64.MAX-step { return .None }
     let .Obj(id) = m.frames[frame].locals[s.table] else { return .None }
-    if m.js && last+step > FACTOR_BOUND { return .None }
-    let base: i64 = if m.heap[id].behavior is .Array(_,_) { 0 } else { 1 }
-    if first-s.subtract < base { return .None }
-    let start = (first-s.subtract-base).to_u64()
-    let end = (last-s.subtract-base).to_u64()+1
-    match s.access {
-        .Fill(b) => if !m.heap[id].fill(start,end,step.to_u64(),b) { return .None },
-        .Seek(hit) => {
-            let .Some(found) = m.heap[id].seek(start,end,step.to_u64()) else { return .None }
-            if found < end {
-                m.frames[frame].locals[s.counter] = .Num(first+(found-start).to_i64())
-                return .Some(hit)
-            }
+    let .Some(next) = m.heap[id].advance(first,last,step,s.subtract,s.access,m.js) else { return .None }
+    m.frames[frame].locals[s.counter] = .Num(next)
+    if next <= last && s.access is .Seek(hit) { return .Some(hit) }
+    .Some(s.exit)
+}
+
+// A successful search returns a live induction value. Exhaustion returns
+// the first value beyond the limit, including the original empty domain.
+fn Table.advance(mut t: Table,first: i64,last: i64,step: i64,subtract: i64,access: Access,js: bool) -> Option<i64> {
+    if step <= 0 { return .None }
+    if first > last { return .Some(first) }
+    if first < subtract || last > std.i64.MAX-step { return .None }
+    if js && last+step > FACTOR_BOUND { return .None }
+    let base: i64 = if t.behavior is .Array(_,_) { 0 } else { 1 }
+    if first-subtract < base { return .None }
+    let start = (first-subtract-base).to_u64()
+    let end = (last-subtract-base).to_u64()+1
+    match access {
+        .Fill(b) => if !t.fill(start,end,step.to_u64(),b) { return .None },
+        .Seek(_) => {
+            let .Some(found) = t.seek(start,end,step.to_u64()) else { return .None }
+            if found < end { return .Some(first+(found-start).to_i64()) }
         }
     }
-    m.frames[frame].locals[s.counter] = .Num(last+step-(last-first)%step)
-    .Some(s.exit)
+    .Some(last+step-(last-first)%step)
 }
