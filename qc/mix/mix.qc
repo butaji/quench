@@ -437,10 +437,11 @@
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
     (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
-        (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0))
+        (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0) rel (if (and f kbase) (call f (being b) (- -3 kbase)) 0))
           (if (and (= base NONE) (a-room off)) 0
             (and kb (= kb kbase) (!= base NONE) (!= b base) (apart-objects b base)) 0
-            (and f kbase (call f (being b) (- -3 kbase))) 0
+            (= rel 1) 0
+            (and (= rel 2) (= (load8 e 24) 3) (!= base NONE) (= (kind base) VAL) (>= off 16)) (and (< off (+ o 8)) (< o (+ off n)))
             1))
       (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
