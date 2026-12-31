@@ -2219,14 +2219,25 @@
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
 (def (mix-cost event n f)
   (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) (fn-count f) (fn-registers f))))
+(room MIX-CYCLE 65536)
 (def (mixed n)
   (let (f (fn n))
-    (if (not (& (fn-notes f) VISITED))
+    (if (and (not (& (fn-notes f) VISITED)) (= (load1 (+ MIX-CYCLE n) 0) 0))
       (do
+        (store1 (+ MIX-CYCLE n) 0 1)
         (note f VISITED)
         (if (= (& (fn-notes f) MEMBER) MEMBER) (mix-before n))
-        (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
-        (residual f f 0 0) (mix-cost 1 n f)))))
+        (let (cyc (rec go (i 0 cyc 0)
+                    (if (>= i (fn-count f)) cyc
+                      (let (r (row-at (fn-rows f) i) g (callee r))
+                        (if g
+                          (do (if (& (fn-notes f) MAKES) (note (fn g) GROWS))
+                              (if (= (load1 (+ MIX-CYCLE g) 0) 1) (go (+ i 1) 1)
+                                (do (mixed g) (go (+ i 1) cyc))))
+                          (go (+ i 1) cyc))))))
+          (residual f f 0 0)
+          (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
+          (mix-cost 1 n f))))))
 
 (def (clear-givens)
   (store8 BARE 0 0)

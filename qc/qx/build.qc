@@ -3,7 +3,11 @@
 (use "core/read.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
-(def (mixed-and-printed n) (do (mixed n) (print-opened n)))
+(def (mixed-and-printed n)
+  (do (mixed n)
+      (if (= (load1 (+ MIX-CYCLE n) 0) 3)
+        (do (store1 (+ MIX-CYCLE n) 0 2) (residual (fn n) (fn n) 0 0)))
+      (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (closed (print-opened n)
   (let (f (fn n) mark (load8 OWN-AT 0) x (own FN) asks (asks-form? f))
