@@ -45,8 +45,9 @@
 ;; MAKE gives a function its code, when it is first asked for: so mix and the printer work only for what the program reaches.
 (room MAKE 8)
 (def (relocating) (load8 MAKE 0))
-;; Apart functions and their private dependencies go last. Record the split and segment address.
-(room FAR-CODE 16)
+;; Apart functions and what no others before them need go last, into a segment of their own: a run that never compiles loads nothing of it.
+;; The first of them, the address of that segment, the first behind them.
+(room FAR-CODE 24)
 (def (visit n)
   (if (or (load8 RULES 0) (not (rare n))) (visit-now n)
     (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
@@ -90,10 +91,11 @@
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))
 (def (place-code)
-  (let (end (load8 SEEN-COUNT 0) split (load8 FAR-CODE 0))
+  (let (far (load8 FAR-CODE 0) near (load8 FAR-CODE 16))
     (place-range 0 (load8 SELDOM-COUNT 8))
-    (place-range (load8 SELDOM-COUNT 8) split)
-    (if (< split end) (do (store8 FAR-CODE 8 (other-segment)) (place-range split end)))))
+    (place-range (load8 SELDOM-COUNT 8) far)
+    (place-range near (load8 SEEN-COUNT 0))
+    (if (< far near) (do (store8 FAR-CODE 8 (other-segment)) (place-range far near)))))
 ;; Keep first-use order within each group.
 (closed (place-range from end)
   (rec go (i from group 0)
@@ -181,11 +183,12 @@
   (visit-now main)
   (store8 SELDOM-COUNT 8 (load8 SEEN-COUNT 0))
   (visit-seldom 0)
+  (store8 FAR-CODE 0 (load8 SEEN-COUNT 0))
+  (visit-seldom 1)
+  (store8 FAR-CODE 16 (load8 SEEN-COUNT 0))
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
-  (visit-seldom 0)
-  (store8 FAR-CODE 0 (load8 SEEN-COUNT 0))
   (visit-seldom 1))
 
 
