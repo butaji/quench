@@ -27,6 +27,14 @@ class Goals(unittest.TestCase):
         with self.assertRaises(ValueError):
             limits("no-jit", "loop", 1, counts[::-1], counts)
 
+    def test_met_operation_stays_met(self):
+        # The historic 0.8 cost of length would allow 1.3 after tolerance.
+        loop = (1, 3_600_001)
+        for extra in (0, 1):
+            _, gaps = limits("default", "length", 4, (1, 4_400_001 + extra), loop)
+            self.assertEqual(gaps[0].excess, extra)
+            self.assertEqual(gaps[1].excess, extra)
+
     def test_operation_subtraction(self):
         loop = (8380290, 11980290)
         value, gaps = limits("default", "field read", 4, (9676882, 13076882), loop)

@@ -3,7 +3,7 @@
 Usage: python3 bench/operations.py QUENCH [--report | --gaps FILE] [--strict]
 NEED is what the operation may cost: without machine code half of the better of LuaJIT -joff and Lua 5.4, by default
 what LuaJIT or a finished program needs, or the best form by hand where both leave the work out or do it badly. SPENT is what it cost when that was last written down. A row above its need is
-an open failure. Regression and gross launch limits always fail the gate. --strict also fails unmet targets.
+an open failure. Regression, gross launch and previously met targets are hard limits. --strict also fails open targets.
 --gaps writes QC bounds in whole instructions for the measured batches.
 """
 import argparse
@@ -100,9 +100,13 @@ def limits(mode, name, times, counts, loop, report=False):
         return value, []
     need, before = BUDGET[name][i:i + 2]
     # Price the whole repeated body against the measured loop plus its operations.
-    target = overhead + round(need * rounds * times)
+    goal = round(need * rounds * times)
+    target = overhead + goal
     # Neither a slower loop nor a large common setup may raise the launch ceilings.
     work = allowance(before, rounds * times)
+    # Regression tolerance cannot reopen an operation that already met its target.
+    if before <= need:
+        work = min(work, goal)
     gross = work + (allowance(BUDGET["loop"][i + 1], rounds) if wrapped else 0)
     return value, [
         Gap("repeat-instructions", second - first, target),
