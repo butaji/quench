@@ -171,7 +171,7 @@
       (>= word 0) (slot-met t (+ (int (known-as K-TABLE t)) INSIDE) site)
       (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
       (index-behind t site))))
-(late (index-on-function (t val) site word) val
+(closed (index-on-function (t val) site word) val
   (let (o (owner-of t) base (matched-base o word)) (if base (slot-met o base site) (index-behind t site))))
 (late (slot-met (t val) base site) val
   (let (v (told (+ site 6) (loadv (site-slot base site) 0) t))
