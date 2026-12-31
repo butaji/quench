@@ -1,6 +1,7 @@
-"""Hold each operation to its budget, in instructions of x86-64 counted by valgrind.
+"""Hold each operation to its budget. On Apple silicon use --mac for native
+retired instructions and peak RSS in bytes. The default uses x86-64 Callgrind.
 
-Usage: python3 bench/operations.py QUENCH [--report | --gaps FILE] [--strict]
+Usage: python3 bench/operations.py QUENCH [--report | --gaps FILE] [--strict | --mac]
 NEED is what the operation may cost: without machine code half of the better of LuaJIT -joff and Lua 5.4, by default
 what LuaJIT or a finished program needs, or the best form by hand where both leave the work out or do it badly. SPENT is what it cost when that was last written down. A row above its need is
 an open failure. Regression, gross launch and previously met targets are hard limits. --strict also fails open targets.
@@ -124,9 +125,60 @@ def limits(mode, name, times, counts, loop, report=False):
     ]
 
 
+# Apple M4, 5af87a329a. Each row holds maxima of three runs, no-jit then
+# default. Charge the whole loop. Subtracting another launch can hide waste.
+def mac_costs(first, second):
+    a, b = first[0], second[0]
+    if min(*first, *second) <= 0 or b <= a:
+        raise ValueError(f"invalid native counters {first} {second}")
+    # 100k and 1M rounds. The difference pays for 900k additional iterations.
+    return b - a, max(0, a - (b - a) // 9), max(first[1], second[1])
+
+
+def mac_spent(job):
+    binary, mode, name = job
+    flags = ["--no-jit"] if mode == "no-jit" else []
+    samples = []
+    for n in (100_000, 1_000_000):
+        result = subprocess.run(["/usr/bin/time", "-l", binary, *flags, OPS, str(n), name],
+                                capture_output=True, text=True, check=True, timeout=10)
+        samples.append(tuple(int(re.search(r"(\d+)\s+" + field, result.stderr)[1])
+                             for field in ("instructions retired", "maximum resident set size")))
+    return mac_costs(*samples)
+
+
+def mac_check(output, jobs):
+    from budgets import ceiling
+    rows = {}
+    for line in Path(__file__).with_name("operations-mac.txt").read_text().splitlines():
+        *values, name = line.split(maxsplit=6)
+        if len(values) != 6 or name in rows:
+            raise ValueError(f"invalid native budget {line}")
+        rows[name] = tuple(map(int, values))
+    if rows.keys() != BUDGET.keys():
+        sys.exit("native operation budgets do not match the suite")
+    metrics = ("repeat-instructions", "setup-instructions", "peak-rss-bytes")
+    errors, definitions = [], []
+    with ThreadPoolExecutor(4) as pool:
+        for (_, mode, name), costs in zip(jobs, pool.map(mac_spent, jobs)):
+            start = 3 * list(ROUNDS).index(mode)
+            for metric, actual, old in zip(metrics, costs, rows[name][start:start + 3]):
+                gap = Gap(metric, actual, ceiling(old))
+                if output:
+                    gap.define(definitions, f"op-{mode}-{name.replace(' ', '-')}")
+                if gap.excess:
+                    errors.append(f"{name} ({mode}) {gap.describe()}")
+    if output:
+        output.write_text("\n".join(definitions) + "\n")
+    print(f"{len(errors)} of {len(jobs) * len(metrics)} native operation limits exceeded")
+    if errors:
+        sys.exit("\n".join(errors))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
+    parser.add_argument("--mac", action="store_true", help="check Apple silicon instructions and RSS")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--strict", action="store_true", help="fail every unmet instruction target")
     parser.add_argument("--gaps", type=Path)
@@ -142,6 +194,10 @@ def main():
         names = [(n, t) for n, t in names if n == "loop" or n in args.operation]
     modes = [args.mode] if args.mode else list(ROUNDS)
     jobs = [(args.binary, mode, name) for name, _ in names for mode in modes]
+    if args.mac:
+        if args.report or args.strict:
+            parser.error("--mac uses hard native limits only")
+        return mac_check(args.gaps, jobs)
     with ThreadPoolExecutor(4) as pool:
         each = dict(zip([j[1:] for j in jobs], pool.map(spent, jobs)))
     worse, over, definitions = [], [], []

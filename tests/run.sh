@@ -423,9 +423,12 @@ for p in cd richards; do
     build_timed "$p" &
     jobs="$jobs $!"
 done
-# What single operations cost, against what they need. The counts are those of x86-64.
-if [ "$host" = linux ]; then
-    (cd ../.. && python3 bench/operations.py target/quench --gaps target/operations.qc >target/operations.cost) &
+# Native counters on Apple silicon, Callgrind on Linux x86-64.
+if [ "$host" = linux ] || [ "$host" = mac ]; then
+    (cd ../..
+     set --
+     if [ "$host" = mac ]; then set -- --mac; fi
+     python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
 status=0

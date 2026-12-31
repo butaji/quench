@@ -8,10 +8,28 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from budgets import BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
 from goals import Gap, choices, compare, performance, shared_reach
-from operations import limits
+from operations import limits, mac_check, mac_costs
 
 
 class Goals(unittest.TestCase):
+    def test_native_operations(self):
+        # 7 setup instructions plus 3 per batch, peak RSS in either launch.
+        self.assertEqual(mac_costs((10, 80), (37, 64)), (27, 7, 80))
+        self.assertEqual(mac_costs((10, 64), (38, 80)), (28, 7, 80))
+        for bad in [(10, 80), (9, 80), (37, 0)]:
+            with self.assertRaises(ValueError):
+                mac_costs((10, 64), bad)
+
+    @patch("operations.mac_spent", return_value=(10**9,) * 3)
+    def test_native_overruns_fail_and_emit_facts(self, _):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "limits.qc"
+            with patch("builtins.print"), self.assertRaises(SystemExit) as failure:
+                mac_check(output, [("quench", "default", "loop")])
+            for metric in ("repeat-instructions", "setup-instructions", "peak-rss-bytes"):
+                self.assertIn(metric, str(failure.exception))
+                self.assertIn(f"(def (op-default-loop-{metric} saved)", output.read_text())
+
     def test_operation_costs(self):
         counts = (1902896, 2058896)
         value, gaps = limits("no-jit", "loop", 1, counts, counts)
