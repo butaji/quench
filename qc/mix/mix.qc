@@ -1756,7 +1756,9 @@
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (store8 (+ at (* 8 (& i 127))) 0 (load8 (entry i) 32)) (go (+ i 1))))))
       (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (not (load8 (entry i) 0)) (store1 (+ l 72 (& i 127)) 0 1)) (go (+ i 1)))))   ; what is gone before can't be lost by its rounds
       (let (round-space (load8 SPACE-AT 0))
-      (rec round ()
+      ;; The first general round prices a guarded copy. Once it is too
+      ;; large, widening the same loop cannot buy another attempt.
+      (rec round (can-split 1)
         (rec go (i 0)
           (if (< i (load8 l 32))
             (let (p (loop-item l i) steady (load8 p 48) j (if steady (now-in (load8 p 0)) (fresh-register (load8 p 32))))
@@ -1770,7 +1772,7 @@
         (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (load1 (+ l 72 (& i 127)) 0) (note! (entry i) 0)) (go (+ i 1)))))
-        (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and (not g) (not (load8 GENERAL 0)) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (most-done)) (wished l)))
+        (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and can-split (not g) (not general) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (most-done)) (wished l)))
           (store8 l 24 k) (store8 l 48 0) (store8 l 56 (load8 ENTRY-COUNT 0)) (store8 l 64 (first-entry))
           (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i) c (load8 p 0)) (if (& c 1) (remember (load8 (loop-item l (>> c 32)) 8) (& (>> c 8) 0xffffff) (& (>> c 1) 127) (load8 p 8))) (go (+ i 1)))))
           (if (and (not g) (>= place 0)) (written t from to to k))
@@ -1787,9 +1789,10 @@
           ;; the next round of the outer one starts from that. So loops within loops add their rounds in place of multiplying them.
           (if (and (& (load8 l 48) 1) (not g) outer (= (real-loop) outer) (load8 t 40) (not (load8 GENERAL 0))) (do (store8 l 48 0) (store8 outer 48 (| (load8 outer 48) 1))))
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
-              (do (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
+              (let (room (and can-split (or two (<= (- (rows) before) MOST-SPLIT))))
+                  (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
                   (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (store8 SPACE-AT 0 round-space)
-                  (round))
+                  (round room))
             (do (store8 SKIPPED 0 (| (load8 SKIPPED 0) was))
                 (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
