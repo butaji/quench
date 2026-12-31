@@ -1552,7 +1552,7 @@
     (if (= i (fn-count (act-fn t))) 0
       (let (r (source t i) op (row-op r) g (callee r))
         (if (= op 2) (let (stop (if stop stop (+ (if-end t i) 1))) (if (!= (row-a r) d) (go (+ i 1) d stop) (>= (source-last t first) stop) 0 stop))
-          (and g (& (fn-notes (fn g)) TOLD-OF) (> (arity r) 2)) (go (behind i r) (if (= (argument-register t i 1) d) (row-d r) d) stop)
+          (and g (& (fn-notes (fn g)) TOLD-OF)) (go (behind i r) (if (and (> (arity r) 2) (= (argument-register t i 1) d)) (row-d r) d) stop)
           (or (< op 2) (u< (- op 16) (- FIRST-OWN 16))) (go (+ i 1) (if (and (= op 1) (= (row-a r) d)) (row-d r) (and (writes op) (= (row-d r) d)) NONE d) stop)
           0)))))
 (def (apart how t next d stop to end)
@@ -2135,7 +2135,7 @@
 (def ASKED-IN-STEPS -5)
 (def (form-answer what x)
   (if (or (= what OF-ASTRAY) (= what OF-FORMLESS))
-      (if (or (formed x) (known x) (being x)) (int-const 0)
+      (if (or (load8 BOUND 0) (formed x) (known x) (being x)) (int-const 0)   ; a program that is known has more use for what each test teaches
         (load8 FORMS 0) (int-const (or (= what OF-FORMLESS) (= (load8 ASTRAY 0) (+ x 1))))
         (load8 OPENING 0) (int-const 0) ASKED-IN-STEPS)
     (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
