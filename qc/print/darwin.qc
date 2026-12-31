@@ -1,3 +1,4 @@
+(def HOST-MAC 1)
 ;; Darwin's BSD calls take x0..x5 and the number in x16. The QC system
 ;; arguments arrive in x7,x6,x2,x10,x8,x9. Emit last instruction first.
 (def (bsd n) (do (arm 0xda803400) (arm 0xd4001001) (load-word 16 n))) ;; cneg on carry
@@ -5,6 +6,7 @@
   (let (r (argument-of i 0) n (if (fixed r) (constant-of r) (wrong "expected a constant system call number")))
     (if (= n 228) (process-clock)
       (= n 0x80000000) (flush-code)
+      (= n 57) (do (arm 0x9a8013e0) (arm 0xf100003f) (bsd 2)) ; fork: csel x0, xzr, x0, ne (child has x1=1)
       (do
         (if (= n 9)
           (do
@@ -12,9 +14,10 @@
             (bsd 197)
             (copy-place 5 9) (copy-place 4 8) (copy-place 14 4)
             (arm 0x9a8a1063) (arm 0xf27b015f) (load-word 3 0x1002))
-        (bsd (case n 0 3 1 4 2 5 3 6 8 199 10 74 11 73 13 46 59 59 231 1 1002 5 87 10 82 128 96 116 (wrong "unknown system call"))))
+        (bsd (case n 0 3 1 4 2 5 3 6 8 199 10 74 11 73 13 46 59 59 61 7 231 1 1002 5 87 10 82 128 96 116 (wrong "unknown system call"))))
         (if (= n 13) (signal-entry))
         (if (= n 2) (do (arm 0x9a8b0021) (arm 0xf100003f) (load-word 11 0x601)))
+        (if (= n 61) (copy-place 3 10))
         (copy-place 1 6) (copy-place 0 7)))))
 ;; getrusage(RUSAGE_SELF) gives user and system time in seconds and microseconds.
 (closed (process-clock)
@@ -27,14 +30,6 @@
     (ins 0x8b000000 11 11 13) (ins 0x8b000000 10 10 12)
     (arm 0xb9401bed) (arm 0xf9400bec) (arm 0xb9400beb) (arm 0xf94003ea)
     (bsd 117) (lea 1 31 0) (load-word 0 0) (lea 31 31 -160)))
-
-;; Clean the data cache and invalidate instructions for the newly written pages.
-(closed (flush-code)
-  (do (load-word 0 0) (arm 0xd5033fdf) (arm 0xd5033b9f)
-    (arm 0x54ffffa3) (arm 0xeb0900ff) (arm 0x910100e7) (arm 0xd50b7527)
-    (arm 0xd5033b9f)
-    (arm 0x54ffffa3) (arm 0xeb09015f) (arm 0x9101014a) (arm 0xd50b7b2a)
-    (copy-place 10 7) (ins 0x8b000000 9 7 6)))
 
 ;; sigaction installs the entry beside the call. Darwin supplies the handler in x0,
 ;; signal in x2, siginfo in x3 and ucontext in x4. Restore SP and the stacks of

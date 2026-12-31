@@ -44,18 +44,23 @@
 ;; MAKE gives a function its code, when it is first asked for: so mix and the printer work only for what the program reaches.
 (room MAKE 8)
 (def (relocating) (load8 MAKE 0))
-;; What only one function that stands apart leads to lies behind all else, in a segment of its own: a run that doesn't ask for it has none of its pages.
-;; Whether they are visited, that function, the count of blocks in front of them and where their code begins.
-(room FAR-CODE 32)
+;; Apart functions and their private dependencies go last. Record the split and segment address.
+(room FAR-CODE 16)
 (def (visit n)
-  (if (and (rare n) (& (load4 (fn n) 32) CLOSED) (not (load8 RULES 0)) (not (load8 FAR-CODE 0)))
-    (store8 FAR-CODE 8 n)
-    (or (load8 RULES 0) (not (rare n))) (visit-now n)
+  (if (or (load8 RULES 0) (not (rare n))) (visit-now n)
     (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
 ;; In an open program what is called rarely waits until all else is there, and what it leads to lies behind that. So the pages of a usual run lie close
 ;; together. How many wait, and how many blocks lie in front.
 (room SELDOM (* 2 65536)) (room SELDOM-SEEN 65536) (room SELDOM-COUNT 16)
-(def (visit-seldom i) (if (< i (load8 SELDOM-COUNT 0)) (do (visit-now (load2 (+ SELDOM (* 2 i)) 0)) (visit-seldom (+ i 1)))))
+;; Visits can append more work. Compact the apart roots into the consumed prefix until the last pass.
+(def (visit-seldom far)
+  (rec go (i 0 kept 0)
+    (if (< i (load8 SELDOM-COUNT 0))
+      (let (n (load2 (+ SELDOM (* 2 i)) 0))
+        (if (and (not far) (& (load4 (fn n) 32) CLOSED))
+          (do (store2 (+ SELDOM (* 2 kept)) 0 n) (go (+ i 1) (+ kept 1)))
+          (do (visit-now n) (go (+ i 1) kept))))
+      (store8 SELDOM-COUNT 0 kept))))
 (def (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
@@ -84,10 +89,10 @@
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))
 (def (place-code)
-  (let (end (load8 SEEN-COUNT 0) split (if (load8 FAR-CODE 8) (load8 FAR-CODE 16) end))
+  (let (end (load8 SEEN-COUNT 0) split (load8 FAR-CODE 0))
     (place-range 0 (load8 SELDOM-COUNT 8))
     (place-range (load8 SELDOM-COUNT 8) split)
-    (if (< split end) (do (store8 FAR-CODE 24 (other-segment)) (place-range split end)))))
+    (if (< split end) (do (store8 FAR-CODE 8 (other-segment)) (place-range split end)))))
 ;; Keep first-use order within each group.
 (closed (place-range from end)
   (rec go (i from group 0)
@@ -179,7 +184,8 @@
     (if (opens?)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
   (visit-seldom 0)
-  (if (load8 FAR-CODE 8) (do (store8 FAR-CODE 0 1) (store8 FAR-CODE 16 (load8 SEEN-COUNT 0)) (let (i (load8 SELDOM-COUNT 0)) (do (visit-now (load8 FAR-CODE 8)) (visit-seldom i))))))
+  (store8 FAR-CODE 0 (load8 SEEN-COUNT 0))
+  (visit-seldom 1))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the

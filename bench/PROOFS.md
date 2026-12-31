@@ -1,0 +1,122 @@
+# What mix can now prove
+
+The first projection specializes the definition with the program. A useful
+byproduct is a testable account of what disappeared. For example, a caller
+that asks whether two converted integers are ordered can lose both conversions
+when the input ranges guarantee exact representation. The same caller with
+unrestricted inputs must keep the rounding semantics. Neither decision needs
+to know which language, execution mode or benchmark supplied the rows.
+
+## Inventory
+
+Each line names a distinct reason to remove work in [mix](../qc/mix/mix.qc).
+Counts include the return row. They compare the same [QC bodies](../tests/proofs.qc)
+with the mixer at `47368fe121` and `2647f4f1fc`. Each line shows one witness.
+Signed and unsigned variants, operand permutations and additional uses of one
+proof count together.
+
+| # | Fact and consequence | Witness | Rows before → after |
+| --- | --- | --- | --- |
+| 1 | Give commutative integer operations one operand order so repeated results share a value | commute | 4 → 2 |
+| 2 | Cancel a translation even when the common summand occupies opposite slots | cross | 4 → 2 |
+| 3 | Subtract differences about a common origin, reversing order when the origin is on the left | same-origin | 4 → 2 |
+| 4 | Eliminate the intermediate point from a sum of successive differences | telescoping | 4 → 2 |
+| 5 | XOR by the same word preserves equality | xor-bijection | 4 → 2 |
+| 6 | Odd multiplication preserves equality under word wraparound | odd-scale | 5 → 2 |
+| 7 | Combine coefficients so the existing power-of-two rule can select a shift | factor | 4 → 3 |
+| 8 | A forced bit or a range excluding zero justifies eliminating division or remainder | self-divide | 4 → 2 |
+| 9 | A negative unit divisor leaves zero remainder | negative-mod | 5 → 2 |
+| 10 | A nonnegative product proven to fit has a zero high half | upper-product | 5 → 2 |
+| 11 | Squaring a value in the range 0 through 1 preserves it | bool-product | 3 → 2 |
+| 12 | Toggling both sign bits converts unsigned order to signed order | unsigned-bias | 5 → 2 |
+| 13 | Distribute bit operations over masks of one source and combine the masks | mask-join | 6 → 1 |
+| 14 | Toggling exactly the bits just forced on clears them | bit-toggle | 4 → 3 |
+| 15 | Disjoint masks have empty intersection even on unrelated sources | mask-disjoint | 6 → 2 |
+| 16 | Discard a mask if every cleared bit shifts out | shift-mask | 5 → 3 |
+| 17 | Compare the original word to an unsigned cutoff if the shifted bound round-trips | shift-bound | 5 → 3 |
+| 18 | Excluding both strict integer orders proves equality | order-dual | 20 → 14 |
+| 19 | Excluding equality and one strict order proves the other order | trichotomy | 20 → 14 |
+| 20 | Applying floor twice gives the first result | floor-idempotent | 5 → 4 |
+| 21 | Integer conversion to double always produces an integral value, even after rounding | floor-int | 4 → 3 |
+| 22 | Within the exact integer interval of binary64, compare before conversion | float-exact-order | 7 → 5 |
+| 23 | An integer converted to double cannot be NaN, so self-equality holds outside that interval too | nan-free | 3 → 2 |
+| 24 | Repeating the same truncated store preserves a wider read that covers the byte | repeat-byte | 8 → 6 |
+
+Across all 32 positive examples the total falls from **214 to 130 rows**.
+Eight more cases exercise limits on cancellation, wraparound, masks, shifts,
+overlapping writes and rounding. For example, 2⁵³ and 2⁵³ + 1 become equal on conversion. Using their
+integer comparison would silently change the answer.
+
+## Reproduction and next decision
+
+Run `sh tests/run.sh`. The [checker](../tests/check-proofs.qc) executes source
+and residual rows with the same interpreter for 576 input triples per body.
+It checks the row ceilings in the fixture independently of the answers.
+For a row listing on macOS, run the following in each checkout after building
+QX, using the same fixture in both trees. On Linux replace mac with linux
+and omit codesign.
+
+```sh
+printf '%s\n' '(use "print/mac-live.qc") (use "../tests/mix.qc")' >target/look.qc
+target/qx ../target/look.qc target/inspect
+codesign -fs - target/inspect
+target/inspect ../tests/proofs.qc float-exact-order
+```
+
+The Jones question for a whole hot function remains open even when every
+example here improves. Pick a slow workload, inspect the residual operations
+and trace the first surviving interpreter decision back to its missing fact.
+If the caller already had the fact, repair the transfer at the call or join.
+If the fact depends on an observation, measure the cost of guarding it and
+test the fallback with a counterexample. Add another algebraic rule only
+when the facts already reach that operation and the operation still survives.
+
+## Workload check
+
+These paired Lua/AWFY timings isolate the first 23 changes at `0dc7c8cf51`
+against parent `47368fe121`. The later overlapping-store experiment is
+excluded from these timings. Both Quench executables measured 1,627,040 bytes
+on the Apple M4. Each build used its own bootstrapped QX and compiled its
+own full AOT inputs, including Havlak. The [AWFY harness](awfy/compare.py)
+checked the output of each process. I rotated the modes and alternated which
+build ran first within a mode. Each cell is baseline → candidate median wall
+time in milliseconds for three fresh processes at the standard inner count.
+
+| Lua | No JIT | Default | AOT |
+| --- | --- | --- | --- |
+| bounce | 269.82 → 272.21 | 41.89 → 43.14 | 13.15 → 13.43 |
+| cd | 653.58 → 677.18 | 191.63 → 187.03 | 28.83 → 28.60 |
+| deltablue | 147.06 → 149.67 | 121.66 → 125.55 | 16.36 → 16.44 |
+| havlak | 811.38 → 856.97 | 398.37 → 362.24 | 78.14 → 77.43 |
+| json | 233.72 → 251.45 | 54.30 → 61.64 | 15.80 → 17.15 |
+| list | 161.22 → 160.73 | 43.72 → 43.67 | 15.89 → 15.04 |
+| mandelbrot | 136.51 → 136.54 | 16.20 → 16.23 | 12.78 → 12.82 |
+| nbody | 245.01 → 246.76 | 25.92 → 26.36 | 12.44 → 12.57 |
+| permute | 213.47 → 215.32 | 13.32 → 13.35 | 10.26 → 10.36 |
+| queens | 167.02 → 166.78 | 33.58 → 33.01 | 7.30 → 7.59 |
+| richards | 910.19 → 960.52 | 119.75 → 111.48 | 42.55 → 41.23 |
+| sieve | 223.73 → 227.99 | 44.46 → 43.78 | 14.38 → 14.99 |
+| storage | 202.98 → 207.33 | 56.16 → 55.40 | 14.10 → 14.03 |
+| towers | 228.51 → 231.21 | 39.89 → 38.44 | 13.65 → 13.60 |
+
+Geometric mean elapsed time changed by +2.22%, −0.48% and +0.71% respectively.
+For ten zero-outer launches the changes were +0.28%, +0.03% and +2.71%.
+These measurements establish no overall speedup. On a loaded machine a
+five-run repeat of the largest default-mode changes still favored Havlak
+(515.75 → 493.82 ms) and Richards (160.67 → 156.50 ms). JSON's slowdown
+shrank from 13.5% to 1.7% (71.53 → 72.72 ms). The absolute times moved
+substantially. Recheck JSON on an idle host before attributing time to a rule.
+
+The [V8 v7 check](v8v7.py) at the same revision matched Node on Richards,
+DeltaBlue, RayTrace, Splay and NavierStokes in all three modes. Crypto,
+EarleyBoyer and RegExp still stop in the parser as listed in
+[the workload inventory](RESULTS.md). NavierStokes took 34.27 seconds
+to compile and 254 ms to run once as AOT. The interpreter took 49 ms.
+For this use case measuring the cost of producing code matters as much
+as counting the instructions that survive.
+
+At `2647f4f1fc` the full regression suite again passed all 14 Lua/AWFY
+programs in three modes. A fresh V8 v7 run again matched five of eight in
+each mode with the same three parse failures. NavierStokes built in 31.49
+seconds and ran in 255 ms as AOT, 75 ms in default and 36 ms with no JIT.
+These are single invocations with setup and teardown, outside V8's scoring loop.

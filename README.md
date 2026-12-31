@@ -8,6 +8,9 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 QX is the universal QC compiler. Each Quench build includes only the printer and runtime for its host.
 On Apple Silicon, QX builds [the macOS entry](qc/lua/mac.qc) with ARM64 and Mach-O.
 On x86-64 Linux it builds [the Linux entry](qc/lua/linux.qc) with x86-64 and ELF.
+Pass `--target <platform>` (`mac-arm64`, `linux-x86-64`, `linux-arm64`, or `mac-x86-64`) to cross-build
+`quench`, `quench-js`, `qx`, or any QC entry (for example `target/qx --target linux-x86-64 quench OUT`).
+Missing host-native `qx-<platform>` cross-compilers are built beside `qx` on first use.
 
 For a quick edit and test cycle, run one no-JIT check from the repository root.
 The first run builds what it needs. Later runs reuse up-to-date executables.
@@ -86,7 +89,11 @@ Measure peak RSS in a fresh process for each run. Exclude AOT compilation from r
 | JS/V8 v7 | Default | Latest stable Node and Bun 1.5 | 0.25 |
 | JS/V8 v7 | AOT | C | 0.75 |
 
-The V8 v7 suite still needs language features beyond the subset above.
+For a compatibility check, run `python3 bench/v8v7.py DIR` with Node on
+PATH and the original V8 v7 files in DIR. Run one workload per job, for example
+`python3 bench/v8v7.py DIR navier-stokes`. Each workload runs setup, one iteration and teardown per case.
+The command compares output with Node and exits nonzero on any failure.
+See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## One definition for each decision
 

@@ -99,7 +99,73 @@ costs no guard, an observation needs validation, and a path fact expires
 outside its dominating path. A budget can decline an optimization. It
 cannot turn an observation into a proof.
 
-## What to derive next, in order
+## Inventory and direction
+
+The [proof inventory](bench/PROOFS.md) tracks 24 applied ideas with executable
+examples, row counts and counterexamples. Use it to distinguish a missing
+local rule from a fact lost between the caller and the operation.
+
+Start with a missing proof that affects a measured workload. Check correctness
+before pricing the saving. The [benchmark snapshot](bench/RESULTS.md) gives the
+current coverage and the cases where the cost targets still fail.
+
+| Question | Evidence available now | Next decision |
+| --- | --- | --- |
+| Can an input change the answer? | Source liveness eliminates guards for unread arguments. The Jones suite also checks a folded branch. | Count observed guards stronger than the predicate that justified the fold. |
+| Which object owns a property? | JS property reads, writes and method filtering use the same owner rule. An escaped function exposes its property table. | Check that joining receiver sets keeps all possible owners while preserving the original receiver as `this`. |
+| Which code is reachable? | Whole-program facts wake readers. QX follows blocks and objects. | Compare the method targets observed by the interpreter with those retained by AOT on small polymorphic programs. |
+| Is a new version worthwhile? | Function keys and hard limits bound the search. | Count equivalent residuals before changing the version policy. Include the caller's assumptions. |
+| Does a call change this load? | Stores know about overlap. Calls have coarser effects. | Measure redundant loads across a closed helper with one known write. |
+| Which work belongs in QX? | Direct specialization is in production. Self-application is tested. | Compare native compiler cost and reachable bytes on the same inputs. |
+
+### A reachability test for the design
+
+A JavaScript constructor can be stored in an array, read through a dynamic
+index and used to construct an object. There are three identities here.
+The value called is the function. Its `prototype` field lives in the function's
+property table. The new instance is the receiver of an inherited method.
+If the function escapes but the table does not, the AOT analysis can miss a
+method reached through the alias. If method filtering looks in the function
+instead of its table, it can reject a valid receiver.
+
+[The owner rule](qc/lua/facts.qc) now maps each possible receiver to storage
+before joining the alternatives. Method filtering returns the original
+receiver. Indexed reads of `arguments` also see the values put in it.
+[The regression](tests/owners.js) exercises a dynamic index, a constructor
+passed to push, a mixed array and an argument list. The same repair kept
+the necessary methods in Richards and RayTrace without retaining every
+function in either image.
+
+## What earns an instruction?
+
+Start with the exact observation the program can make. A byte store
+observes eight bits of its input. If those bits match the previous byte,
+the wider word containing it is still known. In
+[repeat-byte](tests/proofs.qc) that single fact removes both the second
+store and a later wide load. Change the byte and both operations matter.
+The rule lives where mix already decides what a load would return.
+
+Use that example as a review procedure for the next hot function.
+
+1. Pick a surviving load, branch, conversion or call in its printed code.
+   Name the result, side effect or recovery step that requires it.
+2. Find the row that produced it. Ask for the weakest condition that would
+   allow the operation to disappear. Check the facts at that exact point,
+   including the path, the last overlapping write and the caller.
+3. If the condition follows, consume it there. If only the run observed it,
+   compare the avoided work with the guard and the cost of a miss. When
+   two observations yield identical code and result facts, share the body.
+4. If the operation must remain, give the printer its proven width, range
+   and uses. Check the actual instructions and spills. A saved row can still
+   cost a register or an extra move.
+
+For JSON, first separate time spent specializing from time in the generated
+parser and table accesses. For NavierStokes, count distinct residual bodies
+and the time to produce them before increasing any opening budget. In both
+cases use temporary measurements from the existing walk. The program in
+the image needs only the surviving code and facts.
+
+## Experiments in order
 
 ### 1. Derive the guard and the direct call from one condition
 

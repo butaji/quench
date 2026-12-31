@@ -1,0 +1,23 @@
+(def HOST-MAC 0)
+;; Linux aarch64: syscall number in x8, arguments in x0..x5.
+;; QC's system arguments arrive in x7,x6,x2,x10,x8,x9. Emit last instruction first.
+(def (linux-svc n) (do (arm 0xd4000001) (load-word 8 n)))
+(closed (system-instruction i)
+  (let (r (argument-of i 0) n (if (fixed r) (constant-of r) (wrong "expected a constant system call number")))
+    (if (= n 0x80000000) (flush-code)
+      (or (= n 2) (= n 1002))
+        (do (linux-svc 56) (copy-place 3 2) (copy-place 2 6) (copy-place 1 7) (load-word 0 -100))
+      (= n 82)
+        (do (linux-svc 38) (copy-place 3 6) (load-word 2 -100) (copy-place 1 7) (load-word 0 -100))
+      (= n 87)
+        (do (linux-svc 35) (load-word 2 0) (copy-place 1 7) (load-word 0 -100))
+      (= n 9)
+        (do (copy-place 4 14) (linux-svc 222)
+            (copy-place 5 9) (copy-place 4 8) (copy-place 3 10)
+            (copy-place 1 6) (copy-place 0 7) (copy-place 14 4))
+      (= n 61)
+        (do (copy-place 4 14) (linux-svc 260)
+            (copy-place 3 10) (copy-place 1 6) (copy-place 0 7) (copy-place 14 4))
+      (do
+        (linux-svc (case n 0 63 1 64 3 57 8 62 10 226 11 215 13 134 57 220 59 221 96 169 131 132 160 164 228 113 231 94 (wrong "unknown system call")))
+        (copy-place 5 9) (copy-place 4 8) (copy-place 3 10) (copy-place 1 6) (copy-place 0 7)))))
