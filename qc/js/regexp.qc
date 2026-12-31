@@ -554,14 +554,20 @@
     (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))
     (lua-bool (>= end 0))))
 
+;; lastIndex after a match with g or y: the end of the match, or 0 when there is none.
+(def (js-re-note (re val) fl end) val (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end))))
+;; Where a match that is not global begins: lastIndex when it is sticky, which then takes the end of the match.
+(def (js-re-start (re val) (str val) fl)
+  (if (& fl RE-STICKY) (let (from (max 0 (js-integer (js-re-last-get re)))) (do (js-re-note re fl (re-search re str from)) from)) 0))
 (apart (js-str-match (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         fl (js-re-flags re))
     (if (not (& fl RE-G))
-      (let (end (re-search re str 0))
+      (let (end (re-search re str (js-re-start re str fl)))
         (if (< end 0) (val 0) (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)))))
       (let (a (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) sl (str-len str))
+        (if (& fl RE-STICKY) (js-re-note re fl -1))
         (let (cnt (rec go (pos 0 n 0)
                     (if (> pos sl) n
                       (let (end (re-search re str pos))
@@ -637,12 +643,13 @@
         has-dollar (and (not is-fn) (not empty) (>= (text-in rstr (letter '$') 0) 0))
         prog (if (table? pat-arg) (js-re-prog pat-arg) (val 0)))
     (if (str? prog)
-      (let (glob (& (load8 (+ (int prog) BYTES) 8) RE-G) code (+ (int prog) BYTES RE-SET-NODE))
+      (let (fl (load8 (+ (int prog) BYTES) 8) glob (& fl RE-G) code (+ (int prog) BYTES RE-SET-NODE)
+            start (if (& fl RE-STICKY) (if glob (do (js-re-note pat-arg fl -1) 0) (js-re-start pat-arg str fl)) 0))
         (if (and glob empty (re-one-byte? code)) (without-byte str (re-number code))
           (and (not glob) (not is-fn) (not has-dollar))
-          (let (end (re-search pat-arg str 0))
+          (let (end (re-search pat-arg str start))
             (if (< end 0) str (str-splice str (re-cs 0) (re-ce 0) rstr)))
-          (rec go (pos 0 b (val 0))
+          (rec go (pos start b (val 0))
             (if (> pos sl) (if (= b 0) str (text-done b))
               (let (end (re-search pat-arg str pos))
                 (if (< end 0) (if (= b 0) str (text-done (if (< pos sl) (append-text b str pos (- sl pos)) b)))
