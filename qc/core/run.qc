@@ -140,7 +140,7 @@
                               (do (store8 FUEL 0 (+ n 1)) 0))))
           (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live (val 0))
-            (go-on-with (row-at f (pool-place pc)) (if (= op O-ROUND) then 0) at f live (if (= op O-ROUND) last (val 0)))))
+            (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live (if (= op O-ROUND) last (val 0)))))
       (case op
         2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc) 0) (val 0)))
@@ -154,6 +154,10 @@
             (if exit exit (do (ended-from end at 0 (row-a end)) (run-part (+ end ROW) at f))))
         (let (v (perform op pc at ops last))
           (go-on-with (+ pc ROW) then at f live v))))))
+;; Where the loop at hand begins, if a step ends with its round: the next step goes on from here at once and doesn't wait until the place in the row
+;; is loaded. Only another loop than the last one waits.
+(room LOOP-TOP 8)
+(def (looped-to p) (let (q (load8 LOOP-TOP 0)) (if (= p q) q (do (store8 LOOP-TOP 0 p) p))))
 (def (perform op pc at ops (last val)) val
   (if (stores op)
     (let (p (+ (int (operand ops pc at FED-A last)) (row-b pc)) x (int (told pc (reg-of at (row-d pc)) (reg-of at (row-a pc)))))
