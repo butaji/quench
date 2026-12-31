@@ -285,7 +285,7 @@
   (let (m (& bits (load8 FREE-MASK 0)))
     (if (= m 0) -1 (ctz m))))
 ;; Of the registers in BITS those whose values are read or made furthest in front of row K, as far as the N usual rows there tell.
-(def LOOK-BACK 24)
+(def LOOK-BACK 96)
 (room ROW-AT-HAND 8)    ; the row at hand
 (room MET-HERE 8)
 (def (may-spill bits those) (if (not bits) those (let (p (ctz bits)) (may-spill (& bits (- bits 1)) (if (>= (owner p) 0) (| those (<< 1 p)) those)))))
@@ -301,10 +301,10 @@
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
-          (let (p (rec go (bits (longest-spared (may-spill (& all (^ locked -1)) 0) (- (load8 ROW-AT-HAND 0) 1) LOOK-BACK) best -1 bt HIGHEST)
+          (let (p (rec go (bits (longest-spared (may-spill (& all (^ locked -1)) 0) (- (load8 ROW-AT-HAND 0) 1) LOOK-BACK) best -1 bm 0 bt HIGHEST)
                     (if (= bits 0) best
-                      (let (p (ctz bits) next (& bits (- bits 1)) t (load8 (+ TOUCHED (* 8 p)) 0))
-                        (if (or (= best -1) (< t bt)) (go next p t) (go next best bt))))))
+                      (let (p (ctz bits) next (& bits (- bits 1)) m (>= (memory-of (owner p)) 0) t (load8 (+ TOUCHED (* 8 p)) 0))
+                        (if (or (= best -1) (> m bm) (and (= m bm) (< t bt))) (go next p m t) (go next best bm bt))))))
             (memory-only (owner p))
             p))))))
 ;; A call-free loop can hold constants in unused registers. Owner -2 is reserved, never a spill candidate.
