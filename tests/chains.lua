@@ -36,3 +36,14 @@ do
     if i == 32 then collectgarbage() end
   end
 end
+
+-- Replacing the callee at one site must not link the same site twice.
+do
+  local function a(x) return x + 1 end
+  local function b(x) return x - 1 end
+  for i = 1,128 do
+    local f = i % 2 == 0 and a or b
+    assert(f(i) == (i % 2 == 0 and i + 1 or i - 1))
+    if i % 16 == 0 then collectgarbage() end
+  end
+end

@@ -270,15 +270,19 @@
         ;; Skip only whole empty groups. Advance one word through a mixed group or the stack tail.
         (and (<= (+ at 64) end) (= (| (any-four at) (any-four (+ at 32))) 0)) (go (+ at 64) (+ none 8))
         (do (store8 at 0 0) (go (+ at 8) 0))))))
-;; What the places of calls went to last (lua/rules.qc), by address: 512 of 32 bytes.
-(room SOON 32768)       ; one half for calls that write a short frame, one for the others
-(room SOON-NOTED 8)   ; so many bytes of it are to be cleared
+;; Short and full frames each have 512 call sites of 32 bytes (lua/rules.qc).
+(def CALL-SITES 512)
+(def CALL-BYTES (* CALL-SITES 32))
+(room SOON (* 2 CALL-BYTES))
+(room SOON-NOTED 8)   ; head of the sites touched since collection
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
 (def (release-destination at size source)
   (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (closed (collect want)
   (only-at-run)
-  (clear-bytes SOON (load8 SOON-NOTED 0)) (store8 SOON-NOTED 0 0)
+  (rec go (p (load8 SOON-NOTED 0))
+    (if p (let (next (- (load8 p 24) 1)) (clear-bytes p 32) (go next))))
+  (store8 SOON-NOTED 0 0)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         ;; A region leaves only half of the middle space for the pending allocation.
         needs (<< (+ used want SPARE) (region?)) grow (> needs size) more (or grow (not at))
