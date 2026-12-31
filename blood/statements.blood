@@ -208,6 +208,7 @@ fn compile(source: str, js: bool) -> Program fails { Fault } {
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
+    r.p.normalize()
     r.p
 }
 

@@ -211,3 +211,10 @@ test "long basic blocks are cut at explicit stack boundaries" {
     assert starts[BLOCK_LIMIT] && starts[2*BLOCK_LIMIT]
     assert print_run(p).contains("ip = $BLOCK_LIMIT\n")
 }
+
+test "discarded updates across branches keep expression-valued stores intact" {
+    provide { Native, std.Unsafe } {
+        let src = "var x=2; false && (x=8); true || (x=9); print(x++); x++; print(x); var a=[1]; a[0]=x; print(a[0]);"
+        assert evaluate(src,true,true)? == "2\n4\n4\n"
+    }
+}

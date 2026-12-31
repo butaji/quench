@@ -38,17 +38,7 @@ fn residual(op: Op, next: u64) -> str {
 const BLOCK_LIMIT: u64 = 128
 
 fn blocks(p: Program) -> Vec<bool> {
-    let starts = Vec.filled<bool>(p.code.len()+1,false)
-    for b in p.bodies { starts[b.start] = true }
-    for i in 0..p.code.len() {
-        match p.code[i] {
-            .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
-            .Finally(clean,end) => { starts[i+1] = true; starts[clean] = true; starts[end] = true },
-            .Attempt(to) => { starts[to] = true; starts[i+1] = true },
-            .Ret | .EndTry => { starts[i+1] = true },
-            _ => {}
-        }
-    }
+    let starts = boundaries(p)
     let head: u64 = 0
     for i in 0..p.code.len() {
         if starts[i] || i-head == BLOCK_LIMIT { starts[i] = true; head = i }
