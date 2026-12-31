@@ -18,9 +18,10 @@ build() {
     target/qx "$1" "$2"
     finish "$2" "${3:-${2##*/}}"
 }
+budgets="$PWD/bench/budgets.py"
 system_build() {
     if [ "$host" = mac ]; then
-        python3 bench/budgets.py --gaps "${3%.trace}-build.qc" --build "$@"
+        python3 "$budgets" --gaps "${3%.trace}-build.qc" --build "$@"
     else
         "$@"
     fi
@@ -312,7 +313,7 @@ end
 f(1,2,3,4,5,6,7,8)' "$(printf '1\t2\t3\t4\t5\t6\t7\t8')"
 # A two-element list stays in its owner. The third element forces a split.
 system_build target/quench --costs target/embedded-aot.trace aot tests/embedded.lua target/embedded
-python3 bench/budgets.py --gaps target/embedded.qc --costs target/embedded-aot.trace >target/embedded.cost
+python3 "$budgets" --gaps target/embedded.qc --costs target/embedded-aot.trace >target/embedded.cost
 check_output "embedded (aot)" 10 target/embedded
 check_output "embedded (default)" 10 target/quench tests/embedded.lua
 check_output "embedded (no-jit)" 10 target/quench --no-jit tests/embedded.lua
@@ -417,15 +418,15 @@ mkdir -p ../aot
 program() {
     f=$1.lua expected=$(cat "$1.expected")
     ../jones "$f" budget >"../$1.bodies"
-    python3 ../../bench/budgets.py "$1" <"../$1.bodies" >"../$1.cost"
+    python3 "$budgets" "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
-    ../quench --costs "../$1-aot.trace" aot "$f" "../aot/$1"
+    system_build ../quench --costs "../$1-aot.trace" aot "$f" "../aot/$1"
     # Machine code runs the full size: small ones compile too little while running, and one NBody step hides the rounding of contracted operations.
     check_output "$1 (aot)" "$expected" "../aot/$1" 2 $count
     check_output "$1 (default)" "$expected" ../quench --costs "../$1-default.trace" "$f" 2 $count
     check_output "$1 (--no-jit)" "$expected" ../quench --costs "../$1-cold.trace" --no-jit "$f" 2 $size
     test ! -s "../$1-cold.trace"
-    python3 ../../bench/budgets.py --costs "../$1-aot.trace" "../$1-default.trace" >>"../$1.cost"
+    python3 "$budgets" --costs "../$1-aot.trace" "../$1-default.trace" >>"../$1.cost"
 }
 # The programs run side by side: two small rounds each, so that one that misses its arguments, and runs one, fails.
 while read -r p title count modules; do
@@ -452,7 +453,7 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
     (cd ../..
      set --
      if [ "$host" = mac ]; then
-         python3 bench/budgets.py --gaps target/ops-build.qc --build target/quench aot bench/primitives/ops.lua target/ops
+         python3 "$budgets" --gaps target/ops-build.qc --build target/quench aot bench/primitives/ops.lua target/ops
          set -- --mac --aot target/ops
      fi
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
@@ -461,8 +462,8 @@ fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
-(cd ../.. && python3 bench/budgets.py --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
-(cd ../.. && python3 bench/budgets.py --binary target/qx target/quench target/quench-js target/aot/*)
+(cd ../.. && python3 "$budgets" --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
+(cd ../.. && python3 "$budgets" --binary target/qx target/quench target/quench-js target/aot/*)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.

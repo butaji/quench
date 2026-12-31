@@ -86,6 +86,21 @@ def native_cost(command, timeout):
 
 # Apple M4, maxima of three builds. Include work outside recorded phases.
 BUILD = {
+    # Whole traced AWFY builds at b39a308843, including parsing and image writing.
+    "bounce-aot": (530_505_924, 6_668_288),
+    "cd-aot": (29_721_028_988, 6_668_288),
+    "deltablue-aot": (30_553_009_528, 6_717_440),
+    "havlak-aot": (42_562_800_716, 6_668_288),
+    "json-aot": (5_401_475_481, 6_635_520),
+    "list-aot": (603_751_553, 6_668_288),
+    "mandelbrot-aot": (1_277_071_523, 6_651_904),
+    "nbody-aot": (777_413_756, 6_635_520),
+    "permute-aot": (703_170_219, 6_668_288),
+    "queens-aot": (2_293_439_284, 6_668_288),
+    "richards-aot": (1_833_512_779, 6_635_520),
+    "sieve-aot": (340_624_276, 6_684_672),
+    "storage-aot": (686_016_876, 6_651_904),
+    "towers-aot": (1_016_174_416, 6_635_520),
     "embedded-aot": (187_568_843, 6_717_440),
     "ops": (4_570_745_372, 6_635_520),
     "qx": (4_023_824_651, 15_974_400),
