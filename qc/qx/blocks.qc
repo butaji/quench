@@ -44,12 +44,12 @@
 (def MOST-WAYS 6)  ; rounds of propagation
 ;; Another search has to fit at the last price. For version growth,
 ;; reserve one walk, then let the latest share buy room for growth.
-;; A search without versions can still learn about fields or recursion.
+;; Before the first versions, reserve for a doubled walk and its follow-up.
 (def SEARCH-BUDGET (<< 1 27))
 (def (another-search? k before spent added versions)
   (let (price (- spent before) spare (- (- SEARCH-BUDGET spent) price))
     (and (< k MOST-WAYS) (>= spare 0)
-         (if versions (<= (* price versions) (* spare added)) (<= price spare)))))
+         (if versions (<= (* price versions) (* spare added)) (<= (<< price 1) spare)))))
 (def MOST-NUMBERED 32)  ; versions bound to a number
 (def WORTH 500)  ; entries plus loop rounds
 (def SMALL-BLOCK 40)  ; rows covered by WORTH
