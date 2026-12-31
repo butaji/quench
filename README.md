@@ -130,6 +130,24 @@ suite also generates a compiler through self-application and compares
 its output with direct binding. [The design notes](VISION.md) describe
 what each projection can save and how to measure it.
 
+The Jones test also [budgets compiler work and emitted code](bench/budgets.py).
+Run `sh tests/run.sh` for Lua/AWFY. Inspect `target/sieve.cost` or the
+corresponding file for each workload. After that build, run
+`python3 bench/v8v7.py --budgets DIR navier-stokes` for JavaScript.
+The five supported workloads have baselines. Each test checks the peak
+per function and total across both settings of UNHURRIED. A rise above
+125% of a measured baseline fails the test and identifies the largest
+body by its zero-based position in parser order. Investigate the input
+facts and residual before accepting a new baseline.
+
+Row visits count work done by mix. ARM64 instruction counts use the
+printer's text length divided by four, including cold code and excluding
+the literal pool. On x86-64 the report gives text bytes and enforces
+the row budget only, pending native calibration. These are static counts
+for projections of individual functions. Whole-program analysis can
+change both the facts and the number of versions. The budgets impose no
+limit on ordinary compilation.
+
 Static instruction addresses let `mix`
 unfold dispatch, and constant frame offsets let it replace slots with values.
 
