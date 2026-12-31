@@ -36,7 +36,7 @@
   (store8 (+ to n) -8 (load8 (+ from n) -8)))
 (def (few-bytes (s val) from n)
   (let (at (min from (- (align8 (str-len s)) 8))) (& (>> (load8 (+ (int s) at) BYTES) (<< (- from at) 3)) (- (<< 1 (<< n 3)) 1))))
-(closed (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
+(pure (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
 (closed (str-join-part (a val) (s val) from m) val
   (let (n (str-len a))
     (if (= m 0) (known-as K-STR a) (= n 0) (str-part s from m)

@@ -131,7 +131,7 @@
 ;; gets into a program: only the others are GIVEN-AWAY.
 ;; CLOSED, INWARD and GIVEN-AWAY belong to the definition. The call and frame flags are recomputed when finish replaces the rows.
 (def GIVEN-AWAY 0x08000000) (def INWARD 0x10000000) (def CLOSED 0x20000000) (def FRAMES 0x40000000) (def ASKS 0x80000000)
-(def PURE-ALLOC 0x00200000) ; pure allocation (safe to drop if unread)
+(def PURE-ALLOC 0x00200000) ; `pure`: closed, and it only makes what it gives, so it goes where nobody reads that
 (def HAS-LOOP 0x00400000) ; user function contains a loop
 (def ASKS-FORM 0x00800000) ; two-argument told call. ROWS holds at most 2^21 rows.
 (def (fn-count f) (& (load4 f 32) (- PURE-ALLOC 1)))
