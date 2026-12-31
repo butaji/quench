@@ -55,7 +55,7 @@ fn dispatcher_entry(mut source: str,entry: u64,body: u64) {
 
 // Function literals are inline regions skipped by their enclosing body.
 // Give Blood one function per guest body so unrelated branches never meet.
-fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str,mut compiler: AssignmentCompiler) -> str {
+fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str,mut compiler: Specializer) -> str {
     let start = b.start
     let end = p.code.len()
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
@@ -80,6 +80,10 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         if plan is .Some(.Scalar(d)) && straight(starts,i) {
             r.assignment(d,i)
             i += WINDOW-1
+        } else if plan is .Some(.Predicate(d)) && straight(starts,i) {
+            r.condition(d,i)
+            i += WINDOW-1
+            op = p.code[i]
         } else { r.lower(op,i) }
         if starts[i+1] {
             r.flush()
@@ -100,7 +104,7 @@ fn print_run(p: Program) -> str {
     for b in p.bodies { functions[b.start] = true }
     let source = "namespace quench\n"
     let dispatch = signature("run")
-    let compiler = assignment_compiler()
+    let compiler = specializer()
     dispatch.push("match start {\n")
     for b in p.bodies {
         let body = print_body(p,b,starts,functions,mut dispatch,mut compiler)

@@ -41,7 +41,7 @@ fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
 }
 
 test "staging Jones identity on nested typed arithmetic residuals" {
-    let t = assignment_compiler()
+    let t = specializer()
     let compiler = t.compiler
     let a = move t.arena
     a.locals = [.Num(6),.Num(3)]
@@ -82,4 +82,24 @@ test "staging generator also compiles a different interpreter" {
     assert root.form == .Pair
     assert root.right == input
     assert a.terms[root.left] == Term { form: .Pair, left: input, right: input }
+}
+
+test "one staged predicate handles both frontends and late representation changes" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js {
+                "var x=0;var n=3;while(x<n){x++;}if(x==x){print(x);}x='a';n='b';if(x<n){print(7);}"
+            } else {
+                "local x=0 local n=3 while x<n do x=x+1 end if x==x then print(x) end x='a' n='b' if x<n then print(7) end"
+            }
+            let p = compile(src,js)?
+            assert explain(p).contains("Predicate")
+            assert explain(p).contains("SameAsLeft")
+            assert print_run(p).contains("if relation(")
+            let plain = evaluate(src,js,false,false)?
+            assert plain == "3\n7\n"
+            assert evaluate(src,js,false)? == plain
+            assert evaluate(src,js,true)? == plain
+        }
+    }
 }

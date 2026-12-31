@@ -41,13 +41,14 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 }
 
 @derive(Copy,Show)
-enum Plan { Scalar(ArithmeticPlan), Indexed(Sweep) }
+enum Plan { Scalar(ArithmeticPlan), Predicate(Definition), Indexed(Sweep) }
 
 // The entire decision is made before selecting the execution mechanism.
 // A failed proof leaves the normalized operation in place.
-fn AssignmentCompiler.plan(mut c: AssignmentCompiler,p: Program,i: u64) -> Option<Plan> {
+fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Option<Plan> {
     if c.sweep_goal(p.code,i) is .Some(s) { return .Some(.Indexed(s)) }
     let .Some(d) = c.definition(p.code,i) else { return .None }
+    if p.code[i+3] is .Unless(_) { return .Some(.Predicate(d)) }
     let arithmetic = d.specialize(p.js)
     if arithmetic.result == .Fallback { return .None }
     .Some(.Scalar(arithmetic))
@@ -55,9 +56,15 @@ fn AssignmentCompiler.plan(mut c: AssignmentCompiler,p: Program,i: u64) -> Optio
 
 fn explain(p: Program) -> str {
     let output = ""
-    let compiler = assignment_compiler()
+    let compiler = specializer()
     for i in 0..p.code.len() {
         if compiler.plan(p,i) is .Some(plan) { output.push("$i $plan\n") }
     }
     output
+}
+
+fn relation(mut pool: Pool,js: bool,op: Binary,a: V,b: V) -> bool fails { Fault } {
+    if a is .Num(x) && b is .Num(y) { return integer_relation(op,x,y) }
+    let .Bool(value) = calculate(mut pool,js,op,a,b)? else { assert false; return false }
+    value
 }

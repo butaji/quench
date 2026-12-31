@@ -27,7 +27,7 @@ fn domain(code: Vec<Op>,i: u64) -> Option<Domain> {
     .Some(Domain { counter, limit, body: i+4, exit })
 }
 
-fn AssignmentCompiler.induction(mut compiler: AssignmentCompiler,code: Vec<Op>,i: u64,d: Domain) -> Option<Evidence> {
+fn Specializer.induction(mut compiler: Specializer,code: Vec<Op>,i: u64,d: Domain) -> Option<Evidence> {
     if d.exit < d.body+4+WINDOW+1 || d.exit > code.len() { return .None }
     let .Jump(head) = code[d.exit-1] else { return .None }
     if head != i { return .None }
@@ -38,7 +38,7 @@ fn AssignmentCompiler.induction(mut compiler: AssignmentCompiler,code: Vec<Op>,i
     .Some(step.gap.right)
 }
 
-fn AssignmentCompiler.sweep_goal(mut compiler: AssignmentCompiler,code: Vec<Op>,i: u64) -> Option<Sweep> {
+fn Specializer.sweep_goal(mut compiler: Specializer,code: Vec<Op>,i: u64) -> Option<Sweep> {
     let .Some(d) = domain(code,i) else { return .None }
     let .Some(stride) = compiler.induction(code,i,d) else { return .None }
     let .Read(table) = integer_requirement(code[d.body]) else { return .None }

@@ -150,15 +150,15 @@ fn Staging.bind(mut a: Staging,root: u64,early: u64,late: u64 = 0) -> u64 {
     index
 }
 
-struct AssignmentCompiler { arena: Staging, compiler: u64 }
+struct Specializer { arena: Staging, compiler: u64 }
 
-fn assignment_compiler() -> AssignmentCompiler {
+fn specializer() -> Specializer {
     let a = Staging {}
     let mix = a.specializer()
     let interpreter = a.interpreter()
     let generator = a.bind(mix,mix,mix)
     let compiler = a.bind(generator,interpreter)
-    AssignmentCompiler { arena: move a,compiler }
+    Specializer { arena: move a,compiler }
 }
 
 // Erase static quotations into the backend's typed, fixed-width window.
@@ -176,12 +176,14 @@ fn Staging.lower(a: Staging,i: u64,destination: u64) -> Option<Definition> {
     .Some(Definition { operation,destination,gap })
 }
 
-fn AssignmentCompiler.definition(mut t: AssignmentCompiler,code: Vec<Op>,i: u64) -> Option<Definition> {
+fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Definition> {
     if i+WINDOW > code.len() { return .None }
-    let .Store(target) = code[i+3] else { return .None }
-    if target.depth != 0 { return .None }
     let .Calc(op) = code[i+2] else { return .None }
-    if !(op is .Add | .Sub | .Mul) { return .None }
+    let destination = match code[i+3] {
+        .Store(s) if s.depth == 0 && op is .Add | .Sub | .Mul => s.index,
+        .Unless(to) if op is .Eq | .Ne | .Lt | .Le | .Gt | .Ge => to,
+        _ => return .None
+    }
     let x = integer_requirement(code[i])
     let y = integer_requirement(code[i+1])
     if x == .Blocked || y == .Blocked { return .None }
@@ -190,7 +192,7 @@ fn AssignmentCompiler.definition(mut t: AssignmentCompiler,code: Vec<Op>,i: u64)
     let r = t.arena.add(.Operand(y))
     let source = t.arena.add(.Operator(op),l,r)
     let residual = t.arena.bind(t.compiler,source)
-    let d = t.arena.lower(residual,target.index)
+    let d = t.arena.lower(residual,destination)
     t.arena.terms.truncate(mark)
     d
 }

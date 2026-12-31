@@ -30,7 +30,7 @@ fn emit_native(mut bytes: Vec<u8>,plan: Plan) {
 // Plans are static instructions in both modes. Only the first producer is
 // replaced, so every interior entry and every failed proof remains valid.
 fn Tier.prepare(mut t: Tier,mut p: Program,jit: bool) {
-    let compiler = assignment_compiler()
+    let compiler = specializer()
     for i in 0..p.code.len() {
         let .Some(plan) = compiler.plan(p,i) else { continue }
         let original = p.code[i]
@@ -70,10 +70,15 @@ fn Tier.close(mut t: Tier) needs { Native } {
     }
 }
 
-fn VM.trace(mut m: VM,frame: u64,ip: u64,id: u64) -> u64 needs { Native, std.Unsafe } {
+fn VM.trace(mut m: VM,frame: u64,ip: u64,id: u64) -> u64 needs { Native, std.Unsafe } fails { Fault } {
     let trace = m.tier.traces[id]
     match trace.plan {
         .Indexed(s) => m.sweep(frame,s) ?? ip,
+        .Predicate(d) => {
+            let left = evidence_value(d.gap.left,m.frames[frame].locals,.Nil)
+            let right = evidence_value(d.gap.right,m.frames[frame].locals,left)
+            if relation(mut m.pool,m.js,d.operation,left,right)? { ip+WINDOW } else { d.destination }
+        },
         .Scalar(p) => {
             let n = match p.enter(m.frames[frame].locals) {
                 .Fallback => return ip,

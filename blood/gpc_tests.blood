@@ -1,7 +1,7 @@
 namespace quench
 
 test "GPC staged zero product keeps the signed zero path" {
-    let c = assignment_compiler()
+    let c = specializer()
     let slot = Slot { depth: 0, index: 0 }
     let code: Vec<Op> = [.Load(slot),.Push(.Num(0)),.Calc(.Mul),.Store(slot)]
     let .Some(d) = c.definition(code,0) else { assert false; return }
