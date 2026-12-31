@@ -142,8 +142,8 @@ fn Parser.assign(mut r: Parser) fails { Fault } {
 }
 fn Parser.statement(mut r: Parser) fails { Fault } {
     if r.p.js && r.skip[r.at] != 0 { r.at = r.skip[r.at]; return }
-    if r.eat("var") { r.variable()?; return }
-    if r.eat("throw") { r.expr(1)?; r.emit(.Throw); return }
+    if r.p.js && r.eat("var") { r.variable()?; return }
+    if r.p.js && r.eat("throw") { r.expr(1)?; r.emit(.Throw); return }
     if r.eat("local") || r.eat("let") || r.eat("const") {
         if r.eat("function") { r.named()? } else { r.declare()? }
     } else if r.eat("function") { r.named()? }
@@ -156,6 +156,13 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
     }
     else if r.eat("if") { r.condition()? }
     else if r.eat("for") { if r.p.js { r.js_for()? } else { r.loop_for()? } }
+    else if r.eat("repeat") {
+        let begin = r.p.code.len()
+        r.block()?
+        r.need("until")?
+        r.expr(1)?
+        r.emit(.Unless(begin))
+    }
     else if r.eat("while") {
         let start = r.p.code.len()
         r.expr(1)?
@@ -174,7 +181,7 @@ fn Parser.block(mut r: Parser) fails { Fault } {
     let saved = r.names.len()
     while true {
         match r.peek() {
-            "" | "end" | "elseif" | "else" | "}" => break,
+            "" | "end" | "elseif" | "until" | "else" | "}" => break,
             ";" => { r.at += 1 },
             _ => r.statement()?
         }

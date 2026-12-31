@@ -1,0 +1,53 @@
+namespace quench
+
+fn evaluate(source: str, js: bool, jit: bool) -> str needs { Native, std.Unsafe } fails { Fault } {
+    let p = compile(source,js)?
+    let m = init(p,[],0)?
+    m.tier.enabled = jit
+    let result = try run(mut m,p,0,0)
+    m.tier.close()
+    if result is .Err(err) { fail err.clone() }
+    m.output
+}
+
+test "lexical captures survive collection and recursion" {
+    provide { std.Unsafe, Native } {
+        let src = "local function make(x) return function(y) return x+y end end local f=make(4) for i=1,500 do local junk={i} junk.self=junk end print(f(3))"
+        assert evaluate(src,false,false)? == "7\n"
+    }
+}
+
+test "JS hoisting, prototype dispatch and updating a property" {
+    provide { std.Unsafe, Native } {
+        let src = "var x=new Box(3); function Box(n){this.n=n;} Box.prototype.add=function(){this.n++;}; x.add(); print(x.n);"
+        assert evaluate(src,true,false)? == "4\n"
+    }
+}
+
+test "Lua and JS truthiness differ at zero" {
+    provide { std.Unsafe, Native } {
+        assert evaluate("print(0 or 7)",false,false)? == "0\n"
+        assert evaluate("print(0 || 7)",true,false)? == "7\n"
+    }
+}
+
+test "generated integer operations and float fallback agree with the interpreter" {
+    provide { std.Unsafe, Native } {
+        let src = "local x=1 local y=2 for i=1,8 do x=x+y x=x*y x=x-y if i==4 then y=0.5 end end print(x)"
+        let plain = evaluate(src,false,false)?
+        assert evaluate(src,false,true)? == plain
+    }
+}
+
+test "constant arithmetic emits one literal" {
+    let p = compile("return 2+3*4",false)?
+    assert p.code[0] is .Push(.Num(14))
+    assert p.code[1] is .Ret
+}
+
+test "invalid input and guest errors fail" {
+    provide { std.Unsafe, Native } {
+        assert (try compile("local x = (",false)).is_err()
+        assert (try evaluate("error('failure')",false,false)).is_err()
+    }
+}

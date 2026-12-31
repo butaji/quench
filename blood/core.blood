@@ -45,6 +45,10 @@ fn truth(v: V, js: bool, strings: Vec<str>) -> bool {
 }
 
 fn number(v: V) -> i64 fails { Fault } {
+    if v is .Float(bits) {
+        let f = std.f64.from_bits(bits)
+        if f >= -9223372036854775808.0 && f < 9223372036854775808.0 && f == std.f64.floor(f) { return f.to_i64() }
+    }
     let .Num(n) = v else { fail Fault { message: "expected number, got $v" } }
     n
 }

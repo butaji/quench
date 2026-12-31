@@ -1,9 +1,10 @@
 namespace quench
 
-struct Table { callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil, length: i64 = 0 }
-struct Frame { parent: u64, locals: Vec<V> }
+struct Table { items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
+struct Frame { active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     tier: Tier = Tier {},
+    free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
     pool: Vec<str>, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
     heap: Vec<Table> = [], output: str = ""
 }
@@ -17,13 +18,19 @@ fn object(v: V) -> u64 fails { Fault } {
     i
 }
 fn VM.table(mut m: VM) -> V {
+    if (try m.free.pop()) is .Ok(slot) { return .Obj(slot) }
     let id = m.heap.len()
     m.heap.push(Table {})
     .Obj(id)
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
+    if obj is .Text(_) && key is .Text(k) && (m.pool[k] == "sub" || m.pool[k] == "format") { return .Host(k) }
     let i = object(obj)?
     for _ in 0..m.heap.len() {
+        if key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].items.len() {
+            let value = m.heap[i].items[n.to_u64()-1]
+            if value != .Nil { return value }
+        }
         if m.heap[i].fields.lookup(key) is .Some(v) { return v }
         let .Obj(next) = m.heap[i].parent else { return .Nil }
         i = next
@@ -33,8 +40,15 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
 fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
+    if key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].items.len()+1 {
+        let index = n.to_u64()-1
+        if index == m.heap[i].items.len() {
+            let _ = m.heap[i].fields.remove(key)
+            m.heap[i].items.push(v)
+        } else { m.heap[i].items[index] = v }
+        return
+    }
     m.heap[i].fields.insert(key,v)
-    if key is .Num(n) && n == m.heap[i].length+1 { m.heap[i].length = n }
 }
 fn VM.scope(m: VM, current: u64, slot: Slot) -> u64 {
     let i = current
@@ -63,7 +77,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Load(s) => { let i = m.scope(frame,s); m.stack.push(m.frames[i].locals[s.index]) },
         .Store(s) => { let i = m.scope(frame,s); let v = m.pop(); m.frames[i].locals[s.index] = v },
         .Make(id) => m.closure(id,frame)?,
-        .Table => { let v = m.table(); m.stack.push(v) },
+        .Table => { m.collect_if_needed(); let v = m.table(); m.stack.push(v) },
         .Get => m.property(false)?,
         .Method => m.property(true)?,
         .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)? },
@@ -76,7 +90,11 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
             m.stack.push(v)
         },
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
-        .Len => { let i = object(m.pop())?; m.stack.push(.Num(m.heap[i].length)) },
+        .Len => {
+            let v = m.pop()
+            let n = if v is .Text(i) { m.pool[i].len() } else { m.heap[object(v)?].items.len() }
+            m.stack.push(.Num(n.to_i64()))
+        },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
         _ => m.js_step(op)?
     }
@@ -93,12 +111,16 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
     if callee is .Obj(i) { callee = m.heap[i].callable }
     let value = V.Nil
     if callee is .Closure(id,parent) {
-        let frame = m.frames.len()
+        let frame = (try m.vacant.pop()).ok() ?? m.frames.len()
         let locals = Vec.filled<V>(p.bodies[id].size,.Nil)
         for i in 0..std.num.min(count,p.bodies[id].params) { locals[i] = m.stack[base+1+i] }
-        m.frames.push(Frame { parent, locals: move locals })
-        value = run(mut m,p,frame,p.bodies[id].start)?
-        if !p.bodies[id].captures && frame+1 == m.frames.len() { let _ = try m.frames.pop() }
+        let env = Frame { parent, locals: move locals }
+        if frame == m.frames.len() { m.frames.push(move env) } else { m.frames[frame] = move env }
+        let result = try run(mut m,p,frame,p.bodies[id].start)
+        m.frames[frame].active = false
+        if result is .Err(e) { fail e.clone() }
+        if result is .Ok(v) { value = v }
+        if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) { value = m.host(id,base+1,count)? }
     else { fail Fault { message: "not callable $callee" } }
     while m.stack.len() > base { let _ = m.pop() }

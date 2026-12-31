@@ -76,3 +76,26 @@ fn hex(t: str) -> i64 fails { Fault } {
     }
     n
 }
+
+fn unquote(token: str) -> str fails { Fault } {
+    let out = ""
+    let i: u64 = 1
+    let start = i
+    while i+1 < token.len() {
+        if token.byte(i) == 92 {
+            out.push(token[start..i])
+            i += 1
+            let ch = token.byte(i)
+            match ch {
+                98 => out.push("\x08"), 102 => out.push("\x0c"),
+                110 => out.push("\n"), 114 => out.push("\r"), 116 => out.push("\t"),
+                34 | 39 | 92 | 47 => out.push(token[i..i+1]),
+                _ => fail Fault { message: "unsupported string escape" }
+            }
+            start = i+1
+        }
+        i += 1
+    }
+    out.push(token[start..i])
+    out
+}

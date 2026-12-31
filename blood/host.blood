@@ -6,6 +6,13 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
     match m.pool[id] {
+        "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
+        "sub" if count >= 2 => {
+            let .Text(i) = a else { fail Fault { message: "expected string" } }
+            let end = if count > 2 { number(m.stack[base+2])? } else { -1 }
+            let text = substring(m.pool[i],number(b)?,end)?
+            intern(mut m.pool,text.clone())
+        },
         "cos" => real(std.f64.cos(as_float(a)?)),
         "sin" => real(std.f64.sin(as_float(a)?)),
         "tostring" => { let s = render(m.pool,a); intern(mut m.pool,s) },
@@ -80,4 +87,40 @@ fn VM.library(mut m: VM, names: Vec<str>) -> V fails { Fault } {
         m.set(obj,key,f)?
     }
     obj
+}
+
+fn substring(s: str, first: i64, last: i64) -> str fails { Fault } {
+    let size = s.len().to_i64()
+    let a = if first < 0 { size+first } else { first-1 }
+    let b = if last < 0 { size+last+1 } else { last }
+    let lo = std.num.max(0,a)
+    let hi = std.num.min(size,b)
+    if lo >= hi { return "" }
+    if !s.is_char_boundary(lo.to_u64()) || !s.is_char_boundary(hi.to_u64()) {
+        fail Fault { message: "non-UTF8 substring" }
+    }
+    s[lo.to_u64()..hi.to_u64()]
+}
+
+fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
+    let .Text(id) = m.stack[base] else { fail Fault { message: "expected format" } }
+    let out = ""
+    let i: u64 = 0
+    let start = i
+    let arg: u64 = 1
+    while i < m.pool[id].len() {
+        if m.pool[id].byte(i) == 37 {
+            out.push(m.pool[id][start..i])
+            i += 1
+            if i >= m.pool[id].len() || arg >= count { fail Fault { message: "invalid format" } }
+            let kind = m.pool[id].byte(i)
+            if kind != 100 && kind != 115 { fail Fault { message: "unsupported format" } }
+            out.push(render(m.pool,m.stack[base+arg]))
+            arg += 1
+            start = i+1
+        }
+        i += 1
+    }
+    out.push(m.pool[id][start..i])
+    out
 }
