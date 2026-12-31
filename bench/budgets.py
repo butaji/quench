@@ -33,9 +33,13 @@ BASE = {
 BODY = struct.Struct("<6Q")
 
 
+def ceiling(old):
+    return old * 5 // 4
+
+
 def overrun(metric, actual, old, contributions=(), definitions=None, prefix=""):
     """Hold all other work fixed. Can reducing the largest event suffice?"""
-    gap = Gap(metric, actual, old * 5 // 4)
+    gap = Gap(metric, actual, ceiling(old))
     if definitions is not None:
         gap.define(definitions, prefix)
     if not gap.excess:
@@ -51,9 +55,24 @@ def overrun(metric, actual, old, contributions=(), definitions=None, prefix=""):
             if remaining <= 0:
                 break
         detail += f" largest={source}@{largest} min-events={count}"
+        if definitions is not None:
+            # If only these events change, how large can their replacements be?
+            # Keep trace positions even when the compiler reuses a function ID.
+            chosen = " ".join(label for _, label in ranked[:count])
+            definitions.append(f";; {prefix}-{metric} largest {count}: {chosen}")
+            definitions.append(f"(def ({prefix}-{metric}-replacement size) "
+                               f"(max 0 (- size {-remaining})))")
         if count == 1:
             detail += f" largest-limit={largest - gap.excess}"
     return detail
+
+
+def peak_events(definitions, prefix, metric, old, values):
+    """The peak alone hides other events that still violate the same limit."""
+    limit = ceiling(old)
+    for event, value in enumerate(values, 1):
+        if value > limit:
+            Gap(metric, value, limit).define(definitions, f"{prefix}-event-{event}")
 
 
 def check(name, data, definitions=None):
@@ -84,13 +103,15 @@ def check(name, data, definitions=None):
                   f"{rows} residual rows, {size} instruction bytes")
         print(detail)
         if baseline:
+            prefix = name + "-projection-" + label.lower().replace(" ", "-")
             for scope, actual, old in zip(("peak", "total"), (peak, total), baseline):
                 error = overrun(scope, actual, old,
                                 ((r[field] // divisor, f"#{r[0]}/UNHURRIED={r[1]}") for r in bodies)
-                                if scope == "total" else (), definitions,
-                                name + "-projection-" + label.lower().replace(" ", "-"))
+                                if scope == "total" else (), definitions, prefix)
                 if error:
                     errors.append(f"{detail}, {error}")
+                    if definitions is not None and scope == "peak":
+                        peak_events(definitions, prefix, scope, old, (r[field] // divisor for r in bodies))
     if errors:
         raise ValueError("\n".join(errors))
 
@@ -131,7 +152,7 @@ def costs(path):
         size = sum(a for a, _, _, n in groups["reach"] if n == scanner)
         print(path.stem, "layout", f"blocks={blocks:#x}", f"compact={compact}",
               f"method-names={methods}")
-        yield "scan", ([("text-bytes", size, scanner)], ())
+        yield "scan", ([("text-bytes", size, scanner)], (), ())
     for phase, rows in groups.items():
         names = ("visits", "rows", "registers")
         if phase in ("print", "reach"):
@@ -161,7 +182,7 @@ def costs(path):
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
             metrics.append(("peak-" + name, peak[i], peak[3]))
-        yield phase, (metrics, rows)
+        yield phase, (metrics, rows, names)
 
 
 def check_costs(path, report=False, definitions=None):
@@ -175,7 +196,7 @@ def check_costs(path, report=False, definitions=None):
         if measured.keys() != expected.keys():
             raise ValueError(f"{path} unexpected or missing phases {measured.keys() ^ expected.keys()}")
     errors = []
-    for phase, (metrics, rows) in measured.items():
+    for phase, (metrics, rows, names) in measured.items():
         print(path.stem, phase, *(f"{key}={value}" + ("" if n is None else f"@#{n}")
                                  for key, value, n in metrics))
         if report or (platform.system(), platform.machine()) != ("Darwin", "arm64"):
@@ -183,13 +204,22 @@ def check_costs(path, report=False, definitions=None):
         baseline = expected[phase]
         if len(baseline) != len(metrics):
             raise ValueError(f"{path} incomplete {phase} budget")
-        for index, ((key, value, n), old) in enumerate(zip(metrics, baseline)):
+        for (key, value, n), old in zip(metrics, baseline):
             where = "" if n is None else f" at #{n}"
-            parts = ((r[index - 1], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
-            error = overrun(key, value, old, parts if key.startswith("total-") else (),
+            scope, _, metric = key.partition("-")
+            parts = ()
+            if scope == "total":
+                field = names.index(metric)
+                parts = ((r[field], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
+            error = overrun(key, value, old, parts,
                             definitions, f"{path.stem}-{phase}")
             if error:
                 errors.append(f"{path} {phase} {error}{where}")
+                # Facts and readers are cumulative gauges, not individual bodies.
+                if (definitions is not None and scope == "peak"
+                        and key not in ("peak-facts", "peak-readers")):
+                    field = names.index(metric)
+                    peak_events(definitions, f"{path.stem}-{phase}", key, old, (r[field] for r in rows))
     if errors:
         raise ValueError("\n".join(errors))
 
