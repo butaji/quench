@@ -110,7 +110,7 @@
 (def MOST-JOINS 8)
 (room TEXTS-JOINED (* 24 MOST-JOINS))
 (def (joins-forgotten) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))
-(def (joins-kept?) (!= (facts-say F-ROUND (val B-ROUND) (val 0)) 1))
+(def (joins-kept?) (not (block-on B-ROUND)))
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
