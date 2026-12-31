@@ -302,7 +302,7 @@
             (let (row (do (store8 FIELDS-COUNT 0 0) (done-ahead 0 (fn-count f))) open (if (and (>= row 0) (< opened MOST-OPENED)) (can-open? row) 0) changed (field-changed) stop (if (>= changed 0) changed (if (seen-through? n first-new) 0 (>= row 0) (if (all-known? row) row -1) -1)))
               (store8 FUEL 0 0)
               (if (or open (and (>= stop 0) (!= stop (load8 MAIN 16))))
-                (do (if open (call-opened row open)) (copy8 ROOTS kept (>> roots 3)) (copy8 base (+ kept roots) (>> size 3)) (store8 HEAP 0 free) (store8 MAIN 16 (if open -1 stop)) (go (+ opened (!= open 0))))))))
+                (do (if open (call-opened row open)) (copy8 ROOTS kept (>> roots 3)) (copy8 base (+ kept roots) (>> size 3)) (store8 HEAP 0 free) (joins-forgotten) (store8 MAIN 16 (if open -1 stop)) (go (+ opened (!= open 0))))))))
     (peekers-get (code-of lua-enter) n)
     (store8 (- (fn-rows f) 8) 0 0)
     (sys 11 kept (+ size roots))
