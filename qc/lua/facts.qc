@@ -1153,7 +1153,7 @@
     (= what F-NEAR-END) (const (load8 (load8 NEAR-HERE 0) 16) VAL)
     (= what F-NUMBERED) (const (if (and (known base) (= (lo base) (load8 (load8 NEAR-HERE 0) 16))) (load8 (fact-place (load8 (load8 NEAR-HERE 0) 0) NEAR-VERSION) 16) 0) INT)
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
-    (= what F-GIVES) v
+    (or (= what F-GIVES) (= what F-SETTLED)) v
     (= what F-ONE) (const (not (many? (seen-what v) (lo v) (hi v))) INT)
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
     (if (= what 5) (object-behind (if (and (= (& s 255) K-STR) (object? base)) (load8 OF-TEXTS 0) 0) v)

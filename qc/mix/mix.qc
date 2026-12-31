@@ -1116,6 +1116,7 @@
   (or (and e (same-bits? (load8 e 32) stored))
       (let (w (other-width base at as))
         (or (same-bits? w stored) (and w (= op 23) (= (holder (- w 1)) (holder stored)))))))
+;; Half a word written: what is known of the other half stays.
 (closed (make-store op a0 off w)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
         as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) raw (if (formed w) w v) e (if private 0 (standing base at as))
@@ -1125,7 +1126,9 @@
       (not (same-word? base at op as stored e))
       (do
         (put-memory op v (place-of-base a base) at)
-        (overwritten base at (size op))
+        (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
+          (overwritten base at (size op))
+          (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           (remember base at as stored))))))
 
@@ -1762,7 +1765,13 @@
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-        (let (r (copied x k)) (do (note! p (+ r 1)) r))))))
+        (let (r (copied x k)) (do (note! p (+ r 1)) (if (= k VAL) (known-since-birth x r (load8 ENTRY-COUNT 0) (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)))) r))))))
+;; An object is an address first: what was written there is known of the object.
+(def MOST-AT-BIRTH 16)
+(def (known-since-birth x r n from)
+  (if (> n from)
+    (let (e (entry (- n 1)))
+      (do (if (and (load8 e 0) (= (load8 e 8) x)) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1))) (known-since-birth x r (- n 1) from)))))
 
 ;; IF
 ;; Was v made by a form? Then it isn't nil.
@@ -1907,6 +1916,9 @@
 (def (known-loop t g) (looped t (load8 g 0) (load8 g 224) (load8 g 232) 0 0 g))
 ;; ALL ROUNDS AT ONCE. A loop of a bound program that is known to end after a few rounds is walked round by round, and no loop is left: what its
 ;; counter reaches is a constant in each. It stays a loop where there would be too many rounds or too much work.
+;; While the program waits only a loop of our own is, whose first row asks something that is known.
+(def (counts-known? t i)
+  (let (r (source t i) op (row-op r)) (if (< op 2) (counts-known? t (+ i 1)) (and (= op 37) (or (known (value-of t (row-a r))) (known (value-of t (row-b r))))))))
 (def UNROLLED-ROUNDS 10)
 (def ALL-ROUNDS -2)
 (def (all-rounds t place from to until end)
@@ -1957,7 +1969,7 @@
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     ;; A fact walk has no code to unroll. Join the rounds once here.
-    (and (not g) (>= place 0) (load8 UNHURRIED 0) (not (load8 PROVING 0)) (all-rounds t place from to until end)) 0
+    (and (not g) (>= place 0) (or (load8 UNHURRIED 0) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t (+ place 1)))) (not (load8 PROVING 0)) (all-rounds t place from to until end)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (by-itself? t place to)) (first-round t place from to until end)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))

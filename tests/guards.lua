@@ -58,6 +58,24 @@ do -- texts are the same if all their bytes are
   local function made(s) return s:sub(1, #s // 2) .. s:sub(#s // 2 + 1) end
   for i = 1, #parts do for j = 1, #parts do assert((made(parts[i]) == made(parts[j])) == (i == j)) assert((parts[i] ~= made(parts[j])) == (i ~= j)) end end
 end
+do -- what a constructor writes is known behind it, whatever kinds the values are of
+  local function made(i, v)
+    local list, few = {i, v, i + 1}, {v, nil, i}
+    list[4], list[#list + 1] = v, i
+    local pair = {x = v, y = i}
+    pair.z, few[2] = pair.x, i
+    local sum = 0
+    for _, w in ipairs(list) do if type(w) == "number" then sum = sum + w end end
+    return sum, #list, pair.z, few[1], few[2], few[3], pair.y, list[3]
+  end
+  local kinds = {1, 2.5, "t", false, {}, 1 << 50, print}
+  for round = 1, 3 do for k = 1, #kinds do for i = 1, 400 do
+    local v = kinds[(i > 390 and i or k) % #kinds + 1]
+    local sum, n, z, a, b, c, y, last = made(i, v)
+    assert(sum == i + i + 1 + (n == 5 and i or 0) + (type(v) == "number" and v * 2 or 0) or n ~= 5)
+    assert(n == 5 or n == 4) assert(z == v and a == v and b == i and c == i and y == i and last == i + 1)
+  end end end
+end
 print("guards ok")
 
 -- What a class holds may change while others count on it.
