@@ -61,13 +61,17 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
     let name = "body$start"
     let typed = typed_body(p,b)
-    let r = Residual { source: "$typed${signature(name)}" }
-    if !typed.is_empty() { r.source.push("if typed$start(mut m,frame)? is .Some(result) { return result }\n") }
-    r.source.push("let ip = start\nwhile true {\nmatch ip {\n")
+    let entry = "$typed${signature(name)}"
+    let r = Residual {}
+    let sections = Sections { first: start }
+    if !typed.is_empty() { entry.push("if typed$start(mut m,frame)? is .Some(result) { return result }\n") }
     dispatcher_entry(mut dispatch,start,start)
     let i = start
     while i < end {
-        if starts[i] { r.source.push("$i => {\n") }
+        if starts[i] {
+            if r.source.len() >= SECTION_BYTES { sections.cut(mut r,i) }
+            r.source.push("$i => {\n")
+        }
         let plan = compiler.plan(p,i)
         if starts[i] && plan is .Some(.Fill(s)) { r.sweep_guard(s) }
         let op = p.code[i]
@@ -87,8 +91,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         }
         if functions[i+1] && op is .Jump(to) { i = to } else { i += 1 }
     }
-    r.source.push("_ => { assert false }\n}\n}\n.Nil\n}\n")
-    r.source
+    sections.finish(mut r,mut entry,end)
 }
 
 fn print_run(p: Program) -> str {

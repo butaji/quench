@@ -162,7 +162,7 @@ fn Region.guards(r: Region) -> str {
     }
     src
 }
-fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails { Unsupported } {
+fn loop_ends(code: Vec<Op>,start: u64,end: u64) -> Vec<u64> fails { Unsupported } {
     let loops = Vec.filled<u64>(end-start,0)
     for i in start..end {
         if code[i] is .Jump(to) {
@@ -171,45 +171,57 @@ fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails 
             loops[to-start] = i+1
         }
     }
+    loops
+}
+fn Region.enter_block(mut r: Region,i: u64,exit: u64) fails { Unsupported } {
+    while r.ends[r.ends.len()-1] == i {
+        if !r.stack.is_empty() { fail Unsupported {} }
+        let _ = try r.ends.pop()
+        r.source.push("}\n")
+    }
+    if exit != 0 {
+        if !r.stack.is_empty() || exit > r.ends[r.ends.len()-1] { fail Unsupported {} }
+        r.ends.push(exit)
+        r.source.push("while true {\n")
+    }
+}
+
+fn Region.emit(mut r: Region,code: Vec<Op>,i: u64) fails { Unsupported } {
+    match code[i] {
+        .Get if !(code[i+1] is .Unless(_)) => fail Unsupported {},
+        .Unless(exit) => r.branch(code,exit,i)?,
+        .Short(false,to) => {
+            let .Unless(exit) = code[to] else { fail Unsupported {} }
+            let .Jump(head) = code[exit-1] else { fail Unsupported {} }
+            if head > i { fail Unsupported {} }
+            r.branch(code,exit,i)?
+        },
+        .Jump(to) if to > i => {
+            // A break also jumps forward but leaves the enclosing loop.
+            if code[to-1] is .Jump(head) && head <= i { fail Unsupported {} }
+            if r.ends.len() < 2 || r.ends[r.ends.len()-1] != i+1 { fail Unsupported {} }
+            if to > r.ends[r.ends.len()-2] || !r.stack.is_empty() { fail Unsupported {} }
+            r.ends[r.ends.len()-1] = to
+            r.source.push("} else {\n")
+        },
+        .Jump(_) => {},
+        _ => r.value(code[i],i)?
+    }
+}
+
+fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails { Unsupported } {
+    let loops = loop_ends(code,start,end)?
     for i in start..end {
-        while r.ends[r.ends.len()-1] == i {
-            if !r.stack.is_empty() { fail Unsupported {} }
-            let _ = try r.ends.pop()
-            r.source.push("}\n")
+        r.enter_block(i,loops[i-start])?
+        if code[i] is .Ret {
+            if r.ends.len() != 1 || r.stack.len() != 1 { fail Unsupported {} }
+            if r.source.is_empty() && r.stack[0].kind is .Parameter(_) { fail Unsupported {} }
+            let kind = r.top_kind()?
+            let tag = match kind { .Integer => "V.Num", .Double => "real", .Boolean => "V.Bool", _ => fail Unsupported {} }
+            let value = r.take(kind)?
+            return "${r.guards()}${r.source}return .Some($tag($value))\n"
         }
-        if loops[i-start] != 0 {
-            if !r.stack.is_empty() || loops[i-start] > r.ends[r.ends.len()-1] { fail Unsupported {} }
-            r.ends.push(loops[i-start])
-            r.source.push("while true {\n")
-        }
-        match code[i] {
-            .Get if !(code[i+1] is .Unless(_)) => fail Unsupported {},
-            .Unless(exit) => r.branch(code,exit,i)?,
-            .Short(false,to) => {
-                let .Unless(exit) = code[to] else { fail Unsupported {} }
-                let .Jump(head) = code[exit-1] else { fail Unsupported {} }
-                if head > i { fail Unsupported {} }
-                r.branch(code,exit,i)?
-            },
-            .Jump(to) if to > i => {
-                // A break also jumps forward but leaves the enclosing loop.
-                if code[to-1] is .Jump(head) && head <= i { fail Unsupported {} }
-                if r.ends.len() < 2 || r.ends[r.ends.len()-1] != i+1 { fail Unsupported {} }
-                if to > r.ends[r.ends.len()-2] || !r.stack.is_empty() { fail Unsupported {} }
-                r.ends[r.ends.len()-1] = to
-                r.source.push("} else {\n")
-            },
-            .Jump(_) => {},
-            .Ret => {
-                if r.ends.len() != 1 || r.stack.len() != 1 { fail Unsupported {} }
-                if r.source.is_empty() && r.stack[0].kind is .Parameter(_) { fail Unsupported {} }
-                let kind = r.top_kind()?
-                let tag = match kind { .Integer => "V.Num", .Double => "real", .Boolean => "V.Bool", _ => fail Unsupported {} }
-                let value = r.take(kind)?
-                return "${r.guards()}${r.source}return .Some($tag($value))\n"
-            },
-            _ => r.value(code[i],i)?
-        }
+        r.emit(code,i)?
     }
     fail Unsupported {}
 }

@@ -315,3 +315,14 @@ test "typed bit operations require the captured host identity" {
     let shift = compile("local function f(x) return x << 1 end",false)?
     assert typed_body(shift,shift.bodies[1]).is_empty()
 }
+
+test "large bodies transfer at materialized joins" {
+    let p = Program { js: false }
+    p.bodies.push(Body { start: 0 })
+    for _ in 0..4*BLOCK_LIMIT { p.code.push(.Push(.Nil)); p.code.push(.Drop) }
+    p.code.push(.Push(.Nil))
+    p.code.push(.Ret)
+    let s = print_run(p)
+    assert s.contains("fn section0(")
+    assert s.contains("section0(mut m,p,frame,mut ip)")
+}

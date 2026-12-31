@@ -1,0 +1,38 @@
+namespace quench
+
+// Keep the compiler's per-function control-flow graph bounded. Only cut
+// at joins, where the VM stack contains all live operands and roots.
+const SECTION_BYTES: u64 = 8192
+
+struct Sections { first: u64, code: str = "", calls: str = "" }
+
+fn Sections.cut(mut parts: Sections,mut r: Residual,limit: u64) {
+    let start = parts.first
+    let name = "section$start"
+    parts.code.push("fn $name(mut m: VM,p: Program,frame: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\n")
+    parts.code.push("while true {\nmatch ip {\n")
+    parts.code.push(r.source)
+    parts.code.push("_ => return .Resume\n}\n}\n.Nil\n}\n")
+    parts.calls.push("if ip < $limit {\nlet value = $name(mut m,p,frame,mut ip)?\n")
+    // A return, including an EndTry returning Resume, leaves ip inside
+    // this section. Only a jump to a different section needs redispatch.
+    parts.calls.push("if ip >= $start && ip < $limit { return value }\ncontinue\n}\n")
+    parts.first = limit
+    r.source = ""
+}
+
+fn Sections.finish(mut parts: Sections,mut r: Residual,mut entry: str,end: u64) -> str {
+    entry.push("let ip = start\nwhile true {\n")
+    if parts.code.is_empty() {
+        entry.push("match ip {\n")
+        entry.push(r.source)
+        entry.push("_ => { assert false }\n}\n")
+    } else {
+        parts.cut(mut r,end)
+        entry.push(parts.calls)
+        entry.push("assert false\n")
+    }
+    entry.push("}\n.Nil\n}\n")
+    entry.push(parts.code)
+    entry.clone()
+}
