@@ -91,8 +91,8 @@
     (let (new (load8 HEAP 96))
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
-;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It lies behind
-;; the middle space, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
+;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
+;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
 (room REGION 48)
 (def (region?) (block-on B-REGION))   ; only a finished program has one
@@ -113,15 +113,16 @@
 (room CELL-INDEX CELL-INDEX-BYTES)
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
 (def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
-;; What is copied from: an outer space, the middle one, and the region.
-(def (space-size) (if (region?) (/ (load8 HEAP 24) 3) (>> (load8 HEAP 24) 1)))
-(def (all-spaces size) (* (if (region?) 4 3) size))
+;; Copy from one outer space and the middle. Split the middle only for programs with a region.
+(def (space-size) (>> (load8 HEAP 24) 1))
+(def (all-spaces size) (* 3 size))
+(def (new-room size) (>> size (region?)))
 (def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
 (def (spaces! at size old end bytes)
   (let (middle (+ at size) small (<= bytes INITIAL)
-        new (if small end middle) limit (if small (+ old bytes) (+ new (min bytes (- size SPARE)))))
-    (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (if (< old middle) at middle)) (store8 HEAP 24 (* (if (region?) 3 2) size))
-    (if (region?) (let (r (+ at size size)) (do (store8 REGION 0 r) (store8 REGION 24 r) (store8 REGION 16 0) (store8 REGION 8 (+ r (load8 REGION 40))))))
+        new (if small end middle) limit (if small (+ old bytes) (+ new (min bytes (- (new-room size) SPARE)))))
+    (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (if (< old middle) at middle)) (store8 HEAP 24 (* 2 size))
+    (if (region?) (let (r (+ middle (new-room size))) (do (store8 REGION 0 r) (store8 REGION 24 r) (store8 REGION 16 0) (store8 REGION 8 (+ r (load8 REGION 40))))))
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
 (rare (more-room bytes) (do (collect bytes) (reserve-object bytes)))
@@ -133,7 +134,7 @@
 (rare (region-full bytes) (do (store8 REGION 32 (+ (load8 REGION 32) bytes)) (reserve-object bytes)))
 (def (round-size) (- (load8 REGION 0) (load8 REGION 24) (load8 REGION 16)))
 (rare (region-grows before)
-  (let (n (min (max (load8 REGION 40) (+ (round-size) (- (load8 REGION 32) before))) (space-size)))
+  (let (n (min (max (load8 REGION 40) (+ (round-size) (- (load8 REGION 32) before))) (new-room (space-size))))
     (store8 REGION 40 n) (store8 REGION 8 (+ (load8 REGION 24) n))))
 ;; What a table grows into lies where it does, if that is of the open round: what is older outlives it.
 (def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
@@ -152,7 +153,7 @@
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (born (object-in kind at first bytes) val (allocate-in kind at (header kind first bytes) bytes 8))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
-(def (allocation-end) (+ (load8 HEAP 96) (- (space-size) INITIAL)))
+(def (allocation-end) (+ (load8 HEAP 96) (- (new-room (space-size)) INITIAL)))
 ;; Keep small rounds inside the shared page. In the middle space the next allocation checks the budget.
 (closed (grow-object (b val) had more)
   (let (end (+ (int b) had) new (load8 HEAP 96))
@@ -262,14 +263,13 @@
   (only-at-run)
   (clear-bytes SOON (load8 SOON-NOTED 0)) (store8 SOON-NOTED 0 0)
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
-        needs (+ used want SPARE) more (> needs size)
+        needs (+ used want SPARE) more (> needs (new-room size))
         source (load8 HEAP 16) span (load8 HEAP 24)
         size-then (if more (& (+ needs needs (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (all-spaces size-then)) at)
         paired (and (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
-        to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ at (all-spaces size) (- 0 size))))
+        to (if (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
-      ;; When growing, discard the unused outer space before copying. The last
-      ;; four-word copy from a full region can read into the following page.
+      ;; Keep a page for the final four-word copy from a full region.
       (if more (do (seldom more) (sys 11 (if (= source at) (+ at span PAGE) at) (- size PAGE))))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
