@@ -379,11 +379,12 @@
                     plan (if (and jump (not plan)) (step-plan f base 1) plan))
                 (if jump (let (target (load4 (nth plan (+ (row-place r) 1)) 0)) (store2 to 2 (row-a r)) (store4 to 4 target)))
                 (go (+ i w) (+ to (* w ROW)) plan)))))))))
+(def (first-loop f) (rec go (i 0) (if (or (= i (fn-count f)) (= (row-op (row-at (fn-rows f) i)) O-LOOP)) (max 0 (- i 1)) (go (+ i 1)))))
 (def (single-step r) (load1 (one-place (called-by r)) 0))
 ;; Fusion needs a plan before it can write over the source. A single-step walk
 ;; keeps the source intact and only needs offsets if it encounters a jump.
 (closed (step-plan f base fast)
-  (let (all (not fast) fast (= fast 1) source (fn-rows f) n (fn-count f) plan (own (* 8 (+ n (not fast)))) sets (if (not fast) (reads-later f)))
+  (let (all (not fast) fast (= fast 1) source (fn-rows f) n (fn-count f) plan (own (* 8 (+ n (not fast)))) sets (if (not fast) (read-later f (if all 0 (first-loop f)) -1)))
     (if (not fast) (do
       (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
       ;; FROM: where the outermost loop around row i begins.
