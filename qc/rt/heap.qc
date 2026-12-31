@@ -282,15 +282,14 @@
           (store8 HELD-FROM 0 0)
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
-(rare (carried-within p h)
-  (let (at (<< (& (>> h 8) 255) 3) g (load8 (- p at) 0)) (+ at (if (& g 1) (carried-off (- p at) g) g))))
 (def (carried p)
-  (let (h (load8 p 0))
-    (if (= (& h 1) 0) h
-      (lies-in-table? h) (carried-within p h)
-      (carried-off p h))))
-;; Whole groups of four words are copied without a look at the size: what is too much lies where the next object comes, or in the room behind the last one.
+  (let (h (load8 p 0)) (if (& h 1) (carried-off p h) h)))
 (closed (carried-off p h)
+  (if (lies-in-table? h)
+    (let (at (<< (& (>> h 8) 255) 3)) (+ at (carried (- p at))))
+    (copy-object p h)))
+;; Whole groups of four words are copied without a look at the size: what is too much lies where the next object comes, or in the room behind the last one.
+(closed (copy-object p h)
   (let (to (load8 HEAP 48) n (& (>> h 16) 0xffffffff))
     (store8 HEAP 48 (+ to n))
     (copy-four to p)
