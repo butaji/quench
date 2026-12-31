@@ -605,8 +605,9 @@
           (let (r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r base at) (remember base at op r))))))))
 ;; The word that says how an object is laid out, if that is known: neither the collector nor what makes room changes it.
 (def (stands-still? e notes what)
-  (let (b (load8 e 8) v (load8 e 32))
-    (and (= (load8 e 24) 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))))
+  (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
+    (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
+        (and (= (leaves-less notes) 1) (or (= op 18) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
 (def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (= op 18) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
 ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
 (def (moves)
