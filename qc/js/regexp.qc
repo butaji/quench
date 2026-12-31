@@ -333,9 +333,14 @@
     (re-round-begins n sp)
     (let (r (re-m (+ n RE-NODE) sp 1)) (do (if (< r 0) (do (store8 at 0 old) (copy8 (nth RE-CAPS from) kept many))) r))))
 
+(def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
+(def (js-re-prog (re val)) val (if (re-fast? re) (loadv (slot-at re 3) 0) (raw-get re (name-of "__prog"))))
+(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (lua-index re (name-of "lastIndex"))))
+(def (js-re-last-set (re val) v) (if (re-fast? re) (put-slot re 7 (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
+
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
-  (let (prog (raw-get re (name-of "__prog")) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4) jumps (- (+ head (str-len prog)) 256))
+  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4) jumps (- (+ head (str-len prog)) 256))
     (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
     (rec go (sp from)
       (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
@@ -354,9 +359,9 @@
         (let (c (str-byte fs i))
           (go (+ i 1) (| fl (case c 'g' RE-G 'i' RE-I 'm' RE-M 0))))))))
 
-(def (js-re-flags (re val)) (let (p (raw-get re (name-of "__prog"))) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
+(def (js-re-flags (re val)) (let (p (js-re-prog re)) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
 (def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
-(def (js-is-re (x val)) (and (table? x) (str? (raw-get x (name-of "__prog")))))
+(def (js-is-re (x val)) (and (table? x) (str? (js-re-prog x))))
 
 (def R-RE-LAYOUT (+ R-LUA 176))
 (def R-RE-ARR-LAYOUT (+ R-LUA 184))
@@ -394,16 +399,18 @@
           (go (+ g 1)))))
     a))
 
-(closed (js-make-re (re-proto val) (pat val) (flags val)) val
-  (let (is-re (js-is-re pat)
-        p (if is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
-        fls (if (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
-        fl (re-flags-of fls)
+(closed (js-make-re (re-proto val) (pat val) (flags val) (prog val)) val
+  (let (pre (str? prog)
+        is-re (if pre 0 (js-is-re pat))
+        p (if pre pat is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
+        fls (if pre flags (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
+        fl (if pre (load8 (+ (int prog) BYTES) 8) (re-flags-of fls))
+        code (if pre prog (re-program-of p fl))
         re (lua-table (js-re-layout) (val 0)))
     (if (table? re-proto) (meta-set re re-proto))
     (put-slot re 1 p)
     (put-slot re 2 fls)
-    (put-slot re 3 (re-program-of p fl))
+    (put-slot re 3 code)
     (put-slot re 4 (lua-bool (& fl RE-G)))
     (put-slot re 5 (lua-bool (& fl RE-I)))
     (put-slot re 6 (lua-bool (& fl RE-M)))
@@ -411,27 +418,27 @@
     re))
 
 (closed (js-new-regexp (f val) (l val)) val
-  (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2)))
+  (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
 (closed (js-re-exec (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)
-        li (if (& fl RE-G) (max 0 (js-integer (lua-index re (name-of "lastIndex")))) 0)
+        li (if (& fl RE-G) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
     (if (< end 0)
-      (do (if (& fl RE-G) (raw-set re (name-of "lastIndex") (int-word 0))) (val 0))
-      (do (if (& fl RE-G) (raw-set re (name-of "lastIndex") (int-word end)))
+      (do (if (& fl RE-G) (js-re-last-set re 0)) (val 0))
+      (do (if (& fl RE-G) (js-re-last-set re end))
           (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))))
 
 (closed (js-re-test (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)
-        li (if (& fl RE-G) (max 0 (js-integer (lua-index re (name-of "lastIndex")))) 0)
+        li (if (& fl RE-G) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
-    (if (& fl RE-G) (raw-set re (name-of "lastIndex") (int-word (if (< end 0) 0 end))))
+    (if (& fl RE-G) (js-re-last-set re (if (< end 0) 0 end)))
     (lua-bool (>= end 0))))
 
 (closed (js-str-match (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
-        re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0)))
+        re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         fl (js-re-flags re))
     (if (not (& fl RE-G))
       (let (end (re-search re str 0))
@@ -448,7 +455,7 @@
 
 (closed (js-str-search (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
-        re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0)))
+        re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
         end (re-search re str 0))
     (int-word (if (< end 0) -1 (re-cs 0)))))
 
