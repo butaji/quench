@@ -52,14 +52,14 @@ test "shared prototypes and individual parents survive collection" {
 test "heap budget distinguishes live representation from retained capacity" {
     let m = VM { pool: Pool {}, js: false }
     for i in 0..32 { m.stack.push(m.table()) }
-    assert m.census(1.0).ends_with("shrink_live_representation")
+    assert m.census(0.25).ends_with("shrink_live_representation")
     m.stack.clear()
-    assert m.census(1.0).ends_with("reduce_slots_or_width")
+    assert m.census(0.25).ends_with("reduce_slots_or_width")
     m.most_survivors = 32
-    assert m.census(1.0).ends_with("shrink_live_representation")
+    assert m.census(0.25).ends_with("shrink_live_representation")
     assert m.census(32.0).ends_with("measure_other_costs")
     assert heap_limit("13833.25")? == 13833.25
-    let exact = std.mem.size_of<Table>().to_f64()*32.0/1024.0
+    let exact = std.mem.size_of<Cell>().to_f64()*32.0/1024.0
     assert m.census(exact).ends_with("\t32\t0\tmeasure_other_costs")
     assert m.census(exact-1.0/1024.0).ends_with("\t31\t1\tshrink_live_representation")
     assert (try heap_limit("0")).is_err()
@@ -141,4 +141,34 @@ test "sweeping and reusing dead slots does not allocate a separate free list" {
     for i in 0..h.size { assert h.allocate() == h.size-i-1 }
     assert h.used == h.size && h.first_free == 0
     assert std.perf.heap_allocs() == before
+}
+
+test "compact values widen exactly at the encoding boundary" {
+    let max = SHORT_LIMIT-1
+    for v in [V.Nil,V.Null,V.Bool(true),V.Bool(false),V.Text(max),V.Obj(max),V.Num(max.to_i64())] {
+        let .Some(x) = narrow(v) else { assert false; return }
+        assert widen(x) == v
+    }
+    for v in [V.Text(SHORT_LIMIT),V.Obj(SHORT_LIMIT),V.Num(-1),V.Num(SHORT_LIMIT.to_i64()),V.Float(0)] {
+        assert narrow(v) is .None
+    }
+}
+
+test "independent reuse of record and expanded payload preserves surviving aliases" {
+    let h = Heap {}
+    let a = h.allocate()
+    let b = h.allocate()
+    h.store(a,1,0,.Obj(b))
+    h.store(a,2,1,.Text(0))
+    assert h.expanded.is_empty()
+    h.store(a,2,1,.Num(-1))
+    h.store(b,1,0,.Num(-2))
+    assert h.at(a)[0].values.read(0) == .Obj(b)
+    h.sweep([true,false])
+    h.sweep([true,false])
+    let c = h.allocate()
+    assert c == b && h.at(c).is_empty()
+    h.store(c,1,0,.Num(-3))
+    assert h.expanded.len() == 2 && h.at(c)[0].values.read(0) == .Num(-3)
+    assert h.at(a)[0].values.read(1) == .Num(-1)
 }

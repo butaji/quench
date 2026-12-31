@@ -108,9 +108,13 @@ fn Slots.take_names(mut s: Slots) -> Slots {
 }
 
 fn VM.name_at(m: VM,i: u64,id: u64) -> Option<V> {
-    let layout = m.heap.at(i)[0].header.layout()
+    let layout = m.heap.layout(i)
     let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
-    let v = m.heap.at(i)[0].values.read(slot)
+    let v = match m.heap.cell(i) {
+        .Record(_,a,b) => widen(if slot == 0 { a } else { b }),
+        .Full(p) => m.heap.expanded[p].values.read(slot),
+        _ => return .None
+    }
     if v == .Nil && !m.js { return .None }
     return .Some(v)
 }
@@ -119,7 +123,9 @@ fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
     if key is .Text(id) && id < m.static_names {
         return m.name_at(i,id)
     }
-    let .Rich(cell) = m.heap.at(i)[0].header else { return .None }
+    let row = m.heap.at(i)
+    if row.is_empty() { return .None }
+    let .Rich(cell) = row[0].header else { return .None }
     let data = cell.view()
     let .Some(dict) = data.sparse else { return .None }
     dict.view().lookup(key)
@@ -141,15 +147,12 @@ fn VM.extend(mut m: VM,layout: u64,id: u64) -> u64 {
     next
 }
 fn VM.store_name(mut m: VM,i: u64,id: u64,v: V) {
-    let layout = m.heap.at(i)[0].header.layout()
+    let layout = m.heap.layout(i)
     if m.layouts[layout].lookup(id) is .Some(slot) {
-        let row = m.heap.slot(i)
-        row[0].values.store(slot,v)
+        m.heap.store(i,layout,slot,v)
     } else {
         let next = m.extend(layout,id)
-        let row = m.heap.slot(i)
-        row[0].header.reshape(next)
-        row[0].values.store(m.layouts[layout].names.len(),v)
+        m.heap.store(i,next,m.layouts[layout].names.len(),v)
     }
 }
 
@@ -182,7 +185,7 @@ fn Header.has_sparse(h: Header) -> bool {
 }
 fn VM.remove_field(mut m: VM,i: u64,key: V) {
     if key is .Text(id) && id < m.static_names {
-        let old = m.heap.at(i)[0].header.layout()
+        let old = m.heap.layout(i)
         let names = m.layouts[old].names.clone()
         let row = m.heap.slot(i)
         let old_values = row[0].values.take_names()
@@ -199,6 +202,6 @@ fn VM.remove_field(mut m: VM,i: u64,key: V) {
 // lookup as an own field, even across a change in prototype behavior.
 fn VM.named(m: VM,obj: V,id: u64) -> V fails { Fault } {
     let .Obj(i) = obj else { return m.get(obj,.Text(id))? }
-    if !(m.heap.at(i)[0].header.kind() is .Default | .Plain(_)) { return m.get(obj,.Text(id))? }
+    if !(m.heap.kind(i) is .Default | .Plain(_)) { return m.get(obj,.Text(id))? }
     m.inherited(i,.Text(id),true)?
 }

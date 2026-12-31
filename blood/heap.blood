@@ -1,48 +1,132 @@
 namespace quench
 
-// Bound unused tail space to one page. Only the directory grows by
-// relocation, so existing tables never move during allocation.
 const TABLE_PAGE: u64 = 1024
-struct Heap { pages: Vec<Vec<Table>> = [], size: u64 = 0, used: u64 = 0, first_free: u64 = 0 }
 
-fn Heap.allocate(mut h: Heap) -> u64 {
+// References are stable heap or pool indices. A value that cannot be
+// represented exactly widens its containing object before the store.
+const SHORT_LIMIT: u64 = 1 << 30
+
+fn narrow(v: V) -> Option<u32> {
+    match v {
+        .Nil => .Some(0), .Null => .Some(1), .Bool(false) => .Some(2), .Bool(true) => .Some(3),
+        .Obj(id) if id < SHORT_LIMIT => .Some((SHORT_LIMIT+id).to_u32()),
+        .Text(id) if id < SHORT_LIMIT => .Some((2*SHORT_LIMIT+id).to_u32()),
+        .Num(n) if n >= 0 && n < (1 << 30) => .Some((3*SHORT_LIMIT+n.to_u64()).to_u32()),
+        _ => .None
+    }
+}
+
+@inline(always)
+fn widen(x: u32) -> V {
+    let id = x.to_u64() & (SHORT_LIMIT-1)
+    match x >> 30 {
+        1 => .Obj(id), 2 => .Text(id), 3 => .Num(id.to_i64()),
+        _ => match x { 0 => .Nil, 1 => .Null, _ => .Bool(x == 3) }
+    }
+}
+
+@derive(Copy)
+enum Cell { Record(u32,u32,u32), Array(u32), Full(u64), Free(u64) }
+
+struct Heap {
+    pages: Vec<Vec<Cell>> = [], size: u64 = 0, used: u64 = 0, first_free: u64 = 0,
+    expanded: Vec<Table> = [], spare: u64 = 0
+}
+
+@inline(always)
+fn Heap.cell(h: Heap,i: u64) -> Cell { h.pages[i/TABLE_PAGE][i%TABLE_PAGE] }
+
+@inline(always)
+fn Heap.replace(mut h: Heap,i: u64,c: Cell) { h.pages[i/TABLE_PAGE][i%TABLE_PAGE] = c }
+
+fn Heap.allocate(mut h: Heap,c: Cell = .Record(0,0,0)) -> u64 {
     h.used += 1
     if h.first_free != 0 {
         let id = h.first_free-1
-        let row = h.slot(id)
-        let .Free(next) = row[0].header else { assert false; return 0 }
-        row[0].header = .Record(0)
+        let .Free(next) = h.cell(id) else { assert false; return 0 }
         h.first_free = next
+        h.replace(id,c)
         return id
     }
     let id = h.size
-    if id%TABLE_PAGE == 0 { h.pages.push(Vec.with_capacity<Table>(TABLE_PAGE)) }
-    h.pages[id/TABLE_PAGE].push(Table {})
+    if id%TABLE_PAGE == 0 { h.pages.push(Vec.with_capacity<Cell>(TABLE_PAGE)) }
+    h.pages[id/TABLE_PAGE].push(c)
     h.size += 1
     id
 }
 
 @inline(always)
-fn Heap.at(h: Heap,i: u64) -> [Table] from { h } {
-    let offset = i%TABLE_PAGE
-    h.pages[i/TABLE_PAGE][offset..offset+1]
+fn Heap.kind(h: Heap,i: u64) -> Behavior {
+    match h.cell(i) {
+        .Record(_,_,_) => .Default, .Array(id) => .Array(0,id.to_u64()),
+        .Full(p) => h.expanded[p].header.kind(),
+        .Free(_) => { assert false; .Default }
+    }
 }
 
 @inline(always)
-fn Heap.slot(mut h: Heap,i: u64) -> [Table] from { h } {
-    let offset = i%TABLE_PAGE
-    h.pages[i/TABLE_PAGE].slice_mut(offset,offset+1)
+fn Heap.layout(h: Heap,i: u64) -> u64 {
+    match h.cell(i) {
+        .Record(id,_,_) => id.to_u64(), .Full(p) => h.expanded[p].header.layout(),
+        _ => 0
+    }
 }
 
-// Dead slots already have room for a one-based link. No free-list vector
-// needs to grow while the collector is trying to recover memory.
+// Zero or one expanded payload. Reading an object never widens it.
+@inline(always)
+fn Heap.at(h: Heap,i: u64) -> [Table] from { h } {
+    if h.cell(i) is .Full(p) {
+        return h.expanded[p..p+1]
+    }
+    h.expanded[0..0]
+}
+
+fn Heap.expand(mut h: Heap,i: u64,move t: Table) -> u64 {
+    let j = h.expanded.len()
+    if h.spare == 0 { h.expanded.push(move t) }
+    else {
+        j = h.spare-1
+        let .Free(next) = h.expanded[j].header else { assert false; return 0 }
+        h.spare = next
+        h.expanded[j] = move t
+    }
+    h.replace(i,.Full(j))
+    j
+}
+
+fn Heap.slot(mut h: Heap,i: u64) -> [Table] from { h } {
+    let j = match h.cell(i) {
+        .Full(p) => p,
+        .Record(layout,a,b) => h.expand(i,Table { header: .Record(layout.to_u64()), values: .Inline(widen(a),widen(b)) }),
+        .Array(id) => h.expand(i,Table { header: .Array(id.to_u64()) }),
+        .Free(_) => { assert false; 0u64 }
+    }
+    h.expanded.slice_mut(j,j+1)
+}
+
+fn Heap.store(mut h: Heap,i: u64,layout: u64,slot: u64,v: V) {
+    if slot < 2 && layout <= std.u32.MAX.to_u64() && h.cell(i) is .Record(_,a,b) && narrow(v) is .Some(x) {
+        let id = layout.to_u32()
+        h.replace(i,if slot == 0 { .Record(id,x,b) } else { .Record(id,a,x) })
+        return
+    }
+    let row = h.slot(i)
+    if row[0].header.layout() != layout { row[0].header.reshape(layout) }
+    row[0].values.store(slot,v)
+}
+
+// Each arena uses dead slots as its own free list. The expanded list
+// persists across collections since its free slots have no owning cell.
 fn Heap.sweep(mut h: Heap,marked: Vec<bool>) {
     let head: u64 = 0
     let used: u64 = 0
     for i in 0..h.size {
         if marked[i] { used += 1; continue }
-        let row = h.slot(i)
-        row[0] = Table { header: .Free(head) }
+        if h.cell(i) is .Full(p) {
+            h.expanded[p] = Table { header: .Free(h.spare) }
+            h.spare = p+1
+        }
+        h.replace(i,.Free(head))
         head = i+1
     }
     h.first_free = head

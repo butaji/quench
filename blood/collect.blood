@@ -25,9 +25,15 @@ fn Live.trace(mut live: Live, m: VM) {
     }
     while (try live.pending.pop()) is .Ok(v) {
         if v is .Obj(i) {
-            if m.heap.at(i)[0].header.kind() is .Callable(f) { live.mark(f) }
-            if m.heap.at(i)[0].header.kind() is .Plain(parent) { live.mark(parent) }
-            match m.heap.at(i)[0].values {
+            match m.heap.cell(i) {
+                .Record(_,a,b) => { live.mark(widen(a)); live.mark(widen(b)); continue },
+                .Array(_) => continue,
+                _ => {}
+            }
+            let row = m.heap.at(i)
+            if row[0].header.kind() is .Callable(f) { live.mark(f) }
+            if row[0].header.kind() is .Plain(parent) { live.mark(parent) }
+            match row[0].values {
                 .Inline(a,b) => { live.mark(a); live.mark(b) },
                 .Wide(values) => { for item in values { live.mark(item) } },
                 .Indexed(items,names) => {
@@ -35,7 +41,7 @@ fn Live.trace(mut live: Live, m: VM) {
                     if names is .Some(cell) { for item in cell.view() { live.mark(item) } }
                 }
             }
-            if m.heap.at(i)[0].header is .Rich(meta) {
+            if row[0].header is .Rich(meta) {
                 let data = meta.view()
                 if data.sparse is .Some(dict) {
                     dict.view().for_each { k, item => live.mark(k); live.mark(item) }

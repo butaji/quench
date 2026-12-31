@@ -120,7 +120,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 m.set(obj,key,proto)?
                 // Existing objects predate the shared default prototype.
                 for j in 0..m.heap.size {
-                    if m.heap.at(j)[0].header.kind() is .Default { let row = m.heap.slot(j); row[0].header.change(.Plain(.Nil)) }
+                    if m.heap.kind(j) is .Default { let row = m.heap.slot(j); row[0].header.change(.Plain(.Nil)) }
                 }
                 m.prototype = proto
                 let i = object(obj)?

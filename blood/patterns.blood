@@ -30,7 +30,7 @@ fn VM.pattern(mut m: VM, key: u64) fails { Fault } {
 
 fn VM.exec_regex(mut m: VM, receiver: V, arg: V) -> V fails { Fault } {
     let i = object(receiver)?
-    let .Regex(id,last) = m.heap.at(i)[0].header.kind() else { fail Fault { message: "expected regexp" } }
+    let .Regex(id,last) = m.heap.kind(i) else { fail Fault { message: "expected regexp" } }
     let text = render(m.pool,arg,m.js)
     let .Some(re) = m.patterns.get_view(id) else { fail Fault { message: "unknown regexp" } }
     let cursor = if re.global { last } else { 0 }
@@ -72,7 +72,7 @@ fn string_matches(re: Pattern,text: str,method: str,replacement: str) -> Vec<str
 }
 fn VM.regex_method(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault } {
     let i = object(a)?
-    let .Regex(key,_) = m.heap.at(i)[0].header.kind() else { fail Fault { message: "expected regexp" } }
+    let .Regex(key,_) = m.heap.kind(i) else { fail Fault { message: "expected regexp" } }
     let .Some(re) = m.patterns.get_view(key) else { fail Fault { message: "missing regexp" } }
     let method = m.pool.values[id].clone()
     let text = render(m.pool,receiver,m.js)

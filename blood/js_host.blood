@@ -5,7 +5,7 @@ fn VM.typeof(mut m: VM) {
     let name = match v {
         .Nil => "undefined", .Num(_) | .Float(_) => "number", .Bool(_) => "boolean",
         .Text(_) => "string", .Host(_) | .Closure(_,_) => "function",
-        .Obj(i) if m.heap.at(i)[0].header.kind().callable().is_some() => "function", _ => "object"
+        .Obj(i) if m.heap.kind(i).callable().is_some() => "function", _ => "object"
     }
     let tag = intern(mut m.pool,name)
     m.stack.push(tag)
@@ -29,7 +29,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             let i = object(receiver)?
             m.detach(i)
             for j in 1..count { let row = m.heap.slot(i); row[0].append(m.stack[base+j]) }
-            .Num(m.heap.at(i)[0].count().to_i64())
+            .Num(m.length(i).to_i64())
         },
         "String" | "Error" => { let s = render(m.pool,a,m.js); intern(mut m.pool,s) },
         "exec" => m.exec_regex(receiver,a)?,
@@ -57,11 +57,10 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     }
 }
 
-fn VM.array(mut m: VM) {
+fn VM.array(mut m: VM,backing: u32 = 0) {
     m.collect_if_needed()
-    let v = m.table()
-    if v is .Obj(i) { let row = m.heap.slot(i); row[0].header.change(.Array(0,0)) }
-    m.stack.push(v)
+    let i = m.heap.allocate(.Array(backing))
+    m.stack.push(.Obj(i))
 }
 
 // Consume one handler boundary. Preserve ip during propagation so AOT
@@ -108,11 +107,12 @@ fn VM.keys(mut m: VM) fails { Fault } {
     let obj = m.pop()
     for _ in 0..m.heap.size {
         let .Obj(i) = obj else { break }
-        let layout = m.heap.at(i)[0].header.layout()
+        let layout = m.heap.layout(i)
         for key in m.layouts[layout].names {
             if !items.contains(.Text(key)) { items.push(.Text(key)) }
         }
-        if m.heap.at(i)[0].header is .Rich(meta) {
+        let row = m.heap.at(i)
+        if !row.is_empty() && row[0].header is .Rich(meta) {
             let data = meta.view()
             if data.sparse is .Some(dict) {
                 for key in dict.view().keys_view() { if !items.contains(key) { items.push(key) } }

@@ -1,0 +1,13 @@
+namespace quench
+
+test "compact records widen and retain aliases across collection" {
+    provide { std.Unsafe, Native } {
+        let js = "var key='dyn'; key += 'amic'; var gone='gone'; gone += 'key'; var t={a:1,b:2}; var alias=t; t.c=3; t.d=4; t.a={x:5}; t.b='word'; for(var i=0;i<200;i++){var junk={n:i};} delete t.c; t[key]=6; t[gone]=9; delete t[gone]; print(alias.a.x,alias.b,alias.c,alias.d,alias[key],alias[gone]); var a=[1,2]; var b=a; a[0]={n:7}; a[1]='x'; a.push(true); a[1]=8; var popped=a.pop(); print(b[0].n,b[1],b.length,popped);"
+        let lua = "local key='dyn' key=key..'amic' local gone='gone' gone=gone..'key' local t={a=1,b=2} local alias=t t.c=3 t.d=4 t.a={x=5} t.b='word' for i=1,200 do local junk={n=i} end t.c=nil t[key]=6 t[gone]=9 t[gone]=nil print(alias.a.x,alias.b,alias.c,alias.d,alias[key],alias[gone]) local a={1,2} local b=a a[1]={n=7} a[2]='x' a[3]=true a[2]=8 print(b[1].n,b[2],b[3])"
+        for jit in [false,true] { for planned in [false,true] {
+            assert evaluate(js,true,jit,planned)? == "5\tword\tundefined\t4\t6\tundefined\n7\t8\t2\ttrue\n"
+            assert evaluate(lua,false,jit,planned)? == "5\tword\tnil\t4\t6\tnil\n7\t8\ttrue\n"
+        } }
+    }
+}
+
