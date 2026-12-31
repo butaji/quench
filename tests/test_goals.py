@@ -215,6 +215,21 @@ class Goals(unittest.TestCase):
             with self.assertRaisesRegex(BudgetMiss, "total-data-bytes 700 exceeds 690"):
                 check_costs(path)
 
+            # Keep totals and all three original peaks fixed. Only data moves.
+            def blocks(data):
+                return (EVENT.pack(2, 1, 40, 350, 303) + EVENT.pack(3, 1, 40, 20, 8)
+                        + EVENT.pack(5, 1, 800, 800, 0)
+                        + EVENT.pack(5, 2, 648 - data, 648, 0)
+                        + EVENT.pack(5, 3, 648 - (504 - data), 648, 0))
+
+            path.write_bytes(blocks(252))
+            check_costs(path)
+            path.write_bytes(blocks(256))
+            definitions = []
+            with self.assertRaisesRegex(BudgetMiss, "peak-data-bytes 256 exceeds 255 .* at #2"):
+                check_costs(path, definitions=definitions)
+            self.assertTrue(any("print-event-2-peak-data-bytes" in d for d in definitions))
+
             # Moving work from the initial visit to a revisit changes no total.
             with patch.object(Path, "read_text", return_value="bounce-default facts 2 100 100 40 70 5 5 2"):
                 path.write_bytes(EVENT.pack(4, 1, 50, 4, 4) * 2)
@@ -249,8 +264,8 @@ class Goals(unittest.TestCase):
             dead = Path(root) / "dead.trace"
             dead.write_bytes(EVENT.pack(5, 1, 1000, 1000, 0) +
                              EVENT.pack(6, 1, 800, 800, 0))
-            baseline = ("dead print 1 1000 1000 0 1000 1000 0\n"
-                        "dead reach 1 800 800 0 800 800 0\n")
+            baseline = ("dead print 1 1000 1000 0 1000 1000 0 0\n"
+                        "dead reach 1 800 800 0 800 800 0 0\n")
             with patch.object(Path, "read_text", return_value=baseline):
                 with self.assertRaisesRegex(BudgetMiss, "unreached-text-bytes"):
                     check_costs(dead)

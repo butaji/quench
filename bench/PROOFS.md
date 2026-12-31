@@ -766,8 +766,13 @@ initial, open and bind are visits, rows and register slots. For
 print and reach they are instruction bytes, block bytes and
 relocations. For facts these three columns are total visits,
 maximum visits to one source function and total visits after the
-first walk of each function. The last three columns are still the
-individual peaks. A register slot count measures compiler demand,
+first walk of each function. The next three columns give the
+individual peaks. The final column for facts bounds walks per function.
+For print and reach the final column is the largest difference between
+block bytes and instruction bytes **within one event**. This bounds
+literal data and padding even if the totals stay fixed. The 72 peak
+measurements come from the arm64 traces at `1cb780c9a5`.
+A register slot count measures compiler demand,
 not physical registers or resident bytes.
 
 The same native 25% allowance applies. The extra checks run on
