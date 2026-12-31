@@ -420,7 +420,7 @@ for p in cd richards; do
 done
 # What single operations cost, against what they need. The counts are those of x86-64.
 if [ "$host" = linux ]; then
-    (cd ../.. && python3 bench/operations.py target/quench >target/operations.cost) &
+    (cd ../.. && python3 bench/operations.py target/quench --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
 status=0

@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 71 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 74 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -444,3 +444,23 @@ counts above 3,000. These bounds can reject a legitimate outlier.
 Use the reported identifier, spend and ceiling to reduce the case
 and test its cause. For a printer row, the identifier is local to
 the body. Structural branches are charged through the block.
+
+### Give the specializer an instruction allowance
+
+On Linux x86-64 with Valgrind, run the operation gate or select a
+single operation and its loop control.
+
+```sh
+python3 bench/operations.py target/quench --mode no-jit --operation 'int +' \
+  --gaps target/operations.qc --strict
+```
+
+A measured miss still writes definitions. The ordinary gate fails
+regressions and excessive total spend in either launch. Strict mode
+also fails any unmet target. The Linux x86-64 test gate writes the QC
+file automatically. Use `--report` only for calibration.
+
+`(op-no-jit-int-+-repeat-instructions-unit 268000 0 16000)` asks what
+each replacement addition may cost. The short and long launch goals
+check the entire process, including fixed work. Measure again after
+changing a component since its surrounding loop may also change.

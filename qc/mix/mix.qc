@@ -1029,7 +1029,7 @@
 (room ROWS-DONE 8)
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (room UNHURRIED 8)
-(room MOST-WALKED 8)        ; or 0: once a walk has had so many rows it opens no more functions
+(room MOST-WALKED 8)        ; optional tighter bound for opening functions
 (def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
@@ -2169,9 +2169,10 @@
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
 (room OFTEN 16) ; asks per callee up to which size it is opened; behind it how often the caller was called
+;; Reserve half the visit budget for completing the open calls and their continuations.
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
-    (and (or (= most 0) (< (load8 ROWS-DONE 0) most)) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
+    (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
          (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0)))
          (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
            (and (or unhurried (and (not for-num) (<= cnt MOST-STRAIGHT)))

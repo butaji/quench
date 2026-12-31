@@ -136,13 +136,24 @@ EVENT = struct.Struct("<5Q")
 PHASE = ("", "initial", "open", "bind", "facts", "print", "reach")
 
 
-def costs(path):
+def costs(path, missing):
     data = path.read_bytes()
     if not data or len(data) % EVENT.size:
         raise ValueError(f"{path} missing or truncated costs")
     groups = {}
     layout = None
+    pending = None
     for kind, n, a, b, c in EVENT.iter_unpack(data):
+        # visit-now immediately consumes the block it asked MAKE to emit.
+        # Temporary function numbers may change. Compare all three costs.
+        if kind == 9:
+            if pending != (a, b, c):
+                raise ValueError(f"{path} unmatched new block at #{n}")
+            missing.pop()
+            kind = 6
+        pending = (a, b, c) if kind == 5 else None
+        if pending:
+            missing.append(pending)
         if kind == 8:
             sites = groups.setdefault("compact", [])
             if n != len(sites) + 1 or not c <= b <= a - 8 or (a | b | c) % 8:
@@ -226,7 +237,8 @@ def check_binary(path, limit=None, definitions=None):
 
 
 def check_costs(path, report=False, definitions=None, observed=None):
-    measured = dict(costs(path))
+    missing = []
+    measured = dict(costs(path, missing))
     expected = {}
     if not report:
         for line in Path(__file__).with_name("costs.txt").read_text().splitlines():
@@ -263,18 +275,16 @@ def check_costs(path, report=False, definitions=None, observed=None):
                     field = names.index(metric)
                     peak_events(definitions, prefix, key, old, (r[field] for r in rows))
     if not report and "print" in measured and "reach" in measured:
-        print_text = dict((k, v) for k, v, _ in measured["print"][0])["total-text-bytes"]
-        reach_text = dict((k, v) for k, v, _ in measured["reach"][0])["total-text-bytes"]
         prefix = f"{path.stem}-reach"
-        gap = Gap("unreached-text-bytes", print_text, reach_text)
-        if observed is not None:
-            observed[prefix, "unreached-text-bytes"] = gap
-        if definitions is not None:
-            gap.define(definitions, prefix)
-        if gap.excess:
-            errors.append(
-                f"{path} {prefix} unreached-text-bytes {print_text} exceeds {reach_text} remove={gap.excess}"
-            )
+        for i, metric in enumerate(("text-bytes", "block-bytes", "relocations")):
+            value = sum(row[i] for row in missing)
+            gap = Gap("unreached-" + metric, value, 0)
+            if observed is not None:
+                observed[prefix, gap.metric] = gap
+            if definitions is not None:
+                gap.define(definitions, prefix)
+            if gap.excess:
+                errors.append(f"{path} {prefix} {gap.describe()}")
     if errors:
         raise BudgetMiss("\n".join(errors))
 

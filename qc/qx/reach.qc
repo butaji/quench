@@ -76,7 +76,7 @@
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
       (store8 (+ PLACES (* 8 n)) 0 b)
-      (if new (do (block-cost 6 n b) (each-need b visit-need)))))
+      (if new (do (block-cost (if (= b fresh) 9 6) n b) (each-need b visit-need)))))
 ;; A machine call needs code. Only a function passed to mix and its open callees need rows.
 (def (visit-open n)
   (visit-now n)

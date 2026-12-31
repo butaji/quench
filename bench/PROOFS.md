@@ -775,3 +775,46 @@ existing records with no new runtime counters. The 20 paired projection
 files and 43 phase traces used for calibration included
 26 existing JS phase overruns. Rechecking the same inputs preserved
 every failure. Use `--gaps` to inspect the required reductions.
+
+### 73. Bound the two launches before subtracting them
+
+Callgrind measures N and 2N rounds. Subtracting the counts hides
+any common setup, including compilation. Subtracting the measured
+loop can also hide a slow loop. Hold each launch to a gross bound
+using the historical loop and operation prices, the declared number
+of operations per round, and a one-time allowance. A cheaper loop
+does not raise any ceiling. Keep the marginal regression check too.
+
+The setup allowances are initial engineering choices for the x86-64
+instruction probe. A measured interpreter loop cost 1,902,896 and
+2,058,896 instructions, implying 1,746,896 fixed instructions under
+a linear model. The default loop measured 8,380,290 and 11,980,290.
+Allow 2^22 and 2^26 instructions respectively for fixed work to
+leave room for different hot bodies. The two gross bounds test
+actual counts without assuming linearity. Revisit these caps with
+more measurements. The historical 2% plus half-instruction allowance
+is rounded down to tenths before multiplying by the execution count.
+
+### 74. Solve an operation gap in whole instructions
+
+Use the gross difference of the two launches as the measured work.
+Add the measured loop to the allowed cost of the repeated operations.
+This preserves fractional targets without assigning a negative price
+to an operation when its loop is cheaper than the control. A regression,
+short launch, long launch and desired cost have separate QC definitions.
+
+In the x86-64 interpreter probe, 4,000 rounds of four integer additions
+cost 424,000 incremental instructions, including 156,000 loop instructions.
+The target permits 293,600. Replacing 268,000 instructions with 16,000
+equal steps and no setup allows eight whole instructions per step.
+QX checked the remaining gap at savings of 130,399 and 130,400.
+The zero-argument call missed by 279,200 instructions over 8,000 calls.
+These counts apply to this primitive probe, not a whole AWFY run.
+
+The visit cap caught a separate regression in `tests/loops.lua`
+at c713363d2b. More closed-call slots did not resolve it. Limiting
+loop trials after 262,144 visits let the largest bind complete in
+5,114,388 visits with 10,904 residual rows. Reserving visits for
+completion at the bound-call decision in b9119da765 took 5,143,201
+visits with 6,439 rows and the same verified output. Keep the latter
+rule. There is no additional loop threshold.

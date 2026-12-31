@@ -8,9 +8,34 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from budgets import BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
 from goals import Gap, choices, compare, performance
+from operations import limits
 
 
 class Goals(unittest.TestCase):
+    def test_operation_costs(self):
+        counts = (1902896, 2058896)
+        value, gaps = limits("no-jit", "loop", 1, counts, counts)
+        self.assertEqual(value, 39)
+        self.assertEqual([g.excess for g in gaps], [104800, 0, 0, 0])
+        # Common work cancels from the slope. The raw launch must still fail.
+        at = gaps[2].limit
+        for extra in (0, 1):
+            shifted = (at + extra, at + 156000 + extra)
+            _, checked = limits("no-jit", "loop", 1, shifted, shifted)
+            self.assertEqual(checked[:2], gaps[:2])
+            self.assertEqual(checked[2].excess, extra)
+        with self.assertRaises(ValueError):
+            limits("no-jit", "loop", 1, counts[::-1], counts)
+
+    def test_operation_subtraction(self):
+        loop = (8380290, 11980290)
+        value, gaps = limits("default", "field read", 4, (9676882, 13076882), loop)
+        self.assertLess(value, 0)
+        self.assertTrue(all(g.actual >= 0 and not g.excess for g in gaps))
+        value, gaps = limits("no-jit", "int +", 4, (10, 424010), (1, 156001))
+        self.assertEqual(value, 16.8)
+        self.assertEqual(gaps[0].excess, 130400)
+
     def test_reference(self):
         for suite, mode, rss in [("js", "default", 2), ("js", "no-jit", 2),
                                  ("js", "aot", 6), ("lua", "default", 6)]:
@@ -152,6 +177,17 @@ class Goals(unittest.TestCase):
                         "dead reach 1 800 800 0 800 800 0\n")
             with patch.object(Path, "read_text", return_value=baseline):
                 with self.assertRaisesRegex(BudgetMiss, "unreached-text-bytes"):
+                    check_costs(dead)
+
+                # An equally expensive saved block cannot pay for a discarded print.
+                printed = EVENT.pack(5, 1, 800, 800, 0)
+                dead.write_bytes(printed + EVENT.pack(6, 2, 800, 800, 0))
+                with self.assertRaisesRegex(BudgetMiss, "unreached-block-bytes=800"):
+                    check_costs(dead)
+                dead.write_bytes(printed + EVENT.pack(9, 2, 800, 800, 0))
+                check_costs(dead)
+                dead.write_bytes(printed + EVENT.pack(9, 2, 800, 800, 1))
+                with self.assertRaisesRegex(ValueError, "unmatched new block"):
                     check_costs(dead)
 
     def test_body(self):
