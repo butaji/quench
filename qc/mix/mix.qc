@@ -1746,16 +1746,17 @@
           (if (and (= (load8 (loop-item l i) 8) x) (not (& (load8 (loop-item l i) 0) 1)))
             (record-round l (| (<< i 32) (<< off 8) (<< op 1) 1))
             (go (+ i 1)))
-          ;; The first walk already tried invariant fields. Retrying while
-          ;; opening its residual can add a loop parameter and another walk.
-          (if (and (< x (load8 l BEFORE-REGS)) (not (load8 OPENING 0)) (at-loop-head? l))
+          ;; While opening a residual, invariant fields only trigger another walk when unhurried or the loop is small.
+          (if (and (< x (load8 l BEFORE-REGS)) (at-loop-head? l))
             (record-round l (| (<< (+ x 0x10000) 32) (<< off 8) (<< op 1) 1))))))))
 (def (reads-carried l)
   (rec go (i 0)
     (if (and (< i (load8 l 264)) (not (load8 l HOLDS-LOOPS)))
       (let (c (load8 (+ l 272 (* 8 i)) 0) op (& (>> c 1) 127) idx (>> c 32)
             x (if (>= idx 0x10000) (- idx 0x10000) (written-as (now-in (load8 (loop-item l idx) 0)) VAL)))
-        (if (and (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op) (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
+        (if (and (or (not (load8 OPENING 0)) (< idx 0x10000) (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))
+                 (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)
+                 (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
             (do (store8 p 48 0) (store8 p 0 c) (store8 p 16 (if (= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
                 (store8 l 32 (+ n 1)) (store8 l 48 (| (load8 l 48) OPEN-HERE)))))
