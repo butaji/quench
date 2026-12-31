@@ -115,21 +115,20 @@
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& (int pc) 4088) 2)))
+  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) short (<= n PREFIX-WORDS) p (+ (if short SOON (+ SOON 16384)) (<< (& (int pc) 4088) 2)))
     (do
-      (if (!= (load8 p 0) (int f)) (called-first p f))
-      (let (short (<= n PREFIX-WORDS) body (if short (load8 p 24) (load8 p 8)) to (load8 p 16))
+      (if (!= (load8 p 0) (int f)) (called-first p f short))
+      (let (body (load8 p 8) to (load8 p 16))
         (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body)
-            (do (seldom to) (val (call (if (u< (- to 1) 65535) (int to) to (do (seldom to) (number-of f)) op) f a b c d e (val 0)))))))))
+            (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
-;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out.
-(rare (called-first p (f val))
-  (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g) known (and g (<= (fn-registers body) MOST-LEFT)) walked (and known (walks? body)))
+;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame have notes of their own:
+;; they walk only what gets all its parameters so.
+(rare (called-first p (f val) short)
+  (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g)
+        walked (and g (<= (fn-registers body) MOST-LEFT) (walks? body) (or (not short) (<= (fn-params body) PREFIX-WORDS))))
     (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) p (int f)))   ; on its first way in it is not noted yet: no value is P
-        (store8 p 8 (if walked body 0))
-        (store8 p 24 (if (and walked (<= (fn-params body) PREFIX-WORDS)) body 0))
-        ;; Where the shorter frame would omit parameters it leads to rows, but the function is called.
-        (store8 p 16 (if walked (fn-rows body) known g 0)) (store8 SOON-NOTED 0 16384))))
+        (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) g)) (store8 SOON-NOTED 0 32768))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))

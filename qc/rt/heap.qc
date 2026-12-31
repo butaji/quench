@@ -269,7 +269,7 @@
         (= (load8 at 0) 0) (go (+ at 8) (+ none 1))
         (do (store8 at 0 0) (go (+ at 8) 0))))))
 ;; What the places of calls went to last (lua/rules.qc), by address: 512 of 32 bytes.
-(room SOON 16384)
+(room SOON 32768)       ; one half for calls that write a short frame, one for the others
 (room SOON-NOTED 8)   ; so many bytes of it are to be cleared
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
 (def (release-destination at size source)
