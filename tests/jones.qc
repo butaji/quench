@@ -4,6 +4,11 @@
 (def (project-with gen interpreter program) (apply-one (apply-one gen (int interpreter)) program))
 (def (project interpreter program) (project-with (generator) interpreter program))
 (def (check b msg) (if (not b) (wrong msg)))
+;; Fail on the first extra visit, before the image walker reads past the object.
+(def (image-word q offset count)
+  (check (= offset (+ 8 (* 8 (load8 count 0)))) "wrong image word order\n")
+  (check (< offset 40) "image scan crossed object boundary\n")
+  (store8 count 0 (+ (load8 count 0) 1)))
 (def (unresolved f i)
   (let (g (callee (row-at (fn-rows f) i)))
     (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part) (= g run-row) (= g run-step) (= g step-on) (= g go-on-with)
@@ -382,6 +387,12 @@
   (check (and (fits-count? 0 0) (fits-count? (* 8 MOST-ALIKE) MOST-ALIKE)
               (not (fits-count? (* 8 (+ MOST-ALIKE 1)) MOST-ALIKE))) "layout probe boundary\n")
   ;; A header-only object survives consecutive collections.
+  ;; A class in the top 16 bits must not extend the 32-bit byte count.
+  (let (p (frame 5) count (frame 1))
+    (store8 p 0 (| (header K-TABLE 1 40) (<< 1 TAG)))
+    (store8 count 0 0)
+    (words-of p image-word count)
+    (check (= (load8 count 0) 4) "incomplete image scan\n"))
   (let (b (object K-BYTES PLAIN 8))
     (collect 0) (collect 0)
     (check (= (size-of b) 8) "lost empty object during collection\n"))

@@ -345,12 +345,15 @@ A name with `ref1`, `ref2` and so on uses the corresponding reference
 in command order. The shorter name uses the tightest measured limit
 for that metric. Time uses medians and RSS uses the maximum across
 fresh processes. JS startup runs the definitions without the benchmark
-driver. A native JS reference supplied with `--reference aot` accepts
+driver. AOT uses one executable for both runs. The driver reads the
+invocation count from `scriptArgs[1]`. A native JS reference supplied
+with `--reference aot` accepts
 0 or 1 as the invocation count and must print the verified output
 for 1. Use `{name}` in its path to select the program. AOT builds
 are outside the timed interval.
 
-JS measures only the requested references. With no references it
+Use `--measure-aot` for standalone measurements without a reference.
+This produces no performance verdict. With no measurement flags JS
 runs the usual three-mode compatibility check. Add `--budgets` to
 include reviewed projection and phase limits. A miss returns a
 nonzero status and still writes the measured definitions. A failed

@@ -53,11 +53,11 @@ def compare_runs(source, app, expected, mode, commands):
     for i, binary in enumerate(builds):
         if mode == "aot":
             full = app if not i else app.with_suffix(f".{i}")
-            image = app.with_suffix(f".{i}.start")
             if i:
                 run([binary, "aot", source, full])
-            run([binary, "aot", init, image])
-            versions.append([([image], b""), ([full], expected)])
+                if run([full, "1"]) != expected:
+                    raise RuntimeError(f"{binary} output differs from Node")
+            versions.append([([full, "0"], b""), ([full, "1"], expected)])
         else:
             js = [binary] + (["--no-jit"] if mode == "no-jit" else [])
             versions.append([([*js, init], b""), ([*js, source], expected)])
@@ -68,6 +68,12 @@ def compare_runs(source, app, expected, mode, commands):
         start, full = ("0", "1") if mode == "aot" else (init, source)
         rivals.append([([*argv, start], b""), ([*argv, full], expected)])
     results, startup_bytes = measure(launch, versions + rivals, args.runs, args.runs)
+    if mode == "aot":
+        start, elapsed, peak = results[0]
+        print(app.name, "aot", f"start {start:.3f} ms run {elapsed:.3f} ms peak {peak:g} KiB",
+              f"image {app.stat().st_size} bytes", flush=True)
+    if not commands:
+        return True
     return all(compare("js", app.name + "-js", mode, commands, results[0], results[len(builds):],
                        gaps, results[1:len(builds)], search, startup_bytes=startup_bytes))
 
@@ -84,14 +90,15 @@ def check(source, app, expected, mode):
         start = perf_counter()
         run([*js, "aot", source, app])
         build = f" build {perf_counter() - start:.3f} s"
-        command = [app]
+        command = [app, "1"] if references else [app]
     else:
         command = [*js, "--no-jit", source] if mode == "no-jit" else [*js, source]
     start = perf_counter()
     if run(command) != expected:
         raise RuntimeError("output differs from Node")
     elapsed = perf_counter() - start
-    print(app.name, mode, "ok", f"run {elapsed * 1000:.2f} ms{build}", flush=True)
+    timing = "first" if mode == "aot" and references else "run"
+    print(app.name, mode, "ok", f"{timing} {elapsed * 1000:.2f} ms{build}", flush=True)
     passed = not references or compare_runs(source, app, expected, mode, references[mode])
     if traced:
         check_costs(trace, definitions=gaps)
@@ -102,7 +109,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
 parser.add_argument("--budgets", action="store_true", help="check generated bodies with target/jones-js from tests/run.sh")
 parser.add_argument("programs", nargs="*")
-parser.add_argument("--reference", nargs=2, action="append", metavar=("MODE", "COMMAND"),
+comparison = parser.add_mutually_exclusive_group()
+comparison.add_argument("--measure-aot", action="store_true", help="measure one AOT image per workload without a C reference")
+comparison.add_argument("--reference", nargs=2, action="append", metavar=("MODE", "COMMAND"),
                     help="measure gaps for this mode against COMMAND, repeat for more rivals")
 parser.add_argument("--runs", type=int, default=3, help="fresh processes per measurement")
 parser.add_argument("--gaps", type=Path, help="write QC definitions for measured goals")
@@ -110,13 +119,15 @@ parser.add_argument("--candidate", action="append", default=[], help="additional
 args = parser.parse_args()
 builds = ["target/quench-js", *args.candidate]
 search = []
+if args.runs < 1:
+    parser.error("--runs must be positive")
 if args.candidate and (not args.reference or not args.gaps or args.budgets):
     parser.error("candidate comparisons require --reference and --gaps without --budgets")
 gaps = []
 if args.gaps and not (args.reference or args.budgets):
     parser.error("--gaps needs --reference or --budgets")
 modes = ("no-jit", "default", "aot")
-references = {}
+references = {"aot": []} if args.measure_aot else {}
 for mode, command in args.reference or []:
     if mode not in modes or not command.strip():
         parser.error("expected no-jit, default or aot followed by a reference command")
@@ -133,7 +144,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         driver = runner % (density if name == "navier-stokes" else "")
         definitions = base + "\n" + (args.directory / source.name).read_text() + "\n"
         source.write_text(definitions + driver)
-        if references:
+        if references.keys() - {"aot"}:
             source.with_suffix(".start.js").write_text(definitions)
         expected = run(["node", source])
         if not expected.strip() or (name == "navier-stokes" and len(expected.splitlines()) != 2):
@@ -149,7 +160,12 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
                 failed = True
         for mode in references or modes:
             try:
-                if not check(source, Path(tmp) / name, expected, mode):
+                program = source
+                if mode == "aot" and references:
+                    # Exercise startup and work in the same image, just like the native reference.
+                    program = source.with_suffix(".aot.js")
+                    program.write_text(definitions + 'if (scriptArgs[1] === "1") {' + driver + '}\n')
+                if not check(program, Path(tmp) / name, expected, mode):
                     failed = True
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)

@@ -93,6 +93,9 @@ For a compatibility check, run `python3 bench/v8v7.py DIR` with Node on
 PATH and the original V8 v7 files in DIR. Run one workload per job, for example
 `python3 bench/v8v7.py DIR navier-stokes`. Each workload runs setup, one iteration and teardown per case.
 The command compares output with Node and exits nonzero on any failure.
+Use `python3 bench/v8v7.py --measure-aot DIR crypto` for startup and full-run
+medians from the same executable, peak RSS and image size. It reports build time
+and first launch separately. A comparison against C requires `--reference aot`.
 See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## One definition for each decision
