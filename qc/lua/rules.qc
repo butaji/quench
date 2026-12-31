@@ -105,9 +105,9 @@
   (do (top-at (frame-end at body))
     (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
 ;; The same in the step that calls, which can't own the stack: it puts the top back itself.
-(late (walked-here steps at body) val
+(late (walked-here steps at body p) val
   (do (top-moves (nth at (fn-registers body)))   ; not many: that was asked when it was noted
-    (let (v (call (row-op steps) steps at body)) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
+    (let (v (call (load2 p 30) steps at body)) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
 (def (frame-end at body)
   (let (n (fn-registers body)) (do (if (> n MOST-LEFT) (do (seldom n) (clear-bytes (+ at 56) (- (<< n 3) 56)))) (nth at n))))
 ;; A last call (core/run.qc) of what is walked takes over the frame AT, unless only the first result counts.
@@ -119,18 +119,19 @@
     (do
       (if (!= (load8 p 0) (int f)) (called-first p f short))
       (let (body (load8 p 8) to (load8 p 16))
-        (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body)
+        (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body p)
             (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame have notes of their own:
-;; they walk only what gets all its parameters so.
+;; they walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.
 (rare (called-first p (f val) short)
   (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g)
         walked (and g (<= (fn-registers body) MOST-LEFT) (walks? body) (or (not short) (<= (fn-params body) PREFIX-WORDS))))
     (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) p (int f)))   ; on its first way in it is not noted yet: no value is P
         (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) g))
+        (if walked (store2 p 30 (row-op (fn-rows body))))
         ;; Link a site only once, even when its callee changes. Zero means unlinked, one ends the list.
-        (if (not (load8 p 24)) (do (store8 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 p))))))
+        (if (not (load4 p 24)) (do (store4 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 (+ (- p SOON) 1)))))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))

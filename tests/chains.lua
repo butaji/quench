@@ -40,7 +40,7 @@ end
 -- Replacing the callee at one site must not link the same site twice.
 do
   local function a(x) return x + 1 end
-  local function b(x) return x - 1 end
+  local function b(x) if x > 0 then return x - 1 end return 0 end
   for i = 1,128 do
     local f = i % 2 == 0 and a or b
     assert(f(i) == (i % 2 == 0 and i + 1 or i - 1))
