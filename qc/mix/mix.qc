@@ -2099,7 +2099,6 @@
 (room ROUND-COUNT 8)
 (def (goes-round j x) (let (n (load8 ROUND-COUNT 0) p (+ ROUND (* 4 n))) (store2 p 0 j) (store2 p 2 x) (store8 ROUND-COUNT 0 (+ n 1))))
 (closed (around t l)
-  (let (items (load8 l 32))
   (store8 ROUND-COUNT 0 0)
   (guesses l slot-kept)
   (rec go (i 0)
@@ -2115,11 +2114,10 @@
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
   ;; What no longer stands there is left out from now on. A walk with a wrong guess tells it too: its rounds knew more, so they lost less. Only where a
   ;; word of memory becomes a value of the loop the next round knows more.
-  (if (= (load8 l 32) items)
-    (rec go (i (load8 l 64) less 0)
-      (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
-        (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
-        (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1)))))
+  (rec go (i (load8 l 64) less 0)
+    (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
+      (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
+      (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1))))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
   ;; Save sources that an earlier move will overwrite. The spare byte of each
@@ -2135,7 +2133,7 @@
       (if (< p end)
         (let (d (load2 p 0) x (load2 p 2))
           (store1 (fact d) 7 0) (if (!= d x) (put 1 d x 0)) (go (+ p 4))))))
-  (put-place 6 0 (load8 l 16))))
+  (put-place 6 0 (load8 l 16)))
 
 ;; CALLS
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
