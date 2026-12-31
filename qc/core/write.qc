@@ -236,7 +236,7 @@
           (if (not (or (= op 3) (= op 11) (= op GONE))) (store8 ANY 0 1)) (needless (- i 1))))))
 (def (unread r)
   (let (op (row-op r) g (if (= op 9) (row-a r) op))
-    (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (& (fn-notes (fn g)) (| STILL FORM)))) (= (fact-uses (fact (row-d r))) 0))))
+    (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (or (& (fn-notes (fn g)) (| STILL FORM)) (& (load4 (fn g) 32) PURE-ALLOC)))) (= (fact-uses (fact (row-d r))) 0))))
 (def (with-args r g) (do (call g r) (rec go (r (+ r ROW)) (if (and (u< (- (row-op (- r ROW)) 9) 4) (= (row-op r) 11)) (do (call g r) (go (+ r ROW)))))))
 ;; Link an unread definition to its register until a use asks for it. Its last-reader field is free until LIVES.
 ;; NEW-ROW holds 1 for kept rows, otherwise a link (row + 2, or 0 at the end).
