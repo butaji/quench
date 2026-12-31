@@ -1119,6 +1119,8 @@
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
           (if (= f js-push) (joins-length p 0) (join-value! p (argument t i 1)))))))
 (closed (library-called p t i n all f)
+  ;; The first argument witnesses a call. An unknown target can be any method.
+  (if JS (join-any! (gets f 0)))
   (if (= f lib-setmetatable)
         (linked p (argument t i 1) (argument t i 2))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))

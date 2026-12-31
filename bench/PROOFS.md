@@ -982,3 +982,17 @@ The single-image driver also removes a second compilation from AOT
 comparisons. In the initial Earley-Boyer probe the separate startup
 image took 29 s to build and was larger than the workload image.
 See [the verified measurements](RESULTS.md#aot-measurements).
+
+### 87. Separate a method's identity from demand for its code
+
+Wildcard reads can expose JS methods without calling them. Record calls
+in the same argument slot used to establish that a user function is
+reachable. An unknown target keeps every candidate. Escaped methods and
+internal callbacks keep their entries too. The image always follows the
+public property cell, even when the body contributes no code.
+
+Richards fell from 259 to 182 reachable blocks and 152,140 to 98,716
+instruction bytes. The single-image executable fell from 231,680 to
+182,432 bytes. Four reach bounds now pass. Three open and print bounds
+still fail. All 24 JS compatibility checks passed, with 17 AOT and two
+default budget violations remaining. No threshold changed.
