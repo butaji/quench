@@ -91,7 +91,7 @@
 ;; Where texts were met, 24 holds MET-TEXTS instead: the class is that of their metatable.
 ;; Byte 20 counts learning attempts. Byte 21 holds the slot type at the last match.
 ;; A shared layout only widens, so an older type can only send more writes through set-learnt.
-(def SITE-WORDS 7)
+(def SITE-WORDS 8)
 (def LEARNS 16)
 (def MET-TEXTS 1)
 (def MET-FUNCTIONS 5)       ; in JavaScript, functions that keep nothing of their own
@@ -176,9 +176,12 @@
 ;; Open at each reader: a call here would end what compiled code knows, for each nil that ends a list.
 (def (empty-behind? (t val) site)
   (let (c (load2 site 46)) (or (and c (= c (class-in t)) (stands?)) (bare-table? t))))
+;; What the class has under the name of a slot that holds nothing yet is learnt too: a new object has all slots that those before it got in the end.
 (rare (nameless (t val) site) val
+  (if (and JS (= (load8 site 24) (load8 site 8)) (= (load2 site 18) (class-in t)) (stands?)) (loadv (load8 site 32) 0) (nameless-learnt t site)))
+(closed (nameless-learnt (t val) site) val
   (let (k (loadv site 0) v (do (nil-met! site) (index-missed t k)))
-    (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0 0)) v)))
+    (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0 0)) (if (and JS (!= v 0) (more-learnt? site)) (behind-learnt t site k 1 0)) v)))
 (def (more-learnt? site) (let (n (load1 site 20)) (and (< (& n (- UNUSUAL 1)) LEARNS) (do (store1 site 20 (+ n 1)) 1))))
 (def (counted! site) (if (not (load8 site 40)) (do (store8 site 40 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
@@ -193,7 +196,7 @@
             (if (or (= own NO-CLASS) (not (relied own))) 0
               (let (p (name-place h k) v (if p (loadv (slot-at h p) 0) (val 0)))
                 (if (= v 0) (go h (class-wanted h) (+ i 1))
-                  (and absent (function-object? v))
+                  (and absent (or JS (function-object? v)))
                     (cell-learnt t site first (cell-for first k v) as))))))))))
 ;; What texts have in common, or functions.
 (def (met-kind (t val)) (if (str? t) MET-TEXTS (and JS (function-object? t)) MET-FUNCTIONS 0))
@@ -209,22 +212,36 @@
 (def (next-site site)
   (let (more (load8 site 48))
     (if more more (let (s (pointer (+ (int (room-for K-BYTES PLAIN (* 8 (+ SITE-WORDS 1)) 0)) 8))) (do (clear-bytes s (* 8 SITE-WORDS)) (store8 s 0 (load8 site 0)) (store8 s 8 NOTHING-MET) (store8 s 24 NOTHING-MET) (store8 site 48 s) s)))))
+;; The first site is the one that compiled code and every step ask. So a kind found behind it takes its place. Word 56 of those behind says that their kind stood
+;; in front before: if one of them is met again, kinds take turns here. The first site counts that, and from then on only every 16th comes to the front.
+(def (to-front site s)
+  (if (!= s site)
+    (let (n (if (load8 s 56) (+ (load8 site 56) 1) 0))
+      (do (if n (store8 site 56 n)) (if (not (& n 15)) (do (seldom n) (store8 s 56 1) (sites-change site s)))))))
+(closed (sites-change a b)
+  (counted! a) (counted! b)
+  (words-change a b 8) (words-change a b 24) (words-change a b 32)
+  (let (place (load4 a 16) type (load1 a 21) empty (load2 a 46))
+    (store4 a 16 (load4 b 16)) (store1 a 21 (load1 b 21)) (store2 a 46 (load2 b 46))
+    (store4 b 16 place) (store1 b 21 type) (store2 b 46 empty)))
+(def (words-change a b at) (let (x (load8 a at)) (do (store8 a at (load8 b at)) (store8 b at x))))
+(def (nil-in-slot (t val) site) val (if (empty-behind? t site) (val 0) (nameless t site)))
 ;; Seldom the first of them knows it, as that was asked before. One look at each: the layout's word says all that is needed.
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0)
     (let (w (if (object-word? t) (load8 t 8) 0))
       (rec go (s site)
         (let (v (if (= (load8 s 8) w) (loadv (site-slot (if (>= w 0) (+ (int t) INSIDE) (int (loadv t FIRST-SLOT))) s) 0) (val 0)))
-          (if (!= v 0) v
-            (and (= (load8 s 24) w) (= (load2 s 18) (class-in t))) (loadv (load8 s 32) 0)
+          (if (!= v 0) (do (to-front site s) v)
+            (= (load8 s 8) w) (do (to-front site s) (nil-in-slot t site))
+            (and (= (load8 s 24) w) (= (load2 s 18) (class-in t))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
             (load8 s 48) (go (load8 s 48))
             (index-learnt-anew t site)))))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
 (def (site-for w c site)
   (rec go (s site n KINDS)
     (if (or (= (load8 s 8) w) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
-      (load8 s 48) (go (load8 s 48) (- n 1))
-      (or (= n 1) (learns? s)) s
+      (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) s
       (go (next-site s) (- n 1)))))
 (rare (index-learnt-anew (t val) site) val
   (let (o (owner-of t))
@@ -232,6 +249,7 @@
       (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) w) (loadv (site-slot (slots-place o) s) 0) (val 0)))
         (if (!= v 0) v
           (and (= (load8 s 24) w) (= (load2 s 18) (class-in o)) (load8 s 32)) (loadv (load8 s 32) 0)
+          (and (= (load8 s 8) w) (= o t)) (nil-in-slot t s)
           (index-learnt-here t s))))))
 (closed (index-learnt-here (t val) site) val
   (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
@@ -270,8 +288,16 @@
 (late (set-on-function (t val) site (v val)) val
   (let (base (matched-base (owner-of t) (met-word (load8 site 8))) ty (facts-say F-SLOT-TYPE (val site) v))
     (if (and base (fits? (if (= ty -1) (load1 site 21) ty) v)) (do (store8 (site-slot base site) 0 v) v) (set-learnt t site v))))
+;; The sites behind the first one are asked in turn, as for reading. Each keeps the first kind that it met, the last one the newest.
 (rare (set-learnt (t val) site (v val)) val
-  (let (k (loadv site 0) o (owner-of t) p (if (str? k) (name-place o k) 0))
+  (let (o (owner-of t) w (if (table? o) (| (layout-word o) (met-as t o)) 0))
+    (rec go (s site n KINDS)
+      (let (known (load8 s 8) p (if (= known w) (site-slot (slots-place o) s) 0))
+        (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (to-front site s) v)
+          (or p (= known NOTHING-MET) (not w) (= n 1)) (set-looked-up t s o v)
+          (go (next-site s) (- n 1)))))))
+(closed (set-looked-up (t val) site (o val) (v val)) val
+  (let (k (loadv site 0) p (if (str? k) (name-place o k) 0))
     (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own. Only addresses move on when

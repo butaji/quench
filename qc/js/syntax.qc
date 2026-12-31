@@ -384,19 +384,23 @@
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
     (if (table? p) (meta-set t p)) t))
 ;; A new object is made like every table and then gets its prototype.
-(def (js-linked (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
+(def (js-linked (t val) (p val)) val
+  (do (if (table? p) (meta-set t p)) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p) t)))
+;; All objects of one class begin alike, wherever they are made: a place takes the layout that the class has settled on (rt/class.qc).
+(def (js-like-others (t val) (p val)) val
+  (let (l (load8 (class-layout (class-in t)) 0))
+    (if (or (not l) (= l (int (layout-of t)))) t (let (o (lua-table (val l) (val 0))) (do (seldom l) (meta-set o p) o)))))
 ;; Only the linked object outlives the prototype lookup and allocation.
 (def (js-made from p)
   (let (t (table-row)) (s F-FREE from) (emit-op js-linked t p -1)))
 ;; Where `new` stands, objects begin with all the names that the one before them had when its constructor was over. Each name may still hold nothing then.
 ;; Compiled code finds that layout in the row's constant and has nothing left to do here.
-(def MOST-SETTLED 32)
 (def (js-settled (t val) (l val)) val t)
 (def (js-settled-at (t val) site) val (do (if (!= (layout-of t) (loadv site 0)) (js-settle t site)) t))
 (rare (js-settle (t val) site)
   (let (l (layout-of t) n (keys-count l))
     (if (and (not (own? l)) (>= n (keys-count (loadv site 0))) (<= n MOST-SETTLED))
-      (store8 site 0 (wide-enough l (& 0x0888888888888888 (- (<< 1 (shape-at (+ (min n SHAPED) 1))) 1))))) 0))
+      (do (store8 site 0 (settled-as l)) (if (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (class-settles (class-wanted t) (val (load8 site 0)))))) 0))
 (def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
 (closed (js-construct)
   (next)

@@ -284,3 +284,25 @@ function skips(){var s=0,i,k; for(i=0;i<9;i++){if(i%3==0)continue; for(k=0;k<3;k
 console.log(skips());
 var pairs = [new Pair([1,2],new Pair(3,4)),new Pair([5,6],[7,8])];
 console.log(pairs[0].a[1],pairs[0].b.a,pairs[1].a[0],pairs[1].b[1]);
+// What a prototype holds is remembered where it is read, until it changes; fields may come after the constructor is over, and may hold nothing.
+function Hit(k) { this.kind = k; }
+Hit.prototype = {seen: false, size: 3, next: null};
+function hits(n) {
+  var out = "", kept = [];
+  for (var i = 0; i < n; i++) {
+    var h = new Hit(i);
+    if (i == 40) Hit.prototype.size = 4;
+    if (i == 60) Hit.prototype.seen = "never";
+    if (i % 3 == 0) h.seen = true;
+    if (i % 2 == 0) { h.next = kept[0]; h.shape = i; }
+    kept[0] = h;
+    if (i % 10 < 4) out += h.seen + ":" + h.size + ":" + h.shape + (h.next ? h.next.kind : "-") + " ";
+  }
+  return out;
+}
+console.log(hits(80));
+function Other(k) { this.size = k; this.kind = 1; }
+function sizes(list) { var s = 0; for (var i = 0; i < list.length; i++) { list[i].size = list[i].size + 1; s += list[i].size; } return s; }
+var many = [new Hit(1), new Other(7), {size: 2}, {a: 1, size: 5}, {b: 1, c: 2, size: 9}, new Hit(2)];
+for (var i = 0; i < 300; i++) sizes(many);
+console.log(sizes(many), many[0].size, many[1].size, Hit.prototype.size);

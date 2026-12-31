@@ -8,6 +8,15 @@
 (room CLASS-COUNT 8)
 (room CLASS-TURNS MOST-CLASSES)   ; a byte for each: 0 nobody counts on it, else 1 + how often a write has ended that
 (def MOST-TURNS 8)
+;; What new objects of each class begin with, once one has been settled (js/syntax.qc). It grows with the objects that get more names later.
+(def MOST-SETTLED 32)
+(room CLASS-LAYOUTS (* 8 MOST-CLASSES))
+(def (class-layout c) (+ CLASS-LAYOUTS (<< c 3)))
+(def (class-settles c (l val)) (if (u< (- c 1) (- MOST-CLASSES 1)) (store8 (class-layout c) 0 l) 0))
+(def (settled-as (l val)) val (let (n (keys-count l)) (wide-enough l (& 0x0888888888888888 (- (<< 1 (shape-at (+ (min n SHAPED) 1))) 1)))))
+(closed (class-grows (t val) had (l val))
+  (let (c (class-in t) was (if (u< (- c 1) (- MOST-CLASSES 1)) (load8 (class-layout c) 0) 0))
+    (if (and was (>= had (keys-count (val was))) (<= (keys-count l) MOST-SETTLED) (not (own? l))) (class-settles c (settled-as l)) 0)))
 ;; Every site that counts on a class, and how often all of them had to forget.
 (room SITES 8)
 (room TURN 8)
@@ -42,7 +51,7 @@
 (def (relied c) (let (p (+ CLASS-TURNS c)) (if (> (load1 p 0) MOST-TURNS) 0 (do (if (not (load1 p 0)) (store1 p 0 1)) 1))))
 ;; Something is written into a class: only what others found there, or didn't find, was counted on.
 (rare (class-written (l val) (old val) (v val))
-  (if (and (load8 CLASSED 0) (!= old v) (or (= old 0) (function-object? old) (load2 l 82)))
+  (if (and (load8 CLASSED 0) (!= old v) (or JS (= old 0) (function-object? old) (load2 l 82)))
     (do (class-turned (load2 l 80)) (class-turned (load2 l 82)))))
 (closed (class-turned c)
   (if (and c (load1 (+ CLASS-TURNS c) 0))

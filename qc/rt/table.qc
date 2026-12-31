@@ -392,7 +392,7 @@
         (listed-too? l) (do (map-again t) (map-add t k v))
         (let (r (if (str? k) (layout-with l k) (val 0)))
           (if (= r 0) (do (own-layout t) (map-add t k v))
-            (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) 0))))))))
+            (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) (if (and JS (class-in t)) (class-grows t (keys-count l) r) 0)))))))))
 ;; The first spill needs only n slots. Subsequent growth doubles the block.
 (closed (slots-for (t val) n)
   (let (word (layout-word t) out (out-in word)

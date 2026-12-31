@@ -334,6 +334,7 @@
       (store8 OFTEN 0 0) (numbered-made code 16)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store8 LIVE-FN 0 0)
+      (store8 (prof n) COST-SO-FAR (+ (load8 (prof n) COST-SO-FAR) (load8 ROWS-DONE 0)))
       (wears-out (+ (prof n) 1) (some-row (fn n) 0 loop-row?))
       (store8 (fn n) 24 (published n code)))
     (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))

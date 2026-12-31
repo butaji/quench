@@ -13,13 +13,17 @@
 (def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
-(def (usual? site) (< (& (load1 site 20) (- NIL-MET 1)) 4))
+(def FEW-TURNS 0)
+(def (usual? site) (and (<= (load8 site 56) FEW-TURNS) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
 ;; Who adds a whole number to a float once does so in other rows too: that is kept for all rows of the function at once.
 (def (left-row f r g) (if (or (= g arith) (= g less)) (fn-rows f) r))
+;; The next guess at a lookup is found wrong only once all before it are right. So a function whose code has cost much guesses no more there: it asks.
+(def (settled-down? g)
+  (let (n (load8 LIVE-FN 0)) (and n (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED) (case g (index-behind index-learnt nameless set-learnt index-missed tables-equal) 1 0))))
 (closed (left-before? f r g)
   (let (site (site-before f r) b (left-bit (left-row f r g) g))
-    (if (and site (!= g nameless) (not (usual? site))) 1
+    (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? g)) 1
       (& (>> (load8 (left-word b) 0) (& b 63)) 1))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
