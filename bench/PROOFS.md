@@ -151,3 +151,32 @@ optional opening reduced them but discarded useful distinctions. Neither
 experiment shipped. The permanent [budget checks](../README.md#specialization-checks)
 measure each function through the Jones test, which lacks whole-program
 facts. They can reveal growth in a body even when the workload stays fast.
+
+### 30. Price a guarded copy with the work already done
+
+When a loop needs another round, mix knows how many rows the general
+body just emitted. If that exceeds 5,000, keep one body for the rest of
+this walk. The original loop still runs, and every ordinary proof still
+applies. This limits optional duplication. The separate regression check
+can fail a test without affecting production.
+
+On the M4, restricting copies to innermost loops made full AWFY Mandelbrot
+2.36 times slower. A 2,000-row ceiling also doubled its time in a focused
+run. At 5,000 its image stayed at 100,352 bytes and its median time changed
+by −1.6%. Against `417d67c0d6`, seven alternating full runs per build
+gave a geometric mean AOT time ratio of 0.999 over 14 AWFY workloads.
+Individual ratios ranged from 0.924 on Permute to 1.069 on Richards.
+This is evidence for smaller projections with similar aggregate runtime.
+
+| Peak per function in the Jones checks | ARM64 instructions before → after |
+| --- | --- |
+| Lua CD | 9,239 → 7,560 |
+| Lua NBody | 14,724 → 12,324 |
+| Lua Mandelbrot | 4,052 → 4,845 |
+| JS RayTrace | 33,998 → 24,553 |
+| JS NavierStokes | 38,034 → 36,764 |
+
+The full NavierStokes AOT image fell from 1,150,976 to 1,134,560 bytes.
+Seven alternating launches of already opened images gave 34.4 → 31.9 ms.
+The checksum stayed 320561467. Keep the individual cases visible because
+even a favorable total can conceal a more expensive function.
