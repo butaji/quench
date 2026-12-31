@@ -1,0 +1,80 @@
+namespace suite
+
+fn trial_command(args: Vec<str>, omit: bool) -> std.sys.Command {
+    let cmd = std.sys.command(args[1])
+    if omit { cmd.args.push("--omit"); cmd.args.push(args[5].clone()) }
+    if args[4] == "no-jit" { cmd.args.push("--no-jit") }
+    for i in 6..args.len() { cmd.args.push(args[i].clone()) }
+    cmd
+}
+
+fn planned_ip(plans: str, ip: str) -> bool {
+    let parsed: Option<u64> = try std.num.parse_u64(ip)
+    if parsed is .None { return false }
+    for line in plans.split("\n") {
+        if line.starts_with("$ip ") { return true }
+    }
+    false
+}
+
+struct TrialSamples { wall: Vec<u64> = [], rss: Vec<u64> = [] }
+
+fn TrialSamples.collect(mut samples: TrialSamples, cmd: std.sys.Command, timer: str, label: str, mut expected: Option<str>)
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let wall = timed(cmd,label)?
+    if wall.result.stderr != "" { fail Invalid { reason: "$label: ${wall.result.stderr}" } }
+    let peak = timed(rss_command(cmd,timer),label)?
+    if expected is .None { expected = .Some(wall.result.stdout.clone()) }
+    if expected is .Some(output) {
+        if wall.result.stdout != output || peak.result.stdout != output {
+            fail Invalid { reason: "$label: stdout changed during trial" }
+        }
+    }
+    samples.wall.push(wall.elapsed)
+    samples.rss.push(parse_rss(peak.result.stderr,label)?)
+}
+
+fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit") {
+        fail Invalid { reason: "usage: suite --trial ENGINE GNU_TIME REPS default|no-jit IP SCRIPT [ARGS...]" }
+    }
+    let reps = positive(args[3])?
+    let script = args[6]
+    let ip = args[5]
+    let inspect = std.sys.command(args[1])
+    inspect.args.push("--explain")
+    inspect.args.push(script.clone())
+    let plans = timed(inspect,script)?
+    if !planned_ip(plans.result.stdout,ip) { fail Invalid { reason: "$script: no plan at $ip" } }
+    let commands = [trial_command(args,false),trial_command(args,true)]
+    let samples = [TrialSamples {},TrialSamples {}]
+    let expected: Option<str> = .None
+    for round in 0..reps {
+        for offset in 0..2 {
+            let i = (round+offset)%2
+            samples[i].collect(commands[i],args[2],script,mut expected)?
+        }
+    }
+    let key = "$script\t${args[4]}\t$ip"
+    std.sys.Stdio.write_out("case\tmode\tip\tunit\tenabled\tomitted\tsavings\n")?
+    trial_row(key,"wall_ns",median(mut samples[0].wall),median(mut samples[1].wall))?
+    trial_row(key,"peak_kib",median(mut samples[0].rss),median(mut samples[1].rss))?
+}
+
+fn trial_row(key: str, unit: str, enabled: u64, omitted: u64)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let savings = omitted.to_f64() - enabled.to_f64()
+    std.sys.Stdio.write_out("$key\t$unit\t$enabled\t$omitted\t$savings\n")?
+}
+
+test "trial requires an exact plan entry and preserves script arguments" {
+    assert planned_ip("10 Value\n0 Sweep\n","0")
+    assert !planned_ip("10 Value\n","1")
+    assert !planned_ip("10 Value\n","0")
+    let args: Vec<str> = ["--trial","engine","time","2","no-jit","0","file.js","a","b"]
+    let omit = trial_command(args,true).args
+    assert omit.len() == 6 && omit[0] == "--omit" && omit[1] == "0" && omit[2] == "--no-jit" && omit[5] == "b"
+    args[4] = "default"
+    let run = trial_command(args,false).args
+    assert run.len() == 3 && run[0] == "file.js" && run[1] == "a" && run[2] == "b"
+}
