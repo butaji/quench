@@ -414,8 +414,9 @@
 (def (index-missed (t val) (k val)) val
   (let (row (facts-say F-BEHIND k t) m (if (= row -1) (meta-in t) (val 0)))
       (if (!= row -1)
-        (let (id (facts-say F-BEHIND (val 0) t))
-          (if id (val (if (= (load2 t 6) id) (facts-say F-BEHIND (val 1) t) (facts-say F-BEHIND (val 2) t)))
+        ;; All three answers first: what follows the first way is opened before the second way is, and asks for others.
+        (let (id (facts-say F-BEHIND (val 0) t) one (facts-say F-BEHIND (val 1) t) other (facts-say F-BEHIND (val 2) t))
+          (if id (val (if (= (load2 t 6) id) one other))
             (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t))) (= m 0) (val 0)
         (let (has (facts-say F-HAS-INDEX k t))
           (if (= has 0) (val 0)
