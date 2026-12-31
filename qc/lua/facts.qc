@@ -8,11 +8,16 @@
 (room KNOWN-COUNT 8)
 (room WHERE-KNOWN (* FACT-COUNT 4))
 (room WALKED 8)           ; the function that is walked now
-(room TO-WALK 65536)      ; 1 for each function that hasn't seen all news
+(room TO-WALK 8192)       ; one bit per function that hasn't seen all news
+(def (walk-word n) (+ TO-WALK (<< (>> n 6) 3)))
+(def (walk-bit n) (<< 1 (& n 63)))
+(def (wake p bits) (store8 p 0 (| (load8 p 0) bits)))
+(def (wake-one n) (wake (walk-word n) (walk-bit n)))
+(def (pending? n) (& (load8 (walk-word n) 0) (walk-bit n)))
+(def (begin-walk n) (let (p (walk-word n)) (store8 p 0 (& (load8 p 0) (^ (walk-bit n) -1)))))
 (def ASKERS-SIZE (<< 1 24))
-(room ASKERS (+ 16 ASKERS-SIZE))   ; fact and function 8, next reader 4, next in bucket 4. Links count bytes from ASKERS.
-(def READER-BITS 12)
-(room BY-READER (<< 4 READER-BITS))
+(room ASKERS (+ 16 ASKERS-SIZE))   ; readers 8, next group 4, first function 4
+(room READERS 8)                   ; count individual dependencies for budgets
 (room ASKERS-TOP 8)
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room NEEDED-BLOCKS 8)
@@ -23,24 +28,26 @@
 (closed (asked p)
   (let (n (load8 WALKED 0))
     (if (and n (!= n (load4 p 44)))
-      (let (key (| (<< (- p KNOWN) 16) n) bucket (+ BY-READER (* 4 (>> (* key 0x9e3779b97f4a7c15) (- 64 READER-BITS)))))
+      (let (base (& n -64) bit (walk-bit n))
         (store4 p 44 n)
-        (rec go (i (load4 bucket 0))
+        (rec go (i (load4 p 40))
           (if (not i)
             (let (at (+ (load8 ASKERS-TOP 0) 16) l (+ ASKERS at))
               (if (> at ASKERS-SIZE) (wrong "too many fact readers\n"))
-              (store8 ASKERS-TOP 0 at) (store8 l 0 key)
-              (store4 l 8 (load4 p 40)) (store4 p 40 at)
-              (store4 l 12 (load4 bucket 0)) (store4 bucket 0 at))
-            (!= (load8 (+ ASKERS i) 0) key) (go (load4 (+ ASKERS i) 12))))))
+              (store8 ASKERS-TOP 0 at) (store8 l 0 bit)
+              (store4 l 8 (load4 p 40)) (store4 p 40 at) (store4 l 12 base)
+              (store8 READERS 0 (+ (load8 READERS 0) 1)))
+            (let (l (+ ASKERS i))
+              (if (!= (load4 l 12) base) (go (load4 l 8))
+                (not (& (load8 l 0) bit)) (do (wake l bit) (store8 READERS 0 (+ (load8 READERS 0) 1)))))))))
     p))
 ;; Does a row of the program ask for this?
 (def (asked-for? a b) (let (p (find-fact a b 0)) (and p (load4 p 40))))
 (def (news! p) (notify-readers p 0))
 (def (notify-readers p seen)
   (rec go (i (load4 p 40))
-    (if i (let (l (+ ASKERS i) n (load2 l 0))
-      (if (!= n seen) (store1 (+ TO-WALK n) 0 1))
+    (if i (let (l (+ ASKERS i) base (load4 l 12) skip (if (= base (& seen -64)) (walk-bit seen) 0))
+      (wake (walk-word base) (& (load8 l 0) (^ skip -1)))
       (go (load4 l 8))))))
 ;; SAID runs backward. Before we pass the first read of a row result,
 ;; a change can invalidate this walk. Earlier changes were already seen.
@@ -175,11 +182,11 @@
 (def (away? n) (some? (fact-of-both (+ GETS n) GOT-AWAY)))
 (def (lost? s) (some? (fact-of-both s GOT-AWAY)))
 (def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
-(def (gone! p) (if (not (some? p)) (do (store8 p 32 (+ NIL 1)) (news! p))))
+(def (gone! p) (if (not (some? p)) (do (store8 p 32 (+ NIL 1)) (news! p) 1)))
 (closed (one-away s x)
   (let (n (>> s 8))
     (if (and (one-of s) (is-function s))
-        (do (gone! (fact-place (+ GETS n) GOT-AWAY)) (any-name? n)
+        (do (if (gone! (fact-place (+ GETS n) GOT-AWAY)) (wake-one n)) (any-name? n)
             ;; An alias can read or change the function's public properties.
             (if JS (let (slot (js-home-slot s)) (if (some? slot) (away (being-in slot))))))
       (and (or (table-being s) (list-being s)) (not (lost? s)))
@@ -601,14 +608,13 @@
 (def (method-name? k) (and (> k 65535) (= (load2 (+ (pointer k) BYTES) 0) 0x5f5f)))
 ;; What stands under name k in the object s, or in those that it asks for what it lacks, joins p.
 ;; Each object is asked once.
-(room ASKED 65536)
-(room ASKED-COUNT 8)
-(closed (first-asked? s)
-  (rec go (i 0)
-    (let (at (+ ASKED (<< i 3)))
-      (if (= i (load8 ASKED-COUNT 0)) (do (store8 at 0 s) (store8 ASKED-COUNT 0 (+ i 1)) 1)
-        (!= (load8 at 0) s) (go (+ i 1))))))
-(def (join-under! p s k) (do (store8 ASKED-COUNT 0 0) (join-asked p s k)))
+(room QUESTION 8)
+(def (next-question) (store8 QUESTION 0 (+ (load8 QUESTION 0) 1)))
+;; GOT-AWAY is never a member, so its link is free for this traversal.
+(def (first-asked? s)
+  (let (p (fact-place s GOT-AWAY) q (load8 QUESTION 0))
+    (and (!= (load8 p 48) q) (do (store8 p 48 q) 1))))
+(def (join-under! p s k) (do (next-question) (join-asked p s k)))
 (closed (join-asked p s k)
   (rec go (i 0)
     (if (< i (many-in s))
@@ -671,7 +677,7 @@
 (closed (nowhere-behind? s k)
   (and (> k ANY-KEY) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (go (+ i 1)))))
     (let (x (own-fact))
-      (do (store8 ASKED-COUNT 0 0) (rec go (i 0) (if (< i (many-in s)) (do (join-lacking x (being-at s i) k) (go (+ i 1)))))
+      (do (next-question) (rec go (i 0) (if (< i (many-in s)) (do (join-lacking x (being-at s i) k) (go (+ i 1)))))
           (not (some? x))))))
 ;; What stands under k in any table that got lost joins p.
 (def (join-every p k)
@@ -755,7 +761,7 @@
     (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument-or t i k at near)) (go (+ k 1) (if (number-decides? m k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
 (def (made-for-number f h)
   (let (v (if h (version f h) 0))
-    (do (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (store1 (+ TO-WALK v) 0 1) (user-note (fn v) FOR-NUMBER))) v)))
+    (do (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (wake-one v) (user-note (fn v) FOR-NUMBER))) v)))
 (closed (by-number pc t i n f)
   (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (+ BY-NUMBER was) 0)))
     (if (and from (= (origin from) f) (not (load1 (+ CALLS-ITSELF f) 0))) (do (store1 (+ CALLS-ITSELF f) 0 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
@@ -763,7 +769,7 @@
       (let (h (if (load1 (+ CALLS-ITSELF f) 0) (numbers-known t i n f 0 0) 0) v (made-for-number f h))
         (if (and h (not v)) (do (store1 (+ DECIDED-BY f) 0 128) (store8 MORE-KNOWN 0 1)))
         ;; A walk can come here several times, in a loop that is laid out. With a second number, or none, the call goes to f itself until the next search.
-        (if (and had (!= v was)) (store1 (+ TO-WALK from) 0 1))
+        (if (and had (!= v was)) (wake-one from))
         (store8 (call-at pc) 16 (if (and had (!= v was)) f v v (load1 (+ CALLS-ITSELF f) 0) f 0))))))
 ;; Object m holds, itself or in what it holds, objects of several kinds under one name.
 (def (mixed-in? s depth)
@@ -790,12 +796,13 @@
       (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
+(def (past-body? n i) (or (= i (fn-count (fn n))) (and (= i 0) (not (reached? n)))))
 ;; Says of each call which version it goes to from now on. Gives 1 if one goes elsewhere than before: then the facts don't hold for that version.
 (closed (versions-made)
   (let (end (made))
     (rec go (n (load8 FIRST-LUA 0) i 0 other 0)
       (if (= n end) other
-        (or (not (reached? n)) (= i (fn-count (fn n)))) (go (+ n 1) 0 other)
+        (past-body? n i) (go (+ n 1) 0 other)
         (let (pc (row-at (fn-rows (fn n)) i) at (call-at pc) f (load8 at 0)
               v (if f (let (key (key-for pc f (if (load8 at 16) (load8 at 16) f))) (if key (version f key) 0)) 0)
               moves (and v (!= v (load8 at 16))))
@@ -817,7 +824,7 @@
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (def (each-row f x)
   (rec go (n (load8 FIRST-LUA 0) i 0)
-    (if (< n (made)) (if (or (not (reached? n)) (= i (fn-count (fn n)))) (go (+ n 1) 0) (do (call f (row-at (fn-rows (fn n)) i) x n) (go n (+ i 1)))))))
+    (if (< n (made)) (if (past-body? n i) (go (+ n 1) 0) (do (call f (row-at (fn-rows (fn n)) i) x n) (go n (+ i 1)))))))
 (closed (set-here pc from owner)
   (let (at (call-at pc) m (load8 at 24) k (>> (load8 at 32) 16) n (load8 SET-COUNT 0))
     (if (and (= (row-op pc) lua-set-index) (may-be-set? m k) (< n (min (+ from 64) MOST-SET)) (not (set-bit from m k)))
@@ -859,7 +866,7 @@
         (> (load8 SET-COUNT 0) from)))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
 (closed (facts-forgotten)
-  (clear-wide BY-READER (<< 4 READER-BITS)) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
+  (store8 READERS 0 0) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
   (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
@@ -867,7 +874,7 @@
 ;; The interpreter has seven slots. Only the declared prefix belongs to
 ;; the callee. A listed function takes its whole argument list in slot one.
 (def (inputs n) (min 7 (fn-params (fn n))))
-(def (gets n i) (fact-place (+ GETS n) (+ i 16)))
+(def (gets n i) (fact-place (+ GETS n) (+ i GETS)))
 (def (gives n) (fact-place (+ GETS n) GIVES))
 ;; Rounds that were walked by themselves may stay in their loop later: so what a row of a loop asks in one activation is asked together too. LO: whose it is.
 (def (row-asks pc s k)
@@ -1001,7 +1008,7 @@
          ;; it wants all in one list
          (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
          (rec go (k 1) (if (< k (inputs f)) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
-        (join-value! (gets f 0) (argument t i 0))
+        (let (q (gets f 0)) (if (not (some? q)) (wake-one f)) (join-value! q (argument t i 0)))
         ;; only the first of several
         (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
 ;; NEAR THE END (lua/compiler.qc) function f, which calls itself with a number that only the run knows, goes to the version for the number at which it is as
@@ -1046,7 +1053,7 @@
     (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
 (def (only-looks? f) (and (methods-known?) (= (what-done f) LOOKS)))
 ;; What only the run can follow, and all that is in it.
-(def (handed-out s) (if (load8 PROVING 0) (do (store8 ASKED-COUNT 0 0) (handed-on s))))
+(def (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
 (closed (one-handed m x)
   (do (one-away m 0)
@@ -1237,7 +1244,8 @@
   (if (and (one-of b) (not (is-set b))) b (and (< a 0) (< b 0)) (min a b) (and (one-of b) (is-set a)) (in-both a b) a))
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
-(def (reached? n) (or (not (load8 WITNESS 0)) (some? (gets n 0)) (away? n)))
+;; The first call or escape wakes a function. Looking for either must not create facts.
+(def (reached? n) (or (not (load8 WITNESS 0)) (known-fact (+ GETS n) GETS) (known-fact (+ GETS n) GOT-AWAY)))
 ;; Who only gets numbers in some place, and only from those who know it, gets them as they are.
 (closed (plain-selves)
   (find-forms)
@@ -1265,7 +1273,7 @@
 (closed (walked n)
   (let (kept (load8 OWN-AT 0))
     (residual (specialized-entry n) 0 1 (int (fn n)))
-    (if (load8 COST-FD 0) (record-cost 4 n (load8 ROWS-DONE 0) (load8 KNOWN-COUNT 0) (>> (load8 ASKERS-TOP 0) 4)))
+    (if (load8 COST-FD 0) (record-cost 4 n (load8 ROWS-DONE 0) (load8 KNOWN-COUNT 0) (load8 READERS 0)))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (store8 OWN-AT 0 kept)))
@@ -1306,20 +1314,20 @@
         (or (and (= (load8 p 8) META) (or (= m UNSEEN) (table-being m)) (some? p) (some-of (being-in p) methods?))
             (go (+ i 1)))))))
 (closed (searched (g val))
-  (let (end (made))
+  (do
     (store8 PROVING 0 1)
     (set-known)
     (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (let (args (table-id (loadv ROOTS R-ARG)))
       (join! (fact-of-both args ELEMENT) 1 BELOW-TAG K-STR)
       (if JS (join! (fact-of-both args (int (named (name-of "length")))) (int (int-word 1)) -1 (of-form int-val))))
-    (rec go (n (load8 FIRST-LUA 0)) (if (< n end) (do (store1 (+ TO-WALK n) 0 1) (go (+ n 1)))))
     (rec round ()
       (spread)
       (if (load8 GIVEN-UP 0) 0
         (rec go (n (load8 FIRST-LUA 0) any 0)
           (if (>= n (made)) any
-            (and (load1 (+ TO-WALK n) 0) (reached? n)) (do (store1 (+ TO-WALK n) 0 0) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
+            (not (>>> (load8 (walk-word n) 0) (& n 63))) (go (+ (& n -64) 64) any)
+            (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
         (and (methods-known?) (has-methods?)) (do (join! (fact-place OPEN METHODS) 0 0 NIL) (round))
@@ -1341,6 +1349,6 @@
     (rec again (k 0) (searched g) (if (and (< k MOST-WAYS) (not (load8 GIVEN-UP 0)) (| (versions-made) (more-set) (more-known))) (do (facts-forgotten) (again (+ k 1)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
-      (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (gives n)) (do (if (some? p) (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
+      (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
           (each-row needed-here 0) (places) (rounds-seen) (plain-selves))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (clear-givens)))))

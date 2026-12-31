@@ -139,6 +139,22 @@
   (& (- (* (<< x 2) (<< y 1)) 16) 7))
 (def (bits-branch-nonneg x y z)
   (if (= (& x 0x8000000000000000) 0) (< x 0) 0))
+(def (noncontig-mask-sub x y z)
+  (- (& (- x 256) 0x55) (& x 0x55)))
+(def (shl-sub-high x y z)
+  (- (<< (- x (<< 1 48)) 16) (<< x 16)))
+(def (shr-disjoint-add x y z)
+  (- (>> (+ (<< x 3) 5) 3) (& x (>> -1 3))))
+(def (xor-cancel-common x y z)
+  (^ (^ x y) (^ x z)))
+(def (sub-add-cancel-const x y z)
+  (+ (- x (+ x 7)) 7))
+(def (sub-add-cancel x y z)
+  (- x (+ y x)))
+(def (eq-add-cancel x y z)
+  (= (+ x (| y 1)) x))
+(def (eq-xor-cancel x y z)
+  (= (^ x (| y 2)) x))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -156,16 +172,16 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
     negative-boundary 0
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg) 2
+    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
     (branch-single-bit) 7
     (branch-mask-align bits-branch-nonneg) 8
-    (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
+    (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul sub-add-cancel) 3
     (floor-idempotent) 4
     (write-low float-eq float-exact-order) 5
     (write-high) 7

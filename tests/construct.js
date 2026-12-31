@@ -282,3 +282,5 @@ console.log("\u0041\u00e9\q\x42");
 // `continue` in every kind of loop.
 function skips(){var s=0,i,k; for(i=0;i<9;i++){if(i%3==0)continue; for(k=0;k<3;k++){if(k==1)continue; s+=i*k;} } i=0; while(i<9){i++; if(i&1)continue; s+=i;} do{i--; if(i>4)continue; s+=1;}while(i>0); for(k in {a:1,b:2,c:3}){if(k=="b"||k=="derive")continue; s+=k;} return s;}
 console.log(skips());
+var pairs = [new Pair([1,2],new Pair(3,4)),new Pair([5,6],[7,8])];
+console.log(pairs[0].a[1],pairs[0].b.a,pairs[1].a[0],pairs[1].b[1]);

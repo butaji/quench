@@ -19,7 +19,7 @@ workload's own checks. The timed scoring loop is outside this test.
 | Splay | pass | pass | pass | Size and sort order |
 | NavierStokes | pass | pass | pass | Density checksum 320561467 |
 | Crypto | pass | pass | pass | Follow-up after b723fafd04 with the array growth fix, 36.2 s traced build on M4. An earlier build exceeded 50 s. |
-| EarleyBoyer | parse error | parse error | parse error | finally clause |
+| EarleyBoyer | pass | pass | timeout | Both cases pass in two modes at f0f303d7ec. The AOT build exceeded 50 seconds. |
 | RegExp | parse error | parse error | parse error | Regular expression literal |
 
 The initial probe at `05943d82d2` crashed in the Richards and RayTrace
@@ -35,6 +35,45 @@ specialization stays visible. Run large cases individually.
 
 Keep unsupported workloads visible. A parser fix may reveal another
 missing operation before a program can run.
+
+### Working backward from the targets
+
+At f0f303d7ec, 20 of 24 mode and workload pairs matched Node. The
+budget run still failed 16 AOT checks across DeltaBlue (6), Richards
+(4), Crypto (4) and Splay (2). Earley-Boyer and RegExp have no reviewed
+projection budgets. A timeout says nothing about the resulting image.
+
+The following is a local diagnostic on Apple Silicon. Each cell gives
+median elapsed milliseconds over three fresh processes including startup
+with [the single invocation driver](v8v7.py). The launcher from AWFY
+checks output against Node. Startup alone used the same script without
+the driver. Installed Bun 1.4.4 differs from the target version. It
+failed to load Crypto in this probe. No JS C comparison was made.
+
+| Workload | Interpreter | QuickJS | Default | Node 26.12.1 | Bun 1.4.4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Richards | 4.46 | 5.79 | 24.00 | 55.76 | 30.58 |
+| DeltaBlue | 4.55 | 7.42 | 33.00 | 52.87 | 23.74 |
+| Crypto | 86.61 | 78.48 | 107.26 | 69.52 | — |
+| RayTrace | 15.40 | 25.38 | 47.37 | 53.68 | 27.90 |
+| Earley-Boyer | 69.70 | 91.84 | 158.95 | 73.34 | 36.29 |
+| Splay | 125.83 | 239.88 | 129.81 | 85.03 | 42.46 |
+| Navier-Stokes | 39.11 | 43.82 | 79.82 | 60.90 | 30.10 |
+
+Richards default started in 2.05 ms and peaked at 4,320 KiB. Splay
+started in 2.19 ms but peaked at 148,048 KiB. See the [payload
+calculation](../VISION.md#work-backward-from-a-verified-result).
+Default took longer than interpretation in all seven one-shot probes.
+Measure the invocation count at which compilation pays for itself before
+changing the hot threshold.
+
+The corresponding Lua board sample used Bounce, List, Permute and Sieve,
+three runs and five starts, Lua 5.5.1 in place of 5.4, LuaJIT, and the
+shared C++ harness startup proxy. Seven of 36 targets passed. Speed
+passed on three programs each in interpreter and default modes, startup
+on one in default mode and peak RSS on none. These are exploratory
+comparisons. The full three-mode correctness gate passed all 14 programs
+with the shortened Havlak case.
 
 ## Lua · Are We Fast Yet
 
