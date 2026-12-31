@@ -4,6 +4,8 @@ import platform
 import struct
 import sys
 
+from goals import Gap
+
 # Apple M4 observations before headroom. Keep raw measurements reviewable.
 # name -> peak row visits, total visits, peak ARM64 instructions, total instructions
 BASE = {
@@ -29,6 +31,27 @@ BASE = {
     "navier-stokes-js": (1_574_871, 9_954_854, 38_034, 388_648),
 }
 BODY = struct.Struct("<6Q")
+
+
+def overrun(metric, actual, old, contributions=()):
+    """Hold all other work fixed. Can reducing the largest event suffice?"""
+    gap = Gap(metric, actual, old * 5 // 4)
+    if not gap.excess:
+        return None
+    detail = f"{metric} {actual} exceeds {gap.limit} (was {old}) remove={gap.excess}"
+    if contributions:
+        # IDs can be reused between events. Never sum unrelated bodies by ID.
+        ranked = sorted(contributions, key=lambda item: -item[0])
+        largest, source = ranked[0]
+        remaining = gap.excess
+        for count, (amount, _) in enumerate(ranked, 1):
+            remaining -= amount
+            if remaining <= 0:
+                break
+        detail += f" largest={source}@{largest} min-events={count}"
+        if count == 1:
+            detail += f" largest-limit={largest - gap.excess}"
+    return detail
 
 
 def check(name, data):
@@ -60,9 +83,11 @@ def check(name, data):
         print(detail)
         if baseline:
             for scope, actual, old in zip(("peak", "total"), (peak, total), baseline):
-                limit = old * 5 // 4
-                if actual > limit:
-                    errors.append(f"{detail}, {scope} {actual} exceeds limit {limit} (was {old})")
+                error = overrun(scope, actual, old,
+                                ((r[field] // divisor, f"#{r[0]}/UNHURRIED={r[1]}") for r in bodies)
+                                if scope == "total" else ())
+                if error:
+                    errors.append(f"{detail}, {error}")
     if errors:
         raise ValueError("\n".join(errors))
 
@@ -103,7 +128,7 @@ def costs(path):
         size = sum(a for a, _, _, n in groups["reach"] if n == scanner)
         print(path.stem, "layout", f"blocks={blocks:#x}", f"compact={compact}",
               f"method-names={methods}")
-        yield "scan", [("text-bytes", size, scanner)]
+        yield "scan", ([("text-bytes", size, scanner)], ())
     for phase, rows in groups.items():
         names = ("visits", "rows", "registers")
         if phase in ("print", "reach"):
@@ -133,7 +158,7 @@ def costs(path):
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
             metrics.append(("peak-" + name, peak[i], peak[3]))
-        yield phase, metrics
+        yield phase, (metrics, rows)
 
 
 def check_costs(path, report=False):
@@ -147,7 +172,7 @@ def check_costs(path, report=False):
         if measured.keys() != expected.keys():
             raise ValueError(f"{path} unexpected or missing phases {measured.keys() ^ expected.keys()}")
     errors = []
-    for phase, metrics in measured.items():
+    for phase, (metrics, rows) in measured.items():
         print(path.stem, phase, *(f"{key}={value}" + ("" if n is None else f"@#{n}")
                                  for key, value, n in metrics))
         if report or (platform.system(), platform.machine()) != ("Darwin", "arm64"):
@@ -155,11 +180,12 @@ def check_costs(path, report=False):
         baseline = expected[phase]
         if len(baseline) != len(metrics):
             raise ValueError(f"{path} incomplete {phase} budget")
-        for (key, value, n), old in zip(metrics, baseline):
-            limit = old * 5 // 4
-            if value > limit:
-                where = "" if n is None else f" at #{n}"
-                errors.append(f"{path} {phase} {key}{where} {value} exceeds {limit} (was {old})")
+        for index, ((key, value, n), old) in enumerate(zip(metrics, baseline)):
+            where = "" if n is None else f" at #{n}"
+            parts = ((r[index - 1], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
+            error = overrun(key + where, value, old, parts if key.startswith("total-") else ())
+            if error:
+                errors.append(f"{path} {phase} {error}")
     if errors:
         raise ValueError("\n".join(errors))
 
