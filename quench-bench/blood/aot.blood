@@ -1,0 +1,68 @@
+namespace suite
+
+fn build_aot(engine: str, source: str, binary: str)
+    needs { std.sys.Fs, std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let dir = "$binary.package"
+    let emit = std.sys.command(std.sys.Fs.resolve(engine)?)
+    emit.cwd = "../../blood"
+    emit.args.push("--aot")
+    emit.args.push(dir.clone())
+    emit.args.push(std.sys.Fs.resolve(source)?)
+    let _ = timed(emit, "emit $source")?
+    let build = std.sys.command("blood")
+    build.cwd = move dir
+    build.args.push("build")
+    build.args.push("--release")
+    build.args.push("-o")
+    build.args.push(binary.clone())
+    let _ = timed(build, "compile $binary")?
+}
+
+fn aot_dir(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let dir = std.sys.Fs.resolve(path)?
+    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for AOT" } }
+    std.sys.Fs.make_dir_all(dir)?
+    dir
+}
+
+fn build_awfy(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 3 {
+        fail Invalid { reason: "usage: suite --build-awfy ENGINE NEW_DIR [NAME[:INNER] ...]" }
+    }
+    let cases = selected_awfy(args, 3)?
+    let engine = Engine { kind: .Aot, name: "aot", program: aot_dir(args[2])? }
+    for case in cases {
+        let binary = invocation(engine, case, "1", case.inner).program
+        build_aot(args[1], case.source, binary)?
+        let _ = wall_ns(engine, case, "1", case.inner, "verify")?
+        std.sys.Stdio.write_out("verified\t$binary\n")?
+    }
+}
+
+fn build_analogues(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 4 {
+        fail Invalid { reason: "usage: suite --build-analogues ENGINE NEW_DIR BATCHES [NAME ...]" }
+    }
+    let counts = fixed_counts(positive(args[3])?)
+    let cases = selected_pairs(args, 4)?
+    let tools = FixedTools { aot: aot_dir(args[2])? }
+    let sources = "${tools.aot}/sources"
+    generate_analogues(cases, counts, sources)?
+    for pair in cases {
+        for count in counts {
+            let binary = fixed_path(pair, count, tools.aot)
+            build_aot(args[1], fixed_path(pair, count, sources), binary)?
+            let _ = fixed_run(pair, count, tools, false, false)?
+            std.sys.Stdio.write_out("verified\t$binary\n")?
+        }
+    }
+}
+
+test "fixed AOT inputs cover startup and workload without duplicate builds" {
+    let single = fixed_counts(1)
+    assert single.len() == 1 && single[0] == 1
+    let both = fixed_counts(3)
+    assert both.len() == 2 && both[0] == 1 && both[1] == 3
+}
