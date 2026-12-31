@@ -28,6 +28,15 @@
 (def (nan-free x y z) (f= (float x) (float x)))
 (def (nonzero-mul x y z) (= (* x 3) 0))
 (def (upper-product x y z) (mulh (& x 65535) (& y 65535)))
+(def (wide-mod x y z) (% (& x 9223372036854775807) 31))
+(def (wide-div x y z) (/ (& x 9223372036854775807) 31))
+(def (wide-mod-high x y z) (% (& x 9223372036854775807) 140737488355327))
+(def (wide-div-high x y z) (/ (& x 9223372036854775807) 140737488355327))
+(def (wide-mod-pow2 x y z) (% (& x 9223372036854775807) 64))
+(def (signed-mod31 x y z) (% x 31))
+(def (wide-mod-neighbours x y z)
+  (let (a (& x 9223372036854775807) m (* (/ (& x 9223372036854775807) 31) 31))
+    (and (= (% (- m 1) 31) (if (< a 31) -1 30)) (= (% m 31) 0) (= (% (+ m 1) 31) 1))))
 (def (float-exact-order x y z) (f< (float (& x 65535)) (float (& y 65535))))
 (def (even-scale x y z) (= (* x 6) (* y 6)))
 (def (rounded-equality x y z) (f= (float x) (float y)))
@@ -283,6 +292,7 @@
     clear-subset 2
     (mask-join) 1
     (same-table commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
+    (wide-mod wide-div wide-mod-high wide-div-high wide-mod-pow2 signed-mod31 wide-mod-neighbours) 0
     (branch-single-bit) 7
     (branch-mask-align bits-branch-nonneg) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul sub-add-cancel) 3
