@@ -60,18 +60,17 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 41 | `missing js:navier-stokes Differences of neighbours` | 1 | JS:navier-stokes | 90.5% / 1/1 | 0.25 | 0.25 | 5 | 0.011 | — | js:navier-stokes aot/runtime |
 | 42 | `missing js:navier-stokes Values carried along by the flow` | 1 | JS:navier-stokes | 90.5% / 1/1 | 0.25 | 0.25 | 5 | 0.011 | — | js:navier-stokes aot/runtime |
 | 43 | `missing js:earley-boyer A list searched for a symbol` | 1 | JS:earley-boyer | 87.6% / 1/1 | 0.25 | 0.25 | 5 | 0.011 | — | js:earley-boyer aot/runtime |
-| 44 | `missing js:regexp A text searched for a first character` | 1 | JS:regexp | 87.5% / 1/1 | 0.25 | 0.25 | 5 | 0.011 | — | js:regexp aot/runtime |
-| 45 | `missing js:regexp The program itself read` | 1 | JS:regexp | 87.5% / 1/1 | 0.25 | 0.25 | 5 | 0.011 | — | js:regexp aot/runtime |
-| 46 | `missing js:splay Number turned into a text` | 1 | JS:splay | 78.2% / 1/1 | 0.25 | 0.25 | 5 | 0.0098 | — | js:splay default/runtime |
-| 47 | ``missing js:raytrace Constructor that calls `initialize` with its arguments`` | 1 | JS:raytrace | 75.6% / 1/1 | 0.25 | 0.25 | 5 | 0.0094 | — | js:raytrace default/runtime |
-| 48 | `missing js:raytrace Ray against ball: products and a root` | 1 | JS:raytrace | 75.6% / 1/1 | 0.25 | 0.25 | 5 | 0.0094 | — | js:raytrace default/runtime |
-| 49 | `missing js:crypto Digits moved and shifted` | 1 | JS:crypto | 57.0% / 1/1 | 0.25 | 0.25 | 5 | 0.0071 | — | js:crypto default/runtime |
-| 50 | `missing js:crypto Quotient digit guessed with fractions` | 1 | JS:crypto | 57.0% / 1/1 | 0.25 | 0.25 | 5 | 0.0071 | — | js:crypto default/runtime |
-| 51 | `text-scan` | 1 | Lua:json | 3.6% / 1/1 | 0.50 | 0.55 | 2 | 0.005 | LUA 3.76x (a36b989e6a) | lua:json aot/runtime |
-| 52 | `startup and entry` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 0.4% / 21/22 | 0.35 | 0.35 | 3 | 0.003 | — | js:regexp no-jit/startup |
-| 53 | `missing lua:json Objects and lists made` | 1 | Lua:json | 3.6% / 1/1 | 0.25 | 0.25 | 5 | 0.00045 | — | lua:json aot/runtime |
-| 54 | `missing lua:storage Random sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.25 | 0.25 | 5 | 0 | — | lua:storage no-jit/runtime |
-| 55 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.49x (a36b989e6a) | lua:permute no-jit/runtime |
+| 44 | `missing js:regexp The program itself read` | 1 | JS:regexp | 87.5% / 1/1 | 0.25 | 0.25 | 5 | 0.011 | — | js:regexp aot/runtime |
+| 45 | `missing js:splay Number turned into a text` | 1 | JS:splay | 78.2% / 1/1 | 0.25 | 0.25 | 5 | 0.0098 | — | js:splay default/runtime |
+| 46 | ``missing js:raytrace Constructor that calls `initialize` with its arguments`` | 1 | JS:raytrace | 75.6% / 1/1 | 0.25 | 0.25 | 5 | 0.0094 | — | js:raytrace default/runtime |
+| 47 | `missing js:raytrace Ray against ball: products and a root` | 1 | JS:raytrace | 75.6% / 1/1 | 0.25 | 0.25 | 5 | 0.0094 | — | js:raytrace default/runtime |
+| 48 | `missing js:crypto Digits moved and shifted` | 1 | JS:crypto | 57.0% / 1/1 | 0.25 | 0.25 | 5 | 0.0071 | — | js:crypto default/runtime |
+| 49 | `missing js:crypto Quotient digit guessed with fractions` | 1 | JS:crypto | 57.0% / 1/1 | 0.25 | 0.25 | 5 | 0.0071 | — | js:crypto default/runtime |
+| 50 | `text-scan` | 1 | Lua:json | 3.6% / 1/1 | 0.50 | 0.55 | 2 | 0.005 | LUA 3.76x (a36b989e6a) | lua:json aot/runtime |
+| 51 | `startup and entry` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 0.4% / 21/22 | 0.35 | 0.35 | 3 | 0.003 | — | js:regexp no-jit/startup |
+| 52 | `missing lua:json Objects and lists made` | 1 | Lua:json | 3.6% / 1/1 | 0.25 | 0.25 | 5 | 0.00045 | — | lua:json aot/runtime |
+| 53 | `missing lua:storage Random sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.25 | 0.25 | 5 | 0 | — | lua:storage no-jit/runtime |
+| 54 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.49x (a36b989e6a) | lua:permute no-jit/runtime |
 
 ## Current gate observations
 
