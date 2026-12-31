@@ -301,7 +301,7 @@
         from (if (and float (not (alive x))) (loaded-at x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
     (and loaded
       (let (to (goal d FLOATS))
-        (if (>= at 0) (add-far to to (constant-of (row-b r))))
+        (if (>= at 0) (add-far to to (step-delta r)))
         (load-float to from i)
         1))))
 (def (word-float d a b i)
@@ -379,7 +379,7 @@
     (if (and (= (its-kind x) NUM) (not (fixed x)))
         (let (p (find-place x FLOATS -1 0 0))
           (choose-address a n i 0) (vmem 0x11 (if (>= at 0) FLOATS p)) (address-ready)
-          (if (>= at 0) (add-far FLOATS p (constant-of (row-b (its-row at))))) (ready x p FLOATS))
+          (if (>= at 0) (add-far FLOATS p (step-delta (its-row at)))) (ready x p FLOATS))
       (store-word op d a n i))))
 (def (store-word op d a n i)
   (if (and (fixed d) (word-4 (constant-of d)))

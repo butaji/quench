@@ -714,7 +714,8 @@
         (if (and (not (fixed from)) (same-since from at i 0) (or (!= (its-kind a) VAL) (= (its-kind from) VAL) (same-since a at i 0))) (come-from from i) a))
       a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
-(def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r))) at -1)))
+(def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (u< (- (row-op r) 24) 2) (fixed (row-b r))) at -1)))
+(def (step-delta r) (let (v (constant-of (row-b r))) (if (= (row-op r) 25) (- 0 v) v)))
 ;; The row that loaded a, if the same still stands there in front of row i, or -1.
 (def (loaded-at a i) (let (at (made-row a) r (its-row at)) (if (and (>= at 0) (loads (row-op r)) (made-once a) (same-since (row-a r) at i r)) at -1)))
 (def (near a) (u< (- a (table)) 0x78000000))   ; 2 GiB without 128 MiB
