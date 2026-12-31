@@ -3,51 +3,82 @@ namespace quench
 // A closed, call-free region can borrow its inputs once. A failed input
 // proof returns before the first effect. No frame can observe the locals.
 @derive(Copy, Eq)
-enum Kind { Unknown, Integer, Boolean, Object, Parameter(u64) }
+enum Kind { Unknown, Integer, Double, Boolean, BitFunction, Object, Parameter(u64) }
 struct Expr { kind: Kind, text: str }
 struct Unsupported {}
 struct Region {
-    checked: bool, params: u64, scope: Vec<u64>, inputs: Vec<Kind>,
-    ends: Vec<u64>, stack: Vec<Expr> = [], source: str = ""
+    checked: bool, params: u64, scope: Vec<u64>, kinds: Vec<Kind>, inputs: Vec<Kind>,
+    captures: Vec<Slot> = [], ends: Vec<u64>, stack: Vec<Expr> = [], source: str = ""
 }
 
 fn Region.take(mut r: Region,k: Kind) -> str fails { Unsupported } {
     let .Ok(x) = try r.stack.pop() else { fail Unsupported {} }
     if x.kind is .Parameter(n) {
         if r.inputs[n] != .Unknown && r.inputs[n] != k { fail Unsupported {} }
-        if k == .Boolean { fail Unsupported {} }
+        if k != .Integer && k != .Object { fail Unsupported {} }
         r.inputs[n] = k
     } else if x.kind != k { fail Unsupported {} }
     x.text.clone()
 }
 
-fn Region.slot(r: Region,s: Slot,i: u64) -> Expr fails { Unsupported } {
-    if s.depth != 0 { fail Unsupported {} }
+fn Region.slot(mut r: Region,s: Slot,i: u64) -> Expr fails { Unsupported } {
+    if s.depth != 0 {
+        if r.checked { fail Unsupported {} }
+        let name = "op${s.depth}_${s.index}"
+        for prior in r.captures {
+            if prior.depth == s.depth && prior.index == s.index { return Expr { kind: .BitFunction,text: name } }
+        }
+        r.captures.push(s)
+        return Expr { kind: .BitFunction,text: name }
+    }
     let n = s.index
     if n < r.params { return Expr { kind: .Parameter(n), text: "n$n" } }
     if r.scope[n] <= i { fail Unsupported {} }
-    Expr { kind: .Integer, text: "n$n" }
+    Expr { kind: r.kinds[n], text: "n$n" }
 }
 
 fn Region.assign(mut r: Region,s: Slot,i: u64) fails { Unsupported } {
-    let value = r.take(.Integer)?
+    let kind = r.top_kind()?
+    let value = r.take(kind)?
     let n = s.index
     if s.depth != 0 || n < r.params || (!r.stack.is_empty() && r.scope[n] > i) { fail Unsupported {} }
     if r.scope[n] <= i {
-        r.source.push("let n$n: i64 = $value\n")
+        let ty = match kind { .Integer => "i64", .Double => "f64", .Boolean => "bool", _ => fail Unsupported {} }
+        r.kinds[n] = kind
+        r.source.push("let n$n: $ty = $value\n")
         r.scope[n] = r.ends[r.ends.len()-1]
-    } else { r.source.push("n$n = $value\n") }
+    } else {
+        if r.kinds[n] != kind { fail Unsupported {} }
+        r.source.push("n$n = $value\n")
+    }
 }
 
+fn Region.top_kind(r: Region) -> Kind fails { Unsupported } {
+    if r.stack.is_empty() { fail Unsupported {} }
+    let kind = r.stack[r.stack.len()-1].kind
+    if kind is .Parameter(_) { .Integer } else { kind }
+}
+fn Region.numeric_expr(mut r: Region) -> Expr fails { Unsupported } {
+    let kind = r.top_kind()?
+    if !(kind is .Integer | .Double) { fail Unsupported {} }
+    Expr { kind, text: r.take(kind)? }
+}
+fn Expr.real_source(e: Expr) -> str {
+    if e.kind == .Integer { "(${e.text}).to_f64()" } else { e.text.clone() }
+}
 fn Region.arithmetic(mut r: Region,op: Binary,i: u64) fails { Unsupported } {
-    let b = r.take(.Integer)?
-    let a = r.take(.Integer)?
+    let y = r.numeric_expr()?
+    let x = r.numeric_expr()?
+    let real = op == .Div || x.kind == .Double || y.kind == .Double
+    let a = if real { x.real_source() } else { x.text.clone() }
+    let b = if real { y.real_source() } else { y.text.clone() }
     let symbol = match op {
-        .Add => "+", .Sub => "-", .Mul => "*", .Le => "<=", .Lt => "<",
+        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Le => "<=", .Lt => "<",
         .Ge => ">=", .Gt => ">", .Eq => "==", .Ne => "!=",
         _ => fail Unsupported {}
     }
-    let kind = if op is .Add | .Sub | .Mul { Kind.Integer } else { Kind.Boolean }
+    let kind = if !(op is .Add | .Sub | .Mul | .Div) { Kind.Boolean }
+               else if real { Kind.Double } else { Kind.Integer }
     if kind == .Integer && r.checked {
         // Checked regions have no observable stores. A failed proof can
         // restart the generic body with the untouched argument frame.
@@ -60,6 +91,7 @@ fn Region.arithmetic(mut r: Region,op: Binary,i: u64) fails { Unsupported } {
 fn Region.range(mut r: Region,s: Slot,i: u64) fails { Unsupported } {
     let n = s.index
     if n < r.params || r.scope[n] <= i || r.scope[n+1] <= i || r.scope[n+2] <= i { fail Unsupported {} }
+    for j in n..n+3 { if r.kinds[j] != .Integer { fail Unsupported {} } }
     let step = "n${n+2}"
     let limit = "n${n+1}"
     r.source.push("if $step == 0 { fail Fault { message: \"zero step\" } }\n")
@@ -87,11 +119,18 @@ fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
 fn Region.value(mut r: Region,op: Op,i: u64) fails { Unsupported } {
     match op {
         .Push(.Num(n)) => r.stack.push(Expr { kind: .Integer, text: "$n" }),
+        .Push(.Float(bits)) => r.stack.push(Expr { kind: .Double, text: "std.f64.from_bits($bits)" }),
         .Push(.Bool(b)) => r.stack.push(Expr { kind: .Boolean, text: "$b" }),
         .Load(s) => { let x = r.slot(s,i)?; r.stack.push(move x) },
         .Store(s) => r.assign(s,i)?,
         .Range(s) => r.range(s,i)?,
         .Calc(k) => r.arithmetic(k,i)?,
+        .Call(2) => {
+            let b = r.take(.Integer)?
+            let a = r.take(.Integer)?
+            let op = r.take(.BitFunction)?
+            r.stack.push(Expr { kind: .Integer, text: "bit_apply($op,$a,$b)" })
+        },
         .Get => r.index(false,i)?,
         .Set => r.index(true,i)?,
         _ => fail Unsupported {}
@@ -112,6 +151,10 @@ fn Region.branch(mut r: Region,code: Vec<Op>,exit: u64,i: u64) fails { Unsupport
 
 fn Region.guards(r: Region) -> str {
     let src = ""
+    for s in r.captures {
+        let name = "op${s.depth}_${s.index}"
+        src.push("let .Some($name) = bit_function(m.pool,${location(s)}) else { return .None }\n")
+    }
     for i in 0..r.params {
         if r.inputs[i] == .Unknown { continue }
         let tag = if r.inputs[i] == .Integer { "Num" } else { "Obj" }
@@ -123,7 +166,8 @@ fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails 
     let loops = Vec.filled<u64>(end-start,0)
     for i in start..end {
         if code[i] is .Jump(to) {
-            if to < start || to >= i || loops[to-start] != 0 { fail Unsupported {} }
+            if to > i { continue }
+            if to < start || to == i || loops[to-start] != 0 { fail Unsupported {} }
             loops[to-start] = i+1
         }
     }
@@ -141,12 +185,28 @@ fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails 
         match code[i] {
             .Get if !(code[i+1] is .Unless(_)) => fail Unsupported {},
             .Unless(exit) => r.branch(code,exit,i)?,
+            .Short(false,to) => {
+                let .Unless(exit) = code[to] else { fail Unsupported {} }
+                let .Jump(head) = code[exit-1] else { fail Unsupported {} }
+                if head > i { fail Unsupported {} }
+                r.branch(code,exit,i)?
+            },
+            .Jump(to) if to > i => {
+                // A break also jumps forward but leaves the enclosing loop.
+                if code[to-1] is .Jump(head) && head <= i { fail Unsupported {} }
+                if r.ends.len() < 2 || r.ends[r.ends.len()-1] != i+1 { fail Unsupported {} }
+                if to > r.ends[r.ends.len()-2] || !r.stack.is_empty() { fail Unsupported {} }
+                r.ends[r.ends.len()-1] = to
+                r.source.push("} else {\n")
+            },
             .Jump(_) => {},
             .Ret => {
                 if r.ends.len() != 1 || r.stack.len() != 1 { fail Unsupported {} }
                 if r.source.is_empty() && r.stack[0].kind is .Parameter(_) { fail Unsupported {} }
-                let value = r.take(.Integer)?
-                return "${r.guards()}${r.source}return .Some(V.Num($value))\n"
+                let kind = r.top_kind()?
+                let tag = match kind { .Integer => "V.Num", .Double => "real", .Boolean => "V.Bool", _ => fail Unsupported {} }
+                let value = r.take(kind)?
+                return "${r.guards()}${r.source}return .Some($tag($value))\n"
             },
             _ => r.value(code[i],i)?
         }
@@ -157,7 +217,7 @@ fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails 
 fn typed_body(p: Program,b: Body) -> str {
     if b.captures || b.start == 0 { return "" }
     let .Jump(end) = p.code[b.start-1] else { return "" }
-    let r = Region { checked: p.js, params: b.params, inputs: Vec.filled<Kind>(b.params,.Unknown), scope: Vec.filled<u64>(b.size,0), ends: [end] }
+    let r = Region { checked: p.js, params: b.params, inputs: Vec.filled<Kind>(b.params,.Unknown), scope: Vec.filled<u64>(b.size,0), kinds: Vec.filled<Kind>(b.size,.Unknown), ends: [end] }
     let .Ok(src) = try r.compile(p.code,b.start,end) else { return "" }
     "@overflow(wrap)\nfn typed${b.start}(mut m: VM,frame: u64) -> Option<V> fails { Fault } {\n$src}\n"
 }

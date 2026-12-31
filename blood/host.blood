@@ -2,10 +2,30 @@ namespace quench
 
 fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array"] }
 
+// These operations require no host effects. A closed region may bind
+// their identity once, while an ordinary invocation resolves it by name.
+fn bit_function(pool: Pool,v: V) -> Option<Binary> {
+    let .Host(id) = v else { return .None }
+    match pool.values[id] {
+        "band" => .Some(.And), "bxor" => .Some(.Xor),
+        "lshift" => .Some(.Shl), "rshift" => .Some(.Shr), _ => .None
+    }
+}
+
+fn bit_apply(op: Binary,a: i64,b: i64) -> i64 {
+    if op == .And { return (a & b) & 0xffffffff }
+    if op == .Xor { return (a ^ b) & 0xffffffff }
+    if b <= -32 || b >= 32 { return 0 }
+    let left = (op == .Shl) != (b < 0)
+    let shift = if b < 0 { -b } else { b }
+    if left { (a << shift) & 0xffffffff } else { (a & 0xffffffff) >> shift }
+}
+
 fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     if m.js && m.pool.values[id] != "print" { return m.js_host(id,base,count)? }
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
+    if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.values[id] {
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "sub" if count >= 2 => {
@@ -21,10 +41,6 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "abs" => { let n = number(a)?; .Num(if n < 0 { -n } else { n }) },
         "floor" => .Num(std.f64.floor(as_float(a)?).to_i64()),
         "max" => .Num(std.num.max(number(a)?,number(b)?)),
-        "band" => .Num(number(a)? & number(b)? & 0xffffffff),
-        "bxor" => .Num((number(a)? ^ number(b)?) & 0xffffffff),
-        "rshift" => .Num((number(a)? & 0xffffffff) >> number(b)?),
-        "lshift" => .Num((number(a)? << number(b)?) & 0xffffffff),
         "print" => {
             let first: u64 = if m.js { 1 } else { 0 }
             for i in first..count {
