@@ -31,7 +31,9 @@
   (case what
     SIZE-OF (& (+ (size-of (val p)) 7) -8)
     FAR (let (k (- p ROOTS)) (if (u< k (root-bytes)) (do (store1 (+ ROOT-USED (>> k 3)) 0 1) (seen-word (+ (load8 (fn 0) 56) 8 k) 0 0)) (visit-item p)))
-    LEADS-TO (if (>= p (load8 USER 0)) (let (g (if (is-function (kind-of (val p))) (load4 p 8) 0)) (do (if (and g (entry-used? g p)) (visit-value g)) (if (and g (not (& (load4 (fn g) 32) CATCHES)) (or (= (fn-code (fn g)) 0) (& (load4 (fn g) 32) SELFLESS)))
+    ;; a pattern leads to its machine code (js/regexp.qc, PARTS)
+    LEADS-TO (if (and JS (= (kind-of (val p)) K-STR)) (let (g (load4 p 12)) (if (and g (< g 0x80000000)) (visit-value g)))
+      (>= p (load8 USER 0)) (let (g (if (is-function (kind-of (val p))) (load4 p 8) 0)) (do (if (and g (entry-used? g p)) (visit-value g)) (if (and g (not (& (load4 (fn g) 32) CATCHES)) (or (= (fn-code (fn g)) 0) (& (load4 (fn g) 32) SELFLESS)))
       ;; Function properties are public even if the body reads no captures.
       (if (property-cell? p) (seen-word (+ p 16) 16 0)) (words-of p seen-word 0)))))
     ALL-SEEN (do (visit-item p) (layouts-seen (load8 (+ p 8) R-EMPTY)) (caught-seen))

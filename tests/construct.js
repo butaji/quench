@@ -366,3 +366,48 @@ for(var i=0;i<5;i++){
 }
 for(var j=0;j<seen.length;j++) console.log(seen[j].a,seen[j].b,seen[j].c);
 })();
+(function () {
+// Lists of fractions into which items that are not there are copied.
+function edge(x, n, w) { for (var i = 0; i < n; i++) { x[i] = x[i + w]; x[i + n] = -x[i + 1]; } x[0] = 0.5 * (x[1] + x[w]); }
+function Field(n) {
+  var a = [], b = new Array(n), i;
+  this.reset = function () { for (i = 0; i < n; i++) { a[i] = 0; b[i] = 0; } };
+  this.step = function (k) { for (i = 1; i < n - 1; i++) b[i] = (a[i - 1] + a[i + 1] + k) * 0.25; var t = a; a = b; b = t; };
+  this.copy = function (from, to) { b[to] = a[from]; return b[to]; };
+  this.at = function (i) { return a[i]; };
+  this.sum = function () { var s = 0; for (i = 0; i < n; i++) s += a[i]; return s; };
+  this.show = function () { return a.join(" ") + " | " + b.join(" "); };
+}
+var f = new Field(6); f.reset(); f.step(1); f.step(3);
+console.log(f.show(), f.sum());
+console.log(f.copy(2, 1), f.copy(99, 3), f.copy(99, 3) === undefined, typeof f.copy(77, 2), f.show());
+f.step(1); console.log(f.show(), f.sum(), f.at(1) + 1, f.at(50) + 1, f.at(50) == null);
+var x = []; for (var i = 0; i < 8; i++) x[i] = i; edge(x, 4, 6); console.log(x.join(","), x.length);
+edge(x, 5, 9); console.log(x.join(","), x.length, x[2] ? "yes" : "no", x[3] ? "yes" : "no");
+var p = { x: 0, y: 1.5 }, q = { x: 2.5, y: 0 }; function take(o, l, i) { o.x = l[i]; o.y = o.x; return o.y; }
+console.log(take(p, [1.5, 2], 0), take(q, [1.5, 2], 5), q.x === undefined, take(p, [1.5, 2], 1) === 2, p.x + 1, q.x + 1);
+})();
+(function () {
+// The sign of nought: who hears it and who doesn't.
+function inv(x) { return 1 / x; }
+function bits(a, b, c) { var m = a * b + c * a; var l = b * c + ((m & 3) << 2) + 1; return (m >> 1) + l; }
+function heard(a, b) { var m = a * b; var n = m & 1; return inv(m) + n; }
+function summed(a, b, c) { var s = a * b + a * c; return 1 / s; }
+function less(a, b) { var s = a * b - 0; return 1 / s; }
+function whole(a, b, c) { var s = a * b + (c | 0); return 1 / s; }
+function kept(a, b) { var o = { v: a * b }; return 1 / o.v; }
+function round(a, b, n) { var m = 0, r = []; for (var i = 0; i < n; i++) { r[i] = 1 / m; m = a * b; r[i] += m & 1; } return r.join(); }
+function later(a, b, w) { var m = a * b; if (w) { m = m | 0; } return 1 / m; }
+function twice(a, b) { var m = a * b; m = m * 3; return 1 / m; }
+function quiet(a, b) { var m = a * b; m = m * 3; return m >> 1; }
+function both(a, b) { var m = a * b, k = m + m; return 1 / k; }
+function text(a, b) { return "" + (a * b) + ((a * b) | 0); }
+function given(a, b) { return a * b; }
+function caught(a, b) { var m = a * b; return function () { return 1 / m; }; }
+function minus(a, b, c) { var m = (c | 0) - a * b; return 1 / m; }
+for (var k = 0; k < 400; k++) {
+  var out = [bits(-3, 0, 5), heard(-3, 0), summed(-1, 0, 0), summed(1, 0, 0), less(-1, 0), whole(-1, 0, 0), kept(-2, 0), round(-1, 0, 3), later(-1, 0, 0), later(-1, 0, 1),
+    twice(-1, 0), quiet(-1, 0), quiet(-3, 5), both(-1, 0), text(-1, 0), 1 / given(-1, 0), caught(-1, 0)(), minus(-1, 0, 0), minus(1, 0, 0), bits(1 << 30, 1 << 30, 7), bits(.5, 0, -1)];
+  if (k % 399 == 0) console.log(out.join(" "));
+}
+})();

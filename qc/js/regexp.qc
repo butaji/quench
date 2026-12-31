@@ -12,7 +12,7 @@
 (def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-UNICODE 16) (def RE-STICKY 32) (def RE-INDICES 64)
 (def R-DONE 0) (def R-CHAR 1) (def R-SET 2) (def R-REP 3) (def R-TRY 4) (def R-LAZY 5) (def R-JUMP 6) (def R-SAVE 7) (def R-MARK 8) (def R-MOVED 9)
 (def R-LOOK 10) (def R-BACK 11) (def R-BEGIN 12) (def R-LINE 13) (def R-END 14) (def R-LINE-END 15) (def R-EDGE 16) (def R-NO-EDGE 17)
-(def R-CHAR-BACK 18) (def R-SET-BACK 19) (def R-REP-BACK 20) (def R-BACK-BACK 21)   ; the reading kinds of a lookbehind, read from right to left
+(def R-CHAR-BACK 18) (def R-SET-BACK 19) (def R-REP-BACK 20) (def R-BACK-BACK 21) (def R-UNSET 22)   ; the reading kinds of a lookbehind, read from right to left
 (def RE-NODE 16) (def RE-SET-NODE 48)   ; a set has a bit for each byte behind it
 (def RE-NAMES-BIT 1024)   ; in the program's raw word: some group has a name
 
@@ -105,17 +105,19 @@
   (let (k (load8 RE-NAME-COUNT 0) at (+ RE-NAME-LIST (* 24 k)))
     (rec dup (j 0) (if (< j k) (let (old (+ RE-NAME-LIST (* 24 j))) (if (and (= (- b a) (load8 old 16)) (re-same? (load8 RE-P 0) (load8 old 8) (load8 RE-P 0) a (- b a))) (re-wrong (str-text "Duplicate capture group name")) (dup (+ j 1))))))
     (if (< k RE-GROUPS) (do (store8 at 0 g) (store8 at 8 a) (store8 at 16 (- b a)) (store8 RE-NAME-COUNT 0 (+ k 1))))))
+;; Gives the number of capturing groups, which is what re-group-num counts up to the end.
 (def (re-scan-names)
   (let (pe (load8 RE-PL 0))
     (store8 RE-NAME-COUNT 0 0)
-    (rec go (i 0 g 0)
-      (if (< i pe)
-        (let (c (re-pb i))
-          (if (and (= c 92) (< (+ i 1) pe)) (go (+ i 2) g)
-            (= c '[') (go (re-class-end i pe) g)
-            (and (= c '(') (re-capture? i pe)) (do (if (re-named? i pe) (re-note-name (+ g 1) (+ i 3) (re-name-close (+ i 3) pe))) (go (+ i 1) (+ g 1)))
-            (go (+ i 1) g)))))
-    (store8 RE-HAS-NAMES 0 (load8 RE-NAME-COUNT 0))))
+    (let (groups (rec go (i 0 g 0)
+                   (if (< i pe)
+                     (let (c (re-pb i))
+                       (if (and (= c 92) (< (+ i 1) pe)) (go (+ i 2) g)
+                         (= c '[') (go (re-class-end i pe) g)
+                         (and (= c '(') (re-capture? i pe)) (do (if (re-named? i pe) (re-note-name (+ g 1) (+ i 3) (re-name-close (+ i 3) pe))) (go (+ i 1) (+ g 1)))
+                         (go (+ i 1) g)))
+                     g)))
+      (do (store8 RE-HAS-NAMES 0 (load8 RE-NAME-COUNT 0)) groups))))
 (def (re-same? x i y j n) (rec go (k 0) (or (= k n) (and (= (load1 x (+ i k)) (load1 y (+ j k))) (go (+ k 1))))))
 ;; The group whose name is the n bytes at j of y (after re-scan-names), or -1.
 (def (re-name-group y j n)
@@ -214,20 +216,30 @@
             (go (load8 RE-ESC-NEXT 0))))))
     (if (& (load8 RE-FLAGS 0) RE-I) (rec go (c 'a') (if (<= c 'z') (do (if (or (re-in? n c) (re-in? n (- c 32))) (do (re-add! n c) (re-add! n (- c 32)))) (go (+ c 1))))))
     (if neg (rec go (k 0) (if (< k 4) (let (w (+ n RE-NODE (<< k 3))) (do (store8 w 0 (^ (load8 w 0) -1)) (go (+ k 1)))))))))
-(closed (re-mark p e)
-  (let (k (load8 RE-LOOPS 0))
-    (if (>= k RE-GROUPS) (re-wrong (str-text "too many loops")))
-    (store8 RE-LOOPS 0 (+ k 1)) (re-put R-MARK k (| (re-group-num p) (<< (re-group-num e) 16))) k))
+;; The groups in p..e begin anew.
+(closed (re-anew p e) (rec go (c (* 2 (re-group-num p)) end (* 2 (re-group-num e))) (if (< c end) (do (re-put R-UNSET c 0) (go (+ c 1) end)))))
+;; Where the inside of the group at P begins, or 0 for a look-around.
+(def (re-inside p)
+  (if (re-capture? p (load8 RE-PL 0)) (if (re-named? p (load8 RE-PL 0)) (+ (re-name-close (+ p 3) (load8 RE-PL 0)) 1) (+ p 1))
+    (= (re-pb (+ p 2)) ':') (+ p 3) 0))
+;; Does each way through the atom p..e read a character? Then a round of it surely moves.
+(closed (re-eats? p e)
+  (if (re-single? p) 1
+    (or (!= (re-pb p) '(') (not (re-inside p))) 0
+    (rec ways (p (re-inside p))
+      (let (bar (re-find-bar p (- e 1)))
+        (and (rec go (q p) (and (< q bar) (let (end (re-atom-end q bar) next (re-parse-quant end bar) least (load8 RE-QMIN 0)) (or (and least (re-eats? q end)) (go next)))))
+             (or (= bar (- e 1)) (ways (+ bar 1))))))))
 (def (re-lines?) (& (load8 RE-FLAGS 0) RE-M))
 ;; A look-around. What stands in a lookbehind is read backwards: its nodes come in reverse order, and each reading node says so.
 (closed (re-look p e behind)
-  (let (old (load8 RE-BACK 0) neg (= (re-pb (+ p (if behind 3 2))) '!') look (do (re-mark p e) (re-put R-LOOK neg 0)))
+  (let (old (load8 RE-BACK 0) neg (= (re-pb (+ p (if behind 3 2))) '!') look (do (re-anew p e) (re-put R-LOOK neg 0)))
     (do (store8 RE-BACK 0 behind) (re-alt (+ p (if behind 4 3)) (- e 1)) (re-put R-DONE 0 0) (store8 RE-BACK 0 old) (re-aim look))))
 (closed (re-atom p e)
   (let (c (re-pb p))
     (case c
       '(' (if (re-capture? p (load8 RE-PL 0))
-              (let (g (re-group-num p) body (if (re-named? p (load8 RE-PL 0)) (+ (re-name-close (+ p 3) (load8 RE-PL 0)) 1) (+ p 1)))
+              (let (g (re-group-num p) body (re-inside p))
                 (if (>= g RE-GROUPS) (re-wrong (str-text "too many groups")))
                 ;; read backwards, a group's end comes first
                 (if (load8 RE-BACK 0)
@@ -254,18 +266,23 @@
 (def (re-single? p)
   (case (re-pb p) ('(' '^' '$') 0 92 (let (k (re-pb (+ p 1))) (not (or (= k 'b') (= k 'B') (or (= k 'k') (and (u< (- k '1') 9) (<= (- k '0') (load8 RE-NG 0))))))) 1))
 ;; In the second word of a repetition: how often at most, taken as few as can be, and that what follows can't begin with what is repeated: then nothing is given back.
-(def RE-ANY 0x7fffffff) (def RE-FEW (<< 1 32)) (def RE-KEEPS (<< 1 33))
-;; One round of a loop: its groups begin anew, and it may not stay where it is.
-(def (re-round p e) (let (k (re-mark p e)) (do (re-atom p e) (re-put R-MOVED k 0))))
+(def RE-ANY 0x7fffffff) (def RE-FEW (<< 1 32)) (def RE-KEEPS (<< 1 33)) (def RE-PART 40)
+;; One round of a loop: its groups begin anew if there was one before, and it may not stay where it is.
+(closed (re-round p e before)
+  (let (stays (not (re-eats? p e)) k (load8 RE-LOOPS 0))
+    (if before (re-anew p e))
+    (if stays (do (if (>= k RE-GROUPS) (re-wrong (str-text "too many loops"))) (store8 RE-LOOPS 0 (+ k 1)) (re-put R-MARK k 0)))
+    (re-atom p e)
+    (if stays (re-put R-MOVED k 0))))
 (closed (re-times p e least most lazy)
   (if (and (= least 1) (= most 1)) (re-atom p e)
     (re-single? p) (do (re-put R-REP least (| (if (< most 0) RE-ANY most) (if lazy RE-FEW 0))) (re-atom p e))
     (do
-      (rec go (n 0) (if (< n least) (do (re-atom p e) (go (+ n 1)))))
-      (if (< most 0) (let (try (re-put (if lazy R-LAZY R-TRY) 0 0)) (do (re-round p e) (re-put R-JUMP 0 (- try (re-here))) (re-aim try)))
+      (rec go (n 0) (if (< n least) (do (if n (re-anew p e)) (re-atom p e) (go (+ n 1)))))
+      (if (< most 0) (let (try (re-put (if lazy R-LAZY R-TRY) 0 0)) (do (re-round p e 1) (re-put R-JUMP 0 (- try (re-here))) (re-aim try)))
         ;; until the end is known each choice leads to the one before it
         (rec go (n least last 0)
-          (if (< n most) (let (try (re-put (if lazy R-LAZY R-TRY) 0 last)) (do (re-round p e) (go (+ n 1) (int try))))
+          (if (< n most) (let (try (re-put (if lazy R-LAZY R-TRY) 0 last)) (do (re-round p e n) (go (+ n 1) (int try))))
             (rec aim (n last) (if n (let (try (pointer n) more (load8 try 8)) (do (re-aim try) (aim more)))))))))))
 (closed (re-seq p pe)   ; read backwards, the rest comes first
   (if (< p pe)
@@ -427,11 +444,15 @@
             (go (+ i 1) d 1)))))))
 
 ;; The program: a node with the number of groups and how many places say where a match can begin (1: the set behind it, more: the table at the end); then the nodes.
-(apart (re-program (pat val) flags) val
+(closed (re-read (pat val) flags)
   (store8 RE-P 0 (+ (int pat) BYTES)) (store8 RE-PL 0 (str-len pat)) (store8 RE-FLAGS 0 flags) (store8 RE-MADE-AT 0 0) (store8 RE-LOOPS 0 0) (store8 RE-BACK 0 0)
-  (store8 RE-NG 0 (- (re-group-num (str-len pat)) 1)) (re-scan-names)
+  (store8 RE-NG 0 (re-scan-names)) (re-check))
+;; A pattern written in the program is checked where it is read. Its program is made there only if machine code may come from it, for that its nodes have
+;; to lie still; else when it is first asked for, and what stands there are its flags.
+(apart (re-literal-program (pat val) flags) val (if (keeps-rows) (re-program pat flags 0) (do (re-read pat flags) (int-word flags))))
+(apart (re-program (pat val) flags own) val
+  (re-read pat flags)
   (let (head (re-set) code (re-here) pl (str-len pat))
-    (re-check)
     (re-alt 0 pl) (re-put R-DONE 0 0)
     (let (end (re-here) atom (re-set))
       (rec go (n code)
@@ -440,8 +461,9 @@
                 (do (clear-bytes (+ atom RE-NODE) 32) (re-join! atom (+ n RE-NODE))
                     (if (re-apart? RE-AHEAD atom) (store8 n 8 (| (load8 n 8) RE-KEEPS)))))
               (go (if (= (load1 n 0) R-LOOK) (re-to n) (re-behind n))))))
-      (let (least (if (= (load1 code 0) R-BEGIN) 0 (re-ahead code RE-PLACES end))
-            least (if (or least (= (load1 code 0) R-BEGIN)) least
+      ;; where only one place is tried, none is looked for
+      (let (here (or (= (load1 code 0) R-BEGIN) (& flags RE-STICKY)) least (if here 0 (re-ahead code RE-PLACES end))
+            least (if (or least here) least
                     (do (store8 RE-ANCHOR 0 1) (let (l (re-ahead code 1 end)) (if (not l) (store8 RE-ANCHOR 0 0)) l)))
             anc (load8 RE-ANCHOR 0) _ (store8 RE-ANCHOR 0 0) table end
             best (if (> anc 1) 0 (re-best-places least))
@@ -450,20 +472,53 @@
         (store8 head 0 (| (load8 RE-NG 0) (<< (| (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-HAS-NAMES 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
         (copy (+ head RE-NODE) (+ RE-AHEAD RE-NODE) 32)
         (if best (re-jumps table best))
-        (let (t (string-room (+ many tail) 1)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) table tail) t))))))
+        (let (t (string-room (+ many tail) own)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) table tail) (if (not own) (re-literal t)) t))))))
 
-;; The program of a pattern that was read before is taken again. So many are kept at most, then keeping begins anew.
+;; PARTS. A pattern of the program itself lies where it never moves, and a finished program has machine code for it: mix binds its nodes to the matcher.
+;; The whole pattern is a function, whose number stands where a text has its hash (that has its highest bit set). A node to which a jump goes back
+;; is one too, and one that several ways lead to, if much stands behind it: so each node is made once for each function. LITERALS: the last pattern of the program;
+;; each knows the one before it.
+(room RE-LITERALS 8) (room RE-PARTS 16)
+(def RE-CODE 12)
+(def (re-literal (t val)) (do (store4 (+ (int t) BYTES) 12 (load8 RE-LITERALS 0)) (store8 RE-LITERALS 0 (- (int t) (table)))))
+(def (re-part-new at whole) (let (n (function) f (fn n)) (do (store2 f FN-ARITY 1) (store2 f 36 whole) (store8 f 8 at) n)))
+(def (re-part-at from at) (rec go (n from) (if (= n (made)) (re-part-new at 0) (= (load8 (fn n) 8) at) n (go (+ n 1)))))
+(def (re-long? n)
+  (rec go (n n k 0) (case (load1 n 0) R-DONE 0 (R-REP R-TRY R-LAZY R-JUMP R-LOOK R-REP-BACK) 1 (or (= k 4) (go (re-behind n) (+ k 1))))))
+;; Does the node in front of TO go on there?
+(def (re-falls? n to) (rec go (n n) (let (next (re-behind n)) (if (= next to) (!= (load1 n 0) R-JUMP) (go next)))))
+(closed (re-parted prog)
+  (let (head (+ prog BYTES) code (+ head RE-SET-NODE) end (- (+ head (load4 prog 8)) (if (> (& (load4 head 4) 255) 1) 256 0)) whole (re-part-new head 1))
+    (store4 prog RE-CODE whole)
+    (rec go (n code)
+      (if (< n end)
+        (let (how (load8 n 8) after (re-behind (+ n RE-NODE)))
+          (case (load1 n 0)
+            (R-JUMP R-TRY R-LAZY) (if (or (< how 0) (and (or (= (load1 n 0) R-JUMP) (re-falls? n (re-to n))) (re-long? (re-to n)))) (store4 n 4 (re-part-at (+ whole 1) (re-to n))))
+            (R-REP R-REP-BACK) (if (and (not (& how RE-KEEPS)) (re-long? after)) (store8 n 8 (| how (<< (re-part-at (+ whole 1) after) RE-PART))))
+            0)
+          (go (re-behind n)))))))
+(closed (patterns-parted)
+  (store8 RE-PARTS 0 (made))
+  (rec each (p (load8 RE-LITERALS 0)) (if p (let (t (+ (table) p)) (do (re-parted t) (each (load4 (+ t BYTES) 12))))))
+  (store8 RE-PARTS 8 (made)))
+(def (pattern-part? n) (u< (- n (load8 RE-PARTS 0)) (- (load8 RE-PARTS 8) (load8 RE-PARTS 0))))
+
+;; The program of a pattern that was read before is taken again. A text of the program itself never moves, and so doesn't the program made of it. Of the others
+;; so many are kept at most, then keeping begins anew.
 (def PATTERNS-KEPT 1024)
 (closed (re-program-of (pat val) flags) val
-  (let (all (loadv ROOTS R-PATTERNS) old (if (table? all) (raw-get all pat) (val 0)))
-    (if (and (str? old) (= (load8 (+ (int old) BYTES) 8) flags)) old
-      (let (made (re-program pat flags) many (if (table? all) (js-integer (raw-get all (int-word 0))) PATTERNS-KEPT)
-            anew (= many PATTERNS-KEPT) all (if anew (new-table) all))
+  (let (moves (not (lasts? pat)) root (if moves R-PATTERNS R-OWN-PATTERNS) all (loadv ROOTS root) old (if (table? all) (raw-get all pat) (val 0)))
+    (if (and (str? old) (= (load4 (+ (int old) BYTES) 8) flags)) old
+      (let (made (re-program pat flags (or moves (!= old 0))) many (if (table? all) (js-integer (raw-get all (int-word 0))) PATTERNS-KEPT)
+            anew (or (not (table? all)) (and moves (= many PATTERNS-KEPT))) all (if anew (new-table) all))
         (raw-set all pat made) (raw-set all (int-word 0) (int-word (if anew 1 (+ many 1))))
-        (store8 ROOTS R-PATTERNS all) made))))
+        (store8 ROOTS root all) made))))
 
 ;; MATCHING. Gives where a match of the program from node N on, that begins at SP, ends, or -1. Each choice that is still open is a call that waits;
 ;; OPEN: there is one, so what groups hold must be given back if this doesn't match. Without one the whole try has failed, and the next begins anew.
+;; S, SL: the text and its length. This is the one meaning of patterns: mix makes each pattern's own function of it (PARTS, below), as it does with a program's rows.
+;; So a node is the first argument everywhere, and it only goes back over a part.
 (def (re-edge? s sp sl) (!= (and (> sp 0) (re-word (load1 s (- sp 1)))) (and (< sp sl) (re-word (load1 s sp)))))
 (def (re-run-back atom s sp end)   ; how far a reading-backwards atom goes on, not past END
   (rec go (p sp) (if (and (> p end) (if (= (load1 atom 0) R-CHAR-BACK) (= (load1 s (- p 1)) (re-number atom)) (re-in? atom (load1 s (- p 1))))) (go (- p 1)) p)))
@@ -471,70 +526,73 @@
   (if (= (load1 atom 0) R-CHAR) (let (c (re-number atom)) (rec go (p sp) (if (and (< p end) (= (load1 s p) c)) (go (+ p 1)) p)))
     (rec go (p sp) (if (and (< p end) (re-in? atom (load1 s p))) (go (+ p 1)) p))))
 (def (re-starts? n s sp sl) (if (= (load1 n 0) R-CHAR) (and (< sp sl) (= (load1 s sp) (re-number n))) 1))
-(closed (re-m n sp open)
-  (let (s (load8 RE-S 0) sl (load8 RE-SL 0))
-    (rec go (n n sp sp)
-      (case (load1 n 0)
-        R-CHAR (if (and (< sp sl) (= (load1 s sp) (re-number n))) (go (+ n RE-NODE) (+ sp 1)) -1)
-        R-SAVE (if (not open) (do (store8 (nth RE-CAPS (re-number n)) 0 sp) (go (+ n RE-NODE) sp)) (let (at (nth RE-CAPS (re-number n)) old (load8 at 0) r (do (store8 at 0 sp) (re-m (+ n RE-NODE) sp 1))) (do (if (< r 0) (store8 at 0 old)) r)))
-        R-DONE sp
-        R-SET (if (and (< sp sl) (re-in? n (load1 s sp))) (go (+ n RE-SET-NODE) (+ sp 1)) -1)
-        R-REP
-          (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) least (+ sp (re-number n)) most (& how RE-ANY) end (if (< most (- sl sp)) (+ sp most) sl))
-            (if (& how RE-FEW)
-              (if (< (re-run atom s sp (min end least)) least) -1
-                (rec more (p least) (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (or (>= r 0) (>= p end) (= (re-run atom s p (+ p 1)) p)) r (more (+ p 1))))))
-              (let (far (re-run atom s sp end))
-                (if (< far least) -1
-                  (or (& how RE-KEEPS) (= far least)) (go after far)
-                  (let (r (rec back (p far) (if (= p least) -2 (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (>= r 0) r (back (- p 1)))))))
-                    (if (= r -2) (go after least) r))))))
-        R-TRY (let (r (if (re-starts? (+ n RE-NODE) s sp sl) (re-m (+ n RE-NODE) sp 1) -1)) (if (>= r 0) r (go (re-to n) sp)))
-        R-LAZY (let (r (re-m (re-to n) sp 1)) (if (>= r 0) r (go (+ n RE-NODE) sp)))
-        R-JUMP (go (re-to n) sp)
-        R-MARK (if open (re-marked n sp) (do (re-round-begins n sp) (go (+ n RE-NODE) sp)))
-        R-MOVED (if (= sp (load8 (nth RE-MARKS (re-number n)) 0)) -1 (go (+ n RE-NODE) sp))
-        R-LOOK (if (= (>= (re-m (+ n RE-NODE) sp 1) 0) (re-number n)) -1 (go (re-to n) sp))
-        R-BACK (let (g (re-number n) from (re-cs g) many (- (re-ce g) from))
-                 (if (or (< from 0) (< many 0)) (go (+ n RE-NODE) sp)
-                   (and (<= (+ sp many) sl) (rec same (k 0) (or (= k many) (and (re-eq (load1 s (+ from k)) (load1 s (+ sp k))) (same (+ k 1)))))) (go (+ n RE-NODE) (+ sp many)) -1))
-        R-BEGIN (if sp -1 (go (+ n RE-NODE) sp))
-        R-LINE (if (and sp (not (re-nl (load1 s (- sp 1))))) -1 (go (+ n RE-NODE) sp))
-        R-END (if (< sp sl) -1 (go (+ n RE-NODE) sp))
-        R-LINE-END (if (and (< sp sl) (not (re-nl (load1 s sp)))) -1 (go (+ n RE-NODE) sp))
-        R-EDGE (if (re-edge? s sp sl) (go (+ n RE-NODE) sp) -1)
-        R-NO-EDGE (if (re-edge? s sp sl) -1 (go (+ n RE-NODE) sp))
-        R-CHAR-BACK (if (and (u< (- sp 1) sl) (= (load1 s (- sp 1)) (re-number n))) (go (+ n RE-NODE) (- sp 1)) -1)
-        R-SET-BACK (if (and (u< (- sp 1) sl) (re-in? n (load1 s (- sp 1)))) (go (+ n RE-SET-NODE) (- sp 1)) -1)
-        R-REP-BACK (re-rep-back n s sp sl open)
-        R-BACK-BACK (let (st (re-back-at n s sp sl)) (if (< st 0) -1 (go (+ n RE-NODE) st)))
-        -1))))
-;; A repetition that reads backwards, in a lookbehind: the same choices as the forward one, counted to the left.
+(def (re-called g sp) (let (r (call g sp)) (if (< r 0) -1 r)))   ; so that all ways that failed are one
+;; What is behind a repetition or a jump: part G of the pattern if that has machine code, else its nodes from N on.
+(def (re-rest n g sp s sl) (if g (re-called g sp) (re-m n sp 1 s sl)))
+(def (re-try n g sp s sl) (if (re-starts? n s sp sl) (re-rest n g sp s sl) -1))
+(def (re-on n sp open s sl) (let (part (re-number n)) (if part (re-called part sp) (re-m (re-to n) sp open s sl))))
+;; Word AT holds V from here on, as long as this way isn't given up.
+(def (re-holds n at v sp open s sl)
+  (if (not open) (do (store8 at 0 v) (re-m n sp 0 s sl))
+    (let (old (load8 at 0) r (do (store8 at 0 v) (re-m n sp 1 s sl))) (if (< r 0) (do (store8 at 0 old) -1) r))))
+(def (re-m n sp open s sl)
+  (case (load1 n 0)
+    R-CHAR (if (and (< sp sl) (= (load1 s sp) (re-number n))) (re-m (+ n RE-NODE) (+ sp 1) open s sl) -1)
+    R-SAVE (re-holds (+ n RE-NODE) (nth RE-CAPS (re-number n)) sp sp open s sl)
+    R-DONE sp
+    R-SET (if (and (< sp sl) (re-in? n (load1 s sp))) (re-m (+ n RE-SET-NODE) (+ sp 1) open s sl) -1)
+    R-REP
+      (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) part (>> how RE-PART) least (+ sp (re-number n)) most (& how RE-ANY) end (if (< most (- sl sp)) (+ sp most) sl))
+        (if (& how RE-FEW)
+          (if (< (re-run atom s sp (min end least)) least) -1
+            (rec more (p least) (let (r (re-try after part p s sl)) (if (or (>= r 0) (>= p end) (= (re-run atom s p (+ p 1)) p)) r (more (+ p 1))))))
+          (let (far (re-run atom s sp end))
+            (if (< far least) -1
+              (& how RE-KEEPS) (re-m after far open s sl)
+              (rec back (p far) (if (= p least) (if part (re-called part p) (re-m after p open s sl)) (let (r (re-try after part p s sl)) (if (>= r 0) r (back (- p 1))))))))))
+    R-TRY (let (r (re-try (+ n RE-NODE) 0 sp s sl)) (if (>= r 0) r (re-on n sp open s sl)))
+    R-LAZY (let (r (re-on n sp 1 s sl)) (if (>= r 0) r (re-m (+ n RE-NODE) sp open s sl)))
+    R-JUMP (re-on n sp open s sl)
+    R-MARK (re-holds (+ n RE-NODE) (nth RE-MARKS (re-number n)) sp sp open s sl)
+    R-UNSET (re-holds (+ n RE-NODE) (nth RE-CAPS (re-number n)) -1 sp open s sl)
+    R-MOVED (if (= sp (load8 (nth RE-MARKS (re-number n)) 0)) -1 (re-m (+ n RE-NODE) sp open s sl))
+    R-LOOK (if (= (>= (re-m (+ n RE-NODE) sp 1 s sl) 0) (re-number n)) -1 (re-m (re-to n) sp open s sl))
+    R-BACK (let (g (re-number n) from (re-cs g) many (- (re-ce g) from))
+             (if (or (< from 0) (< many 0)) (re-m (+ n RE-NODE) sp open s sl)
+               (and (<= (+ sp many) sl) (rec same (k 0) (or (= k many) (and (re-eq (load1 s (+ from k)) (load1 s (+ sp k))) (same (+ k 1)))))) (re-m (+ n RE-NODE) (+ sp many) open s sl) -1))
+    R-CHAR-BACK (if (and (u< (- sp 1) sl) (= (load1 s (- sp 1)) (re-number n))) (re-m (+ n RE-NODE) (- sp 1) open s sl) -1)
+    R-SET-BACK (if (and (u< (- sp 1) sl) (re-in? n (load1 s (- sp 1)))) (re-m (+ n RE-SET-NODE) (- sp 1) open s sl) -1)
+    R-REP-BACK (re-rep-back n s sp sl open)
+    R-BACK-BACK (let (st (re-back-at n s sp sl)) (if (< st 0) -1 (re-m (+ n RE-NODE) st open s sl)))
+    ;; the others only ask where they stand
+    (if (case (load1 n 0)
+          R-BEGIN (= sp 0)
+          R-LINE (or (= sp 0) (re-nl (load1 s (- sp 1))))
+          R-END (>= sp sl)
+          R-LINE-END (or (>= sp sl) (re-nl (load1 s sp)))
+          R-EDGE (re-edge? s sp sl)
+          R-NO-EDGE (not (re-edge? s sp sl))
+          0)
+      (re-m (+ n RE-NODE) sp open s sl) -1)))
+;; A place in a text isn't below 0: with that known, a way that matched needs no more tests.
+(def (re-part n sp) (re-m n (& sp 0xffffffff) 1 (load8 RE-S 0) (load8 RE-SL 0)))
 ;; A backreference that reads backwards: where its text begins, if it ends at sp; sp itself when its group is unset; -1 when it differs.
 (def (re-back-at n s sp sl)
   (let (g (re-number n) from (re-cs g) many (- (re-ce g) from) st (- sp many))
     (if (or (< from 0) (< many 0)) sp
       (if (and (>= st 0) (rec same (k 0) (or (= k many) (and (re-eq (load1 s (+ from k)) (load1 s (+ st k))) (same (+ k 1)))))) st -1))))
-(closed (re-rep-back n s sp sl open)
-  (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) least (- sp (re-number n)) most (& how RE-ANY)
+;; A repetition that reads backwards, in a lookbehind: the same choices as the forward one, counted to the left.
+(def (re-rep-back n s sp sl open)
+  (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) part (>> how RE-PART) least (- sp (re-number n)) most (& how RE-ANY)
         end (if (< most sp) (- sp most) 0))
     (if (& how RE-FEW)
       (if (!= (re-run-back atom s sp (max end least)) least) -1
-        (rec more (p least) (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (or (>= r 0) (= p end) (= (re-run-back atom s p (- p 1)) p)) r (more (- p 1))))))
+        (rec more (p least) (let (r (re-try after part p s sl)) (if (or (>= r 0) (= p end) (= (re-run-back atom s p (- p 1)) p)) r (more (- p 1))))))
       (let (far (re-run-back atom s sp end))
         (if (> far least) -1
-          (or (& how RE-KEEPS) (= far least)) (re-m after far open)
-          (let (r (rec walk (p far) (if (= p least) -2 (let (r (if (re-starts? after s p sl) (re-m after p 1) -1)) (if (>= r 0) r (walk (+ p 1)))))))
-            (if (= r -2) (re-m after least open) r)))))))
+          (& how RE-KEEPS) (re-m after far open s sl)
+          (rec walk (p far) (if (= p least) (if part (re-called part p) (re-m after p open s sl)) (let (r (re-try after part p s sl)) (if (>= r 0) r (walk (+ p 1)))))))))))
 (def (re-no-groups from many) (rec go (k 0) (if (< k many) (do (store8 (nth RE-CAPS (+ from k)) 0 -1) (go (+ k 1))))))
-(def (re-groups-from n) (* 2 (& (load8 n 8) 65535)))
-(def (re-groups-many n) (- (* 2 (>> (load8 n 8) 16)) (re-groups-from n)))
-(def (re-round-begins n sp) (do (re-no-groups (re-groups-from n) (re-groups-many n)) (store8 (nth RE-MARKS (re-number n)) 0 sp)))
-(closed (re-marked n sp)
-  (let (at (nth RE-MARKS (re-number n)) old (load8 at 0) from (re-groups-from n) many (re-groups-many n) kept (frame many))
-    (copy8 kept (nth RE-CAPS from) many)
-    (re-round-begins n sp)
-    (let (r (re-m (+ n RE-NODE) sp 1)) (do (if (< r 0) (do (store8 at 0 old) (copy8 (nth RE-CAPS from) kept many))) r))))
 
 (def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
 (def (js-re-prog (re val)) val (if (re-fast? re) (loadv (slot-at re 3) 0) (raw-get re (name-of "__prog"))))
@@ -543,30 +601,33 @@
 
 (def (re-one-byte? code)
   (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))
-;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
-(closed (re-search (re val) (str val) from)
-  (let (prog (js-re-prog re) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) raw (load4 head 4) places (& raw 255) at-begin (& raw 256) at-end (& raw 512) sticky (& (load8 head 8) RE-STICKY))
-    (if sticky
-      (if (> from sl) -1
-        (do (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8)) (if ng (re-no-groups 2 (* 2 ng)))
-          (let (end (re-m code from 0)) (if (>= end 0) (do (store8 RE-CAPS 0 from) (store8 RE-CAPS 8 end) end) -1))))
-    (if (and (= raw 1) (re-one-byte? code))
-      (let (p (if (>= (- sl from) 64) (- (scan-byte-long (+ s from) (+ s sl) (re-number code)) s) (byte-at-or-end s from sl (re-number code))))
-        (store8 RE-NG 0 0)
-        (if (= p sl) -1 (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))))
-      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= places 1) (not at-begin) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
-        (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
-        (rec go (sp from)
-          (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
-                     first-char (if (>= (- sl sp) 64) (- (scan-byte-long (+ s sp) (+ s sl) fc) s) (byte-at-or-end s sp sl fc))
-                     (and at-begin (= sp 0)) 0
-                     places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
-                     sp))
-            (if (or (> sp sl) (and places (not at-end) (= sp sl))) -1
-              (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (if first-char (re-m (+ code RE-NODE) (+ sp 1) 0) (re-m code sp 0))))
-                (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
-                  (= (load1 code 0) R-BEGIN) -1
-                  (go (+ sp 1))))))))))))
+;; Looks for a match of the program at HEAD in text S from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
+(def (re-found at end) (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 end) end))
+;; The next place from SP on where a match can begin, or -1.
+(def (re-next head sp s sl)
+  (let (raw (load4 head 4) places (& raw 255))
+    (if (> places 1)
+      (let (jumps (- (+ head (load4 head -8)) 256))
+        (rec skip (p (+ sp (- places 1))) (if (>= p sl) -1 (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1)))))))
+      (or (not places) (and (& raw 256) (= sp 0))) (if (> sp sl) -1 sp)
+      (let (code (+ head RE-SET-NODE)
+            p (if (= (load1 code 0) R-CHAR) (re-first s sp sl (re-number code)) (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))))
+        (if (< p sl) p (and (& raw 512) (= p sl)) p -1)))))
+(def (re-seek head from s sl)
+  (let (code (+ head RE-SET-NODE))
+    (rec go (sp from)
+      (let (sp (re-next head sp s sl))
+        (if (< sp 0) -1
+          (let (end (do (re-no-groups 2 (* 2 (load4 head 0))) (re-m code sp 0 s sl)))
+            (if (>= end 0) (re-found sp end)
+              (or (= (load1 code 0) R-BEGIN) (& (load4 head 8) RE-STICKY)) -1
+              (go (+ sp 1)))))))))
+(def (re-first s from sl c) (if (>= (- sl from) 64) (- (scan-byte-long (+ s from) (+ s sl) c) s) (byte-at-or-end s from sl c)))
+(def (re-whole head from) (re-seek head (& from 0xffffffff) (load8 RE-S 0) (load8 RE-SL 0)))
+(closed (re-search (prog val) (str val) from)
+  (let (head (+ (int prog) BYTES) sl (str-len str) s (+ (int str) BYTES) whole (load4 prog RE-CODE))
+    (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 (load4 head 0)) (store8 RE-FLAGS 0 (load4 head 8))
+    (if (> from sl) -1 whole (call whole from) (re-seek head from s sl))))
 
 (def (re-flags-of (fs val))
   (let (n (if (str? fs) (str-len fs) 0))
@@ -580,12 +641,11 @@
   (rec go (k 0 b (if (& fl RE-INDICES) (append-text (text-buffer) (str-text "d") 0 1) (text-buffer)))
     (if (< k 6) (go (+ k 1) (if (& fl (<< 1 k)) (append-text b (str-text "gimsuy") k 1) b)) (text-done b))))
 
-(def (js-re-flags (re val)) (let (p (js-re-prog re)) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
+(def (js-prog-flags (p val)) (if (str? p) (load4 (+ (int p) BYTES) 8) 0))
+(def (js-re-flags (re val)) (js-prog-flags (js-re-prog re)))
 (def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
 (def (js-is-re (x val)) (and (table? x) (str? (js-re-prog x))))
 
-(def R-RE-LAYOUT (+ R-LUA 176))
-(def R-RE-ARR-LAYOUT (+ R-LUA 184))
 (closed (js-re-layout) val
   (let (old (loadv ROOTS R-RE-LAYOUT))
     (if (!= old 0) old
@@ -627,12 +687,12 @@
     a))
 
 (closed (js-make-re (re-proto val) (pat val) (flags val) (prog val)) val
-  (let (pre (str? prog)
+  (let (made (str? prog)
+        pre (!= prog 0)
         is-re (if pre 0 (js-is-re pat))
         p (if pre pat is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
-        fls (if pre flags (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
-        fl (if pre (load8 (+ (int prog) BYTES) 8) (re-flags-of fls))
-        code (if pre prog (re-program-of p fl))
+        fl (if made (load4 (+ (int prog) BYTES) 8) pre (js-integer prog) (re-flags-of (if (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))))
+        code (if made prog (re-program-of p fl))
         re (lua-table (js-re-layout) (val 0)))
     (if (table? re-proto) (meta-set re re-proto))
     (put-slot re 1 p)
@@ -652,21 +712,20 @@
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
 (apart (js-re-exec (f val) (re val) (s val)) val
-  (let (str (js-text s 0) prog (js-re-prog re) has-prog (str? prog)
-        fl (if has-prog (load8 (+ (int prog) BYTES) 8) 0)
+  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
-        end (if (> li (str-len str)) -1 (re-search re str li)))
+        end (if (> li (str-len str)) -1 (re-search prog str li)))
     (if (< end 0)
       (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val 0))
       (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
                   (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))
-        (if (or (& fl RE-INDICES) (and has-prog (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT)))
+        (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
           (js-re-named re str a) a)))))
 
 (apart (js-re-test (f val) (re val) (s val)) val
-  (let (str (js-text s 0) fl (js-re-flags re)
+  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
-        end (if (> li (str-len str)) -1 (re-search re str li)))
+        end (if (> li (str-len str)) -1 (re-search prog str li)))
     (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))
     (lua-bool (>= end 0))))
 
@@ -674,19 +733,19 @@
 (def (js-re-note (re val) fl end) val (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end))))
 ;; Where a match that is not global begins: lastIndex when it is sticky, which then takes the end of the match.
 (def (js-re-start (re val) (str val) fl)
-  (if (& fl RE-STICKY) (let (from (max 0 (js-integer (js-re-last-get re)))) (do (js-re-note re fl (re-search re str from)) from)) 0))
+  (if (& fl RE-STICKY) (let (from (max 0 (js-integer (js-re-last-get re)))) (do (js-re-note re fl (re-search (js-re-prog re) str from)) from)) 0))
 (apart (js-str-match (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
-        fl (js-re-flags re))
+        prog (js-re-prog re) fl (js-prog-flags prog))
     (if (not (& fl RE-G))
-      (let (end (re-search re str (js-re-start re str fl)))
+      (let (end (re-search prog str (js-re-start re str fl)))
         (if (< end 0) (val 0) (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)))))
       (let (a (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) sl (str-len str))
         (if (& fl RE-STICKY) (js-re-note re fl -1))
         (let (cnt (rec go (pos 0 n 0)
                     (if (> pos sl) n
-                      (let (end (re-search re str pos))
+                      (let (end (re-search prog str pos))
                         (if (< end 0) n
                           (let (cs (re-cs 0) ce (re-ce 0))
                             (raw-set a (int-word n) (str-part str cs (- ce cs)))
@@ -696,7 +755,7 @@
 (apart (js-str-search (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
         re (if (js-is-re arg) arg (js-make-re (loadv f 24) arg (val 0) (val 0)))
-        end (re-search re str 0))
+        end (re-search (js-re-prog re) str 0))
     (int-word (if (< end 0) -1 (re-cs 0)))))
 
 ;; The group whose name is the n bytes at a of repl, in the names of re; 0 when there is none. Reads the names from the source again.
@@ -781,11 +840,11 @@
             start (if (& fl RE-STICKY) (if glob (do (js-re-note pat-arg fl -1) 0) (js-re-start pat-arg str fl)) 0))
         (if (and glob empty (re-one-byte? code)) (without-byte str (re-number code))
           (and (not glob) (not is-fn) (not has-dollar))
-          (let (end (re-search pat-arg str start))
+          (let (end (re-search prog str start))
             (if (< end 0) str (str-splice str (re-cs 0) (re-ce 0) rstr)))
           (rec go (pos start b (val 0))
             (if (> pos sl) (if (= b 0) str (text-done b))
-              (let (end (re-search pat-arg str pos))
+              (let (end (re-search prog str pos))
                 (if (< end 0) (if (= b 0) str (text-done (if (< pos sl) (append-text b str pos (- sl pos)) b)))
                   (let (cs (re-cs 0) ce (re-ce 0))
                     (if (and empty (= b 0) (= ce cs))
@@ -811,10 +870,10 @@
 
 ;; A match that is empty where the last part ended says nothing. What the groups hold stands between the parts.
 (apart (js-split-re (a val) (s val) (re val) limit) val
-  (let (sl (str-len s)
+  (let (sl (str-len s) prog (js-re-prog re)
         put (rec go (from 0 at 0 n 0)
               (if (>= n limit) n
-                (let (end (if (and (>= at sl) (> sl 0)) -1 (re-search re s at)) cs (re-cs 0))
+                (let (end (if (and (>= at sl) (> sl 0)) -1 (re-search prog s at)) cs (re-cs 0))
                   (if (or (< end 0) (and (>= cs sl) (> sl 0))) (do (raw-set a (int-word n) (str-part s from (- sl from))) (+ n 1))
                     (= end from) (if (= sl 0) n (go from (+ at 1) n))
                     (let (ng (load8 RE-NG 0))

@@ -34,6 +34,7 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- |
 | all | 28 bits times 28 bits don't fit an exact number of JavaScript, so the source multiplies halves: four products where C takes one | open: needs "two halves of one number" as a rule |
 | aot, default | The digits of a list that grew by `a[i] =` have no known range, so each product is tested for its size and each sum for its form | open, next |
+| aot, default | A product of whole numbers that is 0 was tested for -0, which only a fraction can be, so every product could have two forms and all behind it asked again. Operations on bits, and sums with what is never -0, don't hear that sign | closed: `js-product`, `unsigned-nought?` in syntax.qc: 123.9 to 89.2 M instructions, 64 to 42 ms for eight runs |
 | no-jit | Literals after `&`, `>>` and `<<` had no step of their own: 38.3 to 35.5 ms | closed: steps.qc |
 | no-jit | The step for multiply and add takes 43 instructions, 6 of them the range test | open |
 
