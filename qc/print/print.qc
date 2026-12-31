@@ -925,7 +925,7 @@
                 (print-branch c 1 l2 open)))
           (do
             (begins open 0 (label-new))
-            (if (and (< side COLD) (> (loaded-by other (and two (= (its-op (- place 1)) 6) (!= (its-op (- end 1)) 6))) 0))
+            (if (and (< side COLD) (> (loaded-by other (and two (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))) 0))
                 (let (mine (keep) first (label-new))
                   (store8 SIDE 0 COLD)
                   (back-to other)
