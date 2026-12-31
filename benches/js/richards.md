@@ -53,3 +53,20 @@ The [chain C probe](../../benches/primitives/chain.c) and [chain Lua probe](../.
 ## Linux baseline
 
 At `845d5c54cb`, `python3 bench/v8v7.py /tmp/v8v7 richards` passed no-JIT, default, and AOT checks against Node. Single-run times were 2.16, 6.82, and 0.55 ms. AOT build time was 0.151 s. These are diagnostics, not a projection budget.
+
+## Linux fixed-work native comparison
+
+At `dcafb077bd` on Linux x86-64, a 15-sample interleaved AOT gate compared
+Quench with the dynamic and static fixed-storage C Richards schedulers and Bun
+AOT. The C programs use the V8 COUNT=1000 workload and verify exactly 2,322
+queues and 928 holds. Quench measured 0.130 ms startup, 0.171 ms run and 384
+KiB peak RSS. The dynamic C reference measured 0.463 ms, 0.512 ms and 512 KiB.
+Static C measured 0.363 ms, 0.380 ms and 620 KiB. Bun AOT measured 1.833 ms,
+1.651 ms and 15,508 KiB. All outputs matched. Quench meets the static C and
+Bun gates. Its RSS equals the dynamic C-derived 0.75 limit at 384 KiB.
+
+A 100-schedule probe separated the body from process startup. Per scheduler,
+Quench AOT measured 37.286 microseconds, dynamic C 24.404 and static C 24.254.
+The one-shot gate pass comes with lower Quench startup, not a faster scheduler
+body. Build commands and measurement details are in the [fixed-storage native
+reference](../native/README.md).
