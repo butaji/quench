@@ -24,7 +24,7 @@
   (tell "an address meets a number") (tell-row r)
   (tell (if (= (& x 255) IS-ADDRESS) ": address" ": number")) (tell-row (pointer (>> x 8)))
   (tell (if (= (& y 255) IS-ADDRESS) ", address" ", number")) (tell-row (pointer (>> y 8))) (tell "\n"))
-(def (word-is! x k r)
+(rare (word-is! x k r)
   (let (w (kind-word (word-top x)) is (load8 w 8))
     (if (= is 0) (store8 w 8 (| k (<< (int r) 8))) (!= (& is 255) k) (clash r is (| k (<< (int r) 8))))))
 (def (same-word! x y r)

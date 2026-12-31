@@ -219,7 +219,7 @@
       (and (= q (+ FLOATS 1)) (fixed y) (constant-of y)) (do (vex 1 pp 0 to v 0) (b op) (rip-rel to TO-WORD (constant-of y) 0) (put-text))
       (do (vrr 1 pp 0 op to v q) (ready y q (+ FLOATS 1))))))
 ;; The row that loads a word which only row i reads, or -1: the instruction reads it by itself.
-(def (read-here x i) (let (at (if (or (fixed x) (= (its-kind x) NUM)) -1 (loaded-for x i))) (if (and (>= at 0) (> (its-op at) 18)) at -1)))
+(def (read-here x i) (let (at (if (or (fixed x) (alive x) (= (its-kind x) NUM)) -1 (loaded-at x i))) (if (and (>= at 0) (> (its-op at) 18)) at -1)))
 (def (address-of at i locked) (choose-address (row-a (its-row at)) (row-b (its-row at)) i locked))
 (def (float-place x s hint avoid locked i) (if (>= (read-here x i) 0) s (find-place x s hint avoid locked)))
 (def (float-ready x p s i) (let (at (read-here x i)) (if (< at 0) (ready x p s) (load-float s at i))))
@@ -294,7 +294,7 @@
     (do (vex 1 1 0 to p 0) (b 0xd4) (b (| 5 (<< (& to 7) 3))) (far TO-WORD v 0) (put-text))))
 (def (float-word d a i)
   (let (float (and (= (its-kind d) NUM) (!= (its-kind a) NUM)) at (if float (stepped-from a i) -1) r (its-row at) x (come-from (if (< at 0) a (row-a r)) i)
-        from (if float (loaded-for x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
+        from (if (and float (not (alive x))) (loaded-at x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
     (and loaded
       (let (to (goal d FLOATS))
         (if (>= at 0) (add-far to to (constant-of (row-b r))))

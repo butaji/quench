@@ -682,7 +682,7 @@
       (let (to (goal d FLOATS) p (find-place src FLOATS to 0 0))
         (ins fp-op to p 0) (ready src p FLOATS) 1)
       (let (at (if float (stepped-from a i) -1) r (its-row at) x (come-from (if (< at 0) a (row-a r)) i)
-            from (if float (loaded-for x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
+            from (if (and float (not (alive x))) (loaded-at x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
         (and loaded (or (< at 0) (kept-step? (constant-of (row-b r))))
           (let (to (goal d FLOATS))
             (if (>= at 0) (add-far to to (constant-of (row-b r))))
