@@ -49,8 +49,14 @@
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
 (def (bare? (t val)) (and (object-word? t) (bare-table? t)))
 (def (of-number (t val) i) val (loadv (+ (int (loadv ROOTS R-COMPACTS)) i (<< (load2 t 6) 4)) 0))
-(def (meta-of (t val)) val (if (compact? t) (of-number t 8) (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
-(def (meta-set (t val) (m val)) (if (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
+;; A compact table with a changing metatable keeps it in its last scanned word.
+;; Its layout uses the unknown result of ever-behind instead of a shared pointer.
+(def OWN-META -1)
+(def (meta-slot (t val)) (+ (int t) (size-of t) -8))
+(def (meta-of (t val)) val (if (compact? t) (let (m (of-number t 8)) (if (= m OWN-META) (loadv (meta-slot t) 0) m)) (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
+(def (meta-set (t val) (m val))
+  (if (and (compact? t) (= (of-number t 8) OWN-META)) (store8 (meta-slot t) 0 m)
+    (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
 ;; WATCHED: a table whose metatable has __newindex. Its list counts nothing, so whoever writes an element that isn't known to be there finds that out
@@ -103,7 +109,7 @@
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table at bytes numbers (l val)) val
   (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
-    (if (= inside 0) (allocate-in K-TABLE at (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8)
+    (if (= inside 0) (let (size (+ size (if (= (load8 l 80) OWN-META) 8 0))) (allocate-in K-TABLE at (| (header K-TABLE (+ COMPACT numbers) size) (<< (load8 l 104) 48)) size 8))
       (let (slim (!= inside INSIDE)
             first (if numbers (+ NUMBERS numbers) (and slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
             prefix (if (= first NUMBERS) size 24)

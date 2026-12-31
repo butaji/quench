@@ -18,8 +18,8 @@ workload's own checks. The timed scoring loop is outside this test.
 | RayTrace | pass | pass | pass | Image check |
 | Splay | pass | pass | pass | Size and sort order |
 | NavierStokes | pass | pass | pass | Density checksum 320561467 |
-| Crypto | parse error | parse error | parse error | continue statement |
-| EarleyBoyer | parse error | parse error | parse error | delete expression |
+| Crypto | pass | pass | timeout | RSA encrypt/decrypt verified in no-jit and default; AOT build exceeds 50s |
+| EarleyBoyer | parse error | parse error | parse error | finally clause |
 | RegExp | parse error | parse error | parse error | Regular expression literal |
 
 The initial probe at `05943d82d2` crashed in the Richards and RayTrace

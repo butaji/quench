@@ -98,10 +98,6 @@
 (closed (js-has-own (f val) (self val) (k val)) val
   (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (!= (raw-get o (if (number? k) k (named (js-text k 0)))) 0)))))
 (closed (js-show-object (f val) (self val)) val (if (function-object? self) (str-text "function () { [native code] }") (str-text "[object Object]")))
-(closed (js-is (f val) (x val) (of val)) val
-  (if (not (function-object? of)) (fails "Right-hand side of 'instanceof' is not callable")
-    (let (p (field-get (js-home of) (js-prototype)))
-      (lua-bool (rec go (o (if (function-object? x) (js-home x) x)) (and (table? o) (let (m (meta-of o)) (or (and (!= m 0) (= m p)) (go m)))))))))
 (closed (js-delete (f val) (t val) (k val)) val
   (do (raw-set (if (function-object? t) (js-home t) (need-table 1 "delete" t)) (key-of (if (number? k) k (named (js-text k 0)))) (val 0)) (val TRUE)))
 

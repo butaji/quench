@@ -238,6 +238,7 @@
   (store8 JIT 0 hot)
   (if (> (load8 sp 0) 2)
     (case (load1 (load8 sp 24) 0)
+      't' (do (store8 KNOWN-COUNT 0 (- FACT-COUNT 1)) (fact-place 87654 GIVES))
       'b' (do (check-file (load8 sp 16) 1) (sys 231 0))
       'c' (compile (fn unrelated) (example 0))
       's' (compile (fn leak) (example 0))
@@ -396,6 +397,9 @@
     (check (= (load8 s BYTES) bits) "collector changed string bytes\n"))
   ;; Writing an argument does not make the caller a reader. Only committed changes wake readers.
   (store8 PROVING 0 1) (store8 SAID-AT 0 0)
+  (let (before (load8 KNOWN-COUNT 0))
+    (check (not (or (known-fact 87654 ROW-GIVES) (asked-for? 87654 ELEMENT))) "phantom fact\n")
+    (check (= before (load8 KNOWN-COUNT 0)) "read-only probe allocated a fact\n"))
   ;; The same call row records either an operation or a callback argument.
   (let (pc (functions) site (call-at pc) callback (| K-FN (<< lua-add 8)))
     (join! (gets 3 0) 1 BELOW-TAG callback)
@@ -410,6 +414,7 @@
   (let (p (gets 2 1))
     (store8 WALKED 0 2) (asked p)
     (join! p 0 0 NIL) (spread)
+    (check (= (known-fact (+ GETS 2) 17) p) "probe lost a committed fact\n")
     (check (and (not (load1 TO-WALK 1)) (load1 TO-WALK 2)) "wrong fact readers\n")
     (store1 TO-WALK 2 0)
     (join! p 0 0 NIL) (spread)

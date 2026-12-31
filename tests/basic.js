@@ -95,3 +95,18 @@ function split() {
 }
 console.log(split());
 console.log(Math.round(-1.5), Math.round(-0.5), Math.round(0.49999999999999994), Math.round(0.5), Math.round(1.5));
+
+var skipSum = 0;
+for (var k = 0; k < 6; k++) { if (k == 2 || k == 4) continue; skipSum += k; }
+var inf = 0;
+for (;;) { inf++; if (inf < 3) continue; break; }
+var bits = 1;
+bits <<= 3; bits |= 5; bits &= 11; bits ^= 2; bits >>= 1;
+var u = -1; u >>>= 28;
+var m = 17; m %= 5;
+var bag = { a: 1, b: 2 };
+delete bag["a"];
+var arr = new Array();
+arr[5] = 9;
+var str = "Hello";
+console.log(skipSum, inf, bits, u, m, bag["a"], arr instanceof Array, arr.length, str.length, str[1], str.charAt(4), str.charCodeAt(0), str.substr(1, 3), str.substring(2, 4), String.fromCharCode(65, 66), parseInt("ff", 16));

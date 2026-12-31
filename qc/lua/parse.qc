@@ -27,7 +27,8 @@
 (def F-ROWS 128) (def F-POOL 136) (def F-LOCALS 144) (def F-FREE 152) (def F-MOST 160) (def F-UPS 168) (def F-LOOP 176)
 (def F-SELF 184) (def F-MANY 192) (def F-UPVALUES 200) (def F-FRESH 208)
 (def F-FRAME 216) (def F-ROUNDS 224) (def F-HAS-LOOP 232)
-(def F-END 240)
+(def F-CONT 240)
+(def F-END 248)
 
 ;; Row indices survive a single move of the active prefix, even during a nested parse.
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
@@ -118,7 +119,7 @@
 (def UNARY 12)
 (def (op-of k)
   (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' (if JS lua-bxor lua-pow) IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor
-    SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le (if (and JS (= k JS-USHR)) js-ushr 0)))
+    SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le (if (and JS (= k JS-USHR)) js-ushr (and JS (= k JS-IS)) js-is 0)))
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
 (def (expression power-of) (expression-for power-of 0))
 (closed (expression-for power-of test)
@@ -144,14 +145,14 @@
         (expression (right-power k))
         (let (r (single -1))
           (s F-FREE mark)
-          (if (and JS (= k JS-IS)) (js-asks js-is l r mark) (case k
+          (case k
             IN (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
             ('>' GE) (seen X-TRUTH (emit-op (if (= k '>') lua-lt lua-le) r l -1) 0)
             ;; Put literals on the right. Two tables must keep their order for __eq.
             (EQ NE) (seen X-TRUTH (if (case left (NUMBER STRING NIL- TRUE- FALSE-) 1 0)
                                        (emit-op (op-of k) r l -1) (emit-op (op-of k) l r -1)) 0)
             ('<' LE) (seen X-TRUTH (emit-op (op-of k) l r -1) 0)
-            (seen X-VALUE (emit-op (op-of k) l r -1) 0))))))))
+            (seen X-VALUE (emit-op (op-of k) l r -1) 0)))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 (closed (logic k test)
   (if (and (not JS) (= k OR) (not test) (= (e-kind) X-VALUE) (e-b)) (chosen (e-a) (- (e-b) 1))
@@ -445,7 +446,7 @@
             (do (if (not (g LEARNED)) (raw-set (loadv ROOTS R-GLOBALS) global (main-closure f))) 0)
             (closure f ups mine)))))))
 (def (function-start self mine)
-  (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-HAS-LOOP 0)
+  (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-HAS-LOOP 0)
   (s F-SELF self) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
 (closed (closure f ups mine)
   (let (d (reg))
@@ -753,7 +754,8 @@
           (let (outer (g F-LOOP) l (loop-row))
             (s F-LOOP l)
             (enter-block (fresh BLOCK-SIZE))
-            (if JS (do (js-body) (need WHILE "'while' expected")) (do (statements) (close-of UNTIL line)))
+            (if JS (do (js-body-round) (need WHILE "'while' expected"))
+              (do (statements) (close-of UNTIL line)))
             (let (t (if JS (emit-op lua-flip (js-condition) 0 -1) (a-condition)) i (do (leave-block) (emit O-IF 0 t 0)) e (emit O-ELSE 0 0 0))
               (aim! i e)
               (emit-to O-AGAIN l)

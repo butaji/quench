@@ -180,3 +180,42 @@ The full NavierStokes AOT image fell from 1,150,976 to 1,134,560 bytes.
 Seven alternating launches of already opened images gave 34.4 → 31.9 ms.
 The checksum stayed 320561467. Keep the individual cases visible because
 even a favorable total can conceal a more expensive function.
+
+### 31. Ask whether a fact exists without creating it
+
+A reader that must learn about a future write needs a place even for a
+missing answer. A probe for the current answer alone can return immediately.
+Both use the same hash lookup. Keep one empty slot so a miss always ends.
+
+| Last search, matched inputs around 7894d41ca9 | Facts before | Facts after | Readers in both |
+| --- | ---: | ---: | ---: |
+| Lua Bounce | 1,629 | 1,548 | 351 |
+| Lua Richards | 3,751 | 3,321 | 2,653 |
+| Lua JSON | 5,558 | 4,881 | 3,786 |
+| JS NavierStokes with density check | 7,225 | 6,553 | 28,334 |
+
+### 32. Charge work where the compiler already knows its price
+
+QX and Quench both have the final rows when mix returns, the size and
+relocations when a block is placed, and the set of required blocks when
+following calls. Record those answers directly. A build can grow by
+reaching more closed code even if the printer did less work. A fact search
+can grow without emitting a single extra row.
+
+In the first [native measurements](costs.txt), NavierStokes AOT printed 95
+blocks and reached 256. Havlak AOT visited 202,248,335 rows in fact walks.
+The largest walk took 446,399 visits, while repeated walks of one function
+took 48,413,663. Investigate which writes wake that reader and which part
+of the answer it uses before changing a widening threshold. Recheck both
+the generated body and runtime whenever spending less on proof.
+
+### 33. Avoid paying twice for loop field promotion
+
+After 9465b419a9 the Permute default build exceeded the opening budget.
+The first walk can promote a field of a value defined before the loop.
+When opening those rows, keep the ordinary loop-carried reads and skip
+speculatively promoting another invariant base. In paired runs the binding
+work stayed at 70,446 visits. Opening fell from 2,802 visits to 1,812,
+the largest walk from 869 to 429, and text from 16,156 to 16,112 bytes.
+This can forgo an opportunity visible only after opening. Reconsider if
+a measured loop benefits from an additional parameter at that point.

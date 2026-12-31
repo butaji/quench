@@ -49,7 +49,8 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
-    build "lua/$host.qc" target/quench.new quench
+    target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
+    finish target/quench.new quench
     mv target/quench.new target/quench
 fi
 short_run() {
@@ -115,7 +116,7 @@ target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
 build "$driver" target/qx.2 qx
-target/qx.2 "$driver" target/qx.3
+target/qx.2 --costs target/qx.trace "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
 # What the forms of QC mean is the same in machine code.
@@ -136,7 +137,7 @@ target/spill
 ) & jobs="$jobs $!"
 printf '(def JS 0) (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
-printf '(def JS 1) (use "js/syntax.qc") (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones-js.qc
+printf '(def JS 1) (use "js/syntax.qc") (use "print/%s-live.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
 build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
@@ -149,12 +150,14 @@ reject() {
 }
 reject recursion 'static call escaped specialization'
 reject call 'call outside the bound program'
+reject table 'whole-program fact table full'
 reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
-build "js/$host.qc" target/quench-js
+target/qx --costs target/js.trace "js/$host.qc" target/quench-js
+finish target/quench-js quench-js
 for name in basic construct owners try; do
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench-js --no-jit "tests/$name.js"
@@ -283,6 +286,33 @@ for i = 1, 32 do
 end
 collectgarbage()
 print(collectgarbage("count") < 128 and #rows == 32 and #rows[1] == n)' true
+finds late-meta 'local proto={v=4}
+local function make(i)
+  local t={n=i}
+  t.n=t.n+1
+  if i%2==0 then setmetatable(t,{__index=proto}) end
+  return t
+end
+local a,b=make(10),make(11)
+collectgarbage()
+print(a.n+b.n+a.v+(b.v or 0))
+setmetatable(a,nil)
+collectgarbage()
+print(a.v or 0)' '27
+0'
+finds changing-meta 'local A,B={v=3},{v=7}
+local function wrap(x) local o={x={z=x}} return setmetatable(o,{__index=A}) end
+local function rewrap(x) local o=wrap(x) return setmetatable(o,{__index=B}) end
+local function run(n)
+  local s=0
+  for i=1,n do
+    local a,b=wrap(i),rewrap(i)
+    if i%20==0 then collectgarbage() end
+    s=s+a.x.z+a.v+b.v
+  end
+  return s
+end
+print(run(tonumber(arg[1]) or 300))' 48150
 finds redirected-list 'local t=setmetatable({}, {__newindex=function(a,k,v) rawset(a,k,{v}) end})
 for i=1,257 do t[i]=i end print(t[257][1],#t,rawlen(t))' "257	257	257"
 finds redirect 'local function put(t,v) t.x=v return t.x end local d = {} local p = setmetatable({}, {__newindex=d}) for i=1,3 do print(put({x=1},i),put(p,i),d.x) end' "$(printf '1\tnil\t1\n2\tnil\t2\n3\tnil\t3')"
@@ -304,11 +334,13 @@ program() {
     ../jones "$f" budget >"../$1.bodies"
     python3 ../../bench/budgets.py "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
-    ../quench aot "$f" "../aot/$1"
+    ../quench --costs "../$1-aot.trace" aot "$f" "../aot/$1"
     # Machine code runs the full size: small ones compile too little while running, and one NBody step hides the rounding of contracted operations.
     check_output "$1 (aot)" "$expected" "../aot/$1" 2 $count
-    check_output "$1 (default)" "$expected" ../quench "$f" 2 $count
-    check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 2 $size
+    check_output "$1 (default)" "$expected" ../quench --costs "../$1-default.trace" "$f" 2 $count
+    check_output "$1 (--no-jit)" "$expected" ../quench --costs "../$1-cold.trace" --no-jit "$f" 2 $size
+    test ! -s "../$1-cold.trace"
+    python3 ../../bench/budgets.py --costs "../$1-aot.trace" "../$1-default.trace" >>"../$1.cost"
 }
 # The programs run side by side: two small rounds each, so that one that misses its arguments, and runs one, fails.
 while read -r p title count modules; do
@@ -319,6 +351,7 @@ done < ../../bench/awfy/programs.txt
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
+(cd ../.. && python3 bench/budgets.py --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
