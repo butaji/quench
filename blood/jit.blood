@@ -1,0 +1,73 @@
+namespace quench
+
+// System V AMD64. Both operands arrive unboxed in rdi and rsi.
+// Only compiler-selected instruction bytes are ever published.
+fn arithmetic(kind: Binary) -> Vec<u8> {
+    match kind {
+        .Add => [0x48,0x01,0xf0],
+        .Sub => [0x48,0x29,0xf0],
+        .Mul => [0x48,0x0f,0xaf,0xc6],
+        _ => []
+    }
+}
+
+const WINDOW: u64 = 4
+const READ: i32 = 1
+const WRITE: i32 = 2
+const PRIVATE_ANONYMOUS: i32 = 0x22
+const EXECUTE: i32 = 4
+
+fn Tier.select(mut t: Tier, code: Vec<Op>, mut bytes: Vec<u8>, i: u64) {
+    let .Load(left) = code[i] else { return }
+    let .Load(right) = code[i+1] else { return }
+    let .Calc(kind) = code[i+2] else { return }
+    let .Store(target) = code[i+3] else { return }
+    if left.depth != 0 || right.depth != 0 || target.depth != 0 { return }
+    let body = arithmetic(kind)
+    if body.is_empty() { return }
+    t.entries[i] = .Some(Trace { offset: bytes.len(), left, right, target })
+    // endbr64; mov rax,rdi
+    let prefix: Vec<u8> = [0xf3,0x0f,0x1e,0xfa,0x48,0x89,0xf8]
+    for b in prefix { bytes.push(b) }
+    for b in body { bytes.push(b) }
+    bytes.push(0xc3)
+}
+
+fn Tier.publish(mut t: Tier, code: Vec<Op>) needs { Native, std.Unsafe } {
+    t.enabled = false
+    if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
+    let bytes = Vec.new<u8>()
+    t.entries = Vec.filled<Option<Trace>>(code.len(),.None)
+    for i in 0..code.len() {
+        if i+WINDOW <= code.len() { t.select(code,mut bytes,i) }
+    }
+    if bytes.is_empty() { return }
+    let size = bytes.len()
+    let addr = Native.allocate(0,size,READ | WRITE,
+        PRIVATE_ANONYMOUS,-1,0)
+    if addr == std.u64.MAX || addr == 0 { return }
+    let dst = std.ffi.MutPtr.from_raw<u8>(addr)
+    for i in 0..size { dst.write_at(i,bytes[i]) }
+    if Native.protect(addr,size,READ | EXECUTE) != 0 {
+        let _ = Native.release(addr,size)
+        return
+    }
+    t.address = addr
+    t.size = size
+}
+
+fn Tier.close(mut t: Tier) needs { Native } {
+    if t.address != 0 {
+        let _ = Native.release(t.address,t.size)
+        t.address = 0
+    }
+}
+
+fn VM.trace(mut m: VM, frame: u64, ip: u64) -> bool needs { Native, std.Unsafe } {
+    let .Some(t) = m.tier.entries[ip] else { return false }
+    let .Num(a) = m.frames[frame].locals[t.left.index] else { return false }
+    let .Num(b) = m.frames[frame].locals[t.right.index] else { return false }
+    let n = Native.evaluate(m.tier.address+t.offset,a,b)
+    m.frames[frame].locals[t.target.index] = .Num(n)
+    true
+}

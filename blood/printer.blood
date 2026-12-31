@@ -1,0 +1,83 @@
+namespace quench
+
+fn literal(v: V) -> str {
+    match v {
+        .Float(bits) => "V.Float($bits)",
+        .Bool(b) => "V.Bool($b)", .Text(i) => "V.Text($i)", .Num(n) => "V.Num($n)",
+        .Nil => "V.Nil", _ => { assert false; "" }
+    }
+}
+
+fn instruction(op: Op) -> str {
+    match op {
+        .Push(v) => "Op.Push(${literal(v)})",
+        .Load(s) => "Op.Load($s)", .Store(s) => "Op.Store($s)",
+        .Range(s) => "Op.Range($s)", .Make(i) => "Op.Make($i)",
+        .Calc(k) => "Op.Calc($k)", _ => "$op"
+    }
+}
+fn residual(op: Op, next: u64) -> str {
+    match op {
+        .Jump(ip) => "ip = $ip\n",
+        .Unless(ip) => "ip = if m.test_top(false,false) { $ip } else { $next }\n",
+        .Short(b,ip) => "ip = if m.test_top(true,$b) { $ip } else { $next }\n",
+        .Ret => "return m.pop()\n",
+        .Call(n) => "invoke(mut m,p,$n)?\n",
+        .PairCall(n) => "pair_call(mut m,p,$n)?\n",
+        _ => "m.step(${instruction(op)},frame)?\n"
+    }
+}
+fn blocks(p: Program) -> Vec<bool> {
+    let starts = Vec.filled<bool>(p.code.len()+1,false)
+    for b in p.bodies { starts[b.start] = true }
+    for i in 0..p.code.len() {
+        match p.code[i] {
+            .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
+            .Ret => { starts[i+1] = true },
+            _ => {}
+        }
+    }
+    starts
+}
+fn print_run(p: Program) -> str {
+    let s = "namespace quench\nfn run(mut m: VM,p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\nlet ip = start\nwhile true {\nmatch ip {\n"
+    let starts = blocks(p)
+    for i in 0..p.code.len() {
+        if starts[i] { s.push("$i => {\n") }
+        let op = p.code[i]
+        s.push(residual(op,i+1))
+        if starts[i+1] {
+            match op {
+                .Ret | .Jump(_) | .Unless(_) | .Short(_,_) => {},
+                _ => s.push("ip = ${i+1}\n")
+            }
+            s.push("},\n")
+        }
+    }
+    s.push("_ => { assert false }\n}\n}\n.Nil\n}\n")
+    s
+}
+fn escape(t: str) -> str {
+    t.replace("\\","\\\\").replace("\"","\\\"").replace("$$","$$$$").replace("\n","\\n").replace("\r","\\r")
+}
+fn print_main(p: Program) -> str {
+    let s = "pub fn main() fails { Fault, std.sys.IoError } {\nprovide { std.sys.Host, std.Unsafe, Native } {\nlet p = Program { js: ${p.js} }\n"
+    for b in p.bodies {
+        s.push("p.bodies.push(Body { start: ${b.start}, size: ${b.size}, params: ${b.params}, captures: ${b.captures} })\n")
+    }
+    for t in p.strings { s.push("p.strings.push(\"${escape(t)}\")\n") }
+    s.push("let m = init(p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nstd.sys.Stdio.write_out(m.output)?\n}\n}\n")
+    s
+}
+
+fn emit_package(p: Program, dir: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Fault } {
+    if std.sys.Fs.exists(dir)? { fail Fault { message: "output directory already exists" } }
+    std.sys.Fs.make_dir_all(dir)?
+    for file in ["core","machine","host","package","native"] {
+        let t = std.sys.Fs.read_text("$file.blood")?
+        std.sys.write_text("$dir/$file.blood",t)?
+    }
+    let s = print_run(p)
+    s.push(print_main(p))
+    std.sys.write_text("$dir/main.blood",s)?
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "quench"
+    version: "0.1.0"
+    entry: "quench.main"
+    ffi: Ffi { symbols: ["mmap","mprotect","munmap","@indirect"] }
+}

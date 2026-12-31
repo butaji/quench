@@ -1,0 +1,83 @@
+namespace quench
+
+fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring"] }
+
+fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
+    let a = if count > 0 { m.stack[base] } else { V.Nil }
+    let b = if count > 1 { m.stack[base+1] } else { V.Nil }
+    match m.pool[id] {
+        "cos" => real(std.f64.cos(as_float(a)?)),
+        "sin" => real(std.f64.sin(as_float(a)?)),
+        "tostring" => { let s = render(m.pool,a); intern(mut m.pool,s) },
+        "sqrt" => real(std.f64.sqrt(as_float(a)?)),
+        "abs" => { let n = number(a)?; .Num(if n < 0 { -n } else { n }) },
+        "floor" => .Num(std.f64.floor(as_float(a)?).to_i64()),
+        "max" => .Num(std.num.max(number(a)?,number(b)?)),
+        "band" => .Num(number(a)? & number(b)? & 0xffffffff),
+        "bxor" => .Num((number(a)? ^ number(b)?) & 0xffffffff),
+        "rshift" => .Num((number(a)? & 0xffffffff) >> number(b)?),
+        "lshift" => .Num((number(a)? << number(b)?) & 0xffffffff),
+        "print" => {
+            let first: u64 = if m.js { 1 } else { 0 }
+            for i in first..count {
+                if i > first { m.output.push("\t") }
+                m.output.push(render(m.pool,m.stack[base+i]))
+            }
+            m.output.push("\n")
+            .Nil
+        },
+        "tonumber" => {
+            if a is .Num(_) { return a }
+            if a is .Text(i) {
+                let n: Option<i64> = try std.num.parse_i64(m.pool[i])
+                if n is .Some(v) { return .Num(v) }
+            }
+            .Nil
+        },
+        "setmetatable" if count == 2 => {
+            let key = intern(mut m.pool,"__index")
+            let parent = m.get(m.stack[base+1],key)?
+            let index = object(a)?
+            m.heap[index].parent = parent
+            a
+        },
+        "assert" if truth(a,m.js,m.pool) => a,
+        _ => fail Fault { message: render(m.pool,a) }
+    }
+}
+
+fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
+    let m = VM { pool: p.strings.clone(), js: p.js }
+    let argv = m.table()
+    for i in offset..args.len() {
+        let v = intern(mut m.pool,args[i])
+        m.set(argv,.Num((i-offset).to_i64()+1),v)?
+    }
+    let locals = Vec.filled<V>(p.bodies[0].size,.Nil)
+    locals[0] = argv
+    let names = builtins()
+    for i in 1..names.len() {
+        locals[i] = match names[i] {
+            "_VERSION" => intern(mut m.pool,"Lua 5.2"),
+            "bit" => .Nil,
+            "math" => m.library(["sqrt","abs","floor","max","cos","sin"])?,
+            "bit32" => m.library(["band","bxor","rshift","lshift"])?,
+            _ => m.builtin(names[i])
+        }
+    }
+    m.frames.push(Frame { parent: 0, locals: move locals })
+    m
+}
+fn VM.builtin(mut m: VM, name: str) -> V {
+    let .Text(id) = intern(mut m.pool,name) else { assert false; return .Nil }
+    .Host(id)
+}
+fn VM.library(mut m: VM, names: Vec<str>) -> V fails { Fault } {
+    let obj = m.table()
+    for name in names {
+        let key = intern(mut m.pool,name)
+        let f = m.builtin(name)
+        m.set(obj,key,f)?
+    }
+    obj
+}

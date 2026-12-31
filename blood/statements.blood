@@ -1,0 +1,195 @@
+namespace quench
+
+fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
+    let saved = r.names.len()
+    let outer = r.body
+    r.p.bodies[outer].captures = true
+    let skip = r.p.code.len()
+    r.emit(.Jump(0))
+    r.body = r.p.bodies.len()
+    r.p.bodies.push(Body { start: skip+1 })
+    r.level += 1
+    r.need("(")?
+    if r.p.js { let _ = r.bind("this") }
+    if method { let _ = r.bind("self") }
+    if !r.eat(")") {
+        while true {
+            let name = r.take()?
+            let _ = r.bind(name)
+            if !r.eat(",") { break }
+        }
+        r.need(")")?
+    }
+    r.p.bodies[r.body].params = r.names.len()-saved
+    if r.p.js { r.need("{")?; r.hoist()? }
+    r.block()?
+    r.need(if r.p.js { "}" } else { "end" })?
+    r.emit(.Push(.Nil))
+    r.emit(.Ret)
+    r.patch(skip)
+    r.emit(.Make(r.body))
+    r.body = outer
+    r.level -= 1
+    r.leave(saved)
+}
+
+fn Parser.declare(mut r: Parser) fails { Fault } {
+    let names = Vec.new<str>()
+    while true {
+        names.push(r.take()?)
+        if !r.eat(",") { break }
+    }
+    if r.eat("=") {
+        for i in 0..names.len() {
+            if i != 0 && !r.eat(",") {
+                let last = r.p.code.len()-1
+                if names.len() == 2 && r.p.code[last] is .Call(n) { r.p.code[last] = .PairCall(n) }
+                else { r.emit(.Push(.Nil)) }
+                continue
+            }
+            r.expr(1)?
+        }
+    } else { for _ in 0..names.len() { r.emit(.Push(.Nil)) } }
+    let base = r.p.bodies[r.body].size
+    for name in names { let _ = r.bind(name) }
+    for i in 0..names.len() {
+        r.emit(.Store(Slot { depth: 0, index: base + names.len()-1-i }))
+    }
+}
+
+fn Parser.named(mut r: Parser) fails { Fault } {
+    let name = r.take()?
+    let method = r.eat(":")
+    if method || r.eat(".") {
+        let target = r.resolve(name)?
+        r.emit(.Load(target))
+        let key = r.take()?
+        r.key(key)
+        r.function(method)?
+        r.emit(.Set)
+    } else {
+        let slot = r.bind(name)
+        r.function(false)?
+        r.emit(.Store(slot))
+    }
+}
+
+fn Parser.loop_for(mut r: Parser) fails { Fault } {
+    let saved = r.names.len()
+    let name = r.take()?
+    r.need("=")?
+    r.expr(1)?
+    r.need(",")?
+    r.expr(1)?
+    if r.eat(",") { r.expr(1)? } else { r.emit(.Push(.Num(1))) }
+    let index = r.bind(name)
+    let limit = r.bind("")
+    let step = r.bind("")
+    r.emit(.Store(step))
+    r.emit(.Store(limit))
+    r.emit(.Store(index))
+    let start = r.p.code.len()
+    r.emit(.Range(index))
+    let branch = r.branch("do")?
+    r.need("end")?
+    r.emit(.Load(index))
+    r.emit(.Load(step))
+    r.emit(.Calc(.Add))
+    r.emit(.Store(index))
+    r.emit(.Jump(start))
+    r.patch(branch)
+    r.leave(saved)
+}
+fn Parser.branch(mut r: Parser, keyword: str) -> u64 fails { Fault } {
+    let at = r.p.code.len()
+    r.emit(.Unless(0))
+    if r.p.js { r.js_body()?; return at }
+    r.need(keyword)?
+    r.block()?
+    at
+}
+fn Parser.condition(mut r: Parser) fails { Fault } {
+    r.expr(1)?
+    let branch = r.branch("then")?
+    if r.eat("elseif") {
+        let done = r.p.code.len()
+        r.emit(.Jump(0))
+        r.patch(branch)
+        r.condition()?
+        r.patch(done)
+        return
+    }
+    if r.eat("else") {
+        let done = r.p.code.len()
+        r.emit(.Jump(0))
+        r.patch(branch)
+        if r.p.js { r.js_body()? } else { r.block()? }
+        r.patch(done)
+    } else { r.patch(branch) }
+    if !r.p.js { r.need("end")? }
+}
+fn Parser.assign(mut r: Parser) fails { Fault } {
+    r.expr(1)?
+    if r.eat("++") { r.increment(true)?; return }
+    if r.eat("--") { r.increment(false)?; return }
+    if !r.eat("=") { r.emit(.Drop); return }
+    let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "missing lhs" } }
+    r.expr(1)?
+    match last {
+        .Load(s) => r.emit(.Store(s)), .Get => r.emit(.Set),
+        _ => fail Fault { message: "bad assignment" }
+    }
+}
+fn Parser.statement(mut r: Parser) fails { Fault } {
+    if r.p.js && r.skip[r.at] != 0 { r.at = r.skip[r.at]; return }
+    if r.eat("var") { r.variable()?; return }
+    if r.eat("throw") { r.expr(1)?; r.emit(.Throw); return }
+    if r.eat("local") || r.eat("let") || r.eat("const") {
+        if r.eat("function") { r.named()? } else { r.declare()? }
+    } else if r.eat("function") { r.named()? }
+    else if r.eat("return") {
+        if r.peek() == "end" || r.peek() == ";" { r.emit(.Push(.Nil)) } else { r.expr(1)? }
+        r.emit(.Ret)
+    } else if r.eat("break") {
+        r.breaks.push(r.p.code.len())
+        r.emit(.Jump(0))
+    }
+    else if r.eat("if") { r.condition()? }
+    else if r.eat("for") { if r.p.js { r.js_for()? } else { r.loop_for()? } }
+    else if r.eat("while") {
+        let start = r.p.code.len()
+        r.expr(1)?
+        let prior = r.breaks.len()
+        let at = r.branch("do")?
+        if !r.p.js { r.need("end")? }
+        r.emit(.Jump(start))
+        r.patch(at)
+        while r.breaks.len() > prior {
+            if (try r.breaks.pop()) is .Ok(pos) { r.patch(pos) }
+        }
+    } else if r.eat("do") { r.block()?; r.need("end")? }
+    else { r.assign()? }
+}
+fn Parser.block(mut r: Parser) fails { Fault } {
+    let saved = r.names.len()
+    while true {
+        match r.peek() {
+            "" | "end" | "elseif" | "else" | "}" => break,
+            ";" => { r.at += 1 },
+            _ => r.statement()?
+        }
+    }
+    r.leave(saved)
+}
+fn compile(source: str, js: bool) -> Program fails { Fault } {
+    let r = Parser { words: lex(source,js)?, p: Program { js } }
+    r.p.bodies.push(Body { start: 0 })
+    for name in builtins() { let _ = r.bind(name) }
+    if js { r.skip = Vec.filled<u64>(r.words.len(),0); r.hoist()? }
+    r.block()?
+    r.need("")?
+    if r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
+    r.emit(.Push(.Nil))
+    r.emit(.Ret)
+    r.p
+}

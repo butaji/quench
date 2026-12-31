@@ -1,0 +1,183 @@
+namespace quench
+
+struct Binding { name: str, level: u64, index: u64 }
+struct Parser {
+    skip: Vec<u64> = [], breaks: Vec<u64> = [],
+    words: Vec<str>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
+    level: u64 = 0, body: u64 = 0
+}
+
+fn Parser.peek(r: Parser) -> str { r.words[r.at].clone() }
+fn Parser.take(mut r: Parser) -> str fails { Fault } {
+    let word = r.peek()
+    if word == "" { fail Fault { message: "unexpected end of file" } }
+    r.at += 1
+    word
+}
+fn Parser.eat(mut r: Parser, word: str) -> bool {
+    if r.words[r.at] != word { return false }
+    r.at += 1
+    true
+}
+fn Parser.need(mut r: Parser, word: str) fails { Fault } {
+    if !r.eat(word) { fail Fault { message: "expected $word near token ${r.at} (${r.peek()})" } }
+}
+fn Parser.emit(mut r: Parser, op: Op) { r.p.code.push(op) }
+fn Parser.patch(mut r: Parser, at: u64) {
+    let end = r.p.code.len()
+    r.p.code[at] = match r.p.code[at] {
+        .Unless(_) => .Unless(end), .Short(b,_) => .Short(b,end), _ => .Jump(end)
+    }
+}
+
+fn Parser.bind(mut r: Parser, name: str) -> Slot {
+    let index = r.p.bodies[r.body].size
+    r.p.bodies[r.body].size += 1
+    r.names.push(Binding { name: name.clone(), level: r.level, index })
+    Slot { depth: 0, index }
+}
+fn Parser.resolve(r: Parser, name: str) -> Slot fails { Fault } {
+    let i = r.names.len()
+    while i > 0 {
+        i -= 1
+        if r.names[i].name == name {
+            return Slot { depth: r.level - r.names[i].level, index: r.names[i].index }
+        }
+    }
+    let start = if r.at > 5 { r.at-5 } else { 0 }
+    let context = std.text.join(r.words.slice(start,r.at)," ")
+    fail Fault { message: "unbound $name after $context near token ${r.at}" }
+}
+fn Parser.leave(mut r: Parser, n: u64) {
+    while r.names.len() > n { let _ = try r.names.pop() }
+}
+
+fn precedence(t: str) -> u64 {
+    match t {
+        "or" | "||" => 1, "and" | "&&" => 2,
+        "==" | "~=" | "!=" | "<" | ">" | "<=" | ">=" => 3,
+        "|" | "^" | "&" | ">>" | ".." => 4, "+" | "-" => 5, "*" | "/" | "%" => 6, _ => 0
+    }
+}
+fn binary(t: str) -> Binary {
+    match t {
+        "|" => .Or, "^" => .Xor, "&" => .And, ">>" => .Shr,
+        "+" => .Add, "-" => .Sub, "/" => .Div, "*" => .Mul, "%" => .Mod,
+        "==" => .Eq, "~=" | "!=" => .Ne, "<" => .Lt, "<=" => .Le,
+        ">" => .Gt, ">=" => .Ge, _ => .Cat
+    }
+}
+
+fn Parser.combine(mut r: Parser, start: u64, op: Binary) {
+    let end = r.p.code.len()
+    if end == start + 2 && r.p.code[start] is .Push(a) && r.p.code[start+1] is .Push(b) {
+        if (try calculate(mut r.p.strings,r.p.js,op,a,b)) is .Ok(v) {
+            let _ = try r.p.code.pop()
+            r.p.code[start] = .Push(v)
+            return
+        }
+    }
+    r.emit(.Calc(op))
+}
+
+fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
+    let start = r.p.code.len()
+    r.atom()?
+    r.suffix()?
+    while precedence(r.peek()) >= floor {
+        let t = r.take()?
+        let prec = precedence(t)
+        if prec <= 2 {
+            let jump = r.p.code.len()
+            r.emit(.Short(prec == 1,0))
+            r.expr(prec+1)?
+            r.patch(jump)
+        } else {
+            r.expr(if t == ".." { prec } else { prec+1 })?
+            r.combine(start,binary(t))
+        }
+    }
+}
+
+fn quoted(t: str) -> bool { t.starts_with("'") || t.starts_with("\"") }
+fn Parser.key(mut r: Parser, name: str) {
+    let v = intern(mut r.p.strings,name)
+    r.emit(.Push(v))
+}
+fn Parser.atom(mut r: Parser) fails { Fault } {
+    let t = r.take()?
+    if quoted(t) { let value: str = t[1..t.len()-1]; r.key(value.clone()); return }
+    if t.starts_with("0x") { let n = hex(t)?; r.emit(.Push(.Num(n))); return }
+    if digit(t.byte(0)) {
+        if t.contains(".") {
+            let .Ok(x) = try std.num.parse_f64(t) else { fail Fault { message: "bad decimal" } }
+            r.emit(.Push(real(x)))
+            return
+        }
+        let parsed: Option<i64> = try std.num.parse_i64(t)
+        let .Some(n) = parsed else { fail Fault { message: "bad number $t" } }
+        r.emit(.Push(.Num(n)))
+        return
+    }
+    match t {
+        "nil" | "null" => r.emit(.Push(.Nil)),
+        "true" | "false" => r.emit(.Push(.Bool(t == "true"))),
+        "(" => { r.expr(1)?; if r.p.js && r.eat("=") { r.embedded_store()? }; r.need(")")? },
+        "[" => r.array()?,
+        "new" => r.construct()?,
+        "~" => { r.expr(7)?; r.emit(.Push(.Num(-1))); r.emit(.Calc(.Xor)) },
+        "{" => r.table()?,
+        "function" => r.function(false)?,
+        "-" => { r.emit(.Push(.Num(0))); r.expr(7)?; r.emit(.Calc(.Sub)) },
+        "not" | "!" | "#" => { r.expr(7)?; r.emit(if t == "#" { .Len } else { .Not }) },
+        _ => { let slot = r.resolve(t)?; r.emit(.Load(slot)) }
+    }
+}
+fn Parser.table(mut r: Parser) fails { Fault } {
+    r.emit(.Table)
+    let i: i64 = 1
+    while !r.eat("}") {
+        r.emit(.Dup)
+        if r.at+1 < r.words.len() && r.words[r.at+1] == "=" {
+            let name = r.take()?
+            r.key(name)
+            r.need("=")?
+        } else { r.emit(.Push(.Num(i))); i += 1 }
+        r.expr(1)?
+        r.emit(.Set)
+        if !r.eat(",") && !r.eat(";") { r.need("}")?; break }
+    }
+}
+
+fn Parser.suffix(mut r: Parser) fails { Fault } {
+    while true {
+        if r.eat("[") { r.expr(1)?; r.need("]")?; r.emit(.Get) }
+        else if r.eat(".") {
+            let name = r.take()?
+            r.key(name)
+            if r.p.js && r.peek() == "(" { r.emit(.Method); r.args(1)? } else { r.emit(.Get) }
+        } else if r.eat(":") {
+            let name = r.take()?
+            r.key(name)
+            r.emit(.Method)
+            r.args(1)?
+        } else if r.peek() == "(" || quoted(r.peek()) { if r.p.js { r.emit(.Push(.Nil)); r.args(1)? } else { r.args(0)? } }
+        else { break }
+    }
+}
+fn Parser.args(mut r: Parser, base: u64) fails { Fault } {
+    let count = base
+    if quoted(r.peek()) { r.atom()?; count += 1 }
+    else {
+        r.need("(")?
+        if !r.eat(")") {
+            while true {
+                r.expr(1)?
+                count += 1
+                if !r.eat(",") { break }
+            }
+            r.need(")")?
+        }
+    }
+    r.emit(.Call(count))
+}

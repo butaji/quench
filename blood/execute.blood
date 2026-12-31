@@ -1,0 +1,22 @@
+namespace quench
+fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let ip = start
+    while true {
+        if m.tier.address != 0 && m.trace(frame,ip) { ip += WINDOW; continue }
+        let op = p.code[ip]
+        ip += 1
+        match op {
+            .Ret => return m.pop(),
+            .Jump(to) => {
+                if to < ip && m.tier.enabled { m.tier.publish(p.code) }
+                ip = to
+            },
+            .Unless(to) => { if m.test_top(false,false) { ip = to } },
+            .Short(b,to) => { if m.test_top(true,b) { ip = to } },
+            .Call(n) => invoke(mut m,p,n)?,
+            .PairCall(n) => pair_call(mut m,p,n)?,
+            _ => m.step(op,frame)?
+        }
+    }
+    .Nil
+}

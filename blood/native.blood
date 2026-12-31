@@ -1,0 +1,16 @@
+namespace quench
+
+extern service Native {
+    fn allocate(address: u64,size: u64,prot: i32,flags: i32,fd: i32,offset: u64) -> u64 = "mmap"
+    fn protect(address: u64,size: u64,prot: i32) -> i32 = "mprotect"
+    fn release(address: u64,size: u64) -> i32 = "munmap"
+    @indirect fn evaluate(address: u64, left: i64, right: i64) -> i64
+}
+
+@derive(Copy)
+struct Trace { offset: u64, left: Slot, right: Slot, target: Slot }
+
+struct Tier {
+    enabled: bool = false, address: u64 = 0, size: u64 = 0,
+    entries: Vec<Option<Trace>> = []
+}

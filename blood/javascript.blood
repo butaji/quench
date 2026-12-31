@@ -1,0 +1,124 @@
+namespace quench
+
+// Collect function-scoped declarations before lowering any initializer.
+fn Parser.hoist(mut r: Parser) fails { Fault } {
+    let begin = r.at
+    let depth: u64 = 0
+    let functions = Vec.new<u64>()
+    while r.peek() != "" {
+        let t = r.take()?
+        if t == "}" {
+            if depth == 0 { break }
+            depth -= 1
+        } else if t == "{" { depth += 1 }
+        else if t == "function" {
+            if depth == 0 && r.peek() != "(" {
+                functions.push(r.at-1)
+                let name = r.take()?
+                let _ = r.bind(name)
+            }
+            r.skip_body()?
+        } else if t == "var" {
+            let name = r.take()?
+            let _ = r.bind(name)
+            while r.eat(",") {
+                let other = r.take()?
+                let _ = r.bind(other)
+            }
+        }
+    }
+    for pos in functions {
+        r.at = pos+1
+        let name = r.take()?
+        let slot = r.resolve(name)?
+        r.function(false)?
+        r.emit(.Store(slot))
+        r.skip[pos] = r.at
+    }
+    r.at = begin
+}
+fn Parser.skip_body(mut r: Parser) fails { Fault } {
+    while !r.eat("{") { let _ = r.take()? }
+    let depth: u64 = 1
+    while depth > 0 {
+        let t = r.take()?
+        if t == "{" { depth += 1 }
+        if t == "}" { depth -= 1 }
+    }
+}
+fn Parser.variable(mut r: Parser) fails { Fault } {
+    while true {
+        let name = r.take()?
+        let slot = r.resolve(name)?
+        if r.eat("=") { r.expr(1)?; r.emit(.Store(slot)) }
+        if !r.eat(",") { break }
+    }
+}
+fn Parser.js_body(mut r: Parser) fails { Fault } {
+    if r.eat("{") { r.block()?; r.need("}")? }
+    else { r.statement()?; let _ = r.eat(";") }
+}
+fn Parser.js_for(mut r: Parser) fails { Fault } {
+    r.need("(")?
+    r.statement()?
+    r.need(";")?
+    let head = r.p.code.len()
+    r.expr(1)?
+    r.need(";")?
+    let exit = r.p.code.len()
+    r.emit(.Unless(0))
+    r.emit(.Jump(0))
+    let step = r.p.code.len()
+    r.assign()?
+    r.need(")")?
+    r.emit(.Jump(head))
+    r.patch(exit+1)
+    r.js_body()?
+    r.emit(.Jump(step))
+    r.patch(exit)
+}
+
+fn Parser.increment(mut r: Parser, add: bool) fails { Fault } {
+    let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "missing target" } }
+    if last is .Get { r.emit(.Pair) }
+    r.emit(last)
+    r.emit(.Push(.Num(1)))
+    r.emit(.Calc(if add { .Add } else { .Sub }))
+    match last {
+        .Load(s) => r.emit(.Store(s)), .Get => r.emit(.Set),
+        _ => fail Fault { message: "invalid increment" }
+    }
+}
+fn Parser.array(mut r: Parser) fails { Fault } {
+    r.emit(.Table)
+    let i: i64 = 0
+    while !r.eat("]") {
+        r.emit(.Dup)
+        r.emit(.Push(.Num(i)))
+        r.expr(1)?
+        r.emit(.Set)
+        i += 1
+        if !r.eat(",") { r.need("]")?; break }
+    }
+}
+fn Parser.construct(mut r: Parser) fails { Fault } {
+    let name = r.take()?
+    if name == "Array" {
+        r.need("(")?
+        if !r.eat(")") { r.expr(1)?; r.emit(.Drop); r.need(")")? }
+        r.emit(.Table)
+        return
+    }
+    let slot = r.resolve(name)?
+    r.emit(.Load(slot))
+    r.emit(.Construct)
+    r.args(1)?
+    r.emit(.Finish)
+}
+
+fn Parser.embedded_store(mut r: Parser) fails { Fault } {
+    let .Ok(.Load(slot)) = try r.p.code.pop() else { fail Fault { message: "expected variable" } }
+    r.expr(1)?
+    r.emit(.Dup)
+    r.emit(.Store(slot))
+}

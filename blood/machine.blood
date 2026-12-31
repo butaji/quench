@@ -1,0 +1,164 @@
+namespace quench
+
+struct Table { callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil, length: i64 = 0 }
+struct Frame { parent: u64, locals: Vec<V> }
+struct VM {
+    tier: Tier = Tier {},
+    pool: Vec<str>, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
+    heap: Vec<Table> = [], output: str = ""
+}
+
+fn VM.pop(mut m: VM) -> V {
+    let .Ok(v) = try m.stack.pop() else { assert false; return .Nil }
+    v
+}
+fn object(v: V) -> u64 fails { Fault } {
+    let .Obj(i) = v else { fail Fault { message: "expected table, got $v" } }
+    i
+}
+fn VM.table(mut m: VM) -> V {
+    let id = m.heap.len()
+    m.heap.push(Table {})
+    .Obj(id)
+}
+fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
+    let i = object(obj)?
+    for _ in 0..m.heap.len() {
+        if m.heap[i].fields.lookup(key) is .Some(v) { return v }
+        let .Obj(next) = m.heap[i].parent else { return .Nil }
+        i = next
+    }
+    fail Fault { message: "cyclic table lookup" }
+}
+fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
+    let i = object(obj)?
+    if key == .Nil { fail Fault { message: "nil key" } }
+    m.heap[i].fields.insert(key,v)
+    if key is .Num(n) && n == m.heap[i].length+1 { m.heap[i].length = n }
+}
+fn VM.scope(m: VM, current: u64, slot: Slot) -> u64 {
+    let i = current
+    for _ in 0..slot.depth { i = m.frames[i].parent }
+    i
+}
+fn VM.range(m: VM, frame: u64, slot: Slot) -> bool fails { Fault } {
+    let i = slot.index
+    let n = number(m.frames[frame].locals[i])?
+    let stop = number(m.frames[frame].locals[i+1])?
+    let step = number(m.frames[frame].locals[i+2])?
+    if step == 0 { fail Fault { message: "zero step" } }
+    if step > 0 { n <= stop } else { n >= stop }
+}
+
+fn VM.property(mut m: VM, method: bool) fails { Fault } {
+    let key = m.pop()
+    let obj = m.pop()
+    let value = m.get(obj,key)?
+    m.stack.push(value)
+    if method { m.stack.push(obj) }
+}
+fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
+    match op {
+        .Push(v) => m.stack.push(v),
+        .Load(s) => { let i = m.scope(frame,s); m.stack.push(m.frames[i].locals[s.index]) },
+        .Store(s) => { let i = m.scope(frame,s); let v = m.pop(); m.frames[i].locals[s.index] = v },
+        .Make(id) => m.closure(id,frame)?,
+        .Table => { let v = m.table(); m.stack.push(v) },
+        .Get => m.property(false)?,
+        .Method => m.property(true)?,
+        .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)? },
+        .Dup => { let v = m.stack[m.stack.len()-1]; m.stack.push(v) },
+        .Drop => { let _ = m.pop() },
+        .Calc(kind) => {
+            let b = m.pop()
+            let a = m.pop()
+            let v = calculate(mut m.pool,m.js,kind,a,b)?
+            m.stack.push(v)
+        },
+        .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
+        .Len => { let i = object(m.pop())?; m.stack.push(.Num(m.heap[i].length)) },
+        .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
+        _ => m.js_step(op)?
+    }
+}
+fn VM.test_top(mut m: VM, keep: bool, expected: bool) -> bool {
+    let value = m.stack[m.stack.len()-1]
+    let jump = truth(value,m.js,m.pool) == expected
+    if !keep || !jump { let _ = m.pop() }
+    jump
+}
+fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails { Fault } {
+    let base = m.stack.len()-count-1
+    let callee = m.stack[base]
+    if callee is .Obj(i) { callee = m.heap[i].callable }
+    let value = V.Nil
+    if callee is .Closure(id,parent) {
+        let frame = m.frames.len()
+        let locals = Vec.filled<V>(p.bodies[id].size,.Nil)
+        for i in 0..std.num.min(count,p.bodies[id].params) { locals[i] = m.stack[base+1+i] }
+        m.frames.push(Frame { parent, locals: move locals })
+        value = run(mut m,p,frame,p.bodies[id].start)?
+        if !p.bodies[id].captures && frame+1 == m.frames.len() { let _ = try m.frames.pop() }
+    } else if callee is .Host(id) { value = m.host(id,base+1,count)? }
+    else { fail Fault { message: "not callable $callee" } }
+    while m.stack.len() > base { let _ = m.pop() }
+    m.stack.push(value)
+}
+fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
+    let f = V.Closure(id,frame)
+    if !m.js { m.stack.push(f); return }
+    let obj = m.table()
+    let proto = m.table()
+    let key = intern(mut m.pool,"prototype")
+    m.set(obj,key,proto)?
+    let i = object(obj)?
+    m.heap[i].callable = f
+    m.stack.push(obj)
+}
+fn VM.construct(mut m: VM) fails { Fault } {
+    let f = m.pop()
+    let key = intern(mut m.pool,"prototype")
+    let parent = m.get(f,key)?
+    let instance = m.table()
+    let i = object(instance)?
+    m.heap[i].parent = parent
+    m.stack.push(instance)
+    m.stack.push(f)
+    m.stack.push(instance)
+}
+fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
+    match op {
+        .Pair => {
+            let i = m.stack.len()-2
+            let a = m.stack[i]
+            let b = m.stack[i+1]
+            m.stack.push(a)
+            m.stack.push(b)
+        },
+        .Construct => m.construct()?,
+        .Finish => {
+            let result = m.pop()
+            let instance = m.pop()
+            m.stack.push(if result is .Obj(_) { result } else { instance })
+        },
+        .Throw => { let v = m.pop(); fail Fault { message: render(m.pool,v) } },
+        _ => { assert false }
+    }
+}
+
+fn pair_call(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails { Fault } {
+    let base = m.stack.len()-count-1
+    let callee = m.stack[base]
+    if callee is .Host(id) && m.pool[id] == "pcall" && count > 0 {
+        let result = try invoke(mut m,p,count-1)
+        if result is .Err(err) {
+            while m.stack.len() > base+1 { let _ = m.pop() }
+            let msg = intern(mut m.pool,err.message)
+            m.stack.push(msg)
+        }
+        m.stack[base] = .Bool(result.is_ok())
+    } else {
+        invoke(mut m,p,count)?
+        m.stack.push(.Nil)
+    }
+}
