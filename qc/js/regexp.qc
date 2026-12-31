@@ -9,7 +9,7 @@
 (room RE-HAS-NAMES 8) (room RE-NAME-COUNT 8) (room RE-NAME-LIST (* 24 RE-GROUPS))   ; per named group: number, where its name begins, its length
 (room RE-P 8) (room RE-PL 8)
 (room RE-S 8) (room RE-SL 8)
-(def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-STICKY 16) (def RE-INDICES 32)
+(def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-UNICODE 16) (def RE-STICKY 32) (def RE-INDICES 64)
 (def R-DONE 0) (def R-CHAR 1) (def R-SET 2) (def R-REP 3) (def R-TRY 4) (def R-LAZY 5) (def R-JUMP 6) (def R-SAVE 7) (def R-MARK 8) (def R-MOVED 9)
 (def R-LOOK 10) (def R-BACK 11) (def R-BEGIN 12) (def R-LINE 13) (def R-END 14) (def R-LINE-END 15) (def R-EDGE 16) (def R-NO-EDGE 17)
 (def R-CHAR-BACK 18) (def R-SET-BACK 19) (def R-REP-BACK 20) (def R-BACK-BACK 21)   ; the reading kinds of a lookbehind, read from right to left
@@ -463,13 +463,13 @@
   (let (n (if (str? fs) (str-len fs) 0))
     (rec go (i 0 fl 0)
       (if (>= i n) fl
-        (let (c (str-byte fs i) bit (case c 'd' RE-INDICES 'g' RE-G 'i' RE-I 'm' RE-M 's' RE-DOTALL 'y' RE-STICKY 0))
+        (let (c (str-byte fs i) bit (case c 'd' RE-INDICES 'g' RE-G 'i' RE-I 'm' RE-M 's' RE-DOTALL 'u' RE-UNICODE 'y' RE-STICKY 0))
           (if (or (= bit 0) (& fl bit)) (int (fail (str-text "Invalid flags supplied to RegExp constructor")))
             (go (+ i 1) (| fl bit))))))))
-;; The flags in the order of Node's `flags`: g i m s y.
+;; The flags in the order of Node's `flags`: d g i m s u y.
 (def (re-flags-text fl) val
   (rec go (k 0 b (if (& fl RE-INDICES) (append-text (text-buffer) (str-text "d") 0 1) (text-buffer)))
-    (if (< k 5) (go (+ k 1) (if (& fl (<< 1 k)) (append-text b (str-text "gimsy") k 1) b)) (text-done b))))
+    (if (< k 6) (go (+ k 1) (if (& fl (<< 1 k)) (append-text b (str-text "gimsuy") k 1) b)) (text-done b))))
 
 (def (js-re-flags (re val)) (let (p (js-re-prog re)) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
 (def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
@@ -490,7 +490,8 @@
             l (layout-with l (name-of "lastIndex"))
             l (layout-with l (name-of "dotAll"))
             l (layout-with l (name-of "sticky"))
-            l (layout-with l (name-of "hasIndices")))
+            l (layout-with l (name-of "hasIndices"))
+            l (layout-with l (name-of "unicode")))
         (store8 ROOTS R-RE-LAYOUT l) l))))
 (closed (js-re-arr-layout) val
   (let (old (loadv ROOTS R-RE-ARR-LAYOUT))
@@ -535,6 +536,7 @@
     (put-slot re 8 (lua-bool (& fl RE-DOTALL)))
     (put-slot re 9 (lua-bool (& fl RE-STICKY)))
     (put-slot re 10 (lua-bool (& fl RE-INDICES)))
+    (put-slot re 11 (lua-bool (& fl RE-UNICODE)))
     re))
 
 (apart (js-new-regexp (f val) (l val)) val
