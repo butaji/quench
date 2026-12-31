@@ -83,7 +83,7 @@
     120 (four-rows (just O-LOADV) (just O-CONST) (as-b lua-index) (just O-CONST))
     121 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (just O-CONST))
     122 (two-rows (just O-STORE8) (just O-STORE8))
-    123 (six-rows (just lua-sub) (as-a lua-add) (as-d O-CONST) (as-b lua-mul) (as-a lua-mul) (as-a lua-add))
+    123 (if JS (three-rows (just lua-sub) (as-a lua-add) (as-d O-CONST)) (six-rows (just lua-sub) (as-a lua-add) (as-d O-CONST) (as-b lua-mul) (as-a lua-mul) (as-a lua-add)))
     124 (just lua-add-if)
     ;; The end of a loop's round with the test at its head.
     125 (two-rows (just lua-add) (round-if lua-le)) 126 (two-rows (just lua-add) (round-if lua-lt))
