@@ -47,7 +47,7 @@ fn Parser.declare(mut r: Parser) fails { Fault } {
         for i in 0..names.len() {
             if i != 0 && !r.eat(",") {
                 let last = r.p.code.len()-1
-                if names.len() == 2 && r.p.code[last] is .Call(n) { r.p.code[last] = .PairCall(n) }
+                if names.len() == 2 && r.p.code[last] is .Call(n,.Stack) { r.p.code[last] = .PairCall(n) }
                 else { r.emit(.Push(.Nil)) }
                 continue
             }

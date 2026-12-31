@@ -237,5 +237,5 @@ fn Parser.args(mut r: Parser, base: u64) fails { Fault } {
             r.need(")")?
         }
     }
-    r.emit(.Call(count))
+    r.emit(.Call(count,.Stack))
 }

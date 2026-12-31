@@ -86,10 +86,15 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Na
             } else { V.Num(integer_op(d.operation,a,b)) }
         }
     }
+    .Some(m.deliver(frame,target,value,ip+target.width(expr)))
+}
+
+fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {
     match target {
+        .Ignore => {},
         .Local(slot) => m.frames[frame].locals[slot] = value,
         .Stack => m.stack.push(value),
-        .Branch(to) => if !truth(value,m.js,m.pool) { return .Some(to) }
+        .Branch(to) => if !truth(value,m.js,m.pool) { return to }
     }
-    .Some(ip+target.width(expr))
+    next
 }

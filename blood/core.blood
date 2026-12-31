@@ -16,7 +16,7 @@ enum Op {
     Planned(u64), Named(Slot,u64), Bound(Slot,u64),
     Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, SetKeep,
     Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Literal(u64), Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
-    Make(u64), Call(u64), PairCall(u64), Ret, Calc(Binary), Not, Len,
+    Make(u64), Call(u64,Sink), PairCall(u64), Ret, Calc(Binary), Not, Len,
     Escape(u64,u64), Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
 

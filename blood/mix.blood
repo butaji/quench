@@ -18,13 +18,14 @@ const EXPRESSION: u64 = 3
 const WINDOW: u64 = EXPRESSION+1
 
 @derive(Copy, Eq, Show)
-enum Sink { Stack, Local(u64), Branch(u64) }
+enum Sink { Stack, Ignore, Local(u64), Branch(u64) }
 
 fn Sink.width(s: Sink,expr: Expression) -> u64 {
     expr.inputs() + if s == .Stack { 1 } else { 2 }
 }
 
 fn sink(op: Op) -> Sink {
+    if op is .Drop { return .Ignore }
     if op is .Unless(to) { return .Branch(to) }
     if op is .Store(s) && s.depth == 0 { return .Local(s.index) }
     .Stack

@@ -125,11 +125,13 @@ fn Region.value(mut r: Region,op: Op,i: u64) fails { Unsupported } {
         .Store(s) => r.assign(s,i)?,
         .Range(s) => r.range(s,i)?,
         .Calc(k) => r.arithmetic(k,i)?,
-        .Call(2) => {
+        .Call(2,target) => {
             let b = r.take(.Integer)?
             let a = r.take(.Integer)?
             let op = r.take(.BitFunction)?
             r.stack.push(Expr { kind: .Integer, text: "bit_apply($op,$a,$b)" })
+            if target is .Local(index) { r.assign(Slot { depth: 0,index },i)? }
+            else if target != .Stack { fail Unsupported {} }
         },
         .Get => r.index(false,i)?,
         .Set => r.index(true,i)?,

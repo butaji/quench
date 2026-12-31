@@ -40,6 +40,17 @@ fn Program.normalize(mut p: Program) {
     let write: u64 = 0
     while read < p.code.len() {
         at[read] = write
+        // A unique consumer gives us the destination before the call.
+        // Keep branch edges explicit for relocation and typed regions.
+        if p.code[read] is .Call(n,.Stack) && read+1 < p.code.len() && !joins[read+1] {
+            let target = sink(p.code[read+1])
+            if target is .Ignore | .Local(_) {
+                p.code[write] = .Call(n,target)
+                read += 2
+                write += 1
+                continue
+            }
+        }
         if named_read(p.code,read,joins) is .Some(op) {
             p.code[write] = op
             read += 3

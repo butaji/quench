@@ -26,7 +26,10 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
             },
             .Unless(to) => { if m.test_top(false,false) { ip = to } },
             .Short(b,to) => { if m.test_top(true,b) { ip = to } },
-            .Call(n) => invoke(mut m,p,n)?,
+            .Call(n,target) => {
+                let value = call_value(mut m,p,n)?
+                ip = m.deliver(frame,target,value,ip)
+            },
             .PairCall(n) => pair_call(mut m,p,n)?,
             _ => m.step(op,frame)?
         }

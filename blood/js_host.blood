@@ -97,8 +97,7 @@ fn coerce_arg(mut m: VM,p: Program,index: u64) needs { Native, std.Unsafe } fail
         let method = m.get(obj,key)?
         m.stack.push(method)
         m.stack.push(obj)
-        invoke(mut m,p,1)?
-        let v = m.pop()
+        let v = call_value(mut m,p,1)?
         m.stack[index] = v
     }
 }

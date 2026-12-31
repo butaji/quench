@@ -360,3 +360,34 @@ test "indexed search handles partial words and non-unit strides" {
         assert evaluate(src,false,true)? == "129\n"
     }
 }
+
+test "call destinations discard only the value and preserve the order of effects" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let source = if js { "var x=0;function f(){x=x+1;return x;} f(); var y=f(); print(y+f()); print(x);" }
+                         else { "local x=0 local function f() x=x+1 return x end f() local y=f() print(y+f()) print(x)" }
+            let p = compile(source.clone(),js)?
+            let discarded = false
+            let assigned = false
+            for op in p.code {
+                if op is .Call(_,.Ignore) { discarded = true }
+                if op is .Call(_,.Local(_)) { assigned = true }
+            }
+            assert discarded && assigned
+            assert print_run(p).contains("call_value(")
+            assert evaluate(source,js,false)? == "5\n3\n"
+            assert evaluate(source,js,true)? == "5\n3\n"
+        }
+    }
+}
+
+test "reused activations erase omitted arguments and shrink dead roots" {
+    let locals: Vec<V> = [V.Obj(1), V.Num(2), V.Obj(3)]
+    let args: Vec<V> = [V.Nil, V.Num(4), V.Num(5)]
+    reset_locals(mut locals,args,1,1,2)
+    assert locals.len() == 2 && locals[0] == .Num(4) && locals[1] == .Nil
+    reset_locals(mut locals,args,1,2,4)
+    assert locals.len() == 4 && locals[1] == .Num(5) && locals[2] == .Nil && locals[3] == .Nil
+    reset_locals(mut locals,args,1,0,0)
+    assert locals.is_empty()
+}

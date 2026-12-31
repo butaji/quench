@@ -29,7 +29,6 @@ fn residual(op: Op, next: u64) -> str {
         .Finally(clean,end) => "let result = finally_run(mut m,p,frame,$next,$clean,$end,mut ip)?\nif result != V.Resume { return result }\n",
         .Attempt(skip) => "let result = attempt(mut m,p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
         .Ret => "return m.pop()\n",
-        .Call(n) => "invoke(mut m,p,$n)?\n",
         .PairCall(n) => "pair_call(mut m,p,$n)?\n",
         _ => "m.step(${instruction(op)},frame)?\n"
     }

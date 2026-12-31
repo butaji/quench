@@ -30,6 +30,11 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
             r.bind(i,"m.get(receiver$i,V.Text($k))?")
             if op is .Bound(_,_) { r.pending.push("receiver$i") }
         },
+        .Call(n,target) => {
+            r.flush()
+            r.source.push("let v$i = call_value(mut m,p,$n)?\n")
+            r.deliver(target,i,i+1)
+        },
         .Range(s) => r.bind(i,"V.Bool(m.range(frame,$s)?)"),
         .Dup if depth > 0 => {
             let copy = r.pending[depth-1].clone()
@@ -107,12 +112,17 @@ fn Residual.expression(mut r: Residual,expr: Expression,i: u64,target: Sink) {
         .Primitive(d) => r.source.push("let v$i = calculate(mut m.pool,m.js,${d.operation},a$i,b$i)?\n"),
         .Scalar(p) => r.scalar(p,i)
     }
+    r.deliver(target,i,i+target.width(expr))
+}
+
+fn Residual.deliver(mut r: Residual,target: Sink,i: u64,next: u64) {
     match target {
+        .Ignore => {},
         .Local(slot) => r.source.push("m.frames[frame].locals[$slot] = v$i\n"),
         .Stack => r.pending.push("v$i"),
         .Branch(to) => {
             r.flush()
-            r.source.push("ip = if truth(v$i,m.js,m.pool) { ${i+target.width(expr)} } else { $to }\n")
+            r.source.push("ip = if truth(v$i,m.js,m.pool) { $next } else { $to }\n")
         }
     }
 }
