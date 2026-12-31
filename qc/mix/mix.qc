@@ -1278,13 +1278,16 @@
 ;; Words that go round in the innermost loop. Every way to a join brings such a word of the object that it has now: what it knows, or it loads it. The word is an item whose cell is no address, but odd: the object's item offset in SPACE << 32, and place and operation as a loop says them.
 ;; Which object: the value of the join that is of that kind, or the one that stands in memory where the loop has it from.
 ;; Calls g with a, the object, and demand << 48, value of the join << 32 (IN-MEMORY: none), place and operation.
-(def IN-MEMORY 0xffff)
+(def IN-MEMORY 0xffff) (def INV-BASE 0xfffe) (def INV-WORD (<< 1 61))
 (def (round-words k g start)
   (let (l (real-loop) n (if (and l (not (load8 l HOLDS-LOOPS)) (> (load8 k 8) (load8 l 16))) (load8 l 264) 0))   ; none for a way that leaves the loop
     (rec go (d 0 i 0 a start)
       (if (= d n) a
         (let (c (load8 (+ l 272 (* 8 d)) 0))
-          (if (>= (>> c 32) 0x10000) (go (+ d 1) 0 a)
+          (if (>= (>> c 32) 0x10000)
+            (let (bx (- (>> c 32) 0x10000))
+              (go (+ d 1) 0 (if (and (= (kind bx) VAL) (not (formed bx)) (recall (base-of bx) (+ (added-of bx) (& (>> c 8) 0xffffff)) (& (>> c 1) 127)))
+                              (call g a bx (| (<< d 48) (<< INV-BASE 32) (& c 0xffffffff))) a)))
             (let (p (loop-item l (>> c 32)) cell (load8 p 0) mark (| (<< d 48) (& c 0xffffffff)))
               (if (u< (- cell ENTRIES) (<< 1 24)) (go (+ d 1) 0 (if (load8 (- cell 32) 0) (round-word-of (now-in cell) p c mark IN-MEMORY g a) a))
                 (= i (load8 k 32)) (go (+ d 1) 0 a)
@@ -1302,7 +1305,7 @@
 (def (round-word x c) (word-of x c (memory-cell c)))
 (def (round-loaded a x c) (do (round-word x c) a))
 (def (round-noted a x c) (do (store8 (on-ways VALUE-OF) 0 c) (+ a 1)))
-(def (memory-cell c) (let (l (real-loop)) (load8 (loop-item l (>> (load8 (+ l 272 (* 8 (>> c 48))) 0) 32)) 0)))
+(def (memory-cell c) (let (l (real-loop) idx (>> (load8 (+ l 272 (* 8 (>> c 48))) 0) 32)) (if (>= idx 0x10000) 0 (load8 (loop-item l idx) 0))))
 (def (value! v cell) (value-is! v (load8 cell 0)))
 (def (value-is! v w)
   (let (x (if w (simple (- w 1)) 0))
@@ -1343,9 +1346,12 @@
           (let (v (+ values (* VALUE-OF i)) c (if (< i items) (load8 (join-item k i) 0) (load8 v 0)))
             (if (& c LED) (do (value-is! v (led-to (^ c LED))) (brought v (item-of g c (result (load8 (entry (- (^ c LED) 1)) 24)))))
               (and (>= i items) (& c 1))
-                (let (inside (= (& (>> c 32) 0xffff) IN-MEMORY) o (if inside 0 (+ values (* VALUE-OF (& (>> c 32) 0xffff)))) e (if inside (item-of g (int (memory-cell c)) VAL) (load8 o 0)))
-                  (value-is! v (+ 1 (round-word (if inside (now-in (memory-cell c)) (- (load8 o 8) 1)) c)))
-                  (brought v (item-of g (| (<< (- e WAYS) 32) (& c 0xffffffff)) (result (& (>> c 1) 127)))))
+                (let (tag (& (>> c 32) 0xffff) inside (= tag IN-MEMORY) inv (= tag INV-BASE)
+                      o (if (or inside inv) 0 (+ values (* VALUE-OF tag)))
+                      bx (if inv (- (>> (load8 (+ (real-loop) 272 (* 8 (>> c 48))) 0) 32) 0x10000) 0)
+                      e (if inside (item-of g (int (memory-cell c)) VAL) inv 0 (load8 o 0)))
+                  (value-is! v (+ 1 (round-word (if inside (now-in (memory-cell c)) inv (simple bx) (- (load8 o 8) 1)) c)))
+                  (brought v (item-of g (if inv (| INV-WORD (<< bx 32) (& c 0xffffffff)) (| (<< (- e WAYS) 32) (& c 0xffffffff))) (result (& (>> c 1) 127)))))
               ;; Written registers are distinct and in the same order on every way.
               (< i items) (let (w (load8 g 8)) (brought v (if w (load8 (+ (load8 w 16) (* VALUE-OF i)) 0) (new-item g c (load8 (join-item k i) 8)))))
               (do (value! v (pointer c)) (brought v (item-of g c (if (slot? (pointer c)) VAL (result (load8 (pointer (- c 8)) 0)))))))
@@ -1494,7 +1500,7 @@
 (def (all-bring? g e) (= (load4 e 12) (load8 g 0)))
 (def (landed-word g e c)
   (if (all-bring? g e)
-    (let (o (+ WAYS (>> c 32)) x (now-in (load8 o 0)) off (& (>> c 8) 0xffffff) op (& (>> c 1) 127))
+    (let (inv (& c INV-WORD) x (if inv (simple (& (>> c 32) 65535)) (now-in (load8 (+ WAYS (>> c 32)) 0))) off (& (>> c 8) 0xffffff) op (& (>> c 1) 127))
       (if (and (not (formed x)) (not (known x)) (not (recall (base-of x) (+ (added-of x) off) op)))
         (let (cell (space 8)) (do (landed-item e cell) (remember (base-of x) (+ (added-of x) off) op (- (load8 cell 0) 1))))))))
 ;; What every way has learned of a register still holds: the widest of its ranges, what object it is, and the rows that all have made.
