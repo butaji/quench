@@ -77,9 +77,10 @@
 (def DROP FED-B)          ; no operation bits either: nobody reads the result of the call in front, so it is neither looked at nor stored
 (def (dropped? ops) (= (item ops) DROP))
 (def (skips? ops) (or (= (item ops) KEEP) (dropped? ops)))
-;; A constant marked D keeps the last value through it: the constant itself goes to its register, what came before stays last for the next row.
+;; A constant marked A or D passes the earlier result through. The next row's
+;; liveness bit describes the constant, so keep the earlier result in its register.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
-(def (handed ops) (and (!= (fed ops) 0) (!= (& ops 1023) (+ 1 FED-D))))
+(def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
 (def TAIL FED-A)          ; no operation bits: a last call, distinct from feeding a return. The language may let it take over the frame of its caller
 ;; (`takes-over?`, `taken-over`), else it is deferred.
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))

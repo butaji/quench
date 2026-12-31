@@ -193,7 +193,7 @@
                                              (and (>= nop FIRST-OWN) (= (row-op (+ r ROW)) nop)
                                                   (= (fed nx) FED-B) (= (row-d r) (row-a (+ r ROW)))
                                                   (spent sets (row-number f (+ r ROW)) (row-d r)))))))
-                          (goes-with (more-items ops) (+ r ROW) f sets d (= (fed ops) FED-D)) 0)
+                          (goes-with (more-items ops) (+ r ROW) f sets d stored) 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
       (and (= (row-op r) O-CALL) (= (item-op ops) O-CALL) (more-items ops))
         (let (rest (more-items ops) tail (more-items (more-items rest)))
