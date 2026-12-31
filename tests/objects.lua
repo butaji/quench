@@ -66,3 +66,17 @@ local w = {same(), same()}
 w[1].v = 3
 w[2].v = 7
 print(t[1].v, t[2].v, u[1].v, w[1].v)
+
+-- The first write survives if the second element can observe it.
+local function observe(t)
+  t[1].v = 5
+  local seen = t[2].v
+  t[1].v = 9
+  return seen
+end
+local a = {{v=1},{v=2}}
+for i=1,32 do assert(observe(a)==2) end
+local alias = a
+alias[2] = a[1]
+local x = {v=4}
+print(observe(a),observe({x,x}),observe({{v=1},{v=8}}))

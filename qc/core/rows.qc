@@ -33,6 +33,7 @@
 ;;  1 move  d a      b: bits 0..7 hold the kind, bit 8 says non-nil. Explicit conversions use separate bits.
 (def AS-NUMBER 512)
 (def AS-ADDRESS 1024)
+(def DISTINCT-ELEMENT 2048)  ; self-move immediately after a proven element load
 ;;  2 if    a place  a is 0: go on behind the `else` (or `end`) at place
 ;;  3 else    place  end of the first way: go on behind the `end` at place
 ;;  4 end            closes the `if` or `loop` that is open
