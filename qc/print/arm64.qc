@@ -863,7 +863,7 @@
         stride (if (>= step 0) step 2) ; in words, scaled by each address
         last-pair (if contig 16 13))
     (label-here done)
-    ;; At most three strided stores remain. Try a pair, then a single.
+    ;; At most seven strided stores remain. Finish pairs before the last single.
     (if contig
       (do (jump 10 tl) (ins 0xeb000000 31 17 16)
           (arm (| 0xf8008600 (& valp 31))) (label-here tl))
@@ -871,15 +871,19 @@
     (jump 11 done)
     (ins 0xeb000000 31 17 16)
     (if contig (arm 0x9100e231)
-      (do (ins 0x8b000c00 17 17 stride)
+      (let (pair (label))
+          (ins 0x8b000c00 17 17 stride)
           (label-here tl)
+          (jump 10 pair)
+          (ins 0xeb000000 31 17 16)
           (ins 0x8b001000 16 16 stride)
           (stride-pair st stride valp 16)
+          (label-here pair)
           (jump 11 tl)
           (ins 0xeb000000 31 17 16)
           (ins 0x8b001400 17 17 stride)))
     (label-here tail)
-    ;; x16 and x13 start two pairs, two strides apart. Advance both by four.
+    ;; x16 and x13 start two pairs, two strides apart. Advance both by four twice.
     (jump 10 loopu)                      ; b.ge loopu
     (ins 0xeb000000 31 17 last-pair)
     (if contig
@@ -896,7 +900,7 @@
     ;; guard before loopu: skip straight to tail for a partial batch
     (jump 11 tail)                       ; b.lt tail
     (ins 0xeb000000 31 17 last-pair)
-    ;; x17 is the last legal start of a vector batch or a strided pair.
+    ;; x17 bounds x16 for a vector batch or x13 for the second of four pairs.
     (if contig
       (do
         (arm 0xd100e231)                ; sub x17, x17, #56
