@@ -53,7 +53,7 @@
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
-(def (ended-from end at i n) (ended-at (+ (| (& end 0xffffffff00000000) (row-place end)) (* 2 i)) at n))
+(def (ended-from end at i n) (ended-at (pointer (+ (| (& (int end) 0xffffffff00000000) (row-place end)) (* 2 i))) at n))
 (def (ended-at p at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
 (def (past pc f at exit)
   (if (not exit) (run-part (+ (end-of pc f) ROW) at f)
@@ -161,12 +161,12 @@
 (def (looped-to p) (let (q (load8 LOOP-TOP 0)) (if (= p q) q (looped-miss p))))
 (def (perform op pc at ops (last val)) val
   (if (stores op)
-    (let (p (+ (int (operand ops pc at FED-A last)) (row-b pc)) x (int (told pc (reg-of at (row-d pc)) (reg-of at (row-a pc)))))
+    (let (p (+ (pointer (int (operand ops pc at FED-A last))) (row-b pc)) x (int (told pc (reg-of at (row-d pc)) (reg-of at (row-a pc)))))
       (do (case op 20 (store1 p 0 x) 21 (store2 p 0 x) 22 (store4 p 0 x) (store8 p 0 x)) (val 0)))
     (handed (more-items ops)) (made-by op pc at ops last)
     (do (store8 (reg-slot at (row-d pc)) 0 (made-by op pc at ops last)) (val 0))))
 (def (made-by op pc at ops (last val)) val
-  (let (b (row-b pc) x (int (operand ops pc at FED-A last)) p (+ x b))
+  (let (b (row-b pc) x (int (operand ops pc at FED-A last)) p (+ (pointer x) b))
     (case op
       14 (val (catch x (reg-of at b)))
       15 (val (throw (val x)))

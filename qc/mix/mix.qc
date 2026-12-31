@@ -720,7 +720,7 @@
     (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
       (not (u< at ROOMS-AT)) (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))
       (and (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44)))))))))
-(def (loaded p op) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0)))
+(def (loaded at op) (let (p (pointer at)) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0))))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
 ;; A fixed, private frame can live in registers: a slot is a cell that says what is in it now, + 1, as the registers of an act are.
 ;; A frame: its slots 8, how many 8, the frame before it 8.
@@ -729,10 +729,10 @@
 (def (local-frame r n)
   (let (p (space (* 8 n)) f (space 24) zero (const 0 VAL))
     (rec go (i 0) (if (< i n) (do (store8 (+ p (* 8 i)) 0 (+ zero 1)) (go (+ i 1)))))
-    (store8 f 0 p) (store8 f 8 n) (store8 f 16 (load8 HELD 0)) (note! HELD f)
-    (made! r 52 p n)))
+    (store8 f 0 p) (store8 f 8 n) (store8 f 16 (load8 HELD 0)) (note! HELD (int f))
+    (made! r 52 (int p) n)))
 (def (slot base at)
-  (if (or (& at 7) (not (u< at (* 8 (made-b base))))) (wrong "invalid frame offset\n") (+ (made-a base) at)))
+  (if (or (& at 7) (not (u< at (* 8 (made-b base))))) (wrong "invalid frame offset\n") (+ (pointer (made-a base)) at)))
 (def (slot? p) (slot-of? p (load8 HELD 0)))
 (def (slot-of? p held) (rec go (f held) (and f (or (u< (- p (load8 f 0)) (* 8 (load8 f 8))) (go (load8 f 16))))))
 (def (now-in cell) (simple (- (load8 cell 0) 1)))
@@ -1160,7 +1160,7 @@
             (if (= i n) m
               (let (p (load8 (+ TRAIL (* 16 (+ mark i))) 0))
                 (if (and (or (slot-of? p (load8 k 56)) (value-cell? p known)) (first-change p))
-                    (do (store8 (on-ways VALUE-OF) 0 p) (go (+ i 1) (+ m 1)))
+                    (do (store8 (on-ways VALUE-OF) 0 (int p)) (go (+ i 1) (+ m 1)))
                   (go (+ i 1) m)))))
         m (do (unmark (+ values (* items VALUE-OF)) (- changed items) VALUE-OF) (leads-noted known (round-words k round-noted changed))))
     (rec go (i 0) (if (< i items) (do (value! (+ values (* VALUE-OF i)) (load8 (join-item k i) 0)) (go (+ i 1)))))
@@ -1170,12 +1170,12 @@
           (let (v (+ values (* VALUE-OF i)) c (if (< i items) (load8 (join-item k i) 0) (load8 v 0)))
             (if (& c LED) (do (value-is! v (led-to (^ c LED))) (brought v (item-of g c (result (load8 (entry (- (^ c LED) 1)) 24)))))
               (and (>= i items) (& c 1))
-                (let (inside (= (& (>> c 32) 0xffff) IN-MEMORY) o (if inside 0 (+ values (* VALUE-OF (& (>> c 32) 0xffff)))) e (if inside (item-of g (memory-cell c) VAL) (load8 o 0)))
+                (let (inside (= (& (>> c 32) 0xffff) IN-MEMORY) o (if inside 0 (+ values (* VALUE-OF (& (>> c 32) 0xffff)))) e (if inside (item-of g (int (memory-cell c)) VAL) (load8 o 0)))
                   (value-is! v (+ 1 (round-word (if inside (now-in (memory-cell c)) (- (load8 o 8) 1)) c)))
                   (brought v (item-of g (| (<< (- e WAYS) 32) (& c 0xffffffff)) (result (& (>> c 1) 127)))))
               ;; Written registers are distinct and in the same order on every way.
               (< i items) (let (w (load8 g 8)) (brought v (if w (load8 (+ (load8 w 16) (* VALUE-OF i)) 0) (new-item g c (load8 (join-item k i) 8)))))
-              (do (value! v c) (brought v (item-of g c (if (slot? c) VAL (result (load8 (- c 8) 0)))))))
+              (do (value! v (pointer c)) (brought v (item-of g c (if (slot? (pointer c)) VAL (result (load8 (pointer (- c 8)) 0)))))))
             (go (+ i 1)))))
       (let (way (on-ways WAY))
         (store8 way 0 (load8 g 8)) (store8 way 16 values) (store8 way 24 m) (store8 way 32 before) (store8 g 8 way) (store8 g 0 (+ (load8 g 0) 1))
@@ -1423,7 +1423,7 @@
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
   (if (formed x) (of-form (made-b x))
-    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x))) (load1 (lo x) 0) (what-of x)) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
+    (known x) (if (= (lo x) 0) NIL (and (> (lo x) 0) (<= (lo x) BELOW-TAG)) (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x))) (load1 (pointer (lo x)) 0) (what-of x)) (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
@@ -1740,7 +1740,7 @@
       (let (idx (>> c 32))
         (if (>= idx 0x10000) (word-of (- idx 0x10000) c 0)
           (let (cell (load8 (loop-item l idx) 0)) (word-of (written-as (now-in cell) VAL) c cell))))
-      (now-in c))))
+      (now-in (pointer c)))))
 (def (real-loop) (rec go (l (load8 LOOPS 0)) (if (and l (< (load8 l 264) 0)) (go (load8 l 40)) l)))
 (def (at-loop-head? l)
   (let (head (load8 l 16) start (+ head 1) end (rows))
@@ -1847,7 +1847,7 @@
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     (and (not g) (>= place 0) (load8 UNHURRIED 0) (all-rounds t place from to until end)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (by-itself? t place to)) (first-round t place from to until end)
-    (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (lo (value-of t 0)) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
+    (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
       (clear-bytes (+ l 48) (* 19 8))
@@ -1977,7 +1977,7 @@
   (if (or (not f) (not (fn-rows f)) (& (fn-notes f) TOLD-OF)) 0
     (do (if (and n (not (fn-facts f)))
           (do (store8 p 0 (min n (fn-params f))) (clear-bytes (+ p 8) (* 8 n))
-              (rec go (i 0) (if (< i (fn-count f)) (do (reads (row-at (fn-rows f) i) asked-for p) (go (+ i 1))))))) f)))
+              (rec go (i 0) (if (< i (fn-count f)) (do (reads (row-at (fn-rows f) i) asked-for (int p)) (go (+ i 1))))))) f)))
 (def (read-by f k slot)
   (or (not f) (and (< k (fn-params f))
     (if (fn-facts f) (let (p (+ (fn-facts f) (* k FACT))) (or (fact-uses p) (fact-last p))) (load8 slot 0)))))
@@ -2004,7 +2004,7 @@
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
 (def (check-target t target)
-  (let (p (bound-to t) pc (value-of t 0) r (lo pc))
+  (let (p (bound-to t) pc (value-of t 0) r (pointer (lo pc)))
     (if (not (and (u< (- p (fn FIRST-OWN)) (- (fn (made)) (fn FIRST-OWN))) (= (& p (- FN 1)) 0)
                   (known pc) (= (& r (- ROW 1)) 0) (u< (- r (fn-rows p)) (* ROW (fn-count p)))
                   (or (= (row-op r) 10) (and (callee r) (is target (callee r))))))
@@ -2061,7 +2061,7 @@
                        (or lam for-num (not (and loops fams)))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24)))))
          (or lam (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))))))
-(def (bound-to t) (if (load8 t 40) (lo (- (& (load8 t 40) HIGHEST) 1)) 0))
+(def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts
 ;; A family member binds one number. Word 48 starts at 1. After an unknown result without a form it becomes 2 on that path.
 ;; Split only short calls while results stay known or keep their form. Reserve the full step budget for these and mandatory calls.
@@ -2321,17 +2321,17 @@
         (let (r (row i) op (row-op r) d (row-d r))
           (do
             (case op
-              4 (store8 (nth behind i) 0 (places-kept))
-              3 (let (s (places-kept)) (do (places-back (load8 (nth behind (row-place r)) 0)) (store8 (nth behind i) 0 s)))
+              4 (store8 (nth behind i) 0 (int (places-kept)))
+              3 (let (s (places-kept)) (do (places-back (pointer (load8 (nth behind (row-place r)) 0))) (store8 (nth behind i) 0 (int s))))
               2 (places-where written-in? (load8 (nth behind (row-place r)) 0))
-              7 (let (o (row (row-place r)) s (load8 (nth behind (if (= (row-op o) 5) (row-place o) (row-place r))) 0)) (if s (places-back s) (store8 WRITES 0 0)))
+              7 (let (o (row (row-place r)) s (load8 (nth behind (if (= (row-op o) 5) (row-place o) (row-place r))) 0)) (if s (places-back (pointer s)) (store8 WRITES 0 0)))
               (0 5 11 13 51 53 60 GONE) 0
               (if (stores op)
                     (let (e (space 40))
                       (do (store8 e 0 1) (store8 e 8 (base-of (row-a r))) (store8 e 16 (+ (added-of (row-a r)) (row-b r))) (store8 e 24 (- op 4))
                           (if (written-in? e WRITES) (store2 r 0 GONE)
                             (< (load8 WRITES 0) MOST-WRITES) (do (copy (wrote-at WRITES (load8 WRITES 0)) e 40) (store8 WRITES 0 (+ (load8 WRITES 0) 1))))))
-                (loads op) (places-where not-read? r)
+                (loads op) (places-where not-read? (int r))
                 (and (callee r) (pure-no-loads? (fn (callee r)))) 0
                 (not (or (= op 1) (two op) (one op))) (store8 WRITES 0 0)))
             (if (writes op)

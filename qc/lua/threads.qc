@@ -12,7 +12,7 @@
 (def (map-failed? p) (u< (- -4096 1) p))
 (closed (block-mapped)
   (let (size (+ THREAD-BYTES THREAD-BYTES THREAD-GUARD THREAD-GUARD) p (sys 9 0 size 0 0x4022 -1 0) q (+ p THREAD-GUARD))
-    (if (or (map-failed? p) (map-failed? (sys 10 q (+ THREAD-BYTES THREAD-BYTES) 3))) (int (fails "not enough memory"))
+    (if (or (map-failed? p) (map-failed? (sys 10 q (+ THREAD-BYTES THREAD-BYTES) 3))) (pointer (int (fails "not enough memory")))
       ;; Both stacks begin on one page.
       (let (b (+ q THREAD-BYTES 2048))
         (do (store8 b T-NEXT (load8 THREADS 0)) (store8 THREADS 0 b)

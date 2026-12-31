@@ -19,7 +19,7 @@
 (def (small? (v val)) (not (u< (int v) AT-HAND)))
 (def (int-word n) val (val (- n HALF)))
 (def (int48 (v val)) (+ (int v) HALF))
-(def (address (v val)) (& (int v) LOW-48))
+(def (address (v val)) (pointer (& (int v) LOW-48)))
 
 (def K-STR 1)
 (def K-VALS 3)
@@ -181,7 +181,7 @@
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
 ;; Lists carry T-MANY on roots/stacks; inside the heap only a table's layout word (offset 8) carries OUT = T-MANY, and the main function
 ;; of a finished program may keep a list that was made ahead.
-(rare (update-many at w) (store8 at 0 (| (<< T-MANY TAG) (carried (& w LOW-48)))))
+(rare (update-many at w) (store8 at 0 (| (<< T-MANY TAG) (int (carried (pointer (& w LOW-48)))))))
 (def (update-plain at from size)
   (let (w (load8 at 0))
     (if (u< (- w from) size) (store8 at 0 (carried w)))))
@@ -209,7 +209,7 @@
             (let (h (load8 q 0) next (+ q (& (>> h 16) 0xffffffff)) first (& (>> h 8) 255))
               (if (= (& h 255) K-TABLE)
                   (if (and (chosen-forms) (& first COMPACT)) (go (+ q 8) (- next (* 8 (- first COMPACT))) next)
-                    (do (let (w (load8 q 8) p (& w LOW-48)) (if (u< (- p from) size) (store8 q 8 (| (& w (^ LOW-48 -1)) (carried p)))))
+                    (do (let (w (load8 q 8) p (pointer (& w LOW-48))) (if (u< (- p from) size) (store8 q 8 (| (& w (^ LOW-48 -1)) (int (carried p))))))
                         (go (+ q 16) (if (< first NUMBERS) next (= first NUMBERS) (+ q 24) (- next (* 8 (- first NUMBERS)))) next)))
                 (< first NUMBERS)
                   (if (= (& h 255) K-LISTED)
@@ -283,7 +283,7 @@
           (spaces! at-then size-then to end budget))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
-  (let (h (load8 p 0)) (if (& h 1) (carried-off p h) h)))
+  (let (h (load8 p 0)) (if (& h 1) (carried-off p h) (pointer h))))
 (closed (carried-off p h)
   (if (lies-in-table? h)
     (let (at (<< (& (>> h 8) 255) 3)) (+ at (carried (- p at))))

@@ -59,7 +59,7 @@
 ;; Its kind is said, so that a function that gives a list or something else is known to.
 (def (list-sized n count fill) val
   (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (if fill bytes 16)))
-    (store8 l 8 count) (known-as K-LIST (val (| (address l) (<< T-MANY TAG))))))
+    (store8 l 8 count) (known-as K-LIST (val (| (int (address l)) (<< T-MANY TAG))))))
 (def (list-room n) val (list-sized n 0 0))
 (def (fixed-list n) val (list-sized n n 0))
 ;; Write all values before any allocation can expose them to the collector.
@@ -111,11 +111,11 @@
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& pc 4088) 2)))
+  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& (int pc) 4088) 2)))
     (do
       (if (!= (load8 p 0) (int f)) (called-first p f))
       (let (body (load8 p 8) to (load8 p 16))
-        (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (do (seldom to) (val (call (if to to op) f a b c d e (val 0)))))))))
+        (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out.
 (rare (called-first p (f val))
@@ -157,7 +157,7 @@
 (def (toward-end id (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (k (>> id 32) at (+ (<< (& (>> id 16) 0xffff) 3) k) x (kth k a b c d e g) known (facts-say F-NUMBERED (val at) x))
     (if (> known 0) (val (call known f a b c d e g))
-      (let (near (facts-say F-NEAR-END (val at) x) v (if (= near (val 0)) 0 (facts-say F-NUMBERED (val at) near)))
+      (let (near (val (facts-say F-NEAR-END (val at) x)) v (if (= near (val 0)) 0 (facts-say F-NUMBERED (val at) near)))
         (if (and (> v 0) (= x near)) (val (call v f a b c d e g))
           (do (if (and (= v 0) (!= near (val 0)) (= x near)) (call (load8 CAME-NEAR 0) (>> at 3))) (val (call (& id 0xffff) f a b c d e g))))))))
 (late (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
@@ -222,7 +222,7 @@
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
-(def (name-like t) val (let (k (facts-say F-NAME t t)) (if (= k -1) (str-text t) (val k))))
+(def (name-like t) val (let (k (facts-say F-NAME (val t) (val t))) (if (= k -1) (str-text t) (val k))))
 (closed (named (x val)) val (intern-name x 1))
 (rare (add-name (x val)) val
   (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)
@@ -236,7 +236,7 @@
 (closed (op-name k)
   (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
     A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
-(closed (op-verb k) (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
+(closed (op-verb k) val (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (mod-of a b)
   (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))

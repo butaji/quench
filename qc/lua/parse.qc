@@ -217,7 +217,7 @@
       (if (js-step? (g TOK)) (do (js-step x (g TOK) 1) (next)))) (suffixed))))
 
 (def (need kind what) (if (= (g TOK) kind) (next) (syntax what)))
-(def (not-target? (k val)) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN)))
+(def (not-target? k) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN)))
 (def (take-name) val (if (= (g TOK) NAME) (let (x (token)) (next) x) (do (syntax "<name> expected") (val 0))))
 ;; take-name returns a permanent key. Emit it with its access, even when the right side comes first.
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int name))))
@@ -514,7 +514,7 @@
               (scope-ends f sets (+ i 1) end inside then (if resume i entry))
               (if parent (both-sets parent parent inside words))
               (if (not loop) (put-into (row-a r) inside))
-              (place! e (row-room 0))
+              (place! e (int (row-room 0)))
               (store2 e 4 (named-ends inside (load8 (nth sets end) 0) words))
               (if loop (store2 r 4 (named-ends inside (load8 (nth sets i) 0) words)))
               (store8 OWN-AT 0 mark)

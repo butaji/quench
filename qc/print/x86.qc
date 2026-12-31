@@ -49,7 +49,7 @@
     (b (| 4 (distance-form base disp) (<< (& r 7) 3)))
     (b (| (<< scale 6) (<< (& index 7) 3) (& base 7)))
     (distance base disp)))
-(def (load-word r v) (if (near v) (lea-far r TO-ADDRESS v) (load-number r v)))
+(def (load-word r v) (if (near v) (lea-far r TO-ADDRESS (pointer v)) (load-number r v)))
 (def (load-number r v)
   (let (k (- v (kept-constant)))
     (if (small k) (lea r KEEPS-CONSTANT k)
@@ -90,9 +90,9 @@
 ;; The next 4 bytes of the instruction at hand are the way from its end to there; BEHIND bytes follow them.
 (room UNPLACED 8)
 (def (far kind to behind) (do (waits kind to behind) (b4 0)))
-(def (waits kind to behind) (store8 UNPLACED 0 (add-wait (load8 LENGTH 0) kind to behind)))
+(def (waits kind to behind) (store8 UNPLACED 0 (add-wait (pointer (load8 LENGTH 0)) kind to behind)))
 (def (rip-rel r kind to behind) (do (b (| 5 (<< (& r 7) 3))) (far kind to behind)))
-(def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (rip-rel r kind to 0) (put-text)))
+(def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (rip-rel r kind (int to) 0) (put-text)))
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (rip-rel r TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
@@ -162,7 +162,7 @@
 (def CALL-INDEX RAX)
 ;; EXT 4 jumps instead; the number lies in register P, which nobody needs any more.
 (def (call-table ext p) (do (rex-bits (<< (>> p 3) 1) 0) (b 0xff) (b (| 0x44 (<< ext 3))) (b (| (<< (& p 7) 3) RDX)) (b 24) (put-text) (lea-far RDX TO-ADDRESS (table)) (shift 4 p 6)))
-(def (call-place ext n) (do (b 0xff) (rip-rel ext TO-ADDRESS (+ (table) (<< n 6) 24) 0) (put-text)))
+(def (call-place ext n) (do (b 0xff) (rip-rel ext TO-ADDRESS (int (+ (table) (<< n 6) 24)) 0) (put-text)))
 
 (def (bytes3 x) (do (b x) (b (>> x 8)) (b (>> x 16)) (put-text)))
 ;; It leaves where to go on, r15, and the catch around it.

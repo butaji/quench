@@ -14,6 +14,8 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
 - **QC defines itself.** Its interpreter, the Lua definition, tables, collector, mix and printer are QC, in these rows, and go through the same mix.
 - **mix walks forward once.** Each value is made once, in its final form, with its facts; one small proof step per operation. No stage follows it.
   It also checks the types: it refuses code whose facts don't fit.
+- **A plain word is a number or an address, never both.** How it is used says which, also through calls and rooms, and qx refuses a program where the two
+  meet ([qc/qx/kinds.qc](qc/qx/kinds.qc)). `(int p)` and `(pointer n)` turn one into the other. Only a constant may stand where a value of the language is wanted.
 - **mix and the printer know nothing about Lua.** What can't be proven, such as "this way is rare", is stated beside the function.
 
 ## Facts are never lost

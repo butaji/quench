@@ -3,6 +3,7 @@
 (use "core/read.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
+(use "qx/kinds.qc")
 (def (mixed-and-printed n) (do (mixed n) (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (closed (print-opened n)
@@ -92,5 +93,6 @@
   (store8 UNHURRIED 0 1)
   (if (>= PAGE SMALL-END) (store8 ROOMS 24 SMALL-ROOMS))
   (let (m (read name) w (word (+ "open-rows" 8) 9))
-    (do (store8 OPEN-ROWS-FN 0 (if (= (what w) 1) (meaning w) 0))
+    (do (if best (kinds-told))
+        (store8 OPEN-ROWS-FN 0 (if (= (what w) 1) (meaning w) 0))
         (finished (text out-name) (load8 ROOMS 0) m (if best mixed-and-printed print) (take 0) 0 0 0) 0)))

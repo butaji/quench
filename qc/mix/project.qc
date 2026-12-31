@@ -5,7 +5,7 @@
 
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
-  (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter program) program mark)))
+  (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter (int program)) program mark)))
 ;; Function N of the user, now f, passes itself nothing that it doesn't read. Not where other code may take its place.
 (def (unread-unpassed f n)
   (rec go (i 0)

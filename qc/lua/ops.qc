@@ -313,8 +313,8 @@
 (use "lua/rules.qc")
 
 ;; ROUNDS (lua/rounds.qc). Round n begins: where its objects will lie, nil if nothing is known of it.
-(def (round-free? (n val)) (and (not (& (int n) REGIONAL)) (= (facts-say F-ROUND n (load8 HELD-FROM 0)) 1)))   ; both answers are possible until all is proven
-(def (lua-mark (n val)) val (if (& (int n) REGIONAL) (int-val (load8 REGION 32)) (round-free? n) (int-val (load8 HEAP 0)) (val 0)))
+(def (round-free? (n val)) (and (not (& (int n) REGIONAL)) (= (facts-say F-ROUND n (val (load8 HELD-FROM 0))) 1)))   ; both answers are possible until all is proven
+(def (lua-mark (n val)) val (if (& (int n) REGIONAL) (int-val (int (load8 REGION 32))) (round-free? n) (int-val (int (load8 HEAP 0))) (val 0)))
 ;; The floor for the rounds around it. Nobody has got hold of anything new yet.
 (def (lua-floor (n val)) val
   (if (& (int n) REGIONAL) (let (w (load8 REGION 16)) (do (store8 REGION 16 (- (load8 REGION 0) (load8 REGION 24))) (int-val w)))
@@ -322,4 +322,4 @@
 (def (lua-floor-back (w val) (n val)) val
   (do (if (& (int n) REGIONAL) (do (store8 REGION 0 (min (load8 REGION 0) (+ (load8 REGION 24) (load8 REGION 16)))) (store8 REGION 16 (int-of w)))
         (= w (val 0)) 0 (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (int-of w)))) w))
-(def (lua-free (m val) (n val)) val (do (if (& (int n) REGIONAL) (if (!= (int-of m) (load8 REGION 32)) (region-grows (int-of m))) (= m (val 0)) 0 (if (<= (int-of m) (load8 HELD-FROM 0)) (store8 HEAP 0 (int-of m)))) m))
+(def (lua-free (m val) (n val)) val (do (if (& (int n) REGIONAL) (if (!= (int-of m) (load8 REGION 32)) (region-grows (int-of m))) (= m (val 0)) 0 (if (<= (int-of m) (load8 HELD-FROM 0)) (store8 HEAP 0 (pointer (int-of m))))) m))

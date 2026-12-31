@@ -19,8 +19,8 @@
   (store4 p 12 0x54ffffa1))  ; b.ne -12
 ;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
 (def (packed gap after state end)
-  (let (at (behind-table) texts (each-item at gap text-bytes place-item (+ at 8))
-        live (each-item after state object-bytes place-item texts) limit (each-item state end object-bytes place-item live)
+  (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
+        live (items-placed after state object-bytes texts) limit (items-placed state end object-bytes live)
         bytes (- limit at) data (own (& (+ bytes 15) -16)))
     (store8 data 0 0)
     (if (& bytes 8) (store8 (+ data bytes) 0 0))

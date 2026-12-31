@@ -135,6 +135,15 @@ awk 'BEGIN {
 build ../target/spill.qc target/spill
 target/spill
 ) & jobs="$jobs $!"
+# A number that is used as an address, one that an address becomes on its way through a room, and a number as a value of the language.
+mixed() {
+    printf '(use "core/rows.qc") %s\n' "$2" >target/mixed.qc
+    if target/qx ../target/mixed.qc target/mixed >target/mixed.log 2>&1; then exit 1; fi
+    grep -q "$1" target/mixed.log
+}
+mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
+mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
+mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
 printf '(def JS 0) (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
 printf '(def JS 1) (use "js/syntax.qc") (use "print/%s-live.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc

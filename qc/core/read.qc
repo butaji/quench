@@ -169,7 +169,7 @@
         (let (w (do (on 1) (read-word)))
           (if (!= (what w) 3) (wrong "a constant is made with operations"))
           (rec go (v (read-constant)) (if (closing) (do (on 1) v) (go (calc (& (meaning w) 0xffff) v (read-constant))))))
-      (= c '"') (read-text)
+      (= c '"') (int (read-text))
       (= c 39) (let (v (do (on 1) (letter))) (on 1) v)
       (numeric) (number-read)
       (let (w (read-word)) (if (value-name? w) (named-value w) (wrong "this is no constant"))))))
@@ -197,7 +197,7 @@
 (def (ex to last)
   (let (c (skip-blank) want (if (= last 1) NONE to))
     (if (= c '(') (form to last)
-      (= c '"') (done (put-constant (read-text) INT want) to last)
+      (= c '"') (done (put-constant (int (read-text)) INT want) to last)
       (= c 39) (done (put-constant (read-constant) INT want) to last)
       (numeric) (let (v (number-read)) (done (put-constant v (load8 KIND-READ 0) want) to last))
       (let (w (read-word) l (bound w))
@@ -237,13 +237,14 @@
   (let (from (- (depth) n))
     (rec go (i 0) (if (< i n) (do (put 11 (pushed (+ from i)) (if (< (+ i 1) n) (pushed (+ from i 1)) NONE) (if (< (+ i 2) n) (pushed (+ from i 2)) NONE)) (go (+ i 3)))))
     (depth! from)))
-;; A value is no plain number and a float no whole number, unless the text says so.
+;; A value is no plain number and a float no whole number, unless the text says so. A constant is what is wanted.
 (def (fits f n)
   (rec go (i 0)
     (if (< i n)
-      (do (if (not (fit (kind (pushed (+ (- (depth) n) i))) (fact-kind (+ (fn-facts f) (* i FACT))))) (wrong "an argument has another type"))
+      (do (if (not (fit (pushed (+ (- (depth) n) i)) (fact-kind (+ (fn-facts f) (* i FACT))))) (wrong "an argument has another type"))
           (go (+ i 1))))))
-(def (fit is wanted) (or (= is wanted) (and (= is INT) (= wanted VAL))))
+(def (fit x wanted) (or (= (kind x) wanted) (and (= (kind x) INT) (= wanted VAL) (constant-made? x (- (rows) 1)))))
+(def (constant-made? x i) (and (>= i 0) (let (r (row i)) (if (and (= (row-d r) x) (writes (row-op r))) (= (row-op r) 0) (constant-made? x (- i 1))))))
 
 (closed (operation op n want)
   (case op
@@ -270,14 +271,18 @@
 
 (def (zero) (put-constant 0 INT NONE))
 (def (put-not r want) (put-op 36 r (zero) want))
+(def (put-turned a to want) (let (d (made-in want INT)) (put 1 d a to) d))
 (closed (sugar op want)
   (let (before (load8 REGISTERS 0) a (used))
-    (if (< op 111) (do
+    (if (or (< op 111) (= op 115)) (do
           (close)
           (case op 107 (put-not a want)
+            ;; A number of an address and an address of a number: a word of its own (KINDS).
+            115 (put-turned a 2 want)
             (let (k (- op 108))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
-              (if (and (= want NONE) (>= a before)) (kind! a k)
+              (if (and (= k INT) (= (kind a) INT)) (put-turned a 1 want)
+                (and (= want NONE) (>= a before)) (kind! a k)
                 (let (d (made-in want k)) (put 1 d a 0) d)))))
       (let (b (used))
         (close)
@@ -295,8 +300,8 @@
     103 (read-ways NONE to last)
     104 (read-ways (used) to last)
     (joined op to last)))
-(def (bind w r) (do (push w) (push (bound w)) (store8 w 40 (+ r 1))))
-(def (forget mark) (if (< mark (depth)) (do (store8 (pushed (- (depth) 2)) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
+(def (bind w r) (do (push (int w)) (push (bound w)) (store8 w 40 (+ r 1))))
+(def (forget mark) (if (< mark (depth)) (do (store8 (pointer (pushed (- (depth) 2))) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
 (def (skip-value) (pass 1) 0)
 (def (loop-value-in) (ex (wants) 0))
 (def (names read-value)
@@ -348,7 +353,7 @@
   (let (name (read-word) mark (depth))
     (let (n (names loop-value-in) record (push (opened (put 5 0 0 0))))
       (push n)
-      (rec go (i 0) (if (< i n) (do (push (- (bound (pushed (+ mark (* 2 i)))) 1)) (go (+ i 1)))))
+      (rec go (i 0) (if (< i n) (do (push (- (bound (pointer (pushed (+ mark (* 2 i))))) 1)) (go (+ i 1)))))
       (let (outside (bound name) inside (depth))
         (store8 name 40 (+ LOOP record))
         (body to (if (= last 1) 1 2))
@@ -365,7 +370,7 @@
     (rec go (i 0)
       (if (< i n)
         (let (to (pushed (+ record 2 i)) from (pushed (+ mark i)))
-          (if (not (fit (kind from) (kind to))) (wrong "a variable of a rec gets another type"))
+          (if (not (fit from (kind to))) (wrong "a variable of a rec gets another type"))
           (put 1 to from 0)
           (go (+ i 1)))))
     (depth! mark)
@@ -403,7 +408,7 @@
         'u' (do (skip-blank) (load (own-text)) (close))
         'o' (let (outside (load8 OWN-FILE 0)) (do (skip-blank) (store8 OWN-FILE 0 INWARD) (load (own-text)) (store8 OWN-FILE 0 outside) (close)))   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
-              (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close)))
+              (let (w (read-word) n (read-constant)) (means w 2 (int (room-for n))) (close)))
         'f' (if (= (load1 (load8 w 8) 1) 'o') (declare FORM) (family))
         'k' (declare FAMILY)
         't' (declare TOLD-OF)
@@ -515,7 +520,7 @@
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)
-  (program PROGRAM-AT)
+  (program (pointer PROGRAM-AT))
   (store8 ROOMS 0 (<< 1 29)) (store8 ROOMS 16 SMALL-END)
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (go))))

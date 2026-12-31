@@ -91,7 +91,7 @@
     (if (or (= op O-CONST) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op)) 0
       (= op O-MOVE) (let (at (last-put f (row-a pc) pc)) (or (not at) (> depth 8) (new-in? f at (+ depth 1))))
       (and (is-call op) (not (runs pc))) 0
-      (let (p (known-fact pc ROW-GIVES)) (or (not p) (some-new? p))))))
+      (let (p (known-fact (int pc) ROW-GIVES)) (or (not p) (some-new? p))))))
 (def (makes-new pc n) (case (runs pc) (lua-table lua-closure lua-cell lua-list lua-rest lua-concat) 1 0))
 ;; SOME OF THEM. Where a round can't give back all, those of its tables that nobody older gets lie in the region, which ends with it. What may be there longer
 ;; are what variables keep, what is returned, and what an older table has as a key. A table made where several rounds are open has to be dead in each.
@@ -108,14 +108,14 @@
             (let (at (row-at (fn-rows f) i))
               (do (if (and (writes (row-op at)) (= (row-d at) (row-a pc))) (keeps f at (+ depth 1))) (go (+ i 1)))))))
       (and (is-call op) (not (runs pc))) 0
-      (let (p (known-fact pc ROW-GIVES)) (if p (if (or (<= (load8 p 16) BELOW-TAG) (> (being-in p) 0)) (reaches (being-in p))) (store8 ALL-DEAD 0 0))))))
+      (let (p (known-fact (int pc) ROW-GIVES)) (if p (if (or (<= (load8 p 16) BELOW-TAG) (> (being-in p) 0)) (reaches (being-in p))) (store8 ALL-DEAD 0 0))))))
 (closed (keys-of-older pc n)
   (let (g (runs pc) at (call-at pc))
     (if (and (or (= g lua-set-index) (= g lua-field)) (or (<= (load8 at 24) 0) (some-of (load8 at 24) old?))) (if (> (load8 at 8) 0) (reaches (load8 at 8))))
     0))
-(def (makes-dead pc n) (and (= (runs pc) lua-table) (not (old? (| K-TABLE (<< pc 8))))))
+(def (makes-dead pc n) (and (= (runs pc) lua-table) (not (old? (| K-TABLE (<< (int pc) 8))))))
 (closed (told-fate pc n)
-  (if (= (runs pc) lua-table) (let (at (fate pc)) (store8 at 0 (| (load8 at 0) (if (old? (| K-TABLE (<< pc 8))) OUTLASTS DIES)))))
+  (if (= (runs pc) lua-table) (let (at (fate pc)) (store8 at 0 (| (load8 at 0) (if (old? (| K-TABLE (<< (int pc) 8))) OUTLASTS DIES)))))
   0)
 ;; Each way out of the round names it, but for a `goto`.
 (def (number-of-round f pc) (+ (fn-constants f) (* 8 (pool-place (last-put f (if (= (row-op pc) lua-floor) (row-a pc) (row-b pc)) pc)))))

@@ -22,7 +22,7 @@
 (def (its-fact r) (+ (fn-facts (load8 PRINTED 0)) (* r FACT)))
 (def (its-kind r) (fact-kind (its-fact r)))
 ;; The running program's table has a fixed address, just like a literal.
-(def (literal-at i) (let (r (its-row i)) (if (= (row-op r) 53) (table) (load8 (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place r))) 0))))
+(def (literal-at i) (let (r (its-row i)) (if (= (row-op r) 53) (int (table)) (load8 (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place r))) 0))))
 ;; Registers that can only hold Lua's true or false: one bit tells them apart.
 (def BOOL-FALSE 0xfffeffffffffffff)
 (def BOOL-TRUE 0xfffefffffffffffe)
@@ -642,7 +642,7 @@
                 (if (and (= op 2) (< (row-place (its-row k)) i) (< i (closed-by k))) (go (+ (row-place (its-row k)) 1))
                   (and (not (or (stores op) (= op 5) (= op 12) (may-move op))) (go (+ k 1))))))))
         at -1)))
-(def (near a) (u< (- a (table)) (- (<< 1 31) (<< 1 27))))
+(def (near a) (u< (- a (table)) 0x78000000))   ; 2 GiB without 128 MiB
 ;; A sum of two that is read more than twice stands in a register: its parts needn't.
 ;; Chooses the registers; LOCKED are those that the row uses besides. (address-ready) prints how they get there, in front of the row.
 (room ADDRESS 24)
@@ -1375,7 +1375,7 @@
     (let (rests (rec go (k 1 best 0 least (least-from 0)) (if (= k 4) best (let (now (+ (least-from (* k REST-BYTES)) k)) (if (< now least) (go (+ k 1) k now) (go (+ k 1) best least))))) at (* rests REST-BYTES) least (least-from at))
       (rec go (k 0) (if (< k rests) (do (rest-here) (go (+ k 1)))))
       (rec go (k 0) (if (< k 4) (do (if (> (start-costs (+ at (<< k 4))) least) (store8 BAD-STARTS 0 (| (load8 BAD-STARTS 0) (<< 1 k)))) (go (+ k 1))))))))
-(def (splits? bad at) (& (>> bad (& (>> at 4) 3)) 1))
+(def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
 (def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
 ;; Two addresses followed by instruction bytes (24 bits), bad starts (4), literal words (17)
 ;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
@@ -1396,7 +1396,7 @@
   (store4 b 20 (+ (load4 b 20) 1)) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) 8)))
 ;; Word V stands at AT as it is. If it is an address, with a tag above it or none, the image may move what lies there.
 (def (address-of-word v)
-  (let (p (>> (<< v 16) 16)) (if (and (near p) (or (= p v) (>= (>> v 48) 0xfff0))) p 0)))
+  (let (p (>> (<< v 16) 16)) (if (and (near (pointer p)) (or (= p v) (>= (>> v 48) 0xfff0))) (pointer p) 0)))
 (def (needs-whole b at v)
   (let (p (address-of-word v)) (if p (needs b at TO-WHOLE (- p (table))))))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
@@ -1455,7 +1455,7 @@
                         (let (row (its-row i) op (row-op row)
                               is-f (or (float-read-op op) (and (= op 1) (or (= (its-kind (row-a row)) NUM) (= (its-kind (row-d row)) NUM)))))
                           (if (writes op) (used-as (row-d row) (| WRITTEN (if (= op 19) 0 (= op 1) (| AS-FLOAT (float-kept (row-a row))) NOT-FLOAT))))
-                          (reads row float-read row)
+                          (reads row float-read (int row))
                           (go (+ i 1) (| flt is-f))))))
       (if (and any-float
                (rec go (r (fn-params f) any 0)

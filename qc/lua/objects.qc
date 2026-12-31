@@ -5,7 +5,7 @@
   (let (h (load8 p 0) first (& (>> h 8) 255) next (+ p (if (= (& h 255) K-LAYOUT) 48 (>> h 16))))
     (rec go (q (if (= first PLAIN) next (+ p (* 8 first)))) (if (< q next) (do (call f q (- q p) x) (go (+ q 8)))))
     (if (= (& h 255) K-LAYOUT) (call f (+ p 80) 80 x))))
-(def (address-in w) (let (tag (>> w TAG)) (if (or (= tag 0) (= tag T-MANY)) (& w LOW-48) 0)))
+(def (address-in w) (let (tag (>> w TAG)) (if (or (= tag 0) (= tag T-MANY)) (pointer (& w LOW-48)) 0)))
 (closed (seen-word q i x) (visit-item (address-in (load8 q 0))))
 (closed (moved-word q i to) (let (w (load8 q 0) p (address-in w)) (if (and p (item-at p)) (store8 (+ to i) 0 (if (place-now (item-at p)) (+ w (- (moved-to p) p)) 0)))))
 (def (kept-layout l) (if (= l 0) l (place-now l) (moved-to l) (kept-layout (load8 l 56))))

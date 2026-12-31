@@ -10,7 +10,7 @@
 (def LEFT-BITS 4096)
 (room LEFT-ROWS (>> LEFT-BITS 3))
 (def (left-word b) (+ LEFT-ROWS (<< (& (>> b 6) (- (>> LEFT-BITS 6) 1)) 3)))
-(def (left-bit r g) (+ (>> r 3) (* g 577)))
+(def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (< (& (load1 site 20) (- NIL-MET 1)) 4))
@@ -36,7 +36,7 @@
 (closed (leavable? t k)
   (or (not t)
     (let (pc (value-of t 0) f (bound-to t))
-      (and (< k MOST-LEFT-AT-ONCE) (known pc) (steps-of f) (< (fn-registers f) 63) (or (= k 0) (returns-in? (called-by (lo pc)))) (leavable? (act-behind t) (+ k 1))))))
+      (and (< k MOST-LEFT-AT-ONCE) (known pc) (steps-of f) (< (fn-registers f) 63) (or (= k 0) (returns-in? (called-by (pointer (lo pc))))) (leavable? (act-behind t) (+ k 1))))))
 ;; Masks belong to the rows throughout this specialization, even when mix retries a loop.
 (closed (live-masks f)
   (rec go (p (load8 LEAVER 8))
@@ -48,23 +48,23 @@
       (go (load8 p 8)))))
 (closed (left-at t k)
   (if (not t) k
-    (let (pc (lo (value-of t 0)) f (bound-to t) at (value-of t 3) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
+    (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 3) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
           live (& (load8 (nth (live-masks f) i) 0) (^ (<< 1 d) -1)))
       (rec go (bits live numbers 0)
         (if bits
           (let (r (ctz bits) v (make-load 39 at (<< r 3)) number (unwritten? v))
-            (make-store 23 (int-const (+ out 8 (<< r 3))) 0 (if number (made-a v) v))
+            (make-store 23 (int-const (+ (int out) 8 (<< r 3))) 0 (if number (made-a v) v))
             (go (& bits (- bits 1)) (| numbers (<< number r))))
-          (if numbers (make-store 23 (int-const (+ out AS-NUMBERS)) 0 (int-const numbers)))))
-      (make-store 23 (int-const out) 0 (int-const (| (<< (origin (/ (- f (functions)) FN)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+          (if numbers (make-store 23 (int-const (+ (int out) AS-NUMBERS)) 0 (int-const numbers)))))
+      (make-store 23 (int-const (int out)) 0 (int-const (| (<< (origin (/ (- f (functions)) FN)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
 (closed (leave-way t g asked)
   (let (u (row-act t))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (lo (value-of u 0)) (max g 0))) 0
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (pointer (lo (value-of u 0))) (max g 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
-        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (left-for (bound-to u) (lo (value-of u 0)) g) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
+        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))

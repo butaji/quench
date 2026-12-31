@@ -233,7 +233,7 @@ impl Scope<'_> {
             return Ok(Node::Call(f, self.inside(rest)?, last));
         }
         match (head.as_str(), rest) {
-            ("int" | "num" | "val", [x]) => self.one(x, last),
+            ("int" | "num" | "val" | "pointer", [x]) => self.one(x, last),
             ("do", _) => self.all(rest, last),
             ("let", [Form::List(bs, _), body @ ..]) => {
                 let (depth, sets) = (self.vars.len(), self.sets(bs, line)?);

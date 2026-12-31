@@ -279,7 +279,7 @@
     (rec go (i i depth 0)
       (if (>= i end) -1
         (let (at (row-at (fn-rows f) i) op (row-op at))
-          (do (reads at is-it x)
+          (do (reads at is-it (int x))
               (if (load8 x 8) i
                 (and (<= depth 0) (writes op) (= (row-d at) r)) -1
                 (go (+ i 1) (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-ELSE) (max depth 1) (= op O-END) (- depth 1) depth)))))))))
@@ -287,7 +287,7 @@
 ;; reads it finds no gap. So its loop's limit says how many elements it has for certain, as if its constructor had put them there: a finished program knows that (COVER),
 ;; else its loop begins with a list of that length (`lua-for-first`).
 (def (one-put? at r) (and (= (row-op at) lua-set-index) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)))
-(def (reads-it? at r) (let (x (fresh 16)) (do (store8 x 0 r) (store8 x 8 0) (reads at is-it x) (load8 x 8))))
+(def (reads-it? at r) (let (x (fresh 16)) (do (store8 x 0 r) (store8 x 8 0) (reads at is-it (int x)) (load8 x 8))))
 ;; Or it goes into another table first, as in t[i] = {}, and row HOME does that. Then t[i] is the same list as long as neither t nor i changes, and nobody looks
 ;; at it as long as no function is called and nothing else is read.
 (room HOME 8)
@@ -327,7 +327,7 @@
         (let (l (+ (row-number f at) 3) loop- (row-at (fn-rows f) l))
           (if (and (= (row-op (+ at ROW)) O-IF) (= (row-op loop-) O-LOOP) (!= i r) (one-in? f i at) (one-in? f (row-b at) at) (not (reads-it? at r))
                    (> (puts? f (+ l 1) (- (row-place loop-) 4) r i l) 0))
-            (| at (<< r 48)) 0))
+            (| (int at) (<< r 48)) 0))
       (and (= op lua-set-index) (= (row-d at) r) (!= (row-a at) r) (!= (row-b at) r))
         (if (or (not homes) (load8 HOME 0) (not (methods-known?)) (not (own-tables? (load8 (call-at at) 24))) (not (lacks? (load8 (call-at at) 24) META))) 0 (do (store8 HOME 0 at) (filling-loop f at (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) -1 r) homes)))
       (or (is-a-branch op) (disturbs? at) (and (writes op) (= (row-d at) r))) 0
@@ -340,14 +340,14 @@
       (rec go (i 0)
         (if (< i n)
           (let (r (row-at kept i))
-            (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (store2 (& at (- (<< 1 48) 1)) 6 (>>> at 48)))))
+            (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (store2 (pointer (& at (- (<< 1 48) 1))) 6 (>>> at 48)))))
             (go (+ i (row-width r)))))))
     (if (not fast) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n fast)
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
     (store8 f 0 kept)
-    (store8 (- kept 8) 0 (| rows fast))))
+    (store8 (- kept 8) 0 (| (int rows) fast))))
 (closed (steps-written f rows n fast)
   (let (source (fn-rows f) plan (own (* 8 (+ n 1))) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW) sets (if (not fast) (reads-later f)))
     (if (not fast) (do

@@ -30,7 +30,7 @@
 
 ;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
 ;;  0 const d k      d = the function's constant k = a + 65536 * b
-;;  1 move  d a
+;;  1 move  d a      b: 1 if an address becomes a plain number here, 2 if a number becomes an address
 ;;  2 if    a place  a is 0: go on behind the `else` (or `end`) at place
 ;;  3 else    place  end of the first way: go on behind the `end` at place
 ;;  4 end            closes the `if` or `loop` that is open
@@ -71,7 +71,7 @@
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1
   vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
-  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 ")
+  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
 
 ;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
 (def (calc op a b)
