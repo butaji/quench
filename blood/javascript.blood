@@ -87,15 +87,25 @@ fn Parser.increment(mut r: Parser, add: bool) fails { Fault } {
     }
 }
 fn Parser.array(mut r: Parser) fails { Fault } {
+    let start = r.p.code.len()
+    let constants = Vec.new<V>()
     r.emit(.Array)
     let i: i64 = 0
     while !r.eat("]") {
         r.emit(.Dup)
         r.emit(.Push(.Num(i)))
+        let element = r.p.code.len()
         r.expr(1)?
+        if r.p.code.len() == element+1 && r.p.code[element] is .Push(v) { constants.push(v) }
         r.emit(.Set)
         i += 1
         if !r.eat(",") { r.need("]")?; break }
+    }
+    // Only a single constant push can be shared. Nested literals still allocate.
+    if i > 0 && constants.len() == i.to_u64() && r.p.strings.arrays.len() < std.u32.MAX.to_u64() {
+        r.p.code.truncate(start)
+        r.emit(.Literal(r.p.strings.arrays.len()))
+        r.p.strings.arrays.push(move constants)
     }
 }
 fn Parser.construct(mut r: Parser) fails { Fault } {

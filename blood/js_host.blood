@@ -21,10 +21,12 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "Array" => m.new_array(base,count,a)?,
         "pop" => {
             let i = object(receiver)?
+            m.detach(i)
             (try m.heap[i].items.pop()).ok() ?? .Nil
         },
         "push" => {
             let i = object(receiver)?
+            m.detach(i)
             for j in 1..count { m.heap[i].items.push(m.stack[base+j]) }
             .Num(m.heap[i].items.len().to_i64())
         },

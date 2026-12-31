@@ -1,0 +1,29 @@
+namespace quench
+
+test "only constant array elements share backing" {
+    let p = compile("var x=[1+2,'old',true,null,1.5]; var y=[x,2]; var z=[];",true)?
+    assert p.strings.arrays.len() == 1
+    assert p.strings.arrays[0][0] == .Num(3)
+    assert p.code[0] is .Literal(0)
+}
+
+test "array literals detach on writes and preserve identity" {
+    provide { Native, std.Unsafe } {
+        let src = "function make(){return [1+2,'old',true,null,1.5];} var a=make(),b=make(); print(a===b); a[0]=7; a[1]='new'; print(a[0]); print(b[0]); print(b[1]); print(a.length); print(b.pop()); print(b.push(9)); print(make()[4]);"
+        assert evaluate(src,true,false)? == "false\n7\n3\nold\n5\n1.5\n5\n1.5\n"
+    }
+}
+
+test "nested arrays and dynamic elements execute at each evaluation" {
+    provide { Native, std.Unsafe } {
+        let src = "var n=0; function pair(){return [[1],++n];} var c=pair(); c[0][0]=8; print(pair()[0][0]); print(n); function add(x,y){return x+y;} print(add.apply(null,[2,7]));"
+        assert evaluate(src,true,true)? == "1\n2\n9\n"
+    }
+}
+
+test "detached arrays trace new references while untouched literals survive collection" {
+    provide { Native, std.Unsafe } {
+        let src = "function make(){return [0,1];} var a=make(),b=make(); a.push({n:7}); for(var i=0;i<500;i++){var t=make();} print(a[2].n); print(b.length); print(b[1]);"
+        assert evaluate(src,true,false)? == "7\n2\n1\n"
+    }
+}

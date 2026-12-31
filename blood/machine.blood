@@ -1,6 +1,6 @@
 namespace quench
 
-struct Table { extent: u64 = 0, pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Fields = Fields {}, parent: V = .Nil }
+struct Table { extent: u64 = 0, pattern: Option<u64> = .None, cursor: u64 = 0, flags: Flags = Flags {}, array: bool = false, backing: u32 = 0, items: Vec<V> = [], callable: V = .Nil, fields: Fields = Fields {}, parent: V = .Nil }
 struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     layouts: Vec<Layout> = [], static_names: u64 = 0,
@@ -42,14 +42,14 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     let i = object(obj)?
     if m.heap[i].pattern.is_some() && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
     if m.heap[i].array {
-        if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].length() { return m.heap[i].items[n.to_u64()] }
-        if key is .Text(k) && m.pool.values[k] == "length" { return .Num(std.num.max(m.heap[i].extent,m.heap[i].length()).to_i64()) }
+        if key is .Num(n) && n >= 0 && n.to_u64() < m.length(i) { return m.element(i,n.to_u64()) }
+        if key is .Text(k) && m.pool.values[k] == "length" { return .Num(std.num.max(m.heap[i].extent,m.length(i)).to_i64()) }
         if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
     if m.js && m.heap[i].callable != .Nil && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
     for _ in 0..m.heap.len() {
-        if !m.heap[i].array && key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].length() {
-            let value = m.heap[i].item(n.to_u64()-1)
+        if !m.heap[i].array && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
+            let value = m.element(i,n.to_u64()-1)
             if value != .Nil { return value }
         }
         if m.field(i,key) is .Some(v) { return v }
@@ -63,13 +63,15 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
     let first: i64 = if m.heap[i].array { 0 } else { 1 }
-    if key is .Num(n) && n >= first && (n-first).to_u64() <= m.heap[i].length() {
+    if key is .Num(n) && n >= first {
         let index = (n-first).to_u64()
-        if index == m.heap[i].length() {
-            m.heap[i].fields.remove_index(key)
+        let size = m.length(i)
+        if index <= size {
+            m.detach(i)
+            if index == size { m.heap[i].fields.remove_index(key) }
+            m.heap[i].put(index,v)
+            return
         }
-        m.heap[i].put(index,v)
-        return
     }
     if m.heap[i].array && key is .Num(n) && n >= 0 && n < 0xffffffff {
         let high = std.num.max(m.heap[i].extent,n.to_u64()+1)
@@ -128,7 +130,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
         .Len => {
             let v = m.pop()
-            let n = if v is .Text(i) { m.pool.values[i].len() } else { m.heap[object(v)?].length() }
+            let n = if v is .Text(i) { m.pool.values[i].len() } else { m.length(object(v)?) }
             m.stack.push(.Num(n.to_i64()))
         },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
@@ -160,8 +162,9 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
     } else if callee is .Host(id) {
         if m.js && count == 3 && m.pool.values[id] == "apply" {
             let args = object(m.pop())?
-            for arg in m.heap[args].items { m.stack.push(arg) }
-            invoke(mut m,p,m.heap[args].items.len()+1)?
+            let size = m.length(args)
+            for j in 0..size { let arg = m.element(args,j); m.stack.push(arg) }
+            invoke(mut m,p,size+1)?
             value = m.pop()
         } else if m.js && count > 1 && m.pool.values[id] == "call" {
             invoke(mut m,p,count-1)?
@@ -218,6 +221,11 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
         .Positive => { let v = m.pop(); let x = js_float(m.pool,v)?; m.stack.push(real(x)) },
         .Regex(i) => m.pattern(i)?,
         .Array => m.array(),
+        .Literal(id) => {
+            m.array()
+            let i = object(m.stack[m.stack.len()-1])?
+            m.heap[i].backing = (id+1).to_u32()
+        },
         .TypeOf => m.typeof(),
         .Date => m.stack.push(.Num((std.perf.now_ns()/1000000).to_i64())),
         .Pair => {

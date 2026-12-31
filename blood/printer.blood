@@ -12,6 +12,7 @@ fn instruction(op: Op) -> str {
     match op {
         .Global(i) => "Op.Global($i)", .Publish(i) => "Op.Publish($i)", .Post(b) => "Op.Post($b)",
         .Regex(i) => "Op.Regex($i)",
+        .Literal(i) => "Op.Literal($i)",
         .Push(v) => "Op.Push(${literal(v)})",
         .Load(s) => "Op.Load($s)", .Store(s) => "Op.Store($s)",
         .Range(s) => "Op.Range($s)", .Make(i) => "Op.Make($i)",
@@ -110,6 +111,11 @@ fn print_main(p: Program) -> str {
     let s = "pub fn main() fails { Fault, std.sys.IoError } {\nprovide { std.sys.Host, std.Unsafe, Native } {\nlet p = Program { js: ${p.js} }\n"
     for b in p.bodies {
         s.push("p.bodies.push(Body { start: ${b.start}, size: ${b.size}, params: ${b.params}, captures: ${b.captures} })\n")
+    }
+    for values in p.strings.arrays {
+        s.push("p.strings.arrays.push([")
+        for v in values { s.push("${literal(v)},") }
+        s.push("])\n")
     }
     for t in p.strings.values { s.push("let _ = intern(mut p.strings,\"${escape(t)}\")\n") }
     s.push("let m = init(p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nstd.sys.Stdio.write_out(m.output)?\n}\n}\n")
