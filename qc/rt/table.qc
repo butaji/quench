@@ -119,7 +119,8 @@
         keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (table-bytes (l val) inside bytes) (+ inside 8 (* 8 (slots-room l)) bytes))
-(def (plain-table at bytes numbers (l val)) val
+;; A list inside the table is at LIST-AT. Install its address once, before filling it.
+(def (plain-table at bytes numbers (l val) list-at) val
   (let (h (if (block-on B-COMPACT) (load8 l 104) 0))
     (if h
       (let (size (header-size h))
@@ -129,7 +130,7 @@
               first (if numbers (+ NUMBERS numbers) (and (block-on B-PLAIN-LIST) slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
               prefix (if (= first NUMBERS) size 24)
               t (if (> bytes 512) (allocate-wide K-TABLE at first size prefix) (allocate-in K-TABLE at (header K-TABLE first size) size prefix size)))
-          (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t))))))
+          (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (if list-at (val (+ (int t) list-at)) (loadv ROOTS R-EMPTY-ARRAY))) t))))))
 ;; How many slots a table with this layout was made with. One without any has room for where they will be, but for one that never gets some.
 (def (slots-room (l val)) (let (n (keys-count l)) (+ n (= (| n (load4 l 20)) 0))))
 ;; What a table has room for: its size says it where nothing else lies behind its slots.
@@ -145,16 +146,14 @@
 (def (list-from (l val)) (+ (inside-of l) 8 (* 8 (keys-count l))))
 (def (extra-bytes more) (if (< more FULL) (<< more 3) (+ 16 (<< (>> more 8) 3))))
 (def (table-more spot (l val) more) val
-  (if (< more FULL) (plain-table spot (extra-bytes more) more l)
-    (let (room (>> more 8) at (list-from l) t (plain-table spot (extra-bytes more) 0 l) list (val (+ (int t) at)))
-      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (if (chosen-forms) (inside-of l) 1) (store8 t 16 list)) (if (& more FULL) (store8 list 8 room)) t))))
+  (if (< more FULL) (plain-table spot (extra-bytes more) more l 0)
+    (let (room (>> more 8) at (list-from l) t (plain-table spot (extra-bytes more) 0 l at) list (val (+ (int t) at)))
+      (do (store8 list 0 (header K-WITHIN (/ at 8) (+ 16 (<< room 3)))) (if (& more FULL) (store8 list 8 room)) t))))
 (def (new-table) val (table-with (loadv ROOTS R-EMPTY)))
-(late (table-with (l val)) val (laid-table HEAP l))
-(def (laid-table at (l val)) val
-  (if (load4 l 20) (table-more at l (more-behind l)) (plain-table at 0 0 l)))
+(late (table-with (l val)) val (if (load4 l 20) (table-more HEAP l (more-behind l)) (plain-table HEAP 0 0 l 0)))
 ;; A table that is expected to get so many names in all.
 (def (table-expecting at (l val) names) val
-  (if (load4 l 20) (laid-table at l) (plain-table at (<< (max 0 (- names (slots-room l))) 3) 0 l)))
+  (if (load4 l 20) (table-more at l (more-behind l)) (plain-table at (<< (max 0 (- names (slots-room l))) 3) 0 l 0)))
 (def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) (store8 ROOTS R-HARMLESS-ARRAY (room-for K-ARRAY 2 16 0)) (store4 (loadv ROOTS R-HARMLESS-ARRAY) 12 HARMLESS) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
