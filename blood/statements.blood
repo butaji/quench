@@ -215,7 +215,13 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     let code = Vec.with_capacity<Op>(words.len())
     let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
-    for name in builtins() { let _ = r.bind(name) }
+    for name in BUILTINS {
+        let slot = r.bind(name)
+        // Primitive and object lookups also use these implicit prototypes.
+        if js && (name == "Object" || name == "Array" || name == "String") {
+            r.p.required |= 1u64 << slot.index
+        }
+    }
     if js { r.hoist()? }
     r.block()?
     r.need("")?

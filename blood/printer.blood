@@ -114,7 +114,7 @@ fn escape(t: str) -> str {
     t.replace("\\","\\\\").replace("\"","\\\"").replace("$$","$$$$").replace("\n","\\n").replace("\r","\\r")
 }
 fn print_main(p: Program) -> str {
-    let s = "pub fn main() fails { Fault, std.sys.IoError } {\nprovide { std.sys.Host, std.Unsafe, Native } {\nlet p = Program { js: ${p.js} }\n"
+    let s = "pub fn main() fails { Fault, std.sys.IoError } {\nprovide { std.sys.Host, std.Unsafe, Native } {\nlet p = Program { js: ${p.js}, required: ${p.required} }\n"
     for b in p.bodies {
         s.push("p.bodies.push(Body { start: ${b.start}, size: ${b.size}, params: ${b.params}, captures: ${b.captures} })\n")
     }

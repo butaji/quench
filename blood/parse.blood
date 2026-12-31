@@ -54,11 +54,12 @@ fn Parser.bind(mut r: Parser, name: str) -> Slot {
     r.names.push(Binding { name: name.clone(), level: r.level, index })
     Slot { depth: 0, index }
 }
-fn Parser.resolve(r: Parser, name: str) -> Slot fails { Fault } {
+fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
     let i = r.names.len()
     while i > 0 {
         i -= 1
         if r.names[i].name == name {
+            if i < BUILTINS.len() { r.p.required |= 1u64 << i }
             return Slot { depth: r.level - r.names[i].level, index: r.names[i].index }
         }
     }

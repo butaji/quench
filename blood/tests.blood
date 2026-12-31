@@ -406,3 +406,18 @@ test "packed search respects both endpoints and strides across word boundaries" 
         }
     }
 }
+
+test "root requirements survive capture, shadowing and Blood emission" {
+    let bare = compile("local math=3 local function f() return math end",false)?
+    assert bare.required == 0
+    let empty = init(mut bare,[],0)?
+    assert empty.heap.is_empty()
+    let p = compile("local function f() print(math.sqrt(9)) end f()",false)?
+    assert p.required != 0
+    assert print_main(p).contains("required: ${p.required}")
+    let m = init(mut p,[],0)?
+    assert m.pool.ids.contains("sqrt") && !m.pool.ids.contains("band")
+    let js = compile("var a=[];",true)?
+    let j = init(mut js,[],0)?
+    assert j.prototype != .Nil && j.array_proto != .Nil && j.string_proto != .Nil
+}

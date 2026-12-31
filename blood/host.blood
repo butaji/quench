@@ -1,6 +1,6 @@
 namespace quench
 
-fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array"] }
+const BUILTINS: [str; 27] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array"]
 
 // These operations require no host effects. A closed region may bind
 // their identity once, while an ordinary invocation resolves it by name.
@@ -75,16 +75,18 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
     m.tier.enabled = jit && !p.traces.is_empty()
     m.layouts.push(Layout {})
     m.static_names = m.pool.values.len()
-    let argv = m.table()
-    for i in offset..args.len() {
-        let v = intern(mut m.pool,args[i])
-        m.set(argv,.Num((i-offset).to_i64()+1),v)?
-    }
     let locals = Vec.filled<V>(p.bodies[0].size,.Nil)
-    locals[0] = argv
-    let names = builtins()
-    for i in 1..names.len() {
-        locals[i] = match names[i] {
+    if p.required & 1 != 0 {
+        let argv = m.table()
+        for i in offset..args.len() {
+            let v = intern(mut m.pool,args[i])
+            m.set(argv,.Num((i-offset).to_i64()+1),v)?
+        }
+        locals[0] = argv
+    }
+    for i in 1..BUILTINS.len() {
+        if p.required & (1u64 << i) == 0 { continue }
+        locals[i] = match BUILTINS[i] {
             "this" if p.js => m.table(),
             "Array" if p.js => {
                 let obj = m.table()
@@ -126,7 +128,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             },
             "math" => m.library(["sqrt","abs","floor","max","cos","sin"])?,
             "bit32" => m.library(["band","bxor","rshift","lshift"])?,
-            _ => m.builtin(names[i])
+            _ => m.builtin(BUILTINS[i])
         }
     }
     m.frames.push(Frame { parent: 0, locals: move locals })
