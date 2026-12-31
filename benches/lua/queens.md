@@ -43,3 +43,9 @@ At `845d5c54cb`, the AOT trace recorded 144 fact walks and 29 open events. Peak 
 In the baseline output directory, `./quench --no-jit awfy/queens.lua 1 1` and `./aot/queens 1 1` both printed `Queens ok 1`.
 
 Next, keep column `c` in 1 through 8 and prove diagonal indices `c + r` and `c - r + 8` stay in 2 through 16 and 1 through 15. Confirm the emitted search has no generic array bounds or method-dispatch path for those accesses.
+
+## Linux no-JIT investigation
+
+The isolated `board-search` primitive on x86-64 measured C at 0.21 ns per step and AOT at 0.23 ns per step, a 1.1x AOT/C gap. Its Lua kernel reads three boolean occupancy lists with `and`; the C kernel combines the three occupancy bytes with bitwise `&`. AOT trace totals were 63,234 printed text bytes before and after the experiment. The printed projection records had the same per-body instruction byte counts. The trace does not expose a symbol map for the primitive's generated blocks, so the exact machine-code sequence for the search body remains unverified.
+
+I tried a general `lua-truth` change in a detached worktree. It used existing `F-BOOL` facts to compare proven booleans directly with `TRUE`, keeping the nil, false, and JavaScript fallbacks. The first primitive sample moved default from 1.27 to 1.21 ns per step and no-JIT from 7.81 to 7.54. Later samples varied: the baseline measured 1.19 and 8.29, while the candidate's full Queens no-JIT runs measured 133.9 ms and 139.9 ms against baseline runs of 140.7 ms and 138.0 ms. The full workload result was not consistent enough to support a speedup. I rejected the interpreter change and did not carry it into the checkout.
