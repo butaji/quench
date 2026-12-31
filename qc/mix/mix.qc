@@ -70,7 +70,6 @@
     (| (load8 (bits-at r) 8) (& (same-prefix (lo r) (hi r)) (lo r)))))
 (def (made! r op a b) (let (m (made-entry r)) (store8 m 0 op) (store8 m 8 a) (store8 m 16 b) (store8 m 24 0) (bits! r 0 0)))
 (def (fresh-register k) (made! (register k) NONE 0 0))
-(def MET 65534)   ; instead of an operation: ways met here
 (def (ranged! r lo hi) (let (f (range-at r)) (store8 f 0 lo) (store8 f 8 hi) r))
 (def (low-zeros m) (if (= m 0) -1 (- (& m (- 0 m)) 1)))
 (def (bits-for op r a b)
@@ -1170,7 +1169,7 @@
 (def WAY 40)
 (def (new-item g cell of)
   (let (e (on-ways ITEM))
-    (store8 e 0 cell) (store8 e 8 of) (store8 e 16 (made! (register of) MET 0 0)) (store8 e 32 0) (store8 e 40 (load8 g 40)) (store8 e 48 0) (store8 e 56 0) (store8 g 40 e) e))
+    (store8 e 0 cell) (store8 e 8 of) (store8 e 16 (fresh-register of)) (store8 e 32 0) (store8 e 40 (load8 g 40)) (store8 e 48 0) (store8 e 56 0) (store8 g 40 e) e))
 (def (item-of g cell of)
   (rec go (e (load8 g 40))
     (if (not e) (new-item g cell of) (= (load8 e 0) cell) e (go (load8 e 40)))))
@@ -1769,9 +1768,8 @@
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-;; An address that a call gave, or the ways of one that was opened, is nobody else's: one that was read may be.
-;; It becomes an object once: what was written there is known of the object from then on, and no longer of the address.
-        (let (r (copied x k)) (do (note! p (+ r 1)) (if (and (= k VAL) (or (= (made-op x) 9) (= (made-op x) MET))) (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
+;; A join can return an existing alias. Transfer writes only with the original call's provenance.
+        (let (r (copied x k)) (do (note! p (+ r 1)) (if (and (= k VAL) (= (made-op x) 9)) (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
 (def MOST-AT-BIRTH 16)
 (def (known-since-birth x r i n)
   (if (< i n)
