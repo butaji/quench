@@ -46,6 +46,7 @@ test "progressions preserve wrapping and decline unsafe changes" {
         for src in [
             "var s=''; for(var i=1;i<=3;i++){s+=i;} print(s);",
             "var s=4503599627370495; for(var i=1;i<=3;i++){s+=i;} print(s);",
+            "var s=0; for(var i=1;i<9;i+=i){s+=i;} print(s); print(i);",
             "var s=2; for(var i=1;i<8;i+=s){s+=i;} print(s);",
             "var s=0; for(var i=1;i<4;i++){s+=i; s++;} print(s);"
         ] { assert evaluate(src,true,true)? == evaluate(src,true,false,false)? }
