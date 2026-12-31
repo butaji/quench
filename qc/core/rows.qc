@@ -23,7 +23,8 @@
 (def (align8 n) (& (+ n 7) -8))
 (def (arg-rows n) (/ (+ n 2) 3))
 (def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
-(def (is-call op) (or (u< (- op 9) 2) (>= op FIRST-OWN)))
+(def (wide-call? op) (u< (- op O-CALL) 2))
+(def (is-call op) (or (wide-call? op) (>= op FIRST-OWN)))
 ;; A collector updates a value, never a plain copy of its address.
 (def (may-move op) (or (is-call op) (= op 14)))
 (def (branch-end rows i) (let (e (row-place (row-at rows i))) (if (= (row-op (row-at rows e)) O-ELSE) (row-place (row-at rows e)) e)))
