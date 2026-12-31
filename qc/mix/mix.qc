@@ -2013,12 +2013,7 @@
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
-;; Each remaining row costs at most one. Stop as soon as the rest fits or the allowance runs out.
-(def (room-to-open? from)
-  (rec go (i (rows) n MOST-ROWS)
-    (if (not n) 0 (< (- i from) n) 1
-      (go (- i 1) (- n (does (row-op (row (- i 1)))))))))
-(room ENTERED 8)         ; + 1 the row where the outermost of them began
+(room ENTERED 8)         ; exclusive row limit for nested calls, zero outside a bound call
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
@@ -2035,7 +2030,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts
@@ -2106,7 +2101,7 @@
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
           (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (if (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)) (load8 t 24) t)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
-          (if (and entered (not outer)) (store8 ENTERED 0 (+ before 1)))
+          (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))

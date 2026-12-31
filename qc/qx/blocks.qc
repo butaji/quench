@@ -30,7 +30,7 @@
 (def MOST-LOOP-ROWS 500)   ; work spent unfolding a known loop
 (def MOST-SPLIT 5000)      ; rows in a general loop before making a guarded copy. At 2000 Mandelbrot takes twice as long.
 (def MOST-ROUND 64)        ; a round whose number isn't known; with 80 the largest compile of Queens takes 170 KB more
-(def MOST-ROWS 300)        ; stop opening calls when the caller reaches this size
+(def MOST-ROWS 1024)       ; count every emitted row from the first bound call, including constants and arguments
 
 ;; Row limits while the caller waits for code.
 (def MOST-STRAIGHT 36)
