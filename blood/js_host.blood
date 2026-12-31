@@ -111,8 +111,8 @@ fn VM.keys(mut m: VM) fails { Fault } {
         for key in m.layouts[layout].names {
             if !items.contains(.Text(key)) { items.push(.Text(key)) }
         }
-        for dict in m.heap[i].fields.sparse {
-            for key in dict.keys_view() { if !items.contains(key) { items.push(key) } }
+        if m.heap[i].fields.sparse is .Some(dict) {
+            for key in dict.view().keys_view() { if !items.contains(key) { items.push(key) } }
         }
         obj = m.heap[i].parent
     }

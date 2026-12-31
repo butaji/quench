@@ -32,8 +32,8 @@ fn Live.trace(mut live: Live, m: VM) {
                 .Inline(a,b) => { live.mark(a); live.mark(b) },
                 .Wide(values) => { for item in values { live.mark(item) } }
             }
-            for dict in m.heap[i].fields.sparse {
-                dict.for_each { k, item => live.mark(k); live.mark(item) }
+            if m.heap[i].fields.sparse is .Some(dict) {
+                dict.view().for_each { k, item => live.mark(k); live.mark(item) }
             }
         } else if v is .Closure(_,frame) {
             let i = frame.to_u64()

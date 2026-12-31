@@ -32,7 +32,7 @@ test "high static IDs share a direct index without aliasing other pages" {
     let base = 4*(BYTE_MAX+1)
     let first = Layout {}.child(base+3)
     let pair = first.child(base+1)
-    assert pair.overflow.is_empty()
+    assert pair.overflow is .None
     assert pair.lookup(3) is .None
     let lower = pair.child(3)
     let both = lower.child(base+BYTE_MAX+2)
@@ -40,4 +40,16 @@ test "high static IDs share a direct index without aliasing other pages" {
         assert both.lookup(both.names[i]) == .Some(i)
     }
     assert first.lookup(base+1) is .None
+}
+
+test "an empty sparse dictionary releases its handle and can be repopulated" {
+    let f = Fields {}
+    insert_entry(mut f.sparse,V.Num(5),V.Obj(3))
+    insert_entry(mut f.sparse,V.Num(7),V.Obj(4))
+    f.remove_index(.Num(5))
+    assert f.sparse is .Some(dict) && dict.view().lookup(.Num(7)) == .Some(.Obj(4))
+    f.remove_index(.Num(7))
+    assert f.sparse is .None
+    insert_entry(mut f.sparse,V.Num(7),V.Obj(6))
+    assert f.sparse is .Some(other) && other.view().lookup(.Num(7)) == .Some(.Obj(6))
 }

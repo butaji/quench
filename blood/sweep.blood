@@ -114,7 +114,7 @@ fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool 
         return true
     }
     if end > t.flags.count {
-        if stride != 1 || start > t.flags.count || !t.fields.sparse.is_empty() { return false }
+        if stride != 1 || start > t.flags.count || t.fields.sparse.is_some() { return false }
     }
     t.flags.fill(start,end,stride,value)
     true

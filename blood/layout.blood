@@ -1,13 +1,26 @@
 namespace quench
 
+// Most tables have no dynamic keys. Use Blood's nullable pointer
+// representation and allocate the dictionary only on its first write.
+fn insert_entry<T: std.Eq + std.Hash + std.Storable>(mut dict: Option<Box<Map<T,T>>>,move key: T,move value: T) {
+    let cell = match dict.take() {
+        .Some(boxed) => move boxed,
+        .None => Box.new(Map.new<T,T>())
+    }
+    let values = cell.take()
+    values.insert(move key,move value)
+    cell.set(move values)
+    dict = .Some(move cell)
+}
+
 // Static property names share a layout. Dynamic keys never enter the shape graph.
 struct Layout {
     names: Vec<u64> = [],
     base: u64 = 0,
     direct: Vec<u8> = [],
-    overflow: Vec<Map<u64,u64>> = [],
+    overflow: Option<Box<Map<u64,u64>>> = .None,
     first_child: u64 = 0,
-    branches: Vec<Map<u64,u64>> = []
+    branches: Option<Box<Map<u64,u64>>> = .None
 }
 
 // One-based byte offsets leave zero for absent keys. Bound per-layout
@@ -23,8 +36,8 @@ fn Layout.lookup(l: Layout,id: u64) -> Option<u64> {
         let slot = l.direct[index]
         if slot != 0 { return .Some(slot.to_u64()-1) }
     }
-    if l.overflow.is_empty() { return .None }
-    l.overflow[0].lookup(id)
+    let .Some(dict) = l.overflow else { return .None }
+    dict.view().lookup(id)
 }
 
 fn Layout.child(l: Layout,id: u64) -> Layout {
@@ -39,8 +52,7 @@ fn Layout.child(l: Layout,id: u64) -> Layout {
         while next.direct.len() <= index { next.direct.push(0) }
         next.direct[index] = (slot+1).to_u8()
     } else {
-        if next.overflow.is_empty() { next.overflow.push(Map.new<u64,u64>()) }
-        next.overflow[0].insert(id,slot)
+        insert_entry(mut next.overflow,id,slot)
     }
     next
 }
@@ -49,7 +61,7 @@ enum Slots { Inline(V,V), Wide(Vec<V>) }
 
 struct Fields {
     layout: u64 = 0, values: Slots = .Inline(.Nil,.Nil),
-    sparse: Vec<Map<V,V>> = []
+    sparse: Option<Box<Map<V,V>>> = .None
 }
 
 fn Slots.read(s: Slots, slot: u64) -> V {
@@ -81,8 +93,8 @@ fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
         if v == .Nil && !m.js { return .None }
         return .Some(v)
     }
-    if m.heap[i].fields.sparse.is_empty() { return .None }
-    m.heap[i].fields.sparse[0].lookup(key)
+    let .Some(dict) = m.heap[i].fields.sparse else { return .None }
+    dict.view().lookup(key)
 }
 
 fn VM.extend(mut m: VM,layout: u64,id: u64) -> u64 {
@@ -91,15 +103,13 @@ fn VM.extend(mut m: VM,layout: u64,id: u64) -> u64 {
     let first = m.layouts[layout].first_child
     if first != 0 {
         if m.layouts[first].names[m.layouts[layout].names.len()] == id { return first }
-        if m.layouts[layout].branches.is_empty() {
-            m.layouts[layout].branches.push(Map.new<u64,u64>())
-        } else if m.layouts[layout].branches[0].lookup(id) is .Some(next) { return next }
+        if m.layouts[layout].branches is .Some(dict) && dict.view().lookup(id) is .Some(next) { return next }
     }
     let next = m.layouts.len()
     let child = m.layouts[layout].child(id)
     m.layouts.push(move child)
     if first == 0 { m.layouts[layout].first_child = next }
-    else { m.layouts[layout].branches[0].insert(id,next) }
+    else { insert_entry(mut m.layouts[layout].branches,id,next) }
     next
 }
 fn VM.write_field(mut m: VM,i: u64,key: V,v: V) {
@@ -114,11 +124,14 @@ fn VM.write_field(mut m: VM,i: u64,key: V,v: V) {
         }
         return
     }
-    if m.heap[i].fields.sparse.is_empty() { m.heap[i].fields.sparse.push(Map.new<V,V>()) }
-    m.heap[i].fields.sparse[0].insert(key,v)
+    insert_entry(mut m.heap[i].fields.sparse,key,v)
 }
 fn Fields.remove_index(mut f: Fields,key: V) {
-    if !f.sparse.is_empty() { let _ = f.sparse[0].remove(key) }
+    if f.sparse.take() is .Some(dict) {
+        let values = dict.take()
+        let _ = values.remove(key)
+        if !values.is_empty() { dict.set(move values); f.sparse = .Some(move dict) }
+    }
 }
 fn VM.remove_field(mut m: VM,i: u64,key: V) {
     if key is .Text(id) && id < m.static_names {
