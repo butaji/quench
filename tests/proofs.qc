@@ -76,6 +76,8 @@
 (rare (put-lo v) (store8 scratch 0 v) 0)
 (rare (set-second p v) (store8 p 8 v) 0)
 (rare (set-first p v) (store8 p 0 v) 0)
+(rare (set-off p v) (store8 (+ p 8) 0 v) 0)
+(rare (set-off0 p v) (store8 (+ p 0) 0 v) 0)
 (def (call-room-disjoint x y z)
   (store8 scratch 0 x) (put-hi y) (- (load8 scratch 0) x))
 (def (call-room-same x y z)
@@ -84,11 +86,15 @@
   (store8 scratch 0 x) (set-second scratch y) (- (load8 scratch 0) x))
 (def (call-arg-same x y z)
   (store8 scratch 0 x) (set-first scratch y) (- (load8 scratch 0) x))
+(def (call-arg-offset-disjoint x y z)
+  (store8 scratch 0 x) (set-off scratch y) (- (load8 scratch 0) x))
+(def (call-arg-offset-same x y z)
+  (store8 scratch 0 x) (set-off0 scratch y) (- (load8 scratch 0) x))
 (def (main n)
   (case n
-    (put-hi put-lo set-second set-first) -2
-    (call-room-disjoint call-arg-disjoint) 6
-    (call-room-same call-arg-same) 0
+    (put-hi put-lo set-second set-first set-off set-off0) -2
+    (call-room-disjoint call-arg-disjoint call-arg-offset-disjoint) 6
+    (call-room-same call-arg-same call-arg-offset-same) 0
     (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
