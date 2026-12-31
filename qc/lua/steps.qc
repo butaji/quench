@@ -33,11 +33,11 @@
 (def NAMELESS 99)            ; those before this one take constants that are no names
 (def MUL-STEP 11)
 (def SQUARE-TEST 116)
-(def PRODUCTS 185)            ; the first of them
+(def PRODUCTS 186)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
-(def (at-hand-step? k) (or (u< (- k FIRST-NUMBERED) (- NUMBERED-END FIRST-NUMBERED)) (= k 169)))
+(def (at-hand-step? k) (or (u< (- k FIRST-NUMBERED) (- NUMBERED-END FIRST-NUMBERED)) (= k 169) (= k 185)))
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
@@ -136,6 +136,7 @@
     182 (if JS (just js-calls) (two-rows (just O-CONST) (just lua-for-first)))
     183 (if JS (just js-applies) (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first)))
     184 (if JS (just js-passed) (two-rows (just O-IF) (just lua-for-last)))
+    185 (numbered (three-rows (as-b lua-add) (just O-ROUND) (with-if lua-truth)))
     (wrong-row))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at (if (and JS (= op js-settled)) js-settled-at op)))
