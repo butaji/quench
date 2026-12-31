@@ -237,7 +237,7 @@
                           (go (+ q 16) (if (and (block-on B-PLAIN-LIST) (= first NUMBERS)) (+ q 24)
                                           (and (block-on B-NUMBERS) (> first NUMBERS)) (- next (* 8 (- first NUMBERS))) next) next))))
                 (< first NUMBERS)
-                  (if (= (& h 255) K-LISTED)
+                  (if (and (block-on B-SAVED-LIST) (= (& h 255) K-LISTED))
                       (do (rec each (at (+ q 16)) (if (< at next) (do (update-word at from from-many size) (each (+ at 8)))))
                           (go next next next))
                       (go (+ q (* 8 first)) next next))
