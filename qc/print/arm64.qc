@@ -551,7 +551,7 @@
           (arm (| 0x9a9f07e0 (<< cc 12) to)))
         (if (not (and (= to -1) bv))
           (let (s (if fp FLOATS RAX) t (if fp (+ FLOATS 1) RDX)
-            p (find-place a s -1 0 0))
+            p (if (and (not fp) (not shifted) (small-test op b) (> i 0)) (place-once a i) (find-place a s -1 0 0)))
         (if (and (not shifted) (small-test op b))
           (ins (^ 0x60000000 (add-immediate (constant-of b))) 31 p 0)
           (and fp (fixed-zero b))
@@ -612,7 +612,7 @@
 ;; A spill between the test and branch may restore a register, so keep those separate.
 (closed (test-branch a when l mask i)
   (let (cadd (and (>= i 0) (conditional-add i l when))
-        branch (if cadd 0 (do (jump when l) (here-at))) p (find-place a RAX -1 0 0))
+        branch (if cadd 0 (do (jump when l) (here-at))) p (if (> i 0) (place-once a i) (find-place a RAX -1 0 0)))
     (if (and (not cadd) (= branch (here-at)) (or (not mask) (and (= (& mask 0x40fc00) 0x400000) (not (load8 LONG-BRANCHES 0)))))
       (let (bit (& (- 0 (>> mask 16)) 63))
         (store4 branch 0 (| (if mask (| 0x36000000 (<< (& bit 32) 26) (<< (& bit 31) 19)) 0xb4000000) (<< when 24) p)))
