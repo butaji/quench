@@ -24,7 +24,7 @@ fn Behavior.callable(b: Behavior) -> Option<V> {
 
 // Most records only need a layout. An unmodified literal needs just
 // its pool index. Extra state is materialized on the first conflicting fact.
-enum Header { Record(u64), Array(u64), Rich(Box<Details>) }
+enum Header { Free(u64), Record(u64), Array(u64), Rich(Box<Details>) }
 
 struct Details {
     behavior: Behavior, layout: u64,
@@ -35,17 +35,18 @@ struct Table { header: Header = .Record(0), values: Slots = .Inline(.Nil,.Nil) }
 
 @inline(always)
 fn Header.kind(h: Header) -> Behavior {
-    match h { .Record(_) => .Default, .Array(id) => .Array(0,id), .Rich(cell) => cell.view().behavior }
+    match h { .Free(_) => { assert false; .Default }, .Record(_) => .Default, .Array(id) => .Array(0,id), .Rich(cell) => cell.view().behavior }
 }
 
 @inline(always)
 fn Header.layout(h: Header) -> u64 {
-    match h { .Record(id) => id, .Array(_) => 0, .Rich(cell) => cell.view().layout }
+    match h { .Free(_) => { assert false; 0 }, .Record(id) => id, .Array(_) => 0, .Rich(cell) => cell.view().layout }
 }
 
 fn Header.acquire(mut h: Header) -> Box<Details> {
     let old = std.mem.replace<Header>(mut h,.Record(0))
     match move old {
+        .Free(_) => { assert false; Box.new(Details { behavior: .Default,layout: 0 }) },
         .Rich(cell) => move cell,
         .Record(id) => Box.new(Details { behavior: .Default, layout: id }),
         .Array(id) => Box.new(Details { behavior: .Array(0,id), layout: 0 })
@@ -83,7 +84,7 @@ struct VM {
     string_proto: V = .Nil,
     array_proto: V = .Nil,
     tier: Tier = Tier {},
-    free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
+    vacant: Vec<u64> = [], threshold: u64 = 64,
     most_survivors: u64 = 0,
     pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
     heap: Heap = Heap {}, output: str = ""
@@ -98,7 +99,6 @@ fn object(v: V) -> u64 fails { Fault } {
     i
 }
 fn VM.table(mut m: VM) -> V {
-    if (try m.free.pop()) is .Ok(slot) { return .Obj(slot) }
     .Obj(m.heap.allocate())
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {

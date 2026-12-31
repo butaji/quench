@@ -3,9 +3,18 @@ namespace quench
 // Bound unused tail space to one page. Only the directory grows by
 // relocation, so existing tables never move during allocation.
 const TABLE_PAGE: u64 = 1024
-struct Heap { pages: Vec<Vec<Table>> = [], size: u64 = 0 }
+struct Heap { pages: Vec<Vec<Table>> = [], size: u64 = 0, used: u64 = 0, first_free: u64 = 0 }
 
 fn Heap.allocate(mut h: Heap) -> u64 {
+    h.used += 1
+    if h.first_free != 0 {
+        let id = h.first_free-1
+        let row = h.slot(id)
+        let .Free(next) = row[0].header else { assert false; return 0 }
+        row[0].header = .Record(0)
+        h.first_free = next
+        return id
+    }
     let id = h.size
     if id%TABLE_PAGE == 0 { h.pages.push(Vec.with_capacity<Table>(TABLE_PAGE)) }
     h.pages[id/TABLE_PAGE].push(Table {})
@@ -23,4 +32,19 @@ fn Heap.at(h: Heap,i: u64) -> [Table] from { h } {
 fn Heap.slot(mut h: Heap,i: u64) -> [Table] from { h } {
     let offset = i%TABLE_PAGE
     h.pages[i/TABLE_PAGE].slice_mut(offset,offset+1)
+}
+
+// Dead slots already have room for a one-based link. No free-list vector
+// needs to grow while the collector is trying to recover memory.
+fn Heap.sweep(mut h: Heap,marked: Vec<bool>) {
+    let head: u64 = 0
+    let used: u64 = 0
+    for i in 0..h.size {
+        if marked[i] { used += 1; continue }
+        let row = h.slot(i)
+        row[0] = Table { header: .Free(head) }
+        head = i+1
+    }
+    h.first_free = head
+    h.used = used
 }

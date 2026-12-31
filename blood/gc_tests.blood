@@ -116,7 +116,7 @@ test "page growth and collection preserve table ids and borrow dense values" {
         }
     }
     m.collect_if_needed()
-    assert m.free.len() == TABLE_PAGE-1
+    assert m.heap.used == 2
     let recycled = m.table()
     assert recycled == .Obj(TABLE_PAGE-1)
     let before = std.perf.heap_allocs()
@@ -124,5 +124,17 @@ test "page growth and collection preserve table ids and borrow dense values" {
         assert m.length(i) == 1
         assert m.element(i,0) == .Bool(true)
     }
+    assert std.perf.heap_allocs() == before
+}
+
+test "sweeping and reusing dead slots does not allocate a separate free list" {
+    let h = Heap {}
+    for i in 0..TABLE_PAGE+3 { assert h.allocate() == i }
+    let marks = Vec.filled<bool>(h.size,false)
+    let before = std.perf.heap_allocs()
+    h.sweep(marks)
+    assert h.used == 0
+    for i in 0..h.size { assert h.allocate() == h.size-i-1 }
+    assert h.used == h.size && h.first_free == 0
     assert std.perf.heap_allocs() == before
 }
