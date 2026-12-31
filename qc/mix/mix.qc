@@ -1805,13 +1805,14 @@
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-;; Where an object is born nobody else has its address: what was written there is known of the object from then on, and no longer of the address.
-        (let (r (copied-as x k (if birth AT-BIRTH 0))) (do (note! p (+ r 1)) (if birth (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
+;; Only the move into a value publishes an object. Its kind comes from the constructor.
+;; Transfer payload writes, not the header word whose other fields may change.
+        (let (birth (and birth (= k VAL)) r (copied-as x k (if birth AT-BIRTH 0))) (do (note! p (+ r 1)) (if birth (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
 (def MOST-AT-BIRTH 16)
 (def (known-since-birth x r i n)
   (if (< i n)
     (let (e (entry i))
-      (do (if (and (load8 e 0) (= (load8 e 8) x) (>= (load8 e 24) 16)) (do (note! e 0) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1)))) (known-since-birth x r (+ i 1) n)))))
+      (do (if (and (load8 e 0) (= (load8 e 8) x) (>= (load8 e 16) 8) (>= (load8 e 24) 16)) (do (note! e 0) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1)))) (known-since-birth x r (+ i 1) n)))))
 
 ;; IF
 ;; Was v made by a form? Then it isn't nil.
