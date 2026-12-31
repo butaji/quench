@@ -820,7 +820,7 @@
           ;; b's own place may be the result's: keep a from taking it.
           keep-b (and (not (fixed b)) (< (register-of b) 0) (= (liked b) to))
           p (if (and (not fp) (fixed-zero a)) 31 (find-place a s (if keep-b -1 to) (if keep-b (bit to) 0) 0))
-          q (right-place b t (if keep-b 0 (bit to)) (bit-of a)))
+          q (if (= a b) p (right-place b t (if keep-b 0 (bit to)) (bit-of a))))
       (if (= op 28) (do (ins (| 0x9b008000 (<< p 10)) to 16 q) (ins 0x9ac00c00 16 p q))
         (let (code (| (binary-code op) (if inv 0x200000 shifted (shift-bits r) 0)))
           (if (and (= op 30) (fuse-cmp0? to 0))
@@ -828,7 +828,7 @@
             (and (u< (- op 24) 2) (fuse-cmp0? to 1))
               (store4 (here-at) 0 (| code 0x20000000 (& to 31) (<< (& p 31) 5) (<< (& q 31) 16)))
             (ins code to p q))))
-      (ready b q t) (ready a p s)))))
+      (if (!= a b) (ready b q t)) (ready a p s)))))
 (def (print-one op d a)
   (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
     (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
