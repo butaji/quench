@@ -245,6 +245,12 @@
       'f' (project (fn sized) -7)
       (project (fn stuck) -7)))
   (if (> (load8 sp 0) 1) (do (check-file (load8 sp 16) 0) (sys 231 0)))
+  ;; A wide back edge must leave the memory facts of its loop intact.
+  (remember NONE 64 19 7)
+  (store8 ROUND-COUNT 0 0)
+  (rec fill (i 0) (if (< i 3072) (do (goes-round i (- 65534 i)) (fill (+ i 1)))))
+  (check (= (recall NONE 64 19) 8) "loop moves overwrote memory facts\n")
+  (store8 ROUND-COUNT 0 0) (undo 0)
   (let (r (fresh 8) set (fresh 8))
     (row! r O-ARGS 0 2 NONE)
     (store8 set 0 0) (reads r put-into (int set))

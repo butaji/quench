@@ -512,7 +512,7 @@
 (room GIVEN-RANGES 8)
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
-(def MEM-HASH (+ TURNS-8 8192))
+(room MEM-HASH (* 512 8))
 (def (mem-slot base off op) (+ MEM-HASH (<< (& (^ (* base 0x9e3779b1) (* off 0x85ebca6b) op) 511) 3)))
 (def (entry i) (+ ENTRIES (<< i 6)))
 (def (size op) (<< 1 (if (= op 39) 3 (& op 3))))
@@ -1960,9 +1960,10 @@
     (not same)))
 ;; What goes round: broken guesses are widened for the next walk.
 (def (again t l) (if (= (load8 l 264) ALL-ROUNDS) (arrive (load8 l 16)) (load8 l 216) (granted (load8 l 216) around around t l) (around t l)))
+;; One pair of register numbers per loop destination. The memory index stays live throughout.
 (def ROUND TURNS-8)
 (room ROUND-COUNT 8)
-(def (goes-round j x) (let (n (load8 ROUND-COUNT 0) p (+ ROUND (* 16 n))) (store8 p 0 j) (store8 p 8 x) (store8 ROUND-COUNT 0 (+ n 1))))
+(def (goes-round j x) (let (n (load8 ROUND-COUNT 0) p (+ ROUND (* 4 n))) (store2 p 0 j) (store2 p 2 x) (store8 ROUND-COUNT 0 (+ n 1))))
 (closed (around t l)
   (let (items (load8 l 32))
   (store8 ROUND-COUNT 0 0)
@@ -1989,17 +1990,17 @@
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
   ;; Save sources that an earlier move will overwrite. The spare byte of each
   ;; destination's fact is set while planning the moves and cleared as they are emitted.
-  (let (end (+ ROUND (* 16 (load8 ROUND-COUNT 0))))
+  (let (end (+ ROUND (* 4 (load8 ROUND-COUNT 0))))
     (rec go (p ROUND)
       (if (< p end)
-        (let (x (load8 p 8))
-          (if (load1 (fact x) 7) (let (s (fresh-register (kind x))) (put 1 s x 0) (store8 p 8 s)))
-          (store1 (fact (load8 p 0)) 7 1)
-          (go (+ p 16)))))
+        (let (x (load2 p 2))
+          (if (load1 (fact x) 7) (let (s (fresh-register (kind x))) (put 1 s x 0) (store2 p 2 s)))
+          (store1 (fact (load2 p 0)) 7 1)
+          (go (+ p 4)))))
     (rec go (p ROUND)
       (if (< p end)
-        (let (d (load8 p 0) x (load8 p 8))
-          (store1 (fact d) 7 0) (if (!= d x) (put 1 d x 0)) (go (+ p 16))))))
+        (let (d (load2 p 0) x (load2 p 2))
+          (store1 (fact d) 7 0) (if (!= d x) (put 1 d x 0)) (go (+ p 4))))))
   (put-place 6 0 (load8 l 16))))
 
 ;; CALLS
@@ -2115,7 +2116,7 @@
 ;; A call that was opened and turned out too large isn't opened again when the loop around it, or the function around that, is walked once more: what is
 ;; known there only gets less. Identify the path by row number, callee and binding. Addresses vary between runs and change which entries collide.
 (def MANY-CLOSED 512)
-(def KEPT-CLOSED (+ TURNS-8 12288))
+(room KEPT-CLOSED (* MANY-CLOSED 8))
 (def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
 (def (call-key t i g) (mingled (+ (load8 t 56) (<< (load8 GENERAL 0) 24)) (+ (<< g 32) i)))
 ;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So each has eight places.
