@@ -93,8 +93,10 @@
   (clear-bytes LANE-OWNERS 64)
   (rec go (i 0)
     (if (= i n) -1
-      (let (r (rec each (r 1)
-                (if (> r k) -1
+      ;; Only the loop header starts several lifetimes. Elsewhere only the destination can start one.
+      (let (q (lane-row i) header (= i (load8 LANE-LOOP 0)) d (if (writes (row-op q)) (row-d q) 0)
+            last (if header k d) r (rec each (r (if header 1 (max 1 d)))
+                (if (> r last) -1
                   (or (!= (load4 (life r) 0) i) (= (wide-of r) 0) (>= (wide-of r) IN-TABLE)) (each (+ r 1))
                   (let (w (rec free (w 0) (if (= w 16) 0 (and (& (>> WIDE-FREE w) 1) (<= (load4 (+ LANE-OWNERS (* 4 w)) 0) i)) w (free (+ w 1)))))
                     (if (not w) r
