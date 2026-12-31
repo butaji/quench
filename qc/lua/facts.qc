@@ -13,6 +13,8 @@
 (def (walk-bit n) (<< 1 (& n 63)))
 (def (wake p bits) (store8 p 0 (| (load8 p 0) bits)))
 (def (wake-one n) (wake (walk-word n) (walk-bit n)))
+(def (pending? n) (& (load8 (walk-word n) 0) (walk-bit n)))
+(def (begin-walk n) (let (p (walk-word n)) (store8 p 0 (& (load8 p 0) (^ (walk-bit n) -1)))))
 (def ASKERS-SIZE (<< 1 24))
 (room ASKERS (+ 16 ASKERS-SIZE))   ; readers 8, next group 4, first function 4
 (room READERS 8)                   ; count individual dependencies for budgets
@@ -1323,7 +1325,7 @@
       (if (load8 GIVEN-UP 0) 0
         (rec go (n (load8 FIRST-LUA 0) any 0)
           (if (>= n (made)) any
-            (and (& (load8 (walk-word n) 0) (walk-bit n)) (reached? n)) (do (store8 (walk-word n) 0 (^ (load8 (walk-word n) 0) (walk-bit n))) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
+            (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
         (and (methods-known?) (has-methods?)) (do (join! (fact-place OPEN METHODS) 0 0 NIL) (round))
