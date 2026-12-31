@@ -63,7 +63,7 @@
   (tell why) (tell "\n")
   (sys 231 1))
 
-;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, possible value 4, value 8, local 8.
+;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, placement 4 (1: named without a call), value 8, local 8.
 ;;   what: 0 nothing, 1 a function, 2 a constant, 3 an operation or a form (value: its number, and from bit 16 how many values it takes)
 ;;   local: 0, or 1 + the register of the variable, or LOOP + the place of the rec's record
 (def LOOP (<< 1 32))

@@ -97,7 +97,7 @@
       (if (< i count)
         (let (r (row-at rows i) op (row-op r) d (+ first (row-d r)) a (+ first (row-a r)) b (+ first (row-b r)))
           (do
-            (if (and (u< (- op 24) 15) (load8 (kind-word a) 32) (load8 (kind-word b) 32)) (word-constant! d (calc op (word-constant a) (word-constant b))))
+            (if (and (u< (- op 24) 15) (load8 (kind-word a) 32) (load8 (kind-word b) 32) (gives? op (word-constant a) (word-constant b))) (word-constant! d (calc op (word-constant a) (word-constant b))))
             (case op
               0 (if (plain-register? f (row-d r)) (let (v (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0)) (do (word-constant! d v) (if (in-program? v) (word-is! d IS-ADDRESS r) (not (u< (+ v 2) 4)) (word-is! d IS-NUMBER r)))))
               1 (if (plain-register? f (row-d r)) (case (row-b r) 1 (word-is! d IS-NUMBER r) 2 (word-is! d IS-ADDRESS r) (if (plain-register? f (row-a r)) (same-word! d a r))))

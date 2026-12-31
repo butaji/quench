@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 48 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 51 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -136,6 +136,31 @@ passed to push, a mixed array and an argument list. The same repair kept
 the necessary methods in Richards and RayTrace without retaining every
 function in either image.
 
+## How an improvement travels
+
+Put the rule at the earliest point where its inputs have the same
+meaning. Pass the result to the next consumer that can use it.
+
+| Question | Definition | Who benefits |
+| --- | --- | --- |
+| What does this row compute? | [calc](qc/core/rows.qc) | The interpreter, exact folding in mix and path evaluation in the printer |
+| Which results remain possible? | [bounds](qc/core/bounds.qc) | Mix with forward facts and the printer with facts local to a path |
+| What does an observation justify? | [Guard predicates](qc/lua/rules.qc) | Entry profiling, closure checks and direct calls in the shared Lua and JS runtime |
+| Who needs to run again? | [First read and subsequent changes](qc/lua/facts.qc) | Both front ends during whole-program analysis |
+| Which payload words need work? | [Layout selection](qc/lua/facts.qc) | Allocation, collection and the budget report |
+
+For example, setting all high bits with an OR makes the result negative.
+The sign and the lower bound survive independently of the source
+language. Mix can eliminate a comparison. If it survives because the
+bound is true only along one path, the printer can ask the same rule
+there. An interpreter running a concrete value asks only for the result.
+No compiler analysis belongs on that execution path.
+
+A language owns the meaning of a property or a conversion. A machine
+owns the price of an instruction. Share the proof between them only
+once its assumptions are explicit. Measure extra analysis against work
+removed from the resulting program and report both.
+
 ## What earns an instruction?
 
 Start with the exact observation the program can make. A byte store
@@ -169,13 +194,14 @@ the image needs only the surviving code and facts.
 
 ### 1. Derive the guard and the direct call from one condition
 
-Today [in-range](qc/lua/heat.qc), [fits-arg? and self-guard](qc/lua/compiler.qc)
-describe overlapping cases for numbers, layouts and functions. Start with
-one numeric range. Write its membership test once in QC. Bind the bounds
-for the entry guard. With the caller's facts, ask mix whether that same
-predicate is always true. If so, call the body directly. Otherwise retain
-the checked entry. Do this in the existing walk, since recursively starting
-a second residual walk would overwrite its scratch state.
+The entry profile, upvalues and direct calls now use the same concrete
+predicates for the properties they share. See [rules](qc/lua/rules.qc)
+and [heat](qc/lua/heat.qc). [fits-arg?](qc/lua/compiler.qc) can discharge
+a guard using ranges and remembered loads. When it cannot, self-guard
+describes the check the direct call must perform. Keep static proofs
+and runtime checks aligned by testing the values at each boundary.
+Never start another residual walk inside this one. It would overwrite
+the current walk's scratch state.
 
 Then try weakening one assumption. For choose, bind the existing Lua truth
 operation to the entry test. Accept it only if the true path proves every

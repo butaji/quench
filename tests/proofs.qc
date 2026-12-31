@@ -123,6 +123,30 @@
   (let (a (+ (<< x 3) (<< y 4))) (- (& a -8) a)))
 (def (known-bits-carry-safe x y z)
   (& (+ (& x 1) 1) 1))
+(def (disjoint-add-tag x y z)
+  (= (+ (& x 0xffffffffffff) (<< 0xfffd 48)) (+ (& y 0xffffffffffff) (<< 0xfffe 48))))
+(def (sub-align-mask x y z)
+  (& (- (<< x 3) (<< y 3)) 7))
+(def (mul-align-mask x y z)
+  (& (* (<< x 2) y) 3))
+(def (branch-mask-align x y z)
+  (if (= (& x 7) 0) (& (+ x 16) 7) 0))
+(def (branch-single-bit x y z)
+  (if (= (& x 1) 0) 1 (& x 1)))
+(def (join-known-bits x y z)
+  (& (if x (<< y 3) (<< z 3)) 7))
+(def (sub-mul-align x y z)
+  (& (- (* (<< x 2) (<< y 1)) 16) 7))
+;; Setting all high bits leaves the low nibble free.
+(def (negative-mask x y z) (< (| x -16) -16))
+(def (negative-boundary x y z) (< (| x -16) -15))
+;; Reduced product: KnownBits tightens signed [lo, hi] bounds for comparisons.
+(def (bits-to-range x y z)
+  (< (| (& x 7) 8) 8))
+(def (bits-to-range-hi x y z)
+  (> (& (+ (<< x 2) 4) 15) 12))
+(def (bits-to-range-neg x y z)
+  (>= (| x (<< 1 63)) 0))
 (def (main n)
   (case n
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
@@ -133,8 +157,12 @@
     (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
+    negative-mask 2
+    negative-boundary 0
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and) 2
+    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg) 2
+    (branch-single-bit) 7
+    (branch-mask-align) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
     (floor-idempotent) 4
     (write-low float-eq float-exact-order) 5

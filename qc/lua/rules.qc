@@ -135,14 +135,23 @@
 (def SMALL-30 (<< 1 30))
 (def LO-30 (- (- 0 SMALL-30) HALF))
 (def HI-30 (- (- SMALL-30 1) HALF))
+;; The entry profile, captured variables and a specialized direct call
+;; have different encodings. They test the same concrete predicates.
+(def (small-30? (x val)) (u< (- (int x) LO-30) (+ 1 (- HI-30 LO-30))))
+(def (matches-table? (x val) bare layout)
+  (and (object-word? x)
+       (if bare (bare-table? x) (> layout 0) 1 (= (load1 x 0) K-TABLE))
+       (or (= layout 0) (= (load8 x 8) layout))))
+(def (matches-function? (x val) id)
+  (and (object-word? x) (= (load1 x 0) K-FN) (= (load4 x 8) id)))
 (def (fits-param? target i (x val))
   (let (r (facts-say F-FITS (val (+ (<< target 8) i)) x))
     (if (= r 1) 1
-      (= r 2) (= (>>> (- (int x) LO-30) 31) 0)
+      (= r 2) (small-30? x)
       (= r 3) (small? x)
       (= r 4) (float? x)
       (> r 4) (or (and (= (& r 1) 1) (= x 0))
-                  (and (object-word? x) (if (& r 2) (= (load2 x 0) (header K-TABLE 1 0)) (< (& r -4) 0) (= (load1 x 0) K-TABLE) 1) (= (load8 x 8) (& r -4))))
+                  (matches-table? x (& r 2) (& r -4)))
       0)))
 ;; One that calls itself has versions for the numbers near its end (lua/compiler.qc).
 (def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))

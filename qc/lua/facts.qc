@@ -36,7 +36,16 @@
     p))
 ;; Does a row of the program ask for this?
 (def (asked-for? a b) (let (p (find-fact a b 0)) (and p (load4 p 40))))
-(def (news! p) (rec go (i (load4 p 40)) (if i (let (l (+ ASKERS i)) (store1 (+ TO-WALK (load2 l 0)) 0 1) (go (load4 l 8))))))
+(def (news! p) (notify-readers p 0))
+(def (notify-readers p seen)
+  (rec go (i (load4 p 40))
+    (if i (let (l (+ ASKERS i) n (load2 l 0))
+      (if (!= n seen) (store1 (+ TO-WALK n) 0 1))
+      (go (load4 l 8))))))
+;; SAID runs backward. Before we pass the first read of a row result,
+;; a change can invalidate this walk. Earlier changes were already seen.
+;; All other functions still get the news. The marker shares the undo
+;; trail with the values, so a discarded loop trial leaves neither behind.
 ;; After a walk: what it learned that is still true at its end is news for all who asked. A fact that wasn't there is one more place, too.
 (closed (spread)
   (let (n (- (load8 SAID-AT 0) 1))
@@ -44,7 +53,10 @@
       (let (change (+ SAID (* 16 n)) at (- (load8 change 0) KNOWN))
         (if (u< at (* FACT-COUNT 56))
           (let (p (+ KNOWN (* 56 (/ at 56))))
-            (news! p)
+            (if (= (load8 p 8) ROW-GIVES)
+              (if (= (% at 56) 48) (store8 p 48 0)
+                (notify-readers p (if (load8 p 48) 0 (load8 WALKED 0))))
+              (news! p))
             (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0))
               (let (m (load8 p 0) k (load8 p 8))
                 (news! (fact-place m EVERY))
@@ -379,7 +391,7 @@
 (def (same-value q) val
   (let (s (being-in q)) (if (table-being s) (if (and (= (many-in s) 1) (from-before? s)) (val (>> s 8)) (val 0)) (= (load8 q 16) (load8 q 24)) (val (load8 q 16)) (val 0))))
 (def (unlike k x) (if (and (holds? (load8 x 8) k) (= (same-value (fact-of-both (load8 x 8) k)) 0)) (store8 x 0 1)))
-;; ROW-GIVES needs no field link. Use that word for the uses of its table, 1 as a metatable and 2 elsewhere.
+;; After convergence ROW-GIVES needs no read marker. Use that word for the uses of its table, 1 as a metatable and 2 elsewhere.
 (def (table-use m x)
   (if (and (table-being m) (not (from-before? m)))
     (let (q (pointer x) pc (>> m 8) k (load8 q 8))
@@ -1144,9 +1156,9 @@
       (= what 8) (const (if (methods-known?) 0 -1) INT)
       (= what 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (pointer (>> s 8)) FIRST-SLOT)) (not (some-of s from-before?)) (same-in-all s inside-in) (rec go (i 0) (if (= i (many-in s)) -2 (from-before? (being-at s i)) (go (+ i 1)) -1))) INT)
       (= what 6) (object-behind s v)
-      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (let (p (known-fact what ROW-GIVES)) (if p (as-known p v) v)))
+      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (let (p (known-fact what ROW-GIVES)) (if p (read-result p v) v)))
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op (if JS lua-sub lua-add)) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op (if JS lua-sub lua-add)) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v)) (read-result p v)))
       v)))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
@@ -1205,6 +1217,9 @@
 (def (settled-with? m k)
   (and (!= (where-now m) -1) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY)))
     (let (p (fact-of-both m k)) (and (some? p) (not (some-nil? p)) (or (= k META) (some? (fact-of-both m (made-with k))))))))
+(def (read-result p v)
+  (if (load8 WALKED 0) (learn! (+ p 48) 1))
+  (as-known p v))
 (closed (as-known p v)
   (if (not (some? p)) NEVER
     (formed v) v

@@ -7,7 +7,7 @@
 ;; those above R15 hold values visible to the collector. The two stacks
 ;; step over the live places around each call. Arguments (including floats)
 ;; arrive in argument-place order. RESULT carries the answer. RAX and RDX are scratch.
-(use "core/write.qc")
+(use "core/bounds.qc")
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-ID 8)
@@ -989,25 +989,17 @@
         (know r r LOWEST HIGHEST))))
 (def (lasts k)
   (let (op (row-op k)) (or (= op 0) (and (or (= op 1) (u< (- op 24) 15)) (made-once (row-a k)) (or (= op 1) (made-once (row-b k)))))))
-(def (fits-sum a b) (or (< (^ a b) 0) (>= (^ a (+ a b)) 0)))
 (closed (work-out i deep)
   (let (r (its-row i) op (row-op r) d (row-d r) a (if (or (= op 1) (u< (- op 24) 15)) (known-of (row-a r) deep) 0) b (if (u< (- op 24) 15) (known-of (row-b r) deep) 0)
         al (if a (load8 a 16) 0) ah (if a (load8 a 24) 0) v (if b (load8 b 16) 0) bh (if b (load8 b 24) 0) one (and b (= v bh)))
     (if (= op 0) (let (c (literal-at i)) (know d d c c))
       (= op 1) (know d (load8 a 8) al ah)
-      (and (= op 31) one) (if (= al ah) (let (t (| al v)) (know d d t t)) (< v 0) (know d d v -1) (know d d LOWEST HIGHEST))
-      (and (= op 30) one) (if (= al ah) (let (t (& al v)) (know d d t t)) (>= v 0) (know d d 0 (if (>= al 0) (min ah v) v)) (know d d LOWEST HIGHEST))
-      (and (= op 32) one (= al ah)) (let (t (^ al v)) (know d d t t))
-      (and (= op 33) one (= al ah)) (let (t (<< al v)) (know d d t t))
-      (and (= op 34) one) (if (= (< al 0) (< ah 0)) (know d d (>> al v) (>> ah v)) (!= (& v 63) 0) (know d d 0 (>> -1 v)) (know d d LOWEST HIGHEST))
-      (and (= op 35) one) (know d d (>>> al v) (>>> ah v))
-      (and (= op 36) (or (< ah v) (> al bh))) (know d d 0 0)
-      (and (= op 36) one (= al ah)) (know d d 1 1)
-      (and (= op 37) (or (< ah v) (>= al bh))) (let (t (< ah v)) (know d d t t))
-      (and (= op 24) one (or (= al ah) (and (fits-sum al v) (fits-sum ah v)))) (know d d (+ al v) (+ ah v))
-      (and (= op 25) one (or (= al ah) (and (!= v LOWEST) (fits-sum al (- 0 v)) (fits-sum ah (- 0 v))))) (know d d (- al v) (- ah v))
-      (and (= op 38) (= (< al 0) (< ah 0)) (= (< v 0) (< bh 0)) (or (u< ah v) (not (u< al bh)))) (let (t (u< ah v)) (know d d t t))
-      (know d d LOWEST HIGHEST))))
+      (not b) (know d d LOWEST HIGHEST)
+      ;; Exact values use the interpreter's operation. A speculative proof
+      ;; must never execute a division that could trap.
+      (and one (= al ah) (not (u< (- op 27) 2))) (let (t (calc op al v)) (know d d t t))
+      (do (bounds op al ah v bh) (know d d (load8 LOW 0) (load8 HIGH 0))))))
+
 ;; What a test that everybody at row i has passed said of register r: 0: it isn't 0, 1: it is, 2: there was none. If one way of an `if` stops, who
 ;; stands behind it came by the other.
 (closed (said-of r i)
