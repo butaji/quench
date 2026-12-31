@@ -184,6 +184,11 @@
                         l (if ok (max (load8 LOW 0) o) (load8 LOW 0))
                         h (if ok (min (load8 HIGH 0) (^ z -1)) (load8 HIGH 0)))
                     (if (<= l h) (ranged! r l h) (ranged! r (load8 LOW 0) (load8 HIGH 0))))))))))))
+;; A comparison of the sum X + C needs no sum if the other side less C was made before it: that register + 1, else 0.
+(def (shifted-back a sum)
+  (let (less (int-const (- 0 (lo (made-b sum)))))
+    (if (or (known a) (not (sums-fit a less))) 0
+      (let (x (make 24 a less)) (if (< x sum) (+ x 1) 0)))))
 ;; Translation preserves word differences and equality. Signed order needs
 ;; both sums to fit. XOR and multiplication by an odd word are injective.
 (def (cancel-common op a b)
@@ -295,7 +300,9 @@
            (+ (make 37 (made-b b) (made-a b)) 1)
          (and (= (made-op a) 24) (= (made-op b) 24) (known (made-b a)) (known (made-b b)) (sums-fit (made-a a) (made-b a)) (sums-fit (made-a b) (made-b b)))
            (if (= (made-a a) (made-a b)) (if (< (lo (made-b a)) (lo (made-b b))) (yes) (no))
-             (= (lo (made-b a)) (lo (made-b b))) (+ (make 37 (made-a a) (made-a b)) 1) 0) 0)
+             (= (lo (made-b a)) (lo (made-b b))) (+ (make 37 (made-a a) (made-a b)) 1) 0)
+         (and (= (made-op b) 24) (known (made-b b)) (sums-fit (made-a b) (made-b b))) (let (x (shifted-back a b)) (if x (+ (make 37 (- x 1) (made-a b)) 1) 0))
+         (and (= (made-op a) 24) (known (made-b a)) (sums-fit (made-a a) (made-b a))) (let (x (shifted-back b a)) (if x (+ (make 37 (made-a a) (- x 1)) 1) 0)) 0)
     38 (if (= a b) (no)
          (and (= (made-op a) 32) (= (made-op b) 32) (is (made-b a) LOWEST) (is (made-b b) LOWEST)) (+ (make 37 (made-a a) (made-a b)) 1)
          (or (holds 38 a b) (strict-order 38 a b) (and (>= (lo a) 0) (holds 37 a b))) (yes)

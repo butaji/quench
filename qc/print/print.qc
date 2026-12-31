@@ -400,6 +400,13 @@
       (or (= at (- i 1)) (and (= at (- i 2)) (tests-again (row-op test)) (not (alive (row-d test)))))
       (or (loads (its-op at)) (u< (- (its-op at) 24) 12)))))
 (def (place-once r i) (if (right-before r i) (do (give-register r RAX) RAX) (find-place r RAX -1 0 0)))
+;; A call's arguments stand in rows behind it.
+(def (row-start i) (if (= (its-op (- i 1)) 11) (row-start (- i 1)) i))
+;; The stack of values gets a new top. Where it is made right in front it is made there, and what crossed a call right in front comes from memory at once.
+(def (new-top r i)
+  (if (right-before r i) (do (give-register r R15) R15)
+    (let (c (- (row-start i) 1)) (and (not (fixed r)) (not (alive r)) (is-call (its-op c)) (!= (row-d (its-row c)) r))) (its-memory r)
+    (find-place r RAX -1 0 0)))
 (def (bit p) (<< 1 p))
 (def (bit-of r) (if (or (fixed r) (< (register-of r) 0)) 0 (bit (register-of r))))
 
@@ -767,7 +774,7 @@
             (= op 15) (do (never-behind) (print-throw r))
             (= op 52) (print-frame d a)
             (= op 60) 0
-            (or (= op 56) (= op 59)) (let (p (find-place a RAX -1 0 0)) (do (copy-place R15 p) (ready a p RAX)))
+            (or (= op 56) (= op 59)) (let (p (new-top a i)) (do (copy-place R15 p) (ready a p RAX)))
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (or (= op 0) (= op 53)) (print-constant d i)
