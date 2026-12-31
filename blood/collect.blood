@@ -35,8 +35,11 @@ fn Live.trace(mut live: Live, m: VM) {
                     if names is .Some(cell) { for item in cell.view() { live.mark(item) } }
                 }
             }
-            if m.heap[i].header is .Rich(meta) && meta.view().sparse is .Some(dict) {
-                dict.view().for_each { k, item => live.mark(k); live.mark(item) }
+            if m.heap[i].header is .Rich(meta) {
+                let data = meta.view()
+                if data.sparse is .Some(dict) {
+                    dict.view().for_each { k, item => live.mark(k); live.mark(item) }
+                }
             }
         } else if v is .Closure(_,frame) {
             let i = frame.to_u64()

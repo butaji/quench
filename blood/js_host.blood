@@ -111,8 +111,11 @@ fn VM.keys(mut m: VM) fails { Fault } {
         for key in m.layouts[layout].names {
             if !items.contains(.Text(key)) { items.push(.Text(key)) }
         }
-        if m.heap[i].header is .Rich(meta) && meta.view().sparse is .Some(dict) {
-            for key in dict.view().keys_view() { if !items.contains(key) { items.push(key) } }
+        if m.heap[i].header is .Rich(meta) {
+            let data = meta.view()
+            if data.sparse is .Some(dict) {
+                for key in dict.view().keys_view() { if !items.contains(key) { items.push(key) } }
+            }
         }
         obj = m.parent(i)
     }

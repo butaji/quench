@@ -120,7 +120,8 @@ fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
         return m.name_at(i,id)
     }
     let .Rich(cell) = m.heap[i].header else { return .None }
-    let .Some(dict) = cell.view().sparse else { return .None }
+    let data = cell.view()
+    let .Some(dict) = data.sparse else { return .None }
     dict.view().lookup(key)
 }
 

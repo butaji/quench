@@ -54,3 +54,15 @@ test "an empty sparse dictionary releases its handle and can be repopulated" {
     m.write_field(i,.Num(7),.Obj(6))
     assert m.field(i,.Num(7)) == .Some(.Obj(6))
 }
+
+test "a sparse lookup borrows the dictionary without copying it" {
+    let m = VM { js: true, pool: Pool {} }
+    let i = object(m.table())?
+    m.write_field(i,.Num(9),.Num(42))
+    let before = std.perf.heap_allocs()
+    for j in 0..128 {
+        assert m.field(i,.Num(9)) == .Some(.Num(42))
+        assert m.field(i,.Num(10)) == .None
+    }
+    assert std.perf.heap_allocs() == before
+}
