@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from budgets import BODY, EVENT, check, check_costs, compare_costs, overrun, peak_events
+from budgets import BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
 from goals import Gap, choices, compare, performance
 
 
@@ -131,6 +131,28 @@ class Goals(unittest.TestCase):
                 path.write_bytes(EVENT.pack(4, 1, 49, 4, 4) + EVENT.pack(4, 1, 51, 4, 4))
                 with self.assertRaisesRegex(ValueError, "repeat-visits 51 exceeds 50"):
                     check_costs(path)
+
+    @patch("budgets.platform.system", return_value="Darwin")
+    @patch("budgets.platform.machine", return_value="arm64")
+    @patch("builtins.print")
+    def test_binary_and_unreached_budgets(self, output, machine, system):
+        with TemporaryDirectory() as root:
+            small = Path(root) / "small"
+            small.write_bytes(b"\0" * 100)
+            check_binary(small, limit=200)
+            big = Path(root) / "big"
+            big.write_bytes(b"\0" * 300)
+            with self.assertRaises(BudgetMiss):
+                check_binary(big, limit=200)
+
+            dead = Path(root) / "dead.trace"
+            dead.write_bytes(EVENT.pack(5, 1, 1000, 1000, 0) +
+                             EVENT.pack(6, 1, 800, 800, 0))
+            baseline = ("dead print 1 1000 1000 0 1000 1000 0\n"
+                        "dead reach 1 800 800 0 800 800 0\n")
+            with patch.object(Path, "read_text", return_value=baseline):
+                with self.assertRaisesRegex(BudgetMiss, "unreached-text-bytes"):
+                    check_costs(dead)
 
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))

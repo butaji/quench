@@ -200,8 +200,27 @@ def costs(path):
         yield phase, (metrics, rows, names)
 
 
+BINARY_LIMITS = {"qx": 524_288, "quench": 1_769_472}
+AOT_BINARY_LIMIT = 409_600
+
+
 class BudgetMiss(ValueError):
     """A complete measurement can miss a budget and still guide a choice."""
+
+
+def check_binary(path, limit=None, definitions=None):
+    path = Path(path)
+    size = path.stat().st_size
+    if limit is None:
+        limit = BINARY_LIMITS.get(path.name, AOT_BINARY_LIMIT)
+    gap = Gap("binary-bytes", size, limit)
+    if definitions is not None:
+        gap.define(definitions, path.stem)
+    if gap.excess:
+        raise BudgetMiss(
+            f"{path} binary-bytes {size} exceeds {limit} remove={gap.excess}"
+        )
+    print(f"{path.name} binary-bytes={size} limit={limit}")
 
 
 def check_costs(path, report=False, definitions=None, observed=None):
@@ -241,6 +260,19 @@ def check_costs(path, report=False, definitions=None, observed=None):
                         and key not in ("peak-facts", "peak-readers")):
                     field = names.index(metric)
                     peak_events(definitions, prefix, key, old, (r[field] for r in rows))
+    if not report and "print" in measured and "reach" in measured:
+        print_text = dict((k, v) for k, v, _ in measured["print"][0])["total-text-bytes"]
+        reach_text = dict((k, v) for k, v, _ in measured["reach"][0])["total-text-bytes"]
+        prefix = f"{path.stem}-reach"
+        gap = Gap("unreached-text-bytes", print_text, reach_text)
+        if observed is not None:
+            observed[prefix, "unreached-text-bytes"] = gap
+        if definitions is not None:
+            gap.define(definitions, prefix)
+        if gap.excess:
+            errors.append(
+                f"{path} {prefix} unreached-text-bytes {print_text} exceeds {reach_text} remove={gap.excess}"
+            )
     if errors:
         raise BudgetMiss("\n".join(errors))
 
@@ -288,6 +320,12 @@ if __name__ == "__main__":
         except (OSError, ValueError) as error:
             definitions.clear()
             errors.append(str(error))
+    elif args[0] == "--binary":
+        for path in args[1:]:
+            try:
+                check_binary(Path(path), definitions=definitions)
+            except ValueError as error:
+                errors.append(str(error))
     elif args[0] in ("--costs", "--report"):
         for path in args[1:]:
             try:
