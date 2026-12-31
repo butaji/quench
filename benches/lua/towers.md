@@ -1,15 +1,42 @@
 # Towers
 
-## Workload
+The towers of Hanoi with 13 disks on linked lists.
 
-The source is [`bench/are-we-fast-yet/benchmarks/Lua/towers.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/towers.lua) at AWFY revision `715573ac44d5`.
-`towers:benchmark` creates three pile heads, pushes 13 linked disk records onto the first pile, then calls `move_disks(13, 1, 2)`. The recursive Hanoi traversal performs 8,191 moves; each move pops the source top, validates and pushes it to a destination, then increments the move count. The AWFY outer count is 600.
+## Algorithms
 
-## Native shape and related kernels
+| Algorithm | Where in the program | Primitive |
+| --- | --- | --- |
+| A disk moved, with the call | `move_disks` | `pile-move` |
+| A node to another stack | `push_disk`, `pop_disk_from` | `chain` |
 
-A direct C/LLVM shape keeps three pile-head pointers and 13 disk records with `size` and `next` fields. Recursive `move_disks` calls can be specialized by the disk count, while push/pop preserve the mutation and legality check. [`bench/primitives/chain.c`](../../bench/primitives/chain.c) exercises a similar pop-and-push link update, but Towers includes recursive ordering and the disk-size invariant.
+## Numbers
 
-## QC and Linux evidence
+<!-- numbers -->
+Historical Linux sample. Its no-JIT comparison used Lua 5.4 and LuaJIT without JIT. Refresh this table with Lua 5.5 using `bench/awfy/board.py` and `benches/fill.py` before treating it as current. A goal that is met has a +.
+
+| Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
+| --- | --- | --- | --- | --- | --- | --- |
+| no-jit | Lua 5.4, LuaJIT without JIT | 208.7 / 426.9 | 2.05 + | 0.27 + | 1248 / 2724 | 0.46 + |
+| default | LuaJIT | 34.4 / 72.4 | 2.10 + | 0.28 + | 1736 / 2808 | 0.62 + |
+| aot | C++ -O3 | 8.1 / 14.3 | 1.78 - | 0.16 + | 1312 / 3980 | 0.33 + |
+
+| Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
+| --- | --- | --- | --- | --- | --- | --- |
+| `pile-move` | 2.51 | 2.08 | 12.87 | 38.23 | 9.74 | 0.8 |
+| `chain` | 8.16 | 9.50 | 17.57 | 48.28 | 44.03 | 1.2 |
+<!-- end -->
+
+## Differences to the best version
+
+| Mode | Difference | State |
+| --- | --- | --- |
+| aot | A move is as fast as the C version, so what is missing to 2x of C++ lies in the calls: how many levels are opened into one | open, 1.8x |
+| default | Three functions were compiled twice, because nil at a list's end was learnt only by leaving the code | closed, 38.8 to 34.2 ms |
+
+
+## Source and QC evidence
+
+The source is [`towers.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/towers.lua), AWFY revision `715573ac44d5`.
 
 At `845d5c54cb`, peak row visits were 13,281. The largest function had 106 source rows, 1,455 residual rows and 6,262 instrumented instruction bytes. The AOT trace recorded 128 fact walks and 31 open events. Printed AOT text totaled 18,257 bytes versus 7,490 bytes of default JIT text. The AOT image was 59,632 bytes.
 

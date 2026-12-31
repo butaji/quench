@@ -1,14 +1,40 @@
 # Json
 
-## Workload
+Reads a text of JSON into objects.
 
-The source is [`json.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/json.lua), AWFY revision `715573ac44d5`. The entry parses one fixed minified document. It checks the parsed `head` object and an `operations` array of 156 elements. The parser scans bytes, reads strings and escapes, converts numbers, and creates arrays and objects with hash-index tables. The standard parameter repeats the parse 100 times. Text scanning, numeric conversion, allocation and object lookup are the main operations.
+## Algorithms
 
-## Native shape and related kernels
+| Algorithm | Where in the program | Primitive |
+| --- | --- | --- |
+| Text read character by character | `Parser:read` | `text-scan` |
+| Objects and lists made | `JsonObject:add`, `JsonArray:add` | none yet |
 
-A direct C/LLVM parser uses a cursor and explicit byte classification, with object/array builders and string/numeric conversion. [`bench/primitives/scan.c`](../../bench/primitives/scan.c), [`prefix.c`](../../bench/primitives/prefix.c) and [`splice.c`](../../bench/primitives/splice.c) isolate string scanning and copying. They do not cover JSON grammar, escape handling, number parsing or container creation. Their bounds are recorded in [`bench/primitives/README.md`](../../bench/primitives/README.md).
+## Numbers
 
-## QC and Linux evidence
+<!-- numbers -->
+Historical Linux sample. Its no-JIT comparison used Lua 5.4 and LuaJIT without JIT. Refresh this table with Lua 5.5 using `bench/awfy/board.py` and `benches/fill.py` before treating it as current. A goal that is met has a +.
+
+| Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
+| --- | --- | --- | --- | --- | --- | --- |
+| no-jit | Lua 5.4, LuaJIT without JIT | 203.4 / 450.0 | 2.21 + | 0.46 + | 3120 / 5452 | 0.57 + |
+| default | LuaJIT | 77.8 / 205.0 | 2.64 + | 0.48 + | 4828 / 9676 | 0.50 + |
+| aot | C++ -O3 | 13.9 / 31.3 | 2.26 + | 0.17 + | 1248 / 4108 | 0.30 + |
+
+| Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
+| --- | --- | --- | --- | --- | --- | --- |
+| `text-scan` | 0.54 | 1.98 | 4.43 | 27.38 | 9.48 | 3.7 |
+<!-- end -->
+
+## Differences to the best version
+
+| Mode | Difference | State |
+| --- | --- | --- |
+| aot | A character read and compared takes 3.7x of C | open, all goals met |
+
+
+## Source and QC evidence
+
+The source is [`json.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/json.lua), AWFY revision `715573ac44d5`.
 
 At `845d5c54cb` on Linux x86-64, `target/aot/json` was **249,360 bytes**. The AOT trace recorded 1,155 fact walks and 93 open events, with 111,816 bytes of emitted AOT text. The image contains integer multiply instructions, but stripped image-wide counts cannot attribute them to the parser.
 

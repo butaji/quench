@@ -1,14 +1,44 @@
 # Bounce
 
-## Workload
+100 balls move 50 times in a box and count how often they turn at a wall.
 
-The source is [`bounce.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/bounce.lua), AWFY revision `715573ac44d5`. The entry `bounce:benchmark` creates 100 balls from a deterministic LCG and advances them for 50 passes. `Ball:bounce` updates x and y by velocity, clamps each coordinate to 0 or 500, flips the corresponding velocity sign at a wall, and reports whether it bounced. One invocation performs 5,000 ball updates. The full input repeats the invocation 1,500 times, for 7.5 million ball updates. Its cost centers on field loads and stores, integer addition and comparisons, branches and method calls.
+## Algorithms
 
-## Native shape and related kernels
+| Algorithm | Where in the program | Primitive |
+| --- | --- | --- |
+| Move and turn | `Ball:bounce` | `ball-step` |
+| Random numbers | `Random:next` | none yet |
+| Objects in a list | start of `bounce:benchmark` | none yet |
 
-A direct C/LLVM shape uses an array of 100 ball records, an outer pass loop and an inner ball loop. Keep x, y and velocities in local scalar variables for one update, then store them back. Branches implement the clamps and hit count. The closest existing probe is [`bench/awfy/bounce-primitives.lua`](../../bench/awfy/bounce-primitives.lua), which separately times bounds checks, LCG, list access, field updates, method calls and allocation. [`bench/primitives/pairs.c`](../../bench/primitives/pairs.c) is unrelated to this benchmark's update loop.
+## Numbers
 
-## QC and Linux evidence
+<!-- numbers -->
+Historical Linux sample. Its no-JIT comparison used Lua 5.4 and LuaJIT without JIT. Refresh this table with Lua 5.5 using `bench/awfy/board.py` and `benches/fill.py` before treating it as current. A goal that is met has a +.
+
+| Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
+| --- | --- | --- | --- | --- | --- | --- |
+| no-jit | Lua 5.4, LuaJIT without JIT | 253.7 / 534.9 | 2.11 + | 0.36 + | 1248 / 2864 | 0.44 + |
+| default | LuaJIT | 36.1 / 76.1 | 2.11 + | 0.34 + | 2404 / 2932 | 0.82 - |
+| aot | C++ -O3 | 9.5 / 12.3 | 1.29 - | 0.14 + | 1248 / 4008 | 0.31 + |
+
+| Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ball-step` | 2.84 | 3.16 | 7.00 | 31.16 | 11.36 | 1.1 |
+<!-- end -->
+
+## Differences to the best version
+
+| Mode | Difference | State |
+| --- | --- | --- |
+| aot | A step is as fast as the C version, so 2x of C++ needs a better method than C's: two balls at once, or the coordinates apart from the objects | open |
+| no-jit | A conditional add multiplied; it masks now. What an operation gives is known from the operation, not compared at run time | closed, 262 to 254 ms |
+| default | Memory: 112 KB of compiler code too many. An order of its functions by calls gives at most 64 KB | open, one way tried and dropped |
+| default | About 10 ms of each run are compiling | open |
+
+
+## Source and QC evidence
+
+The source is [`bounce.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/bounce.lua), AWFY revision `715573ac44d5`.
 
 At `845d5c54cb` on Linux x86-64, the AOT image was **54,640 bytes**. The generated artifact is `target/aot/bounce`. The AOT trace recorded 38 fact walks and 22 open events. The largest instrumented function had 124 source rows and 31,565 instruction bytes. These are compiler counts, not runtime costs.
 

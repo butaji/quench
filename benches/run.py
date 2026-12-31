@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Times each algorithm that the benchmarks consist of: hand-written C, quench in its three modes, and the rival with a JIT.
+
+benches/run.py [--quench DIR] [--language lua|js] [--write] [name ...]
+
+DIR holds the binaries `quench` (Lua) and `quench-js`. The number is ns per step: the slope between a run and one three times as long, so that start and
+compiling don't count. C is the better one of gcc and clang. --write puts the numbers into benches/numbers/SYSTEM.tsv, for the named ones or all.
+"""
+import argparse
+import csv
+import platform
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+root = here.parent
+FOLDERS = {"here": here / "primitives", "bench": root / "bench/primitives"}
+COLUMNS = ["C", "aot", "default", "no-jit", "rival"]
+SHORTEST = 0.02          # seconds: below that the start of the process is most of it
+TRIALS = 3
+
+
+def timed(command, rounds):
+    start = time.perf_counter()
+    done = subprocess.run([*command, str(rounds)], capture_output=True, text=True, check=True, timeout=50)
+    return time.perf_counter() - start, float(done.stdout)
+
+
+def per_round(command):
+    rounds = 1
+    while timed(command, rounds)[0] < SHORTEST and rounds < 1 << 40:
+        rounds *= 4
+    short, long = (min(timed(command, n)[0] for _ in range(TRIALS)) for n in (rounds, 3 * rounds))
+    return (long - short) / 2 / rounds * 1e9
+
+
+def commands(name, folder, language, options):
+    source, out = folder / f"{name}.{language}", root / "target/benches"
+    out.mkdir(parents=True, exist_ok=True)
+    quench = Path(options.quench) / ("quench" if language == "lua" else "quench-js")
+    machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3"]
+    c = []
+    for compiler in filter(shutil.which, ("gcc", "clang")):
+        c.append([out / f"{name}.{compiler}"])
+        subprocess.run([compiler, "-O3", *machine, "-ffp-contract=off", "-fwrapv", folder / f"{name}.c", "-o", *c[-1], "-lm"], check=True)
+    subprocess.run([quench, "aot", source, out / name], check=True)
+    rival = shutil.which("luajit" if language == "lua" else "bun")
+    return {"C": c, "aot": [[out / name]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[rival, source]] if rival else []}
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--quench", default=root / "target")
+    options.add_argument("--language", choices=["lua", "js"])
+    options.add_argument("--write", action="store_true")
+    options.add_argument("names", nargs="*")
+    options = options.parse_args()
+    with open(here / "primitives.tsv") as file:
+        table = {row["name"]: row for row in csv.DictReader(file, delimiter="\t")}
+    if unknown := set(options.names) - set(table):
+        sys.exit(f"not in primitives.tsv: {', '.join(sorted(unknown))}")
+    numbers = here / "numbers" / f"{platform.system().lower()}-{platform.machine()}.tsv"
+    known = {}
+    if numbers.exists():
+        with open(numbers) as file:
+            known = {row["name"]: row for row in csv.DictReader(file, delimiter="\t")}
+    commit = subprocess.run(["git", "rev-parse", "--short=10", "HEAD"], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+    print(f"{'ns per step':<18}" + "".join(f"{c:>9}" for c in COLUMNS) + f"{'aot / C':>9}")
+    for name in options.names or table:
+        row, folder = table[name], FOLDERS[table[name]["folder"]]
+        for language in ("lua", "js"):
+            if options.language not in (None, language) or not (folder / f"{name}.{language}").exists():
+                continue
+            ways = commands(name, folder, language, options)
+            if len({timed(command, 7)[1] for way in ways.values() for command in way}) > 1:
+                sys.exit(f"{name}.{language}: the answers differ")
+            ns = {column: min(map(per_round, way)) / int(row["steps"]) if way else None for column, way in ways.items()}
+            key = f"{name}.{language}"
+            known[key] = {"name": key, **{c: "" if v is None else f"{v:.2f}" for c, v in ns.items()}, "commit": commit}
+            print(f"{key:<18}" + "".join(f"{known[key][c]:>9}" for c in COLUMNS) + f"{ns['aot'] / ns['C']:>9.1f}", flush=True)
+    if options.write:
+        numbers.parent.mkdir(exist_ok=True)
+        with open(numbers, "w", newline="") as file:
+            out = csv.DictWriter(file, ["name", *COLUMNS, "commit"], delimiter="\t", lineterminator="\n")
+            out.writeheader()
+            out.writerows(known[key] for key in sorted(known))
+
+
+main()

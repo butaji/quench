@@ -85,11 +85,11 @@ Measure peak RSS in a fresh process for each run. Exclude AOT compilation from r
 | Lua/AWFY | No JIT | Lua 5.5 and LuaJIT with JIT off | 0.75 |
 | Lua/AWFY | Default | LuaJIT with JIT on | 0.75 |
 | Lua/AWFY | AOT | C++ `-O3` | 0.75 |
-| JS/V8 v7 | No JIT | QuickJS, latest stable Node with `--jitless`, and Bun 1.5 with JIT off | 0.25 |
-| JS/V8 v7 | Default | Latest stable Node and Bun 1.5 with JIT on | 0.25 |
-| JS/V8 v7 | AOT | C, C++, and Bun 1.5 compiled output | 0.75 |
+| JS/V8 v7 | No JIT | QuickJS 2026-06-04, Node v26.15.1 with `--jitless`, and Bun 1.5.0 with JIT off | 0.25 |
+| JS/V8 v7 | Default | Node v26.15.1 and Bun 1.5.0 with JIT on | 0.25 |
+| JS/V8 v7 | AOT | C, C++, and Bun 1.5.0 AOT | 0.75 |
 
-For Bun, keep the standalone `bun build --compile` executable separate from raw native C or C++ output. Its packaging includes the Bun runtime, so report runtime and image size as different artifact types. Verify Bun 1.5's exact JIT controls and AOT packaging before recording measurements. The Node 24 data in [`benches/js/linux.md`](benches/js/linux.md) is historical compatibility diagnostics, not the current Node reference.
+For Bun, disable JIT with `BUN_JSC_useJIT=0` and build machine-code AOT with `bun build --compile --aot`. Keep its standalone executable separate from raw C or C++ output because the package includes the Bun runtime. Report runtime and image size as different artifact types. The Node 24 data in [`benches/js/linux.md`](benches/js/linux.md) is historical compatibility diagnostics, not the current Node reference.
 
 For a compatibility check, run `python3 bench/v8v7.py DIR` with Node on
 PATH and the original V8 v7 files in DIR. Run one workload per job, for example
@@ -231,5 +231,6 @@ The design is in [AGENTS.md](AGENTS.md), the one form of every program in [qc/co
 `bench/awfy/bundle` writes the AWFY programs to `target/awfy`. MIT, see [LICENSE-MIT](LICENSE-MIT).
 
 For a breakdown of Bounce, run `bench/awfy/bounce-primitives.lua` with each interpreter.
+[benches](benches/README.md) takes every benchmark apart into its algorithms, with the best C beside each, numbers and what is still open.
 It checks the result and reports process CPU milliseconds per million updates.
 These diagnostic loops are separate from the full AWFY comparison.
