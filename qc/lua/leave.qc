@@ -25,7 +25,7 @@
   ;; themselves say which rows need the lookup.
   (and n (case g
     index-non-int (and (= (newest n) 1) (> (entry-cost (fn-count (fn n))) SETTLE-AT))
-    (index-behind index-learnt nameless set-learnt index-missed tables-equal) (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED)
+    (index-behind index-learnt nameless set-learnt index-missed tables-equal) (> (load8 (prof n) COST-SO-FAR) (* 2 SETTLE-AT))
     0)))
 ;; An indexed store can extend the list, changing later bounds checks in the same loop.
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
@@ -96,7 +96,7 @@
                        (and n (!= g index-missed) (>= (newest n) 2))))
             (left-marked (fn-rows f) g)))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
-    (and counts (or (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT) (affords? n)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
+    (and counts (or (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT) (and (affords? n) (or (< (newest n) 2) (<= (load8 (prof n) COST-SO-FAR) (* 2 SETTLE-AT))))) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
 (def (each-number from at what)
