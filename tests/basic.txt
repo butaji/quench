@@ -39,3 +39,9 @@ true 99 0 21 10 10 undefined undefined 1 99
 b true b 3 1 zb
 abc abc aXb2 ab a$1&b$2& a1!b2!
 1.75 2.25 4.5 11 11 3 ab
+9
+undefinedundefinedundefined
+4
+undefined
+30
+15

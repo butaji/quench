@@ -418,14 +418,14 @@
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
 (def (function-body method self) (function-for method self (val 0)))
-;; Does the body begin with functions? Said where its names are looked for.
+;; The note of the first function in the body, or 0 (js-names).
 (room FUNCTIONS 8)
 (closed (function-for method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
     (function-start self mine)
     (let (n (if (and JS (= method 2)) (do (store8 FUNCTIONS 0 (js-names 1)) 1) (do (need '(' "'(' expected") (parameters method))))
-      (if (and JS (load8 FUNCTIONS 0)) (js-functions))
+      (if (and JS (load8 FUNCTIONS 0)) (js-functions (load8 FUNCTIONS 0)))
       (block)
       (close-of (if JS '}' END-) line)
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
@@ -972,7 +972,7 @@
 (closed (parse-once p n)
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
-  (if JS (do (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
+  (if JS (do (store8 PASSES 0 0) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (if (= (peek 0) '#') (rest-of-line))
   (new-local (name-of "_ENV") 0)

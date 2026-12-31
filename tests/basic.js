@@ -138,3 +138,11 @@ console.log("abc".replace(/z/, "x"), "abc".replace(/z/g, "x"), "a1b2".replace(/\
 function sumPair(a, b) { return a + b; }
 for (var pairIndex = 0; pairIndex < 10000; ++pairIndex) sumPair(1, 2);
 console.log(sumPair(0.5, 1.25), sumPair(1, 1.25), sumPair(1.5, 3), sumPair(1, "1"), sumPair("1", 1), sumPair(true, 2), sumPair("a", "b"));
+// Names used in front of their declarations, with functions inside standing first.
+function namesT(){ (function(){var q=1; return q})(); var b=function(){return zz}; var zz=8; var r=b(); if(r){(function(){function inner(){}; var o1=1, o2=2;})()} return r+u1(); function u1(){return hoisted===undefined?1:2} var hoisted=3; } console.log(namesT());
+function namesV(){ return typeof later1+typeof later2+typeof later3; for(var later1 in {}){} for(var later2=0,later3=1;;){break} } var later1=1,later2=2,later3=3; console.log(namesV());
+function namesW(){ var a=(function(){ return arguments.length })(1,2,3), b=arguments.length; return a+b } console.log(namesW(9));
+function namesF(a){ var t=typeof g; if(a){ var x=1; function h(){return 5} } for(var i=0,j=2;i<1;i++){} function g(){return x+j} return t+g()+ (typeof arguments)+arguments.length; }
+function namesK(){ return z; var z=3, y=function(){var q=1, r=2; return q+r}, w=4; } console.log(namesK());
+function namesM(){ function a(){return b()+c} const c=7; let b=function(){return c*2}, e=9; return a()+e } console.log(namesM());
+function namesN(){ var a=[1,2,{b:3,c:4}], b=a[2], c={x:function(){var u=1,v=2;return u+v},y:6}, d=c.x(); return a.length+b.b+d+c.y } console.log(namesN());

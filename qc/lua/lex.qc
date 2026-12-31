@@ -79,15 +79,18 @@
                 (let (level (if (= (peek 0) '[') (long-level '[') -1))
                   (if (>= level 0) (do (skip (+ level 2)) (long-end level "unfinished long comment (starting at line " (g LINE))) (rest-of-line)))
                 (go (g POS))) c)))))))
-(def (match-byte x) (& (- x 0x0101010101010101) (^ x -1) 0x8080808080808080))
-;; A borrow may mark bytes after a match. Only the first set bit counts.
+;; The eighth bit of each byte that is 0. A borrow may mark bytes behind one: only the first counts.
+(def (zero-bytes x) (& (- x 0x0101010101010101) (^ x -1)))
+;; With LINES the bytes below 14 are marked, and the seldom one that ends no line is passed by itself.
 (def (scan-text p end delim lines escaped)
   (let (d (* delim 0x0101010101010101))
     (rec go (p p)
       (if (<= (+ p 8) end)
-        (let (w (load8 p 0) hits (| (if lines (| (match-byte (^ w 0x0a0a0a0a0a0a0a0a)) (match-byte (^ w 0x0d0d0d0d0d0d0d0d))) 0)
-                                  (if (>= delim 0) (match-byte (^ w d)) 0) (if escaped (match-byte (^ w 0x5c5c5c5c5c5c5c5c)) 0)))
-          (if hits (+ p (>> (ctz hits) 3)) (go (+ p 8))))
+        (let (w (load8 p 0)
+              hits (& (| (if (>= delim 0) (zero-bytes (^ w d)) 0)
+                         (& (| (if lines (- w 0x0e0e0e0e0e0e0e0e) 0) (if escaped (- (^ w 0x5c5c5c5c5c5c5c5c) 0x0101010101010101) 0)) (^ w -1))) 0x8080808080808080))
+          (if (not hits) (go (+ p 8))
+            (let (at (+ p (>> (ctz hits) 3)) c (load1 at 0)) (if (and lines (< c 14) (not (eol? c)) (!= c delim)) (go (+ at 1)) at))))
         (= p end) end
         (let (c (load1 p 0)) (if (or (and lines (eol? c)) (= c delim) (and escaped (= c 92))) p (go (+ p 1))))))))
 (closed (rest-of-line) (s POS (scan-text (g POS) (g END) -1 1 0)))
@@ -181,11 +184,15 @@
     (s POS p)
     (let (v (number-in start p)) (if (= v 0) (syntax "malformed number") (is-token NUMBER (if (and JS (boxed? v)) (num-val (float (int-of v))) v))))))
 
+;; Who only looks for what stands behind a text asks for its end alone. A newline in it counts as a line, and an error is said: both by DECODE.
+(room PASSES 8)
 (closed (quoted end)
-  (let (from (+ (g POS) 1) limit (g END) p (scan-text from limit end 1 1))
-    (if (and (< p limit) (= (load1 p 0) end))
-      (do (s POS (+ p 1)) (is-token STRING (identifier from (- p from) 1 limit)))
-      (decode end))))
+  (let (start (+ (g POS) 1) limit (g END) passes (and JS (load8 PASSES 0)))
+    (rec go (from start)
+      (let (p (scan-text from limit end 1 1) c (if (< p limit) (load1 p 0) 10))
+        (if (= c end) (do (s POS (+ p 1)) (is-token STRING (if passes (val 0) (identifier start (- p start) 1 limit))))
+          (and passes (= c 92) (< (+ p 1) limit) (not (eol? (load1 p 1)))) (go (+ p 2))
+          (decode end))))))
 (def (string-token p n) (is-token STRING (named (str-of p n))))
 ;; Keep the cursor local until an escape needs the parser or the token ends.
 (closed (decode end)
