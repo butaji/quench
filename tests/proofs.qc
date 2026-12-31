@@ -1,4 +1,5 @@
 ;; Each body receives arbitrary words. Main gives its residual row budget.
+(def (same-table x y z) (- (functions) (functions)))
 (def (commute x y z) (- (* x y) (* y x)))
 (def (cross x y z) (- (+ x y) (+ y z)))
 (def (difference x y z) (- (- x z) (- y z)))
@@ -279,7 +280,7 @@
     negative-mask 2
     negative-boundary 0
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
+    (same-table commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
     (branch-single-bit) 7
     (branch-mask-align bits-branch-nonneg) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul sub-add-cancel) 3

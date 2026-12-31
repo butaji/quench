@@ -1088,7 +1088,12 @@
 (def (round-word-of x p c mark i g a)
   (if (and (= (kind x) VAL) (not (formed x)) (or (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) (& (>> c 1) 127)) (or (there? x) (and (= i IN-MEMORY) (not (known x)) (there? (load8 (- (load8 p 0) 24) 0)))))) (call g a x (| mark (<< i 32))) a))
 ;; A word of x, which may be no object: then the same one of another is loaded, that of the object where CELL finds x, or what the program begins with. Nobody asks for it.
-(def (object-at cell) (if (and (u< (- cell ENTRIES) (<< 1 24)) (there? (load8 (- cell 24) 0))) (written-as (load8 (- cell 24) 0) INT) (let (r (made! (register INT) 53 0 0)) (do (put 53 r 0 0) r))))
+(def (object-at cell) (if (and (u< (- cell ENTRIES) (<< 1 24)) (there? (load8 (- cell 24) 0))) (written-as (load8 (- cell 24) 0) INT) (function-table)))
+;; The table address is invariant. Its contents still follow ordinary memory facts.
+(def (function-table)
+  (let (p (equal-place 53 0 0))
+    (if (load8 p 0) (- (load8 p 0) 1)
+      (let (r (made! (register INT) 53 0 0)) (note! p (+ r 1)) (put 53 r 0 0) r))))
 (def (word-of x c cell)
   (let (op (& (>> c 1) 127) off (& (>> c 8) 0xffffff))
     (if (or (there? x) (recall (base-of x) (+ (added-of x) off) op)) (make-load op x off)
@@ -1611,6 +1616,7 @@
       (one op) (set-value t d (moved (make op (value-of t a) 0) (source-kind t d)))
       (or (= op 56) (= op 59)) (put op 0 (value-of t a) 0)
       (= op 60) (let (x (value-of t a)) (if (known x) 0 (put op 0 (written-as x INT) 0)))
+      (= op 53) (set-value t d (function-table))
       (let (new (fresh-register (source-kind t d)))
         (if (= op 13) (do (made! new 13 a b) (ranged! new 4096 (<< 1 47)) (put op new a b))
           (= op 12) (do (forget-all) (put-call t 0 r 12 0))
@@ -1619,7 +1625,6 @@
                       (if (and (load8 t 40) (known x)) (do (note! (+ t 40) (| LOWEST (load8 t 40))) (local-frame new (lo x)))
                           (load8 t 40) (wrong "dynamic frame in static function\n")
                           (put op new x 0)))
-          (= op 53) (put op (made! new op 0 0) 0 0)
           (put op new 0 0))
         (if (!= op 12) (set-value t d new))))))
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
