@@ -57,11 +57,14 @@ fn dispatcher_entry(mut source: str,entry: u64,body: u64) {
 
 // Function literals are inline regions skipped by their enclosing body.
 // Give Blood one function per guest body so unrelated branches never meet.
-fn print_body(p: Program,start: u64,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str,mut compiler: AssignmentCompiler) -> str {
+fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str,mut compiler: AssignmentCompiler) -> str {
+    let start = b.start
     let end = p.code.len()
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
     let name = "body$start"
-    let r = Residual { source: signature(name) }
+    let typed = typed_body(p,b)
+    let r = Residual { source: "$typed${signature(name)}" }
+    if !typed.is_empty() { r.source.push("if typed$start(mut m,frame)? is .Some(result) { return result }\n") }
     r.source.push("let ip = start\nwhile true {\nmatch ip {\n")
     dispatcher_entry(mut dispatch,start,start)
     let i = start
@@ -98,7 +101,7 @@ fn print_run(p: Program) -> str {
     let compiler = assignment_compiler()
     dispatch.push("match start {\n")
     for b in p.bodies {
-        let body = print_body(p,b.start,starts,functions,mut dispatch,mut compiler)
+        let body = print_body(p,b,starts,functions,mut dispatch,mut compiler)
         source.push(body)
     }
     dispatch.push("_ => { assert false; .Nil }\n}\n}\n")
