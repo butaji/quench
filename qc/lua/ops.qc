@@ -126,7 +126,9 @@
 ;; PC: the row that is walked, 0 in code. There a nil is noted, for code that is made of it later.
 (def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
 (def (index-from (t val) (k val) pc) val
-  (if (not (table? t)) (beyond-index t k)
+  (if (not (table? t))
+    (if (and JS (str? t) (= k (js-length))) (int-word (str-len t))
+      (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
         (int? k) (let (i (list-index k) list (list-of t))
