@@ -1,7 +1,9 @@
 namespace quench
 
+// Each payload fits in one machine word. Body and handler indices are
+// bounded by program size, frame indices by activation.
 @derive(Copy, Eq, Show, Hash)
-enum V { Resume, Escape(u64,u64), Nil, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u64,u64), Host(u64) }
+enum V { Resume, Escape(u32,u32), Nil, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
 
 @derive(Copy, Eq, Show)
 enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }

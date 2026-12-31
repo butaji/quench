@@ -70,7 +70,7 @@ fn unwind(mut ip: u64,v: V,next: u64) -> V {
         .Resume => { ip = next },
         .Escape(to,n) => {
             if n > 1 { return .Escape(to,n-1) }
-            ip = to
+            ip = to.to_u64()
         },
         _ => return v
     }

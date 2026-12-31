@@ -222,6 +222,7 @@ fn compile(source: str, js: bool, planned: bool = true) -> Program fails { Fault
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
+    if r.p.code.len() > std.u32.MAX.to_u64() { fail Fault { message: "program too large" } }
     r.p.normalize()
     if planned { r.p.mix() }
     r.p

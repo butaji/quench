@@ -7,7 +7,10 @@ struct Live {
 fn Live.mark(mut live: Live, v: V) {
     match v {
         .Obj(i) if !live.tables[i] => { live.tables[i] = true; live.pending.push(v) },
-        .Closure(_,i) if !live.frames[i] => { live.frames[i] = true; live.pending.push(v) },
+        .Closure(_,frame) => {
+            let i = frame.to_u64()
+            if !live.frames[i] { live.frames[i] = true; live.pending.push(v) }
+        },
         _ => {}
     }
 }
@@ -18,7 +21,7 @@ fn Live.trace(mut live: Live, m: VM) {
     live.mark(m.array_proto)
     for v in m.stack { live.mark(v) }
     for i in 0..m.frames.len() {
-        if m.frames[i].active { live.mark(.Closure(0,i)) }
+        if m.frames[i].active { live.mark(.Closure(0,i.to_u32())) }
     }
     while (try live.pending.pop()) is .Ok(v) {
         if v is .Obj(i) {
@@ -32,8 +35,9 @@ fn Live.trace(mut live: Live, m: VM) {
             for dict in m.heap[i].fields.sparse {
                 dict.for_each { k, item => live.mark(k); live.mark(item) }
             }
-        } else if v is .Closure(_,i) {
-            live.mark(.Closure(0,m.frames[i].parent))
+        } else if v is .Closure(_,frame) {
+            let i = frame.to_u64()
+            live.mark(.Closure(0,m.frames[i].parent.to_u32()))
             for item in m.frames[i].locals { live.mark(item) }
         }
     }

@@ -165,8 +165,9 @@ fn VM.test_top(mut m: VM, keep: bool, expected: bool) -> bool {
 }
 // Captured frames enter vacant only after tracing proves them unreachable.
 // Every invocation overwrites the parameters and clears any omitted ones.
-fn VM.activate(mut m: VM,b: Body,parent: u64,base: u64,count: u64) -> u64 {
+fn VM.activate(mut m: VM,b: Body,parent: u64,base: u64,count: u64) -> u64 fails { Fault } {
     let frame = (try m.vacant.pop()).ok() ?? m.frames.len()
+    if frame > std.u32.MAX.to_u64() { fail Fault { message: "frame limit exceeded" } }
     let locals = if frame == m.frames.len() { Vec.with_capacity<V>(b.size) }
                  else { std.mem.replace<Vec<V>>(mut m.frames[frame].locals,[]) }
     locals.clear()
@@ -183,8 +184,9 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
     let callee = m.stack[base]
     if callee is .Obj(i) && m.heap[i].behavior is .Callable(f) { callee = f }
     let value = V.Nil
-    if callee is .Closure(id,parent) {
-        let frame = m.activate(p.bodies[id],parent,base,count)
+    if callee is .Closure(body,parent) {
+        let id = body.to_u64()
+        let frame = m.activate(p.bodies[id],parent.to_u64(),base,count)?
         let result = try run(mut m,p,frame,p.bodies[id].start)
         m.frames[frame].active = false
         if result is .Err(e) { fail e.clone() }
@@ -211,7 +213,7 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
 }
 fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
     if m.js { m.collect_if_needed() }
-    let f = V.Closure(id,frame)
+    let f = V.Closure(id.to_u32(),frame.to_u32())
     if !m.js { m.stack.push(f); return }
     let obj = m.table()
     let proto = m.table()
