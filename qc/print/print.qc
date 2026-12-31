@@ -923,7 +923,8 @@
         (unmade open)
         (caller-stores s open)
         (stays-from open 0)
-        (if (and (< side COLD) (not (all-straight (- open 1))) (only-jump start) (> (loaded-by other 1) 0))
+        ;; A single move stays in line: it costs no more than the jump to it and back.
+        (if (and (< side COLD) (not (all-straight (- open 1))) (only-jump start) (> (loaded-by other 1) 1))
             (let (target (take-back-jump))
               (begins open 0 target)
               (store8 SIDE 0 COLD)
