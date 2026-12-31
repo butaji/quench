@@ -19,6 +19,7 @@ Use a separate `--out` per experiment to retain results.
 | carry, 64 multiply and carry steps | Crypto | unsigned 16-bit limbs, bounded carry and product |
 | orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
 | [pairs](pairs.md), 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
+| [ray-ball](ray-ball.md), sphere and plane hit distances | RayTrace | temporary vector lifetime, fixed field slots, direct intersection arithmetic |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
 | erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |

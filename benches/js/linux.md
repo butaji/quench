@@ -65,7 +65,7 @@ Every run verified the full 128 x 128 density checksum against Node, dynamic
 and static C++, and Bun AOT. It passed startup, missed runtime against C++ and
 Bun, and missed RSS against C++ while passing the Bun RSS limit. The exact
 board output is saved in
-[`board-navier-stokes.log`](../numbers/aot-overrides/board-navier-stokes.log).
+[`navier-stokes-0e36d6ec6e.log`](../numbers/diagnostics/navier-stokes-0e36d6ec6e.log).
 
 The 15-sample Richards result measured QX AOT at 0.124 ms startup, 0.168 ms
 runtime and 384 KiB peak RSS. Its image was 112,896 bytes. It stayed below both

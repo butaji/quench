@@ -67,9 +67,9 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 48 | `bits-to-bytes` | 1 | Lua:mandelbrot | 15.3% / 1/1 | 0.50 | 0.55 | 2 | 0.021 | LUA 1.79x (265f72b83e) | lua:mandelbrot no-jit/runtime |
 | 49 | `orbit` | 1 | Lua:mandelbrot | 15.3% / 1/1 | 0.50 | 0.55 | 2 | 0.021 | LUA 1.00x (265f72b83e) | lua:mandelbrot no-jit/runtime |
 | 50 | `missing js:regexp The program itself read` | 1 | JS:regexp | 75.7% / 1/1 | 0.25 | 0.25 | 5 | 0.0095 | — | js:regexp aot/runtime |
-| 51 | `text-scan` | 1 | Lua:json | 3.6% / 1/1 | 0.50 | 0.55 | 2 | 0.005 | LUA 3.16x (265f72b83e) | lua:json aot/runtime |
-| 52 | `missing js:crypto Quotient digit guessed with fractions` | 1 | JS:crypto | 34.7% / 1/1 | 0.25 | 0.25 | 5 | 0.0043 | — | js:crypto default/runtime |
-| 53 | `missing lua:json Objects and lists made` | 1 | Lua:json | 3.6% / 1/1 | 0.25 | 0.25 | 5 | 0.00045 | — | lua:json aot/runtime |
+| 51 | `json-object-append` | 1 | Lua:json | 3.6% / 1/1 | 0.50 | 0.55 | 2 | 0.005 | LUA 8.15x (f1fce2d923) | lua:json aot/runtime |
+| 52 | `text-scan` | 1 | Lua:json | 3.6% / 1/1 | 0.50 | 0.55 | 2 | 0.005 | LUA 3.16x (265f72b83e) | lua:json aot/runtime |
+| 53 | `missing js:crypto Quotient digit guessed with fractions` | 1 | JS:crypto | 34.7% / 1/1 | 0.25 | 0.25 | 5 | 0.0043 | — | js:crypto default/runtime |
 | 54 | `missing lua:storage Random sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.25 | 0.25 | 5 | 0 | — | lua:storage no-jit/runtime |
 | 55 | `startup and entry` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 0.0% / 21/22 | 0.35 | 0.35 | 3 | 0 | — | js:deltablue no-jit/startup |
 | 56 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.50x (265f72b83e) | lua:permute no-jit/runtime |
