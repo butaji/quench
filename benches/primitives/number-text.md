@@ -24,3 +24,7 @@ diff <(/tmp/number-text strings) <(target/quench-js --no-jit benches/primitives/
 `python3 benches/run.py --language js number-text` reported 43.18 ns/key for the C++ reference, 300.39 ns/key for QC AOT, 360.83 ns/key for default QC, and 399.04 ns/key for QC no-JIT. It consumes each result through a weighted length checksum so the string conversion remains observable. An earlier byte-by-byte checksum raised the QC readings to 438 ns/key AOT, 1,030 ns/key default, and 1,057 ns/key no-JIT, which showed the checksum loop was a large part of the measurement. The current figures are a Linux primitive measurement, not an end-to-end Splay speedup.
 
 `benches/round.py --language js number-text` registers the probe, but Callgrind instruction counts are blocked in this environment. Valgrind 3.24 reports `js: stack overflow` for even a one-call `String(0.5)` JS probe. The same error occurs with `--main-stacksize=200000000` and after trying 16 `START` environment paddings from 16 through 4,096 bytes, so this does not identify a formatter-specific instruction gap.
+
+## Rejected scratch-size trial
+
+`js-num-text` reserves 400 bytes for output and 2,000 bytes for its digit scratch area. The formatter writes at most 17 significant digits, with ECMAScript output at most 24 bytes. I tested reducing both scratch sizes to 32 bytes in a private worktree. The output matched the reference, but timings did not improve: AOT 308.71, default 363.46, and no-JIT 402.47 ns/key, versus 300.39, 360.83, and 399.04 at the baseline. I rejected the change.
