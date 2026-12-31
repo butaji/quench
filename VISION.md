@@ -366,3 +366,29 @@ Pass their proposed combined size in the metric's units. For example,
 `(richards-js-aot-open-total-rows-replacement 2680)` returned 1 when
 the largest body's allowance was 2,679 rows. All other bodies are held
 fixed. Regenerate after a change to include effects on other bodies.
+
+### From a gap to a bound on a primitive
+
+Every measured gap also gives a QC function with the suffix `-unit`.
+Pass the measured amount removed, the fixed replacement cost and the
+number of equal-cost units in the replacement. It returns the largest
+whole cost per unit that fits, or -1 if even free units cannot fit
+or the inputs are invalid. For a 5 ns shortfall, replacing 12 ns
+with 1 ns of setup and three operations allows 2 ns per operation.
+For RSS, use bytes present together at the peak. Cumulative allocation
+does not establish how much of the peak can disappear.
+
+Use repeated `--candidate PATH` arguments with `--gaps` on either runner
+to measure alternative Quench binaries in the same trials. Supply
+`--cpp-dir` for Lua AOT and include `--static-cpp-dir` to constrain file
+size. Run JS compiler budgets separately. Index 0 is the original
+build. The alternatives follow in command order.
+
+`(lua-solution)` selects the first build satisfying all requested
+measurements together. `(lua-progress)` selects the first that reduces
+at least one shortfall without increasing any. Each returns -1 when
+there is no match. JS uses the prefix `js-`. Ask a particular bound
+how much remains with e.g. `(storage-aot-rss-bytes-left 1)`. The
+runners' exit status still checks the original build. These choices
+describe measured samples. Repeat the comparison before adopting
+a change, especially when timings are close.

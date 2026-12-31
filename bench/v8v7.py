@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from time import perf_counter
 
-from goals import compare, launcher, measure
+from goals import choices, compare, launcher, measure
 from budgets import BASE, check_costs, check as check_budget
 
 programs = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
@@ -49,25 +49,31 @@ def run(command):
 def compare_runs(source, app, expected, mode, commands):
     """Startup loads the same definitions, without invoking the cases."""
     init = source.with_suffix(".start.js")
-    if mode == "aot":
-        image = app.with_suffix(".start")
-        run(["target/quench-js", "aot", init, image])
-        ours = [([image], b""), ([app], expected)]
-    else:
-        js = ["target/quench-js"] + (["--no-jit"] if mode == "no-jit" else [])
-        ours = [([*js, init], b""), ([*js, source], expected)]
+    versions = []
+    for i, binary in enumerate(builds):
+        if mode == "aot":
+            full = app if not i else app.with_suffix(f".{i}")
+            image = app.with_suffix(f".{i}.start")
+            if i:
+                run([binary, "aot", source, full])
+            run([binary, "aot", init, image])
+            versions.append([([image], b""), ([full], expected)])
+        else:
+            js = [binary] + (["--no-jit"] if mode == "no-jit" else [])
+            versions.append([([*js, init], b""), ([*js, source], expected)])
     rivals = []
     for command in commands:
         argv = shlex.split(command.replace("{name}", app.name))
         # A native reference accepts the number of invocations.
         start, full = ("0", "1") if mode == "aot" else (init, source)
         rivals.append([([*argv, start], b""), ([*argv, full], expected)])
-    mine, *refs = measure(launch, [ours, *rivals], args.runs, args.runs)
-    return all(compare("js", app.name + "-js", mode, commands, mine, refs, gaps))
+    results = measure(launch, versions + rivals, args.runs, args.runs)
+    return all(compare("js", app.name + "-js", mode, commands, results[0], results[len(builds):],
+                       gaps, results[1:len(builds)], search))
 
 
 def check(source, app, expected, mode):
-    js = ["target/quench-js"]
+    js = [builds[0]]
     label = app.name + "-js"
     traced = args.budgets and mode != "no-jit"
     if traced:
@@ -100,7 +106,12 @@ parser.add_argument("--reference", nargs=2, action="append", metavar=("MODE", "C
                     help="measure gaps for this mode against COMMAND, repeat for more rivals")
 parser.add_argument("--runs", type=int, default=3, help="fresh processes per measurement")
 parser.add_argument("--gaps", type=Path, help="write QC definitions for measured goals")
+parser.add_argument("--candidate", action="append", default=[], help="additional Quench JS build for --gaps")
 args = parser.parse_args()
+builds = ["target/quench-js", *args.candidate]
+search = []
+if args.candidate and (not args.reference or not args.gaps or args.budgets):
+    parser.error("candidate comparisons require --reference and --gaps without --budgets")
 gaps = []
 if args.gaps and not (args.reference or args.budgets):
     parser.error("--gaps needs --reference or --budgets")
@@ -143,6 +154,8 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)
                 failed = True
+if args.candidate and len(search) == 3 * len(references) * len(args.programs or programs):
+    choices(gaps, "js", builds, search)
 if args.gaps:
     args.gaps.write_text("\n".join(gaps) + "\n")
 raise SystemExit(int(failed))

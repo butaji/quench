@@ -18,10 +18,19 @@ class Gap:
     def excess(self):
         return max(0, self.actual - self.limit)
 
+    @property
+    def need(self):
+        return ceil(self.actual - self.limit)
+
     def define(self, definitions, prefix):
         # Preserve slack. A slower or larger candidate supplies a negative saving.
-        need = ceil(self.actual - self.limit)
-        definitions.append(f"(def ({prefix}-{self.metric} saved) (max 0 (- {need} saved)))")
+        need = self.need
+        name = f"{prefix}-{self.metric}"
+        definitions.append(f"(def ({name} saved) (max 0 (- {need} saved)))")
+        definitions.append(f"(def ({name}-unit removed fixed count) "
+                           f"(let (room (- removed fixed {need})) "
+                           f"(if (or (<= count 0) (< removed 0) (> removed {int(self.actual)}) "
+                           f"(< fixed 0) (> fixed {int(self.limit)}) (< room 0)) -1 (/ room count))))")
         return need <= 0
 
     def describe(self):
@@ -42,7 +51,34 @@ def performance(suite, mode, measured, reference):
                 measured, reference)]
 
 
-def compare(suite, program, mode, rivals, measured, references, definitions):
+def choices(definitions, suite, builds, trials):
+    """One build must satisfy every measured bound. Keep partial progress separate."""
+    if len(builds) < 2 or not trials:
+        raise ValueError("missing builds or trials")
+    checks = []
+    for prefix, bounds in trials:
+        if len(bounds) != len(builds) or len({(b.metric, b.limit) for b in bounds}) != 1:
+            raise ValueError("incomplete or incomparable trial")
+        base = bounds[0]
+        name = f"{prefix}-{base.metric}"
+        # Subtract rounded obligations, so a half-ns median cannot round into a pass.
+        cases = " ".join(f"{i} {base.need - b.need}" for i, b in enumerate(bounds[1:], 1))
+        definitions.append(f"(def ({name}-left pick) ({name} (case pick {cases} 0)))")
+        checks.append(f"{name}-left")
+    for rule, op, test in [("fits", "and", "(= ({0} pick) 0)"),
+                           ("safe", "and", "(<= ({0} pick) ({0} 0))"),
+                           ("gains", "or", "(< ({0} pick) ({0} 0))")]:
+        terms = " ".join(test.format(name) for name in checks)
+        definitions.append(f"(def ({suite}-{rule} pick) ({op} {terms}))")
+    for i, build in enumerate(builds):
+        print(suite, "choice", i, build)
+    for name, test in [("solution", "({0}-fits {1})"),
+                       ("progress", "(and ({0}-safe {1}) ({0}-gains {1}))")]:
+        cases = " ".join(f"{test.format(suite, i)} {i}" for i in range(len(builds)))
+        definitions.append(f"(def ({suite}-{name}) (if {cases} -1))")
+
+
+def compare(suite, program, mode, rivals, measured, references, definitions, candidates=(), trials=None):
     prefix = f"{program}-{mode}"
     for i, (rival, ref) in enumerate(zip(rivals, references), 1):
         gaps = performance(suite, mode, measured, ref)
@@ -50,7 +86,11 @@ def compare(suite, program, mode, rivals, measured, references, definitions):
         for gap in gaps:
             gap.define(definitions, f"{prefix}-ref{i}")
     best = [min(column) for column in zip(*references)]
-    return [g.define(definitions, prefix) for g in performance(suite, mode, measured, best)]
+    bounds = performance(suite, mode, measured, best)
+    if candidates:
+        other = [performance(suite, mode, sample, best) for sample in candidates]
+        trials.extend((prefix, column) for column in zip(bounds, *other))
+    return [g.define(definitions, prefix) for g in bounds]
 
 
 def launcher(directory):
@@ -66,9 +106,10 @@ def measure(launch, commands, starts, runs):
         raise ValueError("need positive sample counts")
     samples = [[[], [], []] for _ in commands]
     with tempfile.TemporaryFile() as output:
+        order = list(zip(commands, samples))
         for stage, count in enumerate((starts, runs)):
-            for _ in range(count):
-                for pair, sample in zip(commands, samples):
+            for trial in range(count):
+                for pair, sample in (reversed(order) if trial % 2 else order):
                     command, expected = pair[stage]
                     output.seek(0)
                     output.truncate()

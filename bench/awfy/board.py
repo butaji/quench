@@ -12,12 +12,13 @@ import sys
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
 sys.path.insert(0, str(root / "bench"))
-from goals import Gap, compare, launcher, measure
+from goals import Gap, choices, compare, launcher, measure
 MODES = "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--lua", default="lua5.4,luajit -joff", help="the rivals of no-jit, with commas")
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--quench", default="target/quench")
+parser.add_argument("--candidate", action="append", default=[], help="additional Quench build for --gaps, in preference order")
 parser.add_argument("--cpp", default="target/harness")
 parser.add_argument("--cpp-dir", type=Path, help="per-program C++ executables with the same arguments and output as the Lua scripts")
 parser.add_argument("--static-cpp-dir", type=Path, help="also require each AOT file to be smaller than its static C++ executable")
@@ -28,6 +29,10 @@ parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--starts", type=int, default=15)
 parser.add_argument("programs", nargs="*")
 options = parser.parse_args()
+if options.candidate and (not options.gaps or ("aot" in options.modes and not options.cpp_dir)):
+    parser.error("candidates require --gaps and individual --cpp-dir references for aot")
+builds = [options.quench, *options.candidate]
+search = []
 out = root / "target/board"
 out.mkdir(parents=True, exist_ok=True)
 launch = launcher(out)
@@ -53,27 +58,34 @@ sizes = options.static_cpp_dir and "aot" in options.modes
 print("mode     program      start ms            x      run ms                x      peak KiB             x", "  size bytes" if sizes else "")
 for name, title, inner in programs:
     source = f"target/awfy/{name}.lua"
+    images = [out / (f"{name}-{i}" if i else name) for i in range(len(builds))]
     if "aot" in options.modes:
-        subprocess.run([options.quench, "aot", source, out / name], check=True)
+        for binary, image in zip(builds, images):
+            subprocess.run([binary, "aot", source, image], check=True, timeout=55)
     cpp = ([str(options.cpp_dir / name)], False) if options.cpp_dir else ([options.cpp], True)
     modes = {
-        "no-jit": ([options.quench, "--no-jit", source], [([*lua.split(), source], False) for lua in options.lua.split(",")]),
-        "default": ([options.quench, source], [([options.luajit, source], False)]),
-        "aot": ([str(out / name)], [cpp]),
+        "no-jit": ([[q, "--no-jit", source] for q in builds], [([*lua.split(), source], False) for lua in options.lua.split(",")]),
+        "default": ([[q, source] for q in builds], [([options.luajit, source], False)]),
+        "aot": ([[str(image)] for image in images], [cpp]),
     }
     for mode in options.modes.split(","):
         ours, rivals = modes[mode]
-        commands = [trials(cmd, cpp, title, inner) for cmd, cpp in [(ours, False), *rivals]]
-        mine, *theirs = measure(launch, commands, options.starts, options.runs)
+        commands = [trials(cmd, False, title, inner) for cmd in ours]
+        commands.extend(trials(cmd, shared, title, inner) for cmd, shared in rivals)
+        results = measure(launch, commands, options.starts, options.runs)
+        mine, *others = results[:len(builds)]
+        theirs = results[len(builds):]
         best = [min(column) for column in zip(*theirs)]
         ratios = [mine[0] / best[0], best[1] / mine[1], mine[2] / best[2]]
-        met = compare("lua", name, mode, [" ".join(cmd) for cmd, _ in rivals], mine, theirs, gaps)
+        met = compare("lua", name, mode, [" ".join(cmd) for cmd, _ in rivals], mine, theirs, gaps, others, search)
         table[mode, name] = ratios, met
         cells = [f"{a:8.{d}f} /{b:8.{d}f} {x:5.2f}{' +' if ok else ' -'}" for a, b, x, ok, d in zip(mine, best, ratios, met, (2, 1, 0))]
         if mode == "aot" and sizes:
-            a, b = (out / name).stat().st_size, (options.static_cpp_dir / name).stat().st_size
-            met.append(Gap("file-bytes", a, b - 1).define(gaps, f"{name}-{mode}"))
-            cells.append(f"{a} / {b} {'+' if met[-1] else '-'}")
+            b = (options.static_cpp_dir / name).stat().st_size
+            bounds = [Gap("file-bytes", image.stat().st_size, b - 1) for image in images]
+            search.append((f"{name}-{mode}", bounds))
+            met.append(bounds[0].define(gaps, f"{name}-{mode}"))
+            cells.append(f"{bounds[0].actual} / {b} {'+' if met[-1] else '-'}")
         print(f"{mode:8} {name:11}", "   ".join(cells), flush=True)
 for mode in options.modes.split(","):
     rows = [value for (m, _), value in table.items() if m == mode]
@@ -85,6 +97,8 @@ for mode in options.modes.split(","):
         line.append(f"smaller {sum(met[3] for _, met in rows)} of {len(rows)}")
     print(f"{mode:8} {'; '.join(line)}")
 print(sum(sum(met) for _, met in table.values()), "of", sum(len(met) for _, met in table.values()), "met")
+if options.candidate:
+    choices(gaps, "lua", builds, search)
 if options.gaps:
     options.gaps.write_text("\n".join(gaps) + "\n")
 if options.strict and any(not all(met) for _, met in table.values()):

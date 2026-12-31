@@ -152,6 +152,8 @@ printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >ta
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
 python3 tests/test_goals.py
+build ../target/goals.qc target/check-goals
+target/check-goals
 (
 target/jones
 reject() {

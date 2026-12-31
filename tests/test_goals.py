@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from budgets import overrun, peak_events
-from goals import performance
+from goals import Gap, choices, performance
 
 
 class Goals(unittest.TestCase):
@@ -21,7 +21,7 @@ class Goals(unittest.TestCase):
         self.assertTrue(gaps[0].define(definitions, "p"))
         self.assertFalse(gaps[1].define(definitions, "p"))
         self.assertIn("(- -2000000 saved)", definitions[0])
-        self.assertIn("(- 1 saved)", definitions[1])
+        self.assertIn("(- 1 saved)", definitions[2])
 
     def test_replacement(self):
         definitions = []
@@ -32,8 +32,28 @@ class Goals(unittest.TestCase):
     def test_all_oversized_events(self):
         definitions = []
         peak_events(definitions, "p", "peak-rows", 4, [6, 5, 9])
-        self.assertEqual(definitions, ["(def (p-event-1-peak-rows saved) (max 0 (- 1 saved)))",
+        self.assertEqual(definitions[::2], ["(def (p-event-1-peak-rows saved) (max 0 (- 1 saved)))",
                                        "(def (p-event-3-peak-rows saved) (max 0 (- 4 saved)))"])
+
+    def test_search(self):
+        definitions = ['(use "core/write.qc")']
+        # The first alternative closes time but breaks memory. The second
+        # improves time and keeps memory within bounds. Neither solves both.
+        trials = []
+        for metric, samples in [("run-ns", [15, 10, 13]), ("rss-bytes", [8, 11, 9])]:
+            bounds = [Gap(metric, value, 10) for value in samples]
+            bounds[0].define(definitions, "p")
+            trials.append(("p", bounds))
+        with self.assertRaises(ValueError):
+            choices([], "q", ["only"], trials)
+        choices(definitions, "q", ["base", "fast", "balanced"], trials)
+        definitions.append("""(def (main sp)
+          (if (and (= (q-solution) -1) (= (q-progress) 2)
+                   (= (p-run-ns-unit 12 1 3) 2) (= (p-run-ns-unit 5 0 1) 0)
+                   (= (p-run-ns-unit 4 0 1) -1) (= (p-run-ns-unit 16 0 1) -1)
+                   (= (p-run-ns-unit 8 0 0) -1) (= (p-rss-bytes-unit 0 0 1) 2)) 0 1))""")
+        Path("target").mkdir(exist_ok=True)
+        Path("target/goals.qc").write_text("\n".join(definitions))
 
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))
