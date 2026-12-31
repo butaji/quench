@@ -202,7 +202,7 @@
             sr (constant (reg) (val 0))
             pr (constant (reg) pat)
             fr (constant (reg) flags)
-            gr (constant (reg) (re-program pat (re-flags-of flags)))
+            gr (constant (reg) (re-program pat (re-flags-of flags) 0))
             from (g ARG-TOP))
         (s F-FREE (max (g F-FREE) (+ gr 1)))
         (arg! fn) (arg! sr) (arg! pr) (arg! fr) (arg! gr)
