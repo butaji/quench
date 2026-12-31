@@ -26,6 +26,25 @@ fn named_read(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
     }
 }
 
+// A receiver can already be live after a call or a nested lookup. Sink
+// the known key through a single value producer with no incoming edges.
+fn Program.property_key(mut p: Program,read: u64,write: u64,joins: Vec<bool>) -> u64 {
+    let .Push(.Text(key)) = p.code[read] else { return 0 }
+    if read+1 >= p.code.len() || joins[read+1] { return 0 }
+    let next = p.code[read+1]
+    if next is .Get | .Method {
+        p.code[write] = .Field(key,next is .Method)
+        return 2
+    }
+    if !(next is .Push(_) | .Load(_)) || read+2 >= p.code.len() || joins[read+2] { return 0 }
+    let store = p.code[read+2]
+    if !(store is .Set | .SetKeep) { return 0 }
+    let discard = store is .SetKeep && read+3 < p.code.len() && !joins[read+3] && p.code[read+3] is .Drop
+    p.code[write] = next
+    p.code[write+1] = .Put(key,store is .SetKeep && !discard)
+    if discard { 4 } else { 3 }
+}
+
 fn relocate(op: Op,at: Vec<u64>) -> Op {
     match op {
         .Escape(t,n) => .Escape(at[t],n), .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
@@ -55,6 +74,12 @@ fn Program.normalize(mut p: Program) {
             p.code[write] = op
             read += 3
             write += 1
+            continue
+        }
+        let keyed = p.property_key(read,write,joins)
+        if keyed != 0 {
+            read += keyed
+            write += if keyed == 2 { 1 } else { 2 }
             continue
         }
         let width = rewrite(p.code,read,joins)

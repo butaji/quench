@@ -136,6 +136,13 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
             let receiver = m.frames[m.scope(frame,s)].locals[s.index]
             m.lookup(receiver,.Text(k),op is .Bound(_,_))?
         },
+        .Field(k,method) => { let obj = m.pop(); m.lookup(obj,.Text(k),method)? },
+        .Put(k,keep) => {
+            let value = m.pop()
+            let obj = m.pop()
+            m.set(obj,.Text(k),value)?
+            if keep { m.stack.push(value) }
+        },
         .Get => m.property(false)?,
         .Method => m.property(true)?,
         .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)? },

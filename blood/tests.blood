@@ -440,3 +440,24 @@ test "typed search resumes at hits and rereads changes to future elements" {
         assert evaluate(src,false,true)? == evaluate(src,false,false,false)?
     }
 }
+
+test "static keys leave receiver effects, method binding and assignment results intact" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var x=0;var o={a:3,read(){return this.a;}};function f(){x=x+1;return o;}print(f().a);print(f().a=5);print(f().read());print(x);" }
+                      else { "local x=0 local o={a=3} function o:read() return self.a end local function f() x=x+1 return o end print(f().a) f().a=5 print(o.a) print(f():read()) print(x)" }
+            let p = compile(src.clone(),js)?
+            let get = false
+            let call = false
+            let put = false
+            for op in p.code {
+                if op is .Field(_,false) { get = true }
+                if op is .Field(_,true) { call = true }
+                if op is .Put(_,_) { put = true }
+            }
+            assert get && call && put
+            assert evaluate(src,js,false)? == "3\n5\n5\n3\n"
+            assert evaluate(src,js,true)? == evaluate(src,js,false,false)?
+        }
+    }
+}

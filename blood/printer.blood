@@ -11,6 +11,7 @@ fn literal(v: V) -> str {
 fn instruction(op: Op) -> str {
     match op {
         .Global(i) => "Op.Global($i)", .Publish(i) => "Op.Publish($i)", .Post(b) => "Op.Post($b)",
+        .Put(k,keep) => "Op.Put($k,$keep)",
         .Regex(i) => "Op.Regex($i)",
         .Literal(i) => "Op.Literal($i)",
         .Push(v) => "Op.Push(${literal(v)})",

@@ -20,15 +20,27 @@ fn location(s: Slot) -> str {
     "m.frames[m.scope(frame,$s)].locals[${s.index}]"
 }
 
+fn Residual.receiver(mut r: Residual,i: u64,obj: str,k: u64,method: bool) {
+    r.source.push("let receiver$i = $obj\n")
+    r.bind(i,"m.get(receiver$i,V.Text($k))?")
+    if method { r.pending.push("receiver$i") }
+}
+
 fn Residual.lower(mut r: Residual,op: Op,i: u64) {
     let depth = r.pending.len()
     match op {
         .Push(v) => r.pending.push(literal(v)),
         .Load(s) => r.bind(i,location(s)),
-        .Named(s,k) | .Bound(s,k) => {
-            r.source.push("let receiver$i = ${location(s)}\n")
-            r.bind(i,"m.get(receiver$i,V.Text($k))?")
-            if op is .Bound(_,_) { r.pending.push("receiver$i") }
+        .Named(s,k) | .Bound(s,k) => r.receiver(i,location(s),k,op is .Bound(_,_)),
+        .Field(k,method) => {
+            let obj = if depth > 0 { r.take() } else { "m.pop()" }
+            r.receiver(i,obj,k,method)
+        },
+        .Put(k,keep) if depth >= 2 => {
+            let value = r.take()
+            let obj = r.take()
+            r.source.push("m.set($obj,V.Text($k),$value)?\n")
+            if keep { r.pending.push(move value) }
         },
         .Call(n,target) => {
             r.flush()
