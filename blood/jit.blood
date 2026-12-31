@@ -16,10 +16,8 @@ const WRITE: i32 = 2
 const PRIVATE_ANONYMOUS: i32 = 0x22
 const EXECUTE: i32 = 4
 
-fn emit_native(mut bytes: Vec<u8>,plan: Plan) {
-    let .Scalar(p) = plan else { return }
-    if p.result != .Apply { return }
-    let body = arithmetic(p.definition.operation)
+fn emit_native(mut bytes: Vec<u8>,op: Binary) {
+    let body = arithmetic(op)
     // endbr64; mov rax,rdi
     let prefix: Vec<u8> = [0xf3,0x0f,0x1e,0xfa,0x48,0x89,0xf8]
     for b in prefix { bytes.push(b) }
@@ -27,26 +25,22 @@ fn emit_native(mut bytes: Vec<u8>,plan: Plan) {
     bytes.push(0xc3)
 }
 
-// Plans are static instructions in both modes. Only the first producer is
-// replaced, so every interior entry and every failed proof remains valid.
-fn Tier.prepare(mut t: Tier,mut p: Program,jit: bool) {
-    let compiler = specializer()
-    for i in 0..p.code.len() {
-        let .Some(plan) = compiler.plan(p,i) else { continue }
-        let original = p.code[i]
-        p.code[i] = .Planned(t.traces.len())
-        t.traces.push(Trace { original, plan })
-    }
-    t.enabled = jit && !t.traces.is_empty()
+fn kernel(op: Binary) -> u64 {
+    match op { .Add => 0, .Sub => 1, .Mul => 2, _ => { assert false; 0 } }
 }
 
-fn Tier.publish(mut t: Tier) needs { Native, std.Unsafe } {
+fn Tier.publish(mut t: Tier,p: Program) needs { Native, std.Unsafe } {
     t.enabled = false
     if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
     let bytes = Vec.new<u8>()
-    for i in 0..t.traces.len() {
-        t.traces[i].offset = bytes.len()
-        emit_native(mut bytes,t.traces[i].plan)
+    for trace in p.traces {
+        let .Scalar(a) = trace.plan else { continue }
+        if a.result != .Apply { continue }
+        let op = a.definition.operation
+        let k = kernel(op)
+        if t.offsets[k].is_some() { continue }
+        t.offsets[k] = .Some(bytes.len())
+        emit_native(mut bytes,op)
     }
     if bytes.is_empty() { return }
     let size = bytes.len()
@@ -70,8 +64,7 @@ fn Tier.close(mut t: Tier) needs { Native } {
     }
 }
 
-fn VM.trace(mut m: VM,frame: u64,ip: u64,id: u64) -> u64 needs { Native, std.Unsafe } fails { Fault } {
-    let trace = m.tier.traces[id]
+fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> u64 needs { Native, std.Unsafe } fails { Fault } {
     match trace.plan {
         .Indexed(s) => m.sweep(frame,s) ?? ip,
         .Predicate(d) => {
@@ -84,7 +77,10 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,id: u64) -> u64 needs { Native, std.Uns
                 .Fallback => return ip,
                 .Return(value) => value,
                 .Apply(a,b) => if m.tier.address == 0 { integer_op(p.definition.operation,a,b) }
-                               else { Native.evaluate(m.tier.address+trace.offset,a,b) }
+                               else {
+                                   let .Some(offset) = m.tier.offsets[kernel(p.definition.operation)] else { return ip }
+                                   Native.evaluate(m.tier.address+offset,a,b)
+                               }
             }
             m.frames[frame].locals[p.definition.destination] = .Num(n)
             ip+WINDOW

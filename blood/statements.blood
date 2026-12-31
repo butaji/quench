@@ -210,7 +210,7 @@ fn Parser.block(mut r: Parser) fails { Fault } {
     }
     r.leave(saved)
 }
-fn compile(source: str, js: bool) -> Program fails { Fault } {
+fn compile(source: str, js: bool, planned: bool = true) -> Program fails { Fault } {
     let words = lex(source,js)?
     let code = Vec.with_capacity<Op>(words.len())
     let r = Parser { words: move words, p: Program { js, code: move code } }
@@ -223,6 +223,7 @@ fn compile(source: str, js: bool) -> Program fails { Fault } {
     r.emit(.Push(.Nil))
     r.emit(.Ret)
     r.p.normalize()
+    if planned { r.p.mix() }
     r.p
 }
 

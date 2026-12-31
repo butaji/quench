@@ -56,7 +56,7 @@ fn dispatcher_entry(mut source: str,entry: u64,body: u64) {
 
 // Function literals are inline regions skipped by their enclosing body.
 // Give Blood one function per guest body so unrelated branches never meet.
-fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str,mut compiler: Specializer) -> str {
+fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str) -> str {
     let start = b.start
     let end = p.code.len()
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
@@ -73,9 +73,9 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
             if r.source.len() >= SECTION_BYTES { sections.cut(mut r,i) }
             r.source.push("$i => {\n")
         }
-        let plan = compiler.plan(p,i)
+        let plan: Option<Plan> = if p.code[i] is .Planned(id) { .Some(p.traces[id].plan) } else { .None }
         if starts[i] && plan is .Some(.Indexed(s)) { r.sweep_guard(s) }
-        let op = p.code[i]
+        let op = p.original(i)
         if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
         if plan is .Some(.Scalar(d)) && straight(starts,i) {
@@ -105,10 +105,9 @@ fn print_run(p: Program) -> str {
     for b in p.bodies { functions[b.start] = true }
     let source = "namespace quench\n"
     let dispatch = signature("run")
-    let compiler = specializer()
     dispatch.push("match start {\n")
     for b in p.bodies {
-        let body = print_body(p,b,starts,functions,mut dispatch,mut compiler)
+        let body = print_body(p,b,starts,functions,mut dispatch)
         source.push(body)
     }
     dispatch.push("_ => { assert false; .Nil }\n}\n}\n")

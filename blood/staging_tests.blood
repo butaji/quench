@@ -103,3 +103,29 @@ test "one staged predicate handles both frontends and late representation change
         }
     }
 }
+
+test "planned programs preserve every raw entry and share native operations" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var x=0;while(x<8){x=x+1;x=x+3;}print(x);" }
+                      else { "local x=0 while x<8 do x=x+1 x=x+3 end print(x)" }
+            let p = compile(src,js)?
+            let raw = compile(src,js,false)?
+            assert p.traces.len() == 3 && raw.traces.is_empty()
+            assert p.code.len() == raw.code.len()
+            for i in 0..p.code.len() {
+                assert "${p.original(i)}" == "${raw.code[i]}"
+            }
+            assert !print_run(p).contains("Op.Planned")
+            let m = init(mut p,[],0,true)?
+            let _ = run(mut m,p,0,0)?
+            if m.tier.address != 0 {
+                let bytes = Vec.new<u8>()
+                emit_native(mut bytes,.Add)
+                assert bytes.len() == m.tier.size
+            }
+            m.tier.close()
+            assert m.output == "8\n"
+        }
+    }
+}

@@ -186,34 +186,34 @@ fn Region.enter_block(mut r: Region,i: u64,exit: u64) fails { Unsupported } {
     }
 }
 
-fn Region.emit(mut r: Region,code: Vec<Op>,i: u64) fails { Unsupported } {
-    match code[i] {
-        .Get if !(code[i+1] is .Unless(_)) => fail Unsupported {},
-        .Unless(exit) => r.branch(code,exit,i)?,
+fn Region.emit(mut r: Region,p: Program,i: u64) fails { Unsupported } {
+    match p.original(i) {
+        .Get if !(p.code[i+1] is .Unless(_)) => fail Unsupported {},
+        .Unless(exit) => r.branch(p.code,exit,i)?,
         .Short(false,to) => {
-            let .Unless(exit) = code[to] else { fail Unsupported {} }
-            let .Jump(head) = code[exit-1] else { fail Unsupported {} }
+            let .Unless(exit) = p.code[to] else { fail Unsupported {} }
+            let .Jump(head) = p.code[exit-1] else { fail Unsupported {} }
             if head > i { fail Unsupported {} }
-            r.branch(code,exit,i)?
+            r.branch(p.code,exit,i)?
         },
         .Jump(to) if to > i => {
             // A break also jumps forward but leaves the enclosing loop.
-            if code[to-1] is .Jump(head) && head <= i { fail Unsupported {} }
+            if p.code[to-1] is .Jump(head) && head <= i { fail Unsupported {} }
             if r.ends.len() < 2 || r.ends[r.ends.len()-1] != i+1 { fail Unsupported {} }
             if to > r.ends[r.ends.len()-2] || !r.stack.is_empty() { fail Unsupported {} }
             r.ends[r.ends.len()-1] = to
             r.source.push("} else {\n")
         },
         .Jump(_) => {},
-        _ => r.value(code[i],i)?
+        op => r.value(op,i)?
     }
 }
 
-fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails { Unsupported } {
-    let loops = loop_ends(code,start,end)?
+fn Region.compile(mut r: Region,p: Program,start: u64,end: u64) -> str fails { Unsupported } {
+    let loops = loop_ends(p.code,start,end)?
     for i in start..end {
         r.enter_block(i,loops[i-start])?
-        if code[i] is .Ret {
+        if p.code[i] is .Ret {
             if r.ends.len() != 1 || r.stack.len() != 1 { fail Unsupported {} }
             if r.source.is_empty() && r.stack[0].kind is .Parameter(_) { fail Unsupported {} }
             let kind = r.top_kind()?
@@ -221,7 +221,7 @@ fn Region.compile(mut r: Region,code: Vec<Op>,start: u64,end: u64) -> str fails 
             let value = r.take(kind)?
             return "${r.guards()}${r.source}return .Some($tag($value))\n"
         }
-        r.emit(code,i)?
+        r.emit(p,i)?
     }
     fail Unsupported {}
 }
@@ -230,6 +230,6 @@ fn typed_body(p: Program,b: Body) -> str {
     if b.captures || b.start == 0 { return "" }
     let .Jump(end) = p.code[b.start-1] else { return "" }
     let r = Region { checked: p.js, params: b.params, inputs: Vec.filled<Kind>(b.params,.Unknown), scope: Vec.filled<u64>(b.size,0), kinds: Vec.filled<Kind>(b.size,.Unknown), ends: [end] }
-    let .Ok(src) = try r.compile(p.code,b.start,end) else { return "" }
+    let .Ok(src) = try r.compile(p,b.start,end) else { return "" }
     "@overflow(wrap)\nfn typed${b.start}(mut m: VM,frame: u64) -> Option<V> fails { Fault } {\n$src}\n"
 }

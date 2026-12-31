@@ -70,8 +70,9 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     }
 }
 
-fn init(mut p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
+fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fails { Fault } {
     let m = VM { pool: std.mem.replace<Pool>(mut p.strings,Pool {}), js: p.js }
+    m.tier.enabled = jit && !p.traces.is_empty()
     m.layouts.push(Layout {})
     m.static_names = m.pool.values.len()
     let argv = m.table()

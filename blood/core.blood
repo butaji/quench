@@ -20,6 +20,7 @@ enum Op {
 
 struct Body { start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
 struct Program {
+    traces: Vec<Trace> = [],
     code: Vec<Op> = [], bodies: Vec<Body> = [], strings: Pool = Pool {}, js: bool
 }
 

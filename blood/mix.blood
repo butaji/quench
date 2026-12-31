@@ -54,11 +54,27 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Option<Plan> {
     .Some(.Scalar(arithmetic))
 }
 
-fn explain(p: Program) -> str {
-    let output = ""
+// Replace only the first producer. All interior entries and every failed
+// proof keep their original instruction, including overlapping plans.
+fn Program.mix(mut p: Program) {
     let compiler = specializer()
     for i in 0..p.code.len() {
-        if compiler.plan(p,i) is .Some(plan) { output.push("$i $plan\n") }
+        let .Some(plan) = compiler.plan(p,i) else { continue }
+        let original = p.code[i]
+        p.code[i] = .Planned(p.traces.len())
+        p.traces.push(Trace { original,plan })
+    }
+}
+
+fn Program.original(p: Program,i: u64) -> Op {
+    if p.code[i] is .Planned(id) { return p.traces[id].original }
+    p.code[i]
+}
+
+fn explain(p: Program) -> str {
+    let output = ""
+    for i in 0..p.code.len() {
+        if p.code[i] is .Planned(id) { output.push("$i ${p.traces[id].plan}\n") }
     }
     output
 }

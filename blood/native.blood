@@ -8,9 +8,9 @@ extern service Native {
 }
 
 @derive(Copy)
-struct Trace { original: Op, plan: Plan, offset: u64 = 0 }
+struct Trace { original: Op, plan: Plan }
 
 struct Tier {
     enabled: bool = false, address: u64 = 0, size: u64 = 0,
-    traces: Vec<Trace> = []
+    offsets: [Option<u64>; 3] = [.None,.None,.None]
 }
