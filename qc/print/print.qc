@@ -1769,7 +1769,7 @@
 ;; What two operations take beside a pair can be one as well: the same value, or two that are made alike, from neighbours if they are loaded.
 (rare (slp-alike? x y)
   (or (= x y)
-    (and (slp-num-once? x) (slp-num-once? y)
+    (and (slp-num-once? x) (slp-num-once? y) (>= (made-row x) 0) (>= (made-row y) 0)
       (let (i (made-row x) j (made-row y) l (slp-load i) m (slp-load j))
         (if (or (>= l 0) (>= m 0))
           (and (>= l 0) (>= m 0) (= (row-a (its-row l)) (row-a (its-row m))) (let (far (- (row-b (its-row l)) (row-b (its-row m)))) (or (= far 8) (= far -8))))

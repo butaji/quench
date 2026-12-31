@@ -8,6 +8,9 @@
 (def (odd n) (if (= n 0) 0 (even (- n 1))))
 (def (sum n) (rec go (i 0 s 0) (if (< i n) (go (+ i 1) (+ s i)) s)))
 (def (pairs n) (rec row (i 0 s 0) (if (= i n) s (rec cell (j 0 t s) (if (= j i) (row (+ i 1) t) (cell (+ j 1) (+ t 1)))))))
+;; Distinct incoming factors have no defining rows to pair.
+(rare (dot p (a num) (b num)) num
+  (f+ (f* (num (load8 p 0)) a) (f* (num (load8 p 8)) b)))
 (def (half (x num)) num (f/ x 2.0))
 (def (kind n) (case n 1 10 2 20 ('a' 7) 30 99))
 (def (counted v) (do (store8 COUNT 0 (+ (load8 COUNT 0) 1)) v))
@@ -58,6 +61,7 @@
     22 (= (let (let 3) (rec let (rec let) (if rec (let (- rec 1)) 7))) 7)
     23 (and (= (ctz 0) 64) (= (ctz -1) 0)
          (rec bit (i 0 x 1) (and (= (ctz x) i) (or (= i 64) (bit (+ i 1) (<< x 1))))))
+    24 (let (p (fresh 16)) (store8 p 0 (int 3.0)) (store8 p 8 (int 2.0)) (f= (dot p 4.0 5.0) 22.0))
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)
