@@ -1293,7 +1293,7 @@
 (def (late-op? r)
   (let (op (row-op r))
     (and (= (its-kind (row-d r)) INT)
-         (or (u< (- op 24) 3) (u< (- op 30) 6)))))
+         (or (u< (- op 24) 3) (u< (- op 30) 9)))))
 (def (looping) (load4 LOOP-COUNT 4))
 ;; The state at a loop's start must be known at each `again`, before its rows are walked: all that is made before the loop and read in it or
 ;; behind it. With a call on its usual way they lie in memory there, else in registers as far as they go.
