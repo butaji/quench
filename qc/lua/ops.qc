@@ -330,6 +330,7 @@
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
 (def (number-place (t val) known) (if (> known 0) (pointer (& known -8)) (- (+ (int t) (inside t)) (& known -8))))
+(def (bool-place? known) (u< (+ known 3) 2))
 (def (as-number? known) (or (< known -3) (> known 0xffffffff)))
 (def (is-float known) (& known 1))
 (def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
@@ -365,11 +366,11 @@
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
     (do (if (not (table? t)) (set-other t k w)
-          (and (or (= known -1) (= known -2) (= known -3)) (int? k))
-            (let (list (list-of t) n (list-count-known t list))
-              (if (and (or (= known -2) (and (= known -3) (bool-list-slow? t))) (u< (list-index k) n))
+          (and (u< (+ known 3) 3) (int? k))   ; -1 to -3: no name's place
+            (let (list (list-of t))
+              (if (and (bool-place? known) (or (= known -2) (bool-list-slow? t)) (u< (list-index k) (list-count-known t list)))
                 (store1 (+ (int list) (list-index k)) 16 (= (at-hand w) TRUE))
-                (set-in t k (at-hand w) list n (= (facts-say F-META (val -1) t) 0))))
+                (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
           (set-index-named t k w known))
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
