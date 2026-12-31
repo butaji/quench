@@ -104,6 +104,12 @@
     (let (new (load8 HEAP 96))
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
+;; A text never changes, so the same two parts joined again give the text made before (rt/str.qc). For the last few: both parts and what they gave.
+;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none.
+(def MOST-JOINS 8)
+(room TEXTS-JOINED (* 24 MOST-JOINS))
+(def (joins-forgotten) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))
+(def (joins-kept?) (!= (facts-say F-ROUND (val B-ROUND) (val 0)) 1))
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
@@ -139,6 +145,7 @@
     (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (if (< old middle) at middle)) (store8 HEAP 24 (* 2 size))
     ;; While allocations fit beside survivors, let temporary objects use the reserved space before spilling into the heap.
     (if (region?) (let (r (+ middle (new-room size))) (do (store8 REGION 0 r) (store8 REGION 24 r) (store8 REGION 16 0) (store8 REGION 8 (+ r (if small SPARE (load8 REGION 40)))))))
+    (if (joins-kept?) (joins-forgotten))
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
 (rare (more-room bytes) (do (collect bytes) (reserve-object bytes)))
