@@ -124,3 +124,11 @@ console.log(reEq.test("a=b"), reQ.source, reCap.test("xAABBy"), reM[0], reM[1], 
 console.log("foo12bar34".replace(/\d+/g, "[$&]"), "a, b;c".split(/[,;]\s*/).join("|"), "hello world".search(/w/));
 console.log("ab12cd34".match(/\d+/g).join("-"), new RegExp("x+", "i").test("aXXb"));
 console.log(depth);
+function makeArr() { return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; }
+var ca = makeArr(), cb = makeArr();
+ca[0] = 99;
+ca.push(10);
+ca[20] = 7;
+ca[1] = undefined;
+var mx = [1, ca[0], 3];
+console.log(ca !== cb, ca[0], cb[0], ca.length, cb.length, ca[10], cb[10], ca[1], cb[1], mx[1]);

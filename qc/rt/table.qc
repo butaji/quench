@@ -62,6 +62,8 @@
 ;; where a list has to grow, and no other write has to ask. HARMLESS says of a metatable in use that it has none; if it gets one, its tables are looked for.
 (def WATCHED (<< 1 29))
 (def HARMLESS (<< 1 28))
+(def SHARED (<< 1 27))
+(def (shared? (list val)) (& (load4 list 12) SHARED))
 (def (list-says? (t val) bit) (& (load4 (list-of t) 12) bit))
 (def R-HARMLESS-ARRAY (+ R-LUA 152))   ; the list of metatables that hold no numbers
 (def (numberless? (m val)) (= (list-of m) (loadv ROOTS R-EMPTY-ARRAY)))
@@ -77,7 +79,14 @@
 (rare (give-list (t val)) (do (list-set t (new-list-at (grows-in t) 0)) 0))
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
-    (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS)) 0))
+    (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS))
+    (and JS (shared? (list-of t))) (do (unshare-list t (list-of t)) 0) 0))
+(rare (unshare-list (t val) (list val)) val
+  (let (n (load4 list 8) r (new-list-at (grows-in t) n))
+    (do (store4 r 8 n)
+        (store4 r 12 (& (load4 list 12) (^ SHARED -1)))
+        (copy (+ (int r) 16) (+ (int list) 16) (<< n 3))
+        (list-set t r) r)))
 (closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
 (def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
@@ -148,7 +157,7 @@
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (closed (key-identity (b val))
-  (let (id (& (load4 b 12) (- HARMLESS 1)))
+  (let (id (& (load4 b 12) (- SHARED 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
 (closed (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
@@ -300,7 +309,9 @@
 (def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
 (def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
-    (if (u< i n) (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (= i (- n 1)) (list-ends list i) 0))))
+    (if (u< i n)
+      (let (list (if (and JS (shared? list)) (unshare-list t list) list))
+        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (= i (- n 1)) (list-ends list i) 0)))))
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
@@ -335,7 +346,9 @@
     (if (= b (loadv ROOTS R-EMPTY-ARRAY)) (object-in K-ARRAY (grows-in t) 2 bytes)
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
-        (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b)) r))))
+        (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b))
+        (if (and JS (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
+        r))))
 (def FIRST-ROOM 2)
 (grows (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))

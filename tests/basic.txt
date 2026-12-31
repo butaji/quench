@@ -35,3 +35,4 @@ true ' true AABB AA BB 1
 foo[12]bar[34] a|b|c 6
 12-34 true
 5
+true 99 0 21 10 10 undefined undefined 1 99

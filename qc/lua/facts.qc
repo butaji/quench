@@ -459,7 +459,8 @@
                 (if (< i (fn-count (fn n)))
                   (let (pc (row-at (fn-rows (fn n)) i) m (| K-TABLE (<< (int pc) 8)))
                     (do (if (= (row-op pc) lua-table)
-                          (let (c (places-for m x) far (farthest m) more (if far (- far c) (<= c MOST-SHARED) (room-within m) 0))
+                          (let (shared (and JS (= (tag-of (loadv (+ (fn-constants (fn n)) (* 8 (pool-place (last-put (fn n) (row-b pc) pc)))) 0)) T-MANY))
+                                c (places-for m x) far (farthest m) more (if shared 0 far (- far c) (<= c MOST-SHARED) (room-within m) 0))
                               (if (or far more (and c (<= c MOST-SHARED)))
                                 (let (l (new-layout c c 0)) (do (store4 l 20 more) (all-stand m l) (store8 (fact-of-both m BIRTH) 16 (int l))
                                     ;; the constant of the row stands right before it
@@ -948,7 +949,12 @@
       lua-list-join (do (put-in-list (seen-what x) REST (argument t i 1)) (join-value! p x))
       (lua-first lua-pick) (join-pick! p (seen-what x) (if (formed x) LOWEST (lo x)) (if (formed x) HIGHEST (hi x)) (if (= g lua-pick) (lo (argument t i 1)) 0))
       lua-closure (do (joined! (fact-place (+ GETS (lo x)) WHICH) LOWEST HIGHEST NIL) (join! p 1 BELOW-TAG (| (closure-kind (lo x)) (<< (lo x) 8))))
-      lua-table (let (m (| K-TABLE (<< (int pc) 8)) n (& (lo (argument t i 1)) 0xffffffff)) (do (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
+      lua-table (let (m (| K-TABLE (<< (int pc) 8)) arg (argument t i 1)
+                      shared (and JS (known arg) (= (tag-of (val (lo arg))) T-MANY))
+                      n (if shared (load4 (pointer (address (val (lo arg)))) 8) (& (lo arg) 0xffffffff)))
+                  (do (if shared (let (arr (val (address (val (lo arg)))) ep (fact-place m ELEMENT))
+                                   (rec go (k 0) (if (< k n) (do (stands-at ep (at arr (+ k 1))) (go (+ k 1)))))))
+                      (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8))) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
