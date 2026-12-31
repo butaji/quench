@@ -142,12 +142,19 @@ class Goals(unittest.TestCase):
                                          (303, 75, "total-relocations")]:
                 path.write_bytes(EVENT.pack(2, 1, 40, 350, slots) * 4 +
                                  EVENT.pack(3, 1, 40, 20, 8) +
-                                 EVENT.pack(5, 1, 512, 768, links) * 5)
+                                 EVENT.pack(5, 1, 512, 648, links) * 5)
                 if metric:
                     with self.assertRaisesRegex(ValueError, metric):
                         check_costs(path)
                 else:
                     check_costs(path)
+
+            # The same block size can hide excess literal data. Limit is 690 bytes.
+            path.write_bytes(EVENT.pack(2, 1, 40, 350, 303) +
+                             EVENT.pack(3, 1, 40, 20, 8) +
+                             EVENT.pack(5, 1, 508, 648, 74) * 5)
+            with self.assertRaisesRegex(BudgetMiss, "total-data-bytes 700 exceeds 690"):
+                check_costs(path)
 
             # Moving work from the initial visit to a revisit changes no total.
             with patch.object(Path, "read_text", return_value="bounce-default facts 2 100 100 40 70 5 5"):

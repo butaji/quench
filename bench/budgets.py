@@ -205,6 +205,9 @@ def costs(path, missing):
         else:
             for i in (1, 2):
                 metrics.append(("total-" + names[i], sum(r[i] for r in rows), None))
+        if phase in ("print", "reach"):
+            # Padding and literal words can grow even when instructions shrink.
+            metrics.append(("total-data-bytes", metrics[2][1] - metrics[1][1], None))
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
             metrics.append(("peak-" + name, peak[i], peak[3]))
@@ -254,6 +257,8 @@ def check_costs(path, report=False, definitions=None, observed=None):
         if report or (platform.system(), platform.machine()) != ("Darwin", "arm64"):
             continue
         baseline = expected[phase]
+        if phase in ("print", "reach") and len(baseline) >= 3:
+            baseline.insert(4, baseline[2] - baseline[1])
         if len(baseline) != len(metrics):
             raise ValueError(f"{path} incomplete {phase} budget")
         prefix = f"{path.stem}-{phase}"
@@ -263,7 +268,9 @@ def check_costs(path, report=False, definitions=None, observed=None):
             where = "" if n is None else f" at #{n}"
             scope, _, metric = key.partition("-")
             parts = ()
-            if scope == "total":
+            if metric == "data-bytes":
+                parts = ((r[1] - r[0], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
+            elif scope == "total":
                 field = names.index(metric)
                 parts = ((r[field], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
             error = overrun(key, value, old, parts, definitions, prefix)
