@@ -8,7 +8,7 @@ Runs the patterns of 50 popular web pages, 2,000 lines of them.
 | --- | --- | --- |
 | Character asked against a class | inside the matcher | `text-codes` |
 | Pattern replaced in a short text | all `runBlock` | `erase` |
-| A text searched for a first character | `exec` | no primitive yet |
+| A text searched for a first character | `exec` | `first-character` |
 | The program itself read | start | no primitive yet |
 
 ## Numbers

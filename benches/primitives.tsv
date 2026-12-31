@@ -28,3 +28,6 @@ text-codes	here	8000	one character	RegExp
 erase	bench	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
 rule-rewrite	here	458	one rewrite call, 100 rules on 7 symbols	EarleyBoyer
+digit-shifts	here	160	one digit moved by a shift, or summed	Crypto
+quotient-digit	here	1600	one digit of the modulus multiplied and added, in am	Crypto
+first-character	here	300	one character scanned for a pattern's first character	RegExp
