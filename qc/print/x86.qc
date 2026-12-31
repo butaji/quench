@@ -129,6 +129,7 @@
         (do (if far (store1 (+ SHORT (load8 w 24)) 0 0)) (go (+ i 1) (| some far)))))))
 (def (comes-short from to) (and (= (text-with to) (text-with from)) (small (- to (+ from 4)))))
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
+(def (scan-flip h c j e) 0)
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
 (def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (wait-at (- (load8 WAITING-COUNT 0) 1)) 0) (+ (here-at) 1))))
 
@@ -522,6 +523,14 @@
 ;; Two floats at once (print/print.qc finds them): the owner's register holds both, the owner itself below, its mate above.
 (def (has-slp) 1)
 (def (slp-price) 1)
+(def (has-double) 1)
+(rare (slp-emit-twice d base off by i)
+  (let (to (goal d FLOATS)) (if by (add-far to to by)) (choose-address base off i 0) (vmem-as 0x7b 0x12 to) (address-ready)))
+;; The row at hand makes d in the lower half; behind it the upper one gets it too, then the word in memory.
+(rare (slp-laid-twice d)
+  (let (p (find-place d FLOATS -1 0 0) m (memory-of d))
+    (if (>= m 0) (do (copy-wide-place m p) (no-memory d)))
+    (float-pair 0x14 p p p)))
 (def (copy-wide-place to from)
   (if (= to from) 0
     (>= to NATIVE) (vrm 1 0x11 from (place-base to) (min (disp-of to) (disp-of (+ to 1))))
@@ -536,9 +545,9 @@
 (def (slp-emit-faddp d owner i)
   (let (to (goal d FLOATS) p (find-place owner FLOATS to 0 0))
     (vrr 1 3 0 0x58 to p (+ FLOATS 1)) (slp-extract (+ FLOATS 1) p) (ready owner p FLOATS)))
-;; B-MODE: b is one float for both, B-LANE says which half of its register it stands in.
-(closed (slp-emit-two op owner a b b-mode b-lane i)
-  (let (to (goal owner FLOATS) p (find-place a FLOATS to 0 0)
+;; ONE: b is one float for both; where it doesn't lie in both halves already, B-LANE says which half of its register it stands in.
+(closed (slp-emit-two op owner a b one b-lane i)
+  (let (b-mode (and one (!= (slp-role b) 3)) to (goal owner FLOATS) p (find-place a FLOATS to 0 0)
         q (if (= b a) p (find-place b FLOATS (+ FLOATS 1) 0 (bit p))))
     (float-pair (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p (if b-mode (+ FLOATS 1) q))
     (if b-mode (float-pair (if b-lane 0x15 0x14) (+ FLOATS 1) q q))

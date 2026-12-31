@@ -357,6 +357,16 @@
 ;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
 (def (arm-target op kind to) (arm op) (arm-note kind to))
 (def (arm-note kind to) (add-wait (here-at) kind to 0))
+;; A short scan can take two trips before jumping back. Keep the bounds test
+;; on each trip. Only the first CBZ/CBNZ changes sense, to enter the body.
+(def (scan-flip h c j e)
+  (if (and (= c 12) (= (- e j) 12)
+           (= (& (load4 h 0) 0xff200000) 0x8b000000) ; add
+           (= (& (load4 h 4) 0x3fe00c00) 0x38400000) ; load
+           (= (& (load4 h 8) 0x7e000000) 0x34000000)
+           (= (& (load4 j 0) 0xffe0fc1f) 0xeb00001f) ; cmp
+           (= (& (load4 j 4) 0xff000010) 0x54000000)
+           (= (& (load4 j 8) 0xffc00000) 0x91000000)) 0x01000000 0))
 (def (jump-size) 4)
 (def (waits-here) 1)
 (def (reach from to)
@@ -1118,6 +1128,9 @@
 ;; Row-level 2x64-bit IEEE-exact NEON .2d SLP hooks (used by print/print.qc).
 (def (has-slp) 1)
 (def (slp-price) 0)
+(def (has-double) 0)         ; its instructions take one half of a register for both
+(def (slp-emit-twice d base off by i) 0)
+(def (slp-laid-twice d) 0)
 (def (vec-access write r base disp)
   (let (rt (& r 31) rn (& base 31))
     (if (and (>= disp -256) (<= disp 255))

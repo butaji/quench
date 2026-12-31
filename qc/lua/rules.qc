@@ -413,7 +413,10 @@
 ;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
 (def (index-missed (t val) (k val)) val
   (let (row (facts-say F-BEHIND k t) m (if (= row -1) (meta-in t) (val 0)))
-      (if (!= row -1) (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t) (= m 0) (val 0)
+      (if (!= row -1)
+        (let (id (facts-say F-BEHIND (val 0) t))
+          (if id (val (if (= (load2 t 6) id) (facts-say F-BEHIND (val 1) t) (facts-say F-BEHIND (val 2) t)))
+            (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t))) (= m 0) (val 0)
         (let (has (facts-say F-HAS-INDEX k t))
           (if (= has 0) (val 0)
             (= has 2) (index-behind-meta t k)

@@ -198,7 +198,7 @@
                                                   (and (= fd FED-D) (= arity 3))))
                                        (and (>= nop FIRST-OWN) (= (row-op (+ r ROW)) nop)
                                             (= (row-d r) (if (= arity 3) (row-d (+ r ROW)) (row-a (+ r ROW))))
-                                            (spent sets (row-number f (+ r ROW)) (row-d r)))
+                                            (made-spent sets (row-number f (+ r ROW)) (row-d r)))
                                        1)))
                           (goes-with (more-items ops) (+ r ROW) f sets d stored) 0)
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
