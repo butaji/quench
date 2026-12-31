@@ -953,7 +953,7 @@
 ;; the callee. A listed function takes its whole argument list in slot one.
 (def (inputs n) (min 7 (fn-params (fn n))))
 (def (gets n i) (fact-place (+ GETS n) (+ i GETS)))
-(def (gives n) (fact-place (+ GETS n) GIVES))
+(rare (gives n) (fact-place (+ GETS n) GIVES))
 ;; Rounds that were walked by themselves may stay in their loop later: so what a row of a loop asks in one activation is asked together too. LO: whose it is.
 (def (row-asks pc s k)
   (let (l (load8 LOOPS 0))
