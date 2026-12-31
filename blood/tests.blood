@@ -1,9 +1,9 @@
 namespace quench
 
-fn evaluate(source: str, js: bool, jit: bool) -> str needs { Native, std.Unsafe } fails { Fault } {
+fn evaluate(source: str, js: bool, jit: bool, planned: bool = true) -> str needs { Native, std.Unsafe } fails { Fault } {
     let p = compile(source,js)?
     let m = init(mut p,[],0)?
-    m.tier.enabled = jit
+    if planned { m.tier.prepare(mut p,jit) }
     let result = try run(mut m,p,0,0)
     m.tier.close()
     if result is .Err(err) { fail err.clone() }
@@ -257,4 +257,26 @@ test "typed arithmetic regions apply to both source languages" {
     }
     let p = compile("function change(a,x){a[1]=true;return x*x;}",true)?
     assert !print_run(p).contains("fn typed")
+}
+
+test "static plan execution needs no executable allocation" {
+    provide { Native, std.Unsafe } {
+        let src = "local x=1 for i=1,50 do x=x+1 end print(x)"
+        let p = compile(src,false)?
+        let m = init(mut p,[],0)?
+        m.tier.prepare(mut p,false)
+        assert m.tier.traces.len() > 0
+        let _ = run(mut m,p,0,0)?
+        assert m.output == evaluate(src,false,false,false)?
+        assert m.tier.address == 0 && !m.tier.enabled
+    }
+}
+
+test "failed numeric proofs resume the original producer" {
+    provide { Native, std.Unsafe } {
+        let js = "var x=1; var i=0; while(i<9){x=x+1; if(i==2)x='s'; i++;} print(x);"
+        let raw = evaluate(js,true,false,false)?
+        assert evaluate(js,true,false)? == raw
+        assert evaluate(js,true,true)? == raw
+    }
 }
