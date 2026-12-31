@@ -589,17 +589,20 @@
     (do (store8 RE-P 0 (+ (int src) BYTES)) (store8 RE-PL 0 (str-len src)) (re-scan-names)
         (let (g (re-name-group (+ (int repl) BYTES) a n)) (if (< g 0) 0 g)))))
 ;; match.groups: an object from each name of the pattern to what its group holds. Only a pattern with names has one.
+(def (js-re-has-names (re val)) (!= 0 (& (load4 (+ (int (js-re-prog re)) BYTES) 4) RE-NAMES-BIT)))
+;; The groups of the last match, by name; the pattern has names.
+(closed (js-re-groups-of (re val) (str val)) val
+  (let (src (js-re-source re) obj (new-table))
+    (do (store8 RE-P 0 (+ (int src) BYTES)) (store8 RE-PL 0 (str-len src)) (re-scan-names))
+    (rec go (k 0)
+      (if (< k (load8 RE-NAME-COUNT 0))
+        (let (at (+ RE-NAME-LIST (* 24 k)) g (load8 at 0) cs (re-cs g) ce (re-ce g))
+          (do (raw-set obj (named (str-part src (load8 at 8) (load8 at 16)))
+                       (if (and (>= cs 0) (>= ce cs)) (str-part str cs (- ce cs)) (val 0)))
+              (go (+ k 1))))))
+    obj))
 (closed (js-re-named (re val) (str val) (a val)) val
-  (if (= (& (load4 (+ (int (js-re-prog re)) BYTES) 4) RE-NAMES-BIT) 0) a
-    (let (src (js-re-source re) obj (new-table))
-      (do (store8 RE-P 0 (+ (int src) BYTES)) (store8 RE-PL 0 (str-len src)) (re-scan-names))
-      (rec go (k 0)
-        (if (< k (load8 RE-NAME-COUNT 0))
-          (let (at (+ RE-NAME-LIST (* 24 k)) g (load8 at 0) cs (re-cs g) ce (re-ce g))
-            (do (raw-set obj (named (str-part src (load8 at 8) (load8 at 16)))
-                         (if (and (>= cs 0) (>= ce cs)) (str-part str cs (- ce cs)) (val 0)))
-                (go (+ k 1))))))
-      (do (raw-set a (name-of "groups") obj) a))))
+  (if (js-re-has-names re) (do (raw-set a (name-of "groups") (js-re-groups-of re str)) a) a))
 
 (closed (js-re-expand (buf val) (str val) (repl val) cs ce ng (re val)) val
   (let (rn (str-len repl) sl (str-len str))
@@ -625,10 +628,11 @@
             (go (+ i 1) (append-text b repl i 1))))))))
 
 ;; What a function gives in place of a match: it gets the match, its groups, where it stands and the text.
-(closed (js-re-answer (f val) (str val) ng) val
-  (let (a (fresh-list (+ ng 4)))
+(closed (js-re-answer (f val) (str val) ng (re val)) val
+  (let (named (and (table? re) (js-re-has-names re)) a (fresh-list (+ ng (if named 5 4))))
     (rec go (g 0) (if (<= g ng) (do (list-put a (+ g 1) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (str-part str (re-cs g) (- (re-ce g) (re-cs g))) (val 0))) (go (+ g 1)))))
     (list-put a (+ ng 2) (int-word (re-cs 0))) (list-put a (+ ng 3) str)
+    (if named (list-put a (+ ng 4) (js-re-groups-of re str)))
     (js-text (lua-first (lua-call-list f a)) 0)))
 (def (str-splice (str val) cs ce (rstr val)) val
   (let (sl (str-len str) rn (str-len rstr) tail (- sl ce) r (str-room (+ cs rn tail)))
@@ -660,7 +664,7 @@
                             from (if (= b 0) 0 pos)
                             b (if (= b 0) (text-buffer) b)
                             b (if (> cs from) (append-text b str from (- cs from)) b)
-                            b (if is-fn (append-all b (js-re-answer repl str ng))
+                            b (if is-fn (append-all b (js-re-answer repl str ng pat-arg))
                                 has-dollar (js-re-expand b str rstr cs ce ng pat-arg)
                                 empty b
                                 (append-all b rstr)))
@@ -672,7 +676,7 @@
         (if (< at 0) str
           (not is-fn) (str-splice str at (+ at nl) rstr)
           (let (b (if (> at 0) (append-text (text-buffer) str 0 at) (text-buffer))
-                b (append-all b (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 (+ at nl)) (js-re-answer repl str 0))))
+                b (append-all b (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 (+ at nl)) (js-re-answer repl str 0 (val 0)))))
             (text-done (if (< (+ at nl) sl) (append-text b str (+ at nl) (- sl (+ at nl))) b))))))))
 
 ;; A match that is empty where the last part ended says nothing. What the groups hold stands between the parts.
