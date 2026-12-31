@@ -12,17 +12,17 @@ Places eight queens, ten times.
 ## Numbers
 
 <!-- numbers -->
-Historical Linux sample. Its no-JIT comparison used Lua 5.4 and LuaJIT without JIT. Refresh this table with Lua 5.5 using `bench/awfy/board.py` and `benches/fill.py` before treating it as current. A goal that is met has a +.
+Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.4, LuaJIT without JIT | 154.3 / 282.2 | 1.83 - | 0.26 + | 1248 / 2724 | 0.46 + |
-| default | LuaJIT | 26.5 / 64.6 | 2.44 + | 0.32 + | 1996 / 2804 | 0.71 + |
-| aot | C++ -O3 | 6.6 / 8.4 | 1.27 - | 0.17 + | 1248 / 4000 | 0.31 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 217.6 / 406.4 | 1.87 - | 0.41 + | 1248 / 2368 | 0.53 + |
+| default | LuaJIT | 42.2 / 90.9 | 2.15 + | 0.33 + | 1928 / 2748 | 0.70 + |
+| aot | C++ -O3 | 10.5 / 14.1 | 1.34 - | 0.18 + | 1248 / 3872 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `board-search` | 0.23 | 0.43 | 1.52 | 8.25 | 2.48 | 1.9 |
+| `board-search` | 1.20 | 1.54 | 4.97 | 32.00 | 8.34 | 1.3 |
 <!-- end -->
 
 ## Differences to the best version
@@ -45,6 +45,8 @@ In the baseline output directory, `./quench --no-jit awfy/queens.lua 1 1` and `.
 Next, keep column `c` in 1 through 8 and prove diagonal indices `c + r` and `c - r + 8` stay in 2 through 16 and 1 through 15. Confirm the emitted search has no generic array bounds or method-dispatch path for those accesses.
 
 ## Linux no-JIT investigation
+
+The earlier isolated primitive sample at `845d5c54cb` divided by 1,965 search steps per invocation. The refreshed `board-search` row above uses 876 steps, so its absolute ns-per-step values supersede the earlier figures. The before/after ratio from that investigation is unchanged because both sides used the same divisor.
 
 The isolated `board-search` primitive on x86-64 measured C at 0.21 ns per step and AOT at 0.23 ns per step, a 1.1x AOT/C gap. Its Lua kernel reads three boolean occupancy lists with `and`; the C kernel combines the three occupancy bytes with bitwise `&`. AOT trace totals were 63,234 printed text bytes before and after the experiment. The printed projection records had the same per-body instruction byte counts. The trace does not expose a symbol map for the primitive's generated blocks, so the exact machine-code sequence for the search body remains unverified.
 

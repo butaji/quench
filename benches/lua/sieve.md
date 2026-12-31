@@ -11,17 +11,17 @@ Finds the primes up to 5,000.
 ## Numbers
 
 <!-- numbers -->
-Historical Linux sample. Its no-JIT comparison used Lua 5.4 and LuaJIT without JIT. Refresh this table with Lua 5.5 using `bench/awfy/board.py` and `benches/fill.py` before treating it as current. A goal that is met has a +.
+Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.4, LuaJIT without JIT | 184.8 / 430.0 | 2.33 + | 0.26 + | 1248 / 2940 | 0.42 + |
-| default | LuaJIT | 33.9 / 79.1 | 2.33 + | 0.28 + | 1856 / 4016 | 0.46 + |
-| aot | C++ -O3 | 15.1 / 19.0 | 1.26 - | 0.18 + | 1248 / 3936 | 0.32 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 252.4 / 597.8 | 2.37 + | 0.38 + | 1248 / 2504 | 0.50 + |
+| default | LuaJIT | 49.6 / 115.2 | 2.32 + | 0.37 + | 1852 / 3992 | 0.46 + |
+| aot | C++ -O3 | 22.3 / 37.6 | 1.69 - | 0.21 + | 1248 / 3836 | 0.33 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `sieve` | 0.44 | 1.07 | 1.37 | 7.18 | 2.16 | 2.4 |
+| `sieve` | 0.82 | 1.62 | 3.70 | 9.62 | 2.61 | 2.0 |
 <!-- end -->
 
 ## Differences to the best version
@@ -49,3 +49,4 @@ On Linux x86-64, GCC `-O3` keeps the stride in a register: the inner mark loop u
 The x86 printer now uses `inc` for QC integer addition by literal 1 when the destination is already the source register. The Sieve body shrank from 193 to 191 bytes, with both increments emitted as `inc`. This case is safe because QC has no carry-flag operation, and the following control flow uses explicit compares or tests. Other increments that need a different destination keep their existing `lea` path.
 
 Against the same post-merge baseline, the 5,000-entry AOT image shrank from 50,288 to 46,320 bytes. Nine `1 3000` runs printed `Sieve ok 1`; median process time moved from 11.275 ms to 10.926 ms. The full test suite passed in all three modes. Across the 14 AWFY AOT images, summed size fell by 384 bytes. `permute` grew by 4,096 bytes while Sieve shrank by 3,968 bytes; `quench` stayed at 2,031,616 bytes and `quench-js` at 2,039,808 bytes. The x86 qx image fell from 589,824 to 585,728 bytes. Keep the scoped increment because it shortens the loop body and the aggregate image size did not regress.
+These figures are from the earlier x86 printer probe at `1222e2fd3f`; the Lua 5.5.1 table above is a later measurement and supersedes its whole-workload timings.

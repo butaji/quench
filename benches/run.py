@@ -23,6 +23,14 @@ SHORTEST = 0.02          # seconds: below that the start of the process is most 
 TRIALS = 3
 
 
+def inventory(names):
+    with open(here / "primitives.tsv") as file:
+        table = {row["name"]: row for row in csv.DictReader(file, delimiter="\t")}
+    if unknown := set(names) - set(table):
+        sys.exit(f"not in primitives.tsv: {', '.join(sorted(unknown))}")
+    return table
+
+
 def timed(command, rounds):
     start = time.perf_counter()
     done = subprocess.run([*command, str(rounds)], capture_output=True, text=True, check=True, timeout=50)
@@ -37,11 +45,11 @@ def per_round(command):
     return (long - short) / 2 / rounds * 1e9
 
 
-def commands(name, folder, language, options):
+def commands(name, folder, language, binaries):
     source, out = folder / f"{name}.{language}", root / "target/benches"
     out.mkdir(parents=True, exist_ok=True)
-    quench = Path(options.quench) / ("quench" if language == "lua" else "quench-js")
-    machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3"]
+    quench = Path(binaries) / ("quench" if language == "lua" else "quench-js")
+    machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
     c = []
     for compiler in filter(shutil.which, ("gcc", "clang")):
         c.append([out / f"{name}.{compiler}"])
@@ -58,10 +66,7 @@ def main():
     options.add_argument("--write", action="store_true")
     options.add_argument("names", nargs="*")
     options = options.parse_args()
-    with open(here / "primitives.tsv") as file:
-        table = {row["name"]: row for row in csv.DictReader(file, delimiter="\t")}
-    if unknown := set(options.names) - set(table):
-        sys.exit(f"not in primitives.tsv: {', '.join(sorted(unknown))}")
+    table = inventory(options.names)
     numbers = here / "numbers" / f"{platform.system().lower()}-{platform.machine()}.tsv"
     known = {}
     if numbers.exists():
@@ -74,7 +79,7 @@ def main():
         for language in ("lua", "js"):
             if options.language not in (None, language) or not (folder / f"{name}.{language}").exists():
                 continue
-            ways = commands(name, folder, language, options)
+            ways = commands(name, folder, language, options.quench)
             if len({timed(command, 7)[1] for way in ways.values() for command in way}) > 1:
                 sys.exit(f"{name}.{language}: the answers differ")
             ns = {column: min(map(per_round, way)) / int(row["steps"]) if way else None for column, way in ways.items()}
@@ -89,4 +94,5 @@ def main():
             out.writerows(known[key] for key in sorted(known))
 
 
-main()
+if __name__ == "__main__":
+    main()

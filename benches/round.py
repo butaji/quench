@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""One round on an algorithm, from an edit in qc/ to the answer, in seconds: builds what the edit touched and counts instructions beside C.
+
+benches/round.py [--code] [--keep] [--language js] name ...
+
+Counts are exact and don't disturb each other, so several trees can do their rounds at the same time. Times are taken alone, with run.py. `before` is the
+state that --keep noted last. --code adds the machine code of the hottest straight runs, C's and ours: how often each is run per step, and what it costs.
+Needs Linux with valgrind. A number is instructions per step: the slope between a run and one three times as long.
+"""
+import argparse
+import collections
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from run import FOLDERS, commands, inventory, root
+
+out = root / "target/round"
+MODES = ["C", "aot", "default", "no-jit"]
+STEPS = {"C": 100000, "aot": 100000, "default": 300000, "no-jit": 20000}      # of the shorter run; the default has to be warm
+SHOWN = 0.9         # of all instructions
+
+
+def build(language):
+    """The compiler is built anew only if its own source changed. The first one that is built already works as the new source says."""
+    sources = {folder: max(file.stat().st_mtime for file in (root / "qc" / folder).rglob("*.qc")) for folder in ("core", "mix", "print", "qx", "rt", "on", "js", "lua")}
+    qx, name = out / "qx", "quench" if language == "lua" else "quench-js"
+    if not qx.exists() or qx.stat().st_mtime < max(sources[f] for f in ("core", "mix", "print", "qx", "rt", "on")):
+        subprocess.run([root / "target/qx", "qx/main.qc", qx], cwd=root, check=True)
+    if not (out / name).exists() or (out / name).stat().st_mtime < max(qx.stat().st_mtime, *sources.values()):
+        subprocess.run([qx, f"{language}/linux.qc", out / name], cwd=root, check=True)
+
+
+def counted(command, rounds, file):
+    call = ["valgrind", "--tool=callgrind", "--smc-check=all", "--main-stacksize=200000000", "--dump-instr=yes", "--compress-pos=no",
+            f"--callgrind-out-file={file}", *command, str(rounds)]
+    for room in range(16, 4096, 272):     # where valgrind puts the stack depends on the environment, and in some places the program finds none left
+        done = subprocess.run(call, capture_output=True, text=True, timeout=55, env={**os.environ, "START": "x" * room})
+        if not done.returncode:
+            break
+    else:
+        sys.exit(f"{command[0]}: {done.stderr[-300:]}")
+    at, called = collections.Counter(), False
+    for line in open(file):
+        if line.startswith("0x") and not called:
+            words = line.split()
+            at[int(words[0], 16)] += int(words[-1])
+        called = line.startswith("calls=")
+    return at
+
+
+def per_step(ways, name, steps):
+    """What each way costs at each address, per step."""
+    jobs = {(mode, turns): max(1, STEPS[mode] // steps) * turns for mode in ways for turns in (3, 1)}
+    with ThreadPoolExecutor(4) as pool:
+        counts = dict(zip(jobs, pool.map(lambda job: counted(ways[job[0]], jobs[job], out / f"{name}.{job[0]}.{job[1]}.callgrind"), jobs)))
+    return {mode: {at: (n - counts[mode, 1][at]) / 2 / jobs[mode, 1] / steps for at, n in counts[mode, 3].items()} for mode in ways}
+
+
+def show(title, binary, counts):
+    """The straight runs that make up most of what is executed, in the order of the code."""
+    runs = []
+    for at in sorted(at for at, n in counts.items() if n > 0):
+        if runs and at - runs[-1][-1] < 16 and abs(counts[at] - counts[runs[-1][-1]]) < 1e-9:
+            runs[-1].append(at)
+        else:
+            runs.append([at])
+    runs.sort(key=lambda run: -sum(map(counts.get, run)))
+    rest, chosen = SHOWN * sum(map(max, counts.values(), [0] * len(counts))), []
+    while runs and rest > 0:
+        chosen.append(runs.pop(0))
+        rest -= sum(map(counts.get, chosen[-1]))
+    data = binary.read_bytes()
+    first, number = struct.unpack_from("<Q", data, 32)[0], struct.unpack_from("<H", data, 56)[0]
+    parts = [struct.unpack_from("<IIQQQQQQ", data, first + 56 * i) for i in range(number)]
+    print(f"\n== {title}")
+    for run in sorted(chosen):
+        print(f"-- {counts[run[0]]:.2f} times per step, {len(run)} instructions, {sum(map(counts.get, run)):.2f}")
+        for kind, _, offset, start, _, size, *_ in parts:
+            if kind == 1 and start <= run[0] < start + size:
+                text = subprocess.run(["objdump", "-D", "-b", "binary", "-mi386:x86-64", "-Mintel", "--no-show-raw-insn", f"--adjust-vma={start - offset}",
+                                       f"--start-address={run[0]}", f"--stop-address={run[-1] + 1}", binary], capture_output=True, text=True, check=True).stdout
+                print("\n".join(line for line in text.split("\n")[7:] if line.strip()))
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--code", action="store_true")
+    options.add_argument("--keep", action="store_true")
+    options.add_argument("--language", choices=["lua", "js"], default="lua")
+    options.add_argument("names", nargs="+")
+    options = options.parse_args()
+    table, start = inventory(options.names), time.time()
+    out.mkdir(parents=True, exist_ok=True)
+    build(options.language)
+    built = time.time()
+    kept = out / f"kept.{options.language}.json"
+    before = json.loads(kept.read_text()) if kept.exists() else {}
+    print(f"{'instructions per step':<22}" + "".join(f"{mode:>18}" for mode in MODES))
+    for name in options.names:
+        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, out).items() if mode in MODES}
+        counts = per_step(ways, name, int(table[name]["steps"]))
+        totals = {mode: sum(count.values()) for mode, count in counts.items()}
+        old = before.get(name, {})
+        print(f"{name:<22}" + "".join(f"{f'{old[m]:.2f} -> ' if m in old and m != 'C' else '':>11}{totals[m]:>7.2f}" for m in MODES), flush=True)
+        if options.code:
+            for mode in ("C", "aot"):
+                show(f"{name}, {mode}", ways[mode][0], counts[mode])
+        if options.keep:
+            before[name] = totals
+    if options.keep:
+        kept.write_text(json.dumps(before))
+    print(f"built in {built - start:.1f} s, answered in {time.time() - start:.1f} s", file=sys.stderr)
+
+
+main()

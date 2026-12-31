@@ -1,7 +1,7 @@
 name	folder	steps	step	benches
 sieve	bench	11000	one field marked or asked	Sieve
 swap-recursion	here	8660	one call with its swaps	Permute
-board-search	here	1965	one place asked	Queens
+board-search	here	876	one place asked	Queens
 list-shorter	here	1000	one link of both lists	List
 list-build	here	1000	one node	List, Storage
 pile-move	here	8191	one disk moved	Towers

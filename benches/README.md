@@ -13,13 +13,14 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 ```sh
 benches/run.py pile-move ball-step
 benches/run.py --language lua --write
+benches/round.py --code chain              # one algorithm, exact instruction counts and hot code
 python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
 ```
 
-The current Linux Lua 5.5 and LuaJIT comparison is in [lua/linux.md](lua/linux.md). Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
+The current Linux Lua 5.5.1 and LuaJIT comparison is in [lua/linux.md](lua/linux.md). Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
 
-`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. Existing number tables are historical Linux measurements that used Lua 5.4 for no-JIT. Refresh them with Lua 5.5 before treating them as current. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
+`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The Linux number tables are the current Lua 5.5.1 snapshot. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 
 ## Current JavaScript references
 

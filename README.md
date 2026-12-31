@@ -82,7 +82,7 @@ Measure peak RSS in a fresh process for each run. Exclude AOT compilation from r
 
 | Suite | Mode | References | Maximum peak RSS ratio |
 |---|---|---|---:|
-| Lua/AWFY | No JIT | Lua 5.5 and LuaJIT with JIT off | 0.75 |
+| Lua/AWFY | No JIT | Lua 5.5.1 and LuaJIT with JIT off | 0.75 |
 | Lua/AWFY | Default | LuaJIT with JIT on | 0.75 |
 | Lua/AWFY | AOT | C++ `-O3` | 0.75 |
 | JS/V8 v7 | No JIT | QuickJS 2026-06-04, Node v26.15.1 with `--jitless`, and Bun 1.5.0 with JIT off | 0.25 |
@@ -204,14 +204,14 @@ function or its rows. These checks do not prove optimality for every program.
 
 ## Benchmark
 
-Lua 5.5 and LuaJIT are independent reference executables. The `luajit` comparison mode runs with `-joff` and checks that JIT is disabled. `lua` remains available as an optional Lua 5.4 comparison.
+Lua 5.5.1 and LuaJIT are independent reference executables. The `luajit` comparison mode runs with `-joff` and checks that JIT is disabled. `lua` remains available as an optional Lua 5.4 comparison.
 
 ```sh
 python3 bench/awfy/compare.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --runs 1 sieve
 python3 bench/awfy/compare.py --lua /path/to/lua5.4 --lua55 /path/to/lua5.5 --luajit /path/to/luajit --modes lua,lua55,luajit,luajit-on,no-jit,default,aot,cpp bounce
 ```
 
-Build per-workload references with `bench/awfy/build-cpp target/awfy-cpp`, then run `python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp`. This measures all 126 targets. No-JIT competes separately against Lua 5.5 and LuaJIT with `-joff`. Default mode competes against LuaJIT with JIT enabled. AOT competes against the matching C++ `-O3` program. The board also accepts `--lua` for an optional legacy Lua no-JIT reference. Current Linux Lua reference ratios are in [`benches/lua/linux.md`](benches/lua/linux.md).
+Build per-workload references with `bench/awfy/build-cpp target/awfy-cpp`, then run `python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp`. This measures all 126 targets. No-JIT competes separately against Lua 5.5.1 and LuaJIT with `-joff`. Default mode competes against LuaJIT with JIT enabled. AOT competes against the matching C++ `-O3` program. The board also accepts `--lua` for an optional legacy Lua no-JIT reference. Current Linux Lua reference ratios are in [`benches/lua/linux.md`](benches/lua/linux.md).
 Startup and peak RSS must each be at most 75% of the reference. Full workloads must run at
 least twice as fast in every mode.
 Add `--static-cpp-dir STATIC_DIR` for 14 more checks. Each AOT file must be strictly smaller
@@ -219,7 +219,7 @@ in bytes than its corresponding static C++ executable.
 Use one C++ executable per program in DIR, named by the first column of `bench/awfy/programs.txt`, with the same arguments and output
 as the Lua script. Without `--cpp-dir` the shared C++ harness uses Bounce as a startup proxy for every program.
 
-The default `compare.py` comparison includes Lua 5.5 and all three Quench modes. Use `--modes lua,...` to add the optional Lua 5.4 reference. Run one full workload per job. The runner uses the configured inner counts from `bench/awfy/programs.txt` and does not replace full work with diagnostic kernels.
+The default `compare.py` comparison includes Lua 5.5.1 and all three Quench modes. Use `--modes lua,...` to add the optional Lua 5.4 reference. Run one full workload per job. The runner uses the configured inner counts from `bench/awfy/programs.txt` and does not replace full work with diagnostic kernels.
 The script checks each result and emits CSV.
 Each program gets ten fresh zero-iteration startup runs and one outer iteration per
 workload trial (three trials by default). Both use the

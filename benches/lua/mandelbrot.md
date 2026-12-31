@@ -12,17 +12,17 @@ Counts the points of the Mandelbrot set.
 ## Numbers
 
 <!-- numbers -->
-Historical Linux sample. Its no-JIT comparison used Lua 5.4 and LuaJIT without JIT. Refresh this table with Lua 5.5 using `bench/awfy/board.py` and `benches/fill.py` before treating it as current. A goal that is met has a +.
+Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.4, LuaJIT without JIT | 90.9 / 144.9 | 1.59 - | 0.31 + | 1312 / 2672 | 0.49 + |
-| default | LuaJIT | 14.4 / 34.2 | 2.39 + | 0.31 + | 1840 / 2688 | 0.68 + |
-| aot | C++ -O3 | 10.4 / 33.7 | 3.25 + | 0.16 + | 1248 / 3968 | 0.31 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 134.4 / 197.3 | 1.47 - | 0.45 + | 1248 / 2376 | 0.53 + |
+| default | LuaJIT | 22.3 / 48.9 | 2.19 + | 0.40 + | 1832 / 2600 | 0.70 + |
+| aot | C++ -O3 | 14.9 / 49.3 | 3.31 + | 0.23 + | 1248 / 3816 | 0.33 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `orbit` | 57.51 | 58.41 | 59.57 | 350.21 | 65.58 | 1.0 |
+| `orbit` | 85.76 | 87.99 | 89.04 | 512.74 | 101.50 | 1.0 |
 <!-- end -->
 
 ## Differences to the best version

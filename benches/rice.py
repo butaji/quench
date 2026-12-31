@@ -149,7 +149,8 @@ def historical_probe():
         for row in rows:
             name = row["name"].rsplit(".", 1)[0]
             try:
-                out[name] = (float(row["aot"]) / float(row["C"]), row["commit"])
+                language = row["name"].rsplit(".", 1)[1].upper()
+                out[name] = (language, float(row["aot"]) / float(row["C"]), row["commit"])
             except (ValueError, ZeroDivisionError):
                 pass
         return out
@@ -249,7 +250,7 @@ def render(gate_rows, evidence):
     ]
     for rank, item in enumerate(scored, 1):
         historical = base_historical.get(item["name"])
-        hist = f"{historical[0]:.2f}x ({historical[1]})" if historical else "—"
+        hist = f"{historical[0]} {historical[1]:.2f}x ({historical[2]})" if historical else "—"
         if item["picks"]:
             top = max(item["picks"], key=lambda p: p[2]["gap"])
             evidence_text = f"{top[0]}:{top[1]} {top[2]['mode']}/{top[2]['metric_norm']}"
