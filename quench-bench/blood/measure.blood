@@ -1,0 +1,203 @@
+namespace suite
+
+const AWFY: [str; 14] = ["Bounce", "CD", "DeltaBlue", "Havlak", "Json", "List", "Mandelbrot",
+                        "NBody", "Permute", "Queens", "Richards", "Sieve", "Storage", "Towers"]
+const MEMORY_LIMIT: f64 = 0.75
+const STARTUP_LIMIT: f64 = 0.75
+const SPEEDUP_TARGET: f64 = 2.0
+const RSS_TAG: str = "suite-max-rss-kib="
+const AWFY_SCALE: str = "1"
+
+struct AwfyCase { name: str, source: str, inner: str, startup_inner: str }
+struct Engine { name: str, program: str, kind: Kind }
+enum Kind { Lua, Cpp, Aot }
+struct Measurement { rss_kib: u64, startup_ns: u64, workload_ns: u64 }
+
+fn positive(raw: str) -> u64 fails { Invalid } {
+    let n = std.num.parse_u64(raw) ?? 0
+    if n == 0 || n > 2147483647 {
+        fail Invalid { reason: "expected a positive signed 32-bit count, got $raw" }
+    }
+    n
+}
+
+fn default_inner(source: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    let parts = std.sys.Fs.read_text(source)?.split("local inner = tonumber(arg and arg[2]) or ")
+    if parts.len() != 2 { fail Invalid { reason: "missing inner iteration default in $source" } }
+    let value = parts[1].split("\n")[0].trim()
+    let _ = positive(value)?
+    value.clone()
+}
+
+fn awfy_case(selection: str) -> AwfyCase needs { std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    let parts = selection.split(":")
+    if parts.len() > 2 { fail Invalid { reason: "expected NAME[:INNER], got $selection" } }
+    let name = parts[0]
+    let known = false
+    for candidate in AWFY {
+        if candidate == name { known = true; break }
+    }
+    if !known { fail Invalid { reason: "unknown AWFY case $name" } }
+    let source = "$LUA/${std.text.ascii_lower_str(name)}.lua"
+    let inner = if parts.len() == 2 { "${positive(parts[1])?}" } else { default_inner(source)? }
+    // CD expects paired aircraft. The other fixtures verify a single inner iteration.
+    let startup_inner = if name == "CD" { "2" } else { "1" }
+    AwfyCase { name: name.clone(), source: move source, inner: move inner, startup_inner: move startup_inner }
+}
+
+fn invocation(engine: Engine, case: AwfyCase, outer: str, inner: str) -> std.sys.Command {
+    let cmd = std.sys.command(engine.program)
+    match engine.kind {
+        .Lua => { cmd.args.push(case.source.clone()) },
+        .Cpp => { cmd.args.push(case.name.clone()) },
+        .Aot => { cmd.program = "${engine.program}/${std.text.ascii_lower_str(case.name)}.lua" },
+    }
+    cmd.args.push(outer.clone())
+    cmd.args.push(inner.clone())
+    cmd.args.push(AWFY_SCALE.clone())
+    cmd
+}
+
+fn valid_cpp(output: str, name: str, outer: str) -> bool {
+    let lines = output.split("\n")
+    let n = std.num.parse_u64(outer) ?? 0
+    if lines.len() != n + 5 || lines[0] != "Starting $name benchmark ..." { return false }
+    let prefix = "$name: iterations=1 runtime: "
+    for i in 1..(n + 1) {
+        if !lines[i].starts_with(prefix) || !lines[i].ends_with("us") { return false }
+    }
+    lines[n + 1].starts_with("$name: iterations=$outer average: ") &&
+        lines[n + 2] == "" && lines[n + 3].starts_with("Total Runtime: ") &&
+        lines[n + 3].ends_with("us") && lines[n + 4] == ""
+}
+
+struct Timed { result: std.sys.Output, elapsed: u64 }
+
+fn checked(cmd: std.sys.Command, engine: Engine, case: AwfyCase, outer: str, inner: str, phase: str)
+    -> Timed needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let label = "${case.name}/${engine.name}/$phase outer=$outer inner=$inner"
+    let start = std.perf.now_ns()
+    let result = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => {
+            fail Invalid { reason: "$label failed: ${output.stdout}${output.stderr}" }
+        },
+        _ => ?
+    }
+    let elapsed = std.perf.now_ns() - start
+    let ok = match engine.kind {
+        .Cpp => valid_cpp(result.stdout, case.name, outer),
+        _ => result.stdout == "${case.name} ok $outer\n",
+    }
+    if !ok { fail Invalid { reason: "$label returned unexpected output: ${result.stdout}${result.stderr}" } }
+    Timed { result: move result, elapsed }
+}
+
+fn peak_rss(engine: Engine, case: AwfyCase, outer: str, timer: str) -> u64
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let workload = invocation(engine, case, outer, case.inner)
+    let time = std.sys.command(timer)
+    time.args.push("-f")
+    time.args.push("${RSS_TAG}%M")
+    time.args.push("--")
+    time.args.push(workload.program.clone())
+    for arg in workload.args { time.args.push(arg.clone()) }
+    let result = checked(time, engine, case, outer, case.inner, "rss")?
+    let parts = result.result.stderr.split(RSS_TAG)
+    if parts.len() == 2 && parts[0] == "" {
+        let rss = std.num.parse_u64(parts[1].trim()) ?? 0
+        if rss > 0 { return rss }
+    }
+    fail Invalid { reason: "${case.name}/${engine.name} missing positive peak RSS: ${result.result.stderr}" }
+}
+
+fn wall_ns(engine: Engine, case: AwfyCase, outer: str, inner: str, phase: str) -> u64
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let cmd = invocation(engine, case, outer, inner)
+    let Timed { result, elapsed } = checked(cmd, engine, case, outer, inner, phase)?
+    if result.stderr != "" || elapsed == 0 {
+        fail Invalid { reason: "${case.name}/${engine.name}/$phase invalid timing sample: ${result.stderr}" }
+    }
+    elapsed
+}
+
+fn median(mut samples: Vec<u64>) -> u64 {
+    samples.sort()
+    let mid = samples.len() / 2
+    if samples.len() % 2 != 0 { return samples[mid] }
+    samples[mid - 1] + (samples[mid] - samples[mid - 1]) / 2
+}
+
+fn measure_engine(engine: Engine, case: AwfyCase, outer: str, reps: u64, timer: str) -> Measurement
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let startup = Vec.new<u64>()
+    let workload = Vec.new<u64>()
+    let rss = Vec.new<u64>()
+    for _ in 0..reps {
+        startup.push(wall_ns(engine, case, "1", case.startup_inner, "startup_proxy")?)
+        workload.push(wall_ns(engine, case, outer, case.inner, "workload")?)
+        rss.push(peak_rss(engine, case, outer, timer)?)
+    }
+    Measurement { rss_kib: median(mut rss), startup_ns: median(mut startup), workload_ns: median(mut workload) }
+}
+
+fn report_awfy(got: Measurement, baseline: Measurement, label: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rss = got.rss_kib.to_f64() / baseline.rss_kib.to_f64()
+    let startup = got.startup_ns.to_f64() / baseline.startup_ns.to_f64()
+    let speedup = baseline.workload_ns.to_f64() / got.workload_ns.to_f64()
+    std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss <= MEMORY_LIMIT}\t${startup <= STARTUP_LIMIT}\t${speedup >= SPEEDUP_TARGET}\n")?
+}
+
+fn measure_case(case: AwfyCase, engines: [Engine; 4], outer: str, reps: u64, timer: str) -> bool
+    needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let results = Vec.new<Option<Measurement>>()
+    let valid = true
+    for engine in engines {
+        let result = measure_engine(engine, case, outer, reps, timer) catch {
+            Invalid { reason } => {
+                std.sys.Stdio.eprintln(reason)
+                valid = false
+                results.push(.None)
+                continue
+            },
+            _ => ?
+        }
+        std.sys.Stdio.write_out("sample\t${case.name}\t${engine.name}\t${result.rss_kib}\t${result.startup_ns}\t${result.workload_ns}\n")?
+        results.push(.Some(move result))
+    }
+    if results[0] is .Some(quench) {
+        for i in 1..engines.len() {
+            if results[i] is .Some(baseline) {
+                report_awfy(quench, baseline, "${case.name}\t${engines[i].name}")?
+            }
+        }
+    }
+    valid
+}
+
+fn measure_awfy(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 8 {
+        fail Invalid { reason: "usage: suite --measure-awfy QUENCH_OR_AOT_DIR LUA LUAJIT CPP GNU_TIME SAMPLES OUTER [NAME[:INNER] ...]" }
+    }
+    let kind = if args[1].ends_with("/") { Kind.Aot } else { Kind.Lua }
+    let engines = [Engine { name: "quench", program: args[1].clone(), kind: move kind },
+                   Engine { name: "lua", program: args[2].clone(), kind: .Lua },
+                   Engine { name: "luajit", program: args[3].clone(), kind: .Lua },
+                   Engine { name: "cpp", program: args[4].clone(), kind: .Cpp }]
+    let reps = positive(args[6])?
+    let outer = "${positive(args[7])?}"
+    let cases = Vec.new<AwfyCase>()
+    if args.len() == 8 {
+        for name in AWFY { cases.push(awfy_case(name)?) }
+    } else {
+        for i in 8..args.len() { cases.push(awfy_case(args[i])?) }
+    }
+    std.sys.Stdio.write_out("config\tsamples=$reps\touter=$outer\tscale=$AWFY_SCALE\tAOT directory paths end in /\n")?
+    std.sys.Stdio.write_out("sample\tcase\tengine\tmedian_peak_rss_kib\tmedian_startup_proxy_ns\tmedian_workload_wall_ns\n")?
+    std.sys.Stdio.write_out("ratio\tcase\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tbaseline_wall_over_quench\trss<=$MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
+    let valid = true
+    for case in cases {
+        std.sys.Stdio.write_out("case\t${case.name}\tinner=${case.inner}\tstartup_inner=${case.startup_inner}\n")?
+        if !measure_case(case, engines, outer, reps, args[5])? { valid = false }
+    }
+    if !valid { fail Invalid { reason: "AWFY measurement had invalid runs" } }
+}

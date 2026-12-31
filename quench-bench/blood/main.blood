@@ -65,6 +65,7 @@ fn run(job: Work, engine: str, plain: bool) -> bool needs { std.sys.Process, std
 pub fn main() fails { Invalid, std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args.len() > 0 && args[0] == "--measure-awfy" { measure_awfy(args)?; return }
         if args.is_empty() || args.len() > 3 || (args.len() == 3 && args[2] != "--no-jit") {
             fail Invalid { reason: "usage: suite NEW_DIR [ENGINE [--no-jit]]" }
         }
