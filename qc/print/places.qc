@@ -24,7 +24,10 @@
 (room JUMP-TO 8)
 (room MEMORY 32)
 (def TEXTS ENTRIES)
-(def (text-end side) (- (+ TEXTS (* (+ side 8) (/ TEXT-SIZE 8))) 8192))
+;; Code grows down and its notes grow up. Meet halfway into a page,
+;; leaving at least WORK-PAD bytes for notes after the last text.
+(def LABELS (- (& (- (+ TEXTS TEXT-SIZE) WORK-PAD) (- 0 PAGE)) (>> PAGE 1)))
+(def (text-end side) (+ LABELS (* side (/ TEXT-SIZE 8))))
 (def (text-size side) (- (text-end side) (load8 (+ TEXT-AT side) 0)))
 (def (texts-below side) (rec go (s 0 n 0) (if (= s side) n (go (+ s 8) (+ n (text-size s))))))
 (def (text-with p) (<< (/ (- p TEXTS 1) TEXT-SIZE) 3))
@@ -35,11 +38,10 @@
 (def (disp-of p) (if (< p VALUES) (- 0 (+ (load8 FRESH-BYTES 0) (* 8 (- (+ p 1) NATIVE)))) (* 8 (- p VALUES))))
 
 ;; LABELS and what still waits for an address. A label is the place of an instruction in one of the two texts.
-(def LABELS (- (+ TEXTS TEXT-SIZE) 8192))
 (def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
 (def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
 (def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 (here-at)) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
-(def WAITING (- (+ TEXTS (* 2 TEXT-SIZE)) 8192))
+(def WAITING (+ LABELS TEXT-SIZE))
 (def (wait-at i) (+ WAITING (* 32 i)))
 (def (add-wait at kind to behind)
   (let (n (load8 WAITING-COUNT 0) w (wait-at n))

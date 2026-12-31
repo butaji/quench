@@ -195,13 +195,14 @@ def costs(path, missing):
             work = {}
             repeats = 0
             for visits, _, _, n in rows:
-                if n in work:
+                total, walks = work.get(n, (0, 0))
+                if walks:
                     repeats += visits
-                work[n] = work.get(n, 0) + visits
+                work[n] = total + visits, walks + 1
             print(path.stem, "convergence", f"functions={len(work)}",
                   f"repeat-walks={len(rows) - len(work)}", f"repeat-visits={repeats}")
-            heavy = max(work, key=work.get)
-            metrics.append(("per-function-visits", work[heavy], heavy))
+            heavy = max(work, key=lambda n: work[n][0])
+            metrics.append(("per-function-visits", work[heavy][0], heavy))
             metrics.append(("repeat-visits", repeats, None))
         else:
             for i in (1, 2):
@@ -212,6 +213,10 @@ def costs(path, missing):
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
             metrics.append(("peak-" + name, peak[i], peak[3]))
+        if phase == "facts":
+            # Many short walks of one function can hide under both visit limits.
+            frequent = max(work, key=lambda n: work[n][1])
+            metrics.append(("per-function-walks", work[frequent][1], frequent))
         yield phase, (metrics, rows, names)
 
 
