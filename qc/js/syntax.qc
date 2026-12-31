@@ -316,7 +316,7 @@
   (let (r (* a b))
     (if (and (u< (+ a HALF-WORD) (* 2 HALF-WORD)) (u< (+ b HALF-WORD) (* 2 HALF-WORD)) (small? (int-word r)) (or (!= r 0) (>= (| a b) 0))) (int-word r)
       (num-val (f* (float a) (float b))))))
-(def (js-i32 x) (- (^ (& x 0xffffffff) 0x80000000) 0x80000000))
+(def (js-i32 x) (>>> (<< x 32) 32))
 (def (js-number (x val)) val
   (let (n (as-number x))
     (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (= (str-len x) 0))) (int-word 0) (num-val (num F-NAN)))))

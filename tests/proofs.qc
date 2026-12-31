@@ -110,6 +110,10 @@
   (store8 scratch 0 x) (let (r (pure-wrap y z)) (store8 scratch 0 y) r))
 (def (impure-read-no-cse x y z)
   (store8 scratch 0 x) (let (a (reads-scratch y)) (store8 scratch 0 z) (- a (reads-scratch y))))
+(def (sext-chain x y z)
+  (- (<< (>>> (<< x 32) 32) 32) (<< x 32)))
+(def (sext-idempotent x y z)
+  (let (a (>>> (<< x 32) 32)) (- (>>> (<< a 32) 32) a)))
 (def (main n)
   (case n
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
@@ -117,7 +121,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     (mask-join) 1

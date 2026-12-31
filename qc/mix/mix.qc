@@ -311,6 +311,7 @@
               (if (< s 64) (+ (make op ia (int-const s)) 1) (= op 35) (+ (make 35 ia (int-const 63)) 1) (no)))
           (and (= op 34) deep (= inner 33) (= (& (lo ib) 63) k)) (+ (make 30 ia (int-const (>> -1 k))) 1)
           (and (= op 35) deep (= inner 33) (= (& (lo ib) 63) k) (= (>>> (<< (lo ia) k) k) (lo ia)) (= (>>> (<< (hi ia) k) k) (hi ia))) (+ ia 1)
+          (and (= op 33) deep (= inner 35) (= (& (lo ib) 63) k) (= (made-op ia) 33) (known (made-b ia)) (= (& (lo (made-b ia)) 63) k)) (+ ia 1)
           ;; All bits cleared by the mask fall off the end of the shift.
           (and deep (= inner 30) (= (calc op (lo ib) k) (calc op -1 k))) (+ (make op ia b) 1)
           (and (= op 34) deep (= inner 30) (= (& (lo ib) (<< -1 k)) 0)) (no)
@@ -673,7 +674,7 @@
         (let (e (entry i))
           (do (if (not (load8 e 0)) 0
                   (stands-still? e notes what) 0
-                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
+                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op))) (do (if (u< (- op 16) 3) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
                   (note! e 0))
               (go (+ i 1))))))
     (store8 WORK 0 work)))
@@ -690,8 +691,8 @@
   (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
     (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
         (and (= (leaves-less notes) 1) (= op 19) (!= b NONE) (= (kind b) VAL) v (non-address? (- v 1)))
-        (and (= (leaves-less notes) 1) (or (= op 18) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
-(def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (= op 18) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
+        (and (= (leaves-less notes) 1) (or (u< (- op 16) 3) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
+(def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (u< (- op 16) 3) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
 ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
 (def (moves)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0))
