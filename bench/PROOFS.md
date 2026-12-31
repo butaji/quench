@@ -1280,3 +1280,18 @@ This preserves overwrite order. The sparse probe fell from 705 to 606
 million instructions. Applying the same rewrite to C brought Clang from
 648 to 522 million. The improved reference still leads, with vector
 fill, precomputed byte bases and a shorter loop tail.
+
+### 106. Stop pricing unrelated comparisons after the short index range
+
+The inclusive counter rule still walked through thresholds as far apart
+as 100, 1000, 2321 and 268435455 on RayTrace. At 4721cc6d02, going
+directly to the integer tag limit on every rising unit step reduced its
+fact visits from 23.61M to 21.27M but grew the JS Richards image from
+116,768 to 133,184 bytes and increased Lua Havlak visits by 1.31M.
+
+Keep doubling through the existing line of short indices. On another
+unit step from that point, widen to the integer tag limit. This kept
+Richards at 116,768 bytes. Havlak visits fell from 46.71M to 40.36M,
+CD from 33.01M to 29.04M, RayTrace to 21.94M and Splay from 3.07M to
+2.72M. RegExp peaked at 14 walks. This is a compile cost policy. It
+only enlarges the bound and leaves exact joins unchanged.

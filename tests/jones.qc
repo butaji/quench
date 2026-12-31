@@ -253,6 +253,14 @@
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
   (resumed 1) (open-rows)
+  ;; A growing index keeps short bounds. A singleton, a non-unit change
+  ;; or a value outside the integer tag still uses the original threshold.
+  (let (z (- 0 HALF) x INDEX-LINE)
+    (check (and (= (upper-step z (+ z 1) (+ z 2)) (+ z 3))
+                (= (upper-step z x (+ x 1)) -1)
+                (= (upper-step x x (+ x 1)) (+ x 1))
+                (= (upper-step z x (+ x 2)) (+ x 2))
+                (= (upper-step 1 2 3) 3)) "counter widening\n"))
   ;; A dead arm may name an implementation this projection never loads.
   (check (= (if (and 0 (absent)) (absent) (or 1 (absent)) 7 (absent)) 7) "constant arm\n")
   (let (p (fn plus-offset) a (mix p 7))

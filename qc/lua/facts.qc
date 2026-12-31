@@ -210,12 +210,13 @@
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (def (joined! p l h s) (join-bounds! p l h s 1))
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
-;; An increasing integer counter can otherwise visit every unrelated
-;; comparison in the program. After its range opens, a unit step buys
-;; at least twice the number of values in [0,old] before rounding.
+;; A short index can still determine the list layout. Double the number
+;; of values covered from zero. Once the counter has passed a line of
+;; words, another unit step opens the range to the end of its tag.
+(def INDEX-LINE (- (<< 1 (- LINE-SHIFT 3)) HALF))
 (def (upper-step low old high)
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
-    (min -1 (+ old old HALF 1)) high))
+    (if (>= old INDEX-LINE) -1 (+ old old HALF 1)) high))
 ;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
 (closed (join-bounds! p l h s widen)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
@@ -233,7 +234,7 @@
 (closed (thresholds)
   (store8 THRESHOLDS 0 (own 0))
   ;; Keep short index ranges within one cache line of words before widening to a distant comparison.
-  (store8 (own 8) 0 (- (<< 1 (- LINE-SHIFT 3)) HALF JS))
+  (store8 (own 8) 0 (- INDEX-LINE JS))
   (rec go (n (load8 FIRST-LUA 0) i 1)
     (if (< n (made))
       (if (>= i (fn-count (fn n))) (go (+ n 1) 1)
