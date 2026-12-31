@@ -10,7 +10,8 @@ const AWFY_SCALE: str = "1"
 
 struct AwfyCase { name: str, source: str, inner: str, startup_inner: str }
 struct Engine { name: str, program: str, kind: Kind }
-enum Kind { Lua, Cpp, Aot }
+enum Kind { Lua, NoJit, Cpp, Aot }
+struct Matchup { candidate: Engine, baseline: Engine }
 @derive(Copy)
 struct Costs { rss_kib: u64, startup_ns: u64 }
 @derive(Copy)
@@ -51,6 +52,7 @@ fn awfy_case(selection: str) -> AwfyCase needs { std.sys.Fs } fails { Invalid, s
 fn invocation(engine: Engine, case: AwfyCase, outer: str, inner: str) -> std.sys.Command {
     let cmd = std.sys.command(engine.program)
     match engine.kind {
+        .NoJit => { cmd.args.push("--no-jit"); cmd.args.push(case.source.clone()) },
         .Lua => { cmd.args.push(case.source.clone()) },
         .Cpp => { cmd.args.push(case.name.clone()) },
         .Aot => { cmd.program = "${engine.program}/${std.text.ascii_lower_str(case.name)}.lua" },
@@ -170,57 +172,77 @@ fn report_ratios(got: Costs, baseline: Costs, label: str, speedup: f64, memory_l
     std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss <= memory_limit}\t${startup <= STARTUP_LIMIT}\t${speedup >= SPEEDUP_TARGET}\n")?
 }
 
-fn measure_case(case: AwfyCase, engines: [Engine; 4], outer: str, reps: u64, timer: str) -> bool
-    needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    let results = Vec.new<Option<Measurement>>()
-    let valid = true
-    for engine in engines {
-        let result = measure_engine(engine, case, outer, reps, timer) catch {
-            Invalid { reason } => {
-                std.sys.Stdio.eprintln(reason)
-                valid = false
-                results.push(.None)
-                continue
-            },
-            _ => ?
-        }
-        std.sys.Stdio.write_out("sample\t${case.name}\t${engine.name}\t${result.costs.rss_kib}\t${result.costs.startup_ns}\t${result.workload_ns}\n")?
-        results.push(.Some(move result))
+fn matchup(mode: str,quench: str,baseline: str) -> Matchup fails { Invalid } {
+    let (kind,name,reference) = match mode {
+        "no-jit" => (Kind.NoJit,"lua",Kind.Lua),
+        "default" => (Kind.Lua,"luajit",Kind.Lua),
+        "aot" => (Kind.Aot,"cpp",Kind.Cpp),
+        _ => fail Invalid { reason: "expected no-jit, default, or aot" }
     }
-    if results[0] is .Some(quench) {
-        for i in 1..engines.len() {
-            if results[i] is .Some(baseline) {
-                report_awfy(quench, baseline, "${case.name}\t${engines[i].name}")?
-            }
-        }
+    Matchup {
+        candidate: Engine { name: mode.clone(), program: quench.clone(), kind: move kind },
+        baseline: Engine { name: name.clone(), program: baseline.clone(), kind: move reference }
     }
-    valid
+}
+
+fn sample(e: Engine,case: AwfyCase,outer: str,reps: u64,timer: str) -> Measurement
+    needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let m = measure_engine(e,case,outer,reps,timer)?
+    std.sys.Stdio.write_out("sample\t${case.name}\t${e.name}\t${m.costs.rss_kib}\t${m.costs.startup_ns}\t${m.workload_ns}\n")?
+    m
+}
+
+fn compare(pair: Matchup,case: AwfyCase,outer: str,reps: u64,timer: str)
+    needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let candidate = sample(pair.candidate,case,outer,reps,timer)?
+    let reference = sample(pair.baseline,case,outer,reps,timer)?
+    report_awfy(candidate,reference,"${case.name}\t${pair.candidate.name}\t${pair.baseline.name}")?
 }
 
 fn measure_awfy(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
-    if args.len() < 8 {
-        fail Invalid { reason: "usage: suite --measure-awfy QUENCH_OR_AOT_DIR LUA LUAJIT CPP GNU_TIME SAMPLES OUTER [NAME[:INNER] ...]" }
+    let all = args.len() > 1 && args[1] == "all"
+    let timer: u64 = if all { 7 } else { 4 }
+    if args.len() < timer+3 {
+        fail Invalid { reason: "usage: suite --measure-awfy (all QUENCH AOT_DIR LUA LUAJIT CPP | MODE ENGINE_OR_AOT_DIR BASELINE) GNU_TIME SAMPLES OUTER [NAME[:INNER] ...]" }
     }
-    let kind = if args[1].ends_with("/") { Kind.Aot } else { Kind.Lua }
-    let engines = [Engine { name: "quench", program: args[1].clone(), kind: move kind },
-                   Engine { name: "lua", program: args[2].clone(), kind: .Lua },
-                   Engine { name: "luajit", program: args[3].clone(), kind: .Lua },
-                   Engine { name: "cpp", program: args[4].clone(), kind: .Cpp }]
-    let reps = positive(args[6])?
-    let outer = "${positive(args[7])?}"
+    let pairs = Vec.new<Matchup>()
+    if all {
+        pairs.push(matchup("no-jit",args[2],args[4])?)
+        pairs.push(matchup("default",args[2],args[5])?)
+        pairs.push(matchup("aot",args[3],args[6])?)
+    } else { pairs.push(matchup(args[1],args[2],args[3])?) }
+    let reps = positive(args[timer+1])?
+    let outer = "${positive(args[timer+2])?}"
     let cases = Vec.new<AwfyCase>()
-    if args.len() == 8 {
+    if args.len() == timer+3 {
         for name in AWFY { cases.push(awfy_case(name)?) }
     } else {
-        for i in 8..args.len() { cases.push(awfy_case(args[i])?) }
+        for i in timer+3..args.len() { cases.push(awfy_case(args[i])?) }
     }
-    std.sys.Stdio.write_out("config\tsamples=$reps\touter=$outer\tscale=$AWFY_SCALE\tAOT directory paths end in /\n")?
+    std.sys.Stdio.write_out("config\tsamples=$reps\touter=$outer\tscale=$AWFY_SCALE\n")?
     std.sys.Stdio.write_out("sample\tcase\tengine\tmedian_peak_rss_kib\tmedian_startup_proxy_ns\tmedian_workload_wall_ns\n")?
-    std.sys.Stdio.write_out("ratio\tcase\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tbaseline_wall_over_quench\trss<=$MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
+    std.sys.Stdio.write_out("ratio\tcase\tmode\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tbaseline_wall_over_quench\trss<=$MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
     let valid = true
     for case in cases {
         std.sys.Stdio.write_out("case\t${case.name}\tinner=${case.inner}\tstartup_inner=${case.startup_inner}\n")?
-        if !measure_case(case, engines, outer, reps, args[5])? { valid = false }
+        for pair in pairs {
+            compare(pair,case,outer,reps,args[timer]) catch {
+                Invalid { reason } => { std.sys.Stdio.eprintln(reason); valid = false },
+                _ => ?
+            }
+        }
     }
     if !valid { fail Invalid { reason: "AWFY measurement had invalid runs" } }
+}
+
+test "AWFY selects a single corresponding baseline per mode" {
+    let input = AwfyCase { name: "Example", source: "example.lua", inner: "1", startup_inner: "1" }
+    let plain = matchup("no-jit","q","lua")?
+    let jit = matchup("default","q","luajit")?
+    let aot = matchup("aot","dir","cpp")?
+    assert invocation(plain.candidate,input,"1","1").args[0] == "--no-jit"
+    assert invocation(jit.candidate,input,"1","1").args[0] == "example.lua"
+    assert invocation(aot.candidate,input,"1","1").program == "dir/example.lua"
+    assert plain.baseline.name == "lua" && jit.baseline.name == "luajit" && aot.baseline.name == "cpp"
+    assert invocation(aot.baseline,input,"1","1").args[0] == "Example"
 }
