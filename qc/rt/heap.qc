@@ -71,6 +71,7 @@
 (def F-FRACTION 66)    ; is one of the two a fraction, as far as anybody can see?
 (def F-ONE-FORM 70)    ; are all numbers under key v of base kept as fractions?
 (def F-CLASSED 72)     ; 0 when nobody asks for classes, as in a finished program
+(def F-ALL-KINDS 74)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 ;; A number cannot be a string or list, but it can be a boxed integer.

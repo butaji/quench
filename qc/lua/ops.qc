@@ -236,8 +236,9 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (class-slot t site) (index-learnt t site))
-    (from-class t site (and (!= (facts-say F-TURN t t) -1) (all-kinds? site 1)))))
-;; As many kinds have been met as sites are made for: their order says nothing any more, and one more look costs less than changing it.
+    (from-class t site (= (facts-say F-ALL-KINDS (val site) t) 1))))
+;; As many kinds have been met as sites are made for, and they take turns: their order says nothing any more, and one more look costs less than changing it.
+;; Kinds that came one after the other, as while objects grow, take no turns: there the code made for the first leaves, and knows what it reads.
 (def (all-kinds? site n) (if (= n KINDS) 1 (following-site site) (all-kinds? (following-site site) (+ n 1)) 0))
 ;; What the sites behind the first say of T: one call, so that a place where a method is read grows by nothing.
 (closed (from-more (t val) site) val
