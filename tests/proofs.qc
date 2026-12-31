@@ -139,6 +139,8 @@
   (& (- (* (<< x 2) (<< y 1)) 16) 7))
 (def (bits-branch-nonneg x y z)
   (if (= (& x 0x8000000000000000) 0) (< x 0) 0))
+(def (noncontig-mask-sub x y z)
+  (- (& (- x 256) 0x55) (& x 0x55)))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -156,7 +158,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
