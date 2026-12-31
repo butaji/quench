@@ -40,10 +40,11 @@
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base)
         ;; Copy-only bytes can start immediately after code. Deferred tables need a writable mapping.
-        from (if table-size data last) code-size (- from header)
+        from (if table-size data last)
         end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
         ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
         lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
+        entries-at (+ (- from header) skip)
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
         size (+ from pad 16) h (own size) start (+ h entry) base (<< 1 32) dyld (+ h 320)
         d (- (+ h header) code))
@@ -79,22 +80,19 @@
     (store4 start 48 0x540004e1)  ; b.ne	0xcc <fail>
     (store4 start 52 (| 0x10000009 (<< (- header (+ entry 52)) 3)))  ; adr x9, code
     (store4 start 56 0xaa0803f5)  ; mov x21, x8
-    (store4 start 60 0x5800052a)  ; ldr	x10, 0xe0 <codesize>
+    (store4 start 60 0x5800052a)  ; ldr	x10, 0xe0 <entries offset>
     (store4 start 64 0x8b0a012b)  ; add	x11, x9, x10
-    ;; Each relocation carries the arity and flags needed before mix opens the rows.
-    (store4 start 68 (| 0x9140016b (<< (>> skip 12) 10)))  ; add x11, x11, #high, lsl #12
-    (store4 start 72 (| 0x9100016b (<< (& skip 4095) 10)))  ; add x11, x11, #low
-    (store4 start 76 0x14000004)  ; b 92
-    (store4 start 92 0xb9400962)  ; ldr w2, [x11, #8]
-    (store4 start 96 (| 0xf8400560 (<< ENTRY-BYTES 12)))  ; ldr x0, [x11], #ENTRY-BYTES
-    (store4 start 100 0xb4000100)  ; cbz x0, texts
-    (store4 start 104 0xd350fc01)  ; lsr x1, x0, #16
-    (store4 start 108 0x53003c00)  ; uxth w0, w0
-    (store4 start 112 0x8b00190c)  ; add x12, x8, x0, lsl #6
-    (store4 start 116 0x8b020122)  ; add x2, x9, x2
-    (store4 start 120 0xf9000d82)  ; str x2, [x12, #24]
-    (store4 start 124 0xf8026181)  ; stur x1, [x12, #38]
-    (store4 start 128 0x17fffff7)  ; b 92
+    ;; Load the next entry at the tail. A zero record ends the table and leaves x11 at the texts.
+    (store4 start 68 0x1400000d)  ; b 120
+    (store4 start 96 0xd350fc01)  ; lsr x1, x0, #16
+    (store4 start 100 0x53003c00)  ; uxth w0, w0
+    (store4 start 104 0x8b00190c)  ; add x12, x8, x0, lsl #6
+    (store4 start 108 0x8b020122)  ; add x2, x9, x2
+    (store4 start 112 0xf9000d82)  ; str x2, [x12, #24]
+    (store4 start 116 0xf8026181)  ; stur x1, [x12, #38]
+    (store4 start 120 0xb9400962)  ; ldr w2, [x11, #8]
+    (store4 start 124 (| 0xf8400560 (<< ENTRY-BYTES 12)))  ; ldr x0, [x11], #ENTRY-BYTES
+    (store4 start 128 0xb5ffff00)  ; cbnz x0, 96
     (store4 start 132 0x9150010c)  ; add x12, x8, #0x400, lsl #12
     (store4 start 136 (if first 0x5800034d 0x14000005))  ; ldr x13, texts, or skip empty texts
     (copy-loop (+ start 140))
@@ -113,7 +111,7 @@
     (store4 start 204 0xd2800fa0)  ; mov	x0, #0x7d
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
-    (store8 start 216 at) (store8 start 224 code-size)
+    (store8 start 216 at) (store8 start 224 entries-at)
     ;; Share a page between the downward QC stack and upward values. Leave each its full GiB.
     (store8 start 232 (+ at (<< 1 32) (- PAGE (>> PAGE 3))))
     (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
@@ -143,15 +141,14 @@
     (if (not rules) (store8 at 8 (+ memory first)))
     (image-header (+ start 336))
     ;; Byte distances from the deferred records to their rows and back to the code.
-    (store4 start 420 (+ code-size skip used first))
+    (store4 start 420 (+ entries-at used first))
     (store8 start 432 (+ (<< 5 30) PAGE))
     (store8 start 456 after)
     (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
     (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))  ; b release or records
     (store4 start 480 0x9e67027f)  ; fmov d31, x19 (AT-HAND in float bank)
-    (store4 start 484 0x14000001)  ; b 488
-    (store4 start 488 0x91402319)  ; add x25, x24, #0x8000
-    (store4 start 492 0x17ffffae)  ; b 164
+    (store4 start 484 0x91402319)  ; add x25, x24, #0x8000
+    (store4 start 488 0x17ffffaf)  ; b 164
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h from) (+ (- pad skip) 16))))
 
