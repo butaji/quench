@@ -478,7 +478,7 @@
                 (= op 31) (bits-note! a (^ nl -1) (& (^ v -1) nl))
                 (and (= op 33) (> v 0) (< v 64)) (let (m (>> -1 v) val (>> nl v)) (bits-note! a (& m (^ val -1)) (& m val)))
                 (and (or (= op 34) (= op 35)) (> v 0) (< v 64)) (let (m (<< -1 v) val (<< nl v)) (bits-note! a (& m (^ val -1)) (& m val))))))
-        (if (and (= nl nh) (u< (- op 36) 3)) (learned op a b nl)
+        (if (and (= nl nh) (or (u< (- op 36) 3) (= op 45))) (learned op a b nl)
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
           (and (= op 30) (< nh 0)) (do (narrow a nl -1) (narrow b nl -1))
@@ -552,6 +552,9 @@
          (and (not truth) (>= (lo a) 0)) (narrow b 0 (hi a))
          (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (if (< h 0) (narrow b LOWEST h)))
          (and truth (< (hi b) 0) (< (hi a) 0)) (let (l (lo a)) (if (> (hi b) LOWEST) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
+    45 (if (and truth (known b) (!= (& (lo b) HIGHEST) 0)
+                (or (< (& (>> (lo b) 52) 2047) 2047) (= (& (lo b) 0xfffffffffffff) 0)))
+         (narrow a (lo b) (lo b)))
     0))
 
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
