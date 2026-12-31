@@ -286,7 +286,7 @@
   (let (r (rest-of a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r)))
 (def (rest-of (a num) (b num)) num (if (or (not (f= b b)) (f= b 0.0) (odd-num a)) (num F-NAN) (odd-num b) a (float-rest a b)))
 ;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
-(closed (float-rest (a num) (b num)) num
+(rare (float-rest (a num) (b num)) num
   (let (minus (f< a 0.0) x (magnitude a) y (magnitude b)
         r (rec go (x x)
             (if (f< x y) x
