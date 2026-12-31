@@ -211,9 +211,11 @@
   (= (& (+ score (if loop 0 (>> score (+ WATCH-BITS 1)))) (- (<< 1 WATCH-BITS) 1)) 0))
 ;; Loop code and its enclosing function draw on the same observed work.
 (def (unspent p) (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR)))
+;; The rows of a loop are walked twice as often as others.
+(def (price-of f) (<< (entry-cost (fn-count f)) (!= (& (load4 f 32) HAS-LOOP) 0)))
 (def (pays-now? n)
   (let (p (prof n))
-    (and (> (load4 p 4) (<< (entry-cost (fn-count (fn n))) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
+    (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
 (rare (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) hits (load1 p 0) at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)

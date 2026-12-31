@@ -20,4 +20,4 @@
 (def (example-from r x) (if (and (load8 EXAMPLES 0) (not (load8 (example-at r) 0))) (store8 (example-at r) 0 (example x))))
 (def (example-read r op x at)
   (if (load8 EXAMPLES 0)
-    (let (p (+ (if (= x NONE) 0 (example x)) at)) (store8 (example-at r) 0 (if (or (= x NONE) (call (load8 EXAMPLES 0) p)) (loaded p op) NO-EXAMPLE)))))
+    (let (p (+ (if (= x NONE) 0 (example x)) at)) (store8 (example-at r) 0 (if (call (load8 EXAMPLES 0) p) (loaded p op) NO-EXAMPLE)))))

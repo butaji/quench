@@ -218,3 +218,20 @@ do
   local n = 36000000 + #arg
   assert(#string.rep("x", n) == n)
 end
+
+-- A loop in an `else` is entered while it runs and goes on behind the whole `if`; what it takes a value for may turn out wrong later.
+local function grown(n, t)
+  local sum, text = 0, ""
+  if n < 0 then return "none"
+  else
+    for round = 1, 3 do
+      for i = 1, n do sum = sum + t[i % 4 + 1] * 2 end
+      if round == 1 then t[2] = 0.5 elseif round == 2 then t[3] = "7" end
+      text = text .. round
+    end
+  end
+  return text .. " " .. sum
+end
+print(grown(20000, {1, 2, 3, 4}))
+print(grown(20000, {0.25, 2, 3, 4}))
+print(grown(-1))

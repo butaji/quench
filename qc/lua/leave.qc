@@ -27,12 +27,6 @@
     index-non-int (and (= (newest n) 1) (> (entry-cost (fn-count (fn n))) SETTLE-AT))
     (index-behind index-learnt nameless set-learnt index-missed tables-equal) (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED)
     0)))
-;; What a number is taken for: what its example is, once it was another what both are, then nothing.
-(closed (form-here t v)
-  (let (x (val (example v)) form (if (= (int x) NO-EXAMPLE) 0 (small? x) 1 (float? x) 2 0) u (if (and form (not (known-num? v))) (row-act t) 0))
-    (if (or (not u) (not (leavable? u 0))) 0
-      (let (n (load8 LIVE-FN 0) f (bound-to u) r (pointer (lo (value-of u 0))))
-        (if (not (left-before? n f r another-kind)) form (and JS (not (left-before? n f r no-number))) 3 0)))))
 (closed (left-before? n f r g)
   (let (site (site-before f r))
     (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
@@ -41,7 +35,7 @@
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other another-kind no-number) 2 (index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-grows grows-or-asks list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index) 1 0))
+(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-grows grows-or-asks list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index) 1 0))
 (def (row-act t) (if (or (not t) (= (act-fn t) (fn run-row))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
@@ -96,9 +90,8 @@
                  (or (> (load8 (prof n) COST-SO-FAR) SETTLE-AT)
                      (and (!= g index-missed) (>= (newest n) 2))))
           (left-marked (fn-rows f) g))))
-  ;; What a number is taken for is wrong for good once it was wrong: a loop goes on with better code at once.
-  (if (= n 0) (if (or (worn-out? OSR-LEFT) (= g another-kind)) (store8 OSR-KEPT 0 0))
-    (and counts (>= (unspent (prof n)) 0) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
+  (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
+    (and counts (if (>= (unspent (prof n)) 0) 1 (do (scored! n 1) 0)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
 (def (each-number from at what)

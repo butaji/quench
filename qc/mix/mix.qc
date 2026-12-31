@@ -737,13 +737,29 @@
             (do (changed (& (fn-notes (fn g)) (if (load8 LOOPS 0) STILL -1)))   ; a loop would keep registers for all that such a rare way leaves
                 (let (y (fresh-register VAL) work (load8 WORK 0)) (put g y n 0) (store8 WORK 0 work) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (written-reg! x (+ y 1)))))))
       (moved (- (written-reg x) 1) k))))
+;; A value of a loop is asked at its head. Else code that may leave takes x for what its example is: it asks for that form once, and another leaves.
+;; The first form stands for them all: a row that was wrong once takes nothing for granted any more.
+(def (form-taken t x asked)
+  (let (e (if (load8 EXAMPLES 0) (example x) NO-EXAMPLE) g (if (= e NO-EXAMPLE) -1 (form-of (const e VAL))))
+    (and (not (wish x (if (> g 0) g asked))) (> g 0) (not (let (is (applied (+ g 1) x)) (and is (known (- is 1))))) (let (why (load8 (load8 FORMS 0) 0)) (and (leaves t why 1) (do (formed-or-leaves t why x g) 1))))))
+(def (formed-or-leaves t why x g)
+  (let (is (fresh-register INT) mark (trail) was (load8 UNPARTED 0))
+    (put (+ g 1) is x 0)
+    (let (from (parting is))
+      (place! (row from) (put 3 0 0 0))
+      (goes-away t why)
+      (undo mark)
+      (place! (row (row-place (row from))) (put 4 0 0 0))
+      (being! x (of-form g)) (one-way-on was))))
 ;; A call of one of the three: gives the result + 1, or 0.
-(def (form-call g x)
+(def (form-call t g x)
   (case (if (load8 FORMS 0) (form-part g) 3)
     0 (+ (as-form g x) 1)
     1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1)
         (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
-        (do (if (not (or (known x) (object? x))) (wish x (- g 1))) 0))
+        (or (known x) (object? x)) 0
+        (form-taken t x (- g 1)) (+ (int-const (= (being x) (of-form (- g 1)))) 1)
+        0)
     2 (if (or (formed x) (= (being x) (of-form (- g 2)))) (plain x (- g 2)) 0)
     0))
 
@@ -795,23 +811,10 @@
   (let (w (load8 q 32) x (now-in c))
     (if (or (<= w 0) (not (leaves-head? l)) (and (has-form? x w) (plain x w))) 0
       (has-form? x w) (store8 q 32 -1)
-      (let (is (fresh-register INT) mark (trail) was (load8 UNPARTED 0))
-        (put (+ w 1) is x 0)
-        (let (from (parting is))
-          (place! (row from) (put 3 0 0 0))
-          (goes-away (load8 l 8) LOOP-HEAD-ROW)
-          (undo mark)
-          (place! (row (row-place (row from))) (put 4 0 0 0))
-          (being! x (of-form w)) (one-way-on was))))
+      (formed-or-leaves (load8 l 8) LOOP-HEAD-ROW x w))
     (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
-;; A row of the loop writes slot c of the bound function: no use to believe first that it stays alone.
-(def (rewritten? c l)
-  (let (t (load8 l 8) f (load8 l 200) k (if f (>> (- c (load8 f 0)) 3) -1))
-    (and f (load8 t 40) (>= (load8 l 0) 0) (u< k (load8 f 8)) (known (value-of t 0))
-      (let (r (pointer (lo (value-of t 0))) end (row-at (fn-rows (bound-to t)) (row-place r)))
-        (and (= (row-op r) 5) (rec go (r r) (and (< r end) (or (and (writes (row-op r)) (= (row-d r) k)) (go (+ r (* ROW (row-width r))))))))))))
 (closed (slot-guessed c q l)
-  (if (or (= (load8 q 0) ASKED-AGAIN) (and (= (load8 q 0) 0) (> (form-of (now-in c)) 0) (rewritten? c l))) (believed-anew q (now-in c)))
+  (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
   (if (load8 q 0)
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
@@ -871,9 +874,9 @@
 ;; A fact shared by every path must hold on the general path too.
 ;; A guarded copy only pays when there is code to run.
 (def (wish r g)
-  (if (not (or (load8 PROVING 0) (load8 GENERAL 0)))
+  (and (not (or (load8 PROVING 0) (load8 GENERAL 0)))
     (let (q (rec go (l (load8 LOOPS 0) best 0) (if l (go (load8 l 40) (let (q (wishing l r)) (if q q best))) best)))
-      (if (and q (not (load8 q 32))) (do (store8 q 32 g) (store8 WISHES 0 (+ (load8 WISHES 0) 1)))))))
+      (and q (or (> (load8 q 32) 0) (and (= (load8 q 32) 0) (do (store8 q 32 g) (store8 WISHES 0 (+ (load8 WISHES 0) 1)) 1)))))))
 (def (wishing l r)
   (and (load8 l 208) (load8 (load8 l 8) 40)
     (rec go (f (load8 l 200) i 0 q (load8 l 208))
@@ -1952,7 +1955,6 @@
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
 (room WITNESS 8)
 (room HEARD 8)
-(room ASKING 8)             ; the act whose question that hears
 (room WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
 (room EITHER 8)            ; what object it is if it is one of two
 (room OF-KIND 8)           ; and if it is of this kind
@@ -2081,7 +2083,7 @@
 (def (called t i r g to end)
   (let (said (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g) -1)
         v (if (< said 0) -1 (do (note! NEEDED (& said 1)) (- (>> said 1) 1)))
-        v (if (>= v 0) v (= (arity r) 1) (- (form-call g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (do (store8 ASKING 0 t) (load8 HEARD 0)) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+        v (if (>= v 0) v (= (arity r) 1) (- (form-call t g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
