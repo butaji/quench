@@ -1348,25 +1348,33 @@
       (rec go (i (+ first 1)) (if (<= i n) (let (at (+ JUMP-NOTES (* 16 i))) (do (store8 at 0 (- (load8 at 0) c)) (go (+ i 1)))))))
     (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 from)))
 
-;; WHERE A LOOP LIES decides its speed: the processor takes in a line of 64 bytes at a time, and half of one at best. What it goes through between two jumps is
-;; a run, and each line that a run touches costs a step. A start that costs the least is taken, of 16 in a line: 4 places 16 bytes apart, and up to three empty
-;; instructions in front of the function. A block says which of the 4 places cost more: 4 bits.
+;; Four starts 16 bytes apart, each with 0..3 rests. Score runs between jumps
+;; by lines crossed (weight 4) and fetch boundaries crossed (weight 1).
 (room JUMP-NOTES (<< 1 16))  ; each jump: its end 8, its label * 2 + whether it is always taken 4, its bytes 4
 (def MOST-NOTES (<< 1 12))
-(def STRAIGHTS ROWS)              ; from 4, to 4, weight 8
-(room STRAIGHT-COUNT 8)
+(def CHANGES ROWS)   ; one difference per candidate in increasing address order
 (room BAD-STARTS 8) (room RESTS 8)
 (def (note-end i) (load8 (+ JUMP-NOTES (* 16 i)) 0))
 (def (note-to i) (let (at (label-at (>> (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
 ;; The first jump that ends behind AT: they are noted from the last to the first.
 (def (jump-behind at n) (rec go (lo 0 hi n) (if (= lo hi) (- lo 1) (let (k (/ (+ lo hi) 2)) (if (> (note-end k) at) (go (+ k 1) hi) (go lo k))))))
+;; The cost changes only when an endpoint crosses a boundary. Round each
+;; crossing up to the next candidate. The cost common to all starts cancels.
+(def (change-at i w)
+  (let (p (nth CHANGES i)) (store8 p 0 (+ (load8 p 0) w))))
+(def (boundary i shift w)
+  (let (step (<< 1 (- shift 2)))
+    (rec go (j (& i (- step 1))) (if (< j 16) (do (change-at j w) (go (+ j step)))))))
+(def (endpoint offset w)
+  (let (i (+ (<< (>> offset 4) 2) (/ (+ (& offset 15) (- REST-BYTES 1)) REST-BYTES)))
+    (boundary i FETCH-SHIFT w) (boundary i LINE-SHIFT (* 4 w))))
 (def (run-from at k w)
-  (let (c (load8 STRAIGHT-COUNT 0) r (+ STRAIGHTS (* 16 c)))
-    (if (>= k 0) (do (store4 r 0 (- at (here-at))) (store4 r 4 (- (note-end k) (here-at))) (store8 r 8 w) (store8 STRAIGHT-COUNT 0 (+ c 1))))))
+  (if (>= k 0)
+    (do (endpoint (- (here-at) at) (- 0 w)) (endpoint (- (+ (here-at) 1) (note-end k)) w))))
 ;; Walk jumps backwards. A back edge adds a loop through jump k inclusive.
 ;; ORDER counts loops ending at each jump. Only the weight saturates.
 (closed (find-runs n)
-  (store8 STRAIGHT-COUNT 0 0)
+  (clear-bytes CHANGES 128)
   (run-from (here-at) (- n 1) 1)
   (clear-bytes ORDER (* 8 n))
   (rec go (i 0 depth 0)
@@ -1378,23 +1386,20 @@
         (run-from (- end (load4 (+ JUMP-NOTES (* 16 i)) 12)) i w)   ; a jump that lies across a line itself costs more
         (if (not (always-taken? i)) (run-from end (- i 1) w))
         (go (+ i 1) (- depth (load8 (nth ORDER i) 0)))))))
-(def (touched from to size) (- (>> (- to 1) size) (>> from size)))
-(def (start-costs at)
-  (rec go (i 0 sum 0)
-    (if (= i (load8 STRAIGHT-COUNT 0)) sum
-      (let (r (+ STRAIGHTS (* 16 i)) from (+ (load4 r 0) at) to (+ (load4 r 4) at))
-        (go (+ i 1) (+ sum (* (load8 r 8) (+ (* 4 (touched from to LINE-SHIFT)) (touched from to FETCH-SHIFT)))))))))
-(def (least-from at) (min (min (start-costs at) (start-costs (+ at 16))) (min (start-costs (+ at 32)) (start-costs (+ at 48)))))
 (closed (choose-start n)
-  (if (and (> n 0) (<= n MOST-NOTES)) (find-runs n) (store8 STRAIGHT-COUNT 0 0))
   (store8 BAD-STARTS 0 0) (store8 RESTS 0 0)
-  (if (load8 STRAIGHT-COUNT 0)
-    (let (rests (rec go (k 1 best 0 least (least-from 0)) (if (= k 4) best (let (now (+ (least-from (* k REST-BYTES)) k)) (if (< now least) (go (+ k 1) k now) (go (+ k 1) best least))))) at (* rests REST-BYTES) least (least-from at))
-      (store8 RESTS 0 rests)
-      (rec go (k 0) (if (< k rests) (do (rest-here) (go (+ k 1)))))
-      (rec go (k 0) (if (< k 4) (do (if (> (start-costs (+ at (<< k 4))) least) (store8 BAD-STARTS 0 (| (load8 BAD-STARTS 0) (<< 1 k)))) (go (+ k 1))))))))
+  (if (and (> n 0) (<= n MOST-NOTES))
+    (do (find-runs n)
+      ;; Charge one per rest. Break ties in favour of fewer rests, keeping all winning starts.
+      (rec go (i 0 sum 0 least HIGHEST good 0)
+        (if (< i 16)
+          (let (s (+ sum (load8 (nth CHANGES i) 0)) price (+ (* 4 s) (* 5 (& i 3))) bit (<< 1 (>> i 2)))
+            (go (+ i 1) s (min price least) (if (< price least) bit (= price least) (| good bit) good)))
+          (let (rests (& least 3))
+            (store8 RESTS 0 rests) (store8 BAD-STARTS 0 (^ 15 good))
+            (rec put-rest (k rests) (if k (do (rest-here) (put-rest (- k 1)))))))))))
 (def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
-(def (whole-loops bad at) (if (splits? bad at) (whole-loops bad (+ at 16)) at))
+(def (whole-loops bad end) (rec go (at (& (+ end 15) -16)) (if (splits? bad at) (go (+ at 16)) at)))
 ;; Two addresses followed by instruction bytes (22 bits), rests in front of the entry (2), bad starts (4), literal words (17)
 ;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
@@ -1541,7 +1546,7 @@
     (store8 OWN-AT 0 mark)))
 (closed (placed f source)
   (let (size (texts-below (+ RAREST 8)) bad (load8 BAD-STARTS 0) end (code-space 0)
-        at (do (if bad (code-space (- (whole-loops bad (& (+ end 15) -16)) end))) (code-space size)) b (block-end))
+        at (do (if bad (code-space (- (whole-loops bad end) end))) (code-space size)) b (block-end))
     (store8 b 0 at) (store8 b 8 0) (store4 b 20 0) (store8 BLOCKS-SIZE 0 (+ (load8 BLOCKS-SIZE 0) BLOCK))
     (rec go (side 0) (if (<= side RAREST) (let (from (load8 (+ TEXT-AT side) 0)) (do (copy (placed-at from at) from (text-size side)) (go (+ side 8))))))
     (store8 f 24 (+ at (* (load8 RESTS 0) REST-BYTES)))

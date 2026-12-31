@@ -1,5 +1,10 @@
 (use "qx/reach.qc")
-(def (room-in-file bytes bad) (code-space bytes))
+;; Spend at most one byte per 64 block bytes on avoiding split runs.
+(def (room-in-file bytes bad)
+  (if bad
+    (let (end (code-space 0) pad (- (whole-loops bad end) end))
+      (if (<= (<< pad 6) bytes) (code-space pad))))
+  (code-space bytes))
 (def (other-segment) 0)
 ;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
 (def (copy-loop p)

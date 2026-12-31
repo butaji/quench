@@ -24,7 +24,7 @@
         release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
         size (+ from pad 16) h (own size) start (+ h entry)
         d (- (+ h header) code))
-    (clear-bytes h header) (clear-bytes (+ h last) (- size last))
+    (clear-bytes h size)
     (put-code d)
     ;; ELF64 header: EM_AARCH64 (183), ET_EXEC (2), 2 PT_LOAD segments (RX text/code, RW data).
     (store8 h 0 0x00010102464c457f)
