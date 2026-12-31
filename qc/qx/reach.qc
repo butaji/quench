@@ -54,15 +54,19 @@
 ;; In an open program what is called rarely waits until all else is there, and what it leads to lies behind that. So the pages of a usual run lie close
 ;; together. How many wait, and how many blocks lie in front.
 (room SELDOM (* 2 65536)) (room SELDOM-SEEN 65536) (room SELDOM-COUNT 16)
-;; Visits can append more work. Compact the apart roots into the consumed prefix until the last pass.
-(def (visit-seldom far)
+;; Visits can append more work. The apart ones that wait stay in the consumed prefix.
+(def (visit-seldom)
   (rec go (i 0 kept 0)
     (if (< i (load8 SELDOM-COUNT 0))
       (let (n (load2 (+ SELDOM (* 2 i)) 0))
-        (if (and (not far) (& (load4 (fn n) 32) CLOSED))
+        (if (& (load4 (fn n) 32) CLOSED)
           (do (store2 (+ SELDOM (* 2 kept)) 0 n) (go (+ i 1) (+ kept 1)))
           (do (visit-now n) (go (+ i 1) kept))))
       (store8 SELDOM-COUNT 0 kept))))
+;; The apart ones, the last found first: what a run comes to (the compiler, from a function that gets hot) lies before what only the command line asks
+;; for (making a finished program), so the pages of the first aren't mixed with those of the second.
+(def (visit-apart)
+  (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (visit-now (load2 (+ SELDOM (* 2 k)) 0)) (go))))))
 (def (visit-now n)
   (if (not (reached-block n)) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
@@ -92,16 +96,17 @@
 (def (seen-block i) (reached-block (seen-number i)))
 (def (place-code)
   (let (far (load8 FAR-CODE 0) near (load8 FAR-CODE 16))
-    (place-range 0 (load8 SELDOM-COUNT 8))
-    (place-range (load8 SELDOM-COUNT 8) far)
-    (place-range near (load8 SEEN-COUNT 0))
-    (if (< far near) (do (store8 FAR-CODE 8 (other-segment)) (place-range far near)))))
-;; Keep first-use order within each group.
-(closed (place-range from end)
+    (place-range 0 (load8 SELDOM-COUNT 8) DEFER-FLAGS)
+    (place-range (load8 SELDOM-COUNT 8) far DEFER-FLAGS)
+    (place-range near (load8 SEEN-COUNT 0) DEFER-FLAGS)
+    (if (< far near) (do (store8 FAR-CODE 8 (other-segment)) (place-range far near 0)))))
+;; Keep first-use order within each group. Those with a DEFERRED flag go last; the segment of the apart ones needs no such group, the order of its
+;; roots tells more.
+(closed (place-range from end deferred)
   (rec go (i from group 0)
     (if (< i end)
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (if (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))
+        (if (= group (if (& (load4 f 32) deferred) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))
           (store8 b 8 (room-in-file size (& (load1 b 19) 15))))
         (go (+ i 1) group))
       (if (< group 2) (go from (+ group 1))))))
@@ -182,14 +187,14 @@
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (visit-now main)
   (store8 SELDOM-COUNT 8 (load8 SEEN-COUNT 0))
-  (visit-seldom 0)
+  (visit-seldom)
   (store8 FAR-CODE 0 (load8 SEEN-COUNT 0))
-  (visit-seldom 1)
+  (visit-apart)
   (store8 FAR-CODE 16 (load8 SEEN-COUNT 0))
   (if rules (ask-rules ALL-SEEN start 0)
     (if (opens?)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))) (visit-value n)) (go (+ n 1)))))))
-  (visit-seldom 1))
+  (visit-apart))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the

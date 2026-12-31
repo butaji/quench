@@ -2,7 +2,7 @@
 ;; the start: a page comes from the file when it is first used.
 (use "qx/shared.qc")
 
-(room HEAD PAGE)
+(room HEAD (* 4 PAGE))
 ;; `bytes` of the file from place `lies` on will be seen at address `to`, and zeros behind them up to `size`. What goes on where the segment
 ;; before ends belongs to it.
 (def (lies-in-file lies bytes to size rights)
@@ -12,8 +12,19 @@
       (let (p (+ last 56))
         (store2 HEAD 56 (+ n 1))
         (store4 p 0 1) (store4 p 4 rights) (store8 p 8 lies) (store8 p 16 to) (store8 p 24 to) (store8 p 32 bytes) (store8 p 40 size) (store8 p 48 PAGE)))))
+;; ONLY WHAT IS TOUCHED. Linux brings in the 64 KB around a page that is touched, but nothing from beyond the edge of a mapping. So the parts of an open
+;; program are mapped in pieces, and lie in the file from the last piece to the first: two that follow each other in both would become one mapping.
+(def PIECE 16384)
+(def (piece-end at) (+ (| (int at) (- PIECE 1)) 1))
+(def (in-pieces lies bytes to rights)
+  (rec go (done 0)
+    (if (< done bytes)
+      (let (end (min bytes (- (piece-end (+ to done)) (int to))))
+        (do (lies-in-file (+ lies (- bytes end)) (- end done) (+ to done) (- end done) rights) (go end))))))
+(rare (out-pieces from bytes to)
+  (rec go (end bytes)
+    (if (> end 0) (let (at (max 0 (- (piece-end (+ to (- end 1))) PIECE (int to)))) (do (out (+ from at) (- end at)) (go at))))))
 ;; The table without its empty pages. Two pages whose functions lie at different places share one page of the file: nobody asks for the others.
-;; Not in an open program: its mix looks through all records.
 (def (every-word p q f) (rec go (i 0) (or (= i PAGE) (and (call f (+ p i) (+ q i)) (go (+ i 8))))))
 (def (may-share p q) (or (= (load8 p 0) 0) (= (load8 q 0) 0) (= (load8 p 0) (load8 q 0))))
 (def (zero-word p q) (= (load8 p 0) 0))
@@ -22,12 +33,19 @@
 (def (table-segments records size lies shared)
   (rec go (i 0 n 0)
     (if (= i size) n
-      (let (p (+ records i) at (rec fit (k 0) (if (or (= k n) (and (load8 RULES 0) (every-word p (+ shared k) may-share))) k (fit (+ k PAGE)))) end (+ i PAGE))
+      (let (p (+ records i) at (rec fit (k 0) (if (or (= k n) (every-word p (+ shared k) may-share)) k (fit (+ k PAGE)))) end (+ i PAGE))
         (if (and (< end size) (every-word p p zero-word)) (go end n)
           (do (if (= at n) (clear-bytes (+ shared at) PAGE)) (every-word p (+ shared at) put-in)
               (store4 (+ PAGE-PLACE (>> i 10)) 0 at)
               (lies-in-file (+ lies at) PAGE (+ (table) i) (if (= end size) (- TABLE i) PAGE) 6)
               (go end (max n (+ at PAGE)))))))))
+;; An open program's mix looks through all records: they keep their pages, behind the page of the first two. Our own numbers begin at OWN-RECORDS.
+(def OWN-RECORDS (& (* FN FIRST-OWN) (- 0 PAGE)))
+(def (open-table records size shared)
+  (do (copy8 shared records (/ PAGE 8)) (copy8 (+ shared PAGE) (+ records OWN-RECORDS) (>> (- size OWN-RECORDS) 3))
+      (rec go (i OWN-RECORDS) (if (< i size) (do (store4 (+ PAGE-PLACE (>> i 10)) 0 (- (+ i PAGE) OWN-RECORDS)) (go (+ i PAGE)))))
+      (lies-in-file PAGE PAGE (table) PAGE 6) (in-pieces (* 2 PAGE) (- size OWN-RECORDS) (+ (table) OWN-RECORDS) 6) (lies-in-file 0 0 (+ (table) size) (- TABLE size) 6)
+      (- (+ size PAGE) OWN-RECORDS)))
 (def (record-in shared n) (let (i (* FN n)) (+ shared (load4 (+ PAGE-PLACE (& (>> i 10) -4)) 0) (& i (- PAGE 1)))))
 (use "qx/reach.qc")
 ;; The file's memory in lines of 16 bytes. The free ones of the head and of the table are filled first.
@@ -51,7 +69,7 @@
     (if (not open) (do (image-header records) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (entry-needed n) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store2 f FN-ARITY (fn-params (fn n))) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE (- at PAGE) PAGE 6))
-    (let (table-bytes (table-segments records size PAGE shared) from (if open (+ after rest) memory) lies (if open (+ PAGE table-bytes first rest) 0)
+    (let (table-bytes (if open (open-table records size shared) (table-segments records size PAGE shared)) from (if open (+ after rest) memory) lies (if open (+ PAGE table-bytes first rest) 0)
           head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5))))   ; the names of all segments
       (store8 FREE-FROM 0 (if open from (+ memory PAGE table-bytes))) (store8 FREE-START 0 FREE-LINES)
       (if (not open)
@@ -62,7 +80,7 @@
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (store8 FREE-START 0 (free-line code)) (room-in-file 48 0)))
       (place-code)
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (entry-needed n)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
-      (let (size (- (load8 FREE-FROM 0) code) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
+      (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
         (put-code to-code)
         (store8 shared 8 free)
         (store8 shared 40 rooms)
@@ -75,15 +93,21 @@
         (store4 stub 25 0xe8e78948)                                                ; mov rdi, rsp; call main
         (store4 stub 29 (- (lies-at main) (+ entry 33)))
         (store8 stub 33 0x0f000000e7b8c789) (store1 stub 41 5)                     ; mov edi, eax; mov eax, 231; syscall
-        (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
+        (if open (do (in-pieces (+ PAGE table-bytes) first memory 6) (in-pieces (+ PAGE table-bytes first) rest after 6)))
         (if data (lies-in-file lies data from data 6))
-        (let (apart (load8 FAR-CODE 8) whole (if apart (- (& apart (- 0 PAGE)) PAGE code) size) behind (+ whole PAGE))
-          (do (lies-in-file (+ lies data) whole code whole 5) (if apart (lies-in-file (+ lies data behind) (- size behind) (+ code behind) (- size behind) 5))))
-        (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
-        (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
-        (lies-in-file 0 0 (+ at VALUES-AT) ROOMS-AT 6)
-        (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
-        (if open (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest))
-          (do (put-items gap after end d)
-              (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))))
-        (out text (+ data size)))))))
+        ;; Only an open program has apart code, a page behind the rest.
+        (let (apart (load8 FAR-CODE 8) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
+          (do
+            (if open (do (in-pieces lies whole code 5) (in-pieces (+ lies whole) (- size far) (+ code far) 5))
+              (lies-in-file (+ lies data) whole code whole 5))
+            (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
+            (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
+            (lies-in-file 0 0 (+ at VALUES-AT) ROOMS-AT 6)
+            (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
+            (if open
+              (do (store8 HEAD 32 (+ lies whole (- size far)))      ; the table of the pieces is the end of the file
+                  (out HEAD PAGE) (out shared PAGE) (out-pieces (+ shared PAGE) (- table-bytes PAGE) (+ at OWN-RECORDS)) (out-pieces memory first memory) (out-pieces after rest after)
+                  (out-pieces text whole code) (out-pieces (+ text far) (- size far) (+ code far)) (out (+ HEAD 64) (* 56 (load2 HEAD 56))))
+              (do (put-items gap after end d)
+                  (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))
+                  (out text (+ data size)))))))))))
