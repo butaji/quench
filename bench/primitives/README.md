@@ -1,0 +1,58 @@
+# From workloads to executable cost questions
+
+Run from the repository root after `sh tests/run.sh` on macOS arm64.
+
+```sh
+python3 bench/kernels.py --mc /opt/homebrew/opt/llvm/bin/llvm-mc
+python3 bench/kernels.py sieve --max-multiple 1
+```
+
+The second command fails if any mode exceeds C's repeat instruction count.
+Select one or more kernels by name. Omit `--mc` to skip disassembly.
+Each run writes a standalone QC program in `target/kernels/solve.qc`.
+Use a separate `--out` per experiment to retain results.
+
+| Round | Workloads sharing the operation | Facts to establish |
+| --- | --- | --- |
+| affine, 64 multiply/add/store links | DeltaBlue in both languages | stable field offsets, bounded positive residues, private bindings |
+| chain, one linked stack transfer | Towers, List and both Richards | node identity survives relinking, bounded stack index, no new node |
+| carry, 64 multiply and carry steps | Crypto | unsigned 16-bit limbs, bounded carry and product |
+| orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
+| pairs, 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
+| search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
+| grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
+| scan, one delimiter search | Json, RegExp | one literal byte, known length, no substring allocation |
+| sieve, fill and mark a varying interval | Sieve | growing list, then fixed bounds and boolean stores |
+| tree, 31 inserts and 64 searches | Splay, CD, Havlak, Storage, Earley-Boyer | common node layout, nullable children, common lifetime if no node escapes |
+
+These are partial matches. Tree omits rotations and graph joins. Scan omits
+pattern matching. Pairs stops before collision response or force updates.
+Carry exercises only small integer arithmetic. These probes never replace
+the complete benchmarks in the score.
+
+## Reading the evidence
+
+Clang builds each handwritten C loop at -O3 with FP contraction disabled.
+Sieve uses scalar marking because LLVM's scatter expansion raised retired
+instructions from about 77k to 140k per round. These are measured baselines,
+with no claim of global optimality. Each guest must match C at zero, one,
+the short and the long count. A checksum is a regression check, not a proof.
+
+Alternate short and long launches. Subtract median instructions and divide
+by the extra rounds. The intercept estimates startup including compilation
+during execution. It excludes offline builds. RSS is the largest sample.
+JIT thresholds can make this two-point estimate nonlinear. “Never” means
+there is no positive repeat saving in the observed interval.
+
+QX specializes the gap definitions to report the required reduction per
+round, evaluate the requested ceiling and estimate JIT payback. The signed
+gap, unit price, minimum reach and joint bounds are also available to other
+QC queries. This is an offline experiment. Runtime decisions use program
+facts and never look up these names or benchmark prices.
+
+`--blocks` records instruction bytes after each type 5 event. Each .tsv
+compares static mnemonic counts in Clang's translation unit with all newly
+printed bodies, including cold paths and repeated versions. The trace is
+before relocation. It excludes literal data and already closed runtime
+bodies. Clang's listing excludes library bodies. Use the .s files to inspect
+loops. Static differences cannot attribute dynamically retired instructions.

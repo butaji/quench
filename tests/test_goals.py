@@ -8,10 +8,30 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 from budgets import BUILD, check_build, native_cost, BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
 from goals import Gap, choices, compare, performance, shared_reach
+from kernels import blocks
 from operations import limits, mac_check, mac_costs
 
 
 class Goals(unittest.TestCase):
+    def test_printed_instructions(self):
+        header = EVENT.pack(5, 3, 4, 12, 1)
+        record = header + b"code"
+        self.assertEqual(list(blocks(EVENT.pack(1, 9, 17, 0, 2) + record * 2)),
+                         [(3, b"code"), (3, b"code")])
+        for bad in (header[:-1], record[:-1], EVENT.pack(5, 3, 4, 2, 0) + b"code",
+                    EVENT.pack(5, 3, 2, 4, 0) + b"xx"):
+            with self.assertRaises(ValueError):
+                list(blocks(bad))
+
+    @patch("budgets.subprocess.run")
+    def test_native_checksum(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = "8"
+        run.return_value.stderr = "10  instructions retired\n20  maximum resident set size\n"
+        self.assertEqual(native_cost(["kernel"], 1, "8"), [10, 20])
+        with self.assertRaisesRegex(ValueError, "expected"):
+            native_cost(["kernel"], 1, "9")
+
     @patch("budgets.subprocess.run")
     def test_build_counters(self, run):
         run.return_value.returncode = 0
