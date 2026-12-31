@@ -494,13 +494,13 @@
     (finish f 1)))
 
 ;; A row or a step has few bits for the function it names. So those that are named without a call come first, and behind them the families and
-;; forms that neither take nor give a value of the language, as no step names those; those of files that others can't name last, as rows that a user
+;; forms that neither take nor give a value of the language, and what is named so in files that others can't name, as no step names those; those of files that others can't name last, as rows that a user
 ;; program opens call none of them. The partial page of likely entries goes to the end so new
 ;; functions share it. Never split a family or form. A constant that already used a function number pins the original order.
 (def (rank-of n)
   (let (f (fn n))
     (if (not (or (load4 (fn-code f) 28) (part? n) (& (fn-notes f) FAMILY))) (if (& (load4 f 32) INWARD) 4 3)
-      (and (or (& (fn-notes f) FAMILY) (< (form-part n) 3))
+      (and (or (& (load4 f 32) INWARD) (& (fn-notes f) FAMILY) (< (form-part n) 3))
            (not (and (fn-facts f) (or (= (fn-result f) VAL) (rec go (i 0) (and (< i (fn-params f)) (or (= (fact-kind (+ (fn-facts f) (* i FACT))) VAL) (go (+ i 1))))))))) 2
       1)))
 ;; From NEXT on stand those of rank WANT, in the order of OLD.

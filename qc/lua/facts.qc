@@ -76,7 +76,7 @@
 (rare (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
 ;; A subscriber needs a place even before the first answer. A consumer
 ;; that only checks the current answer can leave a miss empty.
-(def (fact-place a b) (find-fact a b 1))
+(rare (fact-place a b) (find-fact a b 1))
 (def (known-fact a b) (let (p (find-fact a b 0)) (if (and p (some? p)) p 0)))
 (closed (find-fact a b create)
   (rec go (i (& (let (h (^ (* a 0x9e3779b1) (* b 0x85ebca6b))) (^ h (>>> h 32))) (- FACT-COUNT 1)))

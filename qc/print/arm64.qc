@@ -262,6 +262,8 @@
                 (try (+ p 4) (and shift-ok (!= (& w 0xff000000) 0x58000000) (!= (& w 0xff000000) 0x5c000000) (!= (& w 0xffc003e0) 0xf94002a0) (!= (& w 0xffe00fe0) 0xf84002a0)))
               0))))
       0)))
+(def (choice-target?) 0)   ; no conditional select here yet: a choice keeps its branch
+(def (print-choice open end) open)
 (closed (print-load op d a n i)
   (let (to (goal d (if (and (= (its-kind d) NUM) (= op 19)) FLOATS RAX)))
     (choose-address a n i 0)

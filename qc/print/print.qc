@@ -936,7 +936,32 @@
             (operation-cost (+ i 1) (- before (text-cursors)))
             (print-rows i stop)))))))
 ;; Prints what `end` i closes, and gives the row that opens it. If the function returns v behind it, v is no NONE.
-(def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (do (if (= (row-place (its-row open)) i) (stays-from open 1)) (print-if open i v)))))
+(def (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (do (if (= (row-place (its-row open)) i) (stays-from open 1)) (if (and (choice-target?) (choice? open i v)) (print-choice open i) (print-if open i v))))))
+;; A CHOICE: `if c then x = o.a else x = o.b end`: each arm is one load of the same kind from the same object (a load into a temporary that only
+;; the move behind it copies counts as one arm), and the test is a compare that read one word of that object just before (a tree or list walk:
+;; which way it goes depends on the key read there, so the branch is taken at random). Both words can be read before the compare, as long as
+;; the proving load's offset reaches the farther of the two: the object is at least that long, so none of them faults. The printer then makes no
+;; jump: the compare sets the flags, and a conditional move picks the word. Any other test keeps its branch.
+(def (known-word? x base i k) (let (l (loaded-at x i)) (and (>= l 0) (= (row-a (its-row l)) base) (>= (row-b (its-row l)) k))))
+;; The load of one arm, from row i to e (behind it): the load itself, or a load into a temporary that only the move behind it copies. Else -1.
+(def (choice-load i e)
+  (let (r (its-row i))
+    (if (not (or (= (row-op r) 19) (= (row-op r) 39))) -1
+      (if (= e (+ i 1)) i
+        (if (and (= e (+ i 2)) (= (row-op (its-row (+ i 1))) O-MOVE) (= (row-a (its-row (+ i 1))) (row-d r)) (not (alive (row-d r)))) i -1)))))
+(def (choice? open end v)
+  (let (p (row-place (its-row open)) c (row-a (its-row open)) at (made-row c))
+    (and (= v NONE) (= (its-op open) O-IF) (= (its-op p) O-ELSE) (> p open) (= (row-place (its-row p)) end) (> end p)
+         (let (l1 (choice-load (+ open 1) p) l2 (choice-load (+ p 1) end))
+           (and (>= l1 0) (>= l2 0)
+                (let (r1 (its-row l1) r2 (its-row l2) base (row-a r1) k1 (row-b r1) k2 (row-b r2) k (if (> k1 k2) k1 k2))
+                  (and (= (row-op r2) (row-op r1)) (= (row-a r2) base) (not (fixed base)) (>= k1 0) (>= k2 0)
+                       (= (row-d (its-row (- p 1))) (row-d (its-row (- end 1)))) (!= (its-kind (row-d (its-row (- end 1)))) NUM)
+                       (>= at 0)
+                       (let (cr (its-row at))
+                         (and (whole-test (row-op cr)) (testable? c at cr open)
+                              (or (known-word? (row-a cr) base open k) (known-word? (row-b cr) base open k)))))))))))
+
 (def (stops i) (let (op (its-op i)) (or (u< (- op 6) 3) (= op 15))))
 
 ;; How many more of the values that both want the way at hand wants in registers than state S does, or, if a loop goes round this way, how many
