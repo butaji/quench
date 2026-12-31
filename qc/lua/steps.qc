@@ -35,14 +35,21 @@
 (def SQUARE-TEST 116)
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
-(def STEP-COUNT (+ PRODUCTS (* MAKERS TAKERS)))
+(def STEP-COUNT (- (+ PRODUCTS (* MAKERS TAKERS)) (* JS 41)))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
-;; Compositions that none of 509 JavaScript files of other programs comes to (383,000 rows): there they are one more step for a constant, and no code of their own.
-(def (without? k)
-  (case (if JS k -1) (72 74 76 78 80 82 84 86 119 123 124 125 126 140 142 143 144 147 151 152 161 162 163 167 170 173 177 185
-           189 193 200 203 206 214 217 226 231 235 249 250 254) 1 0))
+;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
+;; the planner use consecutive indices. Only their definition needs the original number.
+(def (step-source i)
+  (if (or (not JS) (< i 72)) i (< i 80) (+ 73 (* 2 (- i 72))) (< i 111) (+ i 8)
+    (< i 114) (+ i 9) (< i 127) (+ i 13) (< i 128) (+ i 14) (< i 130) (+ i 17)
+    (< i 133) (+ i 18) (< i 141) (+ i 20) (< i 144) (+ i 23) (< i 146) (+ i 24)
+    (< i 148) (+ i 25) (< i 151) (+ i 26) (< i 158) (+ i 27) (< i 161) (+ i 28)
+    (< i 164) (+ i 29) (< i 170) (+ i 30) (< i 172) (+ i 31) (< i 174) (+ i 32)
+    (< i 181) (+ i 33) (< i 183) (+ i 34) (< i 191) (+ i 35) (< i 195) (+ i 36)
+    (< i 198) (+ i 37) (< i 211) (+ i 38) (< i 214) (+ i 40)
+    (+ i 41)))
 (def (ops-of k)
-  (if (without? k) (just O-CONST) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
+  (if (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
     (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))
@@ -149,7 +156,7 @@
 (def (items-of k) (if (< k NAMELESS) (ops-of k) (with-sites (ops-of k))))
 ;; A step beginning with A reads B for both operands. The binder proves the registers coincide.
 (def (lua-step k pc at f to)
-  (let (ops (if (= k STEP-COUNT) (as-a lua-mul) (items-of k)))
+  (let (ops (if (= k STEP-COUNT) (as-a lua-mul) (items-of (step-source k))))
     (run-step ops pc at f to (if (= (fed ops) FED-A) (reg-of at (row-b pc)) (val 0)))))
 (family STEPS lua-step (+ STEP-COUNT 1))
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
@@ -174,10 +181,9 @@
           (step-bucket h next)))))
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
 (closed (steps-start first)
-  (rec go (k 0)
-    (if (without? k) (go (+ k 1))
-      (< k STEP-COUNT)
-      (let (ops (items-of k) firstop (step-head ops) p (first-place firstop)
+  (rec go (i 0)
+    (if (< i STEP-COUNT)
+      (let (k (step-source i) ops (items-of k) firstop (step-head ops) p (first-place firstop)
             p (if (or (>= k PRODUCTS)
                       (and (= firstop O-CONST) (more-items ops))
                       (and (< k PRODUCTS) (= firstop O-LOADV) (more-items ops)))
@@ -186,10 +192,10 @@
                                         2
                                         (/ (max 0 (- k PRODUCTS)) TAKERS))) ops) p))
         (if (not (>> ops (if (= (item-op ops) O-CALL) (* 3 ITEM-BITS) ITEM-BITS)))
-          (store1 (one-place firstop) 0 (+ k 1)))
-        (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ k 1)) (go (+ k 1)))
+          (store1 (one-place firstop) 0 (+ i 1)))
+        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1)))
       ;; A function that runs for the first time takes one row at a time.
-      (rec go (k 0) (if (< k PRODUCTS) (if (load1 (one-place (step-head (items-of k))) 0) (go (+ k 1)) (wrong-row)))))))
+      (rec go (k 0) (if (< (step-source k) PRODUCTS) (if (load1 (one-place (step-head (items-of (step-source k)))) 0) (go (+ k 1)) (wrong-row)))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
@@ -244,7 +250,7 @@
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
         (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> (<< link 6) 14)
-              end (if (and (= (- k 1) SQUARE-TEST) (!= (row-a r) (row-b r))) 0
+              end (if (and (= (- k 1) (- SQUARE-TEST (* JS 8))) (!= (row-a r) (row-b r))) 0
                       (and (< link 0) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 255)
               (if (not end) best (let (all (+ (& (>> link 58) 31) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 37) (<< k 32) (& link LOWEST) all) best)))))))))

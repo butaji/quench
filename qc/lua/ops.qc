@@ -141,7 +141,14 @@
 (def (met-word met) (if JS (& met (- -1 OF-FUNCTION)) met))
 (def (met-as (t val) (o val)) (if (and JS (!= o t)) OF-FUNCTION 0))
 (def (site-layout site) (met-word (& (met-there site 8) LOW-48)))
-(closed (remember-name site (t val) p as) (if (= (inside t) INSIDE) (do (store8 site 8 (| (layout-word t) as)) (store2 site 16 p) (store1 site 21 (site-type site (layout-of t) p)))))
+;; Record the offset from the table or the outside block. Shape facts use the logical slot.
+(def (site-prefix word) (if (>= word 0) (>> INSIDE 3) 0))
+(def (site-place site) (max 0 (- (load2 site 16) (site-prefix (load8 site 8)))))
+(def (site-base (o val) w) (if (>= w 0) (int o) (int (loadv o FIRST-SLOT))))
+(closed (remember-name site (t val) p as)
+  (if (= (inside t) INSIDE)
+    (let (w (| (layout-word t) as))
+      (store8 site 8 w) (store2 site 16 (+ p (site-prefix w))) (store1 site 21 (site-type site (layout-of t) p)))))
 ;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
 ;; of its own. The table of globals is one of its kind from the start. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
 (def ALIKE 7)
@@ -165,7 +172,7 @@
 ;; address at 8, but the tagged address of outside slots can also be a boxed integer.
 (def (matched-base (t val) word)
   (if (and (object-word? t) (= (load8 t 8) word))
-    (if (>= word 0) (+ (int (known-as K-TABLE t)) INSIDE)
+    (if (>= word 0) (int (known-as K-TABLE t))
       (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
 ;; Written out: where both ways to the slots meet, x86-64 needs an instruction more in the usual one to say where they are.
@@ -174,7 +181,7 @@
     (if (not (and (object-word? t) (= (load8 t 8) word)))
         (if (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
           (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site)) (index-behind t site))
-      (>= word 0) (slot-met t (+ (int (known-as K-TABLE t)) INSIDE) site)
+      (>= word 0) (slot-met t (int (known-as K-TABLE t)) site)
       (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
       (index-behind t site))))
 (closed (index-on-function (t val) site word) val
@@ -272,7 +279,7 @@
   (if (meets-text? t site) (loadv (load8 site 32) 0)
     (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
-        (let (v (if (= (load8 s 8) w) (loadv (site-slot (if (>= w 0) (+ (int o) INSIDE) (int (loadv o FIRST-SLOT))) s) 0) (val 0)))
+        (let (v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
           (if (!= v 0) (do (to-front site s) v)
             (and (= (load8 s 8) w) (= o t)) (do (to-front site s) (nil-in-slot t site))
             (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
@@ -287,7 +294,7 @@
 (rare (index-learnt-anew (t val) site) val
   (let (o (owner-of t))
     (if (not (table? o)) (let (s (site-for (met-kind t) 0 site)) (if (and (load8 s 32) (= (load8 s 24) (met-kind t))) (loadv (load8 s 32) 0) (index-looked-up t s)))
-      (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) w) (loadv (site-slot (slots-place o) s) 0) (val 0)))
+      (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
         (if (!= v 0) v
           (and (= (load8 s 24) w) (= (load2 s 18) (class-in o)) (load8 s 32)) (loadv (load8 s 32) 0)
           (and (= (load8 s 8) w) (= o t)) (nil-in-slot t s)
@@ -339,7 +346,7 @@
 (rare (set-learnt (t val) site (v val)) val
   (let (o (owner-of t) w (if (table? o) (| (layout-word o) (met-as t o)) 0))
     (rec go (s site n KINDS)
-      (let (known (load8 s 8) p (if (= known w) (site-slot (slots-place o) s) 0))
+      (let (known (load8 s 8) p (if (= known w) (site-slot (site-base o w) s) 0))
         (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (to-front site s) v)
           (or p (= known NOTHING-MET) (not w) (= n 1)) (set-looked-up t s o v)
           (go (next-site s) (- n 1)))))))
