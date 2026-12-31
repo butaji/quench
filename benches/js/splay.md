@@ -47,7 +47,7 @@ Use direct pointer chasing and key comparisons with rotations expressed as local
 - Whether nodes escape
 - Exact tree-size bounds
 
-The [tree probe](../../bench/primitives/tree.js) covers inserts and searches with nullable children and common node layout. It omits rotations, deletion, and the benchmark's long-lived workload.
+The [tree probe](../../benches/primitives/tree.js) covers inserts and searches with nullable children and common node layout. It omits rotations, deletion, and the benchmark's long-lived workload.
 
 ## Linux baseline
 

@@ -48,7 +48,7 @@ Use an explicit scheduler state and a tight dispatch loop. Keep packet chains li
 - Packet lifetime across scheduling
 - Loop bounds and whether scheduling creates nodes
 
-The [chain C probe](../../bench/primitives/chain.c) and [chain Lua probe](../../bench/primitives/chain.lua) cover one linked stack transfer. Their facts concern node identity across relinking, a bounded stack index, and no new node. They do not establish scheduler queue or dispatch behavior.
+The [chain C probe](../../benches/primitives/chain.c) and [chain Lua probe](../../benches/primitives/chain.lua) cover one linked stack transfer. Their facts concern node identity across relinking, a bounded stack index, and no new node. They do not establish scheduler queue or dispatch behavior.
 
 ## Linux baseline
 

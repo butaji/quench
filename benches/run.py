@@ -17,7 +17,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 root = here.parent
-FOLDERS = {"here": here / "primitives", "bench": root / "bench/primitives"}
+FOLDERS = {"here": here / "primitives"}
 COLUMNS = ["C", "aot", "default", "no-jit", "rival"]
 SHORTEST = 0.02          # seconds: below that the start of the process is most of it
 TRIALS = 3

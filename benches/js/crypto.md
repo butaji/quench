@@ -51,7 +51,7 @@ Use fixed-width unsigned limb loops with explicit carry and borrow. Fuse multipl
 - Fixed key widths
 - Aliasing of source and destination limbs
 
-The [carry probe](../../bench/primitives/carry.js) measures 64 multiply/carry steps. Its pending facts are unsigned 16-bit limbs and bounded carry and product. It omits multi-limb reduction and exponentiation, so it cannot justify a whole-RSA rewrite.
+The [carry probe](../../benches/primitives/carry.js) measures 64 multiply/carry steps. Its pending facts are unsigned 16-bit limbs and bounded carry and product. It omits multi-limb reduction and exponentiation, so it cannot justify a whole-RSA rewrite.
 
 ## Linux baseline
 

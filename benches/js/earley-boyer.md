@@ -50,7 +50,7 @@ Use direct recursive calls and compact tagged-value tests where representation f
 - Exact numeric and tag distinctions
 - Property shape
 
-The [tree probe](../../bench/primitives/tree.js) covers a common node layout, nullable children, and common lifetime when no node escapes. It omits graph joins and does not stand in for parser states or Scheme list operations.
+The [tree probe](../../benches/primitives/tree.js) covers a common node layout, nullable children, and common lifetime when no node escapes. It omits graph joins and does not stand in for parser states or Scheme list operations.
 
 ## Linux baseline
 

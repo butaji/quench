@@ -47,7 +47,7 @@ Use stable field offsets and direct numeric field loads and stores inside propag
 - Worklist capacity
 - When override links can change
 
-The [affine probe](../../bench/primitives/affine.js) maps to DeltaBlue and tests 64 multiply/add/store links. Its facts are stable field offsets, bounded positive residues, and private bindings. It does not prove graph traversal, constraint ordering, or dynamic object layout.
+The [affine probe](../../benches/primitives/affine.js) maps to DeltaBlue and tests 64 multiply/add/store links. Its facts are stable field offsets, bounded positive residues, and private bindings. It does not prove graph traversal, constraint ordering, or dynamic object layout.
 
 ## Linux baseline
 
