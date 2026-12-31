@@ -389,6 +389,16 @@
     (check (= (load8 s BYTES) bits) "collector changed string bytes\n"))
   ;; Writing an argument does not make the caller a reader. Only committed changes wake readers.
   (store8 PROVING 0 1) (store8 SAID-AT 0 0)
+  ;; The same call row records either an operation or a callback argument.
+  (let (pc (functions) site (call-at pc) callback (| K-FN (<< lua-add 8)))
+    (join! (gets 3 0) 1 BELOW-TAG callback)
+    (store8 site 32 lua-one-0)
+    (check (not (function-differs? pc 3)) "operation mistaken for callback\n")
+    (join! (gets 3 1) 1 BELOW-TAG callback)
+    (store8 site 32 (| (<< 1 56) callback))
+    (check (not (function-differs? pc 3)) "same callback split a version\n")
+    (store8 site 32 (| (<< 1 56) K-FN (<< lua-sub 8)))
+    (check (function-differs? pc 3) "different callback lost its version\n"))
   (store8 WALKED 0 1)
   (let (p (gets 2 1))
     (store8 WALKED 0 2) (asked p)

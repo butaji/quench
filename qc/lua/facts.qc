@@ -683,7 +683,10 @@
 (def (given-function t i n) (rec go (k 1) (if (or (> k n) (> k 6)) 0 (let (s (a-function (seen-what (argument t i k)))) (if s (+ (* k 0x100000000000000) s) (go (+ k 1)))))))
 ;; This call passes one function where others pass another: known there, it can be built in.
 (def (function-differs? pc v)
-  (let (g (load8 (call-at pc) 32) p (gets v (>> g 56))) (and g (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))
+  ;; A witness can leave the operation number here. Only given-function
+  ;; supplies an argument index. Slot zero holds the callee itself.
+  (let (g (load8 (call-at pc) 32) k (>> g 56))
+    (and k (let (p (gets v k)) (and (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))))
 (closed (key-for pc f v)
   (let (self (load8 (call-at pc) 8) all (gets v 1))
     (if (or (makes-mixed? v) (and (some? (gives v)) (mixed-in? (being-in (gives v)) 0))) pc
