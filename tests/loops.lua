@@ -266,3 +266,18 @@ local function written(t, k)
   return i
 end
 for k = 2, 100 do assert(written({}, k) == k - 1) end
+
+-- A hit can change the very next byte. Check both parities of the last hit.
+local function scan(n)
+  local t = {}
+  for i = 1, 65 do t[i] = true end
+  local sum = 0
+  for i = 1, n do
+    if t[i] then
+      sum = sum + i
+      if i < n then t[i+1] = false end
+    end
+  end
+  return sum
+end
+for n = 0, 65 do local k = (n+1)//2 assert(scan(n) == k*k) end
