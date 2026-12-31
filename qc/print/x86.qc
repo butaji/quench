@@ -228,6 +228,7 @@
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
     (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r) i) (not when)) l) (compare op (row-a r) (row-b r) i))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
+    (and (= op 45) (= (row-a r) (row-b r))) (do (jump (if when 11 10) l) (compare op (row-a r) (row-b r) i))   ; no number
     (= op 45) (let (unlike (if when (label-new) l)) (do (jump (if when 4 5) l) (jump 10 unlike) (compare op (row-a r) (row-b r) i)))   ; or they can't be ordered
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
           high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c))

@@ -213,8 +213,6 @@
 (def (pop-shape) (do (store8 SHAPE-COUNT 0 (- (load8 SHAPE-COUNT 0) 1)) (load8 (+ SHAPES (* 8 (load8 SHAPE-COUNT 0))) 0)))
 (room FRAMED 8)
 
-;; A collector updates a value, never a plain copy of its address.
-(def (may-move op) (or (is-call op) (= op 14)))
 ;; A plain copy is read at its source while that stays put, and needs no row at all if it does for as long as the copy is read (+ BIT 30).
 (closed (read-at-source n)
   (rec go (i 0 mapped 0)
