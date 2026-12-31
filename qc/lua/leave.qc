@@ -19,11 +19,11 @@
 ;; Who adds a whole number to a float once does so in other rows too: that is kept for all rows of the function at once.
 (def (left-row f r g) (if (or (= g arith) (= g less)) (fn-rows f) r))
 ;; The next guess at a lookup is found wrong only once all before it are right. So a function whose code has cost much guesses no more there: it asks.
-(def (settled-down? g)
-  (let (n (load8 LIVE-FN 0)) (and n (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED) (case g (index-behind index-learnt nameless set-learnt index-missed tables-equal) 1 0))))
-(closed (left-before? f r g)
+(def (settled-down? n g)
+  (and n (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED) (case g (index-behind index-learnt nameless set-learnt index-missed tables-equal) 1 0)))
+(closed (left-before? n f r g)
   (let (site (site-before f r) b (left-bit (left-row f r g) g))
-    (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? g)) 1
+    (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
       (& (>> (load8 (left-word b) 0) (& b 63)) 1))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
@@ -65,10 +65,10 @@
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
 (closed (leave-way t g asked)
-  (let (u (row-act t))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (not u) (not (leavable? u 0)) (left-before? (bound-to u) (pointer (lo (value-of u 0))) (max g 0))) 0
+  (let (u (row-act t) n (load8 LIVE-FN 0))
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
-        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (let (n (load8 LIVE-FN 0)) (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0)))) INT))
+        (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
