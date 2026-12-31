@@ -306,6 +306,11 @@
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
 (def (list-stands m) (let (w (list-within m)) (if (or (< w FULL) (& w MAY-MOVE)) -1 (list-from (layout-in m)))))
 (def (inside-in m) (let (l (layout-in m)) (if (= l 0) INSIDE (inside-of l))))
+(def (compact-meta-in m)
+  (if (load8 PROVING 0) -1
+    (let (l (layout-in m) h (if l (load8 l 104) 0))
+      (if (or (= h 0) (!= (inside-of l) 0)) -1
+        (= (load8 l 80) OWN-META) (header-size h) 0))))
 (def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
 ;; Those that a list has from the start are nil until they are written, but for what its constructor puts there.
 (def (all-filled? m) (<= (full-count m) (load8 (fact-of-both m COVER) 24)))
@@ -1339,7 +1344,7 @@
       (= what 14) (let (to (load8 TO-VERSION 0)) (do (if (= (lo v) 0) (note! NEEDED 0)) (const (if to to -1) INT)))
       (= what F-WALKS) (const 0 INT)
       (= what 1) (const (- (!= (lacks? s META) 0) 1) INT)
-      (= what F-INSIDE) (const (same-in-all s inside-in) INT)
+      (= what F-INSIDE) (const (same-in-all s (if (= (lo v) 1) compact-meta-in inside-in)) INT)
       (= what F-LIST-AT) (const (same-in-all s list-stands) INT)
       (and (= what 12) (> (same-in-all s full-count) 0)) (const (same-in-all s full-count) VAL)
       (= what 12) (do (narrow v (least-count s) HIGHEST) (simple v))
