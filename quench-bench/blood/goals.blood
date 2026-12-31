@@ -29,12 +29,24 @@ fn Report.add(mut r: Report,candidate: Vec<str>,reference: Vec<str>,lua: bool,sc
     }
 }
 
-fn Report.rows(r: Report) -> str {
+// Work per unit of score is reciprocal. In cost space a specialization
+// covering fraction s leaves (1-s) fixed and can only shrink the rest.
+// Solve (1-s) + s/factor <= target cost / observed cost.
+fn Budget.solve(b: Budget,share: f64) -> str {
+    if b.gap() == 0.0 { return "0.0\t$share\t1.0\tmet" }
+    let cut = b.gap() / (if b.increase { b.bound } else { b.actual })
+    let available = share-cut
+    if available < 0.0 { return "$cut\t$share\t-\twiden_scope" }
+    if available == 0.0 { return "$cut\t$share\t-\teliminate" }
+    "$cut\t$share\t${share/available}\tspecialize"
+}
+
+fn Report.rows(r: Report,share: f64 = 1.0) -> str {
     let rows = ""
     for entry in r.observations {
         let b = entry.cost
         let direction = if b.increase { "at_least" } else { "at_most" }
-        rows.push("${entry.key}\t${b.actual}\t$direction\t${b.bound}\t${b.gap()}\n")
+        rows.push("${entry.key}\t${b.actual}\t$direction\t${b.bound}\t${b.gap()}\t${b.solve(share)}\n")
     }
     rows
 }
@@ -83,9 +95,11 @@ fn definitions(report: str) -> Report fails { Invalid } {
 }
 
 fn goals(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
-    if args.len() != 2 { fail Invalid { reason: "usage: suite --goals MEASUREMENTS.tsv" } }
-    let rows = definitions(std.sys.Fs.read_text(args[1])?)?.rows()
-    std.sys.Stdio.write_out("case\tmode\tbaseline\tunit\tactual\tconstraint\tbound\tminimum_change\n$rows")?
+    if args.len() < 2 || args.len() > 3 { fail Invalid { reason: "usage: suite --goals MEASUREMENTS.tsv [COST_SHARE]" } }
+    let share = if args.len() == 3 { reading(args[2])? } else { 1.0 }
+    if share > 1.0 { fail Invalid { reason: "cost share exceeds one" } }
+    let rows = definitions(std.sys.Fs.read_text(args[1])?)?.rows(share)
+    std.sys.Stdio.write_out("case\tmode\tbaseline\tunit\tactual\tconstraint\tbound\tminimum_change\tminimum_cost_fraction_to_remove\tcost_share\trequired_local_factor\taction\n$rows")?
 }
 
 test "workload goals solve for wall time and JS score in opposite directions" {
@@ -105,4 +119,14 @@ test "each reference requires its own observation" {
     assert missing is .None
     let rows = definitions("$report\nratio\tX\tb\t2")?
     assert rows.rows().contains("X\tno-jit\tb\tpeak_kib\t8.0\tat_most\t1.0\t7.0")
+}
+
+test "inverse cost model rejects a scope too small even if fully eliminated" {
+    let wall = Budget { actual: 20.0, bound: 10.0, increase: false }
+    let score = Budget { actual: 10.0, bound: 20.0, increase: true }
+    assert wall.solve(0.25).ends_with("widen_scope")
+    assert wall.solve(0.5).ends_with("eliminate")
+    assert wall.solve(0.75) == "0.5\t0.75\t3.0\tspecialize"
+    assert score.solve(0.75) == wall.solve(0.75)
+    assert score.solve(1.0).ends_with("2.0\tspecialize")
 }
