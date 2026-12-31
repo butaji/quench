@@ -588,6 +588,7 @@
       (ready b q RDX) (ready a p RAX))))
 (closed (branch-on c when l r op i)
   (if (and (= op 37) (fixed-zero (row-b r))) (test-branch (row-a r) when l (logical-immediate 0x8000000000000000) i)
+    (and (= op 37) (fixed (row-a r)) (= (constant-of (row-a r)) -1)) (test-branch (row-b r) (not when) l (logical-immediate 0x8000000000000000) i)
     (and (= op 36) (fixed-zero (row-b r))) (test-branch (row-a r) (not when) l 0 i)
     (and (= op 38) (fixed (row-b r)) (not (add-immediate (constant-of (row-b r))))
          (let (v (constant-of (row-b r))) (and v (= (& v (- v 1)) 0) (logical-immediate (- 0 v)))))
