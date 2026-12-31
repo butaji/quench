@@ -112,3 +112,23 @@ local function tree(d) if d == 0 then return {false, false} end return {tree(d -
 local function counted(t) if t[1] then return 1 + counted(t[1]) + counted(t[2]) end return 1 end
 print(counted(tree(n + 14)))
 end
+-- Fields that are set right after a table is made: seen too early, not on every way, in loops, through others.
+do
+local V={} V.__index=V
+local W={} W.__index=function(t,k) return "none "..k end
+local N={} N.__newindex=function(t,k,v) rawset(t,"n"..k,v) end
+local kept={}
+local function keep(o) kept[#kept+1]=o end
+local function new(x) local s=setmetatable({},V) s.a=x if x>2 then keep(s) return s end s.b=x s.c=1 return s end
+local function fill(o,x) o.p=x if x%2==0 then o.q=1 else o.q=2 end while x>0 do o.r=x if x==2 then break end x=x-1 o.t=1 end end
+for i=0,4 do
+  local v=new(i) print(v.a,v.b,v.c)
+  local o={} fill(o,i) print(o.p,o.q,o.r,o.t)
+  local w=setmetatable({},W) w.x=1 print(w.x,w.y)
+  local n=setmetatable({},N) n.x=i print(n.x,n.nx)
+  local z={} if i>1 then z.u=1 elseif i==1 then z.u=2 end print(z.u)
+  local t={} t[i]=1 t.k=i==3 and nil or 5 t.k2=1 print(t.k,t.k2)
+  pcall(function() local e={} keep(e) e.m=1 error("x") end) 
+end
+for _,k in ipairs(kept) do print(k.a,k.b,k.m) end
+end

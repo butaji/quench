@@ -161,16 +161,22 @@
 ;; Removing a single byte has a known output size before any allocation.
 ;; No match keeps the input. No pointer into it survives allocation.
 (closed (without-byte (s val) c) val
-  (let (n (str-len s) first (byte-at-or-end (+ (int s) BYTES) 0 n c))
+  (let (n (str-len s) src (+ (int s) BYTES) first (byte-at-or-end src 0 n c))
     (if (= first n) s
-      (let (out (str-room n))
-        (copy (+ (int out) BYTES) (+ (int s) BYTES) first)
-        (let (size (rec fill (i (+ first 1) j first)
-                     (if (>= i n) j
-                       (let (hit (byte-at-or-end (+ (int s) BYTES) i n c) span (- hit i))
-                         (if (> span 0) (copy (+ (int out) BYTES j) (+ (int s) BYTES i) span))
-                         (if (= hit n) (+ j span) (fill (+ hit 1) (+ j span)))))))
-          (do (if (< size n) (clear-bytes (+ (int out) BYTES size) (- (str-size n) BYTES size)))
+      (let (out (str-room n) dst (+ (int out) BYTES))
+        (copy dst src first)
+        (let (size (if (< n 64)
+                     (rec fill-short (i (+ first 1) j first)
+                       (if (>= i n) j
+                         (let (b (load1 src i))
+                           (if (= b c) (fill-short (+ i 1) j)
+                             (do (store1 dst j b) (fill-short (+ i 1) (+ j 1)))))))
+                     (rec fill (i (+ first 1) j first)
+                       (if (>= i n) j
+                         (let (hit (byte-at-or-end src i n c) span (- hit i))
+                           (if (> span 0) (copy (+ dst j) (+ src i) span))
+                           (if (= hit n) (+ j span) (fill (+ hit 1) (+ j span))))))))
+          (do (if (< size n) (clear-bytes (+ dst size) (- (str-size n) BYTES size)))
               (store8 out 8 size) out))))))
 ;; where text p stands in s from i on, or -1
 (closed (text-in-many (s val) (p val) i n end)

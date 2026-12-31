@@ -445,7 +445,7 @@
       (let (p (byte-at-or-end s from sl (re-number code)))
         (store8 RE-NG 0 0)
         (if (= p sl) -1 (do (store8 RE-CAPS 0 p) (store8 RE-CAPS 8 (+ p 1)) (+ p 1))))
-      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= raw 1) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
+      (let (jumps (- (+ head (str-len prog)) 256) first-char (and (= places 1) (not at-begin) (= (load1 code 0) R-CHAR)) fc (if first-char (re-number code) 0))
         (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
         (rec go (sp from)
           (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
@@ -541,13 +541,16 @@
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
 (apart (js-re-exec (f val) (re val) (s val)) val
-  (let (str (js-text s 0) fl (js-re-flags re)
+  (let (str (js-text s 0) prog (js-re-prog re) has-prog (str? prog)
+        fl (if has-prog (load8 (+ (int prog) BYTES) 8) 0)
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search re str li)))
     (if (< end 0)
       (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val 0))
-      (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
-          (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)))))))
+      (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
+                  (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))
+        (if (or (& fl RE-INDICES) (and has-prog (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT)))
+          (js-re-named re str a) a)))))
 
 (apart (js-re-test (f val) (re val) (s val)) val
   (let (str (js-text s 0) fl (js-re-flags re)

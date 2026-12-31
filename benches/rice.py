@@ -87,7 +87,7 @@ def mapped_workloads(row):
     token = row["name"]
     found = set()
     source_languages = set()
-    for base in (ROOT / "benches/primitives" / token, ROOT / "bench/primitives" / token):
+    for base in (ROOT / "benches/primitives" / token,):
         if base.with_suffix(".lua").exists():
             source_languages.add("lua")
         if base.with_suffix(".js").exists():

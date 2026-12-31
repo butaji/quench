@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+  echo "usage: $0 V8_BENCHMARK_DIR OUTPUT.js" >&2
+  exit 2
+fi
+v8=$1
+out=$2
+cat "$v8/base.js" "$v8/richards.js" > "$out"
+cat >> "$out" <<'JS'
+var repeatCount = Number(typeof scriptArgs === 'undefined' ? process.argv[2] : scriptArgs[1]);
+if (repeatCount < 0 || repeatCount != Math.floor(repeatCount)) throw new Error('bad count');
+for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++) runRichards();
+if (repeatCount > 0) console.log('Richards', repeatCount);
+JS

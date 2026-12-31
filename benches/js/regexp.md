@@ -52,7 +52,7 @@ Compile each regex once to a reusable program. Use indexed byte or word scans fo
 - Candidate read bounds
 - Whether a regex program is reused
 
-The [prefix probe](../../bench/primitives/prefix.js), [scan probe](../../bench/primitives/scan.js), and [erase probe](../../bench/primitives/erase.js) cover limited string operations. Their facts include known lengths and literal bytes, or no captures and callbacks. They do not establish semantics for this mixed regex suite.
+The [prefix probe](../../benches/primitives/prefix.js), [scan probe](../../benches/primitives/scan.js), and [erase probe](../../benches/primitives/erase.js) cover limited string operations. Their facts include known lengths and literal bytes, or no captures and callbacks. They do not establish semantics for this mixed regex suite.
 
 ## Linux baseline
 

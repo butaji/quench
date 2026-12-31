@@ -342,3 +342,27 @@ console.log(total);
   }
   console.log(t, F.four);
 })();
+
+// Fields that a constructor sets: seen too early, not on every way, in loops, through others.
+(function () {
+var seen=[];
+function A(x){ this.a=x; if(x>2) return; this.b=x+1; }
+function B(x){ this.a=x; seen.push(this); this.b=5; if(x==3) throw x; this.c=1; }
+function C(x){ if(x) this.k=1; else { this.k=2; this.l=3; } show(this); this.m=4; }
+function D(x){ A.call(this,x); this.d=1; }
+function E(x){ for(var i=0;i<x;i++){ this.e=i; if(i==1) break; this.f=i; } }
+function F(x){ this.init(x); this.g=this.h; this.z=1; }
+F.prototype.init=function(x){ if(x) this.h=x; };
+function G(x){ var s=this; s.p=x; if(x) s=new A(1); s.q=2; }
+function H(x){ this.a=1; if(x>1) return new A(x); this.w=7; }
+function show(o){ console.log(o.k,o.l,o.m); }
+for(var i=0;i<5;i++){
+  var a=new A(i); console.log(a.a,a.b===undefined,a.b);
+  try{ new B(i);}catch(e){console.log('t',e);}
+  new C(i%2); var d=new D(i); console.log(d.b,d.d);
+  var e=new E(i); console.log(e.e,e.f); var f=new F(i); console.log(f.g===undefined,f.h,f.z);
+  var g=new G(i); console.log(g.p,g.q); var h=new H(i); console.log(h.a,h.w,h.b);
+  var K=i%2?A:E; var k=new K(i); console.log(k.a,k.b,k.e,k.f);
+}
+for(var j=0;j<seen.length;j++) console.log(seen[j].a,seen[j].b,seen[j].c);
+})();

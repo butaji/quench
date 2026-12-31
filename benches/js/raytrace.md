@@ -48,7 +48,7 @@ Use scalar multiply-adds and dot products over inlined vector components, with a
 - Loop bounds and vector field offsets
 - Whether temporary vectors escape
 
-The [pairs probe](../../bench/primitives/pairs.js) maps to nested-distance arithmetic with disjoint triples, an invariant outer point, and triangular bounds. It stops before collision or force response and does not model ray traversal or allocation.
+The [pairs probe](../../benches/primitives/pairs.js) maps to nested-distance arithmetic with disjoint triples, an invariant outer point, and triangular bounds. It stops before collision or force response and does not model ray traversal or allocation.
 
 ## Linux baseline
 

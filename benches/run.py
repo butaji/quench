@@ -17,7 +17,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 root = here.parent
-FOLDERS = {"here": here / "primitives", "bench": root / "bench/primitives"}
+FOLDERS = {"here": here / "primitives"}
 COLUMNS = ["C", "aot", "default", "no-jit", "rival"]
 SHORTEST = 0.02          # seconds: below that the start of the process is most of it
 TRIALS = 3
@@ -52,7 +52,7 @@ START = {"lua": "local function deep(n) if n > 0 then return 3 - deep(n - 1) end
 
 
 def commands(name, folder, language, binaries):
-    out = root / "target/benches"
+    out = root / "target/benches" / language
     out.mkdir(parents=True, exist_ok=True)
     source = out / f"{name}.{language}"
     first, end, rest = (folder / source.name).read_text().partition("\nend\n")
