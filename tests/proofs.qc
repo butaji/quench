@@ -205,6 +205,12 @@
   (if (and (>= x 0) (<= x 1000)) (= (>> (<< x 4) 1) (<< x 3)) 1))
 (def (shr-shl-right x y z)
   (if (and (>= x 0) (<= x 1000)) (= (>> (<< x 2) 3) (>> x 1)) 1))
+(def (and-eq-self-align x y z)
+  (if (= (& x -8) x) (= (& x 7) 0) 1))
+(def (xor-distribute-mask x y z)
+  (= (^ (& x 15) (& x 3)) (& x 12)))
+(def (add-not-self x y z)
+  (+ x (^ x -1)))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -222,7 +228,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits shl-eq-unsigned xor-neg-sign mul-neg-sign not-bounds div-neg-bounds mod-neg-bounds not-narrow mul-pos-narrow mul-neg-narrow not-neg-id neg-not-id div-mul-cancel mod-mul-zero shr-shl-left shr-shl-right) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits shl-eq-unsigned xor-neg-sign mul-neg-sign not-bounds div-neg-bounds mod-neg-bounds not-narrow mul-pos-narrow mul-neg-narrow not-neg-id neg-not-id div-mul-cancel mod-mul-zero shr-shl-left shr-shl-right and-eq-self-align xor-distribute-mask add-not-self) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
