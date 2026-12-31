@@ -154,6 +154,17 @@ class Goals(unittest.TestCase):
                 with self.assertRaisesRegex(BudgetMiss, "unreached-text-bytes"):
                     check_costs(dead)
 
+                # An equally expensive saved block cannot pay for a discarded print.
+                printed = EVENT.pack(5, 1, 800, 800, 0)
+                dead.write_bytes(printed + EVENT.pack(6, 2, 800, 800, 0))
+                with self.assertRaisesRegex(BudgetMiss, "unreached-block-bytes=800"):
+                    check_costs(dead)
+                dead.write_bytes(printed + EVENT.pack(9, 2, 800, 800, 0))
+                check_costs(dead)
+                dead.write_bytes(printed + EVENT.pack(9, 2, 800, 800, 1))
+                with self.assertRaisesRegex(ValueError, "unmatched new block"):
+                    check_costs(dead)
+
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))
         one = overrun("rows", 13, 8, [(5, "a"), (8, "b")])
