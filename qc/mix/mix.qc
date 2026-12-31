@@ -1766,12 +1766,12 @@
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
 ;; An address becomes an object once: what was written there is known of the object from then on, and no longer of the address.
-        (let (r (copied x k)) (do (note! p (+ r 1)) (if (= k VAL) (known-since-birth x r (load8 ENTRY-COUNT 0) (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)))) r))))))
+        (let (r (copied x k)) (do (note! p (+ r 1)) (if (and (= k VAL) (= (made-op x) 9)) (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
 (def MOST-AT-BIRTH 16)
-(def (known-since-birth x r n from)
-  (if (> n from)
-    (let (e (entry (- n 1)))
-      (do (if (and (load8 e 0) (= (load8 e 8) x)) (do (note! e 0) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1)))) (known-since-birth x r (- n 1) from)))))
+(def (known-since-birth x r i n)
+  (if (< i n)
+    (let (e (entry i))
+      (do (if (and (load8 e 0) (= (load8 e 8) x) (>= (load8 e 24) 16)) (do (note! e 0) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1)))) (known-since-birth x r (+ i 1) n)))))
 
 ;; IF
 ;; Was v made by a form? Then it isn't nil.
