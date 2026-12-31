@@ -1,8 +1,8 @@
 ;; STEPS OF LUA: which rows, and which rows behind one another, qx binds the interpreter to. This only says what is worth a step of its own; what each
 ;; does is the interpreter's, bound to those rows by mix.
 (use "lua/parse.qc")
-(def (just op)
-  (let (n (+ 1 (if (< op 64) op (- op STEP-GAP)))) (if (u< (- n 1) (- FED-D 1)) n (wrong-row))))
+(def (step-index op) (if (< op 64) op (- op STEP-GAP)))
+(def (just op) (let (i (step-index op)) (if (u< i (- FED-D 1)) (+ i 1) (wrong-row))))
 (def (two-rows a b) (| a (<< b ITEM-BITS)))
 (def (three-rows a b c) (two-rows a (two-rows b c)))
 (def (four-rows a b c d) (two-rows a (three-rows b c d)))
@@ -160,7 +160,8 @@
 (def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
 ;; Wide calls already name their target. Give each arity its own chain, as for short calls.
 (def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))
-(def (one-place op) (+ ONE-STEP (- (just op) 1)))
+;; Rows with no step can lie outside the item encoding. The last byte is always zero.
+(def (one-place op) (let (i (step-index op)) (+ ONE-STEP (if (u< i FED-D) i (- FED-D 1)))))
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
@@ -230,7 +231,7 @@
     (if (or (>= STEP-COUNT 256) (>> score 6) (>> rest 50)) (wrong-row))
     (| (<< score 58) (<< rest 8) next)))
 (closed (saving rest) (rec go (rest rest n 0) (if rest (go (more-items rest) (+ n (if (= (item rest) (as-b lua-index-at)) 7 (fed rest) 5 (= (item rest) KEEP) -3 (dropped? rest) 3 1))) n)))
-;; Which step begins at each row, so that all of them together save the most: the high half of each word holds the step, and from bit 40 on how many rows it takes.
+;; Which step begins at each row, so that all of them together save the most: bits 32..39 hold the same one-based step as ONE-STEP (zero skips the row), and bit 40 begins the row count.
 ;; The low half holds the saving from there on, then the target once the choices are made.
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))
 ;; A tail return can jump over the other arm. Give ELSE and RET the same bucket.
@@ -243,7 +244,7 @@
               end (if (and (= (- k 1) SQUARE-TEST) (!= (row-a r) (row-b r))) 0
                       (and (at-hand-step? (- k 1)) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 255)
-              (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 37) (<< (- k 1) 32) all) best)))))))))
+              (if (not end) best (let (all (+ (>> link 58) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 37) (<< k 32) all) best)))))))))
 (def (next-rows r next) (if (nothing-row r) next (two-rows (just (if (= (row-op r) O-ELSE) O-RET (row-op r))) next)))
 (def (wrong-row) (do (sys 1 2 (+ "a row without a step\n" 8) 21) (sys 231 1)))
 ;; Write steps over the rows on their last use. Forward compaction never overwrites an unread row.
@@ -270,7 +271,6 @@
         (or (= op O-ELSE) (= op O-END)) (go (row-place q))
         (and (= op O-IF) (= (row-a q) t)) (go (if yes (+ to 1) (row-place q)))
         (place! r to)))))
-(def (fast-step r) (- (load1 (one-place (called-by r)) 0) 1))
 ;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
 (def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
@@ -354,13 +354,13 @@
   (let (source (fn-rows f) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW))
     (rec go (i 0 to rows plan (if (not fast) (step-plan f base 0)))
       (if (< i n)
-        (let (r (row-at source i) op (row-op r) w (row-width r))
-          (if (nothing-row r) (go (+ i 1) to plan)
-            (let (k (if fast (fast-step r) (load1 (nth plan i) 4))
-                  step (+ (entry-of STEPS) (if (and (= k MUL-STEP) (= (row-a r) (row-b r))) STEP-COUNT k)))
+        (let (r (row-at source i) op (row-op r) w (row-width r)
+              key (if fast (load1 (one-place (called-by r)) 0) (load1 (nth plan i) 4)))
+          (if (= key 0) (if (nothing-row r) (go (+ i 1) to plan) (wrong-row))
+            (let (k (- key 1) step (+ (entry-of STEPS) (if (and (= k MUL-STEP) (= (row-a r) (row-b r))) STEP-COUNT k)))
               (store8 to 0 (load8 r 0)) (store2 to 0 step)
               (if (> w 1) (copy8 (+ to ROW) (+ r ROW) (- w 1)))
-              (if (= op O-CONST) (store4 to 4 (if (at-hand-step? (- step (entry-of STEPS))) (at-hand-number r f) (+ pool (pool-place r)))))
+              (if (= op O-CONST) (store4 to 4 (if (at-hand-step? k) (at-hand-number r f) (+ pool (pool-place r)))))
               (let (jump (or (u< (- op 2) 2) (u< (- op 6) 2))
                     plan (if (and jump (not plan)) (step-plan f base 1) plan))
                 (if jump (let (target (load4 (nth plan (+ (row-place r) 1)) 0)) (store2 to 2 (row-a r)) (store4 to 4 target)))
@@ -380,7 +380,7 @@
     (rec go (i 0 k base end 0)
       (if (< i n)
         (let (p (nth plan i) r (row-at source i) kept (not (nothing-row r)))
-          (if (and (> end i) (at-hand-step? (load1 p 4)) kept)
+          (if (and (> end i) (at-hand-step? (- (load1 p 4) 1)) kept)
             (store8 p 0 (step-for plan r f sets (rec back (k (min (- n 1) (+ i 6)) next 0) (if (= k i) next (back (- k 1) (next-rows (row-at source k) next)))) 0)))
           (store4 p 0 k)
           (go (+ i 1) (+ k kept) (if fast 0 (max end (+ i (>> (load4 p 4) 8))))))))
