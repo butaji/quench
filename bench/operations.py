@@ -1,16 +1,19 @@
 """Hold each operation to its budget, in instructions of x86-64 counted by valgrind.
 
-Usage: python3 bench/operations.py QUENCH [--report]
+Usage: python3 bench/operations.py QUENCH [--report | --gaps FILE] [--strict]
 NEED is what the operation may cost: without machine code half of the better of LuaJIT -joff and Lua 5.4, by default
 what LuaJIT or a finished program needs, or the best form by hand where both leave the work out or do it badly. SPENT is what it cost when that was last written down. A row above its need is
-an open failure and is listed at each run. A row above what it cost before fails the run, so rows only get cheaper:
-when one does, write the lower number here.
+an open failure. Regression and gross launch limits always fail the gate. --strict also fails unmet targets.
+--gaps writes QC bounds in whole instructions for the measured batches.
 """
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+from goals import Gap
 
 OPS = Path(__file__).parent / "primitives/ops.lua"
 VALGRIND = ("valgrind --tool=callgrind --callgrind-out-file=/dev/null --smc-check=all "
@@ -66,41 +69,99 @@ def count(binary, mode, name, rounds):
     return int(found[1])
 
 
+# Both launches pay for loading the suite and, by default, compiling the hot code.
+# The slope alone hides a fixed burst of arbitrary size.
+SETUP = {"no-jit": 1 << 22, "default": 1 << 26}
+
+
 def spent(job):
     binary, mode, name = job
+    return tuple(count(binary, mode, name, n * ROUNDS[mode]) for n in (1, 2))
+
+
+def allowance(before, rounds):
+    # Keep the historical 2% + half an instruction tolerance. Round the
+    # allowance down to tenths before comparing whole instruction counts.
+    tenths = (round(before * 10) * 102 + 500) // 100
+    return tenths * rounds // 10
+
+
+def limits(mode, name, times, counts, loop, report=False):
+    """Keep gross costs positive even when subtracting a loop would yield a credit."""
+    i = 2 * list(ROUNDS).index(mode)
     rounds = ROUNDS[mode]
-    return (count(binary, mode, name, 2 * rounds) - count(binary, mode, name, rounds)) / rounds
+    first, second = counts
+    if first <= 0 or second < first or times <= 0:
+        raise ValueError(f"invalid instruction samples for {name} ({mode}): {counts}")
+    wrapped = name not in ("loop", "while")
+    overhead = loop[1] - loop[0] if wrapped else 0
+    value = round((second - first - overhead) / (rounds * times), 1)
+    if report:
+        return value, []
+    need, before = BUDGET[name][i:i + 2]
+    # Price the whole repeated body against the measured loop plus its operations.
+    target = overhead + round(need * rounds * times)
+    # Neither a slower loop nor a large common setup may raise the launch ceilings.
+    work = allowance(before, rounds * times)
+    gross = work + (allowance(BUDGET["loop"][i + 1], rounds) if wrapped else 0)
+    return value, [
+        Gap("repeat-instructions", second - first, target),
+        Gap("regression-instructions", second - first, overhead + work),
+        Gap("short-instructions", first, SETUP[mode] + gross),
+        Gap("long-instructions", second, SETUP[mode] + 2 * gross),
+    ]
 
 
-def main(binary, report):
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="fail every unmet instruction target")
+    parser.add_argument("--gaps", type=Path)
+    parser.add_argument("--operation", action="append", choices=BUDGET, help="also measures the loop")
+    parser.add_argument("--mode", choices=ROUNDS)
+    args = parser.parse_args()
+    if args.report and (args.gaps or args.strict):
+        parser.error("--report is for calibration only")
     names = re.findall(r'^test\("(.*?)", (\d+)', OPS.read_text(), re.M)
-    if not report and [n for n, _ in names] != list(BUDGET):
+    if not args.report and [n for n, _ in names] != list(BUDGET):
         sys.exit("operations without a budget, or budgets without an operation")
-    jobs = [(binary, mode, name) for name, _ in names for mode in ROUNDS]
+    if args.operation:
+        names = [(n, t) for n, t in names if n == "loop" or n in args.operation]
+    modes = [args.mode] if args.mode else list(ROUNDS)
+    jobs = [(args.binary, mode, name) for name, _ in names for mode in modes]
     with ThreadPoolExecutor(4) as pool:
         each = dict(zip([j[1:] for j in jobs], pool.map(spent, jobs)))
-    worse = []
-    over = []
+    worse, over, definitions = [], [], []
     for name, times in names:
         cost = []
-        for mode in ROUNDS:
-            value = each[mode, name]
-            if name not in ("loop", "while"):   # the round around it is a row of its own
-                value = (value - each[mode, "loop"]) / int(times)
-            cost.append(round(value, 1))
-        if report:
+        for mode in modes:
+            counts, loop = each[mode, name], each[mode, "loop"]
+            value, gaps = limits(mode, name, int(times), counts, loop, args.report)
+            cost.append(value)
+            if args.report:
+                continue
+            prefix = f"op-{mode}-{name.replace(' ', '-')}"
+            target, *hard = gaps
+            if args.gaps:
+                for gap in gaps:
+                    gap.define(definitions, prefix)
+            for gap in gaps if args.strict else hard:
+                if gap.excess:
+                    worse.append(f"{name} ({mode}) {gap.describe()}")
+            if target.excess:
+                over.append((target.excess, f"OVER BUDGET {name} ({mode}): {value} per operation, {target.describe()}"))
+        if args.report:
             print(f'    "{name}": {cost}')
-            continue
-        for mode, value, need, before in zip(ROUNDS, cost, BUDGET[name][::2], BUDGET[name][1::2]):
-            if value > before * 1.02 + 0.5:   # collections fall a little differently
-                worse.append(f"{name} ({mode}) costs {value} instructions, before {before}, need {need}")
-            elif value > need + 0.5:
-                over.append((value - need, f"OVER BUDGET {name} ({mode}): {value} instructions, need {need}"))
+    if args.report:
+        return
+    if args.gaps:
+        args.gaps.write_text("\n".join(definitions) + "\n")
     print(*(line for _, line in sorted(over, reverse=True)), sep="\n")
-    print(f"{len(over)} of {2 * len(names)} operations over budget")
+    print(f"{len(over)} of {len(jobs)} operations over budget")
     if worse:
         sys.exit("\n".join(worse))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], "--report" in sys.argv)
+    main()
