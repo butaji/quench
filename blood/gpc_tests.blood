@@ -1,5 +1,13 @@
 namespace quench
 
+fn ArithmeticPlan.enter(p: ArithmeticPlan,locals: Vec<V>) -> ArithmeticPath {
+    let m = VM { pool: Pool {},js: false,frames: [Frame { parent: 0,locals: locals.clone() }] }
+    let gap = p.definition.gap
+    let .Ok(a) = try m.operand(0,gap.left,.Nil) else { return .Fallback }
+    let .Ok(b) = try m.operand(0,gap.right,a) else { return .Fallback }
+    arithmetic_path(a,b,gap.right == .SameAsLeft,p.guard,p.result)
+}
+
 test "GPC staged zero product keeps the signed zero path" {
     let c = specializer()
     let slot = Slot { depth: 0, index: 0 }
@@ -79,14 +87,14 @@ test "GPC constant folding inherits Lua wrapping arithmetic" {
 
 test "gap rows describe the actual specialization pass on either frontend" {
     for js in [false,true] {
-        let src = if js { "var x=4;print(x+1);print(x/2);print(x<3);print(x+0.5);print(x*99999999);" }
-                  else { "local x=4 print(x+1) print(x/2) print(x<3) print(x+0.5) print(x*99999999)" }
+        let src = if js { "var x=4;print(x+1);print(x/2);print(x<3);print(x+(-x));print(x*99999999);" }
+                  else { "local x=4 print(x+1) print(x/2) print(x<3) print(x+(-x)) print(x*99999999)" }
         let raw = compile(src.clone(),js,false)?
         let rows = raw.mix(true)
         assert rows.split("\n").len() == raw.code.len()+2
         for row in rows.split("\n") { if row != "" { assert row.split("\t").len() == 5 } }
-        assert rows.contains("Need.Operator") && rows.contains("Need.Operands")
-        assert rows.contains("Expression.Predicate") && rows.contains("\tready\t")
+        assert rows.contains("Need.Operands")
+        assert rows.contains("Expression.Primitive") && rows.contains("\tready\t")
         assert rows.contains("Need.Domain") == js
         let normal = compile(move src,js)?
         assert explain(raw) == explain(normal)

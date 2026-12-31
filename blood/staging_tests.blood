@@ -1,7 +1,8 @@
 namespace quench
 
 test "staging generates the assignment compiler by self-application" {
-    let a = Staging { locals: [.Num(6)] }
+    let a = Staging {}
+    a.vm.frames.push(Frame { parent: 0,locals: [.Num(6)] })
     let mix = a.specializer()
     let interpreter = a.interpreter()
     let l = a.add(.Operand(.Read(0)))
@@ -23,7 +24,7 @@ test "staging generates the assignment compiler by self-application" {
     let .Some(definition) = a.lower(three) else { assert false; return }
     assert definition.operation == .Mul
     assert definition.gap == Gap { left: .Read(0), right: .Known(.Num(7)) }
-    a.locals[0] = .Num(-2)
+    a.vm.frames[0].locals[0] = .Num(-2)
     let next = a.bind(three,frame)
     assert a.terms[next].form == .Value(.Num(-14))
 }
@@ -44,7 +45,7 @@ test "staging Jones identity on nested typed arithmetic residuals" {
     let t = specializer()
     let compiler = t.compiler
     let a = move t.arena
-    a.locals = [.Num(6),.Num(3)]
+    a.vm.frames.push(Frame { parent: 0,locals: [.Num(6),.Num(3)] })
     let interpreter = a.interpreter()
     let frame = a.add(.Frame)
     let x = a.add(.Operand(.Read(0)))
@@ -93,9 +94,9 @@ test "one staged predicate handles both frontends and late representation change
                 "local x=0 local n=3 while x<n do x=x+1 end if x==x then print(x) end x='a' n='b' if x<n then print(7) end"
             }
             let p = compile(src.clone(),js)?
-            assert explain(p).contains("Predicate")
+            assert explain(p).contains("Primitive")
             assert explain(p).contains("SameAsLeft")
-            assert print_run(p).contains("V.Bool(relation(")
+            assert print_run(p).contains("calculate(mut m.pool,m.js,Binary.Lt")
             let plain = evaluate(src,js,false,false)?
             assert plain == "3\n7\n"
             assert evaluate(src,js,false)? == plain
@@ -142,6 +143,21 @@ test "arithmetic can feed a return, argument, or another operator" {
             assert plain == "25\n9\n1.5\n"
             assert evaluate(src,js,false)? == plain
             assert evaluate(src,js,true)? == plain
+        }
+    }
+}
+
+test "captured slots and named reads bind locations and leave values dynamic" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var a={x:2,y:3},z=4;function f(){return a.x+a.y;}function g(){return a.x*z;}print(f());print(g());a.x=5;z=2;print(f());print(g());a.x=0.75;print(g());print(a.y%2);" }
+                      else { "local a={x=2,y=3} local z=4 local function f() return a.x+a.y end local function g() return a.x*z end print(f()) print(g()) a.x=5 z=2 print(f()) print(g()) a.x=0.75 print(g()) print(a.y%2)" }
+            let plan = explain(compile(src.clone(),js)?)
+            assert plan.contains("Evidence.Capture") && plan.contains("Evidence.Member")
+            let raw = evaluate(src,js,false,false)?
+            assert raw == "5\n8\n8\n10\n1.5\n1\n"
+            assert evaluate(src,js,false)? == raw
+            assert evaluate(src,js,true)? == raw
         }
     }
 }

@@ -28,9 +28,7 @@ struct Term { form: Form, left: u64 = 0, right: u64 = 0 }
 
 struct Staging {
     terms: Vec<Term> = []
-    locals: Vec<V> = []
-    pool: Pool = Pool {}
-    js: bool = false
+    vm: VM = VM { pool: Pool {}, js: false }
 }
 
 fn Staging.add(mut a: Staging,form: Form,left: u64 = 0,right: u64 = 0) -> u64 {
@@ -131,13 +129,14 @@ fn Staging.apply(mut a: Staging,f: Form,x: u64,y: u64) -> u64 fails { Fault } {
         .Resolve => {
             if pair.form != .Frame { fail Fault { message: "expected frame" } }
             let .Operand(e) = arg else { fail Fault { message: "expected operand" } }
-            a.add(.Value(evidence_value(e,a.locals,.Nil)))
+            let value = a.vm.operand(0,e,.Nil)?
+            a.add(.Value(value))
         },
         .Compute => {
             let .Operator(op) = arg else { fail Fault { message: "expected operator" } }
             let .Value(l) = a.terms[pair.left].form else { fail Fault { message: "expected left value" } }
             let .Value(r) = a.terms[pair.right].form else { fail Fault { message: "expected right value" } }
-            let v = calculate(mut a.pool,a.js,op,l,r)?
+            let v = calculate(mut a.vm.pool,a.vm.js,op,l,r)?
             a.add(.Value(v))
         },
         _ => fail Fault { message: "data in operator position" }
@@ -179,9 +178,8 @@ fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
 fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Definition> {
     if i+WINDOW > code.len() { return .None }
     let .Calc(op) = code[i+2] else { return .None }
-    let any = comparison(op)
-    let x = requirement(code[i],any)
-    let y = requirement(code[i+1],any)
+    let x = requirement(code[i],true)
+    let y = requirement(code[i+1],true)
     if x == .Blocked || y == .Blocked {
         return .Some(Definition { operation: op, gap: goal_gap(x,y) })
     }

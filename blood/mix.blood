@@ -1,10 +1,10 @@
 namespace quench
 
 // A goal defines the representation a residual operation needs. Its gap is
-// the evidence still owed after binding the static program. Only Read facts
-// may be discharged at execution. Blocked leaves the original program intact.
+// the evidence still owed after binding the static program. Reads are discharged
+// against the current frame. Blocked leaves the original program intact.
 @derive(Copy, Eq, Show)
-enum Evidence { Known(V), Read(u64), SameAsLeft, Blocked }
+enum Evidence { Known(V), Read(u64), Capture(Slot), Member(Slot,u64), SameAsLeft, Blocked }
 
 @derive(Copy, Eq, Show)
 struct Gap { left: Evidence, right: Evidence }
@@ -30,10 +30,12 @@ fn sink(op: Op) -> Sink {
     .Stack
 }
 
-fn requirement(producer: Op,any: bool = false) -> Evidence {
+fn requirement(producer: Op,expression: bool = false) -> Evidence {
     match producer {
-        .Push(v) if any || v is .Num(_) => .Known(v),
+        .Push(v) if expression || v is .Num(_) => .Known(v),
         .Load(s) if s.depth == 0 => .Read(s.index),
+        .Load(s) if expression => .Capture(s),
+        .Named(s,k) if expression => .Member(s,k),
         _ => .Blocked
     }
 }
@@ -42,9 +44,11 @@ fn goal_gap(a: Evidence,b: Evidence) -> Gap {
     Gap { left: a, right: if a is .Read(_) && a == b { .SameAsLeft } else { b } }
 }
 
-fn evidence_value(e: Evidence,locals: Vec<V>,left: V) -> V {
+fn VM.operand(m: VM,frame: u64,e: Evidence,left: V) -> V fails { Fault } {
     match e {
-        .Known(v) => v, .Read(i) => locals[i], .SameAsLeft => left,
+        .Known(v) => v, .Read(i) => m.frames[frame].locals[i], .SameAsLeft => left,
+        .Capture(s) => m.frames[m.scope(frame,s)].locals[s.index],
+        .Member(s,k) => m.get(m.frames[m.scope(frame,s)].locals[s.index],.Text(k))?,
         .Blocked => { assert false; .Nil }
     }
 }
@@ -57,15 +61,21 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 }
 
 @derive(Copy,Show)
-enum Expression { Scalar(ArithmeticPlan), Predicate(Definition) }
+enum Expression { Scalar(ArithmeticPlan), Primitive(Definition) }
+
+fn Expression.definition(expr: Expression) -> Definition {
+    match expr { .Scalar(p) => p.definition, .Primitive(d) => d }
+}
 
 @derive(Copy,Show)
 enum Plan { Value(Expression,Sink), Indexed(Sweep) }
 
-fn comparison(op: Binary) -> bool { op is .Eq | .Ne | .Lt | .Le | .Gt | .Ge }
+fn non_integer_literal(e: Evidence) -> bool {
+    e is .Known(_) && !(e is .Known(.Num(_)))
+}
 
 @derive(Copy, Eq, Show)
-enum Need { Operands, Operator, Domain }
+enum Need { Operands, Domain }
 
 @derive(Copy)
 enum Decision { Residual, Missing(Need,Definition), Ready(Plan) }
@@ -87,8 +97,9 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
     let .Some(d) = c.definition(p.code,i) else { return .Residual }
     if d.gap.blocked() { return .Missing(.Operands,d) }
     let target = sink(p.code[i+EXPRESSION])
-    if comparison(d.operation) { return .Ready(.Value(.Predicate(d),target)) }
-    if !(d.operation is .Add | .Sub | .Mul) { return .Missing(.Operator,d) }
+    if !(d.operation is .Add | .Sub | .Mul) || non_integer_literal(d.gap.left) || non_integer_literal(d.gap.right) {
+        return .Ready(.Value(.Primitive(d),target))
+    }
     let arithmetic = d.specialize(p.js)
     if arithmetic.result == .Fallback { return .Missing(.Domain,d) }
     .Ready(.Value(.Scalar(arithmetic),target))
@@ -121,10 +132,4 @@ fn explain(p: Program) -> str {
         if p.code[i] is .Planned(id) { output.push("$i ${p.traces[id].plan}\n") }
     }
     output
-}
-
-fn relation(mut pool: Pool,js: bool,op: Binary,a: V,b: V) -> bool fails { Fault } {
-    if a is .Num(x) && b is .Num(y) { return integer_relation(op,x,y) }
-    let .Bool(value) = calculate(mut pool,js,op,a,b)? else { assert false; return false }
-    value
 }

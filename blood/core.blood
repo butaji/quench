@@ -8,7 +8,7 @@ enum V { Resume, Escape(u32,u32), Nil, Bool(bool), Num(i64), Float(u64), Text(u6
 @derive(Copy, Eq, Show)
 enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
 
-@derive(Copy, Show)
+@derive(Copy, Eq, Show)
 struct Slot { depth: u64, index: u64 }
 
 @derive(Copy, Show)
@@ -100,7 +100,7 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     match op {
         .Add | .Sub | .Mul => .Num(integer_op(op,x,y)),
         .And => .Num(x & y), .Or => .Num(x | y), .Xor => .Num(x ^ y), .Shr => .Num(x >> (y & 31)),
-        .Lt | .Le | .Gt | .Ge => .Bool(integer_relation(op,x,y)),
+        .Lt => .Bool(x < y), .Le => .Bool(x <= y), .Gt => .Bool(x > y), .Ge => .Bool(x >= y),
         .Mod if y != 0 => {
             let r = x % y
             .Num(if !js && r != 0 && (r < 0) != (y < 0) { r + y } else { r })
@@ -135,12 +135,5 @@ fn js_bits(op: Binary, a: f64, b: f64) -> V {
         .Shl => .Num(signed32(x << shift)), .Shr => .Num(x >> shift),
         .Unsigned => .Num((x & 0xffffffff) >> shift),
         .And => .Num(x & y), .Or => .Num(x | y), _ => .Num(x ^ y)
-    }
-}
-
-fn integer_relation(op: Binary,x: i64,y: i64) -> bool {
-    match op {
-        .Eq => x == y, .Ne => x != y, .Lt => x < y, .Le => x <= y,
-        .Gt => x > y, .Ge => x >= y, _ => { assert false; false }
     }
 }

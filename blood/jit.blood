@@ -69,25 +69,20 @@ fn VM.trace(mut m: VM,frame: u64,ip: u64,trace: Trace) -> u64 needs { Native, st
         let .Indexed(s) = trace.plan else { return ip }
         return m.sweep(frame,s) ?? ip
     }
-    let value = match expr {
-        .Predicate(d) => {
-            let left = evidence_value(d.gap.left,m.frames[frame].locals,.Nil)
-            let right = evidence_value(d.gap.right,m.frames[frame].locals,left)
-            V.Bool(relation(mut m.pool,m.js,d.operation,left,right)?)
-        },
-        .Scalar(p) => {
-            let n = match p.enter(m.frames[frame].locals) {
-                .Fallback => return ip,
-                .Return(result) => result,
-                .Apply(a,b) => {
-                    let op = p.definition.operation
-                    if m.tier.address == 0 { integer_op(op,a,b) } else {
-                        let .Some(offset) = m.tier.offsets[kernel(op)] else { return ip }
-                        Native.evaluate(m.tier.address+offset,a,b)
-                    }
-                }
+    let d = expr.definition()
+    let left = m.operand(frame,d.gap.left,.Nil)?
+    let right = m.operand(frame,d.gap.right,left)?
+    let path = if expr is .Scalar(p) {
+        arithmetic_path(left,right,d.gap.right == .SameAsLeft,p.guard,p.result)
+    } else { ArithmeticPath.Fallback }
+    let value = match path {
+        .Fallback => calculate(mut m.pool,m.js,d.operation,left,right)?,
+        .Return(result) => V.Num(result),
+        .Apply(a,b) => {
+            if m.tier.address == 0 { V.Num(integer_op(d.operation,a,b)) } else {
+                let .Some(offset) = m.tier.offsets[kernel(d.operation)] else { return ip }
+                V.Num(Native.evaluate(m.tier.address+offset,a,b))
             }
-            V.Num(n)
         }
     }
     match target {
