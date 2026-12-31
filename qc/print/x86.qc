@@ -215,6 +215,11 @@
       (if (other-first a b i) (compare op b a i)
         (and (fixed b) (word-4 (constant-of b)))
           (let (p (place-once a i)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
+        ;; A constant near the kept one: x + (kept - v) is asked for that, instead of a word in memory.
+        (and (= op 36) (fixed b) (word-4 (- (kept-constant) (constant-of b)))) (let (p (place-once a i)) (rr 0x3b RAX KEEPS-CONSTANT) (lea RAX p (- (kept-constant) (constant-of b))) (ready a p RAX))
+        ;; x u< -1 - kept is kept u< -1 - x.
+        (and (= op 38) (fixed b) (= (constant-of b) (- -1 (kept-constant))))
+          (let (p (place-once a i)) (rr 0x3b KEEPS-CONSTANT RAX) (rex 1 0 RAX) (b 0xf7) (pair 2 RAX) (put-text) (if (!= p RAX) (rr 0x8b RAX p)) (ready a p RAX))
         (and (fixed b) (not (is-kept (constant-of b)))) (let (p (place-once a i)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (>= (read-here b i) 0) (let (p (find-place a RDX -1 0 0)) (address-of (read-here b i) i (bit-of a)) (mem 1 0x3b p 0) (put-text) (address-ready) (ready a p RDX))
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
