@@ -23,6 +23,7 @@
     (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
     (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
+    (and (str? a) (str? b)) (str-join a b)
     (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
