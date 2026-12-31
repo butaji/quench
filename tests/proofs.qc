@@ -123,6 +123,12 @@
   (let (a (+ (<< x 3) (<< y 4))) (- (& a -8) a)))
 (def (known-bits-carry-safe x y z)
   (& (+ (& x 1) 1) 1))
+(def (disjoint-add-tag x y z)
+  (= (+ (& x 0xffffffffffff) (<< 0xfffd 48)) (+ (& y 0xffffffffffff) (<< 0xfffe 48))))
+(def (sub-align-mask x y z)
+  (& (- (<< x 3) (<< y 3)) 7))
+(def (mul-align-mask x y z)
+  (& (* (<< x 2) y) 3))
 (def (main n)
   (case n
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
@@ -134,7 +140,7 @@
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and) 2
+    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask) 2
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
     (floor-idempotent) 4
     (write-low float-eq float-exact-order) 5

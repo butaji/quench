@@ -70,8 +70,13 @@
 (def (bits-for op r a b)
   (let (za (known-zeros a) oa (known-ones a) zb (known-zeros b) ob (known-ones b))
     (case op
-      24 (let (m (| (^ za -1) (^ zb -1)) unk (| (^ (| za oa) -1) (^ (| zb ob) -1)) ak (low-zeros unk) s (+ oa ob))
-           (bits! r (| (low-zeros m) (& ak (^ s -1))) (& ak s)))
+      24 (if (= (& (^ za -1) (^ zb -1)) 0)
+           (bits! r (& za zb) (| oa ob))
+           (let (m (| (^ za -1) (^ zb -1)) unk (| (^ (| za oa) -1) (^ (| zb ob) -1)) ak (low-zeros unk) s (+ oa ob))
+             (bits! r (| (low-zeros m) (& ak (^ s -1))) (& ak s))))
+      25 (let (m (| (^ za -1) (^ zb -1)) unk (| (^ (| za oa) -1) (^ (| zb ob) -1)) ak (low-zeros unk) d (- oa ob))
+           (bits! r (| (low-zeros m) (& ak (^ d -1))) (& ak d)))
+      26 (bits! r (| (low-zeros (^ za -1)) (low-zeros (^ zb -1))) (& (& oa ob) 1))
       30 (bits! r (| za zb) (& oa ob))
       31 (bits! r (& za zb) (| oa ob))
       32 (bits! r (| (& za zb) (& oa ob)) (| (& za ob) (& oa zb)))
@@ -144,8 +149,10 @@
                  (case op
                    36 (if (!= (| (& (known-ones a) (known-zeros b)) (& (known-zeros a) (known-ones b))) 0) (no) 0)
                    30 (if (= (| (known-zeros a) (known-zeros b)) -1) (no)
-                        (and (known b) (= (& (known-zeros a) (^ (lo b) -1)) (^ (lo b) -1))) (+ a 1) 0)
-                   31 (if (= (& (known-ones a) (^ (known-zeros b) -1)) (^ (known-zeros b) -1)) (+ a 1) 0)
+                        (= (& (^ (known-zeros a) -1) (known-ones b)) (^ (known-zeros a) -1)) (+ a 1)
+                        (= (& (^ (known-zeros b) -1) (known-ones a)) (^ (known-zeros b) -1)) (+ b 1) 0)
+                   31 (if (= (& (known-ones a) (^ (known-zeros b) -1)) (^ (known-zeros b) -1)) (+ a 1)
+                        (= (& (known-ones b) (^ (known-zeros a) -1)) (^ (known-zeros a) -1)) (+ b 1) 0)
                    0)))
         r (if (or r (not (case op (25 36 37) 1 0)) (!= (made-op a) (made-op b))) r (cancel-common op a b)))
     (if r (- r 1)
@@ -1677,7 +1684,7 @@
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
 ;; has nothing in its upper 16 bits.
 (def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
-(def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (being! (ranged! r (lo x) (hi x)) (being x))))
+(def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
 (def (moved x k)
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)
