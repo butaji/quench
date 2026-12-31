@@ -38,6 +38,7 @@ System: linux-x86_64. A goal that is met has a +.
 | aot | The bound of the search loop and the sum are read from memory, not from constants | open |
 | aot, default | A set holds configuration numbers that are tested as integers by a round trip through a double | open |
 | all | A pair takes 48 bytes, 16 in C | open |
+| aot | With more than 256 places that make pairs a pair takes 64 bytes instead of 24, as all facts about it go. With the places joined by hand mix passes its limit of visits | open |
 
 ## Source and hot path
 
