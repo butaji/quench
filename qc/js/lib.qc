@@ -35,7 +35,7 @@
 ;; TEXTS
 (def (js-some (s val) from n) val (known-as K-STR (if (<= n 0) (str-text "") (str-part s from n))))
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
-(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-word (str-byte s i)) (num-val (num F-NAN)))))
+(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
