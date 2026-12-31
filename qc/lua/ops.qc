@@ -81,13 +81,16 @@
   (let (p (home-place t k))
     (if p (or-missed t k (field-at t k p))
       (index-away t k))))
+;; Known only as one of several, the table is asked. Such a list has all its bytes from the start.
+(def (bool-list? (t val) known) (or (= known -2) (and (= known -3) (bool-list-slow? t))))
+(def (bool-list-set (t val) (k val) (v val)) (store1 (+ (int (list-of t)) (list-index k)) 16 (= v TRUE)))
 (def (bool-list-get (t val) (k val) known) val
   (if (int? k)
     (let (i (list-index k) list (list-of t))
       (or-missed t k
         (if (u< i (list-count-known t list))
           (told (under-key ELEMENT)
-            (if (or (= known -2) (bool-list-slow? t))
+            (if (bool-list? t known)
               (val (- FALSE (load1 (+ (int list) i) 16)))
               (at list (+ i 1))) t)
           (beside t i))))
@@ -369,14 +372,14 @@
     (do (if (not (table? t)) (set-other t k w)
           (and (u< (+ known 3) 3) (int? k))   ; -1 to -3: no name's place
             (let (list (list-of t))
-              (if (and (or (= known -2) (and (= known -3) (bool-list-slow? t))) (u< (list-index k) (list-count-known t list)))
-                (store1 (+ (int list) (list-index k)) 16 (= (at-hand w) TRUE))
+              (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
+                (bool-list-set t k (at-hand w))
                 (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
           (set-index-named t k w known))
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) v (if (as-number? known) w (at-hand w)) p (place-in t k known)) (do (if (as-number? known) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) v (if (as-number? known) w (at-hand w)) p (place-in t k known)) (do (if (as-number? known) (number-put t known v) (and (int? k) (bool-list? t known)) (bool-list-set t k v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)

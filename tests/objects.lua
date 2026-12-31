@@ -101,3 +101,14 @@ for i = 1, 3000 do
   sum = sum + n
 end
 print(sum, before, none, last, has, no)
+do
+
+-- Lists that hold only truth values, written out.
+local n = #arg > 99 and 1 or 0
+local function pair(d) if d == 0 then return {false, true, false} end return {{}, {}} end
+local t = pair(n) print(t[1], t[2], t[3], #t)
+local u = {true, false} print(u[1 + n], u[2 + n], u[3 + n]) u[2 + n] = true print(u[2], u[1] and "yes" or "no")
+local function tree(d) if d == 0 then return {false, false} end return {tree(d - 1), tree(d - 1)} end
+local function counted(t) if t[1] then return 1 + counted(t[1]) + counted(t[2]) end return 1 end
+print(counted(tree(n + 14)))
+end
