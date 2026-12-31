@@ -24,6 +24,7 @@
 
 ;; Maximum work left by opening a block, in rows.
 (def MOST-OPEN 28)
+(def MOST-PASSED 34)       ; remove a multi-argument call whose input facts are unchanged
 (def MOST-ASKING 80)       ; a question to the language or a call outside loops
 (def MOST-ENTERED 400)     ; a bound function or step
 (def MOST-FOR-NUMBER 20)   ; recursive specialization on a number

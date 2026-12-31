@@ -277,7 +277,7 @@
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
-        (let (site (pointer (lo v)) l (site-layout site) p (load2 site 16))
+        (let (site (pointer (lo v)) l (site-layout site) p (site-place site))
           (if (and l p (= (site-type site (val l) p) 0) (!= (slot-type (val l) p) 0)) (const 0 INT) (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) (const ANY-SHAPE INT)
             (let (ty (slot-type (val l) p)) (if (& ty 7) (do (if (!= ty ANY-SHAPE) (sealed! (val l))) (const ty INT)) -1)))))
     ;; what the cell of a method holds: SITES forget their cells when that changes
@@ -290,11 +290,11 @@
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))
       (let (site (pointer (- what 6)) seen (load2 site 22) l (site-layout site))
-        (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (load2 site 16)))
+        (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (site-place site)))
           (do (sited-rows (fn seen) 0 0) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
-          (typed-slot v l (load2 site 16) 0)))
+          (typed-slot v l (site-place site) 0)))
     (and (> what 255) (= (& what 7) 2))
-      (let (site (pointer (- what 2)) seen (load2 site 22) l (site-layout site) p (load2 site 16))
+      (let (site (pointer (- what 2)) seen (load2 site 22) l (site-layout site) p (site-place site))
         (if (and (> seen 0) (< seen 0xffff) (not (and l (fixed? (val l) p))) (<= (fn-count (fn seen)) 40))
           (do (sited-rows (fn seen) 0 0) (note! (equal-place CALLEE-OF v 0) (+ 1 (ranged! (made! (register INT) CALLEE-OF v 0) seen seen)))))
         (typed-slot v l p 8))
