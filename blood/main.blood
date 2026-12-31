@@ -56,7 +56,7 @@ fn VM.census(m: VM,kib: u64) -> str {
     let wide: u64 = 0
     for i in 0..slots {
         if marked.tables[i] { live += 1 }
-        match m.heap[i].fields.values {
+        match m.heap[i].values {
             .Wide(_) => wide += 1,
             .Indexed(_,names) => { indexed += 1; if names.is_some() { mixed += 1 } },
             _ => {}

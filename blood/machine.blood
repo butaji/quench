@@ -3,13 +3,13 @@ namespace quench
 // A table has one behavior. Only arrays need extent and literal backing,
 // only regular expressions own a cursor, and only functions capture frames.
 @derive(Copy)
-enum Behavior { Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), RootCallable(V) }
+enum Behavior { Default, Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), RootCallable(V) }
 
 // Arrays, functions and regexps share prototypes fixed at initialization.
 // A constructor installed before Object.prototype retains its nil parent.
 @inline(always)
 fn VM.parent(m: VM,i: u64) -> V {
-    match m.heap[i].behavior {
+    match m.heap[i].header.kind() {
         .Plain(parent) => parent,
         .Array(_,_) => m.array_proto,
         .RootCallable(_) => .Nil,
@@ -22,13 +22,56 @@ fn Behavior.callable(b: Behavior) -> Option<V> {
     match b { .Callable(f) => .Some(f), .RootCallable(f) => .Some(f), _ => .None }
 }
 
-struct Table {
-    behavior: Behavior = .Plain(.Nil), flags: Option<Box<Flags>> = .None,
-    fields: Fields = Fields {}
+// Most records only need a layout. An unmodified literal needs just
+// its pool index. Extra state is materialized on the first conflicting fact.
+enum Header { Record(u64), Array(u64), Rich(Box<Details>) }
+
+struct Details {
+    behavior: Behavior, layout: u64,
+    sparse: Option<Box<Map<V,V>>> = .None, flags: Flags = Flags {}
+}
+
+struct Table { header: Header = .Record(0), values: Slots = .Inline(.Nil,.Nil) }
+
+@inline(always)
+fn Header.kind(h: Header) -> Behavior {
+    match h { .Record(_) => .Default, .Array(id) => .Array(0,id), .Rich(cell) => cell.view().behavior }
+}
+
+@inline(always)
+fn Header.layout(h: Header) -> u64 {
+    match h { .Record(id) => id, .Array(_) => 0, .Rich(cell) => cell.view().layout }
+}
+
+fn Header.acquire(mut h: Header) -> Box<Details> {
+    let old = std.mem.replace<Header>(mut h,.Record(0))
+    match move old {
+        .Rich(cell) => move cell,
+        .Record(id) => Box.new(Details { behavior: .Default, layout: id }),
+        .Array(id) => Box.new(Details { behavior: .Array(0,id), layout: 0 })
+    }
+}
+
+fn Header.reshape(mut h: Header,id: u64) {
+    if h is .Record(_) { h = .Record(id); return }
+    let cell = h.acquire()
+    let data = cell.take()
+    data.layout = id
+    cell.set(move data)
+    h = .Rich(move cell)
+}
+
+fn Header.change(mut h: Header,kind: Behavior) {
+    if kind is .Array(0,id) && !(h is .Rich(_)) && h.layout() == 0 { h = .Array(id); return }
+    let cell = h.acquire()
+    let data = cell.take()
+    data.behavior = kind
+    cell.set(move data)
+    h = .Rich(move cell)
 }
 
 fn Table.backing(t: Table) -> u64 {
-    if t.behavior is .Array(_,id) { return id }
+    if t.header.kind() is .Array(_,id) { return id }
     0
 }
 struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
@@ -55,9 +98,9 @@ fn object(v: V) -> u64 fails { Fault } {
     i
 }
 fn VM.table(mut m: VM) -> V {
-    if (try m.free.pop()) is .Ok(slot) { m.heap[slot].behavior = .Plain(m.prototype); return .Obj(slot) }
+    if (try m.free.pop()) is .Ok(slot) { return .Obj(slot) }
     let id = m.heap.len()
-    m.heap.push(Table { behavior: .Plain(m.prototype) })
+    m.heap.push(Table {})
     .Obj(id)
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
@@ -71,13 +114,13 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
         return match m.pool.values[k] { "toString" | "toPrecision" | "toFixed" => .Host(k), _ => .Nil }
     }
     let i = object(obj)?
-    if m.heap[i].behavior is .Regex(_,_) && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
-    if m.heap[i].behavior is .Array(extent,_) {
+    if m.heap[i].header.kind() is .Regex(_,_) && key is .Text(k) && m.pool.values[k] == "exec" { return .Host(k) }
+    if m.heap[i].header.kind() is .Array(extent,_) {
         if key is .Num(n) && n >= 0 && n.to_u64() < m.length(i) { return m.element(i,n.to_u64()) }
         if key is .Text(k) && m.pool.values[k] == "length" { return .Num(std.num.max(extent,m.length(i)).to_i64()) }
         if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
-    if m.js && m.heap[i].behavior.callable().is_some() && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
+    if m.js && m.heap[i].header.kind().callable().is_some() && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
     m.inherited(i,key,false)?
 }
 
@@ -87,7 +130,7 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
 fn VM.inherited(m: VM,start: u64,key: V,known: bool) -> V fails { Fault } {
     let i = start
     for _ in 0..m.heap.len() {
-        if !(m.heap[i].behavior is .Array(_,_)) && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
+        if !(m.heap[i].header.kind() is .Array(_,_)) && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
             let value = m.element(i,n.to_u64()-1)
             if value != .Nil { return value }
         }
@@ -102,19 +145,19 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
     if key is .Float(_) && (try number(key)) is .Ok(index) { m.set(obj,.Num(index),v)?; return }
     let i = object(obj)?
     if key == .Nil { fail Fault { message: "nil key" } }
-    let first: i64 = if m.heap[i].behavior is .Array(_,_) { 0 } else { 1 }
+    let first: i64 = if m.heap[i].header.kind() is .Array(_,_) { 0 } else { 1 }
     if key is .Num(n) && n >= first {
         let index = (n-first).to_u64()
         let size = m.length(i)
         if index <= size {
             m.detach(i)
-            if index == size { m.heap[i].fields.remove_index(key) }
+            if index == size { m.heap[i].header.remove_index(key) }
             m.heap[i].put(index,v)
             return
         }
     }
-    if m.heap[i].behavior is .Array(extent,backing) && key is .Num(n) && n >= 0 && n < 0xffffffff {
-        m.heap[i].behavior = .Array(std.num.max(extent,n.to_u64()+1),backing)
+    if m.heap[i].header.kind() is .Array(extent,backing) && key is .Num(n) && n >= 0 && n < 0xffffffff {
+        m.heap[i].header.change(.Array(std.num.max(extent,n.to_u64()+1),backing))
     }
     m.write_field(i,key,v)
 }
@@ -233,7 +276,7 @@ fn invoke(mut m: VM,p: Program,count: u64) needs { Native, std.Unsafe } fails { 
 fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
-    if callee is .Obj(i) && m.heap[i].behavior.callable() is .Some(f) { callee = f }
+    if callee is .Obj(i) && m.heap[i].header.kind().callable() is .Some(f) { callee = f }
     let value = V.Nil
     if callee is .Closure(body,parent) {
         let id = body.to_u64()
@@ -269,7 +312,7 @@ fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
     let key = intern(mut m.pool,"prototype")
     m.set(obj,key,proto)?
     let i = object(obj)?
-    m.heap[i].behavior = .Callable(f)
+    m.heap[i].header.change(.Callable(f))
     m.stack.push(obj)
 }
 fn VM.construct(mut m: VM) fails { Fault } {
@@ -279,7 +322,7 @@ fn VM.construct(mut m: VM) fails { Fault } {
     let parent = m.get(f,key)?
     let instance = m.table()
     let i = object(instance)?
-    m.heap[i].behavior = .Plain(parent)
+    m.heap[i].header.change(.Plain(parent))
     m.stack.push(instance)
     m.stack.push(f)
     m.stack.push(instance)
@@ -306,7 +349,7 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
         .Literal(id) => {
             m.array()
             let i = object(m.stack[m.stack.len()-1])?
-            m.heap[i].behavior = .Array(0,id+1)
+            m.heap[i].header.change(.Array(0,id+1))
         },
         .TypeOf => m.typeof(),
         .Date => m.stack.push(.Num((std.perf.now_ns()/1000000).to_i64())),

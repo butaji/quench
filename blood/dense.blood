@@ -32,92 +32,93 @@ fn Flags.write(mut f: Flags, i: u64, value: bool) {
 fn VM.length(m: VM, i: u64) -> u64 {
     let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1].len() }
-    if m.heap[i].flags is .Some(bits) { return bits.view().count }
+    if m.heap[i].header is .Rich(cell) && cell.view().flags.count > 0 { return cell.view().flags.count }
     m.heap[i].count()
 }
 fn VM.element(m: VM, i: u64, index: u64) -> V {
     let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1][index] }
-    if m.heap[i].flags is .Some(bits) { return bits.view().read(index) }
+    if m.heap[i].header is .Rich(cell) && cell.view().flags.count > 0 { return cell.view().flags.read(index) }
     m.heap[i].at(index)
 }
 fn VM.detach(mut m: VM, i: u64) {
-    let .Array(extent,id) = m.heap[i].behavior else { return }
+    let .Array(extent,id) = m.heap[i].header.kind() else { return }
     if id == 0 { return }
     m.heap[i].install(m.pool.arrays[id-1].clone())
-    m.heap[i].behavior = .Array(extent,0)
+    m.heap[i].header.change(.Array(extent,0))
 }
 
 @inline(always)
-fn fill_box(mut cells: [Flags],start: u64,end: u64,step: u64,value: bool) {
-    cells[0].fill(start,end,step,value)
+fn fill_box(mut cells: [Details],start: u64,end: u64,step: u64,value: bool) {
+    cells[0].flags.fill(start,end,step,value)
 }
 
 // One owner per packed allocation. A write reuses the existing cell.
 @inline(always)
 fn Table.write_flags(mut t: Table,start: u64,end: u64,step: u64,value: bool) {
-    let cell = match t.flags.take() {
-        .Some(existing) => move existing,
-        .None => Box.new(Flags {})
-    }
+    let cell = t.header.acquire()
     fill_box(mut cell.view_of_mut(),start,end,step,value)
-    t.flags = .Some(move cell)
+    t.header = .Rich(move cell)
 }
 
 // Packed arrays widen once on the first non-boolean write.
 fn Table.put(mut t: Table, i: u64, v: V) {
-    if t.count() == 0 && !(t.behavior is .Array(_,_)) && v is .Bool(b) {
+    if t.count() == 0 && !(t.header.kind() is .Array(_,_)) && v is .Bool(b) {
         t.write_flags(i,i+1,1,b)
         return
     }
-    if t.flags.take() is .Some(cell) {
-        let bits = cell.view()
+    if t.header is .Rich(meta) && meta.view().flags.count > 0 {
+        let cell = t.header.acquire()
+        let data = cell.take()
+        let bits = std.mem.replace<Flags>(mut data.flags,Flags {})
+        cell.set(move data)
+        t.header = .Rich(move cell)
         let values = Vec.with_capacity<V>(bits.count+1)
         for j in 0..bits.count { values.push(bits.read(j)) }
         store_at(mut values,i,v)
         t.install(move values)
         return
     }
-    if !(t.fields.values is .Indexed(_,_)) { t.install([v]); return }
-    match move t.fields.values {
+    if !(t.values is .Indexed(_,_)) { t.install([v]); return }
+    match move t.values {
         .Indexed(items,names) => {
             store_at(mut items,i,v)
-            t.fields.values = .Indexed(move items,move names)
+            t.values = .Indexed(move items,move names)
         },
-        _ => { assert false; t.fields.values = .Inline(.Nil,.Nil) }
+        _ => { assert false; t.values = .Inline(.Nil,.Nil) }
     }
 }
 
 @inline(always)
 fn Table.count(t: Table) -> u64 {
-    if t.fields.values is .Indexed(items,_) { items.len() } else { 0 }
+    if t.values is .Indexed(items,_) { items.len() } else { 0 }
 }
 
 @inline(always)
 fn Table.at(t: Table,index: u64) -> V {
-    let .Indexed(items,_) = t.fields.values else { assert false; return .Nil }
+    let .Indexed(items,_) = t.values else { assert false; return .Nil }
     items[index]
 }
 
 fn Table.install(mut t: Table, move items: Vec<V>) {
-    let names: Option<Box<Vec<V>>> = match move t.fields.values {
-        .Inline(a,b) => if t.fields.layout == 0 { .None } else { .Some(Box.new<Vec<V>>([a,b])) },
+    let names: Option<Box<Vec<V>>> = match move t.values {
+        .Inline(a,b) => if t.header.layout() == 0 { .None } else { .Some(Box.new<Vec<V>>([a,b])) },
         .Wide(values) => .Some(Box.new(move values)),
         .Indexed(_,prior) => move prior
     }
-    t.fields.values = .Indexed(move items,move names)
+    t.values = .Indexed(move items,move names)
 }
 
 fn Table.append(mut t: Table,v: V) { t.put(t.count(),v) }
 
 fn Table.pop_item(mut t: Table) -> V {
     if t.count() == 0 { return .Nil }
-    match move t.fields.values {
+    match move t.values {
         .Indexed(items,names) => {
             let value = (try items.pop()).ok() ?? V.Nil
-            t.fields.values = .Indexed(move items,move names)
+            t.values = .Indexed(move items,move names)
             value
         },
-        _ => { assert false; t.fields.values = .Inline(.Nil,.Nil); .Nil }
+        _ => { assert false; t.values = .Inline(.Nil,.Nil); .Nil }
     }
 }

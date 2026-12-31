@@ -98,8 +98,8 @@ fn table_action(code: Vec<Op>,d: Domain,update: u64) -> Option<Action> {
 @inline(always)
 fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
     let i = start
-    if t.flags is .Some(cell) && end <= cell.view().count {
-        let flags = cell.view()
+    if t.header is .Rich(cell) && end <= cell.view().flags.count {
+        let flags = cell.view().flags
         if stride == 1 {
             while i < end {
                 let index = i/WORD_BITS
@@ -142,20 +142,20 @@ fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
 @inline(always)
 fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
     if t.backing() != 0 { return false }
-    if t.behavior is .Array(_,_) || t.count() != 0 {
+    if t.header.kind() is .Array(_,_) || t.count() != 0 {
         if end > t.count() { return false }
-        match move t.fields.values {
+        match move t.values {
             .Indexed(items,names) => {
                 let i = start
                 while i < end { items[i] = .Bool(value); i += stride }
-                t.fields.values = .Indexed(move items,move names)
+                t.values = .Indexed(move items,move names)
                 return true
             },
-            _ => { assert false; t.fields.values = .Inline(.Nil,.Nil); return false }
+            _ => { assert false; t.values = .Inline(.Nil,.Nil); return false }
         }
     }
-    let count = if t.flags is .Some(cell) { cell.view().count } else { 0u64 }
-    if end > count && (stride != 1 || start > count || t.fields.sparse.is_some()) { return false }
+    let count = if t.header is .Rich(cell) { cell.view().flags.count } else { 0u64 }
+    if end > count && (stride != 1 || start > count || t.header.has_sparse()) { return false }
     t.write_flags(start,end,stride,value)
     true
 }
@@ -207,7 +207,7 @@ fn Table.advance(mut t: Table,first: i64,last: i64,step: i64,subtract: i64,acces
     if first > last { return .Some(first) }
     if first < subtract || last > std.i64.MAX-step { return .None }
     if js && last+step > FACTOR_BOUND { return .None }
-    let base: i64 = if t.behavior is .Array(_,_) { 0 } else { 1 }
+    let base: i64 = if t.header.kind() is .Array(_,_) { 0 } else { 1 }
     if first-subtract < base { return .None }
     let start = (first-subtract-base).to_u64()
     let end = (last-subtract-base).to_u64()+1

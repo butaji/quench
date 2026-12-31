@@ -16,13 +16,13 @@ test "array extent, regexp position and closure environment survive collection" 
 
 test "packed storage is lazy, reused and released when a slot widens" {
     let table = Table {}
-    assert table.flags is .None
+    assert table.header is .Record(_)
     table.put(0,.Bool(false))
     let before = std.perf.heap_allocs()
     for i in 0..256 { table.put(0,.Bool(i%2 == 0)) }
     assert std.perf.heap_allocs() == before
     table.put(1,.Num(5))
-    assert table.flags is .None
+    assert table.header is .Rich(cell) && cell.view().flags.count == 0
     assert table.at(0) == .Bool(false) && table.at(1) == .Num(5)
 }
 
@@ -68,5 +68,28 @@ test "static and dynamic lookups agree on inherited and shadowed fields" {
         assert evaluate(js,true,true)? == "18\nundefined\n9\n2\n"
         let lua = "local o=setmetatable({x=7},{__index={x=2}}) local k='x' print(o.x+o[k]) o.x=nil print(o.x+o[k])"
         assert evaluate(lua,false,false)? == "14\n4\n"
+    }
+}
+
+test "a plain record needs no extra allocation until independent state appears" {
+    let t = Table {}
+    let before = std.perf.heap_allocs()
+    t.header.reshape(2)
+    t.values.store(0,.Num(3))
+    t.values.store(1,.Obj(4))
+    assert std.perf.heap_allocs() == before
+    t.put(0,.Bool(true))
+    assert t.header.layout() == 2 && t.header.kind() is .Default
+    t.header.change(.Plain(.Obj(1)))
+    t.header.reshape(3)
+    assert t.header.layout() == 3 && t.header.kind() is .Plain(.Obj(1))
+    assert t.values.read(1) == .Obj(4)
+    assert t.seek(0,1,1) == .Some(0)
+}
+
+test "root prototype lookup terminates and recycled ordinary objects inherit" {
+    provide { Native, std.Unsafe } {
+        let src = "Object.prototype.x=8; print(Object.prototype.absent); for(var i=0;i<500;i++){var t=[1,2];t.x=i;} var o={}; print(o.x); print(o.absent);"
+        assert evaluate(src,true,true)? == "undefined\n8\nundefined\n"
     }
 }
