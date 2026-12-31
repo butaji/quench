@@ -12,15 +12,21 @@ Upstream `3c184ec856` added a fast path for writes to a table slot when no progr
 
 ## Rejected field-load trial
 
-In a private build, `field-slot` first asked `F-PLACE` for a proven positive slot index and used the existing `home-place` lookup otherwise. Ray-ball produced the exact same instruction counts as the baseline, so the fact did not specialize this workload. The full V8 v7 RayTrace fixture completed and matched Node in default and no-JIT modes. Its 7-run medians were 12.46 ms default and 10.03 ms no-JIT, within the control run's timing spread. The trial is rejected.
+In a private build, `field-slot` first asked `F-PLACE` for a proven positive slot index and used the existing `home-place` lookup otherwise. Ray-ball produced the exact same instruction counts as the baseline, so the fact did not specialize this workload. On Node v26.15.1, the full V8 v7 RayTrace fixture matched in both modes. Its 7-run body medians were 12.32 ms default and 10.37 ms no-JIT, compared with 12.62 ms and 10.73 ms for control. Since Callgrind counts were identical and the timings varied across runs, the trial is rejected.
 
-The full-workload comparison used Node v24.22.3 on Linux x86-64. The reproducible commands are:
+The full-workload comparison used Node v26.15.1 on Linux x86-64. The reproducible commands are:
 
 ```sh
 python3 benches/round.py --language js ray-ball
-python3 bench/v8v7.py --reference no-jit 'node --jitless' --reference default node --runs 7 /tmp/v8v7 raytrace
+PATH=/tmp/js-runtimes/node/bin:$PATH python3 bench/v8v7.py --reference no-jit 'node --jitless' --reference default node --runs 7 /tmp/v8v7 raytrace
 ```
+
+## Temporary allocation diagnostic
+
+A private probe replaced the fresh `Vector` in `Vector.subtract` with one reused scratch vector, while keeping the helper and `dot` call. Its answers matched the original at 0, 1, 7, and 100 rounds (`0`, `0`, `91`, `557`). Callgrind counts were 479.55 AOT, 1,058.94 default, and 3,159.82 no-JIT instructions per shape, compared with 473.93, 1,091.71, and 3,233.07 for the baseline. This suggests a small no-JIT/default cost around the fresh temporary, while AOT did not improve. The extra field stores in the scratch variant make this an allocation diagnostic rather than a clean allocation-only cost.
+
+I also tried a private `mix.qc` escape-analysis rule that follows a read-only, non-`TOLD-OF` callee while checking whether a temporary can be scalar-replaced. It preserved the ray-ball and full RayTrace answers but produced exactly the baseline instruction counts. The rule is rejected. A scalar-local probe reduced counts to 447.75 AOT, 799.95 default, and 2,866.20 no-JIT, but it also removes helper calls and repeated field accesses, so it does not isolate allocation.
 
 ## Next experiment
 
-Check whether the `Vector` returned by `Vector.subtract` in `sphereHit` remains allocated after QX's object escape analysis. Compare the generated `sphereHit` body with an equivalent scalar-local probe, then verify the complete RayTrace answer and timing. Avoid inferring an allocation win from the number of constructor calls alone.
+Inspect the mixed rows around the `Vector.subtract` return and `dst.dot` receiver to determine whether the fresh object reaches `alone` as one allocation lifetime. Only then try a narrower interprocedural escape fact.
