@@ -616,7 +616,7 @@
 (def (stands-still? e notes what)
   (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
     (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (& notes SAME-LAYOUTS) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
-        (and (= (leaves-less notes) 1) (= op 19) (!= b NONE) (= (kind b) VAL) v (non-address? (- v 1)))
+        (and (= (leaves-less notes) 1) (= op 19) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL)) v (non-address? (- v 1)))
         (and (= (leaves-less notes) 1) (or (u< (- op 16) 3) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
 (def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (u< (- op 16) 3) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
 ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
@@ -626,7 +626,7 @@
     (rec go (i from)
       (if (< i end)
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
-          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (or (= b NONE) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
+          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
 (def (overwritten base off n)
   (let (from (first-entry) stop (entry from))
     (note! FLOOR from)

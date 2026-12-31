@@ -396,7 +396,7 @@
 (closed (variable (x val))
   (let (i (find x))
     (if (>= i 0) (variable-at i)
-      (do (variable-at (find (loadv (local 0) 0))) (seen X-INDEX (single -1) (pool-put (reg) x SITE-WORDS))))))
+      (do (variable-at (find (loadv (local 0) 0))) (named-index (single -1) x)))))
 (closed (variable-at i)
   (if (and (= i (g F-SELF)) (not (cell? i))) (do (remark i BY-FUNCTION) (seen X-VALUE 0 0))
     (>= i (g F-LOCALS)) (seen (if (cell? i) X-CELL X-VALUE) (load2 (local i) 12) 0)
