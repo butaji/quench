@@ -245,6 +245,12 @@
       'f' (project (fn sized) -7)
       (project (fn stuck) -7)))
   (if (> (load8 sp 0) 1) (do (check-file (load8 sp 16) 0) (sys 231 0)))
+  (let (r (fresh 8) set (fresh 8))
+    (row! r O-ARGS 0 2 NONE)
+    (store8 set 0 0) (reads r put-into (int set))
+    (check (and (= (load8 set 0) 5) (reads-reg? r 0) (reads-reg? r 2) (not (reads-reg? r NONE))) "argument reads disagree\n")
+    (row! r lua-add 0 2 3)
+    (check (and (not (reads-reg? r 0)) (reads-reg? r 3)) "binary operation reads its destination\n"))
   ;; Literal bits can look like a store followed by a redundant load.
   (let (p (fresh 8))
     (store8 p 0 0xf9400020f9000020)
