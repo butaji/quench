@@ -171,13 +171,27 @@
 (def (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
 (def (few-entry n) (code-of (+ FEW-GIVEN (fn-params (fn n)))))
 ;; Of versions (lua/facts.qc, lua/compiler.qc):
-(room ORIGIN (* 4 65536))       ; two function numbers: original (0 for itself), next version (0 for none)
-(def (origin n) (let (o (load2 (+ ORIGIN (* 4 n)) 0)) (if o o n)))
+;; One version per function number. Original and next number (zero for self and none),
+;; deciding parameters (128 + mask when known), recursion, numeric version, result + 1,
+;; then the key that selected the version (objects, a number or a call site).
+(room VERSIONS (* 16 65536))
+(def (version-info n) (+ VERSIONS (<< n 4)))
+(def DECIDED-BY 4) (def CALLS-ITSELF 5) (def BY-NUMBER 6) (def GIVES-ALWAYS 7) (def VERSION-KEY 8)
+(def (next-version n) (+ (version-info n) 2))
+;; Find the matching link or the first empty link. At the limit only an existing key can match.
+(def (version-slot n key limit)
+  (rec go (p (next-version n) count 0)
+    (let (m (load2 p 0))
+      (if (not m) (if (< count limit) p) (= (load8 (version-info m) VERSION-KEY) key) p
+        (go (next-version m) (+ count 1))))))
+(def (link-version p n m key)
+  (store4 (version-info m) 0 n) (store8 (version-info m) VERSION-KEY key) (store2 p 0 m) m)
+(def (origin n) (let (o (load2 (version-info n) 0)) (if o o n)))
 ;; Those that this program has got while it runs aren't entered any more.
 (def (versions-left n)
-  (let (o (load2 (+ ORIGIN (* 4 n)) 0) code (fn-code (fn n)))
+  (let (o (load2 (version-info n) 0) code (fn-code (fn n)))
     (if (and o code) (do (sent-on code (few-entry o)) (store8 (fn n) 24 0)))
-    (store4 (+ ORIGIN (* 4 n)) 0 0)))
+    (store4 (version-info n) 0 0)))
 (closed (retired)
   (store8 OSR-KEPT 0 0)
   (rec go (n (load8 FIRST-LUA 0))
