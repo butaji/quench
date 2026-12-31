@@ -129,6 +129,14 @@
   (& (- (<< x 3) (<< y 3)) 7))
 (def (mul-align-mask x y z)
   (& (* (<< x 2) y) 3))
+(def (branch-mask-align x y z)
+  (if (= (& x 7) 0) (& (+ x 16) 7) 0))
+(def (branch-single-bit x y z)
+  (if (= (& x 1) 0) 1 (& x 1)))
+(def (join-known-bits x y z)
+  (& (if x (<< y 3) (<< z 3)) 7))
+(def (sub-mul-align x y z)
+  (& (- (* (<< x 2) (<< y 1)) 16) 7))
 (def (main n)
   (case n
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
@@ -140,7 +148,9 @@
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     (mask-join) 1
-    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask) 2
+    (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align) 2
+    (branch-single-bit) 7
+    (branch-mask-align) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
     (floor-idempotent) 4
     (write-low float-eq float-exact-order) 5
