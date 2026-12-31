@@ -195,3 +195,15 @@ test "packed cells preserve boundary fields and widen oversized layouts" {
     assert h.layout(i) == last+1 && h.at(i)[0].values.read(0) == .Obj(SHORT_LIMIT-1)
     assert Cell.Array(std.u32.MAX).pack().decode() is .Array(id2) && id2 == std.u32.MAX
 }
+
+test "retained string storage competes with slots only at the simultaneous snapshot" {
+    let m = VM { pool: Pool {},js: false }
+    let _ = intern(mut m.pool,"one")
+    let _ = intern(mut m.pool,"one")
+    let _ = m.table()
+    let text = std.mem.size_of<str>()+3
+    assert m.pool.text_bytes() == text
+    let exact = (text+std.mem.size_of<Packed>()).to_f64()
+    assert m.census(exact/1024.0).ends_with("\t1\t0\tmeasure_other_costs")
+    assert m.census((exact-1.0)/1024.0).ends_with("\t0\t1\treduce_string_retention_or_slots")
+}

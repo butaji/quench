@@ -71,3 +71,17 @@ test "Lua keyed fields preserve key evaluation order and implicit array position
         assert evaluate(src,false,false,false)? == "35\n3\n"
     }
 }
+
+test "interned text stays addressable by ordinal through map growth" {
+    let pool = Pool {}
+    for i in 0..4096 { assert intern(mut pool,"key-$i") == .Text(i) }
+    for i in 0..4096 {
+        let key = "key-$i"
+        assert pool.ids.keys_view()[i] == key
+        let before = std.perf.heap_allocs()
+        let hit = intern(mut pool,key)
+        assert std.perf.heap_allocs() == before
+        assert hit == .Text(i)
+    }
+    assert pool.ids.len() == 4096
+}

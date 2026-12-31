@@ -33,15 +33,12 @@ struct Join { left: u64, right: u64, result: V }
 struct Pool {
     recent: [Option<Join>; 2] = [.None,.None],
     arrays: Vec<Vec<V>> = [],
-    values: Vec<str> = [], ids: Map<str,u64> = Map.new<str,u64>()
+    ids: Map<str,bool> = Map.new<str,bool>()
 }
 
 fn intern(mut strings: Pool, s: str) -> V {
-    if strings.ids.lookup(s) is .Some(id) { return .Text(id) }
-    let id = strings.values.len()
-    strings.values.push(s.clone())
-    strings.ids.insert(s.clone(),id)
-    .Text(id)
+    // Append-only keys retain their dense Blood map index across rehashes.
+    .Text(strings.ids.ensure_str(s,false))
 }
 
 // Interned operands never change within a pool. Remember the two
@@ -50,8 +47,8 @@ fn Pool.join(mut pool: Pool,left: u64,right: u64) -> V {
     for item in pool.recent {
         if item is .Some(j) && j.left == left && j.right == right { return j.result }
     }
-    let text = pool.values[left].clone()
-    text.push(pool.values[right])
+    let text = pool.ids.keys_view()[left].clone()
+    text.push(pool.ids.keys_view()[right])
     let result = intern(mut pool,text)
     pool.recent[1] = pool.recent[0]
     pool.recent[0] = .Some(Join { left,right,result })
@@ -61,7 +58,7 @@ fn Pool.join(mut pool: Pool,left: u64,right: u64) -> V {
 fn render(strings: Pool, v: V,js: bool = false) -> str {
     match v {
         .Float(bits) => "${std.f64.from_bits(bits)}",
-        .Text(i) => strings.values[i].clone(), .Num(n) => "$n", .Bool(b) => "$b",
+        .Text(i) => strings.ids.keys_view()[i].clone(), .Num(n) => "$n", .Bool(b) => "$b",
         .Nil => if js { "undefined" } else { "nil" }, .Null => "null", _ => "$v"
     }
 }
@@ -70,7 +67,7 @@ fn truth(v: V, js: bool, strings: Pool) -> bool {
     match v {
         .Float(bits) => !js || std.f64.from_bits(bits) != 0.0,
         .Nil | .Null => false, .Bool(b) => b, .Num(n) => !js || n != 0,
-        .Text(i) => !js || !strings.values[i].is_empty(), _ => true
+        .Text(i) => !js || !strings.ids.keys_view()[i].is_empty(), _ => true
     }
 }
 
@@ -110,8 +107,8 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     }
     if a is .Text(i) && b is .Text(j) {
         match op {
-            .Lt => return .Bool(pool.values[i] < pool.values[j]), .Gt => return .Bool(pool.values[i] > pool.values[j]),
-            .Le => return .Bool(pool.values[i] <= pool.values[j]), .Ge => return .Bool(pool.values[i] >= pool.values[j]),
+            .Lt => return .Bool(pool.ids.keys_view()[i] < pool.ids.keys_view()[j]), .Gt => return .Bool(pool.ids.keys_view()[i] > pool.ids.keys_view()[j]),
+            .Le => return .Bool(pool.ids.keys_view()[i] <= pool.ids.keys_view()[j]), .Ge => return .Bool(pool.ids.keys_view()[i] >= pool.ids.keys_view()[j]),
             _ => {}
         }
     }

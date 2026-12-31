@@ -46,7 +46,14 @@ fn heap_limit(text: str) -> f64 fails { Fault } {
 }
 
 // Snapshot only. Do not include the diagnostic traversal in RSS trials.
-// The table arena alone must fit the budget even if all other costs vanish.
+// At exit both arenas coexist. Count only initialized string headers
+// and payload, excluding map capacity, buckets and allocator overhead.
+fn Pool.text_bytes(p: Pool) -> u64 {
+    let total = p.ids.len()*std.mem.size_of<str>()
+    for i in 0..p.ids.len() { total += p.ids.keys_view()[i].len() }
+    total
+}
+
 fn VM.census(m: VM,kib: f64) -> str {
     let slots = m.heap.size
     let width = std.mem.size_of<Packed>()
@@ -69,15 +76,18 @@ fn VM.census(m: VM,kib: f64) -> str {
     let peak = m.peak
     peak.observe(live,marked.expanded)
     let retained = Footprint { cells: slots, expanded: m.heap.expanded.len() }
+    let text = m.pool.text_bytes()
+    let available = bound-std.num.min(bound,text)
     let action = if peak.bytes() > bound { "shrink_live_representation" }
                  else if retained.bytes() > bound { "reduce_slots_or_width" }
+                 else if text > bound || retained.bytes() > available { "reduce_string_retention_or_slots" }
                  else { "measure_other_costs" }
-    let room = retained.remaining(bound)
+    let room = retained.remaining(available)
     let limit = room/std.num.max(1,slots)
     let live_limit = peak.remaining(bound)/std.num.max(1,peak.cells)
     let capacity = room/width
     let reduce = slots-std.num.min(capacity,slots)
-    "snapshot\tslots\tlive\tpeak_live_cells\tpeak_live_expanded\texpanded_slots\twide\tindexed\tmixed\tbytes_per_slot\tbudget_kib\tmax_bytes_per_slot\tmax_live_bytes_per_slot\tmax_slots\tmin_slots_to_release\taction\nexit\t$slots\t$live\t${peak.cells}\t${peak.expanded}\t${retained.expanded}\t$wide\t$indexed\t$mixed\t$width\t$kib\t$limit\t$live_limit\t$capacity\t$reduce\t$action"
+    "snapshot\tslots\tlive\tpeak_live_cells\tpeak_live_expanded\texpanded_slots\twide\tindexed\tmixed\tbytes_per_slot\ttext_bytes\tbudget_kib\tmax_bytes_per_slot\tmax_live_bytes_per_slot\tmax_slots\tmin_slots_to_release\taction\nexit\t$slots\t$live\t${peak.cells}\t${peak.expanded}\t${retained.expanded}\t$wide\t$indexed\t$mixed\t$width\t$text\t$kib\t$limit\t$live_limit\t$capacity\t$reduce\t$action"
 }
 
 fn Footprint.remaining(f: Footprint,bound: u64) -> u64 {

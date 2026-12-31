@@ -124,10 +124,10 @@ fn print_main(p: Program) -> str {
         for v in values { s.push("${literal(v)},") }
         s.push("])\n")
     }
-    for i in 0..p.strings.values.len() {
+    for i in 0..p.strings.ids.len() {
         if i%BLOCK_LIMIT == 0 { s.push("for t in [") }
-        s.push("\"${escape(p.strings.values[i])}\",")
-        if (i+1)%BLOCK_LIMIT == 0 || i+1 == p.strings.values.len() {
+        s.push("\"${escape(p.strings.ids.keys_view()[i])}\",")
+        if (i+1)%BLOCK_LIMIT == 0 || i+1 == p.strings.ids.len() {
             s.push("] { let _ = intern(mut p.strings,t) }\n")
         }
     }
