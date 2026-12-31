@@ -1,4 +1,4 @@
-;; STRINGS: header, length 4, home 4, hash (0: not known yet), then the bytes, filled up with zeros to whole words, at least one, so that words can be compared.
+;; STRINGS: header with home in its top 16 bits, length 4, hash 4 (0: not known yet), then the bytes, filled up with zeros to whole words, at least one, so that words can be compared.
 ;; Home is 1 + the place where a name of the program most likely stands in a layout, 0: none.
 (use "rt/heap.qc")
 (def BYTES 16)
@@ -10,7 +10,8 @@
 (def (str-init (s val) n)
   (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n))
 (def (str-room n) val (string-room n 1))
-(def (string-room n own) val (let (bytes (str-size n) s (if own (allocate K-STR PLAIN bytes bytes) (room-for K-STR PLAIN bytes 0))) (str-init s n) s))
+(def (raw-string n own) val (let (bytes (str-size n)) (if own (allocate K-STR PLAIN bytes bytes) (room-for K-STR PLAIN bytes 0))))
+(def (string-room n own) val (let (s (raw-string n own)) (str-init s n) s))
 ;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)
@@ -54,13 +55,15 @@
 (closed (lasting (v val)) val
   (if (lasts? v) v
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
-(closed (str-same-long (a val) (b val))
-  (let (ha (stored-hash a) hb (stored-hash b))
-    (if (and ha hb (!= ha hb)) 0
-      (= (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (size-of a) BYTES)) 0))))
 ;; Most texts that aren't the same part in their first word.
 (def (str-same (a val) (b val)) (if (= a b) 1 (!= (load8 a BYTES) (load8 b BYTES)) 0 (str-same-behind a b)))
-(closed (str-same-behind (a val) (b val)) (let (n (str-len b)) (and (= (str-len a) n) (or (<= n 8) (str-same-long a b)))))
+(closed (str-same-behind (a val) (b val))
+  (let (n (str-len a))
+    (if (!= n (str-len b)) 0 (<= n 8) 1
+      (<= n 16) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8)))
+      (let (ha (stored-hash a) hb (stored-hash b))
+        (if (and ha hb (!= ha hb)) 0
+          (= (parted (+ (int a) BYTES 8) (+ (int b) BYTES 8) (- n 8)) 0))))))
 ;; How the first words that differ within that many bytes do: 0 if none does.
 (closed (parted p q bytes)
   (rec go (p p q q end (+ p bytes))
