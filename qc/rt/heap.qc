@@ -259,6 +259,7 @@
     (if c (do (if (load8 c T-SEEN) (store8 c T-SEEN 0) (load8 c T-STATE) (block-free c))
               (if (and (load8 c T-RAN) (!= c (load8 THREAD 0))) (do (store8 c T-RAN 0) (left-over c (load8 c (if (load8 c T-STATE) T-TOP T-BOTTOM)))))
               (go (load8 c T-NEXT))))))
+(def (any-four p) (| (| (load8 p 0) (load8 p 8)) (| (load8 p 16) (load8 p 24))))
 ;; What frames that are done have left above the TOP of the values of block C (0: there is only one) would become a register of the next frame and lead to nothing:
 ;; it goes. A frame begins with its function and has at most MOST-LEFT words that may be nil, so behind eight times as many without a value there is none.
 (def MOST-LEFT 128)
@@ -266,7 +267,8 @@
   (let (end (if (and c (!= c MAIN-THREAD)) (+ c THREAD-BYTES -2048) (+ (& top (- 0 (<< 1 30))) VALUES-BYTES)))
     (rec go (at top none 0)
       (if (or (= top 0) (= none (* 8 MOST-LEFT)) (>= at end)) 0   ; no top: qx reads this and has no such stack
-        (= (load8 at 0) 0) (go (+ at 8) (+ none 1))
+        ;; Skip only whole empty groups. Advance one word through a mixed group or the stack tail.
+        (and (<= (+ at 64) end) (= (| (any-four at) (any-four (+ at 32))) 0)) (go (+ at 64) (+ none 8))
         (do (store8 at 0 0) (go (+ at 8) 0))))))
 ;; What the places of calls went to last (lua/rules.qc), by address: 512 of 32 bytes.
 (room SOON 16384)
