@@ -244,11 +244,8 @@
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (num-val (num-op k (to-num a) (to-num b)))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
-    (asks-later? a b) (let (x (num-op k (num-of a) (num-of b))) (if (f= x x) (num-val x) (do (seldom a) (arith k a b))))
     (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
     (arith k a b)))
-;; What is no float is no number as a float either, and neither is what is made from it: where no fact knows A and B, the result is asked instead of both.
-(def (asks-later? (a val) (b val)) (= (facts-say F-PLAIN a a) -1))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
 (def (arith k (a val) (b val)) val
