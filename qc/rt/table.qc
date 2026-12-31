@@ -312,7 +312,7 @@
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
-(ahead (list-ends (t val) n)
+(rare (list-ends (t val) n)
   (let (list (list-of t)) (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0)))))
 ;; Split an embedded list from its table before growing it. The last object can grow in place,
 ;; and if it moves the collector no longer sees the old elements as part of the table.
@@ -324,10 +324,10 @@
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
         (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b)) r))))
-(def FIRST-ROOM 4)
+(def FIRST-ROOM 2)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
-    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY t list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
+    (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY t list (+ 1 n (max FIRST-ROOM (>> n 1))))) (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (keys-ahead? list) (list-takes t (+ n 1)) 0))))

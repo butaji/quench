@@ -1,0 +1,193 @@
+# What should survive specialization?
+
+Take this Lua function.
+
+```lua
+function choose(x, y)
+    if x then return 42 else return 123 end
+end
+```
+
+Warm it with two small integers. The native body can return 42 without
+reading either parameter. Change just `y` to false and that body still works.
+Change `x` to false and it must return 123.
+
+There are three different answers to “what does this function need?”
+
+| Question | Answer for this call |
+| --- | --- |
+| Which inputs can the source read before overwriting them? | x |
+| Which property justifies the constant answer? | Lua truth of x |
+| Which inputs does the specialized body read to compute 42? | None |
+
+The guard belongs to the middle row. Looking only at the profile guards
+too much. Looking only at the printed body loses the condition that made
+the optimization correct.
+
+**Make every specialization say what must hold for its answer to be valid.**
+The answer includes the code, the facts given to its caller and the effects
+it promises. Represent these requirements with the facts already attached
+to rows and functions. Keep a dependency only as long as a consumer needs it.
+
+## The first saving
+
+[read-later](qc/core/write.qc) already computes the live inputs while
+walking backward for [sited-rows](qc/lua/compiler.qc). Return its first
+word before releasing scratch space. All argument slots fit there.
+Before binding, widen each unread ordinary parameter to the full range
+with no kind or layout. [The guard](qc/lua/heat.qc), the specialized body
+and direct callers now see the same assumption. The closure is separate.
+There is no extra walk, persistent mask or new guard operation.
+
+On Apple Silicon, using the example above and the same QX for both source
+trees, the following changed from the implementation at `565ea6542c`.
+
+| Probe | Before | With entry liveness |
+| --- | ---: | ---: |
+| Rows from binding guard-call to guard-spec | 26 | 20 |
+| Misses after changing only y | 1 | 0 |
+| Additional misses after changing x | 1 | 1 |
+
+[check-guards](tests/jones.qc) checks the two transitions against the live
+miss counter and checks both results. The row count is a local diagnostic.
+It says nothing about elapsed time across AWFY. The implementation still
+guards the observed numeric range of x. Accepting every truthy x would be
+a further improvement.
+
+## One definition, several useful results
+
+Write `M(f, a)` for binding the first input of f with mix. The
+[Futamura projections](https://profs.sci.univr.it/~giaco/download/jones-notes.pdf#page=23)
+give three ways to obtain the same residual rows.
+
+```
+body(P)     = M(execute, P)
+compiler    = M(mix, execute)          compiler(P) = body(P)
+generator   = M(mix, mix)              generator(execute) = compiler
+```
+
+[The Jones suite](tests/jones.qc) exercises all three.
+[Production compilation](qc/mix/project.qc) uses the first directly.
+The second offers a way to move repeated work to QX build time. The third
+lets QX repeat that construction for another interpreter. Neither equation
+guarantees a cheaper compilation.
+
+**Jones optimality.** Pick a direct QC implementation under the same
+argument types, representation, effects and calling convention. Compare
+the specialized interpreter with that implementation. Equality between
+projections alone can leave the same overhead in both. Keep exact
+`same-body` checks for canonical small programs. For larger ones count
+dispatches, frame accesses, boxing, calls and allocations on the hot path.
+Separate the checks needed at entry from the work done per iteration.
+A typed result must survive the next call boundary too. A fast arithmetic
+body that boxes on every back edge still has work to remove.
+
+**Generalized partial computation.** A condition can have a known answer
+while its operands are unknown. [Futamura's GPC](https://fi.ftmr.info/PE-Museum/GPC1987.pdf)
+makes this a proof question. Here the language defines truth, the caller
+may know a tag interval, and mix proves the branch. On failure emit the
+ordinary operation. Use the facts on each branch and retain only shared
+conclusions at a join. Machine arithmetic, aliasing and moving memory
+limit which conclusions are sound.
+
+**Abstract interpretation and binding time.** [walked](qc/lua/facts.qc)
+already calls residual with no output function. It propagates answers to
+readers before code is requested. Let a function ask the same question
+whether a fact came from a closed program, a checked observation or an
+earlier branch. Its origin determines where proof is due. A static proof
+costs no guard, an observation needs validation, and a path fact expires
+outside its dominating path. A budget can decline an optimization. It
+cannot turn an observation into a proof.
+
+## What to derive next, in order
+
+### 1. Derive the guard and the direct call from one condition
+
+Today [in-range](qc/lua/heat.qc), [fits-arg? and self-guard](qc/lua/compiler.qc)
+describe overlapping cases for numbers, layouts and functions. Start with
+one numeric range. Write its membership test once in QC. Bind the bounds
+for the entry guard. With the caller's facts, ask mix whether that same
+predicate is always true. If so, call the body directly. Otherwise retain
+the checked entry. Do this in the existing walk, since recursively starting
+a second residual walk would overwrite its scratch state.
+
+Then try weakening one assumption. For choose, bind the existing Lua truth
+operation to the entry test. Accept it only if the true path proves every
+requirement of the constant body. The diagnostic is a call with an empty
+string, which is true in Lua, followed by nil and false. All three must
+return correctly and only the last two should leave the constant body.
+For `return x + 1`, truth alone must fail the proof.
+
+Track dependencies of committed decisions with the same undo discipline
+as [note!](qc/mix/mix.qc). Include facts used to remove checks, select a
+callee, choose a raw representation, describe a result or recover a frame
+on exit. A discarded trial contributes nothing. If the accounting is
+incomplete, keep the original guard. First measure redundant guards on
+real workloads before paying for this precision.
+
+### 2. Spend the version budget on distinctions that change work
+
+[version](qc/lua/facts.qc) can copy rows and constants for a new key and
+returns zero at the limit. Two receiver layouts can still answer every
+question the function asks identically. For a read of `p.x`, try layouts
+with the same x slot and different unused fields. Share a version only
+when the access, missing-key behavior, metatable assumptions and caller
+promises are valid for both.
+
+Use existing fact readers to find candidate distinctions. Start with a
+diagnostic that counts distinct keys yielding equal bodies and compatible
+summaries. At the limit, join the pair that loses the least useful work,
+weighted by call frequency. Reprove under the join before publishing.
+A wider input can weaken the result. Wake dependent callers or retain
+their original target. Never redirect an existing direct call to a body
+with stronger preconditions. Keep the generic entry when no join pays.
+
+### 3. Preserve memory facts through calls
+
+[changed](qc/mix/mix.qc) can already distinguish pure calls and movement
+from calls that forget all remembered memory. Start with a closed helper
+whose only write is a fixed slot of one argument. Reuse the existing
+store overlap test at a call after substituting the actual argument.
+Keep the fact for a disjoint slot. An unknown alias, indirect write or
+unmodeled effect takes the conservative path.
+
+Test reading x twice across a write to y, across an alias writing x, and
+across collection. Expect one load, two loads or forwarding, and a valid
+relocated reference respectively. A stable field value does not imply a
+stable machine address. Only after this pays should [startup](qc/lua/ahead.qc)
+and [round reclamation](qc/lua/rounds.qc) consume the same summary. Both
+also need their own proofs about external effects and escape.
+
+### 4. Make QX earn the generated compiler
+
+Build one native compiler from `M(mix, execute)` in a test image. Compare
+its cost per function with direct binding under identical facts, opening
+budgets and printer settings. Keep the user program, the observations and
+the output destination dynamic. Alternate narrow and wide inputs to
+catch retained assumptions. Measure the generated compiler's reachable
+code and data, including generic helpers it still calls. Removing one
+call to mix while retaining its full traversal may cost more than it saves.
+
+Use the same experiment for a facts-only walk if profiling shows
+[searched](qc/lua/facts.qc) dominates compilation. QX can bind the absence
+of an output destination. Check committed facts and reader wakeups against
+the existing walk. Keep one definition even if neither experiment wins.
+
+## How a change earns its place
+
+1. Construct the smallest positive case and one case that invalidates
+   the proof. Compare results, residual work and the actual transition
+   such as guard miss, direct call, allocation or collection.
+2. Count opportunities before building machinery. Estimate the benefit as
+   executions times work removed, less compilation, extra checks, exits
+   and recompilations. Measure image bytes and peak RSS separately.
+3. Run `sh tests/run.sh` for bootstrap, projection, language and AWFY
+   regressions. For speed claims use matched baseline and candidate
+   builds, alternate order, verify outputs and report per-program medians
+   for startup and full work using the [benchmark protocol](README.md#benchmark).
+   Keep individual jobs under 60 seconds. A smaller residual is evidence
+   about generated work, not a throughput measurement.
+4. Delete the older rule once its replacement wins. Keep machine prices
+   in [on](qc/on), language semantics in the language, and the general
+   proof in mix. A new permanent analysis pass needs a better reason than
+   a fact the current walk already computed.

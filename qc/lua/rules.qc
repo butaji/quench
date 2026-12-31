@@ -506,7 +506,7 @@
 (rare (for-next-big (c val) (i val)) val (int-val (+ (int-of i) (int-of c))))
 (def (lua-for-next (last val) (c val) (i val)) val
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
-  (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (= i last) (val 0) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (for-next-big c i)))
+  (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (!= i last) (if (and (small? last) (small? c)) (val (+ (int i) (int48 c))) (for-next-big c i)) (do (seldom i) (val 0)))
     ;; whole first: the first question is what a loop's rounds will wish of the counter
     (if (int? i) 0 (float? i))
     (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))

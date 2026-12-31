@@ -79,7 +79,8 @@
 ;; A LOOP is done as a whole if it needs nothing unknown: what it reads or writes that was there before is known, and none of it is the name arg.
 (def (loop-needs r live) (if (if (known-now? r) (= (int (now-in-reg r)) (load8 MAIN 24)) (or (>= r 63) (& (>> live r) 1))) (store8 UNKNOWN 0 1)))
 (closed (loop-known? i e)
-  (let (live (live-mask-at (load8 MAIN 0) i))
+  (let (mark (load8 OWN-AT 0) live (load8 (load8 (nth (read-later (load8 MAIN 0) 0 0) i) 0) 0))
+    (store8 OWN-AT 0 mark)
     (store8 UNKNOWN 0 0)
     (rec go (k i)
       (if (<= k e)
@@ -255,7 +256,7 @@
     (if (not last) (let (r (row-at rows (- after 1))) (row! r (if (& (how-called i) 1) O-MOVE lua-first) (row-d (main-row i)) (row-a r) 0)))
     (rows-moved f behind (fn-count f) (row-at rows after) 0 0 i (- after behind))
     (store8 f 0 rows) (store8 f 8 pool) (store4 f 32 (| (& (load4 f 32) 0xff000000) count)) (store2 f 36 (+ base (fn-registers g)))
-    (scope-ends f (reads-later f) 0 count 0 -1 -1)))
+    (scope-ends f (read-later f 0 0) 0 count 0 -1 -1)))
 ;; A function that names `arg` or _G may look at the arguments of the command line: it can only be called when the program runs.
 (closed (waits-for-run (f val)) val (do (only-at-run) f))
 (def (names? m what) (rec go (i 0) (and (< i (fn-count (fn m))) (or (= (row-constant (fn m) i) what) (go (+ i 1))))))

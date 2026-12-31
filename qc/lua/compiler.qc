@@ -55,7 +55,7 @@
               (if hit (do (store2 r 0 O-SITE) (store2 next 0 hit)))))
           (go (+ i (row-width r))))))
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
-    (store8 OWN-AT 0 mark)))
+    (let (live (load8 (entry-set f sets) 0)) (store8 OWN-AT 0 mark) live)))
 (def F-OSR 40)
 ;; What a running loop is compiled for: its row, and for each live register its number and form. Each one stays, with its code: the next call that runs into
 ;; this loop with the same finds it. The one before it 8, code 8, then that.
@@ -321,7 +321,12 @@
   (let (body (fn-code (fn (alias-of n))) door (if (compiled? n) (fn-code (fn n)) body) from (code-open))
     (store8 BLOCKS-SIZE 0 0)
     (open-rows)
-    (sited-rows (fn n) 0 0)
+    ;; A guard only needs incoming values read by the source. Widen before
+    ;; binding so the body and callers use exactly the same assumptions.
+    (let (live (sited-rows (fn n) 0 0))
+      (rec go (i 1)
+        (if (< i (fn-params (fn n)))
+          (do (if (not (& live (<< 1 i))) (widen-argument (param-prof n i))) (go (+ i 1))))))
     (store8 LIVE-FN 0 n)
     (store4 (prof n) 12 (+ (newest n) 1))
     (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way)

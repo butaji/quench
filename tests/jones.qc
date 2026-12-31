@@ -150,6 +150,20 @@
 ;; with the compiler disabled or a guard that always fell back.
 (def (check-guards)
   (store8 JIT 0 hot)
+  ;; A value read only to decide a branch still needs its guard, even when
+  ;; the branch folds away. An unread parameter needs none.
+  (let (src "return function(x,y) if x then return 42 else return 123 end end"
+        n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
+    (rec warm (i 0)
+      (if (< i 8)
+        (do (check (= (lua-one-2 c (int-word i) (int-word i)) (int-word 42)) "guard warmup failed\n")
+            (warm (+ i 1)))))
+    (check (alias-of n) "missing guarded body\n")
+    (let (left (load1 (prof n) 1))
+      (check (= (lua-one-2 c (int-word 0) (val FALSE)) (int-word 42)) "unread argument changed result\n")
+      (check (= (load1 (prof n) 1) left) "guarded an unread argument\n")
+      (check (= (lua-one-2 c (val FALSE) (val FALSE)) (int-word 123)) "folded branch lost guard\n")
+      (check (= (load1 (prof n) 1) (- left 1)) "expected one guard miss\n")))
   (let (src "return function(x) if x then return x else return 123 end end"
         n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
     (rec warm (i 0)

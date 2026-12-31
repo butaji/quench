@@ -157,7 +157,8 @@
 ;; Where the loop at hand begins, if a step ends with its round: the next step goes on from here at once and doesn't wait until the place in the row
 ;; is loaded. Only another loop than the last one waits.
 (room LOOP-TOP 8)
-(def (looped-to p) (let (q (load8 LOOP-TOP 0)) (if (= p q) q (do (store8 LOOP-TOP 0 p) p))))
+(rare (looped-miss p) (do (store8 LOOP-TOP 0 p) p))
+(def (looped-to p) (let (q (load8 LOOP-TOP 0)) (if (= p q) q (looped-miss p))))
 (def (perform op pc at ops (last val)) val
   (if (stores op)
     (let (p (+ (int (operand ops pc at FED-A last)) (row-b pc)) x (int (told pc (reg-of at (row-d pc)) (reg-of at (row-a pc)))))

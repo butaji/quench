@@ -34,10 +34,11 @@ target/quench aot target/awfy/cd.lua target/aot/cd
 target/aot/cd 1 250 1
 ```
 
-`--no-jit` interprets Lua rows. The default mode compiles a function on its eighth
-entry. Subsequent calls use native code when arguments satisfy the observed tag
-intervals. A miss runs the interpreter. After eight misses the compiler widens
-the failing intervals and replaces the native entry. AOT compiles all functions
+`--no-jit` interprets Lua rows. The default mode scores entries and loop rounds.
+Once a function is hot, the JIT samples its arguments and captured values.
+Only arguments live on entry can require a parameter guard. A miss runs
+the interpreter. After enough misses the compiler widens the failing
+assumptions and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
@@ -116,10 +117,13 @@ integers. All such arguments are true in Lua, so the residual of
 `if x then return x else return 123 end` must match a direct return of `x`.
 The test compares both bodies and executes the emitted code.
 
-Both JIT and AOT use [the same projection](qc/mix/project.qc). Specializing
-`mix` on itself produces a generator. Applying it to [`execute`](qc/core/run.qc),
-the entry used by `--no-jit`, produces a compiler. Applying that compiler to a
-function produces its residual rows. Static instruction addresses let `mix`
+Both JIT and AOT use [the same projection](qc/mix/project.qc). They bind
+the function directly to `execute`, the entry used by `--no-jit`. The Jones
+suite also generates a compiler through self-application and compares
+its output with direct binding. [The design notes](VISION.md) describe
+what each projection can save and how to measure it.
+
+Static instruction addresses let `mix`
 unfold dispatch, and constant frame offsets let it replace slots with values.
 
 Binding follows the arguments of a call. A helper receiving the bound input

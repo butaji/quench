@@ -491,7 +491,7 @@
       (let (mark (load8 OWN-AT 0))
         ;; The pool is copied. Only the enclosing functions still need their constants.
         (store8 OWN-AT 0 (- (g F-POOL) OWN))
-        (scope-ends f (reads-later f) first n 0 -1 -1)
+        (scope-ends f (read-later f first 0) first n 0 -1 -1)
         (store8 OWN-AT 0 mark)))))
 ;; Merge each child's writes once. Only a top-level loop or one ending an outer then-arm can resume here.
 (closed (scope-ends f sets from stop parent guard entry)
