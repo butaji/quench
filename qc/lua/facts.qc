@@ -1633,8 +1633,9 @@
 (closed (object-seen (v val))
   (let (k (kind-of v) s (being-of v) p (if k (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN) 0))
     (if (and (is-function k) (not (some? p))) (joined! (fact-place (+ GETS (>> s 8)) WHICH) (int v) (int v) NIL))
+    ;; An array that a JavaScript program shares keeps notes above its count.
     (if (list? v) (do (need-block B-SAVED-LIST)
-                     (rec go (i 0) (if (< i (list-count v)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1))))))
+                     (rec go (i 0) (if (< i (load4 (address v) 8)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1))))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)
             (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
