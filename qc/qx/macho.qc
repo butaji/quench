@@ -46,30 +46,11 @@
     ;; chosen by qx. Only code pointers in the table need the image slide.
     (store4 start 0 0xd1002027)  ; sub	x7, x1, #0x8
     (store4 start 4 0xf90000e0)  ; str	x0, [x7]
-    (store4 start 8 0x58000680)  ; ldr	x0, 0xd8 <base>
-    (store4 start 12 0x58000d21)  ; ldr x1, mapped bytes
-    (store4 start 16 0xd2800062)  ; mov	x2, #0x3
     (store4 start 20 0xd2820043)  ; mov	x3, #0x1002
-    (store4 start 24 0x92800004)  ; mov	x4, #-0x1
-    (store4 start 28 0xd2800005)  ; mov	x5, #0x0
     (store4 start 32 0xd28018b0)  ; mov	x16, #0xc5
     (store4 start 36 0xd4001001)  ; svc	#0x80
-    (store4 start 40 0x58000588)  ; ldr	x8, 0xd8 <base>
-    (store4 start 44 0xeb08001f)  ; cmp	x0, x8
-    (store4 start 48 0x540004e1)  ; b.ne	0xcc <fail>
     (store4 start 52 (| 0x10000009 (<< (- header (+ entry 52)) 3)))  ; adr x9, code
     (launch-data start first table-size release)
-    (store4 start 164 0x92fffffb)  ; mov x27, #0xffffffffffff
-    (store4 start 168 0xd2a80000)  ; mov x0, #0x40000000
-    (store4 start 172 0x8b000116)  ; add x22, x8, x0
-    (store4 start 176 0xd2ffff34)  ; mov x20, #0xfff9000000000000
-    (store4 start 180 0x580001a4)  ; ldr x4, stack base
-    (store4 start 184 0xaa0403ef)  ; mov x15, x4
-    (store4 start 188 0x580001f0)  ; ldr	x16, 0xf8 <main>
-    (store4 start 192 0x8b090210)  ; add	x16, x16, x9
-    (store4 start 196 0xd63f0200)  ; blr	x16
-    (store4 start 200 0x14000002)  ; b	0xd0 <exit>
-    (store4 start 204 0xd2800fa0)  ; mov	x0, #0x7d
     (store4 start 208 0xd2800030)  ; mov	x16, #0x1
     (store4 start 212 0xd4001001)  ; svc	#0x80
     (store8 start 216 at) (store8 start 224 entries-at)
@@ -79,24 +60,8 @@
     ;; Keep the page containing the first deferred record. Closed images can release all the data pages.
     (store8 start 256 release)
     (store4 start 268 (| 0x90000000 (<< (/ data PAGE) 5)))  ; adrp x0, first writable page (four 4 KiB units per page)
-    (store4 start 272 0x58ffff81)  ; ldr x1, #-16
     (store4 start 276 0xd2800930)  ; mov x16, #73 (munmap)
     (store4 start 280 0xd4001001)  ; svc #0x80
-    ;; The two bookkeeping records precede a gap up to FIRST-OWN. Only their first 88 bytes
-    ;; come from the image. The startup code above has already installed the open row pointers.
-    (store4 start 284 0x100001ab)  ; adr x11, 0x150 <records>
-    (store4 start 288 0xaa0803ec)  ; mov x12, x8
-    (store4 start 292 0xd2800b0d)  ; mov x13, #88
-    (store4 start 296 0xf8408560)  ; ldr x0, [x11], #8
-    (store4 start 300 0xf8008580)  ; str x0, [x12], #8
-    (store4 start 304 0xf10021ad)  ; subs x13, x13, #8
-    (store4 start 308 0x54ffffa1)  ; b.ne 0x128
-    (store4 start 312 0x91500118)  ; add x24, x8, #0x400000 (behind table)
-    (store4 start 316 0xf9400d13)  ; ldr x19, [x8, #24]
-    (store4 start 320 0xd1000677)  ; sub x23, x19, #1 (false)
-    (store4 start 324 0xd1000a7c)  ; sub x28, x19, #2 (true)
-    (store4 start 328 0x9140431d)  ; add x29, x24, #0x10000 (int zero)
-    (store4 start 332 0x14000025)  ; b 480
     (store8 at 40 rooms)
     ;; Deferred rows stay in the file. Allocate after the last word copied at startup.
     (if (not rules) (store8 at 8 (+ memory first)))
@@ -105,10 +70,5 @@
     (store4 start 420 (+ entries-at used first))
     (store8 start 432 (+ (<< 5 30) PAGE))
     (store8 start 456 after)
-    (store4 start 472 0xa905b10b)  ; stp x11, x12, [x8, #88]
-    (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))  ; b release or records
-    (store4 start 480 0x9e67027f)  ; fmov d31, x19 (AT-HAND in float bank)
-    (store4 start 484 0x91402319)  ; add x25, x24, #0x8000
-    (store4 start 488 0x17ffffaf)  ; b 164
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h from) (+ (- pad skip) 16))))

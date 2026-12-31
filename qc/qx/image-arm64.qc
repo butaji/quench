@@ -7,6 +7,14 @@
   (code-space bytes))
 (def (other-segment) 0)
 (def (launch-data start n table-size release)
+  (store4 start 8 0x58000680)  ; ldr x0, 0xd8 <base>
+  (store4 start 12 0x58000d21) ; ldr x1, mapped bytes
+  (store4 start 16 0xd2800062) ; mov x2, #0x3 (PROT_READ|PROT_WRITE)
+  (store4 start 24 0x92800004) ; mov x4, #-0x1
+  (store4 start 28 0xd2800005) ; mov x5, #0x0
+  (store4 start 40 0x58000588) ; ldr x8, 0xd8 <base>
+  (store4 start 44 0xeb08001f) ; cmp x0, x8
+  (store4 start 48 0x540004e1) ; b.ne fail
   (store4 start 56 0xaa0803f5)  ; mov x21, x8
   (store4 start 60 0x5800052a)  ; ldr x10, 0xe0 <entries offset>
   (store4 start 64 0x8b0a012b)  ; add x11, x9, x10
@@ -21,21 +29,54 @@
   (store4 start 120 0xb9400962)  ; ldr w2, [x11, #8]
   (store4 start 124 (| 0xf8400560 (<< ENTRY-BYTES 12)))  ; ldr x0, [x11], #ENTRY-BYTES
   (store4 start 128 0xb5ffff00)  ; cbnz x0, 96
-  ;; QX knows the exact multiple of 16. Peel one pair in the space skipped by the entry walk.
-  (store4 start 132 0x9150010c)                       ; add x12, x8, #0x400000
-  (store4 start 136 (if (& n 16) 0x17fffff0 n 0x5800034d 0x14000005)) ; b 72, ldr x13, or b 156
-  (if (& n 16)
-    (do (store4 start 72 0xa8c10560)                 ; ldp x0,x1,[x11],16
-        (store4 start 76 0xa8810580)                 ; stp x0,x1,[x12],16
+  ;; QX knows the exact multiple of 16. Peel the remainder in the space skipped by the entry walk.
+  (store4 start 132 0x9150010c)                     ; add x12, x8, #0x400000
+  (let (tail (& n 48))
+    (store4 start 136 (if tail 0x17fffff0 n 0x5800034d 0x14000005)) ; b 72, ldr x13, or b 156
+    (if tail
+      (let (load (case tail 16 0x4cdf7160 32 0x4cdfa160 0x4cdf6160))
+        (store4 start 72 load)                       ; ld1 one to three vectors, [x11], tail
+        (store4 start 76 (^ load 0x4000e0))          ; st1 same vectors, [x12], tail
         (store4 start 80 0x5800050d)                 ; ldr x13, bulk bytes
-        (store4 start 84 (if (> n 16) 0x1400000e 0x14000012)))) ; b 140 or b 156
-  (store8 start 240 (& n -32))
-  (store4 start 140 0xacc10560)                      ; ldp q0,q1,[x11],32
-  (store4 start 144 0xac810580)                      ; stp q0,q1,[x12],32
-  (store4 start 148 0xf10081ad)                      ; subs x13,x13,32
+        (store4 start 84 (if (>= n 64) 0x1400000e 0x14000012))))) ; b 140 or b 156
+  (store8 start 240 (& n -64))
+  (store4 start 140 0x4cdf2160)                      ; ld1 {v0-v3}, [x11],64
+  (store4 start 144 0x4c9f2180)                      ; st1 {v0-v3}, [x12],64
+  (store4 start 148 0xf10101ad)                      ; subs x13,x13,64
   (store4 start 152 0x54ffffa1)                     ; b.ne 140
   (store4 start 156 0x5800096c)  ; ldr x12, after
-  (store4 start 160 (if table-size 0x1400004e release 0x1400001b 0x1400001f)))  ; defer or release
+  (store4 start 160 (if table-size 0x1400004e release 0x1400001b 0x1400001f))  ; defer or release
+  (store4 start 164 0x92fffffb) ; mov x27, #0xffffffffffff
+  (store4 start 168 0xd2a80000) ; mov x0, #0x40000000
+  (store4 start 172 0x8b0002b6) ; add x22, x21, x0
+  (store4 start 176 0xd2ffff34) ; mov x20, #0xfff9000000000000
+  (store4 start 180 0x580001a4) ; ldr x4, stack base
+  (store4 start 184 0xaa0403ef) ; mov x15, x4
+  (store4 start 188 0x580001f0) ; ldr x16, main
+  (store4 start 192 0x8b090210) ; add x16, x16, x9
+  (store4 start 196 0xd63f0200) ; blr x16
+  (store4 start 200 0x14000002) ; b exit
+  (store4 start 204 0xd2800fa0) ; mov x0, #125
+  (store4 start 272 0x58ffff81) ; ldr x1, #-16
+  ;; Copy exactly 88 bytes. The deferred row pointers at 88 and 96 are already installed.
+  (store4 start 284 0x100001ab) ; adr x11, records
+  (store4 start 288 0x4cdf2160) ; ld1 {v0-v3}, [x11],64
+  (store4 start 292 0x3dc00164) ; ldr q4, [x11]
+  (store4 start 296 0xfd400965) ; ldr d5, [x11,#16]
+  (store4 start 300 0x4c0022a0) ; st1 {v0-v3}, [x21]
+  (store4 start 304 0x3d8012a4) ; str q4, [x21,#64]
+  (store4 start 308 0xfd002aa5) ; str d5, [x21,#80]
+  (store4 start 312 0x915002b8) ; add x24, x21, #0x400000
+  (store4 start 316 0x58000173) ; ldr x19, records + 24
+  (store4 start 320 0xd1000677) ; sub x23, x19, #1
+  (store4 start 324 0xd1000a7c) ; sub x28, x19, #2
+  (store4 start 328 0x9140431d) ; add x29, x24, #0x10000
+  (store4 start 332 0x14000025) ; b 480
+  (store4 start 472 0xa905b2ab) ; stp x11, x12, [x21, #88]
+  (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))
+  (store4 start 480 0x9e67027f) ; fmov d31, x19
+  (store4 start 484 0x91402319) ; add x25, x24, #0x8000
+  (store4 start 488 0x17ffffaf)) ; b 164
 ;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
 (def (packed gap after state end)
   (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
