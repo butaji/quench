@@ -1,4 +1,5 @@
 ;; JAVASCRIPT'S LIBRARY. A method gets `this` in front of its arguments, listed or not. What a text, a number or a truth value has stands in one table.
+(use "js/regexp.qc")
 (def (js-bind (t val) name f listed) val
   (let (c (bind-lib t name f listed 1)) (store8 c 16 0) c))
 ;; Native library functions take only the explicit arguments.
@@ -53,15 +54,16 @@
 (closed (js-lower (f val) (l val)) val (cased (js-this l) 'A'))
 (closed (js-split (f val) (l val)) val
   (let (s (need-text 1 "split" (lua-first l)) n (str-len s) x (lua-pick l 1)
-        sep (if x (js-text x 0) (val 0)) m (if sep (str-len sep) -1)
         limit (if (< (list-count l) 3) 0xffffffff (& (js-integer (lua-pick l 2)) 0xffffffff))
         a (js-instance (loadv f 24) (val 0)))
-    (let (count (rec go (start 0 i 0)
-            (if (or (>= i limit) (> start n) (and (= m 0) (= start n))) i
-              (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
-                (raw-set a (int-word i) (str-part s start (- (if (< end 0) n end) start)))
-                (if (< end 0) (+ i 1) (go (+ end m) (+ i 1)))))))
-      (raw-set a (name-of "length") (int-word count)) a)))
+    (if (js-is-re x) (js-split-re a s x limit)
+      (let (sep (if x (js-text x 0) (val 0)) m (if sep (str-len sep) -1))
+        (let (count (rec go (start 0 i 0)
+                (if (or (>= i limit) (> start n) (and (= m 0) (= start n))) i
+                  (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
+                    (raw-set a (int-word i) (str-part s start (- (if (< end 0) n end) start)))
+                    (if (< end 0) (+ i 1) (go (+ end m) (+ i 1)))))))
+          (raw-set a (name-of "length") (int-word count)) a)))))
 
 ;; NUMBERS
 (def (js-digit c) (if (u< (- c '0') 10) (- c '0') (u< (- (| c 32) 'a') 26) (+ (- (| c 32) 'a') 10) 99))
@@ -204,7 +206,18 @@
       (js-bind m "join" js-join 0) (js-bind m "toString" js-show-array 0) (js-bind m "indexOf" js-find 1) (js-bind m "sort" js-sort 0)
       (js-bind t "charAt" js-char-at 1) (js-bind t "charCodeAt" js-code-at 1) (js-bind t "substring" js-substring 1) (js-bind t "substr" js-substr 1)
       (js-bind t "slice" js-slice-text 1) (js-bind t "concat" js-concat-text 1) (js-bind t "indexOf" js-find-text 1) (js-bind t "lastIndexOf" js-find-last 1)
-      (js-bind t "toUpperCase" js-upper 1) (js-bind t "toLowerCase" js-lower 1) (js-bind t "toString" js-show-plain 0) (js-bind t "valueOf" js-itself 0))
+      (js-bind t "toUpperCase" js-upper 1) (js-bind t "toLowerCase" js-lower 1) (js-bind t "toString" js-show-plain 0) (js-bind t "valueOf" js-itself 0)
+      (let (re-proto (new-table))
+        (meta-set re-proto (loadv ROOTS R-OBJECT-PROTO))
+        (js-bind re-proto "exec" js-re-exec 0)
+        (js-bind re-proto "test" js-re-test 0)
+        (let (re-c (js-maker g "RegExp" js-new-regexp re-proto) rh (new-table))
+          (raw-set g (name-of "__RegExp") re-c)
+          (meta-set rh (loadv ROOTS R-FUNCTION-PROTO))
+          (raw-set rh (js-prototype) re-proto) (store8 re-c 16 rh))
+        (js-maker t "match" js-str-match re-proto)
+        (js-maker t "search" js-str-search re-proto)
+        (js-bind t "replace" js-str-replace 0)))
     (js-lib (part "console") "log" lib-print 1)
     (js-lib g "String" js-string 0) (js-lib (js-home (field-get g (name-of "String"))) "fromCharCode" js-from-codes 1)
     (js-bind g "Number" js-number-of 0)

@@ -31,4 +31,7 @@ One 0 0
 9 3 5 15 2 undefined true 6 5 e o 72 ell ll AB 255
 3
 9
+true ' true AABB AA BB 1
+foo[12]bar[34] a|b|c 6
+12-34 true
 5
