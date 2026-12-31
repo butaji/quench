@@ -30,7 +30,7 @@
 (def R-STRINGS (+ R-LUA 32))       ; the metatable of all-results strings
 (def R-INDEX (+ R-LUA 40)) (def INDEX-HOME 1)
 (def R-NEXT (+ R-LUA 56)) (def R-ARRAY-PROTO R-NEXT)     ; Lua has `next`, JavaScript has arrays
-(def R-LOADED (+ R-LUA 64))
+(def R-LOADED (+ R-LUA 64)) (def R-PATTERNS R-LOADED)     ; Lua has modules, JavaScript has patterns that were read
 (def R-OPEN (+ R-LUA 72))
 (def R-OVERFLOW (+ R-LUA 80))       ; what is thrown where the stack ends
 (def R-EQ (+ R-LUA 88))

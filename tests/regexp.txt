@@ -1,0 +1,55 @@
+0 <abcd>,<bc>@1
+1 <aac>,<aa>,u@0
+2 <abcd>,<a>,<bcd>,<>@0
+3 <abc>,u,<abc>@0
+4 <zaacbbbcac>,<z>,<ac>,<a>,u,<c>@0
+5 <>,u@0
+6 <b>,<>@0
+7 <>,<aaa>@1
+8 <aba>,<a>@3
+9 <baaabaac>,<ba>,u,<abaac>@0
+10 <abcde>@0
+11 <abc>@0
+12 <abc>,<a>,<a>,u,<bc>,u,<bc>@0
+13 <foo>@2
+14 <oo>@1
+15 <xyz>@4
+16 <hello big>,<hello>,<big>@0
+17 <ababab>,<ab>@0
+18 <abab>,<ab>@0
+19 <>@0
+20 <a>@0
+21 <abcd>@0
+22 <ABCabc>,<ABCab>@0
+23 <AB>@1
+24 <1.2.3>@1
+25 <  >@0
+26 <"a\"b">@4
+27 <aaaaaa>,<aa>@0
+28 <abc>@4
+29 <b>@2
+30 <a>@0
+31 <xyx>,u@0
+32 <aa>@1
+33 <a{,2}>@0
+34 <-az>@0
+35 <>,<>@0
+36 <1>,<1>@0
+37 <a,b>,<a>,<b>@0
+38 </>@1
+39 <my-x@site-a.com>@3
+40 <aab>,<a>@0
+41 <ab>,<b>,u@0
+1,234,567 a[Bac]c xYZ
+a|b|c a|b|c 3 3
+1:2 2:3 5:6 6:7
+false 40000 true
+0 true false true
+- 1abcd 3abcd - - 4abcd 9abcd -
+0bcd 1abcd 3abcd - - 4abcd 9abcd 1bcd
+- 1abcd 3abcd - - 4abcd 9abcd -
+0bcd 1abcd 0abc 0abc - 4abcd 9abcd 0z
+- - - - - - - -
+- 1abc 3abc - - 4abc 9abc -
+- - 0abc 0abc - - - -
+0bcd 2bcd 4bcd - - 5bcd 10bcd 1bcd

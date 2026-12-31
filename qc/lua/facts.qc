@@ -1051,7 +1051,7 @@
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
-    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
+    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
 (def (only-looks? f) (and (methods-known?) (= (what-done f) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (def (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
@@ -1068,7 +1068,7 @@
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1)))))))
     ;; the arrays that these give are none of the program's tables, and find their methods like all
-    (if (and JS (case f (js-split js-slice js-concat js-splice) 1 0)) (do (away (table-id (loadv ROOTS R-ARRAY-PROTO))) (let (m (loadv ROOTS R-ARRAY-PROTO)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m)))))
+    (if (and JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) 1 0)) (do (away (table-id (loadv ROOTS R-ARRAY-PROTO))) (let (m (loadv ROOTS R-ARRAY-PROTO)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m)))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))

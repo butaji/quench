@@ -1,0 +1,14 @@
+function show(x){ if (x===null||x===undefined) return "null"; if (typeof x=="object") { var o=[]; for (var i=0;i<x.length;i++) o.push(x[i]===undefined?"u":"<"+x[i]+">"); return o.join(",")+"@"+x.index; } return ""+x; }
+var T=[[/a(b|bc)d/,"xabcd"],[/(a+)(b+)?c/,"aac abc"],[/(a|ab)(c|bcd)(d*)/,"abcd"],[/^(?:(\d+)|([a-z]+))$/,"abc"],[/(z)((a+)?(b+)?(c))*/,"zaacbbbcac"],[/(a*)*/,"b"],[/(a*)b\1+/,"baaaac"],[/(?=(a+))/,"baaabac"],[/(?=(a+))a*b\1/,"baaabac"],[/(.*?)a(?!(a+)b\2c)\2(.*)/,"baaabaac"],
+[/a[a-z]{2,4}/,"abcdefghi"],[/a[a-z]{2,4}?/,"abcdefghi"],[/((a)|(ab))((c)|(bc))/,"abc"],[/\bfoo\b/,"a foo b"],[/\Boo/,"foo"],[/[^\]\-a]+/,"aa]-xyz"],[/(\w+)\s(\w+)/,"hello big world"],[/(ab){2,3}/,"abababab"],[/(ab){2,3}?/,"abababab"],[/x*/,"aaa"],[/a|ab|abc/,"abc"],[/(?:a|ab)(?:c|bcd)$/,"abcd"],[/([a-c]*)c/i,"ABCabc"],[/\x41\u0042/,"xAB"],[/[\d.]+$/,"v1.2.3"],[/^\s+|\s+$/g,"  a b  "],[/"[^"\\]*(?:\\.[^"\\]*)*"/,'say "a\\"b" x'],[/(a{0,2}){3}/,"aaaaaaa"],[/a.c/,"a\nc abc"],[/^b/m,"a\nb"],[/a$/m,"a\nb"],[/(?:x(y)?)+/,"xyx"],[/a{2}/,"caaat"],[/a{,2}/,"a{,2}"],[/[a\-z]+/,"-az"],[/()|/,"z"],[/(\d{1,3})(?=(?:\d{3})+$)/,"1234567"],[/([^,]*),([^,]*)/,"a,b,c"],[/\//,"a/b"],[/[\w-]+@[\w-]+\.com/,"me my-x@site-a.com"],[/(a?)*?b/,"aab"],[/((a)|b)*/,"ab"]];
+for (var i=0;i<T.length;i++) console.log(i, show(T[i][0].exec(T[i][1])));
+console.log("1234567".replace(/(\d)(?=(\d{3})+$)/g,"$1,"), "aBc".replace(/b/i,"[$&$`$']"), "x-y-z".replace(/-(\w)/g,function(m,a){return a.toUpperCase();}));
+console.log("a1b22c".split(/\d+/).join("|"), "abc".split(/(?:)/).join("|"), "aXbxc".split(/x/i).length, "aaa".match(/a/g).length);
+var g=/o/g, s="foo boo", m, out=[]; while((m=g.exec(s))) out.push(m.index+":"+g.lastIndex); console.log(out.join(" "));
+var long=""; for (var i=0;i<20000;i++) long+="ab"; console.log(/(?:ab)*c/.test(long), /[ab]*$/.exec(long)[0].length, /^(a|b)*$/.test(long.substr(0,8000)));
+// patterns made again, among them with other flags; more of them than are kept
+var bad=0; for (var i=0;i<1500;i++) if (!new RegExp("x"+i+"$").test("xx"+i) || new RegExp("x"+i+"$").test("y")) bad++;
+console.log(bad, /A/i.test("a"), /A/.test("a"), /A/i.test("a"));
+// where a match can begin: ends inside the last places, sets, ways of other lengths
+var where=["bcd","xabcdef","abcabcd","abc","ab","ccccabcd","xxxxxxxxxabcd","zbcd"], P=[/abcd/,/a?bcd/,/[a-c]{3}d/,/(?:abc|bc|z)d?/,/(^|[^b])cd/,/abc(?=d)/,/abc(?!d)/,/b*cd|zz/];
+for (var i=0;i<P.length;i++) { var o=[]; for (var k=0;k<where.length;k++) { var m=P[i].exec(where[k]); o.push(m ? m.index+m[0] : "-"); } console.log(o.join(" ")); }
