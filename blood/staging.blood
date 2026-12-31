@@ -181,7 +181,9 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
     let .Calc(op) = code[i+2] else { return .None }
     let x = integer_requirement(code[i])
     let y = integer_requirement(code[i+1])
-    if x == .Blocked || y == .Blocked { return .None }
+    if x == .Blocked || y == .Blocked {
+        return .Some(Definition { operation: op, gap: goal_gap(x,y) })
+    }
     let mark = t.arena.terms.len()
     let l = t.arena.add(.Operand(x))
     let r = t.arena.add(.Operand(y))

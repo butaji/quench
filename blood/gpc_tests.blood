@@ -76,3 +76,19 @@ test "GPC constant folding inherits Lua wrapping arithmetic" {
     assert d.specialize(false).result == .Constant(std.i64.MIN)
     assert d.specialize(true).result == .Fallback
 }
+
+test "gap rows describe the actual specialization pass on either frontend" {
+    for js in [false,true] {
+        let src = if js { "var x=4;print(x+1);print(x/2);print(x<3);print(x+0.5);print(x*99999999);" }
+                  else { "local x=4 print(x+1) print(x/2) print(x<3) print(x+0.5) print(x*99999999)" }
+        let raw = compile(src.clone(),js,false)?
+        let rows = raw.mix(true)
+        assert rows.split("\n").len() == raw.code.len()+2
+        for row in rows.split("\n") { if row != "" { assert row.split("\t").len() == 5 } }
+        assert rows.contains("Need.Operator") && rows.contains("Need.Operands")
+        assert rows.contains("Need.Consumer") && rows.contains("\tready\t")
+        assert rows.contains("Need.Domain") == js
+        let normal = compile(move src,js)?
+        assert explain(raw) == explain(normal)
+    }
+}

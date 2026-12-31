@@ -224,7 +224,7 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     r.emit(.Ret)
     if r.p.code.len() > std.u32.MAX.to_u64() { fail Fault { message: "program too large" } }
     r.p.normalize()
-    if planned { r.p.mix() }
+    if planned { let _ = r.p.mix() }
     r.p
 }
 

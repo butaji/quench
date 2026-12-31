@@ -9,6 +9,8 @@ enum Evidence { Known(i64), Read(u64), SameAsLeft, Blocked }
 @derive(Copy, Eq, Show)
 struct Gap { left: Evidence, right: Evidence }
 
+fn Gap.blocked(g: Gap) -> bool { g.left == .Blocked || g.right == .Blocked }
+
 @derive(Copy, Eq, Show)
 struct Definition { operation: Binary, gap: Gap }
 
@@ -56,35 +58,56 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 @derive(Copy,Show)
 enum Plan { Scalar(ArithmeticPlan,Sink), Predicate(Definition,u64), Indexed(Sweep) }
 
+@derive(Copy, Eq, Show)
+enum Need { Operands, Operator, Consumer, Domain }
+
+@derive(Copy)
+enum Decision { Residual, Missing(Need,Definition), Ready(Plan) }
+
+// Rows describe possible entry points, including fallback entries inside
+// a larger plan. They are static decisions, never execution frequencies.
+fn Decision.row(d: Decision,mut rows: str) {
+    match d {
+        .Residual => rows.push("residual\t-\t-\n"),
+        .Missing(reason,goal) => rows.push("missing\t$reason\t$goal\n"),
+        .Ready(plan) => rows.push("ready\t-\t$plan\n")
+    }
+}
+
 // The entire decision is made before selecting the execution mechanism.
 // A failed proof leaves the normalized operation in place.
-fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Option<Plan> {
-    if c.sweep_goal(p.code,i) is .Some(s) { return .Some(.Indexed(s)) }
-    let .Some(d) = c.definition(p.code,i) else { return .None }
+fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
+    if c.sweep_goal(p.code,i) is .Some(s) { return .Ready(.Indexed(s)) }
+    let .Some(d) = c.definition(p.code,i) else { return .Residual }
+    if d.gap.blocked() { return .Missing(.Operands,d) }
     let next = p.code[i+EXPRESSION]
     match d.operation {
         .Add | .Sub | .Mul => {},
         .Eq | .Ne | .Lt | .Le | .Gt | .Ge => {
-            let .Unless(to) = next else { return .None }
-            return .Some(.Predicate(d,to))
+            let .Unless(to) = next else { return .Missing(.Consumer,d) }
+            return .Ready(.Predicate(d,to))
         },
-        _ => return .None
+        _ => return .Missing(.Operator,d)
     }
     let arithmetic = d.specialize(p.js)
-    if arithmetic.result == .Fallback { return .None }
-    .Some(.Scalar(arithmetic,sink(next)))
+    if arithmetic.result == .Fallback { return .Missing(.Domain,d) }
+    .Ready(.Scalar(arithmetic,sink(next)))
 }
 
 // Replace only the first producer. All interior entries and every failed
 // proof keep their original instruction, including overlapping plans.
-fn Program.mix(mut p: Program) {
+fn Program.mix(mut p: Program,audit: bool = false) -> str {
+    let rows = if audit { "ip\top\tdecision\tneed\tevidence\n" } else { "" }
     let compiler = specializer()
     for i in 0..p.code.len() {
-        let .Some(plan) = compiler.plan(p,i) else { continue }
+        let decision = compiler.plan(p,i)
         let original = p.code[i]
+        if audit { rows.push("$i\t$original\t"); decision.row(mut rows) }
+        let .Ready(plan) = decision else { continue }
         p.code[i] = .Planned(p.traces.len())
         p.traces.push(Trace { original,plan })
     }
+    rows
 }
 
 fn Program.original(p: Program,i: u64) -> Op {

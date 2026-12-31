@@ -165,15 +165,23 @@ fn report_awfy(got: Measurement, baseline: Measurement, label: str) needs { std.
     report_ratios(got.costs, baseline.costs, label, speedup, MEMORY_LIMIT)?
 }
 
+fn required_factor(actual: f64, limit: f64, lower: bool) -> f64 {
+    let factor = if lower { actual / limit } else { limit / actual }
+    if factor < 1.0 { 1.0 } else { factor }
+}
+
 fn report_ratios(got: Costs, baseline: Costs, label: str, speedup: f64, memory_limit: f64, comparable: bool = true)
     needs { std.sys.Stdio } fails { std.sys.IoError } {
     let rss = got.rss_kib.to_f64() / baseline.rss_kib.to_f64()
     let startup = got.startup_ns.to_f64() / baseline.startup_ns.to_f64()
     if !comparable {
-        std.sys.Stdio.write_out("approximate_ratio\t$label\t$rss\t$startup\t$speedup\tn/a\tn/a\tn/a\n")?
+        std.sys.Stdio.write_out("approximate_ratio\t$label\t$rss\t$startup\t$speedup\tn/a\tn/a\tn/a\tn/a\tn/a\tn/a\n")?
         return
     }
-    std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss <= memory_limit}\t${startup <= STARTUP_LIMIT}\t${speedup >= SPEEDUP_TARGET}\n")?
+    let rss_factor = required_factor(rss, memory_limit, true)
+    let startup_factor = required_factor(startup, STARTUP_LIMIT, true)
+    let speedup_factor = required_factor(speedup, SPEEDUP_TARGET, false)
+    std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss_factor == 1.0}\t${startup_factor == 1.0}\t${speedup_factor == 1.0}\t$rss_factor\t$startup_factor\t$speedup_factor\n")?
 }
 
 fn matchup(mode: str,quench: str,baseline: str) -> Matchup fails { Invalid } {
@@ -231,7 +239,7 @@ fn measure_awfy(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Std
     let cases = selected_awfy(args, timer+3)?
     std.sys.Stdio.write_out("config\tsamples=$reps\touter=$outer\tscale=$AWFY_SCALE\n")?
     std.sys.Stdio.write_out("sample\tcase\tengine\tmedian_peak_rss_kib\tmedian_startup_proxy_ns\tmedian_workload_wall_ns\n")?
-    std.sys.Stdio.write_out("ratio\tcase\tmode\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tbaseline_wall_over_quench\trss<=$MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\n")?
+    std.sys.Stdio.write_out("ratio\tcase\tmode\tbaseline\tquench_rss_over_baseline\tquench_startup_over_baseline\tbaseline_wall_over_quench\trss<=$MEMORY_LIMIT\tstartup<=$STARTUP_LIMIT\tspeedup>=$SPEEDUP_TARGET\trss_required_factor_lower\tstartup_required_factor_lower\tspeedup_required_factor_higher\n")?
     let valid = true
     for case in cases {
         std.sys.Stdio.write_out("case\t${case.name}\tinner=${case.inner}\tstartup_inner=${case.startup_inner}\n")?
@@ -255,4 +263,11 @@ test "AWFY selects a single corresponding baseline per mode" {
     assert invocation(aot.candidate,input,"1","1").program == "dir/example.lua"
     assert plain.baseline.name == "lua" && jit.baseline.name == "luajit" && aot.baseline.name == "cpp"
     assert invocation(aot.baseline,input,"1","1").args[0] == "Example"
+}
+
+test "required factors encode distance to lower and higher targets" {
+    assert required_factor(0.5, 0.75, true) == 1.0
+    assert required_factor(1.5, 0.75, true) == 2.0
+    assert required_factor(3.0, 2.0, false) == 1.0
+    assert required_factor(1.0, 2.0, false) == 2.0
 }
