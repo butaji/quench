@@ -61,3 +61,12 @@ test "heap budget distinguishes live representation from retained capacity" {
     assert (try heap_limit("0")).is_err()
     assert (try heap_limit("18446744073709551615")).is_err()
 }
+
+test "static and dynamic lookups agree on inherited and shadowed fields" {
+    provide { Native, std.Unsafe } {
+        let js = "function C(){} C.prototype.x=9; var c=new C(), k='x'; print(c.x+c[k]); c.x=undefined; print(c.x); delete c.x; print(c.x); print([1,2].length);"
+        assert evaluate(js,true,true)? == "18\nundefined\n9\n2\n"
+        let lua = "local o=setmetatable({x=7},{__index={x=2}}) local k='x' print(o.x+o[k]) o.x=nil print(o.x+o[k])"
+        assert evaluate(lua,false,false)? == "14\n4\n"
+    }
+}

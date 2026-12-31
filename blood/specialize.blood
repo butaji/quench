@@ -22,7 +22,7 @@ fn location(s: Slot) -> str {
 
 fn Residual.receiver(mut r: Residual,i: u64,obj: str,k: u64,method: bool) {
     r.source.push("let receiver$i = $obj\n")
-    r.bind(i,"m.get(receiver$i,V.Text($k))?")
+    r.bind(i,"m.named(receiver$i,$k)?")
     if method { r.pending.push("receiver$i") }
 }
 
@@ -39,7 +39,7 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
         .Put(k,keep) if depth >= 2 => {
             let value = r.take()
             let obj = r.take()
-            r.source.push("m.set($obj,V.Text($k),$value)?\n")
+            r.source.push("m.store_name(object($obj)?,$k,$value)\n")
             if keep { r.pending.push(move value) }
         },
         .Call(n,target) => {
@@ -100,7 +100,7 @@ fn evidence_source(e: Evidence,first: str) -> str {
     match e {
         .Stack(_) => "m.pop()", .Known(v) => literal(v), .Read(i) => "m.frames[frame].locals[$i]",
         .Capture(s) => location(s),
-        .Member(s,k) => "m.get(${location(s)},V.Text($k))?",
+        .Member(s,k) => "m.named(${location(s)},$k)?",
         .SameAsLeft => first.clone(), .Blocked => { assert false; "" }
     }
 }

@@ -50,7 +50,7 @@ fn VM.operand(m: VM,frame: u64,e: Evidence,left: V) -> V fails { Fault } {
         .Stack(depth) => m.stack[m.stack.len()-1-depth],
         .Known(v) => v, .Read(i) => m.frames[frame].locals[i], .SameAsLeft => left,
         .Capture(s) => m.frames[m.scope(frame,s)].locals[s.index],
-        .Member(s,k) => m.get(m.frames[m.scope(frame,s)].locals[s.index],.Text(k))?,
+        .Member(s,k) => m.named(m.frames[m.scope(frame,s)].locals[s.index],k)?,
         .Blocked => { assert false; .Nil }
     }
 }

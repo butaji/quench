@@ -78,12 +78,21 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
         if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
     if m.js && m.heap[i].behavior.callable().is_some() && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
+    m.inherited(i,key,false)?
+}
+
+// Blood specializes the single prototype walk at its two callers. A
+// statically interned key needs neither a dense nor a sparse lookup.
+@inline(always)
+fn VM.inherited(m: VM,start: u64,key: V,known: bool) -> V fails { Fault } {
+    let i = start
     for _ in 0..m.heap.len() {
         if !(m.heap[i].behavior is .Array(_,_)) && key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
             let value = m.element(i,n.to_u64()-1)
             if value != .Nil { return value }
         }
-        if m.field(i,key) is .Some(v) { return v }
+        let found = if known && key is .Text(id) { m.name_at(i,id) } else { m.field(i,key) }
+        if found is .Some(v) { return v }
         let .Obj(next) = m.parent(i) else { return .Nil }
         i = next
     }
@@ -126,11 +135,11 @@ fn VM.range(m: VM, frame: u64, slot: Slot) -> bool fails { Fault } {
 fn VM.property(mut m: VM, method: bool) fails { Fault } {
     let key = m.pop()
     let obj = m.pop()
-    m.lookup(obj,key,method)?
+    let value = m.get(obj,key)?
+    m.push_property(obj,value,method)
 }
 
-fn VM.lookup(mut m: VM,obj: V,key: V,method: bool) fails { Fault } {
-    let value = m.get(obj,key)?
+fn VM.push_property(mut m: VM,obj: V,value: V,method: bool) {
     m.stack.push(value)
     if method { m.stack.push(obj) }
 }
@@ -152,13 +161,14 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Table => { m.collect_if_needed(); let v = m.table(); m.stack.push(v) },
         .Named(s,k) | .Bound(s,k) => {
             let receiver = m.frames[m.scope(frame,s)].locals[s.index]
-            m.lookup(receiver,.Text(k),op is .Bound(_,_))?
+            let value = m.named(receiver,k)?
+            m.push_property(receiver,value,op is .Bound(_,_))
         },
-        .Field(k,method) => { let obj = m.pop(); m.lookup(obj,.Text(k),method)? },
+        .Field(k,method) => { let obj = m.pop(); let v = m.named(obj,k)?; m.push_property(obj,v,method) },
         .Put(k,keep) => {
             let value = m.pop()
             let obj = m.pop()
-            m.set(obj,.Text(k),value)?
+            m.store_name(object(obj)?,k,value)
             if keep { m.stack.push(value) }
         },
         .Get => m.property(false)?,
