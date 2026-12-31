@@ -30,7 +30,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| no-jit | Half of the interpreter's instructions read memory, and it waits for those reads, not for work. `is it false` and `is it an object` read their constant each time. On x86-64 both are now asked against the one constant that r14 always holds: one instruction more in places, one read less | closed, List and Sieve 12 to 14 % faster, the others 0 to 7 % |
+| no-jit | Half of the interpreter's instructions read memory, and it waits for those reads, not for work. `is it false` and `is it an object` read their constant each time. On x86-64 both are now asked against the one constant that r14 always holds: as many instructions, one read less | closed, List and Sieve 9 to 12 % faster, Queens 4 to 8 %, the others 0 to 3 % |
 | aot | A node takes 3.2x of C, which never gives one back | open, all goals met |
 
 
