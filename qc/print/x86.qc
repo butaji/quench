@@ -39,9 +39,11 @@
 (def (rr op r m) (do (rex 1 r m) (code op) (pair r m) (put-text)))
 (def (rm w op r base disp) (do (rex w r base) (code op) (memory-at r base disp) (put-text)))
 ;; op /ext m, whole number
+(def (immediate-bits op8 op32 reg m v)
+  (do (b (if (small v) op8 op32)) (pair reg m) (if (small v) (b v) (b4 v))))
 (def (ri ext m v)
-  (do (rex 1 0 m) (if (small v) (do (b 0x83) (pair ext m) (b v)) (do (b 0x81) (pair ext m) (b4 v))) (put-text)))
-(def (shift ext m n) (do (rex 1 0 m) (b 0xc1) (pair ext m) (b n) (put-text)))
+  (do (rex 1 0 m) (immediate-bits 0x83 0x81 ext m v) (put-text)))
+(def (shift ext m n) (do (rex 1 0 m) (b (if (= n 1) 0xd1 0xc1)) (pair ext m) (if (!= n 1) (b n)) (put-text)))
 (def (lea r base disp) (rm 1 0x8d r base disp))
 (def (index-fits i n k) (u< k 4))
 (def (lea-sum r base index scale)
@@ -280,7 +282,7 @@
           (do
             (if (and (= op 24) (!= to p)) (lea to p k)
               (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
-              (= op 26) (do (rex 1 to p) (b 0x69) (pair to p) (b4 k) (put-text))
+              (= op 26) (do (rex 1 to p) (immediate-bits 0x6b 0x69 to p k) (put-text))
               (do (ri (number-form op) to k) (copy-place to p)))
             (ready a p RAX))
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
