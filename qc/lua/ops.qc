@@ -348,7 +348,7 @@
 (def (fixed-field v) (| (<< v 3) 4))
 (def (fixed-field? known) (& known 4))
 (def (is-float known) (& known 1))
-(def (number-at (t val) known) val (if (fixed-field? known) (val (>>> known 3)) (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
+(def (number-at (t val) known) val (if (fixed-field? known) (val (>>> known 3)) (let (w (load8 (number-place t known) 0)) (if (is-float known) (num-val (num w)) (int-val w)))))
 (def (number-put (t val) known (v val)) (if (not (fixed-field? known)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v)))))
 ;; What stands at place p of t, which is that of name k, with what the facts say of it.
 (def (field-at (t val) (k val) p) val (told (under-key (int k)) (loadv (slot-at t p) 0) t))
@@ -390,7 +390,7 @@
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) v (if (as-number? known) w (at-hand w)) p (place-in t k known)) (do (if (as-number? known) (number-put t known v) (and (int? k) (bool-list? t known)) (bool-list-set t k v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t)) (if (as-number? known) (do (number-put t known w) w) (let (v (at-hand w) p (place-in t k known)) (do (if (and (int? k) (bool-list? t known)) (bool-list-set t k v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)

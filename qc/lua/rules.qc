@@ -194,11 +194,11 @@
       (!= version -1) (direct-call version f a b c d e g)
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1))
             third (facts-say F-CALLEE f (val 4)) fourth (facts-say F-CALLEE f (val 5)))
-        (if (and (!= seen -1) (= n seen)) (direct-call seen f a b c d e g)
+        (if (= n seen) (direct-call seen f a b c d e g)
           (and (!= other -1) (or (= third -1) (= n other))) (direct-call other f a b c d e g)
           (and (!= third -1) (or (= fourth -1) (= n third))) (direct-call third f a b c d e g)
           (!= fourth -1) (direct-call fourth f a b c d e g)
-          (or (!= seen -1) (!= other -1)) (enters-other f a b c d e g n)
+          (!= seen -1) (enters-other f a b c d e g n)
           ;; None of the functions that it can be takes more than so many values, F among them.
           (case (facts-say F-CALLEE f (val 2)) 1 (val (call n f)) 2 (val (call n f a)) 3 (val (call n f a b)) 4 (val (call n f a b c)) 5 (val (call n f a b c d))
             (direct-call n f a b c d e g)))))))
