@@ -352,7 +352,7 @@
             (let (r (row-at kept i))
               (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
-    (if (not fast) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
+    (if (or (not fast) loops) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n (if (and fast loops) LOOPS-ONLY fast))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
