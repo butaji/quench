@@ -28,6 +28,21 @@ class Goals(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native_cost(command, 1)
 
+    @patch("builtins.print")
+    @patch("budgets.native_cost")
+    def test_awfy_build_limits(self, cost, _):
+        suite = Path(__file__).resolve().parents[1] / "bench/awfy/programs.txt"
+        for line in suite.read_text().splitlines():
+            name = line.split()[0] + "-aot"
+            command = ["../quench", "--costs", f"../{name}.trace", "aot"]
+            cost.return_value = [n * 5 // 4 for n in BUILD[name]]
+            self.assertEqual(check_build(command, []), [])
+            cost.return_value = [n + 1 for n in cost.return_value]
+            definitions = []
+            self.assertEqual(len(check_build(command, definitions)), 2)
+            for metric in ("instructions", "peak-rss-bytes"):
+                self.assertIn(f"(def (build-{name}-{metric} saved) (max 0 (- 1 saved)))", definitions)
+
     def test_native_operations(self):
         # 7 setup instructions plus 3 per batch, peak RSS in either launch.
         self.assertEqual(mac_costs((10, 80), (37, 64)), (27, 7, 80))

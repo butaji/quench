@@ -128,6 +128,7 @@ def limits(mode, name, times, counts, loop, report=False):
 
 # Apple M4 maxima of three runs, no-jit and default from 5af87a329a,
 # AOT after preserving live ARM64 loop indices. Charge the whole loop.
+# Ratchet down counters improved by at least 10% at b39a308843 (three runs).
 MAC_MODES = (*ROUNDS, "aot")
 
 
