@@ -336,7 +336,8 @@
       (filling-loop f at r homes))))
 (closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
-    (if (and (not steps) (not (ahead?)))
+    ;; Until the first walk the step word is one only for a body containing a loop.
+    (if (and (= (step-word f) 1) (not (ahead?)))
       (rec go (i 0)
         (if (< i n)
           (let (r (row-at kept i))
