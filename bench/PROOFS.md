@@ -1165,7 +1165,7 @@ Lua default retired 7,901 instructions per search in the initial probe,
 after choosing the initial offset. JS default went from 6,797 to 592.
 Clang used 58. The results use the prefix kernel, with 5,000 and 50,000
 rounds, three samples each. The first build used b41a69d2be and the last
-5245846871. See bench/primitives for the isolated programs.
+5245846871. See [benches/primitives](../benches/primitives) for the isolated programs.
 
 ### 96. Count the output before allocating it
 

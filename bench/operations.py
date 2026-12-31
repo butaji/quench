@@ -18,7 +18,7 @@ import sys
 from budgets import ceiling, native_cost
 from goals import Gap
 
-OPS = Path(__file__).parent / "primitives/ops.lua"
+OPS = Path(__file__).resolve().parents[1] / "benches/primitives/ops.lua"
 VALGRIND = ("valgrind --tool=callgrind --callgrind-out-file=/dev/null --smc-check=all "
             "--main-stacksize=200000000").split()
 ROUNDS = {"no-jit": 4000, "default": 200000}

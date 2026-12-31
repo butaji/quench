@@ -17,7 +17,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from run import FOLDERS, commands, inventory, root
+from run import FOLDERS, commands, inventory, root, timed
 
 out = root / "target/round"
 MODES = ["C", "aot", "default", "no-jit"]
@@ -94,15 +94,20 @@ def main():
     options.add_argument("--language", choices=["lua", "js"], default="lua")
     options.add_argument("names", nargs="+")
     options = options.parse_args()
+    global out
+    out = root / "target/round" / options.language
     table, start = inventory(options.names), time.time()
     out.mkdir(parents=True, exist_ok=True)
     build(options.language)
     built = time.time()
-    kept = out / f"kept.{options.language}.json"
+    kept = out / "kept.json"
     before = json.loads(kept.read_text()) if kept.exists() else {}
     print(f"{'instructions per step':<22}" + "".join(f"{mode:>18}" for mode in MODES))
     for name in options.names:
         ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, out).items() if mode in MODES}
+        answers = {mode: timed(command, 7)[1] for mode, command in ways.items()}
+        if len(set(answers.values())) > 1:
+            sys.exit(f"{name}.{options.language}: the answers differ across round.py modes: {answers}")
         counts = per_step(ways, name, int(table[name]["steps"]))
         totals = {mode: sum(count.values()) for mode, count in counts.items()}
         old = before.get(name, {})

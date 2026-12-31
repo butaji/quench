@@ -5,8 +5,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [lua](lua): one page for each of the 14 programs of AWFY. [js](js): one for each of the eight programs of V8 v7.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
-- [primitives](primitives): their hand-written C beside the same in Lua or JavaScript. Those with the folder `bench` are in
-  [bench/primitives](../bench/primitives), where [kernels.py](../bench/kernels.py) counts their instructions.
+- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
@@ -18,7 +17,7 @@ python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --c
 benches/fill.py linux-x86_64 target/board.txt
 ```
 
-The current Linux Lua 5.5.1 and LuaJIT comparison is in [lua/linux.md](lua/linux.md). Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
+The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an older diagnostic baseline. Individual Lua pages contain the current 5.5.1 snapshot. Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
 
 `fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The Linux number tables are the current Lua 5.5.1 snapshot. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 

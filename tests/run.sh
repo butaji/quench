@@ -298,7 +298,7 @@ target/quench aot target/join.lua target/join
 check_output "join (then)" 16290 target/join 1
 check_output "join (else)" -16110 target/join 0
 # The index survives both early exit and normal completion.
-target/quench aot bench/primitives/orbit.lua target/orbit
+target/quench aot benches/primitives/orbit.lua target/orbit
 check_output "orbit (early exit)" 2 target/orbit 1
 check_output "orbit (mixed exits)" 242915 target/orbit 10000
 # One function can hold more different values than there were places for them.
@@ -469,7 +469,7 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
     (cd ../..
      set --
      if [ "$host" = mac ]; then
-         python3 "$budgets" --gaps target/ops-build.qc --build target/quench aot bench/primitives/ops.lua target/ops
+         python3 "$budgets" --gaps target/ops-build.qc --build target/quench aot benches/primitives/ops.lua target/ops
          set -- --mac --aot target/ops
      fi
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &

@@ -52,7 +52,7 @@ Use flat numeric buffers with fixed stride, in-place stencil loops, and scalar l
 - Nonaliasing of scratch and current fields
 - Iteration count and boundary values
 
-The [grid probe](../../bench/primitives/grid.js) models 1,024 in-place stencil updates. Its needed facts are disjoint buffers, fixed stride, numeric cells, and a loop-carried left value. It does not prove fluid boundary conditions or the full solver.
+The [grid probe](../../benches/primitives/grid.js) models 1,024 in-place stencil updates. Its needed facts are disjoint buffers, fixed stride, numeric cells, and a loop-carried left value. It does not prove fluid boundary conditions or the full solver.
 
 ## Linux baseline
 
