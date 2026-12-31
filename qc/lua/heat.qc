@@ -27,7 +27,7 @@
                                (if (= c K-FN) (let (id (load4 u 8)) (if (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))) K-FN 0))
                                  (= c K-TABLE) K-TABLE 0))
                              (or (= u 0) (float? u) (int? u) (= (tag-of u) T-BOOL)) 1 0)
-                        uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8) (= uk K-TABLE) (| (if (own? (layout-of u)) 0 (layout-word u)) (= (meta-of u) 0)) 0))
+                        uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8) (= uk K-TABLE) (| (if (or (own? (layout-of u)) (= u (loadv ROOTS R-GLOBALS))) 0 (layout-word u)) (= (meta-of u) 0)) 0))
                     (if (not hits) (do (store8 up 0 uk) (store8 up 8 uv) 0)
                       (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (do (store8 up 0 0) 1)
                       0)))))
