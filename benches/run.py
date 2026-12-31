@@ -46,7 +46,7 @@ def per_round(command):
 
 
 def commands(name, folder, language, binaries):
-    source, out = folder / f"{name}.{language}", root / "target/benches"
+    source, out = folder / f"{name}.{language}", root / "target/benches" / language
     out.mkdir(parents=True, exist_ok=True)
     quench = Path(binaries) / ("quench" if language == "lua" else "quench-js")
     machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
