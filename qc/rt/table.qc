@@ -337,7 +337,7 @@
   (let (list (list-of t) n (load4 list 8) room (room-in-list list))
     (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
-      (and (or (u< i room) (and (!= v 0) (u< i (+ n MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
+      (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
           (if (not (keys-ahead? list)) (goes-beyond t 1)) (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
