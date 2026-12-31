@@ -1838,7 +1838,7 @@
       (rec go (i (first-entry))
         (if (< i (load8 ENTRY-COUNT 0))
           (let (e (entry i))
-            (if (or (not (load8 e 0)) (= (load8 e 24) INT)) (store1 (+ l 72 (& i 127)) 0 1))
+            (if (not (load8 e 0)) (store1 (+ l 72 (& i 127)) 0 1))
             (go (+ i 1)))))
       (let (round-space (load8 SPACE-AT 0))
       ;; The first general round prices a guarded copy. Once it is too
@@ -1856,7 +1856,7 @@
         (if (> (load8 l 248) 0) (store8 l 248 0))
         (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
-        (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (do (if (load1 (+ l 72 (& i 127)) 0) (note! (entry i) 0)) (go (+ i 1)))))
+        (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (if (or (load1 (+ l 72 (& i 127)) 0) (= (load8 e 24) INT)) (do (store1 (+ l 72 (& i 127)) 0 1) (note! e 0))) (go (+ i 1)))))
         (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and can-split (not g) (not general) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (most-done)) (wished l)))
           (store8 l 24 k) (store8 l 48 0) (store8 l 56 (load8 ENTRY-COUNT 0)) (store8 l 64 (first-entry))
           (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i) c (load8 p 0)) (if (& c 1) (let (idx (>> c 32)) (remember (if (>= idx 0x10000) (- idx 0x10000) (load8 (loop-item l idx) 8)) (& (>> c 8) 0xffffff) (& (>> c 1) 127) (load8 p 8)))) (go (+ i 1)))))
