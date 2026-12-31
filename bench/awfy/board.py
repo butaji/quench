@@ -1,10 +1,11 @@
-"""Each program: at least 2x the speed of the reference, startup and peak RSS at most 0.75x of it.
-no-jit against the better of Lua 5.4 and LuaJIT without its JIT, default against LuaJIT, aot against C++ -O3. For C++, build the harness first:
+"""Each program: at least 2x the speed of each reference, startup and peak RSS at most 0.75x of it.
+no-jit against Lua 5.5 and LuaJIT with JIT off, default against LuaJIT with JIT on, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
 import math
 import os
 from pathlib import Path
+import shlex
 import statistics
 import subprocess
 import sys
@@ -15,8 +16,9 @@ sys.path.insert(0, str(root / "bench"))
 from goals import Gap, choices, compare, launcher, measure
 MODES = "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--lua", default="lua5.4,luajit -joff", help="the rivals of no-jit, with commas")
+parser.add_argument("--lua55", default="lua5.5", help="Lua 5.5 reference for no-jit")
 parser.add_argument("--luajit", default="luajit")
+parser.add_argument("--lua", help="optional legacy Lua reference commands for no-jit, comma-separated")
 parser.add_argument("--quench", default="target/quench")
 parser.add_argument("--candidate", action="append", default=[], help="additional Quench build for --gaps, in preference order")
 parser.add_argument("--cpp", default="target/harness")
@@ -63,8 +65,14 @@ for name, title, inner in programs:
         for binary, image in zip(builds, images):
             subprocess.run([binary, "aot", source, image], check=True, timeout=55)
     cpp = ([str(options.cpp_dir / name)], False) if options.cpp_dir else ([options.cpp], True)
+    no_jit_rivals = [([options.lua55, source], False), ([options.luajit, "-joff", source], False)]
+    no_jit_rivals.extend(
+        ([*shlex.split(lua), source], False)
+        for lua in (options.lua or "").split(",")
+        if lua.strip()
+    )
     modes = {
-        "no-jit": ([[q, "--no-jit", source] for q in builds], [([*lua.split(), source], False) for lua in options.lua.split(",")]),
+        "no-jit": ([[q, "--no-jit", source] for q in builds], no_jit_rivals),
         "default": ([[q, source] for q in builds], [([options.luajit, source], False)]),
         "aot": ([[str(image)] for image in images], [cpp]),
     }
