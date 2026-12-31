@@ -63,10 +63,7 @@ def compare_runs(source, app, expected, mode, commands):
         start, full = ("0", "1") if mode == "aot" else (init, source)
         rivals.append([([*argv, start], b""), ([*argv, full], expected)])
     mine, *refs = measure(launch, [ours, *rivals], args.runs, args.runs)
-    passed = True
-    for command, ref in zip(commands, refs):
-        passed &= compare("js", app.name, mode, command, mine, ref)
-    return passed
+    return all(compare("js", app.name + "-js", mode, commands, mine, refs, gaps))
 
 
 def check(source, app, expected, mode):
@@ -91,7 +88,7 @@ def check(source, app, expected, mode):
     print(app.name, mode, "ok", f"run {elapsed * 1000:.2f} ms{build}", flush=True)
     passed = not references or compare_runs(source, app, expected, mode, references[mode])
     if traced:
-        check_costs(trace, report=label not in BASE)
+        check_costs(trace, report=label not in BASE, definitions=gaps)
     return passed
 
 
@@ -102,7 +99,11 @@ parser.add_argument("programs", nargs="*")
 parser.add_argument("--reference", nargs=2, action="append", metavar=("MODE", "COMMAND"),
                     help="measure gaps for this mode against COMMAND, repeat for more rivals")
 parser.add_argument("--runs", type=int, default=3, help="fresh processes per measurement")
+parser.add_argument("--gaps", type=Path, help="write QC definitions for measured goals")
 args = parser.parse_args()
+gaps = []
+if args.gaps and not (args.reference or args.budgets):
+    parser.error("--gaps needs --reference or --budgets")
 modes = ("no-jit", "default", "aot")
 references = {}
 for mode, command in args.reference or []:
@@ -131,7 +132,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             failed = True
         elif args.budgets:
             try:
-                check_budget(name + "-js", run(["target/jones-js", source, "budget"]))
+                check_budget(name + "-js", run(["target/jones-js", source, "budget"]), definitions=gaps)
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, "budget", error, flush=True)
                 failed = True
@@ -142,4 +143,6 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)
                 failed = True
+if args.gaps:
+    args.gaps.write_text("\n".join(gaps) + "\n")
 raise SystemExit(int(failed))

@@ -13,7 +13,15 @@ class Goals(unittest.TestCase):
         for suite, mode, rss in [("js", "default", 2), ("js", "no-jit", 2),
                                  ("js", "aot", 6), ("lua", "default", 6)]:
             gaps = performance(suite, mode, (3, 5, rss + 1), (4, 10, 8))
-            self.assertEqual([g.excess for g in gaps], [0, 0, 1])
+            self.assertEqual([g.excess for g in gaps], [0, 0, 1024])
+
+    def test_signed_saving(self):
+        definitions = []
+        gaps = performance("lua", "default", (1, 0.0000015, 1), (4, 0.000002, 4))
+        self.assertTrue(gaps[0].define(definitions, "p"))
+        self.assertFalse(gaps[1].define(definitions, "p"))
+        self.assertIn("(- -2000000 saved)", definitions[0])
+        self.assertIn("(- 1 saved)", definitions[1])
 
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))

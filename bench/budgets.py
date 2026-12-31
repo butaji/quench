@@ -33,9 +33,11 @@ BASE = {
 BODY = struct.Struct("<6Q")
 
 
-def overrun(metric, actual, old, contributions=()):
+def overrun(metric, actual, old, contributions=(), definitions=None, prefix=""):
     """Hold all other work fixed. Can reducing the largest event suffice?"""
     gap = Gap(metric, actual, old * 5 // 4)
+    if definitions is not None:
+        gap.define(definitions, prefix)
     if not gap.excess:
         return None
     detail = f"{metric} {actual} exceeds {gap.limit} (was {old}) remove={gap.excess}"
@@ -54,7 +56,7 @@ def overrun(metric, actual, old, contributions=()):
     return detail
 
 
-def check(name, data):
+def check(name, data, definitions=None):
     if name not in BASE:
         raise ValueError(f"{name} has no reviewed projection budget")
     if not data or len(data) % BODY.size:
@@ -85,7 +87,8 @@ def check(name, data):
             for scope, actual, old in zip(("peak", "total"), (peak, total), baseline):
                 error = overrun(scope, actual, old,
                                 ((r[field] // divisor, f"#{r[0]}/UNHURRIED={r[1]}") for r in bodies)
-                                if scope == "total" else ())
+                                if scope == "total" else (), definitions,
+                                name + "-projection-" + label.lower().replace(" ", "-"))
                 if error:
                     errors.append(f"{detail}, {error}")
     if errors:
@@ -161,7 +164,7 @@ def costs(path):
         yield phase, (metrics, rows)
 
 
-def check_costs(path, report=False):
+def check_costs(path, report=False, definitions=None):
     measured = dict(costs(path))
     expected = {}
     if not report:
@@ -183,19 +186,34 @@ def check_costs(path, report=False):
         for index, ((key, value, n), old) in enumerate(zip(metrics, baseline)):
             where = "" if n is None else f" at #{n}"
             parts = ((r[index - 1], f"#{r[3]}/event={j}") for j, r in enumerate(rows, 1))
-            error = overrun(key + where, value, old, parts if key.startswith("total-") else ())
+            error = overrun(key, value, old, parts if key.startswith("total-") else (),
+                            definitions, f"{path.stem}-{phase}")
             if error:
-                errors.append(f"{path} {phase} {error}")
+                errors.append(f"{path} {phase} {error}{where}")
     if errors:
         raise ValueError("\n".join(errors))
 
 
 if __name__ == "__main__":
-    try:
-        if sys.argv[1] in ("--costs", "--report"):
-            for path in sys.argv[2:]:
-                check_costs(Path(path), sys.argv[1] == "--report")
-        else:
-            check(sys.argv[1], sys.stdin.buffer.read())
-    except ValueError as error:
-        sys.exit(str(error))
+    args = sys.argv[1:]
+    output = None
+    if args[:1] == ["--gaps"]:
+        output = Path(args[1])
+        args = args[2:]
+    definitions = [] if output else None
+    errors = []
+    if args[0] in ("--costs", "--report"):
+        for path in args[1:]:
+            try:
+                check_costs(Path(path), args[0] == "--report", definitions)
+            except ValueError as error:
+                errors.append(str(error))
+    else:
+        try:
+            check(args[0], sys.stdin.buffer.read(), definitions)
+        except ValueError as error:
+            errors.append(str(error))
+    if output:
+        output.write_text("\n".join(definitions) + "\n")
+    if errors:
+        sys.exit("\n".join(errors))
