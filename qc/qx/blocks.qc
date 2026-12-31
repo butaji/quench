@@ -58,10 +58,6 @@
 (def SMALL-BLOCK 40)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
-;; Compiling a loop where it runs costs about as much as walking so many rounds for each row of its function, and is lost if the function ends soon.
-(def ROUNDS-PER-ROW 125)
-(def WALKED-PER-ROUND 4)  ; rows that mix may walk for each round that a loop has done, to open what it calls: that is done once and gains in all to come
-(def MOST-ROUNDS-WALKED (* 2 LOOP-FUEL))
 
 (def (entry-cost rows) (if (> rows SMALL-BLOCK) (* WALKED-PER-ROW rows) WORTH))
 (def (numbered-score rows) (* 200 rows))

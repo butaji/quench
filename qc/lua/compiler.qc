@@ -203,7 +203,7 @@
 ;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
 ;; One that has code, called in a loop of the caller itself, may have as many rows as the rounds of that loop so far pay for,
 ;; beside all that was walked for the caller already.
-(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) ROUNDS-PER-ROW) 0))
+(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
 (closed (as-often f)
   (let (n (number-of-fn f))
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
@@ -351,7 +351,7 @@
     (store8 LIVE-FN 0 n)
     (store4 (prof n) 12 (+ (newest n) 1))
     (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way)
-    (let (code (do (store8 OFTEN 0 as-often) (store8 OFTEN 8 (load4 (prof n) 4)) (store8 OFTEN 16 (- (* WALKED-PER-ROUND (load4 (prof n) 4)) (load8 (prof n) COST-SO-FAR))) (compile-now n)))
+    (let (code (do (store8 OFTEN 0 as-often) (store8 OFTEN 8 (load4 (prof n) 4)) (store8 OFTEN 16 (- (load4 (prof n) 4) (load8 (prof n) COST-SO-FAR))) (compile-now n)))
       (store8 OFTEN 0 0) (numbered-made code 16)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store8 LIVE-FN 0 0)
@@ -439,8 +439,8 @@
     (do (scored! n LOOP-FUEL)
         ;; Until it has code, the word for its misses counts the looks.
         (if (if comp
-              (<= (load8 p COST-SO-FAR) (* WALKED-PER-ROUND (load4 p 4)))
-              (or (not (steps-of f)) (>= (* looks LOOP-FUEL) (min MOST-ROUNDS-WALKED (* (fn-count f) ROUNDS-PER-ROW)))))
+              (<= (load8 p COST-SO-FAR) (load4 p 4))
+              (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (* WALKED-PER-ROW (fn-count f)))))
           (do (if (not comp) (store1 p 1 0)) (osr-now f loop-row at))
           (let (step (step-of f loop-row))
             (do (if (not comp) (store1 p 1 (+ looks 1))) (int (call (row-op step) step at f))))))))
