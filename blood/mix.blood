@@ -22,21 +22,8 @@ fn integer_requirement(producer: Op) -> Evidence {
     }
 }
 
-fn goal_gap(left: Op,right: Op) -> Gap {
-    let a = integer_requirement(left)
-    let b = integer_requirement(right)
+fn goal_gap(a: Evidence,b: Evidence) -> Gap {
     Gap { left: a, right: if a is .Read(_) && a == b { .SameAsLeft } else { b } }
-}
-
-fn mix(code: Vec<Op>,i: u64) -> Option<Definition> {
-    if i+WINDOW > code.len() { return .None }
-    let .Store(target) = code[i+3] else { return .None }
-    if target.depth != 0 { return .None }
-    let .Calc(operation) = code[i+2] else { return .None }
-    if !(operation is .Add | .Sub | .Mul) { return .None }
-    let gap = goal_gap(code[i],code[i+1])
-    if gap.left == .Blocked || gap.right == .Blocked { return .None }
-    .Some(Definition { operation, destination: target.index, gap })
 }
 
 fn evidence_value(e: Evidence,locals: Vec<V>,left: V) -> V {
@@ -56,9 +43,10 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 
 fn explain(p: Program) -> str {
     let output = ""
+    let compiler = assignment_compiler()
     for i in 0..p.code.len() {
-        if sweep_goal(p.code,i) is .Some(s) { output.push("$i $s\n") }
-        if mix(p.code,i) is .Some(definition) { output.push("$i $definition\n") }
+        if compiler.sweep_goal(p.code,i) is .Some(s) { output.push("$i $s\n") }
+        if compiler.definition(p.code,i) is .Some(definition) { output.push("$i $definition\n") }
     }
     output
 }

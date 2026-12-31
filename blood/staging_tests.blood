@@ -1,0 +1,85 @@
+namespace quench
+
+test "staging generates the assignment compiler by self-application" {
+    let a = Staging { locals: [.Num(6)] }
+    let mix = a.specializer()
+    let interpreter = a.interpreter()
+    let l = a.add(.Operand(.Read(0)))
+    let r = a.add(.Operand(.Known(7)))
+    let p = a.add(.Operator(.Mul),l,r)
+    let frame = a.add(.Frame)
+    let direct = a.bind(interpreter,p,frame)
+    assert a.terms[direct].form == .Value(.Num(42))
+    let one = a.bind(mix,interpreter,p)
+    let out = a.bind(one,frame)
+    assert a.terms[out].form == .Value(.Num(42))
+    let compiler = a.bind(mix,mix,interpreter)
+    let two = a.bind(compiler,p)
+    assert a.same_code(one,two)
+    let generator = a.bind(mix,mix,mix)
+    let generated = a.bind(generator,interpreter)
+    let three = a.bind(generated,p)
+    assert a.same_code(two,three)
+    let .Some(definition) = a.lower(three,0) else { assert false; return }
+    assert definition.operation == .Mul
+    assert definition.gap == Gap { left: .Read(0), right: .Known(7) }
+    a.locals[0] = .Num(-2)
+    let next = a.bind(three,frame)
+    assert a.terms[next].form == .Value(.Num(-14))
+}
+
+fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
+    let p = a.terms[x]
+    let q = a.terms[y]
+    if p.form != q.form { return false }
+    match p.form {
+        .Early => true,
+        .Quote => p.left == q.left,
+        .Resolve | .Compute | .Pair => a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
+        _ => false
+    }
+}
+
+test "staging Jones identity on nested typed arithmetic residuals" {
+    let t = assignment_compiler()
+    let compiler = t.compiler
+    let a = move t.arena
+    a.locals = [.Num(6),.Num(3)]
+    let interpreter = a.interpreter()
+    let frame = a.add(.Frame)
+    let x = a.add(.Operand(.Read(0)))
+    let y = a.add(.Operand(.Read(1)))
+    let z = a.add(.Operand(.Known(7)))
+    let product = a.add(.Operator(.Mul),x,z)
+    let expression = a.add(.Operator(.Sub),product,y)
+    let original = a.bind(compiler,expression)
+    let specialized = a.bind(compiler,original)
+    assert a.same_code(original,specialized)
+    let via_interpreter = a.bind(interpreter,original,frame)
+    let via_residual = a.bind(specialized,frame)
+    assert a.terms[via_interpreter].form == .Value(.Num(39))
+    assert a.terms[via_interpreter] == a.terms[via_residual]
+}
+
+test "staging generator also compiles a different interpreter" {
+    let a = Staging {}
+    let mix = a.specializer()
+    let generator = a.bind(mix,mix,mix)
+    // A mirror traversal replaces each leaf by the dynamic argument.
+    let d = a.add(.Late)
+    let l = a.add(.Left)
+    let r = a.add(.Right)
+    let swapped = a.add(.Pair,r,l)
+    let mirror = a.add(.Case(.Pair),swapped,d)
+    let compiler = a.bind(generator,mirror)
+    let leaf = a.add(.Value(.Nil))
+    let pair = a.add(.Pair,leaf,leaf)
+    let tree = a.add(.Pair,leaf,pair)
+    let residual = a.bind(compiler,tree)
+    let input = a.add(.Value(.Num(9)))
+    let result = a.bind(residual,input)
+    let root = a.terms[result]
+    assert root.form == .Pair
+    assert root.right == input
+    assert a.terms[root.left] == Term { form: .Pair, left: input, right: input }
+}

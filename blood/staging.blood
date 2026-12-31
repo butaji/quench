@@ -1,0 +1,196 @@
+namespace quench
+
+// A program is a fold over two trees. Early descents visit the static tree,
+// late descents the dynamic tree. Binding the early tree leaves a unary
+// fold whose early input is the remaining tree. Quotation stops traversal.
+@derive(Copy, Eq, Show)
+enum Head { Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
+
+@derive(Copy, Eq, Show)
+enum Form {
+    Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case(Head), LaterCase,
+    Pair, Graft, Resolve, Compute, Payload,
+    Operand(Evidence), Operator(Binary), Frame, Value(V)
+}
+
+fn head(f: Form) -> Head {
+    match f {
+        .Early => .Early, .Late => .Late, .Quote => .Quote,
+        .Left => .Left, .Right => .Right, .LaterLeft => .LaterLeft,
+        .LaterRight => .LaterRight, .Case(_) => .Case, .LaterCase => .LaterCase,
+        .Payload => .Payload, .Operand(_) => .Operand, .Operator(_) => .Operator,
+        .Pair => .Pair, .Resolve => .Resolve, _ => .Primitive
+    }
+}
+
+@derive(Copy, Eq, Show)
+struct Term { form: Form, left: u64 = 0, right: u64 = 0 }
+
+struct Staging {
+    terms: Vec<Term> = []
+    locals: Vec<V> = []
+    pool: Pool = Pool {}
+    js: bool = false
+}
+
+fn Staging.add(mut a: Staging,form: Form,left: u64 = 0,right: u64 = 0) -> u64 {
+    let index = a.terms.len()
+    a.terms.push(Term { form,left,right })
+    index
+}
+
+// Each row is syntax in the same language as its input. A later case tests
+// the dynamic tree against the static case label. After one binding it
+// becomes an ordinary case in the generated program.
+fn Staging.specializer(mut a: Staging) -> u64 {
+    let s = a.add(.Early)
+    let d = a.add(.Late)
+    let l = a.add(.Left)
+    let r = a.add(.Right)
+    let pair = a.add(.Pair,l,r)
+    let graft = a.add(.Graft,s,pair)
+    let make = a.add(.Graft,d,pair)
+    let branch = a.add(.LaterCase,l,r)
+    let template = a.add(.Quote,s)
+    let quote = a.add(.Quote,template)
+    let value = a.add(.Pair,d,d)
+    let lift = a.add(.Graft,quote,value)
+    let dl = a.add(.LaterLeft)
+    let dr = a.add(.LaterRight)
+    let ql = a.add(.Quote,l)
+    let qr = a.add(.Quote,r)
+
+    let p = a.add(.Case(.LaterCase),make,graft)
+    p = a.add(.Case(.Case),branch,p)
+    p = a.add(.Case(.LaterRight),qr,p)
+    p = a.add(.Case(.LaterLeft),ql,p)
+    p = a.add(.Case(.Right),dr,p)
+    p = a.add(.Case(.Left),dl,p)
+    p = a.add(.Case(.Payload),d,p)
+    p = a.add(.Case(.Quote),s,p)
+    p = a.add(.Case(.Late),template,p)
+    a.add(.Case(.Early),lift,p)
+}
+
+fn Staging.interpreter(mut a: Staging) -> u64 {
+    let s = a.add(.Early)
+    let d = a.add(.Late)
+    let l = a.add(.Left)
+    let r = a.add(.Right)
+    let pair = a.add(.Pair,l,r)
+    let read = a.add(.Resolve,s,d)
+    let op = a.add(.Compute,s,pair)
+    // Typed residuals also belong to the input language. Payload extracts
+    // a static quotation, so its residual is that same quotation.
+    let payload = a.add(.Payload)
+    let load = a.add(.Resolve,l,r)
+    let calc = a.add(.Compute,l,r)
+    let p = a.add(.Case(.Resolve),load,calc)
+    p = a.add(.Case(.Pair),pair,p)
+    p = a.add(.Case(.Quote),payload,p)
+    p = a.add(.Case(.Early),d,p)
+    p = a.add(.Case(.Operator),op,p)
+    a.add(.Case(.Operand),read,p)
+}
+
+@derive(Copy)
+struct StageBinding { root: u64, start: u64, early: u64, late: u64 }
+
+fn Staging.eval(mut a: Staging,b: StageBinding,i: u64) -> u64 fails { Fault } {
+    let e = a.terms[i]
+    let s = a.terms[b.early]
+    match e.form {
+        .Early => b.early, .Late => b.late, .Quote => e.left, .Payload => s.left,
+        .Left => a.eval(StageBinding { early: s.left, ..b },b.root)?,
+        .Right => a.eval(StageBinding { early: s.right, ..b },b.root)?,
+        .LaterLeft | .LaterRight => {
+            let d = a.terms[b.late]
+            let next = if e.form == .LaterLeft { d.left } else { d.right }
+            a.eval(StageBinding { late: next, early: b.start, ..b },b.root)?
+        },
+        .Case(tag) => a.eval(b,if head(s.form) == tag { e.left } else { e.right })?,
+        .LaterCase => {
+            let .Case(tag) = s.form else { fail Fault { message: "expected static case" } }
+            let hit = head(a.terms[b.late].form) == tag
+            a.eval(b,if hit { e.left } else { e.right })?
+        },
+        _ => {
+            let x = a.eval(b,e.left)?
+            let y = a.eval(b,e.right)?
+            a.apply(e.form,x,y)?
+        }
+    }
+}
+
+fn Staging.apply(mut a: Staging,f: Form,x: u64,y: u64) -> u64 fails { Fault } {
+    let arg = a.terms[x].form
+    let pair = a.terms[y]
+    match f {
+        .Pair => a.add(.Pair,x,y),
+        .Graft => a.add(arg,pair.left,pair.right),
+        .Resolve => {
+            if pair.form != .Frame { fail Fault { message: "expected frame" } }
+            let .Operand(e) = arg else { fail Fault { message: "expected operand" } }
+            a.add(.Value(evidence_value(e,a.locals,.Nil)))
+        },
+        .Compute => {
+            let .Operator(op) = arg else { fail Fault { message: "expected operator" } }
+            let .Value(l) = a.terms[pair.left].form else { fail Fault { message: "expected left value" } }
+            let .Value(r) = a.terms[pair.right].form else { fail Fault { message: "expected right value" } }
+            let v = calculate(mut a.pool,a.js,op,l,r)?
+            a.add(.Value(v))
+        },
+        _ => fail Fault { message: "data in operator position" }
+    }
+}
+
+fn Staging.bind(mut a: Staging,root: u64,early: u64,late: u64 = 0) -> u64 {
+    let result = try a.eval(StageBinding { root,early,late,start: early },root)
+    let .Ok(index) = result else { assert false; return 0 }
+    index
+}
+
+struct AssignmentCompiler { arena: Staging, compiler: u64 }
+
+fn assignment_compiler() -> AssignmentCompiler {
+    let a = Staging {}
+    let mix = a.specializer()
+    let interpreter = a.interpreter()
+    let generator = a.bind(mix,mix,mix)
+    let compiler = a.bind(generator,interpreter)
+    AssignmentCompiler { arena: move a,compiler }
+}
+
+// Erase static quotations into the backend's typed, fixed-width window.
+fn Staging.operand(a: Staging,i: u64) -> Evidence {
+    let e = a.terms[i]
+    let .Operand(v) = a.terms[a.terms[e.left].left].form else { assert false; return .Blocked }
+    v
+}
+
+fn Staging.lower(a: Staging,i: u64,destination: u64) -> Option<Definition> {
+    let body = a.terms[i]
+    let .Operator(operation) = a.terms[a.terms[body.left].left].form else { return .None }
+    let args = a.terms[body.right]
+    let gap = goal_gap(a.operand(args.left),a.operand(args.right))
+    .Some(Definition { operation,destination,gap })
+}
+
+fn AssignmentCompiler.definition(mut t: AssignmentCompiler,code: Vec<Op>,i: u64) -> Option<Definition> {
+    if i+WINDOW > code.len() { return .None }
+    let .Store(target) = code[i+3] else { return .None }
+    if target.depth != 0 { return .None }
+    let .Calc(op) = code[i+2] else { return .None }
+    if !(op is .Add | .Sub | .Mul) { return .None }
+    let x = integer_requirement(code[i])
+    let y = integer_requirement(code[i+1])
+    if x == .Blocked || y == .Blocked { return .None }
+    let mark = t.arena.terms.len()
+    let l = t.arena.add(.Operand(x))
+    let r = t.arena.add(.Operand(y))
+    let source = t.arena.add(.Operator(op),l,r)
+    let residual = t.arena.bind(t.compiler,source)
+    let d = t.arena.lower(residual,target.index)
+    t.arena.terms.truncate(mark)
+    d
+}

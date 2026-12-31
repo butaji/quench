@@ -133,14 +133,15 @@ test "AOT emits separate functions and keeps local arithmetic off the operand st
 test "the integer goal leaves only distinct dynamic operands in the gap" {
     let slot = Slot { depth: 0, index: 2 }
     let local = Op.Load(slot)
-    let alias = goal_gap(local,local)
+    let alias = goal_gap(.Read(2),.Read(2))
     assert alias.left == .Read(2)
     assert alias.right == .SameAsLeft
-    assert goal_gap(.Push(.Num(3)),local).left == .Known(3)
-    assert goal_gap(.Get,local).left == .Blocked
+    assert goal_gap(integer_requirement(.Push(.Num(3))),.Read(2)).left == .Known(3)
+    assert goal_gap(integer_requirement(.Get),.Read(2)).left == .Blocked
     let code: Vec<Op> = [local,.Push(.Num(2)),.Calc(.Mul),.Store(slot)]
-    assert mix(code,0).is_some()
-    assert mix(code,1).is_none()
+    let compiler = assignment_compiler()
+    assert compiler.definition(code,0).is_some()
+    assert compiler.definition(code,1).is_none()
 }
 
 test "JIT scalar assignment guards and aliases" {
