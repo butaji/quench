@@ -30,9 +30,10 @@
       (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-mixed 2 a b)))
         (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
     (arithmetic A-SUB a b)))
-(def (lua-mul (a val) (b val)) val
+(def (lua-mul (a val) (b val)) val (times 1 a b))
+(def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
-    (and JS (ints? a b)) (js-times (int-of a) (int-of b))
+    (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
     (and JS (unseen? a b)) (let (x (f* (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-mixed 1 a b)))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
     JS (js-mixed 1 a b)

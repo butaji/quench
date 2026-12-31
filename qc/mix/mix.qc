@@ -785,7 +785,7 @@
   (case (if (load8 FORMS 0) (form-part g) 3)
     0 (+ (as-form g x) 1)
     1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1)
-        (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
+        (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (do (wish x (- g 1)) (make 36 (make 36 x (const 0 VAL)) (int-const 0))) (int-const 1)) 1)
         (or (known x) (object? x)) 0
         (proven-form? x (- g 1)) (do (wish x (- g 1)) (+ (int-const 1) 1))
         (form-taken t x (- g 1)) (+ (int-const (= (being x) (of-form (- g 1)))) 1)
